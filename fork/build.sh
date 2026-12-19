@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Builds the fork's .vsix into .tools/: the SDK packages, then the extension (vsce runs the full
+# production build: types, lint, webview, bundle). Install it with:
+#   code --install-extension .tools/cline-fork-<version>.vsix
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source fork/env.sh
+bun install
+bun run build:sdk
+cd apps/vscode
+[ -d bin ] || bun run download-ripgrep
+version=$(node -p "require('./package.json').version")
+bun x --package @vscode/vsce vsce package --no-dependencies --allow-package-secrets sendgrid \
+	-o "../../.tools/cline-fork-$version.vsix"
