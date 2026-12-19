@@ -12,3 +12,5 @@ cd apps/vscode
 version=$(node -p "require('./package.json').version")
 bun x --package @vscode/vsce vsce package --no-dependencies --allow-package-secrets sendgrid \
 	-o "../../.tools/cline-fork-$version.vsix"
+# The build reformats this file (a blank line); keep Cline's, so it never shows as our change.
+git -C ../.. checkout -- apps/vscode/proto/cline/ui.proto
