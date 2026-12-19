@@ -381,6 +381,25 @@ export class CommandSpawnError extends Error {
 	}
 }
 
+/** A detached command that has ended (see ShellExecutorOptions.onDetachedExit). */
+export interface DetachedCommandExit {
+	executionId: string;
+	sessionId?: string;
+	toolCallId?: string;
+	/** The command as the model gave it. */
+	command: string;
+	/** The detached output log, now complete. */
+	logPath: string;
+	exitCode: number | null;
+	signal: NodeJS.Signals | null;
+	/** Set when the process failed after it was detached. */
+	error?: string;
+	/** Why it was detached: the user ("Proceed While Running") or the timeout. */
+	reason: "user" | "timeout";
+	detachedAtMs: number;
+	endedAtMs: number;
+}
+
 /**
  * Options for the shell executor
  */
@@ -431,6 +450,20 @@ export interface ShellExecutorOptions {
 	executionController?: RunCommandExecutionController;
 
 	/**
+	 * When the timeout passes and the command can be detached (it needs an
+	 * executionController and a session), leave it running with its output
+	 * going to the detached log, instead of killing it.
+	 * @default false
+	 */
+	detachOnTimeout?: boolean;
+
+	/**
+	 * Called once when a detached command ends, after its log is complete, so
+	 * the host can tell the session that ran it.
+	 */
+	onDetachedExit?: (exit: DetachedCommandExit) => void;
+
+	/**
 	 * How long a completed detached command log remains available before its
 	 * temporary directory is removed.
 	 *
@@ -440,6 +473,13 @@ export interface ShellExecutorOptions {
 
 	/** Process identity provider used to enable safe command detachment. */
 	processStartTokenProbe?: ProcessStartTokenProbe;
+}
+
+interface SpawnExtras {
+	/** The command as the model gave it, for onDetachedExit. */
+	command?: string;
+	detachOnTimeout?: boolean;
+	onDetachedExit?: (exit: DetachedCommandExit) => void;
 }
 
 interface SpawnConfig {
@@ -723,6 +763,7 @@ function spawnAndCollect(
 	detachedLogRetentionMs: number,
 	executionController?: RunCommandExecutionController,
 	processStartTokenProbe: ProcessStartTokenProbe = probeProcessStartTokenAsync,
+	extras: SpawnExtras = {},
 ): Promise<string> {
 	if (context.signal?.aborted) {
 		return Promise.reject(new Error("Command was aborted"));
@@ -756,6 +797,9 @@ function spawnAndCollect(
 		let exitStreamGraceTimer: NodeJS.Timeout | undefined;
 		let detached = false;
 		let detachedLog: ReturnType<typeof createDetachedLog> | undefined;
+		let detachReason: DetachedCommandExit["reason"] = "user";
+		let detachedAtMs = 0;
+		let exitReported = false;
 		let unregisterExecution = () => {};
 		const progress = createCommandProgressEmitter(
 			context,
@@ -834,20 +878,49 @@ function spawnAndCollect(
 			void killProcessTree().finally(() => settle(() => reject(error)));
 		};
 
-		timeout = setTimeout(
-			() =>
-				killAndReject(
-					new TimeoutError(`Command timed out after ${timeoutMs}ms`, timeoutMs),
-				),
-			timeoutMs,
-		);
+		timeout = setTimeout(() => {
+			if (extras.detachOnTimeout && detach("timeout")) return;
+			killAndReject(
+				new TimeoutError(`Command timed out after ${timeoutMs}ms`, timeoutMs),
+			);
+		}, timeoutMs);
+
+		// Once per detached command, after its log is complete.
+		const reportDetachedExit = (
+			code: number | null,
+			signal: NodeJS.Signals | null,
+			error?: string,
+		) => {
+			if (exitReported || !detachedLog || !extras.onDetachedExit) return;
+			exitReported = true;
+			try {
+				extras.onDetachedExit({
+					executionId,
+					sessionId: context.sessionId,
+					toolCallId: context.toolCallId,
+					command:
+						extras.command ?? [config.executable, ...config.args].join(" "),
+					logPath: detachedLog.path,
+					exitCode: code,
+					signal,
+					error,
+					reason: detachReason,
+					detachedAtMs,
+					endedAtMs: Date.now(),
+				});
+			} catch {
+				// A host callback must never break the command's own bookkeeping.
+			}
+		};
 
 		if (context.signal) {
 			context.signal.addEventListener("abort", abortHandler, { once: true });
 			if (context.signal.aborted) abortHandler();
 		}
 
-		const detach = (): boolean => {
+		const detach = (
+			reason: DetachedCommandExit["reason"] = "user",
+		): boolean => {
 			if (
 				!detachable ||
 				killed ||
@@ -869,6 +942,8 @@ function spawnAndCollect(
 			progress.stop({ flush: true });
 			detached = true;
 			detachedLog = log;
+			detachReason = reason;
+			detachedAtMs = Date.now();
 			const currentOut = stdout.current();
 			const currentErr = stderr.current();
 			detachedLog.write(currentOut.text);
@@ -884,7 +959,12 @@ function spawnAndCollect(
 				child.stderr as (typeof child.stderr & { unref?: () => void }) | null
 			)?.unref?.();
 			const notice = [
-				`[Command is still running. Output will continue in ${detachedLog.path}]`,
+				reason === "timeout"
+					? `[Command is still running after ${Math.round(timeoutMs / 1000)} seconds, so it was left running. Output will continue in ${detachedLog.path}]`
+					: `[Command is still running. Output will continue in ${detachedLog.path}]`,
+				extras.onDetachedExit
+					? "[When it ends, this session gets a message with its exit code and log. There is no need to keep checking on it.]"
+					: "",
 				combineOutput
 					? currentOut.text +
 						(currentErr.text ? `\n[stderr]\n${currentErr.text}` : "")
@@ -930,7 +1010,7 @@ function spawnAndCollect(
 					executionId,
 					sessionId,
 					toolCallId: context.toolCallId,
-					detach,
+					detach: () => detach("user"),
 				});
 				context.emitUpdate?.({
 					stream: "stdout",
@@ -1041,6 +1121,7 @@ function spawnAndCollect(
 				detachedLog?.write(err.finalChunk);
 				detachedLog?.write(`\n[${commandCompletionMessage(code, signal)}]\n`);
 				detachedLog?.complete();
+				reportDetachedExit(code, signal ?? null);
 				return;
 			}
 			completeCommand(code, signal ?? null, "");
@@ -1076,6 +1157,7 @@ function spawnAndCollect(
 					detachedLog?.write(err.finalChunk);
 					detachedLog?.write(`\n[${commandCompletionMessage(code, signal)}]\n`);
 					detachedLog?.complete();
+					reportDetachedExit(code, signal ?? null);
 					return;
 				}
 				if (settled) return;
@@ -1100,6 +1182,7 @@ function spawnAndCollect(
 			if (detached) {
 				detachedLog?.write(`\n[Command failed: ${error.message}]\n`);
 				detachedLog?.complete();
+				reportDetachedExit(null, null, error.message);
 				return;
 			}
 			progress.stop({ flush: true });
@@ -1140,6 +1223,8 @@ export function createShellExecutor(
 		combineOutput = true,
 		executionController,
 		processStartTokenProbe = probeProcessStartTokenAsync,
+		detachOnTimeout = false,
+		onDetachedExit,
 	} = options;
 	const detachedLogRetentionMs = resolveDetachedLogRetentionMs(
 		options.detachedLogRetentionMs,
@@ -1177,6 +1262,16 @@ export function createShellExecutor(
 			detachedLogRetentionMs,
 			executionController,
 			processStartTokenProbe,
+			{
+				command:
+					typeof command === "string"
+						? command
+						: directExec
+							? [command.command, ...(command.args ?? [])].join(" ")
+							: command.command,
+				detachOnTimeout,
+				onDetachedExit,
+			},
 		);
 	};
 }

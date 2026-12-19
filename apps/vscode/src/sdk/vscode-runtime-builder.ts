@@ -5,7 +5,11 @@ import type { McpHub } from "@/services/mcp/McpHub"
 import { resolveMcpServerTimeoutMs } from "@/services/mcp/timeout"
 import { Logger } from "@/shared/services/Logger"
 import type { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
-import { createVscodeRunCommandsTool, VSCODE_FOREGROUND_RUN_COMMANDS_TIMEOUT_MS } from "./vscode-run-commands-tool"
+import {
+	BACKGROUND_RUN_COMMANDS_TIMEOUT_MS,
+	createVscodeRunCommandsTool,
+	VSCODE_FOREGROUND_RUN_COMMANDS_TIMEOUT_MS,
+} from "./vscode-run-commands-tool"
 
 interface McpToolDescriptor {
 	name: string
@@ -117,17 +121,24 @@ export async function createVscodeExtraTools(mcpHub: McpHub, options: VscodeExtr
 	// tool executor capabilities in VscodeSessionHost.
 	if (options.getTerminalManager) {
 		const executionMode = options.vscodeTerminalExecutionMode ?? "vscodeTerminal"
+		// Fork: continue triggers. backgroundExec leaves long commands running, so its deadline is past the detach.
+		const bashTimeoutMs =
+			executionMode === "vscodeTerminal"
+				? VSCODE_FOREGROUND_RUN_COMMANDS_TIMEOUT_MS
+				: options.foregroundCommands
+					? BACKGROUND_RUN_COMMANDS_TIMEOUT_MS
+					: undefined
 		tools.push(
 			createVscodeRunCommandsTool({
 				cwd: options.cwd ?? process.cwd(),
 				getTerminalManager: options.getTerminalManager,
-				bashTimeoutMs: executionMode === "vscodeTerminal" ? VSCODE_FOREGROUND_RUN_COMMANDS_TIMEOUT_MS : undefined,
+				bashTimeoutMs,
 				vscodeTerminalExecutionMode: executionMode,
 				foregroundCommands: options.foregroundCommands,
 			}),
 		)
 		Logger.log(
-			`[VscodeRuntimeTools] Added custom run_commands tool (mode=${executionMode}, timeoutMs=${executionMode === "vscodeTerminal" ? VSCODE_FOREGROUND_RUN_COMMANDS_TIMEOUT_MS : "default"})`,
+			`[VscodeRuntimeTools] Added custom run_commands tool (mode=${executionMode}, timeoutMs=${bashTimeoutMs ?? "default"})`,
 		)
 	}
 

@@ -279,6 +279,11 @@ export class SdkInteractionCoordinator {
 		return true
 	}
 
+	/** Fork: continue triggers. Whether a tool approval or a question waits for the user. */
+	hasPendingInteraction(): boolean {
+		return Boolean(this.pendingToolApprovalResolve || this.pendingAskResolve)
+	}
+
 	resolvePendingAskQuestion(prompt: string | undefined, images?: string[], files?: string[]): boolean {
 		if (!this.pendingAskResolve) {
 			return false

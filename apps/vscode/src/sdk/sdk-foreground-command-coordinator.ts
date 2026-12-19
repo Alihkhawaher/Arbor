@@ -10,6 +10,7 @@
  * tool call each get their own handle and log file.
  */
 
+import { RunCommandExecutionController, type RunningCommandRegistration } from "@cline/core"
 import { Logger } from "@/shared/services/Logger"
 
 export interface ForegroundCommandHandle {
@@ -21,9 +22,23 @@ export interface ForegroundCommandHandle {
 	detach(): void
 }
 
+/** Fork: continue triggers. A command that was left running ("Proceed While Running", or its time ran out) and has now ended. */
+export interface EndedCommand {
+	sessionId?: string
+	toolCallId?: string
+	/** The command as the model gave it. */
+	command: string
+	/** Its full output. */
+	logPath: string
+	/** How it ended, one line: "exited with code 0", "terminal closed", … */
+	outcome: string
+}
+
 export interface SdkForegroundCommandCoordinatorOptions {
 	/** Called whenever isRunning flips; used to push the flag to the webview. */
 	onRunningChanged?: (running: boolean) => void
+	/** Fork: continue triggers. Called once when a command that was left running ends. */
+	onCommandEnded?: (ended: EndedCommand) => void
 }
 
 export class SdkForegroundCommandCoordinator {
@@ -70,6 +85,34 @@ export class SdkForegroundCommandCoordinator {
 			}
 		}
 		return handles.length
+	}
+
+	/** Fork: continue triggers. A command that was left running has ended. Never throws. */
+	commandEnded(ended: EndedCommand): void {
+		try {
+			this.options.onCommandEnded?.(ended)
+		} catch (error) {
+			Logger.error("[ForegroundCommands] Failed to report an ended command:", error)
+		}
+	}
+
+	/**
+	 * Fork: continue triggers. An execution controller for the SDK's background executor
+	 * (backgroundExec mode). Its commands can be detached like foreground ones: they show the
+	 * "Proceed While Running" button, and the executor leaves them running when their time is up.
+	 */
+	executionController(): RunCommandExecutionController {
+		const coordinator = this
+		return new (class extends RunCommandExecutionController {
+			override register(command: RunningCommandRegistration): () => void {
+				const unregister = super.register(command)
+				const unregisterButton = coordinator.register({ detach: () => void command.detach() })
+				return () => {
+					unregister()
+					unregisterButton()
+				}
+			}
+		})()
 	}
 
 	private notifyIfChanged(wasRunning: boolean): void {

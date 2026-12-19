@@ -40,8 +40,26 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 
 | Step | State |
 |---|---|
-| 1. Base: builds, own id | building the first `.vsix` |
-| 2. Continue triggers | design read in the bundle; not started in source |
+| 1. Base: builds, own id | done: `.tools/cline-fork-4.1.30.vsix` builds; not yet installed in VS Code |
+| 2. Continue triggers | commands: written and unit-tested, not yet tried in VS Code. Agent runs and timers: not started |
 | 3. Session messaging | not started |
 | 4. Session tree | not started |
 | 5. fix-cline-model patches | not started |
+
+## Continue triggers: how they work
+
+- `sdk/packages/core/.../executors/bash.ts`: `createShellExecutor` takes `detachOnTimeout` (at the timeout, a
+  command that can be detached is left running, its output going on to the detached log, instead of being
+  killed) and `onDetachedExit` (called once when a detached command ends, after its log is complete).
+  Tests: `bash.detach-on-timeout.test.ts`.
+- `apps/vscode/src/sdk/vscode-run-commands-tool.ts`: in `backgroundExec` mode a command gets
+  `BACKGROUND_COMMAND_DETACH_MS` (120 s) and is then left running; the tool's own deadline is 30 s later, so
+  the detach always wins. Cline killed every command there after 30 s. "Proceed While Running" works in this
+  mode too. In `vscodeTerminal` mode Cline already detached after 300 s; its log now reports its end.
+- `SdkForegroundCommandCoordinator.commandEnded` → `SdkContinueTriggers` (`sdk-continue-triggers.ts`): the
+  task gets "[Continue trigger] A command you left running has ended", with the command, how it ended and
+  its log. Queued while a turn runs or waits on the user (it never answers an approval), a new turn when the
+  task is idle, the task resumed when it has no live session. For a task not displayed, the message waits
+  (in `<global storage>/fork/continue-triggers.json`), a notification offers *Open task*, and it goes in
+  when the task is shown.
+- VS Code keeps one live session, the displayed task. Running other sessions in the background is step 3/4.

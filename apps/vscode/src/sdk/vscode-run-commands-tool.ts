@@ -52,6 +52,15 @@ export const VSCODE_FOREGROUND_RUN_COMMANDS_TIMEOUT_MS = 60 * 60 * 1000
 export const FOREGROUND_COMMAND_AUTO_PROCEED_MS = 300 * 1000
 
 /**
+ * Fork: continue triggers. In backgroundExec mode a command still running after this long is left
+ * running (its output goes to a log) instead of being killed, and its session hears when it ends.
+ */
+export const BACKGROUND_COMMAND_DETACH_MS = 120 * 1000
+
+/** The tool's own deadline in backgroundExec mode: past the detach, so the detach always wins. */
+export const BACKGROUND_RUN_COMMANDS_TIMEOUT_MS = BACKGROUND_COMMAND_DETACH_MS + 30 * 1000
+
+/**
  * Cap on the "Proceed While Running" log file. A detached devserver can log
  * for days; once the cap is hit we stop appending and note the truncation.
  * ClineTempManager's periodic cleanup (age + total-size caps) is the backstop
@@ -118,7 +127,11 @@ interface DetachedCommandLog {
 	fail(error: unknown): void
 }
 
-function createDetachedCommandLog(terminalCommand: string, existingLines: string[]): DetachedCommandLog {
+function createDetachedCommandLog(
+	terminalCommand: string,
+	existingLines: string[],
+	onEnd?: (logPath: string, outcome: string) => void,
+): DetachedCommandLog {
 	const logFilePath = ClineTempManager.createTempFilePath("proceed-while-running")
 	const stream = fs.createWriteStream(logFilePath, { flags: "a" })
 	const sizeCapMessage = `[Log size cap of ${PROCEED_LOG_MAX_BYTES} bytes reached; further output is not logged.]`
@@ -158,6 +171,10 @@ function createDetachedCommandLog(terminalCommand: string, existingLines: string
 		// the terminal status so a full log never hides completion or failure.
 		stream.write(`${message.slice(0, PROCEED_LOG_FINAL_MESSAGE_MAX_CHARS)}\n`)
 		stream.end()
+		// Fork: continue triggers. Reported once the log is closed, so its reader sees all of it.
+		if (onEnd) {
+			stream.once("close", () => onEnd(logFilePath, message.replace(/^\[|\]$/g, "")))
+		}
 	}
 
 	return {
@@ -227,8 +244,18 @@ export async function executeForeground(
 	abortSignal?: AbortSignal,
 	foregroundCommands?: SdkForegroundCommandCoordinator,
 	terminalProfileId?: string,
+	toolContext?: { sessionId?: string; toolCallId?: string },
 ): Promise<string> {
 	const terminalCommand = formatCommandForTerminal(command)
+	// Fork: continue triggers. A detached command's end goes to its session.
+	const reportEnd = (logPath: string, outcome: string): void =>
+		foregroundCommands?.commandEnded({
+			sessionId: toolContext?.sessionId,
+			toolCallId: toolContext?.toolCallId,
+			command: terminalCommand,
+			logPath,
+			outcome,
+		})
 
 	// "Proceed While Running": register a per-invocation handle so the user can
 	// detach this command. If they do not act, automatically detach after 300
@@ -254,7 +281,7 @@ export async function executeForeground(
 		if (state.phase === "waiting") {
 			state.phase = "detached"
 			detachReason = reason
-			detachedLog = createDetachedCommandLog(terminalCommand, [])
+			detachedLog = createDetachedCommandLog(terminalCommand, [], reportEnd)
 			if (reason === "user") {
 				telemetryService.captureTerminalUserIntervention(TerminalUserInterventionAction.PROCESS_WHILE_RUNNING, "vscode")
 			}
@@ -403,7 +430,7 @@ export async function executeForeground(
 					return
 				}
 				detachReason = reason
-				detachedLog = createDetachedCommandLog(terminalCommand, outputLines)
+				detachedLog = createDetachedCommandLog(terminalCommand, outputLines, reportEnd)
 				detachedLog.attach(process)
 				if (reason === "user") {
 					telemetryService.captureTerminalUserIntervention(
@@ -564,11 +591,33 @@ function createVscodeShellExecutor(options: VscodeRunCommandsToolOptions, state:
 			// Recreate the executor if the shell has changed
 			if (!bgExecutor || bgExecutorShell !== shell) {
 				bgExecutorShell = shell
+				const foregroundCommands = options.foregroundCommands
 				bgExecutor = createShellExecutor({
 					shell,
 					// Set SHELL env to match the shell we're spawning so child
 					// processes see the correct value instead of the inherited parent's.
 					env: { SHELL: shell },
+					// Fork: continue triggers. A long command is left running instead of killed; "Proceed
+					// While Running" works here too, and the session hears when the command ends.
+					...(foregroundCommands
+						? {
+								timeoutMs: BACKGROUND_COMMAND_DETACH_MS,
+								detachOnTimeout: true,
+								executionController: foregroundCommands.executionController(),
+								onDetachedExit: (exit) =>
+									foregroundCommands.commandEnded({
+										sessionId: exit.sessionId,
+										toolCallId: exit.toolCallId,
+										command: exit.command,
+										logPath: exit.logPath,
+										outcome: exit.error
+											? `Command failed: ${exit.error}`
+											: exit.signal
+												? `Command terminated by signal ${exit.signal}`
+												: `Command exited with code ${exit.exitCode}`,
+									}),
+							}
+						: {}),
 				})
 				Logger.log(`[VscodeRunCommands] Background executor using shell: ${shell}`)
 			}
@@ -602,6 +651,7 @@ function createVscodeShellExecutor(options: VscodeRunCommandsToolOptions, state:
 			context.signal,
 			options.foregroundCommands,
 			profileId,
+			{ sessionId: context.sessionId, toolCallId: context.toolCallId },
 		)
 	}
 }

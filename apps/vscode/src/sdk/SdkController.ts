@@ -87,6 +87,7 @@ import {
 import { type CloudTaskInput, SdkCloudSessionCoordinator } from "./sdk-cloud-session-coordinator"
 import { SdkCloudTaskTarget } from "./sdk-cloud-task-target"
 import { SdkCompactionCoordinator } from "./sdk-compaction-coordinator"
+import { SdkContinueTriggers } from "./sdk-continue-triggers"
 import { SdkDiffEditCoordinator } from "./sdk-diff-edit-coordinator"
 import { SdkFollowupCoordinator } from "./sdk-followup-coordinator"
 import { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
@@ -221,6 +222,8 @@ export class Controller {
 	private sessionConfigChanges: SdkSessionConfigChangeCoordinator
 	private providerChanges: SdkProviderChangeCoordinator
 	private followups: SdkFollowupCoordinator
+	// Fork: continue triggers (a left-running command's end continues its task).
+	private continueTriggers?: SdkContinueTriggers
 	private taskControl: SdkTaskControlCoordinator
 	private taskStart: SdkTaskStartCoordinator
 	private compaction: SdkCompactionCoordinator
@@ -265,6 +268,7 @@ export class Controller {
 		onRunningChanged: () => {
 			void this.postStateToWebview()
 		},
+		onCommandEnded: (ended) => this.continueTriggers?.commandEnded(ended),
 	})
 
 	// Private state kept for stub compatibility
@@ -634,6 +638,24 @@ export class Controller {
 					this.turnStateTracker.set("idle")
 				}
 			},
+		})
+		this.continueTriggers = new SdkContinueTriggers({
+			deliver: (taskId, text) => this.deliverHostMessage(taskId, text),
+			notify: (taskId, summary) => {
+				void HostProvider.window
+					.showMessage({
+						type: ShowMessageType.INFORMATION,
+						message: `Cline Fork: ${summary}. Its task continues when you open it.`,
+						options: { items: ["Open task"] },
+					})
+					.then(async (answer) => {
+						if (answer.selectedOption === "Open task") {
+							await this.showTaskWithId(taskId)
+						}
+					})
+					.catch((error) => Logger.error("[ContinueTriggers] Failed to open the task:", error))
+			},
+			storePath: path.join(HostProvider.get().globalStorageFsPath, "fork", "continue-triggers.json"),
 		})
 		this.taskControl = new SdkTaskControlCoordinator({
 			sessions: this.sessions,
@@ -2266,7 +2288,35 @@ export class Controller {
 		if (!historyItem) {
 			throw new Error(`Task not found in history: ${taskId}`)
 		}
+		// Fork: continue triggers. Messages that waited for this task go in now.
+		void this.continueTriggers?.taskShown(taskId)
 		return historyItemToTaskResponse(historyItem)
+	}
+
+	/**
+	 * Fork: continue triggers. Gives the displayed task a message the host wrote (not the user): queued
+	 * while a turn runs, a new turn when idle. False, delivering nothing, when the task isn't displayed.
+	 */
+	private async deliverHostMessage(taskId: string, text: string): Promise<boolean> {
+		if (this.task?.taskId !== taskId) {
+			return false
+		}
+		const session = this.sessions.getActiveSession()
+		const startsTurn = !(session?.sessionId === taskId && (session.isRunning || this.interactions.hasPendingInteraction()))
+		if (startsTurn) {
+			// As askResponse: a new turn shows Thinking + Cancel at once.
+			this.turnStateTracker.set("streaming")
+			this.messageTranslatorState.clearTurnOutcome()
+			this.postStateToWebview().catch((error) => {
+				Logger.error("[SdkController] Failed to post state for a continue trigger:", error)
+			})
+		}
+		const delivered = await this.followups.deliverToTask(taskId, text)
+		if (!delivered && startsTurn && !this.sessions.getActiveSession()?.isRunning) {
+			// The task changed meanwhile: don't leave the new one showing Thinking.
+			this.turnStateTracker.set("idle")
+		}
+		return delivered
 	}
 
 	// ---- Mode switching ----

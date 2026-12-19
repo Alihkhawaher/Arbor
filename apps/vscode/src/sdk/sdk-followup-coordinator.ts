@@ -126,6 +126,51 @@ export class SdkFollowupCoordinator {
 		})
 	}
 
+	/**
+	 * Fork: continue triggers. Delivers a message written by the host, not typed by the user, to the
+	 * displayed task: queued while a turn runs or waits on the user, a new turn when it's idle, and the
+	 * task resumed first when it has no live session. It never answers a pending approval or question.
+	 * Returns false, delivering nothing, when that task isn't the one displayed.
+	 */
+	async deliverToTask(taskId: string, prompt: string): Promise<boolean> {
+		const task = this.options.getTask()
+		if (task?.taskId !== taskId) {
+			return false
+		}
+		const session = this.options.sessions.getActiveSession()
+		if (session?.sessionId === taskId && (session.isRunning || this.options.interactions.hasPendingInteraction())) {
+			this.options.sessions.setRunning(true)
+			this.options.sessions.fireAndForgetSend(session.sdkHost, session.sessionId, prompt, undefined, undefined, "queue")
+			return true
+		}
+		let delivered = false
+		await this.options.runExclusive(async () => {
+			if (this.options.getTask()?.taskId !== taskId) {
+				return
+			}
+			const current = this.options.sessions.getActiveSession()
+			delivered = true
+			if (current?.sessionId === taskId) {
+				if (current.isRunning || this.options.interactions.hasPendingInteraction()) {
+					this.options.sessions.setRunning(true)
+					this.options.sessions.fireAndForgetSend(
+						current.sdkHost,
+						current.sessionId,
+						prompt,
+						undefined,
+						undefined,
+						"queue",
+					)
+					return
+				}
+				await this.continueIdleSession(current, prompt)
+				return
+			}
+			await this.tryResumeSessionFromTask(task, prompt)
+		})
+		return delivered
+	}
+
 	/** Queue a follow-up onto a session whose turn is still running. */
 	private async queueToActiveSession(
 		activeSession: NonNullable<ReturnType<SdkSessionLifecycle["getActiveSession"]>>,

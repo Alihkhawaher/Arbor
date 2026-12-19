@@ -233,6 +233,15 @@ Module.prototype.require = function (id) {
 			loginClineOAuth: async () => undefined,
 			loginOcaOAuth: async () => undefined,
 			loginOpenAICodex: async () => undefined,
+			// Fork: continue triggers (SdkForegroundCommandCoordinator.executionController).
+			RunCommandExecutionController: class {
+				register() {
+					return () => {}
+				}
+				proceedWhileRunning() {
+					return 0
+				}
+			},
 		}
 	}
 
