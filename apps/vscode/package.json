@@ -43,7 +43,7 @@
 		"onUri",
 		"onStartupFinished"
 	],
-	"main": "./dist/extension.js",
+	"main": "./dist/start.js",
 	"contributes": {
 		"walkthroughs": [
 			{

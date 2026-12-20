@@ -165,6 +165,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Fork: the Sessions view under the chat (background tasks, subagents, teammates, commands, timers).
 	registerSessionTree(context, () => WebviewProvider.getInstance()?.controller)
+	// Fork: whether fork-start.cjs had the bundle's compiled code ("cached") or not.
+	Logger.log(`[Arbor] Bundle loaded: ${Reflect.get(globalThis, Symbol.for("arbor.start")) ?? "directly"}`)
 
 	context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(DIFF_VIEW_URI_SCHEME, diffContentProvider))
 

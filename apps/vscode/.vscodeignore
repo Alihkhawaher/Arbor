@@ -10,6 +10,8 @@
 CLAUDE.local.md
 out/
 dist-standalone/
+# Fork: V8's compiled code, written by dist/start.js on each PC
+dist/*.cache
 node_modules/
 # Nested workspace-member node_modules (bun links these under each package).
 # Scoped to the sub-package dirs so it doesn't shadow the top-level

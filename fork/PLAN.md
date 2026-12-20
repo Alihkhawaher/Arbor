@@ -134,3 +134,22 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   An idle or stopped task starts a turn with it.
 - Known limits: hook messages and the *too many mistakes* question of a parked session show in the displayed task
   (their requests carry no session id).
+
+## Performance
+
+Measured on made-up data (a store of some 500 sessions), and the load time under VS Code's own Electron.
+
+- **Start** (`apps/vscode/src/fork-start.cjs`, copied to `dist/start.js`, which is `main`): keeps V8's compiled code of
+  the bundle beside it and gives it back at the next start: 2.3 s to load before, 0.8 s with it. The first start after
+  an install compiles as before and writes the file 15 s later. It falls back to loading `extension.js` the plain
+  way; the Arbor log says which (`Bundle loaded: cached`). The bare `onLanguage` activation is gone, so opening a
+  file no longer loads Arbor in the middle of VS Code's start; `onStartupFinished` does.
+- **Listings** made while a task runs read no conversation: `hydrate: false` with `projectRunning: false` (core reads
+  a *running* session's whole transcript even unhydrated). Deleting a task or marking a favourite, too.
+- **The transcript** is written whole, blocking, at every step: no longer indented, a third of the time.
+- **State posts** for streamed text (`sdk-streaming-state-posts.ts`) wait 4 times as long as the last post took, up to
+  0.5 s. The text itself comes by the partial-message stream; every other post is as quick as Cline's.
+- **`providers.json`**: the same text isn't validated, hashed and logged again (once per provider in a listing, and
+  once per state post).
+- Looked at and left: the model catalog that `@cline/llms` builds at load (Cline changes it often), and loading the
+  document and browser libraries later (hardly measurable once the compiled code is kept).

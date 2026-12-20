@@ -249,6 +249,8 @@ function copyPluginRuntime() {
 async function main() {
 	const config = standalone ? standaloneConfig : e2eBuild ? e2eBuildConfig : extensionConfig
 	if (!e2eBuild) copyPluginRuntime()
+	// Fork: package.json's "main"; it loads the bundle from V8's compiled code.
+	if (config === extensionConfig) fs.copyFileSync("src/fork-start.cjs", path.join(destDir, "start.js"))
 	const extensionCtx = await esbuild.context(config)
 	if (watch) {
 		await extensionCtx.watch()
