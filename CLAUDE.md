@@ -8,6 +8,9 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
 - The repo is public. Nothing personal goes in it: no names, emails, PC names, local paths, server addresses,
   models of the owner's own setup. Commits use the GitHub no-reply email (set in `.git/config`; check
   `git log --format=%ae`).
+- Pushing to this repo's `fork` branch needs no asking: the owner gave standing approval (2026-12-20). Before each
+  push, gitleaks must pass and the diff must have nothing personal in it. Tags and releases still need the
+  owner's word.
 - Work on the `fork` branch. Merge a Cline release by its tag (`git fetch upstream --tags`, `git merge vX.Y.Z`),
   never by `upstream/main`. Keep Cline's own code changes small and in place, so merges stay easy; new work goes
   in new files where it can.
