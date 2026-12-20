@@ -301,3 +301,25 @@ export function groupSessionTree(tasks: SessionTreeNode[], now = Date.now()): Se
 		return children.length > 0 ? [{ id: `group:${id}`, kind: "group" as const, label, taskId: "", children }] : []
 	})
 }
+
+/** The first message of a task that is open now. */
+export interface OpenTask {
+	id: string
+	prompt: string
+	startedMs: number
+}
+
+/** Names the tasks whose title isn't saved yet, as in a new session, by their first message. */
+export function nameOpenTasks<T extends { id: string; title: string; updatedMs?: number }>(
+	tasks: T[],
+	open: OpenTask[],
+): (T | { id: string; title: string; updatedMs: number })[] {
+	const prompts = new Map(open.map((task) => [task.id, task.prompt]))
+	const saved = new Set(tasks.map((task) => task.id))
+	return [
+		...open
+			.filter((task) => !saved.has(task.id))
+			.map((task) => ({ id: task.id, title: task.prompt, updatedMs: task.startedMs })),
+		...tasks.map((task) => (task.title.trim() ? task : { ...task, title: prompts.get(task.id) ?? "" })),
+	]
+}

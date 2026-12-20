@@ -1,6 +1,6 @@
 // Fork: the Sessions view's tree.
 import { describe, expect, it } from "vitest"
-import { ago, buildSessionTree, groupSessionTree, type SessionTreeInput } from "./sdk-session-tree"
+import { ago, buildSessionTree, groupSessionTree, nameOpenTasks, type SessionTreeInput } from "./sdk-session-tree"
 
 function input(overrides: Partial<SessionTreeInput> = {}): SessionTreeInput {
 	return {
@@ -136,5 +136,25 @@ describe("groupSessionTree", () => {
 
 	it("says how long ago in a few letters", () => {
 		expect([10_000, 5 * 60_000, 3 * hour, 50 * hour].map((ms) => ago(now - ms, now))).toEqual(["now", "5m", "3h", "2d"])
+	})
+})
+
+describe("nameOpenTasks", () => {
+	const open = [{ id: "new", prompt: "made-up question", startedMs: 5 }]
+
+	it("names a new session by its first message, saved without a title or not saved yet", () => {
+		expect(nameOpenTasks([{ id: "new", title: "", updatedMs: 7 }], open)).toEqual([
+			{ id: "new", title: "made-up question", updatedMs: 7 },
+		])
+		expect(nameOpenTasks([{ id: "old", title: "Old", updatedMs: 1 }], open)).toEqual([
+			{ id: "new", title: "made-up question", updatedMs: 5 },
+			{ id: "old", title: "Old", updatedMs: 1 },
+		])
+	})
+
+	it("keeps a saved title, as after a rename", () => {
+		expect(nameOpenTasks([{ id: "new", title: "Renamed", updatedMs: 7 }], open)).toEqual([
+			{ id: "new", title: "Renamed", updatedMs: 7 },
+		])
 	})
 })

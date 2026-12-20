@@ -109,7 +109,7 @@ import { SdkSessionHistoryLoader } from "./sdk-session-history-loader"
 import { SdkSessionLifecycle } from "./sdk-session-lifecycle"
 import { SdkSessionRebuildScheduler } from "./sdk-session-rebuild-scheduler"
 import { createSessionTools, formatTimerDue, SdkContinueTimers, type SessionSummary } from "./sdk-session-tools"
-import { buildSessionTree, groupSessionTree, type SessionTreeNode } from "./sdk-session-tree"
+import { buildSessionTree, groupSessionTree, nameOpenTasks, type OpenTask, type SessionTreeNode } from "./sdk-session-tree"
 import { SdkStreamingStatePosts } from "./sdk-streaming-state-posts"
 import { SdkTaskControlCoordinator } from "./sdk-task-control-coordinator"
 import { SdkTaskHistory, sessionHistoryRecordToHistoryItem } from "./sdk-task-history"
@@ -1065,6 +1065,14 @@ export class Controller {
 		const main = this.main ?? this
 		const tabs = main.sessionRouter?.controllers() ?? []
 		return tabs.includes(this) ? tabs : [this, ...tabs]
+	}
+
+	/** The tasks open now with their first message: a new one has no saved title yet. */
+	private openTasks(): OpenTask[] {
+		return this.openControllers().flatMap(({ task }) => {
+			const first = task?.messageStateHandler.getClineMessages().find((message) => message.say === "task")
+			return task && first?.text ? [{ id: task.taskId, prompt: first.text, startedMs: first.ts }] : []
+		})
 	}
 
 	/** Shared settings changed in one tab: the others that are on screen show them too. */
@@ -2847,13 +2855,14 @@ export class Controller {
 		const records = await this.taskHistory.listHistory({ limit: 30, hydrate: false })
 		const live = this.allLiveTaskStatuses()
 		const shown = this.shownTaskIds()
+		const prompts = new Map(this.openTasks().map((task) => [task.id, task.prompt]))
 		const summaries: SessionSummary[] = records
 			.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
 			.map((record) => {
 				const item = sessionHistoryRecordToHistoryItem(record)
 				return {
 					id: item.id,
-					title: item.task.replace(/\s+/g, " ").trim().slice(0, 200),
+					title: (item.task || prompts.get(item.id) || "").replace(/\s+/g, " ").trim().slice(0, 200),
 					status: live.get(item.id) ?? "saved",
 					displayed: shown.has(item.id),
 					cwd: item.cwdOnTaskInitialization,
@@ -2862,7 +2871,7 @@ export class Controller {
 			})
 		for (const [id, status] of live) {
 			if (!summaries.some((summary) => summary.id === id)) {
-				summaries.unshift({ id, title: id, status, displayed: shown.has(id) })
+				summaries.unshift({ id, title: prompts.get(id) ?? id, status, displayed: shown.has(id) })
 			}
 		}
 		return summaries
@@ -2881,12 +2890,15 @@ export class Controller {
 			}),
 		])
 		const tree = buildSessionTree({
-			tasks: records
-				.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
-				.map((record) => {
-					const item = sessionHistoryRecordToHistoryItem(record)
-					return { id: item.id, title: item.task, updatedMs: item.ts, cwd: item.cwdOnTaskInitialization }
-				}),
+			tasks: nameOpenTasks(
+				records
+					.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
+					.map((record) => {
+						const item = sessionHistoryRecordToHistoryItem(record)
+						return { id: item.id, title: item.task, updatedMs: item.ts, cwd: item.cwdOnTaskInitialization }
+					}),
+				this.openTasks(),
+			),
 			displayedTaskIds: this.shownTaskIds(),
 			live: this.allLiveTaskStatuses(),
 			children,
