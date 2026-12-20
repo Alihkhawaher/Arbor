@@ -1,7 +1,7 @@
 import type { Mode } from "@shared/storage/types"
 import { isClineManagedProvider } from "@shared/utils/cline"
 import { useEffect, useState } from "react"
-import ClineLogoWhite from "@/assets/ClineLogoWhite"
+import ArborLogo from "@/assets/ArborLogo"
 import { ClineAuthStatus } from "@/components/account/ClineAuthStatus"
 import { Button } from "@/components/ui/button"
 import { useClineSignIn } from "@/context/ClineAuthContext"
@@ -73,9 +73,9 @@ const ProviderSetupView = () => {
 	return (
 		<div className="fixed inset-0 overflow-auto px-5 py-8">
 			<div className="mx-auto flex w-full max-w-lg flex-col gap-4">
-				<ClineLogoWhite className="size-16 self-center shrink-0" />
+				<ArborLogo className="size-16 self-center shrink-0" />
 				<div className="text-center">
-					<h2 className="m-0 text-lg font-semibold">Welcome to Cline</h2>
+					<h2 className="m-0 text-lg font-semibold">Welcome to Arbor</h2>
 					<p className="m-0 mt-1 text-description">Connect a model provider to get started.</p>
 				</div>
 				{planActSeparateModelsSetting && (

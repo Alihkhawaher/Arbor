@@ -1,6 +1,6 @@
-# Cline Fork
+# Arbor (a Cline fork)
 
-A **public** fork of cline/cline, built from the `v4.1.30` tag. What it adds and how far it is: `fork/PLAN.md`.
+Arbor is a **public** fork of cline/cline, built from the `v4.1.30` tag. What it adds and how far it is: `fork/PLAN.md`.
 Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests). Read both first.
 
 ## Rules
@@ -20,8 +20,10 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   Node 24 and gitleaks in `.tools/` (ignored); the PC's own Node 23 has no prebuilt `better-sqlite3`, and Cline's
   pre-commit hook needs gitleaks.
 - Build the `.vsix`: `bash fork/build.sh` (about 5 minutes). Tests: see `AGENTS.md` (`bun run test:unit`).
-- The extension id is `alihkhawaher.claude-dev`, display name *Cline Fork*. Internal ids (`cline.*` commands
-  and views) stay Cline's, so the Marketplace Cline must be disabled while the fork is enabled.
+- The extension is *Arbor*, id `alihkhawaher.arbor`. Its commands, views and context keys are `arbor.*` (`package.json`;
+  the code takes the prefix from the package name, `src/registry.ts`, as Cline's Nightly does), so they never
+  clash with the Marketplace Cline's. Both still share `~/.cline/data` and the Hub daemon: run one at a time.
 - Apache 2.0: keep `LICENSE` and the notices, and mark what we changed (this file, `fork/`, the commit log).
-  The Cline name and logo are not ours: before the fork is offered for others to install, it needs its own
-  name and icon.
+  The Cline name and logo are not ours: the extension's name, icon and logos are Arbor's (`assets/icons/arbor*`,
+  `webview-ui/src/assets/ArborLogo.tsx`). The chat's own wording still says "Cline" in places ("Cline wants to
+  edit this file"); the sign-in to Cline's account keeps Cline's logo, as it is their service.

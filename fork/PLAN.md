@@ -1,6 +1,6 @@
-# Cline Fork: plan
+# Arbor: plan
 
-A public fork of [cline/cline](https://github.com/cline/cline) (Apache 2.0), built from the `v4.1.30` release.
+Arbor is a public fork of [cline/cline](https://github.com/cline/cline) (Apache 2.0), built from the `v4.1.30` release.
 It adds to the VS Code extension what Cline's engine half has and VS Code doesn't show, plus what neither has.
 
 Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline's. A Cline release is merged into
@@ -8,10 +8,9 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 
 ## Goals
 
-1. **Base.** The fork builds into its own `.vsix` (`alihkhawaher.claude-dev`, display name *Cline Fork*). The
-   Marketplace never updates it over Cline's. Behaviour is exactly Cline 4.1.30's.
-   The Marketplace Cline must be disabled while the fork is enabled: both contribute the same `cline.*` commands and
-   views, and both use `~/.cline/data` and the same Hub daemon.
+1. **Base.** The fork builds into its own `.vsix`: *Arbor*, id `alihkhawaher.arbor`, its own icon, and `arbor.*`
+   commands and views, so it never clashes with the Marketplace Cline's. Behaviour is Cline 4.1.30's.
+   Both use `~/.cline/data` and the same Hub daemon, so run one at a time.
 2. **Continue triggers.** A session carries on by itself when what it waits for is done:
    - a long command is left running instead of being killed (in `backgroundExec` mode Cline kills every command
      after 30 s), and its session gets a message when it ends, starting a new turn if the session is idle;
@@ -43,7 +42,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 
 | Step | State |
 |---|---|
-| 1. Base: builds, own id | done: `.tools/cline-fork-4.1.30.vsix` builds; installed in VS Code 2026-12-20, not yet tried |
+| 1. Base: builds, own name, id and icon | done: `.tools/arbor-4.1.30.vsix` builds |
 | 2. Continue triggers | commands: written and unit-tested, not yet tried in VS Code. Agent runs and timers: not started |
 | 3. Session messaging | not started |
 | 4. Session tree | not started |

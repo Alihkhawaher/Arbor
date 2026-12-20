@@ -1,4 +1,4 @@
-import { name, publisher, version } from "../package.json"
+import { displayName, name, publisher, version } from "../package.json"
 import { HostProvider } from "./hosts/host-provider"
 
 const prefix = name === "claude-dev" ? "cline" : name
@@ -41,12 +41,23 @@ const ClineViewIds = {
 }
 
 /**
+ * Context keys the extension sets, used by when clauses in package.json (fork: under the extension's own prefix).
+ */
+const ClineContextKeys = {
+	IsDevMode: prefix + ".isDevMode",
+	IsGeneratingCommit: prefix + ".isGeneratingCommit",
+}
+
+/**
  * The registry info for the extension, including its ID, name, version, commands, and views
  * registered for the current host.
  */
 export const ExtensionRegistryInfo = {
 	id: publisher + "." + name,
 	name,
+	displayName,
+	prefix,
+	contextKeys: ClineContextKeys,
 	version,
 	publisher,
 	commands: ClineCommands,

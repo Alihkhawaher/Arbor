@@ -71,7 +71,7 @@ describe("ProviderSetupView", () => {
 		configure({ planModeApiProvider: provider, actModeApiProvider: provider })
 		render(<ProviderSetupView />)
 
-		expect(screen.getByRole("heading", { name: "Welcome to Cline" })).toBeInTheDocument()
+		expect(screen.getByRole("heading", { name: "Welcome to Arbor" })).toBeInTheDocument()
 		expect(screen.getByText("Connect a model provider to get started.")).toBeInTheDocument()
 		expect(ApiOptions).toHaveBeenLastCalledWith(
 			expect.objectContaining({ isOnboarding: true, showModelOptions: true }),
