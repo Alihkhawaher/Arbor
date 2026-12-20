@@ -59,6 +59,8 @@ export interface ContextPipelinePrepareTurnInput {
 	 * compaction. See AgentPrepareTurnContext.previousRequestInputTokens.
 	 */
 	previousRequestInputTokens?: number;
+	/** Fork: the cached input tokens of that request. See AgentPrepareTurnContext.previousRequestCachedTokens. */
+	previousRequestCachedTokens?: number;
 	emitStatusNotice?: (
 		message: string,
 		metadata?: Record<string, unknown>,
@@ -99,6 +101,42 @@ export interface ContextCompactionPrepareTurnOptions {
 }
 
 const LONG_CONVERSATION_TARGET_RATIO = 0.5;
+
+/** Fork: a finite number above zero, or undefined. */
+function positiveNumber(value: unknown): number | undefined {
+	return typeof value === "number" && Number.isFinite(value) && value > 0
+		? value
+		: undefined;
+}
+
+/**
+ * Fork (realTokens): what the window is divided by, from the server's count of the previous request set against
+ * this code's guess of that same request (Cline sets it against its guess of the new, larger request, and never
+ * lets the factor go below 1). The count is tried with its cached tokens, which some providers count apart, then
+ * without. A ratio outside 0.4..1.3 (the chat was just compacted, or the counts don't fit) gives undefined, and
+ * Cline's own rule applies.
+ */
+export function resolveRealTokenFactor(input: {
+	actualInputTokens: number;
+	cachedTokens: number;
+	previousEstimate: number;
+	maxFactor: number;
+}): number | undefined {
+	if (!(input.actualInputTokens > 0 && input.previousEstimate > 0)) {
+		return undefined;
+	}
+	const counts =
+		input.cachedTokens > 0
+			? [input.actualInputTokens + input.cachedTokens, input.actualInputTokens]
+			: [input.actualInputTokens];
+	for (const real of counts) {
+		const ratio = real / input.previousEstimate;
+		if (ratio >= 0.4 && ratio <= 1.3) {
+			return Math.min(input.maxFactor, ratio);
+		}
+	}
+	return undefined;
+}
 
 function isCompactionCancellation(
 	error: unknown,
@@ -213,14 +251,18 @@ function resolveAutoRequestTargetTokens(input: {
 	modelMaxTokens?: number;
 	triggerTokens: number;
 	messagePairCount: number;
+	/** Fork: a set share of the trigger point, in place of Cline's rule. */
+	targetRatio?: number;
 }): number {
 	const targetTokens =
-		input.messagePairCount >= 5 &&
-		typeof input.modelMaxTokens === "number" &&
-		Number.isFinite(input.modelMaxTokens) &&
-		input.modelMaxTokens < input.maxInputTokens
-			? Math.floor(input.maxInputTokens * LONG_CONVERSATION_TARGET_RATIO)
-			: Math.floor(input.triggerTokens * DEFAULT_TARGET_RATIO);
+		input.targetRatio !== undefined
+			? Math.floor(input.triggerTokens * input.targetRatio)
+			: input.messagePairCount >= 5 &&
+					typeof input.modelMaxTokens === "number" &&
+					Number.isFinite(input.modelMaxTokens) &&
+					input.modelMaxTokens < input.maxInputTokens
+				? Math.floor(input.maxInputTokens * LONG_CONVERSATION_TARGET_RATIO)
+				: Math.floor(input.triggerTokens * DEFAULT_TARGET_RATIO);
 	const triggerCeiling = Math.max(1, input.triggerTokens - 1);
 	return Math.max(
 		1,
@@ -300,6 +342,14 @@ export function createContextCompactionPrepareTurn(
 	const telemetryStrategy: TelemetryCompactionStrategy = userCompaction?.compact
 		? "custom"
 		: strategy;
+	// Fork: the compaction settings, each Cline's own when unset.
+	const triggerRatio =
+		positiveNumber(userCompaction.thresholdRatio) ?? COMPACTION_TRIGGER_RATIO;
+	const autoTargetRatio = positiveNumber(userCompaction.targetRatio);
+	const manualTargetRatio =
+		positiveNumber(userCompaction.manualTargetRatio) ??
+		options.manualTargetRatio;
+	const previousEstimates = new Map<string, number>();
 
 	return async (context) => {
 		const effectiveMode: CoreCompactionMode = context.overflowRecovery
@@ -331,10 +381,26 @@ export function createContextCompactionPrepareTurn(
 		// can trigger compaction even on a new session's system prompt/tools.
 		// Manual compaction and provider-confirmed overflow recovery still need
 		// a working budget, so only those modes use the default.
-		if (effectiveMode === "auto" && modelMaxInputTokens === undefined) {
+		// Fork: a model with no window in its record still compacts when fallbackWindow is set.
+		const fallbackWindow = positiveNumber(userCompaction.fallbackWindow);
+		if (
+			effectiveMode === "auto" &&
+			modelMaxInputTokens === undefined &&
+			fallbackWindow === undefined
+		) {
 			return undefined;
 		}
-		const rawMaxInputTokens = modelMaxInputTokens ?? DEFAULT_MAX_INPUT_TOKENS;
+		const rawMaxInputTokens =
+			modelMaxInputTokens ?? fallbackWindow ?? DEFAULT_MAX_INPUT_TOKENS;
+		// Fork (realTokens): remember this request's guess, to set the server's count of it against next time.
+		const estimateKey = `${context.agentId}|${context.conversationId}`;
+		const previousEstimate = previousEstimates.get(estimateKey);
+		previousEstimates.delete(estimateKey);
+		previousEstimates.set(estimateKey, requestInputTokens);
+		if (previousEstimates.size > 256) {
+			const oldest = previousEstimates.keys().next().value;
+			if (oldest !== undefined) previousEstimates.delete(oldest);
+		}
 		// The char-based estimate under-counts dense content (disassembly, image
 		// dumps, minified sources). When the provider's actual count for the
 		// PREVIOUS request already exceeds our estimate for the (larger) current
@@ -353,15 +419,24 @@ export function createContextCompactionPrepareTurn(
 			context.previousRequestInputTokens > 0
 				? context.previousRequestInputTokens
 				: 0;
-		const underestimateFactor =
+		const clineUnderestimateFactor =
 			actualPreviousInputTokens > 0 && requestInputTokens > 0
 				? Math.min(
 						MAX_INPUT_UNDERESTIMATE_FACTOR,
 						Math.max(1, actualPreviousInputTokens / requestInputTokens),
 					)
 				: 1;
+		const underestimateFactor =
+			(userCompaction.realTokens
+				? resolveRealTokenFactor({
+						actualInputTokens: actualPreviousInputTokens,
+						cachedTokens: context.previousRequestCachedTokens ?? 0,
+						previousEstimate: previousEstimate ?? 0,
+						maxFactor: MAX_INPUT_UNDERESTIMATE_FACTOR,
+					})
+				: undefined) ?? clineUnderestimateFactor;
 		const maxInputTokens = rawMaxInputTokens / underestimateFactor;
-		const requestTriggerTokens = maxInputTokens * COMPACTION_TRIGGER_RATIO;
+		const requestTriggerTokens = maxInputTokens * triggerRatio;
 		const messageTriggerTokens = translateRequestBudgetToMessages(
 			requestTriggerTokens,
 			requestOverheadTokens,
@@ -385,7 +460,7 @@ export function createContextCompactionPrepareTurn(
 			underestimateFactor,
 			requestTriggerTokens,
 			messageTriggerTokens,
-			thresholdRatio: COMPACTION_TRIGGER_RATIO,
+			thresholdRatio: triggerRatio,
 			shouldCompact,
 			messageCount: context.messages.length,
 			apiMessageCount: context.apiMessages.length,
@@ -403,6 +478,7 @@ export function createContextCompactionPrepareTurn(
 				modelMaxTokens: context.model.info?.maxTokens,
 				triggerTokens: requestTriggerTokens,
 				messagePairCount: countUserAssistantPairs(context.messages),
+				targetRatio: autoTargetRatio,
 			});
 			messageTargetTokens = translateRequestBudgetToMessages(
 				requestTargetTokens,
@@ -412,7 +488,7 @@ export function createContextCompactionPrepareTurn(
 			messageTargetTokens = resolveManualMessageTargetTokens({
 				messageInputTokens,
 				messageTriggerTokens,
-				manualTargetRatio: options.manualTargetRatio,
+				manualTargetRatio,
 			});
 			requestTargetTokens = requestOverheadTokens + messageTargetTokens;
 		}
@@ -433,7 +509,7 @@ export function createContextCompactionPrepareTurn(
 					triggerTokens: requestTriggerTokens,
 					targetTokens: requestTargetTokens,
 					overheadTokens: requestOverheadTokens,
-					thresholdRatio: COMPACTION_TRIGGER_RATIO,
+					thresholdRatio: triggerRatio,
 					utilizationRatio:
 						maxInputTokens > 0 ? requestInputTokens / maxInputTokens : 0,
 				},
@@ -619,7 +695,7 @@ export function createContextCompactionPrepareTurn(
 				tokensSaved: requestInputTokens - afterRequestTokens,
 				utilizationBefore: `${((requestInputTokens / maxInputTokens) * 100).toFixed(1)}%`,
 				utilizationAfter: `${((afterRequestTokens / maxInputTokens) * 100).toFixed(1)}%`,
-				thresholdTrigger: `${(COMPACTION_TRIGGER_RATIO * 100).toFixed(1)}%`,
+				thresholdTrigger: `${(triggerRatio * 100).toFixed(1)}%`,
 				messagesBefore: beforeMessageCount,
 				messagesAfter: result.messages.length,
 				messagesRemoved: beforeMessageCount - result.messages.length,
@@ -647,7 +723,7 @@ export function createContextCompactionPrepareTurn(
 				tokensSaved: requestInputTokens - afterRequestTokens,
 				triggerTokens: requestTriggerTokens,
 				maxInputTokens,
-				thresholdRatio: COMPACTION_TRIGGER_RATIO,
+				thresholdRatio: triggerRatio,
 				durationMs,
 				// Matches the field name used by other TASK telemetry helpers
 				// (e.g. captureTaskCompleted, captureToolUsage).
@@ -696,7 +772,7 @@ export function createContextCompactionPrepareTurn(
 				tokensBefore: requestInputTokens,
 				triggerTokens: requestTriggerTokens,
 				maxInputTokens,
-				thresholdRatio: COMPACTION_TRIGGER_RATIO,
+				thresholdRatio: triggerRatio,
 				durationMs,
 				provider: config.providerId,
 				modelId: config.modelId,

@@ -47,7 +47,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 | 2. Continue triggers | commands: written and unit-tested, not yet tried in VS Code. Agent runs and timers: not started |
 | 3. Session messaging | not started |
 | 4. Session tree | not started |
-| 5. fix-cline-model fixes, on by default | next |
+| 5. fix-cline-model fixes, on by default | in progress. Done: the settings file reader (`@cline/shared/storage` `readForkSettings`), compaction settings, real token count, subagents and agent teams on (Subagents switch back on the Features page). Next: keep old reads, typed messages at the next step, stable prompt and own system prompt, keep the compacted chat, forgiving edits, opening files from the chat, live settings |
 
 ## Continue triggers: how they work
 

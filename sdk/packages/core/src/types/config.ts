@@ -160,6 +160,22 @@ export interface CoreCompactionConfig {
 	enabled?: boolean;
 	strategy?: CoreCompactionStrategy;
 	preserveRecentTokens?: number;
+	// Fork: compaction settings. fix-cline-model's Model tab writes them to settings/fix-cline-patches.json, and the
+	// VS Code task builder passes them in. Unset means Cline's own rule.
+	/** Compact when a request reaches this share of the window (Cline: 0.9). */
+	thresholdRatio?: number;
+	/** An automatic compaction cuts down to this share of that point (Cline: 0.7, or half the window in a long chat). */
+	targetRatio?: number;
+	/** A compaction the user asks for cuts the chat to this share (Cline: 0.5). */
+	manualTargetRatio?: number;
+	/** The window, in tokens, of a model whose record has none (Cline: no automatic compaction for it). */
+	fallbackWindow?: number;
+	/**
+	 * Correct the token guess by the server's count in both directions. Cline guesses a request's tokens as its
+	 * JSON characters / 3 and corrects that only upwards; a local model's tokenizer counts about 4 characters a
+	 * token, so it compacted about a third too early (351k of a 524k window at "Compact at" 90%).
+	 */
+	realTokens?: boolean;
 	summarizer?: CoreCompactionSummarizerConfig;
 	compact?: (
 		context: CoreCompactionContext,

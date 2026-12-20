@@ -1605,6 +1605,35 @@ describe("buildSessionConfig", () => {
 		expect(config.compaction).toEqual({
 			enabled: true,
 			strategy: "agentic",
+			realTokens: true, // Fork: on unless the fork's settings say false
+		})
+	})
+
+	it("fork: turns subagents and agent teams on, and takes the fork's compaction settings", async () => {
+		mocks.stateManager.getGlobalSettingsKey.mockImplementation((key: string) =>
+			key === "useAutoCondense" ? true : undefined,
+		)
+		const on = await buildSessionConfig({ cwd: "/tmp/workspace" })
+		expect(on.enableSpawnAgent).toBe(true)
+		expect(on.enableAgentTeams).toBe(true)
+
+		writeJson(path.join(process.env.CLINE_DATA_DIR!, "settings", "fix-cline-patches.json"), {
+			cache: { realTokens: false },
+			compaction: { thresholdRatio: 0.8, fallbackWindow: 131072 },
+			agentTeams: false,
+		})
+		mocks.stateManager.getGlobalSettingsKey.mockImplementation((key: string) =>
+			key === "useAutoCondense" ? true : key === "subagentsEnabled" ? false : undefined,
+		)
+		const off = await buildSessionConfig({ cwd: "/tmp/workspace" })
+		expect(off.enableSpawnAgent).toBe(false)
+		expect(off.enableAgentTeams).toBe(false)
+		expect(off.compaction).toEqual({
+			enabled: true,
+			strategy: "agentic",
+			thresholdRatio: 0.8,
+			fallbackWindow: 131072,
+			realTokens: false,
 		})
 	})
 
@@ -1625,6 +1654,7 @@ describe("buildSessionConfig", () => {
 		expect(config.compaction).toEqual({
 			enabled: true,
 			strategy: "basic",
+			realTokens: true, // Fork: on unless the fork's settings say false
 		})
 	})
 
@@ -1645,6 +1675,7 @@ describe("buildSessionConfig", () => {
 		expect(config.compaction).toEqual({
 			enabled: true,
 			strategy: "agentic",
+			realTokens: true, // Fork: on unless the fork's settings say false
 		})
 	})
 
@@ -1683,6 +1714,7 @@ describe("buildSessionConfig", () => {
 		expect(enabledConfig.compaction).toEqual({
 			enabled: true,
 			strategy: "agentic",
+			realTokens: true, // Fork: on unless the fork's settings say false
 		})
 	})
 

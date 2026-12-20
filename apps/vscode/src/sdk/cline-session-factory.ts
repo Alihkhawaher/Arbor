@@ -29,6 +29,7 @@ import {
 	OLLAMA_DEFAULT_CONTEXT_WINDOW,
 } from "@cline/llms"
 import { buildClineSystemPrompt, isClineProvider } from "@cline/shared"
+import { readForkSettings } from "@cline/shared/storage"
 import type { ApiConfiguration } from "@shared/api"
 import { ClineClient } from "@shared/cline"
 import type { HistoryItem } from "@shared/HistoryItem"
@@ -1085,6 +1086,10 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 	const compactionStrategy = readCompactionStrategyGlobally()
 	const enableCheckpoints = stateManager.getGlobalSettingsKey("enableCheckpointsSetting") ?? true
 	const useAutoCondense = input.taskSettings?.useAutoCondense ?? globalUseAutoCondense
+	// Fork: subagents and agent teams are on unless turned off (Cline writes both false whatever the setting says),
+	// and the compaction settings and fixes come from the fork's settings file, read once per task.
+	const forkSettings = readForkSettings()
+	const enableSpawnAgent = stateManager.getGlobalSettingsKey("subagentsEnabled") !== false
 
 	// Core resolves providers against the SDK registry, which uses the SDK's
 	// own provider id spelling (e.g. "openai-compatible" rather than the
@@ -1157,13 +1162,15 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		checkpoint: {
 			enabled: enableCheckpoints,
 		},
-		enableSpawnAgent: false,
-		enableAgentTeams: false,
+		enableSpawnAgent,
+		enableAgentTeams: forkSettings.agentTeams,
 		...(useAutoCondense
 			? {
 					compaction: {
 						enabled: true,
 						strategy: compactionStrategy,
+						...forkSettings.compaction,
+						realTokens: forkSettings.switches.realTokens,
 					},
 				}
 			: {}),

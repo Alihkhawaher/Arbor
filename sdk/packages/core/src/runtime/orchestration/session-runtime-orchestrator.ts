@@ -1278,6 +1278,7 @@ export class SessionRuntime {
 				},
 				overflowRecovery: context.overflowRecovery,
 				previousRequestInputTokens: context.previousRequestInputTokens,
+				previousRequestCachedTokens: context.previousRequestCachedTokens,
 				emitStatusNotice: context.emitStatusNotice,
 			});
 			if (!result) {

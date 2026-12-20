@@ -577,6 +577,8 @@ export class AgentRuntime {
 		lastErrorClass: undefined as ProviderErrorClass | undefined,
 		/** Provider-reported input tokens for the most recent request this run. */
 		lastRequestInputTokens: 0,
+		/** Fork: the cached input tokens (read and written) of that request. */
+		lastRequestCachedTokens: 0,
 		/**
 		 * Whether the last provider failure was transient and worth retrying,
 		 * carried from the model boundary via `errorRetryable` on the `finish`
@@ -818,6 +820,7 @@ export class AgentRuntime {
 		this.state.usage = cloneUsage(DEFAULT_USAGE);
 		this.overflowRecoveryAttempted = false;
 		this.state.lastRequestInputTokens = 0;
+		this.state.lastRequestCachedTokens = 0;
 		this.pendingHookContexts = [];
 		this.maxTokensRecoveryCount = 0;
 		this.maxTokensRecoveryAttempted = false;
@@ -2008,6 +2011,10 @@ export class AgentRuntime {
 						event.usage.inputTokens > 0
 					) {
 						this.state.lastRequestInputTokens = event.usage.inputTokens;
+						// Fork: and its cached tokens, which some providers count apart.
+						this.state.lastRequestCachedTokens =
+							(event.usage.cacheReadTokens ?? 0) +
+							(event.usage.cacheWriteTokens ?? 0);
 					}
 					await this.updateUsage(event.usage);
 					break;
@@ -2277,6 +2284,10 @@ export class AgentRuntime {
 			previousRequestInputTokens:
 				this.state.lastRequestInputTokens > 0
 					? this.state.lastRequestInputTokens
+					: undefined,
+			previousRequestCachedTokens:
+				this.state.lastRequestInputTokens > 0
+					? this.state.lastRequestCachedTokens
 					: undefined,
 			emitStatusNotice: (message, metadata) => {
 				void this.emit({

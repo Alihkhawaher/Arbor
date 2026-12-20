@@ -1,3 +1,14 @@
+export {
+	FORK_SETTINGS_FILE_NAME,
+	FORK_SWITCHES,
+	type ForkCompactionSettings,
+	type ForkSettings,
+	type ForkSwitch,
+	isForkSwitchOn,
+	parseForkSettings,
+	readForkSettings,
+	resolveForkSettingsPath,
+} from "./fork-settings";
 export { resolveExistingFilePath } from "./path-resolution";
 export {
 	AGENT_CONFIG_DIRECTORY_NAME,

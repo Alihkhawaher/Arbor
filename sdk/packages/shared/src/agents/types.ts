@@ -623,6 +623,11 @@ export interface AgentPrepareTurnContext {
 	 * can otherwise let the real context grow past the window without triggering.
 	 */
 	previousRequestInputTokens?: number;
+	/**
+	 * Fork: the cached input tokens (read and written) of that same request. Some providers count them apart from
+	 * `inputTokens`, so the request's real size may be the sum.
+	 */
+	previousRequestCachedTokens?: number;
 	emitStatusNotice?: (
 		message: string,
 		metadata?: Record<string, unknown>,

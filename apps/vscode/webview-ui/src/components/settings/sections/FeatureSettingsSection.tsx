@@ -39,6 +39,15 @@ const agentFeatures: FeatureToggle[] = [
 		stateKey: "useAutoCondense",
 		settingKey: "useAutoCondense",
 	},
+	// Fork: the switch Cline took off the page (its task builder ignored the setting too).
+	{
+		id: "subagents",
+		label: "Subagents",
+		description:
+			"Let Cline hand a side task to a helper agent that uses the same model and reports back. From the next new task.",
+		stateKey: "subagentsEnabled",
+		settingKey: "subagentsEnabled",
+	},
 ]
 
 const editorFeatures: FeatureToggle[] = [
