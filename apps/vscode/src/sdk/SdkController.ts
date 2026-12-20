@@ -2291,7 +2291,8 @@ export class Controller {
 				(latest, entry) => (!latest || entry.runCount > latest.runCount ? entry : latest),
 				undefined as ReturnType<typeof readSessionCheckpointHistory>[number] | undefined,
 			)
-			if (!latestCheckpoint) {
+			// Fork: `failed`: no checkpoint could be made for that message.
+			if (!latestCheckpoint || latestCheckpoint.failed) {
 				return undefined
 			}
 

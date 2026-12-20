@@ -6,6 +6,20 @@ import { promisify } from "node:util";
 import type { AgentHooks, BasicLogger, ITelemetryService } from "@cline/shared";
 import { resolveClineDataDir } from "@cline/shared/storage";
 import { countUserRunMessages } from "../session/user-run-messages";
+import {
+	type CheckpointLeftOut,
+	type CheckpointProblem,
+	DEFAULT_MAX_CHECKPOINT_FILE_BYTES,
+	describeLeftOut,
+	describeNewFilesMissing,
+	describeNoCheckpoint,
+	errorText,
+	splitBySize,
+	tooManyLeftOut,
+	withoutSlash,
+} from "./checkpoint-healing";
+
+export type { CheckpointLeftOut, CheckpointProblem };
 
 const execFile = promisify(execFileCallback);
 const CHECKPOINT_STASH_MESSAGE_PREFIX = "cline checkpoint session=";
@@ -82,6 +96,10 @@ export interface CheckpointEntry {
 	createdAt: number;
 	runCount: number;
 	kind?: "stash" | "commit";
+	/** Fork: new files that aren't in it, which a restore leaves alone. */
+	leftOut?: CheckpointLeftOut;
+	/** Fork: no checkpoint could be made for this run (`ref` is empty). */
+	failed?: true;
 }
 
 export interface CheckpointMetadata {
@@ -114,6 +132,10 @@ type CreateCheckpointHooksOptions = {
 	 * outcome and duration — never file paths or contents.
 	 */
 	telemetry?: Pick<ITelemetryService, "capture">;
+	/** Fork: something the user should know about their checkpoints; not repeated while it stays the same. */
+	onProblem?: (problem: CheckpointProblem) => void;
+	/** Fork: new files larger than this are left out. */
+	maxFileBytes?: number;
 };
 
 function warn(logger: BasicLogger | undefined, message: string): void {
@@ -153,13 +175,28 @@ function readCheckpointMetadata(
 	};
 }
 
+/**
+ * Fork: git warns about the line endings of every changed file, which with many files overflowed the output limit
+ * and failed the snapshot.
+ */
+const QUIET_GIT_CONFIG = ["-c", "core.safecrlf=false"];
+/** Fork: `commit-tree` fails without a name and e-mail; a checkpoint is private to this repository. */
+const CHECKPOINT_IDENTITY = [
+	"-c",
+	"user.name=checkpoint",
+	"-c",
+	"user.email=checkpoint@localhost",
+];
+
 async function runGit(
 	cwd: string,
 	args: string[],
 ): Promise<{ stdout: string; stderr: string }> {
-	const result = await execFile("git", ["-C", cwd, ...args], {
-		windowsHide: true,
-	});
+	const result = await execFile(
+		"git",
+		["-C", cwd, ...QUIET_GIT_CONFIG, ...args],
+		{ windowsHide: true, maxBuffer: LS_FILES_MAX_BUFFER },
+	);
 	return {
 		stdout: result.stdout.trim(),
 		stderr: result.stderr.trim(),
@@ -177,6 +214,7 @@ async function runGit(
  * files for our private index into the user's `.git`.
  */
 const SCRATCH_INDEX_GIT_CONFIG = [
+	...QUIET_GIT_CONFIG,
 	"-c",
 	"core.ignorestat=false",
 	"-c",
@@ -243,21 +281,31 @@ function runGitWithIndexStdin(
  * Builds a commit whose tree contains only the current untracked (but not
  * git-ignored) files, without touching the working tree or the real index.
  * This mirrors the third parent that `git stash create --include-untracked`
- * records, which the plain `git stash create` used elsewhere omits. Returns
+ * records, which the plain `git stash create` used elsewhere omits. `commit` is
  * `undefined` when there are no untracked files to capture.
+ *
+ * Fork: leaves out large files and those git can't read, instead of failing.
  */
 async function createUntrackedParentCommit(
 	cwd: string,
 	scratchDir: string,
-): Promise<string | undefined> {
+	maxFileBytes: number,
+): Promise<{ commit?: string; large: string[]; unreadable: string[] }> {
 	const listing = await execFile(
 		"git",
 		["-C", cwd, "ls-files", "--others", "--exclude-standard", "-z"],
 		{ windowsHide: true, maxBuffer: LS_FILES_MAX_BUFFER },
 	);
-	const untrackedFiles = listing.stdout.split("\0").filter(Boolean);
+	const split = await splitBySize(
+		cwd,
+		listing.stdout.split("\0").filter(Boolean),
+		maxFileBytes,
+	);
+	const large = split.large;
+	let untrackedFiles = split.small;
+	const unreadable: string[] = [];
 	if (untrackedFiles.length === 0) {
-		return undefined;
+		return { large, unreadable };
 	}
 	// 0700: the index and pathspec enumerate workspace paths — private to the
 	// user (mode is a no-op on Windows, where the data dir is per-user anyway).
@@ -277,18 +325,49 @@ async function createUntrackedParentCommit(
 	try {
 		await runGitWithIndex(cwd, indexFile, addArgs);
 	} catch (error) {
-		// A listed file vanishing before the add is a per-turn race, not index
-		// damage — keep the cache and let the caller degrade this turn only.
+		// Fork: a file git can't take in must not cost the others their snapshot.
+		// One that vanished or can't be read is no index damage, so the cache stays.
 		const stderr = String((error as { stderr?: unknown }).stderr ?? "");
-		if (stderr.includes("did not match any files")) {
-			throw error;
+		if (!/did not match any files|unable to index|adding file/.test(stderr)) {
+			// A corrupt index or stale index.lock (crash mid-write, SIGKILLed git)
+			// would otherwise fail every turn from here on; clear both and rebuild
+			// once. The retry pays a full re-hash, so anything else propagates.
+			await rm(indexFile, { force: true });
+			await rm(`${indexFile}.lock`, { force: true });
 		}
-		// A corrupt index or stale index.lock (crash mid-write, SIGKILLed git)
-		// would otherwise fail every turn from here on; clear both and rebuild
-		// once. The retry pays a full re-hash, so anything else propagates.
-		await rm(indexFile, { force: true });
-		await rm(`${indexFile}.lock`, { force: true });
-		await runGitWithIndex(cwd, indexFile, addArgs);
+		untrackedFiles = (await splitBySize(cwd, untrackedFiles, maxFileBytes))
+			.small;
+		await writeFile(pathspecFile, `${untrackedFiles.join("\0")}\0`);
+		await runGitWithIndex(cwd, indexFile, [
+			"add",
+			"--ignore-errors",
+			...addArgs.slice(1),
+		]).catch((retryError) => {
+			// It exits with an error when it skipped files, after it wrote the rest.
+			const text = String((retryError as { stderr?: unknown }).stderr ?? "");
+			if (!/unable to index|adding file/.test(text)) {
+				throw retryError;
+			}
+		});
+		// Left out: what isn't in the index, and what differs from it (an earlier
+		// turn's content of a file that can't be read now).
+		const inIndex = new Set(
+			(await runGitWithIndex(cwd, indexFile, ["ls-files", "-z"])).split("\0"),
+		);
+		const outdated = new Set(
+			(
+				await runGitWithIndex(cwd, indexFile, [
+					"diff-files",
+					"--name-only",
+					"--relative",
+					"-z",
+				])
+			).split("\0"),
+		);
+		const isIn = (path: string) =>
+			inIndex.has(withoutSlash(path)) && !outdated.has(withoutSlash(path));
+		unreadable.push(...untrackedFiles.filter((path) => !isIn(path)));
+		untrackedFiles = untrackedFiles.filter(isIn);
 	}
 	// Drop index entries that fell out of the untracked set (file deleted or
 	// became tracked) so they don't ghost into the snapshot tree — `git add`
@@ -305,11 +384,7 @@ async function createUntrackedParentCommit(
 			env: { ...process.env, GIT_INDEX_FILE: indexFile },
 		},
 	);
-	const untrackedSet = new Set(
-		untrackedFiles.map((path) =>
-			path.endsWith("/") ? path.slice(0, -1) : path,
-		),
-	);
+	const untrackedSet = new Set(untrackedFiles.map(withoutSlash));
 	const stale = indexedListing.stdout
 		.split("\0")
 		.filter(Boolean)
@@ -324,17 +399,18 @@ async function createUntrackedParentCommit(
 			`${stale.join("\0")}\0`,
 		);
 	}
-	const tree = await runGitWithIndex(cwd, indexFile, ["write-tree"]);
-	if (!tree) {
-		return undefined;
+	if (untrackedFiles.length === 0) {
+		return { large, unreadable };
 	}
+	const tree = await runGitWithIndex(cwd, indexFile, ["write-tree"]);
 	const commit = await runGitWithIndex(cwd, indexFile, [
+		...CHECKPOINT_IDENTITY,
 		"commit-tree",
 		tree,
 		"-m",
 		"untracked files on cline checkpoint",
 	]);
-	return commit || undefined;
+	return { commit: commit || undefined, large, unreadable };
 }
 
 /**
@@ -343,17 +419,67 @@ async function createUntrackedParentCommit(
  * checkpoint restore path rewinds untracked files for snapshots that carry
  * this third parent, so any file the agent created (or an untracked file it
  * changed) can be brought back to its checkpoint-time state. Returns
- * `undefined` when there is nothing to snapshot (clean working tree with no
+ * no `ref` when there is nothing to snapshot (clean working tree with no
  * untracked files), letting the caller fall back to a HEAD commit checkpoint.
+ *
+ * Fork: when new files can't be captured, the tracked ones still are.
  */
 async function createWorktreeStashCommit(
 	cwd: string,
 	scratchDir: string,
 	message: string,
-): Promise<string | undefined> {
-	const stashRef = (await runGit(cwd, ["stash", "create", message])).stdout;
-	const untrackedParent = await createUntrackedParentCommit(cwd, scratchDir);
+	maxFileBytes: number,
+): Promise<{
+	ref?: string;
+	leftOut?: CheckpointLeftOut;
+	problem?: CheckpointProblem;
+}> {
+	const stashRef = await createTrackedStash(cwd, message);
+	try {
+		const untracked = await createUntrackedParentCommit(
+			cwd,
+			scratchDir,
+			maxFileBytes,
+		);
+		const paths = [...untracked.large, ...untracked.unreadable];
+		if (tooManyLeftOut(paths)) {
+			throw new Error(`${paths.length} new files are too large or unreadable`);
+		}
+		return {
+			ref: await combineSnapshot(cwd, stashRef, untracked.commit, message),
+			leftOut: paths.length > 0 ? { paths } : undefined,
+			problem: describeLeftOut({ ...untracked, maxBytes: maxFileBytes }),
+		};
+	} catch (error) {
+		return {
+			ref: stashRef || undefined,
+			leftOut: { paths: [], allNew: true },
+			problem: describeNewFilesMissing(errorText(error)),
+		};
+	}
+}
 
+/** Fork: the tracked files' changes. Tried twice: another git command may hold the repository for a moment. */
+async function createTrackedStash(
+	cwd: string,
+	message: string,
+): Promise<string> {
+	const create = async () =>
+		(await runGit(cwd, ["stash", "create", message])).stdout;
+	try {
+		return await create();
+	} catch {
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		return await create();
+	}
+}
+
+async function combineSnapshot(
+	cwd: string,
+	stashRef: string,
+	untrackedParent: string | undefined,
+	message: string,
+): Promise<string | undefined> {
 	if (stashRef) {
 		if (!untrackedParent) {
 			// Tracked changes only — the plain stash already captures them.
@@ -370,6 +496,7 @@ async function createWorktreeStashCommit(
 		return (
 			(
 				await runGit(cwd, [
+					...CHECKPOINT_IDENTITY,
 					"commit-tree",
 					tree,
 					"-p",
@@ -399,6 +526,7 @@ async function createWorktreeStashCommit(
 	// commit has the two/three-parent shape `git stash apply` expects.
 	const indexParent = (
 		await runGit(cwd, [
+			...CHECKPOINT_IDENTITY,
 			"commit-tree",
 			headTree,
 			"-p",
@@ -413,6 +541,7 @@ async function createWorktreeStashCommit(
 	return (
 		(
 			await runGit(cwd, [
+				...CHECKPOINT_IDENTITY,
 				"commit-tree",
 				headTree,
 				"-p",
@@ -469,14 +598,26 @@ export async function retainCheckpointRefs(
 ): Promise<void> {
 	if (!cwd || checkpoints.length === 0) return;
 	await Promise.allSettled(
-		checkpoints.map((entry) =>
-			runGit(cwd, [
-				"update-ref",
-				`refs/cline/checkpoints/${sessionId}/${entry.runCount}`,
-				entry.ref,
-			]),
-		),
+		// A failed run has no snapshot; an empty value would delete the ref.
+		checkpoints
+			.filter((entry) => entry.ref)
+			.map((entry) =>
+				runGit(cwd, [
+					"update-ref",
+					`refs/cline/checkpoints/${sessionId}/${entry.runCount}`,
+					entry.ref,
+				]),
+			),
 	);
+}
+
+async function hasCommit(cwd: string): Promise<boolean> {
+	try {
+		await runGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 function upsertCheckpointHistory(
@@ -511,6 +652,15 @@ export function createCheckpointHooks(
 	// to undefined — so the durable persisted checkpoint history is what
 	// actually prevents duplicate/overwriting checkpoints.
 	let rootRunMessageStart: number | undefined;
+
+	let reported: string | undefined;
+	const report = (problem: CheckpointProblem | undefined): void => {
+		if (problem && problem.message !== reported) {
+			warn(options.logger, `Checkpoint: ${problem.message}`);
+			options.onProblem?.(problem);
+		}
+		reported = problem?.message;
+	};
 
 	const ensureGitRepository = async (): Promise<boolean> => {
 		// Only cache the positive answer: a cwd that is not a git repo can
@@ -591,25 +741,39 @@ export function createCheckpointHooks(
 			}
 		};
 
+		// Fork: the run is recorded as failed. Taking HEAD for it, as before,
+		// made a restore throw away the edits that weren't committed.
+		const fail = (reason: string): CheckpointEntry => {
+			captureSnapshot("skipped");
+			report(describeNoCheckpoint(reason));
+			return { ref: "", createdAt: Date.now(), runCount, failed: true };
+		};
+		if (!(await hasCommit(options.cwd))) {
+			return fail(
+				"this folder's git repository has no commit to go back to. Checkpoints start with the first commit.",
+			);
+		}
+
 		const message = `${CHECKPOINT_STASH_MESSAGE_PREFIX}${options.sessionId} run=${runCount}`;
 		let ref = "";
+		let leftOut: CheckpointLeftOut | undefined;
+		let problem: CheckpointProblem | undefined;
 		try {
-			ref =
-				(await createWorktreeStashCommit(
-					options.cwd,
-					checkpointScratchDir(options.cwd, options.sessionId),
-					message,
-				)) ?? "";
+			const snapshot = await createWorktreeStashCommit(
+				options.cwd,
+				checkpointScratchDir(options.cwd, options.sessionId),
+				message,
+				options.maxFileBytes ?? DEFAULT_MAX_CHECKPOINT_FILE_BYTES,
+			);
+			ref = snapshot.ref ?? "";
+			leftOut = snapshot.leftOut;
+			problem = snapshot.problem;
 		} catch (error) {
 			warn(
 				options.logger,
 				`Checkpoint snapshot failed after ${Date.now() - startedAt}ms: ${error instanceof Error ? error.message : String(error)}`,
 			);
-			const fallback = await createHeadCheckpoint(
-				"Checkpoint HEAD fallback failed",
-			);
-			captureSnapshot(fallback ? "head_fallback" : "skipped");
-			return fallback;
+			return fail(errorText(error));
 		}
 		if (!ref) {
 			// A clean worktree with no untracked files — the HEAD entry is the
@@ -617,8 +781,12 @@ export function createCheckpointHooks(
 			const fallback = await createHeadCheckpoint(
 				"Checkpoint HEAD fallback failed",
 			);
-			captureSnapshot(fallback ? "head_clean" : "skipped");
-			return fallback;
+			if (!fallback) {
+				return fail("git couldn't read the current commit");
+			}
+			captureSnapshot(leftOut?.allNew ? "head_fallback" : "head_clean");
+			report(problem);
+			return leftOut ? { ...fallback, leftOut } : fallback;
 		}
 
 		// Store the stash commit under a private ref namespace so it is
@@ -635,16 +803,17 @@ export function createCheckpointHooks(
 				options.logger,
 				`Checkpoint store failed: ${error instanceof Error ? error.message : String(error)}`,
 			);
-			captureSnapshot("skipped");
-			return undefined;
+			return fail(errorText(error));
 		}
 
 		captureSnapshot("stash");
+		report(problem);
 		return {
 			ref,
 			createdAt: Date.now(),
 			runCount,
 			kind: "stash",
+			...(leftOut ? { leftOut } : {}),
 		};
 	};
 

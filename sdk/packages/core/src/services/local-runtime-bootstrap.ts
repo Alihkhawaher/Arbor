@@ -38,7 +38,10 @@ import type {
 	SubAgentStartContext,
 	TeamEvent,
 } from "../extensions/tools/team";
-import { createCheckpointHooks } from "../hooks/checkpoint-hooks";
+import {
+	type CheckpointProblem,
+	createCheckpointHooks,
+} from "../hooks/checkpoint-hooks";
 import {
 	createHookAuditHooks,
 	createHookConfigFileExtension,
@@ -291,6 +294,8 @@ export interface PrepareLocalRuntimeBootstrapOptions {
 	onPluginEvent: (event: { name: string; payload?: unknown }) => void;
 	/** A plugin this session uses became degraded or failed after start. */
 	onPluginIssue?: (issue: SessionPluginIssue) => void;
+	/** Fork: checkpoints that leave something out, or fail. */
+	onCheckpointProblem?: (problem: CheckpointProblem) => void;
 	onTeamEvent: (event: TeamEvent) => void;
 	createSubAgentLifecycleCallbacks?: (config: CoreSessionConfig) => {
 		onSubAgentEvent?: (event: AgentEvent) => void;
@@ -341,6 +346,7 @@ export async function prepareLocalRuntimeBootstrap(
 		connectorsRequest,
 		onPluginEvent,
 		onPluginIssue,
+		onCheckpointProblem,
 		onTeamEvent,
 		createSubAgentLifecycleCallbacks,
 		createSpawnTool,
@@ -588,6 +594,7 @@ export async function prepareLocalRuntimeBootstrap(
 					logger: baseConfig.logger,
 					createCheckpoint: baseConfig.checkpoint?.createCheckpoint,
 					telemetry: baseConfig.telemetry,
+					onProblem: onCheckpointProblem,
 					readSessionMetadata,
 					writeSessionMetadata,
 				})

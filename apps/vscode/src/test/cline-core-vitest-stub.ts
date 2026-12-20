@@ -187,6 +187,7 @@ export interface CheckpointEntry {
 	createdAt: number
 	runCount: number
 	kind?: "stash" | "commit"
+	failed?: true
 }
 
 export function readSessionCheckpointHistory(session: { metadata?: Record<string, unknown> } | undefined): CheckpointEntry[] {
@@ -205,11 +206,12 @@ export function readSessionCheckpointHistory(session: { metadata?: Record<string
 		const ref = typeof record.ref === "string" ? record.ref.trim() : ""
 		const createdAt = Number(record.createdAt ?? 0)
 		const runCount = Number(record.runCount ?? 0)
-		if (!ref || !Number.isFinite(createdAt) || !Number.isInteger(runCount) || runCount < 1) {
+		const failed = record.failed === true
+		if ((!ref && !failed) || !Number.isFinite(createdAt) || !Number.isInteger(runCount) || runCount < 1) {
 			return []
 		}
 		const kind = record.kind === "stash" || record.kind === "commit" ? record.kind : undefined
-		return [{ ref, createdAt, runCount, ...(kind ? { kind } : {}) }]
+		return [{ ref, createdAt, runCount, ...(kind ? { kind } : {}), ...(failed ? { failed: true as const } : {}) }]
 	})
 }
 
@@ -223,7 +225,7 @@ export function createRestoredCheckpointMetadata(
 }
 
 export function findCheckpointForRun(history: readonly CheckpointEntry[], runCount: number): CheckpointEntry | undefined {
-	return history.reduce<CheckpointEntry | undefined>((best, entry) => {
+	const found = history.reduce<CheckpointEntry | undefined>((best, entry) => {
 		if (entry.runCount > runCount) {
 			return best
 		}
@@ -232,6 +234,7 @@ export function findCheckpointForRun(history: readonly CheckpointEntry[], runCou
 		}
 		return best
 	}, undefined)
+	return found?.failed ? undefined : found
 }
 
 export interface CheckpointContentDiff {

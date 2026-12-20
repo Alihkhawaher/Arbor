@@ -2,6 +2,8 @@ import { execFile as execFileCallback } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import type * as LlmsProviders from "@cline/llms";
+import type { CheckpointLeftOut } from "../hooks/checkpoint-healing";
+import { ignorePatternFor, withoutSlash } from "../hooks/checkpoint-healing";
 import type {
 	CheckpointEntry,
 	CheckpointMetadata,
@@ -10,7 +12,17 @@ import { isCheckpointStashMessage } from "../hooks/checkpoint-hooks";
 import type { SessionRecord } from "../types/sessions";
 import { getUserRunSpan } from "./user-run-messages";
 
-const execFile = promisify(execFileCallback);
+/** Fork: git lists every file it restores; past the default 1 MB of output it was killed halfway. */
+const execGit = promisify(execFileCallback);
+const execFile = (
+	command: "git",
+	args: string[],
+	options: { windowsHide: true },
+) =>
+	execGit(command, ["-c", "core.safecrlf=false", ...args], {
+		...options,
+		maxBuffer: 64 * 1024 * 1024,
+	});
 
 export interface CheckpointRestorePlan {
 	checkpoint: CheckpointEntry;
@@ -46,10 +58,25 @@ async function resolveOptionalGitRef(
  * `git clean -fd`. Use a short-lived `stash push --include-untracked`, move
  * its object behind a private ref, and immediately remove it from the user's
  * visible stash list. The private ref remains only until commit or rollback.
+ *
+ * Fork: new files the checkpoint doesn't have stay where they are; stashed, nothing would bring them back.
  */
 export async function beginWorktreeRestoreTransaction(
 	cwd: string,
+	checkpoint?: Pick<CheckpointEntry, "leftOut">,
 ): Promise<WorktreeRestoreTransaction> {
+	const leftOut = checkpoint?.leftOut;
+	const cleanArgs = cleanArgsFor(cwd, leftOut);
+	const keep = leftOut?.allNew
+		? []
+		: [
+				...(leftOut?.paths ?? []).map(
+					(path) => `:(exclude,literal)${withoutSlash(path)}`,
+				),
+				...(await listNewFilesOutside(cwd)).map(
+					(path) => `:(top,exclude,literal)${withoutSlash(path)}`,
+				),
+			];
 	const check = await execFile(
 		"git",
 		["-C", cwd, "rev-parse", "--is-inside-work-tree"],
@@ -67,19 +94,28 @@ export async function beginWorktreeRestoreTransaction(
 	const transactionId = randomUUID();
 	const privateRef = `refs/cline/restore-transactions/${transactionId}`;
 
-	await execFile(
+	const push = execFile(
 		"git",
 		[
 			"-C",
 			cwd,
 			"stash",
 			"push",
-			"--include-untracked",
+			...(leftOut?.allNew ? [] : ["--include-untracked"]),
 			"--message",
 			`cline restore transaction ${transactionId}`,
+			...(keep.length > 0
+				? ["--pathspec-from-file=-", "--pathspec-file-nul"]
+				: []),
 		],
 		{ windowsHide: true },
 	);
+
+	push.child.stdin?.on("error", () => {
+		// The command's own failure says why it stopped reading.
+	});
+	push.child.stdin?.end(keep.length > 0 ? [":/", ...keep].join("\0") : "");
+	await push;
 
 	const capturedRef = await resolveOptionalGitRef(cwd, "refs/stash");
 	const hasSnapshot =
@@ -99,9 +135,7 @@ export async function beginWorktreeRestoreTransaction(
 				await execFile("git", ["-C", cwd, "reset", "--hard", originalHead], {
 					windowsHide: true,
 				});
-				await execFile("git", ["-C", cwd, "clean", "-fd"], {
-					windowsHide: true,
-				});
+				await execFile("git", cleanArgs, { windowsHide: true });
 				await execFile(
 					"git",
 					["-C", cwd, "stash", "apply", "--index", capturedRef],
@@ -135,9 +169,9 @@ export async function beginWorktreeRestoreTransaction(
 			await execFile("git", ["-C", cwd, "reset", "--hard", originalHead], {
 				windowsHide: true,
 			});
-			await execFile("git", ["-C", cwd, "clean", "-fd"], {
-				windowsHide: true,
-			});
+			if (!leftOut?.allNew) {
+				await execFile("git", cleanArgs, { windowsHide: true });
+			}
 			if (hasSnapshot) {
 				await execFile(
 					"git",
@@ -150,6 +184,68 @@ export async function beginWorktreeRestoreTransaction(
 			}
 			completed = true;
 		},
+	};
+}
+
+/**
+ * New files elsewhere in the repository when the session's folder is a subfolder of it. A checkpoint has only the
+ * new files of the session's folder, so a restore must not take the others away.
+ */
+async function listNewFilesOutside(cwd: string): Promise<string[]> {
+	const { stdout } = await execFile(
+		"git",
+		["-C", cwd, "rev-parse", "--show-prefix", "--show-toplevel"],
+		{ windowsHide: true },
+	);
+	const [prefix, top] = stdout.split("\n").map((line) => line.trimEnd());
+	if (!prefix || !top) {
+		return [];
+	}
+	const list = async (...options: string[]) =>
+		(
+			await execFile(
+				"git",
+				[
+					"-C",
+					top,
+					"ls-files",
+					"--others",
+					"--exclude-standard",
+					"-z",
+					...options,
+				],
+				{ windowsHide: true },
+			)
+		).stdout
+			.split("\0")
+			.filter((path) => path && !path.startsWith(prefix));
+	const collapsed = await list("--directory");
+	// A new folder that holds the session's folder can't be named as a whole.
+	return collapsed.some((path) => prefix.startsWith(path))
+		? await list()
+		: collapsed;
+}
+
+/** `git clean` that leaves the files a checkpoint doesn't have. */
+function cleanArgsFor(
+	cwd: string,
+	leftOut: CheckpointLeftOut | undefined,
+): string[] {
+	const keep = (leftOut?.paths ?? []).flatMap((path) => [
+		"-e",
+		ignorePatternFor(path),
+	]);
+	return ["-C", cwd, "clean", "-fd", ...keep];
+}
+
+function readLeftOut(value: unknown): CheckpointLeftOut | undefined {
+	const record = value as Partial<CheckpointLeftOut> | null | undefined;
+	if (!record || !Array.isArray(record.paths)) {
+		return undefined;
+	}
+	return {
+		paths: record.paths.filter((path) => typeof path === "string"),
+		...(record.allNew === true ? { allNew: true } : {}),
 	};
 }
 
@@ -173,7 +269,7 @@ export function readSessionCheckpointHistory(
 			const createdAt = Number(entry.createdAt ?? 0);
 			const runCount = Number(entry.runCount ?? 0);
 			if (
-				ref.length === 0 ||
+				(ref.length === 0 && entry.failed !== true) ||
 				!Number.isFinite(createdAt) ||
 				!Number.isInteger(runCount) ||
 				runCount < 1
@@ -184,7 +280,17 @@ export function readSessionCheckpointHistory(
 				entry.kind === "stash" || entry.kind === "commit"
 					? entry.kind
 					: undefined;
-			return [{ ref, createdAt, runCount, ...(kind ? { kind } : {}) }];
+			const leftOut = readLeftOut(entry.leftOut);
+			return [
+				{
+					ref,
+					createdAt,
+					runCount,
+					...(kind ? { kind } : {}),
+					...(leftOut ? { leftOut } : {}),
+					...(entry.failed === true ? { failed: true as const } : {}),
+				},
+			];
 		});
 }
 
@@ -203,7 +309,7 @@ export function findCheckpointForRun(
 	history: readonly CheckpointEntry[],
 	runCount: number,
 ): CheckpointEntry | undefined {
-	return history.reduce<CheckpointEntry | undefined>((best, entry) => {
+	const found = history.reduce<CheckpointEntry | undefined>((best, entry) => {
 		if (entry.runCount > runCount) {
 			return best;
 		}
@@ -212,6 +318,8 @@ export function findCheckpointForRun(
 		}
 		return best;
 	}, undefined);
+	// Fork: an earlier run's checkpoint would undo what was done in between.
+	return found?.failed ? undefined : found;
 }
 
 function findUserRunMessage(
@@ -467,7 +575,9 @@ export async function applyCheckpointToWorktree(
 	// HEAD-commit fallbacks (no ^3) untracked files can't be reconstructed, so
 	// they are left untouched — deleting them would be unrecoverable data loss.
 	if (capturedUntracked) {
-		await execFile("git", ["-C", cwd, "clean", "-fd"], { windowsHide: true });
+		await execFile("git", cleanArgsFor(cwd, checkpoint.leftOut), {
+			windowsHide: true,
+		});
 	}
 	if (checkpointKind === "commit") {
 		return;

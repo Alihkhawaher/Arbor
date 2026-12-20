@@ -195,6 +195,7 @@ export async function buildCheckpointWorkspaceDiff(
 	checkpoint: CheckpointEntry,
 ): Promise<CheckpointContentDiff[]> {
 	const { ref } = checkpoint;
+	const leftOut = new Set(checkpoint.leftOut?.paths);
 	await runGit(cwd, ["cat-file", "-e", `${ref}^{tree}`]);
 	const [trackedChanges, untrackedOutput, checkpointUntracked] =
 		await Promise.all([
@@ -210,7 +211,10 @@ export async function buildCheckpointWorkspaceDiff(
 			// still show up; unchanged ones are filtered out by content equality.
 			...checkpointUntracked.keys(),
 		]),
-	].sort((a, b) => a.localeCompare(b));
+	]
+		// Fork: whether these changed isn't known, and they can be very large.
+		.filter((path) => !leftOut.has(path))
+		.sort((a, b) => a.localeCompare(b));
 	const checkpointOids = new Map<string, string>();
 	for (const relativePath of changedPaths) {
 		// Stash-shaped checkpoints keep files that were untracked at snapshot

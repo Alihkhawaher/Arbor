@@ -135,6 +135,18 @@ subagents and agent teams as off when its file says nothing, while the fork has 
 - Known limits: hook messages and the *too many mistakes* question of a parked session show in the displayed task
   (their requests carry no session id).
 
+## Checkpoints
+
+`core/src/hooks/checkpoint-healing.ts`. In Cline, one file git can't take in (open in another program, gone
+again, a nested repository without a commit) fails the snapshot of all files, with a line in the log only, and HEAD is
+recorded instead: a restore then throws away edits that weren't committed, and new files. Now:
+
+- Such files, and new files over 100 MB, are left out; the rest is snapshotted, and a restore leaves them alone.
+- The chat says what is left out, or that there is no checkpoint and why. A turn without one is recorded as failed, so a
+  restore never takes an older state for it.
+- Thousands of line-ending warnings, or no git name and e-mail, no longer fail it.
+- A session in a subfolder: a restore no longer deletes new files elsewhere in the repository.
+
 ## Performance
 
 Measured on made-up data (a store of some 500 sessions), and the load time under VS Code's own Electron.

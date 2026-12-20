@@ -752,6 +752,16 @@ export class LocalRuntimeHost implements RuntimeHost {
 					metadata: { pluginIssue: issue },
 				});
 			},
+			// Fork: shown in the chat, instead of only in the log.
+			onCheckpointProblem: (problem) => {
+				this.eventBridge.dispatchAgentEvent(sessionId, bootstrap.config, {
+					type: "notice",
+					noticeType: "status",
+					displayRole: "status",
+					message: problem.message,
+					metadata: { checkpointProblem: problem.kind },
+				});
+			},
 			onTeamEvent: (event: TeamEvent) => {
 				void this.eventBridge.handleTeamEvent(
 					sessionId,
