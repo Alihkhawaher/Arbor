@@ -24,6 +24,7 @@ import {
 	type ToolResultContent,
 	validateAndReserveImageMedia,
 } from "@cline/shared";
+import { isForkSwitchOn } from "@cline/shared/storage";
 import { prepareToolResultPreview } from "./tool-result-cache";
 
 export const DEFAULT_MAX_TOOL_RESULT_CHARS = 8_000;
@@ -189,12 +190,23 @@ export class MessageBuilder {
 	buildForApi(messages: Message[]): Message[] {
 		this.recoveryNoticeBytes = 0;
 		this.reindex(messages);
-		this.commitOutdatedRewrites(messages);
+		// Fork (keepOldReads): old file reads stay as they were. Rewriting them to "[outdated ...]" changes the chat
+		// far back, and the model server then reads everything after that point again.
+		if (!isForkSwitchOn("keepOldReads")) {
+			this.commitOutdatedRewrites(messages);
+		}
 		const repairedMessages = this.addMissingToolResults(messages);
+		// Fork (stablePrompt): the <user_input mode=... date=...> tag stays on each user message, so the model sees
+		// the mode and the date there instead of in the system prompt.
+		const keepUserInputTag = isForkSwitchOn("stablePrompt");
 
 		const prepared = repairedMessages.map((message) => {
 			if (!Array.isArray(message.content)) {
-				if (message.role === "user" && typeof message.content === "string") {
+				if (
+					message.role === "user" &&
+					typeof message.content === "string" &&
+					!keepUserInputTag
+				) {
 					const normalized = normalizeUserInput(message.content);
 					if (normalized !== message.content) {
 						return { ...message, content: normalized };
@@ -214,7 +226,7 @@ export class MessageBuilder {
 
 			let changed = false;
 			const content = message.content.map((block) => {
-				const next = this.transformBlock(block, message.role);
+				const next = this.transformBlock(block, message.role, keepUserInputTag);
 				if (next !== block) {
 					changed = true;
 				}
@@ -231,12 +243,16 @@ export class MessageBuilder {
 	private transformBlock(
 		block: ContentBlock,
 		role: Message["role"],
+		keepUserInputTag = false,
 	): ContentBlock {
 		if (
 			role === "user" &&
 			block.type === "text" &&
 			typeof block.text === "string"
 		) {
+			if (keepUserInputTag) {
+				return block;
+			}
 			const normalized = normalizeUserInput(block.text);
 			if (normalized !== block.text) {
 				return { ...block, text: normalized };

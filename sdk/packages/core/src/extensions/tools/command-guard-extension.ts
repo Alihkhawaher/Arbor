@@ -21,6 +21,7 @@ import type {
 	AgentExtension,
 	ITelemetryService,
 } from "@cline/shared";
+import { isForkSwitchOn } from "@cline/shared/storage";
 import { capturePlanModeCommandBlocked } from "../../services/telemetry/core-events";
 import {
 	findFileEditingCommand,
@@ -28,6 +29,10 @@ import {
 } from "./command-guard";
 import { DefaultToolNames } from "./constants";
 import { normalizeRunCommandsInput } from "./helpers";
+
+/** Fork (stablePrompt): the tool result of an edit in plan mode. */
+export const EDIT_IN_PLAN_MODE =
+	"Not done: file edits are blocked in plan mode. You are in PLAN MODE: explore, analyze and present a plan; the change happens after the user switches to act mode.";
 
 export const PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME =
 	"core.plan-mode-command-guard";
@@ -42,6 +47,14 @@ export function createPlanModeCommandGuardExtension(
 	const beforeTool = (
 		context: AgentBeforeToolContext,
 	): AgentBeforeToolResult | undefined => {
+		// Fork (stablePrompt): plan mode has the editor too (the same tools as act mode), so an edit is refused here.
+		if (
+			(context.tool.name === DefaultToolNames.EDITOR ||
+				context.tool.name === DefaultToolNames.APPLY_PATCH) &&
+			isForkSwitchOn("stablePrompt")
+		) {
+			return { skip: true, reason: EDIT_IN_PLAN_MODE };
+		}
 		if (context.tool.name !== DefaultToolNames.RUN_COMMANDS) {
 			return undefined;
 		}

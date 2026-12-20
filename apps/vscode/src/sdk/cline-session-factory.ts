@@ -29,7 +29,7 @@ import {
 	OLLAMA_DEFAULT_CONTEXT_WINDOW,
 } from "@cline/llms"
 import { buildClineSystemPrompt, isClineProvider } from "@cline/shared"
-import { readForkSettings } from "@cline/shared/storage"
+import { readForkSettings, readForkSystemPrompt } from "@cline/shared/storage"
 import type { ApiConfiguration } from "@shared/api"
 import { ClineClient } from "@shared/cline"
 import type { HistoryItem } from "@shared/HistoryItem"
@@ -1060,6 +1060,9 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 			// toggle themselves, so the plan contract must not tell the model to
 			// call a tool it does not have.
 			planModeSwitchTool: false,
+			// Fork: the same prompt every day and in plan and act mode, and the user's own prompt if there is one.
+			stablePrompt: readForkSettings().switches.stablePrompt,
+			customTemplate: readForkSystemPrompt(),
 		})
 		Logger.log(`[SessionFactory] Built system prompt: ${systemPrompt.length} chars`)
 	} catch (error) {

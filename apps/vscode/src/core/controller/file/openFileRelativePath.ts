@@ -1,7 +1,8 @@
 import { workspaceResolver } from "@core/workspace"
-import { openFile as openFileIntegration } from "@integrations/misc/open-file"
+import { findChatFile, openFile as openFileIntegration } from "@integrations/misc/open-file"
 import { Empty, StringRequest } from "@shared/proto/cline/common"
 import { getWorkspacePath } from "@utils/path"
+import { HostProvider } from "@/hosts/host-provider"
 import { Logger } from "@/shared/services/Logger"
 import { Controller } from ".."
 
@@ -11,7 +12,7 @@ import { Controller } from ".."
  * @param request The request message containing the relative file path in the 'value' field
  * @returns Empty response
  */
-export async function openFileRelativePath(_controller: Controller, request: StringRequest): Promise<Empty> {
+export async function openFileRelativePath(controller: Controller, request: StringRequest): Promise<Empty> {
 	const workspacePath = await getWorkspacePath()
 
 	if (!workspacePath) {
@@ -26,7 +27,10 @@ export async function openFileRelativePath(_controller: Controller, request: Str
 			request.value,
 			"Controller.openFileRelativePath",
 		)
-		const absolutePath = typeof resolvedPath === "string" ? resolvedPath : resolvedPath.absolutePath
+		const clinePath = typeof resolvedPath === "string" ? resolvedPath : resolvedPath.absolutePath
+		// Fork: looked up where the chat's paths are relative to.
+		const workspaceFolders = (await HostProvider.workspace.getWorkspacePaths({}).catch(() => undefined))?.paths ?? []
+		const absolutePath = findChatFile(request.value, controller.chatPathsRoot, clinePath, workspaceFolders)
 
 		// Open the file using the existing integration
 		openFileIntegration(absolutePath)

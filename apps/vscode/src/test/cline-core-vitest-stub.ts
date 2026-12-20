@@ -62,6 +62,8 @@ export {
 	parseRuleConfigFromMarkdown,
 	parseSkillConfigFromMarkdown,
 } from "../../../../sdk/packages/core/src/extensions/config/user-instruction-config-loader"
+// Fork: the editor's forgiving replace (sdk-diff-edit-coordinator.ts).
+export { lenientReplace } from "../../../../sdk/packages/core/src/extensions/tools/executors/lenient-replace"
 // Fork: continue triggers (SdkForegroundCommandCoordinator.executionController).
 export {
 	RunCommandExecutionController,
@@ -76,6 +78,11 @@ export {
 	StoredModelEntrySchema,
 	syncStoredProviderRegistration,
 } from "../../../../sdk/packages/core/src/services/providers/local-provider-registry"
+// Fork: keep the compacted chat (sdk-keep-compacted.ts).
+export {
+	createSessionCompactionState,
+	fitSessionCompactionState,
+} from "../../../../sdk/packages/core/src/session/models/session-compaction"
 
 export type GlobalCompactionStrategy = "basic" | "agentic"
 

@@ -704,6 +704,30 @@ export class StateManager {
 	}
 
 	/**
+	 * Fork (live settings): takes in what another program wrote to globalState.json since it was read (a key Cline
+	 * is about to save itself is left alone). Returns the keys that changed. Cline read the file once at start.
+	 */
+	async syncGlobalStateFromDisk(): Promise<string[]> {
+		if (!this.isInitialized) {
+			return []
+		}
+		this.storage.globalStateBackingStore.reloadIfChanged()
+		const next = (await readGlobalStateFromStorage(this.storage.globalState)) as Record<string, unknown>
+		const cache = this.globalStateCache as Record<string, unknown>
+		const changed: string[] = []
+		for (const key of Object.keys(next)) {
+			if (key === "taskHistory" || this.pendingGlobalState.has(key as GlobalStateAndSettingsKey)) {
+				continue
+			}
+			if (JSON.stringify(next[key]) !== JSON.stringify(cache[key])) {
+				cache[key] = next[key]
+				changed.push(key)
+			}
+		}
+		return changed
+	}
+
+	/**
 	 * Private method to populate cache with all extension state without triggering persistence
 	 * Used during initialization
 	 */

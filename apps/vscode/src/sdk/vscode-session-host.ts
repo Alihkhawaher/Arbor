@@ -276,6 +276,11 @@ export class VscodeSessionHost implements SdkSessionHost {
 		return this.inner.updateSessionCompactionState(sessionId, state)
 	}
 
+	// Fork (keepCompacted)
+	async readSessionCompactionState(sessionId: string): Promise<SessionCompactionState | undefined> {
+		return this.inner.readSessionCompactionState(sessionId)
+	}
+
 	async restore(input: RestoreInput): Promise<RestoreResult> {
 		// Apply the same preparation to checkpoint-restore replacement sessions.
 		if (input.start) {

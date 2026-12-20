@@ -11,6 +11,7 @@ import {
 	hasRuntimeConfigExtension,
 	resolveMcpTimeoutSeconds,
 } from "@cline/shared";
+import { isForkSwitchOn } from "@cline/shared/storage";
 import { nanoid } from "nanoid";
 import type { AgentPluginPackageMcpServer } from "../../extensions/agent-plugin";
 import {
@@ -154,6 +155,11 @@ function createBuiltinToolsList(
 	telemetry?: ITelemetryService,
 	runCommandExecutionController?: RunCommandExecutionController,
 ): AgentTool[] {
+	// Fork (stablePrompt): the same tools in plan mode as in act mode, so a switch doesn't change the start of the
+	// request (plan mode left out the editor). The plan-mode guard refuses an edit instead.
+	if (mode === "plan" && isForkSwitchOn("stablePrompt")) {
+		mode = "act";
+	}
 	const preset = ToolPresets[resolveToolPresetName({ mode })];
 	const toolRoutingConfig = resolveToolRoutingConfig(
 		providerId,

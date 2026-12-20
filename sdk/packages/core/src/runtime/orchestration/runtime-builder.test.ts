@@ -18,6 +18,7 @@ import { setHomeDir } from "@cline/shared/storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUserInstructionConfigService } from "../../extensions/config";
 import { PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME } from "../../extensions/tools/command-guard-extension";
+import { useForkSettings } from "../../fork-test-settings";
 import { TelemetryService } from "../../services/telemetry/TelemetryService";
 import type { CoreSessionConfig } from "../../types/config";
 import { DefaultRuntimeBuilder } from "./runtime-builder";
@@ -60,6 +61,9 @@ async function collectExtensionTools(
 	await registry.initialize();
 	return registry.getRegisteredTools();
 }
+
+// Fork: Cline's tests, so they run with the fork's fixes off.
+useForkSettings();
 
 describe("DefaultRuntimeBuilder", () => {
 	const previousHome = process.env.HOME;

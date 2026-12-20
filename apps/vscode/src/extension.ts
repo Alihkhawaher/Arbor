@@ -12,6 +12,8 @@ import { sendMarketplaceButtonClickedEvent } from "./core/controller/ui/subscrib
 import { sendMcpButtonClickedEvent } from "./core/controller/ui/subscribeToMcpButtonClicked"
 import { sendSettingsButtonClickedEvent } from "./core/controller/ui/subscribeToSettingsButtonClicked"
 import { sendWorktreesButtonClickedEvent } from "./core/controller/ui/subscribeToWorktreesButtonClicked"
+import { watchLiveSettings } from "./core/storage/fork-live-settings"
+import { StateManager } from "./core/storage/StateManager"
 import { WebviewProvider } from "./core/webview"
 import { createClineAPI } from "./exports"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
@@ -119,6 +121,15 @@ export async function activate(context: vscode.ExtensionContext) {
 			context.subscriptions.push(disposable)
 			return disposable
 		},
+	)
+
+	// Fork: live settings. A setting written outside VS Code is taken in and passed on to the open task.
+	context.subscriptions.push(
+		watchLiveSettings(
+			StateManager.get(),
+			(previous, changedKeys) => webview.controller.settingsChangedOnDisk(previous, changedKeys),
+			{ globalStatePath: storageContext.globalStateBackingStore.filePath },
+		),
 	)
 
 	// A folder added to the window may not be trusted yet, so show the trust view for it.

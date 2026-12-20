@@ -6,6 +6,7 @@ import {
 	createEditorExecutor,
 	type EditFileInput,
 	type EditorExecutor,
+	lenientReplace,
 	PatchActionType,
 } from "@cline/core"
 import type { AgentToolContext } from "@cline/shared"
@@ -420,7 +421,12 @@ export function computeNewEditorContent(
 	const normalizedNewText = normalizeLineEndings(input.new_text ?? "", eol)
 	const occurrences = normalizedOldText.length === 0 ? 0 : originalContent.split(normalizedOldText).length - 1
 	if (occurrences === 0) {
-		throw new Error(`No replacement performed: text not found in ${filePath}.`)
+		// Fork: a forgiving match (line numbers, spaces at line ends, indentation), in one place only.
+		const lenient = lenientReplace(originalContent, input.old_text, input.new_text ?? "", eol, filePath)
+		if (lenient.text === undefined) {
+			throw new Error(lenient.error)
+		}
+		return lenient.text
 	}
 	if (occurrences > 1) {
 		throw new Error(`No replacement performed: multiple occurrences of text found in ${filePath}.`)

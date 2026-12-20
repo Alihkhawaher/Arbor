@@ -43,6 +43,8 @@ export interface SdkSessionHost {
 	 */
 	readLiveMessages?(sessionId: string): Promise<SdkInitialMessages>
 	updateSessionCompactionState?(sessionId: string, state: SessionCompactionState): Promise<{ updated: boolean }>
+	/** Fork (keepCompacted): the session's compacted copy of its chat, if it has one. */
+	readSessionCompactionState?(sessionId: string): Promise<SessionCompactionState | undefined>
 	restore(input: RestoreInput): Promise<RestoreResult>
 	/** Diffs a checkpoint snapshot against the current working tree. */
 	compareCheckpoint?(input: CompareCheckpointInput): Promise<CompareCheckpointResult>

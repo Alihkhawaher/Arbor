@@ -9,6 +9,7 @@ import * as path from "node:path";
 import type { AgentToolContext } from "@cline/shared";
 import type { EditFileInput } from "../schemas";
 import type { EditorExecutor } from "../types";
+import { lenientReplace } from "./lenient-replace";
 import {
 	detectLineEnding,
 	normalizeLineEndings,
@@ -173,7 +174,19 @@ async function replaceInFile(
 	const occurrences = countOccurrences(content, normalizedOldStr);
 
 	if (occurrences === 0) {
-		throw new Error(`No replacement performed: text not found in ${filePath}.`);
+		// Fork: a forgiving match (line numbers, spaces at line ends, indentation), in one place only.
+		const lenient = lenientReplace(
+			content,
+			oldStr,
+			newStr ?? "",
+			eol,
+			filePath,
+		);
+		if (lenient.text === undefined) {
+			throw new Error(lenient.error);
+		}
+		await fs.writeFile(filePath, lenient.text, { encoding });
+		return `Edited ${filePath} (${lenient.how})\n${createLineDiff(content, lenient.text, maxDiffLines)}`;
 	}
 
 	if (occurrences > 1) {

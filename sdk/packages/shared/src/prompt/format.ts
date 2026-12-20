@@ -5,8 +5,11 @@ export function formatFileContentBlock(path: string, content: string): string {
 export function formatUserInputBlock(
 	input: string,
 	mode: "act" | "plan" | "yolo" = "act",
+	/** Fork (stablePrompt): the date the message was sent, which then isn't in the system prompt. */
+	date?: string,
 ): string {
-	return `<user_input mode="${mode}">${input}</user_input>`;
+	const dated = date ? ` date="${date}"` : "";
+	return `<user_input mode="${mode}"${dated}>${input}</user_input>`;
 }
 
 export function formatUserCommandBlock(input: string, slash: string): string {

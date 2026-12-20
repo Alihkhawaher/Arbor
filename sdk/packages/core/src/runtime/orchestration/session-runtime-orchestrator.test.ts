@@ -35,6 +35,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 import { createContextCompactionPrepareTurn } from "../../extensions/context/compaction";
 import { createDefaultTools } from "../../extensions/tools/definitions";
+import { useForkSettings } from "../../fork-test-settings";
 import { MESSAGE_BUILDER_LIMIT_ENV } from "../../session/services/message-builder";
 import type { CoreCompactionContext } from "../../types/config";
 import {
@@ -221,6 +222,9 @@ function withCapturingFakeRuntime(script: FakeAgentRuntimeScript = {}): {
 // ---------------------------------------------------------------------------
 // Construction
 // ---------------------------------------------------------------------------
+
+// Fork: Cline's tests, so they run with the fork's fixes off.
+useForkSettings();
 
 describe("SessionRuntime construction", () => {
 	it.each([

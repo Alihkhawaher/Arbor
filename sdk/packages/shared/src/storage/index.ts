@@ -1,12 +1,14 @@
 export {
 	FORK_SETTINGS_FILE_NAME,
 	FORK_SWITCHES,
+	FORK_SYSTEM_PROMPT_FILE_NAME,
 	type ForkCompactionSettings,
 	type ForkSettings,
 	type ForkSwitch,
 	isForkSwitchOn,
 	parseForkSettings,
 	readForkSettings,
+	readForkSystemPrompt,
 	resolveForkSettingsPath,
 } from "./fork-settings";
 export { resolveExistingFilePath } from "./path-resolution";

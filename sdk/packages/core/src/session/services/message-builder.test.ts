@@ -6,6 +6,7 @@ import {
 } from "@cline/shared";
 import { describe, expect, it } from "vitest";
 import { MAX_READ_OUTPUT_CHARS } from "../../extensions/tools/executors/output-limits";
+import { useForkSettings } from "../../fork-test-settings";
 import {
 	agentMessagesToMessages,
 	messagesToAgentMessages,
@@ -17,6 +18,9 @@ import {
 	getMessageBuilderOptionsFromEnv,
 	MessageBuilder,
 } from "./message-builder";
+
+// Fork: Cline's tests, so they run with the fork's fixes off (see message-builder.fork.test.ts).
+useForkSettings();
 
 describe("MessageBuilder", () => {
 	it("inserts an error tool result before a follow-up prompt when a prior tool call is missing a result", () => {

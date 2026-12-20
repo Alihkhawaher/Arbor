@@ -21,6 +21,8 @@ export class ClineFileStorage<T = any> extends ClineSyncStorage<T> {
 	private data: Record<string, T>
 	private readonly fsPath: string
 	private readonly fileMode?: number
+	/** Fork (live settings): the file's time when this store last read or wrote it. */
+	private seenMtimeMs = 0
 
 	constructor(filePath: string, name = "ClineFileStorage", options?: ClineFileStorageOptions) {
 		super()
@@ -28,6 +30,47 @@ export class ClineFileStorage<T = any> extends ClineSyncStorage<T> {
 		this.name = name
 		this.fileMode = options?.fileMode
 		this.data = this.readFromDisk()
+		this.noteSeen()
+	}
+
+	/** Fork (live settings): the file this store keeps. */
+	get filePath(): string {
+		return this.fsPath
+	}
+
+	/**
+	 * Fork (live settings): reads the file again if it changed since this store last read or wrote it (another
+	 * program wrote it). True when it did. Cline read the file once and wrote its whole copy back over it on every
+	 * save, so a change made outside VS Code was lost.
+	 */
+	reloadIfChanged(): boolean {
+		const mtimeMs = this.currentMtimeMs()
+		if (mtimeMs === this.seenMtimeMs) {
+			return false
+		}
+		this.seenMtimeMs = mtimeMs
+		try {
+			const data = JSON.parse(fs.readFileSync(this.fsPath, "utf-8")) as unknown
+			if (data && typeof data === "object" && !Array.isArray(data)) {
+				this.data = data as Record<string, T>
+				return true
+			}
+		} catch {
+			// half-written or not JSON: keep what is in memory
+		}
+		return false
+	}
+
+	private currentMtimeMs(): number {
+		try {
+			return fs.statSync(this.fsPath).mtimeMs
+		} catch {
+			return 0
+		}
+	}
+
+	private noteSeen(): void {
+		this.seenMtimeMs = this.currentMtimeMs()
 	}
 
 	protected _get(key: string): T | undefined {
@@ -49,6 +92,8 @@ export class ClineFileStorage<T = any> extends ClineSyncStorage<T> {
 	 * since it only writes to disk once.
 	 */
 	public setBatch(entries: Record<string, T | undefined>): Thenable<void> {
+		// Fork (live settings): what another program wrote since is kept.
+		this.reloadIfChanged()
 		const changedKeys: string[] = []
 		for (const [key, value] of Object.entries(entries)) {
 			if (value === undefined) {
@@ -90,6 +135,7 @@ export class ClineFileStorage<T = any> extends ClineSyncStorage<T> {
 			const dir = path.dirname(this.fsPath)
 			fs.mkdirSync(dir, { recursive: true })
 			atomicWriteFileSync(this.fsPath, JSON.stringify(this.data, null, 2), this.fileMode)
+			this.noteSeen()
 		} catch (error) {
 			Logger.error(`[${this.name}] failed to write to ${this.fsPath}:`, error)
 		}

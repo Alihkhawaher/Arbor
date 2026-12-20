@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { resolveClineDataDir } from "./paths";
 
 export const FORK_SETTINGS_FILE_NAME = "fix-cline-patches.json";
+/** The user's own system prompt (fix-cline-model's System prompt tab writes it), in the same settings folder. */
+export const FORK_SYSTEM_PROMPT_FILE_NAME = "fix-cline-system-prompt.md";
 
 /**
  * The fixes that keep the model server's prompt cache, and the others with a switch:
@@ -126,6 +128,45 @@ export function readForkSettings(): ForkSettings {
 	const settings = parseForkSettings(data);
 	cached = { path, mtimeMs, settings };
 	return settings;
+}
+
+let cachedPrompt:
+	| { path: string; mtimeMs: number; text: string | undefined }
+	| undefined;
+
+/** The user's own system prompt, or undefined when its file is missing or empty. Read again when it changes. */
+export function readForkSystemPrompt(): string | undefined {
+	const path = join(
+		resolveClineDataDir(),
+		"settings",
+		FORK_SYSTEM_PROMPT_FILE_NAME,
+	);
+	let mtimeMs = 0;
+	try {
+		mtimeMs = statSync(path).mtimeMs;
+	} catch {
+		// no file
+	}
+	if (
+		cachedPrompt &&
+		cachedPrompt.path === path &&
+		cachedPrompt.mtimeMs === mtimeMs
+	) {
+		return cachedPrompt.text;
+	}
+	let text: string | undefined;
+	if (mtimeMs) {
+		try {
+			const raw = readFileSync(path, "utf8")
+				.replace(/^\uFEFF/, "")
+				.replace(/\r\n/g, "\n");
+			text = raw.trim() ? raw : undefined;
+		} catch {
+			text = undefined;
+		}
+	}
+	cachedPrompt = { path, mtimeMs, text };
+	return text;
 }
 
 /** Whether a fix is on (it is unless the settings file says false). */

@@ -90,9 +90,15 @@ describe("computeNewEditorContent", () => {
 	// the executor will write, and inputs the SDK would reject skip the preview.
 	it("throws for text not found", () => {
 		const input: EditFileInput = { path: filePath, old_text: "zzz", new_text: "x" }
+		// Fork: the forgiving replace says it looked with spaces ignored too.
 		expect(() => computeNewEditorContent("a\nb", input, filePath, "modify")).toThrow(
-			`No replacement performed: text not found in ${filePath}.`,
+			`No replacement performed: text not found in ${filePath}, not even with spaces ignored.`,
 		)
+	})
+
+	it("fork: matches with indentation ignored", () => {
+		const input: EditFileInput = { path: filePath, old_text: "b\nc", new_text: "x" }
+		expect(computeNewEditorContent("a\n  b\n  c\n", input, filePath, "modify")).toBe("a\n  x\n")
 	})
 
 	it("throws for ambiguous text", () => {

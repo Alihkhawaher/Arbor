@@ -1718,8 +1718,26 @@ describe("buildSessionConfig", () => {
 		})
 	})
 
+	it("fork: builds the same system prompt in act and plan mode, and uses the user's own prompt", async () => {
+		mocks.stateManager.getApiConfiguration.mockReturnValue({} as any)
+		const act = await buildSessionConfig({ cwd: "/tmp/workspace", mode: "act" })
+		const plan = await buildSessionConfig({ cwd: "/tmp/workspace", mode: "plan" })
+		expect(plan.systemPrompt).toBe(act.systemPrompt)
+		expect(act.systemPrompt).toContain('<user_input mode="plan">')
+
+		const settingsDir = path.join(process.env.CLINE_DATA_DIR!, "settings")
+		fs.mkdirSync(settingsDir, { recursive: true })
+		fs.writeFileSync(path.join(settingsDir, "fix-cline-system-prompt.md"), "My own prompt on {{PLATFORM_NAME}}.\n")
+		const own = await buildSessionConfig({ cwd: "/tmp/workspace", mode: "act", runtime: { platform: "linux" } as never })
+		expect(own.systemPrompt).toBe("My own prompt on linux.")
+	})
+
 	it("emits the shared mode-tag instructions in both act and plan system prompts", async () => {
 		mocks.stateManager.getApiConfiguration.mockReturnValue({} as any)
+		// Fork: Cline's prompts, so with the fork's stable prompt off.
+		writeJson(path.join(process.env.CLINE_DATA_DIR!, "settings", "fix-cline-patches.json"), {
+			cache: { stablePrompt: false },
+		})
 
 		const actConfig = await buildSessionConfig({ cwd: "/tmp/workspace", mode: "act" })
 		const planConfig = await buildSessionConfig({ cwd: "/tmp/workspace", mode: "plan" })

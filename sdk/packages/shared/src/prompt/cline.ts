@@ -147,7 +147,26 @@ export interface ClineSystemPromptOptions
 	 * calling a tool that is not in its toolset.
 	 */
 	planModeSwitchTool?: boolean;
+	/**
+	 * Fork: the same system prompt every day and in plan and act mode, so the model server's prompt cache holds.
+	 * The act-mode prompt is used in plan mode too, with the plan rules in it as rules for messages sent in plan
+	 * mode, and the date is left to each user message (`<user_input mode="act" date="2026-12-16">`).
+	 */
+	stablePrompt?: boolean;
+	/**
+	 * Fork: the user's own system prompt (fix-cline-system-prompt.md), used in place of Cline's own, with the same
+	 * placeholders filled in. Keep {{CLINE_RULES}} in it, or the Plan / Act rules and the rules files drop out.
+	 */
+	customTemplate?: string;
 }
+
+/** Fork (stablePrompt): says when the plan rules apply, in place of "You are in Plan mode." */
+export const PLAN_RULES_WHEN =
+	'These rules apply only while the newest user message is wrapped in <user_input mode="plan">, or a <mode_notice> says the user switched to plan mode, until the user switches back to act mode. Then you are in Plan mode.';
+
+/** Fork (stablePrompt): what stands for {{CURRENT_DATE}}. */
+export const DATE_WHERE =
+	"on each user message: the date attribute of its <user_input> tag";
 
 export function buildClineSystemPrompt(
 	options: ClineSystemPromptOptions,
@@ -162,7 +181,12 @@ export function buildClineSystemPrompt(
 		overridePrompt,
 		providerId,
 		planModeSwitchTool = true,
+		stablePrompt = false,
+		customTemplate,
 	} = options;
+	// Fork (stablePrompt): plan mode builds the act-mode prompt, with the plan rules made conditional below.
+	const stable = stablePrompt && mode === "plan";
+	const promptMode = stable ? "act" : mode;
 	const workspaceRoot = options.workspaceRoot ?? options.rootPath ?? "";
 	const isCline = isClineProvider(providerId || "");
 
@@ -178,10 +202,14 @@ export function buildClineSystemPrompt(
 		return trimmed;
 	}
 
-	const basePrompt =
-		mode === "yolo"
+	const basePrompt = customTemplate?.trim()
+		? customTemplate
+		: promptMode === "yolo"
 			? DEFAULT_CLINE_SYSTEM_PROMPTS.YOLO
 			: DEFAULT_CLINE_SYSTEM_PROMPTS.ACT;
+	const planRules = planModeSwitchTool
+		? PLAN_MODE_INSTRUCTIONS
+		: PLAN_MODE_INSTRUCTIONS_MANUAL_SWITCH;
 
 	// Keep mode semantics shared across hosts, but omit the plan/act workflow
 	// instructions in YOLO mode. Caller rules apply in every mode.
@@ -189,10 +217,12 @@ export function buildClineSystemPrompt(
 		rules,
 		mode === "yolo" ? undefined : MODE_TAG_INSTRUCTIONS,
 		mode === "plan"
-			? planModeSwitchTool
-				? PLAN_MODE_INSTRUCTIONS
-				: PLAN_MODE_INSTRUCTIONS_MANUAL_SWITCH
-			: undefined,
+			? stable
+				? planRules.replace("You are in Plan mode.", PLAN_RULES_WHEN)
+				: planRules
+			: stablePrompt && mode === "act"
+				? planRules.replace("You are in Plan mode.", PLAN_RULES_WHEN)
+				: undefined,
 	]
 		.filter(Boolean)
 		.join("\n\n");
@@ -200,7 +230,12 @@ export function buildClineSystemPrompt(
 	return basePrompt
 		.replace("{{PLATFORM_NAME}}", platform)
 		.replace("{{CWD}}", workspaceRoot)
-		.replace("{{CURRENT_DATE}}", new Date().toLocaleDateString())
+		.replace(
+			"{{CURRENT_DATE}}",
+			stablePrompt && mode !== "yolo"
+				? DATE_WHERE
+				: new Date().toLocaleDateString(),
+		)
 		.replace("{{IDE_NAME}}", ide)
 		.replace(
 			"{{CLINE_METADATA}}",

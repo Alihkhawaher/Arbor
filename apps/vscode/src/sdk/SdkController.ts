@@ -92,6 +92,7 @@ import { SdkDiffEditCoordinator } from "./sdk-diff-edit-coordinator"
 import { SdkFollowupCoordinator } from "./sdk-followup-coordinator"
 import { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
 import { SdkInteractionCoordinator } from "./sdk-interaction-coordinator"
+import { carryKeptCompaction, readKeptCompaction } from "./sdk-keep-compacted"
 import { SdkMcpCoordinator } from "./sdk-mcp-coordinator"
 import { SdkMessageCoordinator, type SessionEventListener } from "./sdk-message-coordinator"
 import { SdkModeCoordinator } from "./sdk-mode-coordinator"
@@ -306,6 +307,11 @@ export class Controller {
 	// translator (which runs synchronously and relativizes the tool paths shown in
 	// the chat view). Warmed in the constructor and refreshed on every call.
 	private lastKnownWorkspaceRoot?: string
+
+	/** Fork: the folder the chat's file paths are relative to (opening a file from the chat looks there first). */
+	get chatPathsRoot(): string | undefined {
+		return this.lastKnownWorkspaceRoot
+	}
 
 	get remoteConfig(): RemoteConfig | undefined {
 		return this.remoteConfigCoreIntegration?.prepared.bundle?.remoteConfig
@@ -875,6 +881,34 @@ export class Controller {
 
 	handleApiConfigurationChanged(previous: ApiConfiguration, next: ApiConfiguration): void {
 		this.providerChanges.handleApiConfigurationChanged(previous, next)
+	}
+
+	/**
+	 * Fork (live settings): a setting changed on disk (fix-cline-model, another window). Passed on the way the
+	 * settings page does: a new provider restarts the open task, a new model of the same provider is switched into
+	 * it, and the page is redrawn. previous is undefined when only models.json changed.
+	 */
+	settingsChangedOnDisk(previous: ApiConfiguration | undefined, changedKeys: string[]): void {
+		try {
+			if (previous) {
+				const next = this.stateManager.getApiConfiguration()
+				this.handleApiConfigurationChanged(previous, next)
+				const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
+				const providerKey = mode === "plan" ? "planModeApiProvider" : "actModeApiProvider"
+				const rawProviderId = next[providerKey]
+				const providerId = rawProviderId ? parseProviderId(rawProviderId) : undefined
+				const modelChanged = changedKeys.some((key) => key.startsWith(`${mode}Mode`) && /Model(Id|Info)$/.test(key))
+				if (modelChanged && providerId && rawProviderId === previous[providerKey]) {
+					const selection = this.providerConfigStore.readSelection(providerId, mode)
+					if (selection?.modelId) {
+						this.handleProviderConfigChange({ kind: "selection", providerId, mode, selection })
+					}
+				}
+			}
+		} catch (error) {
+			Logger.error("[SdkController] A setting changed on disk could not be passed on:", error)
+		}
+		void this.postStateToWebview()
 	}
 
 	handleTerminalExecutionModeChanged(previous: VscodeTerminalExecutionMode, next: VscodeTerminalExecutionMode): void {
@@ -1974,7 +2008,10 @@ export class Controller {
 			// resolve, and the stale parked resolver intercepts later responses.
 			this.interactions.clearPending("Superseded by an edited message")
 
+			// Fork (keepCompacted): the compacted chat, read before the old session ends.
+			const keptCompaction = await readKeptCompaction(sessionHost, sourceSessionId)
 			const { startResult, sdkHost } = await this.sessions.startNewSession(startInput)
+			await carryKeptCompaction(keptCompaction, sdkHost, startResult.sessionId)
 
 			this.turnStateTracker.set("streaming")
 			this.messageTranslatorState.clearTurnOutcome()
@@ -2070,6 +2107,10 @@ export class Controller {
 				}
 			: undefined
 
+		// Fork (keepCompacted): the compacted chat, read before the old session ends.
+		const keptCompaction = restoreMessages
+			? await readKeptCompaction(activeSession.sdkHost, activeSession.sessionId)
+			: undefined
 		const restored = await this.sessions.restoreActiveSession({
 			sessionId: activeSession.sessionId,
 			checkpointRunCount,
@@ -2090,6 +2131,7 @@ export class Controller {
 		if (!restored.sessionId || !restored.startResult || !target) {
 			throw new Error("Checkpoint restore did not return a new session")
 		}
+		await carryKeptCompaction(keptCompaction, this.sessions.getActiveSession()?.sdkHost, restored.sessionId)
 
 		this.turnStateTracker.set("idle")
 		this.messageTranslatorState.clearTurnOutcome()

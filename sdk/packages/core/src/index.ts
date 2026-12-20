@@ -1071,6 +1071,11 @@ export {
 	ToolPresets,
 	truncateCommandOutput,
 } from "./extensions/tools";
+// Fork: the editor's forgiving replace (also used by the VS Code editor).
+export {
+	type LenientReplaceResult,
+	lenientReplace,
+} from "./extensions/tools/executors/lenient-replace";
 export { createHubMcpApi, type HubMcpApi } from "./hub/client/mcp";
 export { createHubPluginCommandsApi } from "./hub/client/plugin-commands";
 export { createHubProvidersApi } from "./hub/client/providers";
@@ -1174,6 +1179,7 @@ export {
 } from "./services/telemetry/TelemetryService";
 export {
 	createSessionCompactionState,
+	fitSessionCompactionState,
 	parseSessionCompactionState,
 	projectSessionCompactionState,
 	type SessionCompactionState,

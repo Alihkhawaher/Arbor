@@ -47,7 +47,33 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 | 2. Continue triggers | commands: written and unit-tested, not yet tried in VS Code. Agent runs and timers: not started |
 | 3. Session messaging | not started |
 | 4. Session tree | not started |
-| 5. fix-cline-model fixes, on by default | in progress. Done: the settings file reader (`@cline/shared/storage` `readForkSettings`), compaction settings, real token count, subagents and agent teams on (Subagents switch back on the Features page). Next: keep old reads, typed messages at the next step, stable prompt and own system prompt, keep the compacted chat, forgiving edits, opening files from the chat, live settings |
+| 5. fix-cline-model fixes, on by default | done in the source, unit-tested; not yet tried in VS Code. See "Fixes built in" |
+
+## Fixes built in
+
+Every fix fix-cline-model's `.pyw` patches into the official Cline is in the fork's source, on by default. The
+fork reads the same settings file the `.pyw` writes, `<Cline data folder>/settings/fix-cline-patches.json`
+(`readForkSettings` in `@cline/shared/storage`), so the `.pyw`'s Model and System prompt tabs work for the fork too.
+A fix is on unless the file says `false`; the file is read again when it changes. Tests that check Cline's own
+behaviour run with every fix off (`useForkSettings()` in `sdk/packages/core/src/fork-test-settings.ts`); each fix
+has its own `*.fork.test.ts`.
+
+| Fix | Switch (`cache.*`) | Where |
+|---|---|---|
+| Compaction settings: compact at, cut down to, a compact you ask for, window for a model without one | `compaction.*` | `CoreCompactionConfig`, `compaction.ts`; passed in by `cline-session-factory.ts` and `sdk-compaction.ts` |
+| Compact by the server's real token count | `realTokens` | `resolveRealTokenFactor` in `compaction.ts`; cached tokens from `agent-runtime.ts` |
+| A message typed while Cline works goes in at its next step | `sendSoon` | `consumeSteer` in `pending-prompt-service.ts` |
+| Old file reads stay as they were | `keepOldReads` | `buildForApi` in `message-builder.ts` |
+| Same system prompt every day and in plan and act; date and mode on each message; same tools in plan mode, the plan-mode guard refuses edits | `stablePrompt` | `buildClineSystemPrompt` (`stablePrompt`), `formatModePrompt`, `message-builder.ts`, `runtime-builder.ts`, `command-guard-extension.ts` |
+| Your own system prompt (`settings/fix-cline-system-prompt.md`) | none | `buildClineSystemPrompt` (`customTemplate`), `readForkSystemPrompt` |
+| The compacted chat goes on after editing a message or restoring a checkpoint | `keepCompacted` | `fitSessionCompactionState`, `sdk-keep-compacted.ts` |
+| Forgiving edits (line numbers, spaces at line ends, indentation; closest lines when nothing matches) | none | `lenient-replace.ts`, both editors |
+| Opening a file from the chat (the chat's folder first; images and PDFs in VS Code's viewer) | none | `open-file.ts`, `openFileRelativePath.ts` |
+| Live settings (globalState.json and models.json changed outside VS Code) | none | `fork-live-settings.ts`, `ClineFileStorage.reloadIfChanged`, `StateManager.syncGlobalStateFromDisk` |
+| Subagents and agent teams on | `subagentsEnabled` (Features page), `agentTeams` | `cline-session-factory.ts`, `state-keys.ts` |
+
+Not yet: the fork's own settings page for these switches (the `.pyw` writes them for now). The `.pyw` shows
+subagents and agent teams as off when its file says nothing, while the fork has them on.
 
 ## Continue triggers: how they work
 

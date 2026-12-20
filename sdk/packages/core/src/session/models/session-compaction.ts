@@ -197,6 +197,62 @@ export function projectSessionCompactionState(
 	];
 }
 
+/**
+ * Fork (keepCompacted): the compacted copy of a chat, made to fit a new session that starts from the first part of
+ * that chat. Editing a message and sending it again, or restoring a checkpoint, starts a new session from the full
+ * history without the copy, so everything ever sent went to the model again.
+ *
+ * A copy is a summary followed by the newest messages word for word, and Cline often compacts right after a message
+ * is sent, so the edited message is usually among those newest messages. The copy is then cut just before it, but
+ * only when its tail is, message by message, the old chat's. Undefined when it can't be made to fit (the edited
+ * message is inside the summary, or the copy doesn't belong to the old chat): the full history goes, as before.
+ */
+export function fitSessionCompactionState(input: {
+	state: SessionCompactionState;
+	/** The old session's messages, which the copy was made from. */
+	previousMessages: readonly MessageWithMetadata[];
+	/** The new session's messages: the first part of the old ones. */
+	newMessages: readonly MessageWithMetadata[];
+	conversationId?: string;
+}): SessionCompactionState | undefined {
+	const { state } = input;
+	const was = canonicalSourceMessages(input.previousMessages);
+	const now = canonicalSourceMessages(input.newMessages);
+	const count = now.length;
+	const over = state.source_message_count - count;
+	if (over <= 0) {
+		return state;
+	}
+	const at = state.messages.length - over;
+	const same = (
+		a: MessageWithMetadata | undefined,
+		b: MessageWithMetadata | undefined,
+	): boolean =>
+		!!a &&
+		!!b &&
+		a.role === b.role &&
+		((typeof a.id === "string" && !!a.id && a.id === b.id) ||
+			JSON.stringify(a.content) === JSON.stringify(b.content));
+	if (
+		at < 1 ||
+		!projectSessionCompactionState(state, was) ||
+		!same(now[count - 1], was[count - 1])
+	) {
+		return undefined;
+	}
+	for (let j = 0; j < over; j++) {
+		if (!same(state.messages[at + j], was[count + j])) {
+			return undefined;
+		}
+	}
+	return createSessionCompactionState({
+		sourceMessages: now,
+		compactedMessages: state.messages.slice(0, at),
+		conversationId: input.conversationId,
+		systemPrompt: state.system_prompt,
+	});
+}
+
 export function parseSessionCompactionState(
 	value: unknown,
 ): SessionCompactionState | undefined {
