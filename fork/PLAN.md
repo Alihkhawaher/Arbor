@@ -43,7 +43,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 
 | Step | State |
 |---|---|
-| 1. Base: builds, own id | done: `.tools/cline-fork-4.1.30.vsix` builds; not yet installed in VS Code |
+| 1. Base: builds, own id | done: `.tools/cline-fork-4.1.30.vsix` builds; installed in VS Code 2026-12-20, not yet tried |
 | 2. Continue triggers | commands: written and unit-tested, not yet tried in VS Code. Agent runs and timers: not started |
 | 3. Session messaging | not started |
 | 4. Session tree | not started |
