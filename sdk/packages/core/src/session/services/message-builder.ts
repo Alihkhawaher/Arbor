@@ -137,7 +137,7 @@ export class MessageBuilder {
 	private readonly maxToolResultChars: number;
 	private readonly maxFileContentChars: number;
 	private readonly maxTotalTextBytes: number;
-	private readonly mediaBudget: MediaBudgetOptions;
+	private mediaBudget: MediaBudgetOptions;
 	private readonly maxAssistantTextChars: number;
 	private readonly maxAssistantToolMarkupChars: number;
 	private readonly minOutdatedRewriteBytes: number;
@@ -182,6 +182,11 @@ export class MessageBuilder {
 			options.maxToolResultChars === undefined
 				? this.maxFileContentChars
 				: Math.min(this.maxFileContentChars, this.maxToolResultChars);
+	}
+
+	/** Fork: the limits of the model the next requests go to; undefined: the defaults. */
+	setMediaBudget(budget: MediaBudgetOptions | undefined): void {
+		this.mediaBudget = budget ?? {};
 	}
 
 	resetConversationState(): void {
@@ -1589,6 +1594,7 @@ export class MessageBuilder {
 			image.mediaType,
 			image.data,
 			{
+				...this.mediaBudget,
 				maxImageEncodedBytes: budget.maxImageEncodedBytes,
 				maxImageDecodedBytes: budget.maxImageDecodedBytes,
 				maxTotalMediaBytes: Number.POSITIVE_INFINITY,

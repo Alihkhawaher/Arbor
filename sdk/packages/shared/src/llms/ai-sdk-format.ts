@@ -8,6 +8,7 @@ import {
 	IMAGE_OMITTED_PLACEHOLDER,
 	IMAGE_UNSUPPORTED_PLACEHOLDER,
 	imageBase64LengthForDecodedBytes,
+	type MediaBudgetOptions,
 	type MediaBudgetState,
 	reserveImageMediaBytes,
 	SUPPORTED_IMAGE_MEDIA_TYPES,
@@ -650,6 +651,8 @@ export function formatMessagesForAiSdk(
 		 * time only — stored conversation history is never mutated.
 		 */
 		supportedInputModalities?: readonly string[];
+		/** Fork: the model's own media limits. */
+		mediaBudget?: MediaBudgetOptions;
 	},
 ): AiSdkMessage[] {
 	const toolCallArgKey = options?.assistantToolCallArgKey ?? "input";
@@ -657,7 +660,7 @@ export function formatMessagesForAiSdk(
 	const supportsImages =
 		!supportedInputModalities || supportedInputModalities.includes("image");
 	const result: AiSdkMessage[] = [];
-	const mediaState = createMediaBudgetState();
+	const mediaState = createMediaBudgetState(options?.mediaBudget);
 	const pendingAssistantMedia: Array<
 		| Extract<AiSdkFormatterPart, { type: "image" }>
 		| Extract<AiSdkFormatterPart, { type: "media" }>

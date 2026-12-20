@@ -23,6 +23,7 @@ import {
 	formatMessagesForAiSdk,
 	GeneratedMediaSchema,
 	generatedMediaModalityFromMediaType,
+	type MediaBudgetOptions,
 	modelProducesImages,
 	modelSupportsToolCalling,
 	parseJsonStream,
@@ -47,6 +48,7 @@ import {
 	classifyProviderError,
 	isRetryableBeyondSdkRetries,
 } from "./error-classification";
+import { readMediaBudget } from "./fork-media-budget";
 import { extractErrorMessage } from "./format";
 import { createRetryEmptyResponseMiddleware } from "./middleware/retry-empty-response";
 import {
@@ -403,6 +405,7 @@ function buildAiSdkRequestMessages(
 					? ["text", "image"]
 					: ["text"]
 				: undefined),
+		mediaBudget: readMediaBudget(context.config),
 	}) as Array<Record<string, unknown>>;
 
 	if (shouldApplyBedrockCachePoint(request, context)) {
@@ -658,6 +661,7 @@ function toAiSdkMessages(
 		includeReasoning?: boolean;
 		fillMissingReasoning?: boolean;
 		supportedInputModalities?: readonly string[];
+		mediaBudget?: MediaBudgetOptions;
 	},
 ) {
 	const includeReasoning = options?.includeReasoning ?? true;
@@ -782,6 +786,7 @@ function toAiSdkMessages(
 	return formatMessagesForAiSdk(systemPrompt, normalizedMessages, {
 		assistantToolCallArgKey: "input",
 		supportedInputModalities: options?.supportedInputModalities,
+		mediaBudget: options?.mediaBudget,
 	});
 }
 

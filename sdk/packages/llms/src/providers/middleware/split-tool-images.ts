@@ -58,6 +58,8 @@ import {
 	DEFAULT_MAX_IMAGE_ENCODED_BYTES,
 	IMAGE_OMITTED_PLACEHOLDER,
 	isCanonicalBase64,
+	isExtraMediaType,
+	type MediaBudgetOptions,
 	type MediaBudgetState,
 	reserveImageMediaBytes,
 	validateAndReserveImageMedia,
@@ -232,8 +234,9 @@ function splitContentOutputMedia(
 			continue;
 		}
 		let currentPart = part;
+		const isExtra = isExtraMediaType(currentPart.mediaType, mediaState.limits);
 		if (
-			currentPart.mediaType.startsWith("image/") &&
+			(isExtra || currentPart.mediaType.startsWith("image/")) &&
 			currentPart.data.type === "data" &&
 			typeof currentPart.data.data === "string"
 		) {
@@ -321,7 +324,9 @@ function splitContentOutputMedia(
 		mutated = true;
 		const placeholder: LanguageModelV4TextPart = {
 			type: "text",
-			text: IMAGE_PLACEHOLDER,
+			text: isExtra
+				? `(see following user message for ${currentPart.mediaType.split("/")[0]})`
+				: IMAGE_PLACEHOLDER,
 		};
 		newValue.push(placeholder);
 	}
@@ -345,13 +350,16 @@ function splitContentOutputMedia(
  * Returns the (possibly new) prompt array and a `mutated` flag for
  * test/observation use.
  */
-export function rewritePromptToolImages(prompt: LanguageModelV4Message[]): {
+export function rewritePromptToolImages(
+	prompt: LanguageModelV4Message[],
+	mediaBudget?: MediaBudgetOptions,
+): {
 	prompt: LanguageModelV4Message[];
 	mutated: boolean;
 } {
 	const newPrompt: LanguageModelV4Message[] = [];
 	let mutated = false;
-	const mediaState = createMediaBudgetState();
+	const mediaState = createMediaBudgetState(mediaBudget);
 
 	for (const message of prompt) {
 		if (message.role !== "tool") {
@@ -404,19 +412,28 @@ export function rewritePromptToolImages(prompt: LanguageModelV4Message[]): {
  * structurally-faithful tool-results with the placeholder text + sibling
  * user message pattern unnecessarily.
  */
-export const splitToolImagesMiddleware: LanguageModelV4Middleware = {
-	specificationVersion: "v4",
-	transformParams: async ({ params }) => {
-		const { prompt: newPrompt, mutated } = rewritePromptToolImages(
-			params.prompt,
-		);
-		if (!mutated) {
-			return params;
-		}
-		const next: LanguageModelV4CallOptions = {
-			...params,
-			prompt: newPrompt,
-		};
-		return next;
-	},
-};
+export const splitToolImagesMiddleware: LanguageModelV4Middleware =
+	createSplitToolImagesMiddleware();
+
+/** Fork: the same with the model's own media limits. */
+export function createSplitToolImagesMiddleware(
+	mediaBudget?: MediaBudgetOptions,
+): LanguageModelV4Middleware {
+	return {
+		specificationVersion: "v4",
+		transformParams: async ({ params }) => {
+			const { prompt: newPrompt, mutated } = rewritePromptToolImages(
+				params.prompt,
+				mediaBudget,
+			);
+			if (!mutated) {
+				return params;
+			}
+			const next: LanguageModelV4CallOptions = {
+				...params,
+				prompt: newPrompt,
+			};
+			return next;
+		},
+	};
+}

@@ -12,6 +12,8 @@ import { Readable } from "node:stream";
 import {
 	type AgentToolContext,
 	imageFileMaxDecodedBytesForBase64Limit,
+	type ModelMediaLimits,
+	mediaBudgetFromLimits,
 } from "@cline/shared";
 import { resolveExistingFilePath } from "@cline/shared/storage";
 import {
@@ -249,10 +251,16 @@ export function createFileReadExecutor(
 		}
 
 		if (imageMediaType) {
-			// Fork: not more than a request takes, or the model gets a placeholder.
+			// Fork: not more than a request takes, or the model gets a placeholder. The model's server may say how much.
+			const budget = mediaBudgetFromLimits(
+				context.metadata?.mediaLimits as ModelMediaLimits | undefined,
+			);
 			const maxImageBytes = Math.min(
-				maxFileSizeBytes,
-				imageFileMaxDecodedBytesForBase64Limit(),
+				options.maxFileSizeBytes ??
+					(budget?.maxImageEncodedBytes
+						? Number.POSITIVE_INFINITY
+						: maxFileSizeBytes),
+				imageFileMaxDecodedBytesForBase64Limit(budget?.maxImageEncodedBytes),
 			);
 			if (stat.size > maxImageBytes) {
 				throw new Error(
@@ -261,6 +269,11 @@ export function createFileReadExecutor(
 			}
 			if (context.metadata?.modelSupportsImages !== true) {
 				throw new Error("Current model does not support image input");
+			}
+			if (budget?.imageMediaTypes?.includes(imageMediaType) === false) {
+				throw new Error(
+					`Current model does not take ${imageMediaType} files. Make a PNG or JPEG copy and read that.`,
+				);
 			}
 			const data = await fs.readFile(resolvedPath);
 			return [

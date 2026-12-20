@@ -153,8 +153,18 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   (settings `arbor.media.*`), which also describes pictures to models that can't see. ffmpeg does the cutting.
 - **Pictures in a long chat**: Cline adds them up from the oldest and sends placeholders once 8 MiB is reached, so
   each new picture is lost. Here the newest always go (`selectMediaToLeaveOut` in `shared/src/llms/media.ts`), up to
-  50 MB, one number for every provider for now. The oldest make room in large steps, so the start of the chat seldom
+  50 MB, or what the model's server says it takes. The oldest make room in large steps, so the start of the chat seldom
   changes and a server that keeps it needn't read it again.
+- **The server's own limits**: a server with an OpenAI-style API may give `media_limits` in its model list
+  (`GET /v1/models`; the fields are in `shared/src/llms/fork-media-limits.ts`). They are read when a turn starts
+  (`core/src/services/llms/fork-media-limits.ts`) and belong to the model loaded then. The smaller of `max_request_bytes`
+  and `gateway_max_request_bytes` counts, less 14 MB for the text. Whatever is missing keeps our default: with only a
+  gateway's size, the 50 MB stay, unless the gateway takes less. They replace the fixed numbers for a picture's size, a
+  request's total and the picture formats, in `read_files` too.
+- **A video itself**, for a model whose server lists `video`: `read_media` sends a small copy (`sdk/fork-video-copy.ts`)
+  with the pictures a second the server looks at, of a size the model's context has room for (a quarter of it, 32,000
+  tokens at most), and 20 MB at most. Asked for `pictures`, or if the copy fails, it gives pictures as before. Sound goes
+  to the media model; without one, to a model whose server lists `audio`.
 
 ## Checkpoints
 

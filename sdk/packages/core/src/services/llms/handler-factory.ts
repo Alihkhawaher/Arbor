@@ -13,6 +13,7 @@ import type {
 	BasicLogger,
 	GatewayModelDefinition,
 	ITelemetryService,
+	MediaBudgetOptions,
 	ModelInfo,
 } from "@cline/shared";
 import { createAgentModelFromApiHandler } from "./apihandler-agent-model-adapter";
@@ -27,7 +28,7 @@ function compactOptions(
 	return Object.keys(compacted).length > 0 ? compacted : undefined;
 }
 
-function usesOpenAICompatibleClient(config: ProviderConfig): boolean {
+export function usesOpenAICompatibleClient(config: ProviderConfig): boolean {
 	return (
 		config.providerId === "openai-compatible" ||
 		config.clientType === "openai-compatible"
@@ -209,6 +210,8 @@ export function createAgentModelFromConfig(
 	config: AgentConfig,
 	logger: BasicLogger | undefined,
 	telemetry?: ITelemetryService,
+	/** Fork: the media limits the model's server reported. */
+	mediaBudget?: MediaBudgetOptions,
 ): AgentModel {
 	const normalizedProviderConfig: ProviderConfig = {
 		...resolveConnectionProviderConfig(config),
@@ -252,7 +255,12 @@ export function createAgentModelFromConfig(
 				headers: normalizedProviderConfig.headers,
 				timeoutMs: normalizedProviderConfig.timeoutMs,
 				fetch: normalizedProviderConfig.fetch,
-				options: buildGatewayProviderOptions(normalizedProviderConfig),
+				options: mediaBudget
+					? {
+							...buildGatewayProviderOptions(normalizedProviderConfig),
+							mediaBudget,
+						}
+					: buildGatewayProviderOptions(normalizedProviderConfig),
 				models: normalizedProviderConfig.knownModels
 					? Object.entries(normalizedProviderConfig.knownModels).map(
 							([id, model]) => toGatewayConfiguredModel(id, model),

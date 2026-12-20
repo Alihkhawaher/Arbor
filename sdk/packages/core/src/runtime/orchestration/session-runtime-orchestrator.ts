@@ -46,6 +46,7 @@ import {
 	type Message,
 	type MessageWithMetadata,
 	type ModelInfo,
+	mediaBudgetFromLimits,
 	mergeModelOptions,
 	modelSupportsImageInput,
 	modelSupportsToolCalling,
@@ -53,6 +54,7 @@ import {
 	usesImageGenerationOperation,
 } from "@cline/shared";
 import { filterDisabledTools } from "../../services/global-settings";
+import { readModelMediaLimits } from "../../services/llms/fork-media-limits";
 import {
 	createAgentModelFromConfig,
 	resolveKnownModelsFromConfig,
@@ -949,11 +951,17 @@ export class SessionRuntime {
 			});
 		}
 
+		// Fork: what the model loaded now takes, if its server says so.
+		const mediaLimits = await readModelMediaLimits(this.config);
+		const mediaBudget = mediaBudgetFromLimits(mediaLimits);
+		this.messageBuilder.setMediaBudget(mediaBudget);
+
 		// Build the AgentRuntime for this turn.
 		const agentModel = createAgentModelFromConfig(
 			this.config,
 			this.logger,
 			this.telemetry,
+			mediaBudget,
 		);
 		// Merge extension-contributed tools with the config-declared
 		// tools for this turn. Extensions register tools via
@@ -1031,6 +1039,9 @@ export class SessionRuntime {
 			tools,
 			toolContextMetadata: {
 				modelSupportsImages: modelSupportsImageInput(modelInfo ?? {}),
+				...(mediaLimits
+					? { mediaLimits, modelContextWindow: modelInfo?.contextWindow }
+					: {}),
 				...this.config.toolContextMetadata,
 				toolResultCache: this.toolResultCache,
 			},

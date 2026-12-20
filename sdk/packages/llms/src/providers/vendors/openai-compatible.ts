@@ -8,8 +8,9 @@ import type {
 import { modelProducesImages } from "@cline/shared";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { wrapLanguageModel } from "ai";
+import { readMediaBudget } from "../fork-media-budget";
 import { ensureFetch, resolveApiKey } from "../http";
-import { splitToolImagesMiddleware } from "../middleware/split-tool-images";
+import { createSplitToolImagesMiddleware } from "../middleware/split-tool-images";
 import { isOpenAIReasoningEraModelId } from "../model-facts";
 import type { ProviderFactoryResult } from "./types";
 
@@ -294,7 +295,7 @@ export async function createOpenAICompatibleProviderModule(
 				wrapLanguageModel({
 					model: (openRouterImageProvider?.chat(modelId) ??
 						provider(modelId)) as LanguageModelV4,
-					middleware: splitToolImagesMiddleware,
+					middleware: createSplitToolImagesMiddleware(readMediaBudget(config)),
 				}),
 			imageGeneration: (modelId) =>
 				vercelGateway

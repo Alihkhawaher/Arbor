@@ -126,6 +126,10 @@ export interface MediaBudgetOptions {
 	maxImageEncodedBytes?: number;
 	maxImageDecodedBytes?: number;
 	maxTotalMediaBytes?: number;
+	/** Fork: the picture types the model takes, when its server says so. */
+	imageMediaTypes?: readonly string[];
+	/** Fork: the video and sound types the model takes; none unless its server says so. */
+	extraMediaTypes?: readonly string[];
 }
 
 export interface ResolvedMediaBudget {
@@ -141,6 +145,8 @@ export interface MediaBudgetState {
 	omittedReasons: Partial<
 		Record<ImageMediaValidationFailure["reason"], number>
 	>;
+	/** Fork: the model's own limits; they replace the limits a caller gives. */
+	limits?: MediaBudgetOptions;
 }
 
 export interface Base64MediaValidationSuccess {
@@ -192,12 +198,15 @@ export function resolveMediaBudget(
 	};
 }
 
-export function createMediaBudgetState(): MediaBudgetState {
+export function createMediaBudgetState(
+	limits?: MediaBudgetOptions,
+): MediaBudgetState {
 	return {
 		totalEncodedBytes: 0,
 		keptImages: 0,
 		omittedImages: 0,
 		omittedReasons: {},
+		...(limits ? { limits } : {}),
 	};
 }
 
@@ -243,14 +252,27 @@ export function selectMediaToLeaveOut(
 	return leftOut;
 }
 
+/** Fork: whether this is a video or sound the model takes. */
+export function isExtraMediaType(
+	mediaType: string | undefined,
+	limits: MediaBudgetOptions | undefined,
+): boolean {
+	return (
+		mediaType !== undefined &&
+		!!limits?.extraMediaTypes?.includes(mediaType.toLowerCase())
+	);
+}
+
 export function reserveImageMediaBytes(
 	encodedBytes: number,
 	decodedBytes: number,
 	budget: MediaBudgetOptions,
 	state: MediaBudgetState,
+	/** Fork: a video or sound, which only the total limits. */
+	isExtra = false,
 ): ImageMediaValidationFailure | null {
-	const resolved = resolveMediaBudget(budget);
-	if (encodedBytes > resolved.maxImageEncodedBytes) {
+	const resolved = resolveMediaBudget({ ...budget, ...state.limits });
+	if (!isExtra && encodedBytes > resolved.maxImageEncodedBytes) {
 		const failure: ImageMediaValidationFailure = {
 			ok: false,
 			reason: "encoded_limit",
@@ -259,7 +281,7 @@ export function reserveImageMediaBytes(
 		recordOmittedImage(state, failure.reason);
 		return failure;
 	}
-	if (decodedBytes > resolved.maxImageDecodedBytes) {
+	if (!isExtra && decodedBytes > resolved.maxImageDecodedBytes) {
 		const failure: ImageMediaValidationFailure = {
 			ok: false,
 			reason: "decoded_limit",
@@ -313,7 +335,7 @@ export function validateAndReserveBase64Media(
 		};
 	}
 
-	const resolved = resolveMediaBudget(budget);
+	const resolved = resolveMediaBudget({ ...budget, ...state.limits });
 	if (state.totalEncodedBytes + encodedBytes > resolved.maxTotalMediaBytes) {
 		return {
 			ok: false,
@@ -527,9 +549,21 @@ export function validateAndReserveImageMedia(
 	budget: MediaBudgetOptions,
 	state: MediaBudgetState,
 ): ImageMediaValidationResult {
+	// Fork: the model's own limits first. A video or sound isn't held to a picture's size, only to the total.
+	const limits = { ...budget, ...state.limits };
+	const isExtra = isExtraMediaType(mediaType, limits);
+	const imageTypes = limits.imageMediaTypes;
 	const validation = validateImageMedia(mediaType, data, {
-		maxEncodedBytes: budget.maxImageEncodedBytes,
-		maxDecodedBytes: budget.maxImageDecodedBytes,
+		maxEncodedBytes: isExtra
+			? Number.POSITIVE_INFINITY
+			: limits.maxImageEncodedBytes,
+		maxDecodedBytes: isExtra
+			? Number.POSITIVE_INFINITY
+			: limits.maxImageDecodedBytes,
+		supportedMediaTypes: isExtra
+			? limits.extraMediaTypes
+			: imageTypes &&
+				SUPPORTED_IMAGE_MEDIA_TYPES.filter((type) => imageTypes.includes(type)),
 	});
 	if (!validation.ok) {
 		recordOmittedImage(state, validation.reason);
@@ -541,6 +575,7 @@ export function validateAndReserveImageMedia(
 		validation.decodedBytes,
 		budget,
 		state,
+		isExtra,
 	);
 	if (failure) {
 		return failure;

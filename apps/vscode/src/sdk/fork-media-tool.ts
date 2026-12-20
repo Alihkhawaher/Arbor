@@ -3,7 +3,9 @@
  *
  * - What can be seen goes to the session's own model when it can see: a photo, or pictures taken from a video at
  *   even times. Otherwise the media model describes it.
- * - What can be heard is turned into text by the media model, as coding models can't hear.
+ * - A model whose server says it takes videos (`media_limits`) gets the video itself, as a small copy.
+ * - What can be heard is turned into text by the media model, as coding models can't hear. Without a media model it
+ *   goes to the session's own model if that one's server says it takes sound.
  *
  * The media model is any server with an OpenAI-style API, named in the settings (`arbor.media.*`). Videos, sound
  * and unusual photo formats need ffmpeg.
@@ -11,8 +13,18 @@
 
 import { execFile } from "node:child_process"
 import * as fs from "node:fs/promises"
+import * as os from "node:os"
 import * as path from "node:path"
-import { type AgentTool, createTool } from "@cline/shared"
+import {
+	type AgentTool,
+	AUDIO_MEDIA_TYPE,
+	createTool,
+	imageFileMaxDecodedBytesForBase64Limit,
+	type ModelMediaLimits,
+	mediaBudgetFromLimits,
+	VIDEO_MEDIA_TYPE,
+} from "@cline/shared"
+import { planVideoCopy, smaller, type VideoCopyPlan } from "./fork-video-copy"
 
 export const MEDIA_TOOL_NAME = "read_media"
 
@@ -39,6 +51,7 @@ interface MediaInput {
 	pictures?: number
 }
 
+/** A picture; a video or sound too, for a model that takes them. */
 type ImagePart = { type: "image"; data: string; mediaType: string }
 export type MediaResult = ({ type: "text"; text: string } | ImagePart)[]
 
@@ -64,6 +77,10 @@ const MAX_PICTURES = 24
 const MAX_SOUND_SECONDS = 600
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 const FFMPEG_TIMEOUT_MS = 2 * 60_000
+/** A small copy of a long film takes a while. */
+const VIDEO_COPY_TIMEOUT_MS = 10 * 60_000
+/** A larger copy would slow the chat down, as it goes along with every request. */
+const MAX_VIDEO_COPY_BYTES = 20_000_000
 const MODEL_TIMEOUT_MS = 10 * 60_000
 /** ffmpeg runs at the same time. */
 const CONCURRENT = 3
@@ -82,12 +99,12 @@ export function pictureTimes(from: number, to: number, count: number): number[] 
 	return Array.from({ length: count }, (_, i) => from + ((to - from) * (i + 0.5)) / count)
 }
 
-function run(file: string, args: string[], signal?: AbortSignal): Promise<Buffer> {
+function run(file: string, args: string[], signal?: AbortSignal, timeout = FFMPEG_TIMEOUT_MS): Promise<Buffer> {
 	return new Promise((resolve, reject) => {
 		execFile(
 			file,
 			args,
-			{ encoding: "buffer", maxBuffer: MAX_OUTPUT_BYTES, timeout: FFMPEG_TIMEOUT_MS, windowsHide: true, signal },
+			{ encoding: "buffer", maxBuffer: MAX_OUTPUT_BYTES, timeout, windowsHide: true, signal },
 			(error, stdout, stderr) => {
 				if (!error) {
 					resolve(stdout)
@@ -106,27 +123,70 @@ function run(file: string, args: string[], signal?: AbortSignal): Promise<Buffer
 	})
 }
 
+interface MediaInfo {
+	seconds?: number
+	hasSound: boolean
+	hasPicture: boolean
+	size?: { width: number; height: number }
+}
+
+/** The copy's size for ffmpeg, whichever way up it turns the video. */
+function copySize({ width, height }: VideoCopyPlan): string {
+	const long = Math.max(width, height)
+	const short = Math.min(width, height)
+	return `'if(gte(iw,ih),${long},${short})':'if(gte(iw,ih),${short},${long})'`
+}
+
 class Ffmpeg {
 	constructor(
 		private readonly ffmpeg: string,
 		private readonly signal?: AbortSignal,
 	) {}
 
-	async probe(file: string): Promise<{ seconds?: number; hasSound: boolean; hasPicture: boolean }> {
+	async probe(file: string): Promise<MediaInfo> {
 		// ffprobe comes with ffmpeg, in the same folder.
 		const ffprobe = path.join(path.dirname(this.ffmpeg), path.basename(this.ffmpeg).replace(/ffmpeg/i, "ffprobe"))
 		const out = await run(
 			path.dirname(this.ffmpeg) === "." ? path.basename(ffprobe) : ffprobe,
-			["-v", "error", "-show_entries", "format=duration:stream=codec_type", "-of", "json", file],
+			["-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", file],
 			this.signal,
 		)
 		const info = JSON.parse(out.toString("utf8")) as {
 			format?: { duration?: string }
-			streams?: { codec_type?: string }[]
+			streams?: { codec_type?: string; width?: number; height?: number }[]
 		}
 		const seconds = Number(info.format?.duration)
 		const has = (type: string) => !!info.streams?.some((stream) => stream.codec_type === type)
-		return { seconds: Number.isFinite(seconds) ? seconds : undefined, hasSound: has("audio"), hasPicture: has("video") }
+		const picture = info.streams?.find((stream) => stream.codec_type === "video")
+		return {
+			seconds: Number.isFinite(seconds) ? seconds : undefined,
+			hasSound: has("audio"),
+			hasPicture: has("video"),
+			size: picture?.width && picture.height ? { width: picture.width, height: picture.height } : undefined,
+		}
+	}
+
+	/** A copy without sound. It goes through a file, as a video's length can only be written in afterwards. */
+	async videoCopy(file: string, from: number, seconds: number, plan: VideoCopyPlan): Promise<Buffer> {
+		const folder = await fs.mkdtemp(path.join(os.tmpdir(), "arbor-video-"))
+		try {
+			const copy = path.join(folder, "copy.mp4")
+			await run(
+				this.ffmpeg,
+				[
+					...["-nostdin", "-v", "error", "-ss", from.toFixed(3), "-t", seconds.toFixed(3), "-i", file],
+					// A video held upright has its sides swapped, so the copy fits a box of either shape.
+					...["-an", "-sn", "-dn", "-vf", `fps=${plan.rate.toFixed(4)},scale=${copySize(plan)}`],
+					...["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-pix_fmt", "yuv420p"],
+					...["-movflags", "+faststart", copy],
+				],
+				this.signal,
+				VIDEO_COPY_TIMEOUT_MS,
+			)
+			return await fs.readFile(copy)
+		} finally {
+			await fs.rm(folder, { recursive: true, force: true })
+		}
 	}
 
 	async picture(file: string, side: number, at?: number): Promise<ImagePart | undefined> {
@@ -264,7 +324,7 @@ async function inParts<T, R>(items: T[], limit: number, work: (item: T) => Promi
 export async function readMedia(
 	input: MediaInput,
 	deps: MediaToolDeps,
-	context: { canSee: boolean; signal?: AbortSignal },
+	context: { canSee: boolean; signal?: AbortSignal; limits?: ModelMediaLimits; contextWindow?: number },
 ): Promise<MediaResult> {
 	const given = String(input.path ?? "").trim()
 	if (!given) {
@@ -286,14 +346,19 @@ export async function readMedia(
 	const media = new MediaModel(settings, context.signal)
 	const question = input.question?.trim() || undefined
 	const name = path.basename(file)
+	const limits = context.canSee ? context.limits : undefined
+	const requestBytes = imageFileMaxDecodedBytesForBase64Limit(mediaBudgetFromLimits(limits)?.maxTotalMediaBytes)
 
 	if (isPhoto) {
 		if (!context.canSee && !media.isSet) {
 			throw new Error(`This session's model can't see pictures, and ${NO_MEDIA_MODEL}.`)
 		}
 		const plain = PLAIN_PHOTOS.get(extension)
+		const taken = limits?.image?.mediaTypes
 		const photo =
-			plain && stat.size <= MAX_PHOTO_BYTES
+			plain &&
+			stat.size <= Math.min(MAX_PHOTO_BYTES, limits?.image?.maxBytes ?? MAX_PHOTO_BYTES) &&
+			(!taken || taken.includes(plain))
 				? { type: "image" as const, data: (await fs.readFile(file)).toString("base64"), mediaType: plain }
 				: await ffmpeg.picture(file, PHOTO_SIDE)
 		if (!photo) {
@@ -349,24 +414,72 @@ export async function readMedia(
 		notes.push(`What the media model saw (pictures at ${when}):\n${seen}`)
 	}
 
+	/** The video itself, for a model that watches videos. */
+	const watch = async (
+		video: NonNullable<ModelMediaLimits["video"]>,
+		size: { width: number; height: number },
+	): Promise<void> => {
+		const seconds = to - from
+		const most = Math.min(MAX_VIDEO_COPY_BYTES, requestBytes, video.maxBytes ?? MAX_VIDEO_COPY_BYTES)
+		let plan = planVideoCopy({ ...size, seconds }, video, context.contextWindow)
+		let copy = await ffmpeg.videoCopy(file, from, seconds, plan)
+		for (let tries = 0; copy.length > most && tries < 4; tries++) {
+			plan = smaller(plan)
+			copy = await ffmpeg.videoCopy(file, from, seconds, plan)
+		}
+		if (copy.length > most) {
+			throw new Error("a copy small enough for this session's model couldn't be made. Ask for a shorter stretch")
+		}
+		const often = seconds / plan.frames
+		notes.push(
+			`The video itself follows, ${formatTime(from)} to ${formatTime(to)}, as a copy of ${plan.width}x${plan.height} without sound. You see about ${
+				often <= 1 ? `${Math.round(1 / often)} pictures a second` : `one picture every ${Math.round(often)} seconds`
+			}. For small text or a closer look, call again with from_seconds and to_seconds, or with pictures.`,
+		)
+		result.push({ type: "image", data: copy.toString("base64"), mediaType: VIDEO_MEDIA_TYPE })
+	}
+
+	const see = async (): Promise<void> => {
+		if (!limits?.video || !info.size || info.seconds === undefined || Number(input.pictures) > 0) {
+			return look()
+		}
+		try {
+			await watch(limits.video, info.size)
+		} catch (error) {
+			context.signal?.throwIfAborted()
+			failures.push(`the video itself wasn't sent, so pictures from it are (${(error as Error).message})`)
+			await look()
+		}
+	}
+
 	const listen = async (): Promise<void> => {
 		if (!info.hasSound) {
 			notes.push("It has no sound.")
 			return
 		}
-		if (!media.isSet) {
+		const own = media.isSet ? undefined : limits?.audio
+		if (!media.isSet && !own) {
 			throw new Error(`its sound wasn't read: ${NO_MEDIA_MODEL}`)
 		}
 		const seconds = Math.min(to - from, MAX_SOUND_SECONDS)
-		const heard = await media.listen(await ffmpeg.sound(file, from, seconds), question)
+		const sound = await ffmpeg.sound(file, from, seconds)
 		const until = from + seconds
 		const more = until < to ? ` To hear more, call again with from_seconds ${Math.floor(until)}.` : ""
 		const stretch = Number.isFinite(until) ? `${formatTime(from)} to ${formatTime(until)}` : `from ${formatTime(from)}`
+		if (own) {
+			if (sound.length > Math.min(requestBytes, own.maxBytes ?? requestBytes)) {
+				throw new Error("its sound is too large for this session's model. Ask for a shorter stretch")
+			}
+			notes.push(`Its sound follows, ${stretch}.${more}`)
+			result.push({ type: "image", data: sound.toString("base64"), mediaType: AUDIO_MEDIA_TYPE })
+			return
+		}
+		const heard = await media.listen(sound, question)
 		notes.push(`What the media model heard, ${stretch}:\n${heard}${more}`)
 	}
 
 	// One part that can't be read doesn't cost the other.
-	for (const part of isVideo ? [look, listen] : [listen]) {
+	for (const part of isVideo ? [see, listen] : [listen]) {
 		try {
 			await part()
 		} catch (error) {
@@ -385,7 +498,7 @@ export function createMediaTool(deps: MediaToolDeps): AgentTool {
 	return createTool<MediaInput, MediaResult>({
 		name: MEDIA_TOOL_NAME,
 		description:
-			"Read a photo, a video or a sound recording from a file. A photo is shown to you. A video is shown as pictures taken at even times, with what is said in it as text. A sound recording comes back as text. For a closer look at part of a video, or the rest of a long recording, give from_seconds and to_seconds.",
+			"Read a photo, a video or a sound recording from a file. A photo is shown to you. A video is shown as a video if you can watch one, otherwise as pictures taken at even times, with what is said in it as text. A sound recording comes back as text, or as sound if you can hear it. For a closer look at part of a video, or the rest of a long recording, give from_seconds and to_seconds.",
 		inputSchema: {
 			type: "object",
 			properties: {
@@ -395,14 +508,19 @@ export function createMediaTool(deps: MediaToolDeps): AgentTool {
 				to_seconds: { type: "number", description: "Stop here." },
 				pictures: {
 					type: "number",
-					description: `How many pictures to take from a video: ${DEFAULT_PICTURES} unless given, ${MAX_PICTURES} at most.`,
+					description: `How many pictures to take from a video: ${DEFAULT_PICTURES} unless given, ${MAX_PICTURES} at most. Given, you always get pictures, larger than in the video itself.`,
 				},
 			},
 			required: ["path"],
 			additionalProperties: false,
 		},
-		timeoutMs: MODEL_TIMEOUT_MS + FFMPEG_TIMEOUT_MS,
+		timeoutMs: MODEL_TIMEOUT_MS + VIDEO_COPY_TIMEOUT_MS + FFMPEG_TIMEOUT_MS,
 		execute: (input, context) =>
-			readMedia(input, deps, { canSee: context.metadata?.modelSupportsImages === true, signal: context.signal }),
+			readMedia(input, deps, {
+				canSee: context.metadata?.modelSupportsImages === true,
+				signal: context.signal,
+				limits: context.metadata?.mediaLimits as ModelMediaLimits | undefined,
+				contextWindow: context.metadata?.modelContextWindow as number | undefined,
+			}),
 	}) as AgentTool
 }
