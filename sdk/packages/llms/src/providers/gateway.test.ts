@@ -1546,13 +1546,15 @@ describe("sdk-gateway", () => {
 	});
 
 	it("enforces one aggregate media budget across a dedicated image turn", async () => {
-		const perImageBytes = DEFAULT_MAX_TOTAL_MEDIA_BYTES / 2 + 4;
-		const image = "A".repeat(perImageBytes);
+		const image = "A".repeat(DEFAULT_MAX_IMAGE_ENCODED_BYTES);
+		const fitting = Math.floor(
+			DEFAULT_MAX_TOTAL_MEDIA_BYTES / DEFAULT_MAX_IMAGE_ENCODED_BYTES,
+		);
 		generateImageSpy.mockResolvedValue({
-			images: [
-				{ mediaType: "image/png", base64: image },
-				{ mediaType: "image/png", base64: image },
-			],
+			images: Array.from({ length: fitting + 1 }, () => ({
+				mediaType: "image/png",
+				base64: image,
+			})),
 		});
 		const gateway = createGateway({
 			providerConfigs: [
@@ -1579,7 +1581,9 @@ describe("sdk-gateway", () => {
 			}),
 		);
 
-		expect(events.filter((event) => event.type === "media")).toHaveLength(1);
+		expect(events.filter((event) => event.type === "media")).toHaveLength(
+			fitting,
+		);
 		expect(events.at(-1)).toEqual({ type: "finish", reason: "stop" });
 	});
 

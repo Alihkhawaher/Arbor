@@ -12,6 +12,7 @@
 import {
 	type ContentBlock,
 	createMediaBudgetState,
+	IMAGE_MADE_ROOM_PLACEHOLDER,
 	IMAGE_OMITTED_PLACEHOLDER,
 	type ImageContent,
 	type MediaBudgetOptions,
@@ -20,6 +21,7 @@ import {
 	normalizeUserInput,
 	type ResolvedMediaBudget,
 	resolveMediaBudget,
+	selectMediaToLeaveOut,
 	type TextContent,
 	type ToolResultContent,
 	validateAndReserveImageMedia,
@@ -1439,7 +1441,30 @@ export class MessageBuilder {
 			return messages;
 		}
 
-		const state = createMediaBudgetState();
+		// Fork: first every picture is checked, then the oldest make room if they don't all fit.
+		const state: MediaPassState = {
+			...createMediaBudgetState(),
+			checked: [],
+		};
+		const checked = this.mapMedia(messages, budget, state);
+		const leftOut = selectMediaToLeaveOut(
+			state.checked.map((image) => image.encodedBytes),
+			budget.maxTotalMediaBytes,
+		);
+		if (leftOut.size === 0) {
+			return checked;
+		}
+		state.leaveOut = new Set(
+			[...leftOut].map((index) => state.checked[index].image),
+		);
+		return this.mapMedia(checked, budget, state);
+	}
+
+	private mapMedia(
+		messages: Message[],
+		budget: ResolvedMediaBudget,
+		state: MediaPassState,
+	): Message[] {
 		let changed = false;
 		const next = messages.map((message) => {
 			if (!Array.isArray(message.content)) {
@@ -1470,7 +1495,7 @@ export class MessageBuilder {
 	private applyMediaBudgetToBlock(
 		block: ContentBlock,
 		budget: ResolvedMediaBudget,
-		state: MediaBudgetState,
+		state: MediaPassState,
 	): ContentBlock {
 		if (isImageContentLike(block)) {
 			return this.limitImageContent(block, budget, state);
@@ -1497,7 +1522,7 @@ export class MessageBuilder {
 	private applyMediaBudgetToToolResultEntry(
 		entry: unknown,
 		budget: ResolvedMediaBudget,
-		state: MediaBudgetState,
+		state: MediaPassState,
 	): unknown {
 		if (isImageContentLike(entry)) {
 			return this.limitImageContent(entry, budget, state);
@@ -1511,7 +1536,7 @@ export class MessageBuilder {
 	private limitNestedMedia(
 		value: unknown,
 		budget: ResolvedMediaBudget,
-		state: MediaBudgetState,
+		state: MediaPassState,
 	): unknown {
 		if (isImageContentLike(value)) {
 			const limited = this.limitImageContent(value, budget, state);
@@ -1549,10 +1574,15 @@ export class MessageBuilder {
 	private limitImageContent(
 		image: unknown,
 		budget: ResolvedMediaBudget,
-		state: MediaBudgetState,
+		state: MediaPassState,
 	): ImageContent | TextContent {
 		if (!isImageContentWithData(image)) {
 			return { type: "text", text: IMAGE_OMITTED_PLACEHOLDER };
+		}
+		if (state.leaveOut) {
+			return state.leaveOut.has(image)
+				? { type: "text", text: IMAGE_MADE_ROOM_PLACEHOLDER }
+				: image;
 		}
 
 		const validation = validateAndReserveImageMedia(
@@ -1561,7 +1591,7 @@ export class MessageBuilder {
 			{
 				maxImageEncodedBytes: budget.maxImageEncodedBytes,
 				maxImageDecodedBytes: budget.maxImageDecodedBytes,
-				maxTotalMediaBytes: budget.maxTotalMediaBytes,
+				maxTotalMediaBytes: Number.POSITIVE_INFINITY,
 			},
 			state,
 		);
@@ -1569,12 +1599,20 @@ export class MessageBuilder {
 			return { type: "text", text: IMAGE_OMITTED_PLACEHOLDER };
 		}
 
-		return {
+		const kept = {
 			...image,
 			data: validation.base64,
 			mediaType: validation.mediaType,
 		};
+		state.checked.push({ image: kept, encodedBytes: validation.encodedBytes });
+		return kept;
 	}
+}
+
+/** Fork: the pictures found in a chat, oldest first, and then those to leave out. */
+interface MediaPassState extends MediaBudgetState {
+	checked: { image: unknown; encodedBytes: number }[];
+	leaveOut?: Set<unknown>;
 }
 
 const DSML_BAR = String.raw`[\|\uFF5C]`;

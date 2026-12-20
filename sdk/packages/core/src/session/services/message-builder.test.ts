@@ -1150,11 +1150,53 @@ describe("MessageBuilder with structured ToolOperationResult content", () => {
 		const result = builder.buildForApi(messages);
 		const serialized = JSON.stringify(result);
 
-		expect(serialized).toContain(firstImage);
-		expect(serialized).not.toContain(secondImage);
-		expect(serialized).toContain(
-			"[media omitted: invalid or exceeds size limit]",
-		);
+		// Fork: the newest picture is the one that is needed.
+		expect(serialized).toContain(secondImage);
+		expect(serialized).not.toContain(firstImage);
+		expect(serialized).toContain("make room for newer ones");
+	});
+
+	it("always sends the newest picture, and keeps the chat's start the same for several turns", () => {
+		const image = (seed: number) => imageData(48, seed);
+		const size = image(1).length;
+		const builder = new MessageBuilder({
+			maxToolResultChars: 50_000,
+			maxTotalTextBytes: 1_000_000,
+			mediaBudget: { maxTotalMediaBytes: size * 8 },
+		});
+		const chat = (pictures: number): Message[] =>
+			Array.from({ length: pictures }, (_, i) => [
+				toolUseMessage(`call_${i}`, "read_files", {
+					files: [{ path: `/tmp/${i}.png` }],
+				}),
+				structuredToolResultMessage(`call_${i}`, "read_files", [
+					{
+						query: `/tmp/${i}.png`,
+						result: [
+							"Successfully read image",
+							{ type: "image", data: image(i + 1), mediaType: "image/png" },
+						],
+						success: true,
+					},
+				]),
+			]).flat();
+
+		let changedStarts = 0;
+		let before = "";
+		for (let pictures = 1; pictures <= 40; pictures++) {
+			const serialized = JSON.stringify(builder.buildForApi(chat(pictures)));
+			const kept = Array.from({ length: pictures }, (_, i) => i + 1).filter(
+				(seed) => serialized.includes(image(seed)),
+			);
+			expect(kept.at(-1)).toBe(pictures);
+			expect(kept.length).toBeLessThanOrEqual(8);
+			// Everything sent before is still there, unless old pictures made room.
+			if (before && !serialized.startsWith(before.slice(0, -1))) {
+				changedStarts++;
+			}
+			before = serialized;
+		}
+		expect(changedStarts).toBeLessThanOrEqual(8);
 	});
 
 	it("truncates a huge fetch_web_content structured result", () => {

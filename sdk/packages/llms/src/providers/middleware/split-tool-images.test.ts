@@ -2,6 +2,10 @@ import type {
 	LanguageModelV4CallOptions,
 	LanguageModelV4Message,
 } from "@ai-sdk/provider";
+import {
+	DEFAULT_MAX_IMAGE_ENCODED_BYTES,
+	DEFAULT_MAX_TOTAL_MEDIA_BYTES,
+} from "@cline/shared";
 import { describe, expect, it } from "vitest";
 import {
 	rewritePromptToolImages,
@@ -218,6 +222,9 @@ describe("rewritePromptToolImages", () => {
 	});
 
 	it("omits image-url parts that exceed the aggregate media budget", () => {
+		const fitting = Math.floor(
+			DEFAULT_MAX_TOTAL_MEDIA_BYTES / DEFAULT_MAX_IMAGE_ENCODED_BYTES,
+		);
 		const prompt: LanguageModelV4Message[] = [
 			{
 				role: "tool",
@@ -229,14 +236,14 @@ describe("rewritePromptToolImages", () => {
 						output: {
 							type: "content",
 							value: [
-								{
-									type: "file",
+								...Array.from({ length: fitting }, () => ({
+									type: "file" as const,
 									data: {
-										type: "url",
+										type: "url" as const,
 										url: new URL("https://example.com/a.png"),
 									},
 									mediaType: "image/*",
-								},
+								})),
 								{
 									type: "file",
 									data: {
@@ -259,14 +266,14 @@ describe("rewritePromptToolImages", () => {
 		expect(out.prompt[1]).toEqual({
 			role: "user",
 			content: [
-				{
-					type: "file",
+				...Array.from({ length: fitting }, () => ({
+					type: "file" as const,
 					data: {
-						type: "url",
+						type: "url" as const,
 						url: new URL("https://example.com/a.png"),
 					},
 					mediaType: "image/*",
-				},
+				})),
 			],
 		});
 		expect(JSON.stringify(out.prompt[0])).toContain(OMITTED_PLACEHOLDER);
@@ -346,6 +353,9 @@ describe("rewritePromptToolImages", () => {
 	});
 
 	it("omits file-url parts that exceed the aggregate media budget", () => {
+		const fitting = Math.floor(
+			DEFAULT_MAX_TOTAL_MEDIA_BYTES / DEFAULT_MAX_IMAGE_ENCODED_BYTES,
+		);
 		const prompt: LanguageModelV4Message[] = [
 			{
 				role: "tool",
@@ -357,14 +367,14 @@ describe("rewritePromptToolImages", () => {
 						output: {
 							type: "content",
 							value: [
-								{
-									type: "file",
+								...Array.from({ length: fitting }, () => ({
+									type: "file" as const,
 									data: {
-										type: "url",
+										type: "url" as const,
 										url: new URL("https://example.com/a.pdf"),
 									},
 									mediaType: "application/octet-stream",
-								},
+								})),
 								{
 									type: "file",
 									data: {
@@ -387,14 +397,14 @@ describe("rewritePromptToolImages", () => {
 		expect(out.prompt[1]).toEqual({
 			role: "user",
 			content: [
-				{
-					type: "file",
+				...Array.from({ length: fitting }, () => ({
+					type: "file" as const,
 					data: {
-						type: "url",
+						type: "url" as const,
 						url: new URL("https://example.com/a.pdf"),
 					},
 					mediaType: "application/octet-stream",
-				},
+				})),
 			],
 		});
 		expect(JSON.stringify(out.prompt[0])).toContain(OMITTED_PLACEHOLDER);
@@ -640,6 +650,9 @@ describe("rewritePromptToolImages", () => {
 	it("omits images that exceed the aggregate media budget in the split backstop", () => {
 		const firstImage = imageData(3_600_000, 1);
 		const secondImage = imageData(3_600_000, 2);
+		const fitting = Math.floor(
+			DEFAULT_MAX_TOTAL_MEDIA_BYTES / firstImage.length,
+		);
 		const prompt: LanguageModelV4Message[] = [
 			{
 				role: "tool",
@@ -652,11 +665,11 @@ describe("rewritePromptToolImages", () => {
 							type: "content",
 							value: [
 								{ type: "text", text: "image 1" },
-								{
-									type: "file",
-									data: { type: "data", data: firstImage },
+								...Array.from({ length: fitting }, () => ({
+									type: "file" as const,
+									data: { type: "data" as const, data: firstImage },
 									mediaType: "image/png",
-								},
+								})),
 							],
 						},
 					},
@@ -687,11 +700,11 @@ describe("rewritePromptToolImages", () => {
 		expect(out.prompt[1]).toEqual({
 			role: "user",
 			content: [
-				{
-					type: "file",
-					data: { type: "data", data: firstImage },
+				...Array.from({ length: fitting }, () => ({
+					type: "file" as const,
+					data: { type: "data" as const, data: firstImage },
 					mediaType: "image/png",
-				},
+				})),
 			],
 		});
 		const toolMessage = out.prompt[0];

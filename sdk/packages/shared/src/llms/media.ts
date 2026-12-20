@@ -3,6 +3,10 @@ import { z } from "zod";
 export const IMAGE_OMITTED_PLACEHOLDER =
 	"[media omitted: invalid or exceeds size limit]";
 
+/** Fork: an older picture that made room for newer ones. */
+export const IMAGE_MADE_ROOM_PLACEHOLDER =
+	"[An earlier picture was left out here to make room for newer ones. Read its file again if you need it.]";
+
 /**
  * Substituted for image content at request-build time when the target model
  * does not advertise image input. The stored conversation history keeps the
@@ -82,7 +86,11 @@ export const SUPPORTED_IMAGE_MEDIA_TYPES = [
 export const DEFAULT_MAX_IMAGE_BASE64_BYTES = 5 * 1024 * 1024;
 export const DEFAULT_MAX_IMAGE_ENCODED_BYTES = DEFAULT_MAX_IMAGE_BASE64_BYTES;
 export const DEFAULT_MAX_IMAGE_DECODED_BYTES = 6 * 1024 * 1024;
-export const DEFAULT_MAX_TOTAL_MEDIA_BYTES = 8 * 1024 * 1024;
+/**
+ * Fork: 50 MB, was 8 MiB. Just under 50 MiB, a common limit for a whole request, so the text fits beside it.
+ * A provider that takes less refuses a chat with more pictures than that.
+ */
+export const DEFAULT_MAX_TOTAL_MEDIA_BYTES = 50_000_000;
 
 export interface ImageMediaLimits {
 	maxEncodedBytes?: number;
@@ -199,6 +207,40 @@ function recordOmittedImage(
 ): void {
 	state.omittedImages += 1;
 	state.omittedReasons[reason] = (state.omittedReasons[reason] ?? 0) + 1;
+}
+
+/**
+ * Fork: which pictures of a chat to leave out so the rest fit, given their sizes from oldest to newest.
+ *
+ * The newest stay. When a picture doesn't fit, the oldest go until half the limit is free, not just enough for
+ * the new one: leaving out one more with every new picture would change the start of the chat each time, and
+ * the model's server would have to read it all again. The same chat always gives the same answer.
+ */
+export function selectMediaToLeaveOut(
+	sizes: readonly number[],
+	maxTotalBytes: number,
+): Set<number> {
+	const leftOut = new Set<number>();
+	let oldest = 0;
+	let total = 0;
+	for (let index = 0; index < sizes.length; index++) {
+		const size = sizes[index];
+		if (size > maxTotalBytes) {
+			leftOut.add(index);
+			continue;
+		}
+		if (total + size > maxTotalBytes) {
+			while (oldest < index && total + size > maxTotalBytes / 2) {
+				if (!leftOut.has(oldest)) {
+					leftOut.add(oldest);
+					total -= sizes[oldest];
+				}
+				oldest++;
+			}
+		}
+		total += size;
+	}
+	return leftOut;
 }
 
 export function reserveImageMediaBytes(

@@ -9,7 +9,10 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
-import type { AgentToolContext } from "@cline/shared";
+import {
+	type AgentToolContext,
+	imageFileMaxDecodedBytesForBase64Limit,
+} from "@cline/shared";
 import { resolveExistingFilePath } from "@cline/shared/storage";
 import {
 	TOOL_RESULT_CACHE_MISS,
@@ -246,9 +249,14 @@ export function createFileReadExecutor(
 		}
 
 		if (imageMediaType) {
-			if (stat.size > maxFileSizeBytes) {
+			// Fork: not more than a request takes, or the model gets a placeholder.
+			const maxImageBytes = Math.min(
+				maxFileSizeBytes,
+				imageFileMaxDecodedBytesForBase64Limit(),
+			);
+			if (stat.size > maxImageBytes) {
 				throw new Error(
-					`Image file too large: ${stat.size} bytes (max: ${maxFileSizeBytes} bytes).`,
+					`Image file too large: ${stat.size} bytes (max: ${maxImageBytes} bytes). Make a smaller copy and read that.`,
 				);
 			}
 			if (context.metadata?.modelSupportsImages !== true) {

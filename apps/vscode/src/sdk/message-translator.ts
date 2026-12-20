@@ -699,6 +699,7 @@ function sdkToolToClineSayTool(toolName: string, input?: unknown): ClineSayTool 
 
 	switch (toolName) {
 		case "read_files":
+		case "read_media": // Fork
 		case "read_file": {
 			const fileRead = extractFileReads(parsedInput)[0]
 			return {

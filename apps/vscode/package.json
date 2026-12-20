@@ -422,7 +422,51 @@
 		},
 		"configuration": {
 			"title": "Arbor",
-			"properties": {}
+			"properties": {
+				"arbor.media.baseUrl": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 1,
+					"markdownDescription": "Reading sound, and pictures for models that can't see: the address of a server with an OpenAI-style API, up to and including `/v1`. Empty: sound isn't read."
+				},
+				"arbor.media.model": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 2,
+					"markdownDescription": "The model on that server, for example a speech-to-text model."
+				},
+				"arbor.media.soundApi": {
+					"type": "string",
+					"enum": [
+						"transcriptions",
+						"chat"
+					],
+					"default": "transcriptions",
+					"scope": "machine",
+					"order": 3,
+					"enumDescriptions": [
+						"Send sound to /audio/transcriptions, as speech-to-text models need.",
+						"Send sound in a chat message, for a model that listens itself."
+					],
+					"markdownDescription": "How sound is sent."
+				},
+				"arbor.media.apiKeyVariable": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 4,
+					"markdownDescription": "The name of the environment variable that holds the server's API key, if it needs one."
+				},
+				"arbor.media.ffmpegPath": {
+					"type": "string",
+					"default": "ffmpeg",
+					"scope": "machine",
+					"order": 5,
+					"markdownDescription": "The ffmpeg program, which reads videos, sound and unusual photo formats."
+				}
+			}
 		}
 	},
 	"scripts": {

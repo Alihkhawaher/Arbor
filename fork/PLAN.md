@@ -135,6 +135,16 @@ subagents and agent teams as off when its file says nothing, while the fork has 
 - Known limits: hook messages and the *too many mistakes* question of a parked session show in the displayed task
   (their requests carry no session id).
 
+## Photos, videos and sound
+
+- `read_media` (a tool, `sdk/fork-media-tool.ts`): a photo is shown to the session's model; a video becomes pictures at
+  even times, shown to it too; sound becomes text by a *media model*, any server with an OpenAI-style API
+  (settings `arbor.media.*`), which also describes pictures to models that can't see. ffmpeg does the cutting.
+- **Pictures in a long chat**: Cline adds them up from the oldest and sends placeholders once 8 MiB is reached, so
+  each new picture is lost. Here the newest always go (`selectMediaToLeaveOut` in `shared/src/llms/media.ts`), up to
+  50 MB, one number for every provider for now. The oldest make room in large steps, so the start of the chat seldom
+  changes and a server that keeps it needn't read it again.
+
 ## Checkpoints
 
 `core/src/hooks/checkpoint-healing.ts`. In Cline, one file git can't take in (open in another program, gone

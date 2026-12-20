@@ -46,6 +46,7 @@ import { clearSdkRemoteConfig, refreshSdkRemoteConfig } from "@/core/storage/rem
 import { StateManager } from "@/core/storage/StateManager"
 import { WorkspaceRootManager } from "@/core/workspace/WorkspaceRootManager"
 import { HostProvider } from "@/hosts/host-provider"
+import { readMediaSettings } from "@/hosts/vscode/fork-media-settings"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { ExtensionRegistryInfo } from "@/registry"
 import { OcaAuthService } from "@/services/auth/oca/OcaAuthService"
@@ -68,6 +69,7 @@ import { AuthService, LogoutReason } from "./auth-service"
 import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
+import { createMediaTool } from "./fork-media-tool"
 import { MessageTranslatorState, reshapeErrorForWebview } from "./message-translator"
 import { createProviderCatalog } from "./model-catalog/catalog"
 import type { Disposable, ProviderCatalog, ProviderConfigChange, ProviderConfigStore } from "./model-catalog/contracts"
@@ -509,13 +511,15 @@ export class Controller {
 				this.diffEdits.executeEditorTool(input, cwd, context, this.background.has(context.sessionId)),
 			applyPatchExecutor: (input, cwd, context) =>
 				this.diffEdits.executeApplyPatchTool(input, cwd, context, this.background.has(context.sessionId)),
-			// Fork: session messaging and continue timers, for every session.
-			forkTools: () =>
-				createSessionTools({
+			// Fork: session messaging, continue timers and reading media, for every session.
+			forkTools: () => [
+				...createSessionTools({
 					listSessions: () => this.listSessionSummaries(),
 					sendToSession: (toSessionId, text) => this.deliverToTask(toSessionId, text),
 					timers: this.continueTimers,
 				}),
+				createMediaTool({ getWorkspaceRoot: () => this.getWorkspaceRoot(), getSettings: readMediaSettings }),
+			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.
 			readFileExecutor: createWorkspaceFileReadExecutor(() => this.getWorkspaceRoot()),

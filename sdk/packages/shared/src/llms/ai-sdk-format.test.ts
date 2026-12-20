@@ -5,7 +5,11 @@ import {
 	sanitizeSurrogates,
 	toAiSdkToolResultOutput,
 } from "./ai-sdk-format";
-import { IMAGE_UNSUPPORTED_PLACEHOLDER } from "./media";
+import {
+	DEFAULT_MAX_IMAGE_ENCODED_BYTES,
+	DEFAULT_MAX_TOTAL_MEDIA_BYTES,
+	IMAGE_UNSUPPORTED_PLACEHOLDER,
+} from "./media";
 
 describe("formatMessagesForAiSdk", () => {
 	const imageData = (byteLength: number, fill = 1) =>
@@ -1087,11 +1091,17 @@ describe("formatMessagesForAiSdk", () => {
 	});
 
 	it("charges remote URL image parts against the aggregate media budget", () => {
+		const fitting = Math.floor(
+			DEFAULT_MAX_TOTAL_MEDIA_BYTES / DEFAULT_MAX_IMAGE_ENCODED_BYTES,
+		);
 		const messages = formatMessagesForAiSdk(undefined, [
 			{
 				role: "user",
 				content: [
-					{ type: "image", image: new URL("https://example.com/a.png") },
+					...Array.from({ length: fitting }, () => ({
+						type: "image" as const,
+						image: new URL("https://example.com/a.png"),
+					})),
 					{ type: "image", image: new URL("https://example.com/b.png") },
 				],
 			},
@@ -1106,11 +1116,17 @@ describe("formatMessagesForAiSdk", () => {
 	});
 
 	it("charges remote string image URLs against the aggregate media budget", () => {
+		const fitting = Math.floor(
+			DEFAULT_MAX_TOTAL_MEDIA_BYTES / DEFAULT_MAX_IMAGE_ENCODED_BYTES,
+		);
 		const messages = formatMessagesForAiSdk(undefined, [
 			{
 				role: "user",
 				content: [
-					{ type: "image", image: "https://example.com/a.png" },
+					...Array.from({ length: fitting }, () => ({
+						type: "image" as const,
+						image: "https://example.com/a.png",
+					})),
 					{ type: "image", image: "https://example.com/b.png" },
 				],
 			},
