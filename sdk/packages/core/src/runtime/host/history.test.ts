@@ -326,6 +326,27 @@ describe("session history", () => {
 		]);
 	});
 
+	it("reads no conversation, also of a running session, with projectRunning and hydrate off (fork)", async () => {
+		const list = vi.fn().mockResolvedValue([
+			createRow({
+				sessionId: "sess_running",
+				status: "running",
+				interactive: true,
+			}),
+		]);
+		const readSessionMessages = vi.fn().mockResolvedValue([]);
+
+		const rows = await listSessionHistory(
+			{ listSessions: list, readSessionMessages },
+			{ limit: 10, hydrate: false, projectRunning: false },
+		);
+
+		expect(readSessionMessages).not.toHaveBeenCalled();
+		expect(rows).toEqual([
+			expect.objectContaining({ sessionId: "sess_running", status: "running" }),
+		]);
+	});
+
 	it("keeps legacy interactive running sessions running when the last turn is not complete", async () => {
 		const list = vi.fn().mockResolvedValue([
 			createRow({

@@ -40,7 +40,6 @@
 		"llama"
 	],
 	"activationEvents": [
-		"onLanguage",
 		"onUri",
 		"onStartupFinished"
 	],

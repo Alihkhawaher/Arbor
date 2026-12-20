@@ -442,6 +442,10 @@ export class SdkTaskHistory {
 
 		const hostOptions: ClineCoreListHistoryOptions = { ...options }
 		delete (hostOptions as { offset?: number }).offset
+		if (options.hydrate === false) {
+			// Fork: these listings are made all through a turn, so they read no conversation at all.
+			hostOptions.projectRunning = false
+		}
 
 		const sdkHistory = await this.withHistoryHost((host) =>
 			host.listHistory({
@@ -500,7 +504,9 @@ export class SdkTaskHistory {
 	async listChildSessions(limit = 400): Promise<SessionHistoryRecord[]> {
 		// hydrate: false, or every listing reads each session's whole conversation. No manifest fallback: it
 		// parses every saved manifest, and child sessions are always in the session store.
-		const records = await this.withHistoryHost((host) => host.listHistory({ limit, hydrate: false, includeSubagents: true }))
+		const records = await this.withHistoryHost((host) =>
+			host.listHistory({ limit, hydrate: false, projectRunning: false, includeSubagents: true }),
+		)
 		return records.filter((record) => record.isSubagent === true || !!record.parentSessionId)
 	}
 
@@ -722,7 +728,8 @@ export class SdkTaskHistory {
 
 	async deleteTaskFromState(id: string): Promise<HistoryItem[]> {
 		await this.deleteSession(id)
-		return (await this.listHistory()).map(sessionHistoryRecordToHistoryItem)
+		// Fork: hydrate: false here and in updateTaskHistory, or each click reads every conversation.
+		return (await this.listHistory({ hydrate: false })).map(sessionHistoryRecordToHistoryItem)
 	}
 
 	async deleteAllTaskHistory(options: { preserveFavorites?: boolean } = {}): Promise<number> {
@@ -755,7 +762,7 @@ export class SdkTaskHistory {
 
 	async updateTaskHistory(item: HistoryItem): Promise<HistoryItem[]> {
 		await this.updateTaskHistoryItem(item)
-		return (await this.listHistory()).map(sessionHistoryRecordToHistoryItem)
+		return (await this.listHistory({ hydrate: false })).map(sessionHistoryRecordToHistoryItem)
 	}
 
 	async updateTaskUsage(taskId: string | undefined, usage: TaskUsage): Promise<void> {

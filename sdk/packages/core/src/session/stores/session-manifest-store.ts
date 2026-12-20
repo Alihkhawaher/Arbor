@@ -233,7 +233,9 @@ export class SessionManifestStore {
 			messages: messages as StoredMessageWithMetadata[],
 			systemPrompt,
 		});
-		const contents = `${JSON.stringify(payload, null, 2)}\n`;
+		// Fork: not indented. The whole transcript is written at every step, blocking the
+		// process, and indenting makes a long one take about three times as long.
+		const contents = `${JSON.stringify(payload)}\n`;
 		mkdirSync(dirname(path), { recursive: true });
 		writeFileSync(path, contents, "utf8");
 		if (!this.messagesArtifactUploader) {

@@ -132,6 +132,8 @@ function inferLegacyDataDir(filePath: string): string | undefined {
 export class ProviderSettingsManager {
 	private readonly filePath: string;
 	private readonly dataDir?: string;
+	/** Fork: the last text read and what it parsed to. See read(). */
+	private lastRead?: { raw: string; state: StoredProviderSettings };
 
 	constructor(options: ProviderSettingsManagerOptions = {}) {
 		this.filePath = options.filePath ?? resolveProviderSettingsPath();
@@ -166,6 +168,14 @@ export class ProviderSettingsManager {
 
 		try {
 			const raw = readFileSync(this.filePath, "utf8");
+			// Fork: read() is called for every provider in a listing and for every state post, so the
+			// same text isn't validated, hashed and logged again. The file is still read each time, as
+			// other processes write it too, and callers get a copy, as some change what they get.
+			// The providers are still registered: a change in models.json can have removed one.
+			if (this.lastRead?.raw === raw) {
+				registerConfiguredProvidersFromSettings(this.lastRead.state);
+				return structuredClone(this.lastRead.state);
+			}
 			const parsed = JSON.parse(raw) as unknown;
 			const result = StoredProviderSettingsSchema.safeParse(parsed);
 			if (result.success) {
@@ -174,6 +184,7 @@ export class ProviderSettingsManager {
 				sdkDebug(
 					`providers.read providers=[${Object.keys(result.data.providers).join(",")}] lastUsed=${result.data.lastUsedProvider ?? "none"} clineAuthPresent=${!!clineAuth?.accessToken} clineAccessTokenHash=${hashSecret(clineAuth?.accessToken)} clineRefreshTokenHash=${hashSecret(clineAuth?.refreshToken)}`,
 				);
+				this.lastRead = { raw, state: structuredClone(result.data) };
 				return result.data;
 			}
 		} catch {

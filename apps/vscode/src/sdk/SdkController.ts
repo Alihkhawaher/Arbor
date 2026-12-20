@@ -108,6 +108,7 @@ import { SdkSessionLifecycle } from "./sdk-session-lifecycle"
 import { SdkSessionRebuildScheduler } from "./sdk-session-rebuild-scheduler"
 import { createSessionTools, formatTimerDue, SdkContinueTimers, type SessionSummary } from "./sdk-session-tools"
 import { buildSessionTree, type SessionTreeNode } from "./sdk-session-tree"
+import { SdkStreamingStatePosts } from "./sdk-streaming-state-posts"
 import { SdkTaskControlCoordinator } from "./sdk-task-control-coordinator"
 import { SdkTaskHistory, sessionHistoryRecordToHistoryItem } from "./sdk-task-history"
 import { prepareTaskResumeStartInput } from "./sdk-task-resume"
@@ -259,6 +260,12 @@ export class Controller {
 	// Debounces/coalesces postStateToWebview() calls — see StatePostDebouncer.
 	private static readonly STATE_POST_DEBOUNCE_MS = 50
 	private readonly statePostDebouncer: StatePostDebouncer
+	// Fork: posts for streamed text wait longer when the chat is long.
+	private readonly streamingStatePosts = new SdkStreamingStatePosts(() => {
+		this.postStateToWebview().catch((err) => {
+			Logger.error("[SdkController] Failed to post state after event:", err)
+		})
+	})
 
 	// Bridges SDK events to the webview's gRPC streams.
 	private grpcBridge: WebviewGrpcBridge
@@ -354,7 +361,7 @@ export class Controller {
 		this.sdkTelemetry = createVscodeSdkTelemetryHandle()
 		this.statePostDebouncer = new StatePostDebouncer({
 			debounceMs: Controller.STATE_POST_DEBOUNCE_MS,
-			flush: () => this.flushStateToWebview(),
+			flush: () => this.streamingStatePosts.track(() => this.flushStateToWebview()),
 		})
 		this.providerConfigStore = createProviderConfigStore()
 		this.providerCatalog = createProviderCatalog(this.providerConfigStore)
@@ -504,6 +511,10 @@ export class Controller {
 			onSessionEvent: (event) => {
 				// Fork: background sessions and the Sessions view follow every session's events.
 				this.observeForSessionsView(event)
+				if (this.background.has(event.payload.sessionId)) {
+					// The displayed task's handler would only log each one as stale.
+					return
+				}
 				this.sessionEvents.handleSessionEvent(event).catch((err) => {
 					Logger.error("[SdkController] Failed to handle session event:", err)
 				})
@@ -881,6 +892,7 @@ export class Controller {
 			stateManager: this.stateManager,
 			getTask: () => this.task,
 			postStateToWebview: () => this.postStateToWebview(),
+			postStreamingState: () => this.streamingStatePosts.request(),
 			setTurnPhase: (phase, anchorTs) => this.turnStateTracker.set(phase, anchorTs),
 			getTurnPhase: () => this.turnStateTracker.currentPhase,
 			captureProviderApiError: (event) => this.captureProviderFailure(event),
@@ -1200,6 +1212,7 @@ export class Controller {
 		this.isDisposed = true
 		// Tear down the debounced state-post machinery before downstream resources
 		// are disposed below — see StatePostDebouncer.dispose().
+		this.streamingStatePosts.dispose()
 		await this.statePostDebouncer.dispose()
 		await this.invalidateUserInstructionService()
 		this.messages.cancelPendingSave()

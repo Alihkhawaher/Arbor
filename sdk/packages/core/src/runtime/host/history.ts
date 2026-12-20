@@ -21,6 +21,11 @@ export interface SessionHistoryListOptions {
 	includeManifestFallback?: boolean;
 	hydrate?: boolean;
 	includeSubagents?: boolean;
+	/**
+	 * Fork: false takes "running" rows as they are. Otherwise the whole transcript of each one is read,
+	 * also with hydrate: false, to see whether an old version left it "running".
+	 */
+	projectRunning?: boolean;
 }
 
 type StoredSessionMessage = LlmsProviders.Message & {
@@ -472,7 +477,10 @@ export async function listSessionHistory(
 			: Array.from(merged.values())
 					.sort((left, right) => right.startedAt.localeCompare(left.startedAt))
 					.slice(0, limit);
-	const projectedRows = await projectLegacyRunningRowsAsIdle(host, rows);
+	const projectedRows =
+		options.projectRunning === false
+			? rows
+			: await projectLegacyRunningRowsAsIdle(host, rows);
 	if (options.hydrate === false) {
 		return projectedRows.map((row) => normalizeHistoryRow(row));
 	}

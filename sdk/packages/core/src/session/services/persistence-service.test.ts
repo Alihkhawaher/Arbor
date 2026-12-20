@@ -743,7 +743,7 @@ describe("UnifiedSessionPersistenceService", () => {
 				expect.objectContaining({
 					sessionId,
 					path: expect.stringContaining(`${sessionId}.messages.json`),
-					contents: expect.stringContaining('"role": "user"'),
+					contents: expect.stringContaining('"role":"user"'),
 					row: expect.objectContaining({
 						sessionId,
 						metadata: expect.objectContaining({

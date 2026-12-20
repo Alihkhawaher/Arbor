@@ -103,7 +103,12 @@ describe("SdkTaskHistory", () => {
 		const children = await history.listChildSessions()
 
 		expect(children.map((child) => child.sessionId)).toEqual(["child-1"])
-		expect(listHistory).toHaveBeenCalledWith({ limit: 400, hydrate: false, includeSubagents: true })
+		expect(listHistory).toHaveBeenCalledWith({
+			limit: 400,
+			hydrate: false,
+			projectRunning: false,
+			includeSubagents: true,
+		})
 		expect(readMessages).not.toHaveBeenCalled()
 	})
 

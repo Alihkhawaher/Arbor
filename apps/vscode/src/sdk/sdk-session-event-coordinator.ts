@@ -26,6 +26,8 @@ export interface SdkSessionEventCoordinatorOptions {
 	taskHistory: SdkTaskHistory
 	getTask: () => TaskProxy | undefined
 	postStateToWebview: () => Promise<void>
+	/** Fork: a state post for streamed text, which the partial-message stream already carries. */
+	postStreamingState?: () => void
 	stateManager?: StateManager
 	translateSessionEvent?: (event: CoreSessionEvent, state: MessageTranslatorState) => TranslationResult
 	isClineFreeModel?: () => Promise<boolean>
@@ -152,6 +154,15 @@ export class SdkSessionEventCoordinator {
 			result.turnComplete ||
 			event.type === "pending_prompt_submitted"
 		) {
+			const onlyStreamedText =
+				!result.sessionEnded &&
+				!result.turnComplete &&
+				event.type !== "pending_prompt_submitted" &&
+				result.messages.every((message) => message.partial === true)
+			if (onlyStreamedText && this.options.postStreamingState) {
+				this.options.postStreamingState()
+				return
+			}
 			this.options.postStateToWebview().catch((err) => {
 				Logger.error("[SdkController] Failed to post state after event:", err)
 			})

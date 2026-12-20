@@ -58,6 +58,30 @@ describe("ProviderSettingsManager", () => {
 		expect(reloaded.read().providers.anthropic?.tokenSource).toBe("manual");
 	});
 
+	it("reuses an unchanged file's settings, but sees other writers and gives out copies (fork)", () => {
+		const tempDir = mkdtempSync(
+			path.join(os.tmpdir(), "core-provider-settings-"),
+		);
+		tempDirs.push(tempDir);
+		const filePath = path.join(tempDir, "provider-settings.json");
+		const manager = new ProviderSettingsManager({ filePath });
+		const other = new ProviderSettingsManager({ filePath });
+
+		manager.saveProviderSettings({ provider: "anthropic", apiKey: "key-1" });
+		const first = manager.read();
+		expect(manager.read()).toEqual(first);
+
+		// What a caller does to its copy stays its own.
+		first.lastUsedProvider = "changed";
+		delete first.providers.anthropic;
+		expect(manager.read().lastUsedProvider).toBe("anthropic");
+		expect(manager.getProviderSettings("anthropic")?.apiKey).toBe("key-1");
+
+		// Same length, written by another process at about the same moment.
+		other.saveProviderSettings({ provider: "anthropic", apiKey: "key-2" });
+		expect(manager.getProviderSettings("anthropic")?.apiKey).toBe("key-2");
+	});
+
 	it("inherits the previous entry's tokenSource when a save does not pass one", () => {
 		const tempDir = mkdtempSync(
 			path.join(os.tmpdir(), "core-provider-settings-"),

@@ -15,6 +15,8 @@ import { Logger } from "@/shared/services/Logger"
 
 /** How often the view reloads while it is visible (child sessions don't always send events). */
 const POLL_MS = 5_000
+/** With nothing live, only another window can have changed something. */
+const IDLE_POLL_MS = 60_000
 /** Changes that come together reload the view once. */
 const DEBOUNCE_MS = 300
 
@@ -60,6 +62,16 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 
 	constructor(private readonly getController: () => Controller | undefined) {}
 
+	/** Whether the last rows had something live: a task, agent or command that works or waits, or a timer. */
+	hasLive(): boolean {
+		const live = (node: SessionTreeNode): boolean =>
+			node.kind === "timer" || node.status === "running" || node.status === "waiting" || node.children.some(live)
+		return this.roots?.some(live) ?? false
+	}
+
+	/** When the rows were last loaded, in performance.now() time. */
+	loadedAt = 0
+
 	/** Reloads the rows soon (changes that come together reload once, and reloads never overlap). */
 	refresh(): void {
 		this.reload.request()
@@ -72,6 +84,7 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 			Logger.error("[SessionTree] Failed to load the sessions:", error)
 			this.roots = this.roots ?? []
 		}
+		this.loadedAt = performance.now()
 		this.emitter.fire(undefined)
 	}
 
@@ -147,7 +160,9 @@ export function registerSessionTree(context: vscode.ExtensionContext, getControl
 	follow()
 	const poll = setInterval(() => {
 		follow()
-		refreshIfVisible()
+		if (provider.hasLive() || performance.now() - provider.loadedAt >= IDLE_POLL_MS) {
+			refreshIfVisible()
+		}
 	}, POLL_MS)
 	context.subscriptions.push(
 		{ dispose: () => clearInterval(poll) },
