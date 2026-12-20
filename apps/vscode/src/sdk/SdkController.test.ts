@@ -58,6 +58,24 @@ vi.mock("@/core/storage/disk", async (importOriginal) => ({
 }))
 const getUntrustedWorkspacePath = SdkController.prototype["getUntrustedWorkspacePath"]
 
+describe("Sessions view (fork)", () => {
+	it("is told at once when another task, or none, is shown", () => {
+		const controller = Object.assign(Object.create(SdkController.prototype), { sessionsChangedListeners: new Set() })
+		const changed = vi.fn()
+		controller.onSessionsChanged(changed)
+
+		controller.task = { taskId: "task-1" }
+		expect(changed).toHaveBeenCalledTimes(1)
+		controller.task = { taskId: "task-1" }
+		expect(changed).toHaveBeenCalledTimes(1)
+		controller.task = { taskId: "task-2" }
+		expect(changed).toHaveBeenCalledTimes(2)
+		controller.task = undefined
+		expect(changed).toHaveBeenCalledTimes(3)
+		expect(controller.task).toBeUndefined()
+	})
+})
+
 describe("SDK remote-config coordination", () => {
 	it("posts the current remote-config revision to the webview", async () => {
 		const controller = {

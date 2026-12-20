@@ -272,7 +272,18 @@ export class Controller {
 
 	// Presents the Task interface that gRPC handlers expect, delegating to the
 	// active SDK session.
-	task?: TaskProxy
+	private shownTask?: TaskProxy
+	get task(): TaskProxy | undefined {
+		return this.shownTask
+	}
+	// Fork: a setter, so the Sessions view learns at once that another task, or none, is shown.
+	set task(task: TaskProxy | undefined) {
+		const changed = this.shownTask?.taskId !== task?.taskId
+		this.shownTask = task
+		if (changed) {
+			this.notifySessionsChanged()
+		}
+	}
 
 	mcpHub: McpHub
 	accountService: ClineAccountService
@@ -2465,7 +2476,7 @@ export class Controller {
 	}
 
 	private notifySessionsChanged(): void {
-		for (const listener of this.sessionsChangedListeners) {
+		for (const listener of this.sessionsChangedListeners ?? []) {
 			try {
 				listener()
 			} catch (error) {
@@ -3005,7 +3016,11 @@ export class Controller {
 	}
 
 	async deleteTaskFromState(id: string): Promise<HistoryItem[]> {
-		return this.taskHistory.deleteTaskFromState(id)
+		try {
+			return await this.taskHistory.deleteTaskFromState(id)
+		} finally {
+			this.notifySessionsChanged()
+		}
 	}
 
 	async deleteAllTaskHistory(): Promise<DeleteAllTaskHistoryCount> {
