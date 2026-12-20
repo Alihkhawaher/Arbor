@@ -19,6 +19,7 @@ import {
 import type { MessageIdMinter } from "./message-id-minter"
 import { sdkMessagesToClineMessages } from "./message-translator"
 import type { SdkSessionLifecycle } from "./sdk-session-lifecycle"
+import { readCurrentMessages, type SdkSessionHost } from "./session-host"
 import type { VscodeSessionHost } from "./vscode-session-host"
 
 export interface TaskUsage {
@@ -495,11 +496,21 @@ export class SdkTaskHistory {
 		return result
 	}
 
+	/** Fork: the Sessions view. Subagent and teammate sessions, newest first; their parent is parentSessionId. */
+	async listChildSessions(limit = 400): Promise<SessionHistoryRecord[]> {
+		const records = await this.withHistoryHost((host) => host.listHistory({ limit, includeManifestFallback: true }))
+		return records.filter((record) => record.isSubagent === true || !!record.parentSessionId)
+	}
+
 	private async getSdkRecord(taskId: string): Promise<SessionHistoryRecord | undefined> {
 		return this.withHistoryHost((host) => host.get(taskId) as Promise<SessionHistoryRecord | undefined>)
 	}
 
-	async getClineMessages(taskId: string): Promise<ClineMessage[]> {
+	/**
+	 * The task's conversation as chat rows. Fork: background sessions. With liveHost (a session still running
+	 * there), its live conversation is read, so the turn in progress is not missing.
+	 */
+	async getClineMessages(taskId: string, liveHost?: SdkSessionHost): Promise<ClineMessage[]> {
 		if (this.isCloudTask(taskId)) {
 			// Cloud transcripts are read through the sandbox connection (see SdkCloudSessionCoordinator).
 			return []
@@ -510,7 +521,9 @@ export class SdkTaskHistory {
 			return readUiMessages(taskId, legacyTask.dataDir)
 		}
 
-		const sdkMessages = await this.withHistoryHost((host) => host.readMessages(taskId) as Promise<SdkMessage[]>)
+		const sdkMessages = liveHost
+			? ((await readCurrentMessages(liveHost, taskId)) as SdkMessage[])
+			: await this.withHistoryHost((host) => host.readMessages(taskId) as Promise<SdkMessage[]>)
 		const clineMessages = sdkMessagesToClineMessages(
 			sanitizeSdkUserMessagesForDisplay(sdkMessages),
 			this.options.getMinter?.(),

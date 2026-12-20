@@ -20,6 +20,9 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   Node 24 and gitleaks in `.tools/` (ignored); the PC's own Node 23 has no prebuilt `better-sqlite3`, and Cline's
   pre-commit hook needs gitleaks.
 - Build the `.vsix`: `bash fork/build.sh` (about 5 minutes). Tests: see `AGENTS.md` (`bun run test:unit`).
+  The extension's vitest runs only `src/sdk/**` and a few listed folders (`apps/vscode/vitest.config.ts`): put new
+  tests there. After a change in `sdk/packages/*`, run `bun run build:sdk` before the extension's tsc or tests.
+  The build leaves generated files in `apps/vscode/proto`: `git checkout -- apps/vscode/proto`.
 - The extension is *Arbor*, id `alihkhawaher.arbor`. Its commands, views and context keys are `arbor.*` (`package.json`;
   the code takes the prefix from the package name, `src/registry.ts`, as Cline's Nightly does), so they never
   clash with the Marketplace Cline's. Both still share `~/.cline/data` and the Hub daemon: run one at a time.

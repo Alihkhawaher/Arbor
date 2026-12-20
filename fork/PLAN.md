@@ -43,9 +43,9 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 | Step | State |
 |---|---|
 | 1. Base: builds, own name, id and icon | done: `.tools/arbor-4.1.30.vsix` builds |
-| 2. Continue triggers | commands: written and unit-tested, not yet tried in VS Code. Agent runs and timers: not started |
-| 3. Session messaging | not started |
-| 4. Session tree | not started |
+| 2. Continue triggers | commands, agent runs and `continue_later` timers: written and unit-tested, not yet tried in VS Code |
+| 3. Session messaging | user to any session (Sessions view), agent to agent (`send_to_session`): written and unit-tested, not yet tried in VS Code |
+| 4. Session tree | the *Sessions* view under the chat, with background sessions: written and unit-tested, not yet tried in VS Code |
 | 5. fix-cline-model fixes, on by default | done in the source, unit-tested; not yet tried in VS Code. See "Fixes built in" |
 
 ## Fixes built in
@@ -90,4 +90,42 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   task is idle, the task resumed when it has no live session. For a task not displayed, the message waits
   (in `<global storage>/fork/continue-triggers.json`), a notification offers *Open task*, and it goes in
   when the task is shown.
-- VS Code keeps one live session, the displayed task. Running other sessions in the background is step 3/4.
+- A subagent (`spawn_agent`) runs inside its parent's tool call, so the parent goes on when it ends. A teammate run
+  that ends wakes its lead in core already (`shouldAutoContinueTeamRuns` in `local-runtime-host.ts`: the lead's
+  turn stays *running* while runs are pending). Cline broke this by stopping the lead when another task was shown;
+  background sessions (below) keep it alive, and a parked lead whose teammates run is never stopped as idle.
+- `continue_later` (a tool, `sdk-session-tools.ts`): the model asks to be woken after some minutes or at a time,
+  with a note; `cancel` drops its timers. `SdkContinueTimers` keeps them in
+  `<global storage>/fork/continue-timers.json` (up to 7 days ahead, 10 a session; one missed while VS Code was
+  closed fires 5 s after it starts). A timer that fires goes through `SdkContinueTriggers.wake` like a command's
+  end: queued, a new turn, or the task resumed in the background.
+
+## Background sessions: how they work
+
+- Cline stops the live session when another task is shown or a new one started. The fork *parks* it instead
+  (`SdkBackgroundSessions`, `sdk-background-sessions.ts`; `parkActiveSession` in `SdkController.ts`): it goes on
+  in the same session host, its events still arrive and update its status, tokens and team.
+- What a parked session asks waits for the user: a tool approval the settings don't auto-approve, or a question.
+  A notification says so, with *Open task*. An approval or question that was showing when the task was left goes
+  with it (`SdkInteractionCoordinator.detachPending`) and is shown again when the task is opened.
+- Opening a parked task takes it back (`take` in `SdkTaskControlCoordinator.showTaskWithId`): its rows are read
+  from the live session, no resume button, and it goes on streaming.
+- Edits by a parked session are written without opening a diff view (`quiet` in `sdk-diff-edit-coordinator.ts`).
+- A parked session that has been idle for 60 s (`BACKGROUND_IDLE_STOP_MS`) is stopped; its history stays.
+- A message to a task (from the user or another session, or a continue trigger) goes, in this order, to the
+  displayed task, a parked one, or resumes the task in the background (`deliverToTask`, `resumeInBackground`).
+
+## Session messaging and the session tree
+
+- **The *Sessions* view** (`hosts/vscode/fork-session-tree.ts`, built by `buildSessionTree` in
+  `sdk-session-tree.ts`), in the Arbor side bar under the chat: the displayed task, tasks running in the
+  background, then recent tasks; under each its subagents, teammates and team (nested by `parentSessionId`),
+  commands left running and continue timers. Each row shows its status. Buttons: open a task, send it a message,
+  stop it, open a command's log, cancel a timer. It refreshes on session events and every 5 s while visible.
+- **User to session**: *Send message* on a row. A message to a subagent or teammate goes to its root task with
+  `[For your <kind> <label>, from the user]`: their sessions run inside the root's.
+- **Agent to agent** (`sdk-session-tools.ts`): `list_sessions` (the tasks with their ids and status) and
+  `send_to_session` (to another task; it names the sender and how to answer; up to 6 a minute, 8000 characters).
+  An idle or stopped task starts a turn with it.
+- Known limits: hook messages and the *too many mistakes* question of a parked session show in the displayed task
+  (their requests carry no session id).

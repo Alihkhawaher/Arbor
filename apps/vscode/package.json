@@ -114,6 +114,13 @@
 					"id": "arbor.SidebarProvider",
 					"name": "",
 					"icon": "assets/icons/arbor.svg"
+				},
+				{
+					"id": "arbor.sessionTree",
+					"name": "Sessions",
+					"type": "tree",
+					"icon": "assets/icons/arbor.svg",
+					"contextualTitle": "Arbor"
 				}
 			]
 		},
@@ -219,6 +226,42 @@
 				"command": "arbor.openWalkthrough",
 				"title": "Open Walkthrough",
 				"category": "Arbor"
+			},
+			{
+				"command": "arbor.sessions.refresh",
+				"title": "Refresh Sessions",
+				"category": "Arbor",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "arbor.sessions.open",
+				"title": "Open Task",
+				"category": "Arbor",
+				"icon": "$(go-to-file)"
+			},
+			{
+				"command": "arbor.sessions.send",
+				"title": "Send Message to Task",
+				"category": "Arbor",
+				"icon": "$(comment)"
+			},
+			{
+				"command": "arbor.sessions.stop",
+				"title": "Stop Task",
+				"category": "Arbor",
+				"icon": "$(debug-stop)"
+			},
+			{
+				"command": "arbor.sessions.cancelTimer",
+				"title": "Cancel Timer",
+				"category": "Arbor",
+				"icon": "$(close)"
+			},
+			{
+				"command": "arbor.sessions.openLog",
+				"title": "Open Command Output",
+				"category": "Arbor",
+				"icon": "$(output)"
 			}
 		],
 		"keybindings": [
@@ -269,6 +312,11 @@
 					"command": "arbor.settingsButtonClicked",
 					"group": "navigation@6",
 					"when": "view == arbor.SidebarProvider"
+				},
+				{
+					"command": "arbor.sessions.refresh",
+					"when": "view == arbor.sessionTree",
+					"group": "navigation"
 				}
 			],
 			"editor/context": [
@@ -323,6 +371,53 @@
 				{
 					"command": "arbor.abortGitCommitMessage",
 					"when": "config.git.enabled && arbor.isGeneratingCommit"
+				},
+				{
+					"command": "arbor.sessions.open",
+					"when": "false"
+				},
+				{
+					"command": "arbor.sessions.send",
+					"when": "false"
+				},
+				{
+					"command": "arbor.sessions.stop",
+					"when": "false"
+				},
+				{
+					"command": "arbor.sessions.cancelTimer",
+					"when": "false"
+				},
+				{
+					"command": "arbor.sessions.openLog",
+					"when": "false"
+				}
+			],
+			"view/item/context": [
+				{
+					"command": "arbor.sessions.send",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.(task|subagent|teammate)\\./",
+					"group": "inline@1"
+				},
+				{
+					"command": "arbor.sessions.stop",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.task\\.(running|waiting)$/",
+					"group": "inline@2"
+				},
+				{
+					"command": "arbor.sessions.cancelTimer",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.timer\\./",
+					"group": "inline@1"
+				},
+				{
+					"command": "arbor.sessions.openLog",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.command\\./",
+					"group": "inline@1"
+				},
+				{
+					"command": "arbor.sessions.open",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.(task|subagent|teammate)\\./",
+					"group": "1_open"
 				}
 			]
 		},

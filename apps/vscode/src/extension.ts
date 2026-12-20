@@ -16,6 +16,7 @@ import { watchLiveSettings } from "./core/storage/fork-live-settings"
 import { StateManager } from "./core/storage/StateManager"
 import { WebviewProvider } from "./core/webview"
 import { createClineAPI } from "./exports"
+import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
 import path from "node:path"
 import type { ExtensionContext } from "vscode"
@@ -161,6 +162,9 @@ export async function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(vscode.commands.registerCommand(commands.HistoryButton, () => sendHistoryButtonClickedEvent()))
 	context.subscriptions.push(vscode.commands.registerCommand(commands.AccountButton, () => sendAccountButtonClickedEvent()))
 	context.subscriptions.push(vscode.commands.registerCommand(commands.WorktreesButton, () => sendWorktreesButtonClickedEvent()))
+
+	// Fork: the Sessions view under the chat (background tasks, subagents, teammates, commands, timers).
+	registerSessionTree(context, () => WebviewProvider.getInstance()?.controller)
 
 	context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(DIFF_VIEW_URI_SCHEME, diffContentProvider))
 

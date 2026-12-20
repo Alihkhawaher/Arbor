@@ -30,6 +30,8 @@ async function buildAnswerWithAttachments(
 }
 
 export interface ToolApprovalRequest {
+	/** The session that owns the tool call (core always sets it). */
+	sessionId?: string
 	agentId: string
 	conversationId: string
 	iteration: number
@@ -38,6 +40,14 @@ export interface ToolApprovalRequest {
 	input: unknown
 	policy: { enabled?: boolean; autoApprove?: boolean }
 }
+
+/**
+ * Fork: background sessions. An approval or question taken off the displayed task when its session went to
+ * the background, still unanswered: shown again, and answered through resolve, when the task is opened.
+ */
+export type DetachedInteraction =
+	| { kind: "approval"; request: ToolApprovalRequest; resolve: (result: { approved: boolean; reason?: string }) => void }
+	| { kind: "question"; question: string; options: string[]; resolve: (answer: AskQuestionAnswer) => void }
 
 export interface SdkInteractionCoordinatorOptions {
 	messages: SdkMessageCoordinator
@@ -83,6 +93,9 @@ export class SdkInteractionCoordinator {
 				toolName: string
 		  }
 		| undefined
+	// Fork: background sessions. What the pending approval and question asked, to show them again elsewhere.
+	private pendingToolApprovalRequest: ToolApprovalRequest | undefined
+	private pendingAskQuestion: { question: string; options: string[] } | undefined
 
 	constructor(private readonly options: SdkInteractionCoordinatorOptions) {}
 
@@ -115,8 +128,42 @@ export class SdkInteractionCoordinator {
 		return { action: "stop", reason: `mistake_limit_reached: ${latest}` }
 	}
 
+	/** Fork: whether the user's settings approve this tool call without asking. */
+	isAutoApproved(request: ToolApprovalRequest): boolean {
+		return request.policy.autoApprove === true || this.options.shouldAutoApproveTool?.(request) === true
+	}
+
+	/**
+	 * Fork: background sessions. Takes the pending approval or question off the displayed task without
+	 * answering it, so the agent keeps waiting; undefined when nothing waits. Its row stays in the old view only.
+	 */
+	detachPending(): DetachedInteraction | undefined {
+		if (this.pendingToolApprovalResolve && this.pendingToolApprovalRequest) {
+			const detached: DetachedInteraction = {
+				kind: "approval",
+				request: this.pendingToolApprovalRequest,
+				resolve: this.pendingToolApprovalResolve,
+			}
+			this.pendingToolApprovalResolve = undefined
+			this.pendingToolApprovalMessage = undefined
+			this.pendingToolApprovalRequest = undefined
+			return detached
+		}
+		if (this.pendingAskResolve && this.pendingAskQuestion) {
+			const detached: DetachedInteraction = {
+				kind: "question",
+				...this.pendingAskQuestion,
+				resolve: this.pendingAskResolve,
+			}
+			this.pendingAskResolve = undefined
+			this.pendingAskQuestion = undefined
+			return detached
+		}
+		return undefined
+	}
+
 	async handleRequestToolApproval(request: ToolApprovalRequest): Promise<{ approved: boolean; reason?: string }> {
-		if (request.policy.autoApprove === true || this.options.shouldAutoApproveTool?.(request) === true) {
+		if (this.isAutoApproved(request)) {
 			Logger.log(`[SdkController] Auto-approving tool execution: tool=${request.toolName}`)
 			return { approved: true }
 		}
@@ -151,6 +198,7 @@ export class SdkInteractionCoordinator {
 			resolveApproval = resolve
 		})
 		this.pendingToolApprovalResolve = resolveApproval
+		this.pendingToolApprovalRequest = request
 		this.pendingToolApprovalMessage = {
 			toolCallId: request.toolCallId,
 			messageTs: toolAskMessage.ts,
@@ -196,6 +244,7 @@ export class SdkInteractionCoordinator {
 			rejectAnswer = reject
 		})
 		this.pendingAskResolve = resolveAnswer
+		this.pendingAskQuestion = { question, options: options ?? [] }
 		this.options.setTurnPhase?.("awaiting_followup", askMessage.ts)
 
 		this.options.messages.appendAndEmit([askMessage], {

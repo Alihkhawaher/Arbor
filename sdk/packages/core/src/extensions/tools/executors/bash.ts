@@ -400,6 +400,20 @@ export interface DetachedCommandExit {
 	endedAtMs: number;
 }
 
+/** Fork: a command that was just left running (see ShellExecutorOptions.onDetached). */
+export interface DetachedCommandStart {
+	executionId: string;
+	sessionId?: string;
+	toolCallId?: string;
+	/** The command as the model gave it. */
+	command: string;
+	/** The detached output log, still being written. */
+	logPath: string;
+	/** Why it was left running: the user ("Proceed While Running") or the timeout. */
+	reason: "user" | "timeout";
+	detachedAtMs: number;
+}
+
 /**
  * Options for the shell executor
  */
@@ -463,6 +477,9 @@ export interface ShellExecutorOptions {
 	 */
 	onDetachedExit?: (exit: DetachedCommandExit) => void;
 
+	/** Fork: called once when a command is left running, so the host can list it until it ends. */
+	onDetached?: (start: DetachedCommandStart) => void;
+
 	/**
 	 * How long a completed detached command log remains available before its
 	 * temporary directory is removed.
@@ -480,6 +497,7 @@ interface SpawnExtras {
 	command?: string;
 	detachOnTimeout?: boolean;
 	onDetachedExit?: (exit: DetachedCommandExit) => void;
+	onDetached?: (start: DetachedCommandStart) => void;
 }
 
 interface SpawnConfig {
@@ -946,6 +964,20 @@ function spawnAndCollect(
 			detachedAtMs = Date.now();
 			const currentOut = stdout.current();
 			const currentErr = stderr.current();
+			try {
+				extras.onDetached?.({
+					executionId,
+					sessionId: context.sessionId,
+					toolCallId: context.toolCallId,
+					command:
+						extras.command ?? [config.executable, ...config.args].join(" "),
+					logPath: log.path,
+					reason,
+					detachedAtMs,
+				});
+			} catch {
+				// A host callback must never break the command's own bookkeeping.
+			}
 			detachedLog.write(currentOut.text);
 			if (currentErr.text) {
 				detachedLog.write(`\n[stderr]\n${currentErr.text}`);
@@ -1225,6 +1257,7 @@ export function createShellExecutor(
 		processStartTokenProbe = probeProcessStartTokenAsync,
 		detachOnTimeout = false,
 		onDetachedExit,
+		onDetached,
 	} = options;
 	const detachedLogRetentionMs = resolveDetachedLogRetentionMs(
 		options.detachedLogRetentionMs,
@@ -1271,6 +1304,7 @@ export function createShellExecutor(
 							: command.command,
 				detachOnTimeout,
 				onDetachedExit,
+				onDetached,
 			},
 		);
 	};

@@ -30,6 +30,13 @@ const ClineCommands = {
 	JupyterGenerateCell: prefix + ".jupyterGenerateCell",
 	JupyterExplainCell: prefix + ".jupyterExplainCell",
 	JupyterImproveCell: prefix + ".jupyterImproveCell",
+	// Fork: the Sessions view.
+	SessionsRefresh: prefix + ".sessions.refresh",
+	SessionsOpen: prefix + ".sessions.open",
+	SessionsSend: prefix + ".sessions.send",
+	SessionsStop: prefix + ".sessions.stop",
+	SessionsCancelTimer: prefix + ".sessions.cancelTimer",
+	SessionsOpenLog: prefix + ".sessions.openLog",
 }
 
 /**
@@ -38,6 +45,8 @@ const ClineCommands = {
  */
 const ClineViewIds = {
 	Sidebar: name + ".SidebarProvider",
+	// Fork: the Sessions view, under the chat.
+	SessionTree: prefix + ".sessionTree",
 }
 
 /**

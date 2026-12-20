@@ -6,7 +6,7 @@ import type {
 	RestoreResult,
 	StartSessionResult,
 } from "@cline/core"
-import { formatModeSwitchNotice, type ModeSwitchNotice } from "@cline/shared"
+import { type AgentTool, formatModeSwitchNotice, type ModeSwitchNotice } from "@cline/shared"
 import type { Mode } from "@shared/storage/types"
 import { StateManager } from "@/core/storage/StateManager"
 import type { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
@@ -57,6 +57,8 @@ export interface SdkSessionLifecycleOptions {
 	 */
 	consumeModeSwitchNotice?: (sessionId: string) => ModeSwitchNotice | null
 	onDidBecomeIdle?: () => void
+	/** Fork: tools every session gets (session messaging, continue timers). */
+	forkTools?: () => AgentTool[]
 }
 
 function toSessionMode(mode: string | undefined): Mode | undefined {
@@ -318,6 +320,73 @@ export class SdkSessionLifecycle {
 		return session
 	}
 
+	/**
+	 * Fork: background sessions. Lets go of the active session without stopping it: it goes on on its host,
+	 * and its events keep coming but are no longer displayed. The caller owns it from here.
+	 */
+	detachActiveSession(): ActiveSession | undefined {
+		const session = this.clearActiveSessionReference()
+		if (session) {
+			this.turnGeneration += 1
+		}
+		return session
+	}
+
+	/** Fork: background sessions. Makes a session that went on in the background the active one again. */
+	async adoptSession(session: ActiveSession): Promise<void> {
+		if (this.activeSession && this.activeSession !== session) {
+			await this.endActiveSession("adoptSession")
+		}
+		this.activeSession = session
+		this.turnGeneration += 1
+	}
+
+	/** Fork: background sessions. Whether the session runs on the shared host (not a cloud one). */
+	isOnSharedHost(session: Pick<ActiveSession, "sdkHost">): boolean {
+		return session.sdkHost === this.sharedHost
+	}
+
+	/** Fork: background sessions. The shared local host, created if there's none yet. */
+	getSharedHost(): Promise<SdkSessionHost> {
+		return this.getOrCreateSharedHost()
+	}
+
+	/**
+	 * Fork: background sessions. Starts a session on the shared host without displaying it (a message for a
+	 * task that isn't open). The same checks and tool policies as startNewSession; the caller owns the session.
+	 */
+	async startBackgroundSession(startInput: Parameters<VscodeSessionHost["start"]>[0]): Promise<ActiveSession> {
+		assertClineProviderAvailable(startInput.config?.providerId)
+		const requestedSessionId = startInput.config?.sessionId?.trim()
+		if (requestedSessionId) {
+			await this.waitForPendingStop(requestedSessionId)
+		}
+		const autoApprovalSettings = StateManager.get().getGlobalSettingsKey("autoApprovalSettings")
+		const toolPolicies = autoApprovalSettings ? buildToolPolicies(autoApprovalSettings, this.options.mcpHub) : undefined
+		const sdkHost = await this.getOrCreateSharedHost()
+		const startResult = await sdkHost.start({
+			...startInput,
+			...(toolPolicies ? { toolPolicies } : {}),
+		})
+		return {
+			sessionId: startResult.sessionId,
+			startConfig: startInput.config
+				? { providerId: startInput.config.providerId, modelId: startInput.config.modelId }
+				: undefined,
+			mode: toSessionMode(startInput.config?.mode),
+			sdkHost,
+			unsubscribe: () => {},
+			startResult,
+			isRunning: false,
+			queuedPromptCount: 0,
+		}
+	}
+
+	/** Fork: background sessions. Stops a session that isn't the active one; never rejects. */
+	stopSession(sdkHost: SdkSessionHost, sessionId: string, reason: string): Promise<void> {
+		return this.trackSessionStop(sdkHost, sessionId, reason)
+	}
+
 	async endActiveSessionIfHost(host: SdkSessionHost, reason: string): Promise<void> {
 		if (this.activeSession?.sdkHost === host) {
 			await this.endActiveSession(reason)
@@ -494,6 +563,7 @@ export class SdkSessionLifecycle {
 				readFileExecutor: this.options.readFileExecutor,
 				getTerminalManager: this.options.getTerminalManager,
 				foregroundCommands: this.options.foregroundCommands,
+				forkTools: this.options.forkTools,
 				beforeStartSession: this.options.beforeStartSession,
 				getRemoteConfigIntegration: this.options.getRemoteConfigIntegration,
 				telemetry: this.options.telemetry,

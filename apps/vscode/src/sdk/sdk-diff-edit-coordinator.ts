@@ -116,11 +116,12 @@ export class SdkDiffEditCoordinator {
 	 * with the preview visible around it. Auto-approved edits (no pre-approval preview)
 	 * get a brief preview that lingers shortly after the write so the user sees it land.
 	 */
-	async executeEditorTool(input: EditFileInput, cwd: string, context: AgentToolContext): Promise<string> {
+	/** Fork: quiet (a task working in the background) edits without opening anything in the editor. */
+	async executeEditorTool(input: EditFileInput, cwd: string, context: AgentToolContext, quiet = false): Promise<string> {
 		const toolCallId = context.toolCallId ?? ""
 		const hadPreApprovalPreview = this.sessions.has(toolCallId)
 		try {
-			if (!hadPreApprovalPreview && !this.options.isBackgroundEditEnabled()) {
+			if (!hadPreApprovalPreview && !this.options.isBackgroundEditEnabled() && !quiet) {
 				// Auto-approved (or hook-approved) edit: no preview was opened at approval
 				// time, so show one now. Best-effort — never blocks the edit.
 				try {
@@ -135,7 +136,7 @@ export class SdkDiffEditCoordinator {
 				// just cuts the linger short (the edit has already been applied).
 				await lingerDelay(this.autoApprovePreviewLingerMs, context.signal)
 			}
-			if (!context.signal?.aborted) {
+			if (!context.signal?.aborted && !quiet) {
 				await this.showEditedFile(this.livePreviewRevealPath(toolCallId))
 			}
 			return result
@@ -149,7 +150,8 @@ export class SdkDiffEditCoordinator {
 	 * approval preview before applying; auto-approved patches show a brief preview
 	 * around execution, matching the `editor` tool behavior.
 	 */
-	async executeApplyPatchTool(input: ApplyPatchInput, cwd: string, context: AgentToolContext): Promise<string> {
+	/** Fork: quiet (a task working in the background) patches without opening anything in the editor. */
+	async executeApplyPatchTool(input: ApplyPatchInput, cwd: string, context: AgentToolContext, quiet = false): Promise<string> {
 		const toolCallId = context.toolCallId ?? ""
 		const hadPreApprovalPreview = this.sessions.has(toolCallId)
 		// The pre-approval preview is discarded before the patch applies, so remember
@@ -158,7 +160,7 @@ export class SdkDiffEditCoordinator {
 		try {
 			if (hadPreApprovalPreview) {
 				await this.discardPreview(toolCallId)
-			} else if (!this.options.isBackgroundEditEnabled()) {
+			} else if (!this.options.isBackgroundEditEnabled() && !quiet) {
 				try {
 					await this.openPatchPreview(toolCallId, input)
 				} catch (error) {
@@ -170,7 +172,7 @@ export class SdkDiffEditCoordinator {
 			if (!hadPreApprovalPreview && this.sessions.get(toolCallId)?.preview) {
 				await lingerDelay(this.autoApprovePreviewLingerMs, context.signal)
 			}
-			if (!context.signal?.aborted) {
+			if (!context.signal?.aborted && !quiet) {
 				await this.showEditedFile(preApprovalRevealPath ?? this.livePreviewRevealPath(toolCallId))
 			}
 			return result

@@ -37,6 +37,7 @@ export {
 	CommandTerminationError,
 	createShellExecutor,
 	type DetachedCommandExit,
+	type DetachedCommandStart,
 	type ShellExecutorOptions,
 } from "./bash";
 export { createEditorExecutor, type EditorExecutorOptions } from "./editor";

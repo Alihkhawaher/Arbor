@@ -43,6 +43,7 @@ export {
 	createWebFetchExecutor,
 	type DefaultExecutorsOptions,
 	type DetachedCommandExit,
+	type DetachedCommandStart,
 	type EditorExecutorOptions,
 	type FileReadExecutorOptions,
 	PATCH_MARKERS,

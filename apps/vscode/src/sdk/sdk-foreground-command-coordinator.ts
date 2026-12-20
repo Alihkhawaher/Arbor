@@ -20,6 +20,17 @@ export interface ForegroundCommandHandle {
 	 * pending tool execution with the partial output. Idempotent.
 	 */
 	detach(): void
+	/** Fork: the session whose tool call runs the command, so another task's button never detaches it. */
+	sessionId?: string
+}
+
+/** Fork: a command that was left running and hasn't ended yet (for the Sessions view). */
+export interface LeftRunningCommand {
+	sessionId?: string
+	toolCallId?: string
+	command: string
+	logPath: string
+	sinceMs: number
 }
 
 /** Fork: continue triggers. A command that was left running ("Proceed While Running", or its time ran out) and has now ended. */
@@ -39,16 +50,29 @@ export interface SdkForegroundCommandCoordinatorOptions {
 	onRunningChanged?: (running: boolean) => void
 	/** Fork: continue triggers. Called once when a command that was left running ends. */
 	onCommandEnded?: (ended: EndedCommand) => void
+	/** Fork: the list of commands left running changed. */
+	onLeftRunningChanged?: () => void
 }
 
 export class SdkForegroundCommandCoordinator {
 	private readonly handles = new Set<ForegroundCommandHandle>()
+	private readonly left = new Map<string, LeftRunningCommand>()
 
 	constructor(private readonly options: SdkForegroundCommandCoordinatorOptions = {}) {}
 
 	/** Whether any foreground command is currently awaited by a tool call. */
 	get isRunning(): boolean {
 		return this.handles.size > 0
+	}
+
+	/** Fork: whether a command of this session is awaited by a tool call (a handle without a session counts for all). */
+	isRunningFor(sessionId: string | undefined): boolean {
+		for (const handle of this.handles) {
+			if (!handle.sessionId || !sessionId || handle.sessionId === sessionId) {
+				return true
+			}
+		}
+		return false
 	}
 
 	/**
@@ -75,8 +99,9 @@ export class SdkForegroundCommandCoordinator {
 	 *
 	 * @returns the number of commands detached (0 when none were running).
 	 */
-	proceedWhileRunning(): number {
-		const handles = [...this.handles]
+	proceedWhileRunning(sessionId?: string): number {
+		// Fork: only the given session's commands (and those that don't say whose they are).
+		const handles = [...this.handles].filter((handle) => !sessionId || !handle.sessionId || handle.sessionId === sessionId)
 		for (const handle of handles) {
 			try {
 				handle.detach()
@@ -87,8 +112,22 @@ export class SdkForegroundCommandCoordinator {
 		return handles.length
 	}
 
+	/** Fork: a command was left running; it's listed until it ends. Never throws. */
+	commandDetached(command: Omit<LeftRunningCommand, "sinceMs"> & { sinceMs?: number }): void {
+		this.left.set(command.logPath, { ...command, sinceMs: command.sinceMs ?? Date.now() })
+		this.notifyLeftRunningChanged()
+	}
+
+	/** Fork: commands left running that haven't ended, oldest first; one session's when given. */
+	leftRunning(sessionId?: string): LeftRunningCommand[] {
+		return [...this.left.values()].filter((command) => !sessionId || command.sessionId === sessionId)
+	}
+
 	/** Fork: continue triggers. A command that was left running has ended. Never throws. */
 	commandEnded(ended: EndedCommand): void {
+		if (this.left.delete(ended.logPath)) {
+			this.notifyLeftRunningChanged()
+		}
 		try {
 			this.options.onCommandEnded?.(ended)
 		} catch (error) {
@@ -106,13 +145,24 @@ export class SdkForegroundCommandCoordinator {
 		return new (class extends RunCommandExecutionController {
 			override register(command: RunningCommandRegistration): () => void {
 				const unregister = super.register(command)
-				const unregisterButton = coordinator.register({ detach: () => void command.detach() })
+				const unregisterButton = coordinator.register({
+					detach: () => void command.detach(),
+					sessionId: command.sessionId,
+				})
 				return () => {
 					unregister()
 					unregisterButton()
 				}
 			}
 		})()
+	}
+
+	private notifyLeftRunningChanged(): void {
+		try {
+			this.options.onLeftRunningChanged?.()
+		} catch (error) {
+			Logger.error("[ForegroundCommands] Failed to report the commands left running:", error)
+		}
 	}
 
 	private notifyIfChanged(wasRunning: boolean): void {

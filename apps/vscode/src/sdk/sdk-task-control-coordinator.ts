@@ -1,6 +1,7 @@
 import type { ClineMessage, TurnPhase } from "@shared/ExtensionMessage"
 import type { HistoryItem } from "@shared/HistoryItem"
 import { Logger } from "@/shared/services/Logger"
+import type { BackgroundSession } from "./sdk-background-sessions"
 import type { SdkInteractionCoordinator } from "./sdk-interaction-coordinator"
 import type { SdkMessageCoordinator } from "./sdk-message-coordinator"
 import { isAbortError, type SdkSessionLifecycle } from "./sdk-session-lifecycle"
@@ -44,6 +45,22 @@ export interface SdkTaskControlCoordinatorOptions {
 	 * suppresses its remaining DISPLAY output (usage is still accounted).
 	 */
 	raiseCancelFence?: () => void
+	/** Fork: background sessions. A task left while it works goes on; opening it again attaches it. */
+	background?: TaskControlBackgroundHooks
+}
+
+/** Fork: background sessions, as the task view uses them. */
+export interface TaskControlBackgroundHooks {
+	/** Parks the active session when it still works and isn't the task about to be shown; true when parked. */
+	parkActive(nextTaskId: string | undefined): boolean
+	/** Takes the task's parked session back when it still works (an idle one is stopped first). */
+	take(taskId: string): Promise<BackgroundSession | undefined>
+	/** Puts a taken session back, when a newer selection won meanwhile. */
+	putBack(entry: BackgroundSession): void
+	/** The live conversation of a taken session, as chat rows. */
+	readMessages(taskId: string, entry: BackgroundSession): Promise<ClineMessage[]>
+	/** Makes it the active session and shows what waits on it (approvals, questions). */
+	adopt(entry: BackgroundSession): Promise<void>
 }
 
 export class SdkTaskControlCoordinator {
@@ -130,6 +147,8 @@ export class SdkTaskControlCoordinator {
 		// after the user cleared the view (e.g. clicked New Task).
 		const generation = ++this.taskViewGeneration
 		const isSuperseded = () => generation !== this.taskViewGeneration
+		// Fork: background sessions. A task still working goes on in the background.
+		this.options.background?.parkActive(undefined)
 		this.options.interactions.clearPending("Task cleared")
 		await this.options.rebuilds.runTaskTransition(async () => {
 			if (generation !== this.taskViewGeneration) {
@@ -200,6 +219,9 @@ export class SdkTaskControlCoordinator {
 				// resolvers live on the shared interaction coordinator, so ending the session
 				// alone does not discard them; if one leaks across this task switch, the first
 				// message sent in the newly selected task is consumed as the old task's response.
+				// Fork: background sessions. A task still working goes on in the background, its approval or
+				// question with it.
+				this.options.background?.parkActive(taskId)
 				this.options.interactions.clearPending("Task switched")
 				if (isSuperseded()) {
 					return
@@ -235,18 +257,31 @@ export class SdkTaskControlCoordinator {
 
 				// Load messages before installing the new task proxy so any concurrent
 				// postStateToWebview() caller never sees the new id with empty messages.
-				const isLegacyTask = await this.options.taskHistory.isLegacyTask(taskId)
-				const sessionStatus = isLegacyTask ? undefined : await this.options.taskHistory.getSessionStatus(taskId)
-				const rawMessages = await this.options.taskHistory.getClineMessages(taskId)
+				// Fork: background sessions. A task that went on in the background is attached again, live.
+				const parked = await this.options.background?.take(taskId)
+				if (parked && isSuperseded()) {
+					this.options.background?.putBack(parked)
+					return historyItem
+				}
+				const isLegacyTask = parked ? false : await this.options.taskHistory.isLegacyTask(taskId)
+				const sessionStatus = isLegacyTask || parked ? undefined : await this.options.taskHistory.getSessionStatus(taskId)
+				const rawMessages = parked
+					? await this.options.background!.readMessages(taskId, parked)
+					: await this.options.taskHistory.getClineMessages(taskId)
 				if (isSuperseded()) {
+					if (parked) {
+						this.options.background?.putBack(parked)
+					}
 					return historyItem
 				}
 				const messages = this.options.messages.finalizeMessagesForSave(rawMessages)
-				const cleanedMessages = isLegacyTask
-					? this.appendLegacyTaskWarningAndResumeMessage(messages)
-					: messages.length > 0
-						? this.appendFreshResumeMessage(messages, sessionStatus)
-						: []
+				const cleanedMessages = parked
+					? messages
+					: isLegacyTask
+						? this.appendLegacyTaskWarningAndResumeMessage(messages)
+						: messages.length > 0
+							? this.appendFreshResumeMessage(messages, sessionStatus)
+							: []
 
 				const task = createTaskProxy(
 					taskId,
@@ -263,7 +298,11 @@ export class SdkTaskControlCoordinator {
 				// this the phase left over from the previous context (often "idle")
 				// hides the Resume button for interrupted/failed sessions.
 				const lastMessage = cleanedMessages.at(-1)
-				if (lastMessage?.type === "ask" && lastMessage.ask === "resume_completed_task") {
+				if (parked) {
+					// Fork: it's working (or waiting on the user, which adopt shows).
+					this.options.setTurnPhase("streaming")
+					await this.options.background!.adopt(parked)
+				} else if (lastMessage?.type === "ask" && lastMessage.ask === "resume_completed_task") {
 					this.options.setTurnPhase("completed", lastMessage.ts)
 				} else if (lastMessage?.type === "ask" && lastMessage.ask === "resume_task") {
 					this.options.setTurnPhase("resumable", lastMessage.ts)

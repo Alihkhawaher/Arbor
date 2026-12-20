@@ -34,7 +34,13 @@ import {
 	type ToolExecutors,
 	toClineCoreStartInput,
 } from "@cline/core"
-import { RUNTIME_CONFIG_EXTENSION_KINDS, type ToolApprovalRequest, type ToolApprovalResult, type ToolPolicy } from "@cline/shared"
+import {
+	type AgentTool,
+	RUNTIME_CONFIG_EXTENSION_KINDS,
+	type ToolApprovalRequest,
+	type ToolApprovalResult,
+	type ToolPolicy,
+} from "@cline/shared"
 import { isWorkspaceTrusted } from "@cline/shared/storage"
 import { StateManager } from "@/core/storage/StateManager"
 import type { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
@@ -49,6 +55,7 @@ import { getEffectiveTerminalExecutionMode } from "./vscode-terminal-execution-m
 export interface VscodeSessionHostOptions {
 	mcpHub: McpHub
 	requestToolApproval?: (request: {
+		sessionId?: string
 		agentId: string
 		conversationId: string
 		iteration: number
@@ -90,6 +97,8 @@ export interface VscodeSessionHostOptions {
 	getTerminalManager?: () => VscodeTerminalManager
 	/** Registry of in-flight foreground executions for "Proceed While Running". */
 	foregroundCommands?: SdkForegroundCommandCoordinator
+	/** Fork: tools every session gets (session messaging, continue timers). */
+	forkTools?: () => AgentTool[]
 }
 
 export class VscodeSessionHost implements SdkSessionHost {
@@ -160,7 +169,7 @@ export class VscodeSessionHost implements SdkSessionHost {
 			const config: ClineCoreStartInput["config"] = {
 				...inputWithRemoteConfig.config,
 				telemetry: inputWithRemoteConfig.config.telemetry ?? options.telemetry,
-				extraTools: [...(inputWithRemoteConfig.config.extraTools ?? []), ...extraTools],
+				extraTools: [...(inputWithRemoteConfig.config.extraTools ?? []), ...extraTools, ...(options.forkTools?.() ?? [])],
 			}
 			return {
 				...inputWithRemoteConfig,

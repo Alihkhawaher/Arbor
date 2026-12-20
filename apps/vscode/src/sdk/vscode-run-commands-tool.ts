@@ -257,6 +257,15 @@ export async function executeForeground(
 			outcome,
 		})
 
+	// Fork: the Sessions view lists a command left running until it ends.
+	const reportDetached = (logPath: string): void =>
+		foregroundCommands?.commandDetached({
+			sessionId: toolContext?.sessionId,
+			toolCallId: toolContext?.toolCallId,
+			command: terminalCommand,
+			logPath,
+		})
+
 	// "Proceed While Running": register a per-invocation handle so the user can
 	// detach this command. If they do not act, automatically detach after 300
 	// seconds so a long-running command cannot block the agent turn indefinitely.
@@ -282,6 +291,7 @@ export async function executeForeground(
 			state.phase = "detached"
 			detachReason = reason
 			detachedLog = createDetachedCommandLog(terminalCommand, [], reportEnd)
+			reportDetached(detachedLog.path)
 			if (reason === "user") {
 				telemetryService.captureTerminalUserIntervention(TerminalUserInterventionAction.PROCESS_WHILE_RUNNING, "vscode")
 			}
@@ -292,6 +302,7 @@ export async function executeForeground(
 	}
 	const unregister = foregroundCommands?.register({
 		detach: () => requestDetach("user"),
+		sessionId: toolContext?.sessionId,
 	})
 	const autoProceedTimer = setTimeout(() => requestDetach("timeout"), FOREGROUND_COMMAND_AUTO_PROCEED_MS)
 	const onAbort = (): void => {
@@ -431,6 +442,7 @@ export async function executeForeground(
 				}
 				detachReason = reason
 				detachedLog = createDetachedCommandLog(terminalCommand, outputLines, reportEnd)
+				reportDetached(detachedLog.path)
 				detachedLog.attach(process)
 				if (reason === "user") {
 					telemetryService.captureTerminalUserIntervention(
@@ -604,6 +616,14 @@ function createVscodeShellExecutor(options: VscodeRunCommandsToolOptions, state:
 								timeoutMs: BACKGROUND_COMMAND_DETACH_MS,
 								detachOnTimeout: true,
 								executionController: foregroundCommands.executionController(),
+								onDetached: (start) =>
+									foregroundCommands.commandDetached({
+										sessionId: start.sessionId,
+										toolCallId: start.toolCallId,
+										command: start.command,
+										logPath: start.logPath,
+										sinceMs: start.detachedAtMs,
+									}),
 								onDetachedExit: (exit) =>
 									foregroundCommands.commandEnded({
 										sessionId: exit.sessionId,

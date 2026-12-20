@@ -8,6 +8,7 @@ import * as fs from "node:fs/promises"
 import * as path from "node:path"
 import {
 	type CompareCheckpointResult,
+	type CoreSessionEvent,
 	createRestoredCheckpointMetadata,
 	createUserInstructionConfigService,
 	ensureChatWorkspace,
@@ -23,7 +24,7 @@ import {
 	type UserInstructionConfigService,
 } from "@cline/core"
 import { loadCloudModels } from "@cline/core/cloud"
-import { formatDisplayUserInput, type RemoteConfig, type RemoteConfigBundle } from "@cline/shared"
+import { type AgentToolContext, formatDisplayUserInput, type RemoteConfig, type RemoteConfigBundle } from "@cline/shared"
 import { isWorkspaceTrusted, trustWorkspace } from "@cline/shared/storage"
 import type { ApiConfiguration } from "@shared/api"
 import type { ChatContent } from "@shared/ChatContent"
@@ -79,6 +80,7 @@ import {
 	ProviderFailureTelemetryTurnGate,
 } from "./provider-failure-telemetry"
 import { RemoteConfigRefreshCoordinator } from "./remote-config-refresh-coordinator"
+import { type BackgroundSession, SdkBackgroundSessions } from "./sdk-background-sessions"
 import {
 	findVisibleCheckpointUserMessageByRun,
 	getCheckpointRunCountForMessage,
@@ -91,6 +93,7 @@ import { SdkContinueTriggers } from "./sdk-continue-triggers"
 import { SdkDiffEditCoordinator } from "./sdk-diff-edit-coordinator"
 import { SdkFollowupCoordinator } from "./sdk-followup-coordinator"
 import { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
+import type { DetachedInteraction } from "./sdk-interaction-coordinator"
 import { SdkInteractionCoordinator } from "./sdk-interaction-coordinator"
 import { carryKeptCompaction, readKeptCompaction } from "./sdk-keep-compacted"
 import { SdkMcpCoordinator } from "./sdk-mcp-coordinator"
@@ -103,8 +106,11 @@ import { SdkSessionEventCoordinator } from "./sdk-session-event-coordinator"
 import { SdkSessionHistoryLoader } from "./sdk-session-history-loader"
 import { SdkSessionLifecycle } from "./sdk-session-lifecycle"
 import { SdkSessionRebuildScheduler } from "./sdk-session-rebuild-scheduler"
+import { createSessionTools, formatTimerDue, SdkContinueTimers, type SessionSummary } from "./sdk-session-tools"
+import { buildSessionTree, type SessionTreeNode } from "./sdk-session-tree"
 import { SdkTaskControlCoordinator } from "./sdk-task-control-coordinator"
 import { SdkTaskHistory, sessionHistoryRecordToHistoryItem } from "./sdk-task-history"
+import { prepareTaskResumeStartInput } from "./sdk-task-resume"
 import { SdkTaskStartCoordinator } from "./sdk-task-start-coordinator"
 import { createVscodeSdkTelemetryHandle, type VscodeSdkTelemetryHandle } from "./sdk-telemetry"
 import { isToolAutoApproved } from "./sdk-tool-policies"
@@ -225,6 +231,17 @@ export class Controller {
 	private followups: SdkFollowupCoordinator
 	// Fork: continue triggers (a left-running command's end continues its task).
 	private continueTriggers?: SdkContinueTriggers
+	// Fork: background sessions, session messaging and continue timers (the Sessions view reads them).
+	private background!: SdkBackgroundSessions
+	private continueTimers!: SdkContinueTimers
+	private readonly backgroundResumes = new Map<string, Promise<void>>()
+	private readonly sessionsChangedListeners = new Set<() => void>()
+	private readonly teams = new Map<string, { name: string; members: number; activeRuns: number }>()
+	/** Approvals and questions of a session taken back from the background, shown one after another. */
+	private adoptedWaiting?: {
+		session: NonNullable<ReturnType<SdkSessionLifecycle["getActiveSession"]>>
+		queue: DetachedInteraction[]
+	}
 	private taskControl: SdkTaskControlCoordinator
 	private taskStart: SdkTaskStartCoordinator
 	private compaction: SdkCompactionCoordinator
@@ -270,6 +287,7 @@ export class Controller {
 			void this.postStateToWebview()
 		},
 		onCommandEnded: (ended) => this.continueTriggers?.commandEnded(ended),
+		onLeftRunningChanged: () => this.notifySessionsChanged(),
 	})
 
 	// Private state kept for stub compatibility
@@ -434,17 +452,58 @@ export class Controller {
 			},
 			getCwd: () => this.lastKnownWorkspaceRoot,
 		})
+		// Fork: background sessions. Tasks left while they work go on; their approvals wait for the user.
+		this.background = new SdkBackgroundSessions({
+			stop: (session, reason) => this.sessions.stopSession(session.sdkHost, session.sessionId, reason),
+			onUsage: (sessionId, usage) => {
+				this.taskHistory.updateTaskUsage(sessionId, usage).catch((error) => {
+					Logger.error("[SdkController] Failed to save a background task's usage:", error)
+				})
+			},
+			notifyWaiting: (sessionId, what) => this.notifyBackgroundWaiting(sessionId, what),
+			onChange: () => this.notifySessionsChanged(),
+		})
+		// Fork: continue timers (the continue_later tool).
+		this.continueTimers = new SdkContinueTimers({
+			storePath: path.join(HostProvider.get().globalStorageFsPath, "fork", "continue-timers.json"),
+			fire: (timer) => {
+				void this.continueTriggers?.wake(timer.sessionId, formatTimerDue(timer), `timer due: ${timer.note}`)
+			},
+			onChange: () => this.notifySessionsChanged(),
+		})
 		this.sessions = new SdkSessionLifecycle({
 			mcpHub: this.mcpHub,
 			telemetry: this.sdkTelemetry.telemetry,
-			requestToolApproval: (request) => this.interactions.handleRequestToolApproval(request),
-			askQuestion: (question, options, context) => this.interactions.handleAskQuestion(question, options, context),
-			editorExecutor: (input, cwd, context) => this.diffEdits.executeEditorTool(input, cwd, context),
-			applyPatchExecutor: (input, cwd, context) => this.diffEdits.executeApplyPatchTool(input, cwd, context),
+			// Fork: background sessions. A parked task's approval or question waits for the user; its edits
+			// open nothing in the editor.
+			requestToolApproval: (request) => {
+				const sessionId = request.sessionId
+				return (
+					(sessionId &&
+						this.background.requestApproval({ ...request, sessionId }, this.interactions.isAutoApproved(request))) ||
+					this.interactions.handleRequestToolApproval(request)
+				)
+			},
+			askQuestion: (question, options, context) =>
+				(context?.sessionId && this.background.askQuestion(context.sessionId, question, options)) ||
+				this.interactions.handleAskQuestion(question, options, context),
+			editorExecutor: (input, cwd, context) =>
+				this.diffEdits.executeEditorTool(input, cwd, context, this.background.has(context.sessionId)),
+			applyPatchExecutor: (input, cwd, context) =>
+				this.diffEdits.executeApplyPatchTool(input, cwd, context, this.background.has(context.sessionId)),
+			// Fork: session messaging and continue timers, for every session.
+			forkTools: () =>
+				createSessionTools({
+					listSessions: () => this.listSessionSummaries(),
+					sendToSession: (toSessionId, text) => this.deliverToTask(toSessionId, text),
+					timers: this.continueTimers,
+				}),
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.
 			readFileExecutor: createWorkspaceFileReadExecutor(() => this.getWorkspaceRoot()),
 			onSessionEvent: (event) => {
+				// Fork: background sessions and the Sessions view follow every session's events.
+				this.observeForSessionsView(event)
 				this.sessionEvents.handleSessionEvent(event).catch((err) => {
 					Logger.error("[SdkController] Failed to handle session event:", err)
 				})
@@ -646,12 +705,20 @@ export class Controller {
 			},
 		})
 		this.continueTriggers = new SdkContinueTriggers({
-			deliver: (taskId, text) => this.deliverHostMessage(taskId, text),
+			// Fork: to any task, displayed or not (one that isn't live is resumed in the background).
+			deliver: (taskId, text) =>
+				this.deliverToTask(taskId, text).then(
+					() => true,
+					(error) => {
+						Logger.warn(`[ContinueTriggers] Could not deliver to ${taskId}: ${error}`)
+						return false
+					},
+				),
 			notify: (taskId, summary) => {
 				void HostProvider.window
 					.showMessage({
 						type: ShowMessageType.INFORMATION,
-						message: `Cline Fork: ${summary}. Its task continues when you open it.`,
+						message: `Arbor: ${summary}. Its task continues when you open it.`,
 						options: { items: ["Open task"] },
 					})
 					.then(async (answer) => {
@@ -685,6 +752,13 @@ export class Controller {
 			postStateToWebview: () => this.postStateToWebview(),
 			rebuilds: this.sessionRebuilds,
 			clearTaskSettings: () => this.stateManager.clearTaskSettings(),
+			background: {
+				parkActive: (nextTaskId) => this.parkActiveSession(nextTaskId),
+				take: (taskId) => this.takeParkedSession(taskId),
+				putBack: (entry) => this.background.putBack(entry),
+				readMessages: (taskId, entry) => this.taskHistory.getClineMessages(taskId, entry.session.sdkHost),
+				adopt: (entry) => this.adoptParkedSession(entry),
+			},
 		})
 		this.taskStart = new SdkTaskStartCoordinator({
 			stateManager: this.stateManager,
@@ -854,6 +928,8 @@ export class Controller {
 				this.resolveInitialRemoteConfigReady()
 			})
 
+		// Fork: timers set before a reload; ones that came due meanwhile fire in a few seconds.
+		this.continueTimers.start()
 		Logger.log("[SdkController] Initialized with SDK adapter layer + gRPC bridge + auth services")
 	}
 
@@ -1131,6 +1207,10 @@ export class Controller {
 		this.mcpHub?.clearToolListChangeCallback()
 		await this.diffEdits.discardAllPreviews("controller dispose")
 		await this.clearTask()
+		// Fork: the host stops every session below; timers wait in their file for the next start.
+		this.continueTimers.dispose()
+		this.background.dispose()
+		this.sessionsChangedListeners.clear()
 		await this.cloud.dispose()
 		await this.sessions.dispose("SdkController.dispose")
 		await this.taskHistory.dispose()
@@ -2359,6 +2439,302 @@ export class Controller {
 			this.turnStateTracker.set("idle")
 		}
 		return delivered
+	}
+
+	// ---- Fork: background sessions, session messaging, the Sessions view ----
+
+	/** Fork: the Sessions view listens here; called when a task, child session, command or timer changes. */
+	onSessionsChanged(listener: () => void): () => void {
+		this.sessionsChangedListeners.add(listener)
+		return () => {
+			this.sessionsChangedListeners.delete(listener)
+		}
+	}
+
+	private notifySessionsChanged(): void {
+		for (const listener of this.sessionsChangedListeners) {
+			try {
+				listener()
+			} catch (error) {
+				Logger.error("[SdkController] A Sessions view listener failed:", error)
+			}
+		}
+	}
+
+	private observeForSessionsView(event: CoreSessionEvent): void {
+		this.background.observe(event)
+		if (event.type === "team_progress") {
+			const { summary } = event.payload
+			this.teams.set(event.payload.sessionId, {
+				name: event.payload.teamName,
+				members: summary.members.teammateCount,
+				activeRuns: summary.runs.activeRunIds.length,
+			})
+			this.notifySessionsChanged()
+		} else if (event.type === "status" || event.type === "ended" || event.type === "hook") {
+			this.notifySessionsChanged()
+		}
+	}
+
+	/**
+	 * Fork: background sessions. Parks the active session when it still works (a turn, a queued message, an
+	 * approval or question, a command) and isn't the task about to be shown. True when parked.
+	 */
+	private parkActiveSession(nextTaskId: string | undefined): boolean {
+		const session = this.sessions.getActiveSession()
+		if (!session || session.sessionId === nextTaskId || !this.sessions.isOnSharedHost(session)) {
+			return false
+		}
+		const remaining = this.adoptedWaiting?.session === session ? this.adoptedWaiting.queue : []
+		const working =
+			session.isRunning ||
+			session.queuedPromptCount > 0 ||
+			this.interactions.hasPendingInteraction() ||
+			remaining.length > 0 ||
+			this.foregroundCommands.isRunningFor(session.sessionId)
+		if (!working) {
+			return false
+		}
+		const pending = this.interactions.detachPending()
+		if (pending?.kind === "approval") {
+			void this.diffEdits.discardPreview(pending.request.toolCallId)
+		}
+		this.adoptedWaiting = undefined
+		this.sessions.detachActiveSession()
+		this.background.park(session, [...(pending ? [pending] : []), ...remaining])
+		return true
+	}
+
+	/** Fork: background sessions. Takes a task's parked session back when it still works; an idle one is stopped. */
+	private async takeParkedSession(taskId: string): Promise<BackgroundSession | undefined> {
+		const entry = this.background.take(taskId)
+		if (!entry) {
+			return undefined
+		}
+		if (entry.status === "idle" && entry.waiting.length === 0 && entry.session.queuedPromptCount === 0) {
+			// Done: shown from its saved conversation, like any finished task.
+			await this.sessions.stopSession(entry.session.sdkHost, entry.session.sessionId, "showTaskWithId")
+			return undefined
+		}
+		return entry
+	}
+
+	/** Fork: background sessions. Makes a parked session the displayed one and shows what waits on it. */
+	private async adoptParkedSession(entry: BackgroundSession): Promise<void> {
+		await this.sessions.adoptSession(entry.session)
+		this.notifySessionsChanged()
+		if (entry.waiting.length === 0) {
+			return
+		}
+		const session = entry.session
+		this.adoptedWaiting = { session, queue: [...entry.waiting] }
+		const next = (): void => {
+			const adopted = this.adoptedWaiting
+			if (adopted?.session !== session || this.sessions.getActiveSession() !== session) {
+				return
+			}
+			const item = adopted.queue.shift()
+			if (!item) {
+				this.adoptedWaiting = undefined
+				return
+			}
+			const answered =
+				item.kind === "approval"
+					? this.interactions.handleRequestToolApproval(item.request).then((result) => item.resolve(result))
+					: this.interactions
+							.handleAskQuestion(item.question, item.options, {
+								agentId: "",
+								iteration: 0,
+								sessionId: session.sessionId,
+							} as AgentToolContext)
+							.then((answer) => item.resolve(answer))
+			answered
+				.catch((error) => Logger.error("[SdkController] Failed to show a waiting approval or question:", error))
+				.finally(next)
+		}
+		next()
+	}
+
+	private notifyBackgroundWaiting(sessionId: string, what: string): void {
+		void (async () => {
+			const title = (await this.taskHistory.findHistoryItem(sessionId).catch(() => undefined))?.task
+			const name = title ? `"${title.replace(/\s+/g, " ").trim().slice(0, 60)}"` : "A task in the background"
+			const answer = await HostProvider.window.showMessage({
+				type: ShowMessageType.WARNING,
+				message: `Arbor: ${name} ${what}. Open it to answer.`,
+				options: { items: ["Open task"] },
+			})
+			if (answer.selectedOption === "Open task") {
+				await this.openTask(sessionId)
+			}
+		})().catch((error) => Logger.error("[SdkController] Failed to notify about a waiting task:", error))
+	}
+
+	/**
+	 * Fork: session messaging. Gives any task a message: the displayed one as a host message, a parked one
+	 * queued or as a new turn, and one that isn't live is resumed in the background first. Says how.
+	 */
+	async deliverToTask(taskId: string, text: string): Promise<string> {
+		if (this.task?.taskId === taskId && (await this.deliverHostMessage(taskId, text))) {
+			return "given to the task shown in the chat"
+		}
+		if (this.background.deliver(taskId, text)) {
+			return "given to the task working in the background"
+		}
+		if (this.cloud.isCloudSessionId(taskId)) {
+			throw new Error("That is a cloud task; messages can't be sent to it.")
+		}
+		const historyItem = await this.taskHistory.findHistoryItem(taskId)
+		if (!historyItem) {
+			throw new Error(`There is no task ${taskId}.`)
+		}
+		let resume = this.backgroundResumes.get(taskId)
+		if (!resume) {
+			resume = this.resumeInBackground(taskId).finally(() => this.backgroundResumes.delete(taskId))
+			this.backgroundResumes.set(taskId, resume)
+		}
+		await resume
+		if (this.task?.taskId === taskId && (await this.deliverHostMessage(taskId, text))) {
+			return "given to the task shown in the chat"
+		}
+		if (this.background.deliver(taskId, text)) {
+			return "the task was resumed in the background"
+		}
+		throw new Error(`Task ${taskId} could not be resumed.`)
+	}
+
+	/** Fork: session messaging. Starts a saved task's session in the background, without displaying it. */
+	private async resumeInBackground(taskId: string): Promise<void> {
+		const resumeStart = await prepareTaskResumeStartInput(
+			{
+				stateManager: this.stateManager,
+				taskHistory: this.taskHistory,
+				sessionConfigBuilder: this.sessionConfigBuilder,
+				getWorkspaceRoot: () => this.getWorkspaceRoot(),
+				createTempSessionHost: () => this.createRemoteConfigAwareSessionHost(),
+				loadInitialMessages: (sessionHost, id) => this.sessionHistory.loadInitialMessages(sessionHost, id),
+			},
+			taskId,
+		)
+		if (this.sessions.getActiveSession()?.sessionId === taskId || this.background.has(taskId)) {
+			return
+		}
+		Logger.log(`[SdkController] Resuming task ${taskId} in the background`)
+		const session = await this.sessions.startBackgroundSession({ ...resumeStart, interactive: true })
+		this.background.park(session)
+		const historyItem = await this.taskHistory.findHistoryItem(taskId)
+		if (historyItem) {
+			historyItem.ts = Date.now()
+			historyItem.modelId = resumeStart.config.modelId
+			await this.taskHistory.updateTaskHistoryItem(historyItem).catch((error) => {
+				Logger.warn("[SdkController] Failed to update the resumed task's history:", error)
+			})
+		}
+	}
+
+	/** Fork: the live tasks (displayed and background) and how they are. */
+	private liveTaskStatuses(): Map<string, "running" | "waiting" | "idle"> {
+		const live = new Map<string, "running" | "waiting" | "idle">()
+		const active = this.sessions.getActiveSession()
+		if (active && this.task?.taskId === active.sessionId) {
+			live.set(
+				active.sessionId,
+				this.interactions.hasPendingInteraction()
+					? "waiting"
+					: active.isRunning || active.queuedPromptCount > 0
+						? "running"
+						: "idle",
+			)
+		}
+		for (const entry of this.background.list()) {
+			live.set(entry.session.sessionId, entry.status)
+		}
+		return live
+	}
+
+	/** Fork: session messaging. Recent and live tasks, for the list_sessions tool. */
+	private async listSessionSummaries(): Promise<SessionSummary[]> {
+		const records = await this.taskHistory.listHistory({ limit: 30 })
+		const live = this.liveTaskStatuses()
+		const summaries: SessionSummary[] = records
+			.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
+			.map((record) => {
+				const item = sessionHistoryRecordToHistoryItem(record)
+				return {
+					id: item.id,
+					title: item.task.replace(/\s+/g, " ").trim().slice(0, 200),
+					status: live.get(item.id) ?? "saved",
+					displayed: this.task?.taskId === item.id,
+					cwd: item.cwdOnTaskInitialization,
+					updatedMs: item.ts,
+				}
+			})
+		for (const [id, status] of live) {
+			if (!summaries.some((summary) => summary.id === id)) {
+				summaries.unshift({ id, title: id, status, displayed: this.task?.taskId === id })
+			}
+		}
+		return summaries
+	}
+
+	/** Fork: the Sessions view's rows. */
+	async getSessionTree(): Promise<SessionTreeNode[]> {
+		const [records, children] = await Promise.all([
+			this.taskHistory.listHistory({ limit: 40 }).catch((error) => {
+				Logger.warn("[SdkController] Sessions view: failed to list tasks:", error)
+				return []
+			}),
+			this.taskHistory.listChildSessions().catch((error) => {
+				Logger.warn("[SdkController] Sessions view: failed to list child sessions:", error)
+				return []
+			}),
+		])
+		return buildSessionTree({
+			tasks: records
+				.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
+				.map((record) => {
+					const item = sessionHistoryRecordToHistoryItem(record)
+					return { id: item.id, title: item.task, updatedMs: item.ts, cwd: item.cwdOnTaskInitialization }
+				}),
+			displayedTaskId: this.task?.taskId,
+			live: this.liveTaskStatuses(),
+			children,
+			commands: this.foregroundCommands.leftRunning(),
+			timers: this.continueTimers.list(),
+			teams: this.teams,
+		})
+	}
+
+	/** Fork: the Sessions view. Shows a task in the chat. */
+	async openTask(taskId: string): Promise<void> {
+		if (this.task?.taskId !== taskId) {
+			await this.showTaskWithId(taskId)
+		}
+		const { sendChatButtonClickedEvent } = await import("@core/controller/ui/subscribeToChatButtonClicked")
+		await sendChatButtonClickedEvent()
+		this.notifySessionsChanged()
+	}
+
+	/** Fork: the Sessions view. The user's message for any task, displayed or not. */
+	async sendUserMessageToTask(taskId: string, text: string): Promise<string> {
+		const how = await this.deliverToTask(taskId, text)
+		this.notifySessionsChanged()
+		return how
+	}
+
+	/** Fork: the Sessions view. Stops a task's work: the displayed one is cancelled, a background one stopped. */
+	async stopTask(taskId: string): Promise<void> {
+		if (this.task?.taskId === taskId && this.sessions.getActiveSession()?.sessionId === taskId) {
+			await this.cancelTask()
+		} else {
+			await this.background.stop(taskId)
+		}
+		this.notifySessionsChanged()
+	}
+
+	/** Fork: the Sessions view. Cancels a continue timer. */
+	cancelContinueTimer(timerId: string): boolean {
+		return this.continueTimers.cancel(timerId)
 	}
 
 	// ---- Mode switching ----

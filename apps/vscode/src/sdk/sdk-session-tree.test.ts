@@ -1,0 +1,94 @@
+// Fork: the Sessions view's tree.
+import { describe, expect, it } from "vitest"
+import { buildSessionTree, type SessionTreeInput } from "./sdk-session-tree"
+
+function input(overrides: Partial<SessionTreeInput> = {}): SessionTreeInput {
+	return {
+		tasks: [
+			{ id: "t1", title: "Newest saved task", updatedMs: 3 },
+			{ id: "t2", title: "Working in the background", updatedMs: 2 },
+			{ id: "t3", title: "Shown in the chat", updatedMs: 1 },
+		],
+		displayedTaskId: "t3",
+		live: new Map([
+			["t3", "idle"],
+			["t2", "waiting"],
+		]),
+		children: [],
+		commands: [],
+		timers: [],
+		teams: new Map(),
+		...overrides,
+	}
+}
+
+describe("buildSessionTree", () => {
+	it("puts the shown task first, then live ones, then recent saved ones", () => {
+		const tree = buildSessionTree(input())
+		expect(tree.map((node) => [node.taskId, node.status, node.description])).toEqual([
+			["t3", "idle", "shown, idle"],
+			["t2", "waiting", "waiting for you"],
+			["t1", "saved", undefined],
+		])
+	})
+
+	it("shows only so many saved tasks", () => {
+		const tasks = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, title: `Task ${i}` }))
+		const tree = buildSessionTree(input({ tasks, displayedTaskId: undefined, live: new Map(), maxSavedTasks: 5 }))
+		expect(tree.map((node) => node.taskId)).toEqual(["s0", "s1", "s2", "s3", "s4"])
+	})
+
+	it("nests subagent and teammate sessions under their parent", () => {
+		const tree = buildSessionTree(
+			input({
+				children: [
+					{
+						sessionId: "c1",
+						parentSessionId: "t2",
+						agentId: "researcher",
+						isSubagent: true,
+						status: "running",
+						prompt: "Find the API",
+					},
+					{ sessionId: "c2", parentSessionId: "c1", agentId: "helper", isSubagent: true, status: "completed" },
+					{ sessionId: "c3", parentSessionId: "t2", agentId: "tester", teamName: "qa", status: "failed" },
+				],
+			}),
+		)
+		const t2 = tree.find((node) => node.taskId === "t2")
+		expect(t2?.children.map((node) => [node.kind, node.label, node.status])).toEqual(
+			expect.arrayContaining([
+				["subagent", "researcher", "running"],
+				["teammate", "tester", "failed"],
+			]),
+		)
+		const researcher = t2?.children.find((node) => node.label === "researcher")
+		expect(researcher?.description).toBe("Find the API")
+		expect(researcher?.children.map((node) => [node.label, node.status, node.taskId])).toEqual([["helper", "done", "t2"]])
+	})
+
+	it("lists a task's team, commands left running and timers, and keeps such a task even when old", () => {
+		const tree = buildSessionTree(
+			input({
+				tasks: [{ id: "t1", title: "Task one" }],
+				displayedTaskId: undefined,
+				live: new Map(),
+				maxSavedTasks: 0,
+				commands: [{ sessionId: "old", command: "npm run build", logPath: "/tmp/build.log", sinceMs: 0 }],
+				timers: [{ id: "tm1", sessionId: "old", dueMs: 0, note: "check the build", setMs: 0 }],
+				teams: new Map([["old", { name: "qa", members: 2, activeRuns: 1 }]]),
+			}),
+		)
+		expect(tree).toHaveLength(1)
+		const old = tree[0]
+		expect(old?.label).toBe("old")
+		expect(old?.children.map((node) => [node.kind, node.label])).toEqual([
+			["team", "Team qa"],
+			["command", "npm run build"],
+			["timer", "check the build"],
+		])
+		expect(old?.children[0]?.description).toBe("2 teammates, 1 run working")
+		expect(old?.children[1]?.logPath).toBe("/tmp/build.log")
+		expect(old?.children[2]?.timerId).toBe("tm1")
+	})
+})

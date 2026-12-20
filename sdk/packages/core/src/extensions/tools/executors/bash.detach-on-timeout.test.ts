@@ -4,7 +4,11 @@ import { readFile, rm } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AgentToolContext } from "@cline/shared";
 import { describe, expect, it } from "vitest";
-import { createShellExecutor, type DetachedCommandExit } from "./bash";
+import {
+	createShellExecutor,
+	type DetachedCommandExit,
+	type DetachedCommandStart,
+} from "./bash";
 import { RunCommandExecutionController } from "./run-command-execution-controller";
 
 const ctx: AgentToolContext = {
@@ -43,6 +47,7 @@ function exitPromise() {
 describe("createShellExecutor detachOnTimeout and onDetachedExit", () => {
 	it("leaves a command running at its timeout, and reports its end once", async () => {
 		const exits: DetachedCommandExit[] = [];
+		const starts: DetachedCommandStart[] = [];
 		const ended = exitPromise();
 		const shell = createShellExecutor({
 			timeoutMs: 1_000,
@@ -50,12 +55,21 @@ describe("createShellExecutor detachOnTimeout and onDetachedExit", () => {
 			executionController: new RunCommandExecutionController(),
 			detachedLogRetentionMs: 60_000,
 			processStartTokenProbe: probe,
+			onDetached: (start) => starts.push(start),
 			onDetachedExit: (exit) => {
 				exits.push(exit);
 				ended.onDetachedExit(exit);
 			},
 		});
 		const result = await shell(slowCommand, process.cwd(), ctx);
+		// Fork: the host hears at once that it was left running, with its log.
+		expect(starts).toHaveLength(1);
+		expect(starts[0]).toMatchObject({
+			sessionId: "session-wake",
+			toolCallId: "call-wake",
+			reason: "timeout",
+		});
+		expect(result).toContain(starts[0]?.logPath);
 		expect(result).toContain(
 			"[Command is still running after 1 seconds, so it was left running.",
 		);

@@ -1041,6 +1041,7 @@ export {
 	DefaultToolNames,
 	type DefaultToolsConfig,
 	type DetachedCommandExit,
+	type DetachedCommandStart,
 	type EditFileInput,
 	type EditorExecutor,
 	type EditorExecutorOptions,
