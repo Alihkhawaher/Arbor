@@ -3,7 +3,7 @@ import { State } from "@shared/proto/cline/state"
 import { telemetryService } from "@/services/telemetry"
 import { ExtensionState } from "@/shared/ExtensionMessage"
 import { Logger } from "@/shared/services/Logger"
-import { getRequestRegistry, StreamingResponseHandler } from "../grpc-handler"
+import { getRequestRegistry, isStreamFor, StreamingResponseHandler } from "../grpc-handler"
 import { Controller } from "../index"
 
 // Keep track of active state subscriptions
@@ -54,11 +54,16 @@ export async function subscribeToState(
 	}
 }
 
+/** Fork: whether a page listens, so a session without a tab builds no state for nobody. */
+export function hasStateSubscribers(controller: Controller): boolean {
+	return [...activeStateSubscriptions].some((stream) => isStreamFor(stream, controller))
+}
+
 /**
  * Send a state update to all active subscribers
  * @param state The state to send
  */
-export async function sendStateUpdate(state: ExtensionState): Promise<void> {
+export async function sendStateUpdate(state: ExtensionState, controller?: Controller): Promise<void> {
 	let stateJson: string
 	try {
 		stateJson = JSON.stringify(state)
@@ -73,6 +78,9 @@ export async function sendStateUpdate(state: ExtensionState): Promise<void> {
 	// and postMessage can hang or resolve false). The webview reconciles convergently from
 	// whatever state snapshots it receives, gated by stateVersion/epoch.
 	for (const responseStream of activeStateSubscriptions) {
+		if (!isStreamFor(responseStream, controller)) {
+			continue
+		}
 		responseStream(
 			{
 				stateJson,

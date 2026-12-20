@@ -1,7 +1,7 @@
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { ClineMessage } from "@shared/proto/cline/ui"
 import { Logger } from "@/shared/services/Logger"
-import { getRequestRegistry, StreamingResponseHandler } from "../grpc-handler"
+import { getRequestRegistry, isStreamFor, StreamingResponseHandler } from "../grpc-handler"
 import { Controller } from "../index"
 
 // Keep track of active partial message subscriptions (gRPC streams)
@@ -42,13 +42,16 @@ export async function subscribeToPartialMessage(
  * Send a partial message event to all active subscribers
  * @param partialMessage The ClineMessage to send
  */
-export async function sendPartialMessageEvent(partialMessage: ClineMessage): Promise<void> {
+export async function sendPartialMessageEvent(partialMessage: ClineMessage, controller?: Controller): Promise<void> {
 	// FIRE-AND-FORGET: do NOT await delivery to the webview. The webview can be hidden,
 	// reloaded, or closed, and VSCode's postMessage may hang or resolve false; awaiting it
 	// could stall the backend's turn loop on a dead consumer. Correctness does not depend on
 	// any single delivery arriving — the webview is a convergent replica that merges by id/seq
 	// and reconciles from full state.
 	for (const responseStream of activePartialMessageSubscriptions) {
+		if (!isStreamFor(responseStream, controller)) {
+			continue
+		}
 		responseStream(
 			partialMessage,
 			false, // Not the last message

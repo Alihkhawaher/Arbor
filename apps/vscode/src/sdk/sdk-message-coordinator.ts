@@ -2,6 +2,7 @@ import type { CoreSessionEvent } from "@cline/core"
 import type { ClineApiReqInfo, ClineMessage } from "@shared/ExtensionMessage"
 import { Logger } from "@/shared/services/Logger"
 import type { MessageIdMinter } from "./message-id-minter"
+import type { Controller } from "./SdkController"
 import type { TaskProxy } from "./task-proxy"
 import { pushMessageToWebview } from "./webview-grpc-bridge"
 
@@ -9,6 +10,8 @@ export type SessionEventListener = (messages: ClineMessage[], event: CoreSession
 
 export interface SdkMessageCoordinatorOptions {
 	getTask: () => TaskProxy | undefined
+	/** Fork: whose page gets the messages. */
+	owner?: Controller
 	/**
 	 * The process-wide id/seq/epoch authority. When provided, every message flowing to the
 	 * webview is stamped with a fresh `seq` and the current `epoch` so the webview can merge
@@ -102,7 +105,7 @@ export class SdkMessageCoordinator {
 
 	emitHookMessage(message: ClineMessage): void {
 		this.appendMessages([message])
-		pushMessageToWebview(message).catch(() => {})
+		pushMessageToWebview(message, this.options.owner).catch(() => {})
 	}
 
 	/**

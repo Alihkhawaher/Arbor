@@ -85,7 +85,7 @@ describe("WebviewGrpcBridge", () => {
 
 			await bridge.pushStateUpdateFromController(async () => mockState)
 
-			expect(sendStateUpdate).toHaveBeenCalledWith(mockState)
+			expect(sendStateUpdate).toHaveBeenCalledWith(mockState, undefined)
 		})
 
 		it("should handle errors from the state getter", async () => {

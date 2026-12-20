@@ -40,7 +40,7 @@ export async function resetState(controller: Controller, request: ResetStateRequ
 		})
 		await controller.postStateToWebview()
 
-		await sendChatButtonClickedEvent()
+		await sendChatButtonClickedEvent(controller)
 
 		return Empty.create()
 	} catch (error) {

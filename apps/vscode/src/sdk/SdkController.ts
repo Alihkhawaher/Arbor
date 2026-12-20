@@ -109,7 +109,7 @@ import { SdkSessionHistoryLoader } from "./sdk-session-history-loader"
 import { SdkSessionLifecycle } from "./sdk-session-lifecycle"
 import { SdkSessionRebuildScheduler } from "./sdk-session-rebuild-scheduler"
 import { createSessionTools, formatTimerDue, SdkContinueTimers, type SessionSummary } from "./sdk-session-tools"
-import { buildSessionTree, type SessionTreeNode } from "./sdk-session-tree"
+import { buildSessionTree, groupSessionTree, type SessionTreeNode } from "./sdk-session-tree"
 import { SdkStreamingStatePosts } from "./sdk-streaming-state-posts"
 import { SdkTaskControlCoordinator } from "./sdk-task-control-coordinator"
 import { SdkTaskHistory, sessionHistoryRecordToHistoryItem } from "./sdk-task-history"
@@ -212,6 +212,25 @@ interface CloudTarget {
 	branch?: string
 }
 
+/** Fork: a tab per session. The other open sessions, as a controller sees them. */
+export interface SessionRouter {
+	/** Every open session's controller, with or without a tab. */
+	controllers(): Controller[]
+	/** Shows a session in its tab. */
+	open(taskId: string, from?: Controller): Promise<void>
+	/** Gives a session a message; one that isn't open is opened without a tab. Says how. */
+	deliver(taskId: string, text: string): Promise<string>
+	/** Closes a session and its tab (it is being deleted). `except` is the controller that asked. */
+	release(taskId: string, except?: Controller): Promise<void>
+}
+
+/** Fork: a tab per session. The tab a controller is shown in, if any. */
+export interface SessionTabView {
+	isVisible(): boolean
+	/** The user leaves the task. The tab's new controller when this one still works and goes on without a tab. */
+	leaveTask(): Promise<Controller | undefined>
+}
+
 // ---------------------------------------------------------------------------
 // Controller
 // ---------------------------------------------------------------------------
@@ -274,6 +293,11 @@ export class Controller {
 
 	// Presents the Task interface that gRPC handlers expect, delegating to the
 	// active SDK session.
+	/** Fork: a tab per session. Set on the main controller, and read by every tab's. */
+	sessionRouter?: SessionRouter
+	/** Fork: a tab per session. The tab that shows this controller; none while its session works unseen. */
+	tabView?: SessionTabView
+	private stopFollowingTools?: () => void
 	private shownTask?: TaskProxy
 	get task(): TaskProxy | undefined {
 		return this.shownTask
@@ -352,32 +376,44 @@ export class Controller {
 	}
 
 	get remoteConfig(): RemoteConfig | undefined {
-		return this.remoteConfigCoreIntegration?.prepared.bundle?.remoteConfig
+		return this.remoteConfigBundle?.remoteConfig
 	}
 
 	get remoteConfigBundle(): RemoteConfigBundle | undefined {
-		return this.remoteConfigCoreIntegration?.prepared.bundle
+		return this.managedIntegration?.prepared.bundle
+	}
+
+	/** Fork: a tab per session. The main controller keeps the managed configuration for all. */
+	private get managedIntegration(): PreparedRemoteConfigCoreIntegration | undefined {
+		return (this.main ?? this).remoteConfigCoreIntegration
 	}
 
 	get isRemoteConfigAvailable(): boolean {
-		return this.remoteConfigAvailable
+		return (this.main ?? this).remoteConfigAvailable
 	}
 
 	get currentRemoteConfigRevision(): number {
-		return this.remoteConfigRevision
+		return (this.main ?? this).remoteConfigRevision
 	}
 
-	constructor(readonly context: ClineExtensionContext) {
+	/**
+	 * Fork: a tab per session. With `main`, a controller for one tab: MCP servers, provider settings, sign-in,
+	 * managed configuration and timers stay the main controller's; the session and its settings are its own.
+	 */
+	constructor(
+		readonly context: ClineExtensionContext,
+		private readonly main?: Controller,
+	) {
 		// StateManager must be initialized before creating the Controller
-		this.stateManager = StateManager.get()
+		this.stateManager = main ? StateManager.get().forTab(() => main.postToOtherTabs(this)) : StateManager.get()
 		syncTelemetrySettingFromSharedGlobalSettings(this.stateManager)
-		this.sdkTelemetry = createVscodeSdkTelemetryHandle()
+		this.sdkTelemetry = main?.sdkTelemetry ?? createVscodeSdkTelemetryHandle()
 		this.statePostDebouncer = new StatePostDebouncer({
 			debounceMs: Controller.STATE_POST_DEBOUNCE_MS,
 			flush: () => this.streamingStatePosts.track(() => this.flushStateToWebview()),
 		})
-		this.providerConfigStore = createProviderConfigStore()
-		this.providerCatalog = createProviderCatalog(this.providerConfigStore)
+		this.providerConfigStore = main?.providerConfigStore ?? createProviderConfigStore()
+		this.providerCatalog = main?.providerCatalog ?? createProviderCatalog(this.providerConfigStore)
 		this.providerConfigStoreSubscription = this.providerConfigStore.subscribe((event) => {
 			this.handleProviderConfigChange(event)
 		})
@@ -387,20 +423,22 @@ export class Controller {
 		// storage path (HostProvider.globalStorageFsPath/settings/). The MCP
 		// settings file lives at ~/.cline/data/settings/cline_mcp_settings.json
 		// (shared across VSCode, CLI, and JetBrains clients).
-		this.mcpHub = new McpHub(
-			() => ensureMcpServersDirectoryExists(),
-			async () => {
-				const settingsDir = path.dirname(resolveDefaultMcpSettingsPath())
-				await fs.mkdir(settingsDir, { recursive: true })
-				return settingsDir
-			},
-			ExtensionRegistryInfo.version,
-			telemetryService,
-		)
+		this.mcpHub =
+			main?.mcpHub ??
+			new McpHub(
+				() => ensureMcpServersDirectoryExists(),
+				async () => {
+					const settingsDir = path.dirname(resolveDefaultMcpSettingsPath())
+					await fs.mkdir(settingsDir, { recursive: true })
+					return settingsDir
+				},
+				ExtensionRegistryInfo.version,
+				telemetryService,
+			)
 
 		// Initialize SDK-backed auth and account services.
-		this.authService = AuthService.getInstance(this, this.sdkTelemetry.telemetry)
-		this.ocaAuthService = OcaAuthService.initialize(this)
+		this.authService = main ? AuthService.getInstance() : AuthService.getInstance(this, this.sdkTelemetry.telemetry)
+		this.ocaAuthService = main ? OcaAuthService.getInstance() : OcaAuthService.initialize(this)
 		this.accountService = ClineAccountService.getInstance()
 
 		// Initialize message translator state. The mode getter styles the inferred turn-final
@@ -435,6 +473,7 @@ export class Controller {
 		this.turnStateTracker = new TurnStateTracker(this.messageTranslatorState.getMinter())
 		this.messages = new SdkMessageCoordinator({
 			getTask: () => this.task,
+			owner: this,
 			// Stamp seq/epoch on every message flowing to the webview from the shared authority.
 			getMinter: () => this.messageTranslatorState.getMinter(),
 		})
@@ -455,9 +494,16 @@ export class Controller {
 			// Share the single id/seq/epoch authority so interaction-minted ids (tool-approval
 			// asks, ask_question, user_feedback) never collide with translator-minted ids.
 			getMinter: () => this.messageTranslatorState.getMinter(),
-			setTurnPhase: (phase, anchorTs) => this.turnStateTracker.set(phase, anchorTs),
+			setTurnPhase: (phase, anchorTs) => {
+				this.turnStateTracker.set(phase, anchorTs)
+				this.notifyIfUnseen(phase)
+			},
 			// Open the diff editor preview before the approval buttons render.
-			onToolApprovalAsk: (request) => this.diffEdits.openForApproval(request.toolCallId, request.toolName, request.input),
+			onToolApprovalAsk: async (request) => {
+				if (!this.isUnseenTab()) {
+					await this.diffEdits.openForApproval(request.toolCallId, request.toolName, request.input)
+				}
+			},
 			recordApprovedToolMessage: (toolCallId, messageTs) =>
 				this.messageTranslatorState.recordApprovedToolMessageTs(toolCallId, messageTs),
 			recordDeniedToolApproval: (toolCallId, toolName, reason) => {
@@ -484,15 +530,18 @@ export class Controller {
 			onChange: () => this.notifySessionsChanged(),
 		})
 		// Fork: continue timers (the continue_later tool).
-		this.continueTimers = new SdkContinueTimers({
-			storePath: path.join(HostProvider.get().globalStorageFsPath, "fork", "continue-timers.json"),
-			fire: (timer) => {
-				void this.continueTriggers?.wake(timer.sessionId, formatTimerDue(timer), `timer due: ${timer.note}`)
-			},
-			onChange: () => this.notifySessionsChanged(),
-		})
+		this.continueTimers =
+			main?.continueTimers ??
+			new SdkContinueTimers({
+				storePath: path.join(HostProvider.get().globalStorageFsPath, "fork", "continue-timers.json"),
+				fire: (timer) => {
+					void this.continueTriggers?.wake(timer.sessionId, formatTimerDue(timer), `timer due: ${timer.note}`)
+				},
+				onChange: () => this.notifySessionsChanged(),
+			})
 		this.sessions = new SdkSessionLifecycle({
 			mcpHub: this.mcpHub,
+			stateManager: this.stateManager,
 			telemetry: this.sdkTelemetry.telemetry,
 			// Fork: background sessions. A parked task's approval or question waits for the user; its edits
 			// open nothing in the editor.
@@ -508,9 +557,9 @@ export class Controller {
 				(context?.sessionId && this.background.askQuestion(context.sessionId, question, options)) ||
 				this.interactions.handleAskQuestion(question, options, context),
 			editorExecutor: (input, cwd, context) =>
-				this.diffEdits.executeEditorTool(input, cwd, context, this.background.has(context.sessionId)),
+				this.diffEdits.executeEditorTool(input, cwd, context, this.editsQuietly(context.sessionId)),
 			applyPatchExecutor: (input, cwd, context) =>
-				this.diffEdits.executeApplyPatchTool(input, cwd, context, this.background.has(context.sessionId)),
+				this.diffEdits.executeApplyPatchTool(input, cwd, context, this.editsQuietly(context.sessionId)),
 			// Fork: session messaging, continue timers and reading media, for every session.
 			forkTools: () => [
 				...createSessionTools({
@@ -536,7 +585,7 @@ export class Controller {
 			},
 			onDidBecomeIdle: () => this.handleSessionBecameIdle(),
 			beforeStartSession: () => this.ensureRemoteConfigForSessionStart(),
-			getRemoteConfigIntegration: () => this.remoteConfigCoreIntegration,
+			getRemoteConfigIntegration: () => this.managedIntegration,
 			foregroundCommands: this.foregroundCommands,
 			getTerminalManager: () => {
 				// Guarded by getEffectiveTerminalExecutionMode() at the read sites
@@ -730,32 +779,34 @@ export class Controller {
 				}
 			},
 		})
-		this.continueTriggers = new SdkContinueTriggers({
-			// Fork: to any task, displayed or not (one that isn't live is resumed in the background).
-			deliver: (taskId, text) =>
-				this.deliverToTask(taskId, text).then(
-					() => true,
-					(error) => {
-						Logger.warn(`[ContinueTriggers] Could not deliver to ${taskId}: ${error}`)
-						return false
-					},
-				),
-			notify: (taskId, summary) => {
-				void HostProvider.window
-					.showMessage({
-						type: ShowMessageType.INFORMATION,
-						message: `Arbor: ${summary}. Its task continues when you open it.`,
-						options: { items: ["Open task"] },
-					})
-					.then(async (answer) => {
-						if (answer.selectedOption === "Open task") {
-							await this.showTaskWithId(taskId)
-						}
-					})
-					.catch((error) => Logger.error("[ContinueTriggers] Failed to open the task:", error))
-			},
-			storePath: path.join(HostProvider.get().globalStorageFsPath, "fork", "continue-triggers.json"),
-		})
+		this.continueTriggers =
+			main?.continueTriggers ??
+			new SdkContinueTriggers({
+				// Fork: to any task, displayed or not (one that isn't live is resumed in the background).
+				deliver: (taskId, text) =>
+					this.deliverToTask(taskId, text).then(
+						() => true,
+						(error) => {
+							Logger.warn(`[ContinueTriggers] Could not deliver to ${taskId}: ${error}`)
+							return false
+						},
+					),
+				notify: (taskId, summary) => {
+					void HostProvider.window
+						.showMessage({
+							type: ShowMessageType.INFORMATION,
+							message: `Arbor: ${summary}. Its task continues when you open it.`,
+							options: { items: ["Open task"] },
+						})
+						.then(async (answer) => {
+							if (answer.selectedOption === "Open task") {
+								await this.openTask(taskId)
+							}
+						})
+						.catch((error) => Logger.error("[ContinueTriggers] Failed to open the task:", error))
+				},
+				storePath: path.join(HostProvider.get().globalStorageFsPath, "fork", "continue-triggers.json"),
+			})
 		this.taskControl = new SdkTaskControlCoordinator({
 			sessions: this.sessions,
 			interactions: this.interactions,
@@ -866,7 +917,7 @@ export class Controller {
 			postStateToWebview: () => this.postStateToWebview(),
 			showChatView: async () => {
 				const { sendChatButtonClickedEvent } = await import("@core/controller/ui/subscribeToChatButtonClicked")
-				await sendChatButtonClickedEvent()
+				await sendChatButtonClickedEvent(this)
 			},
 			invalidateHistoryCache: () => this.taskHistory.invalidateCache(),
 			resolveContextMentions: (text) => this.resolveContextMentions(text),
@@ -885,7 +936,15 @@ export class Controller {
 		// Every account change, whichever path requests it, tears down the
 		// previous account's cloud task and connections first and holds cloud
 		// reads until the change has settled.
-		this.accountService.onAccountChange((change) => this.cloud.reset(change))
+		// Fork: the main controller does it for every open session.
+		if (!main) {
+			this.accountService.onAccountChange((change) =>
+				this.openControllers().reduce<() => Promise<void>>(
+					(next, controller) => () => controller.cloud.reset(next),
+					change,
+				)(),
+			)
+		}
 		this.compaction = new SdkCompactionCoordinator({
 			stateManager: this.stateManager,
 			sessions: this.sessions,
@@ -916,10 +975,14 @@ export class Controller {
 		// Subscribe to MCP tool list changes so we can restart the SDK session
 		// when servers are added/removed/reconnected. The SDK's DefaultSessionBuilder
 		// does not support dynamic MCP tools, so we must restart the session.
-		this.mcpHub.setToolListChangeCallback(() => this.mcpTools.handleToolListChanged())
+		if (main) {
+			this.stopFollowingTools = this.mcpHub.addToolListChangeListener(() => this.mcpTools.handleToolListChanged())
+		} else {
+			this.mcpHub.setToolListChangeCallback(() => this.mcpTools.handleToolListChanged())
+		}
 
 		// Initialize gRPC bridge
-		this.grpcBridge = new WebviewGrpcBridge(this.messageTranslatorState)
+		this.grpcBridge = new WebviewGrpcBridge(this.messageTranslatorState, this)
 
 		// Wire the bridge to the controller's getStateToPostToWebview()
 		// so state updates include messages, currentTaskItem, and task history
@@ -927,6 +990,12 @@ export class Controller {
 
 		// Register the bridge as a session event listener
 		this.onSessionEvent(this.grpcBridge.createListener())
+
+		// Fork: a tab per session. Sign-in, managed configuration and timers are the main controller's.
+		if (main) {
+			void main.waitForInitialRemoteConfig().then(() => this.resolveInitialRemoteConfigReady())
+			return
+		}
 
 		// Restore auth state from secrets on startup, then start the remote
 		// config polling timer (enterprise policy enforcement). The timer must
@@ -983,7 +1052,58 @@ export class Controller {
 	}
 
 	handleApiConfigurationChanged(previous: ApiConfiguration, next: ApiConfiguration): void {
-		this.providerChanges.handleApiConfigurationChanged(previous, next)
+		// Fork: the provider and model are shared settings, so every open session follows them.
+		for (const controller of this.openControllers()) {
+			controller.providerChanges.handleApiConfigurationChanged(previous, next)
+		}
+	}
+
+	// ---- Fork: a tab per session ----
+
+	/** The controllers of every open session; this one alone where there are no tabs. */
+	private openControllers(): Controller[] {
+		const main = this.main ?? this
+		const tabs = main.sessionRouter?.controllers() ?? []
+		return tabs.includes(this) ? tabs : [this, ...tabs]
+	}
+
+	/** Shared settings changed in one tab: the others that are on screen show them too. */
+	private postToOtherTabs(changedIn: Controller): void {
+		for (const controller of this.openControllers()) {
+			if (controller !== changedIn && controller.tabView?.isVisible()) {
+				controller.postStateToWebview().catch((error) => {
+					Logger.error("[SdkController] Failed to post a settings change to another tab:", error)
+				})
+			}
+		}
+	}
+
+	/** A tab's session that isn't on screen: it must not open editors, and tells the user when it waits. */
+	private isUnseenTab(): boolean {
+		return !!this.main && !this.tabView?.isVisible()
+	}
+
+	/** Edits that open nothing: background work, and in a tab always, as a file would cover the chat. */
+	private editsQuietly(sessionId: string | undefined): boolean {
+		return !!this.main || this.background.has(sessionId)
+	}
+
+	private notifyIfUnseen(phase: string): void {
+		const taskId = this.task?.taskId
+		if (!taskId || !this.isUnseenTab()) {
+			return
+		}
+		if (phase === "awaiting_approval") {
+			this.notifyBackgroundWaiting(taskId, "waits for your approval")
+		} else if (phase === "awaiting_followup") {
+			this.notifyBackgroundWaiting(taskId, "asks you something")
+		}
+	}
+
+	/** Its session works, waits for the user, or left a command running, so it must go on without a tab. */
+	isBusy(): boolean {
+		const live = [...this.liveTaskStatuses().values()]
+		return live.some((status) => status !== "idle") || this.foregroundCommands.leftRunning().length > 0
 	}
 
 	/**
@@ -1015,11 +1135,15 @@ export class Controller {
 	}
 
 	handleTerminalExecutionModeChanged(previous: VscodeTerminalExecutionMode, next: VscodeTerminalExecutionMode): void {
-		this.sessionConfigChanges.handleTerminalExecutionModeChanged(previous, next)
+		for (const controller of this.openControllers()) {
+			controller.sessionConfigChanges.handleTerminalExecutionModeChanged(previous, next)
+		}
 	}
 
 	handleCheckpointsSettingChanged(previous: boolean, next: boolean): void {
-		this.sessionConfigChanges.handleCheckpointsSettingChanged(previous, next)
+		for (const controller of this.openControllers()) {
+			controller.sessionConfigChanges.handleCheckpointsSettingChanged(previous, next)
+		}
 	}
 
 	private handleSessionBecameIdle(): void {
@@ -1076,6 +1200,9 @@ export class Controller {
 	}
 
 	async refreshRemoteConfig(options: { force?: boolean } = {}): Promise<boolean> {
+		if (this.main) {
+			return this.main.refreshRemoteConfig(options)
+		}
 		const userId = this.authService.getInfo().user?.uid ?? "signed-out"
 		const organizationId = this.authService.getActiveOrganizationId() ?? "no-org"
 		return this.remoteConfigRefreshCoordinator.refresh(`${userId}:${organizationId}`, options)
@@ -1169,7 +1296,7 @@ export class Controller {
 		return VscodeSessionHost.create({
 			mcpHub: this.mcpHub,
 			beforeStartSession: () => this.ensureRemoteConfigForSessionStart(),
-			getRemoteConfigIntegration: () => this.remoteConfigCoreIntegration,
+			getRemoteConfigIntegration: () => this.managedIntegration,
 		})
 	}
 
@@ -1232,19 +1359,27 @@ export class Controller {
 		await this.invalidateUserInstructionService()
 		this.messages.cancelPendingSave()
 		// Clear MCP tool list change callback before disposing McpHub
-		this.mcpHub?.clearToolListChangeCallback()
+		if (this.main) {
+			this.stopFollowingTools?.()
+		} else {
+			this.mcpHub?.clearToolListChangeCallback()
+		}
 		await this.diffEdits.discardAllPreviews("controller dispose")
 		await this.clearTask()
 		// Fork: the host stops every session below; timers wait in their file for the next start.
-		this.continueTimers.dispose()
+		if (!this.main) {
+			this.continueTimers.dispose()
+		}
 		this.background.dispose()
 		this.sessionsChangedListeners.clear()
 		await this.cloud.dispose()
 		await this.sessions.dispose("SdkController.dispose")
 		await this.taskHistory.dispose()
-		this.mcpHub?.dispose?.()
 		this.messages.dispose()
-		await this.sdkTelemetry.dispose()
+		if (!this.main) {
+			this.mcpHub?.dispose?.()
+			await this.sdkTelemetry.dispose()
+		}
 		Logger.log("[SdkController] Disposed")
 	}
 
@@ -2481,6 +2616,8 @@ export class Controller {
 	}
 
 	private notifySessionsChanged(): void {
+		// Fork: a tab per session. The Sessions view listens to the main controller.
+		this.main?.notifySessionsChanged()
 		for (const listener of this.sessionsChangedListeners ?? []) {
 			try {
 				listener()
@@ -2605,7 +2742,20 @@ export class Controller {
 	 */
 	async deliverToTask(taskId: string, text: string): Promise<string> {
 		if (this.task?.taskId === taskId && (await this.deliverHostMessage(taskId, text))) {
-			return "given to the task shown in the chat"
+			return this.tabView || !this.main
+				? "given to the task shown in the chat"
+				: "given to the task working in the background"
+		}
+		// Fork: a tab per session. Another session has its own controller.
+		const router = (this.main ?? this).sessionRouter
+		if (router) {
+			if (this.task?.taskId === taskId) {
+				throw new Error(`Task ${taskId} can't take a message now.`)
+			}
+			if (this.cloud.isCloudSessionId(taskId)) {
+				throw new Error("That is a cloud task; messages can't be sent to it.")
+			}
+			return router.deliver(taskId, text)
 		}
 		if (this.background.deliver(taskId, text)) {
 			return "given to the task working in the background"
@@ -2681,10 +2831,22 @@ export class Controller {
 		return live
 	}
 
+	/** Fork: a tab per session. The live tasks of every open session. */
+	private allLiveTaskStatuses(): Map<string, "running" | "waiting" | "idle"> {
+		return new Map(this.openControllers().flatMap((controller) => [...controller.liveTaskStatuses()]))
+	}
+
+	/** Fork: a tab per session. The tasks that have a tab (or are in the one chat, without tabs). */
+	private shownTaskIds(): Set<string> {
+		const shown = this.openControllers().filter((controller) => controller.tabView || !controller.main)
+		return new Set(shown.map((controller) => controller.task?.taskId).filter((id): id is string => !!id))
+	}
+
 	/** Fork: session messaging. Recent and live tasks, for the list_sessions tool. */
 	private async listSessionSummaries(): Promise<SessionSummary[]> {
 		const records = await this.taskHistory.listHistory({ limit: 30, hydrate: false })
-		const live = this.liveTaskStatuses()
+		const live = this.allLiveTaskStatuses()
+		const shown = this.shownTaskIds()
 		const summaries: SessionSummary[] = records
 			.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
 			.map((record) => {
@@ -2693,14 +2855,14 @@ export class Controller {
 					id: item.id,
 					title: item.task.replace(/\s+/g, " ").trim().slice(0, 200),
 					status: live.get(item.id) ?? "saved",
-					displayed: this.task?.taskId === item.id,
+					displayed: shown.has(item.id),
 					cwd: item.cwdOnTaskInitialization,
 					updatedMs: item.ts,
 				}
 			})
 		for (const [id, status] of live) {
 			if (!summaries.some((summary) => summary.id === id)) {
-				summaries.unshift({ id, title: id, status, displayed: this.task?.taskId === id })
+				summaries.unshift({ id, title: id, status, displayed: shown.has(id) })
 			}
 		}
 		return summaries
@@ -2709,7 +2871,7 @@ export class Controller {
 	/** Fork: the Sessions view's rows. Reloaded often, so it must never read whole conversations (hydrate: false). */
 	async getSessionTree(): Promise<SessionTreeNode[]> {
 		const [records, children] = await Promise.all([
-			this.taskHistory.listHistory({ limit: 40, hydrate: false }).catch((error) => {
+			this.taskHistory.listHistory({ limit: 100, hydrate: false }).catch((error) => {
 				Logger.warn("[SdkController] Sessions view: failed to list tasks:", error)
 				return []
 			}),
@@ -2718,24 +2880,39 @@ export class Controller {
 				return []
 			}),
 		])
-		return buildSessionTree({
+		const tree = buildSessionTree({
 			tasks: records
 				.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
 				.map((record) => {
 					const item = sessionHistoryRecordToHistoryItem(record)
 					return { id: item.id, title: item.task, updatedMs: item.ts, cwd: item.cwdOnTaskInitialization }
 				}),
-			displayedTaskId: this.task?.taskId,
-			live: this.liveTaskStatuses(),
+			displayedTaskIds: this.shownTaskIds(),
+			live: this.allLiveTaskStatuses(),
 			children,
-			commands: this.foregroundCommands.leftRunning(),
+			commands: this.openControllers().flatMap((controller) => controller.foregroundCommands.leftRunning()),
 			timers: this.continueTimers.list(),
-			teams: this.teams,
+			teams: new Map(this.openControllers().flatMap((controller) => [...controller.teams])),
 		})
+		return groupSessionTree(tree)
+	}
+
+	/** Fork: the Sessions view's search. Every saved task, newest first. */
+	async listTasks(): Promise<{ id: string; title: string; updatedMs: number; cwd?: string }[]> {
+		const records = await this.taskHistory.listHistory({ limit: 1_000, hydrate: false })
+		return records
+			.map(sessionHistoryRecordToHistoryItem)
+			.filter((item) => item.task)
+			.map((item) => ({ id: item.id, title: item.task, updatedMs: item.ts, cwd: item.cwdOnTaskInitialization }))
 	}
 
 	/** Fork: the Sessions view. Shows a task in the chat. */
 	async openTask(taskId: string): Promise<void> {
+		const router = (this.main ?? this).sessionRouter
+		if (router) {
+			await router.open(taskId, this.tabView ? this : undefined)
+			return
+		}
 		if (this.task?.taskId !== taskId) {
 			await this.showTaskWithId(taskId)
 		}
@@ -2753,6 +2930,11 @@ export class Controller {
 
 	/** Fork: the Sessions view. Stops a task's work: the displayed one is cancelled, a background one stopped. */
 	async stopTask(taskId: string): Promise<void> {
+		const owner = this.openControllers().find((controller) => controller !== this && controller.task?.taskId === taskId)
+		if (owner) {
+			await owner.stopTask(taskId)
+			return
+		}
 		if (this.task?.taskId === taskId && this.sessions.getActiveSession()?.sessionId === taskId) {
 			await this.cancelTask()
 		} else {
@@ -2764,6 +2946,17 @@ export class Controller {
 	/** Fork: the Sessions view. Cancels a continue timer. */
 	cancelContinueTimer(timerId: string): boolean {
 		return this.continueTimers.cancel(timerId)
+	}
+
+	/** Fork: the Sessions view. Gives a task another name. */
+	async renameTask(taskId: string, title: string): Promise<void> {
+		const item = await this.taskHistory.findHistoryItem(taskId)
+		if (!item) {
+			throw new Error(`There is no task ${taskId}.`)
+		}
+		await this.taskHistory.updateTaskHistoryItem({ ...item, task: title })
+		this.notifySessionsChanged()
+		await Promise.all(this.openControllers().map((controller) => controller.postStateToWebview()))
 	}
 
 	// ---- Mode switching ----
@@ -3021,6 +3214,7 @@ export class Controller {
 	}
 
 	async deleteTaskFromState(id: string): Promise<HistoryItem[]> {
+		await (this.main ?? this).sessionRouter?.release(id, this)
 		try {
 			return await this.taskHistory.deleteTaskFromState(id)
 		} finally {
@@ -3126,15 +3320,23 @@ export class Controller {
 		if (this.isDisposed) {
 			return Promise.resolve()
 		}
+		// Fork: a tab per session. The main controller has no page; what it posts concerns the tabs on screen.
+		if (this.sessionRouter) {
+			this.postToOtherTabs(this)
+		}
 		return this.statePostDebouncer.post()
 	}
 
 	/** Build the current ExtensionState and push it to the webview immediately. */
 	private async flushStateToWebview(): Promise<void> {
 		// Import dynamically to avoid circular deps
-		const { sendStateUpdate } = await import("@core/controller/state/subscribeToState")
+		const { hasStateSubscribers, sendStateUpdate } = await import("@core/controller/state/subscribeToState")
+		// Fork: a session that works without a tab builds no state; a new tab asks for it when it opens.
+		if ((this.main || this.sessionRouter) && !hasStateSubscribers(this)) {
+			return
+		}
 		const state = await this.getStateToPostToWebview()
-		await sendStateUpdate(state)
+		await sendStateUpdate(state, this)
 	}
 
 	/**

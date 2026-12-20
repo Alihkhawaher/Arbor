@@ -3,6 +3,7 @@ import type React from "react"
 import { useCallback, useEffect, useMemo, useRef } from "react"
 import { Virtuoso } from "react-virtuoso"
 import ChatRow from "@/components/chat/ChatRow"
+import { SelectionReply } from "@/components/chat/SelectionReply"
 import { StickyUserMessage } from "@/components/chat/task-header/StickyUserMessage"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { cn } from "@/lib/utils"
@@ -78,7 +79,14 @@ export const MessagesArea: React.FC<MessagesAreaProps> = ({
 		}
 	}, [scrollToMessage, scrolledPastUserMessageIndex])
 
-	const { expandedRows, inputValue, setActiveQuote } = chatState
+	const { expandedRows, inputValue, setActiveQuote, textAreaRef } = chatState
+	const replyToSelection = useCallback(
+		(text: string) => {
+			setActiveQuote(text)
+			textAreaRef.current?.focus()
+		},
+		[setActiveQuote, textAreaRef],
+	)
 	const lastVisibleRow = useMemo(() => groupedMessages.at(-1), [groupedMessages])
 	const lastVisibleMessage = useMemo(() => {
 		const lastRow = lastVisibleRow
@@ -213,6 +221,8 @@ export const MessagesArea: React.FC<MessagesAreaProps> = ({
 					onScrollToMessage={handleScrollToUserMessage}
 				/>
 			</div>
+
+			<SelectionReply containerRef={scrollContainerRef} onReply={replyToSelection} />
 
 			<div className="grow flex relative" ref={scrollContainerRef}>
 				{/* Empty-list fast path: paint the loader immediately without waiting for the

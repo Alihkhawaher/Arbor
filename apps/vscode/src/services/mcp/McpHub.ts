@@ -124,6 +124,8 @@ export class McpHub {
 	// Callback for notifying when the MCP tool list changes (servers added/removed/reconnected).
 	// Used by SdkController to restart the SDK session with updated tools.
 	private toolListChangeCallback?: () => void
+	// Fork: a tab per session. The other controllers that share this hub.
+	private toolListChangeListeners?: Set<() => void>
 	// Fingerprint of the last tool list snapshot, used to detect actual tool list changes
 	// vs. mere status updates (e.g., error messages appended).
 	private lastToolFingerprint = ""
@@ -2046,6 +2048,15 @@ export class McpHub {
 		this.lastToolFingerprint = this.computeToolFingerprint()
 	}
 
+	/** Fork: a tab per session. Another controller follows the tool list too; returns how to stop. */
+	addToolListChangeListener(listener: () => void): () => void {
+		this.toolListChangeListeners ??= new Set()
+		this.toolListChangeListeners.add(listener)
+		return () => {
+			this.toolListChangeListeners?.delete(listener)
+		}
+	}
+
 	/**
 	 * Clear the tool list change callback.
 	 */
@@ -2132,10 +2143,12 @@ export class McpHub {
 				`[McpHub] Tool list changed: "${this.lastToolFingerprint.substring(0, 80)}" → "${newFingerprint.substring(0, 80)}"`,
 			)
 			this.lastToolFingerprint = newFingerprint
-			try {
-				this.toolListChangeCallback()
-			} catch (error) {
-				Logger.error("[McpHub] Error in toolListChangeCallback:", error)
+			for (const listener of [this.toolListChangeCallback, ...(this.toolListChangeListeners ?? [])]) {
+				try {
+					listener()
+				} catch (error) {
+					Logger.error("[McpHub] Error in toolListChangeCallback:", error)
+				}
 			}
 		}
 	}

@@ -57,6 +57,8 @@ export interface SdkSessionLifecycleOptions {
 	 */
 	consumeModeSwitchNotice?: (sessionId: string) => ModeSwitchNotice | null
 	onDidBecomeIdle?: () => void
+	/** Fork: a tab per session. The tab's own settings. */
+	stateManager?: StateManager
 	/** Fork: tools every session gets (session messaging, continue timers). */
 	forkTools?: () => AgentTool[]
 }
@@ -250,7 +252,9 @@ export class SdkSessionLifecycle {
 			throw new SessionStartSupersededError()
 		}
 
-		const autoApprovalSettings = StateManager.get().getGlobalSettingsKey("autoApprovalSettings")
+		const autoApprovalSettings = (this.options.stateManager ?? StateManager.get()).getGlobalSettingsKey(
+			"autoApprovalSettings",
+		)
 		const toolPolicies =
 			!hostOverride && autoApprovalSettings ? buildToolPolicies(autoApprovalSettings, this.options.mcpHub) : undefined
 
@@ -361,7 +365,9 @@ export class SdkSessionLifecycle {
 		if (requestedSessionId) {
 			await this.waitForPendingStop(requestedSessionId)
 		}
-		const autoApprovalSettings = StateManager.get().getGlobalSettingsKey("autoApprovalSettings")
+		const autoApprovalSettings = (this.options.stateManager ?? StateManager.get()).getGlobalSettingsKey(
+			"autoApprovalSettings",
+		)
 		const toolPolicies = autoApprovalSettings ? buildToolPolicies(autoApprovalSettings, this.options.mcpHub) : undefined
 		const sdkHost = await this.getOrCreateSharedHost()
 		const startResult = await sdkHost.start({

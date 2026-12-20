@@ -15,6 +15,50 @@ export type StreamingResponseHandler<TResponse> = (
 	sequenceNumber?: number,
 ) => Promise<void>
 
+/**
+ * Fork: a tab per session. Which controller's page opened a stream, so an event goes to that page only.
+ * A stream nobody registered (tests, other hosts) gets every event, as before.
+ */
+const streamOwners = new WeakMap<object, Controller>()
+const openedStreams = new WeakMap<Controller, Map<string, string>>()
+const streamWaiters = new Set<() => void>()
+
+/** Whether an event of this controller is for the stream; without a controller it is for every stream. */
+export function isStreamFor(responseStream: object, controller: Controller | undefined): boolean {
+	const owner = streamOwners.get(responseStream)
+	return !controller || !owner || owner === controller
+}
+
+/** Waits until a controller's page listens to a stream (a new tab needs a moment to load). False when it doesn't in time. */
+export async function waitForStream(controller: Controller, method: string, timeoutMs = 15_000): Promise<boolean> {
+	const isOpen = () => [...(openedStreams.get(controller)?.values() ?? [])].includes(method)
+	const deadline = Date.now() + timeoutMs
+	while (!isOpen()) {
+		const left = deadline - Date.now()
+		if (left <= 0) {
+			return false
+		}
+		await new Promise<void>((resolve) => {
+			const done = () => {
+				clearTimeout(timer)
+				streamWaiters.delete(done)
+				resolve()
+			}
+			const timer = setTimeout(done, left)
+			streamWaiters.add(done)
+		})
+	}
+	return true
+}
+
+/** Closes every stream of a controller's page (its tab was closed or shows another controller now). */
+export function closeStreamsOf(controller: Controller): void {
+	for (const requestId of openedStreams.get(controller)?.keys() ?? []) {
+		requestRegistry.cancelRequest(requestId)
+	}
+	openedStreams.delete(controller)
+}
+
 export type PostMessageToWebview = (message: ExtensionMessage) => Thenable<boolean | undefined>
 
 /**
@@ -132,12 +176,22 @@ async function handleStreamingRequest(
 		})
 	}
 
+	streamOwners.set(responseStream, controller)
+
 	try {
 		// Get the service handler from the config
 		const handler = getHandler(request.service, request.method)
+		const opened = openedStreams.get(controller) ?? new Map<string, string>()
+		opened.set(request.request_id, request.method)
+		openedStreams.set(controller, opened)
 
 		// Handle streaming request and pass the requestId to all streaming handlers
-		await handler(controller, request.message, responseStream, request.request_id)
+		const handled = handler(controller, request.message, responseStream, request.request_id)
+		// A handler subscribes before its first await, so whoever waits for the stream can go on.
+		for (const waiter of [...streamWaiters]) {
+			waiter()
+		}
+		await handled
 
 		// Don't send a final message here - the stream should stay open for future updates
 		// The stream will be closed when the client disconnects or when the service explicitly ends it

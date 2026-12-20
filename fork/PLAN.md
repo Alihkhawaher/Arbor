@@ -117,11 +117,18 @@ subagents and agent teams as off when its file says nothing, while the fork has 
 
 ## Session messaging and the session tree
 
-- **The *Sessions* view** (`hosts/vscode/fork-session-tree.ts`, built by `buildSessionTree` in
-  `sdk-session-tree.ts`), in the Arbor side bar under the chat: the displayed task, tasks running in the
-  background, then recent tasks; under each its subagents, teammates and team (nested by `parentSessionId`),
-  commands left running and continue timers. Each row shows its status. Buttons: open a task, send it a message,
-  stop it, open a command's log, cancel a timer. It refreshes on session events and every 5 s, only while visible.
+- **A tab per session** (`hosts/vscode/fork-chat-tabs.ts`, `sdk/sdk-session-controllers.ts`): each session has its
+  own controller, and a tab is only a view of it. Closing the tab of a working session leaves it working; opening
+  its row shows it again. Sessions without a tab stop a minute after their work is done. Tabs come back after a
+  reload (`useKeepTaskId.ts`). The *main* controller has no page; it owns what all share: MCP servers, providers,
+  sign-in, timers. A page's events go only to it (the optional `controller` of the `subscribeTo*` senders). Mode
+  and auto-approve belong to a tab (`StateManager.forTab`); provider and model are shared. Edits that are approved
+  by themselves open no file, and a diff that needs approval opens beside the chat (`fork-chat-column.ts`).
+- **The *Sessions* view** (`hosts/vscode/fork-session-tree.ts`, built by `buildSessionTree` and
+  `groupSessionTree` in `sdk-session-tree.ts`), the whole of the Arbor side bar: *Waiting for you*, *Working*,
+  then by last use; under each task its subagents, teammates and team (nested by `parentSessionId`), commands
+  left running and continue timers. Search, rename, delete, next / previous (`Ctrl+Alt+]` / `[`), send a message,
+  stop, open a command's log, cancel a timer. It refreshes on session events and every 5 s, only while visible.
   The view is reloaded often, so its listings must never read conversations: always `hydrate: false` (a session
   without a saved title, model or cost is otherwise read whole, each time), and `includeSubagents: true` for the
   child sessions, which are left out without it. `CoalescedReload` (`sdk-coalesced-reload.ts`) runs one reload at
@@ -134,6 +141,10 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   An idle or stopped task starts a turn with it.
 - Known limits: hook messages and the *too many mistakes* question of a parked session show in the displayed task
   (their requests carry no session id).
+
+- **Reply to a selection** (`webview-ui/src/components/chat/SelectionReply.tsx`): select any text in the chat, press
+  *Reply*, and it is quoted above the message box. It replaces Cline's quote button, which worked on two kinds of
+  row.
 
 ## Photos, videos and sound
 

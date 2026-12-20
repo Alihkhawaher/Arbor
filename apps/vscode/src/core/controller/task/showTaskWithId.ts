@@ -10,8 +10,13 @@ import { sendChatButtonClickedEvent } from "../ui/subscribeToChatButtonClicked"
  */
 export async function showTaskWithId(controller: Controller, request: StringRequest): Promise<TaskResponse> {
 	try {
+		// Fork: a tab per session. It opens in its own tab, or here when this one is empty.
+		if (controller.tabView) {
+			await controller.openTask(request.value)
+			return TaskResponse.create({ id: request.value })
+		}
 		const response = await controller.showTaskWithId(request.value)
-		await sendChatButtonClickedEvent()
+		await sendChatButtonClickedEvent(controller)
 		return response
 	} catch (error) {
 		Logger.error("Error in showTaskWithId:", error)

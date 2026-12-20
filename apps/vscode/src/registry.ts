@@ -32,6 +32,11 @@ const ClineCommands = {
 	JupyterImproveCell: prefix + ".jupyterImproveCell",
 	// Fork: the Sessions view.
 	SessionsRefresh: prefix + ".sessions.refresh",
+	SessionsSearch: prefix + ".sessions.search",
+	SessionsNext: prefix + ".sessions.next",
+	SessionsPrevious: prefix + ".sessions.previous",
+	SessionsRename: prefix + ".sessions.rename",
+	SessionsDelete: prefix + ".sessions.delete",
 	SessionsOpen: prefix + ".sessions.open",
 	SessionsSend: prefix + ".sessions.send",
 	SessionsStop: prefix + ".sessions.stop",
@@ -45,7 +50,7 @@ const ClineCommands = {
  */
 const ClineViewIds = {
 	Sidebar: name + ".SidebarProvider",
-	// Fork: the Sessions view, under the chat.
+	// Fork: the Sessions view, the whole side bar.
 	SessionTree: prefix + ".sessionTree",
 }
 

@@ -1,6 +1,6 @@
 import type { EmptyRequest, String as ProtoString } from "@shared/proto/cline/common"
 import { Logger } from "@/shared/services/Logger"
-import { getRequestRegistry, type StreamingResponseHandler } from "../grpc-handler"
+import { getRequestRegistry, isStreamFor, type StreamingResponseHandler } from "../grpc-handler"
 import type { Controller } from "../index"
 
 // Keep track of active addToInput subscriptions
@@ -37,23 +37,25 @@ export async function subscribeToAddToInput(
  * Send an addToInput event to all active subscribers
  * @param text The text to add to the input
  */
-export async function sendAddToInputEvent(text: string): Promise<void> {
+export async function sendAddToInputEvent(text: string, controller?: Controller): Promise<void> {
 	// Send the event to all active subscribers
-	const promises = Array.from(activeAddToInputSubscriptions).map(async (responseStream) => {
-		try {
-			const event: ProtoString = {
-				value: text,
+	const promises = Array.from(activeAddToInputSubscriptions)
+		.filter((stream) => isStreamFor(stream, controller))
+		.map(async (responseStream) => {
+			try {
+				const event: ProtoString = {
+					value: text,
+				}
+				await responseStream(
+					event,
+					false, // Not the last message
+				)
+			} catch (error) {
+				Logger.error("Error sending addToInput event:", error)
+				// Remove the subscription if there was an error
+				activeAddToInputSubscriptions.delete(responseStream)
 			}
-			await responseStream(
-				event,
-				false, // Not the last message
-			)
-		} catch (error) {
-			Logger.error("Error sending addToInput event:", error)
-			// Remove the subscription if there was an error
-			activeAddToInputSubscriptions.delete(responseStream)
-		}
-	})
+		})
 
 	await Promise.all(promises)
 }

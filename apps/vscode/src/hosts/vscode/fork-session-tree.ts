@@ -1,17 +1,18 @@
 /**
- * Fork: the Sessions view, a tree under the chat in Arbor's side bar.
+ * Fork: the Sessions view, the whole of Arbor's side bar.
  *
- * Every task that is live (shown, working in the background, waiting for the user) and the recent saved
- * ones, each with its agent team, subagent and teammate sessions, the commands it left running and its
- * continue timers. A row opens its task; its buttons send it a message or stop it.
+ * Every task, grouped by what needs the user, what works and when it was last used, each with its agent team,
+ * subagent and teammate sessions, the commands it left running and its continue timers. A row opens its task
+ * in its own tab; its buttons send it a message, stop, rename or delete it.
  */
 
 import * as vscode from "vscode"
 import { ExtensionRegistryInfo } from "@/registry"
 import type { Controller } from "@/sdk/SdkController"
 import { CoalescedReload } from "@/sdk/sdk-coalesced-reload"
-import type { SessionTreeNode } from "@/sdk/sdk-session-tree"
+import { ago, type SessionTreeNode } from "@/sdk/sdk-session-tree"
 import { Logger } from "@/shared/services/Logger"
+import type { ChatTabs } from "./fork-chat-tabs"
 
 /** How often the view reloads while it is visible (child sessions don't always send events). */
 const POLL_MS = 5_000
@@ -20,8 +21,11 @@ const IDLE_POLL_MS = 60_000
 /** Changes that come together reload the view once. */
 const DEBOUNCE_MS = 300
 
-function iconFor(node: SessionTreeNode): vscode.ThemeIcon {
+function iconFor(node: SessionTreeNode): vscode.ThemeIcon | undefined {
 	const color = (id: string) => new vscode.ThemeColor(id)
+	if (node.kind === "group") {
+		return undefined
+	}
 	if (node.kind === "command") {
 		return new vscode.ThemeIcon("terminal", color("charts.blue"))
 	}
@@ -45,7 +49,12 @@ function iconFor(node: SessionTreeNode): vscode.ThemeIcon {
 		case "done":
 			return new vscode.ThemeIcon("pass", color("charts.green"))
 		default:
-			return new vscode.ThemeIcon(node.kind === "task" ? "comment-discussion" : "person")
+			if (node.kind !== "task") {
+				return new vscode.ThemeIcon("person")
+			}
+			return node.displayed
+				? new vscode.ThemeIcon("comment-discussion", color("charts.green"))
+				: new vscode.ThemeIcon("comment")
 	}
 }
 
@@ -56,11 +65,24 @@ function contextValueFor(node: SessionTreeNode): string {
 
 export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeNode>, vscode.Disposable {
 	private roots: SessionTreeNode[] | undefined
+	private parents = new Map<string, SessionTreeNode>()
 	private readonly emitter = new vscode.EventEmitter<SessionTreeNode | undefined>()
 	readonly onDidChangeTreeData = this.emitter.event
 	private readonly reload = new CoalescedReload(() => this.load(), DEBOUNCE_MS)
 
-	constructor(private readonly getController: () => Controller | undefined) {}
+	constructor(
+		private readonly controller: Controller,
+		private readonly onLoaded: (tasks: SessionTreeNode[]) => void,
+	) {}
+
+	/** The task rows in the order they are shown. */
+	tasks(): SessionTreeNode[] {
+		return (this.roots ?? []).flatMap((group) => group.children)
+	}
+
+	getParent(node: SessionTreeNode): SessionTreeNode | undefined {
+		return this.parents.get(node.id)
+	}
 
 	/** Whether the last rows had something live: a task, agent or command that works or waits, or a timer. */
 	hasLive(): boolean {
@@ -79,17 +101,27 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 
 	private async load(): Promise<void> {
 		try {
-			this.roots = (await this.getController()?.getSessionTree()) ?? []
+			this.roots = await this.controller.getSessionTree()
+			this.parents = new Map()
+			const index = (parent: SessionTreeNode) => {
+				for (const child of parent.children) {
+					this.parents.set(child.id, parent)
+					index(child)
+				}
+			}
+			this.roots.forEach(index)
 		} catch (error) {
 			Logger.error("[SessionTree] Failed to load the sessions:", error)
 			this.roots = this.roots ?? []
 		}
 		this.loadedAt = performance.now()
 		this.emitter.fire(undefined)
+		this.onLoaded(this.tasks())
 	}
 
 	getTreeItem(node: SessionTreeNode): vscode.TreeItem {
-		const expanded = node.kind === "task" ? node.status !== "saved" && node.children.length > 0 : node.children.length > 0
+		const expanded =
+			node.kind === "group" ? node.id !== "group:older" : node.kind !== "task" || (!!node.status && node.status !== "saved")
 		const item = new vscode.TreeItem(
 			node.label,
 			node.children.length === 0
@@ -109,7 +141,7 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 				title: "Open output",
 				arguments: [node],
 			}
-		} else if (node.kind !== "timer") {
+		} else if (node.kind !== "timer" && node.kind !== "group") {
 			item.command = { command: ExtensionRegistryInfo.commands.SessionsOpen, title: "Open task", arguments: [node] }
 		}
 		return item
@@ -132,9 +164,14 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 }
 
 /** Registers the Sessions view and its commands. */
-export function registerSessionTree(context: vscode.ExtensionContext, getController: () => Controller | undefined): void {
+export function registerSessionTree(context: vscode.ExtensionContext, controller: Controller, chatTabs: ChatTabs): void {
 	const { commands, views } = ExtensionRegistryInfo
-	const provider = new SessionTreeProvider(getController)
+	const provider = new SessionTreeProvider(controller, (tasks) => {
+		for (const task of tasks) {
+			chatTabs.setTitle(task.taskId, task.label)
+		}
+		selectActive()
+	})
 	const view = vscode.window.createTreeView(views.SessionTree, { treeDataProvider: provider, showCollapseAll: true })
 	context.subscriptions.push(provider, view)
 
@@ -145,28 +182,27 @@ export function registerSessionTree(context: vscode.ExtensionContext, getControl
 		}
 	}
 
-	// Follow the controller's changes; it can be replaced, so subscribe again when it is.
-	let subscribed: Controller | undefined
-	let unsubscribe: (() => void) | undefined
-	const follow = () => {
-		const controller = getController()
-		if (controller && controller !== subscribed) {
-			unsubscribe?.()
-			subscribed = controller
-			unsubscribe = controller.onSessionsChanged(refreshIfVisible)
-			refreshIfVisible()
+	// The row of the tab in front is the selected one.
+	function selectActive(): void {
+		const taskId = chatTabs.activeTaskId()
+		const node = taskId && provider.tasks().find((task) => task.taskId === taskId)
+		if (view.visible && node && view.selection[0]?.id !== node.id) {
+			view.reveal(node, { select: true, focus: false }).then(undefined, (error) => {
+				Logger.debug(`[SessionTree] Could not select the active session: ${error}`)
+			})
 		}
 	}
-	follow()
+
+	const unsubscribe = controller.onSessionsChanged(refreshIfVisible)
 	const poll = setInterval(() => {
-		follow()
 		if (provider.hasLive() || performance.now() - provider.loadedAt >= IDLE_POLL_MS) {
 			refreshIfVisible()
 		}
 	}, POLL_MS)
 	context.subscriptions.push(
 		{ dispose: () => clearInterval(poll) },
-		{ dispose: () => unsubscribe?.() },
+		{ dispose: unsubscribe },
+		chatTabs.onDidChangeActive(selectActive),
 		view.onDidChangeVisibility((event) => {
 			if (event.visible) {
 				provider.refresh()
@@ -175,11 +211,6 @@ export function registerSessionTree(context: vscode.ExtensionContext, getControl
 	)
 
 	const withController = async (action: (controller: Controller) => Promise<void>) => {
-		const controller = getController()
-		if (!controller) {
-			void vscode.window.showWarningMessage("Arbor isn't ready yet.")
-			return
-		}
 		try {
 			await action(controller)
 		} catch (error) {
@@ -189,8 +220,75 @@ export function registerSessionTree(context: vscode.ExtensionContext, getControl
 		}
 	}
 
+	/** The next or previous session that is open or live, in the list's order. */
+	const step = (by: 1 | -1) =>
+		withController(async (controller) => {
+			if (provider.tasks().length === 0) {
+				await provider.getChildren()
+			}
+			const open = provider.tasks().filter((task) => task.displayed || (task.status && task.status !== "saved"))
+			if (open.length === 0) {
+				return
+			}
+			const at = open.findIndex((task) => task.taskId === chatTabs.activeTaskId())
+			const next = at < 0 ? (by > 0 ? 0 : open.length - 1) : (at + by + open.length) % open.length
+			await controller.openTask(open[next].taskId)
+		})
+
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.SessionsRefresh, () => provider.refresh()),
+		vscode.commands.registerCommand(commands.SessionsSearch, () =>
+			withController(async (controller) => {
+				const now = Date.now()
+				const items = controller.listTasks().then((tasks) =>
+					tasks.map((task) => ({
+						label: task.title.replace(/\s+/g, " ").trim().slice(0, 120),
+						description: ago(task.updatedMs, now),
+						detail: task.cwd,
+						taskId: task.id,
+					})),
+				)
+				const picked = await vscode.window.showQuickPick<vscode.QuickPickItem & { taskId: string }>(items, {
+					title: "Sessions",
+					placeHolder: "Search your sessions by name or folder",
+					matchOnDetail: true,
+				})
+				if (picked) {
+					await controller.openTask(picked.taskId)
+				}
+			}),
+		),
+		vscode.commands.registerCommand(commands.SessionsNext, () => step(1)),
+		vscode.commands.registerCommand(commands.SessionsPrevious, () => step(-1)),
+		vscode.commands.registerCommand(commands.SessionsRename, (node?: SessionTreeNode) =>
+			withController(async (controller) => {
+				const target = node ?? view.selection[0]
+				if (target?.kind !== "task") {
+					return
+				}
+				const title = await vscode.window.showInputBox({ title: "Rename session", value: target.label })
+				if (title?.trim()) {
+					await controller.renameTask(target.taskId, title.trim())
+				}
+			}),
+		),
+		vscode.commands.registerCommand(commands.SessionsDelete, (node?: SessionTreeNode) =>
+			withController(async (controller) => {
+				const target = node ?? view.selection[0]
+				if (target?.kind !== "task") {
+					return
+				}
+				const working = target.status === "running" || target.status === "waiting"
+				const answer = await vscode.window.showWarningMessage(
+					`Delete "${target.label}"? ${working ? "It still works and is stopped. " : ""}Its conversation is gone for good.`,
+					{ modal: true },
+					"Delete",
+				)
+				if (answer === "Delete") {
+					await controller.deleteTaskFromState(target.taskId)
+				}
+			}),
+		),
 		vscode.commands.registerCommand(commands.SessionsOpen, (node?: SessionTreeNode) =>
 			withController(async (controller) => {
 				if (node?.taskId) {

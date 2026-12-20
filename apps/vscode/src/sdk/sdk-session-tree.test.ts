@@ -1,6 +1,6 @@
 // Fork: the Sessions view's tree.
 import { describe, expect, it } from "vitest"
-import { buildSessionTree, type SessionTreeInput } from "./sdk-session-tree"
+import { ago, buildSessionTree, groupSessionTree, type SessionTreeInput } from "./sdk-session-tree"
 
 function input(overrides: Partial<SessionTreeInput> = {}): SessionTreeInput {
 	return {
@@ -9,7 +9,7 @@ function input(overrides: Partial<SessionTreeInput> = {}): SessionTreeInput {
 			{ id: "t2", title: "Working in the background", updatedMs: 2 },
 			{ id: "t3", title: "Shown in the chat", updatedMs: 1 },
 		],
-		displayedTaskId: "t3",
+		displayedTaskIds: new Set(["t3"]),
 		live: new Map([
 			["t3", "idle"],
 			["t2", "waiting"],
@@ -18,6 +18,7 @@ function input(overrides: Partial<SessionTreeInput> = {}): SessionTreeInput {
 		commands: [],
 		timers: [],
 		teams: new Map(),
+		now: 60_003,
 		...overrides,
 	}
 }
@@ -26,15 +27,15 @@ describe("buildSessionTree", () => {
 	it("puts the shown task first, then live ones, then recent saved ones", () => {
 		const tree = buildSessionTree(input())
 		expect(tree.map((node) => [node.taskId, node.status, node.description])).toEqual([
-			["t3", "idle", "shown, idle"],
-			["t2", "waiting", "waiting for you"],
-			["t1", "saved", undefined],
+			["t3", "idle", "idle · 1m"],
+			["t2", "waiting", "waiting for you · 1m"],
+			["t1", "saved", "1m"],
 		])
 	})
 
 	it("shows only so many saved tasks", () => {
 		const tasks = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, title: `Task ${i}` }))
-		const tree = buildSessionTree(input({ tasks, displayedTaskId: undefined, live: new Map(), maxSavedTasks: 5 }))
+		const tree = buildSessionTree(input({ tasks, displayedTaskIds: new Set(), live: new Map(), maxSavedTasks: 5 }))
 		expect(tree.map((node) => node.taskId)).toEqual(["s0", "s1", "s2", "s3", "s4"])
 	})
 
@@ -71,7 +72,7 @@ describe("buildSessionTree", () => {
 		const tree = buildSessionTree(
 			input({
 				tasks: [{ id: "t1", title: "Task one" }],
-				displayedTaskId: undefined,
+				displayedTaskIds: new Set(),
 				live: new Map(),
 				maxSavedTasks: 0,
 				commands: [{ sessionId: "old", command: "npm run build", logPath: "/tmp/build.log", sinceMs: 0 }],
@@ -90,5 +91,50 @@ describe("buildSessionTree", () => {
 		expect(old?.children[0]?.description).toBe("2 teammates, 1 run working")
 		expect(old?.children[1]?.logPath).toBe("/tmp/build.log")
 		expect(old?.children[2]?.timerId).toBe("tm1")
+	})
+})
+
+describe("groupSessionTree", () => {
+	const now = new Date(2030, 4, 20, 15, 0).getTime()
+	const hour = 60 * 60 * 1000
+
+	it("groups by what needs the user, what works, and when it was last used", () => {
+		const tasks = [
+			{ id: "old", title: "Old", updatedMs: now - 30 * 24 * hour },
+			{ id: "week", title: "Week", updatedMs: now - 3 * 24 * hour },
+			{ id: "yesterday", title: "Yesterday", updatedMs: now - 20 * hour },
+			{ id: "early", title: "Early", updatedMs: now - 5 * hour },
+			{ id: "late", title: "Late", updatedMs: now - hour },
+			{ id: "asks", title: "Asks", updatedMs: now - 40 * 24 * hour },
+			{ id: "works", title: "Works", updatedMs: now - 40 * 24 * hour },
+			{ id: "timer", title: "Timer", updatedMs: now - 40 * 24 * hour },
+		]
+		const groups = groupSessionTree(
+			buildSessionTree(
+				input({
+					now,
+					tasks,
+					displayedTaskIds: new Set(),
+					live: new Map([
+						["asks", "waiting"],
+						["works", "running"],
+					]),
+					timers: [{ id: "x", sessionId: "timer", dueMs: now + hour, note: "look again", setMs: now }],
+				}),
+			),
+			now,
+		)
+		expect(groups.map((group) => [group.label, group.children.map((node) => node.taskId)])).toEqual([
+			["Waiting for you", ["asks"]],
+			["Working", ["works", "timer"]],
+			["Today", ["late", "early"]],
+			["Yesterday", ["yesterday"]],
+			["Last 7 days", ["week"]],
+			["Older", ["old"]],
+		])
+	})
+
+	it("says how long ago in a few letters", () => {
+		expect([10_000, 5 * 60_000, 3 * hour, 50 * hour].map((ms) => ago(now - ms, now))).toEqual(["now", "5m", "3h", "2d"])
 	})
 })

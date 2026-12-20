@@ -1,6 +1,6 @@
 import { Empty, EmptyRequest } from "@shared/proto/cline/common"
 import { Logger } from "@/shared/services/Logger"
-import { getRequestRegistry, StreamingResponseHandler } from "../grpc-handler"
+import { getRequestRegistry, isStreamFor, StreamingResponseHandler } from "../grpc-handler"
 import { Controller } from "../index"
 
 const activeMarketplaceButtonClickedSubscriptions = new Set<StreamingResponseHandler<Empty>>()
@@ -27,15 +27,17 @@ export async function subscribeToMarketplaceButtonClicked(
 	}
 }
 
-export async function sendMarketplaceButtonClickedEvent(): Promise<void> {
-	const promises = Array.from(activeMarketplaceButtonClickedSubscriptions).map(async (responseStream) => {
-		try {
-			await responseStream(Empty.create({}), false)
-		} catch (error) {
-			Logger.error("Error sending marketplaceButtonClicked event:", error)
-			activeMarketplaceButtonClickedSubscriptions.delete(responseStream)
-		}
-	})
+export async function sendMarketplaceButtonClickedEvent(controller?: Controller): Promise<void> {
+	const promises = Array.from(activeMarketplaceButtonClickedSubscriptions)
+		.filter((stream) => isStreamFor(stream, controller))
+		.map(async (responseStream) => {
+			try {
+				await responseStream(Empty.create({}), false)
+			} catch (error) {
+				Logger.error("Error sending marketplaceButtonClicked event:", error)
+				activeMarketplaceButtonClickedSubscriptions.delete(responseStream)
+			}
+		})
 
 	await Promise.all(promises)
 }

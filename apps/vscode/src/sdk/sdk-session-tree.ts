@@ -1,8 +1,8 @@
 /**
  * Fork: the Sessions view's tree, built from what the extension knows (no VS Code types here).
  *
- * Root rows are the user's tasks: every live one (displayed, working in the background, waiting for the
- * user) and the most recent saved ones. Under a task: its agent team, its subagent and teammate sessions
+ * Rows are the user's tasks: every live one (open in a tab, working without one, waiting for the user) and the
+ * most recent saved ones, grouped by what they need and when they were last used. Under a task: its agent team, its subagent and teammate sessions
  * (nested by parent), the commands it left running, and its continue_later timers.
  */
 
@@ -10,7 +10,7 @@ import type { LeftRunningCommand } from "./sdk-foreground-command-coordinator"
 import type { ContinueTimer } from "./sdk-session-tools"
 
 export type SessionNodeStatus = "running" | "waiting" | "idle" | "saved" | "done" | "failed" | "cancelled"
-export type SessionNodeKind = "task" | "subagent" | "teammate" | "team" | "command" | "timer"
+export type SessionNodeKind = "group" | "task" | "subagent" | "teammate" | "team" | "command" | "timer"
 export type LiveTaskStatus = "running" | "waiting" | "idle"
 
 export interface SessionTreeNode {
@@ -25,7 +25,9 @@ export interface SessionTreeNode {
 	taskId: string
 	/** For task, subagent and teammate rows. */
 	sessionId?: string
+	/** It is open in a tab. */
 	displayed?: boolean
+	updatedMs?: number
 	logPath?: string
 	timerId?: string
 	children: SessionTreeNode[]
@@ -53,7 +55,8 @@ export interface SessionTreeChildRecord {
 export interface SessionTreeInput {
 	/** Recent tasks, newest first. */
 	tasks: SessionTreeTask[]
-	displayedTaskId?: string
+	/** The tasks that have a tab. */
+	displayedTaskIds?: Set<string>
 	/** Live tasks (the displayed one and those in the background) and how they are. */
 	live: Map<string, LiveTaskStatus>
 	children: SessionTreeChildRecord[]
@@ -64,9 +67,10 @@ export interface SessionTreeInput {
 	maxSavedTasks?: number
 	/** How many child sessions to show under one session. */
 	maxChildren?: number
+	now?: number
 }
 
-const DEFAULT_MAX_SAVED_TASKS = 15
+const DEFAULT_MAX_SAVED_TASKS = 100
 const DEFAULT_MAX_CHILDREN = 20
 
 function oneLine(text: string | undefined, max: number): string {
@@ -76,6 +80,22 @@ function oneLine(text: string | undefined, max: number): string {
 
 function time(ms: number): string {
 	return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+}
+
+/** How long ago, in as few letters as a narrow list needs. */
+export function ago(ms: number, now: number): string {
+	const minutes = Math.floor((now - ms) / 60_000)
+	if (minutes < 1) {
+		return "now"
+	}
+	if (minutes < 60) {
+		return `${minutes}m`
+	}
+	if (minutes < 24 * 60) {
+		return `${Math.floor(minutes / 60)}h`
+	}
+	const days = Math.floor(minutes / (24 * 60))
+	return days < 7 ? `${days}d` : new Date(ms).toLocaleDateString([], { day: "numeric", month: "short" })
 }
 
 function childStatus(status: string): SessionNodeStatus {
@@ -99,6 +119,7 @@ function childStatus(status: string): SessionNodeStatus {
 export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 	const maxSaved = input.maxSavedTasks ?? DEFAULT_MAX_SAVED_TASKS
 	const maxChildren = input.maxChildren ?? DEFAULT_MAX_CHILDREN
+	const now = input.now ?? Date.now()
 	const titles = new Map(input.tasks.map((task) => [task.id, task]))
 
 	const childrenOf = new Map<string, SessionTreeChildRecord[]>()
@@ -155,7 +176,9 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 			rootIds.push(id)
 		}
 	}
-	add(input.displayedTaskId)
+	for (const id of input.displayedTaskIds ?? []) {
+		add(id)
+	}
 	for (const [id, status] of input.live) {
 		if (status !== "idle") {
 			add(id)
@@ -183,7 +206,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 		const task = titles.get(taskId)
 		const live = input.live.get(taskId)
 		const status: SessionNodeStatus = live ?? "saved"
-		const displayed = taskId === input.displayedTaskId
+		const displayed = input.displayedTaskIds?.has(taskId) ?? false
 		const children: SessionTreeNode[] = []
 		const team = input.teams.get(taskId)
 		if (team) {
@@ -230,10 +253,11 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 			id: `task:${taskId}`,
 			kind: "task",
 			label: oneLine(task?.title, 70) || taskId,
-			description: [displayed ? "shown" : undefined, stateWord].filter(Boolean).join(", ") || undefined,
+			description:
+				[stateWord, task?.updatedMs ? ago(task.updatedMs, now) : undefined].filter(Boolean).join(" · ") || undefined,
 			tooltip: [
 				oneLine(task?.title, 400) || taskId,
-				`Status: ${stateWord ?? "saved"}${displayed ? ", shown in the chat" : ""}`,
+				`Status: ${stateWord ?? "saved"}${displayed ? ", open in a tab" : ""}`,
 				task?.cwd ? `Folder: ${task.cwd}` : undefined,
 				task?.updatedMs ? `Last: ${new Date(task.updatedMs).toLocaleString()}` : undefined,
 				`Task: ${taskId}`,
@@ -244,7 +268,36 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 			taskId,
 			sessionId: taskId,
 			displayed,
+			updatedMs: task?.updatedMs,
 			children,
 		}
+	})
+}
+
+/** Whether something under the row goes on: an agent that works, a command, a timer. */
+function hasWork(node: SessionTreeNode): boolean {
+	return node.children.some((child) => child.kind === "timer" || child.status === "running" || hasWork(child))
+}
+
+/** The task rows in groups: what waits for the user, what works, then by when they were last used. */
+export function groupSessionTree(tasks: SessionTreeNode[], now = Date.now()): SessionTreeNode[] {
+	const today = new Date(now).setHours(0, 0, 0, 0)
+	const day = 24 * 60 * 60 * 1000
+	const groups: { id: string; label: string; has: (node: SessionTreeNode) => boolean }[] = [
+		{ id: "waiting", label: "Waiting for you", has: (node) => node.status === "waiting" },
+		{ id: "working", label: "Working", has: (node) => node.status === "running" || hasWork(node) },
+		{ id: "today", label: "Today", has: (node) => (node.updatedMs ?? now) >= today },
+		{ id: "yesterday", label: "Yesterday", has: (node) => (node.updatedMs ?? now) >= today - day },
+		{ id: "week", label: "Last 7 days", has: (node) => (node.updatedMs ?? now) >= today - 6 * day },
+		{ id: "older", label: "Older", has: () => true },
+	]
+	const rows = new Map(groups.map((group) => [group.id, [] as SessionTreeNode[]]))
+	for (const node of tasks) {
+		const group = groups.find((candidate) => candidate.has(node))
+		rows.get(group?.id ?? "older")?.push(node)
+	}
+	return groups.flatMap(({ id, label }) => {
+		const children = (rows.get(id) ?? []).sort((a, b) => (b.updatedMs ?? now) - (a.updatedMs ?? now))
+		return children.length > 0 ? [{ id: `group:${id}`, kind: "group" as const, label, taskId: "", children }] : []
 	})
 }

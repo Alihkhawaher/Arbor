@@ -3,17 +3,17 @@ import { sendChatButtonClickedEvent } from "@core/controller/ui/subscribeToChatB
 import { Logger } from "@/shared/services/Logger"
 import { ClineAPI } from "./cline"
 
-export function createClineAPI(sidebarController: Controller): ClineAPI {
+export function createClineAPI(getController: () => Controller, openNew: () => Controller): ClineAPI {
 	const api: ClineAPI = {
 		startNewTask: async (task?: string, images?: string[]) => {
-			await sidebarController.clearTask()
-			await sidebarController.postStateToWebview()
-
-			await sendChatButtonClickedEvent()
+			// Fork: a tab per session.
+			const sidebarController = openNew()
+			await sendChatButtonClickedEvent(sidebarController)
 			await sidebarController.initTask(task, images)
 		},
 
 		sendMessage: async (message?: string, images?: string[]) => {
+			const sidebarController = getController()
 			if (sidebarController.task) {
 				await sidebarController.task.handleWebviewAskResponse("messageResponse", message || "", images || [])
 			} else {
@@ -22,6 +22,7 @@ export function createClineAPI(sidebarController: Controller): ClineAPI {
 		},
 
 		pressPrimaryButton: async () => {
+			const sidebarController = getController()
 			if (sidebarController.task) {
 				await sidebarController.task.handleWebviewAskResponse("yesButtonClicked", "", [])
 			} else {
@@ -30,6 +31,7 @@ export function createClineAPI(sidebarController: Controller): ClineAPI {
 		},
 
 		pressSecondaryButton: async () => {
+			const sidebarController = getController()
 			if (sidebarController.task) {
 				await sidebarController.task.handleWebviewAskResponse("noButtonClicked", "", [])
 			} else {

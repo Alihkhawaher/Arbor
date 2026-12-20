@@ -1,6 +1,6 @@
 import { Empty, EmptyRequest } from "@shared/proto/cline/common"
 import { Logger } from "@/shared/services/Logger"
-import { getRequestRegistry, StreamingResponseHandler } from "../grpc-handler"
+import { getRequestRegistry, isStreamFor, StreamingResponseHandler } from "../grpc-handler"
 import type { Controller } from "../index"
 
 // Keep track of active settings button clicked subscriptions
@@ -36,17 +36,19 @@ export async function subscribeToSettingsButtonClicked(
 /**
  * Send a settings button clicked event to all active subscribers
  */
-export async function sendSettingsButtonClickedEvent(): Promise<void> {
+export async function sendSettingsButtonClickedEvent(controller?: Controller): Promise<void> {
 	// Send the event to all active subscribers
-	const promises = Array.from(activeSettingsButtonClickedSubscriptions).map(async (responseStream) => {
-		try {
-			const event = Empty.create({})
-			await responseStream(event, false) // Not the last message
-		} catch (error) {
-			Logger.error("Error sending settings button clicked event:", error)
-			activeSettingsButtonClickedSubscriptions.delete(responseStream)
-		}
-	})
+	const promises = Array.from(activeSettingsButtonClickedSubscriptions)
+		.filter((stream) => isStreamFor(stream, controller))
+		.map(async (responseStream) => {
+			try {
+				const event = Empty.create({})
+				await responseStream(event, false) // Not the last message
+			} catch (error) {
+				Logger.error("Error sending settings button clicked event:", error)
+				activeSettingsButtonClickedSubscriptions.delete(responseStream)
+			}
+		})
 
 	await Promise.all(promises)
 }

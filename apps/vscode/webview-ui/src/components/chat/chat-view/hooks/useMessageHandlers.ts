@@ -12,7 +12,8 @@ function formatDraftText(text: string, activeQuote: string | null): string {
 	if (!activeQuote) {
 		return text
 	}
-	return `[context] \n>  ${activeQuote} \n[/context] \n\n ${text}`
+	// Fork: every line of the quote is marked, not only the first.
+	return `[context] \n>  ${activeQuote.replace(/\r?\n/g, "\n>  ")} \n[/context] \n\n ${text}`
 }
 
 // `/compact` and its aliases `/smol` and `/newtask` run a real SDK manual

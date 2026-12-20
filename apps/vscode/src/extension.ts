@@ -5,8 +5,8 @@ import assert from "node:assert"
 import { disableCurrentDirectoryExecutableSearch } from "@cline/shared"
 import * as vscode from "vscode"
 import { Logger } from "@/shared/services/Logger"
+import { waitForStream } from "./core/controller/grpc-handler"
 import { sendAccountButtonClickedEvent } from "./core/controller/ui/subscribeToAccountButtonClicked"
-import { sendChatButtonClickedEvent } from "./core/controller/ui/subscribeToChatButtonClicked"
 import { sendHistoryButtonClickedEvent } from "./core/controller/ui/subscribeToHistoryButtonClicked"
 import { sendMarketplaceButtonClickedEvent } from "./core/controller/ui/subscribeToMarketplaceButtonClicked"
 import { sendMcpButtonClickedEvent } from "./core/controller/ui/subscribeToMcpButtonClicked"
@@ -16,6 +16,7 @@ import { watchLiveSettings } from "./core/storage/fork-live-settings"
 import { StateManager } from "./core/storage/StateManager"
 import { WebviewProvider } from "./core/webview"
 import { createClineAPI } from "./exports"
+import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
 import path from "node:path"
@@ -136,35 +137,55 @@ export async function activate(context: vscode.ExtensionContext) {
 	// A folder added to the window may not be trusted yet, so show the trust view for it.
 	context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => webview.controller.postStateToWebview()))
 
-	context.subscriptions.push(
-		vscode.window.registerWebviewViewProvider(VscodeWebviewProvider.SIDEBAR_ID, webview, {
-			webviewOptions: { retainContextWhenHidden: true },
-		}),
-	)
+	// Fork: a tab per session. The main controller has no page; every chat is a tab with its own.
+	const chatTabs = new ChatTabs(context, webview.controller)
+	activeChatTabs = chatTabs
+	WebviewProvider.currentTab = () => chatTabs.current()
+	WebviewProvider.disposeTabs = () => chatTabs.disposeAll()
+	context.subscriptions.push(chatTabs.registerSerializer())
 
 	// NOTE: Commands must be added to the internal registry before registering them with VSCode
 	const { commands } = ExtensionRegistryInfo
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.PlusButton, async () => {
-			const sidebarInstance = WebviewProvider.getInstance()
-			telemetryService.captureNewTaskClicked("activity_bar_plus", !!sidebarInstance.controller.task)
-			await sidebarInstance.controller.clearTask()
-			await sidebarInstance.controller.postStateToWebview()
-			await sendChatButtonClickedEvent()
+			telemetryService.captureNewTaskClicked("activity_bar_plus", !!chatTabs.current()?.controller.task)
+			chatTabs.openNew()
 		}),
 	)
-	context.subscriptions.push(vscode.commands.registerCommand(commands.McpButton, () => sendMcpButtonClickedEvent()))
 	context.subscriptions.push(
-		vscode.commands.registerCommand(commands.MarketplaceButton, () => sendMarketplaceButtonClickedEvent()),
+		vscode.commands.registerCommand(commands.McpButton, () =>
+			chatTabs.openPage("subscribeToMcpButtonClicked", sendMcpButtonClickedEvent),
+		),
 	)
-	context.subscriptions.push(vscode.commands.registerCommand(commands.SettingsButton, () => sendSettingsButtonClickedEvent()))
-	context.subscriptions.push(vscode.commands.registerCommand(commands.HistoryButton, () => sendHistoryButtonClickedEvent()))
-	context.subscriptions.push(vscode.commands.registerCommand(commands.AccountButton, () => sendAccountButtonClickedEvent()))
-	context.subscriptions.push(vscode.commands.registerCommand(commands.WorktreesButton, () => sendWorktreesButtonClickedEvent()))
+	context.subscriptions.push(
+		vscode.commands.registerCommand(commands.MarketplaceButton, () =>
+			chatTabs.openPage("subscribeToMarketplaceButtonClicked", sendMarketplaceButtonClickedEvent),
+		),
+	)
+	context.subscriptions.push(
+		vscode.commands.registerCommand(commands.SettingsButton, () =>
+			chatTabs.openPage("subscribeToSettingsButtonClicked", sendSettingsButtonClickedEvent),
+		),
+	)
+	context.subscriptions.push(
+		vscode.commands.registerCommand(commands.HistoryButton, () =>
+			chatTabs.openPage("subscribeToHistoryButtonClicked", sendHistoryButtonClickedEvent),
+		),
+	)
+	context.subscriptions.push(
+		vscode.commands.registerCommand(commands.AccountButton, () =>
+			chatTabs.openPage("subscribeToAccountButtonClicked", sendAccountButtonClickedEvent),
+		),
+	)
+	context.subscriptions.push(
+		vscode.commands.registerCommand(commands.WorktreesButton, () =>
+			chatTabs.openPage("subscribeToWorktreesButtonClicked", sendWorktreesButtonClickedEvent),
+		),
+	)
 
 	// Fork: the Sessions view under the chat (background tasks, subagents, teammates, commands, timers).
-	registerSessionTree(context, () => WebviewProvider.getInstance()?.controller)
+	registerSessionTree(context, webview.controller, chatTabs)
 	// Fork: whether fork-start.cjs had the bundle's compiled code ("cached") or not.
 	Logger.log(`[Arbor] Bundle loaded: ${Reflect.get(globalThis, Symbol.for("arbor.start")) ?? "directly"}`)
 
@@ -251,7 +272,10 @@ export async function activate(context: vscode.ExtensionContext) {
 				// Ensure the sidebar view is visible but preserve editor focus
 				await showWebview(true)
 
-				await sendAddToInputEvent(`Terminal output:\n\`\`\`\n${terminalContents}\n\`\`\``)
+				await sendAddToInputEvent(
+					`Terminal output:\n\`\`\`\n${terminalContents}\n\`\`\``,
+					WebviewProvider.getInstance().controller,
+				)
 
 				Logger.log("addSelectedTerminalOutputToChat", terminalContents, terminal.name)
 			} catch (error) {
@@ -373,22 +397,12 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.FocusChatInput, async (preserveEditorFocus = false) => {
-			const webview = WebviewProvider.getInstance() as VscodeWebviewProvider
-
-			// Show the webview
-			const webviewView = webview.getWebview()
-			if (webviewView) {
-				if (preserveEditorFocus) {
-					// Only make webview visible without forcing focus
-					webviewView.show(false)
-				} else {
-					// Show and force focus (default behavior for explicit focus actions)
-					webviewView.show(true)
-				}
-			}
+			// Fork: a tab per session. The current tab, or a new one, which needs a moment before it takes text.
+			const webview = chatTabs.focus(preserveEditorFocus)
+			await waitForStream(webview.controller, "subscribeToAddToInput")
 
 			// Send show webview event with preserveEditorFocus flag
-			sendShowWebviewEvent(preserveEditorFocus)
+			sendShowWebviewEvent(preserveEditorFocus, webview.controller)
 			telemetryService.captureButtonClick("command_focusChatInput", webview.controller?.task?.ulid)
 		}),
 	)
@@ -536,7 +550,10 @@ ${ctx.cellJson || "{}"}
 
 	Logger.log(`[Cline] extension activated in ${performance.now() - activationStartTime} ms`)
 
-	return createClineAPI(webview.controller)
+	return createClineAPI(
+		() => WebviewProvider.getInstance().controller,
+		() => chatTabs.openNew().controller,
+	)
 }
 
 async function showJupyterPromptInput(title: string, placeholder: string): Promise<string | undefined> {
@@ -629,21 +646,11 @@ function getUriPath(url: string): string | undefined {
 	}
 }
 
+let activeChatTabs: ChatTabs | undefined
+
 async function openClineSidebarForTaskUri(): Promise<void> {
-	const sidebarWaitTimeoutMs = 3000
-	const sidebarWaitIntervalMs = 50
-
-	await vscode.commands.executeCommand(`${ExtensionRegistryInfo.views.Sidebar}.focus`)
-
-	const startedAt = Date.now()
-	while (Date.now() - startedAt < sidebarWaitTimeoutMs) {
-		if (WebviewProvider.getVisibleInstance()) {
-			return
-		}
-		await new Promise((resolve) => setTimeout(resolve, sidebarWaitIntervalMs))
-	}
-
-	Logger.warn("Task URI handling timed out waiting for Cline sidebar visibility")
+	// Fork: a tab per session.
+	activeChatTabs?.openNew()
 }
 
 async function getBinaryLocation(name: string): Promise<string> {

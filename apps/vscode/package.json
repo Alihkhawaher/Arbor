@@ -41,7 +41,8 @@
 	],
 	"activationEvents": [
 		"onUri",
-		"onStartupFinished"
+		"onStartupFinished",
+		"onWebviewPanel:arbor.chat"
 	],
 	"main": "./dist/start.js",
 	"contributes": {
@@ -109,12 +110,6 @@
 		"views": {
 			"arbor-ActivityBar": [
 				{
-					"type": "webview",
-					"id": "arbor.SidebarProvider",
-					"name": "",
-					"icon": "assets/icons/arbor.svg"
-				},
-				{
 					"id": "arbor.sessionTree",
 					"name": "Sessions",
 					"type": "tree",
@@ -126,7 +121,7 @@
 		"commands": [
 			{
 				"command": "arbor.plusButtonClicked",
-				"title": "New Task",
+				"title": "New Session",
 				"icon": "$(add)"
 			},
 			{
@@ -233,6 +228,32 @@
 				"icon": "$(refresh)"
 			},
 			{
+				"command": "arbor.sessions.search",
+				"title": "Search Sessions",
+				"category": "Arbor",
+				"icon": "$(search)"
+			},
+			{
+				"command": "arbor.sessions.next",
+				"title": "Next Session",
+				"category": "Arbor"
+			},
+			{
+				"command": "arbor.sessions.previous",
+				"title": "Previous Session",
+				"category": "Arbor"
+			},
+			{
+				"command": "arbor.sessions.rename",
+				"title": "Rename Session",
+				"category": "Arbor"
+			},
+			{
+				"command": "arbor.sessions.delete",
+				"title": "Delete Session",
+				"category": "Arbor"
+			},
+			{
 				"command": "arbor.sessions.open",
 				"title": "Open Task",
 				"category": "Arbor",
@@ -283,6 +304,21 @@
 				"win": "ctrl+'",
 				"linux": "ctrl+'",
 				"when": "!editorHasSelection"
+			},
+			{
+				"command": "arbor.sessions.next",
+				"key": "ctrl+alt+]",
+				"mac": "cmd+alt+]"
+			},
+			{
+				"command": "arbor.sessions.previous",
+				"key": "ctrl+alt+[",
+				"mac": "cmd+alt+["
+			},
+			{
+				"command": "arbor.sessions.rename",
+				"key": "f2",
+				"when": "focusedView == arbor.sessionTree"
 			}
 		],
 		"menus": {
@@ -290,32 +326,37 @@
 				{
 					"command": "arbor.plusButtonClicked",
 					"group": "navigation@1",
-					"when": "view == arbor.SidebarProvider"
+					"when": "view == arbor.sessionTree"
 				},
 				{
-					"command": "arbor.marketplaceButtonClicked",
+					"command": "arbor.sessions.search",
 					"group": "navigation@2",
-					"when": "view == arbor.SidebarProvider"
-				},
-				{
-					"command": "arbor.historyButtonClicked",
-					"group": "navigation@3",
-					"when": "view == arbor.SidebarProvider"
-				},
-				{
-					"command": "arbor.accountButtonClicked",
-					"group": "navigation@5",
-					"when": "view == arbor.SidebarProvider"
+					"when": "view == arbor.sessionTree"
 				},
 				{
 					"command": "arbor.settingsButtonClicked",
-					"group": "navigation@6",
-					"when": "view == arbor.SidebarProvider"
+					"group": "navigation@3",
+					"when": "view == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.historyButtonClicked",
+					"group": "1_pages@1",
+					"when": "view == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.marketplaceButtonClicked",
+					"group": "1_pages@2",
+					"when": "view == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.accountButtonClicked",
+					"group": "1_pages@3",
+					"when": "view == arbor.sessionTree"
 				},
 				{
 					"command": "arbor.sessions.refresh",
-					"when": "view == arbor.sessionTree",
-					"group": "navigation"
+					"group": "2_view",
+					"when": "view == arbor.sessionTree"
 				}
 			],
 			"editor/context": [
@@ -417,6 +458,43 @@
 					"command": "arbor.sessions.open",
 					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.(task|subagent|teammate)\\./",
 					"group": "1_open"
+				},
+				{
+					"command": "arbor.sessions.rename",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.task\\./",
+					"group": "2_edit@1"
+				},
+				{
+					"command": "arbor.sessions.delete",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.task\\./",
+					"group": "2_edit@2"
+				}
+			],
+			"editor/title": [
+				{
+					"command": "arbor.plusButtonClicked",
+					"group": "navigation@1",
+					"when": "activeWebviewPanelId == 'arbor.chat'"
+				},
+				{
+					"command": "arbor.settingsButtonClicked",
+					"group": "navigation@2",
+					"when": "activeWebviewPanelId == 'arbor.chat'"
+				},
+				{
+					"command": "arbor.historyButtonClicked",
+					"group": "1_pages@1",
+					"when": "activeWebviewPanelId == 'arbor.chat'"
+				},
+				{
+					"command": "arbor.marketplaceButtonClicked",
+					"group": "1_pages@2",
+					"when": "activeWebviewPanelId == 'arbor.chat'"
+				},
+				{
+					"command": "arbor.accountButtonClicked",
+					"group": "1_pages@3",
+					"when": "activeWebviewPanelId == 'arbor.chat'"
 				}
 			]
 		},
@@ -467,7 +545,13 @@
 					"markdownDescription": "The ffmpeg program, which reads videos, sound and unusual photo formats."
 				}
 			}
-		}
+		},
+		"viewsWelcome": [
+			{
+				"view": "arbor.sessionTree",
+				"contents": "No sessions yet.\n[New session](command:arbor.plusButtonClicked)"
+			}
+		]
 	},
 	"scripts": {
 		"vscode:prepublish": "bun run package",

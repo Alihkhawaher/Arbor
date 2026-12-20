@@ -2,6 +2,7 @@ import * as vscode from "vscode"
 import { buildEditPreviewAnimation, EditPreview, type EditPreviewContent } from "@/integrations/editor/EditPreview"
 import { Logger } from "@/shared/services/Logger"
 import { DecorationController } from "./DecorationController"
+import { columnBesideChat } from "./fork-chat-column"
 
 export const EDIT_PREVIEW_URI_SCHEME = "cline-edit-preview"
 
@@ -92,6 +93,8 @@ export class VscodeEditPreview extends EditPreview {
 		await vscode.commands.executeCommand("vscode.diff", this.leftUri, this.rightUri, content.title, {
 			preview: false,
 			preserveFocus: true,
+			// Fork: a tab per session. Not over the chat that asks for the approval.
+			viewColumn: columnBesideChat(),
 		})
 
 		// Fire-and-forget: the approval ask should render while the animation plays,

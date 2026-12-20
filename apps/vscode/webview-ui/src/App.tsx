@@ -14,6 +14,7 @@ import WorktreesView from "./components/worktrees/WorktreesView"
 import { useClineAuth } from "./context/ClineAuthContext"
 import { useExtensionState } from "./context/ExtensionStateContext"
 import { useClineProviderCapabilities } from "./hooks/useClineProviderCapabilities"
+import { useKeepTaskId } from "./hooks/useKeepTaskId"
 import { Providers } from "./Providers"
 import { UiServiceClient } from "./services/grpc-client"
 
@@ -42,7 +43,9 @@ const AppContent = () => {
 		hideWorktrees,
 		closeMarketplaceView,
 		hideAnnouncement,
+		currentTaskItem,
 	} = useExtensionState()
+	useKeepTaskId(currentTaskItem?.id)
 	const { canSignUp } = useClineProviderCapabilities()
 
 	const { clineUser, organizations, activeOrganization, accountSwitch, accountSwitchError } = useClineAuth()

@@ -172,6 +172,8 @@ export async function tearDown(): Promise<void> {
 		ErrorService.get().dispose()
 		featureFlagsService.dispose()
 		// Dispose all webview instances
+		// Fork: a tab per session. The sessions first: they use what the main controller holds.
+		await WebviewProvider.disposeTabs?.()
 		await WebviewProvider.disposeAllInstances()
 		syncWorker().dispose()
 

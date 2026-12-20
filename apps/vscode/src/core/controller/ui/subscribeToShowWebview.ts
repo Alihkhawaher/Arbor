@@ -1,7 +1,7 @@
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { ShowWebviewEvent } from "@shared/proto/cline/ui"
 import { Logger } from "@/shared/services/Logger"
-import { getRequestRegistry, StreamingResponseHandler } from "../grpc-handler"
+import { getRequestRegistry, isStreamFor, StreamingResponseHandler } from "../grpc-handler"
 import type { Controller } from "../index"
 
 // Keep track of active show webview subscriptions
@@ -38,21 +38,23 @@ export async function subscribeToShowWebview(
  * Send a show webview event to all active subscribers
  * @param preserveEditorFocus When true, the webview should not steal focus from the editor
  */
-export async function sendShowWebviewEvent(preserveEditorFocus: boolean = false): Promise<void> {
+export async function sendShowWebviewEvent(preserveEditorFocus: boolean = false, controller?: Controller): Promise<void> {
 	// Send the event to all active subscribers
-	const promises = Array.from(showWebviewSubscriptions).map(async (responseStream) => {
-		try {
-			const event = ShowWebviewEvent.create({ preserveEditorFocus })
-			await responseStream(
-				event,
-				false, // Not the last message
-			)
-		} catch (error) {
-			Logger.error("Error sending show webview event:", error)
-			// Remove the subscription if there was an error
-			showWebviewSubscriptions.delete(responseStream)
-		}
-	})
+	const promises = Array.from(showWebviewSubscriptions)
+		.filter((stream) => isStreamFor(stream, controller))
+		.map(async (responseStream) => {
+			try {
+				const event = ShowWebviewEvent.create({ preserveEditorFocus })
+				await responseStream(
+					event,
+					false, // Not the last message
+				)
+			} catch (error) {
+				Logger.error("Error sending show webview event:", error)
+				// Remove the subscription if there was an error
+				showWebviewSubscriptions.delete(responseStream)
+			}
+		})
 
 	await Promise.all(promises)
 }

@@ -1,6 +1,6 @@
 import { Empty, EmptyRequest } from "@shared/proto/cline/common"
 import { Logger } from "@/shared/services/Logger"
-import { getRequestRegistry, StreamingResponseHandler } from "../grpc-handler"
+import { getRequestRegistry, isStreamFor, StreamingResponseHandler } from "../grpc-handler"
 import { Controller } from "../index"
 
 // Keep track of active mcpButtonClicked subscriptions
@@ -36,21 +36,23 @@ export async function subscribeToMcpButtonClicked(
 /**
  * Send a mcpButtonClicked event to all active subscribers
  */
-export async function sendMcpButtonClickedEvent(): Promise<void> {
+export async function sendMcpButtonClickedEvent(controller?: Controller): Promise<void> {
 	// Send the event to all active subscribers
-	const promises = Array.from(activeMcpButtonClickedSubscriptions).map(async (responseStream) => {
-		try {
-			const event = Empty.create({})
-			await responseStream(
-				event,
-				false, // Not the last message
-			)
-		} catch (error) {
-			Logger.error("Error sending mcpButtonClicked event:", error)
-			// Remove the subscription if there was an error
-			activeMcpButtonClickedSubscriptions.delete(responseStream)
-		}
-	})
+	const promises = Array.from(activeMcpButtonClickedSubscriptions)
+		.filter((stream) => isStreamFor(stream, controller))
+		.map(async (responseStream) => {
+			try {
+				const event = Empty.create({})
+				await responseStream(
+					event,
+					false, // Not the last message
+				)
+			} catch (error) {
+				Logger.error("Error sending mcpButtonClicked event:", error)
+				// Remove the subscription if there was an error
+				activeMcpButtonClickedSubscriptions.delete(responseStream)
+			}
+		})
 
 	await Promise.all(promises)
 }

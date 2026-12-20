@@ -7,13 +7,14 @@
 // already listens on.
 
 import type { CoreSessionEvent } from "@cline/core"
-import { sendStateUpdate } from "@core/controller/state/subscribeToState"
+import { hasStateSubscribers, sendStateUpdate } from "@core/controller/state/subscribeToState"
 import { sendPartialMessageEvent } from "@core/controller/ui/subscribeToPartialMessage"
 import type { ClineMessage, ExtensionState } from "@shared/ExtensionMessage"
 import type { ClineMessage as ProtoClineMessage } from "@shared/proto/cline/ui"
 import { convertClineMessageToProto } from "@shared/proto-conversions/cline-message"
 import { Logger } from "@shared/services/Logger"
 import type { MessageTranslatorState } from "./message-translator"
+import type { Controller } from "./SdkController"
 import type { SessionEventListener } from "./sdk-message-coordinator"
 
 /**
@@ -34,7 +35,11 @@ export class WebviewGrpcBridge {
 	/** Function to get the full ExtensionState from the controller */
 	private getStateFn?: () => Promise<import("@shared/ExtensionMessage").ExtensionState>
 
-	constructor(_translatorState: MessageTranslatorState) {
+	constructor(
+		_translatorState: MessageTranslatorState,
+		/** Fork: whose page gets the events. */
+		private readonly owner?: Controller,
+	) {
 		// translatorState is kept as a constructor param for API compatibility
 		// but translation is done in SdkController, not in the bridge
 	}
@@ -93,7 +98,7 @@ export class WebviewGrpcBridge {
 	private async pushPartialMessage(message: ClineMessage): Promise<void> {
 		try {
 			const protoMessage: ProtoClineMessage = convertClineMessageToProto(message)
-			await sendPartialMessageEvent(protoMessage)
+			await sendPartialMessageEvent(protoMessage, this.owner)
 		} catch (error) {
 			Logger.error("[WebviewGrpcBridge] Failed to push partial message:", error)
 		}
@@ -109,11 +114,14 @@ export class WebviewGrpcBridge {
 	 */
 	private async pushStateUpdate(): Promise<void> {
 		try {
+			if (this.owner && !hasStateSubscribers(this.owner)) {
+				return
+			}
 			if (this.getStateFn) {
 				// Use the controller's getStateToPostToWebview() which
 				// includes messages, currentTaskItem, and task history
 				const state = await this.getStateFn()
-				await sendStateUpdate(state)
+				await sendStateUpdate(state, this.owner)
 			} else {
 				// Fallback: build a minimal state without task data
 				const { getStateToPostToWebview } = await import("@core/controller/state/getStateToPostToWebview")
@@ -127,7 +135,7 @@ export class WebviewGrpcBridge {
 					foregroundCommandRunning: false,
 					backgroundCommandTaskId: undefined,
 				})
-				await sendStateUpdate(state)
+				await sendStateUpdate(state, this.owner)
 			}
 		} catch (error) {
 			Logger.error("[WebviewGrpcBridge] Failed to push state update:", error)
@@ -141,7 +149,7 @@ export class WebviewGrpcBridge {
 	async pushStateUpdateFromController(getState: () => Promise<ExtensionState>): Promise<void> {
 		try {
 			const state = await getState()
-			await sendStateUpdate(state)
+			await sendStateUpdate(state, this.owner)
 		} catch (error) {
 			Logger.error("[WebviewGrpcBridge] Failed to push state update from controller:", error)
 		}
@@ -152,10 +160,10 @@ export class WebviewGrpcBridge {
  * Standalone function to push a ClineMessage to the webview.
  * Useful for one-off messages outside the bridge's event loop.
  */
-export async function pushMessageToWebview(message: ClineMessage): Promise<void> {
+export async function pushMessageToWebview(message: ClineMessage, owner?: Controller): Promise<void> {
 	try {
 		const protoMessage: ProtoClineMessage = convertClineMessageToProto(message)
-		await sendPartialMessageEvent(protoMessage)
+		await sendPartialMessageEvent(protoMessage, owner)
 	} catch (error) {
 		Logger.error("[WebviewGrpcBridge] Failed to push message to webview:", error)
 	}

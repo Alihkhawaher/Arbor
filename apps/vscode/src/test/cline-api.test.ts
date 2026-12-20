@@ -47,7 +47,10 @@ describe("ClineAPI Core Functionality", () => {
 		}
 
 		// Create API instance
-		api = createClineAPI(mockController)
+		api = createClineAPI(
+			() => mockController,
+			() => mockController,
+		)
 	})
 
 	afterEach(() => {
@@ -61,9 +64,8 @@ describe("ClineAPI Core Functionality", () => {
 
 			await api.startNewTask(taskDescription, images)
 
-			// Verify task clearing sequence
-			sinon.assert.called(mockController.clearTask)
-			sinon.assert.called(mockController.postStateToWebview)
+			// Fork: a tab per session. It starts in a new tab, so no other task is cleared.
+			sinon.assert.notCalled(mockController.clearTask)
 			sinon.assert.calledWith(mockController.initTask, taskDescription, images)
 		})
 

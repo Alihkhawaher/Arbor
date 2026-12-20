@@ -19,7 +19,7 @@ export const window = {
 	visibleTextEditors: [],
 	tabGroups: {
 		all: [] as unknown[],
-		activeTabGroup: { tabs: [] as unknown[] },
+		activeTabGroup: { tabs: [] as unknown[] } as { tabs: unknown[]; activeTab?: unknown; viewColumn?: number },
 		onDidChangeTabs: () => ({ dispose: noop }),
 		close: async () => true,
 	},
@@ -99,10 +99,14 @@ export class RelativePattern {
 		public pattern: string,
 	) {}
 }
+export class TabInputWebview {
+	constructor(public viewType: string) {}
+}
 export class MarkdownString {
 	constructor(public value = "") {}
 }
 
+export const ViewColumn = { Active: -1, Beside: -2, One: 1, Two: 2, Three: 3 }
 export const ExtensionKind = { UI: 1, Workspace: 2 }
 export const ExtensionMode = { Production: 1, Development: 2, Test: 3 }
 export const ColorThemeKind = { Light: 1, Dark: 2, HighContrast: 3, HighContrastLight: 4 }
@@ -138,6 +142,8 @@ export default {
 	EventEmitter,
 	RelativePattern,
 	MarkdownString,
+	TabInputWebview,
+	ViewColumn,
 	ExtensionKind,
 	ExtensionMode,
 	ColorThemeKind,

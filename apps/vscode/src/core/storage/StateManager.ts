@@ -27,6 +27,9 @@ export interface PersistenceErrorEvent {
 	error: Error
 }
 
+/** Fork: a tab per session. The settings each tab has for itself. */
+const TAB_SETTINGS = ["mode", "autoApprovalSettings"] as const satisfies readonly SettingsKey[]
+
 /**
  * In-memory state manager for fast state access.
  * Provides immediate reads/writes with async disk persistence.
@@ -67,7 +70,7 @@ export class StateManager {
 
 	// Debounced persistence state
 	private pendingGlobalState = new Set<GlobalStateAndSettingsKey>()
-	private pendingTaskState = new Map<string, Set<SettingsKey>>()
+	private pendingTaskState: Map<string, Set<SettingsKey>> = new Map<string, Set<SettingsKey>>()
 	private pendingSecrets = new Set<SecretKey>()
 	private pendingWorkspaceState = new Set<LocalStateKey>()
 	private persistenceTimeout: NodeJS.Timeout | null = null
@@ -122,6 +125,72 @@ export class StateManager {
 			throw new Error("StateManager has not been initialized")
 		}
 		return StateManager.instance
+	}
+
+	/**
+	 * Fork: a tab per session. The same settings, for one tab: the keys in TAB_SETTINGS and a task's own
+	 * settings are the tab's, so turning auto-approve on in one tab doesn't turn it on in another. A change is
+	 * also saved as the default new tabs start with. Everything else is shared.
+	 */
+	forTab(onSharedChange?: () => void): StateManager {
+		const own: Partial<Settings> = {}
+		for (const key of TAB_SETTINGS) {
+			Object.assign(own, { [key]: structuredClone(this.globalStateCache[key]) })
+		}
+		const tab = Object.create(this) as StateManager
+		// Its own overlay and its own pending writes; the shared caches are read through the prototype.
+		tab.taskStateCache = {}
+		tab.pendingTaskState = new Map()
+		tab.persistenceTimeout = null
+		tab.persistPendingState = async () => {
+			const pending = tab.pendingTaskState
+			tab.pendingTaskState = new Map()
+			await tab.persistTaskStateBatch(pending)
+		}
+		tab.scheduleDebouncedPersistence = () => {
+			StateManager.prototype.scheduleDebouncedPersistence.call(tab)
+			this.scheduleDebouncedPersistence()
+		}
+		tab.flushPendingState = async () => {
+			await StateManager.prototype.flushPendingState.call(tab)
+			await this.flushPendingState()
+		}
+		tab.reInitialize = (currentTaskId) => this.reInitialize(currentTaskId)
+		const keepOwn = (updates: Partial<GlobalStateAndSettings>) => {
+			for (const key of TAB_SETTINGS) {
+				if (key in updates) {
+					Object.assign(own, { [key]: updates[key] })
+				}
+			}
+		}
+		tab.setGlobalState = (key, value) => {
+			keepOwn({ [key]: value } as Partial<GlobalStateAndSettings>)
+			this.setGlobalState(key, value)
+			onSharedChange?.()
+		}
+		tab.setGlobalStateBatch = (updates) => {
+			keepOwn(updates)
+			this.setGlobalStateBatch(updates)
+			onSharedChange?.()
+		}
+		tab.getGlobalSettingsKey = (key) => {
+			const isOwn =
+				(TAB_SETTINGS as readonly string[]).includes(key) &&
+				this.remoteConfigCache[key] === undefined &&
+				this.sessionOverrideCache[key] === undefined &&
+				tab.taskStateCache[key] === undefined
+			const value = isOwn ? own[key] : StateManager.prototype.getGlobalSettingsKey.call(tab, key)
+			// biome-ignore lint/suspicious/noExplicitAny: the key's own type, which TypeScript can't follow through call()
+			return value as any
+		}
+		// Managed settings are replaced as a whole, so the tab must never get a copy of its own.
+		Object.defineProperty(tab, "remoteConfigCache", {
+			get: () => this.remoteConfigCache,
+			set: (value) => {
+				this.remoteConfigCache = value
+			},
+		})
+		return tab
 	}
 
 	/**

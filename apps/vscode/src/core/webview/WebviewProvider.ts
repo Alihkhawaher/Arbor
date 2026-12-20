@@ -12,7 +12,18 @@ export abstract class WebviewProvider {
 	private static instance: WebviewProvider | null = null
 	controller: Controller
 
-	constructor(readonly context: ClineExtensionContext) {
+	/** Fork: a tab per session. The tab commands act on; the instance itself is the main one, which has no page. */
+	static currentTab: (() => WebviewProvider | undefined) | undefined
+	static disposeTabs: (() => Promise<void>) | undefined
+
+	constructor(
+		readonly context: ClineExtensionContext,
+		controller?: Controller,
+	) {
+		if (controller) {
+			this.controller = controller
+			return
+		}
 		WebviewProvider.instance = this
 
 		// Create controller with cache service
@@ -28,10 +39,14 @@ export abstract class WebviewProvider {
 		if (!WebviewProvider.instance) {
 			throw new Error("WebviewProvider instance not initialized. Make sure to create a WebviewProvider instance first.")
 		}
-		return WebviewProvider.instance
+		return WebviewProvider.currentTab?.() ?? WebviewProvider.instance
 	}
 
 	public static getVisibleInstance(): WebviewProvider | undefined {
+		if (WebviewProvider.currentTab) {
+			// The main controller answers when no tab is open (a sign-in that comes back from the browser).
+			return WebviewProvider.currentTab() ?? WebviewProvider.instance ?? undefined
+		}
 		return WebviewProvider.instance?.isVisible() ? WebviewProvider.instance : undefined
 	}
 
