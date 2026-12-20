@@ -21,9 +21,12 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
    send messages to other sessions. A message to an idle session starts a turn.
 4. **Session tree** in the chat panel: root sessions with their subagents, teammates and running jobs, each with
    its status; open one, or send it a message.
-5. **The fix-cline-model patches, in the source:** live settings, the cache fixes (keep old reads, stable
-   system prompt, keep compacted chat, real token count), typed messages at the next step, forgiving edits,
-   opening files from the chat, compaction settings, own system prompt, subagents and agent teams on.
+5. **Every fix-cline-model fix, built in and on by default:** live settings, the cache fixes (keep old reads,
+   stable system prompt, keep compacted chat, real token count), typed messages at the next step, forgiving
+   edits, opening files from the chat, compaction settings, own system prompt, subagents and agent teams on.
+   fix-cline-model's `.pyw` is for patching the official Cline; the fork needs no patching at all. A fix that has
+   a switch there keeps a setting here, but its default is on. This comes before steps 3 and 4: until it is
+   done, moving from the patched official Cline to the fork loses the fixes.
 
 ## What Cline 4.1.30 already has (see `sdk/ARCHITECTURE.md`, `sdk/DOC.md`)
 
@@ -44,7 +47,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 | 2. Continue triggers | commands: written and unit-tested, not yet tried in VS Code. Agent runs and timers: not started |
 | 3. Session messaging | not started |
 | 4. Session tree | not started |
-| 5. fix-cline-model patches | not started |
+| 5. fix-cline-model fixes, on by default | next |
 
 ## Continue triggers: how they work
 
