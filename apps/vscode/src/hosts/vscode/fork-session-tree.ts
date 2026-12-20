@@ -9,6 +9,7 @@
 import * as vscode from "vscode"
 import { ExtensionRegistryInfo } from "@/registry"
 import type { Controller } from "@/sdk/SdkController"
+import { CoalescedReload } from "@/sdk/sdk-coalesced-reload"
 import type { SessionTreeNode } from "@/sdk/sdk-session-tree"
 import { Logger } from "@/shared/services/Logger"
 
@@ -55,40 +56,23 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 	private roots: SessionTreeNode[] | undefined
 	private readonly emitter = new vscode.EventEmitter<SessionTreeNode | undefined>()
 	readonly onDidChangeTreeData = this.emitter.event
-	private refreshTimer: ReturnType<typeof setTimeout> | undefined
-	private loading: Promise<void> | undefined
+	private readonly reload = new CoalescedReload(() => this.load(), DEBOUNCE_MS)
 
 	constructor(private readonly getController: () => Controller | undefined) {}
 
-	/** Reloads the rows soon (changes that come together reload once). */
+	/** Reloads the rows soon (changes that come together reload once, and reloads never overlap). */
 	refresh(): void {
-		if (this.refreshTimer) {
-			return
-		}
-		this.refreshTimer = setTimeout(() => {
-			this.refreshTimer = undefined
-			void this.load()
-		}, DEBOUNCE_MS)
+		this.reload.request()
 	}
 
 	private async load(): Promise<void> {
-		if (this.loading) {
-			await this.loading
-		}
-		this.loading = (async () => {
-			try {
-				this.roots = (await this.getController()?.getSessionTree()) ?? []
-			} catch (error) {
-				Logger.error("[SessionTree] Failed to load the sessions:", error)
-				this.roots = this.roots ?? []
-			}
-			this.emitter.fire(undefined)
-		})()
 		try {
-			await this.loading
-		} finally {
-			this.loading = undefined
+			this.roots = (await this.getController()?.getSessionTree()) ?? []
+		} catch (error) {
+			Logger.error("[SessionTree] Failed to load the sessions:", error)
+			this.roots = this.roots ?? []
 		}
+		this.emitter.fire(undefined)
 	}
 
 	getTreeItem(node: SessionTreeNode): vscode.TreeItem {
@@ -123,15 +107,13 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 			return node.children
 		}
 		if (!this.roots) {
-			await this.load()
+			await this.reload.now()
 		}
 		return this.roots ?? []
 	}
 
 	dispose(): void {
-		if (this.refreshTimer) {
-			clearTimeout(this.refreshTimer)
-		}
+		this.reload.dispose()
 		this.emitter.dispose()
 	}
 }
@@ -143,6 +125,13 @@ export function registerSessionTree(context: vscode.ExtensionContext, getControl
 	const view = vscode.window.createTreeView(views.SessionTree, { treeDataProvider: provider, showCollapseAll: true })
 	context.subscriptions.push(provider, view)
 
+	// A hidden view isn't reloaded; it catches up when it is shown.
+	const refreshIfVisible = () => {
+		if (view.visible) {
+			provider.refresh()
+		}
+	}
+
 	// Follow the controller's changes; it can be replaced, so subscribe again when it is.
 	let subscribed: Controller | undefined
 	let unsubscribe: (() => void) | undefined
@@ -151,16 +140,14 @@ export function registerSessionTree(context: vscode.ExtensionContext, getControl
 		if (controller && controller !== subscribed) {
 			unsubscribe?.()
 			subscribed = controller
-			unsubscribe = controller.onSessionsChanged(() => provider.refresh())
-			provider.refresh()
+			unsubscribe = controller.onSessionsChanged(refreshIfVisible)
+			refreshIfVisible()
 		}
 	}
 	follow()
 	const poll = setInterval(() => {
 		follow()
-		if (view.visible) {
-			provider.refresh()
-		}
+		refreshIfVisible()
 	}, POLL_MS)
 	context.subscriptions.push(
 		{ dispose: () => clearInterval(poll) },

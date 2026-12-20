@@ -498,7 +498,9 @@ export class SdkTaskHistory {
 
 	/** Fork: the Sessions view. Subagent and teammate sessions, newest first; their parent is parentSessionId. */
 	async listChildSessions(limit = 400): Promise<SessionHistoryRecord[]> {
-		const records = await this.withHistoryHost((host) => host.listHistory({ limit, includeManifestFallback: true }))
+		// hydrate: false, or every listing reads each session's whole conversation. No manifest fallback: it
+		// parses every saved manifest, and child sessions are always in the session store.
+		const records = await this.withHistoryHost((host) => host.listHistory({ limit, hydrate: false, includeSubagents: true }))
 		return records.filter((record) => record.isSubagent === true || !!record.parentSessionId)
 	}
 

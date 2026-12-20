@@ -121,7 +121,12 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   `sdk-session-tree.ts`), in the Arbor side bar under the chat: the displayed task, tasks running in the
   background, then recent tasks; under each its subagents, teammates and team (nested by `parentSessionId`),
   commands left running and continue timers. Each row shows its status. Buttons: open a task, send it a message,
-  stop it, open a command's log, cancel a timer. It refreshes on session events and every 5 s while visible.
+  stop it, open a command's log, cancel a timer. It refreshes on session events and every 5 s, only while visible.
+  The view is reloaded often, so its listings must never read conversations: always `hydrate: false` (a session
+  without a saved title, model or cost is otherwise read whole, each time), and `includeSubagents: true` for the
+  child sessions, which are left out without it. `CoalescedReload` (`sdk-coalesced-reload.ts`) runs one reload at
+  a time and rests after a slow one. Its first version did none of this and froze the extension host on a store of
+  some 500 sessions (440 conversations read per reload, reloads overlapping, then *too many open files*).
 - **User to session**: *Send message* on a row. A message to a subagent or teammate goes to its root task with
   `[For your <kind> <label>, from the user]`: their sessions run inside the root's.
 - **Agent to agent** (`sdk-session-tools.ts`): `list_sessions` (the tasks with their ids and status) and

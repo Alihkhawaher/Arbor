@@ -2654,7 +2654,7 @@ export class Controller {
 
 	/** Fork: session messaging. Recent and live tasks, for the list_sessions tool. */
 	private async listSessionSummaries(): Promise<SessionSummary[]> {
-		const records = await this.taskHistory.listHistory({ limit: 30 })
+		const records = await this.taskHistory.listHistory({ limit: 30, hydrate: false })
 		const live = this.liveTaskStatuses()
 		const summaries: SessionSummary[] = records
 			.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
@@ -2677,10 +2677,10 @@ export class Controller {
 		return summaries
 	}
 
-	/** Fork: the Sessions view's rows. */
+	/** Fork: the Sessions view's rows. Reloaded often, so it must never read whole conversations (hydrate: false). */
 	async getSessionTree(): Promise<SessionTreeNode[]> {
 		const [records, children] = await Promise.all([
-			this.taskHistory.listHistory({ limit: 40 }).catch((error) => {
+			this.taskHistory.listHistory({ limit: 40, hydrate: false }).catch((error) => {
 				Logger.warn("[SdkController] Sessions view: failed to list tasks:", error)
 				return []
 			}),

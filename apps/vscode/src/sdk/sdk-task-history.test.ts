@@ -93,6 +93,20 @@ describe("SdkTaskHistory", () => {
 		vi.restoreAllMocks()
 	})
 
+	// Fork: the Sessions view asks every few seconds, so this must never read whole conversations.
+	it("lists child sessions without reading any conversation", async () => {
+		const { history, listHistory, readMessages } = makeHistory([
+			makeSessionRecord("task-1"),
+			makeSessionRecord("child-1", { isSubagent: true, parentSessionId: "task-1" }),
+		])
+
+		const children = await history.listChildSessions()
+
+		expect(children.map((child) => child.sessionId)).toEqual(["child-1"])
+		expect(listHistory).toHaveBeenCalledWith({ limit: 400, hydrate: false, includeSubagents: true })
+		expect(readMessages).not.toHaveBeenCalled()
+	})
+
 	it("maps SDK session history records to legacy history items", () => {
 		const result = sessionHistoryRecordToHistoryItem(
 			makeSessionRecord("task-1", {
