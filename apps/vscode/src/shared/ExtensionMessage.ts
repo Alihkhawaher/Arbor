@@ -38,6 +38,13 @@ export const DEFAULT_PLATFORM = "unknown"
 
 export const COMMAND_CANCEL_TOKEN = "__cline_command_cancel__"
 
+/** Fork: a section of Settings to show (a SettingsNavigationTarget) and the model list's tab. */
+export interface SettingsNavigation {
+	target?: string
+	modelTab?: string
+	seq: number
+}
+
 export interface ExtensionState {
 	isNewUser: boolean
 	welcomeViewCompleted: boolean
@@ -128,6 +135,14 @@ export interface ExtensionState {
 	subagentsEnabled?: boolean
 	worktreesEnabled?: ClineFeatureSetting
 	favoritedModelIds: string[]
+	/** Fork: this page is the Settings tab. */
+	settingsTab?: boolean
+	/** Fork: this page is a chat whose Settings open in their own tab. */
+	settingsInTabs?: boolean
+	/** Fork: where the Settings tab is asked to go; a new `seq` each time. */
+	settingsNavigation?: SettingsNavigation
+	/** Fork: the folder the session works in, or a new one will; unset without any folder. */
+	workingFolder?: string
 	// NEW: Add workspace information
 	workspaceRoots: WorkspaceRoot[]
 	primaryRootIndex: number

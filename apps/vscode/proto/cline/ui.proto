@@ -305,6 +305,12 @@ service UiService {
   // Opens the Cline walkthrough
   rpc openWalkthrough(EmptyRequest) returns (Empty);
 
+  // Fork: opens Settings in their own tab; the value is JSON: {"target"?, "modelTab"?}
+  rpc openSettingsTab(StringRequest) returns (Empty);
+
+  // Fork: closes the Settings tab that asks
+  rpc closeSettingsTab(EmptyRequest) returns (Empty);
+
   // Tracks intent signals before task creation or first model activity
   rpc trackIntent(IntentEvent) returns (Empty);
 }

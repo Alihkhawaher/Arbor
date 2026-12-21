@@ -1,8 +1,6 @@
-import { workspaceResolver } from "@core/workspace"
-import { findChatFile, openFile as openFileIntegration } from "@integrations/misc/open-file"
+import { locateChatFile } from "@integrations/misc/fork-chat-file"
+import { openFile as openFileIntegration } from "@integrations/misc/open-file"
 import { Empty, StringRequest } from "@shared/proto/cline/common"
-import { getWorkspacePath } from "@utils/path"
-import { HostProvider } from "@/hosts/host-provider"
 import { Logger } from "@/shared/services/Logger"
 import { Controller } from ".."
 
@@ -13,27 +11,20 @@ import { Controller } from ".."
  * @returns Empty response
  */
 export async function openFileRelativePath(controller: Controller, request: StringRequest): Promise<Empty> {
-	const workspacePath = await getWorkspacePath()
-
-	if (!workspacePath) {
+	if (!request.value) {
+		return Empty.create()
+	}
+	// Fork: looked up where the chat's paths are relative to; "file.ts:12" opens at that line.
+	const file = await locateChatFile(controller.chatPathsRoot, request.value)
+	if (!file) {
 		Logger.error("Error in openFileRelativePath: No workspace path available")
 		return Empty.create()
 	}
-
-	if (request.value) {
-		// Resolve the relative path to absolute path
-		const resolvedPath = workspaceResolver.resolveWorkspacePath(
-			workspacePath,
-			request.value,
-			"Controller.openFileRelativePath",
-		)
-		const clinePath = typeof resolvedPath === "string" ? resolvedPath : resolvedPath.absolutePath
-		// Fork: looked up where the chat's paths are relative to.
-		const workspaceFolders = (await HostProvider.workspace.getWorkspacePaths({}).catch(() => undefined))?.paths ?? []
-		const absolutePath = findChatFile(request.value, controller.chatPathsRoot, clinePath, workspaceFolders)
-
-		// Open the file using the existing integration
-		openFileIntegration(absolutePath)
+	const opened = openFileIntegration(file.path)
+	if (file.line) {
+		await opened
+		const { goToLine } = await import("@/hosts/vscode/fork-go-to-line")
+		goToLine(file.path, file.line)
 	}
 
 	return Empty.create()

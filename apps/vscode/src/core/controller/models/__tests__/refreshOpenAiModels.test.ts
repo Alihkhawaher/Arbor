@@ -57,6 +57,9 @@ describe("refreshOpenAiModels", () => {
 			"http://localhost:1234/v1/models",
 			expect.objectContaining({
 				headers: {
+					// Fork: the list is never an old one from a cache.
+					"Cache-Control": "no-cache",
+					Pragma: "no-cache",
 					"x-custom": "yes",
 					Authorization: "Bearer secret-key",
 				},

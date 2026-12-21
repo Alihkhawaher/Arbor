@@ -68,6 +68,7 @@ has its own `*.fork.test.ts`.
 | The compacted chat goes on after editing a message or restoring a checkpoint | `keepCompacted` | `fitSessionCompactionState`, `sdk-keep-compacted.ts` |
 | Forgiving edits (line numbers, spaces at line ends, indentation; closest lines when nothing matches) | none | `lenient-replace.ts`, both editors |
 | Opening a file from the chat (the chat's folder first; images and PDFs in VS Code's viewer) | none | `open-file.ts`, `openFileRelativePath.ts` |
+| Every file an answer names is a link: in `code`, in plain or bold text, a Markdown link to a file; full Windows paths, `\`, spaces, `file.ts:12` (opens at the line). Only files that exist; a network path is never looked up by itself | none | `ForkFileLinks.tsx`, `fork-chat-file.ts`, `ifFileExistsRelativePath.ts` |
 | Live settings (globalState.json and models.json changed outside VS Code) | none | `fork-live-settings.ts`, `ClineFileStorage.reloadIfChanged`, `StateManager.syncGlobalStateFromDisk` |
 | Subagents and agent teams on | `subagentsEnabled` (Features page), `agentTeams` | `cline-session-factory.ts`, `state-keys.ts` |
 
@@ -145,6 +146,27 @@ subagents and agent teams as off when its file says nothing, while the fork has 
 - **Reply to a selection** (`webview-ui/src/components/chat/SelectionReply.tsx`): select any text in the chat, press
   *Reply*, and it is quoted above the message box. It replaces Cline's quote button, which worked on two kinds of
   row.
+
+## Settings in their own tab
+
+- The Settings button, and every link in a chat that opens Settings, shows one *Arbor Settings* editor tab, at the section
+  asked for (`openSettings` in `fork-chat-tabs.ts`, `openSettingsTab` in the page's `ExtensionStateContext.tsx`,
+  `SettingsTabView.tsx`). Done closes it; it comes back after a reload. History, MCP and the account still open in the chat.
+- OpenAI Compatible: a button beside *Model ID* loads the server's model list again and says how many came back; the list
+  is asked for with `Cache-Control: no-cache` (`OpenAICompatible.tsx`, `refreshOpenAiModels.ts`).
+
+## The working folder
+
+- A new session shows its folder above the message box (`WorkingFolderButton.tsx`); a click offers the window's folders,
+  the folders of recent sessions that are still there, and *Browse…* (`hosts/vscode/fork-choose-folder.ts`,
+  `sdk/fork-working-folder.ts`). A folder not yet trusted is asked about first, as the window's own is.
+- The controller keeps it (`workingFolder` in `SdkController.ts`) and gives it wherever Cline asked for the window's
+  first folder (`getWorkspaceRoot`): the session, its tools and commands, rules and skills, mode and model changes,
+  "@" search (searched first, or alone when the window hasn't got it), and opening files from the chat.
+- A session opened again works on in the folder it ran in, if that is still there; Cline used the window's folder for
+  anything that restarted the session (a mode or model change). Starting a new task in the tab goes back to the
+  window's folder.
+- Not covered: hooks (`.clinerules/hooks`) still come from the window's folders only.
 
 ## Photos, videos and sound
 

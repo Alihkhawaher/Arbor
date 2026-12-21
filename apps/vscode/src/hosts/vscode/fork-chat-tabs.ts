@@ -14,12 +14,13 @@ import { closeStreamsOf, handleGrpcRequest, handleGrpcRequestCancel, waitForStre
 import { HostProvider } from "@/hosts/host-provider"
 import { Controller, type SessionRouter, type SessionTabView } from "@/sdk/SdkController"
 import { SessionControllers } from "@/sdk/sdk-session-controllers"
-import type { ExtensionMessage } from "@/shared/ExtensionMessage"
+import type { ExtensionMessage, SettingsNavigation } from "@/shared/ExtensionMessage"
 import { Logger } from "@/shared/services/Logger"
 import type { WebviewMessage } from "@/shared/WebviewMessage"
-import { CHAT_VIEW_TYPE } from "./fork-chat-column"
+import { CHAT_VIEW_TYPE, SETTINGS_VIEW_TYPE } from "./fork-chat-column"
 
 const NEW_SESSION_TITLE = "New session"
+const SETTINGS_TITLE = "Arbor Settings"
 const MAX_TITLE = 32
 
 function shortTitle(title: string | undefined): string {
@@ -36,6 +37,7 @@ export class ChatTab extends WebviewProvider implements SessionTabView {
 		controller: Controller,
 		readonly panel: vscode.WebviewPanel,
 		private readonly tabs: ChatTabs,
+		readonly kind: "chat" | "settings" = "chat",
 	) {
 		super(context, controller)
 		controller.tabView = this
@@ -83,6 +85,10 @@ export class ChatTab extends WebviewProvider implements SessionTabView {
 		}
 	}
 
+	close(): void {
+		this.panel.dispose()
+	}
+
 	/** The user starts something new here. A session that still works goes on without a tab; this tab gets a fresh one. */
 	async leaveTask(): Promise<Controller | undefined> {
 		const left = this.controller
@@ -120,6 +126,9 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 	private readonly tabs = new Set<ChatTab>()
 	/** The tab that was active last. */
 	private last?: ChatTab
+	/** The Settings tab, while it is open. */
+	private settings?: ChatTab
+	private settingsSeq = 0
 	private readonly titles = new Map<string, string>()
 	private readonly activeEmitter = new vscode.EventEmitter<string | undefined>()
 	/** The session whose tab became active (undefined: a tab without a task yet). */
@@ -188,6 +197,43 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		await stopped
 	}
 
+	/** Shows the Settings tab (one for all sessions), at a section. */
+	async openSettings(navigation: Omit<SettingsNavigation, "seq"> = {}): Promise<void> {
+		let tab = this.settings
+		if (tab) {
+			tab.panel.reveal()
+		} else {
+			const column = this.current()?.panel.viewColumn ?? vscode.ViewColumn.Active
+			const panel = vscode.window.createWebviewPanel(SETTINGS_VIEW_TYPE, SETTINGS_TITLE, column, {
+				enableScripts: true,
+				enableFindWidget: true,
+				retainContextWhenHidden: true,
+			})
+			tab = this.adoptSettings(panel)
+		}
+		tab.controller.settingsNavigation = { ...navigation, seq: ++this.settingsSeq }
+		await tab.controller.postStateToWebview()
+	}
+
+	private adoptSettings(panel: vscode.WebviewPanel): ChatTab {
+		panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, "assets", "icons", "arbor-color.svg")
+		panel.title = SETTINGS_TITLE
+		const tab = new ChatTab(this.context, this.sessions.create(true), panel, this, "settings")
+		this.settings = tab
+		panel.onDidChangeViewState(() => {
+			if (panel.visible) {
+				tab.controller.postStateToWebview().catch((error) => Logger.error("[ChatTabs] Failed to post state:", error))
+			}
+		})
+		panel.onDidDispose(() => {
+			if (this.settings === tab) {
+				this.settings = undefined
+			}
+			void tab.dispose()
+		})
+		return tab
+	}
+
 	// ---- Tabs ----
 
 	/** The tab commands act on: the active one, or the last that was. */
@@ -254,7 +300,16 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 
 	/** Registers the tabs that come back after VS Code reloads. */
 	registerSerializer(): vscode.Disposable {
-		return vscode.window.registerWebviewPanelSerializer(ChatTabs.viewType, {
+		const settings = vscode.window.registerWebviewPanelSerializer(SETTINGS_VIEW_TYPE, {
+			deserializeWebviewPanel: async (panel) => {
+				if (this.settings) {
+					panel.dispose()
+					return
+				}
+				this.adoptSettings(panel)
+			},
+		})
+		const chats = vscode.window.registerWebviewPanelSerializer(ChatTabs.viewType, {
 			deserializeWebviewPanel: async (panel, state: { taskId?: string } | undefined) => {
 				const taskId = typeof state?.taskId === "string" ? state.taskId : undefined
 				if (taskId && this.tabOf(taskId)) {
@@ -274,6 +329,7 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 				this.updateTitles()
 			},
 		})
+		return vscode.Disposable.from(settings, chats)
 	}
 
 	private tabFor(controller: Controller): ChatTab | undefined {

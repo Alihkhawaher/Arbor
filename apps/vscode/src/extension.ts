@@ -10,7 +10,6 @@ import { sendAccountButtonClickedEvent } from "./core/controller/ui/subscribeToA
 import { sendHistoryButtonClickedEvent } from "./core/controller/ui/subscribeToHistoryButtonClicked"
 import { sendMarketplaceButtonClickedEvent } from "./core/controller/ui/subscribeToMarketplaceButtonClicked"
 import { sendMcpButtonClickedEvent } from "./core/controller/ui/subscribeToMcpButtonClicked"
-import { sendSettingsButtonClickedEvent } from "./core/controller/ui/subscribeToSettingsButtonClicked"
 import { sendWorktreesButtonClickedEvent } from "./core/controller/ui/subscribeToWorktreesButtonClicked"
 import { watchLiveSettings } from "./core/storage/fork-live-settings"
 import { StateManager } from "./core/storage/StateManager"
@@ -164,9 +163,8 @@ export async function activate(context: vscode.ExtensionContext) {
 		),
 	)
 	context.subscriptions.push(
-		vscode.commands.registerCommand(commands.SettingsButton, () =>
-			chatTabs.openPage("subscribeToSettingsButtonClicked", sendSettingsButtonClickedEvent),
-		),
+		// Fork: Settings open in their own tab.
+		vscode.commands.registerCommand(commands.SettingsButton, () => chatTabs.openSettings()),
 	)
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.HistoryButton, () =>

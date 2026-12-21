@@ -42,7 +42,8 @@
 	"activationEvents": [
 		"onUri",
 		"onStartupFinished",
-		"onWebviewPanel:arbor.chat"
+		"onWebviewPanel:arbor.chat",
+		"onWebviewPanel:arbor.settings"
 	],
 	"main": "./dist/start.js",
 	"contributes": {

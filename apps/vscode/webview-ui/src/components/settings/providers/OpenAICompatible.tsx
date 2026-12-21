@@ -49,6 +49,8 @@ export const OpenAICompatibleProvider = ({
 	const [availableOpenAiModels, setAvailableOpenAiModels] = useState<string[]>([])
 	const [isRefreshingOpenAiModels, setIsRefreshingOpenAiModels] = useState(false)
 	const [openAiModelsError, setOpenAiModelsError] = useState<string | undefined>(undefined)
+	// Fork: what the refresh button found.
+	const [refreshNote, setRefreshNote] = useState<string>()
 	const [modelFieldErrors, setModelFieldErrors] = useState<Partial<Record<NumericModelOverrideKey, string>>>({})
 	// Only the built-in "openai" provider stores its API key in the legacy
 	// ApiConfiguration field; custom providers keep it in their per-provider
@@ -209,10 +211,11 @@ export const OpenAICompatibleProvider = ({
 	}, [])
 
 	const refreshOpenAiModels = useCallback(
-		async (baseUrl?: string, apiKey?: string) => {
+		async (baseUrl?: string, apiKey?: string, byButton = false) => {
 			const trimmedBaseUrl = baseUrl?.trim()
 			const requestId = openAiModelsRequestRef.current + 1
 			openAiModelsRequestRef.current = requestId
+			setRefreshNote(undefined)
 
 			if (!trimmedBaseUrl) {
 				setAvailableOpenAiModels([])
@@ -238,6 +241,13 @@ export const OpenAICompatibleProvider = ({
 
 				if (openAiModelsRequestRef.current === requestId) {
 					setAvailableOpenAiModels(response.values)
+					if (byButton) {
+						setRefreshNote(
+							response.values.length > 0
+								? `${response.values.length} model${response.values.length === 1 ? "" : "s"}`
+								: "No models came back. Check the Base URL and that the server runs.",
+						)
+					}
 				}
 			} catch (error) {
 				console.error("Failed to refresh OpenAI models:", error)
@@ -336,10 +346,26 @@ export const OpenAICompatibleProvider = ({
 
 			<ApiKeyField initialValue={savedApiKeyMask} onChange={handleApiKeyChange} providerName="OpenAI Compatible" />
 
-			<label htmlFor="openai-compatible-model-picker">
-				<span style={{ fontWeight: 500 }}>Model ID</span>
-				{isRefreshingOpenAiModels && <span> Loading models…</span>}
-			</label>
+			<div className="flex items-center gap-1">
+				<label htmlFor="openai-compatible-model-picker">
+					<span style={{ fontWeight: 500 }}>Model ID</span>
+					{isRefreshingOpenAiModels && <span> Loading models…</span>}
+				</label>
+				{/* Fork: load the server's model list again, e.g. after a model was added to a gateway. */}
+				<VSCodeButton
+					appearance="icon"
+					aria-label="Refresh the model list"
+					disabled={isRefreshingOpenAiModels || !config?.baseUrl?.trim()}
+					onClick={() => void refreshOpenAiModels(latestOpenAiBaseUrlRef.current, latestOpenAiApiKeyRef.current, true)}
+					title="Load the server's model list again">
+					<span className="codicon codicon-refresh" />
+				</VSCodeButton>
+				{refreshNote && !isRefreshingOpenAiModels && (
+					<span className="text-xs text-description" role="status">
+						{refreshNote}
+					</span>
+				)}
+			</div>
 			{openAiModelsError && <div role="alert">{openAiModelsError}</div>}
 			{availableOpenAiModels.length > 0 ? (
 				<div

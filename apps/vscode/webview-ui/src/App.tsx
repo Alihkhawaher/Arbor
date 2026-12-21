@@ -8,6 +8,7 @@ import McpView from "./components/mcp/configuration/McpConfigurationView"
 import { openClinePassSubscriptionIfPending } from "./components/onboarding/clinePassSubscribe"
 import OnboardingView from "./components/onboarding/OnboardingView"
 import ProviderSetupView from "./components/onboarding/ProviderSetupView"
+import { SettingsTabView } from "./components/settings/SettingsTabView"
 import SettingsView from "./components/settings/SettingsView"
 import WorkspaceTrustView from "./components/welcome/WorkspaceTrustView"
 import WorktreesView from "./components/worktrees/WorktreesView"
@@ -44,6 +45,7 @@ const AppContent = () => {
 		closeMarketplaceView,
 		hideAnnouncement,
 		currentTaskItem,
+		settingsTab,
 	} = useExtensionState()
 	useKeepTaskId(currentTaskItem?.id)
 	const { canSignUp } = useClineProviderCapabilities()
@@ -82,6 +84,11 @@ const AppContent = () => {
 
 	if (showWelcome) {
 		return canSignUp ? <OnboardingView /> : <ProviderSetupView />
+	}
+
+	// Fork: the Settings tab shows only Settings.
+	if (settingsTab) {
+		return <SettingsTabView />
 	}
 
 	if (untrustedWorkspacePath) {

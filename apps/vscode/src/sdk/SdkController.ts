@@ -31,7 +31,7 @@ import type { ChatContent } from "@shared/ChatContent"
 import { CLINE_ACCOUNT_AUTH_ERROR_MESSAGE } from "@shared/ClineAccount"
 import { CLOUD_CREATION_UNCONFIRMED_ERROR_CODE, CLOUD_SESSION_MODE, isCloudSessionId } from "@shared/cloud/cloud-sessions"
 import { mentionRegexGlobal } from "@shared/context-mentions"
-import type { ClineApiReqInfo, ClineMessage, ExtensionState } from "@shared/ExtensionMessage"
+import type { ClineApiReqInfo, ClineMessage, ExtensionState, SettingsNavigation } from "@shared/ExtensionMessage"
 import type { HistoryItem } from "@shared/HistoryItem"
 import { DeleteAllTaskHistoryCount, type GetTaskHistoryRequest, TaskHistoryArray, TaskResponse } from "@shared/proto/cline/task"
 import type { Settings } from "@shared/storage/state-keys"
@@ -63,6 +63,7 @@ import { ShowMessageRequest, ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
 import { resolveDataDirFromEnv } from "@/shared/storage/storage-context"
 import { isClineManagedProvider } from "@/shared/utils/cline"
+import { isDirectory } from "@/utils/fs"
 import { arePathsEqual, getDesktopDir } from "@/utils/path"
 import { ClineAccountService } from "./account-service"
 import { AuthService, LogoutReason } from "./auth-service"
@@ -70,6 +71,7 @@ import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
 import { createMediaTool } from "./fork-media-tool"
+import { searchFolders } from "./fork-working-folder"
 import { MessageTranslatorState, reshapeErrorForWebview } from "./message-translator"
 import { createProviderCatalog } from "./model-catalog/catalog"
 import type { Disposable, ProviderCatalog, ProviderConfigChange, ProviderConfigStore } from "./model-catalog/contracts"
@@ -222,11 +224,16 @@ export interface SessionRouter {
 	deliver(taskId: string, text: string): Promise<string>
 	/** Closes a session and its tab (it is being deleted). `except` is the controller that asked. */
 	release(taskId: string, except?: Controller): Promise<void>
+	/** Fork: shows the Settings tab, at a section. */
+	openSettings(navigation?: Omit<SettingsNavigation, "seq">): Promise<void>
 }
 
 /** Fork: a tab per session. The tab a controller is shown in, if any. */
 export interface SessionTabView {
+	/** A session's chat, or the Settings tab. */
+	readonly kind: "chat" | "settings"
 	isVisible(): boolean
+	close(): void
 	/** The user leaves the task. The tab's new controller when this one still works and goes on without a tab. */
 	leaveTask(): Promise<Controller | undefined>
 }
@@ -369,6 +376,28 @@ export class Controller {
 	// translator (which runs synchronously and relativizes the tool paths shown in
 	// the chat view). Warmed in the constructor and refreshed on every call.
 	private lastKnownWorkspaceRoot?: string
+
+	/** Fork: the folder this session works in, chosen by the user or kept from when it ran; else the window's first. */
+	private workingFolder?: { path: string; chosen: boolean }
+
+	get chosenFolder(): string | undefined {
+		return this.workingFolder?.path
+	}
+
+	/** Fork: where the Settings tab is asked to go (this controller is the Settings tab's). */
+	settingsNavigation?: SettingsNavigation
+
+	/** Fork: Settings open in their own tab. */
+	async openSettingsTab(navigation: Omit<SettingsNavigation, "seq"> = {}): Promise<void> {
+		await (this.main ?? this).sessionRouter?.openSettings(navigation)
+	}
+
+	/** Fork: the user chose the folder for the session that starts next. */
+	async setWorkingFolder(folder: string): Promise<void> {
+		this.workingFolder = { path: folder, chosen: true }
+		await this.getWorkspaceRoot()
+		await this.postStateToWebview()
+	}
 
 	/** Fork: the folder the chat's file paths are relative to (opening a file from the chat looks there first). */
 	get chatPathsRoot(): string | undefined {
@@ -1568,6 +1597,11 @@ export class Controller {
 	 * which produces invalid SDK workspace metadata with an empty hint.
 	 */
 	private async getWorkspaceRoot(): Promise<string> {
+		// Fork: the session's own folder.
+		if (this.workingFolder) {
+			this.lastKnownWorkspaceRoot = this.workingFolder.path
+			return this.workingFolder.path
+		}
 		try {
 			const { paths } = await HostProvider.workspace.getWorkspacePaths({})
 			const workspaceRoot = paths?.find((workspacePath) => workspacePath.trim().length > 0)
@@ -1874,7 +1908,12 @@ export class Controller {
 	 */
 	private async getUntrustedWorkspacePath(): Promise<string | undefined> {
 		const folders = await getWindowWorkspaceRoots()
-		return (folders.length > 0 ? folders : [await this.getWorkspaceRoot()]).find((folder) => !isWorkspaceTrusted(folder))
+		if (this.workingFolder?.chosen) {
+			folders.push(this.workingFolder.path)
+		} else if (folders.length === 0 && !this.workingFolder) {
+			folders.push(await this.getWorkspaceRoot())
+		}
+		return folders.find((folder) => !isWorkspaceTrusted(folder))
 	}
 
 	/**
@@ -2013,12 +2052,18 @@ export class Controller {
 
 	async clearTask(): Promise<void> {
 		this.pendingStartRetry = undefined
+		// Fork: the next session starts in the window's folder again, unless another one is chosen.
+		const leavesFolder = !!this.task
 		// No active task — UI returns to idle (input enabled, no buttons/thinking).
 		this.turnStateTracker.set("idle")
 		// A cloud task still provisioning has no SDK session for taskControl to end;
 		// stop it here so it cannot re-install its view after the user left.
 		this.cloud.cancelPendingStart()
 		await this.taskControl.clearTask()
+		if (leavesFolder && !this.task) {
+			this.workingFolder = undefined
+			await this.getWorkspaceRoot()
+		}
 		await this.postStateToWebview()
 	}
 
@@ -2582,9 +2627,24 @@ export class Controller {
 		if (!historyItem) {
 			throw new Error(`Task not found in history: ${taskId}`)
 		}
+		await this.keepFolderOf(taskId, historyItem.cwdOnTaskInitialization)
 		// Fork: continue triggers. Messages that waited for this task go in now.
 		void this.continueTriggers?.taskShown(taskId)
 		return historyItemToTaskResponse(historyItem)
+	}
+
+	/** Fork: a session that is opened again works on in its own folder, if that is still there. */
+	private async keepFolderOf(taskId: string, folder: string | undefined): Promise<void> {
+		if (this.cloud.isCloudSessionId(taskId)) {
+			return
+		}
+		const own = folder?.trim() && (await isDirectory(folder)) ? folder : undefined
+		if (this.task?.taskId !== taskId || own === this.workingFolder?.path) {
+			return
+		}
+		this.workingFolder = own ? { path: own, chosen: false } : undefined
+		await this.getWorkspaceRoot()
+		await this.postStateToWebview()
 	}
 
 	/**
@@ -3451,6 +3511,7 @@ export class Controller {
 			}
 
 			const untrustedWorkspacePath = await this.getUntrustedWorkspacePath()
+			const workingFolder = this.workingFolder?.path ?? (await getWindowWorkspaceRoots())[0]
 
 			// Stamp the snapshot with the current epoch and a fresh monotonic version, sampled
 			// from the SAME counter that stamps messages. This lets the webview ignore stale
@@ -3476,6 +3537,10 @@ export class Controller {
 			return {
 				...state,
 				untrustedWorkspacePath,
+				workingFolder,
+				settingsTab: this.tabView?.kind === "settings" || undefined,
+				settingsInTabs: this.tabView?.kind === "chat" || undefined,
+				settingsNavigation: this.settingsNavigation,
 				currentTaskItem: snapshotTask?.taskId
 					? processedTaskHistory.find((item) => item.id === snapshotTask.taskId)
 					: undefined,
@@ -3551,7 +3616,7 @@ export class Controller {
 			// an empty window; returning undefined here instead made searchFiles
 			// emit task.mention_failed (workspace_unavailable) with zero results.
 			const validPaths = resolveWorkspaceManagerPaths(
-				paths,
+				searchFolders(this.workingFolder?.path, paths),
 				this.lastKnownWorkspaceRoot ?? (await this.getNoWorkspaceFallback()),
 			)
 			if (validPaths.length === 0) {

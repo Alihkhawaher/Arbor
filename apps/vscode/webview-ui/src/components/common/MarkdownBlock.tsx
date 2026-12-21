@@ -1,20 +1,18 @@
-import { StringRequest } from "@shared/proto/cline/common"
 import { PlanActMode, TogglePlanActModeRequest } from "@shared/proto/cline/state"
-import { SquareArrowOutUpRightIcon } from "lucide-react"
 import { marked } from "marked"
 import type { ComponentProps } from "react"
-import React, { memo, useEffect, useMemo, useRef, useState } from "react"
+import React, { memo, useMemo, useRef } from "react"
 import ReactMarkdown from "react-markdown"
 import rehypeHighlight, { Options } from "rehype-highlight"
 import remarkGfm from "remark-gfm"
 import type { Node } from "unist"
 import { visit } from "unist-util-visit"
 import MermaidBlock from "@/components/common/MermaidBlock"
-import { Button } from "@/components/ui/button"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { cn } from "@/lib/utils"
-import { FileServiceClient, StateServiceClient } from "@/services/grpc-client"
+import { StateServiceClient } from "@/services/grpc-client"
 import { WithCopyButton } from "./CopyButton"
+import { InlineCodeWithFileCheck, remarkFileLinks, SpanWithFileCheck } from "./ForkFileLinks"
 import UnsafeImage from "./UnsafeImage"
 
 function parseMarkdownIntoBlocks(markdown: string): string[] {
@@ -75,6 +73,7 @@ const MemoizedMarkdownBlock = memo(
 						return <strong {...props} />
 					},
 					img: (props) => <UnsafeImage {...props} />,
+					span: SpanWithFileCheck,
 				}}
 				rehypePlugins={[[rehypeHighlight as any, {} as Options]]}
 				remarkPlugins={[
@@ -82,7 +81,7 @@ const MemoizedMarkdownBlock = memo(
 					remarkPreventBoldFilenames,
 					remarkUrlToLink,
 					remarkHighlightActMode,
-					remarkMarkPotentialFilePaths,
+					remarkFileLinks,
 					() => {
 						return (tree: any) => {
 							visit(tree, "code", (node: any) => {
@@ -334,81 +333,6 @@ const PreWithCopyButton = ({ children, ...preProps }: React.HTMLAttributes<HTMLP
 			</pre>
 		</WithCopyButton>
 	)
-}
-
-// Regex to detect potential file paths (used in both remark plugin and component)
-const FILE_PATH_REGEX = /^(?!\/)[\w\-./]+(?<!\/)$/
-
-/**
- * Custom remark plugin that marks potential file paths in inline code blocks
- * This is synchronous - actual file existence checking happens in the React component
- */
-const remarkMarkPotentialFilePaths = () => {
-	return (tree: Node) => {
-		visit(tree, "inlineCode", (node: Node & { value: string; data?: any }) => {
-			if (FILE_PATH_REGEX.test(node.value) && !node.value.includes("\n")) {
-				// Mark as potential file path - actual checking happens in React component
-				node.data = node.data || {}
-				node.data.hProperties = node.data.hProperties || {}
-				node.data.hProperties["data-potential-file-path"] = "true"
-			}
-		})
-	}
-}
-
-/**
- * Component that renders inline code and checks if it's a valid file path asynchronously
- * Shows the code immediately, then adds the file link icon when confirmed
- */
-const InlineCodeWithFileCheck: React.FC<ComponentProps<"code"> & { [key: string]: any }> = (props) => {
-	const [isFilePath, setIsFilePath] = useState<boolean | null>(null)
-	const filePath = typeof props.children === "string" ? props.children : String(props.children || "")
-	const isPotentialFilePath = props["data-potential-file-path"] === "true"
-
-	useEffect(() => {
-		if (!isPotentialFilePath) {
-			return
-		}
-
-		let cancelled = false
-
-		// Check file existence asynchronously
-		FileServiceClient.ifFileExistsRelativePath(StringRequest.create({ value: filePath }))
-			.then((exists) => {
-				if (!cancelled) {
-					setIsFilePath(exists.value)
-				}
-			})
-			.catch((err) => {
-				console.debug(`Failed to check file existence for ${filePath}:`, err)
-				if (!cancelled) {
-					setIsFilePath(false)
-				}
-			})
-
-		return () => {
-			cancelled = true
-		}
-	}, [filePath, isPotentialFilePath])
-
-	// If confirmed as a file path, render as clickable button
-	if (isFilePath) {
-		return (
-			<Button
-				className="p-0 ml-0.5 leading-none align-middle transition-opacity text-preformat gap-0.5 inline text-left"
-				onClick={() => FileServiceClient.openFileRelativePath({ value: filePath })}
-				size="icon"
-				title={`Open ${filePath} in editor`}
-				type="button"
-				variant="icon">
-				<code {...props} />
-				<SquareArrowOutUpRightIcon className="inline align-middle ml-0.5" />
-			</Button>
-		)
-	}
-
-	// Otherwise render as regular code (shows immediately, before file check completes)
-	return <code {...props} />
 }
 
 const MarkdownBlock = memo(({ markdown, compact, showCursor }: MarkdownBlockProps) => {

@@ -3,7 +3,7 @@ import { DEFAULT_BROWSER_SETTINGS } from "@shared/BrowserSettings"
 import { DEFAULT_PLATFORM, type ExtensionState } from "@shared/ExtensionMessage"
 import { DEFAULT_MCP_DISPLAY_MODE } from "@shared/McpDisplayMode"
 import type { UserInfo } from "@shared/proto/cline/account"
-import { EmptyRequest } from "@shared/proto/cline/common"
+import { EmptyRequest, StringRequest } from "@shared/proto/cline/common"
 import type { OpenRouterCompatibleModelInfo, ProviderModelsResponse } from "@shared/proto/cline/models"
 import type { TerminalProfile } from "@shared/proto/cline/state"
 import { convertProtoToClineMessage } from "@shared/proto-conversions/cline-message"
@@ -203,8 +203,20 @@ export const ExtensionStateContextProvider: React.FC<{
 		setShowMarketplace(true)
 	}, [closeMcpView])
 
+	// Fork: a chat's Settings open in their own tab.
+	const settingsInTabsRef = useRef(false)
+	const openSettingsTab = useCallback((target?: SettingsNavigationTarget, modelTab?: string) => {
+		UiServiceClient.openSettingsTab(StringRequest.create({ value: JSON.stringify({ target, modelTab }) })).catch((error) =>
+			console.error("Failed to open the Settings tab:", error),
+		)
+	}, [])
+
 	const navigateToSettings = useCallback(
 		(targetSection?: SettingsNavigationTarget) => {
+			if (settingsInTabsRef.current) {
+				openSettingsTab(targetSection)
+				return
+			}
 			closeMarketplaceView()
 			setShowHistory(false)
 			closeMcpView()
@@ -214,11 +226,15 @@ export const ExtensionStateContextProvider: React.FC<{
 			setSettingsInitialModelTab(undefined)
 			setShowSettings(true)
 		},
-		[closeMarketplaceView, closeMcpView],
+		[closeMarketplaceView, closeMcpView, openSettingsTab],
 	)
 
 	const navigateToSettingsModelPicker = useCallback(
 		(opts: { targetSection?: SettingsNavigationTarget; initialModelTab?: "recommended" | "free" }) => {
+			if (settingsInTabsRef.current) {
+				openSettingsTab(opts.targetSection, opts.initialModelTab)
+				return
+			}
 			closeMarketplaceView()
 			setShowHistory(false)
 			closeMcpView()
@@ -228,7 +244,7 @@ export const ExtensionStateContextProvider: React.FC<{
 			setSettingsInitialModelTab(opts.initialModelTab)
 			setShowSettings(true)
 		},
-		[closeMarketplaceView, closeMcpView],
+		[closeMarketplaceView, closeMcpView, openSettingsTab],
 	)
 
 	const navigateToHistory = useCallback(() => {
@@ -411,6 +427,7 @@ export const ExtensionStateContextProvider: React.FC<{
 
 	// References to store subscription cancellation functions
 	const stateSubscriptionRef = useRef<(() => void) | null>(null)
+	settingsInTabsRef.current = !!state.settingsInTabs
 
 	const marketplaceButtonUnsubscribeRef = useRef<(() => void) | null>(null)
 	const mcpButtonUnsubscribeRef = useRef<(() => void) | null>(null)

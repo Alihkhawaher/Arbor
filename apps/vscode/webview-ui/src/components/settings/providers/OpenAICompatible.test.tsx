@@ -587,6 +587,20 @@ describe("OpenAICompatibleProvider", () => {
 		})
 	})
 
+	it("loads the model list again with the refresh button (fork)", async () => {
+		const refreshButton = () => document.querySelector(".codicon-refresh")?.closest("button") as HTMLButtonElement
+		mocks.refreshOpenAiModels.mockResolvedValueOnce({ values: ["old-model"] })
+		renderProvider()
+		await screen.findByText("old-model")
+		mocks.refreshOpenAiModels.mockResolvedValueOnce({ values: ["old-model", "new-model"] })
+		fireEvent.click(refreshButton())
+		await screen.findByText("new-model")
+		expect(screen.getByRole("status").textContent).toBe("2 models")
+		mocks.refreshOpenAiModels.mockResolvedValueOnce({ values: [] })
+		fireEvent.click(refreshButton())
+		expect((await screen.findByText(/No models came back/)).getAttribute("role")).toBe("status")
+	})
+
 	it("debounces model refreshes triggered by base URL edits", async () => {
 		vi.useFakeTimers()
 		renderProvider()

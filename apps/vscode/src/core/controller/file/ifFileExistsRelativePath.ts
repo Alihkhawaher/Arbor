@@ -1,7 +1,5 @@
-import { workspaceResolver } from "@core/workspace"
+import { isNetworkPath, locateChatFile } from "@integrations/misc/fork-chat-file"
 import { BooleanResponse, StringRequest } from "@shared/proto/cline/common"
-import { getWorkspacePath } from "@utils/path"
-import * as fs from "fs"
 import { Controller } from ".."
 
 /**
@@ -10,30 +8,12 @@ import { Controller } from ".."
  * @param request The request containing the relative file path to check
  * @returns BooleanResponse indicating whether the file exists
  */
-export async function ifFileExistsRelativePath(_controller: Controller, request: StringRequest): Promise<BooleanResponse> {
-	const workspacePath = await getWorkspacePath()
-
-	if (!workspacePath) {
-		// If no workspace is open, return false
+export async function ifFileExistsRelativePath(controller: Controller, request: StringRequest): Promise<BooleanResponse> {
+	// Fork: looked up as openFileRelativePath does, so what is shown as a link opens. The page asks this by itself for
+	// any text in the chat, so it never reaches out to another computer.
+	if (!request.value || isNetworkPath(request.value)) {
 		return BooleanResponse.create({ value: false })
 	}
-
-	if (!request.value) {
-		// If no path provided, return false
-		return BooleanResponse.create({ value: false })
-	}
-
-	// Resolve the relative path to absolute path
-	const resolvedPath = workspaceResolver.resolveWorkspacePath(
-		workspacePath,
-		request.value,
-		"Controller.ifFileExistsRelativePath",
-	)
-	const absolutePath = typeof resolvedPath === "string" ? resolvedPath : resolvedPath.absolutePath
-	// Check if the file exists
-	try {
-		return BooleanResponse.create({ value: fs.statSync(absolutePath).isFile() })
-	} catch {
-		return BooleanResponse.create({ value: false })
-	}
+	const file = await locateChatFile(controller.chatPathsRoot, request.value)
+	return BooleanResponse.create({ value: file?.exists ?? false })
 }

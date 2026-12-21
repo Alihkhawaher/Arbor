@@ -4,6 +4,8 @@ import { ExtensionRegistryInfo } from "@/registry"
 
 /** The view type of a session's tab. */
 export const CHAT_VIEW_TYPE = `${ExtensionRegistryInfo.prefix}.chat`
+/** The view type of the Settings tab. */
+export const SETTINGS_VIEW_TYPE = `${ExtensionRegistryInfo.prefix}.settings`
 
 /**
  * The editor group to open a file in: undefined (the active one) unless a chat is in front there; then a group

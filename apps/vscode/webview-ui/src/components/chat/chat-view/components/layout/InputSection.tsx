@@ -2,6 +2,7 @@ import { isCloudTargetReady } from "@shared/cloud/cloud-sessions"
 import React from "react"
 import ChatTextArea from "@/components/chat/ChatTextArea"
 import QuotedMessagePreview from "@/components/chat/QuotedMessagePreview"
+import { WorkingFolderButton } from "@/components/chat/WorkingFolderButton"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { ChatState, MessageHandlers, ScrollBehavior } from "../../types/chatTypes"
 
@@ -67,6 +68,7 @@ export const InputSection: React.FC<InputSectionProps> = ({
 
 	return (
 		<>
+			{clineMessages.length === 0 && !cloudSelectedForNewTask && <WorkingFolderButton />}
 			{cloudFilesUnsupported && (
 				<p className="mx-[15px] mt-[10px] mb-0 text-[11px] leading-snug text-description" role="status">
 					Attached files can't be sent to a cloud sandbox. Remove them, or mention them in the prompt and let the agent
