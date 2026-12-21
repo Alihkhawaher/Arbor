@@ -51,6 +51,7 @@ A number on a session tells you how many of its sub agents are working right now
 - **Talk to any session**, including ones running in the background; sessions can message each other too.
 - **Sessions that wake themselves up** when a long command, a sub agent or a timer they wait for finishes.
 - **Photos, videos and sound** in the chat, within the limits your model's server reports.
+- **Pictures, speech and videos made by your own server.** With an OpenAI Compatible provider, the model can make and change pictures, make speech, transcribe or translate sound and make videos through the server's `/images`, `/audio` and `/videos` endpoints. Pick a model for each under *Media models* in the OpenAI Compatible settings. The files are saved in the session's folder, and the chat shows them with a player.
 - **Clickable file names** in answers, **Settings in their own tab**, and a refresh button for a server's model list.
 
 Arbor is not made by the Cline team. It installs next to Cline under its own name (`arbor.arbor`), but both use the same data folder, so run one at a time. Licensed Apache 2.0, like Cline. Cline's own README follows.

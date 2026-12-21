@@ -603,7 +603,7 @@
 					"default": "",
 					"scope": "machine",
 					"order": 1,
-					"markdownDescription": "Reading sound, and pictures for models that can't see: the address of a server with an OpenAI-style API, up to and including `/v1`. Empty: sound isn't read."
+					"markdownDescription": "Reading sound, and pictures for models that can't see: the address of a server with an OpenAI-style API, up to and including `/v1`. The media tools (pictures, speech, videos) use it too when a session's provider isn't OpenAI Compatible. Empty: sound isn't read."
 				},
 				"arbor.media.model": {
 					"type": "string",

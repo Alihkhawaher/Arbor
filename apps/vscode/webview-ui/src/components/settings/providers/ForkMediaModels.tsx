@@ -75,7 +75,9 @@ export function ForkMediaModels({ availableModels }: { availableModels: string[]
 								save(field.key, event.target.value)
 							}
 						}}
-						placeholder={field.isModel ? "not offered" : "alloy"}
+						placeholder={
+							field.key === "imageEditModel" ? "the picture model" : field.isModel ? "not offered" : "alloy"
+						}
 						style={{
 							background: "var(--vscode-input-background)",
 							color: "var(--vscode-input-foreground)",

@@ -239,6 +239,37 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   tokens at most), and 20 MB at most. Asked for `pictures`, or if the copy fails, it gives pictures as before. Sound goes
   to the media model; without one, to a model whose server lists `audio`.
 
+## Making pictures, speech and videos
+
+- Five tools (`sdk/fork-media-generate-tools.ts`) on the media endpoints of a server with an OpenAI-style API
+  (`sdk/fork-media-api.ts`, OpenAI's own shapes): `generate_image` (`POST /images/generations`), `edit_image`
+  (`POST /images/edits`, multipart `image` or `image[]`, `mask`), `generate_speech` (`POST /audio/speech`),
+  `transcribe_audio` (`POST /audio/transcriptions`, or `/audio/translations` with `translate`) and `generate_video`
+  (`POST /videos`, then `GET /videos/{id}` every 5 s up to 30 minutes, then `GET /videos/{id}/content`). Pictures come
+  back as `b64_json` or a `url`.
+- The server: the session's own when its provider is OpenAI Compatible (its base URL, key and headers, given to
+  `forkTools` by `vscode-session-host.ts`), otherwise `arbor.media.baseUrl` with its key variable. Each tool is
+  offered only when its model is set: `arbor.media.imageModel`, `imageEditModel` (empty: the picture model),
+  `speechModel` (and `speechVoice`), `transcriptionModel`, `videoModel`. They are read when a session starts.
+- The settings page has a *Media models* section under OpenAI Compatible (`ForkMediaModels.tsx`), with the server's
+  model list to pick from; it reads and writes those VS Code settings (`getMediaModels`, `setMediaModel`).
+- A made file goes into `arbor.media.outputFolder` (`media`) in the session's folder, named after the prompt and the
+  time, or where the model says (inside the session's folder only); never over a file that is there. The result names
+  it on a line `Saved: <path> (<type>, <size>)`.
+- They ask like edits (the *Edit files* auto-approval); `transcribe_audio` like reads.
+- The chat: a media tool's row is a `forkMedia` tool row (`sdk/fork-media-display.ts`) with what was asked and the files,
+  read from the tool's result, so a reopened chat shows them too. The page reads each file through `readMediaFile`
+  (pictures, sound and video only, 64 MB at most; larger ones are a link) and shows a picture, a sound player or a
+  video player, with a link that opens the file (`ForkMediaRow.tsx`). The page's content policy now takes `blob:`
+  pictures and `media-src blob:`; without it no picture or player made from bytes could show.
+- Sound or video files a user attaches (now offered by the file picker) reach the model as a line naming the file's
+  full path, so it can use `read_media` or `transcribe_audio`; it was "Cannot read binary file"
+  (`core/.../local/user-files.ts`).
+- What reaches a chat server: a picture as `image_url`, sound as `input_audio` (mp3), a video as `video_url`; tested
+  against a made-up server (`media-limits.fork.test.ts`). `@ai-sdk/openai-compatible` takes only wav and mp3 sound,
+  so `read_media` always sends mp3.
+- Tests use a made-up media server (`fork-media-fake-server.test-util.ts`), which the try-out uses too.
+
 ## Checkpoints
 
 `core/src/hooks/checkpoint-healing.ts`. In Cline, one file git can't take in (open in another program, gone
