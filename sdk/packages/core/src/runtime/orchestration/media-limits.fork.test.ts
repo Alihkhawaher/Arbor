@@ -206,6 +206,24 @@ describe("media limits reported by the model's server", () => {
 		expect(bodies[1]).toContain("see following user message for video");
 	});
 
+	it("sends a picture the user attaches as image_url", async () => {
+		const session = new SessionRuntime(configFor());
+		try {
+			await session.continue("What is this?", [
+				`data:image/png;base64,${"P".repeat(100)}`,
+			]);
+		} finally {
+			await session.shutdown();
+		}
+		const user = (
+			JSON.parse(bodies[0]).messages as { role: string; content: unknown }[]
+		).find((message) => message.role === "user");
+		expect(user?.content).toContainEqual({
+			type: "image_url",
+			image_url: { url: `data:image/png;base64,${"P".repeat(100)}` },
+		});
+	});
+
 	it("shows what the server says when a request is too large", async () => {
 		refuse = true;
 		const said = await ask([]).then(

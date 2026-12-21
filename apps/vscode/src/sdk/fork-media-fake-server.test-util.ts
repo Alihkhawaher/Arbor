@@ -1,0 +1,168 @@
+/**
+ * Fork: a made-up media server for tests and try-outs: OpenAI's media endpoints answered with tiny made-up files and
+ * made-up transcripts. Nothing here reaches another computer. It only needs Node, so a try-out script can load it.
+ */
+import * as http from "node:http"
+import type { AddressInfo } from "node:net"
+
+/** A 1x1 PNG. */
+export const FAKE_PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+	"base64",
+)
+
+/** A valid WAV: a tenth of a second of a quiet tone, 8 kHz mono 8-bit. */
+export function fakeWav(): Buffer {
+	const samples = 800
+	const data = Buffer.alloc(samples)
+	for (let i = 0; i < samples; i++) data[i] = 128 + Math.round(20 * Math.sin((2 * Math.PI * 440 * i) / 8000))
+	const header = Buffer.alloc(44)
+	header.write("RIFF", 0)
+	header.writeUInt32LE(36 + samples, 4)
+	header.write("WAVE", 8)
+	header.write("fmt ", 12)
+	header.writeUInt32LE(16, 16)
+	header.writeUInt16LE(1, 20)
+	header.writeUInt16LE(1, 22)
+	header.writeUInt32LE(8000, 24)
+	header.writeUInt32LE(8000, 28)
+	header.writeUInt16LE(1, 32)
+	header.writeUInt16LE(8, 34)
+	header.write("data", 36)
+	header.writeUInt32LE(samples, 40)
+	return Buffer.concat([header, data])
+}
+
+/** Bytes that start as an MP4 does; a try-out gives a real one. */
+export const FAKE_MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("ftypisom"), Buffer.alloc(12)])
+
+export interface FakeRequest {
+	method: string
+	path: string
+	auth?: string
+	contentType?: string
+	json?: Record<string, unknown>
+	fields?: Record<string, string>
+	files?: Record<string, { name: string; type: string; size: number }[]>
+}
+
+export interface FakeMediaServerOptions {
+	/** Pictures come back as a url to fetch instead of b64_json. */
+	imagesByUrl?: boolean
+	/** The video's bytes. */
+	mp4?: Buffer
+	/** How many times a video is asked about before it is done. */
+	videoPolls?: number
+	/** The video fails. */
+	videoFails?: boolean
+	/** Any other path (chat, for a try-out); undefined: 404. */
+	other?: (request: http.IncomingMessage, body: Buffer, response: http.ServerResponse) => boolean
+	models?: string[]
+}
+
+export interface FakeMediaServer {
+	baseUrl: string
+	requests: FakeRequest[]
+	close: () => Promise<void>
+}
+
+export async function startFakeMediaServer(options: FakeMediaServerOptions = {}): Promise<FakeMediaServer> {
+	const requests: FakeRequest[] = []
+	const polls = new Map<string, number>()
+	let videos = 0
+	const server = http.createServer((request, response) => {
+		const chunks: Buffer[] = []
+		request.on("data", (chunk) => chunks.push(chunk))
+		request.on("end", async () => {
+			const body = Buffer.concat(chunks)
+			const url = new URL(request.url ?? "/", "http://fake")
+			const contentType = request.headers["content-type"]
+			const seen: FakeRequest = {
+				method: request.method ?? "GET",
+				path: url.pathname + url.search,
+				auth: request.headers.authorization,
+				contentType,
+			}
+			const json = (status: number, value: unknown) =>
+				response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value))
+			const bytes = (type: string, value: Buffer) => response.writeHead(200, { "Content-Type": type }).end(value)
+			try {
+				if (contentType?.startsWith("application/json") && body.length > 0) {
+					seen.json = JSON.parse(body.toString("utf8"))
+				} else if (contentType?.startsWith("multipart/form-data")) {
+					const form = await new Response(body, { headers: { "content-type": contentType } }).formData()
+					seen.fields = {}
+					seen.files = {}
+					for (const [key, value] of form.entries()) {
+						if (typeof value === "string") {
+							seen.fields[key] = value
+						} else {
+							const file = value as File
+							seen.files[key] ??= []
+							seen.files[key].push({ name: file.name, type: file.type, size: file.size })
+						}
+					}
+				}
+			} catch {
+				json(400, { error: { message: "bad body" } })
+				return
+			}
+			requests.push(seen)
+			const route = `${seen.method} ${url.pathname}`
+			const picture = () =>
+				json(200, {
+					created: 1,
+					data: [
+						options.imagesByUrl
+							? { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/files/picture.png` }
+							: { b64_json: FAKE_PNG.toString("base64") },
+					],
+				})
+			const videoId = url.pathname.match(/^\/v1\/videos\/([^/]+)/)?.[1]
+			if (route === "GET /v1/models") {
+				json(200, { object: "list", data: (options.models ?? ["made-up-chat"]).map((id) => ({ id, object: "model" })) })
+			} else if (route === "POST /v1/images/generations") {
+				typeof seen.json?.prompt === "string" ? picture() : json(400, { error: { message: "no prompt" } })
+			} else if (route === "POST /v1/images/edits") {
+				seen.files?.image || seen.files?.["image[]"] ? picture() : json(400, { error: { message: "no image" } })
+			} else if (route === "GET /files/picture.png") {
+				bytes("image/png", FAKE_PNG)
+			} else if (route === "POST /v1/audio/speech") {
+				const format = seen.json?.response_format
+				format === "wav"
+					? bytes("audio/wav", fakeWav())
+					: bytes("audio/mpeg", Buffer.concat([Buffer.from("ID3"), Buffer.alloc(64)]))
+			} else if (route === "POST /v1/audio/transcriptions" || route === "POST /v1/audio/translations") {
+				seen.files?.file
+					? json(200, { text: route.endsWith("translations") ? "made-up translation" : "made-up transcript" })
+					: json(400, { error: { message: "no file" } })
+			} else if (route === "POST /v1/videos") {
+				const id = `video_${++videos}`
+				polls.set(id, 0)
+				json(200, { id, object: "video", status: "queued", progress: 0, model: seen.json?.model })
+			} else if (videoId && route === `GET /v1/videos/${videoId}`) {
+				const count = (polls.get(videoId) ?? 0) + 1
+				polls.set(videoId, count)
+				const done = count >= (options.videoPolls ?? 2)
+				json(200, {
+					id: videoId,
+					object: "video",
+					status: done ? (options.videoFails ? "failed" : "completed") : "in_progress",
+					progress: done ? 100 : 50,
+					error: done && options.videoFails ? { code: "made_up", message: "made-up failure" } : null,
+				})
+			} else if (videoId && route === `GET /v1/videos/${videoId}/content`) {
+				bytes("video/mp4", options.mp4 ?? FAKE_MP4)
+			} else if (!options.other?.(request, body, response)) {
+				json(404, { error: { message: `no ${route}` } })
+			}
+		})
+	})
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+	const port = (server.address() as AddressInfo).port
+	return {
+		baseUrl: `http://127.0.0.1:${port}/v1`,
+		requests,
+		close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+	}
+}

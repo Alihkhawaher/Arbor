@@ -1,0 +1,195 @@
+// Fork: the media tools, against a made-up server on this computer, saving into a made-up folder.
+import * as fs from "node:fs"
+import * as os from "node:os"
+import * as path from "node:path"
+import type { AgentTool, AgentToolContext } from "@cline/shared"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { isMediaGenerationTool, mediaFilesFromOutput, mediaToolSayTool } from "./fork-media-display"
+import { FAKE_MP4, FAKE_PNG, type FakeMediaServer, fakeWav, startFakeMediaServer } from "./fork-media-fake-server.test-util"
+import {
+	createMediaGenerationTools,
+	type MediaGenerationSettings,
+	type MediaSessionConfig,
+	mediaEndpointFor,
+	nameFromPrompt,
+} from "./fork-media-generate-tools"
+import { isToolAutoApproved } from "./sdk-tool-policies"
+
+const ALL_MODELS: MediaGenerationSettings = {
+	imageModel: "made-up-image",
+	imageEditModel: "",
+	speechModel: "made-up-speech",
+	speechVoice: "made-up-voice",
+	transcriptionModel: "made-up-stt",
+	videoModel: "made-up-video",
+	outputFolder: "media",
+	baseUrl: "",
+}
+
+describe("media tools", () => {
+	let dir: string
+	let server: FakeMediaServer
+	let settings: MediaGenerationSettings
+
+	beforeEach(async () => {
+		dir = fs.mkdtempSync(path.join(os.tmpdir(), "arbor-media-tools-"))
+		server = await startFakeMediaServer({ videoPolls: 2 })
+		settings = { ...ALL_MODELS }
+	})
+	afterEach(async () => {
+		await server.close()
+		fs.rmSync(dir, { recursive: true, force: true })
+	})
+
+	const session = (): MediaSessionConfig => ({ providerId: "openai", baseUrl: server.baseUrl, apiKey: "made-up-key", cwd: dir })
+	const toolsFor = (config: MediaSessionConfig = session()) =>
+		createMediaGenerationTools({
+			session: config,
+			getSettings: () => settings,
+			getWorkspaceRoot: async () => dir,
+			videoPollMs: 5,
+		})
+	const names = (tools: AgentTool[]) => tools.map((tool) => tool.name)
+	const context = { agentId: "a", iteration: 1 } as AgentToolContext
+	const run = async (name: string, input: unknown, tools = toolsFor()) => {
+		const tool = tools.find((t) => t.name === name)
+		if (!tool) throw new Error(`no ${name}`)
+		return (await tool.execute(input as never, context)) as string
+	}
+	const savedFiles = (output: string) => mediaFilesFromOutput(output).map((file) => file.path)
+
+	it("offers every tool for an OpenAI Compatible session with its models set", () => {
+		expect(names(toolsFor())).toEqual([
+			"generate_image",
+			"edit_image",
+			"generate_speech",
+			"transcribe_audio",
+			"generate_video",
+		])
+		expect(names(toolsFor({ ...session(), providerId: "openai-compatible" }))).toHaveLength(5)
+	})
+
+	it("offers a tool only when its model is set", () => {
+		settings = { ...settings, imageModel: "", videoModel: "", transcriptionModel: "" }
+		expect(names(toolsFor())).toEqual(["generate_speech"])
+		settings = { ...settings, imageEditModel: "made-up-edit" }
+		expect(names(toolsFor())).toEqual(["edit_image", "generate_speech"])
+	})
+
+	it("offers none for another provider, unless a media server is set", () => {
+		const other = { ...session(), providerId: "anthropic" }
+		expect(toolsFor(other)).toEqual([])
+		expect(toolsFor({ ...session(), baseUrl: "" })).toEqual([])
+		settings = { ...settings, baseUrl: server.baseUrl, apiKey: "media-key" }
+		expect(names(toolsFor(other))).toHaveLength(5)
+		expect(mediaEndpointFor(other, settings)).toEqual({ baseUrl: server.baseUrl, apiKey: "media-key" })
+	})
+
+	it("generate_image saves the picture in the media folder and names it", async () => {
+		const output = await run("generate_image", { prompt: "A red cat, sitting!" })
+		const [file] = savedFiles(output)
+		expect(path.dirname(file)).toBe(path.join(dir, "media"))
+		expect(path.basename(file)).toMatch(/^a-red-cat-sitting-\d{8}-\d{6}\.png$/)
+		expect(fs.readFileSync(file).equals(FAKE_PNG)).toBe(true)
+		expect(output).toContain("(image/png, 70 B)")
+		expect(server.requests[0].auth).toBe("Bearer made-up-key")
+		expect(server.requests[0].json?.model).toBe("made-up-image")
+	})
+
+	it("never saves over a file that is there", async () => {
+		fs.mkdirSync(path.join(dir, "out"))
+		fs.writeFileSync(path.join(dir, "out", "cat.png"), "mine")
+		const first = savedFiles(await run("generate_image", { prompt: "cat", path: "out/cat" }))
+		const second = savedFiles(await run("generate_image", { prompt: "cat", path: "out/cat.jpg" }))
+		expect(first).toEqual([path.join(dir, "out", "cat-2.png")])
+		expect(second).toEqual([path.join(dir, "out", "cat-3.png")])
+		expect(fs.readFileSync(path.join(dir, "out", "cat.png"), "utf8")).toBe("mine")
+	})
+
+	it("refuses to save outside the session's folder", async () => {
+		await expect(run("generate_image", { prompt: "cat", path: "../elsewhere/cat" })).rejects.toThrow(
+			"outside the session's folder",
+		)
+	})
+
+	it("edit_image sends the pictures and saves the new one; the edit model is the image model unless set", async () => {
+		fs.writeFileSync(path.join(dir, "in.png"), FAKE_PNG)
+		const output = await run("edit_image", { prompt: "add a hat", images: ["in.png"], mask: "in.png" })
+		expect(savedFiles(output)).toHaveLength(1)
+		expect(server.requests[0].fields?.model).toBe("made-up-image")
+		expect(server.requests[0].files?.image?.[0].name).toBe("in.png")
+		await expect(run("edit_image", { prompt: "p", images: ["notes.txt"] })).rejects.toThrow("isn't image")
+	})
+
+	it("generate_speech saves the sound, in the voice set", async () => {
+		const output = await run("generate_speech", { text: "Hello there", format: "wav" })
+		const [file] = savedFiles(output)
+		expect(file).toMatch(/hello-there-\d{8}-\d{6}\.wav$/)
+		expect(fs.readFileSync(file).equals(fakeWav())).toBe(true)
+		expect(server.requests[0].json).toMatchObject({ model: "made-up-speech", voice: "made-up-voice", input: "Hello there" })
+	})
+
+	it("transcribe_audio gives the text back, and saves it when asked", async () => {
+		fs.writeFileSync(path.join(dir, "talk.wav"), fakeWav())
+		const output = await run("transcribe_audio", { path: "talk.wav", save_to: "talk.txt" })
+		expect(output).toContain("Transcript of talk.wav:\nmade-up transcript")
+		expect(fs.readFileSync(path.join(dir, "talk.txt"), "utf8")).toBe("made-up transcript")
+		const english = await run("transcribe_audio", { path: path.join(dir, "talk.wav"), translate: true })
+		expect(english).toContain("In English of talk.wav:\nmade-up translation")
+		expect(server.requests[1].path).toBe("/v1/audio/translations")
+	})
+
+	it("generate_video waits for the video and saves it", async () => {
+		const output = await run("generate_video", { prompt: "Waves at night", seconds: 4 })
+		const [file] = savedFiles(output)
+		expect(file).toMatch(/waves-at-night-\d{8}-\d{6}\.mp4$/)
+		expect(fs.readFileSync(file).equals(FAKE_MP4)).toBe(true)
+		expect(output).toContain("(video/mp4,")
+	})
+
+	it("says when the server is gone", async () => {
+		const tools = toolsFor({ ...session(), baseUrl: "http://127.0.0.1:1/v1" })
+		await expect(run("generate_image", { prompt: "cat" }, tools)).rejects.toThrow("didn't answer")
+	})
+
+	it("names files after the prompt", () => {
+		expect(nameFromPrompt("  Ünïcode café — at noon! ", "x")).toBe("unicode-cafe-at-noon")
+		expect(nameFromPrompt("!!!", "image")).toBe("image")
+	})
+
+	it("ask like edits; transcripts like reads", () => {
+		const settingsWith = (editFiles: boolean, readFiles: boolean) =>
+			({ actions: { editFiles, readFiles } }) as Parameters<typeof isToolAutoApproved>[1]
+		expect(isToolAutoApproved("generate_image", settingsWith(false, true))).toBe(false)
+		expect(isToolAutoApproved("generate_video", settingsWith(true, false))).toBe(true)
+		expect(isToolAutoApproved("transcribe_audio", settingsWith(false, true))).toBe(true)
+	})
+})
+
+describe("media tools in the chat", () => {
+	it("reads the files a result names", () => {
+		const output =
+			"Made 2 pictures:\nSaved: C:\\w\\media\\a b-1.png (image/png, 1.2 KB)\nSaved: /w/media/a-2.png (image/png, 70 B)"
+		expect(mediaFilesFromOutput(output)).toEqual([
+			{ path: "C:\\w\\media\\a b-1.png", mediaType: "image/png", size: "1.2 KB" },
+			{ path: "/w/media/a-2.png", mediaType: "image/png", size: "70 B" },
+		])
+		expect(mediaFilesFromOutput("Transcript of x:\nSaved: nothing")).toEqual([])
+	})
+
+	it("makes the row: what was asked, then the files", () => {
+		expect(isMediaGenerationTool("generate_video")).toBe(true)
+		expect(isMediaGenerationTool("read_media")).toBe(false)
+		expect(mediaToolSayTool("generate_image", { prompt: "a cat" })).toEqual({
+			tool: "forkMedia",
+			mediaTool: "generate_image",
+			path: undefined,
+			content: "a cat",
+		})
+		const done = mediaToolSayTool("generate_speech", { text: "hi" }, "Made the speech:\nSaved: /w/hi.mp3 (audio/mpeg, 67 B)")
+		expect(done.mediaFiles).toEqual([{ path: "/w/hi.mp3", mediaType: "audio/mpeg", size: "67 B" }])
+		const heard = mediaToolSayTool("transcribe_audio", { path: "talk.wav" }, "Transcript of talk.wav:\nhello")
+		expect(heard).toMatchObject({ path: "talk.wav", transcript: "Transcript of talk.wav:\nhello" })
+		expect(mediaToolSayTool("edit_image", { prompt: "hat", images: ["in.png"] }).path).toBe("in.png")
+	})
+})

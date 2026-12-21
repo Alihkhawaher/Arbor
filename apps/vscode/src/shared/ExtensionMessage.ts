@@ -320,7 +320,12 @@ export interface ClineSayTool {
 		| "webSearch"
 		| "summarizeTask"
 		| "useSkill"
+		| "forkMedia" // Fork: generate_image, edit_image, generate_speech, transcribe_audio, generate_video
 	path?: string
+	/** Fork: which media tool, the files it made, and a transcript (sdk/fork-media-display.ts). */
+	mediaTool?: string
+	mediaFiles?: ForkMediaFileInfo[]
+	transcript?: string
 	diff?: string
 	content?: string
 	regex?: string
@@ -331,6 +336,15 @@ export interface ClineSayTool {
 	/** One-based inclusive line range requested by read_file; readLineEnd omitted = open-ended read (for UI summaries). */
 	readLineStart?: number
 	readLineEnd?: number
+}
+
+/** Fork: a file a media tool made. */
+export interface ForkMediaFileInfo {
+	/** Absolute. */
+	path: string
+	mediaType: string
+	/** As the tool said it, e.g. "12.3 KB". */
+	size?: string
 }
 
 // must keep in sync with system prompt

@@ -640,6 +640,55 @@
 					"scope": "machine",
 					"order": 5,
 					"markdownDescription": "The ffmpeg program, which reads videos, sound and unusual photo formats."
+				},
+				"arbor.media.imageModel": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 10,
+					"markdownDescription": "Making pictures (`generate_image`, `/images/generations`): the model. The tools use the session's own server when its provider is OpenAI Compatible, otherwise the server above. Empty: not offered."
+				},
+				"arbor.media.imageEditModel": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 11,
+					"markdownDescription": "Changing pictures (`edit_image`, `/images/edits`): the model. Empty: the picture model."
+				},
+				"arbor.media.speechModel": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 12,
+					"markdownDescription": "Making speech (`generate_speech`, `/audio/speech`): the model. Empty: not offered."
+				},
+				"arbor.media.speechVoice": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 13,
+					"markdownDescription": "The voice speech is made in, unless the model asks for another. Empty: `alloy`."
+				},
+				"arbor.media.transcriptionModel": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 14,
+					"markdownDescription": "Transcripts and translations into English (`transcribe_audio`, `/audio/transcriptions`, `/audio/translations`): the model. Empty: not offered."
+				},
+				"arbor.media.videoModel": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 15,
+					"markdownDescription": "Making videos (`generate_video`, `/videos`): the model. Empty: not offered."
+				},
+				"arbor.media.outputFolder": {
+					"type": "string",
+					"default": "media",
+					"scope": "machine",
+					"order": 16,
+					"markdownDescription": "Where made pictures, speech and videos are saved, in the session's folder, unless the model names a file."
 				}
 			}
 		},

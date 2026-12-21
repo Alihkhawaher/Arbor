@@ -52,6 +52,7 @@ import {
 	isClineFreePromotionEndedMessage,
 	MODEL_NOT_FOUND_GUIDANCE,
 } from "../services/error/ClineError"
+import { isMediaGenerationTool, mediaToolSayTool } from "./fork-media-display"
 import { MessageIdMinter } from "./message-id-minter"
 import { describeCredentialRejectedError, describeMissingCredentialError } from "./provider-credential-error"
 import { extractPersistedHookContextChips, isSyntheticSdkUserMessage, isSyntheticUserPrompt } from "./sdk-user-message-mapping"
@@ -858,6 +859,10 @@ function sdkToolToClineSayTool(toolName: string, input?: unknown): ClineSayTool 
 		}
 
 		default: {
+			if (isMediaGenerationTool(toolName)) {
+				// Fork: generate_image and the other media tools.
+				return mediaToolSayTool(toolName, parsedInput)
+			}
 			// MCP tools and unknown tools — pass through with the raw tool name.
 			const filePath =
 				getStringField(parsedInput, "path") ??
@@ -1853,7 +1858,11 @@ function translateAgentEvent(event: AgentEvent, state: MessageTranslatorState): 
 						}
 					}
 
-					const sayTool = toDisplaySayTool(sdkToolToClineSayTool(toolName, storedInput), state.currentCwd())
+					// Fork: a media tool's row carries the files it made.
+					const sayTool =
+						isMediaGenerationTool(toolName) && !event.error
+							? mediaToolSayTool(toolName, parseToolInput(storedInput), extractToolOutputText(event.output))
+							: toDisplaySayTool(sdkToolToClineSayTool(toolName, storedInput), state.currentCwd())
 					// If there's an error, include it in the tool message
 					if (event.error) {
 						messages.push({

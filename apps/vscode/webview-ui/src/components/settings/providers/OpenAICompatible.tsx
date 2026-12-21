@@ -20,6 +20,7 @@ import ReasoningEffortSelector from "../ReasoningEffortSelector"
 import { reasoningEffortPatch } from "../utils/reasoningEffort"
 import { useApiConfigurationHandlers } from "../utils/useApiConfigurationHandlers"
 import { useProviderApiKeyField } from "../utils/useProviderApiKeyField"
+import { ForkMediaModels } from "./ForkMediaModels"
 
 /**
  * Props for the OpenAICompatibleProvider component
@@ -674,6 +675,8 @@ export const OpenAICompatibleProvider = ({
 					<ModelInfoView isPopup={isPopup} modelInfo={selectedModelInfo} selectedModelId={selectedModelId} />
 				</>
 			)}
+			{/* Fork: the media tools' models. */}
+			{!isPopup && <ForkMediaModels availableModels={availableOpenAiModels} />}
 		</div>
 	)
 }
