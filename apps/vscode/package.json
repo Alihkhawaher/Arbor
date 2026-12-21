@@ -8,10 +8,10 @@
 		"vscode": "^1.101.0"
 	},
 	"author": {
-		"name": "Alihkhawaher"
+		"name": "Arbor"
 	},
 	"license": "Apache-2.0",
-	"publisher": "alihkhawaher",
+	"publisher": "arbor",
 	"repository": {
 		"type": "git",
 		"url": "https://github.com/Alihkhawaher/cline-fork"

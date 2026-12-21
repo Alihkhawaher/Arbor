@@ -53,7 +53,7 @@ A number on a session tells you how many of its sub agents are working right now
 - **Photos, videos and sound** in the chat, within the limits your model's server reports.
 - **Clickable file names** in answers, **Settings in their own tab**, and a refresh button for a server's model list.
 
-Arbor is not made by the Cline team. It installs next to Cline under its own name (`alihkhawaher.arbor`), but both use the same data folder, so run one at a time. Licensed Apache 2.0, like Cline. Cline's own README follows.
+Arbor is not made by the Cline team. It installs next to Cline under its own name (`arbor.arbor`), but both use the same data folder, so run one at a time. Licensed Apache 2.0, like Cline. Cline's own README follows.
 
 ---
 
@@ -104,7 +104,8 @@ The open source coding agent in your IDE, terminal, & desktop!
 
 Cline's CLI on Arbor's engine. Not on npm:
 `npm i -g cline` installs Cline's own.
-Build it from this repo:
+Windows x64: <a href="https://github.com/Alihkhawaher/cline-fork/releases/latest">download the .exe</a> from the latest release.
+Elsewhere, build it from this repo:
 
 ```
 bash fork/setup-toolchain.sh

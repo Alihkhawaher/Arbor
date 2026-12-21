@@ -23,7 +23,7 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   The extension's vitest runs only `src/sdk/**` and a few listed folders (`apps/vscode/vitest.config.ts`): put new
   tests there. After a change in `sdk/packages/*`, run `bun run build:sdk` before the extension's tsc or tests.
   The build leaves generated files in `apps/vscode/proto`: `git checkout -- apps/vscode/proto`.
-- The extension is *Arbor*, id `alihkhawaher.arbor`. Its commands, views and context keys are `arbor.*` (`package.json`;
+- The extension is *Arbor*, id `arbor.arbor`. Its commands, views and context keys are `arbor.*` (`package.json`;
   the code takes the prefix from the package name, `src/registry.ts`, as Cline's Nightly does), so they never
   clash with the Marketplace Cline's. Both still share `~/.cline/data` and the Hub daemon: run one at a time.
 - Apache 2.0: keep `LICENSE` and the notices, and mark what we changed (this file, `fork/`, the commit log).

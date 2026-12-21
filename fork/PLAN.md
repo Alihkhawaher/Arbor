@@ -8,7 +8,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 
 ## Goals
 
-1. **Base.** The fork builds into its own `.vsix`: *Arbor*, id `alihkhawaher.arbor`, its own icon, and `arbor.*`
+1. **Base.** The fork builds into its own `.vsix`: *Arbor*, id `arbor.arbor`, its own icon, and `arbor.*`
    commands and views, so it never clashes with the Marketplace Cline's. Behaviour is Cline 4.1.30's.
    Both use `~/.cline/data` and the same Hub daemon, so run one at a time.
 2. **Continue triggers.** A session carries on by itself when what it waits for is done:
