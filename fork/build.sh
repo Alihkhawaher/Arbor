@@ -2,6 +2,8 @@
 # Builds the fork's .vsix into .tools/: the SDK packages, then the extension (vsce runs the full
 # production build: types, lint, webview, bundle). Install it with:
 #   code --install-extension .tools/arbor-<version>.vsix
+# Run it by its real path, C:\Developments\cline-fork: on ALI-PC D:\Developments is a junction to C:\developments, and
+# Vite's webview build fails on the two spellings ("fileName ... must be ... neither absolute nor relative").
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source fork/env.sh
