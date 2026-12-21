@@ -43,11 +43,11 @@ cd apps/cli && bun script/build.ts --single
 - **Fixed**: after VS Code restarts, a reopened session's sub agents were marked failed within seconds while they
   still worked. A sub agent is no longer listed as a session of its own.
 
-Everything from [arbor-v4.1.30-1](https://github.com/Alihkhawaher/cline-fork/releases/tag/arbor-v4.1.30-1) is still
+Everything from [arbor-v4.1.30-1](https://github.com/Alihkhawaher/Arbor/releases/tag/arbor-v4.1.30-1) is still
 there: a tab per session, sub tasks, a session's own working folder, reply to a selection, clickable files, photos,
 videos and sound, checkpoints that heal.
 
-The full list and how each works: [`fork/PLAN.md`](https://github.com/Alihkhawaher/cline-fork/blob/fork/fork/PLAN.md).
+The full list and how each works: [`fork/PLAN.md`](https://github.com/Alihkhawaher/Arbor/blob/fork/fork/PLAN.md).
 
 SHA-256 of `arbor-4.1.30-2.vsix`: `dddc34dc8fe576ea99761b313a822b78d3f5b975bcff7fef5ca66b3cd3429934`  
 SHA-256 of `arbor-cli-4.1.30-2-windows-x64.exe`: `526db0c944863691dca68b996f6f184cb80e8ada8708a6a0c24944c7f69eeb53`

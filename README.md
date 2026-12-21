@@ -10,7 +10,7 @@ A fork of <a href="https://github.com/cline/cline">Cline</a> that runs your agen
 </p>
 
 <p align="center">
-<a href="https://github.com/Alihkhawaher/cline-fork/releases/latest"><strong>Download the latest .vsix</strong></a>
+<a href="https://github.com/Alihkhawaher/Arbor/releases/latest"><strong>Download the latest .vsix</strong></a>
 &nbsp;·&nbsp;
 <a href="fork/PLAN.md"><strong>How it works</strong></a>
 </p>
@@ -121,7 +121,7 @@ The open source coding agent in your IDE, terminal, & desktop!
 
 Cline's CLI on Arbor's engine. Not on npm:
 `npm i -g cline` installs Cline's own.
-Windows x64: <a href="https://github.com/Alihkhawaher/cline-fork/releases/latest">download the .exe</a> from the latest release.
+Windows x64: <a href="https://github.com/Alihkhawaher/Arbor/releases/latest">download the .exe</a> from the latest release.
 Elsewhere, build it from this repo:
 
 ```
@@ -164,7 +164,7 @@ from the latest release, then:
 code --install-extension arbor-<version>.vsix
 ```
 
-<a href="https://github.com/Alihkhawaher/cline-fork/releases/latest">Download from Releases</a>
+<a href="https://github.com/Alihkhawaher/Arbor/releases/latest">Download from Releases</a>
 <br><br>
 
 </td>

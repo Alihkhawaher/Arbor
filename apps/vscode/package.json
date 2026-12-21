@@ -14,9 +14,9 @@
 	"publisher": "arbor",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/Alihkhawaher/cline-fork"
+		"url": "https://github.com/Alihkhawaher/Arbor"
 	},
-	"homepage": "https://github.com/Alihkhawaher/cline-fork",
+	"homepage": "https://github.com/Alihkhawaher/Arbor",
 	"categories": [
 		"AI",
 		"Chat",

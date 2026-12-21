@@ -27,6 +27,6 @@ Arbor's id is `alihkhawaher.arbor`; its commands and views are `arbor.*`, so it 
 - **Checkpoints heal**: files git can't take are left out and named, instead of checkpoints failing without a word.
 - Fixes for a VS Code hang after install, and faster start-up.
 
-The full list and how each works: [`fork/PLAN.md`](https://github.com/Alihkhawaher/cline-fork/blob/fork/fork/PLAN.md).
+The full list and how each works: [`fork/PLAN.md`](https://github.com/Alihkhawaher/Arbor/blob/fork/fork/PLAN.md).
 
 SHA-256 of `arbor-4.1.30-1.vsix`: `35f971c09148ff93c4e15eb0e1f126634a7a9e15186e37622717bc9bdac5f177`
