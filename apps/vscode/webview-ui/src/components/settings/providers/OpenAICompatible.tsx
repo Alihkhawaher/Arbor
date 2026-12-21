@@ -676,7 +676,7 @@ export const OpenAICompatibleProvider = ({
 				</>
 			)}
 			{/* Fork: the media tools' models. */}
-			{!isPopup && <ForkMediaModels availableModels={availableOpenAiModels} />}
+			{!isPopup && isOpenAiProvider && <ForkMediaModels availableModels={availableOpenAiModels} />}
 		</div>
 	)
 }

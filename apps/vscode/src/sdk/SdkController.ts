@@ -70,7 +70,7 @@ import { AuthService, LogoutReason } from "./auth-service"
 import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
-import { createMediaGenerationTools } from "./fork-media-generate-tools"
+import { createMediaGenerationTools, withStoredProviderSettings } from "./fork-media-generate-tools"
 import { createMediaTool } from "./fork-media-tool"
 import { projects } from "./fork-projects"
 import { providerLook, selectedModel, sessionModels } from "./fork-session-models"
@@ -87,6 +87,7 @@ import {
 	type ProviderFailureTelemetry,
 	ProviderFailureTelemetryTurnGate,
 } from "./provider-failure-telemetry"
+import { getProviderSettingsManager } from "./provider-migration"
 import { RemoteConfigRefreshCoordinator } from "./remote-config-refresh-coordinator"
 import { type BackgroundSession, SdkBackgroundSessions } from "./sdk-background-sessions"
 import {
@@ -638,7 +639,10 @@ export class Controller {
 				}),
 				createMediaTool({ getWorkspaceRoot: () => this.getWorkspaceRoot(), getSettings: readMediaSettings }),
 				...createMediaGenerationTools({
-					session,
+					session: withStoredProviderSettings(
+						session,
+						session.providerId ? getProviderSettingsManager().getProviderSettings(session.providerId) : undefined,
+					),
 					getSettings: readMediaGenerationSettings,
 					getWorkspaceRoot: () => this.getWorkspaceRoot(),
 				}),

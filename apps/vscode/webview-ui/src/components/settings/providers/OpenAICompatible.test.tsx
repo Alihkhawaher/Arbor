@@ -613,7 +613,7 @@ describe("OpenAICompatibleProvider", () => {
 	it("shows the media models, offers the server's list, and saves a change (fork)", async () => {
 		mocks.refreshOpenAiModels.mockResolvedValue({ values: ["made-up-image", "made-up-chat"] })
 		mocks.getMediaModels.mockResolvedValue({ value: JSON.stringify({ imageModel: "made-up-image", speechModel: "" }) })
-		renderProvider()
+		render(<OpenAICompatibleProvider currentMode="act" providerId="openai" showModelOptions={false} />)
 		const pictures = (await screen.findByLabelText("Pictures")) as HTMLInputElement
 		expect(pictures.value).toBe("made-up-image")
 		expect(pictures.getAttribute("list")).toBe("fork-media-model-list")
@@ -627,6 +627,12 @@ describe("OpenAICompatibleProvider", () => {
 		// Unchanged: not saved again.
 		fireEvent.blur(pictures)
 		expect(mocks.setMediaModel).toHaveBeenCalledTimes(1)
+	})
+
+	it("leaves the media models out for a provider the media tools don't serve (fork)", async () => {
+		renderProvider()
+		await act(async () => {})
+		expect(screen.queryByLabelText("Pictures")).toBeNull()
 	})
 
 	it("debounces model refreshes triggered by base URL edits", async () => {

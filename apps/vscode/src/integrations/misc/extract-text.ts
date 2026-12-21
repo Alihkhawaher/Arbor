@@ -192,6 +192,9 @@ async function extractTextFromExcel(filePath: string): Promise<string> {
 	}
 }
 
+/** Fork: attached sound and video files. */
+const MEDIA_ATTACHMENT = /\.(mp3|wav|m4a|ogg|opus|flac|aac|mp4|mov|webm|mkv)$/i
+
 /**
  * Helper function used to load file(s) and format them into a string
  */
@@ -203,6 +206,10 @@ export async function processFilesIntoText(files: string[]): Promise<string> {
 			//if (isBinary) {
 			//	return `<file_content path="${filePath.toPosix()}">\n(Binary file, unable to display content)\n</file_content>`
 			//}
+			// Fork: sound and video are named for read_media and transcribe_audio, not read as text.
+			if (MEDIA_ATTACHMENT.test(filePath)) {
+				return `<file_content path="${filePath.toPosix()}">\n(A sound or video file, not text. Its full path is ${filePath}. Read it with read_media or transcribe_audio.)\n</file_content>`
+			}
 			const content = await extractTextFromFile(filePath)
 			return `<file_content path="${filePath.toPosix()}">\n${content}\n</file_content>`
 		} catch (error) {

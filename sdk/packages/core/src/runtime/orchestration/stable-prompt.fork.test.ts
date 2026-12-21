@@ -70,7 +70,12 @@ describe("stablePrompt on (the fork's default)", () => {
 
 	it("refuses an edit in plan mode through the plan-mode guard", async () => {
 		const guard = createPlanModeCommandGuardExtension();
-		for (const tool of ["editor", "apply_patch"]) {
+		for (const tool of [
+			"editor",
+			"apply_patch",
+			"generate_image",
+			"generate_video",
+		]) {
 			expect(await guard.hooks?.beforeTool?.(editCall(tool))).toEqual({
 				skip: true,
 				reason: EDIT_IN_PLAN_MODE,
@@ -78,6 +83,9 @@ describe("stablePrompt on (the fork's default)", () => {
 		}
 		expect(
 			await guard.hooks?.beforeTool?.(editCall("read_files")),
+		).toBeUndefined();
+		expect(
+			await guard.hooks?.beforeTool?.(editCall("transcribe_audio")),
 		).toBeUndefined();
 	});
 

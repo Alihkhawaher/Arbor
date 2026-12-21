@@ -12,6 +12,7 @@ import {
 	type MediaSessionConfig,
 	mediaEndpointFor,
 	nameFromPrompt,
+	withStoredProviderSettings,
 } from "./fork-media-generate-tools"
 import { isToolAutoApproved } from "./sdk-tool-policies"
 
@@ -83,6 +84,30 @@ describe("media tools", () => {
 		settings = { ...settings, baseUrl: server.baseUrl, apiKey: "media-key" }
 		expect(names(toolsFor(other))).toHaveLength(5)
 		expect(mediaEndpointFor(other, settings)).toEqual({ baseUrl: server.baseUrl, apiKey: "media-key" })
+	})
+
+	it("takes the key, the address and the headers from the saved provider settings, as the chat does", () => {
+		const bare: MediaSessionConfig = { providerId: "openai", baseUrl: "", cwd: "/w" }
+		const stored = { apiKey: "stored-key", baseUrl: server.baseUrl, headers: { "X-Saved": "1", "X-Both": "saved" } }
+		const merged = withStoredProviderSettings({ ...bare, headers: { "X-Both": "session" } }, stored)
+		expect(mediaEndpointFor(merged, { baseUrl: "", apiKey: undefined })).toEqual({
+			baseUrl: server.baseUrl,
+			apiKey: "stored-key",
+			headers: { "X-Saved": "1", "X-Both": "session" },
+		})
+		const own = withStoredProviderSettings({ ...bare, baseUrl: "http://own", apiKey: "own-key" }, stored)
+		expect(own).toMatchObject({ baseUrl: "http://own", apiKey: "own-key" })
+		expect(withStoredProviderSettings(bare, undefined)).toBe(bare)
+	})
+
+	it("sends the provider's key and headers to the media endpoints", async () => {
+		const config = withStoredProviderSettings(
+			{ providerId: "openai", baseUrl: server.baseUrl, cwd: dir },
+			{ apiKey: "stored-key", headers: { "X-Saved": "yes" } },
+		)
+		await run("generate_speech", { text: "Hello" }, toolsFor(config))
+		expect(server.requests[0].auth).toBe("Bearer stored-key")
+		expect(server.requests[0].headers?.["x-saved"]).toBe("yes")
 	})
 
 	it("generate_image saves the picture in the media folder and names it", async () => {

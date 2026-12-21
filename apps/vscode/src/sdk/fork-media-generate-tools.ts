@@ -112,6 +112,25 @@ export function mediaEndpointFor(
 	return undefined
 }
 
+/**
+ * The session config the extension builds may leave the key, the address or the
+ * provider's own headers to the saved provider settings (providers.json), which
+ * core merges in for the chat. Do the same for the media endpoints.
+ */
+export function withStoredProviderSettings(
+	session: MediaSessionConfig,
+	stored: { apiKey?: string; baseUrl?: string; headers?: Record<string, string> | null } | undefined,
+): MediaSessionConfig {
+	if (!stored) return session
+	const headers = { ...(stored.headers ?? {}), ...(session.headers ?? {}) }
+	return {
+		...session,
+		apiKey: session.apiKey || stored.apiKey,
+		baseUrl: session.baseUrl?.trim() ? session.baseUrl : stored.baseUrl,
+		headers: Object.keys(headers).length > 0 ? headers : undefined,
+	}
+}
+
 export function formatBytes(bytes: number): string {
 	if (bytes < 1024) return `${bytes} B`
 	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`

@@ -40,6 +40,7 @@ export interface FakeRequest {
 	method: string
 	path: string
 	auth?: string
+	headers?: http.IncomingHttpHeaders
 	contentType?: string
 	json?: Record<string, unknown>
 	fields?: Record<string, string>
@@ -81,6 +82,7 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 				method: request.method ?? "GET",
 				path: url.pathname + url.search,
 				auth: request.headers.authorization,
+				headers: request.headers,
 				contentType,
 			}
 			const json = (status: number, value: unknown) =>
