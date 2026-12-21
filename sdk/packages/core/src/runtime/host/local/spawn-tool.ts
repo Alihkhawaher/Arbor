@@ -1,4 +1,5 @@
 import type { AgentEvent, AgentTool } from "@cline/shared";
+import { mergeForkCompactionSettings } from "../../../extensions/context/fork-compaction-settings";
 import {
 	createBuiltinTools,
 	resolveToolPresetName,
@@ -166,6 +167,8 @@ export function createSessionSpawnTool(
 					extensions: config.extensions,
 					logger: config.logger,
 					telemetry: config.telemetry,
+					// Fork: subagents compact as the lead does.
+					compaction: mergeForkCompactionSettings(config.compaction),
 				},
 			getConnectionConfig: () =>
 				deps

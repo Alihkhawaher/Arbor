@@ -21,6 +21,7 @@ import {
 	createContextCompactionPrepareTurn,
 	createImportedHistoryCompactionPrepareTurn,
 } from "../../extensions/context/compaction";
+import { mergeForkCompactionSettings } from "../../extensions/context/fork-compaction-settings";
 import type {
 	McpAppResourceReadRequest,
 	McpAppsRuntime,
@@ -854,7 +855,11 @@ export class LocalRuntimeHost implements RuntimeHost {
 		let activeSessionRef: ActiveSession | undefined;
 		const rawInitialCompactionState =
 			explicitInitialCompactionState ?? resumedCompactionState;
-		const autoCompact = createContextCompactionPrepareTurn(configWithProvider);
+		// Fork: the fork's compaction settings under the session's own, for the CLI as for VS Code.
+		const autoCompact = createContextCompactionPrepareTurn({
+			...configWithProvider,
+			compaction: mergeForkCompactionSettings(configWithProvider.compaction),
+		});
 		// Resuming an imported session summarizes the foreign transcript before
 		// the model sees it. The summary persists to the compaction sidecar and
 		// the policy stands down once that sidecar projects, so it applies once

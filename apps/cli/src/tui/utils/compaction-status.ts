@@ -30,17 +30,27 @@ export function parseCompactionNoticeMetadata(
 		return undefined;
 	}
 	const kind = metadata.kind ?? metadata.reason;
-	if (kind !== "auto_compaction" && kind !== "manual_compaction") {
+	// Fork: overflow recovery gets the divider too; a skip says why; a basic fallback is marked.
+	const recovery = kind === "overflow_recovery_compaction";
+	if (kind !== "auto_compaction" && kind !== "manual_compaction" && !recovery) {
 		return undefined;
 	}
 	const compactionMode = kind === "manual_compaction" ? "manual" : "auto";
+	const extra = {
+		...(recovery ? { recovery } : {}),
+		...(metadata.phase === "skipped" && typeof metadata.skipReason === "string"
+			? { reason: metadata.skipReason }
+			: {}),
+		...(metadata.fallback === true ? { fallback: true } : {}),
+	};
 	if (metadata.phase === "started") {
-		return { compactionMode, status: "started" };
+		return { compactionMode, status: "started", ...extra };
 	}
 	if (metadata.phase === "skipped") {
-		return { compactionMode, status: "skipped" };
+		return { compactionMode, status: "skipped", ...extra };
 	}
 	return {
+		...extra,
 		compactionMode,
 		status: "completed",
 		tokensBefore: asFiniteNumber(metadata.tokensBefore),
@@ -63,10 +73,13 @@ export function formatTokenCount(count: number): string {
 export function formatCompactionDividerLabel(
 	entry: CompactionDividerEntry,
 ): string {
+	// Fork: overflow recovery, the reason for a skip, and a basic fallback are shown (as in VS Code's CompactionRow).
 	if (entry.status === "started") {
-		return entry.compactionMode === "manual"
-			? "Compacting messages"
-			: "Auto compacting messages";
+		return entry.recovery
+			? "Context window exceeded: compacting"
+			: entry.compactionMode === "manual"
+				? "Compacting messages"
+				: "Auto compacting messages";
 	}
 	if (entry.status === "failed") {
 		return "Compaction failed";
@@ -75,15 +88,22 @@ export function formatCompactionDividerLabel(
 		return "Compaction cancelled";
 	}
 	if (entry.status === "skipped") {
-		return "Compaction skipped";
+		return entry.reason
+			? `Compaction skipped: ${entry.reason}`
+			: "Compaction skipped";
 	}
 	const parts: string[] = [
-		entry.compactionMode === "manual"
-			? "Context compacted (manual)"
-			: entry.compactionMode === "inherited"
-				? "Compacted working context carried over"
-				: "Context compacted",
+		entry.recovery
+			? "Context compacted after a context window overflow"
+			: entry.compactionMode === "manual"
+				? "Context compacted (manual)"
+				: entry.compactionMode === "inherited"
+					? "Compacted working context carried over"
+					: "Context compacted",
 	];
+	if (entry.fallback) {
+		parts.push("summary failed, older messages dropped instead");
+	}
 	if (
 		typeof entry.tokensBefore === "number" &&
 		typeof entry.tokensAfter === "number"

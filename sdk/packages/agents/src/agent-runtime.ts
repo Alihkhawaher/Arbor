@@ -2348,6 +2348,8 @@ export class AgentRuntime {
 		}
 		const message = createMessage("user", [{ type: "text", text: pending }], {
 			userRunSpan: 0,
+			// Fork: typed by the user (not added by the runtime), so compaction keeps it.
+			typedMidTurn: true,
 		});
 		this.state.messages.push(message);
 		await this.emit({

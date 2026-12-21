@@ -49,6 +49,8 @@ export interface CompactionSummaryMetadata {
 	details: FileOperationSummary;
 	tokensBefore: number;
 	generatedAt: number;
+	/** Fork: what the user typed in the summarised part, word for word (capped), carried from summary to summary. */
+	userMessages?: string[];
 }
 
 export type EstimateMessageTokens = (message: MessageWithMetadata) => number;
@@ -297,6 +299,14 @@ export function getCompactionSummaryMetadata(
 		},
 		tokensBefore: Number(metadata.tokensBefore ?? 0),
 		generatedAt: Number(metadata.generatedAt ?? 0),
+		// Fork: the user's own words, carried from summary to summary.
+		...(Array.isArray(metadata.userMessages)
+			? {
+					userMessages: metadata.userMessages.filter(
+						(value): value is string => typeof value === "string",
+					),
+				}
+			: {}),
 	};
 }
 
@@ -320,6 +330,104 @@ export function isTurnStartMessage(message: MessageWithMetadata): boolean {
 		!isCompactionSummaryMessage(message)
 	);
 }
+
+/**
+ * Fork: a message the user typed while the model worked (the send-soon queue, or a steer) goes in with
+ * `userRunSpan: 0`, like the messages the runtime adds itself, so Cline's isTurnStartMessage leaves it out. It
+ * carries this marker as well, and compaction keeps it as typed.
+ */
+export const TYPED_MID_TURN_METADATA_KEY = "typedMidTurn";
+
+export function isTypedMidTurnMessage(message: MessageWithMetadata): boolean {
+	return (
+		message.role === "user" &&
+		(message.metadata as Record<string, unknown> | undefined)?.[
+			TYPED_MID_TURN_METADATA_KEY
+		] === true &&
+		!isToolResultOnlyUserMessage(message) &&
+		!isCompactionSummaryMessage(message)
+	);
+}
+
+/** Fork: a message the user typed, at the start of a turn or while the model worked. */
+export function isTypedUserMessage(message: MessageWithMetadata): boolean {
+	return isTurnStartMessage(message) || isTypedMidTurnMessage(message);
+}
+
+/** Fork: the text of a typed message, with its images and files named. */
+export function typedMessageText(message: MessageWithMetadata): string {
+	if (typeof message.content === "string") {
+		return message.content.trim();
+	}
+	return message.content
+		.map((block) =>
+			block.type === "text"
+				? block.text.trim()
+				: block.type === "image"
+					? "[image]"
+					: block.type === "file"
+						? `[file ${block.path}]`
+						: "",
+		)
+		.filter(Boolean)
+		.join("\n");
+}
+
+/** Fork: the most of the user's verbatim messages a summary carries, and of any one of them. */
+export const VERBATIM_USER_MESSAGES_CHAR_LIMIT = 16_000;
+export const VERBATIM_USER_MESSAGE_CHAR_LIMIT = 4_000;
+
+/**
+ * Fork: the user's messages for a summary, within the limits. The first (the task) and the newest are kept first;
+ * the ones in between are left out from the oldest, with a note saying how many.
+ */
+export function capVerbatimUserMessages(messages: string[]): string[] {
+	// A summary's list is capped again at the next compaction: a message already cut is not cut again, and the
+	// earlier "left out" notes are counted into one.
+	let carried = 0;
+	const trimmed: string[] = [];
+	for (const message of messages) {
+		const text = message.trim();
+		const note = OMITTED_NOTE.exec(text);
+		if (note) {
+			carried += Number(note[1]);
+		} else if (text) {
+			trimmed.push(
+				ALREADY_TRUNCATED.test(text) &&
+					text.length <= VERBATIM_USER_MESSAGE_CHAR_LIMIT + 64
+					? text
+					: truncateText(text, VERBATIM_USER_MESSAGE_CHAR_LIMIT),
+			);
+		}
+	}
+	const size = (list: string[]) =>
+		list.reduce((total, text) => total + text.length, 0);
+	const [first, ...rest] = trimmed;
+	const kept: string[] = [];
+	let used = first?.length ?? 0;
+	let index = rest.length - 1;
+	if (size(trimmed) <= VERBATIM_USER_MESSAGES_CHAR_LIMIT) {
+		kept.push(...rest);
+		index = -1;
+	}
+	for (; index >= 0; index -= 1) {
+		if (used + rest[index].length > VERBATIM_USER_MESSAGES_CHAR_LIMIT) {
+			break;
+		}
+		kept.unshift(rest[index]);
+		used += rest[index].length;
+	}
+	if (first === undefined) {
+		return [];
+	}
+	const omitted = carried + rest.length - kept.length;
+	return omitted > 0
+		? [first, `[${omitted} earlier messages left out]`, ...kept]
+		: [first, ...kept];
+}
+
+const OMITTED_NOTE = /^\[(\d+) earlier messages left out\]$/;
+const ALREADY_TRUNCATED = /\n\.\.\.\[truncated \d+ chars\]$/;
 
 export function findFirstUserMessageIndex(
 	messages: MessageWithMetadata[],
@@ -709,12 +817,17 @@ export function buildSummaryRequest(options: {
 	previousSummary?: string;
 	conversationText: string;
 	fileOps: FileOperationSummary;
+	/** Fork: the user's messages, word for word, to keep every requirement. */
+	userMessages?: string[];
 }): string {
 	const parts: string[] = [
 		`Summarize this session for continuation. Be concise and factual.
 
 ## Goal
 One sentence: what is being built or fixed.
+
+## User requirements, verbatim
+Every requirement, constraint and preference the user stated, copied word for word (none dropped, none reworded).
 
 ## State
 - Done: completed steps
@@ -734,6 +847,13 @@ Edited: ${options.fileOps.modifiedFiles.join(", ") || "none"}`,
 
 	if (options.previousSummary?.trim()) {
 		parts.push(`Previous summary:\n${options.previousSummary.trim()}`);
+	}
+
+	// Fork: the user's messages, whole, so the requirements survive even where the conversation is cut down.
+	if (options.userMessages && options.userMessages.length > 0) {
+		parts.push(
+			`User messages, verbatim:\n${options.userMessages.map((text) => `- ${text}`).join("\n")}`,
+		);
 	}
 
 	parts.push(`Conversation:\n${options.conversationText || "(empty)"}`);
@@ -815,13 +935,21 @@ export function buildSummaryMessage(options: {
 	fileOps: FileOperationSummary;
 	tokensBefore: number;
 	userRunSpan: number;
+	/** Fork: the user's messages, word for word, shown after the summary. */
+	userMessages?: string[];
 }): MessageWithMetadata {
+	const userMessages = options.userMessages?.length
+		? options.userMessages
+		: undefined;
+	const verbatim = userMessages
+		? `\n\n## User messages, verbatim\n${userMessages.map((text) => `<user_message>\n${text}\n</user_message>`).join("\n")}`
+		: "";
 	return {
 		role: "user",
 		content: [
 			{
 				type: "text",
-				text: `Context summary:\n\n${options.summary}`,
+				text: `Context summary:\n\n${options.summary}${verbatim}`,
 			},
 		],
 		metadata: {
@@ -832,6 +960,7 @@ export function buildSummaryMessage(options: {
 			details: options.fileOps,
 			tokensBefore: options.tokensBefore,
 			generatedAt: Date.now(),
+			...(userMessages ? { userMessages } : {}),
 		} satisfies CompactionSummaryMetadata,
 	};
 }

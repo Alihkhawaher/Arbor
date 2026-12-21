@@ -13,6 +13,7 @@ import {
 import {
 	buildSummaryMessage,
 	buildSummaryRequest,
+	capVerbatimUserMessages,
 	type EstimateMessageTokens,
 	ensureFilesSection,
 	estimateTokens,
@@ -20,9 +21,11 @@ import {
 	findCutIndex,
 	findLatestSummaryIndex,
 	getCompactionSummaryMetadata,
+	isTypedUserMessage,
 	resolveProviderMaxInputTokens,
 	resolveSummarizerConfig,
 	serializeConversation,
+	typedMessageText,
 } from "./compaction-shared";
 import { generateSummary } from "./summary-generation";
 
@@ -56,6 +59,8 @@ export async function runAgenticCompaction(options: {
 	preserveRecentTokens: number;
 	estimateMessageTokens: EstimateMessageTokens;
 	logger?: BasicLogger;
+	/** Fork: called when a summary was due but none came (no budget, no text, cut off); compaction.ts then runs basic. */
+	onSummaryDeclined?: () => void;
 }): Promise<CoreCompactionResult | undefined> {
 	const messages = options.context.messages;
 	if (messages.length < 2) {
@@ -86,6 +91,14 @@ export async function runAgenticCompaction(options: {
 		return undefined;
 	}
 
+	// Fork: the user's own words survive every summary: the earlier summary's, then each message typed since.
+	const userMessages = capVerbatimUserMessages([
+		...((latestSummaryIndex >= 0
+			? getCompactionSummaryMetadata(messagesToSummarize[latestSummaryIndex])
+					?.userMessages
+			: undefined) ?? []),
+		...newMessagesToFold.filter(isTypedUserMessage).map(typedMessageText),
+	]);
 	const preProjectionFileOps = extractFileOps(messagesToSummarize);
 	const summarizerProviderConfig = resolveSummarizerConfig({
 		activeProviderConfig: options.providerConfig,
@@ -121,6 +134,7 @@ export async function runAgenticCompaction(options: {
 			previousSummary,
 			conversationText: "",
 			fileOps: preProjectionFileOps,
+			userMessages,
 		}).length,
 	);
 	const availableSummaryInputTokens =
@@ -135,6 +149,7 @@ export async function runAgenticCompaction(options: {
 				summaryRequestOverheadTokens,
 			},
 		);
+		options.onSummaryDeclined?.();
 		return undefined;
 	}
 	const summaryInputBudget = buildAgenticSummaryInputBudget({
@@ -156,6 +171,7 @@ export async function runAgenticCompaction(options: {
 				summarizerModelId: summarizerProviderConfig.modelId,
 			},
 		);
+		options.onSummaryDeclined?.();
 		return undefined;
 	}
 	const fileOps = extractFileOps(summaryInputBudget.messages);
@@ -164,6 +180,7 @@ export async function runAgenticCompaction(options: {
 		previousSummary,
 		conversationText,
 		fileOps,
+		userMessages,
 	});
 	options.logger?.debug("Agentic compaction summarizer diagnostics", {
 		messagesToSummarize: messagesToSummarize.length,
@@ -216,6 +233,23 @@ export async function runAgenticCompaction(options: {
 						: "empty_response",
 			},
 		);
+		options.onSummaryDeclined?.();
+		return undefined;
+	}
+	// Fork: a summary cut off at the output limit, or from a failed request, is not taken (compaction.ts then
+	// falls back to basic compaction).
+	if (summaryResult.failed || summaryResult.incompleteReason) {
+		options.logger?.log(
+			"Skipped agentic compaction: the summary is incomplete",
+			{
+				severity: "warn",
+				summarizerProviderId: summarizerProviderConfig.providerId,
+				summarizerModelId: summarizerProviderConfig.modelId,
+				failed: summaryResult.failed,
+				incompleteReason: summaryResult.incompleteReason,
+			},
+		);
+		options.onSummaryDeclined?.();
 		return undefined;
 	}
 
@@ -230,6 +264,7 @@ export async function runAgenticCompaction(options: {
 			fileOps,
 			tokensBefore,
 			userRunSpan: countUserRunMessages(messagesToSummarize),
+			userMessages,
 		}),
 		...messages.slice(cutIndex),
 	];

@@ -10,6 +10,14 @@ import type {
 	ToolApprovalResult,
 } from "@cline/shared";
 import { SessionRuntime } from "../../../runtime/orchestration/session-runtime-orchestrator";
+import type {
+	CoreCompactionConfig,
+	CoreSessionConfig,
+} from "../../../types/config";
+import {
+	bindDelegatedCompactionAgent,
+	createDelegatedCompactionPrepareTurn,
+} from "./delegated-compaction";
 import {
 	buildSubAgentSystemPrompt,
 	buildTeammateSystemPrompt,
@@ -56,6 +64,8 @@ export interface DelegatedAgentRuntimeConfig
 	 * delegated-agent telemetry groups with it.
 	 */
 	sessionId?: string;
+	/** Fork: the session's compaction settings, so subagents and teammates compact as the lead does. */
+	compaction?: CoreCompactionConfig;
 }
 
 export interface DelegatedAgentConfigProvider {
@@ -126,8 +136,21 @@ export function buildDelegatedAgentConfig(
 			? buildTeammateSystemPrompt(options.prompt, runtimeConfig)
 			: buildSubAgentSystemPrompt(options.prompt, runtimeConfig);
 
+	const connection = options.configProvider.getConnectionConfig();
+	// Fork: compaction, with its state in memory (Cline gave delegated agents none).
+	const prepareTurn = createDelegatedCompactionPrepareTurn({
+		...connection,
+		// AgentConfig types it unknown; it is the session's ProviderConfig.
+		providerConfig:
+			connection.providerConfig as CoreSessionConfig["providerConfig"],
+		compaction: runtimeConfig.compaction,
+		logger: runtimeConfig.logger,
+		telemetry: runtimeConfig.telemetry,
+		sessionId: runtimeConfig.sessionId,
+	});
 	return {
-		...options.configProvider.getConnectionConfig(),
+		...connection,
+		...(prepareTurn ? { prepareTurn } : {}),
 		distinctId: runtimeConfig.distinctId,
 		sessionId: runtimeConfig.sessionId,
 		systemPrompt,
@@ -151,6 +174,7 @@ export function createDelegatedAgent(
 ): SessionRuntime {
 	const config = buildDelegatedAgentConfig(options);
 	const session = new SessionRuntime(config);
+	bindDelegatedCompactionAgent(config.prepareTurn, session);
 	if (config.onEvent) {
 		session.subscribeEvents(config.onEvent);
 	}

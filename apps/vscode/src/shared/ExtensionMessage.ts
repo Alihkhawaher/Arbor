@@ -430,6 +430,12 @@ export interface ClineCompactionInfo {
 	tokensAfter?: number
 	messagesBefore?: number
 	messagesAfter?: number
+	/** Fork: why a compaction was skipped. */
+	reason?: string
+	/** Fork: basic compaction stood in for a summary that failed. */
+	fallback?: boolean
+	/** Fork: compacting after the provider refused the request as over the context window. */
+	recovery?: boolean
 }
 
 /**

@@ -1008,6 +1008,8 @@ export {
 	createCompactionStateAwarePrepareTurn,
 	createContextCompactionPrepareTurn,
 } from "./extensions/context/compaction";
+// Fork: the fork's compaction settings over a session's own config (the CLI's manual compact).
+export { mergeForkCompactionSettings } from "./extensions/context/fork-compaction-settings";
 export { summarizeConversation } from "./extensions/context/summarize-conversation";
 export {
 	CLINE_PLUGIN_RUNTIME_DIR_ENV,

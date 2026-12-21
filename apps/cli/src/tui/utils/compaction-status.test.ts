@@ -166,3 +166,44 @@ describe("formatCompactionDividerLabel", () => {
 		).toBe("Context compacted (manual)");
 	});
 });
+
+// Fork: the compaction review of 2026-12-21, item 9.
+describe("compaction divider: why it was skipped, fallback, overflow recovery", () => {
+	it("says why a compaction was skipped", () => {
+		const entry = parseCompactionNoticeMetadata({
+			kind: "auto_compaction",
+			phase: "skipped",
+			skipReason: "the chat is too short to compact",
+		});
+		expect(
+			formatCompactionDividerLabel({ kind: "compaction", ...entry! }),
+		).toBe("Compaction skipped: the chat is too short to compact");
+	});
+
+	it("marks basic compaction standing in for a failed summary", () => {
+		const entry = parseCompactionNoticeMetadata({
+			kind: "auto_compaction",
+			phase: "completed",
+			fallback: true,
+		});
+		expect(
+			formatCompactionDividerLabel({ kind: "compaction", ...entry! }),
+		).toBe(
+			"Context compacted · summary failed, older messages dropped instead",
+		);
+	});
+
+	it("shows overflow recovery as a compaction, not as a raw slug", () => {
+		const entry = parseCompactionNoticeMetadata({
+			kind: "overflow_recovery_compaction",
+			phase: "completed",
+			tokensBefore: 2_000,
+			tokensAfter: 1_000,
+		});
+		expect(
+			formatCompactionDividerLabel({ kind: "compaction", ...entry! }),
+		).toBe(
+			"Context compacted after a context window overflow · 2k → 1k tokens",
+		);
+	});
+});
