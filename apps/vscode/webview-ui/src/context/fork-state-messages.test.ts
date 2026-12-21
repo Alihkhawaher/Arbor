@@ -121,6 +121,19 @@ describe("state posts with only what changed", () => {
 		expect(stale.missing).toBe(false)
 	})
 
+	it("merge their messages even after a newer post, each by its seq", () => {
+		const a: ClineMessage = { ts: 1, seq: 1, epoch: 1, type: "say", say: "text", text: "a", partial: true }
+		const page = applyStateSnapshot(createReplicaState(), [a], 1, 10)
+		const final = { ...a, seq: 5, partial: false, text: "a, final" }
+		const older = { ...a, seq: 0, text: "a, older" }
+		const late = { clineMessagesDelta: { epoch: 1, total: 1, messages: [final] }, epoch: 1, stateVersion: 4 }
+		const applied = applyStateMessages(page, late as unknown as ExtensionState)
+		expect(applied.replica.messages).toEqual([final])
+		expect(applied.replica.stateVersion).toBe(10)
+		const stale = { clineMessagesDelta: { epoch: 1, total: 1, messages: [older] }, epoch: 1, stateVersion: 3 }
+		expect(applyStateMessages(applied.replica, stale as unknown as ExtensionState).replica.messages).toEqual([final])
+	})
+
 	it("keep the objects of the messages that did not change", () => {
 		const tracker = new MessageDeltaTracker()
 		const chat = makeLongChat(10)
