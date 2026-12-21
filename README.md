@@ -100,24 +100,30 @@ The open source coding agent in your IDE, terminal, & desktop!
 <tr>
 <td align="center" width="50%">
 
-### CLI
+### CLI (Arbor)
 
-Run Cline in your terminal.
-Interactive chat or fully headless 
-for CI/CD and scripting.
+Cline's CLI on Arbor's engine. Not on npm:
+`npm i -g cline` installs Cline's own.
+Build it from this repo:
 
 ```
-npm i -g cline
+bash fork/setup-toolchain.sh
+source fork/env.sh
+bun install && bun run build:sdk
+cd apps/cli && bun script/build.ts --single
 ```
 
+It lands in `apps/cli/dist/cli-<platform>/bin`.
+Its command is still `cline`.
 <a href="./apps/cli/README.md">Learn more</a>
 <br><br>
 
 </td>
 <td align="center" width="50%">
 
-### Desktop App
+### Desktop App (Cline's)
 
+Not part of Arbor: this is Cline's own app.
 Cline as a native app for macOS and Windows.
 Run agent sessions in any folder, schedule
 routines, and manage models, plugins, and MCP servers.
@@ -130,20 +136,25 @@ routines, and manage models, plugins, and MCP servers.
 <tr>
 <td align="center" width="50%">
 
-### VS Code Extension
+### VS Code Extension (Arbor)
 
-AI coding assistant in your editor.
-Create files, run commands, browse the web,
-and use tools with human-in-the-loop approval.
+Sessions in tabs, projects, a model per session.
+Not on the Marketplace: download the `.vsix`
+from the latest release, then:
 
-<a href="https://marketplace.visualstudio.com/items?itemName=saoudrizwan.claude-dev">Install from VS Marketplace</a>
+```
+code --install-extension arbor-<version>.vsix
+```
+
+<a href="https://github.com/Alihkhawaher/cline-fork/releases/latest">Download from Releases</a>
 <br><br>
 
 </td>
 <td align="center" width="50%">
 
-### JetBrains Plugin
+### JetBrains Plugin (Cline's)
 
+Not part of Arbor: this is Cline's own plugin.
 The same Cline experience in IntelliJ IDEA,
 PyCharm, WebStorm, GoLand, and the rest of
 the JetBrains family.
