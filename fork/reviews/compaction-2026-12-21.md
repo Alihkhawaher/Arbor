@@ -89,9 +89,10 @@ Paths: `ctx/` = `sdk/packages/core/src/extensions/context/`, `rt` = `sdk/package
    one overflow recovery per run (`rt:609, 1435`).
    **Fixed in part:** the skipped notice carries `skipReason`, shown as "Compaction skipped: …"; a fallback shows
    "summary failed, older messages dropped instead"; overflow-recovery notices are compaction rows ("Context window
-   exceeded: compacting"), in VS Code and the CLI. A subagent's or teammate's compaction is not shown in VS Code's chat
-   (the extension drops every event that has a `parentAgentId`); it is in the log. Left as they were: a stale saved
-   state still falls back to the full history without a notice, and one overflow recovery per run.
+   exceeded: compacting"), in VS Code and the CLI. A subagent's compaction is not shown as a row (it would open or
+   close the lead's): VS Code drops every event with a `parentAgentId`, the CLI drops teammates' events and now a
+   subagent's compaction notices; it is in the log. Left as they were: a stale saved state still falls back to the full
+   history without a notice, and one overflow recovery per run.
 10. **Settings are not bounded.** `thresholdRatio: 90` instead of `0.9` means it never compacts
     (`compaction.ts:346-347`; `shared/src/storage/fork-settings.ts:95`). Clamp to 0.1–0.98.
     **Fixed:** `normalizeCompactionRatio` reads 1–100 as a percent and keeps each ratio to 0.1–0.98.

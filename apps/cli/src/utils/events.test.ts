@@ -40,6 +40,21 @@ describe("resolveStatusNoticeLabel", () => {
 			} as AgentEvent),
 		).toBe("context budget adjusted");
 	});
+
+	// Fork: a subagent compacts (review 2026-12-21, item 2); that is not the lead's compaction.
+	it("shows the lead's compaction and not a subagent's", () => {
+		const notice = (parentAgentId?: string) =>
+			({
+				type: "notice",
+				noticeType: "status",
+				displayRole: "status",
+				message: "auto-compacted",
+				metadata: { kind: "auto_compaction", phase: "completed" },
+				...(parentAgentId ? { parentAgentId } : {}),
+			}) as AgentEvent;
+		expect(resolveStatusNoticeLabel(notice())).toContain("Context compacted");
+		expect(resolveStatusNoticeLabel(notice("agent-lead"))).toBeUndefined();
+	});
 });
 
 describe("handleEvent text formatting", () => {
