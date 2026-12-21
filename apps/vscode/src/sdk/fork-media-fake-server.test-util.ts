@@ -50,6 +50,10 @@ export interface FakeRequest {
 export interface FakeMediaServerOptions {
 	/** Pictures come back as a url to fetch instead of b64_json. */
 	imagesByUrl?: boolean
+	/** The picture's bytes (default: a 1x1 PNG). */
+	png?: Buffer
+	/** The speech's WAV bytes (default: a tenth of a second of tone). */
+	wav?: Buffer
 	/** The video's bytes. */
 	mp4?: Buffer
 	/** How many times a video is asked about before it is done. */
@@ -117,7 +121,7 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 					data: [
 						options.imagesByUrl
 							? { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/files/picture.png` }
-							: { b64_json: FAKE_PNG.toString("base64") },
+							: { b64_json: (options.png ?? FAKE_PNG).toString("base64") },
 					],
 				})
 			const videoId = url.pathname.match(/^\/v1\/videos\/([^/]+)/)?.[1]
@@ -128,11 +132,11 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 			} else if (route === "POST /v1/images/edits") {
 				seen.files?.image || seen.files?.["image[]"] ? picture() : json(400, { error: { message: "no image" } })
 			} else if (route === "GET /files/picture.png") {
-				bytes("image/png", FAKE_PNG)
+				bytes("image/png", options.png ?? FAKE_PNG)
 			} else if (route === "POST /v1/audio/speech") {
 				const format = seen.json?.response_format
 				format === "wav"
-					? bytes("audio/wav", fakeWav())
+					? bytes("audio/wav", options.wav ?? fakeWav())
 					: bytes("audio/mpeg", Buffer.concat([Buffer.from("ID3"), Buffer.alloc(64)]))
 			} else if (route === "POST /v1/audio/transcriptions" || route === "POST /v1/audio/translations") {
 				seen.files?.file

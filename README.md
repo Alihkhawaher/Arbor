@@ -43,6 +43,23 @@ A number on a session tells you how many of its sub agents are working right now
   <img src="fork/screenshots/sessions-list.png" width="720" alt="Close-up: a project with 1 working, a session with the badge 1, and Claude, Gemini and local icons" />
 </p>
 
+### 🎨 Pictures, speech and video from your own server
+
+Point Arbor at an OpenAI Compatible server that can draw, speak or film, and the model gets the tools for it: make or change a picture, turn text into speech, transcribe or translate sound, and make a video. They call the server's `/images`, `/audio` and `/videos` endpoints with your provider's key. Each file lands in the session's `media` folder and plays right in the chat.
+
+<p align="center">
+  <img src="fork/screenshots/media-picture.png" width="720" alt="The model changed a picture with edit_image; the chat draws it with a link to the file" />
+</p>
+<p align="center">
+  <img src="fork/screenshots/media-sound-video.png" width="720" alt="Speech with its player, a transcript, and a made video with its player" />
+</p>
+
+Choose a model for each under *Media models* in the OpenAI Compatible settings, from the server's own list. A tool is offered only once its model is set.
+
+<p align="center">
+  <img src="fork/screenshots/media-settings.png" width="620" alt="The Media models settings: a picture model chosen from the server's list" />
+</p>
+
 ### Also in Arbor
 
 - **A tab per session.** Sessions keep running when you switch away; jump between them from the Sessions list.
@@ -51,7 +68,6 @@ A number on a session tells you how many of its sub agents are working right now
 - **Talk to any session**, including ones running in the background; sessions can message each other too.
 - **Sessions that wake themselves up** when a long command, a sub agent or a timer they wait for finishes.
 - **Photos, videos and sound** in the chat, within the limits your model's server reports.
-- **Pictures, speech and videos made by your own server.** With an OpenAI Compatible provider, the model can make and change pictures, make speech, transcribe or translate sound and make videos through the server's `/images`, `/audio` and `/videos` endpoints. Pick a model for each under *Media models* in the OpenAI Compatible settings. The files are saved in the session's folder, and the chat shows them with a player.
 - **Clickable file names** in answers, **Settings in their own tab**, and a refresh button for a server's model list.
 
 Arbor is not made by the Cline team. It installs next to Cline under its own name (`arbor.arbor`), but both use the same data folder, so run one at a time. Licensed Apache 2.0, like Cline. Cline's own README follows.
