@@ -60,13 +60,16 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 		[],
 	)
 	const retryFailedRequest = useCallback(() => handlersRef.current.retryFailedRequest(), [])
-	// toggleRowExpansion is new whenever the rows are (every streamed piece).
-	const toggleRef = useRef(onToggleExpand)
-	toggleRef.current = onToggleExpand
+	// toggleRowExpansion is new whenever the rows are (every streamed piece); the others may be.
+	const callbacksRef = useRef({ onToggleExpand, onHeightChange, onLastRowContentChange, onSetQuote })
+	callbacksRef.current = { onToggleExpand, onHeightChange, onLastRowContentChange, onSetQuote }
 	const onToggleRow = useCallback(
-		(ts: number, options?: { preserveAutoScroll?: boolean }) => toggleRef.current(ts, options),
+		(ts: number, options?: { preserveAutoScroll?: boolean }) => callbacksRef.current.onToggleExpand(ts, options),
 		[],
 	)
+	const onRowHeightChange = useCallback((isTaller: boolean) => callbacksRef.current.onHeightChange(isTaller), [])
+	const onRowContentChange = useCallback(() => callbacksRef.current.onLastRowContentChange(), [])
+	const onRowSetQuote = useCallback((quote: string | null) => callbacksRef.current.onSetQuote(quote), [])
 
 	// Get reasoning content and response status for api_req_started messages
 	const reasoningData = useMemo(() => {
@@ -105,8 +108,8 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 				key={messageOrGroup[0]?.ts}
 				lastModifiedMessage={modifiedMessages.at(-1)}
 				messages={messageOrGroup}
-				onHeightChange={onHeightChange}
-				onSetQuote={onSetQuote}
+				onHeightChange={onRowHeightChange}
+				onSetQuote={onRowSetQuote}
 				onToggleExpand={onToggleRow}
 			/>
 		)
@@ -131,9 +134,9 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 				message={messageOrGroup}
 				mode={mode}
 				onCancelCommand={onCancelCommand}
-				onHeightChange={onHeightChange}
-				onLastRowContentChange={onLastRowContentChange}
-				onSetQuote={onSetQuote}
+				onHeightChange={onRowHeightChange}
+				onLastRowContentChange={onRowContentChange}
+				onSetQuote={onRowSetQuote}
 				onToggleExpand={onToggleRow}
 				reasoningContent={reasoningData.reasoning}
 				responseStarted={reasoningData.responseStarted}

@@ -40,22 +40,17 @@ const state = (clineMessages: ClineMessage[]) =>
 		navigateToSettings: vi.fn(),
 	}) as unknown as ExtensionStateContextType
 
-// As in ChatView: these keep their identity while a reply streams.
-const onHeightChange = () => {}
-const onLastRowContentChange = () => {}
-const onSetQuote = () => {}
-
 function Chat({ messages, inputValue }: { messages: ClineMessage[]; inputValue: string }) {
 	const value = state(messages)
-	// As MessagesArea does: all new on each change of the chat.
+	// All new on each render, the callbacks too: the rows must not depend on any keeping its identity.
 	const renderRow = createMessageRenderer(
 		messages,
 		messages,
 		{},
-		() => {}, // toggleRowExpansion is new on each change of the rows
-		onHeightChange,
-		onLastRowContentChange,
-		onSetQuote,
+		() => {},
+		() => {},
+		() => {},
+		() => {},
 		inputValue,
 		handlers(),
 		false,

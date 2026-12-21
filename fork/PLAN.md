@@ -273,7 +273,7 @@ Measured on made-up data (a store of some 500 sessions), and the load time under
 ### A long chat (`fork/reviews/long-chat-speed-2026-12-21.md`)
 
 Measured on a made-up chat of some 2,000 messages, by a bench (`fork-long-chat.bench.test.ts`, run with
-`ARBOR_BENCH=1`) and in a separate VS Code with a made-up model.
+`ARBOR_BENCH=1`) and in a separate VS Code with a made-up model (`fork/long-chat/`).
 
 - **State posts carry only what changed** (`src/shared/fork-message-delta.ts`, `subscribeToState.ts`): the first post
   to a page, and any after the chat was replaced, carries the whole chat; every other one only the messages added or
@@ -288,6 +288,7 @@ Measured on a made-up chat of some 2,000 messages, by a bench (`fork-long-chat.b
   typed text and the newest message (`MessageRenderer.tsx`), so `ChatRow`'s memo holds.
 - **The rows' grouping**: a tool message's JSON is parsed once (`isLowStakesTool`), and `combineApiRequests` and
   `combineCommandSequences` are linear (each looked through the rest of the chat for each request).
-- **Scrolled up**, the list draws only rows near the screen; it drew every row below it (`MessagesArea.tsx`).
+- **Scrolled up, or just after a jump to the top**, the list draws only rows near the screen; it drew every row below
+  it, 11 s of long tasks at 2,300 messages (`MessagesArea.tsx`).
 - Not done: a window of the newest messages with older ones fetched on scroll. The page still holds the whole chat;
   see the review for why and what it would take.
