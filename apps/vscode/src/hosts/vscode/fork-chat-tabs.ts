@@ -12,11 +12,13 @@ import { WebviewProvider } from "@core/webview"
 import * as vscode from "vscode"
 import { closeStreamsOf, handleGrpcRequest, handleGrpcRequestCancel, waitForStream } from "@/core/controller/grpc-handler"
 import { HostProvider } from "@/hosts/host-provider"
+import type { ParentTask } from "@/sdk/fork-subtasks"
 import { Controller, type SessionRouter, type SessionTabView } from "@/sdk/SdkController"
 import { SessionControllers } from "@/sdk/sdk-session-controllers"
 import type { ExtensionMessage, SettingsNavigation } from "@/shared/ExtensionMessage"
 import { Logger } from "@/shared/services/Logger"
 import type { WebviewMessage } from "@/shared/WebviewMessage"
+import { isDirectory } from "@/utils/fs"
 import { CHAT_VIEW_TYPE, SETTINGS_VIEW_TYPE } from "./fork-chat-column"
 
 const NEW_SESSION_TITLE = "New session"
@@ -254,6 +256,17 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 			return empty
 		}
 		return this.show(this.sessions.create(true), undefined)
+	}
+
+	/** A new tab whose task will be a sub task of `parent`, in the parent's folder when it is still there. */
+	async openSubtask(parent: ParentTask, folder?: string): Promise<void> {
+		const tab = this.show(this.sessions.create(true), undefined)
+		tab.controller.subtaskOf = parent
+		if (folder && (await isDirectory(folder))) {
+			await tab.controller.setWorkingFolder(folder)
+		} else {
+			await tab.controller.postStateToWebview()
+		}
 	}
 
 	/** The current tab, shown, or a new one. */

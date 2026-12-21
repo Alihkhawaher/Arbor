@@ -10,6 +10,7 @@ import getFolderSize from "get-folder-size"
 import type { McpHub } from "@/services/mcp/McpHub"
 import type { TelemetryService } from "@/services/telemetry/TelemetryService"
 import { Logger } from "@/shared/services/Logger"
+import { withoutSubtaskHeader } from "./fork-subtasks"
 import { deleteLegacyTask, readApiConversationHistory, readTaskHistory, readUiMessages, taskDirPath } from "./legacy-state-reader"
 import {
 	appendLegacyResumeWarning,
@@ -203,7 +204,8 @@ export function sessionHistoryRecordToHistoryItem(item: SessionHistoryRecord): H
 	return {
 		id: item.sessionId,
 		ts: dateStringToTimestamp(item.updatedAt ?? item.endedAt ?? item.startedAt),
-		task: formatDisplayUserInput(metadataString(metadata, "title") ?? item.prompt ?? ""),
+		// Fork: a sub task is named without the line about its parent.
+		task: withoutSubtaskHeader(formatDisplayUserInput(metadataString(metadata, "title") ?? item.prompt ?? "")),
 		tokensIn: metadataNumber(metadata, "tokensIn") ?? 0,
 		tokensOut: metadataNumber(metadata, "tokensOut") ?? 0,
 		cacheWrites: metadataNumber(metadata, "cacheWrites") ?? 0,

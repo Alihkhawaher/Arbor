@@ -170,6 +170,14 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   ones (HookFactory's `sessionWorkspaceRoot`, which is the session's folder). The chat's hooks list, and its create,
   toggle and delete, show that folder beside the window's (`core/hooks/fork-hook-folders.ts`).
 
+## Sub tasks
+
+- Right-click a task in the Sessions view: *New Sub Task* opens a new tab in that task's folder, marked "Sub task of ..."
+  above the message box. Its first message ends with a line that names the parent session and asks it to send its
+  result there with `send_to_session`. The parent line goes last so the session's name still comes from the message.
+- The sub task is listed under its parent, and so on down (`sdk/fork-subtasks.ts`; the links are kept in
+  `<Cline data>/arbor/subtasks.json`).
+
 ## Releases
 
 - A release is tagged `arbor-vX.Y.Z-N` (Cline's version, then ours), so its tags never mix with Cline's `vX.Y.Z`.

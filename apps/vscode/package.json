@@ -245,6 +245,11 @@
 				"category": "Arbor"
 			},
 			{
+				"command": "arbor.sessions.newSubtask",
+				"title": "New Sub Task",
+				"category": "Arbor"
+			},
+			{
 				"command": "arbor.sessions.rename",
 				"title": "Rename Session",
 				"category": "Arbor"
@@ -432,6 +437,10 @@
 				{
 					"command": "arbor.sessions.openLog",
 					"when": "false"
+				},
+				{
+					"command": "arbor.sessions.newSubtask",
+					"when": "focusedView == arbor.sessionTree"
 				}
 			],
 			"view/item/context": [
@@ -459,6 +468,11 @@
 					"command": "arbor.sessions.open",
 					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.(task|subagent|teammate)\\./",
 					"group": "1_open"
+				},
+				{
+					"command": "arbor.sessions.newSubtask",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.task\\./",
+					"group": "1_open@2"
 				},
 				{
 					"command": "arbor.sessions.rename",

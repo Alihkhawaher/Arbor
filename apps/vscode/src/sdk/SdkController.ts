@@ -71,6 +71,7 @@ import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
 import { createMediaTool } from "./fork-media-tool"
+import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./fork-subtasks"
 import { searchFolders } from "./fork-working-folder"
 import { MessageTranslatorState, reshapeErrorForWebview } from "./message-translator"
 import { createProviderCatalog } from "./model-catalog/catalog"
@@ -383,6 +384,9 @@ export class Controller {
 	get chosenFolder(): string | undefined {
 		return this.workingFolder?.path
 	}
+
+	/** Fork: the task this tab's next task is a sub task of ("New sub task" in the Sessions view). */
+	subtaskOf?: ParentTask
 
 	/** Fork: where the Settings tab is asked to go (this controller is the Settings tab's). */
 	settingsNavigation?: SettingsNavigation
@@ -1100,7 +1104,7 @@ export class Controller {
 	private openTasks(): OpenTask[] {
 		return this.openControllers().flatMap(({ task }) => {
 			const first = task?.messageStateHandler.getClineMessages().find((message) => message.say === "task")
-			return task && first?.text ? [{ id: task.taskId, prompt: first.text, startedMs: first.ts }] : []
+			return task && first?.text ? [{ id: task.taskId, prompt: withoutSubtaskHeader(first.text), startedMs: first.ts }] : []
 		})
 	}
 
@@ -1964,7 +1968,17 @@ export class Controller {
 		this.turnStateTracker.set("streaming")
 		// Clear the previous turn's completion signal so this turn's phase is computed fresh.
 		this.messageTranslatorState.clearTurnOutcome()
-		return this.taskStart.initTask(prompt, images, files, historyItem, taskSettings)
+		// Fork: a sub task is told whom to report to (after the message, which names the session), and is listed
+		// under its parent.
+		const parent = historyItem ? undefined : this.subtaskOf
+		const asked = parent ? `${prompt ?? ""}\n\n${subtaskHeader(parent)}` : prompt
+		const taskId = await this.taskStart.initTask(asked, images, files, historyItem, taskSettings)
+		if (parent && taskId) {
+			this.subtaskOf = undefined
+			subtaskLinks().link(taskId, parent.id)
+			this.notifySessionsChanged()
+		}
+		return taskId
 	}
 
 	/**
@@ -2062,6 +2076,7 @@ export class Controller {
 		await this.taskControl.clearTask()
 		if (leavesFolder && !this.task) {
 			this.workingFolder = undefined
+			this.subtaskOf = undefined
 			await this.getWorkspaceRoot()
 		}
 		await this.postStateToWebview()
@@ -2949,7 +2964,7 @@ export class Controller {
 				return []
 			}),
 		])
-		const tree = buildSessionTree({
+		const rows = buildSessionTree({
 			tasks: nameOpenTasks(
 				records
 					.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
@@ -2966,7 +2981,8 @@ export class Controller {
 			timers: this.continueTimers.list(),
 			teams: new Map(this.openControllers().flatMap((controller) => [...controller.teams])),
 		})
-		return groupSessionTree(tree)
+		// Fork: sub tasks under the task they were started from.
+		return groupSessionTree(nestSubtasks(rows, subtaskLinks().parentOf()))
 	}
 
 	/** Fork: the Sessions view's search. Every saved task, newest first. */
@@ -3541,6 +3557,7 @@ export class Controller {
 				settingsTab: this.tabView?.kind === "settings" || undefined,
 				settingsInTabs: this.tabView?.kind === "chat" || undefined,
 				settingsNavigation: this.settingsNavigation,
+				subtaskOf: this.subtaskOf?.title,
 				currentTaskItem: snapshotTask?.taskId
 					? processedTaskHistory.find((item) => item.id === snapshotTask.taskId)
 					: undefined,

@@ -76,8 +76,13 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 	) {}
 
 	/** The task rows in the order they are shown. */
+	/** Every task row, sub tasks (under their parent) too. */
 	tasks(): SessionTreeNode[] {
-		return (this.roots ?? []).flatMap((group) => group.children)
+		const withSubtasks = (node: SessionTreeNode): SessionTreeNode[] => [
+			node,
+			...node.children.filter((child) => child.kind === "task").flatMap(withSubtasks),
+		]
+		return (this.roots ?? []).flatMap((group) => group.children).flatMap(withSubtasks)
 	}
 
 	getParent(node: SessionTreeNode): SessionTreeNode | undefined {
@@ -260,6 +265,16 @@ export function registerSessionTree(context: vscode.ExtensionContext, controller
 		),
 		vscode.commands.registerCommand(commands.SessionsNext, () => step(1)),
 		vscode.commands.registerCommand(commands.SessionsPrevious, () => step(-1)),
+		vscode.commands.registerCommand(commands.SessionsNewSubtask, (node?: SessionTreeNode) =>
+			withController(async (controller) => {
+				const target = node ?? view.selection[0]
+				if (target?.kind !== "task") {
+					return
+				}
+				const saved = (await controller.listTasks()).find((task) => task.id === target.taskId)
+				await chatTabs.openSubtask({ id: target.taskId, title: saved?.title || target.label }, saved?.cwd)
+			}),
+		),
 		vscode.commands.registerCommand(commands.SessionsRename, (node?: SessionTreeNode) =>
 			withController(async (controller) => {
 				const target = node ?? view.selection[0]

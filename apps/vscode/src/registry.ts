@@ -36,6 +36,7 @@ const ClineCommands = {
 	SessionsNext: prefix + ".sessions.next",
 	SessionsPrevious: prefix + ".sessions.previous",
 	SessionsRename: prefix + ".sessions.rename",
+	SessionsNewSubtask: prefix + ".sessions.newSubtask",
 	SessionsDelete: prefix + ".sessions.delete",
 	SessionsOpen: prefix + ".sessions.open",
 	SessionsSend: prefix + ".sessions.send",

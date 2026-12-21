@@ -11,7 +11,7 @@ const nameOf = (folder: string) =>
 		.at(-1) || folder
 
 export const WorkingFolderButton = () => {
-	const { workingFolder } = useExtensionState()
+	const { workingFolder, subtaskOf } = useExtensionState()
 	const choose = () => {
 		TaskServiceClient.chooseWorkingFolder(EmptyRequest.create()).catch((error) =>
 			console.error("Failed to choose the working folder:", error),
@@ -32,6 +32,11 @@ export const WorkingFolderButton = () => {
 				</span>
 				<ChevronDownIcon className="size-3 shrink-0" />
 			</button>
+			{subtaskOf && (
+				<span className="ml-2 min-w-0 self-center overflow-hidden text-ellipsis whitespace-nowrap text-xs text-description">
+					Sub task of “{subtaskOf}”
+				</span>
+			)}
 		</div>
 	)
 }

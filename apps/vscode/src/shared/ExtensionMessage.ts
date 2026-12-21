@@ -135,6 +135,8 @@ export interface ExtensionState {
 	subagentsEnabled?: boolean
 	worktreesEnabled?: ClineFeatureSetting
 	favoritedModelIds: string[]
+	/** Fork: the title of the task this tab's next task is a sub task of. */
+	subtaskOf?: string
 	/** Fork: this page is the Settings tab. */
 	settingsTab?: boolean
 	/** Fork: this page is a chat whose Settings open in their own tab. */
