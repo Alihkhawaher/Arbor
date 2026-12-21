@@ -35,7 +35,6 @@ import {
 import { MouseEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSize } from "react-use"
 import { isOptionsAskActive } from "@/components/chat/chat-view/shared/buttonConfig"
-import { canRestoreWorkspaceFromMessage } from "@/components/chat/chat-view/utils/messageUtils"
 import { OptionsButtons } from "@/components/chat/OptionsButtons"
 import { CloudProvisioningRow } from "@/components/cloud/CloudProvisioningRow"
 import { WithCopyButton } from "@/components/common/CopyButton"
@@ -43,7 +42,7 @@ import Thumbnails from "@/components/common/Thumbnails"
 import McpResponseDisplay from "@/components/mcp/chat-display/McpResponseDisplay"
 import McpResourceRow from "@/components/mcp/configuration/tabs/installed/server-row/McpResourceRow"
 import McpToolRow from "@/components/mcp/configuration/tabs/installed/server-row/McpToolRow"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useRowState } from "@/context/fork-row-state"
 import { cn } from "@/lib/utils"
 import { FileServiceClient, UiServiceClient } from "@/services/grpc-client"
 import { findMatchingResourceOrTemplate } from "@/utils/mcp"
@@ -54,17 +53,16 @@ import { CompletionOutputRow } from "./CompletionOutputRow"
 import { DiffEditRow } from "./DiffEditRow"
 import ErrorRow from "./ErrorRow"
 import { FeatureTip } from "./FeatureTip"
+import { RequestStartRowWithChat, UserMessageWithRestore } from "./ForkChatRowParts"
 import HookMessage from "./HookMessage"
 import { MarkdownRow } from "./MarkdownRow"
 import NewTaskPreview from "./NewTaskPreview"
 import PlanCompletionOutputRow from "./PlanCompletionOutputRow"
 import QuoteButton from "./QuoteButton"
 import ReportBugPreview from "./ReportBugPreview"
-import { RequestStartRow } from "./RequestStartRow"
 import SearchResultsDisplay from "./SearchResultsDisplay"
 import SubagentStatusRow from "./SubagentStatusRow"
 import { ThinkingRow } from "./ThinkingRow"
-import UserMessage from "./UserMessage"
 
 const HEADER_CLASSNAMES = "flex items-center gap-2.5 mb-3"
 
@@ -156,12 +154,11 @@ export const ChatRowContent = memo(
 			backgroundEditEnabled: backgroundEditSetting,
 			mcpServers,
 			vscodeTerminalExecutionMode,
-			clineMessages,
 			showFeatureTips,
 			enableCheckpointsSetting: checkpointsSetting,
 			turnState,
 			currentCloudTask,
-		} = useExtensionState()
+		} = useRowState() // Fork: not the chat, which changes with every streamed piece (fork-row-state.tsx)
 		// Cloud tasks edit files inside the sandbox: there is no local editor to
 		// preview in, so diffs render inline, and no local workspace to checkpoint.
 		const backgroundEditEnabled = backgroundEditSetting || !!currentCloudTask
@@ -831,10 +828,9 @@ export const ChatRowContent = memo(
 				switch (message.say) {
 					case "api_req_started":
 						return (
-							<RequestStartRow
+							<RequestStartRowWithChat
 								apiReqStreamingFailedMessage={apiReqStreamingFailedMessage}
 								apiRequestFailedMessage={apiRequestFailedMessage}
-								clineMessages={clineMessages}
 								cost={cost}
 								handleToggle={handleToggle}
 								isExpanded={isExpanded}
@@ -921,15 +917,13 @@ export const ChatRowContent = memo(
 					}
 					case "user_feedback":
 						return (
-							<UserMessage
-								canRestoreWorkspace={
-									!currentCloudTask && canRestoreWorkspaceFromMessage(clineMessages, message.ts)
-								}
+							<UserMessageWithRestore
 								files={message.files}
+								images={message.images}
 								// Edit-and-regenerate rebuilds the conversation as a local session, which
 								// a cloud task cannot use; without a timestamp the row is read-only.
-								images={message.images}
 								messageTs={currentCloudTask ? undefined : message.ts}
+								noRestore={!!currentCloudTask}
 								sendMessageFromChatRow={sendMessageFromChatRow}
 								text={message.text}
 							/>

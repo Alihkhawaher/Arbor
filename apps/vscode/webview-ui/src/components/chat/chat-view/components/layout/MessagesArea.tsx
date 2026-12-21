@@ -261,7 +261,9 @@ export const MessagesArea: React.FC<MessagesAreaProps> = ({
 					// increasing top by 3_000 to prevent jumping around when user collapses a row
 					increaseViewportBy={{
 						top: 3_000,
-						bottom: Number.MAX_SAFE_INTEGER,
+						// Fork: only while at the bottom. Scrolled up in a long chat, it drew every row below the
+						// screen: some 2,000 rows, a 20-second freeze.
+						bottom: scrollBehavior.isAtBottom ? Number.MAX_SAFE_INTEGER : 4_000,
 					}} // hack to make sure the last message is always rendered to get truly perfect scroll to bottom animation when new messages are added (Number.MAX_SAFE_INTEGER is safe for arithmetic operations, which is all virtuoso uses this value for in src/sizeRangeSystem.ts)
 					initialTopMostItemIndex={displayedGroupedMessages.length - 1} // messages is the raw format returned by extension, modifiedMessages is the manipulated structure that combines certain messages of related type, and visibleMessages is the filtered structure that removes messages that should not be rendered
 					itemContent={itemContent}

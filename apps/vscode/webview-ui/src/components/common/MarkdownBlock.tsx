@@ -8,7 +8,7 @@ import remarkGfm from "remark-gfm"
 import type { Node } from "unist"
 import { visit } from "unist-util-visit"
 import MermaidBlock from "@/components/common/MermaidBlock"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useRowState } from "@/context/fork-row-state"
 import { cn } from "@/lib/utils"
 import { StateServiceClient } from "@/services/grpc-client"
 import { WithCopyButton } from "./CopyButton"
@@ -117,7 +117,7 @@ MemoizedMarkdown.displayName = "MemoizedMarkdown"
  * A component for Act Mode text that contains a clickable toggle and keyboard shortcut hint.
  */
 const ActModeHighlight: React.FC = () => {
-	const { mode } = useExtensionState()
+	const { mode } = useRowState()
 
 	return (
 		<span

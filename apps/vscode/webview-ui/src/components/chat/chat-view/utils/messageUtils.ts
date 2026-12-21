@@ -29,13 +29,23 @@ export function isLowStakesTool(message: ClineMessage): boolean {
 	if (message.say !== "tool" && message.ask !== "tool") {
 		return false
 	}
+	// Fork: a message's object never changes (a changed message is a new one), so its tool text, often a whole
+	// file, is parsed once, not for every streamed piece of the chat.
+	const known = lowStakesByMessage.get(message)
+	if (known !== undefined) {
+		return known
+	}
+	let lowStakes = false
 	try {
 		const tool = JSON.parse(message.text || "{}") as ClineSayTool
-		return LOW_STAKES_TOOLS.has(tool.tool)
+		lowStakes = LOW_STAKES_TOOLS.has(tool.tool)
 	} catch {
-		return false
+		lowStakes = false
 	}
+	lowStakesByMessage.set(message, lowStakes)
+	return lowStakes
 }
+const lowStakesByMessage = new WeakMap<ClineMessage, boolean>()
 
 /**
  * Check if a message group is a tool group (array with _isToolGroup marker)

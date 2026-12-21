@@ -87,6 +87,11 @@ export interface ExtensionState {
 	 * Optional for classic/legacy.
 	 */
 	epoch?: number
+	/**
+	 * Fork: set instead of a whole `clineMessages` when a post carries only the messages added or changed since
+	 * the last post to the page (`fork-message-delta.ts`).
+	 */
+	clineMessagesDelta?: import("./fork-message-delta").ClineMessagesDelta
 	currentTaskItem?: HistoryItem
 	mcpMarketplaceEnabled?: boolean
 	mcpDisplayMode: McpDisplayMode
