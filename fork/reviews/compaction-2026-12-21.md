@@ -2,8 +2,9 @@
 
 A read-only review of context compaction (engine, VS Code, CLI), made with a Fable agent. Nothing was changed by it.
 Five findings were checked by running the engine's own functions on made-up messages (cases A–E, to become tests in
-`compaction.fork.test.ts`); the rest is from reading the code. Items 1–10 were fixed the same day (each item's
-**Fixed** line says how); cases A–E are tests in `compaction.fork.test.ts` that fail on the code before the fixes.
+`compaction.fork.test.ts`); the rest is from reading the code. Items 1–7 and 10 were fixed the same day, 8 and 9 in
+part (each item's **Fixed** line says how and what is left); cases A–E are tests in `compaction.fork.test.ts` that
+fail on the code before the fixes.
 
 Paths: `ctx/` = `sdk/packages/core/src/extensions/context/`, `rt` = `sdk/packages/agents/src/agent-runtime.ts`.
 
@@ -54,7 +55,8 @@ Paths: `ctx/` = `sdk/packages/core/src/extensions/context/`, `rt` = `sdk/package
      input + cached is tried first (`compaction.ts:128-137`, `rt:2013-2017`), so compaction can come early. Fix: try
      `inputTokens` alone first.
    - **Fixed:** after a compaction the compacted request's estimate is remembered; `resolveRealTokenFactor` tries the
-     input count alone, then with the cached tokens.
+     input count alone, then with the cached tokens. (Checked before the fix: `ai-sdk.ts` takes `inputTokens` from
+     `usage.inputTokens.total`, which counts the cached tokens.)
 6. **A declined agentic compaction has no fallback.** Only a thrown error falls back to basic
    (`compaction.ts:643-661`); an empty summary or a failed budget returns nothing (`agentic-compaction.ts:128-160,
    203-220`): "Compaction skipped", then the same paid attempt every turn until the server refuses. A truncated summary
@@ -87,8 +89,9 @@ Paths: `ctx/` = `sdk/packages/core/src/extensions/context/`, `rt` = `sdk/package
    one overflow recovery per run (`rt:609, 1435`).
    **Fixed in part:** the skipped notice carries `skipReason`, shown as "Compaction skipped: …"; a fallback shows
    "summary failed, older messages dropped instead"; overflow-recovery notices are compaction rows ("Context window
-   exceeded: compacting"), in VS Code and the CLI. Left as they were: a stale saved state still falls back to the full
-   history without a notice, and one overflow recovery per run.
+   exceeded: compacting"), in VS Code and the CLI. A subagent's or teammate's compaction is not shown in VS Code's chat
+   (the extension drops every event that has a `parentAgentId`); it is in the log. Left as they were: a stale saved
+   state still falls back to the full history without a notice, and one overflow recovery per run.
 10. **Settings are not bounded.** `thresholdRatio: 90` instead of `0.9` means it never compacts
     (`compaction.ts:346-347`; `shared/src/storage/fork-settings.ts:95`). Clamp to 0.1–0.98.
     **Fixed:** `normalizeCompactionRatio` reads 1–100 as a percent and keeps each ratio to 0.1–0.98.

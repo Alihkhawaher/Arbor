@@ -261,15 +261,14 @@ const typedMessage = (
 	content: [{ type: "text", text }],
 	...(metadata ? { metadata } : {}),
 });
-const earlierSummary = (): MessageWithMetadata => ({
-	id: nextId(),
-	...buildSummaryMessage({
+// As agentic compaction builds it: with no id.
+const earlierSummary = (): MessageWithMetadata =>
+	buildSummaryMessage({
 		summary: "GOAL: build X. DONE: a, b, c",
 		fileOps: { readFiles: [], modifiedFiles: [] },
 		tokensBefore: 1,
 		userRunSpan: 1,
-	}),
-});
+	});
 const textOf = (messages: MessageWithMetadata[]) =>
 	messages
 		.map((message) =>
@@ -385,6 +384,8 @@ describe("review 2026-12-21: basic compaction (cases A, B, C)", () => {
 		expect(last?.role).toBe("user");
 		expect(JSON.stringify(last?.content)).toContain('"tool_use_id":"t3"');
 		expect(JSON.stringify(kept)).toContain('"id":"t3"');
+		// the work dropped after the summary leaves a trace on it
+		expect(textOf([kept[0]])).toContain("Commands ran:\nls");
 	});
 
 	it("B: keeps an earlier summary next to a later typed message", () => {
@@ -500,6 +501,33 @@ describe("review 2026-12-21: agentic compaction keeps the user's words (case D)"
 		expect(capped.join("").length).toBeLessThanOrEqual(
 			VERBATIM_USER_MESSAGES_CHAR_LIMIT + 200,
 		);
+	});
+
+	it("capping twice changes nothing, and the left-out notes add up", () => {
+		const many = [
+			"x".repeat(10_000),
+			...Array.from(
+				{ length: 40 },
+				(_, index) => `${index}:${"w".repeat(1_000)}`,
+			),
+		];
+		const once = capVerbatimUserMessages(many);
+		expect(once[0]).toContain("...[truncated 6000 chars]");
+		expect(capVerbatimUserMessages(once)).toEqual(once);
+		// the next compaction adds more messages: one note, with both counts
+		const again = capVerbatimUserMessages([
+			...once,
+			...Array.from(
+				{ length: 5 },
+				(_, index) => `new ${index}:${"v".repeat(1_000)}`,
+			),
+		]);
+		const notes = again.filter((text) =>
+			/earlier messages left out/.test(text),
+		);
+		expect(notes).toHaveLength(1);
+		const before = Number(/\[(\d+)/.exec(once[1])?.[1]);
+		expect(notes[0]).toBe(`[${before + 5} earlier messages left out]`);
 	});
 });
 

@@ -382,30 +382,52 @@ export const VERBATIM_USER_MESSAGE_CHAR_LIMIT = 4_000;
  * the ones in between are left out from the oldest, with a note saying how many.
  */
 export function capVerbatimUserMessages(messages: string[]): string[] {
-	const trimmed = messages
-		.map((text) => text.trim())
-		.filter(Boolean)
-		.map((text) => truncateText(text, VERBATIM_USER_MESSAGE_CHAR_LIMIT));
+	// A summary's list is capped again at the next compaction: a message already cut is not cut again, and the
+	// earlier "left out" notes are counted into one.
+	let carried = 0;
+	const trimmed: string[] = [];
+	for (const message of messages) {
+		const text = message.trim();
+		const note = OMITTED_NOTE.exec(text);
+		if (note) {
+			carried += Number(note[1]);
+		} else if (text) {
+			trimmed.push(
+				ALREADY_TRUNCATED.test(text) &&
+					text.length <= VERBATIM_USER_MESSAGE_CHAR_LIMIT + 64
+					? text
+					: truncateText(text, VERBATIM_USER_MESSAGE_CHAR_LIMIT),
+			);
+		}
+	}
 	const size = (list: string[]) =>
 		list.reduce((total, text) => total + text.length, 0);
-	if (size(trimmed) <= VERBATIM_USER_MESSAGES_CHAR_LIMIT) {
-		return trimmed;
-	}
 	const [first, ...rest] = trimmed;
 	const kept: string[] = [];
-	let used = first.length;
-	for (let index = rest.length - 1; index >= 0; index -= 1) {
+	let used = first?.length ?? 0;
+	let index = rest.length - 1;
+	if (size(trimmed) <= VERBATIM_USER_MESSAGES_CHAR_LIMIT) {
+		kept.push(...rest);
+		index = -1;
+	}
+	for (; index >= 0; index -= 1) {
 		if (used + rest[index].length > VERBATIM_USER_MESSAGES_CHAR_LIMIT) {
 			break;
 		}
 		kept.unshift(rest[index]);
 		used += rest[index].length;
 	}
-	const omitted = rest.length - kept.length;
+	if (first === undefined) {
+		return [];
+	}
+	const omitted = carried + rest.length - kept.length;
 	return omitted > 0
 		? [first, `[${omitted} earlier messages left out]`, ...kept]
 		: [first, ...kept];
 }
+
+const OMITTED_NOTE = /^\[(\d+) earlier messages left out\]$/;
+const ALREADY_TRUNCATED = /\n\.\.\.\[truncated \d+ chars\]$/;
 
 export function findFirstUserMessageIndex(
 	messages: MessageWithMetadata[],

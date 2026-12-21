@@ -129,15 +129,27 @@ function mergeAdjacentUserTurns(
 	originalMessages: MessageWithMetadata[],
 ): MessageWithMetadata[] {
 	const originalIndexById = new Map<string, number>();
+	// Fork: an agentic summary is built with no id; it is found by when it was made and what it says.
+	const summaryKey = (message: MessageWithMetadata) => {
+		const metadata = message.metadata as Record<string, unknown> | undefined;
+		return `${metadata?.generatedAt}|${metadata?.summary}`;
+	};
+	const originalIndexBySummary = new Map<string, number>();
 	originalMessages.forEach((message, index) => {
 		if (message.id) {
 			originalIndexById.set(message.id, index);
+		} else if (isCompactionSummaryMessage(message)) {
+			originalIndexBySummary.set(summaryKey(message), index);
 		}
 	});
 	const resolveOriginalIndex = (
 		message: MessageWithMetadata,
 	): number | undefined =>
-		message.id ? originalIndexById.get(message.id) : undefined;
+		message.id
+			? originalIndexById.get(message.id)
+			: isCompactionSummaryMessage(message)
+				? originalIndexBySummary.get(summaryKey(message))
+				: undefined;
 
 	// The conversation's most recent assistant text contents survive
 	// verbatim inside the summary block covering the span they were
