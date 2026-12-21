@@ -24,7 +24,6 @@ import {
 	createReplicaState,
 	type ReplicaState,
 	applyMessage as reducerApplyMessage,
-	applyStateSnapshot as reducerApplyStateSnapshot,
 } from "../components/chat/chat-view/messageReducer"
 import {
 	createSettingsNavigationRequest,
@@ -32,6 +31,8 @@ import {
 	type SettingsNavigationTarget,
 } from "../components/settings/settingsTargets"
 import { McpServiceClient, ModelsServiceClient, StateServiceClient, UiServiceClient } from "../services/grpc-client"
+import { RowStateProvider } from "./fork-row-state"
+import { applyStateMessages, applyWholeStateMessages } from "./fork-state-messages"
 
 export type ProviderId = string
 
@@ -450,6 +451,26 @@ export const ExtensionStateContextProvider: React.FC<{
 	// snapshots both feed this reducer so the transcript converges correctly regardless of
 	// arrival order, duplication, or loss. See messageReducer.ts.
 	const replicaRef = useRef<ReplicaState>(createReplicaState())
+	// Fork: a post with only the changed messages found some missing: take the whole chat again, once at a time.
+	const resyncingRef = useRef(false)
+	const resyncState = useCallback(() => {
+		if (resyncingRef.current) {
+			return
+		}
+		resyncingRef.current = true
+		StateServiceClient.getLatestState(EmptyRequest.create({}))
+			.then((response) => {
+				const full = JSON.parse(response.stateJson) as ExtensionState
+				setState((prevState) => {
+					replicaRef.current = applyWholeStateMessages(replicaRef.current, full)
+					return { ...prevState, clineMessages: replicaRef.current.messages, turnState: replicaRef.current.turnState }
+				})
+			})
+			.catch((error) => console.error("Failed to get the whole state:", error))
+			.finally(() => {
+				resyncingRef.current = false
+			})
+	}, [])
 
 	// Subscribe to state updates and UI events using the gRPC streaming API
 	useEffect(() => {
@@ -469,14 +490,14 @@ export const ExtensionStateContextProvider: React.FC<{
 							// merge by ts/seq within the same epoch (never truncate), replace on a
 							// newer epoch, ignore stale/older snapshots. Unstamped (classic/legacy)
 							// state defaults to epoch 0 / version 0, which merges.
-							replicaRef.current = reducerApplyStateSnapshot(
-								replicaRef.current,
-								stateData.clineMessages ?? [],
-								stateData.epoch ?? 0,
-								stateData.stateVersion ?? 0,
-								stateData.turnState,
-							)
+							// Fork: a post may carry only the messages that changed (clineMessagesDelta).
+							const applied = applyStateMessages(replicaRef.current, stateData)
+							replicaRef.current = applied.replica
+							if (applied.missing) {
+								queueMicrotask(resyncState)
+							}
 							stateData.clineMessages = replicaRef.current.messages
+							stateData.clineMessagesDelta = undefined
 							// Use the seq-gated turnState from the replica, NOT the raw snapshot's, so a
 							// late/stale snapshot carrying an older phase (e.g. "idle") cannot revert a
 							// newer phase (e.g. "streaming") and hide the Cancel button. Falls back to
@@ -940,7 +961,12 @@ export const ExtensionStateContextProvider: React.FC<{
 		setExpandTaskHeader,
 	}
 
-	return <ExtensionStateContext.Provider value={contextValue}>{children}</ExtensionStateContext.Provider>
+	// Fork: chat rows read a state that does not change with every streamed piece of text (fork-row-state.tsx).
+	return (
+		<ExtensionStateContext.Provider value={contextValue}>
+			<RowStateProvider value={contextValue}>{children}</RowStateProvider>
+		</ExtensionStateContext.Provider>
+	)
 }
 
 export const useExtensionState = () => {

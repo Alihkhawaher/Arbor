@@ -20,6 +20,13 @@ import { ClineMessage } from "./ExtensionMessage"
  */
 export function combineApiRequests(messages: ClineMessage[]): ClineMessage[] {
 	const combinedApiRequests: ClineMessage[] = []
+	// Fork: where the next api_req_finished is, found once from the end. Each api_req_started looked for it
+	// to the end of the chat, and the SDK sends none, so a long chat took the square of its length.
+	const nextFinished = new Array<number>(messages.length + 1)
+	nextFinished[messages.length] = messages.length
+	for (let k = messages.length - 1; k >= 0; k--) {
+		nextFinished[k] = messages[k].type === "say" && messages[k].say === "api_req_finished" ? k : nextFinished[k + 1]
+	}
 
 	for (let i = 0; i < messages.length; i++) {
 		if (messages[i].type === "say" && messages[i].say === "api_req_started") {
@@ -34,7 +41,7 @@ export function combineApiRequests(messages: ClineMessage[]): ClineMessage[] {
 				continue
 			}
 
-			let j = i + 1
+			let j = nextFinished[i + 1]
 
 			while (j < messages.length) {
 				if (messages[j].type === "say" && messages[j].say === "api_req_finished") {
@@ -70,11 +77,18 @@ export function combineApiRequests(messages: ClineMessage[]): ClineMessage[] {
 	}
 
 	// Replace original api_req_started and remove api_req_finished
+	// Fork: looked up by ts in a map, not searched for each request.
+	const combinedByTs = new Map<number, ClineMessage>()
+	for (const req of combinedApiRequests) {
+		if (!combinedByTs.has(req.ts)) {
+			combinedByTs.set(req.ts, req)
+		}
+	}
 	return messages
 		.filter((msg) => !(msg.type === "say" && msg.say === "api_req_finished"))
 		.map((msg) => {
 			if (msg.type === "say" && msg.say === "api_req_started") {
-				const combinedRequest = combinedApiRequests.find((req) => req.ts === msg.ts)
+				const combinedRequest = combinedByTs.get(msg.ts)
 				return combinedRequest || msg
 			}
 			return msg

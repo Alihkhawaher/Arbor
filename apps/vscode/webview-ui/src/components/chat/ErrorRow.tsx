@@ -11,7 +11,7 @@ import OrgClinePassRestrictionError from "@/components/chat/OrgClinePassRestrict
 import SpendLimitError from "@/components/chat/SpendLimitError"
 import { Button } from "@/components/ui/button"
 import { useClineAuth, useClineSignIn } from "@/context/ClineAuthContext"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useRowState } from "@/context/fork-row-state"
 import { ClineError, ClineErrorType, MODEL_NOT_FOUND_GUIDANCE } from "../../../../src/services/error/ClineError"
 
 const _errorColor = "var(--vscode-errorForeground)"
@@ -27,7 +27,7 @@ interface ErrorRowProps {
 const ErrorRow = memo((props: ErrorRowProps) => {
 	const { message, errorType, apiRequestFailedMessage, apiReqStreamingFailedMessage, retryFailedRequest } = props
 	const { clineUser } = useClineAuth()
-	const { navigateToSettings } = useExtensionState()
+	const { navigateToSettings } = useRowState()
 	const rawApiError = apiRequestFailedMessage || apiReqStreamingFailedMessage
 
 	const { isLoginLoading, authStatusMessage, handleSignIn } = useClineSignIn()

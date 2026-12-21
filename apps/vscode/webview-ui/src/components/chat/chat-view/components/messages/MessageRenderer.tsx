@@ -1,13 +1,18 @@
 import type { ClineMessage } from "@shared/ExtensionMessage"
 import type React from "react"
-import { useMemo } from "react"
+import { useCallback, useMemo, useRef } from "react"
 import BrowserSessionRow from "@/components/chat/BrowserSessionRow"
 import ChatRow from "@/components/chat/ChatRow"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useRowState } from "@/context/fork-row-state"
 import { cn } from "@/lib/utils"
 import type { MessageHandlers } from "../../types/chatTypes"
 import { findReasoningForApiReq, isToolGroup } from "../../utils/messageUtils"
 import { ToolGroupRenderer } from "./ToolGroupRenderer"
+
+/** Fork: the rows whose options buttons send the typed text with the chosen option. */
+function usesInputValue(message: ClineMessage): boolean {
+	return message.ask === "followup" || message.ask === "plan_mode_respond"
+}
 
 interface MessageRendererProps {
 	index: number
@@ -42,9 +47,29 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 	messageHandlers,
 	footerActive,
 }) => {
-	const { mode } = useExtensionState()
+	const { mode } = useRowState()
 
 	const isLastMessage = useMemo(() => index === groupedMessages?.length - 1, [groupedMessages, index])
+
+	// Fork: a row's handlers keep one identity and call the newest, so ChatRow's memo holds while a reply streams.
+	const handlersRef = useRef(messageHandlers)
+	handlersRef.current = messageHandlers
+	const onCancelCommand = useCallback(() => handlersRef.current.executeButtonAction({ type: "cancel" }), [])
+	const sendMessageFromChatRow = useCallback(
+		(text: string, images: string[], files: string[]) => handlersRef.current.handleSendMessage(text, images, files),
+		[],
+	)
+	const retryFailedRequest = useCallback(() => handlersRef.current.retryFailedRequest(), [])
+	// toggleRowExpansion is new whenever the rows are (every streamed piece); the others may be.
+	const callbacksRef = useRef({ onToggleExpand, onHeightChange, onLastRowContentChange, onSetQuote })
+	callbacksRef.current = { onToggleExpand, onHeightChange, onLastRowContentChange, onSetQuote }
+	const onToggleRow = useCallback(
+		(ts: number, options?: { preserveAutoScroll?: boolean }) => callbacksRef.current.onToggleExpand(ts, options),
+		[],
+	)
+	const onRowHeightChange = useCallback((isTaller: boolean) => callbacksRef.current.onHeightChange(isTaller), [])
+	const onRowContentChange = useCallback(() => callbacksRef.current.onLastRowContentChange(), [])
+	const onRowSetQuote = useCallback((quote: string | null) => callbacksRef.current.onSetQuote(quote), [])
 
 	// Get reasoning content and response status for api_req_started messages
 	const reasoningData = useMemo(() => {
@@ -83,9 +108,9 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 				key={messageOrGroup[0]?.ts}
 				lastModifiedMessage={modifiedMessages.at(-1)}
 				messages={messageOrGroup}
-				onHeightChange={onHeightChange}
-				onSetQuote={onSetQuote}
-				onToggleExpand={onToggleExpand}
+				onHeightChange={onRowHeightChange}
+				onSetQuote={onRowSetQuote}
+				onToggleExpand={onToggleRow}
 			/>
 		)
 	}
@@ -98,22 +123,25 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 			})}
 			data-message-ts={messageOrGroup.ts}>
 			<ChatRow
-				inputValue={inputValue}
+				// Fork: only the rows that read them get the typed text and the newest message.
+				inputValue={usesInputValue(messageOrGroup) ? inputValue : undefined}
 				isExpanded={expandedRows[messageOrGroup.ts] || false}
 				isLast={isLastMessage}
 				key={messageOrGroup.ts}
-				lastModifiedMessage={modifiedMessages.at(-1)}
+				lastModifiedMessage={
+					isLastMessage || messageOrGroup.say === "cloud_provisioning" ? modifiedMessages.at(-1) : undefined
+				}
 				message={messageOrGroup}
 				mode={mode}
-				onCancelCommand={() => messageHandlers.executeButtonAction({ type: "cancel" })}
-				onHeightChange={onHeightChange}
-				onLastRowContentChange={onLastRowContentChange}
-				onSetQuote={onSetQuote}
-				onToggleExpand={onToggleExpand}
+				onCancelCommand={onCancelCommand}
+				onHeightChange={onRowHeightChange}
+				onLastRowContentChange={onRowContentChange}
+				onSetQuote={onRowSetQuote}
+				onToggleExpand={onToggleRow}
 				reasoningContent={reasoningData.reasoning}
 				responseStarted={reasoningData.responseStarted}
-				retryFailedRequest={messageHandlers.retryFailedRequest}
-				sendMessageFromChatRow={messageHandlers.handleSendMessage}
+				retryFailedRequest={retryFailedRequest}
+				sendMessageFromChatRow={sendMessageFromChatRow}
 			/>
 		</div>
 	)

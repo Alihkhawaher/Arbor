@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react"
 import Thumbnails from "@/components/common/Thumbnails"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useRowState } from "@/context/fork-row-state"
 import { CheckpointsServiceClient, TaskServiceClient } from "@/services/grpc-client"
 import { highlightText } from "./task-header/Highlights"
 
@@ -36,7 +36,7 @@ const WORKSPACE_RESTORE_TOOLTIPS: Record<WorkspaceRestoreAvailability["state"], 
 }
 
 const UserMessage: React.FC<UserMessageProps> = ({ text, images, files, messageTs, canRestoreWorkspace }) => {
-	const { navigateToSettings, enableCheckpointsSetting } = useExtensionState()
+	const { navigateToSettings, enableCheckpointsSetting } = useRowState()
 	const [isEditing, setIsEditing] = useState(false)
 	const [editedText, setEditedText] = useState(text ?? "")
 	const [editedImages, setEditedImages] = useState(images ?? [])

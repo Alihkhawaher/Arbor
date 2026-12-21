@@ -125,7 +125,8 @@ export function applyMessage(state: ReplicaState, incoming: ClineMessage): Repli
 
 	// Same epoch: merge by ts, keep highest seq.
 	const existingSeq = state.seqByTs.get(incoming.ts)
-	const index = state.messages.findIndex((m) => m.ts === incoming.ts)
+	// Fork: from the end, where streamed messages are.
+	const index = lastIndexOfTs(state.messages, incoming.ts)
 
 	if (index !== -1) {
 		// A copy of this ts already exists. Keep ours unless the incoming is at least as fresh.
@@ -201,15 +202,84 @@ export function applyStateSnapshot(
 	}
 
 	// Merge each message; never shrink the transcript for the same task/epoch.
-	let next = state
-	for (const message of snapshotMessages) {
-		next = applyMessage(next, message)
-	}
+	let next = mergeMessages(state, snapshotMessages)
 	if (snapshotVersion > next.stateVersion) {
 		next = next === state ? { ...state } : next
 		next.stateVersion = snapshotVersion
 	}
 	// Gate turnState by seq so a stale snapshot cannot revert a newer phase.
 	next = applyTurnState(next, snapshotTurnState)
+	return next
+}
+
+/** Fork: the index of the message with this ts, looked for from the end; -1 if none. */
+function lastIndexOfTs(messages: ClineMessage[], ts: number): number {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (messages[i].ts === ts) {
+			return i
+		}
+	}
+	return -1
+}
+
+/**
+ * Fork: `applyMessage` for each of `incoming` in turn, with the same result, but the transcript and its seqs are
+ * copied once, not once a message: a whole chat of 2,000 messages took half a second to merge, and a state post
+ * carried one two or more times a second while a reply streamed.
+ */
+export function mergeMessages(state: ReplicaState, incoming: readonly ClineMessage[]): ReplicaState {
+	let next = state
+	let messages: ClineMessage[] | undefined
+	let seqByTs: Map<number, number> | undefined
+	let indexByTs: Map<number, number> | undefined
+	const indexOf = (ts: number): number => {
+		const list = messages ?? next.messages
+		if (incoming.length <= 8) {
+			return lastIndexOfTs(list, ts)
+		}
+		if (!indexByTs) {
+			indexByTs = new Map()
+			for (let i = 0; i < list.length; i++) {
+				indexByTs.set(list[i].ts, i)
+			}
+		}
+		return indexByTs.get(ts) ?? -1
+	}
+	const settle = () => {
+		if (messages && seqByTs) {
+			next = { ...next, messages, seqByTs }
+		}
+		messages = undefined
+		seqByTs = undefined
+		indexByTs = undefined
+	}
+	for (const message of incoming) {
+		const epoch = epochOf(message)
+		if (epoch < next.epoch) {
+			continue
+		}
+		if (epoch > next.epoch) {
+			// Rare: let applyMessage move the fence.
+			settle()
+			next = applyMessage(next, message)
+			continue
+		}
+		const existingSeq = (seqByTs ?? next.seqByTs).get(message.ts)
+		const index = indexOf(message.ts)
+		if (index !== -1 && existingSeq !== undefined && seqOf(message) < existingSeq) {
+			continue
+		}
+		messages ??= [...next.messages]
+		seqByTs ??= new Map(next.seqByTs)
+		if (index !== -1) {
+			messages[index] = message
+			seqByTs.set(message.ts, Math.max(existingSeq ?? 0, seqOf(message)))
+		} else {
+			messages.push(message)
+			indexByTs?.set(message.ts, messages.length - 1)
+			seqByTs.set(message.ts, seqOf(message))
+		}
+	}
+	settle()
 	return next
 }

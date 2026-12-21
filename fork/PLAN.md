@@ -270,3 +270,26 @@ Measured on made-up data (a store of some 500 sessions), and the load time under
   once per state post).
 - Looked at and left: the model catalog that `@cline/llms` builds at load (Cline changes it often), and loading the
   document and browser libraries later (hardly measurable once the compiled code is kept).
+
+### A long chat (`fork/reviews/long-chat-speed-2026-12-21.md`)
+
+Measured on a made-up chat of some 2,000 messages, by a bench (`fork-long-chat.bench.test.ts`, run with
+`ARBOR_BENCH=1`) and in a separate VS Code with a made-up model (`fork/long-chat/`).
+
+- **State posts carry only what changed** (`src/shared/fork-message-delta.ts`, `subscribeToState.ts`): the first post
+  to a page, and any after the chat was replaced, carries the whole chat; every other one only the messages added or
+  changed since the last post to that page, and how many the chat holds (`clineMessagesDelta`). 6 MiB a post at 2,000
+  messages became some 13 KiB. A page that finds itself short asks for the whole state (`getLatestState`) and takes it
+  in its order (`context/fork-state-messages.ts`).
+- **The page merges a post in one pass** (`mergeMessages` in `messageReducer.ts`): it copied the whole chat once a
+  message, half a second for a post of 2,000.
+- **Rows are not drawn again for each streamed piece**: rows read `useRowState()` (`context/fork-row-state.tsx`), the
+  state without the chat, which keeps its value while only the chat changes; the two parts that need the chat read it
+  themselves (`ForkChatRowParts.tsx`). Each row's handlers keep one identity, and only the rows that use them get the
+  typed text and the newest message (`MessageRenderer.tsx`), so `ChatRow`'s memo holds.
+- **The rows' grouping**: a tool message's JSON is parsed once (`isLowStakesTool`), and `combineApiRequests` and
+  `combineCommandSequences` are linear (each looked through the rest of the chat for each request).
+- **Scrolled up, or just after a jump to the top**, the list draws only rows near the screen; it drew every row below
+  it, 11 s of long tasks at 2,300 messages (`MessagesArea.tsx`).
+- Not done: a window of the newest messages with older ones fetched on scroll. The page still holds the whole chat;
+  see the review for why and what it would take.
