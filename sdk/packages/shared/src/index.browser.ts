@@ -138,6 +138,7 @@ export type {
 export {
 	EMPTY_CONTENT_TEXT,
 	formatMessagesForAiSdk,
+	renderToolOperationText,
 	sanitizeSurrogates,
 	toAiSdkToolResultOutput,
 } from "./llms/ai-sdk-format";

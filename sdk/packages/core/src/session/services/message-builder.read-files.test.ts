@@ -35,7 +35,7 @@ describe("read_files results through MessageBuilder", () => {
 		notes = path.join(dir, "IMPLEMENTATION.md");
 		await fs.writeFile(
 			readme,
-			Array.from({ length: 751 }, (_, index) =>
+			Array.from({ length: 1000 }, (_, index) =>
 				index % 20 === 0
 					? `## Section ${index / 20}`
 					: `Line ${index + 1}: prose describing phase ${index % 7} of the project in some detail.`,
@@ -110,7 +110,7 @@ describe("read_files results through MessageBuilder", () => {
 		},
 		{
 			label: "a short ranged read just over the tool-result cap",
-			range: { start_line: 110, end_line: 230 },
+			range: { start_line: 100, end_line: 240 },
 			footer: false,
 		},
 	])("sends $label as the tool returned it", async ({ range, footer }) => {

@@ -90,8 +90,9 @@ describe("lenientReplace", () => {
 			"\n",
 			"/a.ts",
 		);
-		expect(result.error).toContain("The closest lines are 1-4 below");
-		expect(result.error).toContain("2 |     const x = 1;");
+		expect(result.error).toContain("The closest lines (1-4) are below");
+		expect(result.error).toContain(":\n" + file.split("\n")[0]);
+		expect(result.error).not.toContain(" | ");
 	});
 
 	it("says so when nothing is close", () => {

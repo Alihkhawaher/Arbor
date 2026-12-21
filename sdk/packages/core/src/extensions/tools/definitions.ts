@@ -42,6 +42,7 @@ import {
 	AskQuestionInputSchema,
 	type EditFileInput,
 	EditFileInputSchema,
+	EditFileToolSchema,
 	type FetchWebContentInput,
 	FetchWebContentInputSchema,
 	type ReadFileRequest,
@@ -718,12 +719,11 @@ export function createEditorTool(
 	return createTool<EditFileInput, ToolOperationResult>({
 		name: "editor",
 		description:
-			"An editor for controlled filesystem edits on the text file at the provided path. " +
-			"Provide `insert_line` to insert `new_text` at a specific line number. " +
-			"Otherwise, the tool replaces `old_text` with `new_text`, or creates the file with `new_text` if file does not exist. " +
-			"Use this tool for making small, precise edits to existing files or creating new files over shell commands. If several edits to different files or non-overlapping regions are already known, emit multiple editor tool calls in the same response instead of serializing them across turns.",
+			"Replaces `old_text` with `new_text` in the text file at `path`, or creates the file with `new_text` if it does not exist. " +
+			"Keep `old_text` to the smallest span that occurs exactly once; to insert, anchor on a nearby line and repeat it in `new_text`. " +
+			"Use this tool for file edits instead of shell commands. If several edits to different files or non-overlapping regions are already known, emit multiple editor tool calls in the same response.",
 
-		inputSchema: zodToJsonSchema(EditFileInputSchema),
+		inputSchema: zodToJsonSchema(EditFileToolSchema),
 		timeoutMs,
 		retryable: false, // Editing operations are stateful and should not auto-retry
 		maxRetries: 0,

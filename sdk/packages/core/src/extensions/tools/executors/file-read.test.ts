@@ -42,7 +42,7 @@ describe("createFileReadExecutor", () => {
 		expect(lateRead).toContain("line 200:");
 		expect(lateRead).not.toContain("line 1:");
 	});
-	it("reads cache URIs with the same inclusive ranges and line numbers", async () => {
+	it("reads cache URIs with the same inclusive ranges", async () => {
 		const cache = new ToolResultCache("session");
 		const uri = cache.store("call", "alpha\nbeta\ngamma\ndelta") ?? "";
 		const context = {
@@ -55,7 +55,7 @@ describe("createFileReadExecutor", () => {
 				{ path: uri, start_line: 2, end_line: 3 },
 				context,
 			),
-		).toBe("2 | beta\n3 | gamma");
+		).toBe("beta\ngamma");
 		cache.clear();
 		await expect(
 			createFileReadExecutor()({ path: uri }, context),
@@ -91,7 +91,7 @@ describe("createFileReadExecutor", () => {
 	});
 	it("reads a file from an absolute path", async () => {
 		const result = await readTempFile("hello absolute path");
-		expect(result).toBe("1 | hello absolute path");
+		expect(result).toBe("hello absolute path");
 	});
 
 	it("returns only the requested inclusive line range", async () => {
@@ -99,7 +99,23 @@ describe("createFileReadExecutor", () => {
 			start_line: 2,
 			end_line: 3,
 		});
-		expect(result).toBe("2 | beta\n3 | gamma");
+		expect(result).toBe("beta\ngamma");
+	});
+
+	it("numbers lines only when asked to", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "agents-file-read-"));
+		try {
+			const filePath = path.join(dir, "example.txt");
+			await fs.writeFile(filePath, "alpha\nbeta\ngamma\ndelta", "utf-8");
+			const readFile = createFileReadExecutor({ includeLineNumbers: true });
+			const result = await readFile(
+				{ path: filePath, start_line: 2, end_line: 3 },
+				{ agentId: "agent-1", conversationId: "conv-1", iteration: 1 },
+			);
+			expect(result).toBe("2 | beta\n3 | gamma");
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true });
+		}
 	});
 
 	async function readTempFile(
@@ -126,8 +142,8 @@ describe("createFileReadExecutor", () => {
 	it("windows whole-file reads to the line cap and reports how to paginate", async () => {
 		const result = await readTempFile(numberedLines(2500));
 
-		expect(result).toContain("1 | line 1");
-		expect(result).toContain("2000 | line 2000");
+		expect(result.startsWith("line 1\n")).toBe(true);
+		expect(result).toContain("\nline 2000\n");
 		expect(result).not.toContain("line 2001");
 		expect(result).toContain(
 			"[Showing lines 1-2000 of 2500. Use start_line/end_line to read other sections.]",
@@ -137,8 +153,8 @@ describe("createFileReadExecutor", () => {
 	it("bounds line counting for unranged reads after the capture window", async () => {
 		const result = await readTempFile(numberedLines(60_000));
 
-		expect(result).toContain("1 | line 1");
-		expect(result).toContain("2000 | line 2000");
+		expect(result.startsWith("line 1\n")).toBe(true);
+		expect(result).toContain("\nline 2000\n");
 		expect(result).not.toContain("line 2001");
 		expect(result).toContain(
 			"[Showing lines 1-2000 of 50000+ lines. Use start_line/end_line to read other sections.]",
@@ -151,7 +167,7 @@ describe("createFileReadExecutor", () => {
 			end_line: 2402,
 		});
 
-		expect(result).toBe("2400 | line 2400\n2401 | line 2401\n2402 | line 2402");
+		expect(result).toBe("line 2400\nline 2401\nline 2402");
 	});
 
 	it("reports the requested finite end line when a range exceeds the line cap", async () => {
@@ -160,8 +176,8 @@ describe("createFileReadExecutor", () => {
 			end_line: 3000,
 		});
 
-		expect(result).toContain("1 | line 1");
-		expect(result).toContain("2000 | line 2000");
+		expect(result.startsWith("line 1\n")).toBe(true);
+		expect(result).toContain("\nline 2000\n");
 		expect(result).not.toContain("line 2001");
 		expect(result).toContain(
 			"[Showing lines 1-2000 of 3000. Use start_line/end_line to read other sections.]",
@@ -180,7 +196,7 @@ describe("createFileReadExecutor", () => {
 				{ agentId: "agent-1", conversationId: "conv-1", iteration: 1 },
 			)) as string;
 
-			expect(result).toBe("50 | line 50\n51 | line 51\n52 | line 52");
+			expect(result).toBe("line 50\nline 51\nline 52");
 		} finally {
 			await fs.rm(dir, { recursive: true, force: true });
 		}
@@ -198,8 +214,8 @@ describe("createFileReadExecutor", () => {
 				{ agentId: "agent-1", conversationId: "conv-1", iteration: 1 },
 			)) as string;
 
-			expect(result).toContain("1 | line 1");
-			expect(result).toContain("2000 | line 2000");
+			expect(result.startsWith("line 1\n")).toBe(true);
+			expect(result).toContain("\nline 2000\n");
 			expect(result).toContain(
 				"[Showing lines 1-2000 of 2500. Use start_line/end_line to read other sections.]",
 			);

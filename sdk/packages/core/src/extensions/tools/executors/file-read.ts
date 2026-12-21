@@ -53,7 +53,11 @@ export interface FileReadExecutorOptions {
 	encoding?: BufferEncoding;
 
 	/**
-	 * Whether to include line numbers in output
+	 * Whether to include line numbers in output.
+	 * Fork: off. The model copies old_text from reads, and numbered lines make it
+	 * strip "42 | " in its head (22% more read tokens, wrong edits, and no
+	 * verbatim run for the server's lookup drafts). Ranges are named in the query
+	 * header and the "Showing lines a-b of N" footer.
 	 * @default false
 	 */
 	includeLineNumbers?: boolean;
@@ -62,7 +66,7 @@ export interface FileReadExecutorOptions {
 const DEFAULT_FILE_READ_OPTIONS: Required<FileReadExecutorOptions> = {
 	maxFileSizeBytes: 10_000_000, // 10MB default limit
 	encoding: "utf-8", // Default to UTF-8 encoding
-	includeLineNumbers: true, // Include line numbers by default
+	includeLineNumbers: false,
 };
 
 const MAX_TEXT_STREAM_BYTES = 100_000_000;
@@ -204,7 +208,6 @@ async function readTextWindow(
  * ```typescript
  * const readFile = createFileReadExecutor({
  *   maxFileSizeBytes: 5_000_000, // 5MB limit
- *   includeLineNumbers: true,
  * })
  *
  * const content = await readFile({ path: "/path/to/file.ts" }, context)

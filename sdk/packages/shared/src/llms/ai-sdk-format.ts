@@ -542,6 +542,81 @@ function sanitizeDeepStrings(value: unknown): unknown {
 	return value;
 }
 
+/** One `{query, result, success, error?}` record, as the built-in tools return them. */
+function isToolOperationRecord(value: unknown): value is {
+	query: string;
+	result: unknown;
+	success: boolean;
+	error?: unknown;
+} {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) {
+		return false;
+	}
+	const record = value as Record<string, unknown>;
+	return (
+		typeof record.query === "string" &&
+		typeof record.success === "boolean" &&
+		"result" in record
+	);
+}
+
+/** A result field as text: a string, or a list of strings and text blocks. */
+function operationResultText(result: unknown): string | undefined {
+	if (result === undefined || result === null) return "";
+	if (typeof result === "string") return result;
+	if (!Array.isArray(result)) return undefined;
+	const parts: string[] = [];
+	for (const item of result) {
+		if (typeof item === "string") parts.push(item);
+		else if (
+			item !== null &&
+			typeof item === "object" &&
+			(item as { type?: unknown }).type === "text" &&
+			typeof (item as { text?: unknown }).text === "string"
+		) {
+			parts.push((item as { text: string }).text);
+		} else return undefined;
+	}
+	return parts.join("\n");
+}
+
+/**
+ * Fork: the built-in tools' `{query, result, success, error?}` records (one, or
+ * a list) as the text the model reads. Sent as JSON, every newline, quote and
+ * backslash of a file read reached the model escaped: more prefill tokens, code
+ * that looks unlike the code the model learned on, escaping mistakes in the
+ * old_text it copies back, and no verbatim run for the server's lookup drafts.
+ * One record gives its result alone (the model knows what it asked for);
+ * several give a `=== query ===` header before each. Returns undefined for any
+ * other shape (MCP results, provider-native objects), which stay JSON.
+ */
+export function renderToolOperationText(output: unknown): string | undefined {
+	const records = Array.isArray(output) ? output : [output];
+	if (records.length === 0 || !records.every(isToolOperationRecord)) {
+		return undefined;
+	}
+	const bodies: string[] = [];
+	for (const record of records) {
+		const text = operationResultText(record.result);
+		if (text === undefined) return undefined;
+		const error =
+			typeof record.error === "string" && record.error
+				? record.error
+				: !record.success
+					? "failed"
+					: "";
+		const body = error ? (text ? `${text}\n${error}` : error) : text;
+		bodies.push(body || "(no output)");
+	}
+	const text =
+		records.length === 1
+			? bodies[0]
+			: records
+					.map((record, k) => `=== ${record.query} ===\n${bodies[k]}`)
+					.join("\n\n");
+	return sanitizeSurrogates(text);
+}
+
 export function toAiSdkToolResultOutput(
 	output: unknown,
 	isError = false,
@@ -600,7 +675,8 @@ export function toAiSdkToolResultOutput(
 			const headerText =
 				typeof stripped.value === "string"
 					? sanitizeSurrogates(stripped.value)
-					: JSON.stringify(sanitizeDeepStrings(stripped.value));
+					: (renderToolOperationText(stripped.value) ??
+						JSON.stringify(sanitizeDeepStrings(stripped.value)));
 			return {
 				type: "content",
 				value: [
@@ -612,11 +688,20 @@ export function toAiSdkToolResultOutput(
 			};
 		}
 		if (stripped.mediaChanged) {
+			const text = renderToolOperationText(stripped.value);
+			if (text !== undefined) {
+				return { type: isError ? "error-text" : "text", value: text };
+			}
 			return {
 				type: isError ? "error-json" : "json",
 				value: sanitizeDeepStrings(stripped.value),
 			};
 		}
+	}
+
+	const text = renderToolOperationText(output);
+	if (text !== undefined) {
+		return { type: isError ? "error-text" : "text", value: text };
 	}
 
 	if (

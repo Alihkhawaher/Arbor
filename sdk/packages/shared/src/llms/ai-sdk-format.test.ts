@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	EMPTY_CONTENT_TEXT,
 	formatMessagesForAiSdk,
+	renderToolOperationText,
 	sanitizeSurrogates,
 	toAiSdkToolResultOutput,
 } from "./ai-sdk-format";
@@ -376,13 +377,7 @@ describe("formatMessagesForAiSdk", () => {
 							value: [
 								{
 									type: "text",
-									text: JSON.stringify([
-										{
-											query: "/tmp/image.jpg",
-											result: ["Successfully read image"],
-											success: true,
-										},
-									]),
+									text: "Successfully read image",
 								},
 								{
 									type: "file",
@@ -399,9 +394,9 @@ describe("formatMessagesForAiSdk", () => {
 
 	it("sanitizes nested strings before stringifying extracted image metadata", () => {
 		const output = toAiSdkToolResultOutput({
-			query: "bad\uD800name.jpg",
+			query: "image.jpg",
 			result: [
-				{ type: "text", text: "Successfully read image" },
+				{ type: "text", text: "Successfully read bad\uD800image" },
 				{
 					type: "image",
 					data: "QkFTRTY0REFUQQ==",
@@ -416,11 +411,7 @@ describe("formatMessagesForAiSdk", () => {
 			value: [
 				{
 					type: "text",
-					text: JSON.stringify({
-						query: "bad\uFFFDname.jpg",
-						result: ["Successfully read image"],
-						success: true,
-					}),
+					text: "Successfully read bad\uFFFDimage",
 				},
 				{
 					type: "file",
@@ -518,18 +509,9 @@ describe("formatMessagesForAiSdk", () => {
 							value: [
 								{
 									type: "text",
-									text: JSON.stringify([
-										{
-											query: "/tmp/image.jpg",
-											result: ["Successfully read image"],
-											success: true,
-										},
-										{
-											query: "/tmp/image2.png",
-											result: ["Successfully read image"],
-											success: true,
-										},
-									]),
+									text:
+										"=== /tmp/image.jpg ===\nSuccessfully read image\n\n" +
+										"=== /tmp/image2.png ===\nSuccessfully read image",
 								},
 								{
 									type: "file",
@@ -1700,17 +1682,8 @@ describe("formatMessagesForAiSdk - models without image support", () => {
 						toolCallId: "call_img",
 						toolName: "read_files",
 						output: {
-							type: "json",
-							value: [
-								{
-									query: "/tmp/image.jpg",
-									result: [
-										"Successfully read image",
-										IMAGE_UNSUPPORTED_PLACEHOLDER,
-									],
-									success: true,
-								},
-							],
+							type: "text",
+							value: `Successfully read image\n${IMAGE_UNSUPPORTED_PLACEHOLDER}`,
 						},
 					},
 				],
@@ -1736,6 +1709,80 @@ describe("formatMessagesForAiSdk - models without image support", () => {
 		expect(output).toEqual({
 			type: "error-json",
 			value: ["boom", IMAGE_UNSUPPORTED_PLACEHOLDER],
+		});
+	});
+});
+
+describe("renderToolOperationText (fork: tool results as plain text)", () => {
+	const code = 'const s = "a\\\\b";\n\treturn s;';
+
+	it("sends one file read as the file's own text, not JSON", () => {
+		const output = toAiSdkToolResultOutput([
+			{ query: "/src/a.ts", result: code, success: true },
+		]);
+		expect(output).toEqual({ type: "text", value: code });
+	});
+
+	it("puts a header before each of several reads", () => {
+		expect(
+			renderToolOperationText([
+				{ query: "/src/a.ts", result: "one", success: true },
+				{
+					query: "/src/b.ts:3-9",
+					result: "",
+					error: "Error reading file: ENOENT",
+					success: false,
+				},
+			]),
+		).toBe(
+			"=== /src/a.ts ===\none\n\n=== /src/b.ts:3-9 ===\nError reading file: ENOENT",
+		);
+	});
+
+	it("sends a single record (the editor's) as its result", () => {
+		expect(
+			toAiSdkToolResultOutput({
+				query: "edit:/src/a.ts",
+				result: "Edited /src/a.ts: line 4 became lines 4-5",
+				success: true,
+			}),
+		).toEqual({
+			type: "text",
+			value: "Edited /src/a.ts: line 4 became lines 4-5",
+		});
+	});
+
+	it("marks empty output and failures without an error", () => {
+		expect(
+			renderToolOperationText([
+				{ query: "mkdir x", result: "", success: true },
+			]),
+		).toBe("(no output)");
+		expect(
+			renderToolOperationText([{ query: "x", result: "", success: false }]),
+		).toBe("failed");
+	});
+
+	it("keeps an error result as error text", () => {
+		expect(
+			toAiSdkToolResultOutput(
+				[{ query: "x", result: "", error: "boom", success: false }],
+				true,
+			),
+		).toEqual({ type: "error-text", value: "boom" });
+	});
+
+	it("leaves other shapes as JSON", () => {
+		expect(renderToolOperationText({ ok: true })).toBeUndefined();
+		expect(renderToolOperationText([])).toBeUndefined();
+		expect(
+			renderToolOperationText([
+				{ query: "q", result: { nested: 1 }, success: true },
+			]),
+		).toBeUndefined();
+		expect(toAiSdkToolResultOutput({ ok: true })).toEqual({
+			type: "json",
+			value: { ok: true },
 		});
 	});
 });

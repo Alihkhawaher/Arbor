@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { ImageContent } from "@cline/shared";
+import { type ImageContent, renderToolOperationText } from "@cline/shared";
 import YAML from "yaml";
 
 export const TOOL_RESULT_CACHE_MAX_BYTES = 16 * 1024 * 1024;
@@ -142,7 +142,10 @@ export function prepareToolResultPreview(content: unknown): {
 	const { textual, images } = splitToolResultMedia(content);
 	return {
 		text:
-			typeof textual === "string" ? textual : JSON.stringify(textual, null, 2),
+			typeof textual === "string"
+				? textual
+				: (renderToolOperationText(textual) ??
+					JSON.stringify(textual, null, 2)),
 		images,
 	};
 }

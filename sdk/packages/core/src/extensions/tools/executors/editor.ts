@@ -34,7 +34,8 @@ export interface EditorExecutorOptions {
 	restrictToCwd?: boolean;
 
 	/**
-	 * Maximum number of diff lines in str_replace output
+	 * Maximum number of diff lines in the reply to a lenient match (an exact
+	 * match replies with the changed line span only)
 	 * @default 200
 	 */
 	maxDiffLines?: number;
@@ -75,15 +76,15 @@ function countOccurrences(content: string, needle: string): number {
 // ./line-endings) or they create mixed line endings and break subsequent
 // exact-match replacements.
 
-function createLineDiff(
-	oldContent: string,
-	newContent: string,
-	maxLines: number,
-): string {
+/**
+ * The changed region between two versions: lines [start, oldEnd) of the old
+ * file became lines [start, newEnd) of the new one (zero-based).
+ */
+function changedRegion(oldContent: string, newContent: string) {
 	const oldLines = oldContent.split(/\r\n|\n/);
 	const newLines = newContent.split(/\r\n|\n/);
 
-	// Trim the common prefix and suffix so only the changed region is emitted;
+	// Trim the common prefix and suffix so only the changed region is kept;
 	// a naive positional compare would mispair every line after an edit that
 	// changes the line count.
 	let start = 0;
@@ -104,6 +105,35 @@ function createLineDiff(
 		oldEnd--;
 		newEnd--;
 	}
+	return { oldLines, newLines, start, oldEnd, newEnd };
+}
+
+function lineSpan(from: number, to: number): string {
+	return from === to ? `line ${from}` : `lines ${from}-${to}`;
+}
+
+/**
+ * Fork: the reply to an exact edit. The model has just written new_text, so a
+ * diff that repeats it is pure prefill on every edit; the line span is enough
+ * to read the result back with start_line/end_line.
+ */
+function describeEdit(oldContent: string, newContent: string): string {
+	const { start, oldEnd, newEnd } = changedRegion(oldContent, newContent);
+	if (oldEnd === start && newEnd === start) return "no change";
+	if (oldEnd === start) return `added ${lineSpan(start + 1, newEnd)}`;
+	if (newEnd === start) return `removed ${lineSpan(start + 1, oldEnd)}`;
+	return `${lineSpan(start + 1, oldEnd)} became ${lineSpan(start + 1, newEnd)}`;
+}
+
+function createLineDiff(
+	oldContent: string,
+	newContent: string,
+	maxLines: number,
+): string {
+	const { oldLines, newLines, start, oldEnd, newEnd } = changedRegion(
+		oldContent,
+		newContent,
+	);
 
 	// Split the line budget between removals and additions so neither side is
 	// silently dropped when the other alone would exhaust maxLines.
@@ -200,8 +230,7 @@ async function replaceInFile(
 	const updated = content.replace(normalizedOldStr, () => normalizedNewStr);
 	await fs.writeFile(filePath, updated, { encoding });
 
-	const diff = createLineDiff(content, updated, maxDiffLines);
-	return `Edited ${filePath}\n${diff}`;
+	return `Edited ${filePath}: ${describeEdit(content, updated)}`;
 }
 
 async function insertInFile(
@@ -266,7 +295,7 @@ export function createEditorExecutor(
 			throw new Error(
 				`${filePath} already exists, but \`old_text\` was ${
 					input.old_text === null ? "null" : "omitted"
-				}. To edit an existing file, set \`old_text\` to the exact text in the file that \`new_text\` should replace (read the file first if needed). To insert instead, provide \`insert_line\`. Do not re-send this call unchanged.`,
+				}. To edit an existing file, set \`old_text\` to the exact text in the file that \`new_text\` should replace (read the file first if needed). To insert, set \`old_text\` to a nearby line and repeat it in \`new_text\` with the new lines. Do not re-send this call unchanged.`,
 			);
 		}
 

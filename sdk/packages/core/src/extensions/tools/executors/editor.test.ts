@@ -100,7 +100,7 @@ describe("createEditorExecutor", () => {
 		}
 	});
 
-	it("emits a minimal diff for an in-place single-line edit", async () => {
+	it("replies with the changed line for an in-place single-line edit", async () => {
 		await withTempFile("a\nb\nc", async (filePath, dir) => {
 			const editor = createEditorExecutor();
 			const result = await editor(
@@ -109,13 +109,11 @@ describe("createEditorExecutor", () => {
 				context,
 			);
 
-			expect(result).toBe(
-				`Edited ${filePath}\n\`\`\`diff\n-2: b\n+2: B\n\`\`\``,
-			);
+			expect(result).toBe(`Edited ${filePath}: line 2 became line 2`);
 		});
 	});
 
-	it("only emits the changed region when the edit changes the line count", async () => {
+	it("names only the changed region when the edit changes the line count", async () => {
 		await withTempFile("a\nb\nc\nd\ne\nf", async (filePath, dir) => {
 			const editor = createEditorExecutor();
 			const result = await editor(
@@ -124,16 +122,14 @@ describe("createEditorExecutor", () => {
 				context,
 			);
 
-			// The trailing unchanged lines (e, f) must not be mispaired into
-			// the diff even though their positions shifted.
-			expect(result).toBe(
-				`Edited ${filePath}\n\`\`\`diff\n-2: b\n-3: c\n-4: d\n+2: B\n\`\`\``,
-			);
+			// The trailing unchanged lines (e, f) must not be counted into the
+			// span even though their positions shifted.
+			expect(result).toBe(`Edited ${filePath}: lines 2-4 became line 2`);
 			await expect(fs.readFile(filePath, "utf-8")).resolves.toBe("a\nB\ne\nf");
 		});
 	});
 
-	it("emits only additions for a pure insertion via str_replace", async () => {
+	it("names only the added line for a pure insertion via str_replace", async () => {
 		await withTempFile("a\nb\nc", async (filePath, dir) => {
 			const editor = createEditorExecutor();
 			const result = await editor(
@@ -142,11 +138,11 @@ describe("createEditorExecutor", () => {
 				context,
 			);
 
-			expect(result).toBe(`Edited ${filePath}\n\`\`\`diff\n+2: new\n\`\`\``);
+			expect(result).toBe(`Edited ${filePath}: added line 2`);
 		});
 	});
 
-	it("truncates long diffs at maxDiffLines while keeping both sides visible", async () => {
+	it("does not echo a large exact edit back", async () => {
 		const oldLines = Array.from({ length: 10 }, (_, i) => `old-${i}`);
 		await withTempFile(oldLines.join("\n"), async (filePath, dir) => {
 			const editor = createEditorExecutor({ maxDiffLines: 3 });
@@ -160,13 +156,11 @@ describe("createEditorExecutor", () => {
 				context,
 			);
 
-			expect(result).toBe(
-				`Edited ${filePath}\n\`\`\`diff\n-1: old-0\n-2: old-1\n+1: replaced\n... diff truncated (8 more removed, 0 more added lines) ...\n\`\`\``,
-			);
+			expect(result).toBe(`Edited ${filePath}: lines 1-10 became line 1`);
 		});
 	});
 
-	it("does not drop additions when removals alone exhaust maxDiffLines", async () => {
+	it("names both spans when an exact edit shrinks the file", async () => {
 		const oldLines = Array.from({ length: 6 }, (_, i) => `old-${i}`);
 		const newLines = Array.from({ length: 4 }, (_, i) => `new-${i}`);
 		await withTempFile(oldLines.join("\n"), async (filePath, dir) => {
@@ -181,11 +175,7 @@ describe("createEditorExecutor", () => {
 				context,
 			);
 
-			// Budget splits 3/3 instead of removals consuming all 6 lines and
-			// reporting +0 additions.
-			expect(result).toBe(
-				`Edited ${filePath}\n\`\`\`diff\n-1: old-0\n-2: old-1\n-3: old-2\n+1: new-0\n+2: new-1\n+3: new-2\n... diff truncated (3 more removed, 1 more added lines) ...\n\`\`\``,
-			);
+			expect(result).toBe(`Edited ${filePath}: lines 1-6 became lines 1-4`);
 		});
 	});
 
@@ -219,9 +209,7 @@ describe("createEditorExecutor", () => {
 				context,
 			);
 
-			expect(result).toBe(
-				`Edited ${filePath}\n\`\`\`diff\n-2: b\n-3: c\n+2: B\n+3: C\n+4: X\n\`\`\``,
-			);
+			expect(result).toBe(`Edited ${filePath}: lines 2-3 became lines 2-4`);
 			await expect(fs.readFile(filePath, "utf-8")).resolves.toBe(
 				"a\r\nB\r\nC\r\nX\r\nd",
 			);

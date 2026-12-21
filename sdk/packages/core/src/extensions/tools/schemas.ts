@@ -195,30 +195,41 @@ export const FetchWebContentInputSchema = z.object({
 /**
  * Schema for editor tool input
  */
+// Fork: every token of old_text is written by the model, so the description asks
+// for the smallest unique span; the size cap is enforced by getEditorSizeError.
+const EDIT_FILE_DESCRIPTION =
+	"Edit a text file by replacing old_text with new_text, or create the file with new_text if it does not exist.";
+
+const EditFileFields = {
+	path: z
+		.string()
+		.min(1)
+		.describe("The absolute path for the action to be performed on"),
+	// Advertise old_text as a plain string: when the schema allows null, some
+	// models send null instead of the real text for replacement edits. Other
+	// models send null for optionals they aren't using, so null is still
+	// accepted at runtime and treated as omitted.
+	old_text: z
+		.preprocess(
+			(value) => (value === null ? undefined : value),
+			z.string().optional(),
+		)
+		.describe(
+			`The exact text to replace, copied from the file: the smallest span that occurs exactly once, usually 2-6 lines. Omit it to create a file. At most ${INPUT_ARG_CHAR_LIMIT} characters.`,
+		),
+	new_text: z
+		.string()
+		.describe(
+			`The replacement for old_text, or the content of a new file. At most ${INPUT_ARG_CHAR_LIMIT} characters; split larger changes into several edits.`,
+		),
+};
+
 export const EditFileInputSchema = z
 	.object({
-		path: z
-			.string()
-			.min(1)
-			.describe("The absolute path for the action to be performed on"),
-		// Advertise old_text as a plain string: when the schema allows null, some
-		// models send null instead of the real text for replacement edits. Other
-		// models send null for optionals they aren't using, so null is still
-		// accepted at runtime and treated as omitted.
-		old_text: z
-			.preprocess(
-				(value) => (value === null ? undefined : value),
-				z.string().optional(),
-			)
-			.describe(
-				`Exact text to replace (must match exactly once). Omit this when creating a missing file or inserting via insert_line. Keep this at or below ${INPUT_ARG_CHAR_LIMIT} characters when possible; larger payloads should be split across multiple tool calls to avoid timeouts.`,
-			),
-		new_text: z
-			.string()
-			.describe(
-				`The new content to write when creating a missing file, the replacement text for edits, or the inserted text when insert_line is provided. Keep this at or below ${INPUT_ARG_CHAR_LIMIT} characters when possible; for large edits, use multiple calls with small chunks of old_text and new_text to iteratively edit the file.`,
-			),
-		// See start_line above: coerced so a stringified line number still applies.
+		...EditFileFields,
+		// Accepted at runtime (older sessions, other hosts) but not offered to the
+		// model: reads carry no line numbers, and a wrong number inserts silently,
+		// while an anchored old_text replace fails loudly.
 		insert_line: z.coerce
 			.number()
 			.int()
@@ -228,9 +239,12 @@ export const EditFileInputSchema = z
 				"Optional positive one-based boundary line. When provided, the tool inserts new_text before that line instead of performing a replacement edit; use line_count + 1 to append at EOF.",
 			),
 	})
-	.describe(
-		"Edit a text file by replacing old_text with new_text, create the file with new_text if it does not exist, or insert new_text at insert_line when insert_line is provided. Prefer using this tool for file edits over shell commands. IMPORTANT: large edits can time out, so use small chunks and multiple calls when possible.",
-	);
+	.describe(EDIT_FILE_DESCRIPTION);
+
+/** The editor input the model is offered (no insert_line). */
+export const EditFileToolSchema = z
+	.object(EditFileFields)
+	.describe(EDIT_FILE_DESCRIPTION);
 
 /**
  * Schema for apply_patch tool input

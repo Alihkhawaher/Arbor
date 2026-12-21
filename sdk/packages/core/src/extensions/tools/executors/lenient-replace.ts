@@ -127,12 +127,9 @@ export function lenientReplace(
 		best + wanted.length + 2,
 		from + 40,
 	);
-	const width = String(to).length;
-	const shown = file
-		.slice(from, to)
-		.map((line, k) => `${String(from + k + 1).padStart(width, " ")} | ${line}`)
-		.join("\n");
+	// Shown as the file has them, like a read: the model copies old_text from here.
+	const shown = file.slice(from, to).join("\n");
 	return {
-		error: `No replacement performed: text not found in ${filePath}. The closest lines are ${from + 1}-${to} below; copy old_text from them exactly, without the line numbers:\n${shown}`,
+		error: `No replacement performed: text not found in ${filePath}. The closest lines (${from + 1}-${to}) are below; copy old_text from them exactly:\n${shown}`,
 	};
 }
