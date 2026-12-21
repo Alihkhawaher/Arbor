@@ -1,8 +1,8 @@
 import fs from "fs/promises"
 import os from "os"
 import path from "path"
-import { HostProvider } from "@/hosts/host-provider"
 import { getCwd, getDesktopDir } from "@/utils/path"
+import { hookFolders } from "./fork-hook-folders"
 
 /**
  * All valid hook types that can be created and executed by Cline.
@@ -49,6 +49,7 @@ export async function resolveHooksDirectory(
 	isGlobal: boolean,
 	workspaceName?: string,
 	globalHooksDirOverride?: string,
+	workingFolder?: string,
 ): Promise<string> {
 	if (isGlobal) {
 		return globalHooksDirOverride || path.join(os.homedir(), "Documents", "Cline", "Hooks")
@@ -57,7 +58,8 @@ export async function resolveHooksDirectory(
 	// For workspace hooks, find the correct workspace
 	if (workspaceName) {
 		// Multi-root workspace: find the workspace with this name
-		const workspacePaths = await HostProvider.workspace.getWorkspacePaths({})
+		// Fork: the session's working folder counts too.
+		const workspacePaths = { paths: await hookFolders(workingFolder) }
 		const targetWorkspace = workspacePaths.paths.find((p) => path.basename(p) === workspaceName)
 		if (!targetWorkspace) {
 			throw new Error(`Workspace "${workspaceName}" not found`)

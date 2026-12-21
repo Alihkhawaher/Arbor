@@ -13,7 +13,7 @@ export async function deleteHook(
 	const { hookName, isGlobal, workspaceName } = request
 
 	// Determine hook path
-	const hooksDir = await resolveHooksDirectory(isGlobal, workspaceName, globalHooksDirOverride)
+	const hooksDir = await resolveHooksDirectory(isGlobal, workspaceName, globalHooksDirOverride, controller?.chosenFolder)
 	const hookPath = await resolveExistingHookPath(hooksDir, hookName)
 
 	// Verify hook exists before attempting deletion

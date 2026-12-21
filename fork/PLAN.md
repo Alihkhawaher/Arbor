@@ -166,7 +166,14 @@ subagents and agent teams as off when its file says nothing, while the fork has 
 - A session opened again works on in the folder it ran in, if that is still there; Cline used the window's folder for
   anything that restarted the session (a mode or model change). Starting a new task in the tab goes back to the
   window's folder.
-- Not covered: hooks (`.clinerules/hooks`) still come from the window's folders only.
+- Hooks: a session runs the hooks of its working folder's `.clinerules/hooks` as well as the window's and the global
+  ones (HookFactory's `sessionWorkspaceRoot`, which is the session's folder). The chat's hooks list, and its create,
+  toggle and delete, show that folder beside the window's (`core/hooks/fork-hook-folders.ts`).
+
+## Releases
+
+- A release is tagged `arbor-vX.Y.Z-N` (Cline's version, then ours), so its tags never mix with Cline's `vX.Y.Z`.
+  It carries the `.vsix` from `bash fork/build.sh`; install it with `code --install-extension <file>`.
 
 ## Photos, videos and sound
 

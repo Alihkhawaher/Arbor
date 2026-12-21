@@ -20,7 +20,7 @@ export async function createHook(
 	}
 
 	// Determine target directory
-	const hooksDir = await resolveHooksDirectory(isGlobal, workspaceName, globalHooksDirOverride)
+	const hooksDir = await resolveHooksDirectory(isGlobal, workspaceName, globalHooksDirOverride, controller?.chosenFolder)
 
 	// Ensure directory exists
 	await fs.mkdir(hooksDir, { recursive: true })

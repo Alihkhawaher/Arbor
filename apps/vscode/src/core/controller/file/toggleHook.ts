@@ -13,7 +13,7 @@ export async function toggleHook(
 	const { hookName, isGlobal, enabled, workspaceName } = request
 
 	// Determine hook path
-	const hooksDir = await resolveHooksDirectory(isGlobal, workspaceName, globalHooksDirOverride)
+	const hooksDir = await resolveHooksDirectory(isGlobal, workspaceName, globalHooksDirOverride, controller?.chosenFolder)
 	const hookPath = await resolveExistingHookPath(hooksDir, hookName)
 
 	// Verify hook exists

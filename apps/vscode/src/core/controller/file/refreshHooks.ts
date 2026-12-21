@@ -2,12 +2,12 @@ import { HookInfo, HooksToggles, WorkspaceHooks } from "@shared/proto/cline/file
 import fs from "fs/promises"
 import os from "os"
 import path from "path"
-import { HostProvider } from "@/hosts/host-provider"
+import { hookFolders } from "@/core/hooks/fork-hook-folders"
 import { resolveExistingHookPath, VALID_HOOK_TYPES } from "../../hooks/utils"
 import { Controller } from ".."
 
 export async function refreshHooks(
-	_controller: Controller,
+	controller: Controller,
 	_request?: any,
 	globalHooksDirOverride?: string,
 ): Promise<HooksToggles> {
@@ -29,8 +29,8 @@ export async function refreshHooks(
 		}
 	}
 
-	// Collect workspace hooks from all workspace folders
-	const workspacePaths = await HostProvider.workspace.getWorkspacePaths({})
+	// Collect workspace hooks from all workspace folders, and (fork) the session's own working folder
+	const workspacePaths = { paths: await hookFolders(controller?.chosenFolder) }
 	const workspaceHooksList: WorkspaceHooks[] = []
 
 	for (const workspacePath of workspacePaths.paths) {
