@@ -1253,17 +1253,26 @@ export function parseCompactionNoticeMetadata(metadata: Record<string, unknown> 
 		return undefined
 	}
 	const kind = metadata.kind ?? metadata.reason
-	if (kind !== "auto_compaction" && kind !== "manual_compaction") {
+	// Fork: overflow recovery gets the compaction row too (it showed as raw slugs such as overflow-recovery-compacted).
+	const recovery = kind === "overflow_recovery_compaction"
+	if (kind !== "auto_compaction" && kind !== "manual_compaction" && !recovery) {
 		return undefined
 	}
 	const mode = kind === "manual_compaction" ? "manual" : "auto"
+	// Fork: why it was skipped, and whether basic compaction stood in for a failed summary.
+	const extra = {
+		...(recovery ? { recovery } : {}),
+		...(metadata.phase === "skipped" && typeof metadata.skipReason === "string" ? { reason: metadata.skipReason } : {}),
+		...(metadata.fallback === true ? { fallback: true } : {}),
+	}
 	if (metadata.phase === "started") {
-		return { status: "started", mode }
+		return { status: "started", mode, ...extra }
 	}
 	if (metadata.phase === "skipped") {
-		return { status: "skipped", mode }
+		return { status: "skipped", mode, ...extra }
 	}
 	return {
+		...extra,
 		status: "completed",
 		mode,
 		tokensBefore: asFiniteNumber(metadata.tokensBefore),

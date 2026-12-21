@@ -13,7 +13,9 @@ import {
 	type EstimateMessageTokens,
 	formatToolActivitySummary,
 	hasToolActivity,
-	isTurnStartMessage,
+	isCompactionSummaryMessage,
+	// Fork: typed messages include those typed while the model worked (Cline's isTurnStartMessage left them out).
+	isTypedUserMessage,
 	summarizeToolActivity,
 	type ToolActivitySummary,
 } from "./compaction-shared";
@@ -169,11 +171,13 @@ function mergeAdjacentUserTurns(
 		firstOriginalIndex: number | undefined;
 		lastOriginalIndex: number | undefined;
 		isTypedUser: boolean;
+		/** Fork: an earlier compaction's summary also takes the trace of the work dropped after it. */
+		isSummary?: boolean;
 	}
 
 	let latestTypedIndex = -1;
 	for (let scan = messages.length - 1; scan >= 0; scan -= 1) {
-		if (isTurnStartMessage(messages[scan])) {
+		if (isTypedUserMessage(messages[scan])) {
 			latestTypedIndex = scan;
 			break;
 		}
@@ -182,13 +186,14 @@ function mergeAdjacentUserTurns(
 	const entries: MergedEntry[] = [];
 	let index = 0;
 	while (index < messages.length) {
-		if (!isTurnStartMessage(messages[index])) {
+		if (!isTypedUserMessage(messages[index])) {
 			const originalIndex = resolveOriginalIndex(messages[index]);
 			entries.push({
 				message: messages[index],
 				firstOriginalIndex: originalIndex,
 				lastOriginalIndex: originalIndex,
 				isTypedUser: false,
+				isSummary: isCompactionSummaryMessage(messages[index]),
 			});
 			index += 1;
 			continue;
@@ -196,7 +201,7 @@ function mergeAdjacentUserTurns(
 		let runEnd = index;
 		while (
 			runEnd + 1 < messages.length &&
-			isTurnStartMessage(messages[runEnd + 1])
+			isTypedUserMessage(messages[runEnd + 1])
 		) {
 			runEnd += 1;
 		}
@@ -261,7 +266,10 @@ function mergeAdjacentUserTurns(
 	// that user message so the model keeps a trace of its own actions.
 	for (let entry = 0; entry < entries.length; entry += 1) {
 		const current = entries[entry];
-		if (!current.isTypedUser || current.lastOriginalIndex === undefined) {
+		if (
+			!(current.isTypedUser || current.isSummary) ||
+			current.lastOriginalIndex === undefined
+		) {
 			continue;
 		}
 		const next = entries[entry + 1];
@@ -471,7 +479,7 @@ export function runBasicCompaction(options: {
 
 	const typedIndices: number[] = [];
 	for (let index = 0; index < originalMessages.length; index += 1) {
-		if (isTurnStartMessage(originalMessages[index])) {
+		if (isTypedUserMessage(originalMessages[index])) {
 			typedIndices.push(index);
 		}
 	}
@@ -482,10 +490,23 @@ export function runBasicCompaction(options: {
 			sanitizedTypedByIndex.set(index, sanitized);
 		}
 	}
-	if (sanitizedTypedByIndex.size === 0) {
+	// Fork: an earlier agentic summary is kept as it is, like frozen output (Cline dropped it). With no typed
+	// message left (a summary, then one long tool loop), the newest summary anchors the kept tail instead.
+	const summaryIndices: number[] = [];
+	for (let index = 0; index < originalMessages.length; index += 1) {
+		if (isCompactionSummaryMessage(originalMessages[index])) {
+			summaryIndices.push(index);
+		}
+	}
+	if (sanitizedTypedByIndex.size === 0 && summaryIndices.length === 0) {
 		return undefined;
 	}
-	const latestTypedOriginalIndex = typedIndices[typedIndices.length - 1];
+	const latestTypedOriginalIndex =
+		typedIndices.length > 0 ? typedIndices[typedIndices.length - 1] : -1;
+	const tailAnchorIndex = Math.max(
+		latestTypedOriginalIndex,
+		summaryIndices.length > 0 ? summaryIndices[summaryIndices.length - 1] : -1,
+	);
 
 	// Typed prompts are mandatory; budget them at their post-merge shape
 	// (attachments survive only on the latest prompt).
@@ -504,7 +525,10 @@ export function runBasicCompaction(options: {
 		if (sanitizedTypedByIndex.has(index)) {
 			continue;
 		}
-		if (isPreservedByCompaction(originalMessages[index])) {
+		if (
+			isPreservedByCompaction(originalMessages[index]) ||
+			isCompactionSummaryMessage(originalMessages[index])
+		) {
 			frozenIndices.add(index);
 			totalTokens += estimate(originalMessages[index]);
 		}
@@ -520,7 +544,7 @@ export function runBasicCompaction(options: {
 		let accumulated = 0;
 		for (
 			let index = originalMessages.length - 1;
-			index > latestTypedOriginalIndex;
+			index > tailAnchorIndex;
 			index -= 1
 		) {
 			// Reaching frozen messages means the rest is a previous
@@ -659,7 +683,7 @@ export function runBasicCompaction(options: {
 		...(usageBefore ? { usageBefore } : {}),
 	};
 	const resultMessages = mergedMessages.map((message, index) => {
-		if (index === 0 && isTurnStartMessage(message)) {
+		if (index === 0 && isTypedUserMessage(message)) {
 			return stripStaleMetrics({
 				...message,
 				metadata: {
@@ -672,7 +696,7 @@ export function runBasicCompaction(options: {
 		// Non-typed survivors (kept tool pairs and preserved answers) are
 		// frozen so the next compaction leaves them alone.
 		return stripStaleMetrics(
-			isTurnStartMessage(message)
+			isTypedUserMessage(message)
 				? message
 				: markPreservedByCompaction(message),
 		);

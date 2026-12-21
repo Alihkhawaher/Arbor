@@ -19,6 +19,7 @@ import {
 	createUserInstructionConfigService,
 	type UserInstructionConfigService,
 } from "../../extensions/config";
+import { mergeForkCompactionSettings } from "../../extensions/context/fork-compaction-settings";
 import {
 	createDefaultMcpServerClientFactory,
 	createMcpAppsRuntime,
@@ -693,6 +694,8 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 			logger: logger ?? config.logger,
 			telemetry: input.telemetry ?? config.telemetry,
 			workspaceMetadata: config.workspaceMetadata,
+			// Fork: subagents and teammates compact as the lead does.
+			compaction: mergeForkCompactionSettings(config.compaction),
 		});
 		if (normalized.enableSpawnAgent) {
 			if (configuredAgents.configs.length > 0) {

@@ -33,6 +33,7 @@ import {
 } from "@cline/shared";
 import { nanoid } from "nanoid";
 import { SessionRuntime } from "../../../runtime/orchestration/session-runtime-orchestrator";
+import { bindDelegatedCompactionAgent } from "./delegated-compaction";
 import {
 	type TeamRunResultRecord,
 	toTeamRunResultRecord,
@@ -272,6 +273,8 @@ export class AgentTeam {
 		};
 
 		const agent = new SessionRuntime(wrappedConfig);
+		// Fork: its compaction (when it was given one) estimates through this agent.
+		bindDelegatedCompactionAgent(wrappedConfig.prepareTurn, agent);
 		if (wrappedConfig.onEvent) {
 			agent.subscribeEvents(wrappedConfig.onEvent);
 		}
@@ -949,6 +952,8 @@ export class AgentTeamsRuntime {
 		};
 
 		const agent = new SessionRuntime(wrappedConfig);
+		// Fork: its compaction (when it was given one) estimates through this agent.
+		bindDelegatedCompactionAgent(wrappedConfig.prepareTurn, agent);
 		if (wrappedConfig.onEvent) {
 			agent.subscribeEvents(wrappedConfig.onEvent);
 		}

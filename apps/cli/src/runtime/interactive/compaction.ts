@@ -1,6 +1,7 @@
 import {
 	createContextCompactionPrepareTurn,
 	createSessionCompactionState,
+	mergeForkCompactionSettings,
 	type ProviderConfig,
 	type ProviderSettings,
 	type ProviderSettingsManager,
@@ -78,10 +79,11 @@ export async function compactInteractiveMessages(input: {
 			),
 			providerId: input.config.providerId,
 			modelId: input.config.modelId,
-			compaction: {
+			// Fork: with the fork's compaction settings, as VS Code's manual compact.
+			compaction: mergeForkCompactionSettings({
 				...input.config.compaction,
 				enabled: true,
-			},
+			}),
 			logger: input.config.logger,
 			// Forward telemetry + sessionId so manual compactions emit
 			// `task.compaction_executed` / `task.compaction_skipped` events

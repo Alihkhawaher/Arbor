@@ -1694,10 +1694,15 @@ describe("createContextCompactionPrepareTurn", () => {
 			emitStatusNotice,
 		});
 
-		expect(result).toBeUndefined();
+		// Fork: a declined summary falls back to basic compaction instead of skipping (review 2026-12-21, item 6).
+		expect(result?.messages).toBeDefined();
 		expect(emitStatusNotice).toHaveBeenCalledWith(
-			"auto-compaction-skipped",
-			expect.objectContaining({ phase: "skipped" }),
+			"auto-compacted",
+			expect.objectContaining({
+				phase: "completed",
+				strategy: "basic",
+				fallback: true,
+			}),
 		);
 		expect(logger.log).toHaveBeenCalledWith(
 			"Skipped agentic compaction: summarizer returned no summary text",

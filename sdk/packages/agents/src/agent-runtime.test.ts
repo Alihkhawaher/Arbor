@@ -183,6 +183,16 @@ describe("AgentRuntime", () => {
 		const result = await resultPromise;
 		expect(result.status).toBe("completed");
 		expect(result.outputText).toBe("Steered response");
+		// Fork: marked as typed by the user, so compaction keeps it (it still counts no run for checkpoints).
+		expect(
+			result.messages.find(
+				(message) =>
+					message.role === "user" &&
+					message.content.some(
+						(part) => part.type === "text" && part.text === "Change direction",
+					),
+			)?.metadata,
+		).toMatchObject({ userRunSpan: 0, typedMidTurn: true });
 		expect(model.requests).toHaveLength(2);
 		expect(model.requests[0]?.signal?.aborted).toBe(true);
 		expect(execute).not.toHaveBeenCalled();
@@ -3391,13 +3401,13 @@ describe("AgentRuntime", () => {
 		await runtime.run("Hi");
 
 		// Two chunks within a second report progress once.
-		expect(eventTypes.filter((type) => type === "tool-call-delta")).toHaveLength(
-			1,
-		);
+		expect(
+			eventTypes.filter((type) => type === "tool-call-delta"),
+		).toHaveLength(1);
 		const events = capture.mock.calls.map(([input]) => input);
-		expect(events.some((input) => input.event === "agent.tool-call-delta")).toBe(
-			false,
-		);
+		expect(
+			events.some((input) => input.event === "agent.tool-call-delta"),
+		).toBe(false);
 		expect(
 			events.find((input) => input.event === "agent.run-finished")?.properties,
 		).toEqual(expect.objectContaining({ maxIdleMs: 42, status: "completed" }));

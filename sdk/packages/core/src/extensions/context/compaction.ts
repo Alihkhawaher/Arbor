@@ -27,12 +27,16 @@ import {
 	COMPACTION_TRIGGER_RATIO,
 	createTokenEstimator,
 	DEFAULT_MAX_INPUT_TOKENS,
-	DEFAULT_PRESERVE_RECENT_TOKENS,
 	DEFAULT_TARGET_RATIO,
 	findLatestSummaryIndex,
 	MAX_INPUT_UNDERESTIMATE_FACTOR,
 	resolveEffectiveMaxInputTokens,
 } from "./compaction-shared";
+import {
+	describeCompactionSkip,
+	normalizeCompactionRatio,
+	resolvePreserveRecentTokens,
+} from "./fork-compaction-settings";
 
 export interface ContextPipelinePrepareTurnInput {
 	agentId: string;
@@ -84,6 +88,8 @@ type BuiltinCompactionStrategyOptions = {
 	compaction: CoreCompactionConfig | undefined;
 	estimateMessageTokens: EstimateMessageTokens;
 	logger: Pick<CoreSessionConfig, "logger">["logger"];
+	/** Fork: the agentic strategy calls it when a summary was due but none came. */
+	onSummaryDeclined?: () => void;
 };
 
 type BuiltinCompactionStrategyRunner = (
@@ -98,6 +104,11 @@ export interface ContextCompactionPrepareTurnOptions {
 	manualTargetRatio?: number;
 	/** Overrides layered over `config.compaction`. */
 	compaction?: Partial<CoreCompactionConfig>;
+	/**
+	 * Fork: when the agentic strategy declines (no summary, a cut-off one, no budget), basic compaction runs in its
+	 * place. Set to keep the decline (the imported-history summary wants a summary or nothing).
+	 */
+	noBasicFallback?: boolean;
 }
 
 const LONG_CONVERSATION_TARGET_RATIO = 0.5;
@@ -112,8 +123,8 @@ function positiveNumber(value: unknown): number | undefined {
 /**
  * Fork (realTokens): what the window is divided by, from the server's count of the previous request set against
  * this code's guess of that same request (Cline sets it against its guess of the new, larger request, and never
- * lets the factor go below 1). The count is tried with its cached tokens, which some providers count apart, then
- * without. A ratio outside 0.4..1.3 (the chat was just compacted, or the counts don't fit) gives undefined, and
+ * lets the factor go below 1). The count is tried alone, then with its cached tokens, which some providers count
+ * apart. A ratio outside 0.4..1.3 (the chat was just compacted, or the counts don't fit) gives undefined, and
  * Cline's own rule applies.
  */
 export function resolveRealTokenFactor(input: {
@@ -125,9 +136,11 @@ export function resolveRealTokenFactor(input: {
 	if (!(input.actualInputTokens > 0 && input.previousEstimate > 0)) {
 		return undefined;
 	}
+	// The provider's input count already holds the cached tokens (llms vendors/types.ts), so it is tried alone
+	// first; with them added only for a provider that counts them apart.
 	const counts =
 		input.cachedTokens > 0
-			? [input.actualInputTokens + input.cachedTokens, input.actualInputTokens]
+			? [input.actualInputTokens, input.actualInputTokens + input.cachedTokens]
 			: [input.actualInputTokens];
 	for (const real of counts) {
 		const ratio = real / input.previousEstimate;
@@ -210,13 +223,16 @@ const BUILTIN_COMPACTION_STRATEGIES = {
 		compaction,
 		estimateMessageTokens,
 		logger,
+		onSummaryDeclined,
 	}) =>
 		runAgenticCompaction({
+			onSummaryDeclined,
 			context,
 			providerConfig,
 			summarizer: compaction?.summarizer,
-			preserveRecentTokens: Math.min(
-				compaction?.preserveRecentTokens ?? DEFAULT_PRESERVE_RECENT_TOKENS,
+			// Fork: unset, it grows with the window (Cline kept min(20k, target) on any window).
+			preserveRecentTokens: resolvePreserveRecentTokens(
+				compaction?.preserveRecentTokens,
 				context.budget.messages.targetTokens,
 			),
 			estimateMessageTokens,
@@ -342,12 +358,14 @@ export function createContextCompactionPrepareTurn(
 	const telemetryStrategy: TelemetryCompactionStrategy = userCompaction?.compact
 		? "custom"
 		: strategy;
-	// Fork: the compaction settings, each Cline's own when unset.
+	// Fork: the compaction settings, each Cline's own when unset; a ratio typed as a percent (90) is read as 0.9,
+	// and each is kept to 0.1..0.98.
 	const triggerRatio =
-		positiveNumber(userCompaction.thresholdRatio) ?? COMPACTION_TRIGGER_RATIO;
-	const autoTargetRatio = positiveNumber(userCompaction.targetRatio);
+		normalizeCompactionRatio(userCompaction.thresholdRatio) ??
+		COMPACTION_TRIGGER_RATIO;
+	const autoTargetRatio = normalizeCompactionRatio(userCompaction.targetRatio);
 	const manualTargetRatio =
-		positiveNumber(userCompaction.manualTargetRatio) ??
+		normalizeCompactionRatio(userCompaction.manualTargetRatio) ??
 		options.manualTargetRatio;
 	const previousEstimates = new Map<string, number>();
 
@@ -547,7 +565,11 @@ export function createContextCompactionPrepareTurn(
 		const beforeMessageCount = context.messages.length;
 		const startedAt = Date.now();
 
+		let summaryDeclined = false;
 		const builtinOptions = {
+			onSummaryDeclined: () => {
+				summaryDeclined = true;
+			},
 			context: compactionContext,
 			// Resolved per turn from the live session config, with the same
 			// precedence as the main request, so the summarizer never sends
@@ -659,6 +681,22 @@ export function createContextCompactionPrepareTurn(
 					executedStrategy = "basic";
 					result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
 				}
+				// Fork: a declined agentic compaction (no summary text, a cut-off summary, no budget for one) falls
+				// back to basic as a thrown error does. Cline skipped, and paid for the same attempt every turn.
+				// (Agentic finding nothing old enough to fold is not a decline: basic would find nothing either.)
+				if (
+					!result?.messages &&
+					summaryDeclined &&
+					executedStrategy !== "basic" &&
+					!options.noBasicFallback
+				) {
+					config.logger?.log(
+						"Agentic compaction declined; falling back to basic compaction",
+						{ severity: "warn" },
+					);
+					executedStrategy = "basic";
+					result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
+				}
 			}
 		} finally {
 			context.abortSignal.removeEventListener("abort", recordCancellation);
@@ -682,6 +720,16 @@ export function createContextCompactionPrepareTurn(
 				0,
 			);
 			const afterRequestTokens = requestOverheadTokens + afterMessageTokens;
+			// Fork (realTokens): the request sent is the compacted one, so the server's next count is set against
+			// the guess of that, not of the request before compacting (which made the window look larger).
+			previousEstimates.set(
+				estimateKey,
+				estimateRequestInputTokens({
+					systemPrompt: context.systemPrompt,
+					messages: result.messages,
+					tools: context.tools,
+				}),
+			);
 			config.logger?.log("Context compaction completed", {
 				severity: "info",
 				strategy: executedStrategy,
@@ -710,6 +758,12 @@ export function createContextCompactionPrepareTurn(
 				messagesBefore: beforeMessageCount,
 				messagesAfter: result.messages.length,
 				maxInputTokens,
+				// Fork: which strategy ran, and whether basic stood in for the one set.
+				strategy: executedStrategy,
+				...(executedStrategy !== telemetryStrategy &&
+				effectiveMode !== "overflow_recovery"
+					? { fallback: true }
+					: {}),
 			});
 			captureCompactionExecuted(config.telemetry, {
 				ulid: telemetryUlid,
@@ -763,6 +817,10 @@ export function createContextCompactionPrepareTurn(
 				phase: "skipped",
 				iteration: context.iteration,
 				maxInputTokens,
+				// Fork: why, for the compaction row.
+				skipReason: describeCompactionSkip(
+					context.messages.length < 2 ? "too_short" : "nothing_to_fold",
+				),
 			});
 			captureCompactionSkipped(config.telemetry, {
 				ulid: telemetryUlid,
@@ -809,6 +867,8 @@ export function createImportedHistoryCompactionPrepareTurn(input: {
 	const summarize = createContextCompactionPrepareTurn(input.config, {
 		mode: "manual",
 		compaction: { enabled: true, strategy: "agentic", preserveRecentTokens: 0 },
+		// Fork: a summary or the raw transcript, as before the basic fallback.
+		noBasicFallback: true,
 	});
 	let pending = summarize !== undefined;
 	return async (context) => {
@@ -895,6 +955,12 @@ export function createCompactionStateAwarePrepareTurn(input: {
 					...result,
 					...(systemPrompt !== undefined ? { systemPrompt } : {}),
 				};
+			}
+			// Fork: in overflow recovery, the projection already failed at the provider. Handing it back unchanged
+			// passed the runtime's "did it shrink" check (made against the full transcript) and spent the one retry
+			// on the same request; nothing back lets the runtime say there was nothing to compact.
+			if (context.overflowRecovery) {
+				return undefined;
 			}
 			return {
 				messages: projectedMessages,
