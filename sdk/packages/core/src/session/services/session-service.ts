@@ -184,6 +184,10 @@ class LocalSessionPersistenceAdapter implements SessionPersistenceAdapter {
 			fields.push("conversation_id = ?");
 			params.push(input.conversationId ?? null);
 		}
+		if (input.pid !== undefined) {
+			fields.push("pid = ?");
+			params.push(input.pid);
+		}
 		if (fields.length === 0) {
 			const row = await this.getSession(input.sessionId);
 			return { updated: !!row, statusLock: row?.statusLock ?? 0 };

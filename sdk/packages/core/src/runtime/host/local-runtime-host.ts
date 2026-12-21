@@ -178,6 +178,8 @@ const MAX_SCAN_LIMIT = 5000;
 // the same restart cleanup guarantee as the Hub daemon. A failed scan is
 // cleared so a later host construction can retry it.
 let detachedCommandLogRecovery: Promise<void> | undefined;
+/** Fork: the sessions whose row has this process's id (see updateStatus). */
+const pidRecorded = new WeakSet<object>();
 
 function recoverDetachedCommandLogsOnce(
 	logger?: BasicLogger,
@@ -2762,6 +2764,16 @@ export class LocalRuntimeHost implements RuntimeHost {
 		exitCode?: number | null,
 	): Promise<void> {
 		if (!session.artifacts) return;
+		// Fork: a session reopened after a restart runs in this process now: its row says so before its turn, or
+		// the stale-session check takes it (and its subagents) for dead.
+		if (isNonTerminalSessionStatus(status) && !pidRecorded.has(session)) {
+			pidRecorded.add(session);
+			await this.invokeOptional(
+				"recordSessionPid",
+				session.sessionId,
+				process.pid,
+			).catch(() => {});
+		}
 		const result = await this.invoke<{ updated: boolean; endedAt?: string }>(
 			"updateSessionStatus",
 			session.sessionId,

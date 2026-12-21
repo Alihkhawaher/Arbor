@@ -209,9 +209,10 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   decoration on the row). Its name takes the colour of its state: blue works, yellow waits for the user, red failed.
 - A subagent listed from its saved file alone (Cline's manifest fallback says `isSubagent: false`) is known by its
   origin (`sessionHistoryOrigin.mode`), so it is not shown as a session of its own (`sdk-task-history.ts`).
-- Open: after VS Code restarts, a subagent started from a reopened session is marked failed by Cline's stale-session
-  check within seconds (its row has a process id from before the restart), though it works on and completes. Its
-  session shows no badge meanwhile. Seen in the projects try-out; not yet fixed.
+- A session reopened after VS Code restarts runs in a new process, but its row kept the old process's id, and the
+  subagents it starts copy that id. Cline's stale-session check then marked them failed within seconds of starting
+  (the session too, mid-turn), though they worked on. Now a session's row (and manifest) takes the id of the process
+  that runs it at its first turn there (`recordSessionPid`, `session-pid.fork.test.ts`).
 
 ## Releases
 

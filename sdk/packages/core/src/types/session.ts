@@ -114,6 +114,8 @@ export interface PersistedSessionUpdateInput {
 	agentId?: string | null;
 	conversationId?: string | null;
 	setRunning?: boolean;
+	/** Fork: the process that runs the session now (a session reopened after a restart runs in a new one). */
+	pid?: number;
 }
 
 export interface SessionPersistenceAdapter {

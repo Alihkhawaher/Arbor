@@ -183,6 +183,25 @@ export class UnifiedSessionPersistenceService {
 		return { manifestPath, messagesPath, compactionPath, manifest };
 	}
 
+	/**
+	 * Fork: the process that runs a session now. A session reopened after a restart runs in a new process; with the
+	 * old one's id, the stale-session check marked it (and the subagents it starts, which copy the id) failed
+	 * mid-turn.
+	 */
+	async recordSessionPid(sessionId: string, pid: number): Promise<void> {
+		const row = await this.adapter.getSession(sessionId);
+		if (!row || row.pid === pid) return;
+		await this.adapter.updateSession({ sessionId, pid });
+		const { path: manifestPath, manifest } =
+			this.manifestStore.readManifestFile(sessionId);
+		if (manifest && manifest.pid !== pid) {
+			this.manifestStore.writeSessionManifest(manifestPath, {
+				...manifest,
+				pid,
+			});
+		}
+	}
+
 	async updateSessionStatus(
 		sessionId: string,
 		status: SessionStatus,
