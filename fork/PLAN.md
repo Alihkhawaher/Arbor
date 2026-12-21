@@ -178,6 +178,41 @@ subagents and agent teams as off when its file says nothing, while the fork has 
 - The sub task is listed under its parent, and so on down (`sdk/fork-subtasks.ts`; the links are kept in
   `<Cline data>/arbor/subtasks.json`).
 
+## Projects
+
+- A project has a name and a working folder (`sdk/fork-projects.ts`, kept in `<Cline data>/arbor/projects.json`). The
+  Sessions view lists the projects first, each with its sessions under it (what waits or works first) and their sub
+  tasks under those; the other sessions keep their dated groups.
+- *New Project* (the view's title bar) asks for the folder and a name. A project's **+** starts a session in its folder;
+  its menu renames it, changes its folder (for new sessions; started ones keep theirs) or removes it (its sessions stay,
+  outside any project). A session's menu has *Move to Project...*. A sub task of a project's session is in the project.
+
+## Each session's provider and model
+
+- A chat's tab has its own provider and model: the settings named for Plan or Act mode (`actModeApiProvider`,
+  `actModeOpenRouterModelId` and so on). `StateManager.forTab` keeps them for the tab; every request from the tab's page
+  runs with the tab's settings as `StateManager.get()` (`StateManager.runIn`, an AsyncLocalStorage), so Cline's own
+  code reads and changes the tab's. A session's config is built from its tab's settings, also when it is rebuilt.
+- The model button in a chat opens *Model for this session* in that tab. A change there is the session's only, so
+  picking Claude for one task never makes every new session use it. The Settings tab sets the provider and model new
+  sessions start with, and the keys and addresses every session shares (so two sessions can't use two different
+  OpenAI Compatible addresses).
+- A session's choice is kept by its id in `<Cline data>/arbor/session-models.json` and given back when it is opened
+  again, after a reload too (`sdk/fork-session-models.ts`).
+- Its icon: the tab and its row in the Sessions view show the provider (`assets/icons/providers/*.svg`, made by
+  `fork/make-provider-icons.py`): Claude, OpenRouter, local (LM Studio, Ollama, or an OpenAI Compatible or LiteLLM
+  server on this computer or the local network), OpenAI, Gemini, Cline, and a cloud for any other.
+
+## Sub agents at work
+
+- A session's row has a badge with the number of its subagents and teammates that work now, at any depth (a file
+  decoration on the row). Its name takes the colour of its state: blue works, yellow waits for the user, red failed.
+- A subagent listed from its saved file alone (Cline's manifest fallback says `isSubagent: false`) is known by its
+  origin (`sessionHistoryOrigin.mode`), so it is not shown as a session of its own (`sdk-task-history.ts`).
+- Open: after VS Code restarts, a subagent started from a reopened session is marked failed by Cline's stale-session
+  check within seconds (its row has a process id from before the restart), though it works on and completes. Its
+  session shows no badge meanwhile. Seen in the projects try-out; not yet fixed.
+
 ## Releases
 
 - A release is tagged `arbor-vX.Y.Z-N` (Cline's version, then ours), so its tags never mix with Cline's `vX.Y.Z`.

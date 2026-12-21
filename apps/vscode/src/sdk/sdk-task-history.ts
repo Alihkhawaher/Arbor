@@ -456,7 +456,13 @@ export class SdkTaskHistory {
 				includeManifestFallback: true,
 			}),
 		)
-		const visibleSdkHistory = sdkHistory.filter((item) => item.isSubagent !== true)
+		// Fork: a subagent listed from its saved file says isSubagent false; its origin says what it is.
+		const visibleSdkHistory = sdkHistory.filter(
+			(item) =>
+				item.isSubagent !== true &&
+				(item.metadata as { sessionHistoryOrigin?: { mode?: string } } | undefined)?.sessionHistoryOrigin?.mode !==
+					"subagent",
+		)
 		const sdkIds = new Set(visibleSdkHistory.map((item) => item.sessionId))
 		const legacyHistory = this.readAllLegacyTaskHistory()
 			.filter(({ item }) => item.task && !sdkIds.has(item.id))

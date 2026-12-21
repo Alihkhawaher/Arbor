@@ -318,6 +318,8 @@ describe("SDK remote-config coordination", () => {
 			messageTranslatorState: { clearTurnOutcome: vi.fn() },
 			taskStart: { initTask },
 			getUntrustedWorkspacePath,
+			// Fork: each session keeps its provider and model.
+			keepSessionModel: vi.fn(),
 		}
 
 		const taskPromise = SdkController.prototype.initTask.call(controller as never, "start immediately")

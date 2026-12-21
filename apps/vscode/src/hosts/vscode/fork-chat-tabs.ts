@@ -11,7 +11,9 @@ import { sendShowWebviewEvent } from "@core/controller/ui/subscribeToShowWebview
 import { WebviewProvider } from "@core/webview"
 import * as vscode from "vscode"
 import { closeStreamsOf, handleGrpcRequest, handleGrpcRequestCancel, waitForStream } from "@/core/controller/grpc-handler"
+import { StateManager } from "@/core/storage/StateManager"
 import { HostProvider } from "@/hosts/host-provider"
+import type { Project } from "@/sdk/fork-projects"
 import type { ParentTask } from "@/sdk/fork-subtasks"
 import { Controller, type SessionRouter, type SessionTabView } from "@/sdk/SdkController"
 import { SessionControllers } from "@/sdk/sdk-session-controllers"
@@ -33,6 +35,8 @@ function shortTitle(title: string | undefined): string {
 /** One session's tab. */
 export class ChatTab extends WebviewProvider implements SessionTabView {
 	private closed = false
+	/** The icon the tab shows now (under assets/icons). */
+	icon = "arbor-color.svg"
 
 	constructor(
 		context: vscode.ExtensionContext,
@@ -79,7 +83,9 @@ export class ChatTab extends WebviewProvider implements SessionTabView {
 		const post = async (response: ExtensionMessage): Promise<boolean | undefined> =>
 			!this.closed && this.controller === controller ? this.panel.webview.postMessage(response) : undefined
 		if (message.type === "grpc_request" && message.grpc_request) {
-			await handleGrpcRequest(controller, post, message.grpc_request)
+			const request = message.grpc_request
+			// What the request reads and changes is the tab's: its own provider and model among them.
+			await StateManager.runIn(controller.stateManager, () => handleGrpcRequest(controller, post, request))
 		} else if (message.type === "grpc_request_cancel" && message.grpc_request_cancel) {
 			await handleGrpcRequestCancel(post, message.grpc_request_cancel)
 		} else {
@@ -249,7 +255,14 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 
 	/** A tab for a new session: an empty one if there is one. */
 	openNew(): ChatTab {
-		const empty = [...this.tabs].find((tab) => !tab.controller.task && !this.sessions.isLoading(tab.controller))
+		// Not one waiting to start a sub task or a project's session.
+		const empty = [...this.tabs].find(
+			(tab) =>
+				!tab.controller.task &&
+				!tab.controller.subtaskOf &&
+				!tab.controller.projectId &&
+				!this.sessions.isLoading(tab.controller),
+		)
 		if (empty) {
 			empty.panel.reveal()
 			void sendChatButtonClickedEvent(empty.controller)
@@ -259,12 +272,28 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 	}
 
 	/** A new tab whose task will be a sub task of `parent`, in the parent's folder when it is still there. */
-	async openSubtask(parent: ParentTask, folder?: string): Promise<void> {
+	async openSubtask(parent: ParentTask, folder?: string, projectId?: string): Promise<void> {
 		const tab = this.show(this.sessions.create(true), undefined)
 		tab.controller.subtaskOf = parent
+		// It belongs to its parent's project too, so it stays there when the parent drops off the list.
+		tab.controller.projectId = projectId
 		if (folder && (await isDirectory(folder))) {
 			await tab.controller.setWorkingFolder(folder)
 		} else {
+			await tab.controller.postStateToWebview()
+		}
+	}
+
+	/** A new tab whose session is started in a project, in the project's folder. */
+	async openInProject(project: Project): Promise<void> {
+		const tab = this.show(this.sessions.create(true), undefined)
+		tab.controller.projectId = project.id
+		if (await isDirectory(project.folder)) {
+			await tab.controller.setWorkingFolder(project.folder)
+		} else {
+			void vscode.window.showWarningMessage(
+				`Arbor: the folder of project "${project.name}" is gone (${project.folder}). The session works in the window's folder.`,
+			)
 			await tab.controller.postStateToWebview()
 		}
 	}
@@ -302,6 +331,15 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		const title = task ? shortTitle(this.titles.get(task.taskId) ?? prompt()) || "Session" : NEW_SESSION_TITLE
 		if (!this.sessions.isLoading(tab.controller) && tab.panel.title !== title) {
 			tab.panel.title = title
+		}
+		// Fork: the tab shows its session's provider.
+		if (tab.kind === "chat") {
+			const family = tab.controller.sessionModel()?.family
+			const icon = family ? `providers/${family}.svg` : "arbor-color.svg"
+			if (tab.icon !== icon) {
+				tab.icon = icon
+				tab.panel.iconPath = vscode.Uri.joinPath(this.context.extensionUri, "assets", "icons", ...icon.split("/"))
+			}
 		}
 	}
 

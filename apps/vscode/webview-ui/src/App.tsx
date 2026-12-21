@@ -8,6 +8,7 @@ import McpView from "./components/mcp/configuration/McpConfigurationView"
 import { openClinePassSubscriptionIfPending } from "./components/onboarding/clinePassSubscribe"
 import OnboardingView from "./components/onboarding/OnboardingView"
 import ProviderSetupView from "./components/onboarding/ProviderSetupView"
+import { SessionModelView } from "./components/settings/SessionModelView"
 import { SettingsTabView } from "./components/settings/SettingsTabView"
 import SettingsView from "./components/settings/SettingsView"
 import WorkspaceTrustView from "./components/welcome/WorkspaceTrustView"
@@ -29,6 +30,7 @@ const AppContent = () => {
 		showMcp,
 		mcpTab,
 		showSettings,
+		sessionModelOnly,
 		settingsNavigationRequest,
 		showHistory,
 		showAccount,
@@ -106,7 +108,12 @@ const AppContent = () => {
 						: `Could not confirm account switch: ${accountSwitchError}`}
 				</div>
 			)}
-			{showSettings && <SettingsView navigationRequest={settingsNavigationRequest} onDone={hideSettings} />}
+			{showSettings &&
+				(sessionModelOnly ? (
+					<SessionModelView onDone={hideSettings} />
+				) : (
+					<SettingsView navigationRequest={settingsNavigationRequest} onDone={hideSettings} />
+				))}
 			{showHistory && <HistoryView onDone={hideHistory} />}
 			{showMarketplace && <MarketplaceView initialType={mcpTab ? "mcp" : undefined} onDone={closeMarketplaceView} />}
 			{showMcp && <McpView initialTab={mcpTab} onDone={closeMcpView} />}

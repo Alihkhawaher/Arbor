@@ -89,6 +89,8 @@ export interface SessionConfigInput {
 		modelSelection: { providerId: string; modelId: string }
 		platform: string
 	}
+	/** Fork: the settings of the session's tab (its own provider and model); else the shared ones. */
+	stateManager?: StateManager
 }
 
 /** Active session state tracked by the factory */
@@ -907,7 +909,7 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 	let azureProviderConfig: Pick<ProviderSettings, "azure"> | undefined
 
 	try {
-		const stateManager = StateManager.get()
+		const stateManager = input.stateManager ?? StateManager.get()
 		apiConfig = stateManager.getApiConfiguration()
 
 		// Resolve the provider for the current mode. State written by older
@@ -1082,7 +1084,7 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		Logger.warn("[SessionFactory] Failed to inject preferredLanguage instructions:", error)
 	}
 
-	const stateManager = StateManager.get()
+	const stateManager = input.stateManager ?? StateManager.get()
 	// Auto compact is on by default; keep this fallback aligned with the
 	// `useAutoCondense` default in shared/storage/state-keys.ts.
 	const globalUseAutoCondense = stateManager.getGlobalSettingsKey("useAutoCondense") ?? true

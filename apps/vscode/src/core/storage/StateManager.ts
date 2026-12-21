@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks"
 import type { ApiConfiguration } from "@shared/api"
 import {
 	ApiHandlerSettingsKeys,
@@ -29,6 +30,14 @@ export interface PersistenceErrorEvent {
 
 /** Fork: a tab per session. The settings each tab has for itself. */
 const TAB_SETTINGS = ["mode", "autoApprovalSettings"] as const satisfies readonly SettingsKey[]
+
+/** Fork: a session's own provider and model: the settings named for Plan or Act mode (actModeApiProvider and so on). */
+export function isModelSelectionKey(key: string): boolean {
+	return /^(plan|act)Mode[A-Z]/.test(key)
+}
+
+/** Fork: the state manager of the tab whose request runs now (StateManager.get() answers with it). */
+const tabScope = new AsyncLocalStorage<StateManager>()
 
 /**
  * In-memory state manager for fast state access.
@@ -124,19 +133,48 @@ export class StateManager {
 		if (!StateManager.instance) {
 			throw new Error("StateManager has not been initialized")
 		}
-		return StateManager.instance
+		// Fork: inside a tab's request, the tab's settings (its own model among them).
+		return tabScope.getStore() ?? StateManager.instance
 	}
+
+	/** Fork: runs a tab's request with the tab's settings as StateManager.get(). */
+	static runIn<T>(tab: StateManager, run: () => T): T {
+		return tabScope.run(tab, run)
+	}
+
+	/** Fork: the session's own provider and model (empty where the tab has none of its own). */
+	modelSelection(): Partial<Settings> {
+		return {}
+	}
+
+	/** Fork: gives the tab the provider and model a session was saved with. */
+	setModelSelection(_selection: Partial<Settings>): void {}
 
 	/**
 	 * Fork: a tab per session. The same settings, for one tab: the keys in TAB_SETTINGS and a task's own
-	 * settings are the tab's, so turning auto-approve on in one tab doesn't turn it on in another. A change is
-	 * also saved as the default new tabs start with. Everything else is shared.
+	 * settings are the tab's, so turning auto-approve on in one tab doesn't turn it on in another. So are the
+	 * provider and model while ownsModel() says so (a chat's tab; the Settings tab shows and sets the shared ones,
+	 * which new tabs start with). A change of mode or auto-approve is also saved as the default new tabs start with;
+	 * a change of provider or model stays the tab's. Everything else is shared.
 	 */
-	forTab(onSharedChange?: () => void): StateManager {
+	forTab(onSharedChange?: () => void, ownsModel: () => boolean = () => true): StateManager {
+		// Always made from the shared one, also when asked inside a tab's request.
+		const shared = StateManager.instance ?? this
+		return shared.makeTab(onSharedChange, ownsModel)
+	}
+
+	private makeTab(onSharedChange: (() => void) | undefined, ownsModel: () => boolean): StateManager {
 		const own: Partial<Settings> = {}
 		for (const key of TAB_SETTINGS) {
 			Object.assign(own, { [key]: structuredClone(this.globalStateCache[key]) })
 		}
+		for (const key of Object.keys(this.globalStateCache)) {
+			if (isModelSelectionKey(key) && isSettingsKey(key)) {
+				Object.assign(own, { [key]: structuredClone(this.globalStateCache[key]) })
+			}
+		}
+		const isOwnKey = (key: string) =>
+			(TAB_SETTINGS as readonly string[]).includes(key) || (isModelSelectionKey(key) && key in own && ownsModel())
 		const tab = Object.create(this) as StateManager
 		// Its own overlay and its own pending writes; the shared caches are read through the prototype.
 		tab.taskStateCache = {}
@@ -156,30 +194,73 @@ export class StateManager {
 			await this.flushPendingState()
 		}
 		tab.reInitialize = (currentTaskId) => this.reInitialize(currentTaskId)
-		const keepOwn = (updates: Partial<GlobalStateAndSettings>) => {
+		/** Keeps the tab's own values; returns what is shared (a session's provider and model are not). */
+		const keepOwn = (updates: Partial<GlobalStateAndSettings>): Partial<GlobalStateAndSettings> => {
 			for (const key of TAB_SETTINGS) {
 				if (key in updates) {
 					Object.assign(own, { [key]: updates[key] })
 				}
 			}
+			if (!ownsModel()) {
+				return updates
+			}
+			const shared: Partial<GlobalStateAndSettings> = {}
+			for (const [key, value] of Object.entries(updates)) {
+				Object.assign(isModelSelectionKey(key) ? own : shared, { [key]: value })
+			}
+			return shared
+		}
+		tab.modelSelection = () => {
+			if (!ownsModel()) {
+				return {}
+			}
+			return Object.fromEntries(Object.entries(own).filter(([key]) => isModelSelectionKey(key))) as Partial<Settings>
+		}
+		tab.setModelSelection = (selection) => {
+			for (const key of Object.keys(own)) {
+				if (isModelSelectionKey(key)) {
+					delete own[key as keyof Settings]
+				}
+			}
+			for (const [key, value] of Object.entries(selection)) {
+				if (isModelSelectionKey(key) && isSettingsKey(key)) {
+					Object.assign(own, { [key]: value })
+				}
+			}
+		}
+		// The tab's own values come before the shared ones (managed settings and a task's own settings still win).
+		const readsOwn = (key: SettingsKey) =>
+			isOwnKey(key) &&
+			this.remoteConfigCache[key] === undefined &&
+			this.sessionOverrideCache[key] === undefined &&
+			tab.taskStateCache[key] === undefined
+		tab.getSettingWithOverride = (key) => {
+			const value = readsOwn(key) ? own[key] : StateManager.prototype.getSettingWithOverride.call(tab, key)
+			// biome-ignore lint/suspicious/noExplicitAny: the key's own type, which TypeScript can't follow through call()
+			return value as any
+		}
+		// Cline copies a changed API configuration into the managed settings too, which every tab would then take as
+		// its own; a session's provider and model must not get there (from the Settings tab neither, or the default
+		// would override every session).
+		tab.setRemoteConfigState = (updates) => {
+			const rest = Object.fromEntries(Object.entries(updates).filter(([key]) => !isModelSelectionKey(key)))
+			StateManager.prototype.setRemoteConfigState.call(tab, rest as Partial<GlobalStateAndSettings>)
 		}
 		tab.setGlobalState = (key, value) => {
-			keepOwn({ [key]: value } as Partial<GlobalStateAndSettings>)
-			this.setGlobalState(key, value)
-			onSharedChange?.()
+			if (key in keepOwn({ [key]: value } as Partial<GlobalStateAndSettings>)) {
+				this.setGlobalState(key, value)
+				onSharedChange?.()
+			}
 		}
 		tab.setGlobalStateBatch = (updates) => {
-			keepOwn(updates)
-			this.setGlobalStateBatch(updates)
-			onSharedChange?.()
+			const shared = keepOwn(updates)
+			if (Object.keys(shared).length > 0) {
+				this.setGlobalStateBatch(shared)
+				onSharedChange?.()
+			}
 		}
 		tab.getGlobalSettingsKey = (key) => {
-			const isOwn =
-				(TAB_SETTINGS as readonly string[]).includes(key) &&
-				this.remoteConfigCache[key] === undefined &&
-				this.sessionOverrideCache[key] === undefined &&
-				tab.taskStateCache[key] === undefined
-			const value = isOwn ? own[key] : StateManager.prototype.getGlobalSettingsKey.call(tab, key)
+			const value = readsOwn(key) ? own[key] : StateManager.prototype.getGlobalSettingsKey.call(tab, key)
 			// biome-ignore lint/suspicious/noExplicitAny: the key's own type, which TypeScript can't follow through call()
 			return value as any
 		}

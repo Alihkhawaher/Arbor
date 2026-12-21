@@ -74,6 +74,9 @@ export interface ExtensionStateContextType extends ExtensionState {
 	showSettings: boolean
 	settingsNavigationRequest?: SettingsNavigationRequest
 	settingsInitialModelTab?: "recommended" | "free"
+	/** Fork: the settings shown are only this session's provider and model (in a chat's tab). */
+	sessionModelOnly: boolean
+	sessionModelLocal: boolean
 	showHistory: boolean
 	showAccount: boolean
 	showWorktrees: boolean
@@ -153,6 +156,9 @@ export const ExtensionStateContextProvider: React.FC<{
 	const [showSettings, setShowSettings] = useState(false)
 	const [settingsNavigationRequest, setSettingsNavigationRequest] = useState<SettingsNavigationRequest | undefined>(undefined)
 	const [settingsInitialModelTab, setSettingsInitialModelTab] = useState<"recommended" | "free" | undefined>(undefined)
+	// Fork: the settings shown are this session's provider and model only (local runtimes: their own list).
+	const [sessionModelOnly, setSessionModelOnly] = useState(false)
+	const [sessionModelLocal, setSessionModelLocal] = useState(false)
 	const [showHistory, setShowHistory] = useState(false)
 	const [showAccount, setShowAccount] = useState(false)
 	const [showWorktrees, setShowWorktrees] = useState(false)
@@ -172,6 +178,7 @@ export const ExtensionStateContextProvider: React.FC<{
 		setShowSettings(false)
 		setSettingsNavigationRequest(undefined)
 		setSettingsInitialModelTab(undefined)
+		setSessionModelOnly(false)
 	}, [])
 	const hideHistory = useCallback(() => setShowHistory(false), [setShowHistory])
 	const hideAccount = useCallback(() => setShowAccount(false), [setShowAccount])
@@ -224,6 +231,7 @@ export const ExtensionStateContextProvider: React.FC<{
 			setShowWorktrees(false)
 			setSettingsNavigationRequest(targetSection ? createSettingsNavigationRequest(targetSection) : undefined)
 			setSettingsInitialModelTab(undefined)
+			setSessionModelOnly(false)
 			setShowSettings(true)
 		},
 		[closeMarketplaceView, closeMcpView, openSettingsTab],
@@ -231,10 +239,6 @@ export const ExtensionStateContextProvider: React.FC<{
 
 	const navigateToSettingsModelPicker = useCallback(
 		(opts: { targetSection?: SettingsNavigationTarget; initialModelTab?: "recommended" | "free" }) => {
-			if (settingsInTabsRef.current) {
-				openSettingsTab(opts.targetSection, opts.initialModelTab)
-				return
-			}
 			closeMarketplaceView()
 			setShowHistory(false)
 			closeMcpView()
@@ -242,9 +246,12 @@ export const ExtensionStateContextProvider: React.FC<{
 			setShowWorktrees(false)
 			setSettingsNavigationRequest(opts.targetSection ? createSettingsNavigationRequest(opts.targetSection) : undefined)
 			setSettingsInitialModelTab(opts.initialModelTab)
+			// Fork: in a chat's tab the model is the session's own, chosen right there.
+			setSessionModelOnly(settingsInTabsRef.current)
+			setSessionModelLocal(opts.targetSection === "local-models")
 			setShowSettings(true)
 		},
-		[closeMarketplaceView, closeMcpView, openSettingsTab],
+		[closeMarketplaceView, closeMcpView],
 	)
 
 	const navigateToHistory = useCallback(() => {
@@ -817,6 +824,8 @@ export const ExtensionStateContextProvider: React.FC<{
 		showSettings,
 		settingsNavigationRequest,
 		settingsInitialModelTab,
+		sessionModelOnly,
+		sessionModelLocal,
 		showHistory,
 		showAccount,
 		showWorktrees,

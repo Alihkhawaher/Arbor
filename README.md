@@ -1,4 +1,63 @@
 <p align="center">
+  <img src="apps/vscode/assets/icons/arbor-color.svg" width="80" alt="Arbor" />
+</p>
+
+<h1 align="center">Arbor</h1>
+
+<p align="center">
+<strong>Many sessions, many models, one VS Code.</strong><br>
+A fork of <a href="https://github.com/cline/cline">Cline</a> that runs your agents side by side, each in its own tab, with its own model.
+</p>
+
+<p align="center">
+<a href="https://github.com/Alihkhawaher/cline-fork/releases/latest"><strong>Download the latest .vsix</strong></a>
+&nbsp;·&nbsp;
+<a href="fork/PLAN.md"><strong>How it works</strong></a>
+</p>
+
+<p align="center">
+  <img src="fork/screenshots/sessions.png" alt="The Sessions list: a project with its sessions, each with its provider's icon, and a badge counting the sub agents at work" />
+</p>
+
+### 🗂️ Projects: one folder, all its sessions
+
+Give a project a name and a folder. Every session you start in it works in that folder and is listed under it, with its sub sessions nested below. Click **+** on a project for a new session there; right-click any session to *Move to Project...*.
+
+### 🎛️ A model for every session
+
+Put one session on OpenRouter, one on your local server and one on Claude. Click the model name in a chat to choose its provider and model, and only that session changes; it keeps them after a reload. New sessions start with the model set in Settings, so a pricey pick never spreads by accident.
+
+<p align="center">
+  <img src="fork/screenshots/session-model.png" width="720" alt="Model for this session: the provider and model of one chat" />
+</p>
+
+### 🟢 See who runs where
+
+Every session wears its provider's icon, in the list and on its tab: Claude, OpenRouter, OpenAI, Gemini, Cline, a house for anything local (LM Studio, Ollama, or a server on your own network) and a cloud for the rest.
+
+### 🔢 Sub agents at a glance
+
+A number on a session tells you how many of its sub agents are working right now. Its name turns blue while it works, yellow when it waits for you and red when it fails.
+
+<p align="center">
+  <img src="fork/screenshots/sessions-list.png" width="720" alt="Close-up: a project with 1 working, a session with the badge 1, and Claude, Gemini and local icons" />
+</p>
+
+### Also in Arbor
+
+- **A tab per session.** Sessions keep running when you switch away; jump between them from the Sessions list.
+- **Sub tasks.** Right-click a session, *New Sub Task*: it opens in the same folder, is listed under its parent and knows which session to report to.
+- **Choose a session's folder** above the message box; its hooks come along.
+- **Talk to any session**, including ones running in the background; sessions can message each other too.
+- **Sessions that wake themselves up** when a long command, a sub agent or a timer they wait for finishes.
+- **Photos, videos and sound** in the chat, within the limits your model's server reports.
+- **Clickable file names** in answers, **Settings in their own tab**, and a refresh button for a server's model list.
+
+Arbor is not made by the Cline team. It installs next to Cline under its own name (`alihkhawaher.arbor`), but both use the same data folder, so run one at a time. Licensed Apache 2.0, like Cline. Cline's own README follows.
+
+---
+
+<p align="center">
   <img src="assets/icons/icon.png" width="80" alt="Cline" />
 </p>
 

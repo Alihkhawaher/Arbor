@@ -123,6 +123,80 @@ describe("settings of one tab", () => {
 		expect(a.getGlobalSettingsKey("mode")).toBe("plan")
 	})
 
+	it("keeps the provider and model to the session's tab; a new tab starts with the shared ones", () => {
+		shared.setGlobalStateBatch({ actModeApiProvider: "anthropic", actModeApiModelId: "made-up-claude" })
+		const changed = vi.fn()
+		const a = shared.forTab(changed)
+		const b = shared.forTab()
+
+		a.setGlobalStateBatch({ actModeApiProvider: "openrouter", actModeOpenRouterModelId: "made-up/router-model" })
+
+		expect(a.getApiConfiguration().actModeApiProvider).toBe("openrouter")
+		expect(a.getApiConfiguration().actModeOpenRouterModelId).toBe("made-up/router-model")
+		expect(b.getApiConfiguration().actModeApiProvider).toBe("anthropic")
+		expect(b.getGlobalSettingsKey("actModeApiProvider")).toBe("anthropic")
+		expect(shared.getApiConfiguration().actModeApiProvider).toBe("anthropic")
+		expect(shared.forTab().getApiConfiguration().actModeApiProvider).toBe("anthropic")
+		expect(a.modelSelection()).toMatchObject({ actModeApiProvider: "openrouter" })
+		// Nothing shared changed, so the other tabs aren't redrawn.
+		expect(changed).not.toHaveBeenCalled()
+		// A shared setting changed with it still is.
+		a.setGlobalStateBatch({ actModeApiProvider: "openrouter", openAiBaseUrl: "http://made-up.invalid/v1" })
+		expect(changed).toHaveBeenCalledTimes(1)
+		expect(b.getApiConfiguration().openAiBaseUrl).toBe("http://made-up.invalid/v1")
+	})
+
+	it("keeps a provider set the way the settings page sets it (setApiConfiguration) to its tab", () => {
+		shared.setGlobalStateBatch({ actModeApiProvider: "openai" })
+		const a = shared.forTab()
+		const b = shared.forTab()
+		const settings = shared.forTab(undefined, () => false)
+		a.setApiConfiguration({ actModeApiProvider: "anthropic" })
+		expect(a.getApiConfiguration().actModeApiProvider).toBe("anthropic")
+		expect(b.getApiConfiguration().actModeApiProvider).toBe("openai")
+		settings.setApiConfiguration({ actModeApiProvider: "gemini" })
+		expect(shared.getApiConfiguration().actModeApiProvider).toBe("gemini")
+		expect(a.getApiConfiguration().actModeApiProvider).toBe("anthropic")
+		expect(b.getApiConfiguration().actModeApiProvider).toBe("openai")
+	})
+
+	it("gives a tab the model a session was saved with", () => {
+		shared.setGlobalStateBatch({ actModeApiProvider: "anthropic" })
+		const a = shared.forTab()
+		a.setModelSelection({ actModeApiProvider: "lmstudio", actModeLmStudioModelId: "made-up-local" })
+		expect(a.getApiConfiguration().actModeApiProvider).toBe("lmstudio")
+		expect(a.getApiConfiguration().actModeLmStudioModelId).toBe("made-up-local")
+		expect(shared.getApiConfiguration().actModeApiProvider).toBe("anthropic")
+	})
+
+	it("shows and changes the shared model where the tab has none of its own (the Settings tab)", () => {
+		const settings = shared.forTab(undefined, () => false)
+		const chat = shared.forTab()
+		settings.setGlobalStateBatch({ actModeApiProvider: "gemini" })
+		expect(shared.getApiConfiguration().actModeApiProvider).toBe("gemini")
+		expect(settings.getApiConfiguration().actModeApiProvider).toBe("gemini")
+		expect(settings.modelSelection()).toEqual({})
+		expect(chat.getApiConfiguration().actModeApiProvider).not.toBe("gemini")
+	})
+
+	it("answers StateManager.get() with the tab whose request runs, also after an await", async () => {
+		const a = shared.forTab()
+		a.setGlobalStateBatch({ actModeApiProvider: "openrouter" })
+		shared.setGlobalStateBatch({ actModeApiProvider: "anthropic" })
+		const seen = await StateManager.runIn(a, async () => {
+			await new Promise((resolve) => setTimeout(resolve, 5))
+			const inside = StateManager.get()
+			inside.setGlobalStateBatch({ actModeOpenRouterModelId: "made-up/picked-in-tab" })
+			// A tab asked for inside a tab's request is still made from the shared settings.
+			const fresh = StateManager.get().forTab()
+			return { provider: inside.getApiConfiguration().actModeApiProvider, fresh: fresh.getGlobalSettingsKey("mode") }
+		})
+		expect(seen.provider).toBe("openrouter")
+		expect(seen.fresh).toBeDefined()
+		expect(a.getApiConfiguration().actModeOpenRouterModelId).toBe("made-up/picked-in-tab")
+		expect(StateManager.get()).toBe(shared)
+	})
+
 	it("saves what a tab changed", async () => {
 		const a = shared.forTab()
 		a.setGlobalState("preferredLanguage", "French")

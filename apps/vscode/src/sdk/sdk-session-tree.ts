@@ -6,11 +6,21 @@
  * (nested by parent), the commands it left running, and its continue_later timers.
  */
 
+import type { Project } from "./fork-projects"
+import type { ProviderFamily } from "./fork-session-models"
 import type { LeftRunningCommand } from "./sdk-foreground-command-coordinator"
 import type { ContinueTimer } from "./sdk-session-tools"
 
 export type SessionNodeStatus = "running" | "waiting" | "idle" | "saved" | "done" | "failed" | "cancelled"
-export type SessionNodeKind = "group" | "task" | "subagent" | "teammate" | "team" | "command" | "timer"
+export type SessionNodeKind = "project" | "group" | "task" | "subagent" | "teammate" | "team" | "command" | "timer"
+
+/** Fork: the provider and model a session runs on. */
+export interface SessionModel {
+	family: ProviderFamily
+	/** The provider's name. */
+	label: string
+	modelId?: string
+}
 export type LiveTaskStatus = "running" | "waiting" | "idle"
 
 export interface SessionTreeNode {
@@ -30,6 +40,12 @@ export interface SessionTreeNode {
 	updatedMs?: number
 	logPath?: string
 	timerId?: string
+	/** Fork: a task's provider and model. */
+	model?: SessionModel
+	/** Fork: how many of a task's subagents and teammates work now. */
+	agentsWorking?: number
+	/** Fork: a project row's project. */
+	project?: Project
 	children: SessionTreeNode[]
 }
 
@@ -38,6 +54,7 @@ export interface SessionTreeTask {
 	title: string
 	updatedMs?: number
 	cwd?: string
+	model?: SessionModel
 }
 
 export interface SessionTreeChildRecord {
@@ -249,6 +266,8 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 		}
 		const stateWord =
 			status === "waiting" ? "waiting for you" : status === "saved" ? undefined : status === "idle" ? "idle" : "working"
+		const model = task?.model
+		const agentsWorking = countWorkingAgents(children)
 		return {
 			id: `task:${taskId}`,
 			kind: "task",
@@ -258,6 +277,8 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 			tooltip: [
 				oneLine(task?.title, 400) || taskId,
 				`Status: ${stateWord ?? "saved"}${displayed ? ", open in a tab" : ""}`,
+				model ? `Model: ${model.label}${model.modelId ? `, ${model.modelId}` : ""}` : undefined,
+				agentsWorking > 0 ? `Sub agents working: ${agentsWorking}` : undefined,
 				task?.cwd ? `Folder: ${task.cwd}` : undefined,
 				task?.updatedMs ? `Last: ${new Date(task.updatedMs).toLocaleString()}` : undefined,
 				`Task: ${taskId}`,
@@ -269,9 +290,72 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 			sessionId: taskId,
 			displayed,
 			updatedMs: task?.updatedMs,
+			model,
+			agentsWorking,
 			children,
 		}
 	})
+}
+
+/** Fork: the subagents and teammates under a task that work now, at any depth (sub tasks count for themselves). */
+export function countWorkingAgents(children: SessionTreeNode[]): number {
+	return children.reduce(
+		(sum, child) =>
+			child.kind === "subagent" || child.kind === "teammate"
+				? sum + (child.status === "running" ? 1 : 0) + countWorkingAgents(child.children)
+				: sum,
+		0,
+	)
+}
+
+/**
+ * Fork: projects. Each project is a row with its sessions under it (what waits or works first, then the newest);
+ * the other sessions are returned to be grouped as before.
+ */
+export function placeInProjects(
+	rows: SessionTreeNode[],
+	projectList: Project[],
+	members: ReadonlyMap<string, string>,
+	now = Date.now(),
+): { projects: SessionTreeNode[]; rest: SessionTreeNode[] } {
+	const ids = new Set(projectList.map((project) => project.id))
+	const under = new Map<string, SessionTreeNode[]>()
+	const rest: SessionTreeNode[] = []
+	for (const row of rows) {
+		const projectId = row.kind === "task" ? members.get(row.taskId) : undefined
+		if (projectId && ids.has(projectId)) {
+			under.set(projectId, [...(under.get(projectId) ?? []), row])
+		} else {
+			rest.push(row)
+		}
+	}
+	const rank = (node: SessionTreeNode) => (node.status === "waiting" ? 0 : node.status === "running" ? 1 : 2)
+	const projects = projectList.map((project): SessionTreeNode => {
+		const children = (under.get(project.id) ?? []).sort(
+			(a, b) => rank(a) - rank(b) || (b.updatedMs ?? now) - (a.updatedMs ?? now),
+		)
+		const working = children.filter((node) => node.status === "running" || node.status === "waiting").length
+		return {
+			id: `project:${project.id}`,
+			kind: "project",
+			label: project.name,
+			description: [folderName(project.folder), working > 0 ? `${working} working` : undefined].filter(Boolean).join(" · "),
+			tooltip: `Project ${project.name}\nFolder: ${project.folder}\n${children.length} session${children.length === 1 ? "" : "s"}`,
+			taskId: "",
+			project,
+			children,
+		}
+	})
+	return { projects, rest }
+}
+
+function folderName(folder: string): string {
+	return (
+		folder
+			.replace(/[\\/]+$/, "")
+			.split(/[\\/]/)
+			.pop() || folder
+	)
 }
 
 /** Whether something under the row goes on: an agent that works, a command, a timer. */

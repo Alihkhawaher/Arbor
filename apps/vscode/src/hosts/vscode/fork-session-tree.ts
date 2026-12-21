@@ -1,13 +1,16 @@
 /**
  * Fork: the Sessions view, the whole of Arbor's side bar.
  *
- * Every task, grouped by what needs the user, what works and when it was last used, each with its agent team,
- * subagent and teammate sessions, the commands it left running and its continue timers. A row opens its task
- * in its own tab; its buttons send it a message, stop, rename or delete it.
+ * The user's projects first, each with its sessions; then every other task, grouped by what needs the user, what
+ * works and when it was last used. Each task has its agent team, subagent and teammate sessions, the commands it
+ * left running and its continue timers; its icon is its provider's and a badge counts its sub agents that work. A
+ * row opens its task in its own tab; its buttons send it a message, stop, rename or delete it.
  */
 
+import * as path from "node:path"
 import * as vscode from "vscode"
 import { ExtensionRegistryInfo } from "@/registry"
+import { type Project, projects } from "@/sdk/fork-projects"
 import type { Controller } from "@/sdk/SdkController"
 import { CoalescedReload } from "@/sdk/sdk-coalesced-reload"
 import { ago, type SessionTreeNode } from "@/sdk/sdk-session-tree"
@@ -21,10 +24,17 @@ const IDLE_POLL_MS = 60_000
 /** Changes that come together reload the view once. */
 const DEBOUNCE_MS = 300
 
-function iconFor(node: SessionTreeNode): vscode.ThemeIcon | undefined {
+function iconFor(node: SessionTreeNode, extensionUri: vscode.Uri): vscode.ThemeIcon | vscode.Uri | undefined {
 	const color = (id: string) => new vscode.ThemeColor(id)
 	if (node.kind === "group") {
 		return undefined
+	}
+	if (node.kind === "project") {
+		return new vscode.ThemeIcon("root-folder")
+	}
+	// Fork: a session shows its provider; how it is goes in its name's colour and its words.
+	if (node.kind === "task" && node.model) {
+		return vscode.Uri.joinPath(extensionUri, "assets", "icons", "providers", `${node.model.family}.svg`)
 	}
 	if (node.kind === "command") {
 		return new vscode.ThemeIcon("terminal", color("charts.blue"))
@@ -63,6 +73,63 @@ function contextValueFor(node: SessionTreeNode): string {
 	return `arbor.${node.kind}.${node.status ?? "none"}`
 }
 
+/** The made-up address a task row has, so its sub agents can be counted on it (a decoration's badge). */
+const DECORATION_SCHEME = "arbor-session"
+const rowUri = (taskId: string) => vscode.Uri.from({ scheme: DECORATION_SCHEME, path: `/${taskId}` })
+
+const STATUS_COLORS: Partial<Record<string, string>> = {
+	running: "charts.blue",
+	waiting: "charts.yellow",
+	failed: "charts.red",
+}
+
+/**
+ * Fork: the number of sub agents a session has working, as a badge on its row, and its state as the colour of its
+ * name (its icon shows its provider).
+ */
+export class SessionDecorations implements vscode.FileDecorationProvider, vscode.Disposable {
+	private rows = new Map<string, { agents: number; status?: string; model: boolean }>()
+	private readonly emitter = new vscode.EventEmitter<vscode.Uri[]>()
+	readonly onDidChangeFileDecorations = this.emitter.event
+
+	update(tasks: SessionTreeNode[]): void {
+		const next = new Map(
+			tasks.map((task) => [task.taskId, { agents: task.agentsWorking ?? 0, status: task.status, model: !!task.model }]),
+		)
+		const changed = [...new Set([...this.rows.keys(), ...next.keys()])].filter(
+			(taskId) => JSON.stringify(this.rows.get(taskId)) !== JSON.stringify(next.get(taskId)),
+		)
+		this.rows = next
+		if (changed.length > 0) {
+			this.emitter.fire(changed.map(rowUri))
+		}
+	}
+
+	provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
+		if (uri.scheme !== DECORATION_SCHEME) {
+			return undefined
+		}
+		const row = this.rows.get(uri.path.slice(1))
+		if (!row) {
+			return undefined
+		}
+		const colorId = row.model && row.status ? STATUS_COLORS[row.status] : undefined
+		const agents = row.agents
+		if (agents === 0 && !colorId) {
+			return undefined
+		}
+		return {
+			badge: agents > 0 ? (agents > 99 ? "99" : String(agents)) : undefined,
+			tooltip: agents > 0 ? `${agents} sub agent${agents === 1 ? "" : "s"} working` : undefined,
+			color: colorId ? new vscode.ThemeColor(colorId) : undefined,
+		}
+	}
+
+	dispose(): void {
+		this.emitter.dispose()
+	}
+}
+
 export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeNode>, vscode.Disposable {
 	private roots: SessionTreeNode[] | undefined
 	private parents = new Map<string, SessionTreeNode>()
@@ -73,6 +140,7 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 	constructor(
 		private readonly controller: Controller,
 		private readonly onLoaded: (tasks: SessionTreeNode[]) => void,
+		private readonly extensionUri: vscode.Uri,
 	) {}
 
 	/** The task rows in the order they are shown. */
@@ -126,7 +194,9 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 
 	getTreeItem(node: SessionTreeNode): vscode.TreeItem {
 		const expanded =
-			node.kind === "group" ? node.id !== "group:older" : node.kind !== "task" || (!!node.status && node.status !== "saved")
+			node.kind === "group"
+				? node.id !== "group:older"
+				: node.kind === "project" || node.kind !== "task" || (!!node.status && node.status !== "saved")
 		const item = new vscode.TreeItem(
 			node.label,
 			node.children.length === 0
@@ -138,15 +208,18 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 		item.id = node.id
 		item.description = node.description
 		item.tooltip = node.tooltip
-		item.iconPath = iconFor(node)
+		item.iconPath = iconFor(node, this.extensionUri)
 		item.contextValue = contextValueFor(node)
+		if (node.kind === "task") {
+			item.resourceUri = rowUri(node.taskId)
+		}
 		if (node.kind === "command" && node.logPath) {
 			item.command = {
 				command: ExtensionRegistryInfo.commands.SessionsOpenLog,
 				title: "Open output",
 				arguments: [node],
 			}
-		} else if (node.kind !== "timer" && node.kind !== "group") {
+		} else if (node.kind !== "timer" && node.kind !== "group" && node.kind !== "project") {
 			item.command = { command: ExtensionRegistryInfo.commands.SessionsOpen, title: "Open task", arguments: [node] }
 		}
 		return item
@@ -168,17 +241,43 @@ export class SessionTreeProvider implements vscode.TreeDataProvider<SessionTreeN
 	}
 }
 
+function projectOf(node: SessionTreeNode | undefined): Project | undefined {
+	return node?.kind === "project" ? projects().get(node.project?.id) : undefined
+}
+
+function windowFolder(): string | undefined {
+	return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
+}
+
+async function pickFolder(title: string, from: string | undefined): Promise<string | undefined> {
+	const picked = await vscode.window.showOpenDialog({
+		title,
+		canSelectFolders: true,
+		canSelectFiles: false,
+		canSelectMany: false,
+		openLabel: "Use this folder",
+		defaultUri: from ? vscode.Uri.file(from) : undefined,
+	})
+	return picked?.[0]?.fsPath
+}
+
 /** Registers the Sessions view and its commands. */
 export function registerSessionTree(context: vscode.ExtensionContext, controller: Controller, chatTabs: ChatTabs): void {
 	const { commands, views } = ExtensionRegistryInfo
-	const provider = new SessionTreeProvider(controller, (tasks) => {
-		for (const task of tasks) {
-			chatTabs.setTitle(task.taskId, task.label)
-		}
-		selectActive()
-	})
+	const decorations = new SessionDecorations()
+	const provider = new SessionTreeProvider(
+		controller,
+		(tasks) => {
+			for (const task of tasks) {
+				chatTabs.setTitle(task.taskId, task.label)
+			}
+			decorations.update(tasks)
+			selectActive()
+		},
+		context.extensionUri,
+	)
 	const view = vscode.window.createTreeView(views.SessionTree, { treeDataProvider: provider, showCollapseAll: true })
-	context.subscriptions.push(provider, view)
+	context.subscriptions.push(provider, view, decorations, vscode.window.registerFileDecorationProvider(decorations))
 
 	// A hidden view isn't reloaded; it catches up when it is shown.
 	const refreshIfVisible = () => {
@@ -272,7 +371,120 @@ export function registerSessionTree(context: vscode.ExtensionContext, controller
 					return
 				}
 				const saved = (await controller.listTasks()).find((task) => task.id === target.taskId)
-				await chatTabs.openSubtask({ id: target.taskId, title: saved?.title || target.label }, saved?.cwd)
+				await chatTabs.openSubtask(
+					{ id: target.taskId, title: saved?.title || target.label },
+					saved?.cwd,
+					projects().members().get(target.taskId),
+				)
+			}),
+		),
+		// Fork: projects. Each has a name and a folder; its sessions are listed under it and work in its folder.
+		vscode.commands.registerCommand(commands.SessionsNewProject, () =>
+			withController(async () => {
+				const folder = await pickFolder("Choose the project's working folder", windowFolder())
+				if (!folder) {
+					return
+				}
+				const name = await vscode.window.showInputBox({
+					title: "New project",
+					prompt: `Its sessions work in ${folder}`,
+					value: path.basename(folder),
+					validateInput: (value) => (value.trim() ? undefined : "Give the project a name."),
+				})
+				if (name?.trim()) {
+					const project = projects().create(name, folder)
+					await chatTabs.openInProject(project)
+				}
+			}),
+		),
+		vscode.commands.registerCommand(commands.SessionsNewSessionInProject, (node?: SessionTreeNode) =>
+			withController(async () => {
+				const project = projectOf(node ?? view.selection[0])
+				if (project) {
+					await chatTabs.openInProject(project)
+				}
+			}),
+		),
+		vscode.commands.registerCommand(commands.SessionsRenameProject, (node?: SessionTreeNode) =>
+			withController(async () => {
+				const project = projectOf(node ?? view.selection[0])
+				if (!project) {
+					return
+				}
+				const name = await vscode.window.showInputBox({ title: "Rename project", value: project.name })
+				if (name?.trim()) {
+					projects().rename(project.id, name)
+				}
+			}),
+		),
+		vscode.commands.registerCommand(commands.SessionsProjectFolder, (node?: SessionTreeNode) =>
+			withController(async () => {
+				const project = projectOf(node ?? view.selection[0])
+				if (!project) {
+					return
+				}
+				const folder = await pickFolder(`Working folder of ${project.name}`, project.folder)
+				if (folder) {
+					projects().setFolder(project.id, folder)
+					vscode.window.setStatusBarMessage(
+						`Arbor: new sessions in ${project.name} work in ${folder}; the ones started already keep theirs.`,
+						8_000,
+					)
+				}
+			}),
+		),
+		vscode.commands.registerCommand(commands.SessionsDeleteProject, (node?: SessionTreeNode) =>
+			withController(async () => {
+				const project = projectOf(node ?? view.selection[0])
+				if (!project) {
+					return
+				}
+				const answer = await vscode.window.showWarningMessage(
+					`Remove the project "${project.name}"? Its sessions stay in the list, outside any project, and its folder is not touched.`,
+					{ modal: true },
+					"Remove",
+				)
+				if (answer === "Remove") {
+					projects().remove(project.id)
+				}
+			}),
+		),
+		vscode.commands.registerCommand(commands.SessionsMoveToProject, (node?: SessionTreeNode) =>
+			withController(async () => {
+				const target = node ?? view.selection[0]
+				if (target?.kind !== "task") {
+					return
+				}
+				const current = projects().members().get(target.taskId)
+				type Pick = vscode.QuickPickItem & { projectId?: string; create?: boolean }
+				const items: Pick[] = [
+					...projects()
+						.list()
+						.map((project) => ({
+							label: project.name,
+							description: project.id === current ? "its project now" : undefined,
+							detail: project.folder,
+							projectId: project.id,
+						})),
+					{ label: "$(new-folder) New project…", create: true },
+					...(current ? [{ label: "$(close) No project", description: "back to the dated list" }] : []),
+				]
+				const picked = await vscode.window.showQuickPick(items, { title: `Move "${target.label}" to a project` })
+				if (!picked) {
+					return
+				}
+				let projectId = picked.projectId
+				if (picked.create) {
+					const folder = await pickFolder("Choose the project's working folder", windowFolder())
+					const name = folder
+						? await vscode.window.showInputBox({ title: "New project", value: path.basename(folder) })
+						: undefined
+					if (!folder || !name?.trim()) {
+						return
+					}
+					projectId = projects().create(name, folder).id
+				}
+				projects().assign(target.taskId, projectId)
 			}),
 		),
 		vscode.commands.registerCommand(commands.SessionsRename, (node?: SessionTreeNode) =>

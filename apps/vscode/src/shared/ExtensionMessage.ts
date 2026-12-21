@@ -137,6 +137,10 @@ export interface ExtensionState {
 	favoritedModelIds: string[]
 	/** Fork: the title of the task this tab's next task is a sub task of. */
 	subtaskOf?: string
+	/** Fork: the project this tab's session is in (or its next session is started in). */
+	projectName?: string
+	/** Fork: the provider and model this tab's session runs on (a chat's tab has its own). */
+	sessionModel?: { family: string; label: string; modelId?: string }
 	/** Fork: this page is the Settings tab. */
 	settingsTab?: boolean
 	/** Fork: this page is a chat whose Settings open in their own tab. */

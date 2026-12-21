@@ -71,6 +71,8 @@ import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
 import { createMediaTool } from "./fork-media-tool"
+import { projects } from "./fork-projects"
+import { providerLook, selectedModel, sessionModels } from "./fork-session-models"
 import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./fork-subtasks"
 import { searchFolders } from "./fork-working-folder"
 import { MessageTranslatorState, reshapeErrorForWebview } from "./message-translator"
@@ -112,7 +114,15 @@ import { SdkSessionHistoryLoader } from "./sdk-session-history-loader"
 import { SdkSessionLifecycle } from "./sdk-session-lifecycle"
 import { SdkSessionRebuildScheduler } from "./sdk-session-rebuild-scheduler"
 import { createSessionTools, formatTimerDue, SdkContinueTimers, type SessionSummary } from "./sdk-session-tools"
-import { buildSessionTree, groupSessionTree, nameOpenTasks, type OpenTask, type SessionTreeNode } from "./sdk-session-tree"
+import {
+	buildSessionTree,
+	groupSessionTree,
+	nameOpenTasks,
+	type OpenTask,
+	placeInProjects,
+	type SessionModel,
+	type SessionTreeNode,
+} from "./sdk-session-tree"
 import { SdkStreamingStatePosts } from "./sdk-streaming-state-posts"
 import { SdkTaskControlCoordinator } from "./sdk-task-control-coordinator"
 import { SdkTaskHistory, sessionHistoryRecordToHistoryItem } from "./sdk-task-history"
@@ -388,6 +398,25 @@ export class Controller {
 	/** Fork: the task this tab's next task is a sub task of ("New sub task" in the Sessions view). */
 	subtaskOf?: ParentTask
 
+	/** Fork: the project this tab's next task is started in ("New session" on a project in the Sessions view). */
+	projectId?: string
+
+	/** Fork: the provider and model this session runs on, as the Sessions view and the tab show them. */
+	sessionModel(): SessionModel | undefined {
+		const config = this.stateManager.getApiConfiguration()
+		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
+		const { provider, modelId } = selectedModel(config, mode)
+		return provider ? { ...providerLook(provider, config), modelId } : undefined
+	}
+
+	/** Fork: keeps the provider and model the session runs on, so it runs on them when opened again. */
+	private keepSessionModel(): void {
+		const taskId = this.task?.taskId
+		if (taskId && this.main && !this.cloud.isCloudSessionId(taskId)) {
+			sessionModels().save(taskId, this.stateManager.modelSelection())
+		}
+	}
+
 	/** Fork: where the Settings tab is asked to go (this controller is the Settings tab's). */
 	settingsNavigation?: SettingsNavigation
 
@@ -438,7 +467,13 @@ export class Controller {
 		private readonly main?: Controller,
 	) {
 		// StateManager must be initialized before creating the Controller
-		this.stateManager = main ? StateManager.get().forTab(() => main.postToOtherTabs(this)) : StateManager.get()
+		// Fork: a chat's tab has its own provider and model; the Settings tab shows and sets the shared ones.
+		this.stateManager = main
+			? StateManager.get().forTab(
+					() => main.postToOtherTabs(this),
+					() => this.tabView?.kind !== "settings",
+				)
+			: StateManager.get()
 		syncTelemetrySettingFromSharedGlobalSettings(this.stateManager)
 		this.sdkTelemetry = main?.sdkTelemetry ?? createVscodeSdkTelemetryHandle()
 		this.statePostDebouncer = new StatePostDebouncer({
@@ -1085,10 +1120,19 @@ export class Controller {
 	}
 
 	handleApiConfigurationChanged(previous: ApiConfiguration, next: ApiConfiguration): void {
-		// Fork: the provider and model are shared settings, so every open session follows them.
+		// Fork: a session in a chat's tab keeps its own provider and model; only the one changed here follows.
 		for (const controller of this.openControllers()) {
-			controller.providerChanges.handleApiConfigurationChanged(previous, next)
+			if (controller === this || !controller.ownsModel()) {
+				controller.providerChanges.handleApiConfigurationChanged(previous, next)
+			}
 		}
+		this.keepSessionModel()
+		this.notifySessionsChanged()
+	}
+
+	/** Fork: this session has a provider and model of its own (a chat's tab). */
+	private ownsModel(): boolean {
+		return !!this.main && this.tabView?.kind !== "settings"
 	}
 
 	// ---- Fork: a tab per session ----
@@ -1208,7 +1252,12 @@ export class Controller {
 			// (e.g. `openai-compatible`) still match the parse-normalized
 			// event id and model-only commits keep the lightweight
 			// in-session update path.
-			return toLegacyApiProvider(activeProvider) === toLegacyApiProvider(event.providerId.toString())
+			if (toLegacyApiProvider(activeProvider) !== toLegacyApiProvider(event.providerId.toString())) {
+				return false
+			}
+			// Fork: a model chosen in another session's tab isn't this session's.
+			const { modelId } = selectedModel(apiConfig, mode)
+			return !this.ownsModel() || !modelId || modelId === event.selection.modelId
 		} catch {
 			return false
 		}
@@ -1978,6 +2027,15 @@ export class Controller {
 			subtaskLinks().link(taskId, parent.id)
 			this.notifySessionsChanged()
 		}
+		// Fork: a session started in a project is listed under it; every session keeps its provider and model.
+		if (taskId && !historyItem) {
+			if (this.projectId) {
+				projects().assign(taskId, this.projectId)
+				this.projectId = undefined
+				this.notifySessionsChanged()
+			}
+			this.keepSessionModel()
+		}
 		return taskId
 	}
 
@@ -2077,6 +2135,7 @@ export class Controller {
 		if (leavesFolder && !this.task) {
 			this.workingFolder = undefined
 			this.subtaskOf = undefined
+			this.projectId = undefined
 			await this.getWorkspaceRoot()
 		}
 		await this.postStateToWebview()
@@ -2636,6 +2695,11 @@ export class Controller {
 	 * replace it.
 	 */
 	async showTaskWithId(taskId: string): Promise<TaskResponse> {
+		// Fork: a session opened again runs on the provider and model it had.
+		const saved = this.ownsModel() ? sessionModels().get(taskId) : undefined
+		if (saved) {
+			this.stateManager.setModelSelection(saved as Partial<Settings>)
+		}
 		const historyItem = this.cloud.isCloudSessionId(taskId)
 			? await this.cloud.openCloudTask(taskId)
 			: await this.taskControl.showTaskWithId(taskId)
@@ -2964,16 +3028,41 @@ export class Controller {
 				return []
 			}),
 		])
+		// Fork: each session's provider and model: what an open one runs on now, else what it was saved with.
+		const shared = this.stateManager.getApiConfiguration()
+		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
+		const liveModels = new Map(
+			this.openControllers().flatMap((controller) => {
+				const taskId = controller.task?.taskId
+				const model = taskId && controller.ownsModel() ? controller.sessionModel() : undefined
+				return taskId && model ? [[taskId, model] as const] : []
+			}),
+		)
+		const modelOf = (taskId: string, provider?: string, modelId?: string): SessionModel | undefined => {
+			const live = liveModels.get(taskId)
+			if (live) {
+				return live
+			}
+			const saved = sessionModels().get(taskId)
+			const chosen = saved ? selectedModel({ ...shared, ...saved }, mode) : { provider, modelId }
+			return chosen.provider ? { ...providerLook(chosen.provider, shared), modelId: chosen.modelId } : undefined
+		}
 		const rows = buildSessionTree({
 			tasks: nameOpenTasks(
 				records
 					.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
 					.map((record) => {
 						const item = sessionHistoryRecordToHistoryItem(record)
-						return { id: item.id, title: item.task, updatedMs: item.ts, cwd: item.cwdOnTaskInitialization }
+						return {
+							id: item.id,
+							title: item.task,
+							updatedMs: item.ts,
+							cwd: item.cwdOnTaskInitialization,
+							model: modelOf(item.id, item.apiProvider, item.modelId),
+						}
 					}),
 				this.openTasks(),
-			),
+			).map((task) => ("model" in task && task.model ? task : { ...task, model: modelOf(task.id) })),
 			displayedTaskIds: this.shownTaskIds(),
 			live: this.allLiveTaskStatuses(),
 			children,
@@ -2981,8 +3070,13 @@ export class Controller {
 			timers: this.continueTimers.list(),
 			teams: new Map(this.openControllers().flatMap((controller) => [...controller.teams])),
 		})
-		// Fork: sub tasks under the task they were started from.
-		return groupSessionTree(nestSubtasks(rows, subtaskLinks().parentOf()))
+		// Fork: sub tasks under the task they were started from; projects first, each with its sessions.
+		const { projects: projectRows, rest } = placeInProjects(
+			nestSubtasks(rows, subtaskLinks().parentOf()),
+			projects().list(),
+			projects().members(),
+		)
+		return [...projectRows, ...groupSessionTree(rest)]
 	}
 
 	/** Fork: the Sessions view's search. Every saved task, newest first. */
@@ -3558,6 +3652,10 @@ export class Controller {
 				settingsInTabs: this.tabView?.kind === "chat" || undefined,
 				settingsNavigation: this.settingsNavigation,
 				subtaskOf: this.subtaskOf?.title,
+				projectName: projects().get(
+					this.projectId ?? (snapshotTask ? projects().members().get(snapshotTask.taskId) : undefined),
+				)?.name,
+				sessionModel: this.tabView?.kind === "chat" ? this.sessionModel() : undefined,
 				currentTaskItem: snapshotTask?.taskId
 					? processedTaskHistory.find((item) => item.id === snapshotTask.taskId)
 					: undefined,

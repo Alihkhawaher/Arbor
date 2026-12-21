@@ -288,6 +288,38 @@
 				"title": "Open Command Output",
 				"category": "Arbor",
 				"icon": "$(output)"
+			},
+			{
+				"command": "arbor.sessions.newProject",
+				"title": "New Project",
+				"category": "Arbor",
+				"icon": "$(new-folder)"
+			},
+			{
+				"command": "arbor.sessions.newSessionInProject",
+				"title": "New Session in Project",
+				"category": "Arbor",
+				"icon": "$(add)"
+			},
+			{
+				"command": "arbor.sessions.renameProject",
+				"title": "Rename Project",
+				"category": "Arbor"
+			},
+			{
+				"command": "arbor.sessions.projectFolder",
+				"title": "Change Project Folder",
+				"category": "Arbor"
+			},
+			{
+				"command": "arbor.sessions.deleteProject",
+				"title": "Remove Project",
+				"category": "Arbor"
+			},
+			{
+				"command": "arbor.sessions.moveToProject",
+				"title": "Move to Project...",
+				"category": "Arbor"
 			}
 		],
 		"keybindings": [
@@ -362,6 +394,11 @@
 				{
 					"command": "arbor.sessions.refresh",
 					"group": "2_view",
+					"when": "view == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.sessions.newProject",
+					"group": "navigation@0",
 					"when": "view == arbor.sessionTree"
 				}
 			],
@@ -441,6 +478,26 @@
 				{
 					"command": "arbor.sessions.newSubtask",
 					"when": "focusedView == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.sessions.newSessionInProject",
+					"when": "focusedView == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.sessions.renameProject",
+					"when": "focusedView == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.sessions.projectFolder",
+					"when": "focusedView == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.sessions.deleteProject",
+					"when": "focusedView == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.sessions.moveToProject",
+					"when": "focusedView == arbor.sessionTree"
 				}
 			],
 			"view/item/context": [
@@ -483,6 +540,31 @@
 					"command": "arbor.sessions.delete",
 					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.task\\./",
 					"group": "2_edit@2"
+				},
+				{
+					"command": "arbor.sessions.newSessionInProject",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.project\\./",
+					"group": "inline@1"
+				},
+				{
+					"command": "arbor.sessions.renameProject",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.project\\./",
+					"group": "2_edit@1"
+				},
+				{
+					"command": "arbor.sessions.projectFolder",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.project\\./",
+					"group": "2_edit@2"
+				},
+				{
+					"command": "arbor.sessions.deleteProject",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.project\\./",
+					"group": "2_edit@3"
+				},
+				{
+					"command": "arbor.sessions.moveToProject",
+					"when": "view == arbor.sessionTree && viewItem =~ /^arbor\\.task\\./",
+					"group": "1_open@3"
 				}
 			],
 			"editor/title": [
