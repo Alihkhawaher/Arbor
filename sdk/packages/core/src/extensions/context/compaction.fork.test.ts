@@ -22,6 +22,7 @@ import {
 	capVerbatimUserMessages,
 	createTokenEstimator,
 	MAX_INPUT_UNDERESTIMATE_FACTOR,
+	summarizeToolActivity,
 	VERBATIM_USER_MESSAGES_CHAR_LIMIT,
 } from "./compaction-shared";
 import {
@@ -736,5 +737,50 @@ describe("review 2026-12-21: settings", () => {
 		expect(resolvePreserveRecentTokens(undefined, 600_000)).toBe(300_000);
 		expect(resolvePreserveRecentTokens(5_000, 600_000)).toBe(5_000);
 		expect(resolvePreserveRecentTokens(0, 600_000)).toBe(0);
+	});
+});
+
+describe("plain tool results (2026-12-22): edited ranges from the editor's line span", () => {
+	const edit = (id: string, result: string): MessageWithMetadata[] => [
+		{
+			id: `a-${id}`,
+			role: "assistant",
+			content: [
+				{
+					type: "tool_use",
+					id,
+					name: "editor",
+					input: { path: "/repo/a.ts", old_text: "x", new_text: "y" },
+				},
+			],
+		},
+		{
+			id: `u-${id}`,
+			role: "user",
+			content: [
+				{
+					type: "tool_result",
+					tool_use_id: id,
+					name: "editor",
+					content: JSON.stringify({
+						query: "edit:/repo/a.ts",
+						result,
+						success: true,
+					}),
+				},
+			],
+		},
+	];
+
+	it.each([
+		["Edited /repo/a.ts: lines 12-14 became lines 12-17", "/repo/a.ts:12-17"],
+		["Edited /repo/a.ts: changed line 40", "/repo/a.ts:40-40"],
+		["Edited /repo/a.ts: added lines 7-9", "/repo/a.ts:7-9"],
+		["Edited /repo/a.ts: removed line 3", "/repo/a.ts:3-3"],
+		["Edited /repo/a.ts: no change", "/repo/a.ts"],
+	])("%s gives %s", (result, expected) => {
+		expect(summarizeToolActivity(edit("t1", result)).editedFiles).toEqual([
+			expected,
+		]);
 	});
 });

@@ -122,6 +122,7 @@ function describeEdit(oldContent: string, newContent: string): string {
 	if (oldEnd === start && newEnd === start) return "no change";
 	if (oldEnd === start) return `added ${lineSpan(start + 1, newEnd)}`;
 	if (newEnd === start) return `removed ${lineSpan(start + 1, oldEnd)}`;
+	if (oldEnd === newEnd) return `changed ${lineSpan(start + 1, oldEnd)}`;
 	return `${lineSpan(start + 1, oldEnd)} became ${lineSpan(start + 1, newEnd)}`;
 }
 

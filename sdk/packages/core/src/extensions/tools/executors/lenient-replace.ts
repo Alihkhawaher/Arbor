@@ -3,11 +3,12 @@
  *
  * Cline replaces old_text only where it matches the file exactly, and its error says nothing more, so a local model
  * reads the file again and again. In order, and always in one place only:
- * 1. the line numbers read_files shows ("12 | ") are taken out of old_text and new_text when every line has one;
+ * 1. line numbers ("12 | ", as read_files showed them before the fork turned them off) are taken out of old_text and
+ *    new_text when every line has one;
  * 2. spaces at line ends are ignored;
  * 3. indentation is ignored, and the new text is moved to the file's indentation.
- * Still nothing: the error shows the closest lines with their numbers, so the model can copy old_text from them
- * without reading the file again.
+ * Still nothing: the error names the closest lines and shows them as the file has them, so the model can copy old_text
+ * from them without reading the file again.
  */
 
 export type LenientReplaceResult =

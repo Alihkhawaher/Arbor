@@ -660,7 +660,9 @@ function formatReadFileEntry(
 
 /**
  * Pull the edited line range out of an editor tool result. Editor results
- * embed a numbered diff (`-467: ...` / `+467: ...`), usually inside a
+ * name their line span ("Edited /a.ts: lines 2-4 became line 2"; fork) or, for
+ * a lenient match and older sessions, embed a numbered diff (`-467: ...` /
+ * `+467: ...`), usually inside a
  * JSON-encoded payload's `result` field; the range is the min/max line
  * number seen. Returns undefined when no diff line numbers are found.
  */
@@ -689,6 +691,19 @@ function extractDiffLineRange(
 	}
 	let start = Number.POSITIVE_INFINITY;
 	let end = Number.NEGATIVE_INFINITY;
+	// Fork: an exact edit replies with its line span only ("Edited /a.ts:
+	// lines 2-4 became line 2", "added line 7", "changed lines 3-5").
+	const span =
+		/: (?:added |removed |changed )?lines? (\d+)(?:-(\d+))?(?: became lines? (\d+)(?:-(\d+))?)?$/m.exec(
+			text.split(/\n|\\n/)[0] ?? "",
+		);
+	if (span && text.startsWith("Edited ")) {
+		for (const group of span.slice(1)) {
+			if (group === undefined) continue;
+			start = Math.min(start, Number(group));
+			end = Math.max(end, Number(group));
+		}
+	}
 	for (const match of text.matchAll(/(?:^|\n|\\n)[-+](\d+): /g)) {
 		const line = Number(match[1]);
 		if (!Number.isFinite(line)) {

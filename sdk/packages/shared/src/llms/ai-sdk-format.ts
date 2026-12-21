@@ -542,7 +542,19 @@ function sanitizeDeepStrings(value: unknown): unknown {
 	return value;
 }
 
-/** One `{query, result, success, error?}` record, as the built-in tools return them. */
+const TOOL_OPERATION_KEYS = new Set([
+	"query",
+	"result",
+	"success",
+	"error",
+	"duration",
+]);
+
+/**
+ * One `{query, result, success, error?, duration?}` record, as the built-in
+ * tools return them, and nothing more: a record with any other key (a cursor, a
+ * count) is some other tool's shape and stays JSON so nothing is dropped.
+ */
 function isToolOperationRecord(value: unknown): value is {
 	query: string;
 	result: unknown;
@@ -556,8 +568,25 @@ function isToolOperationRecord(value: unknown): value is {
 	return (
 		typeof record.query === "string" &&
 		typeof record.success === "boolean" &&
-		"result" in record
+		"result" in record &&
+		Object.keys(record).every((key) => TOOL_OPERATION_KEYS.has(key))
 	);
+}
+
+/**
+ * A single record is stored as its JSON text (toPersistedToolResultContent
+ * keeps the session codec), so the editor's and apply_patch's replies reach
+ * the formatter as a string. Only text that parses to exactly a tool record
+ * is read back; any other string is sent as it is.
+ */
+function parseStoredToolOperation(text: string): unknown {
+	if (!text.startsWith("{") || !text.includes('"query"')) return undefined;
+	try {
+		const value: unknown = JSON.parse(text);
+		return isToolOperationRecord(value) ? value : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** A result field as text: a string, or a list of strings and text blocks. */
@@ -606,7 +635,7 @@ export function renderToolOperationText(output: unknown): string | undefined {
 					? "failed"
 					: "";
 		const body = error ? (text ? `${text}\n${error}` : error) : text;
-		bodies.push(body || "(no output)");
+		bodies.push(body || "(empty)");
 	}
 	const text =
 		records.length === 1
@@ -625,6 +654,12 @@ export function toAiSdkToolResultOutput(
 ): Record<string, unknown> {
 	const supportsImages = options?.supportsImages ?? true;
 	if (typeof output === "string") {
+		const stored = parseStoredToolOperation(output);
+		const text =
+			stored === undefined ? undefined : renderToolOperationText(stored);
+		if (text !== undefined) {
+			return { type: isError ? "error-text" : "text", value: text };
+		}
 		return {
 			type: isError ? "error-text" : "text",
 			value: sanitizeSurrogates(output),

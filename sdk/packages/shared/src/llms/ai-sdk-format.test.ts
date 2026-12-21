@@ -1757,7 +1757,7 @@ describe("renderToolOperationText (fork: tool results as plain text)", () => {
 			renderToolOperationText([
 				{ query: "mkdir x", result: "", success: true },
 			]),
-		).toBe("(no output)");
+		).toBe("(empty)");
 		expect(
 			renderToolOperationText([{ query: "x", result: "", success: false }]),
 		).toBe("failed");
@@ -1784,5 +1784,52 @@ describe("renderToolOperationText (fork: tool results as plain text)", () => {
 			type: "json",
 			value: { ok: true },
 		});
+	});
+
+	it("reads back a single record stored as its JSON text (editor, apply_patch)", () => {
+		const stored = JSON.stringify({
+			query: "edit:/src/a.ts",
+			result:
+				'Edited /src/a.ts (indentation ignored)\n```diff\n-2: a\n+2: "b"\n```',
+			success: true,
+		});
+		expect(toAiSdkToolResultOutput(stored)).toEqual({
+			type: "text",
+			value:
+				'Edited /src/a.ts (indentation ignored)\n```diff\n-2: a\n+2: "b"\n```',
+		});
+	});
+
+	it("sends JSON text that is not exactly a tool record as it is", () => {
+		const text = JSON.stringify({
+			query: "q",
+			result: "r",
+			success: true,
+			total: 3,
+		});
+		expect(toAiSdkToolResultOutput(text)).toEqual({
+			type: "text",
+			value: text,
+		});
+		expect(toAiSdkToolResultOutput('{"query": broken')).toEqual({
+			type: "text",
+			value: '{"query": broken',
+		});
+	});
+
+	it("keeps records with any other key as JSON so nothing is dropped", () => {
+		const output = [
+			{ query: "users", result: "3 rows", success: true, nextCursor: "abc" },
+		];
+		expect(renderToolOperationText(output)).toBeUndefined();
+		expect(toAiSdkToolResultOutput(output)).toEqual({
+			type: "json",
+			value: output,
+		});
+		expect(
+			renderToolOperationText([
+				{ query: "x", result: "ok", success: true, duration: 12 },
+			]),
+		).toBe("ok");
 	});
 });

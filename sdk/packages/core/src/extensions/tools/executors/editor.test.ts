@@ -109,7 +109,7 @@ describe("createEditorExecutor", () => {
 				context,
 			);
 
-			expect(result).toBe(`Edited ${filePath}: line 2 became line 2`);
+			expect(result).toBe(`Edited ${filePath}: changed line 2`);
 		});
 	});
 
