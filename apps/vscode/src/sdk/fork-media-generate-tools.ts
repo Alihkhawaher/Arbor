@@ -1,0 +1,538 @@
+/**
+ * Fork: tools that make pictures, speech and videos, and turn speech into text, on the session's own server.
+ *
+ * They use the media endpoints of an OpenAI-style API (fork-media-api.ts): the session's own server when its provider
+ * is OpenAI Compatible, otherwise the media server in the settings (`arbor.media.baseUrl`). Each tool is offered only
+ * when its model is set (`arbor.media.imageModel` and so on). What they make is saved in the session's folder, under
+ * `arbor.media.outputFolder` unless a path is given, and never over a file that is there. The result names the file
+ * on a line `Saved: <path> (<type>, <size>)`, which the chat reads to show it (fork-media-display.ts).
+ */
+
+import * as fs from "node:fs/promises"
+import * as path from "node:path"
+import { type AgentTool, type AgentToolContext, createTool } from "@cline/shared"
+import { extensionFor, MediaApi, type MediaEndpoint, type MediaFile, type MediaFileInput } from "./fork-media-api"
+
+export const GENERATE_IMAGE_TOOL = "generate_image"
+export const EDIT_IMAGE_TOOL = "edit_image"
+export const GENERATE_SPEECH_TOOL = "generate_speech"
+export const TRANSCRIBE_AUDIO_TOOL = "transcribe_audio"
+export const GENERATE_VIDEO_TOOL = "generate_video"
+export const MEDIA_GENERATION_TOOLS = [
+	GENERATE_IMAGE_TOOL,
+	EDIT_IMAGE_TOOL,
+	GENERATE_SPEECH_TOOL,
+	TRANSCRIBE_AUDIO_TOOL,
+	GENERATE_VIDEO_TOOL,
+] as const
+
+/** The settings in `arbor.media` that name a model, as the settings page shows them. */
+export const MEDIA_MODEL_KEYS = [
+	"imageModel",
+	"imageEditModel",
+	"speechModel",
+	"speechVoice",
+	"transcriptionModel",
+	"videoModel",
+] as const
+export type MediaModelKey = (typeof MEDIA_MODEL_KEYS)[number]
+
+export interface MediaGenerationSettings {
+	/** Empty: the tool isn't offered. */
+	imageModel: string
+	/** Empty: the image model. */
+	imageEditModel: string
+	speechModel: string
+	speechVoice: string
+	transcriptionModel: string
+	videoModel: string
+	/** Where made files go, relative to the session's folder. */
+	outputFolder: string
+	/** The media server for a session whose provider isn't OpenAI Compatible; empty: none. */
+	baseUrl: string
+	apiKey?: string
+}
+
+/** What the tools need of the session they serve. */
+export interface MediaSessionConfig {
+	providerId?: string
+	baseUrl?: string
+	apiKey?: string
+	headers?: Record<string, string>
+	cwd?: string
+}
+
+export interface MediaGenerationDeps {
+	session: MediaSessionConfig
+	getSettings: () => MediaGenerationSettings
+	getWorkspaceRoot: () => Promise<string>
+	fetch?: typeof fetch
+	/** For a video: how often to ask whether it is done. */
+	videoPollMs?: number
+}
+
+const OPENAI_COMPATIBLE = new Set(["openai", "openai-compatible"])
+const REQUEST_TIMEOUT_MS = 11 * 60_000
+const VIDEO_TIMEOUT_MS = 35 * 60_000
+const MAX_INPUT_BYTES = 200 * 1024 * 1024
+const MAX_PICTURES = 4
+
+const INPUT_TYPES: Record<string, string> = {
+	".png": "image/png",
+	".jpg": "image/jpeg",
+	".jpeg": "image/jpeg",
+	".webp": "image/webp",
+	".gif": "image/gif",
+	".mp3": "audio/mpeg",
+	".mpga": "audio/mpeg",
+	".mpeg": "audio/mpeg",
+	".wav": "audio/wav",
+	".m4a": "audio/mp4",
+	".mp4": "video/mp4",
+	".webm": "video/webm",
+	".ogg": "audio/ogg",
+	".oga": "audio/ogg",
+	".opus": "audio/ogg",
+	".flac": "audio/flac",
+	".aac": "audio/aac",
+	".mov": "video/quicktime",
+}
+
+/** The server the tools use for this session, if any. */
+export function mediaEndpointFor(
+	session: MediaSessionConfig,
+	settings: Pick<MediaGenerationSettings, "baseUrl" | "apiKey">,
+): MediaEndpoint | undefined {
+	if (session.providerId && OPENAI_COMPATIBLE.has(session.providerId) && session.baseUrl?.trim()) {
+		return { baseUrl: session.baseUrl.trim(), apiKey: session.apiKey, headers: session.headers }
+	}
+	if (settings.baseUrl.trim()) {
+		return { baseUrl: settings.baseUrl.trim(), apiKey: settings.apiKey }
+	}
+	return undefined
+}
+
+/**
+ * The session config the extension builds may leave the key, the address or the
+ * provider's own headers to the saved provider settings (providers.json), which
+ * core merges in for the chat. Do the same for the media endpoints.
+ */
+export function withStoredProviderSettings(
+	session: MediaSessionConfig,
+	stored: { apiKey?: string; baseUrl?: string; headers?: Record<string, string> | null } | undefined,
+): MediaSessionConfig {
+	if (!stored) return session
+	const headers = { ...(stored.headers ?? {}), ...(session.headers ?? {}) }
+	return {
+		...session,
+		apiKey: session.apiKey || stored.apiKey,
+		baseUrl: session.baseUrl?.trim() ? session.baseUrl : stored.baseUrl,
+		headers: Object.keys(headers).length > 0 ? headers : undefined,
+	}
+}
+
+export function formatBytes(bytes: number): string {
+	if (bytes < 1024) return `${bytes} B`
+	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+	return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** A short file name from a prompt: its first words, in letters and digits. */
+export function nameFromPrompt(prompt: string, fallback: string): string {
+	const words = prompt
+		.toLowerCase()
+		.normalize("NFKD")
+		.replace(/\p{M}+/gu, "")
+		.replace(/[^a-z0-9]+/g, " ")
+		.trim()
+		.split(" ")
+		.filter(Boolean)
+		.slice(0, 6)
+		.join("-")
+		.slice(0, 48)
+		.replace(/-+$/, "")
+	return words || fallback
+}
+
+function stamp(date = new Date()): string {
+	const two = (n: number) => String(n).padStart(2, "0")
+	return `${date.getFullYear()}${two(date.getMonth() + 1)}${two(date.getDate())}-${two(date.getHours())}${two(date.getMinutes())}${two(date.getSeconds())}`
+}
+
+async function exists(file: string): Promise<boolean> {
+	try {
+		await fs.access(file)
+		return true
+	} catch {
+		return false
+	}
+}
+
+class MediaTools {
+	constructor(private readonly deps: MediaGenerationDeps) {}
+
+	async folder(context: AgentToolContext): Promise<string> {
+		return this.deps.session.cwd || context.cwd || (await this.deps.getWorkspaceRoot())
+	}
+
+	/** A file in the session's folder; outside it is refused. */
+	async resolve(given: string, context: AgentToolContext): Promise<string> {
+		const root = path.resolve(await this.folder(context))
+		const file = path.resolve(root, given.trim())
+		const relative = path.relative(root, file)
+		if (relative.startsWith("..") || path.isAbsolute(relative)) {
+			throw new Error(`${given} is outside the session's folder (${root}).`)
+		}
+		return file
+	}
+
+	async readInput(given: string, context: AgentToolContext, kinds: string[]): Promise<MediaFileInput> {
+		if (!given?.trim()) {
+			throw new Error("Give the file's path.")
+		}
+		const root = await this.folder(context)
+		const file = path.isAbsolute(given) ? path.normalize(given) : path.resolve(root, given)
+		const mediaType = INPUT_TYPES[path.extname(file).toLowerCase()]
+		if (!mediaType || !kinds.some((kind) => mediaType.startsWith(`${kind}/`))) {
+			throw new Error(`${path.basename(file)} isn't ${kinds.join(" or ")} this tool takes.`)
+		}
+		const stat = await fs.stat(file)
+		if (!stat.isFile()) {
+			throw new Error(`Not a file: ${file}`)
+		}
+		if (stat.size > MAX_INPUT_BYTES) {
+			throw new Error(`${path.basename(file)} is too large (${formatBytes(stat.size)}).`)
+		}
+		return { bytes: new Uint8Array(await fs.readFile(file)), name: path.basename(file), mediaType }
+	}
+
+	/**
+	 * Saves what was made, never over a file that is there. `given` names the file (its extension follows what came
+	 * back); without it the file goes in the output folder, named after the prompt.
+	 */
+	async save(
+		files: MediaFile[],
+		context: AgentToolContext,
+		given: string | undefined,
+		prompt: string,
+		fallback: string,
+	): Promise<string[]> {
+		const settings = this.deps.getSettings()
+		const base = given?.trim()
+			? await this.resolve(given, context)
+			: await this.resolve(
+					path.join(settings.outputFolder || "media", `${nameFromPrompt(prompt, fallback)}-${stamp()}`),
+					context,
+				)
+		const stem = base.slice(0, base.length - path.extname(base).length) || base
+		const saved: string[] = []
+		for (const [index, file] of files.entries()) {
+			const extension = `.${extensionFor(file.mediaType)}`
+			const numbered = files.length > 1 ? `${stem}-${index + 1}` : stem
+			let target = `${numbered}${extension}`
+			for (let n = 2; await exists(target); n++) {
+				target = `${numbered}-${n}${extension}`
+			}
+			await fs.mkdir(path.dirname(target), { recursive: true })
+			await fs.writeFile(target, file.bytes, { flag: "wx" })
+			saved.push(target)
+		}
+		return saved
+	}
+
+	report(what: string, saved: string[], files: MediaFile[], extra?: string): string {
+		const lines = saved.map((file, i) => `Saved: ${file} (${files[i].mediaType}, ${formatBytes(files[i].bytes.length)})`)
+		return [`${what}:`, ...lines, ...(extra ? [extra] : [])].join("\n")
+	}
+
+	api(context: AgentToolContext): MediaApi {
+		const endpoint = mediaEndpointFor(this.deps.session, this.deps.getSettings())
+		if (!endpoint) {
+			throw new Error("No media server: this session's provider isn't OpenAI Compatible and arbor.media.baseUrl is empty.")
+		}
+		return new MediaApi(endpoint, {
+			fetch: this.deps.fetch,
+			signal: context.signal,
+			pollMs: this.deps.videoPollMs,
+			onProgress: (note) => context.emitUpdate?.({ note }),
+		})
+	}
+
+	model(key: "imageModel" | "imageEditModel" | "speechModel" | "transcriptionModel" | "videoModel"): string {
+		const settings = this.deps.getSettings()
+		const model = settings[key] || (key === "imageEditModel" ? settings.imageModel : "")
+		if (!model) {
+			throw new Error(`No model is set for this (arbor.media.${key}).`)
+		}
+		return model
+	}
+}
+
+interface ImageInput {
+	prompt: string
+	path?: string
+	size?: string
+	quality?: string
+	background?: string
+	n?: number
+}
+
+interface EditInput {
+	prompt: string
+	images: string[] | string
+	mask?: string
+	path?: string
+	size?: string
+	n?: number
+}
+
+interface SpeechInput {
+	text: string
+	voice?: string
+	format?: string
+	speed?: number
+	instructions?: string
+	path?: string
+}
+
+interface TranscribeInput {
+	path: string
+	translate?: boolean
+	language?: string
+	prompt?: string
+	save_to?: string
+}
+
+interface VideoInput {
+	prompt: string
+	seconds?: number
+	size?: string
+	image?: string
+	path?: string
+}
+
+const pathField = {
+	type: "string",
+	description:
+		"Where to save it, relative to the session's folder, without an extension (it follows the file's type). Optional: by default it goes in the media folder, named after the prompt.",
+}
+
+function count(n: number | undefined): number {
+	return Math.min(MAX_PICTURES, Math.max(1, Math.round(Number(n) || 1)))
+}
+
+/** The tools this session gets: none without a media server, and each only with its model set. */
+export function createMediaGenerationTools(deps: MediaGenerationDeps): AgentTool[] {
+	const settings = deps.getSettings()
+	if (!mediaEndpointFor(deps.session, settings)) {
+		return []
+	}
+	const tools = new MediaTools(deps)
+	const offered: AgentTool[] = []
+
+	if (settings.imageModel) {
+		offered.push(
+			createTool<ImageInput, string>({
+				name: GENERATE_IMAGE_TOOL,
+				description:
+					"Make a picture from a description, with the image model, and save it as a file in the working folder. The result gives the file's path; the user sees the picture in the chat.",
+				inputSchema: {
+					type: "object",
+					properties: {
+						prompt: { type: "string", description: "What the picture shows, in detail." },
+						path: pathField,
+						size: { type: "string", description: "For example 1024x1024, 1536x1024 or 1024x1536. Optional." },
+						quality: { type: "string", description: "For example low, medium, high or auto. Optional." },
+						background: { type: "string", description: "transparent, opaque or auto. Optional." },
+						n: { type: "number", description: `How many pictures, 1 to ${MAX_PICTURES}. Default 1.` },
+					},
+					required: ["prompt"],
+					additionalProperties: false,
+				},
+				timeoutMs: REQUEST_TIMEOUT_MS,
+				execute: async (input, context) => {
+					const files = await tools.api(context).generateImages({
+						model: tools.model("imageModel"),
+						prompt: input.prompt,
+						n: count(input.n),
+						size: input.size,
+						quality: input.quality,
+						background: input.background,
+					})
+					const saved = await tools.save(files, context, input.path, input.prompt, "image")
+					return tools.report(files.length > 1 ? `Made ${files.length} pictures` : "Made the picture", saved, files)
+				},
+			}) as AgentTool,
+		)
+	}
+
+	if (settings.imageEditModel || settings.imageModel) {
+		offered.push(
+			createTool<EditInput, string>({
+				name: EDIT_IMAGE_TOOL,
+				description:
+					"Change pictures by a description, with the image model: give the pictures (and a mask whose clear parts are to be changed, if wanted). The new picture is saved as a file in the working folder; the originals stay as they are.",
+				inputSchema: {
+					type: "object",
+					properties: {
+						prompt: { type: "string", description: "What to change, or the picture to make from these." },
+						images: {
+							type: "array",
+							items: { type: "string" },
+							description: "The pictures (png, jpg or webp), relative to the session's folder or absolute.",
+						},
+						mask: {
+							type: "string",
+							description: "A png the size of the first picture; its clear parts are changed. Optional.",
+						},
+						path: pathField,
+						size: { type: "string", description: "The new picture's size, for example 1024x1024. Optional." },
+						n: { type: "number", description: `How many pictures, 1 to ${MAX_PICTURES}. Default 1.` },
+					},
+					required: ["prompt", "images"],
+					additionalProperties: false,
+				},
+				timeoutMs: REQUEST_TIMEOUT_MS,
+				execute: async (input, context) => {
+					const given = (Array.isArray(input.images) ? input.images : [input.images]).filter(Boolean)
+					if (given.length === 0) {
+						throw new Error("Give at least one picture.")
+					}
+					const images = await Promise.all(given.map((file) => tools.readInput(file, context, ["image"])))
+					const mask = input.mask ? await tools.readInput(input.mask, context, ["image"]) : undefined
+					const files = await tools.api(context).editImages({
+						model: tools.model("imageEditModel"),
+						prompt: input.prompt,
+						images,
+						mask,
+						n: count(input.n),
+						size: input.size,
+					})
+					const saved = await tools.save(files, context, input.path, input.prompt, "edited")
+					return tools.report("Made the changed picture", saved, files)
+				},
+			}) as AgentTool,
+		)
+	}
+
+	if (settings.speechModel) {
+		offered.push(
+			createTool<SpeechInput, string>({
+				name: GENERATE_SPEECH_TOOL,
+				description:
+					"Turn text into speech, with the speech model, and save it as a sound file in the working folder. The user can play it in the chat.",
+				inputSchema: {
+					type: "object",
+					properties: {
+						text: { type: "string", description: "What is to be said." },
+						voice: { type: "string", description: `The voice. Default ${settings.speechVoice}.` },
+						format: { type: "string", enum: ["mp3", "wav", "opus", "aac", "flac"], description: "Default mp3." },
+						speed: { type: "number", description: "0.25 to 4. Default 1." },
+						instructions: { type: "string", description: "How to say it (tone, accent, pace). Optional." },
+						path: pathField,
+					},
+					required: ["text"],
+					additionalProperties: false,
+				},
+				timeoutMs: REQUEST_TIMEOUT_MS,
+				execute: async (input, context) => {
+					const file = await tools.api(context).speech({
+						model: tools.model("speechModel"),
+						input: input.text,
+						voice: input.voice?.trim() || deps.getSettings().speechVoice || "alloy",
+						format: input.format,
+						speed: input.speed,
+						instructions: input.instructions,
+					})
+					const saved = await tools.save([file], context, input.path, input.text, "speech")
+					return tools.report("Made the speech", saved, [file])
+				},
+			}) as AgentTool,
+		)
+	}
+
+	if (settings.transcriptionModel) {
+		offered.push(
+			createTool<TranscribeInput, string>({
+				name: TRANSCRIBE_AUDIO_TOOL,
+				description:
+					"Write down what is said in a sound or video file, with the transcription model, in its own language; or, with translate, in English. The text comes back; with save_to it is saved as a file too.",
+				inputSchema: {
+					type: "object",
+					properties: {
+						path: { type: "string", description: "The sound or video file (mp3, wav, m4a, ogg, flac, webm, mp4)." },
+						translate: { type: "boolean", description: "Into English. Default false." },
+						language: { type: "string", description: "The language spoken, as ISO 639-1 (en, ar, ...). Optional." },
+						prompt: { type: "string", description: "Words or names to expect, to help it spell them. Optional." },
+						save_to: {
+							type: "string",
+							description: "Save the text here too, relative to the session's folder. Optional.",
+						},
+					},
+					required: ["path"],
+					additionalProperties: false,
+				},
+				timeoutMs: REQUEST_TIMEOUT_MS,
+				execute: async (input, context) => {
+					const file = await tools.readInput(input.path, context, ["audio", "video"])
+					const text = await tools.api(context).transcribe({
+						model: tools.model("transcriptionModel"),
+						file,
+						translate: input.translate === true,
+						language: input.language,
+						prompt: input.prompt,
+					})
+					let note = ""
+					if (input.save_to?.trim()) {
+						let target = await tools.resolve(input.save_to, context)
+						for (let n = 2; await exists(target); n++) {
+							const ext = path.extname(input.save_to) || ".txt"
+							target = `${target.slice(0, target.length - path.extname(target).length)}-${n}${ext}`
+						}
+						await fs.mkdir(path.dirname(target), { recursive: true })
+						await fs.writeFile(target, text, { flag: "wx" })
+						note = `\nThe text is saved in ${target}.`
+					}
+					return `${input.translate ? "In English" : "Transcript"} of ${file.name}:\n${text || "(nothing is said)"}${note}`
+				},
+			}) as AgentTool,
+		)
+	}
+
+	if (settings.videoModel) {
+		offered.push(
+			createTool<VideoInput, string>({
+				name: GENERATE_VIDEO_TOOL,
+				description:
+					"Make a short video from a description, with the video model, and save it as a file in the working folder. It can take minutes. The user can play it in the chat.",
+				inputSchema: {
+					type: "object",
+					properties: {
+						prompt: { type: "string", description: "What happens in the video, in detail." },
+						seconds: { type: "number", description: "How long, for example 4, 8 or 12. Optional." },
+						size: { type: "string", description: "For example 1280x720 or 720x1280. Optional." },
+						image: { type: "string", description: "A picture the video starts from. Optional." },
+						path: pathField,
+					},
+					required: ["prompt"],
+					additionalProperties: false,
+				},
+				timeoutMs: VIDEO_TIMEOUT_MS,
+				execute: async (input, context) => {
+					const image = input.image ? await tools.readInput(input.image, context, ["image"]) : undefined
+					const file = await tools.api(context).generateVideo({
+						model: tools.model("videoModel"),
+						prompt: input.prompt,
+						seconds: input.seconds,
+						size: input.size,
+						image,
+					})
+					const saved = await tools.save([file], context, input.path, input.prompt, "video")
+					return tools.report("Made the video", saved, [file])
+				},
+			}) as AgentTool,
+		)
+	}
+
+	return offered
+}

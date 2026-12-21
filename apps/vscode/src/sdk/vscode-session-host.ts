@@ -47,6 +47,7 @@ import type { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTermin
 import { getDistinctId } from "@/services/logging/distinctId"
 import type { McpHub } from "@/services/mcp/McpHub"
 import { Logger } from "@/shared/services/Logger"
+import type { MediaSessionConfig } from "./fork-media-generate-tools"
 import type { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
 import type { SdkSessionHost } from "./session-host"
 import { createVscodeExtraTools } from "./vscode-runtime-builder"
@@ -97,8 +98,8 @@ export interface VscodeSessionHostOptions {
 	getTerminalManager?: () => VscodeTerminalManager
 	/** Registry of in-flight foreground executions for "Proceed While Running". */
 	foregroundCommands?: SdkForegroundCommandCoordinator
-	/** Fork: tools every session gets (session messaging, continue timers). */
-	forkTools?: () => AgentTool[]
+	/** Fork: tools every session gets (session messaging, continue timers), and some by its provider (media). */
+	forkTools?: (session: MediaSessionConfig) => AgentTool[]
 }
 
 export class VscodeSessionHost implements SdkSessionHost {
@@ -169,7 +170,11 @@ export class VscodeSessionHost implements SdkSessionHost {
 			const config: ClineCoreStartInput["config"] = {
 				...inputWithRemoteConfig.config,
 				telemetry: inputWithRemoteConfig.config.telemetry ?? options.telemetry,
-				extraTools: [...(inputWithRemoteConfig.config.extraTools ?? []), ...extraTools, ...(options.forkTools?.() ?? [])],
+				extraTools: [
+					...(inputWithRemoteConfig.config.extraTools ?? []),
+					...extraTools,
+					...(options.forkTools?.(inputWithRemoteConfig.config) ?? []),
+				],
 			}
 			return {
 				...inputWithRemoteConfig,

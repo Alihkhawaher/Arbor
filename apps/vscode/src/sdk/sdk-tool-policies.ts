@@ -23,6 +23,8 @@ export function buildToolPolicies(
 	}
 
 	set(["read_files", "read_file", "list_files", "list_code_definition_names", "search_codebase", "search_files", "read_media"])
+	// Fork: the media tools make files on the media server, which may cost; they ask like edits (transcripts like reads).
+	set(["generate_image", "edit_image", "generate_speech", "generate_video", "transcribe_audio"])
 	set(["editor", "replace_in_file", "write_to_file", "apply_patch", "delete_file"])
 	set(["run_commands", "execute_command"])
 	set(["fetch_web_content", "web_fetch", "web_search"])
@@ -49,7 +51,7 @@ export function isToolAutoApproved(toolName: string, settings: AutoApprovalSetti
 	if (isReadTool(toolName)) {
 		return !!settings.actions.readFiles
 	}
-	if (isEditTool(toolName)) {
+	if (isEditTool(toolName) || isMediaMakingTool(toolName)) {
 		return !!settings.actions.editFiles
 	}
 	if (isCommandTool(toolName)) {
@@ -76,7 +78,13 @@ function isReadTool(toolName: string): boolean {
 		"search_codebase",
 		"search_files",
 		"read_media",
+		"transcribe_audio", // Fork
 	].includes(toolName)
+}
+
+/** Fork: tools that save a new file made on the media server. */
+function isMediaMakingTool(toolName: string): boolean {
+	return ["generate_image", "edit_image", "generate_speech", "generate_video"].includes(toolName)
 }
 
 export function isEditTool(toolName: string): boolean {

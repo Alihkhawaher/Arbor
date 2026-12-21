@@ -311,6 +311,12 @@ service UiService {
   // Fork: closes the Settings tab that asks
   rpc closeSettingsTab(EmptyRequest) returns (Empty);
 
+  // Fork: the media tools' models (arbor.media.*Model), as JSON
+  rpc getMediaModels(EmptyRequest) returns (String);
+
+  // Fork: sets one of them; key is e.g. "imageModel"
+  rpc setMediaModel(KeyValuePair) returns (Empty);
+
   // Tracks intent signals before task creation or first model activity
   rpc trackIntent(IntentEvent) returns (Empty);
 }

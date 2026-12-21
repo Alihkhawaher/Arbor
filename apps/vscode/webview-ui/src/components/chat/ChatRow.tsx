@@ -54,6 +54,7 @@ import { DiffEditRow } from "./DiffEditRow"
 import ErrorRow from "./ErrorRow"
 import { FeatureTip } from "./FeatureTip"
 import { RequestStartRowWithChat, UserMessageWithRestore } from "./ForkChatRowParts"
+import { ForkMediaRow } from "./ForkMediaRow"
 import HookMessage from "./HookMessage"
 import { MarkdownRow } from "./MarkdownRow"
 import NewTaskPreview from "./NewTaskPreview"
@@ -698,6 +699,8 @@ export const ChatRowContent = memo(
 							</div>
 						</div>
 					)
+				case "forkMedia": // Fork
+					return <ForkMediaRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
 				case "useSkill":
 					return (
 						<div>

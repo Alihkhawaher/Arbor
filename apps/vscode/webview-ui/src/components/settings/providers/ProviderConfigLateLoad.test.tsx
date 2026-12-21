@@ -23,6 +23,8 @@ vi.mock("@/services/grpc-client", () => ({
 		refreshOpenAiModels: mocks.refreshOpenAiModels,
 		writeProviderConfig: mocks.writeProviderConfig,
 	},
+	// Fork: the media models section.
+	UiServiceClient: { getMediaModels: async () => ({ value: "{}" }), setMediaModel: async () => ({}) },
 }))
 
 vi.mock("@/context/ExtensionStateContext", () => ({

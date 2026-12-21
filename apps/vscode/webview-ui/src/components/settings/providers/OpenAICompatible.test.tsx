@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
 	handleFieldChange: vi.fn(),
 	handleModeFieldChange: vi.fn(),
 	refreshOpenAiModels: vi.fn(),
+	getMediaModels: vi.fn(),
+	setMediaModel: vi.fn(),
 	useDynamicProviderSelection: vi.fn(),
 	useExtensionState: vi.fn(),
 	useProviderConfig: vi.fn(),
@@ -32,6 +34,11 @@ vi.mock("@/hooks/useProviderConfig", () => ({
 vi.mock("@/services/grpc-client", () => ({
 	ModelsServiceClient: {
 		refreshOpenAiModels: mocks.refreshOpenAiModels,
+	},
+	// Fork: the media models section.
+	UiServiceClient: {
+		getMediaModels: mocks.getMediaModels,
+		setMediaModel: mocks.setMediaModel,
 	},
 }))
 
@@ -204,6 +211,8 @@ describe("OpenAICompatibleProvider", () => {
 		mocks.commitSelection.mockResolvedValue(undefined)
 		mocks.write.mockResolvedValue(undefined)
 		mocks.refreshOpenAiModels.mockResolvedValue({ values: [] })
+		mocks.getMediaModels.mockResolvedValue({ value: "{}" })
+		mocks.setMediaModel.mockResolvedValue({})
 		mocks.useExtensionState.mockReturnValue({
 			apiConfiguration: { azureApiVersion: "2025-04-01-preview", azureIdentity: false },
 			remoteConfigSettings: undefined,
@@ -599,6 +608,31 @@ describe("OpenAICompatibleProvider", () => {
 		mocks.refreshOpenAiModels.mockResolvedValueOnce({ values: [] })
 		fireEvent.click(refreshButton())
 		expect((await screen.findByText(/No models came back/)).getAttribute("role")).toBe("status")
+	})
+
+	it("shows the media models, offers the server's list, and saves a change (fork)", async () => {
+		mocks.refreshOpenAiModels.mockResolvedValue({ values: ["made-up-image", "made-up-chat"] })
+		mocks.getMediaModels.mockResolvedValue({ value: JSON.stringify({ imageModel: "made-up-image", speechModel: "" }) })
+		render(<OpenAICompatibleProvider currentMode="act" providerId="openai" showModelOptions={false} />)
+		const pictures = (await screen.findByLabelText("Pictures")) as HTMLInputElement
+		expect(pictures.value).toBe("made-up-image")
+		expect(pictures.getAttribute("list")).toBe("fork-media-model-list")
+		await screen.findByText("made-up-chat")
+		const listed = [...document.querySelectorAll("#fork-media-model-list option")].map((o) => o.getAttribute("value"))
+		expect(listed).toEqual(["made-up-image", "made-up-chat"])
+		const speech = screen.getByLabelText("Speech") as HTMLInputElement
+		fireEvent.change(speech, { target: { value: " made-up-speech " } })
+		fireEvent.blur(speech)
+		expect(mocks.setMediaModel).toHaveBeenCalledWith({ key: "speechModel", value: "made-up-speech" })
+		// Unchanged: not saved again.
+		fireEvent.blur(pictures)
+		expect(mocks.setMediaModel).toHaveBeenCalledTimes(1)
+	})
+
+	it("leaves the media models out for a provider the media tools don't serve (fork)", async () => {
+		renderProvider()
+		await act(async () => {})
+		expect(screen.queryByLabelText("Pictures")).toBeNull()
 	})
 
 	it("debounces model refreshes triggered by base URL edits", async () => {

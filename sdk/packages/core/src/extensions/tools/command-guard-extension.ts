@@ -34,6 +34,14 @@ import { normalizeRunCommandsInput } from "./helpers";
 export const EDIT_IN_PLAN_MODE =
 	"Not done: file edits are blocked in plan mode. You are in PLAN MODE: explore, analyze and present a plan; the change happens after the user switches to act mode.";
 
+/** Fork: the VS Code extension's tools that make a file on a media server; plan mode refuses them like edits. */
+const FORK_MEDIA_MAKING_TOOLS = new Set([
+	"generate_image",
+	"edit_image",
+	"generate_speech",
+	"generate_video",
+]);
+
 export const PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME =
 	"core.plan-mode-command-guard";
 
@@ -50,7 +58,8 @@ export function createPlanModeCommandGuardExtension(
 		// Fork (stablePrompt): plan mode has the editor too (the same tools as act mode), so an edit is refused here.
 		if (
 			(context.tool.name === DefaultToolNames.EDITOR ||
-				context.tool.name === DefaultToolNames.APPLY_PATCH) &&
+				context.tool.name === DefaultToolNames.APPLY_PATCH ||
+				FORK_MEDIA_MAKING_TOOLS.has(context.tool.name)) &&
 			isForkSwitchOn("stablePrompt")
 		) {
 			return { skip: true, reason: EDIT_IN_PLAN_MODE };

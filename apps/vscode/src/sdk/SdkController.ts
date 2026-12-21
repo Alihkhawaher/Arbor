@@ -46,7 +46,7 @@ import { clearSdkRemoteConfig, refreshSdkRemoteConfig } from "@/core/storage/rem
 import { StateManager } from "@/core/storage/StateManager"
 import { WorkspaceRootManager } from "@/core/workspace/WorkspaceRootManager"
 import { HostProvider } from "@/hosts/host-provider"
-import { readMediaSettings } from "@/hosts/vscode/fork-media-settings"
+import { readMediaGenerationSettings, readMediaSettings } from "@/hosts/vscode/fork-media-settings"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { ExtensionRegistryInfo } from "@/registry"
 import { OcaAuthService } from "@/services/auth/oca/OcaAuthService"
@@ -70,6 +70,7 @@ import { AuthService, LogoutReason } from "./auth-service"
 import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
+import { createMediaGenerationTools, withStoredProviderSettings } from "./fork-media-generate-tools"
 import { createMediaTool } from "./fork-media-tool"
 import { projects } from "./fork-projects"
 import { providerLook, selectedModel, sessionModels } from "./fork-session-models"
@@ -86,6 +87,7 @@ import {
 	type ProviderFailureTelemetry,
 	ProviderFailureTelemetryTurnGate,
 } from "./provider-failure-telemetry"
+import { getProviderSettingsManager } from "./provider-migration"
 import { RemoteConfigRefreshCoordinator } from "./remote-config-refresh-coordinator"
 import { type BackgroundSession, SdkBackgroundSessions } from "./sdk-background-sessions"
 import {
@@ -629,13 +631,21 @@ export class Controller {
 			applyPatchExecutor: (input, cwd, context) =>
 				this.diffEdits.executeApplyPatchTool(input, cwd, context, this.editsQuietly(context.sessionId)),
 			// Fork: session messaging, continue timers and reading media, for every session.
-			forkTools: () => [
+			forkTools: (session) => [
 				...createSessionTools({
 					listSessions: () => this.listSessionSummaries(),
 					sendToSession: (toSessionId, text) => this.deliverToTask(toSessionId, text),
 					timers: this.continueTimers,
 				}),
 				createMediaTool({ getWorkspaceRoot: () => this.getWorkspaceRoot(), getSettings: readMediaSettings }),
+				...createMediaGenerationTools({
+					session: withStoredProviderSettings(
+						session,
+						session.providerId ? getProviderSettingsManager().getProviderSettings(session.providerId) : undefined,
+					),
+					getSettings: readMediaGenerationSettings,
+					getWorkspaceRoot: () => this.getWorkspaceRoot(),
+				}),
 			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.

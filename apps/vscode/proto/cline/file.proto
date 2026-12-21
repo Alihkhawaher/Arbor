@@ -70,6 +70,9 @@ service FileService {
   // Open a file in editor by a relative path
   rpc openFileRelativePath(StringRequest) returns (Empty);
 
+  // Fork: a picture, sound or video file a media tool made, as a data URL; empty when too large to show
+  rpc readMediaFile(StringRequest) returns (String);
+
   // Refreshes all hook toggles (discovers hooks and their enabled state)
   rpc refreshHooks(EmptyRequest) returns (HooksToggles);
 
