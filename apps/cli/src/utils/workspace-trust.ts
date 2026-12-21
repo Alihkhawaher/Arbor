@@ -20,7 +20,7 @@ export async function ensureWorkspaceTrusted(
 	}
 	if (!interactive) {
 		writeErr(
-			`${workspaceRoot} is not a trusted folder. Run \`cline\` there in a terminal to trust it, or set CLINE_TRUST_WORKSPACE=1.`,
+			`${workspaceRoot} is not a trusted folder. Run \`arbor\` there in a terminal to trust it, or set CLINE_TRUST_WORKSPACE=1.`,
 		);
 		return false;
 	}

@@ -77,7 +77,7 @@ export function formatLocalModelsText(
 	}
 	lines.push(
 		"",
-		"Run `cline local` in a terminal to download, load, and switch models.",
+		"Run `arbor local` in a terminal to download, load, and switch models.",
 	);
 	return lines.join("\n");
 }

@@ -105,8 +105,9 @@ export function addRootOptions(cmd: Command): Command {
 }
 
 export function createProgram(): Command {
-	const program = new Command("cline")
-		.description("Cline CLI - AI coding assistant in your terminal")
+	// Fork: Arbor's CLI is the `arbor` command.
+	const program = new Command("arbor")
+		.description("Arbor CLI - AI coding assistant in your terminal (based on Cline)")
 		.version(version, "-V, --version", "Output the version number")
 		.exitOverride() // don't call process.exit
 		.configureOutput({

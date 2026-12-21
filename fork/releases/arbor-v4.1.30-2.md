@@ -19,7 +19,7 @@ Arbor 4.1.30-1 in the *Extensions* view first, then install this one. Sessions, 
 ## CLI
 
 `arbor-cli-4.1.30-2-windows-x64.exe` below is Cline's CLI built on Arbor's engine (Windows x64; one file, nothing to
-install). Rename it as you like and put it on your `PATH`; `npm i -g cline` would install Cline's own CLI instead. For
+install). Save it as `arbor.exe` on your `PATH`: its command is `arbor`. `npm i -g cline` would install Cline's own CLI instead. For
 another system, build it from the repo:
 
 ```
@@ -50,4 +50,4 @@ videos and sound, checkpoints that heal.
 The full list and how each works: [`fork/PLAN.md`](https://github.com/Alihkhawaher/cline-fork/blob/fork/fork/PLAN.md).
 
 SHA-256 of `arbor-4.1.30-2.vsix`: `dddc34dc8fe576ea99761b313a822b78d3f5b975bcff7fef5ca66b3cd3429934`  
-SHA-256 of `arbor-cli-4.1.30-2-windows-x64.exe`: `171354c21454dfeca85e0522702a72d344a6ea70f9b253f081c221215766c462`
+SHA-256 of `arbor-cli-4.1.30-2-windows-x64.exe`: `526db0c944863691dca68b996f6f184cb80e8ada8708a6a0c24944c7f69eeb53`

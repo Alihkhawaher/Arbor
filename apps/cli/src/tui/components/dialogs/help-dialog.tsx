@@ -234,19 +234,19 @@ const HELP_ROWS: HelpRow[] = [
 	{
 		kind: "entry",
 		id: "w-connect",
-		key: "cline connect",
+		key: "arbor connect",
 		desc: "Set up messaging platform integrations",
 	},
 	{
 		kind: "entry",
 		id: "w-schedule",
-		key: "cline schedule",
+		key: "arbor schedule",
 		desc: "Create and manage scheduled cron tasks",
 	},
 	{
 		kind: "entry",
 		id: "w-mcp",
-		key: "cline mcp",
+		key: "arbor mcp",
 		desc: "Add, remove, and manage MCP servers",
 	},
 ];

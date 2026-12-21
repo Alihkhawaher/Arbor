@@ -130,7 +130,7 @@ export function McpManagerContent(
 			<text selectable>{settingsPath}</text>
 
 			<text fg="gray" marginTop={1}>
-				Run cline mcp to add, edit, or remove servers.
+				Run arbor mcp to add, edit, or remove servers.
 			</text>
 
 			{servers.length > 0 && (
@@ -189,7 +189,7 @@ export function McpManagerContent(
 					<text fg={palette.error}>OAuth error</text>
 					<text fg={palette.error}>{selectedServer.lastError}</text>
 					<text fg="gray">
-						Run cline mcp and choose Authorize OAuth to retry.
+						Run arbor mcp and choose Authorize OAuth to retry.
 					</text>
 				</box>
 			)}

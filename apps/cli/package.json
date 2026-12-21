@@ -36,7 +36,7 @@
 		"url": "https://github.com/cline/cline/issues"
 	},
 	"bin": {
-		"cline": "src/index.ts"
+		"arbor": "src/index.ts"
 	},
 	"engines": {
 		"node": ">=22"

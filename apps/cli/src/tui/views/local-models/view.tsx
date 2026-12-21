@@ -333,7 +333,7 @@ function LocalModelsContent(
 			setMessage({
 				text: onUse
 					? `Cline now uses ${row.model}. It stays in memory until you unload it (L).`
-					: `Cline now uses ${row.model} (stays in memory, L unloads). Esc, then run cline.`,
+					: `Cline now uses ${row.model} (stays in memory, L unloads). Esc, then run arbor.`,
 			});
 		});
 

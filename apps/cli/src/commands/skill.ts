@@ -146,7 +146,7 @@ export async function runSkillCommand(
 			cleanup();
 			if (error.code === "ENOENT") {
 				io.writeErr(
-					'npx was not found. Install Node.js (which includes npx) to use "cline skill".',
+					'npx was not found. Install Node.js (which includes npx) to use "arbor skill".',
 				);
 			} else {
 				io.writeErr(`Failed to run npx ${SKILLS_PACKAGE}: ${error.message}`);

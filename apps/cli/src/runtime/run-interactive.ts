@@ -903,7 +903,7 @@ export async function runInteractive(
 		writeln(
 			exitCode === 0
 				? "Start cline again to reconnect to the updated Hub."
-				: "Update did not complete. Run 'cline update' manually, then start cline again.",
+				: "Update did not complete. Run 'arbor update' manually, then start arbor again.",
 		);
 	}
 }

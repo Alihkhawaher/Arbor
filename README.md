@@ -115,7 +115,7 @@ cd apps/cli && bun script/build.ts --single
 ```
 
 It lands in `apps/cli/dist/cli-<platform>/bin`.
-Its command is still `cline`.
+Its command is `arbor`.
 <a href="./apps/cli/README.md">Learn more</a>
 <br><br>
 
