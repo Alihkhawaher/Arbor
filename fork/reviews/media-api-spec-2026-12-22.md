@@ -64,8 +64,22 @@ client sends them with `extra_body`. No `x-` prefix, no namespace object.
 
 **Decision D4 (errors).** Every error is JSON `{"error": {"message", "type", "param", "code"}}` with the matching
 HTTP status. `message` and `type` MUST be there; `param` MUST name the field for a 400 about one field, else be
-null. `code` stays the numeric HTTP status, as in upstream llama.cpp (Q6). The client MUST show `error.message`
-and MUST NOT depend on the type of `code`.
+null. `code` stays the numeric HTTP status, as in upstream llama.cpp (Q6, decided 2026-12-22). The client MUST
+show `error.message` and MUST NOT depend on the type of `code`.
+
+**Decision D5 (messages an agent can act on; owner, 2026-12-22).** The caller is often a model, so `message` MUST
+tell it what it did wrong and how to put it right, in one or two sentences: the field, the value received, and what
+is accepted (the list, the range or the rule), or what to do instead. No stack traces, no file paths, no internal
+names. The same holds for a job's `error.message` when a video fails. For example:
+
+- `"size" 1280x720: both sides must be multiples of 32, for example 1280x704 or 768x512.`
+- `"response_format" ogg: this server writes mp3, wav or pcm.`
+- `"voice" nova is not a voice of this model; its voices are alba and jean (GET /v1/models lists them).`
+- `"seconds" 30 at 24 fps is 721 frames; at most 481 are made (20 s). Ask for 20 seconds or less.`
+- `"input_reference": this video model can't start from a picture; send the prompt alone.`
+- `The video model is busy with another job; try again in about 60 s.` (503, with `Retry-After: 60`)
+
+The client MUST pass `error.message`, `param` and the status to the model unchanged, so it can correct its call.
 
 | Status | `type` | When |
 |---|---|---|
@@ -244,7 +258,7 @@ other `output_format`s.
 - C1. `MediaApi.speech`: always send `response_format`, chosen as in section 4. This removes the guess from a
   400's wording.
 - C2. `MediaApi`: read `GET /models` and keep each model's `media` object; `listModels` today keeps only ids.
-- C3. `MediaApi.request`: parse the error JSON and show `error.message` (and `param`), not the first 300 bytes.
+- C3. `MediaApi.request`: parse the error JSON and pass `error.message`, `param` and the status to the model (D5), not the first 300 bytes.
 - C4. `fork-media-convert.ts`: decide by **codecs, not the container**. `isPlayableVideo` passes every
   `video/mp4`, but the measurement says AAC and Opus play silently; a standard server's MP4 usually has AAC. Read
   the sound track's codec (the MP4 `stsd` box, or ffprobe) and, when it is not MP3 or FLAC, re-encode the sound
@@ -288,7 +302,7 @@ then they are the only way video and default speech work.
   able to write mp3 (S4). wav and pcm stay available when asked for. Arbor names the format it wants anyway (C1).
 - **Q5. Decided (2026-12-22): the recommended names.** `num_frames` (not `frames`), `steps` (not `step`), and
   `language` taking a BCP 47 tag such as `ar-SA`; `dialect` stays as the model's own code beside it.
-- **Q6.** `error.code`: the numeric status (upstream llama.cpp, easy merges) or OpenAI's strings?
+- **Q6. Decided (2026-12-22): the numeric status**, as upstream llama.cpp (easy merges). Messages follow D5.
 - **Q7.** May the server stop mapping OpenAI's model and voice names to its defaults (S5)? Strict is standard;
   lenient lets an untouched OpenAI client work.
 - **Q8.** Image-to-video: implement `input_reference`, or answer 400 until the video model takes a start picture?
