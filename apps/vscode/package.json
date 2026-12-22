@@ -290,6 +290,12 @@
 				"icon": "$(output)"
 			},
 			{
+				"command": "arbor.openBrowser",
+				"title": "Open Browser",
+				"category": "Arbor",
+				"icon": "$(globe)"
+			},
+			{
 				"command": "arbor.sessions.newProject",
 				"title": "New Project",
 				"category": "Arbor",

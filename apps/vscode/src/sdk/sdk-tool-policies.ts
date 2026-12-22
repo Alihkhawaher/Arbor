@@ -28,6 +28,8 @@ export function buildToolPolicies(
 	set(["editor", "replace_in_file", "write_to_file", "apply_patch", "delete_file"])
 	set(["run_commands", "execute_command"])
 	set(["fetch_web_content", "web_fetch", "web_search"])
+	// Fork: Arbor's browser (fork-browser-tools.ts), under the same "Use the browser" switch.
+	set(["browser_open", "browser_act", "browser_read", "browser_run", "browser_storage"])
 
 	if (mcpHub) {
 		for (const server of mcpHub.getServers()) {
@@ -96,7 +98,13 @@ function isCommandTool(toolName: string): boolean {
 }
 
 function isBrowserTool(toolName: string): boolean {
-	return toolName === "fetch_web_content" || toolName === "web_fetch" || toolName === "web_search"
+	return (
+		toolName === "fetch_web_content" ||
+		toolName === "web_fetch" ||
+		toolName === "web_search" ||
+		// Fork: Arbor's browser.
+		toolName.startsWith("browser_")
+	)
 }
 
 /** MCP tools are registered by `createMcpTools` under `serverName__toolName`. */

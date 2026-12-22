@@ -15,6 +15,7 @@ import { watchLiveSettings } from "./core/storage/fork-live-settings"
 import { StateManager } from "./core/storage/StateManager"
 import { WebviewProvider } from "./core/webview"
 import { createClineAPI } from "./exports"
+import { registerBrowserPanel } from "./hosts/vscode/fork-browser-panel"
 import { useBundledSkills } from "./hosts/vscode/fork-bundled-skills"
 import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
@@ -188,6 +189,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Fork: the Sessions view under the chat (background tasks, subagents, teammates, commands, timers).
 	registerSessionTree(context, webview.controller, chatTabs)
+	// Fork: the browser pane beside the chat, for the model and the user.
+	registerBrowserPanel(context)
 	// Fork: whether fork-start.cjs had the bundle's compiled code ("cached") or not.
 	Logger.log(`[Arbor] Bundle loaded: ${Reflect.get(globalThis, Symbol.for("arbor.start")) ?? "directly"}`)
 

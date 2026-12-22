@@ -46,6 +46,7 @@ import { clearSdkRemoteConfig, refreshSdkRemoteConfig } from "@/core/storage/rem
 import { StateManager } from "@/core/storage/StateManager"
 import { WorkspaceRootManager } from "@/core/workspace/WorkspaceRootManager"
 import { HostProvider } from "@/hosts/host-provider"
+import { arborBrowser, showBrowserPane } from "@/hosts/vscode/fork-browser-panel"
 import { readMediaGenerationSettings, readMediaSettings } from "@/hosts/vscode/fork-media-settings"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { ExtensionRegistryInfo } from "@/registry"
@@ -70,6 +71,7 @@ import { AuthService, LogoutReason } from "./auth-service"
 import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
+import { createBrowserTools } from "./fork-browser-tools"
 import { createMediaGenerationTools, withStoredProviderSettings } from "./fork-media-generate-tools"
 import { createMediaTool } from "./fork-media-tool"
 import { projects } from "./fork-projects"
@@ -646,6 +648,8 @@ export class Controller {
 					getSettings: readMediaGenerationSettings,
 					getWorkspaceRoot: () => this.getWorkspaceRoot(),
 				})),
+				// Fork: the browser pane, which the model and the user share.
+				...createBrowserTools({ getBrowser: arborBrowser, showPane: showBrowserPane }),
 			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.

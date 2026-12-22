@@ -49,6 +49,8 @@ const ClineCommands = {
 	SessionsStop: prefix + ".sessions.stop",
 	SessionsCancelTimer: prefix + ".sessions.cancelTimer",
 	SessionsOpenLog: prefix + ".sessions.openLog",
+	// Fork: the browser pane (hosts/vscode/fork-browser-panel.ts).
+	OpenBrowser: prefix + ".openBrowser",
 }
 
 /**
