@@ -283,8 +283,8 @@ then they are the only way video and default speech work.
   server MUST say in `GET /v1/models` (the model's `media` object) which video formats it can send.
 - **Q3. Decided (2026-12-22): MP3.** The server's optional MP4 carries H.264 video and MP3 sound: it plays with its
   sound in the VS Code webview with no client conversion, and it is valid MP4 for other players.
-- **Q4.** Speech default with no `response_format`: `mp3` (OpenAI) or `wav` (upstream llama.cpp, LocalAI)? With C1
-  the client no longer depends on it.
+- **Q4. Decided (2026-12-22): mp3**, as OpenAI. With no `response_format` the server answers mp3, and it MUST be
+  able to write mp3 (S4). wav and pcm stay available when asked for. Arbor names the format it wants anyway (C1).
 - **Q5.** Extension names. `frames` or LocalAI's `num_frames`? `steps` or LocalAI's `step`? `dialect`, or
   `language`/`lang` with a tag such as `ar-SA` (LocalAI and upstream llama.cpp use a language field)?
   Recommended: `num_frames`, `steps`, and `language` taking a BCP 47 tag, with `dialect` kept as the model's own
