@@ -79,6 +79,7 @@ import { createMediaTool } from "./fork-media-tool"
 import { memoryTools, observeMemoryEvent, recordBrowserRequests } from "./fork-memory"
 import { projects } from "./fork-projects"
 import { providerLook, selectedModel, sessionModels } from "./fork-session-models"
+import { createSessionStartTools, type ProviderSetUp, type StartSessionRequest } from "./fork-session-start"
 import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./fork-subtasks"
 import { searchFolders } from "./fork-working-folder"
 import { MessageTranslatorState, reshapeErrorForWebview } from "./message-translator"
@@ -244,6 +245,16 @@ export interface SessionRouter {
 	release(taskId: string, except?: Controller): Promise<void>
 	/** Fork: shows the Settings tab, at a section. */
 	openSettings(navigation?: Omit<SettingsNavigation, "seq">): Promise<void>
+	/** Fork: opens a new session in a tab of its own and gives it its first message; its id. */
+	startSession?(request: {
+		parent: ParentTask
+		prompt: string
+		folder?: string
+		projectId?: string
+		selection?: Partial<Settings>
+		title?: string
+		show?: boolean
+	}): Promise<string>
 }
 
 /** Fork: a tab per session. The tab a controller is shown in, if any. */
@@ -681,6 +692,13 @@ export class Controller {
 				}),
 				// Fork: the vault's names, and asking the user for a secret (never its value).
 				...createArborVaultTools(),
+				// Fork: a session starts another, on the provider and model it chooses.
+				...createSessionStartTools({
+					providers: () => this.providersSetUp(),
+					current: (callerId) => this.modelOf(callerId),
+					models: (provider) => this.modelsOf(provider),
+					start: (request) => this.startSessionFor(request),
+				}),
 			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.
@@ -3003,6 +3021,63 @@ export class Controller {
 				Logger.warn("[SdkController] Failed to update the resumed task's history:", error)
 			})
 		}
+	}
+
+	/** Fork: the providers the user has set up (a key, a sign-in or an address, or one on this computer). */
+	private providersSetUp(): ProviderSetUp[] {
+		let saved: Record<string, { settings?: Record<string, unknown> }> = {}
+		try {
+			saved = getProviderSettingsManager().read().providers ?? {}
+		} catch (error) {
+			Logger.warn("[SdkController] Could not read the providers:", error)
+		}
+		return Object.entries(saved).flatMap(([id, entry]) => {
+			const settings = entry?.settings ?? {}
+			const look = providerLook(id, { openAiBaseUrl: settings.baseUrl as string | undefined })
+			const local = look.family === "local" || id === "ollama" || id === "lmstudio"
+			if (!settings.apiKey && !settings.auth && !settings.baseUrl && !local) {
+				return []
+			}
+			return [{ id, name: look.label, model: typeof settings.model === "string" ? settings.model : undefined, local }]
+		})
+	}
+
+	/** Fork: the provider and model a session runs on (its tab's; else this one's). */
+	private modelOf(sessionId: string): { provider?: string; model?: string } {
+		const controller = this.openControllers().find((c) => c.task?.taskId === sessionId) ?? this
+		const mode = controller.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
+		const { provider, modelId } = selectedModel(controller.stateManager.getApiConfiguration(), mode)
+		return { provider, model: modelId }
+	}
+
+	/** Fork: a provider's models, from the catalog. */
+	private async modelsOf(provider: string): Promise<Array<{ id: string; contextWindow?: number }>> {
+		const result = await this.providerCatalog.resolveModels(parseProviderId(provider))
+		if (!result.ok) {
+			throw new Error(`The models of ${provider} could not be listed: ${JSON.stringify(result.error).slice(0, 300)}`)
+		}
+		return [...result.models.entries()].map(([id, info]) => ({ id, contextWindow: info.contextWindow }))
+	}
+
+	/** Fork: start_session. A new session in a tab, a sub task of the caller, in its folder and project. */
+	private async startSessionFor(request: StartSessionRequest & { selection?: Partial<Settings> }): Promise<string> {
+		const router = (this.main ?? this).sessionRouter
+		if (!router?.startSession) {
+			throw new Error("Sessions can't be started from here.")
+		}
+		const caller = (await this.listSessionSummaries()).find((s) => s.id === request.callerId)
+		const callerTab = this.openControllers().find((c) => c.task?.taskId === request.callerId)
+		const id = await router.startSession({
+			parent: { id: request.callerId, title: caller?.title ?? request.callerId },
+			prompt: request.message,
+			folder: request.folder ?? callerTab?.chosenFolder ?? caller?.cwd,
+			projectId: projects().projectOf(request.callerId)?.id,
+			selection: request.selection,
+			title: request.title,
+			show: request.show,
+		})
+		this.notifySessionsChanged()
+		return id
 	}
 
 	/** Fork: the live tasks (displayed and background) and how they are. */

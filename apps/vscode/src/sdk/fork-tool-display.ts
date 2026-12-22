@@ -11,6 +11,48 @@ export function isBrowserTool(toolName: string): boolean {
 	return toolName.startsWith("browser_") && toolName !== "browser_action"
 }
 
+const SESSION_TOOLS = ["start_session", "send_to_session", "list_sessions", "list_models", "continue_later"]
+
+export function isSessionTool(toolName: string): boolean {
+	return SESSION_TOOLS.includes(toolName)
+}
+
+/** The row of a session tool: whom it starts or messages, on which model, and what it says. */
+export function sessionSayTool(toolName: string, input: Record<string, unknown> | undefined): ClineSayTool {
+	let content = ""
+	switch (toolName) {
+		case "start_session": {
+			const on = [text(input, "provider"), text(input, "model")].filter(Boolean).join(", ")
+			content = [text(input, "title"), on && `on ${on}`].filter(Boolean).join(" · ")
+			content = [content, text(input, "message")].filter(Boolean).join("\n")
+			break
+		}
+		case "send_to_session":
+			content = [text(input, "session_id") && `to ${text(input, "session_id")}`, text(input, "message")]
+				.filter(Boolean)
+				.join("\n")
+			break
+		case "list_models":
+			content = [text(input, "provider"), text(input, "filter") && `matching ${JSON.stringify(text(input, "filter"))}`]
+				.filter(Boolean)
+				.join(" ")
+			break
+		case "continue_later":
+			content = text(input, "cancel")
+				? `cancel ${text(input, "cancel")}`
+				: [
+						text(input, "minutes")
+							? `in ${text(input, "minutes")} min`
+							: text(input, "at") && `at ${text(input, "at")}`,
+						text(input, "note"),
+					]
+						.filter(Boolean)
+						.join(": ")
+			break
+	}
+	return { tool: "forkSession", path: toolName, content: clip(content) }
+}
+
 export function isMemoryTool(toolName: string): boolean {
 	return toolName === "memory_search" || toolName === "memory_read"
 }

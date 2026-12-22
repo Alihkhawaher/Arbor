@@ -705,6 +705,7 @@ export const ChatRowContent = memo(
 					return <ForkConnectorRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
 				case "forkBrowser": // Fork
 				case "forkMemory": // Fork
+				case "forkSession": // Fork
 					return <ForkToolRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
 				case "forkMedia": // Fork
 					return <ForkMediaRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />

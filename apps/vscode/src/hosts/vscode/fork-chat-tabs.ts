@@ -19,6 +19,7 @@ import { Controller, type SessionRouter, type SessionTabView } from "@/sdk/SdkCo
 import { SessionControllers } from "@/sdk/sdk-session-controllers"
 import type { ExtensionMessage, SettingsNavigation } from "@/shared/ExtensionMessage"
 import { Logger } from "@/shared/services/Logger"
+import type { Settings } from "@/shared/storage/state-keys"
 import type { WebviewMessage } from "@/shared/WebviewMessage"
 import { isDirectory } from "@/utils/fs"
 import { CHAT_VIEW_TYPE, SETTINGS_VIEW_TYPE } from "./fork-chat-column"
@@ -284,6 +285,35 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		}
 	}
 
+	/** Fork: start_session. A session another one started: a sub task of it, given its first message at once. */
+	async startSession(request: {
+		parent: ParentTask
+		prompt: string
+		folder?: string
+		projectId?: string
+		selection?: Partial<Settings>
+		title?: string
+		show?: boolean
+	}): Promise<string> {
+		const controller = this.sessions.create(true)
+		const tab = this.show(controller, request.title ?? request.prompt, !request.show)
+		controller.subtaskOf = request.parent
+		controller.projectId = request.projectId
+		if (request.folder && (await isDirectory(request.folder))) {
+			await controller.setWorkingFolder(request.folder)
+		}
+		if (request.selection) {
+			controller.stateManager.setModelSelection(request.selection)
+		}
+		const taskId = await controller.initTask(request.prompt)
+		if (!taskId) {
+			tab.panel.dispose()
+			throw new Error("The new session didn't start.")
+		}
+		this.updateTitles()
+		return taskId
+	}
+
 	/** A new tab whose session is started in a project, in the project's folder. */
 	async openInProject(project: Project): Promise<void> {
 		const tab = this.show(this.sessions.create(true), undefined)
@@ -392,14 +422,20 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		return controller && this.tabFor(controller)
 	}
 
-	private show(controller: Controller, title: string | undefined): ChatTab {
+	private show(controller: Controller, title: string | undefined, preserveFocus = false): ChatTab {
 		// Next to the other chats, so sessions stay in one place.
-		const column = this.current()?.panel.viewColumn ?? vscode.ViewColumn.Active
-		const panel = vscode.window.createWebviewPanel(ChatTabs.viewType, shortTitle(title) || NEW_SESSION_TITLE, column, {
-			enableScripts: true,
-			enableFindWidget: true,
-			retainContextWhenHidden: true,
-		})
+		const viewColumn = this.current()?.panel.viewColumn ?? vscode.ViewColumn.Active
+		const shown = shortTitle(title) || NEW_SESSION_TITLE
+		const panel = vscode.window.createWebviewPanel(
+			ChatTabs.viewType,
+			shown,
+			{ viewColumn, preserveFocus },
+			{
+				enableScripts: true,
+				enableFindWidget: true,
+				retainContextWhenHidden: true,
+			},
+		)
 		return this.adopt(panel, controller)
 	}
 

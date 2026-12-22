@@ -329,6 +329,7 @@ export interface ClineSayTool {
 		| "forkConnector" // Fork: the connectors_* tools; path is the tool, content its connector, action and args
 		| "forkBrowser" // Fork: the browser_* tools; path is the tool, content what it is called on
 		| "forkMemory" // Fork: memory_search and memory_read; path is the tool, content the query or line
+		| "forkSession" // Fork: start_session, send_to_session, list_sessions, list_models, continue_later
 	path?: string
 	/** Fork: which media tool, the files it made, and a transcript (sdk/fork-media-display.ts). */
 	mediaTool?: string
