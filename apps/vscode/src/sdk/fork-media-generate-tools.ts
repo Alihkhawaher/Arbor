@@ -267,7 +267,15 @@ class MediaTools {
 			fetch: this.deps.fetch,
 			signal: context.signal,
 			pollMs: this.deps.videoPollMs,
-			onProgress: (note) => context.emitUpdate?.({ note }),
+			// A preview (a partial picture, a video's frame) rides along as a data: URL, when it is small enough to send to
+			// the chat page on every update.
+			onProgress: (note, preview) =>
+				context.emitUpdate?.({
+					note,
+					...(preview && preview.bytes.length <= MAX_PREVIEW_BYTES
+						? { preview: `data:${preview.mediaType};base64,${Buffer.from(preview.bytes).toString("base64")}` }
+						: {}),
+				}),
 		})
 	}
 
@@ -340,6 +348,8 @@ function count(n: number | undefined, max = MAX_PICTURES): number {
 }
 
 const CAPABILITY_TIMEOUT_MS = 3_000
+/** The largest preview sent to the chat with a progress note. */
+const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
 const CAPABILITY_KEEP_MS = 5 * 60_000
 const capabilityCache = new Map<string, { at: number; models: Promise<Map<string, MediaCapabilities>> }>()
 

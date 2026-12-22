@@ -362,3 +362,30 @@ Conflicts inside the sources, reported as found:
 - The video-extension `seconds` text lists 4 to 20, its enum only 4, 8, 12.
 - The translations page says only `whisper-1` is accepted, while its model enum lists another.
 - OpenAI's handling of unknown request fields is not documented.
+
+## 10. Streaming progress (the owner, 2026-12-22)
+
+The owner: "also add a feature for both server and arbor to stream the progress". Both sides use OpenAI's own
+server-sent event shapes, so the client works with OpenAI too. Each event is `event: <type>` and `data: <JSON>`,
+and the JSON's `type` repeats the event name.
+
+| Kind | Client sends | Events | Final |
+|---|---|---|---|
+| Pictures | `stream: true`, `partial_images: 2` (JSON; multipart fields for edits) | `image_generation.partial_image` / `image_edit.partial_image` (`b64_json`, `partial_image_index`) | `image_generation.completed` / `image_edit.completed` (`b64_json`) |
+| Speech | `stream_format: "sse"` | `speech.audio.delta` (`audio`: base64 of the requested format; the pieces join into the file) | `speech.audio.done` (`usage`) |
+| Transcription | `stream: true` (multipart field) | `transcript.text.delta` (`delta`) | `transcript.text.done` (`text`) |
+| Video (our extension) | `GET /videos/{id}/events` after create | the whole job object on every change, plus `phase` and, when there is one, `preview` (a data: URL or base64 of a picture) | the job with a final `status` |
+
+- **Progress events (our extension).** Any kind MAY also send events carrying `phase`, `step`, `steps`, `progress`
+  (0 to 100) and `expected_seconds`; the client shows them as a progress line. The client MUST ignore an event type
+  it doesn't know.
+- **Errors.** An `error` event (`{"error": {"message"}}`, or a flat `message`) ends the stream; the client passes its
+  message on.
+- **Fallbacks.** A server without streaming MUST keep working: one that answers plainly (not `text/event-stream`) is
+  read as before; one that refuses a streaming field with a 400 naming it (`param` `stream`, `partial_images` or
+  `stream_format`) gets the same request without the streaming fields. A video whose `/events` answers 404, 405 or
+  501 (OpenAI, an older server), or whose stream ends before a final status, is polled at the server's pace
+  (section 5).
+- **The client (Arbor).** Partial pictures and video frames show in the tool's chat row as a preview with the latest
+  progress line, until the files arrive; speech pieces join into the saved file (not played before the end);
+  transcribed text shows as it is heard.

@@ -262,6 +262,7 @@ describe("media tools", () => {
 				language: "ar-SA",
 				dialect: "gulf",
 				steps: 8,
+				stream_format: "sse",
 			})
 		})
 

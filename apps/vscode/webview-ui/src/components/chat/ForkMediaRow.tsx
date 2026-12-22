@@ -97,6 +97,26 @@ export function ForkMediaFile({ file }: { file: ForkMediaFileInfo }) {
 	)
 }
 
+/** A preview while the tool runs (a partial picture, a video's frame). */
+function ForkMediaPreview({ dataUrl }: { dataUrl: string }) {
+	const [url, setUrl] = useState<string>()
+	useEffect(() => {
+		const made = blobUrl(dataUrl)
+		setUrl(made)
+		return () => {
+			if (made) URL.revokeObjectURL(made)
+		}
+	}, [dataUrl])
+	return url ? (
+		<img
+			alt="A preview of what is being made"
+			className="max-h-64 max-w-full rounded-sm mt-2 opacity-90"
+			data-testid="fork-media-preview"
+			src={url}
+		/>
+	) : null
+}
+
 export function ForkMediaRow({ tool, isAsk, headerClassName }: { tool: ClineSayTool; isAsk: boolean; headerClassName: string }) {
 	const title = TITLES[tool.mediaTool ?? ""] ?? {
 		ask: "Cline wants to make media:",
@@ -123,6 +143,7 @@ export function ForkMediaRow({ tool, isAsk, headerClassName }: { tool: ClineSayT
 					{tool.content}
 				</div>
 			)}
+			{tool.preview && !tool.mediaFiles?.length && <ForkMediaPreview dataUrl={tool.preview} />}
 			{tool.progress && !tool.mediaFiles?.length && (
 				<div className="flex items-center gap-1.5 mt-1.5 text-description text-sm" data-testid="fork-media-progress">
 					<span className="codicon codicon-loading codicon-modifier-spin" />

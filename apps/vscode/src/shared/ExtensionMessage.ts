@@ -333,6 +333,8 @@ export interface ClineSayTool {
 	transcript?: string
 	/** Fork: a media tool's latest progress note while it runs, such as a video's predicted wait. */
 	progress?: string
+	/** Fork: the latest preview while it runs (a partial picture, a video's frame), as a data: URL. */
+	preview?: string
 	diff?: string
 	content?: string
 	regex?: string

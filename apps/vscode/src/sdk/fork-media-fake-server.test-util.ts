@@ -66,6 +66,11 @@ export interface FakeMediaServerOptions {
 	videoType?: string
 	/** The video fails. */
 	videoFails?: boolean
+	/** true: answers with OpenAI's streams when asked (pictures, speech, transcription) and streams a video's events;
+	 * "refuse": a 400 naming the streaming field, as a strict server without streaming; "error": an error event. */
+	streaming?: boolean | "refuse" | "error"
+	/** A pause after each streamed event, so a try-out can see each step. */
+	streamDelayMs?: number
 	/** Any other path (chat, for a try-out); undefined: 404. */
 	other?: (request: http.IncomingMessage, body: Buffer, response: http.ServerResponse) => boolean
 	models?: string[]
@@ -130,9 +135,36 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 							: { b64_json: (options.png ?? FAKE_PNG).toString("base64") },
 					],
 				})
-			const videoId = url.pathname.match(/^\/v1\/videos\/([^/]+)/)?.[1]
 			const refuse = (status: number, param: string, message: string) =>
 				json(status, { error: { message, type: "invalid_request_error", param, code: status } })
+			const sse = async (events: [string, Record<string, unknown>][]) => {
+				response.writeHead(200, { "Content-Type": "text/event-stream" })
+				for (const [name, data] of events) {
+					response.write(`event: ${name}\ndata: ${JSON.stringify({ type: name, ...data })}\n\n`)
+					if (options.streamDelayMs) await new Promise((resolve) => setTimeout(resolve, options.streamDelayMs))
+				}
+				response.end()
+			}
+			/** Answers a stream that was asked for in field; false when the plain answer is to be given. */
+			const streamed = (asked: boolean, field: string, events: () => [string, Record<string, unknown>][]) => {
+				if (!asked || !options.streaming) return false
+				if (options.streaming === "refuse") {
+					refuse(400, field, `${field} isn't supported by this server.`)
+				} else if (options.streaming === "error") {
+					sse([["error", { error: { message: "made-up stream failure" } }]])
+				} else {
+					sse(events())
+				}
+				return true
+			}
+			const png64 = (options.png ?? FAKE_PNG).toString("base64")
+			const pictureStream = (kind: string) => (): [string, Record<string, unknown>][] => [
+				[`${kind}.partial_image`, { b64_json: png64, partial_image_index: 0 }],
+				["media.progress", { step: 4, steps: 8, expected_seconds: 3 }],
+				[`${kind}.partial_image`, { b64_json: png64, partial_image_index: 1 }],
+				[`${kind}.completed`, { b64_json: png64 }],
+			]
+			const videoId = url.pathname.match(/^\/v1\/videos\/([^/]+)/)?.[1]
 			if (route === "GET /v1/models") {
 				const ids = [...new Set([...(options.models ?? ["made-up-chat"]), ...Object.keys(options.media ?? {})])]
 				json(200, {
@@ -144,9 +176,11 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 					})),
 				})
 			} else if (route === "POST /v1/images/generations") {
-				typeof seen.json?.prompt === "string" ? picture() : json(400, { error: { message: "no prompt" } })
+				if (typeof seen.json?.prompt !== "string") json(400, { error: { message: "no prompt" } })
+				else if (!streamed(seen.json?.stream === true, "stream", pictureStream("image_generation"))) picture()
 			} else if (route === "POST /v1/images/edits") {
-				seen.files?.image || seen.files?.["image[]"] ? picture() : json(400, { error: { message: "no image" } })
+				if (!(seen.files?.image || seen.files?.["image[]"])) json(400, { error: { message: "no image" } })
+				else if (!streamed(seen.fields?.stream === "true", "stream", pictureStream("image_edit"))) picture()
 			} else if (route === "GET /files/picture.png") {
 				bytes("image/png", options.png ?? FAKE_PNG)
 			} else if (
@@ -160,12 +194,57 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 					`response_format "${seen.json?.response_format}" isn't written by this server; it writes ${options.speechFormats.join(", ")}.`,
 				)
 			} else if (route === "POST /v1/audio/speech") {
-				const format = seen.json?.response_format
-				format === "wav"
-					? bytes("audio/wav", options.wav ?? fakeWav())
-					: bytes("audio/mpeg", Buffer.concat([Buffer.from("ID3"), Buffer.alloc(64)]))
+				const wav = seen.json?.response_format === "wav"
+				const sound = wav ? (options.wav ?? fakeWav()) : Buffer.concat([Buffer.from("ID3"), Buffer.alloc(64)])
+				const half = Math.floor(sound.length / 2)
+				const asked = seen.json?.stream_format === "sse"
+				if (
+					!streamed(asked, "stream_format", () => [
+						["speech.audio.delta", { audio: sound.subarray(0, half).toString("base64") }],
+						["speech.audio.delta", { audio: sound.subarray(half).toString("base64") }],
+						["speech.audio.done", { usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } }],
+					])
+				) {
+					bytes(wav ? "audio/wav" : "audio/mpeg", sound)
+				}
 			} else if (route === "POST /v1/audio/transcriptions") {
-				seen.files?.file ? json(200, { text: "made-up transcript" }) : json(400, { error: { message: "no file" } })
+				if (!seen.files?.file) json(400, { error: { message: "no file" } })
+				else if (
+					!streamed(seen.fields?.stream === "true", "stream", () => [
+						["transcript.text.delta", { delta: "made-up " }],
+						["transcript.text.delta", { delta: "transcript" }],
+						["transcript.text.done", { text: "made-up transcript" }],
+					])
+				) {
+					json(200, { text: "made-up transcript" })
+				}
+			} else if (videoId && route === `GET /v1/videos/${videoId}/events` && options.streaming === true) {
+				polls.set(videoId, options.videoPolls ?? 2)
+				sse([
+					[
+						"video.updated",
+						{
+							id: videoId,
+							object: "video",
+							status: "in_progress",
+							progress: 50,
+							phase: "sampling",
+							expected_seconds: 20,
+							preview: `data:image/png;base64,${png64}`,
+						},
+					],
+					[
+						"video.updated",
+						{
+							id: videoId,
+							object: "video",
+							status: options.videoFails ? "failed" : "completed",
+							progress: 100,
+							expected_seconds: null,
+							error: options.videoFails ? { code: "made_up", message: "made-up failure" } : null,
+						},
+					],
+				])
 			} else if (videoId && route === `DELETE /v1/videos/${videoId}`) {
 				json(200, { id: videoId, object: "video.deleted", deleted: true })
 			} else if (route === "POST /v1/videos") {

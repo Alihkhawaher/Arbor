@@ -41,7 +41,14 @@ describe("MediaApi", () => {
 		const seen = server.requests[0]
 		expect(seen.path).toBe("/v1/images/generations")
 		expect(seen.auth).toBe("Bearer made-up-key")
-		expect(seen.json).toEqual({ model: "made-up-image", prompt: "a cat", size: "1024x1024", n: 2 })
+		expect(seen.json).toEqual({
+			model: "made-up-image",
+			prompt: "a cat",
+			size: "1024x1024",
+			n: 2,
+			stream: true,
+			partial_images: 2,
+		})
 	})
 
 	it("fetches a picture given as a url, without the key", async () => {
@@ -59,7 +66,7 @@ describe("MediaApi", () => {
 		const seen = server.requests[0]
 		expect(seen.path).toBe("/v1/images/edits")
 		expect(seen.contentType).toMatch(/^multipart\/form-data/)
-		expect(seen.fields).toEqual({ model: "made-up-image", prompt: "add a hat" })
+		expect(seen.fields).toEqual({ model: "made-up-image", prompt: "add a hat", stream: "true", partial_images: "2" })
 		expect(seen.files?.image).toEqual([{ name: "in.png", type: "image/png", size: FAKE_PNG.length }])
 		expect(seen.files?.mask?.[0].name).toBe("mask.png")
 	})
@@ -81,6 +88,7 @@ describe("MediaApi", () => {
 			input: "hello",
 			voice: "made-up-voice",
 			response_format: "wav",
+			stream_format: "sse",
 		})
 		const mp3 = await api.speech({ model: "made-up-speech", input: "hi", voice: "v" })
 		expect(mp3.mediaType).toBe("audio/mpeg")
@@ -92,7 +100,12 @@ describe("MediaApi", () => {
 		const wav = { bytes: new Uint8Array(fakeWav()), name: "talk.wav", mediaType: "audio/wav" }
 		expect(await api.transcribe({ model: "made-up-stt", file: wav, language: "en" })).toBe("made-up transcript")
 		expect(server.requests.map((r) => r.path)).toEqual(["/v1/audio/transcriptions"])
-		expect(server.requests[0].fields).toEqual({ model: "made-up-stt", response_format: "json", language: "en" })
+		expect(server.requests[0].fields).toEqual({
+			model: "made-up-stt",
+			response_format: "json",
+			language: "en",
+			stream: "true",
+		})
 		expect(server.requests[0].files?.file?.[0]).toEqual({ name: "talk.wav", type: "audio/wav", size: wav.bytes.length })
 	})
 
@@ -113,6 +126,7 @@ describe("MediaApi", () => {
 		expect(Buffer.from(video.bytes).equals(FAKE_MP4)).toBe(true)
 		expect(server.requests.map((r) => `${r.method} ${r.path}`)).toEqual([
 			"POST /v1/videos",
+			"GET /v1/videos/video_1/events",
 			"GET /v1/videos/video_1",
 			"GET /v1/videos/video_1",
 			"GET /v1/videos/video_1",

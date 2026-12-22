@@ -11,12 +11,17 @@
  *   and on a cancel.
  * - `GET /models` for the models, with what each can do in its `media` object when the server gives one.
  *
+ * Streaming (spec section 10): pictures ask `stream: true` with `partial_images`, speech `stream_format: "sse"`,
+ * transcription `stream: true`, and a video job is followed through `GET /videos/{id}/events`. A server that answers
+ * plainly, refuses a streaming field (400 naming it) or has no events (404) gets today's requests.
+ *
  * Model options a server lists in `media.extra_params` go as top-level fields. An error's
  * `{"error": {message, param}}` is passed on as it is, so the model can fix what was wrong.
  * The standard both sides follow: fork/reviews/media-api-spec-2026-12-22.md.
  *
  * The base URL goes up to and including `/v1`, as for chat.
  */
+import { base64Field, isEventStream, progressNote, readEvents, streamError } from "./fork-media-stream"
 
 export interface MediaEndpoint {
 	/** Up to and including /v1. */
@@ -43,9 +48,15 @@ export interface MediaApiOptions {
 	/** For a video: how often to ask whether it is done, and for how long at most. */
 	pollMs?: number
 	maxWaitMs?: number
-	/** Told how far a video is. */
-	onProgress?: (note: string) => void
+	/** Told how far a job is (a video's percent and predicted wait, a streamed picture's step, the speech or text
+	 * received so far), with a preview picture when the server sends one (a partial picture, a video's frame). */
+	onProgress?: (note: string, preview?: MediaFile) => void
 }
+
+/** How many partial pictures to ask for when streaming (OpenAI allows 0 to 3). */
+const PARTIAL_IMAGES = 2
+/** The fields that ask for a stream: a server that refuses one of them gets the plain request again. */
+const STREAM_PARAMS = new Set(["stream", "partial_images", "stream_format"])
 
 const REQUEST_TIMEOUT_MS = 10 * 60_000
 const DEFAULT_POLL_MS = 5_000
@@ -207,22 +218,23 @@ export class MediaApi {
 		background?: string
 		extras?: MediaExtras
 	}): Promise<MediaFile[]> {
-		const answer = await this.json(
-			"POST",
-			"images/generations",
-			withExtras(
-				{
-					model: input.model,
-					prompt: input.prompt,
-					...(input.n && input.n > 1 ? { n: input.n } : {}),
-					...(input.size ? { size: input.size } : {}),
-					...(input.quality ? { quality: input.quality } : {}),
-					...(input.background ? { background: input.background } : {}),
-				},
-				input.extras,
-			),
+		const plain = withExtras(
+			{
+				model: input.model,
+				prompt: input.prompt,
+				...(input.n && input.n > 1 ? { n: input.n } : {}),
+				...(input.size ? { size: input.size } : {}),
+				...(input.quality ? { quality: input.quality } : {}),
+				...(input.background ? { background: input.background } : {}),
+			},
+			input.extras,
 		)
-		return this.images(answer)
+		const response = await this.streamed(
+			"images/generations",
+			{ ...plain, stream: true, partial_images: PARTIAL_IMAGES },
+			() => plain,
+		)
+		return this.imagesFrom(response, "images/generations")
 	}
 
 	async editImages(input: {
@@ -234,23 +246,33 @@ export class MediaApi {
 		size?: string
 		extras?: MediaExtras
 	}): Promise<MediaFile[]> {
-		const form = new FormData()
-		for (const [key, value] of Object.entries(input.extras ?? {})) {
-			if (!["model", "prompt", "image", "image[]", "mask", "n", "size"].includes(key)) form.append(key, String(value))
+		const form = (stream: boolean) => {
+			const form = new FormData()
+			for (const [key, value] of Object.entries(input.extras ?? {})) {
+				if (!["model", "prompt", "image", "image[]", "mask", "n", "size", "stream", "partial_images"].includes(key)) {
+					form.append(key, String(value))
+				}
+			}
+			if (stream) {
+				form.append("stream", "true")
+				form.append("partial_images", String(PARTIAL_IMAGES))
+			}
+			form.append("model", input.model)
+			form.append("prompt", input.prompt)
+			// One picture goes as `image`, as every server takes; several as `image[]`, as OpenAI's newer models take.
+			const field = input.images.length > 1 ? "image[]" : "image"
+			for (const image of input.images) {
+				form.append(field, blob(image), image.name)
+			}
+			if (input.mask) {
+				form.append("mask", blob(input.mask), input.mask.name)
+			}
+			if (input.n && input.n > 1) form.append("n", String(input.n))
+			if (input.size) form.append("size", input.size)
+			return form
 		}
-		form.append("model", input.model)
-		form.append("prompt", input.prompt)
-		// One picture goes as `image`, as every server takes; several as `image[]`, as OpenAI's newer models take.
-		const field = input.images.length > 1 ? "image[]" : "image"
-		for (const image of input.images) {
-			form.append(field, blob(image), image.name)
-		}
-		if (input.mask) {
-			form.append("mask", blob(input.mask), input.mask.name)
-		}
-		if (input.n && input.n > 1) form.append("n", String(input.n))
-		if (input.size) form.append("size", input.size)
-		return this.images(await this.json("POST", "images/edits", form))
+		const response = await this.streamed("images/edits", form(true), () => form(false))
+		return this.imagesFrom(response, "images/edits")
 	}
 
 	async speech(input: {
@@ -264,22 +286,19 @@ export class MediaApi {
 		extras?: MediaExtras
 	}): Promise<MediaFile> {
 		const format = input.format || "mp3"
-		const response = await this.send(
-			"POST",
-			"audio/speech",
-			withExtras(
-				{
-					model: input.model,
-					input: input.input,
-					voice: input.voice,
-					response_format: format,
-					...(input.speed ? { speed: input.speed } : {}),
-					...(input.instructions ? { instructions: input.instructions } : {}),
-				},
-				input.extras,
-			),
+		const plain = withExtras(
+			{
+				model: input.model,
+				input: input.input,
+				voice: input.voice,
+				response_format: format,
+				...(input.speed ? { speed: input.speed } : {}),
+				...(input.instructions ? { instructions: input.instructions } : {}),
+			},
+			input.extras,
 		)
-		const bytes = new Uint8Array(await response.arrayBuffer())
+		const response = await this.streamed("audio/speech", { ...plain, stream_format: "sse" }, () => plain)
+		const bytes = isEventStream(response) ? await this.speechStream(response) : new Uint8Array(await response.arrayBuffer())
 		if (bytes.length === 0) {
 			throw new MediaApiError("The server answered with no sound.")
 		}
@@ -287,13 +306,21 @@ export class MediaApi {
 	}
 
 	async transcribe(input: { model: string; file: MediaFileInput; language?: string; prompt?: string }): Promise<string> {
-		const form = new FormData()
-		form.append("model", input.model)
-		form.append("file", blob(input.file), input.file.name)
-		form.append("response_format", "json")
-		if (input.language) form.append("language", input.language)
-		if (input.prompt) form.append("prompt", input.prompt)
-		const answer = (await this.json("POST", "audio/transcriptions", form)) as {
+		const form = (stream: boolean) => {
+			const form = new FormData()
+			form.append("model", input.model)
+			form.append("file", blob(input.file), input.file.name)
+			form.append("response_format", "json")
+			if (input.language) form.append("language", input.language)
+			if (input.prompt) form.append("prompt", input.prompt)
+			if (stream) form.append("stream", "true")
+			return form
+		}
+		const response = await this.streamed("audio/transcriptions", form(true), () => form(false))
+		if (isEventStream(response)) {
+			return this.transcriptStream(response)
+		}
+		const answer = (await parseJson(response, "audio/transcriptions")) as {
 			text?: unknown
 		}
 		if (typeof answer.text !== "string") {
@@ -333,7 +360,7 @@ export class MediaApi {
 			throw new MediaApiError("The server didn't give the video an id.")
 		}
 		try {
-			const job = await this.waitForVideo(id, created)
+			const job = await this.followVideo(id, created)
 			if (job.status !== "completed") {
 				const reason = job.error?.message ?? job.status ?? "unknown"
 				throw new MediaApiError(`The video failed: ${reason}`)
@@ -366,10 +393,67 @@ export class MediaApi {
 		}
 	}
 
+	/** Follows the job through `GET /videos/{id}/events` (our server's extension); a server without it (OpenAI, an
+	 * older one: 404), or a stream that ends early, leaves the rest to polling. */
+	private async followVideo(id: string, first: VideoJob): Promise<VideoJob> {
+		this.reportVideo(first)
+		if (FINAL_VIDEO_STATES.has(first.status ?? "")) {
+			return first
+		}
+		let last = first
+		try {
+			last = (await this.videoEvents(id, first)) ?? first
+		} catch (error) {
+			if (
+				this.options.signal?.aborted ||
+				(error instanceof MediaApiError && error.message.startsWith("The video failed"))
+			) {
+				throw error
+			}
+			// The stream broke off (a timeout, a dropped connection): polling carries on.
+		}
+		return FINAL_VIDEO_STATES.has(last.status ?? "") ? last : this.waitForVideo(id, last)
+	}
+
+	/** The job as the events stream it, until it is done; undefined when the server has no events for it. */
+	private async videoEvents(id: string, first: VideoJob): Promise<VideoJob | undefined> {
+		let response: Response
+		try {
+			response = await this.send("GET", `videos/${encodeURIComponent(id)}/events`)
+		} catch (error) {
+			if (error instanceof MediaApiError && [404, 405, 501].includes(error.status ?? 0)) {
+				return undefined
+			}
+			throw error
+		}
+		if (!isEventStream(response)) {
+			await response.body?.cancel().catch(() => {})
+			return undefined
+		}
+		let job = first
+		for await (const event of readEvents(response)) {
+			if (event.type === "error") {
+				throw new MediaApiError(`The video failed: ${streamError(event.data)}`)
+			}
+			const data = (typeof event.data.status === "string" ? event.data : (event.data.video ?? event.data.data)) as
+				| VideoJob
+				| undefined
+			if (!data || typeof data !== "object" || typeof data.status !== "string") {
+				continue
+			}
+			// Each event is the whole job (spec section 10), so an old reason or wait never lingers.
+			job = data
+			this.reportVideo(job, previewOf(data))
+			if (FINAL_VIDEO_STATES.has(job.status ?? "")) {
+				break
+			}
+		}
+		return job
+	}
+
 	private async waitForVideo(id: string, first: VideoJob): Promise<VideoJob> {
 		const end = Date.now() + (this.options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS)
 		let job = first
-		this.reportVideo(job)
 		while (!FINAL_VIDEO_STATES.has(job.status ?? "")) {
 			if (Date.now() > end) {
 				throw new MediaApiError(`The video ${id} wasn't done in time (still ${job.status ?? "unknown"}).`)
@@ -382,7 +466,7 @@ export class MediaApi {
 	}
 
 	/** Shows how far the job is and, when the server predicts it, how long it has left and why. */
-	private reportVideo(job: VideoJob): void {
+	private reportVideo(job: VideoJob, preview?: MediaFile): void {
 		const parts = [`Video ${job.status ?? ""}`.trim()]
 		if (typeof job.progress === "number") {
 			parts[0] += ` ${Math.round(job.progress)}%`
@@ -393,8 +477,114 @@ export class MediaApi {
 				parts.push(job.expected_reason)
 			}
 		}
+		if (typeof job.phase === "string" && job.phase && !FINAL_VIDEO_STATES.has(job.status ?? "")) {
+			parts.splice(1, 0, job.phase)
+		}
 		if (parts.length > 1 || typeof job.progress === "number") {
-			this.options.onProgress?.(parts.join(", "))
+			this.options.onProgress?.(parts.join(", "), preview)
+		}
+	}
+
+	/** Pictures from a stream (partial pictures shown as they come, the final ones at `.completed`) or a plain answer. */
+	private async imagesFrom(response: Response, endpoint: string): Promise<MediaFile[]> {
+		if (!isEventStream(response)) {
+			return this.images(await parseJson(response, endpoint))
+		}
+		const files: MediaFile[] = []
+		let partials = 0
+		for await (const event of readEvents(response)) {
+			if (event.type === "error") {
+				throw new MediaApiError(`The media server failed: ${streamError(event.data)}`)
+			}
+			if (event.type.endsWith(".partial_image")) {
+				const bytes = base64Field(event.data, "b64_json")
+				if (bytes?.length) {
+					partials++
+					this.options.onProgress?.(`Picture: draft ${partials}`, {
+						bytes,
+						mediaType: sniffMediaType(bytes) ?? "image/png",
+					})
+				}
+				continue
+			}
+			if (event.type.endsWith(".completed")) {
+				const bytes = base64Field(event.data, "b64_json")
+				if (bytes?.length) {
+					files.push({ bytes, mediaType: sniffMediaType(bytes) ?? "image/png" })
+				} else if (typeof event.data.url === "string" && event.data.url) {
+					files.push(await this.download(event.data.url))
+				}
+				continue
+			}
+			const note = progressNote("Picture", event.data)
+			if (note) this.options.onProgress?.(note)
+		}
+		if (files.length === 0) {
+			throw new MediaApiError("The server's stream ended without a picture.")
+		}
+		return files
+	}
+
+	/** The sound of a `stream_format: "sse"` answer: the `speech.audio.delta` pieces joined, up to `speech.audio.done`. */
+	private async speechStream(response: Response): Promise<Uint8Array> {
+		const pieces: Uint8Array[] = []
+		let size = 0
+		for await (const event of readEvents(response)) {
+			if (event.type === "error") {
+				throw new MediaApiError(`The media server failed: ${streamError(event.data)}`)
+			}
+			if (event.type === "speech.audio.delta") {
+				const piece = base64Field(event.data, "audio", "delta")
+				if (piece?.length) {
+					pieces.push(piece)
+					size += piece.length
+					this.options.onProgress?.(`Speech: ${Math.max(1, Math.round(size / 1024))} KB received`)
+				}
+			} else if (event.type === "speech.audio.done") {
+				break
+			} else {
+				const note = progressNote("Speech", event.data)
+				if (note) this.options.onProgress?.(note)
+			}
+		}
+		return new Uint8Array(Buffer.concat(pieces))
+	}
+
+	/** The text of a streamed transcription: `transcript.text.delta` shown as it comes, `transcript.text.done` final. */
+	private async transcriptStream(response: Response): Promise<string> {
+		let text = ""
+		for await (const event of readEvents(response)) {
+			if (event.type === "error") {
+				throw new MediaApiError(`The media server failed: ${streamError(event.data)}`)
+			}
+			if (event.type === "transcript.text.delta" && typeof event.data.delta === "string") {
+				text += event.data.delta
+				const heard = text.trim()
+				this.options.onProgress?.(`Heard so far: ${heard.length > 200 ? `…${heard.slice(-200)}` : heard}`)
+			} else if (event.type === "transcript.text.done") {
+				if (typeof event.data.text === "string") text = event.data.text
+				break
+			} else {
+				const note = progressNote("Transcription", event.data)
+				if (note) this.options.onProgress?.(note)
+			}
+		}
+		if (!text.trim()) {
+			throw new MediaApiError("The server's stream ended without a transcript.")
+		}
+		return text.trim()
+	}
+
+	/** Asks for a stream; a server that refuses a streaming field (400 naming it) gets the plain request instead. A
+	 * server that ignores the fields answers plainly, which the callers read as before. */
+	private async streamed(endpoint: string, streaming: unknown, plain: () => unknown): Promise<Response> {
+		try {
+			return await this.send("POST", endpoint, streaming)
+		} catch (error) {
+			if (error instanceof MediaApiError && error.status === 400 && STREAM_PARAMS.has(error.param ?? "")) {
+				return this.send("POST", endpoint, plain())
+			}
+			throw error
 		}
 	}
 
@@ -432,13 +622,7 @@ export class MediaApi {
 	}
 
 	private async json(method: string, endpoint: string, body?: unknown): Promise<unknown> {
-		const response = await this.send(method, endpoint, body)
-		const text = await response.text()
-		try {
-			return JSON.parse(text)
-		} catch {
-			throw new MediaApiError(`The server's answer to ${endpoint} isn't JSON: ${text.slice(0, 200)}`)
-		}
+		return parseJson(await this.send(method, endpoint, body), endpoint)
 	}
 
 	private send(method: string, endpoint: string, body?: unknown): Promise<Response> {
@@ -490,7 +674,26 @@ interface VideoJob {
 	/** The server's predicted seconds until the clip is ready, and why (spec section 5). Null once done. */
 	expected_seconds?: number | null
 	expected_reason?: string | null
+	/** What the server is doing now (our server's extension), such as "loading the video model". */
+	phase?: string | null
 	error?: { message?: string } | null
+}
+
+async function parseJson(response: Response, endpoint: string): Promise<unknown> {
+	const text = await response.text()
+	try {
+		return JSON.parse(text)
+	} catch {
+		throw new MediaApiError(`The server's answer to ${endpoint} isn't JSON: ${text.slice(0, 200)}`)
+	}
+}
+
+/** A video event's preview frame, when the server sends one (`preview` as a data: URL or base64, or `preview_b64_json`). */
+function previewOf(job: Record<string, unknown> | VideoJob): MediaFile | undefined {
+	const bytes = base64Field(job as Record<string, unknown>, "preview", "preview_b64_json", "preview_b64")
+	if (!bytes?.length) return undefined
+	const mediaType = sniffMediaType(bytes)
+	return mediaType?.startsWith("image/") ? { bytes, mediaType } : undefined
 }
 
 /** Asks again after a quarter of the predicted wait, 2 to 30 s, as the server's Retry-After does; 5 s without one. */

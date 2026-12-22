@@ -42,8 +42,17 @@ export function mediaToolProgressSayTool(toolName: string, input: unknown, updat
 		return undefined
 	}
 	const parsed = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined
-	return { ...mediaToolSayTool(toolName, parsed), progress: note.trim() }
+	// The latest preview (a partial picture, a video's frame) stays shown until a newer one comes.
+	const sent = (update as { preview?: unknown }).preview
+	if (parsed && typeof sent === "string" && /^data:image\/[\w.+-]+;base64,/.test(sent)) {
+		latestPreview.set(parsed, sent)
+	}
+	const preview = parsed ? latestPreview.get(parsed) : undefined
+	return { ...mediaToolSayTool(toolName, parsed), progress: note.trim(), ...(preview ? { preview } : {}) }
 }
+
+/** Each running tool call's latest preview, by its input (one object for the whole call). */
+const latestPreview = new WeakMap<object, string>()
 
 const SAVED_LINE = /^Saved: (.+) \(((?:image|audio|video)\/[^,)\s]+), ([^)]+)\)\s*$/gm
 
