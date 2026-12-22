@@ -54,10 +54,10 @@ Point Arbor at an OpenAI Compatible server that can draw, speak or film, and the
   <img src="fork/screenshots/media-sound-video.png" width="720" alt="Speech with its player, a transcript, and a made video with its player" />
 </p>
 
-Watch it work end to end against a real server, with sound: a picture and an edit of it, English, Arabic and Gulf speech, and a 5-second video playing in the chat.
+Watch it work end to end against a real server, with sound: two pictures drawn live as they stream in, one edit that puts the fox from one into the other, English and Arabic speech, both transcribed, and a 5-second video playing in the chat. The waits run 8× faster.
 
 <p align="center">
-  <a href="fork/screenshots/arbor-showcase.mp4"><img src="fork/screenshots/arbor-showcase.png" width="720" alt="Play the showcase: Arbor made a 5-second video of waves at sunset, playing in the chat (3:49, with sound)" /></a>
+  <a href="fork/screenshots/arbor-showcase.mp4"><img src="fork/screenshots/arbor-showcase.png" width="360" alt="Play the showcase: a fox put on a cabin's porch by an edit that took both pictures, shown in the chat (4:00, with sound)" /></a>
 </p>
 
 Choose a model for each under *Media models* in the OpenAI Compatible settings, from the server's own list. A tool is offered only once its model is set.
