@@ -104,9 +104,9 @@ The client MUST pass `error.message`, `param` and the status to the model unchan
   `max_seconds`, `default_fps`, `input_reference: true|false` and `extra_params`; for an image model
   `endpoint: "images/generations"`, `edits: true|false`, `max_n`, `max_images`, `output_formats`, `default_size`.
 - `GET /props` → `media` (and `GET /media`) MAY stay as diagnostics. The client MUST NOT need them.
-- The server MUST accept `model` on every media endpoint. Omitted: the default model of that kind. Unknown: 404,
-  `not_found_error`, `param: "model"`. Aliases MAY be configured; a built-in list of OpenAI's model names is not
-  standard (Q7).
+- The server MUST accept `model` on every media endpoint. Omitted: the default model of that kind. Unknown: 400,
+  `param: "model"`, with the valid names in the message (Q7). Aliases MAY be configured; a built-in list of
+  OpenAI's model names is not standard, and stays behind a launcher option that is off by default (Q7).
 - The client MAY assume only what OpenAI's reference promises. It SHOULD read `GET /models` once per session and
   take voices, formats and extras from `media` when present. It MUST work, on OpenAI's defaults, when `media` is
   absent.
@@ -180,8 +180,7 @@ Response: `{"text": "..."}`. Other formats (`text`, `srt`, `vtt`, `verbose_json`
 
 ### `POST /audio/translations`
 
-Deprecated at OpenAI (shutdown 2027-02-26). Server SHOULD NOT add it. Client SHOULD offer `translate` only when a
-server advertises the route (Q9).
+Deprecated at OpenAI (shutdown 2027-02-26). Server SHOULD NOT add it. The client drops `translate` (Q9).
 
 ## 5. Videos (OpenAI's Videos API, frozen)
 
@@ -204,8 +203,9 @@ Create request (JSON MUST; multipart with an uploaded `input_reference` file SHO
   allow other lengths.
 - Extras (D2): `negative_prompt`, `fps`, `num_frames` (Q5), `steps`, `cfg_scale`, `seed`. `num_frames` wins over
   `seconds` when both are sent.
-- `input_reference`: exactly one of `image_url` (URL or `data:` URL) or `file_id`. A server without image-to-video
-  MUST 400 with `param: "input_reference"` (Q8).
+- `input_reference`: exactly one of `image_url` (URL or `data:` URL) or `file_id`. The owner's server takes
+  `image_url` as a `data:` URL or the picture as a multipart file; `file_id`, a remote URL, or a picture the model
+  rejects MUST 400 with `param: "input_reference"` (Q8). A server without image-to-video MUST 400 the same way.
 
 Job object:
 ```json
@@ -217,7 +217,8 @@ Job object:
   `{"code", "message"}` when failed.
 - `seconds` and `size` MUST say what was made, not what was asked. Vendor fields MAY be added: `fps`, `num_frames`,
   `seed`, `timings` (these replace the `X-Media-*` headers, which MAY stay on `/content`).
-- Server MUST keep a finished video until `expires_at` or a DELETE, and set `expires_at` (Q10). As an extension, a
+- Server MUST keep a finished video until a DELETE or until its cache is full (Q10: 16 videos or 1 GiB in RAM,
+  oldest out, `expires_at` `null`, nothing kept across a restart; an evicted id is a 404). As an extension, a
   DELETE of a queued or running job SHOULD cancel it (OpenAI deletes only finished ones): a closed connection no
   longer cancels anything.
 - **Is it MP4?** Yes: OpenAI's `variant=video` is "the MP4 video". The codecs are not documented. Server MUST send
@@ -267,7 +268,7 @@ other `output_format`s.
 - C6. `generate_speech`: offer `speed`, `instructions` and new `language` and `dialect` only when advertised; pass extras
   through as top-level fields. Likewise `generate_video` (`fps`, `num_frames`, `steps`, `cfg_scale`, `seed`) and
   `generate_image`.
-- C7. `transcribe_audio`: offer `translate` only when the route is advertised (Q9).
+- C7. `transcribe_audio`: drop `translate` (Q9).
 - C8. The comment on `ffmpegPath` in `fork-media-generate-tools.ts` says WebM; the code makes MP4.
 
 **Keep**
@@ -284,10 +285,10 @@ other `output_format`s.
 - The 400 → `wav` retry in `speech`; C1 replaces it.
 
 Both fallbacks exist for one server that the owner also controls, so they are the one-off kind the owner does not
-want. Order: land S1, S2 and S11 on the server first, then remove them in the same client release (Q11). Until
+want. Order: land S1, S4 and S11 on the server first, then remove them in the same client release (Q11). Until
 then they are the only way video and default speech work.
 
-## 8. Open questions for the owner
+## 8. Questions for the owner (all decided)
 
 - **Q1. Decided (2026-12-22): OpenAI's frozen Videos job API is the video target.** The alternatives were
   OpenRouter's live but different job shape, or a synchronous route.
@@ -303,12 +304,24 @@ then they are the only way video and default speech work.
 - **Q5. Decided (2026-12-22): the recommended names.** `num_frames` (not `frames`), `steps` (not `step`), and
   `language` taking a BCP 47 tag such as `ar-SA`; `dialect` stays as the model's own code beside it.
 - **Q6. Decided (2026-12-22): the numeric status**, as upstream llama.cpp (easy merges). Messages follow D5.
-- **Q7.** May the server stop mapping OpenAI's model and voice names to its defaults (S5)? Strict is standard;
-  lenient lets an untouched OpenAI client work.
-- **Q8.** Image-to-video: implement `input_reference`, or answer 400 until the video model takes a start picture?
-- **Q9.** Translations: drop `translate` from the client before OpenAI's shutdown on 2027-02-26?
-- **Q10.** Finished videos: kept how long, how many, in RAM or on disk? OpenAI's download links last one hour.
-- **Q11.** Do the two client fallbacks go the day the server conforms, or stay one release?
+- **Q7. Decided (2026-12-22): strict.** An unknown model or voice gets a 400 with `param` (`model` or `voice`) and
+  the list of valid names in the message (D5). The built-in mapping of OpenAI's names goes (S5). One launcher
+  option, "accept OpenAI names", off by default, brings it back.
+- **Q8. Decided (2026-12-22): implement `input_reference` now.** The video model already takes a first frame. Only
+  a `data:` URL in `image_url`, or the picture as a multipart file, is accepted; `file_id` and a remote URL get a
+  400 with `param: "input_reference"`, because the server never fetches anything. A picture the generation
+  rejects is a 400 with the same `param`.
+- **Q9. Decided (2026-12-22): drop `translate` from the client now.** The server has no `/audio/translations`.
+- **Q10. Decided (2026-12-22) by the owner: a fixed cache, "if it is not full just keep them".** At most 16
+  finished videos or 1 GiB, whichever comes first, held in RAM; the oldest goes out first. No time limit:
+  `expires_at` is `null`. Nothing survives a restart. An evicted or unknown id gets a 404. Both limits are
+  launcher options.
+- **Q11. Decided (2026-12-22): both fallbacks go together.** Arbor removes the `/videos/generations` fallback and
+  the `wav` retry in one client release, once the server's job API (S1), mp3 (S4) and `GET /v1/models` (S11) have
+  landed. The server retires `/v1/videos/generations` in the same commit as the job API.
+- **Encoders. Decided (2026-12-22).** mp3 is written by the server's own in-process encoder, so the default never
+  needs ffmpeg. The optional MP4 (off by default) is the server's own muxer, with H.264 from an ffmpeg child
+  process. With ffmpeg absent, `GET /v1/models` lists AVI as the only video format.
 
 ## 9. Sources (read 2026-12-22)
 
