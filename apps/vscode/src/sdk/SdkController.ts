@@ -47,6 +47,7 @@ import { StateManager } from "@/core/storage/StateManager"
 import { WorkspaceRootManager } from "@/core/workspace/WorkspaceRootManager"
 import { HostProvider } from "@/hosts/host-provider"
 import { arborBrowser, showBrowserPane } from "@/hosts/vscode/fork-browser-panel"
+import { createArborConnectorTools } from "@/hosts/vscode/fork-connectors-host"
 import { readMediaGenerationSettings, readMediaSettings } from "@/hosts/vscode/fork-media-settings"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { ExtensionRegistryInfo } from "@/registry"
@@ -671,6 +672,12 @@ export class Controller {
 				}),
 				// Fork: session memory (memory_search, memory_read).
 				...memoryTools(session),
+				// Fork: connectors. A destructive action asks the user like a question, also in a background task.
+				...createArborConnectorTools({
+					ask: (question, options, context) =>
+						(context.sessionId && this.background.askQuestion(context.sessionId, question, options)) ||
+						this.interactions.handleAskQuestion(question, options, context),
+				}),
 			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.

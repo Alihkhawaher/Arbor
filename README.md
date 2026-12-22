@@ -66,6 +66,20 @@ Choose a model for each under *Media models* in the OpenAI Compatible settings, 
   <img src="fork/screenshots/media-settings.png" width="620" alt="The Media models settings: a picture model chosen from the server's list" />
 </p>
 
+### 🌐 A browser beside the chat
+
+*Arbor: Open Browser* opens a real Chrome (or Edge) page in a pane beside the chat, and the model drives the same page you see. Build a web page, and the model opens it, clicks through it, finds what broke and checks its fix.
+
+- **Full control:** `browser_open`; `browser_act` to click, type, press keys, pick from a list, tick a box, scroll, hover, go back, forward or reload; `browser_run` for any JavaScript in the page; `browser_storage` for cookies (httpOnly too), local and session storage.
+- **It sees the traffic:** `browser_read` gives the page's text with numbered things to use, a screenshot (for models that see pictures), the console, every request with its status, time and size, and one request's headers and bodies.
+- **Told what went wrong:** each answer ends with the console errors, uncaught errors and failed requests since the model last looked, so a broken button isn't missed.
+- **Yours too:** click, type, scroll or go to an address in the pane at any time; the model sees what you did. The page is laid out at the pane's size, as in a browser window. While the model acts, the pane says so.
+- The tools follow the *Use the browser* auto-approve switch. The browser keeps its own profile, apart from yours. Cline's old browser tool is archived in [`fork/archive/cline-browser`](fork/archive/cline-browser).
+
+<p align="center">
+  <img src="fork/screenshots/browser-pane.png" width="620" alt="The Arbor Browser pane beside the chat, showing a made-up shop the model is testing" />
+</p>
+
 ### 🧠 A memory of every session
 
 Arbor keeps every turn of every session (what you said, the tool steps, the answer) in a local SQLite file, and the model gets two read-only tools: `memory_search` finds words in all of it, newest first, and `memory_read` opens one line whole, with the lines around it. So when you say "like we did last week", the model looks it up instead of asking you to repeat it.
@@ -75,6 +89,30 @@ Arbor keeps every turn of every session (what you said, the tool steps, the answ
 - **Kept small and private:** tool results are clipped, a file a tool read whole is never kept (only that it was read), nor reasoning or pictures. Nothing leaves your computer. The file is `arbor/memory.db` in Cline's data folder; it is only a copy of the sessions, so deleting it costs a rebuild (and the browser requests).
 - **No start view by default.** A new session gets no lines from other sessions (`arbor.memory.startViewLines`, default 0). Lines from other work are mostly noise for the task at hand, each would cost tokens in every request, and the tools' own description already tells the model to search. Set it to a few lines if you want the newest work of the same folder shown; they go in the tool's description, never the system prompt, so the prompt cache stays intact.
 - Settings: `arbor.memory.enabled` (on), `arbor.memory.startViewLines` (0), `arbor.memory.recordBrowser` (on). The tools are approved like file reads.
+
+### 🔌 Connectors that grow themselves
+
+A connector is a folder of small actions the model can call: an API, a service, a device, a sum you need again. The
+model gets seven tools, whatever the number of connectors: `connectors_find`, `connectors_guide`,
+`connectors_describe`, `connectors_read`, `connectors_act`, `connectors_status` and `connectors_test`. When a task
+needs something no connector does, the model adds it in the same turn: it writes the action and a test with its file
+tools, runs the test, then calls the action. The next call already sees it. There's no list to edit and nothing to
+restart.
+
+- **The permission line.** Actions that only look go through `connectors_read`, which follows your *read files*
+  auto-approve switch. Actions that change something go through `connectors_act`, which follows *execute commands*.
+  A destructive action (delete, cancel, revoke) always asks you first.
+- **Safe to run.** Each call runs in a child process of its own, with a time limit. A connector that fails to load
+  shows its error in `connectors_status`, and the others keep working.
+- **Secrets stay secret.** An action asks for an API key by name, and you type it in a password box. It's kept in
+  VS Code's secret storage. If an action echoes a secret Arbor handed it, word for word, Arbor
+  removes it from the result, the error and the log. Each call is logged to a file per
+  day, with the argument names but never their values.
+- **Your folder.** The connectors live in Arbor's storage by default, starting with a bundled read-only example,
+  *quick-checks* (the time in any zone, and whether a web address answers). Set `arbor.connectors.folder` to a
+  folder you keep, such as a git repository, to share them across computers. A connector's data and settings stay
+  in Arbor's storage, outside that folder. The format is in
+  [`apps/vscode/connectors/BUILD.md`](apps/vscode/connectors/BUILD.md).
 
 ### Also in Arbor
 

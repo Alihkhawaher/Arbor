@@ -604,6 +604,27 @@
 		"configuration": {
 			"title": "Arbor",
 			"properties": {
+				"arbor.connectors.enabled": {
+					"type": "boolean",
+					"default": true,
+					"order": 100,
+					"markdownDescription": "Connectors: small actions Arbor's sessions call through a few `connectors_*` tools (an API, a service, a device), and add to themselves when a task needs something no connector does. Takes effect in new sessions."
+				},
+				"arbor.connectors.folder": {
+					"type": "string",
+					"default": "",
+					"scope": "machine",
+					"order": 101,
+					"markdownDescription": "The folder of your connectors, one subfolder each. Point it at a folder you keep, such as a git repository, to share them across computers. Empty: a `fork/connectors` folder in Arbor's own storage. A connector's data, settings and the call logs stay in Arbor's storage, never in this folder."
+				},
+				"arbor.connectors.timeoutSeconds": {
+					"type": "number",
+					"default": 60,
+					"minimum": 1,
+					"maximum": 600,
+					"order": 102,
+					"markdownDescription": "How long a connector action may run before it is stopped, in seconds, unless the action sets its own (`timeoutSeconds`, up to 600)."
+				},
 				"arbor.media.baseUrl": {
 					"type": "string",
 					"default": "",
