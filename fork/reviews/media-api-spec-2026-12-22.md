@@ -137,7 +137,8 @@ Reported retired at OpenAI (410; not on its deprecations page on 2026-12-22, so 
 Request: `{"model", "input", "voice", "response_format": "mp3", "speed": 1, "instructions", "stream_format": "audio"}`.
 OpenAI: `response_format` is `mp3` (default), `opus`, `aac`, `flac`, `wav`, `pcm`; `speed` 0.25 to 4;
 `stream_format` `audio` (default) or `sse`; `input` at most 4096 characters; `voice` a name or `{"id"}`.
-Extras (D2): `dialect` for a Gulf-Arabic voice model, `steps`, and other model options listed in
+Extras (D2): `language` (a BCP 47 tag such as `ar-SA`) and `dialect` (the model's own code) for a Gulf-Arabic voice
+model, `steps`, and other model options listed in
 `media.extra_params`.
 
 Response: the sound itself. OpenAI documents `application/octet-stream`; the server SHOULD send the real type
@@ -153,7 +154,7 @@ Response: the sound itself. OpenAI documents `application/octet-stream`; the ser
   `media.response_formats`, else the first of `mp3`, `flac`, `wav` that is; `mp3` when nothing is advertised.
 - Client MUST send a voice: the configured one, else `media.default_voice`, else `alloy`.
 - Client MUST decide the file's type from its bytes first, then `Content-Type`.
-- Client SHOULD offer `speed`, `instructions` and `dialect` to the model only when the server advertises them.
+- Client SHOULD offer `speed`, `instructions`, `language` and `dialect` to the model only when the server advertises them.
 
 ### `POST /audio/transcriptions` (multipart)
 
@@ -200,7 +201,7 @@ Job object:
 ```
 - `status` is `queued`, `in_progress`, `completed` or `failed`; `progress` an integer 0 to 100; `error` is
   `{"code", "message"}` when failed.
-- `seconds` and `size` MUST say what was made, not what was asked. Vendor fields MAY be added: `fps`, `frames`,
+- `seconds` and `size` MUST say what was made, not what was asked. Vendor fields MAY be added: `fps`, `num_frames`,
   `seed`, `timings` (these replace the `X-Media-*` headers, which MAY stay on `/content`).
 - Server MUST keep a finished video until `expires_at` or a DELETE, and set `expires_at` (Q10). As an extension, a
   DELETE of a queued or running job SHOULD cancel it (OpenAI deletes only finished ones): a closed connection no
@@ -249,7 +250,7 @@ other `output_format`s.
   the sound track's codec (the MP4 `stsd` box, or ffprobe) and, when it is not MP3 or FLAC, re-encode the sound
   only (`-c:v copy -c:a libmp3lame`).
 - C5. `waitForVideo`: treat `expired` as final too; DELETE the job after the download and on abort.
-- C6. `generate_speech`: offer `speed`, `instructions` and a new `dialect` only when advertised; pass extras
+- C6. `generate_speech`: offer `speed`, `instructions` and new `language` and `dialect` only when advertised; pass extras
   through as top-level fields. Likewise `generate_video` (`fps`, `num_frames`, `steps`, `cfg_scale`, `seed`) and
   `generate_image`.
 - C7. `transcribe_audio`: offer `translate` only when the route is advertised (Q9).
@@ -285,10 +286,8 @@ then they are the only way video and default speech work.
   sound in the VS Code webview with no client conversion, and it is valid MP4 for other players.
 - **Q4. Decided (2026-12-22): mp3**, as OpenAI. With no `response_format` the server answers mp3, and it MUST be
   able to write mp3 (S4). wav and pcm stay available when asked for. Arbor names the format it wants anyway (C1).
-- **Q5.** Extension names. `frames` or LocalAI's `num_frames`? `steps` or LocalAI's `step`? `dialect`, or
-  `language`/`lang` with a tag such as `ar-SA` (LocalAI and upstream llama.cpp use a language field)?
-  Recommended: `num_frames`, `steps`, and `language` taking a BCP 47 tag, with `dialect` kept as the model's own
-  code.
+- **Q5. Decided (2026-12-22): the recommended names.** `num_frames` (not `frames`), `steps` (not `step`), and
+  `language` taking a BCP 47 tag such as `ar-SA`; `dialect` stays as the model's own code beside it.
 - **Q6.** `error.code`: the numeric status (upstream llama.cpp, easy merges) or OpenAI's strings?
 - **Q7.** May the server stop mapping OpenAI's model and voice names to its defaults (S5)? Strict is standard;
   lenient lets an untouched OpenAI client work.
