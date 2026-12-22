@@ -171,7 +171,15 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 			} else if (route === "POST /v1/videos") {
 				const id = `video_${++videos}`
 				polls.set(id, 0)
-				json(200, { id, object: "video", status: "queued", progress: 0, model: seen.json?.model })
+				json(200, {
+					id,
+					object: "video",
+					status: "queued",
+					progress: 0,
+					model: seen.json?.model,
+					expected_seconds: 70,
+					expected_reason: "loading the video model",
+				})
 			} else if (videoId && route === `GET /v1/videos/${videoId}`) {
 				const count = (polls.get(videoId) ?? 0) + 1
 				polls.set(videoId, count)
@@ -181,6 +189,8 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 					object: "video",
 					status: done ? (options.videoFails ? "failed" : "completed") : "in_progress",
 					progress: done ? 100 : 50,
+					expected_seconds: done ? null : 35,
+					expected_reason: done ? null : "8 steps at ~2.1 s",
 					error: done && options.videoFails ? { code: "made_up", message: "made-up failure" } : null,
 				})
 			} else if (videoId && route === `GET /v1/videos/${videoId}/content`) {

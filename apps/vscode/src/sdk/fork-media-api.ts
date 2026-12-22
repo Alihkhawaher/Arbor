@@ -367,20 +367,35 @@ export class MediaApi {
 	}
 
 	private async waitForVideo(id: string, first: VideoJob): Promise<VideoJob> {
-		const pollMs = this.options.pollMs ?? DEFAULT_POLL_MS
 		const end = Date.now() + (this.options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS)
 		let job = first
+		this.reportVideo(job)
 		while (!FINAL_VIDEO_STATES.has(job.status ?? "")) {
 			if (Date.now() > end) {
 				throw new MediaApiError(`The video ${id} wasn't done in time (still ${job.status ?? "unknown"}).`)
 			}
-			await sleep(pollMs, this.options.signal)
+			await sleep(this.options.pollMs ?? videoPollMs(job), this.options.signal)
 			job = (await this.json("GET", `videos/${encodeURIComponent(id)}`)) as VideoJob
-			if (typeof job.progress === "number") {
-				this.options.onProgress?.(`Video ${job.status ?? ""} ${Math.round(job.progress)}%`.trim())
-			}
+			this.reportVideo(job)
 		}
 		return job
+	}
+
+	/** Shows how far the job is and, when the server predicts it, how long it has left and why. */
+	private reportVideo(job: VideoJob): void {
+		const parts = [`Video ${job.status ?? ""}`.trim()]
+		if (typeof job.progress === "number") {
+			parts[0] += ` ${Math.round(job.progress)}%`
+		}
+		if (typeof job.expected_seconds === "number" && !FINAL_VIDEO_STATES.has(job.status ?? "")) {
+			parts.push(`about ${Math.max(1, Math.round(job.expected_seconds))} s left`)
+			if (typeof job.expected_reason === "string" && job.expected_reason) {
+				parts.push(job.expected_reason)
+			}
+		}
+		if (parts.length > 1 || typeof job.progress === "number") {
+			this.options.onProgress?.(parts.join(", "))
+		}
 	}
 
 	private async images(answer: unknown): Promise<MediaFile[]> {
@@ -472,7 +487,18 @@ interface VideoJob {
 	id?: unknown
 	status?: string
 	progress?: number
+	/** The server's predicted seconds until the clip is ready, and why (spec section 5). Null once done. */
+	expected_seconds?: number | null
+	expected_reason?: string | null
 	error?: { message?: string } | null
+}
+
+/** Asks again after a quarter of the predicted wait, 2 to 30 s, as the server's Retry-After does; 5 s without one. */
+export function videoPollMs(job: { expected_seconds?: number | null }): number {
+	if (typeof job.expected_seconds !== "number" || !Number.isFinite(job.expected_seconds)) {
+		return DEFAULT_POLL_MS
+	}
+	return Math.min(30, Math.max(2, job.expected_seconds / 4)) * 1000
 }
 
 function blob(file: MediaFileInput): Blob {

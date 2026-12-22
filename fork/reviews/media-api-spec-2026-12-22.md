@@ -221,6 +221,11 @@ Job object:
   `{"code", "message"}` when failed.
 - `seconds` and `size` MUST say what was made, not what was asked. Vendor fields MAY be added: `fps`, `num_frames`,
   `seed`, `timings` (these replace the `X-Media-*` headers, which MAY stay on `/content`).
+- **Predicted wait (extension, the owner, 2026-12-22).** While queued, loading or running, the job SHOULD carry
+  `expected_seconds` (int, seconds until the clip is ready, refreshed on every GET), `expected_reason` (a short
+  sentence, such as "1 job ahead (~70 s); loading the video model; 8 steps at ~2.1 s") and
+  `expected_completed_at` (unix time); all three `null` once finished. Create and GET SHOULD send `Retry-After` of
+  a quarter of `expected_seconds`, 2 to 30 s, and a 503's `Retry-After` SHOULD come from the queue ahead.
 - Server MUST keep a finished video until a DELETE or until its cache is full (Q10: 16 videos or 1 GiB in RAM,
   oldest out, `expires_at` `null`, nothing kept across a restart; an evicted id is a 404). As an extension, a
   DELETE of a queued or running job SHOULD cancel it (OpenAI deletes only finished ones): a closed connection no
@@ -231,6 +236,8 @@ Job object:
 Client:
 - MUST create with JSON, poll `GET /videos/{id}` (OpenAI's guide: every 10 to 20 s; 5 s is fine locally), and stop
   on `completed` or `failed`. It SHOULD also stop on `cancelled` and `expired`, which OpenRouter uses.
+- SHOULD poll at a quarter of `expected_seconds` (2 to 30 s) when the server predicts one, and show the user the
+  wait and its reason.
 - MUST fetch `/content?variant=video` only after `completed`, and SHOULD DELETE the job after the download and on
   a cancelled tool call.
 - MUST NOT assume the sound codec (section 7).

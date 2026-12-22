@@ -1,6 +1,6 @@
 // Fork: the media endpoints, against a made-up server on this computer.
 import { afterEach, describe, expect, it } from "vitest"
-import { extensionFor, MediaApi, MediaApiError, sniffMediaType } from "./fork-media-api"
+import { extensionFor, MediaApi, MediaApiError, sniffMediaType, videoPollMs } from "./fork-media-api"
 import { FAKE_MP4, FAKE_PNG, type FakeMediaServer, fakeWav, startFakeMediaServer } from "./fork-media-fake-server.test-util"
 
 describe("MediaApi", () => {
@@ -121,7 +121,17 @@ describe("MediaApi", () => {
 		])
 		expect(server.requests[0].json).toMatchObject({ model: "made-up-video", prompt: "waves", seconds: "4", size: "1280x720" })
 		expect((server.requests[0].json?.input_reference as { image_url: string }).image_url).toMatch(/^data:image\/png;base64,/)
+		expect(notes[0]).toBe("Video queued 0%, about 70 s left, loading the video model")
+		expect(notes[1]).toBe("Video in_progress 50%, about 35 s left, 8 steps at ~2.1 s")
 		expect(notes.at(-1)).toBe("Video completed 100%")
+	})
+
+	it("asks again after a quarter of the predicted wait, between 2 and 30 s", () => {
+		expect(videoPollMs({ expected_seconds: 70 })).toBe(17_500)
+		expect(videoPollMs({ expected_seconds: 4 })).toBe(2_000)
+		expect(videoPollMs({ expected_seconds: 600 })).toBe(30_000)
+		expect(videoPollMs({ expected_seconds: null })).toBe(5_000)
+		expect(videoPollMs({})).toBe(5_000)
 	})
 
 	it("says why a video failed", async () => {
