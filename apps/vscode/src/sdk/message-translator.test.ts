@@ -2338,6 +2338,27 @@ describe("translateSessionEvent — agent_event content_update", () => {
 		expect(update(state, { chunk: "late output" }, toolName)).toEqual([])
 	})
 
+	it("shows a media tool's progress note in its row while it runs", () => {
+		const state = new MessageTranslatorState()
+		const [initial] = translate(state, {
+			type: "content_start",
+			contentType: "tool",
+			toolName: "generate_video",
+			toolCallId: "call-v",
+			input: { prompt: "waves", seconds: 5 },
+		})
+		const [row] = update(state, { note: "Video in_progress 50%, about 35 s left, 8 steps at ~2.1 s" }, "generate_video")
+		expect(row.ts).toBe(initial.ts)
+		expect(row.partial).toBe(true)
+		expect(JSON.parse(row.text ?? "")).toMatchObject({
+			tool: "forkMedia",
+			mediaTool: "generate_video",
+			content: "waves",
+			progress: "Video in_progress 50%, about 35 s left, 8 steps at ~2.1 s",
+		})
+		expect(update(state, { other: 1 }, "generate_video")).toEqual([])
+	})
+
 	it("uses the active command name when completion omits it", () => {
 		const state = new MessageTranslatorState()
 		const initial = start(state, "run_commands", "call-1")

@@ -52,7 +52,7 @@ import {
 	isClineFreePromotionEndedMessage,
 	MODEL_NOT_FOUND_GUIDANCE,
 } from "../services/error/ClineError"
-import { isMediaGenerationTool, mediaToolSayTool } from "./fork-media-display"
+import { isMediaGenerationTool, mediaToolProgressSayTool, mediaToolSayTool } from "./fork-media-display"
 import { MessageIdMinter } from "./message-id-minter"
 import { describeCredentialRejectedError, describeMissingCredentialError } from "./provider-credential-error"
 import { extractPersistedHookContextChips, isSyntheticSdkUserMessage, isSyntheticUserPrompt } from "./sdk-user-message-mapping"
@@ -1587,6 +1587,21 @@ function translateAgentEvent(event: AgentEvent, state: MessageTranslatorState): 
 					text: JSON.stringify(status),
 					partial: true,
 				})
+				break
+			}
+
+			// Fork: a media tool's progress note (a video's percent and the server's predicted wait) updates its row.
+			if (updateToolName && isMediaGenerationTool(updateToolName) && state.getStreamingToolName() === updateToolName) {
+				const sayTool = mediaToolProgressSayTool(updateToolName, state.getStreamingToolInput(), event.update)
+				if (sayTool) {
+					messages.push({
+						ts: state.getStreamingToolTs(),
+						type: "say",
+						say: "tool",
+						text: JSON.stringify(sayTool),
+						partial: true,
+					})
+				}
 				break
 			}
 

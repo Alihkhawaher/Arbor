@@ -34,6 +34,17 @@ export function mediaToolSayTool(toolName: string, input: Record<string, unknown
 	}
 }
 
+/** The row while a media tool runs, with its latest progress note (a video's percent, predicted wait and why), or
+ * undefined when the update carries no note. */
+export function mediaToolProgressSayTool(toolName: string, input: unknown, update: unknown): ClineSayTool | undefined {
+	const note = (update as { note?: unknown } | undefined)?.note
+	if (typeof note !== "string" || !note.trim()) {
+		return undefined
+	}
+	const parsed = input && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined
+	return { ...mediaToolSayTool(toolName, parsed), progress: note.trim() }
+}
+
 const SAVED_LINE = /^Saved: (.+) \(((?:image|audio|video)\/[^,)\s]+), ([^)]+)\)\s*$/gm
 
 /** The files a media tool's result names, on its `Saved:` lines. */

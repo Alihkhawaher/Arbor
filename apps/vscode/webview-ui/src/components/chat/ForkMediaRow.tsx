@@ -123,6 +123,12 @@ export function ForkMediaRow({ tool, isAsk, headerClassName }: { tool: ClineSayT
 					{tool.content}
 				</div>
 			)}
+			{tool.progress && !tool.mediaFiles?.length && (
+				<div className="flex items-center gap-1.5 mt-1.5 text-description text-sm" data-testid="fork-media-progress">
+					<span className="codicon codicon-loading codicon-modifier-spin" />
+					<span>{tool.progress}</span>
+				</div>
+			)}
 			{!!tool.mediaFiles?.length && (
 				<div className="flex flex-col gap-3 mt-2">
 					{tool.mediaFiles.map((file) => (

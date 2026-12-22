@@ -331,6 +331,8 @@ export interface ClineSayTool {
 	mediaTool?: string
 	mediaFiles?: ForkMediaFileInfo[]
 	transcript?: string
+	/** Fork: a media tool's latest progress note while it runs, such as a video's predicted wait. */
+	progress?: string
 	diff?: string
 	content?: string
 	regex?: string
