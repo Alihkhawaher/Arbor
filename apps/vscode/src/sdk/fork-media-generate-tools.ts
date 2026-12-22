@@ -549,8 +549,18 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 		const defaultFormat = speechFormat(undefined, speechCaps)
 		const defaultVoice = settingsVoice(settings.speechVoice, speechCaps)
 		const named = ["speed", "instructions", "language", "dialect"]
-		const speechOptions = otherOptions(speechCaps, [...named, "voice", "response_format"])
-		const languages = listed(speechCaps?.languages, "Languages")
+		// The speech model may be changed in the settings during the session, and the tool can't change then: it
+		// offers what any of the server's speech models takes, and each call sends only what the model in use takes.
+		const speechModels = [...caps.entries()].filter(([id, c]) => c.endpoint === "audio/speech" || id === settings.speechModel)
+		const takers = (name: string) => speechModels.filter(([, c]) => (c.extra_params ?? []).includes(name)).map(([id]) => id)
+		const offers = (name: string) => advertised(speechCaps, name) || takers(name).length > 0
+		const onlyWith = (name: string) =>
+			speechCaps && !advertised(speechCaps, name) ? ` Used only by the speech models ${takers(name).join(", ")}.` : ""
+		const speechOptions = [
+			...new Set(speechModels.flatMap(([, c]) => otherOptions(c, [...named, "voice", "response_format"]))),
+		]
+		const languages = listed([...new Set(speechModels.flatMap(([, c]) => c.languages ?? []))], "Languages")
+		const dialects = listed([...new Set(speechModels.flatMap(([, c]) => c.dialects ?? []))], "Dialects")
 		offered.push(
 			createTool<SpeechInput, string>({
 				name: GENERATE_SPEECH_TOOL,
@@ -568,25 +578,30 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 							description: `The voice. Default ${defaultVoice}.${listed(speechCaps?.voices, "Voices")}`,
 						},
 						format: { type: "string", enum: formats, description: `Default ${defaultFormat}.` },
-						...(advertised(speechCaps, "speed")
-							? { speed: { type: "number", description: "0.25 to 4. Default 1." } }
+						...(offers("speed")
+							? { speed: { type: "number", description: `0.25 to 4. Default 1.${onlyWith("speed")}` } }
 							: {}),
-						...(advertised(speechCaps, "instructions")
-							? { instructions: { type: "string", description: "How to say it (tone, accent, pace). Optional." } }
-							: {}),
-						...(speechCaps && advertised(speechCaps, "language")
+						...(offers("instructions")
 							? {
-									language: {
+									instructions: {
 										type: "string",
-										description: `The language of the text, as a BCP 47 tag such as en-US or ar-SA.${languages} Optional.`,
+										description: `How to say it (tone, accent, pace).${onlyWith("instructions")} Optional.`,
 									},
 								}
 							: {}),
-						...(speechCaps && advertised(speechCaps, "dialect")
+						...(speechCaps && offers("language")
+							? {
+									language: {
+										type: "string",
+										description: `The language of the text, as a BCP 47 tag such as en-US or ar-SA.${languages}${onlyWith("language")} Optional.`,
+									},
+								}
+							: {}),
+						...(speechCaps && offers("dialect")
 							? {
 									dialect: {
 										type: "string",
-										description: `The model's own dialect code.${listed(speechCaps.dialects, "Dialects")} Optional.`,
+										description: `The model's own dialect code.${dialects}${onlyWith("dialect")} Optional.`,
 									},
 								}
 							: {}),

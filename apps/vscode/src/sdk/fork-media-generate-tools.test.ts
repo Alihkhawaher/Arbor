@@ -279,6 +279,36 @@ describe("media tools", () => {
 			expect(asked()[0].json).toMatchObject({ model: "arabic-speech", voice: "default", response_format: "wav" })
 		})
 
+		it("offers what any speech model takes, and sends it only to a model that takes it", async () => {
+			await server.close()
+			server = await startFakeMediaServer({
+				media: {
+					"made-up-speech": { endpoint: "audio/speech", voices: ["made-up-voice"], extra_params: [] },
+					"gulf-speech": {
+						endpoint: "audio/speech",
+						voices: ["Najdi"],
+						default_voice: "Najdi",
+						extra_params: ["dialect", "keep_harakat"],
+						dialects: ["SAU"],
+					},
+				},
+			})
+			const tools = await toolsFor()
+			const speech = (
+				tools.find((tool) => tool.name === "generate_speech")?.inputSchema as { properties: Record<string, any> }
+			).properties
+			expect(speech.dialect.description).toBe(
+				"The model's own dialect code. Dialects: SAU. Used only by the speech models gulf-speech. Optional.",
+			)
+			expect(Object.keys(speech.options.properties)).toEqual(["keep_harakat"])
+			await run("generate_speech", { text: "Hi", dialect: "SAU", options: { keep_harakat: true } }, tools)
+			expect(asked()[0].json).not.toHaveProperty("dialect")
+			expect(asked()[0].json).not.toHaveProperty("keep_harakat")
+			settings = { ...settings, speechModel: "gulf-speech", speechVoice: "" }
+			await run("generate_speech", { text: "هلا", dialect: "SAU", options: { keep_harakat: true } }, tools)
+			expect(asked()[1].json).toMatchObject({ model: "gulf-speech", voice: "Najdi", dialect: "SAU", keep_harakat: true })
+		})
+
 		it("asks the first of mp3, flac, wav the model writes", async () => {
 			await server.close()
 			server = await startFakeMediaServer({
