@@ -265,6 +265,20 @@ describe("media tools", () => {
 			})
 		})
 
+		it("follows a speech model changed in the settings after the tools were made", async () => {
+			await server.close()
+			server = await startFakeMediaServer({
+				media: {
+					"made-up-speech": { voices: ["made-up-voice"], default_voice: "made-up-voice", response_formats: ["mp3"] },
+					"arabic-speech": { voices: ["default"], default_voice: "default", response_formats: ["wav"] },
+				},
+			})
+			const tools = await toolsFor()
+			settings = { ...settings, speechModel: "arabic-speech" }
+			await run("generate_speech", { text: "مرحبا" }, tools)
+			expect(asked()[0].json).toMatchObject({ model: "arabic-speech", voice: "default", response_format: "wav" })
+		})
+
 		it("asks the first of mp3, flac, wav the model writes", async () => {
 			await server.close()
 			server = await startFakeMediaServer({

@@ -377,6 +377,16 @@ export function speechFormat(wanted: string | undefined, caps: MediaCapabilities
 	return ["mp3", "flac", "wav"].find((format) => formats.includes(format)) ?? formats[0]
 }
 
+/**
+ * The voice to use when the model names none: the one in the settings if the speech model has it, else the model's
+ * own default, else OpenAI's alloy.
+ */
+export function settingsVoice(configured: string, caps: MediaCapabilities | undefined): string {
+	const voices = caps?.voices ?? []
+	if (configured && (voices.length === 0 || voices.includes(configured))) return configured
+	return caps?.default_voice || configured || "alloy"
+}
+
 /** Is an option offered? Yes when the server says nothing about the model; else only when it lists it. */
 function advertised(caps: MediaCapabilities | undefined, name: string): boolean {
 	return !caps || (caps.extra_params ?? []).includes(name)
@@ -463,7 +473,10 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						size: input.size,
 						quality: input.quality,
 						background: input.background,
-						extras: pickOptions(input.options, imageOptions),
+						extras: pickOptions(
+							input.options,
+							otherOptions(caps.get(tools.model("imageModel")), ["size", "quality", "background", "n"]),
+						),
 					})
 					const saved = await tools.save(files, context, input.path, input.prompt, "image")
 					return tools.report(files.length > 1 ? `Made ${files.length} pictures` : "Made the picture", saved, files)
@@ -518,7 +531,10 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						mask,
 						n: count(input.n, maxEdits),
 						size: input.size,
-						extras: pickOptions(input.options, editOptions),
+						extras: pickOptions(
+							input.options,
+							otherOptions(caps.get(tools.model("imageEditModel")), ["size", "n", "mask"]),
+						),
 					})
 					const saved = await tools.save(files, context, input.path, input.prompt, "edited")
 					return tools.report("Made the changed picture", saved, files)
@@ -531,7 +547,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 		const speechCaps = caps.get(settings.speechModel)
 		const formats = speechCaps?.response_formats?.length ? speechCaps.response_formats : ["mp3", "wav", "opus", "aac", "flac"]
 		const defaultFormat = speechFormat(undefined, speechCaps)
-		const defaultVoice = settings.speechVoice || speechCaps?.default_voice || "alloy"
+		const defaultVoice = settingsVoice(settings.speechVoice, speechCaps)
 		const named = ["speed", "instructions", "language", "dialect"]
 		const speechOptions = otherOptions(speechCaps, [...named, "voice", "response_format"])
 		const languages = listed(speechCaps?.languages, "Languages")
@@ -582,18 +598,21 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 				},
 				timeoutMs: REQUEST_TIMEOUT_MS,
 				execute: async (input, context) => {
-					const extras: MediaExtras = { ...pickOptions(input.options, speechOptions) }
-					if (input.language?.trim() && speechCaps && advertised(speechCaps, "language"))
-						extras.language = input.language.trim()
-					if (input.dialect?.trim() && speechCaps && advertised(speechCaps, "dialect"))
-						extras.dialect = input.dialect.trim()
+					// The settings may have changed since the session started: the model, voice and formats are read now.
+					const model = tools.model("speechModel")
+					const now = caps.get(model)
+					const extras: MediaExtras = {
+						...pickOptions(input.options, otherOptions(now, [...named, "voice", "response_format"])),
+					}
+					if (input.language?.trim() && now && advertised(now, "language")) extras.language = input.language.trim()
+					if (input.dialect?.trim() && now && advertised(now, "dialect")) extras.dialect = input.dialect.trim()
 					const file = await tools.api(context).speech({
-						model: tools.model("speechModel"),
+						model,
 						input: input.text,
-						voice: input.voice?.trim() || defaultVoice,
-						format: speechFormat(input.format, speechCaps),
-						speed: advertised(speechCaps, "speed") ? input.speed : undefined,
-						instructions: advertised(speechCaps, "instructions") ? input.instructions : undefined,
+						voice: input.voice?.trim() || settingsVoice(deps.getSettings().speechVoice, now),
+						format: speechFormat(input.format, now),
+						speed: advertised(now, "speed") ? input.speed : undefined,
+						instructions: advertised(now, "instructions") ? input.instructions : undefined,
 						extras,
 					})
 					const saved = await tools.save([file], context, input.path, input.text, "speech")
@@ -684,14 +703,20 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 				},
 				timeoutMs: VIDEO_TIMEOUT_MS,
 				execute: async (input, context) => {
-					const image = input.image && startPicture ? await tools.readInput(input.image, context, ["image"]) : undefined
+					const image =
+						input.image && caps.get(tools.model("videoModel"))?.input_reference !== false
+							? await tools.readInput(input.image, context, ["image"])
+							: undefined
 					const file = await tools.api(context).generateVideo({
 						model: tools.model("videoModel"),
 						prompt: input.prompt,
 						seconds: input.seconds,
 						size: input.size,
 						image,
-						extras: pickOptions(input.options, videoOptions),
+						extras: pickOptions(
+							input.options,
+							otherOptions(caps.get(tools.model("videoModel")), ["seconds", "size", "input_reference", "image"]),
+						),
 					})
 					const playable = await playableVideo(file, deps.getSettings().ffmpegPath ?? "ffmpeg", context.signal)
 					const saved = await tools.save([playable.file], context, input.path, input.prompt, "video")
