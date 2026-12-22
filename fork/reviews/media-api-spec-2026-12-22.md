@@ -220,7 +220,7 @@ Client:
 | # | Now | Standard | Change in `tools/server/` |
 |---|---|---|---|
 | S1 | No `/v1/videos`; `POST /v1/videos/generations` holds the connection and answers an AVI | Job API, section 5 | `server-media.cpp`: add `post_videos`, `get_video`, `get_video_content`, `delete_video`, `get_videos`; a job table with ids, progress (from the phase it already tracks) and expiry beside `submit_and_wait`; `server.cpp`: register the routes. Then retire `post_videos_generations` (Q11). |
-| S2 | Video is AVI (MJPEG and PCM), `video/x-msvideo` | MP4, H.264 | `encode_avi` → an MP4 writer. The tree has no H.264 or MP3 encoder (Q2). |
+| S2 | Video is AVI (MJPEG and PCM), `video/x-msvideo` | MP4, H.264 | An optional MP4 output, off by default (Q2 decided: both); AVI stays the default. The tree has no H.264 or MP3 encoder. |
 | S3 | `parse_video_request` never reads `input_reference` or `image`: a start picture is dropped in silence; `model` is not read | 400, or image-to-video | `parse_video_request` |
 | S4 | Speech writes `wav` or `pcm`, default `wav`; 400 on `mp3` | `mp3` written and default | `parse_speech_request`, `post_audio_speech`, an encoder beside `encode_s16` (Q2, Q4) |
 | S5 | OpenAI's voice and model names map to the default in silence; with one speech model any `model` passes | 400 / 404, or configured aliases | `parse_speech_request` (`openai_voices`, `openai_models`) |
@@ -276,10 +276,11 @@ then they are the only way video and default speech work.
 
 - **Q1. Decided (2026-12-22): OpenAI's frozen Videos job API is the video target.** The alternatives were
   OpenRouter's live but different job shape, or a synchronous route.
-- **Q2.** Where do H.264 and MP3 encoding live? In the server (an ffmpeg child process, or linked encoders with their
-  licences), or does the server stay AVI and WAV and the client converts? The second is cheaper and is not
-  standard. Precedents for ffmpeg beside the server: LocalAI converts speech formats with it, and upstream
-  llama.cpp has a `--video-ffmpeg-dir` option (its use was not checked).
+- **Q2. Decided (2026-12-22): both.** The server MAY convert to MP4 (H.264) as an optional feature, off by default
+  (an ffmpeg child process is the simplest way; LocalAI converts speech formats the same way). It is enabled on the
+  owner's own setup. With it off, the server keeps answering AVI and WAV, so a client MUST be ready to convert:
+  Arbor keeps its own conversion to MP4 and uses the server's MP4 as it comes when the server sends one. The
+  server MUST say in `GET /v1/models` (the model's `media` object) which video formats it can send.
 - **Q3.** Sound in the server's MP4: MP3 (plays in the VS Code webview, no client conversion) or AAC (what other
   players expect)? Recommended: MP3; it is valid MP4.
 - **Q4.** Speech default with no `response_format`: `mp3` (OpenAI) or `wav` (upstream llama.cpp, LocalAI)? With C1
