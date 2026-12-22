@@ -23,6 +23,8 @@ export function buildToolPolicies(
 	}
 
 	set(["read_files", "read_file", "list_files", "list_code_definition_names", "search_codebase", "search_files", "read_media"])
+	// Fork: memory_search and memory_read read the session memory, so they are approved like reads.
+	set(["memory_search", "memory_read"])
 	// Fork: the media tools make files on the media server, which may cost; they ask like edits (transcripts like reads).
 	set(["generate_image", "edit_image", "generate_speech", "generate_video", "transcribe_audio"])
 	set(["editor", "replace_in_file", "write_to_file", "apply_patch", "delete_file"])
@@ -79,6 +81,8 @@ function isReadTool(toolName: string): boolean {
 		"search_files",
 		"read_media",
 		"transcribe_audio", // Fork
+		"memory_search", // Fork
+		"memory_read", // Fork
 	].includes(toolName)
 }
 

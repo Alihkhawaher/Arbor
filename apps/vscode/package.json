@@ -689,6 +689,26 @@
 					"scope": "machine",
 					"order": 16,
 					"markdownDescription": "Where made pictures, speech and videos are saved, in the session's folder, unless the model names a file."
+				},
+				"arbor.memory.enabled": {
+					"type": "boolean",
+					"default": true,
+					"order": 30,
+					"markdownDescription": "Session memory: every turn of every Arbor session is kept in a local SQLite file (in Cline's data folder, `arbor/memory.db`), and the model gets `memory_search` and `memory_read` to find what was said or done before. Nothing is sent anywhere. Off: no tools, nothing new is kept."
+				},
+				"arbor.memory.startViewLines": {
+					"type": "number",
+					"default": 0,
+					"minimum": 0,
+					"maximum": 50,
+					"order": 31,
+					"markdownDescription": "How many of the newest lines of other sessions in the same folder a new session sees, in `memory_search`'s description. 0: none; the model searches when it needs to. Each line costs about 60 tokens in every request of the session."
+				},
+				"arbor.memory.recordBrowser": {
+					"type": "boolean",
+					"default": true,
+					"order": 32,
+					"markdownDescription": "Keep the requests the browser pane sees (method, address, status, type, time, size), so `memory_search` finds them with kind `network`. The newest 20,000 are kept."
 				}
 			}
 		},

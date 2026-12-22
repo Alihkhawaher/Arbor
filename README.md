@@ -66,6 +66,16 @@ Choose a model for each under *Media models* in the OpenAI Compatible settings, 
   <img src="fork/screenshots/media-settings.png" width="620" alt="The Media models settings: a picture model chosen from the server's list" />
 </p>
 
+### 🧠 A memory of every session
+
+Arbor keeps every turn of every session (what you said, the tool steps, the answer) in a local SQLite file, and the model gets two read-only tools: `memory_search` finds words in all of it, newest first, and `memory_read` opens one line whole, with the lines around it. So when you say "like we did last week", the model looks it up instead of asking you to repeat it.
+
+- **Search:** every word must appear; parts of words match, in any language, Arabic too (an FTS5 trigram index). Filters: project or folder, the last N days, kind (`user`, `steps`, `assistant`, `network`), one session.
+- **Filled by itself:** past sessions are read in the background, newest first, a while after the first session starts; each turn is added when it ends, background sessions and sub agents too. The browser pane's requests can be kept as well (kind `network`).
+- **Kept small and private:** tool results are clipped, a file a tool read whole is never kept (only that it was read), nor reasoning or pictures. Nothing leaves your computer. The file is `arbor/memory.db` in Cline's data folder; it is only a copy of the sessions, so deleting it costs a rebuild (and the browser requests).
+- **No start view by default.** A new session gets no lines from other sessions (`arbor.memory.startViewLines`, default 0). Lines from other work are mostly noise for the task at hand, each would cost tokens in every request, and the tools' own description already tells the model to search. Set it to a few lines if you want the newest work of the same folder shown; they go in the tool's description, never the system prompt, so the prompt cache stays intact.
+- Settings: `arbor.memory.enabled` (on), `arbor.memory.startViewLines` (0), `arbor.memory.recordBrowser` (on). The tools are approved like file reads.
+
 ### Also in Arbor
 
 - **A tab per session.** Sessions keep running when you switch away; jump between them from the Sessions list.

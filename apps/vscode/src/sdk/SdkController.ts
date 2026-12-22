@@ -72,6 +72,7 @@ import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
 import { createMediaGenerationTools, withStoredProviderSettings } from "./fork-media-generate-tools"
 import { createMediaTool } from "./fork-media-tool"
+import { memoryTools, observeMemoryEvent } from "./fork-memory"
 import { projects } from "./fork-projects"
 import { providerLook, selectedModel, sessionModels } from "./fork-session-models"
 import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./fork-subtasks"
@@ -646,6 +647,8 @@ export class Controller {
 					getSettings: readMediaGenerationSettings,
 					getWorkspaceRoot: () => this.getWorkspaceRoot(),
 				})),
+				// Fork: session memory (memory_search, memory_read).
+				...memoryTools(session),
 			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.
@@ -653,6 +656,8 @@ export class Controller {
 			onSessionEvent: (event) => {
 				// Fork: background sessions and the Sessions view follow every session's events.
 				this.observeForSessionsView(event)
+				// Fork: session memory. A turn that ends is indexed, in background sessions too.
+				observeMemoryEvent(event)
 				if (this.background.has(event.payload.sessionId)) {
 					// The displayed task's handler would only log each one as stale.
 					return
