@@ -74,6 +74,7 @@ import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-se
 import { createBrowserTools } from "./fork-browser-tools"
 import { createMediaGenerationTools, withStoredProviderSettings } from "./fork-media-generate-tools"
 import { createMediaTool } from "./fork-media-tool"
+import { memoryTools, observeMemoryEvent, recordBrowserRequests } from "./fork-memory"
 import { projects } from "./fork-projects"
 import { providerLook, selectedModel, sessionModels } from "./fork-session-models"
 import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./fork-subtasks"
@@ -648,8 +649,28 @@ export class Controller {
 					getSettings: readMediaGenerationSettings,
 					getWorkspaceRoot: () => this.getWorkspaceRoot(),
 				})),
-				// Fork: the browser pane, which the model and the user share.
-				...createBrowserTools({ getBrowser: arborBrowser, showPane: showBrowserPane }),
+				// Fork: the browser pane, which the model and the user share; its requests go into the session memory.
+				...createBrowserTools({
+					getBrowser: arborBrowser,
+					showPane: showBrowserPane,
+					onRequests: (sessionId, entries) =>
+						sessionId &&
+						recordBrowserRequests(
+							sessionId,
+							entries.map((e) => ({
+								method: e.method,
+								url: e.url,
+								type: e.type,
+								at: e.started,
+								...(e.status !== undefined ? { status: e.status, statusText: e.statusText } : {}),
+								...(e.ms !== undefined ? { ms: e.ms } : {}),
+								...(e.size !== undefined ? { size: e.size } : {}),
+								...(e.failure ? { failure: e.failure } : {}),
+							})),
+						),
+				}),
+				// Fork: session memory (memory_search, memory_read).
+				...memoryTools(session),
 			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.
@@ -657,6 +678,8 @@ export class Controller {
 			onSessionEvent: (event) => {
 				// Fork: background sessions and the Sessions view follow every session's events.
 				this.observeForSessionsView(event)
+				// Fork: session memory. A turn that ends is indexed, in background sessions too.
+				observeMemoryEvent(event)
 				if (this.background.has(event.payload.sessionId)) {
 					// The displayed task's handler would only log each one as stale.
 					return
