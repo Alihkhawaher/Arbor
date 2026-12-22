@@ -28,7 +28,7 @@ answers `data[].url` or `b64_json`; upstream llama.cpp and vLLM have no video en
 
 **Decision D1.** The target is OpenAI's shapes as documented on this date, frozen where OpenAI has retired them.
 For video that is the OpenAI Videos job API: it is the only shape with a published schema, and the client already
-speaks it. It is a frozen reference, not a live service (open question Q1).
+speaks it. It is a frozen reference, not a live service. **Decided by the owner on 2026-12-22: OpenAI's job API (Q1).**
 
 ### Unknown fields, errors, vendor extensions
 
@@ -274,8 +274,8 @@ then they are the only way video and default speech work.
 
 ## 8. Open questions for the owner
 
-- **Q1.** Is the frozen OpenAI Videos API the video target, although OpenAI shut it down on 2026-09-24? The
-  alternatives: OpenRouter's live but different job shape, or a synchronous route. Recommended: OpenAI's.
+- **Q1. Decided (2026-12-22): OpenAI's frozen Videos job API is the video target.** The alternatives were
+  OpenRouter's live but different job shape, or a synchronous route.
 - **Q2.** Where do H.264 and MP3 encoding live? In the server (an ffmpeg child process, or linked encoders with their
   licences), or does the server stay AVI and WAV and the client converts? The second is cheaper and is not
   standard. Precedents for ffmpeg beside the server: LocalAI converts speech formats with it, and upstream
