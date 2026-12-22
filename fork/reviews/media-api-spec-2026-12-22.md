@@ -281,8 +281,8 @@ then they are the only way video and default speech work.
   owner's own setup. With it off, the server keeps answering AVI and WAV, so a client MUST be ready to convert:
   Arbor keeps its own conversion to MP4 and uses the server's MP4 as it comes when the server sends one. The
   server MUST say in `GET /v1/models` (the model's `media` object) which video formats it can send.
-- **Q3.** Sound in the server's MP4: MP3 (plays in the VS Code webview, no client conversion) or AAC (what other
-  players expect)? Recommended: MP3; it is valid MP4.
+- **Q3. Decided (2026-12-22): MP3.** The server's optional MP4 carries H.264 video and MP3 sound: it plays with its
+  sound in the VS Code webview with no client conversion, and it is valid MP4 for other players.
 - **Q4.** Speech default with no `response_format`: `mp3` (OpenAI) or `wav` (upstream llama.cpp, LocalAI)? With C1
   the client no longer depends on it.
 - **Q5.** Extension names. `frames` or LocalAI's `num_frames`? `steps` or LocalAI's `step`? `dialect`, or
