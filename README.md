@@ -31,6 +31,10 @@ Put one session on OpenRouter, one on your local server and one on Claude. Click
   <img src="fork/screenshots/session-model.png" width="720" alt="Model for this session: the provider and model of one chat" />
 </p>
 
+### 🤝 Sessions that start sessions
+
+A session can hand work to another: `start_session` opens a new one in a tab of its own, listed under it, on the provider and model it picks (`list_models` shows what you have set up). Ask your Claude session to get a second opinion from a local model, or to split a job across three cheaper ones. Each new session sends what it found back with `send_to_session`, and the first carries on when the message arrives, without you passing notes between tabs.
+
 ### 🟢 See who runs where
 
 Every session wears its provider's icon, in the list and on its tab: Claude, OpenRouter, OpenAI, Gemini, Cline, a house for anything local (LM Studio, Ollama, or a server on your own network) and a cloud for the rest.
@@ -113,6 +117,18 @@ restart.
   folder you keep, such as a git repository, to share them across computers. A connector's data and settings stay
   in Arbor's storage, outside that folder. The format is in
   [`apps/vscode/connectors/BUILD.md`](apps/vscode/connectors/BUILD.md).
+
+### 🔐 A vault for your secrets
+
+API keys, tokens and passwords live in Arbor's vault: one SQLite file, each secret encrypted (AES-256-GCM) under a key in your computer's keychain, so the file alone opens nothing. Every use is logged: which connector action, from which session, and when (*Arbor: Show the Vault's Log*).
+
+- **The model never sees a value.** It sees the names (`vault_list`) and can ask you to add one (`vault_ask`): you type it in a password box.
+- **Connectors use it.** An action asks for a secret by name; a name like `weather/api_key` is shared by every connector, a plain one is the connector's own.
+- *Arbor: Add a Secret to the Vault*, *Arbor: Manage the Vault* (change or remove one).
+
+### 🧪 Try the example
+
+On a fresh install, the walkthrough *Try Arbor's example* opens. **Run the Example** starts a session on a made-up hat shop with two bugs: it opens the shop in the browser pane, finds and fixes the bugs, starts a reviewer session on another model, and answers you once the reviewer messages it back. The example lives in Arbor's own storage, as the project *Arbor example*; each run starts from a fresh copy.
 
 ### Also in Arbor
 

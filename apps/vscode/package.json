@@ -49,6 +49,55 @@
 	"contributes": {
 		"walkthroughs": [
 			{
+				"id": "ArborExample",
+				"title": "Try Arbor's example",
+				"description": "A made-up shop with bugs: watch a session fix it in the browser pane, start a reviewer on another model, and hear back from it.",
+				"steps": [
+					{
+						"id": "model",
+						"title": "Choose a model",
+						"description": "Set up a provider and model (OpenRouter, Claude, a local server and so on). Set up two, and the example's reviewer runs on the other.\n[Open Settings](command:arbor.settingsButtonClicked)",
+						"media": {
+							"markdown": "walkthrough/arbor-model.md"
+						}
+					},
+					{
+						"id": "open",
+						"title": "Open the example",
+						"description": "A made-up hat shop with two bugs in its cart, as the project *Arbor example* in the Sessions view.\n[Open the Example](command:arbor.example.open)",
+						"media": {
+							"markdown": "walkthrough/arbor-open.md"
+						},
+						"completionEvents": [
+							"onCommand:arbor.example.open"
+						]
+					},
+					{
+						"id": "run",
+						"title": "Run it",
+						"description": "A session opens the shop in the browser pane, finds and fixes the bugs, starts a second session to review the fix, and answers you once the reviewer messages it back.\n[Run the Example](command:arbor.example.run)",
+						"media": {
+							"markdown": "walkthrough/arbor-run.md"
+						},
+						"completionEvents": [
+							"onCommand:arbor.example.run"
+						]
+					},
+					{
+						"id": "vault",
+						"title": "Keep secrets in the vault",
+						"description": "API keys and tokens, encrypted, each use logged. The model sees only their names.\n[Add a Secret](command:arbor.vault.add)",
+						"media": {
+							"markdown": "walkthrough/arbor-vault.md"
+						},
+						"completionEvents": [
+							"onCommand:arbor.vault.add",
+							"onCommand:arbor.vault.manage"
+						]
+					}
+				]
+			},
+			{
 				"id": "ClineWalkthrough",
 				"title": "Meet Arbor, your new coding partner",
 				"description": "Arbor codes like a developer because it thinks like one. Here are 5 ways to put it to work:",
@@ -294,6 +343,18 @@
 				"title": "Open Browser",
 				"category": "Arbor",
 				"icon": "$(globe)"
+			},
+			{
+				"command": "arbor.example.open",
+				"title": "Open the Example",
+				"category": "Arbor",
+				"icon": "$(beaker)"
+			},
+			{
+				"command": "arbor.example.run",
+				"title": "Run the Example",
+				"category": "Arbor",
+				"icon": "$(play)"
 			},
 			{
 				"command": "arbor.vault.add",
@@ -622,6 +683,12 @@
 		"configuration": {
 			"title": "Arbor",
 			"properties": {
+				"arbor.example.showOnInstall": {
+					"type": "boolean",
+					"default": true,
+					"order": 90,
+					"markdownDescription": "On a fresh install, open the walkthrough *Try Arbor's example* once."
+				},
 				"arbor.connectors.enabled": {
 					"type": "boolean",
 					"default": true,

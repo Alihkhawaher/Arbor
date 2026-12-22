@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>Made-up hat shop</title>
+	<style>
+		body { font: 18px system-ui, sans-serif; margin: 32px; color: #1d2b36; }
+		h1 { margin: 0 0 4px; }
+		.hats { display: flex; gap: 16px; margin: 24px 0; flex-wrap: wrap; }
+		.hat { border: 1px solid #c8d3dc; border-radius: 8px; padding: 16px; width: 180px; }
+		.hat b { display: block; font-size: 20px; }
+		button { font: inherit; padding: 6px 14px; margin-top: 10px; cursor: pointer; }
+		#cart { font-weight: bold; }
+	</style>
+</head>
+<body>
+	<h1>Made-up hat shop</h1>
+	<p>Arbor's example page. <span id="cart">Cart: 0 hats, 0.00</span></p>
+	<div class="hats">
+		<div class="hat"><b>Sun hat</b>12.50 <br><button data-price="12.50">Add to cart</button></div>
+		<div class="hat"><b>Wool cap</b>9.00 <br><button data-price="9.00">Add to cart</button></div>
+		<div class="hat"><b>Top hat</b>30.00 <br><button data-price="30.00">Add to cart</button></div>
+	</div>
+	<script src="app.js"></script>
+</body>
+</html>

@@ -307,6 +307,35 @@ bundled *quick-checks*), the `arbor-connectors` skill. Seven `connectors_*` tool
 with a time limit; secrets in VS Code's secret storage; a destructive action always asks; `connectors_act` is refused
 in Plan mode. Settings `arbor.connectors.*`. See the README.
 
+## The vault
+
+`sdk/fork-vault.ts`, `sdk/fork-vault-tools.ts`, `hosts/vscode/fork-vault-host.ts`. `arbor/vault.db` in Cline's data folder
+(Node's own SQLite): table `secrets` (name, kind, label, and the value sealed with AES-256-GCM: iv, tag, data; the
+name is the associated data, so a value moved to another name won't open) and `access_log` (read, add, change,
+remove, missing; who, session, reason; the newest 20,000). The key is 32 random bytes in VS Code's secret storage
+(`arbor.vault.key`); a check row tells a wrong or lost key, and then nothing is changed. Tools: `vault_list` (names
+only) and `vault_ask` (a password box), approved like reads. Connector secrets (`ConnectorSecrets`, with the action
+and session via `secretsFor`) live there: `connectors/<connector>/<name>` for a plain name, the name itself for one
+with a slash; ones in VS Code's secret storage from before are moved in when first used. Commands: `arbor.vault.add`,
+`arbor.vault.manage`, `arbor.vault.log`.
+
+## A session starts another
+
+`sdk/fork-session-start.ts`: `start_session` (message, title, provider, model, folder, show) and `list_models`. The
+controller (`startSessionFor`) finds the caller's folder and project; `ChatTabs.startSession` opens a tab without
+taking focus, makes it a sub task of the caller (`subtaskHeader`: report back with `send_to_session`), sets the
+model with `setModelSelection` (the provider and its model key, Plan and Act) and calls `initTask`. The model's info
+comes from the catalog at run time. Providers set up: `providers.json` entries with a key, a sign-in or an address,
+or a local one. Five starts per session in ten minutes. Chat rows: `forkSession`.
+
+## The example
+
+`apps/vscode/example` (a made-up shop with two bugs), `hosts/vscode/fork-example.ts`, the walkthrough
+`ArborExample` (`walkthrough/arbor-*.md`), opened once on a fresh install (`arbor.example.showOnInstall`).
+*Run the Example* copies the example into Arbor's storage (an earlier copy is kept aside in `example-earlier`),
+makes the project *Arbor example*, and starts a session there whose message has it use the browser pane,
+`start_session` with `send_to_session` back, and a connector.
+
 ## Checkpoints
 
 `core/src/hooks/checkpoint-healing.ts`. In Cline, one file git can't take in (open in another program, gone

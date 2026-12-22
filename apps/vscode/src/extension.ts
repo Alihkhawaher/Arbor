@@ -18,6 +18,7 @@ import { createClineAPI } from "./exports"
 import { registerBrowserPanel } from "./hosts/vscode/fork-browser-panel"
 import { useBundledSkills } from "./hosts/vscode/fork-bundled-skills"
 import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
+import { registerExample } from "./hosts/vscode/fork-example"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import { registerVault } from "./hosts/vscode/fork-vault-host"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
@@ -194,6 +195,8 @@ export async function activate(context: vscode.ExtensionContext) {
 	registerSessionTree(context, webview.controller, chatTabs)
 	// Fork: the browser pane beside the chat, for the model and the user.
 	registerBrowserPanel(context)
+	// Fork: the example project, and its walkthrough on a fresh install.
+	registerExample(context, chatTabs)
 	// Fork: whether fork-start.cjs had the bundle's compiled code ("cached") or not.
 	Logger.log(`[Arbor] Bundle loaded: ${Reflect.get(globalThis, Symbol.for("arbor.start")) ?? "directly"}`)
 
