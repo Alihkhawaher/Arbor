@@ -272,6 +272,41 @@ subagents and agent teams as off when its file says nothing, while the fork has 
   so `read_media` always sends mp3.
 - Tests use a made-up media server (`fork-media-fake-server.test-util.ts`), which the try-out uses too.
 
+## The browser pane
+
+- `sdk/fork-browser.ts`: one Chrome or Edge page (`findInstalledBrowser`, else the Chromium that `@url` mentions
+  download), driven by puppeteer-core, with its own profile in Arbor's storage (`arbor-browser`). It keeps the
+  console (500), every request (500; headers, post data and the body on demand) and what the model was already told,
+  so each answer ends with only the new problems (console errors and warnings, uncaught errors, failed requests,
+  statuses of 400 and up; not `favicon.ico`).
+- Five tools (`sdk/fork-browser-tools.ts`): `browser_open`, `browser_act`, `browser_read`, `browser_run`,
+  `browser_storage`. A target is an item's number from the last reading, a CSS selector, or the visible text, label
+  or placeholder. They follow the *Use the browser* switch (`isBrowserTool` in `sdk-tool-policies.ts`).
+- The pane (`hosts/vscode/fork-browser-panel.ts`, *Arbor: Open Browser*, opened by the first tool call): a live
+  screencast of the page with an address bar; the user's mouse, wheel and keys go to the page. The page's viewport
+  follows the pane's size.
+- The browser's requests go into the session memory (`recordBrowserRequests`, kind `network`); a network search
+  keeps the session's own requests, since `browser_open` clears the live log.
+- Chat rows: `forkBrowser` and `forkMemory` (`sdk/fork-tool-display.ts`, `ForkToolRow.tsx`); a cookie's value never
+  shows.
+- Cline's old `browser_action` code (no longer offered in 4.x) is in `fork/archive/cline-browser`, not built;
+  `UrlContentFetcher` and the browser settings stay.
+- Tests: `fork-browser.test.ts` on a made-up shop (skipped without a browser installed); the VS Code try-out
+  (`.tools/browser-tryout.mjs`, not in the repo) covers the pane, the rows, the memory's traffic and the connectors.
+
+## Session memory
+
+`sdk/fork-memory*.ts`: every turn of every session in `arbor/memory.db` (Node's own SQLite, an FTS5 trigram index),
+filled from the saved sessions in the background and as each turn ends. Tools `memory_search` and `memory_read`,
+approved like reads. Settings `arbor.memory.*`. See the README.
+
+## Connectors
+
+`sdk/fork-connectors*.ts`, `hosts/vscode/fork-connectors-host.ts`, `connectors/` (the runner, `BUILD.md` and the
+bundled *quick-checks*), the `arbor-connectors` skill. Seven `connectors_*` tools; each call in its own child process
+with a time limit; secrets in VS Code's secret storage; a destructive action always asks; `connectors_act` is refused
+in Plan mode. Settings `arbor.connectors.*`. See the README.
+
 ## Checkpoints
 
 `core/src/hooks/checkpoint-healing.ts`. In Cline, one file git can't take in (open in another program, gone

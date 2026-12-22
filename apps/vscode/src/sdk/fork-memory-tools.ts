@@ -80,7 +80,8 @@ export function createMemoryTools(deps: MemoryToolsDeps): AgentTool[] {
 				},
 				session: {
 					type: "string",
-					description: "Only this session id. Your own session is left out unless you give its id here.",
+					description:
+						"Only this session id. Your own session is left out unless you give its id here (or ask for kind network).",
 				},
 				limit: { type: "number", description: "Hits to show, 1-50 (default 10)." },
 			},
@@ -101,7 +102,8 @@ export function createMemoryTools(deps: MemoryToolsDeps): AgentTool[] {
 				days: typeof input.days === "number" ? input.days : undefined,
 				kind: kind as MemoryKind | undefined,
 				session: input.session,
-				excludeSession: input.session?.trim() ? undefined : self,
+				// The browser's requests of this session are kept too: browser_open clears the pane's own log.
+				excludeSession: input.session?.trim() || kind === "network" ? undefined : self,
 				limit: typeof input.limit === "number" ? input.limit : undefined,
 			})
 			const lines = result.hits.map((h) => `#${h.id} ${formatWhen(h.at)} ${h.kind} in ${where(h)}\n  ${h.snippet}`)

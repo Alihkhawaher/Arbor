@@ -54,6 +54,7 @@ import {
 } from "../services/error/ClineError"
 import { connectorSayTool, isConnectorTool } from "./fork-connectors-display"
 import { isMediaGenerationTool, mediaToolProgressSayTool, mediaToolSayTool } from "./fork-media-display"
+import { browserSayTool, isBrowserTool, isMemoryTool, memorySayTool } from "./fork-tool-display"
 import { MessageIdMinter } from "./message-id-minter"
 import { describeCredentialRejectedError, describeMissingCredentialError } from "./provider-credential-error"
 import { extractPersistedHookContextChips, isSyntheticSdkUserMessage, isSyntheticUserPrompt } from "./sdk-user-message-mapping"
@@ -867,6 +868,14 @@ function sdkToolToClineSayTool(toolName: string, input?: unknown): ClineSayTool 
 			if (isConnectorTool(toolName)) {
 				// Fork: the connectors' tools.
 				return connectorSayTool(toolName, parsedInput)
+			}
+			if (isBrowserTool(toolName)) {
+				// Fork: the browser pane's tools.
+				return browserSayTool(toolName, parsedInput)
+			}
+			if (isMemoryTool(toolName)) {
+				// Fork: the session memory's tools.
+				return memorySayTool(toolName, parsedInput)
 			}
 			// MCP tools and unknown tools — pass through with the raw tool name.
 			const filePath =

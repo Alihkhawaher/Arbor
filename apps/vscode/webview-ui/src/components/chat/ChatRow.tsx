@@ -56,6 +56,7 @@ import { FeatureTip } from "./FeatureTip"
 import { RequestStartRowWithChat, UserMessageWithRestore } from "./ForkChatRowParts"
 import { ForkConnectorRow } from "./ForkConnectorRow"
 import { ForkMediaRow } from "./ForkMediaRow"
+import { ForkToolRow } from "./ForkToolRow"
 import HookMessage from "./HookMessage"
 import { MarkdownRow } from "./MarkdownRow"
 import NewTaskPreview from "./NewTaskPreview"
@@ -702,6 +703,9 @@ export const ChatRowContent = memo(
 					)
 				case "forkConnector": // Fork
 					return <ForkConnectorRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
+				case "forkBrowser": // Fork
+				case "forkMemory": // Fork
+					return <ForkToolRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
 				case "forkMedia": // Fork
 					return <ForkMediaRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
 				case "useSkill":
