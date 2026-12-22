@@ -116,21 +116,23 @@ export function createSessionStartTools(deps: SessionStartDeps): AgentTool[] {
 	})
 
 	const startSession = createTool<
-		{ message: string; title?: string; provider?: string; model?: string; folder?: string; show?: boolean },
+		{ message: string; provider?: string; model?: string; folder?: string; show?: boolean },
 		string
 	>({
 		name: "start_session",
 		description:
-			"Start another session (a sub task of yours) with a message, on a provider and model you choose, to work in parallel or to get a second opinion from another model. It opens in a tab of its own beside the chats, in your folder, listed under your session, and is told to send what it found back to you with send_to_session: that comes to you as a new message, so end your turn instead of waiting. Without provider and model it runs on yours. list_models shows what is set up.",
+			"Start another session (a sub task of yours) with a message, on a provider and model you choose, to work in parallel or to get a second opinion from another model. It opens in a tab of its own among the chats, in your folder, listed under your session, and is told to send what it found back to you with send_to_session: that comes to you as a new message, so end your turn instead of waiting. Without provider and model it runs on yours. list_models shows what is set up.",
 		inputSchema: {
 			type: "object",
 			properties: {
 				message: { type: "string", description: "Its task, self-contained: it doesn't see your chat." },
-				title: { type: "string", description: "A short title for its tab." },
 				provider: { type: "string", description: "A provider's id from list_models (default: yours)." },
 				model: { type: "string", description: "A model id of that provider (default: its saved model)." },
 				folder: { type: "string", description: "The folder it works in (default: yours)." },
-				show: { type: "boolean", description: "Bring its tab to the front (default false: it opens beside)." },
+				show: {
+					type: "boolean",
+					description: "Also move the keyboard to its tab (default false: it stays where it is).",
+				},
 			},
 			required: ["message"],
 			additionalProperties: false,
@@ -171,7 +173,6 @@ export function createSessionStartTools(deps: SessionStartDeps): AgentTool[] {
 			const id = await deps.start({
 				callerId,
 				message,
-				title: String(input.title ?? "").trim() || undefined,
 				provider: askedProvider || undefined,
 				model: askedModel || undefined,
 				folder: String(input.folder ?? "").trim() || undefined,

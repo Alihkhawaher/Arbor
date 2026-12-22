@@ -44,3 +44,15 @@ describe("browser and memory rows", () => {
 		expect(memorySayTool("memory_read", { id: 42, around: 2 }).content).toBe("42 around 2")
 	})
 })
+
+describe("vault rows", () => {
+	it("say which secret and why", async () => {
+		const { vaultSayTool } = await import("./fork-tool-display")
+		expect(vaultSayTool("vault_ask", { name: "shop/api_key", label: "Made-up shop", why: "to call its API" })).toEqual({
+			tool: "forkVault",
+			path: "vault_ask",
+			content: "shop/api_key (Made-up shop)\nto call its API",
+		})
+		expect(vaultSayTool("vault_list", {}).content).toBe("")
+	})
+})

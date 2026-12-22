@@ -15,6 +15,8 @@ const TITLES: Record<string, { ask: string; done: string }> = {
 	list_sessions: { ask: "Cline wants to list the sessions", done: "Cline listed the sessions" },
 	list_models: { ask: "Cline wants to list the providers and models:", done: "Cline listed the providers and models:" },
 	continue_later: { ask: "Cline wants to set a timer to carry on:", done: "Cline set a timer to carry on:" },
+	vault_list: { ask: "Cline wants to list the secrets in the vault:", done: "Cline listed the secrets in the vault:" },
+	vault_ask: { ask: "Cline asks you to put a secret in the vault:", done: "Cline asked you to put a secret in the vault:" },
 	memory_read: { ask: "Cline wants to read a line of the session memory:", done: "Cline read a line of the session memory:" },
 }
 
@@ -22,11 +24,19 @@ const FALLBACK = {
 	browser: { ask: "Cline wants to use the browser:", done: "Cline used the browser:" },
 	session: { ask: "Cline wants to work with another session:", done: "Cline worked with another session:" },
 	memory: { ask: "Cline wants to use the session memory:", done: "Cline used the session memory:" },
+	vault: { ask: "Cline wants to use the vault:", done: "Cline used the vault:" },
 }
-const ICONS = { browser: "globe", session: "comment-discussion", memory: "history" }
+const ICONS = { browser: "globe", session: "comment-discussion", memory: "history", vault: "lock" }
 
 export function ForkToolRow({ tool, isAsk, headerClassName }: { tool: ClineSayTool; isAsk: boolean; headerClassName: string }) {
-	const kind = tool.tool === "forkBrowser" ? "browser" : tool.tool === "forkSession" ? "session" : "memory"
+	const kind =
+		tool.tool === "forkBrowser"
+			? "browser"
+			: tool.tool === "forkSession"
+				? "session"
+				: tool.tool === "forkVault"
+					? "vault"
+					: "memory"
 	const title = TITLES[tool.path ?? ""] ?? FALLBACK[kind]
 	const code = tool.path === "browser_run"
 	return (

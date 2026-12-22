@@ -54,7 +54,16 @@ import {
 } from "../services/error/ClineError"
 import { connectorSayTool, isConnectorTool } from "./fork-connectors-display"
 import { isMediaGenerationTool, mediaToolProgressSayTool, mediaToolSayTool } from "./fork-media-display"
-import { browserSayTool, isBrowserTool, isMemoryTool, isSessionTool, memorySayTool, sessionSayTool } from "./fork-tool-display"
+import {
+	browserSayTool,
+	isBrowserTool,
+	isMemoryTool,
+	isSessionTool,
+	isVaultTool,
+	memorySayTool,
+	sessionSayTool,
+	vaultSayTool,
+} from "./fork-tool-display"
 import { MessageIdMinter } from "./message-id-minter"
 import { describeCredentialRejectedError, describeMissingCredentialError } from "./provider-credential-error"
 import { extractPersistedHookContextChips, isSyntheticSdkUserMessage, isSyntheticUserPrompt } from "./sdk-user-message-mapping"
@@ -876,6 +885,10 @@ function sdkToolToClineSayTool(toolName: string, input?: unknown): ClineSayTool 
 			if (isSessionTool(toolName)) {
 				// Fork: starting and messaging sessions.
 				return sessionSayTool(toolName, parsedInput)
+			}
+			if (isVaultTool(toolName)) {
+				// Fork: the vault's tools.
+				return vaultSayTool(toolName, parsedInput)
 			}
 			if (isMemoryTool(toolName)) {
 				// Fork: the session memory's tools.

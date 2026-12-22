@@ -39,6 +39,7 @@ import type { Mode } from "@shared/storage/types"
 import type { TelemetrySetting } from "@shared/TelemetrySetting"
 import type { ClineCheckpointRestore } from "@shared/WebviewMessage"
 import { ClineEnv } from "@/config"
+import { refreshOpenAiModels } from "@/core/controller/models/refreshOpenAiModels"
 import { HookDiscoveryCache } from "@/core/hooks/HookDiscoveryCache"
 import { parseMentions } from "@/core/mentions"
 import { ensureMcpServersDirectoryExists, getWindowWorkspaceRoots } from "@/core/storage/disk"
@@ -62,6 +63,7 @@ import { telemetryService } from "@/services/telemetry"
 import type { ClineExtensionContext } from "@/shared/cline"
 import { toLegacyApiProvider } from "@/shared/model-catalog/provider-helpers"
 import { fetch } from "@/shared/net"
+import { OpenAiModelsRequest } from "@/shared/proto/cline/models"
 import { ShowMessageRequest, ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
 import { resolveDataDirFromEnv } from "@/shared/storage/storage-context"
@@ -247,7 +249,7 @@ export interface SessionRouter {
 	openSettings(navigation?: Omit<SettingsNavigation, "seq">): Promise<void>
 	/** Fork: opens a new session in a tab of its own and gives it its first message; its id. */
 	startSession?(request: {
-		parent: ParentTask
+		parent?: ParentTask
 		prompt: string
 		folder?: string
 		projectId?: string
@@ -3050,8 +3052,14 @@ export class Controller {
 		return { provider, model: modelId }
 	}
 
-	/** Fork: a provider's models, from the catalog. */
+	/** Fork: a provider's models: an OpenAI Compatible server's own list, else the catalog's. */
 	private async modelsOf(provider: string): Promise<Array<{ id: string; contextWindow?: number }>> {
+		if (toLegacyApiProvider(provider) === "openai") {
+			const served = await refreshOpenAiModels(this, OpenAiModelsRequest.create({ providerId: provider }))
+			if (served.values.length > 0) {
+				return served.values.map((id) => ({ id }))
+			}
+		}
 		const result = await this.providerCatalog.resolveModels(parseProviderId(provider))
 		if (!result.ok) {
 			throw new Error(`The models of ${provider} could not be listed: ${JSON.stringify(result.error).slice(0, 300)}`)

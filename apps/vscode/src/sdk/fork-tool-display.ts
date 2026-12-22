@@ -53,6 +53,26 @@ export function sessionSayTool(toolName: string, input: Record<string, unknown> 
 	return { tool: "forkSession", path: toolName, content: clip(content) }
 }
 
+export function isVaultTool(toolName: string): boolean {
+	return toolName === "vault_list" || toolName === "vault_ask"
+}
+
+/** The row of a vault tool: the secret's name and why; a value is never in a vault tool's input. */
+export function vaultSayTool(toolName: string, input: Record<string, unknown> | undefined): ClineSayTool {
+	const content =
+		toolName === "vault_ask"
+			? [
+					text(input, "name"),
+					text(input, "label") && `(${text(input, "label")})`,
+					text(input, "why") && `\n${text(input, "why")}`,
+				]
+					.filter(Boolean)
+					.join(" ")
+					.replace(" \n", "\n")
+			: (text(input, "filter") ?? "")
+	return { tool: "forkVault", path: toolName, content: clip(content) }
+}
+
 export function isMemoryTool(toolName: string): boolean {
 	return toolName === "memory_search" || toolName === "memory_read"
 }

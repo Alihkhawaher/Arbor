@@ -41,10 +41,7 @@ describe("start_session", () => {
 
 	it("runs on the provider and model it is given, in Plan and Act", async () => {
 		const { startSession, started } = tools()
-		await startSession.execute(
-			{ message: "Review it", provider: "openrouter", model: "made-up/alpha", title: "Reviewer" } as never,
-			context(),
-		)
+		await startSession.execute({ message: "Review it", provider: "openrouter", model: "made-up/alpha" } as never, context())
 		expect(started[0].selection).toEqual(modelSelection("openrouter", "made-up/alpha"))
 		expect(started[0].selection).toMatchObject({
 			actModeApiProvider: "openrouter",

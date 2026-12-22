@@ -285,9 +285,9 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		}
 	}
 
-	/** Fork: start_session. A session another one started: a sub task of it, given its first message at once. */
+	/** Fork: start_session (a sub task of the session that started it) and the example: a session given its first message at once. */
 	async startSession(request: {
-		parent: ParentTask
+		parent?: ParentTask
 		prompt: string
 		folder?: string
 		projectId?: string
@@ -308,7 +308,9 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		const taskId = await controller.initTask(request.prompt)
 		if (!taskId) {
 			tab.panel.dispose()
-			throw new Error("The new session didn't start.")
+			throw new Error(
+				`The new session didn't start${request.folder ? `: its folder (${request.folder}) may not be trusted yet; the user can open it and trust it` : ""}.`,
+			)
 		}
 		this.updateTitles()
 		return taskId
