@@ -27,7 +27,11 @@ describe("media streams", () => {
 		const files = await api.generateImages({ model: "m", prompt: "a cat" })
 		expect(files).toHaveLength(1)
 		expect(Buffer.from(files[0].bytes).equals(FAKE_PNG)).toBe(true)
-		expect(notes.map((n) => n.note)).toEqual(["Picture: draft 1", "Picture: step 4 of 8, about 3 s left", "Picture: draft 2"])
+		expect(notes.map((n) => n.note)).toEqual([
+			"Picture: draft 1",
+			"Picture: sampling, step 4 of 8, 50%, about 3 s left",
+			"Picture: draft 2",
+		])
 		expect(notes[0].preview?.mediaType).toBe("image/png")
 		expect(server?.requests[0].json).toMatchObject({ stream: true, partial_images: 2 })
 	})
@@ -131,5 +135,8 @@ describe("media streams", () => {
 	it("ignores an event of a kind it doesn't know", () => {
 		expect(progressNote("Picture", { something: "else" })).toBeUndefined()
 		expect(progressNote("Picture", { phase: "loading", progress: 12.4 })).toBe("Picture: loading, 12%")
+		expect(progressNote("Picture", { phase: "sampling", step: 4, steps: 8, percent: 50, expected_seconds: 3 })).toBe(
+			"Picture: sampling, step 4 of 8, 50%, about 3 s left",
+		)
 	})
 })

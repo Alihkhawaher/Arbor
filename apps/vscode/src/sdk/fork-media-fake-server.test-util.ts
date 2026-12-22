@@ -160,7 +160,7 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 			const png64 = (options.png ?? FAKE_PNG).toString("base64")
 			const pictureStream = (kind: string) => (): [string, Record<string, unknown>][] => [
 				[`${kind}.partial_image`, { b64_json: png64, partial_image_index: 0 }],
-				["media.progress", { step: 4, steps: 8, expected_seconds: 3 }],
+				[`${kind}.progress`, { phase: "sampling", step: 4, steps: 8, percent: 50, expected_seconds: 3 }],
 				[`${kind}.partial_image`, { b64_json: png64, partial_image_index: 1 }],
 				[`${kind}.completed`, { b64_json: png64 }],
 			]

@@ -376,9 +376,13 @@ and the JSON's `type` repeats the event name.
 | Transcription | `stream: true` (multipart field) | `transcript.text.delta` (`delta`) | `transcript.text.done` (`text`) |
 | Video (our extension) | `GET /videos/{id}/events` after create | the whole job object on every change, plus `phase` and, when there is one, `preview` (a data: URL or base64 of a picture) | the job with a final `status` |
 
-- **Progress events (our extension).** Any kind MAY also send events carrying `phase`, `step`, `steps`, `progress`
-  (0 to 100) and `expected_seconds`; the client shows them as a progress line. The client MUST ignore an event type
-  it doesn't know.
+- **Progress events (our extension).** Any kind MAY also send events carrying `phase`, `step`, `steps`, `percent`
+  (0 to 100; a video job's `progress` is read the same way) and `expected_seconds`; the client shows them as a
+  progress line. The client MUST ignore an event type it doesn't know.
+- **The names our server sends** (its release of 2026-12-22): `image_generation.progress` / `image_edit.progress`
+  (phase loading, waiting, sampling, decoding or finishing; step, steps, percent, expected_seconds; partial previews
+  256 px), `transcript.progress`, and for a video `video.<status>`, each carrying the whole job. Closing a picture,
+  speech or transcription stream cancels the job; closing a video's events never does.
 - **Errors.** An `error` event (`{"error": {"message"}}`, or a flat `message`) ends the stream; the client passes its
   message on.
 - **Fallbacks.** A server without streaming MUST keep working: one that answers plainly (not `text/event-stream`) is

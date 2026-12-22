@@ -84,13 +84,15 @@ export function streamError(data: Record<string, unknown>): string {
 	return typeof data.message === "string" ? data.message : "the server sent an error without a message"
 }
 
-/** A progress line from our server's progress event (step, steps, progress, phase, expected_seconds), or undefined
+/** A progress line from our server's progress event (phase, step, steps, percent or progress, expected_seconds), or undefined
  * when the event has none of them: an event of a kind we don't know is ignored. */
 export function progressNote(what: string, data: Record<string, unknown>): string | undefined {
 	const parts: string[] = []
 	if (typeof data.phase === "string" && data.phase) parts.push(data.phase)
 	if (typeof data.step === "number" && typeof data.steps === "number") parts.push(`step ${data.step} of ${data.steps}`)
-	if (typeof data.progress === "number") parts.push(`${Math.round(data.progress)}%`)
+	// The server's progress events say percent; a video job object says progress.
+	const percent = typeof data.percent === "number" ? data.percent : data.progress
+	if (typeof percent === "number") parts.push(`${Math.round(percent)}%`)
 	if (typeof data.expected_seconds === "number") {
 		parts.push(`about ${Math.max(1, Math.round(data.expected_seconds))} s left`)
 	}
