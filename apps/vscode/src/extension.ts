@@ -21,6 +21,7 @@ import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
 import { registerExample } from "./hosts/vscode/fork-example"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import { registerVault } from "./hosts/vscode/fork-vault-host"
+import { ensureDefaultMcpServers } from "./sdk/fork-default-mcp"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
 import path from "node:path"
 import type { ExtensionContext } from "vscode"
@@ -196,7 +197,11 @@ export async function activate(context: vscode.ExtensionContext) {
 	// Fork: the browser pane beside the chat, for the model and the user.
 	registerBrowserPanel(context)
 	// Fork: the example project, and its walkthrough on a fresh install.
-	registerExample(context, chatTabs)
+	registerExample(context, chatTabs, () => webview.controller.reloadSavedTasks())
+	// Fork: MCP servers Arbor ships with (Exa's keyless web search), added once.
+	ensureDefaultMcpServers(webview.controller.mcpHub, HostProvider.get().globalStorageFsPath)
+		.then((added) => added.length > 0 && Logger.log(`[Arbor] Added the MCP servers Arbor ships with: ${added.join(", ")}`))
+		.catch((error) => Logger.warn(`[Arbor] The MCP servers Arbor ships with weren't added: ${error}`))
 	// Fork: whether fork-start.cjs had the bundle's compiled code ("cached") or not.
 	Logger.log(`[Arbor] Bundle loaded: ${Reflect.get(globalThis, Symbol.for("arbor.start")) ?? "directly"}`)
 
@@ -522,7 +527,7 @@ ${ctx.cellJson || "{}"}
 	// Register the openWalkthrough command handler
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.Walkthrough, async () => {
-			await vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#ClineWalkthrough`)
+			await vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#ArborExample`) // Fork: Arbor's walkthrough
 			telemetryService.captureButtonClick("command_openWalkthrough")
 		}),
 	)

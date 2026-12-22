@@ -72,10 +72,10 @@ has its own `*.fork.test.ts`.
 | Opening a file from the chat (the chat's folder first; images and PDFs in VS Code's viewer) | none | `open-file.ts`, `openFileRelativePath.ts` |
 | Every file an answer names is a link: in `code`, in plain or bold text, a Markdown link to a file; full Windows paths, `\`, spaces, `file.ts:12` (opens at the line). Only files that exist; a network path is never looked up by itself | none | `ForkFileLinks.tsx`, `fork-chat-file.ts`, `ifFileExistsRelativePath.ts` |
 | Live settings (globalState.json and models.json changed outside VS Code) | none | `fork-live-settings.ts`, `ClineFileStorage.reloadIfChanged`, `StateManager.syncGlobalStateFromDisk` |
-| Subagents and agent teams on | `subagentsEnabled` (Features page), `agentTeams` | `cline-session-factory.ts`, `state-keys.ts` |
+| Subagents and agent teams off unless turned on (2026-12-23: `start_session` does their work, and their tools cost context on every request) | `subagentsEnabled` (Features page), `"agentTeams": true` in the settings file | `cline-session-factory.ts`, `state-keys.ts`, `fork-settings.ts` |
 
-Not yet: the fork's own settings page for these switches (the `.pyw` writes them for now). The `.pyw` shows
-subagents and agent teams as off when its file says nothing, while the fork has them on.
+Not yet: the fork's own settings page for these switches (the `.pyw` writes them for now). Subagents and
+agent teams are off when the file says nothing, in the `.pyw` and the fork alike.
 
 ## Continue triggers: how they work
 
@@ -335,6 +335,31 @@ or a local one. Five starts per session in ten minutes. Chat rows: `forkSession`
 *Run the Example* copies the example into Arbor's storage (an earlier copy is kept aside in `example-earlier`),
 makes the project *Arbor example*, and starts a session there whose message has it use the browser pane,
 `start_session` with `send_to_session` back, and a connector.
+
+Opening or running it also adds two recorded tasks to the project (`example/tasks/recorded.json`,
+`sdk/fork-example-tasks.ts`): the shop fixed, and its reviewer sub task that messages back, to open before any model
+runs. They are written in the saved-task format History reads for tasks from before the SDK (`state/taskHistory.json`,
+`tasks/<id>/`), in Arbor's own storage, so Cline's shared data folder is not touched. They are added once: a deleted
+pair comes back the next time the example opens (`fork/example-tasks.json` notes their ids).
+
+## What a fresh install comes with, and what it doesn't
+
+- **Exa's web search** as an MCP server (`sdk/fork-default-mcp.ts`, called from `extension.ts`): Exa's hosted
+  server `https://mcp.exa.ai/mcp` works without a key at a free rate limit (a key in an `x-api-key` header raises it).
+  Its `web_search_exa` and `web_fetch_exa` read the web and change nothing, so both are approved. It is added once
+  to the MCP settings: not when a server of that name or at that address is there, and not again after the user
+  removes it (`fork/default-mcp.json` in Arbor's storage notes it). At activation Cline's MCP hub may have the
+  settings file open, and Windows then refuses to replace it for a moment: the write is tried again.
+- **Arbor's own walkthrough only.** Cline's (`ClineWalkthrough`) is archived in `fork/archive/cline-walkthrough`; the
+  *Open Walkthrough* command and the home screen's button open *Try Arbor's example*.
+- **"You are Arbor"** opens the built-in system prompts (`prompt/system/act.ts`, `yolo.ts`, the fallback in
+  `cline-session-factory.ts`). A prompt of the user's own (`fix-cline-system-prompt.md`) replaces them and keeps its
+  own wording.
+- **Subagents and agent teams off** (see *Fixes built in*).
+- **A readme in the `.vsix`**: Cline keeps `apps/vscode/README.md` empty and swaps in its Marketplace text when it
+  publishes. `fork/build.sh` writes the repository's README there instead (`fork/vsix-readme.mjs`:
+  links and pictures point at GitHub, an SVG becomes its PNG, as vsce refuses SVGs) and puts the empty file back.
+- **What else from Cline doesn't fit Arbor**: Fable's review, `fork/cline-leftovers.md` (2026-12-23).
 
 ## Checkpoints
 

@@ -11,11 +11,11 @@ import {
 } from "./fork-settings";
 
 describe("parseForkSettings", () => {
-	it("has every fix and agent teams on when the file says nothing", () => {
+	it("has every fix on, and agent teams off, when the file says nothing", () => {
 		for (const data of [undefined, null, [], "x", {}]) {
 			const settings = parseForkSettings(data);
 			expect(Object.values(settings.switches).every(Boolean)).toBe(true);
-			expect(settings.agentTeams).toBe(true);
+			expect(settings.agentTeams).toBe(false);
 			expect(settings.compaction).toEqual({});
 		}
 	});
@@ -33,6 +33,7 @@ describe("parseForkSettings", () => {
 			sendSoon: true,
 		});
 		expect(settings.agentTeams).toBe(false);
+		expect(parseForkSettings({ agentTeams: true }).agentTeams).toBe(true);
 	});
 
 	it("keeps the compaction numbers that are finite and above zero", () => {

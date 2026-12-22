@@ -240,6 +240,7 @@ export class SdkTaskHistory {
 		hostLimit: number
 		createdAt: number
 	}
+	private metadataHistoryCacheEpoch = 0 // Fork: a listing begun before the cache was cleared must not fill it again
 	private disposed = false
 	private readonly cachedHistoryHostIdleMs = 30_000
 	private readonly metadataHistoryCacheTtlMs = 10_000
@@ -369,6 +370,7 @@ export class SdkTaskHistory {
 
 	private invalidateMetadataHistoryCache(): void {
 		this.metadataHistoryCache = undefined
+		this.metadataHistoryCacheEpoch++
 	}
 
 	/** Forces the next listing to re-enumerate (e.g. a cloud session changed status). */
@@ -435,6 +437,7 @@ export class SdkTaskHistory {
 		const limit = Math.max(0, Math.floor(options.limit ?? 10_000))
 		const hostLimit = offset + limit
 		const useCache = this.canUseMetadataHistoryCache(options)
+		const cacheEpoch = this.metadataHistoryCacheEpoch
 		const now = Date.now()
 		const cached = useCache ? this.metadataHistoryCache : undefined
 		if (cached && cached.hostLimit >= hostLimit && now - cached.createdAt < this.metadataHistoryCacheTtlMs) {
@@ -485,7 +488,7 @@ export class SdkTaskHistory {
 		const mergedHistory = [...visibleSdkHistory, ...legacyHistory, ...cloudHistory].sort(
 			compareSessionHistoryRecordsByRecencyDesc,
 		)
-		if (useCache) {
+		if (useCache && cacheEpoch === this.metadataHistoryCacheEpoch) {
 			this.metadataHistoryCache = {
 				records: mergedHistory,
 				hostLimit,

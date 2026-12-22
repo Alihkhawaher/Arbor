@@ -14,4 +14,7 @@ Arbor adds to Cline:
 5. **The vault.** A connector that needs an API key asks you for it in a password box; it is kept encrypted, and
    each use is logged (**Arbor: Manage the Vault**, **Arbor: Show the Vault's Log**).
 
-This folder is a copy; **Arbor: Open the Example** puts a fresh one back.
+The project *Arbor example* also holds two recorded tasks, a run like this one with its reviewer sub task, to open
+before any model runs. They are recordings: no model ran them.
+
+This folder is a copy, and each run starts from a fresh one; the earlier copy is kept aside.

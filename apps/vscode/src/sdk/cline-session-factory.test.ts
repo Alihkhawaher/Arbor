@@ -1609,26 +1609,26 @@ describe("buildSessionConfig", () => {
 		})
 	})
 
-	it("fork: turns subagents and agent teams on, and takes the fork's compaction settings", async () => {
+	it("fork: subagents and agent teams are off unless turned on, and the fork's compaction settings apply", async () => {
 		mocks.stateManager.getGlobalSettingsKey.mockImplementation((key: string) =>
 			key === "useAutoCondense" ? true : undefined,
-		)
-		const on = await buildSessionConfig({ cwd: "/tmp/workspace" })
-		expect(on.enableSpawnAgent).toBe(true)
-		expect(on.enableAgentTeams).toBe(true)
-
-		writeJson(path.join(process.env.CLINE_DATA_DIR!, "settings", "fix-cline-patches.json"), {
-			cache: { realTokens: false },
-			compaction: { thresholdRatio: 0.8, fallbackWindow: 131072 },
-			agentTeams: false,
-		})
-		mocks.stateManager.getGlobalSettingsKey.mockImplementation((key: string) =>
-			key === "useAutoCondense" ? true : key === "subagentsEnabled" ? false : undefined,
 		)
 		const off = await buildSessionConfig({ cwd: "/tmp/workspace" })
 		expect(off.enableSpawnAgent).toBe(false)
 		expect(off.enableAgentTeams).toBe(false)
-		expect(off.compaction).toEqual({
+
+		writeJson(path.join(process.env.CLINE_DATA_DIR!, "settings", "fix-cline-patches.json"), {
+			cache: { realTokens: false },
+			compaction: { thresholdRatio: 0.8, fallbackWindow: 131072 },
+			agentTeams: true,
+		})
+		mocks.stateManager.getGlobalSettingsKey.mockImplementation((key: string) =>
+			key === "useAutoCondense" ? true : key === "subagentsEnabled" ? true : undefined,
+		)
+		const on = await buildSessionConfig({ cwd: "/tmp/workspace" })
+		expect(on.enableSpawnAgent).toBe(true)
+		expect(on.enableAgentTeams).toBe(true)
+		expect(on.compaction).toEqual({
 			enabled: true,
 			strategy: "agentic",
 			thresholdRatio: 0.8,

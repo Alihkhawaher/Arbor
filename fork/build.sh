@@ -2,8 +2,8 @@
 # Builds the fork's .vsix into .tools/: the SDK packages, then the extension (vsce runs the full
 # production build: types, lint, webview, bundle). Install it with:
 #   code --install-extension .tools/arbor-<version>.vsix
-# Run it by its real path, C:\Developments\cline-fork: on ALI-PC D:\Developments is a junction to C:\developments, and
-# Vite's webview build fails on the two spellings ("fileName ... must be ... neither absolute nor relative").
+# Run it by the repository's real path, not through a junction or symlink: Vite's webview build fails when it sees
+# two spellings of one folder ("fileName ... must be ... neither absolute nor relative").
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source fork/env.sh
@@ -12,6 +12,9 @@ bun run build:sdk
 cd apps/vscode
 [ -d bin ] || bun run download-ripgrep
 version=$(node -p "require('./package.json').version")
+# Arbor's own readme for the Details page; the repository's apps/vscode/README.md (empty) comes back after.
+trap 'git -C ../.. checkout -- apps/vscode/README.md' EXIT
+node ../../fork/vsix-readme.mjs
 bun x --package @vscode/vsce vsce package --no-dependencies --allow-package-secrets sendgrid \
 	-o "../../.tools/arbor-$version.vsix"
 # The build reformats this file (a blank line); keep Cline's, so it never shows as our change.

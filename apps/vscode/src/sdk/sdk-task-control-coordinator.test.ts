@@ -307,6 +307,22 @@ describe("SdkTaskControlCoordinator", () => {
 		])
 	})
 
+	it("shows a recorded example task as finished, without the legacy warning (fork)", async () => {
+		const { coordinator, options, state } = makeCoordinator({
+			hasHistoryItem: true,
+			clineMessages: [{ ts: 1, type: "say", say: "task", text: "example" }],
+			isLegacyTask: true,
+		})
+		options.isExampleTask = (taskId) => taskId === "example-task"
+
+		await coordinator.showTaskWithId("example-task")
+
+		expect(state.task?.messageStateHandler.getClineMessages()).toEqual([
+			{ ts: 1, type: "say", say: "task", text: "example" },
+			expect.objectContaining({ type: "ask", ask: "resume_completed_task" }),
+		])
+	})
+
 	it("does not show a task that is missing from history", async () => {
 		const { coordinator, options } = makeCoordinator({ hasHistoryItem: false })
 

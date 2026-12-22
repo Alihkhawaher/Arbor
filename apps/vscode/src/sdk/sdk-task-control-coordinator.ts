@@ -14,6 +14,8 @@ export interface SdkTaskControlCoordinatorOptions {
 	interactions: SdkInteractionCoordinator
 	messages: SdkMessageCoordinator
 	taskHistory: SdkTaskHistory
+	/** Fork: one of Arbor's recorded example tasks (fork-example-tasks.ts). */
+	isExampleTask?: (taskId: string) => boolean
 	getTask: () => TaskProxy | undefined
 	setTask: (task: TaskProxy | undefined) => void
 	onAskResponse: (text?: string, images?: string[], files?: string[]) => Promise<void>
@@ -278,7 +280,9 @@ export class SdkTaskControlCoordinator {
 				const cleanedMessages = parked
 					? messages
 					: isLegacyTask
-						? this.appendLegacyTaskWarningAndResumeMessage(messages)
+						? this.options.isExampleTask?.(taskId) // Fork: Arbor's recorded example tasks are finished, not old
+							? this.appendFreshResumeMessage(messages, "completed")
+							: this.appendLegacyTaskWarningAndResumeMessage(messages)
 						: messages.length > 0
 							? this.appendFreshResumeMessage(messages, sessionStatus)
 							: []

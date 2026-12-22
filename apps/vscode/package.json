@@ -64,7 +64,7 @@
 					{
 						"id": "open",
 						"title": "Open the example",
-						"description": "A made-up hat shop with two bugs in its cart, as the project *Arbor example* in the Sessions view.\n[Open the Example](command:arbor.example.open)",
+						"description": "A made-up hat shop with two bugs in its cart, as the project *Arbor example* in the Sessions view, with two recorded tasks to open: one fixes the shop, and a reviewer task under it messages back.\n[Open the Example](command:arbor.example.open)",
 						"media": {
 							"markdown": "walkthrough/arbor-open.md"
 						},
@@ -94,56 +94,6 @@
 							"onCommand:arbor.vault.add",
 							"onCommand:arbor.vault.manage"
 						]
-					}
-				]
-			},
-			{
-				"id": "ClineWalkthrough",
-				"title": "Meet Arbor, your new coding partner",
-				"description": "Arbor codes like a developer because it thinks like one. Here are 5 ways to put it to work:",
-				"steps": [
-					{
-						"id": "welcome",
-						"title": "Start with a Goal, Not Just a Prompt",
-						"description": "Tell Arbor what you want to achieve. It plans, asks, and then codes, like a true partner.",
-						"media": {
-							"markdown": "walkthrough/step1.md"
-						}
-					},
-					{
-						"id": "learn",
-						"title": "Let Arbor Learn Your Codebase",
-						"description": "Point Arbor to your project. It builds understanding to make smart, context-aware changes.",
-						"media": {
-							"markdown": "walkthrough/step2.md"
-						}
-					},
-					{
-						"id": "advanced-features",
-						"title": "Always Use the Best AI Models",
-						"description": "Arbor empowers you with State-of-the-Art AI, connecting to top models (Anthropic, Gemini, OpenAI & more).",
-						"media": {
-							"markdown": "walkthrough/step3.md"
-						}
-					},
-					{
-						"id": "mcp",
-						"title": "Extend with Powerful Tools (MCP)",
-						"description": "Connect to databases, APIs, and other external tools through MCP.",
-						"media": {
-							"markdown": "walkthrough/step4.md"
-						}
-					},
-					{
-						"id": "getting-started",
-						"title": "You're Always in Control",
-						"description": "Review Arbor's plans and diffs. Approve changes before they happen. No surprises.",
-						"media": {
-							"markdown": "walkthrough/step5.md"
-						},
-						"content": {
-							"path": "walkthrough/step5.md"
-						}
 					}
 				]
 			}

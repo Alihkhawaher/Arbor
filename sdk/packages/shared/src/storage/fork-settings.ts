@@ -11,6 +11,7 @@
  *                   "manualTargetRatio": 0.5, "fallbackWindow": 131072 },
  *   "agentTeams": true
  * }
+ * Agent teams are off unless "agentTeams" is true.
  */
 
 import { readFileSync, statSync } from "node:fs";
@@ -72,7 +73,11 @@ export function resolveForkSettingsPath(): string {
 	return join(resolveClineDataDir(), "settings", FORK_SETTINGS_FILE_NAME);
 }
 
-/** The settings as the file gives them: every switch on and agent teams on, unless it says false. */
+/**
+ * The settings as the file gives them: every switch on unless it says false. Agent teams (Cline's team_* tools) are off
+ * unless it says "agentTeams": true: Arbor's start_session and send_to_session do that work, and the tools cost
+ * context on every request.
+ */
 export function parseForkSettings(data: unknown): ForkSettings {
 	const root =
 		data && typeof data === "object" && !Array.isArray(data)
@@ -96,7 +101,7 @@ export function parseForkSettings(data: unknown): ForkSettings {
 			compaction[key] = value;
 		}
 	}
-	return { switches, compaction, agentTeams: root.agentTeams !== false };
+	return { switches, compaction, agentTeams: root.agentTeams === true };
 }
 
 let cached:

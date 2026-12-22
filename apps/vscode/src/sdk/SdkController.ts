@@ -76,6 +76,7 @@ import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
 import { createBrowserTools } from "./fork-browser-tools"
+import { isExampleTask } from "./fork-example-tasks"
 import { createMediaGenerationTools, withStoredProviderSettings } from "./fork-media-generate-tools"
 import { createMediaTool } from "./fork-media-tool"
 import { memoryTools, observeMemoryEvent, recordBrowserRequests } from "./fork-memory"
@@ -947,6 +948,7 @@ export class Controller {
 			interactions: this.interactions,
 			messages: this.messages,
 			taskHistory: this.taskHistory,
+			isExampleTask: (taskId) => isExampleTask(taskId, HostProvider.get().globalStorageFsPath),
 			getTask: () => this.task,
 			setTask: (task) => {
 				this.task = task
@@ -2827,6 +2829,12 @@ export class Controller {
 		return () => {
 			this.sessionsChangedListeners.delete(listener)
 		}
+	}
+
+	/** Fork: tasks were saved without a session running them (the example's recorded tasks): list them now. */
+	reloadSavedTasks(): void {
+		this.taskHistory.invalidateCache()
+		this.notifySessionsChanged()
 	}
 
 	private notifySessionsChanged(): void {

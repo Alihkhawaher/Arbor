@@ -1069,7 +1069,7 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		Logger.log(`[SessionFactory] Built system prompt: ${systemPrompt.length} chars`)
 	} catch (error) {
 		Logger.warn("[SessionFactory] Failed to build system prompt, using minimal fallback:", error)
-		systemPrompt = "You are Cline, a highly skilled software engineer. Help the user with their request."
+		systemPrompt = "You are Arbor, a highly skilled software engineer. Help the user with their request." // Fork: Arbor
 	}
 
 	// Inject preferred language instructions when a non-default language is selected.
@@ -1091,10 +1091,11 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 	const compactionStrategy = readCompactionStrategyGlobally()
 	const enableCheckpoints = stateManager.getGlobalSettingsKey("enableCheckpointsSetting") ?? true
 	const useAutoCondense = input.taskSettings?.useAutoCondense ?? globalUseAutoCondense
-	// Fork: subagents and agent teams are on unless turned off (Cline writes both false whatever the setting says),
-	// and the compaction settings and fixes come from the fork's settings file, read once per task.
+	// Fork: subagents (Settings) and agent teams (the fork's settings file) are off unless turned on: Arbor's
+	// start_session does their work. Cline wrote both false whatever the setting said. The compaction settings and
+	// fixes come from the fork's settings file, read once per task.
 	const forkSettings = readForkSettings()
-	const enableSpawnAgent = stateManager.getGlobalSettingsKey("subagentsEnabled") !== false
+	const enableSpawnAgent = stateManager.getGlobalSettingsKey("subagentsEnabled") === true
 
 	// Core resolves providers against the SDK registry, which uses the SDK's
 	// own provider id spelling (e.g. "openai-compatible" rather than the

@@ -1,13 +1,16 @@
 // Fork: Arbor's example (the extension's `example` folder): a made-up shop with bugs, copied into Arbor's storage as
-// the project "Arbor example". Run, a session there uses the browser pane, starts a reviewer session that messages
-// it back, and asks a connector. The walkthrough "Try Arbor's example" is opened once, on a fresh install.
+// the project "Arbor example", with two recorded tasks to open (example/tasks). Run, a session there uses the
+// browser pane, starts a reviewer session that messages it back, and asks a connector. The walkthrough "Try Arbor's
+// example" is opened once, on a fresh install.
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { isWorkspaceTrusted, trustWorkspace } from "@cline/shared/storage"
 import * as vscode from "vscode"
 import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
+import { seedExampleTasks } from "@/sdk/fork-example-tasks"
 import { projects } from "@/sdk/fork-projects"
+import { subtaskLinks } from "@/sdk/fork-subtasks"
 import { Logger } from "@/shared/services/Logger"
 import type { ChatTabs } from "./fork-chat-tabs"
 
@@ -37,7 +40,9 @@ function freshCopy(): string {
 		fs.mkdirSync(path.dirname(aside), { recursive: true })
 		fs.renameSync(folder, aside)
 	}
-	fs.cpSync(bundled(), folder, { recursive: true })
+	// The recorded tasks (tasks/) are Arbor's, not the shop's.
+	const recorded = path.join(bundled(), "tasks")
+	fs.cpSync(bundled(), folder, { recursive: true, filter: (source) => path.resolve(source) !== path.resolve(recorded) })
 	return folder
 }
 
@@ -52,10 +57,22 @@ function ensureExample(fresh: boolean): { folder: string; projectId: string } {
 	const project =
 		list.list().find((p) => path.resolve(p.folder).toLowerCase() === path.resolve(folder).toLowerCase()) ??
 		list.create(EXAMPLE_PROJECT, folder)
+	// Two recorded tasks to open before any model runs: the shop fixed, and the reviewer task that messaged back.
+	try {
+		seedExampleTasks({
+			recordedFile: path.join(bundled(), "tasks", "recorded.json"),
+			storageDir: HostProvider.get().globalStorageFsPath,
+			folder,
+			link: (taskId, parentId) => subtaskLinks().link(taskId, parentId),
+			assign: (taskId) => list.assign(taskId, project.id),
+		})
+	} catch (error) {
+		Logger.warn(`[Arbor example] The recorded tasks weren't added: ${error}`)
+	}
 	return { folder, projectId: project.id }
 }
 
-export function registerExample(context: vscode.ExtensionContext, chatTabs: ChatTabs): void {
+export function registerExample(context: vscode.ExtensionContext, chatTabs: ChatTabs, reloadSavedTasks: () => void): void {
 	const prefix = ExtensionRegistryInfo.prefix
 	const run = (name: string, work: () => Promise<void>) =>
 		vscode.commands.registerCommand(`${prefix}.example.${name}`, async () => {
@@ -70,6 +87,9 @@ export function registerExample(context: vscode.ExtensionContext, chatTabs: Chat
 		run("open", async () => {
 			const { folder } = ensureExample(false)
 			await vscode.commands.executeCommand("workbench.view.extension.arbor-ActivityBar").then(undefined, () => {})
+			// The project and its recorded tasks show at once: the list of saved tasks is cached for some seconds, and an
+			// idle Sessions view reloads only once a minute.
+			reloadSavedTasks()
 			await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder, "README.md")), { preview: true })
 		}),
 		run("run", async () => {
