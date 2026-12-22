@@ -38,6 +38,7 @@ export function readMediaGenerationSettings(): MediaGenerationSettings {
 		outputFolder: text("outputFolder") || "media",
 		baseUrl: text("baseUrl"),
 		apiKey: apiKey(config),
+		ffmpegPath: text("ffmpegPath") || "ffmpeg",
 	}
 }
 

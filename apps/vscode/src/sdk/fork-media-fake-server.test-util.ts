@@ -58,6 +58,10 @@ export interface FakeMediaServerOptions {
 	mp4?: Buffer
 	/** How many times a video is asked about before it is done. */
 	videoPolls?: number
+	/** Like llama.cpp's media server: no /videos (404); /videos/generations answers with these bytes (an AVI). */
+	llamaVideo?: Buffer
+	/** Like llama.cpp's: speech only as wav or pcm, anything else refused (400). */
+	speechWavOnly?: boolean
 	/** The video fails. */
 	videoFails?: boolean
 	/** Any other path (chat, for a try-out); undefined: 404. */
@@ -133,6 +137,13 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 				seen.files?.image || seen.files?.["image[]"] ? picture() : json(400, { error: { message: "no image" } })
 			} else if (route === "GET /files/picture.png") {
 				bytes("image/png", options.png ?? FAKE_PNG)
+			} else if (route === "POST /v1/audio/speech" && options.speechWavOnly && seen.json?.response_format !== "wav") {
+				json(400, {
+					error: {
+						code: 400,
+						message: `"response_format" ${seen.json?.response_format}: this server writes wav or pcm`,
+					},
+				})
 			} else if (route === "POST /v1/audio/speech") {
 				const format = seen.json?.response_format
 				format === "wav"
@@ -142,6 +153,10 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 				seen.files?.file
 					? json(200, { text: route.endsWith("translations") ? "made-up translation" : "made-up transcript" })
 					: json(400, { error: { message: "no file" } })
+			} else if (options.llamaVideo && route === "POST /v1/videos") {
+				json(404, { error: { code: 404, message: "File Not Found" } })
+			} else if (options.llamaVideo && route === "POST /v1/videos/generations") {
+				bytes("video/x-msvideo", options.llamaVideo)
 			} else if (route === "POST /v1/videos") {
 				const id = `video_${++videos}`
 				polls.set(id, 0)

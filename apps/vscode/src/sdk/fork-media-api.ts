@@ -7,8 +7,11 @@
  * - `POST /audio/speech` (JSON: `model`, `input`, `voice`, `response_format`); the sound itself comes back.
  * - `POST /audio/transcriptions` and `/audio/translations` (multipart: `file`, `model`); `{ text }` comes back.
  * - `POST /videos` (JSON: `model`, `prompt`, `seconds` as a string, `size`), then `GET /videos/{id}` until its
- *   `status` is `completed` or `failed`, then `GET /videos/{id}/content`.
+ *   `status` is `completed` or `failed`, then `GET /videos/{id}/content`. A server without `/videos` (404) is asked
+ *   `POST /videos/generations` instead, which answers with the video itself (llama.cpp's media server: an AVI).
  * - `GET /models` for the list of models.
+ *
+ * Speech asked in the default mp3 from a server that refuses that format (400) is asked again as wav.
  *
  * The base URL goes up to and including `/v1`, as for chat.
  */
@@ -69,6 +72,7 @@ export function sniffMediaType(bytes: Uint8Array): string | undefined {
 	if (at(0, "GIF8")) return "image/gif"
 	if (at(0, "RIFF") && at(8, "WEBP")) return "image/webp"
 	if (at(0, "RIFF") && at(8, "WAVE")) return "audio/wav"
+	if (at(0, "RIFF") && at(8, "AVI ")) return "video/x-msvideo"
 	if (bytes[0] === 0xff && (bytes[1] & 0xf6) === 0xf0) return "audio/aac"
 	if (at(0, "ID3") || (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0)) return "audio/mpeg"
 	if (at(0, "OggS")) return "audio/ogg"
@@ -102,6 +106,7 @@ export function extensionFor(mediaType: string): string {
 		"video/mp4": "mp4",
 		"video/webm": "webm",
 		"video/quicktime": "mov",
+		"video/x-msvideo": "avi",
 	}
 	return known[mediaType.toLowerCase()] ?? "bin"
 }
@@ -172,15 +177,27 @@ export class MediaApi {
 		speed?: number
 		instructions?: string
 	}): Promise<MediaFile> {
-		const format = input.format || "mp3"
-		const response = await this.send("POST", "audio/speech", {
-			model: input.model,
-			input: input.input,
-			voice: input.voice,
-			response_format: format,
-			...(input.speed ? { speed: input.speed } : {}),
-			...(input.instructions ? { instructions: input.instructions } : {}),
-		})
+		let format = input.format || "mp3"
+		const ask = () =>
+			this.send("POST", "audio/speech", {
+				model: input.model,
+				input: input.input,
+				voice: input.voice,
+				response_format: format,
+				...(input.speed ? { speed: input.speed } : {}),
+				...(input.instructions ? { instructions: input.instructions } : {}),
+			})
+		let response: Response
+		try {
+			response = await ask()
+		} catch (error) {
+			// A server that writes only wav (llama.cpp's) refuses the default mp3: the default gives way to wav.
+			if (input.format || !(error instanceof MediaApiError) || error.status !== 400 || !/format/i.test(error.message)) {
+				throw error
+			}
+			format = "wav"
+			response = await ask()
+		}
 		const bytes = new Uint8Array(await response.arrayBuffer())
 		if (bytes.length === 0) {
 			throw new MediaApiError("The server answered with no sound.")
@@ -219,19 +236,24 @@ export class MediaApi {
 		/** A picture the video starts from. */
 		image?: MediaFileInput
 	}): Promise<MediaFile & { id: string }> {
-		const created = (await this.json("POST", "videos", {
-			model: input.model,
-			prompt: input.prompt,
-			...(input.seconds ? { seconds: String(input.seconds) } : {}),
-			...(input.size ? { size: input.size } : {}),
-			...(input.image
-				? {
-						input_reference: {
-							image_url: `data:${input.image.mediaType};base64,${Buffer.from(input.image.bytes).toString("base64")}`,
-						},
-					}
-				: {}),
-		})) as VideoJob
+		const image = input.image
+			? `data:${input.image.mediaType};base64,${Buffer.from(input.image.bytes).toString("base64")}`
+			: undefined
+		let created: VideoJob
+		try {
+			created = (await this.json("POST", "videos", {
+				model: input.model,
+				prompt: input.prompt,
+				...(input.seconds ? { seconds: String(input.seconds) } : {}),
+				...(input.size ? { size: input.size } : {}),
+				...(image ? { input_reference: { image_url: image } } : {}),
+			})) as VideoJob
+		} catch (error) {
+			if (error instanceof MediaApiError && error.status === 404) {
+				return this.generateVideoAtOnce(input, image)
+			}
+			throw error
+		}
 		const id = typeof created.id === "string" ? created.id : undefined
 		if (!id) {
 			throw new MediaApiError("The server didn't give the video an id.")
@@ -247,6 +269,33 @@ export class MediaApi {
 			throw new MediaApiError("The server gave an empty video.")
 		}
 		return { id, bytes, mediaType: mediaTypeOf(response, bytes, "video/mp4") }
+	}
+
+	/** `POST /videos/generations`: the answer is the video itself, or OpenAI-style `data` as for pictures. */
+	private async generateVideoAtOnce(
+		input: { model: string; prompt: string; seconds?: number; size?: string },
+		image: string | undefined,
+	): Promise<MediaFile & { id: string }> {
+		const response = await this.send("POST", "videos/generations", {
+			model: input.model,
+			prompt: input.prompt,
+			...(input.seconds ? { seconds: input.seconds } : {}),
+			...(input.size ? { size: input.size } : {}),
+			...(image ? { image } : {}),
+		})
+		const told = response.headers.get("content-type")?.toLowerCase() ?? ""
+		if (told.includes("json")) {
+			const [file] = await this.images(await response.json().catch(() => ({})))
+			if (!file) {
+				throw new MediaApiError("The server's answer to videos/generations has no video.")
+			}
+			return { id: "", ...file }
+		}
+		const bytes = new Uint8Array(await response.arrayBuffer())
+		if (bytes.length === 0) {
+			throw new MediaApiError("The server gave an empty video.")
+		}
+		return { id: "", bytes, mediaType: mediaTypeOf(response, bytes, "video/mp4") }
 	}
 
 	private async waitForVideo(id: string, first: VideoJob): Promise<VideoJob> {

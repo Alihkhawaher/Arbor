@@ -131,6 +131,16 @@ describe("media tools", () => {
 		expect(fs.readFileSync(path.join(dir, "out", "cat.png"), "utf8")).toBe("mine")
 	})
 
+	it("saves in a folder given as the path, named after the prompt", async () => {
+		fs.mkdirSync(path.join(dir, "pictures"))
+		const [inFolder] = savedFiles(await run("generate_image", { prompt: "A cat", path: "pictures" }))
+		const [inSessionFolder] = savedFiles(await run("generate_image", { prompt: "A dog", path: "." }))
+		expect(path.dirname(inFolder)).toBe(path.join(dir, "pictures"))
+		expect(path.basename(inFolder)).toMatch(/^a-cat-\d{8}-\d{6}\.png$/)
+		expect(path.dirname(inSessionFolder)).toBe(dir)
+		expect(path.basename(inSessionFolder)).toMatch(/^a-dog-\d{8}-\d{6}\.png$/)
+	})
+
 	it("refuses to save outside the session's folder", async () => {
 		await expect(run("generate_image", { prompt: "cat", path: "../elsewhere/cat" })).rejects.toThrow(
 			"outside the session's folder",

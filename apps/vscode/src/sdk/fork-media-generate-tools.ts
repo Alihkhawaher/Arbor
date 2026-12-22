@@ -12,6 +12,7 @@ import * as fs from "node:fs/promises"
 import * as path from "node:path"
 import { type AgentTool, type AgentToolContext, createTool } from "@cline/shared"
 import { extensionFor, MediaApi, type MediaEndpoint, type MediaFile, type MediaFileInput } from "./fork-media-api"
+import { playableVideo } from "./fork-media-convert"
 
 export const GENERATE_IMAGE_TOOL = "generate_image"
 export const EDIT_IMAGE_TOOL = "edit_image"
@@ -51,6 +52,8 @@ export interface MediaGenerationSettings {
 	/** The media server for a session whose provider isn't OpenAI Compatible; empty: none. */
 	baseUrl: string
 	apiKey?: string
+	/** To turn a video the chat can't play (AVI) into WebM. Default ffmpeg. */
+	ffmpegPath?: string
 }
 
 /** What the tools need of the session they serve. */
@@ -218,12 +221,14 @@ class MediaTools {
 		fallback: string,
 	): Promise<string[]> {
 		const settings = this.deps.getSettings()
-		const base = given?.trim()
+		const named = `${nameFromPrompt(prompt, fallback)}-${stamp()}`
+		let base = given?.trim()
 			? await this.resolve(given, context)
-			: await this.resolve(
-					path.join(settings.outputFolder || "media", `${nameFromPrompt(prompt, fallback)}-${stamp()}`),
-					context,
-				)
+			: await this.resolve(path.join(settings.outputFolder || "media", named), context)
+		// A folder that is there (".", "media") means: in it, named after the prompt; not "<folder>.png" beside it.
+		if (given?.trim() && (await fs.stat(base).catch(() => undefined))?.isDirectory()) {
+			base = path.join(base, named)
+		}
 		const stem = base.slice(0, base.length - path.extname(base).length) || base
 		const saved: string[] = []
 		for (const [index, file] of files.entries()) {
@@ -527,8 +532,9 @@ export function createMediaGenerationTools(deps: MediaGenerationDeps): AgentTool
 						size: input.size,
 						image,
 					})
-					const saved = await tools.save([file], context, input.path, input.prompt, "video")
-					return tools.report("Made the video", saved, [file])
+					const playable = await playableVideo(file, deps.getSettings().ffmpegPath ?? "ffmpeg", context.signal)
+					const saved = await tools.save([playable.file], context, input.path, input.prompt, "video")
+					return tools.report("Made the video", saved, [playable.file], playable.note)
 				},
 			}) as AgentTool,
 		)
