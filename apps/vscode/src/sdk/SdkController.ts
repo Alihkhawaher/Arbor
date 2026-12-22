@@ -49,6 +49,7 @@ import { HostProvider } from "@/hosts/host-provider"
 import { arborBrowser, showBrowserPane } from "@/hosts/vscode/fork-browser-panel"
 import { createArborConnectorTools } from "@/hosts/vscode/fork-connectors-host"
 import { readMediaGenerationSettings, readMediaSettings } from "@/hosts/vscode/fork-media-settings"
+import { createArborVaultTools } from "@/hosts/vscode/fork-vault-host"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { ExtensionRegistryInfo } from "@/registry"
 import { OcaAuthService } from "@/services/auth/oca/OcaAuthService"
@@ -678,6 +679,8 @@ export class Controller {
 						(context.sessionId && this.background.askQuestion(context.sessionId, question, options)) ||
 						this.interactions.handleAskQuestion(question, options, context),
 				}),
+				// Fork: the vault's names, and asking the user for a secret (never its value).
+				...createArborVaultTools(),
 			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.

@@ -19,6 +19,20 @@ export interface ConnectorSecrets {
 	set(connector: string, name: string, value: string): Promise<void>
 }
 
+/** Fork: who asks for a secret, for the vault's log: the connector's action and the session. */
+export interface SecretUse {
+	action: string
+	sessionId?: string
+}
+
+/** Secrets that know who asks (the vault logs it); a plain ConnectorSecrets is used as it is. */
+export function secretsFor(
+	secrets: ConnectorSecrets & { withUse?: (use: SecretUse) => ConnectorSecrets },
+	use: SecretUse,
+): ConnectorSecrets {
+	return secrets.withUse ? secrets.withUse(use) : secrets
+}
+
 export interface RunRequest {
 	file: string
 	connector: string
@@ -251,8 +265,9 @@ export class ConnectorRunner {
 			reply({ error: "Secrets are not available here." })
 			return
 		}
-		if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) {
-			reply({ error: "A secret's name is letters, digits, _, . and - (up to 64)." })
+		// A name with a slash (weather/api_key) is one in the vault that any connector may use.
+		if (!/^[A-Za-z0-9][A-Za-z0-9_./-]{0,119}$/.test(name)) {
+			reply({ error: "A secret's name is letters, digits, _, ., - and / (up to 120)." })
 			return
 		}
 		// Waiting for the user doesn't count against the action's time.

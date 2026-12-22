@@ -30,7 +30,7 @@ import {
 	GUIDE_FILE,
 	TESTS_FOLDER,
 } from "./fork-connectors"
-import type { ConnectorRunner, ConnectorSecrets } from "./fork-connectors-runner"
+import { type ConnectorRunner, type ConnectorSecrets, secretsFor } from "./fork-connectors-runner"
 
 export const CONNECTOR_TOOL_NAMES = {
 	find: "connectors_find",
@@ -220,7 +220,7 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 			cwd: entry.folder,
 			timeoutMs,
 			signal: context.signal,
-			secrets: deps.secrets,
+			secrets: secretsFor(deps.secrets, { action: `${entry.name}.${action.name}`, sessionId: context.sessionId }),
 			onLog: (text) =>
 				writeLog(deps, { tool: "log", connector: entry.name, action: action.name, log: text.slice(0, 2000) }),
 		})

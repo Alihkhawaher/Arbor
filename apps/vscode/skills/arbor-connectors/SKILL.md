@@ -33,8 +33,9 @@ change is usable in your very next call.
 ## Rules
 
 - Secrets (API keys, tokens) come from `ctx.secrets.get(name, prompt)`: the user types them in a password box and
-  they stay in VS Code's secret storage. Never ask the user to paste a secret into the chat, never write one in a
-  file, never return or log one.
+  they stay in Arbor's vault, encrypted, each use logged. `vault_list` shows the names already there (`weather/api_key`
+  is shared by every connector; a plain name is the connector's own); `vault_ask` asks the user to add one. Never ask
+  the user to paste a secret into the chat, never write one in a file, never return or log one.
 - Say `read` only for an action that changes nothing. Anything unclear is `write`.
 - Tests use made-up data: a local server or a fake `fetch`, never a real account.
 - A bundled connector is read-only; copy its folder into your connectors folder under the same name to change it.

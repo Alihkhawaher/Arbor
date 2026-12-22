@@ -35,6 +35,8 @@ export function buildToolPolicies(
 	// Fork: connectors. Reads go with read files, acts and tests with commands (a destructive act also asks in the tool).
 	set(["connectors_find", "connectors_guide", "connectors_describe", "connectors_status", "connectors_read"])
 	set(["connectors_act", "connectors_test"])
+	// Fork: the vault. vault_list shows names only; vault_ask waits on the user's own password box.
+	set(["vault_list", "vault_ask"])
 
 	if (mcpHub) {
 		for (const server of mcpHub.getServers()) {
@@ -94,6 +96,8 @@ function isReadTool(toolName: string): boolean {
 		"connectors_describe",
 		"connectors_status",
 		"connectors_read",
+		"vault_list", // Fork
+		"vault_ask", // Fork
 	].includes(toolName)
 }
 

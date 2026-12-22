@@ -296,6 +296,24 @@
 				"icon": "$(globe)"
 			},
 			{
+				"command": "arbor.vault.add",
+				"title": "Add a Secret to the Vault",
+				"category": "Arbor",
+				"icon": "$(lock)"
+			},
+			{
+				"command": "arbor.vault.manage",
+				"title": "Manage the Vault",
+				"category": "Arbor",
+				"icon": "$(key)"
+			},
+			{
+				"command": "arbor.vault.log",
+				"title": "Show the Vault's Log",
+				"category": "Arbor",
+				"icon": "$(history)"
+			},
+			{
 				"command": "arbor.sessions.newProject",
 				"title": "New Project",
 				"category": "Arbor",

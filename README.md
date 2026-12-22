@@ -105,7 +105,7 @@ restart.
 - **Safe to run.** Each call runs in a child process of its own, with a time limit. A connector that fails to load
   shows its error in `connectors_status`, and the others keep working.
 - **Secrets stay secret.** An action asks for an API key by name, and you type it in a password box. It's kept in
-  VS Code's secret storage. If an action echoes a secret Arbor handed it, word for word, Arbor
+  Arbor's vault (below). If an action echoes a secret Arbor handed it, word for word, Arbor
   removes it from the result, the error and the log. Each call is logged to a file per
   day, with the argument names but never their values.
 - **Your folder.** The connectors live in Arbor's storage by default, starting with a bundled read-only example,

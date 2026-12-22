@@ -85,8 +85,10 @@ what its name says (a `delete_`/`remove_` name is destructive, `send_`/`create_`
 ## ctx: what an action gets
 
 - `ctx.fetch(url, init)`: the standard fetch.
-- `ctx.secrets.get(name, prompt?)`: a secret (an API key, a token). It lives in VS Code's secret storage, never in a
-  file. When it is missing, the user is asked for it in a password box with your `prompt`; you never see it.
+- `ctx.secrets.get(name, prompt?)`: a secret (an API key, a token). It lives in Arbor's vault, encrypted, and each use
+  is logged. A plain name (`api_key`) is this connector's own; a name with a slash (`weather/api_key`) is one the
+  user keeps in the vault for any connector (`vault_list` shows the names). When it is missing, the user is asked
+  for it in a password box with your `prompt`; you never see it.
   `ctx.secrets.set(name, value)` keeps one the action obtained (a refreshed token). Never return a secret, put it in
   an error or log it. Arbor removes a secret it handed out from results, errors and logs when it appears word for
   word, but not one that was encoded or cut up.

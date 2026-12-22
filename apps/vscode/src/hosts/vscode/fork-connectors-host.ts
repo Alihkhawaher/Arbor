@@ -1,5 +1,5 @@
-// Fork: Arbor's connectors in VS Code: the settings (`arbor.connectors.*`), the folders, the secrets in VS Code's
-// secret storage, and the tools for a session (sdk/fork-connectors-tools.ts).
+// Fork: Arbor's connectors in VS Code: the settings (`arbor.connectors.*`), the folders, the secrets in Arbor's vault,
+// and the tools for a session (sdk/fork-connectors-tools.ts).
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { AgentTool, AgentToolContext } from "@cline/shared"
@@ -7,20 +7,14 @@ import * as vscode from "vscode"
 import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
 import { ConnectorIndex, type ConnectorRoot } from "@/sdk/fork-connectors"
-import { ConnectorRunner, type ConnectorSecrets } from "@/sdk/fork-connectors-runner"
+import { ConnectorRunner } from "@/sdk/fork-connectors-runner"
 import { createConnectorTools } from "@/sdk/fork-connectors-tools"
 import { Logger } from "@/shared/services/Logger"
+import { vaultConnectorSecrets } from "./fork-vault-host"
 
 /** The folder bundled with the extension: runner.mjs, BUILD.md and builtin/. */
 const ASSETS = "connectors"
 const DEFAULT_TIMEOUT_SECONDS = 60
-
-let secretStorage: vscode.SecretStorage | undefined
-
-/** Called once at activation: connectors keep their secrets in VS Code's secret storage. */
-export function useConnectorSecrets(context: vscode.ExtensionContext): void {
-	secretStorage = context.secrets
-}
 
 function config() {
 	return vscode.workspace.getConfiguration(`${ExtensionRegistryInfo.prefix}.connectors`)
@@ -46,38 +40,6 @@ export function connectorsFolder(): string {
 
 function assets(): string {
 	return path.join(HostProvider.get().extensionFsPath, ASSETS)
-}
-
-const secretKey = (connector: string, name: string) => `connectors/${connector}/${name}`
-
-const vscodeSecrets: ConnectorSecrets = {
-	get: async (connector, name, prompt) => {
-		if (!secretStorage) {
-			throw new Error("VS Code's secret storage is not ready.")
-		}
-		const known = await secretStorage.get(secretKey(connector, name))
-		if (known !== undefined) {
-			return known
-		}
-		// The user types it in a password box; the model never sees it.
-		const typed = await vscode.window.showInputBox({
-			title: `Arbor connector "${connector}" needs a secret: ${name}`,
-			prompt: prompt || `The value of ${name} for the connector ${connector}. It is kept in VS Code's secret storage.`,
-			password: true,
-			ignoreFocusOut: true,
-		})
-		if (!typed) {
-			return undefined
-		}
-		await secretStorage.store(secretKey(connector, name), typed)
-		return typed
-	},
-	set: async (connector, name, value) => {
-		if (!secretStorage) {
-			throw new Error("VS Code's secret storage is not ready.")
-		}
-		await secretStorage.store(secretKey(connector, name), value)
-	},
 }
 
 let shared: { runner: ConnectorRunner; index: ConnectorIndex } | undefined
@@ -118,7 +80,8 @@ export function createArborConnectorTools(deps: {
 	return createConnectorTools({
 		index,
 		runner,
-		secrets: vscodeSecrets,
+		// Fork: the secrets are in Arbor's vault (fork-vault-host.ts), each use logged.
+		secrets: vaultConnectorSecrets(),
 		userFolder: connectorsFolder,
 		builtinFolder: path.join(assets(), "builtin"),
 		dataFolder: (connector) => path.join(forkStorage(), "connectors-data", connector),
