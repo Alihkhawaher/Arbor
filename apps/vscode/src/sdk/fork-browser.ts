@@ -237,6 +237,8 @@ export class ForkBrowser {
 	private screencasting = false
 	private loading = false
 	private driving = 0
+	/** The page's window: the pane's size while the pane is open, as a browser window's would be. */
+	private viewport = { ...BROWSER_VIEWPORT }
 
 	constructor(private readonly options: BrowserOptions = {}) {}
 
@@ -262,7 +264,7 @@ export class ForkBrowser {
 			this.browser = await launch({
 				executablePath,
 				headless: !this.options.headful,
-				defaultViewport: BROWSER_VIEWPORT,
+				defaultViewport: this.viewport,
 				...(this.options.profileDir ? { userDataDir: this.options.profileDir } : {}),
 				args: ["--no-first-run", "--no-default-browser-check", "--disable-features=Translate", "--hide-scrollbars"],
 			})
@@ -283,7 +285,7 @@ export class ForkBrowser {
 	private async attach(page: Page): Promise<void> {
 		this.page = page
 		this.screencasting = false
-		await page.setViewport(BROWSER_VIEWPORT).catch(() => {})
+		await page.setViewport(this.viewport).catch(() => {})
 		page.on("console", (message) => {
 			const where = message.location()
 			this.log({
@@ -462,7 +464,7 @@ export class ForkBrowser {
 								up ? "window.scrollTo(0, 0)" : "window.scrollTo(0, document.documentElement.scrollHeight)",
 							)
 						} else {
-							await page.mouse.wheel({ deltaY: (up ? -1 : 1) * Math.round(BROWSER_VIEWPORT.height * 0.8) })
+							await page.mouse.wheel({ deltaY: (up ? -1 : 1) * Math.round(this.viewport.height * 0.8) })
 						}
 					}
 					break
@@ -729,6 +731,17 @@ export class ForkBrowser {
 		}
 	}
 
+	/** The pane was resized: the page is laid out at its new size, as in a browser window. */
+	async resize(width: number, height: number): Promise<void> {
+		const next = { width: Math.max(320, Math.round(width)), height: Math.max(240, Math.round(height)) }
+		if (next.width === this.viewport.width && next.height === this.viewport.height) return
+		this.viewport = next
+		const page = this.page
+		if (!page || page.isClosed()) return
+		await page.setViewport(next).catch(() => {})
+		await this.restartScreencast()
+	}
+
 	/** The pane's address bar and buttons. */
 	async navigate(to: "back" | "forward" | "reload" | { url: string }): Promise<void> {
 		const page = await this.ensurePage()
@@ -795,8 +808,8 @@ export class ForkBrowser {
 			await cdp.send("Page.startScreencast", {
 				format: "jpeg",
 				quality: 70,
-				maxWidth: BROWSER_VIEWPORT.width,
-				maxHeight: BROWSER_VIEWPORT.height,
+				maxWidth: this.viewport.width,
+				maxHeight: this.viewport.height,
 			})
 			this.screencastSession = cdp
 		} catch {

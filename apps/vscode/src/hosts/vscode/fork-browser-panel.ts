@@ -42,18 +42,22 @@ export function showBrowserPane(): void {
 		browser.onFrame((frame) => void panel?.webview.postMessage({ type: "frame", ...frame })),
 		browser.onState((state) => void panel?.webview.postMessage({ type: "state", ...state })),
 	]
-	panel.webview.onDidReceiveMessage(async (message: { type: string; event?: BrowserInput; to?: string }) => {
-		try {
-			if (message.type === "input" && message.event) await browser.input(message.event)
-			else if (message.type === "navigate" && message.to) {
-				const to = message.to
-				await browser.navigate(to === "back" || to === "forward" || to === "reload" ? to : { url: to })
+	panel.webview.onDidReceiveMessage(
+		async (message: { type: string; event?: BrowserInput; to?: string; width?: number; height?: number }) => {
+			try {
+				if (message.type === "input" && message.event) await browser.input(message.event)
+				else if (message.type === "size" && message.width && message.height)
+					await browser.resize(message.width, message.height)
+				else if (message.type === "navigate" && message.to) {
+					const to = message.to
+					await browser.navigate(to === "back" || to === "forward" || to === "reload" ? to : { url: to })
+				}
+			} catch (error) {
+				Logger.warn(`[Arbor browser] ${(error as Error).message}`)
+				void panel?.webview.postMessage({ type: "error", text: (error as Error).message })
 			}
-		} catch (error) {
-			Logger.warn(`[Arbor browser] ${(error as Error).message}`)
-			void panel?.webview.postMessage({ type: "error", text: (error as Error).message })
-		}
-	})
+		},
+	)
 	panel.onDidDispose(() => {
 		for (const unsubscribe of subscriptions) unsubscribe()
 		panel = undefined
@@ -131,6 +135,12 @@ function paneHtml(): string {
 	view.addEventListener("wheel", (e) => { if (frame.hidden) return; e.preventDefault(); post({ type: "input", event: { type: "wheel", ...at(e), dx: e.deltaX, dy: e.deltaY } }); }, { passive: false });
 	view.addEventListener("keydown", (e) => { if (frame.hidden) return; e.preventDefault(); post({ type: "input", event: { type: "key", action: "down", key: e.key } }); });
 	view.addEventListener("keyup", (e) => { if (frame.hidden) return; e.preventDefault(); post({ type: "input", event: { type: "key", action: "up", key: e.key } }); });
+	// The page is laid out at the pane's size, as in a browser window.
+	let sizeTimer;
+	new ResizeObserver(() => {
+		clearTimeout(sizeTimer);
+		sizeTimer = setTimeout(() => post({ type: "size", width: view.clientWidth, height: view.clientHeight }), 200);
+	}).observe(view);
 	address.addEventListener("keydown", (e) => { if (e.key === "Enter" && address.value.trim()) post({ type: "navigate", to: address.value.trim() }); });
 	for (const id of ["back", "forward", "reload"]) document.getElementById(id).addEventListener("click", () => post({ type: "navigate", to: id }));
 	window.addEventListener("message", (event) => {

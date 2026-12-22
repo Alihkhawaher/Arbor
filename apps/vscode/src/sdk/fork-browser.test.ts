@@ -144,6 +144,13 @@ describe.skipIf(!browserPath)("Arbor's browser", () => {
 		expect(frames[0]).toBe(1280)
 	}, 60_000)
 
+	it("lays the page out at the pane's size", async () => {
+		await browser.resize(600, 500)
+		expect(await browser.evaluate("[innerWidth, innerHeight]")).toEqual([600, 500])
+		await browser.resize(1280, 800)
+		expect(await browser.evaluate("innerWidth")).toBe(1280)
+	}, 60_000)
+
 	it("takes the user's clicks and typing from the pane", async () => {
 		await browser.act({ action: "type", target: "Search", text: "" })
 		const box = (await browser.evaluate(
