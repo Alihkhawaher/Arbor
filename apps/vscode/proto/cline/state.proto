@@ -1,7 +1,6 @@
 syntax = "proto3";
 package cline;
 
-import "cline/browser.proto";
 import "cline/common.proto";
 import "cline/models.proto";
 
@@ -364,6 +363,22 @@ enum TelemetrySettingEnum {
 message TelemetrySettingRequest {
   Metadata metadata = 1;
   TelemetrySettingEnum setting = 2;
+}
+
+// Fork: BrowserSettings and Viewport were in browser.proto, which Arbor archived with Cline's old browser
+// tool (fork/archive/cline-browser). The settings and their state keys stay, so the messages live here now.
+message Viewport {
+  int32 width = 1;
+  int32 height = 2;
+}
+
+message BrowserSettings {
+  Viewport viewport = 1;
+  optional string remote_browser_host = 2;
+  optional bool remote_browser_enabled = 3;
+  optional string chrome_executable_path = 4;
+  optional bool disable_tool_use = 5;
+  optional string custom_args = 6;
 }
 
 // Browser settings for UpdateSettingsRequest

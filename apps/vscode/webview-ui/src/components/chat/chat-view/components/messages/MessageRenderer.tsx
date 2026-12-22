@@ -1,7 +1,6 @@
 import type { ClineMessage } from "@shared/ExtensionMessage"
 import type React from "react"
 import { useCallback, useMemo, useRef } from "react"
-import BrowserSessionRow from "@/components/chat/BrowserSessionRow"
 import ChatRow from "@/components/chat/ChatRow"
 import { useRowState } from "@/context/fork-row-state"
 import { cn } from "@/lib/utils"
@@ -99,19 +98,14 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 		return <ToolGroupRenderer allMessages={modifiedMessages} isLastGroup={isLastToolGroup} messages={messageOrGroup} />
 	}
 
-	// Browser session group
+	// Fork: a browser session from Cline's old browser tool (archived in fork/archive/cline-browser), in an old saved chat.
 	if (Array.isArray(messageOrGroup)) {
 		return (
-			<BrowserSessionRow
-				expandedRows={expandedRows}
-				isLast={isLastMessage}
-				key={messageOrGroup[0]?.ts}
-				lastModifiedMessage={modifiedMessages.at(-1)}
-				messages={messageOrGroup}
-				onHeightChange={onRowHeightChange}
-				onSetQuote={onRowSetQuote}
-				onToggleExpand={onToggleRow}
-			/>
+			<div
+				className={cn("px-4 py-2 text-xs italic text-description", { "pb-2.5": isLastMessage && !footerActive })}
+				data-message-ts={messageOrGroup[0]?.ts}>
+				A browser session from Cline's old browser tool (archived)
+			</div>
 		)
 	}
 

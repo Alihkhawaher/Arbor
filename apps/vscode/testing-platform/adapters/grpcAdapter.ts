@@ -1,5 +1,4 @@
 import { AccountServiceClient } from "@cline-grpc/account"
-import { BrowserServiceClient } from "@cline-grpc/browser"
 import { CheckpointsServiceClient } from "@cline-grpc/checkpoints"
 import { CommandsServiceClient } from "@cline-grpc/commands"
 import { FileServiceClient } from "@cline-grpc/file"
@@ -15,7 +14,7 @@ import { promisify } from "util"
 
 const serviceRegistry = {
 	"cline.AccountService": AccountServiceClient,
-	"cline.BrowserService": BrowserServiceClient,
+	// Fork: the BrowserService (Cline's old browser tool) is archived in fork/archive/cline-browser.
 	"cline.CheckpointsService": CheckpointsServiceClient,
 	"cline.CommandsService": CommandsServiceClient,
 	"cline.FileService": FileServiceClient,
