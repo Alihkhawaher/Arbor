@@ -8,6 +8,7 @@ import { isMediaGenerationTool, mediaFilesFromOutput, mediaToolSayTool } from ".
 import { FAKE_MP4, FAKE_PNG, type FakeMediaServer, fakeWav, startFakeMediaServer } from "./fork-media-fake-server.test-util"
 import {
 	createMediaGenerationTools,
+	forgetMediaCapabilities,
 	type MediaGenerationSettings,
 	type MediaSessionConfig,
 	mediaEndpointFor,
@@ -36,6 +37,7 @@ describe("media tools", () => {
 		dir = fs.mkdtempSync(path.join(os.tmpdir(), "arbor-media-tools-"))
 		server = await startFakeMediaServer({ videoPolls: 2 })
 		settings = { ...ALL_MODELS }
+		forgetMediaCapabilities()
 	})
 	afterEach(async () => {
 		await server.close()
@@ -52,37 +54,40 @@ describe("media tools", () => {
 		})
 	const names = (tools: AgentTool[]) => tools.map((tool) => tool.name)
 	const context = { agentId: "a", iteration: 1 } as AgentToolContext
-	const run = async (name: string, input: unknown, tools = toolsFor()) => {
+	/** What was asked of the server, after the tools read its models. */
+	const asked = () => server.requests.filter((request) => request.path !== "/v1/models")
+	const run = async (name: string, input: unknown, given?: AgentTool[]) => {
+		const tools = given ?? (await toolsFor())
 		const tool = tools.find((t) => t.name === name)
 		if (!tool) throw new Error(`no ${name}`)
 		return (await tool.execute(input as never, context)) as string
 	}
 	const savedFiles = (output: string) => mediaFilesFromOutput(output).map((file) => file.path)
 
-	it("offers every tool for an OpenAI Compatible session with its models set", () => {
-		expect(names(toolsFor())).toEqual([
+	it("offers every tool for an OpenAI Compatible session with its models set", async () => {
+		expect(names(await toolsFor())).toEqual([
 			"generate_image",
 			"edit_image",
 			"generate_speech",
 			"transcribe_audio",
 			"generate_video",
 		])
-		expect(names(toolsFor({ ...session(), providerId: "openai-compatible" }))).toHaveLength(5)
+		expect(names(await toolsFor({ ...session(), providerId: "openai-compatible" }))).toHaveLength(5)
 	})
 
-	it("offers a tool only when its model is set", () => {
+	it("offers a tool only when its model is set", async () => {
 		settings = { ...settings, imageModel: "", videoModel: "", transcriptionModel: "" }
-		expect(names(toolsFor())).toEqual(["generate_speech"])
+		expect(names(await toolsFor())).toEqual(["generate_speech"])
 		settings = { ...settings, imageEditModel: "made-up-edit" }
-		expect(names(toolsFor())).toEqual(["edit_image", "generate_speech"])
+		expect(names(await toolsFor())).toEqual(["edit_image", "generate_speech"])
 	})
 
-	it("offers none for another provider, unless a media server is set", () => {
+	it("offers none for another provider, unless a media server is set", async () => {
 		const other = { ...session(), providerId: "anthropic" }
-		expect(toolsFor(other)).toEqual([])
-		expect(toolsFor({ ...session(), baseUrl: "" })).toEqual([])
+		expect(await toolsFor(other)).toEqual([])
+		expect(await toolsFor({ ...session(), baseUrl: "" })).toEqual([])
 		settings = { ...settings, baseUrl: server.baseUrl, apiKey: "media-key" }
-		expect(names(toolsFor(other))).toHaveLength(5)
+		expect(names(await toolsFor(other))).toHaveLength(5)
 		expect(mediaEndpointFor(other, settings)).toEqual({ baseUrl: server.baseUrl, apiKey: "media-key" })
 	})
 
@@ -105,9 +110,10 @@ describe("media tools", () => {
 			{ providerId: "openai", baseUrl: server.baseUrl, cwd: dir },
 			{ apiKey: "stored-key", headers: { "X-Saved": "yes" } },
 		)
-		await run("generate_speech", { text: "Hello" }, toolsFor(config))
-		expect(server.requests[0].auth).toBe("Bearer stored-key")
-		expect(server.requests[0].headers?.["x-saved"]).toBe("yes")
+		await run("generate_speech", { text: "Hello" }, await toolsFor(config))
+		expect(asked()[0].auth).toBe("Bearer stored-key")
+		expect(asked()[0].headers?.["x-saved"]).toBe("yes")
+		expect(server.requests[0]).toMatchObject({ path: "/v1/models", auth: "Bearer stored-key" })
 	})
 
 	it("generate_image saves the picture in the media folder and names it", async () => {
@@ -117,8 +123,8 @@ describe("media tools", () => {
 		expect(path.basename(file)).toMatch(/^a-red-cat-sitting-\d{8}-\d{6}\.png$/)
 		expect(fs.readFileSync(file).equals(FAKE_PNG)).toBe(true)
 		expect(output).toContain("(image/png, 70 B)")
-		expect(server.requests[0].auth).toBe("Bearer made-up-key")
-		expect(server.requests[0].json?.model).toBe("made-up-image")
+		expect(asked()[0].auth).toBe("Bearer made-up-key")
+		expect(asked()[0].json?.model).toBe("made-up-image")
 	})
 
 	it("never saves over a file that is there", async () => {
@@ -151,8 +157,8 @@ describe("media tools", () => {
 		fs.writeFileSync(path.join(dir, "in.png"), FAKE_PNG)
 		const output = await run("edit_image", { prompt: "add a hat", images: ["in.png"], mask: "in.png" })
 		expect(savedFiles(output)).toHaveLength(1)
-		expect(server.requests[0].fields?.model).toBe("made-up-image")
-		expect(server.requests[0].files?.image?.[0].name).toBe("in.png")
+		expect(asked()[0].fields?.model).toBe("made-up-image")
+		expect(asked()[0].files?.image?.[0].name).toBe("in.png")
 		await expect(run("edit_image", { prompt: "p", images: ["notes.txt"] })).rejects.toThrow("isn't image")
 	})
 
@@ -161,7 +167,7 @@ describe("media tools", () => {
 		const [file] = savedFiles(output)
 		expect(file).toMatch(/hello-there-\d{8}-\d{6}\.wav$/)
 		expect(fs.readFileSync(file).equals(fakeWav())).toBe(true)
-		expect(server.requests[0].json).toMatchObject({ model: "made-up-speech", voice: "made-up-voice", input: "Hello there" })
+		expect(asked()[0].json).toMatchObject({ model: "made-up-speech", voice: "made-up-voice", input: "Hello there" })
 	})
 
 	it("transcribe_audio gives the text back, and saves it when asked", async () => {
@@ -169,9 +175,10 @@ describe("media tools", () => {
 		const output = await run("transcribe_audio", { path: "talk.wav", save_to: "talk.txt" })
 		expect(output).toContain("Transcript of talk.wav:\nmade-up transcript")
 		expect(fs.readFileSync(path.join(dir, "talk.txt"), "utf8")).toBe("made-up transcript")
-		const english = await run("transcribe_audio", { path: path.join(dir, "talk.wav"), translate: true })
-		expect(english).toContain("In English of talk.wav:\nmade-up translation")
-		expect(server.requests[1].path).toBe("/v1/audio/translations")
+		const schema = (await toolsFor()).find((tool) => tool.name === "transcribe_audio")?.inputSchema as {
+			properties: Record<string, unknown>
+		}
+		expect(schema.properties.translate).toBeUndefined()
 	})
 
 	it("generate_video waits for the video and saves it", async () => {
@@ -183,8 +190,109 @@ describe("media tools", () => {
 	})
 
 	it("says when the server is gone", async () => {
-		const tools = toolsFor({ ...session(), baseUrl: "http://127.0.0.1:1/v1" })
+		const tools = await toolsFor({ ...session(), baseUrl: "http://127.0.0.1:1/v1" })
 		await expect(run("generate_image", { prompt: "cat" }, tools)).rejects.toThrow("didn't answer")
+	})
+
+	it("generate_video deletes the job once the video is saved", async () => {
+		await run("generate_video", { prompt: "Waves" })
+		const paths = asked().map((request) => `${request.method} ${request.path}`)
+		expect(paths.at(-1)).toBe("DELETE /v1/videos/video_1")
+		expect(paths).toContain("GET /v1/videos/video_1/content?variant=video")
+	})
+
+	it("passes the server's own error on, with the field it names", async () => {
+		await server.close()
+		server = await startFakeMediaServer({ speechFormats: ["wav", "pcm"] })
+		await expect(run("generate_speech", { text: "Hi", format: "mp3" })).rejects.toThrow(
+			'The media server refused this (400, field response_format): response_format "mp3" isn\'t written by this server; it writes wav, pcm.',
+		)
+	})
+
+	describe("with what the server says each model can do", () => {
+		const schemaOf = async (name: string) =>
+			((await toolsFor()).find((tool) => tool.name === name)?.inputSchema as { properties: Record<string, any> }).properties
+		beforeEach(async () => {
+			await server.close()
+			server = await startFakeMediaServer({
+				speechFormats: ["mp3", "wav", "pcm"],
+				media: {
+					"made-up-speech": {
+						endpoint: "audio/speech",
+						voices: ["made-up-voice", "other-voice"],
+						default_voice: "made-up-voice",
+						response_formats: ["mp3", "wav", "pcm"],
+						extra_params: ["language", "dialect", "steps"],
+						dialects: ["gulf", "najdi"],
+					},
+					"made-up-video": {
+						endpoint: "videos",
+						input_reference: false,
+						max_seconds: 5,
+						extra_params: ["negative_prompt", "fps", "seed"],
+					},
+				},
+			})
+		})
+
+		it("offers only the speech options it lists, and its formats and voices", async () => {
+			const speech = await schemaOf("generate_speech")
+			expect(speech.format.enum).toEqual(["mp3", "wav", "pcm"])
+			expect(speech.voice.description).toContain("Voices: made-up-voice, other-voice.")
+			expect(speech.dialect.description).toContain("Dialects: gulf, najdi.")
+			expect(speech.language).toBeDefined()
+			expect(speech.speed).toBeUndefined()
+			expect(speech.instructions).toBeUndefined()
+			expect(Object.keys(speech.options.properties)).toEqual(["steps"])
+		})
+
+		it("sends language, dialect and listed options as top-level fields, and always a format", async () => {
+			await run("generate_speech", {
+				text: "Hi",
+				language: "ar-SA",
+				dialect: "gulf",
+				speed: 2,
+				options: { steps: 8, unknown: 1 },
+			})
+			expect(asked()[0].json).toEqual({
+				model: "made-up-speech",
+				input: "Hi",
+				voice: "made-up-voice",
+				response_format: "mp3",
+				language: "ar-SA",
+				dialect: "gulf",
+				steps: 8,
+			})
+		})
+
+		it("asks the first of mp3, flac, wav the model writes", async () => {
+			await server.close()
+			server = await startFakeMediaServer({
+				speechFormats: ["wav", "pcm"],
+				media: { "made-up-speech": { response_formats: ["pcm", "wav"] } },
+			})
+			await run("generate_speech", { text: "Hi" })
+			expect(asked()[0].json?.response_format).toBe("wav")
+		})
+
+		it("offers no start picture to a video model without one, and sends its listed options", async () => {
+			const video = await schemaOf("generate_video")
+			expect(video.image).toBeUndefined()
+			expect(video.seconds.description).toContain("At most 5.")
+			await run("generate_video", { prompt: "Waves", options: { seed: 7, fps: 24, steps: 3 } })
+			expect(asked()[0].json).toEqual({ model: "made-up-video", prompt: "Waves", seed: 7, fps: 24 })
+		})
+
+		it("offers OpenAI's fields when the server says nothing", async () => {
+			forgetMediaCapabilities()
+			await server.close()
+			server = await startFakeMediaServer()
+			const speech = await schemaOf("generate_speech")
+			expect(speech.speed).toBeDefined()
+			expect(speech.language).toBeUndefined()
+			expect(speech.options).toBeUndefined()
+			expect((await schemaOf("generate_video")).image).toBeDefined()
+		})
 	})
 
 	it("names files after the prompt", () => {

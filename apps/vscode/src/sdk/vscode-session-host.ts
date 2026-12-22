@@ -99,7 +99,7 @@ export interface VscodeSessionHostOptions {
 	/** Registry of in-flight foreground executions for "Proceed While Running". */
 	foregroundCommands?: SdkForegroundCommandCoordinator
 	/** Fork: tools every session gets (session messaging, continue timers), and some by its provider (media). */
-	forkTools?: (session: MediaSessionConfig) => AgentTool[]
+	forkTools?: (session: MediaSessionConfig) => AgentTool[] | Promise<AgentTool[]>
 }
 
 export class VscodeSessionHost implements SdkSessionHost {
@@ -173,7 +173,7 @@ export class VscodeSessionHost implements SdkSessionHost {
 				extraTools: [
 					...(inputWithRemoteConfig.config.extraTools ?? []),
 					...extraTools,
-					...(options.forkTools?.(inputWithRemoteConfig.config) ?? []),
+					...((await options.forkTools?.(inputWithRemoteConfig.config)) ?? []),
 				],
 			}
 			return {

@@ -20,6 +20,13 @@ describe("MediaApi", () => {
 		server = undefined
 	})
 
+	it("reads each model's media object", async () => {
+		server = await startFakeMediaServer({ models: ["chat"], media: { "made-up-speech": { voices: ["v1"] } } })
+		const api = new MediaApi({ baseUrl: server.baseUrl })
+		expect(await api.models()).toEqual([{ id: "chat" }, { id: "made-up-speech", media: { voices: ["v1"] } }])
+		expect(await api.listModels()).toEqual(["chat", "made-up-speech"])
+	})
+
 	it("lists the server's models", async () => {
 		const { api } = await start({ models: ["made-up-image", "made-up-speech"] })
 		expect(await api.listModels()).toEqual(["made-up-image", "made-up-speech"])
@@ -80,17 +87,12 @@ describe("MediaApi", () => {
 		expect(server.requests[1].json?.response_format).toBe("mp3")
 	})
 
-	it("transcribes and translates as multipart with the file", async () => {
+	it("transcribes as multipart with the file", async () => {
 		const { api, server } = await start()
 		const wav = { bytes: new Uint8Array(fakeWav()), name: "talk.wav", mediaType: "audio/wav" }
 		expect(await api.transcribe({ model: "made-up-stt", file: wav, language: "en" })).toBe("made-up transcript")
-		expect(await api.transcribe({ model: "made-up-stt", file: wav, translate: true, language: "ar" })).toBe(
-			"made-up translation",
-		)
-		expect(server.requests.map((r) => r.path)).toEqual(["/v1/audio/transcriptions", "/v1/audio/translations"])
+		expect(server.requests.map((r) => r.path)).toEqual(["/v1/audio/transcriptions"])
 		expect(server.requests[0].fields).toEqual({ model: "made-up-stt", response_format: "json", language: "en" })
-		// A translation is always into English.
-		expect(server.requests[1].fields?.language).toBeUndefined()
 		expect(server.requests[0].files?.file?.[0]).toEqual({ name: "talk.wav", type: "audio/wav", size: wav.bytes.length })
 	})
 
@@ -115,6 +117,7 @@ describe("MediaApi", () => {
 			"GET /v1/videos/video_1",
 			"GET /v1/videos/video_1",
 			"GET /v1/videos/video_1/content?variant=video",
+			"DELETE /v1/videos/video_1",
 		])
 		expect(server.requests[0].json).toMatchObject({ model: "made-up-video", prompt: "waves", seconds: "4", size: "1280x720" })
 		expect((server.requests[0].json?.input_reference as { image_url: string }).image_url).toMatch(/^data:image\/png;base64,/)
@@ -139,6 +142,8 @@ describe("MediaApi", () => {
 		const made = api.generateVideo({ model: "m", prompt: "p" })
 		setTimeout(() => controller.abort(new Error("cancelled")), 50)
 		await expect(made).rejects.toThrow("cancelled")
+		// The server is told to stop it.
+		expect(server.requests.at(-1)).toMatchObject({ method: "DELETE", path: "/v1/videos/video_1" })
 	})
 
 	it("says what the server refused", async () => {

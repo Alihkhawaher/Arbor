@@ -61,7 +61,7 @@ export interface SdkSessionLifecycleOptions {
 	/** Fork: a tab per session. The tab's own settings. */
 	stateManager?: StateManager
 	/** Fork: tools every session gets (session messaging, continue timers), and some by its provider (media). */
-	forkTools?: (session: MediaSessionConfig) => AgentTool[]
+	forkTools?: (session: MediaSessionConfig) => AgentTool[] | Promise<AgentTool[]>
 }
 
 function toSessionMode(mode: string | undefined): Mode | undefined {

@@ -32,15 +32,19 @@ scripts): the tools carry the address, the key and the headers.
   local servers need. Ask for more than one (`n`, at most 4) only when the user wants choices.
 - **Changing a picture.** Give the picture's path in `images` (relative to the working folder) and say only what
   is to change. A `mask` is a png the size of the picture whose clear parts are changed. The original is kept.
-- **Speech.** Say which `format` you want: `mp3` or `wav` (a server may write only some formats; the error says
-  which). Leave `voice` out to use the voice set in the settings. A speech model speaks its own language: text in
-  another language (Arabic read by an English model, say) comes out wrong, so tell the user to set a speech model
-  for that language rather than trying.
-- **Writing down speech.** `transcribe_audio` takes sound or video files. `language` (en, ar, ...) helps;
-  `translate: true` gives English. `save_to` also saves the text as a file.
-- **Video.** Keep it short: 1 to 4 seconds unless the user asks for more. A video can take minutes (on a local
-  server about a minute or more for each second), so tell the user it is on its way. Give `image` only when the
-  user wants the video to start from a picture; if the server says it can't, make it from the prompt alone.
+- **Speech.** The tool lists the formats and voices this server has; leave `format` and `voice` out for the
+  defaults. `language` (a tag such as ar-SA) and `dialect` are there only when the model takes them. A speech
+  model speaks its own language: text in another language (Arabic read by an English model, say) comes out wrong,
+  so tell the user to set a speech model for that language rather than trying.
+- **Writing down speech.** `transcribe_audio` takes sound or video files, and writes in the language spoken.
+  `language` (en, ar, ...) helps; `save_to` also saves the text as a file. To get it in another language,
+  translate the transcript yourself.
+- **Video.** Keep it short: 1 to 4 seconds unless the user asks for more (the tool says the longest the model
+  makes). A video can take minutes (on a local server about a minute or more for each second), so tell the user
+  it is on its way. Give `image` only when the user wants the video to start from a picture; the tool offers it
+  only when the model can.
+- **Model options.** When a tool has `options`, those are settings this server's model takes (a seed, steps,
+  a negative prompt...). Use them only when the user asks for that, or after a result that needs it.
 
 ## Where files go
 
@@ -61,7 +65,8 @@ The result says `Saved: <path> (<type>, <size>)`, and the user already sees or h
 
 ## When it fails
 
-The server's message says what was wrong: the field, the value it got and what it takes (for example, sizes in
+The error names the field (`refused this (400, field voice)`) and the server says what was wrong: the value it got
+and what it takes (for example, sizes in
 multiples of 32, or the voices a model has). Change that field and try once more. If it fails again, give the
 user the message as it is and ask; don't guess in a loop.
 

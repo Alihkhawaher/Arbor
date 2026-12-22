@@ -58,10 +58,12 @@ export interface FakeMediaServerOptions {
 	mp4?: Buffer
 	/** How many times a video is asked about before it is done. */
 	videoPolls?: number
-	/** Like llama.cpp's media server: no /videos (404); /videos/generations answers with these bytes (an AVI). */
-	llamaVideo?: Buffer
-	/** Like llama.cpp's: speech only as wav or pcm, anything else refused (400). */
-	speechWavOnly?: boolean
+	/** Each model's `media` object in GET /models, as the spec's section 2 gives it. */
+	media?: Record<string, Record<string, unknown>>
+	/** Speech only in these formats; another is refused (400, param response_format), as a strict server does. */
+	speechFormats?: string[]
+	/** The video's Content-Type (default video/mp4). */
+	videoType?: string
 	/** The video fails. */
 	videoFails?: boolean
 	/** Any other path (chat, for a try-out); undefined: 404. */
@@ -129,34 +131,43 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 					],
 				})
 			const videoId = url.pathname.match(/^\/v1\/videos\/([^/]+)/)?.[1]
+			const refuse = (status: number, param: string, message: string) =>
+				json(status, { error: { message, type: "invalid_request_error", param, code: status } })
 			if (route === "GET /v1/models") {
-				json(200, { object: "list", data: (options.models ?? ["made-up-chat"]).map((id) => ({ id, object: "model" })) })
+				const ids = [...new Set([...(options.models ?? ["made-up-chat"]), ...Object.keys(options.media ?? {})])]
+				json(200, {
+					object: "list",
+					data: ids.map((id) => ({
+						id,
+						object: "model",
+						...(options.media?.[id] ? { media: options.media[id] } : {}),
+					})),
+				})
 			} else if (route === "POST /v1/images/generations") {
 				typeof seen.json?.prompt === "string" ? picture() : json(400, { error: { message: "no prompt" } })
 			} else if (route === "POST /v1/images/edits") {
 				seen.files?.image || seen.files?.["image[]"] ? picture() : json(400, { error: { message: "no image" } })
 			} else if (route === "GET /files/picture.png") {
 				bytes("image/png", options.png ?? FAKE_PNG)
-			} else if (route === "POST /v1/audio/speech" && options.speechWavOnly && seen.json?.response_format !== "wav") {
-				json(400, {
-					error: {
-						code: 400,
-						message: `"response_format" ${seen.json?.response_format}: this server writes wav or pcm`,
-					},
-				})
+			} else if (
+				route === "POST /v1/audio/speech" &&
+				options.speechFormats &&
+				!options.speechFormats.includes(String(seen.json?.response_format))
+			) {
+				refuse(
+					400,
+					"response_format",
+					`response_format "${seen.json?.response_format}" isn't written by this server; it writes ${options.speechFormats.join(", ")}.`,
+				)
 			} else if (route === "POST /v1/audio/speech") {
 				const format = seen.json?.response_format
 				format === "wav"
 					? bytes("audio/wav", options.wav ?? fakeWav())
 					: bytes("audio/mpeg", Buffer.concat([Buffer.from("ID3"), Buffer.alloc(64)]))
-			} else if (route === "POST /v1/audio/transcriptions" || route === "POST /v1/audio/translations") {
-				seen.files?.file
-					? json(200, { text: route.endsWith("translations") ? "made-up translation" : "made-up transcript" })
-					: json(400, { error: { message: "no file" } })
-			} else if (options.llamaVideo && route === "POST /v1/videos") {
-				json(404, { error: { code: 404, message: "File Not Found" } })
-			} else if (options.llamaVideo && route === "POST /v1/videos/generations") {
-				bytes("video/x-msvideo", options.llamaVideo)
+			} else if (route === "POST /v1/audio/transcriptions") {
+				seen.files?.file ? json(200, { text: "made-up transcript" }) : json(400, { error: { message: "no file" } })
+			} else if (videoId && route === `DELETE /v1/videos/${videoId}`) {
+				json(200, { id: videoId, object: "video.deleted", deleted: true })
 			} else if (route === "POST /v1/videos") {
 				const id = `video_${++videos}`
 				polls.set(id, 0)
@@ -173,7 +184,7 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 					error: done && options.videoFails ? { code: "made_up", message: "made-up failure" } : null,
 				})
 			} else if (videoId && route === `GET /v1/videos/${videoId}/content`) {
-				bytes("video/mp4", options.mp4 ?? FAKE_MP4)
+				bytes(options.videoType ?? "video/mp4", options.mp4 ?? FAKE_MP4)
 			} else if (!options.other?.(request, body, response)) {
 				json(404, { error: { message: `no ${route}` } })
 			}

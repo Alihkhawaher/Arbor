@@ -631,21 +631,21 @@ export class Controller {
 			applyPatchExecutor: (input, cwd, context) =>
 				this.diffEdits.executeApplyPatchTool(input, cwd, context, this.editsQuietly(context.sessionId)),
 			// Fork: session messaging, continue timers and reading media, for every session.
-			forkTools: (session) => [
+			forkTools: async (session) => [
 				...createSessionTools({
 					listSessions: () => this.listSessionSummaries(),
 					sendToSession: (toSessionId, text) => this.deliverToTask(toSessionId, text),
 					timers: this.continueTimers,
 				}),
 				createMediaTool({ getWorkspaceRoot: () => this.getWorkspaceRoot(), getSettings: readMediaSettings }),
-				...createMediaGenerationTools({
+				...(await createMediaGenerationTools({
 					session: withStoredProviderSettings(
 						session,
 						session.providerId ? getProviderSettingsManager().getProviderSettings(session.providerId) : undefined,
 					),
 					getSettings: readMediaGenerationSettings,
 					getWorkspaceRoot: () => this.getWorkspaceRoot(),
-				}),
+				})),
 			],
 			// The SDK's built-in reader resolves relative paths against the extension
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.

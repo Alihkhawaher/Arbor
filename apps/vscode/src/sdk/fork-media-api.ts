@@ -4,14 +4,16 @@
  * The shapes are OpenAI's own:
  * - `POST /images/generations` (JSON) and `POST /images/edits` (multipart: `image` or `image[]`, `mask`, `prompt`);
  *   pictures come back as `b64_json` or as a `url` that is fetched.
- * - `POST /audio/speech` (JSON: `model`, `input`, `voice`, `response_format`); the sound itself comes back.
- * - `POST /audio/transcriptions` and `/audio/translations` (multipart: `file`, `model`); `{ text }` comes back.
- * - `POST /videos` (JSON: `model`, `prompt`, `seconds` as a string, `size`), then `GET /videos/{id}` until its
- *   `status` is `completed` or `failed`, then `GET /videos/{id}/content`. A server without `/videos` (404) is asked
- *   `POST /videos/generations` instead, which answers with the video itself (llama.cpp's media server: an AVI).
- * - `GET /models` for the list of models.
+ * - `POST /audio/speech` (JSON: `model`, `input`, `voice`, `response_format`, always sent); the sound comes back.
+ * - `POST /audio/transcriptions` (multipart: `file`, `model`, `response_format: "json"`); `{ text }` comes back.
+ * - `POST /videos` (JSON: `model`, `prompt`, `seconds` as a string, `size`, `input_reference`), then
+ *   `GET /videos/{id}` until its `status` is final, then `GET /videos/{id}/content`; the job is deleted afterwards,
+ *   and on a cancel.
+ * - `GET /models` for the models, with what each can do in its `media` object when the server gives one.
  *
- * Speech asked in the default mp3 from a server that refuses that format (400) is asked again as wav.
+ * Model options a server lists in `media.extra_params` go as top-level fields. An error's
+ * `{"error": {message, param}}` is passed on as it is, so the model can fix what was wrong.
+ * The standard both sides follow: fork/reviews/media-api-spec-2026-12-22.md.
  *
  * The base URL goes up to and including `/v1`, as for chat.
  */
@@ -48,15 +50,76 @@ export interface MediaApiOptions {
 const REQUEST_TIMEOUT_MS = 10 * 60_000
 const DEFAULT_POLL_MS = 5_000
 const DEFAULT_MAX_WAIT_MS = 30 * 60_000
+const DELETE_TIMEOUT_MS = 10_000
+const FINAL_VIDEO_STATES = new Set(["completed", "failed", "cancelled", "expired"])
 
 export class MediaApiError extends Error {
 	constructor(
 		message: string,
 		readonly status?: number,
+		/** The field the server named as wrong. */
+		readonly param?: string,
 	) {
 		super(message)
 		this.name = "MediaApiError"
 	}
+}
+
+/** What a model can do, from its `media` object in `GET /models` (the spec's section 2). All of it optional. */
+export interface MediaCapabilities {
+	endpoint?: string
+	voices?: string[]
+	default_voice?: string
+	response_formats?: string[]
+	output_formats?: string[]
+	extra_params?: string[]
+	dialects?: string[]
+	languages?: string[]
+	input_reference?: boolean
+	max_seconds?: number
+	default_size?: string
+	default_fps?: number
+	max_n?: number
+	max_images?: number
+	max_input_chars?: number
+	edits?: boolean
+}
+
+export interface MediaModelInfo {
+	id: string
+	media?: MediaCapabilities
+}
+
+/** Model options sent as top-level fields: only names the server listed, never one of the request's own. */
+export type MediaExtras = Record<string, string | number | boolean>
+
+function withExtras(body: Record<string, unknown>, extras: MediaExtras | undefined): Record<string, unknown> {
+	const added = Object.fromEntries(
+		Object.entries(extras ?? {}).filter(([key, value]) => !(key in body) && value !== undefined && value !== ""),
+	)
+	return { ...added, ...body }
+}
+
+/** The message of an error answer: OpenAI's `{"error": {message, param}}`, or the text as it came. */
+export function errorFromAnswer(status: number, text: string, retryAfter?: string | null): MediaApiError {
+	let message = text.trim().slice(0, 600)
+	let param: string | undefined
+	try {
+		const parsed = JSON.parse(text) as { error?: { message?: unknown; param?: unknown } | string; message?: unknown }
+		const error = typeof parsed.error === "object" && parsed.error ? parsed.error : undefined
+		const said = error?.message ?? (typeof parsed.error === "string" ? parsed.error : parsed.message)
+		if (typeof said === "string" && said.trim()) message = said.trim()
+		if (typeof error?.param === "string" && error.param) param = error.param
+	} catch {
+		// Not JSON: the text itself.
+	}
+	const field = param ? `, field ${param}` : ""
+	const wait = status === 503 && retryAfter ? ` (try again after ${retryAfter} s)` : ""
+	return new MediaApiError(
+		`The media server refused this (${status}${field}): ${message || "no reason given"}${wait}`,
+		status,
+		param,
+	)
 }
 
 function join(baseUrl: string, endpoint: string): string {
@@ -122,8 +185,17 @@ export class MediaApi {
 	}
 
 	async listModels(): Promise<string[]> {
-		const answer = (await this.json("GET", "models")) as { data?: { id?: unknown }[] }
-		return (answer.data ?? []).flatMap((model) => (typeof model?.id === "string" ? [model.id] : []))
+		return (await this.models()).map((model) => model.id)
+	}
+
+	/** The models, each with its `media` object when the server gives one. */
+	async models(): Promise<MediaModelInfo[]> {
+		const answer = (await this.json("GET", "models")) as { data?: { id?: unknown; media?: unknown }[] }
+		return (answer.data ?? []).flatMap((model) => {
+			if (typeof model?.id !== "string") return []
+			const media = model.media && typeof model.media === "object" ? (model.media as MediaCapabilities) : undefined
+			return [{ id: model.id, ...(media ? { media } : {}) }]
+		})
 	}
 
 	async generateImages(input: {
@@ -133,15 +205,23 @@ export class MediaApi {
 		size?: string
 		quality?: string
 		background?: string
+		extras?: MediaExtras
 	}): Promise<MediaFile[]> {
-		const answer = await this.json("POST", "images/generations", {
-			model: input.model,
-			prompt: input.prompt,
-			...(input.n && input.n > 1 ? { n: input.n } : {}),
-			...(input.size ? { size: input.size } : {}),
-			...(input.quality ? { quality: input.quality } : {}),
-			...(input.background ? { background: input.background } : {}),
-		})
+		const answer = await this.json(
+			"POST",
+			"images/generations",
+			withExtras(
+				{
+					model: input.model,
+					prompt: input.prompt,
+					...(input.n && input.n > 1 ? { n: input.n } : {}),
+					...(input.size ? { size: input.size } : {}),
+					...(input.quality ? { quality: input.quality } : {}),
+					...(input.background ? { background: input.background } : {}),
+				},
+				input.extras,
+			),
+		)
 		return this.images(answer)
 	}
 
@@ -152,8 +232,12 @@ export class MediaApi {
 		mask?: MediaFileInput
 		n?: number
 		size?: string
+		extras?: MediaExtras
 	}): Promise<MediaFile[]> {
 		const form = new FormData()
+		for (const [key, value] of Object.entries(input.extras ?? {})) {
+			if (!["model", "prompt", "image", "image[]", "mask", "n", "size"].includes(key)) form.append(key, String(value))
+		}
 		form.append("model", input.model)
 		form.append("prompt", input.prompt)
 		// One picture goes as `image`, as every server takes; several as `image[]`, as OpenAI's newer models take.
@@ -173,31 +257,28 @@ export class MediaApi {
 		model: string
 		input: string
 		voice: string
+		/** Always sent; mp3 when not given. */
 		format?: string
 		speed?: number
 		instructions?: string
+		extras?: MediaExtras
 	}): Promise<MediaFile> {
-		let format = input.format || "mp3"
-		const ask = () =>
-			this.send("POST", "audio/speech", {
-				model: input.model,
-				input: input.input,
-				voice: input.voice,
-				response_format: format,
-				...(input.speed ? { speed: input.speed } : {}),
-				...(input.instructions ? { instructions: input.instructions } : {}),
-			})
-		let response: Response
-		try {
-			response = await ask()
-		} catch (error) {
-			// A server that writes only wav (llama.cpp's) refuses the default mp3: the default gives way to wav.
-			if (input.format || !(error instanceof MediaApiError) || error.status !== 400 || !/format/i.test(error.message)) {
-				throw error
-			}
-			format = "wav"
-			response = await ask()
-		}
+		const format = input.format || "mp3"
+		const response = await this.send(
+			"POST",
+			"audio/speech",
+			withExtras(
+				{
+					model: input.model,
+					input: input.input,
+					voice: input.voice,
+					response_format: format,
+					...(input.speed ? { speed: input.speed } : {}),
+					...(input.instructions ? { instructions: input.instructions } : {}),
+				},
+				input.extras,
+			),
+		)
 		const bytes = new Uint8Array(await response.arrayBuffer())
 		if (bytes.length === 0) {
 			throw new MediaApiError("The server answered with no sound.")
@@ -205,21 +286,14 @@ export class MediaApi {
 		return { bytes, mediaType: mediaTypeOf(response, bytes, speechType(format)) }
 	}
 
-	async transcribe(input: {
-		model: string
-		file: MediaFileInput
-		/** Into English, by /audio/translations. */
-		translate?: boolean
-		language?: string
-		prompt?: string
-	}): Promise<string> {
+	async transcribe(input: { model: string; file: MediaFileInput; language?: string; prompt?: string }): Promise<string> {
 		const form = new FormData()
 		form.append("model", input.model)
 		form.append("file", blob(input.file), input.file.name)
 		form.append("response_format", "json")
-		if (input.language && !input.translate) form.append("language", input.language)
+		if (input.language) form.append("language", input.language)
 		if (input.prompt) form.append("prompt", input.prompt)
-		const answer = (await this.json("POST", input.translate ? "audio/translations" : "audio/transcriptions", form)) as {
+		const answer = (await this.json("POST", "audio/transcriptions", form)) as {
 			text?: unknown
 		}
 		if (typeof answer.text !== "string") {
@@ -233,76 +307,70 @@ export class MediaApi {
 		prompt: string
 		seconds?: number
 		size?: string
-		/** A picture the video starts from. */
+		/** A picture the video starts from, sent as a data: URL in `input_reference`. */
 		image?: MediaFileInput
+		extras?: MediaExtras
 	}): Promise<MediaFile & { id: string }> {
 		const image = input.image
 			? `data:${input.image.mediaType};base64,${Buffer.from(input.image.bytes).toString("base64")}`
 			: undefined
-		let created: VideoJob
-		try {
-			created = (await this.json("POST", "videos", {
-				model: input.model,
-				prompt: input.prompt,
-				...(input.seconds ? { seconds: String(input.seconds) } : {}),
-				...(input.size ? { size: input.size } : {}),
-				...(image ? { input_reference: { image_url: image } } : {}),
-			})) as VideoJob
-		} catch (error) {
-			if (error instanceof MediaApiError && error.status === 404) {
-				return this.generateVideoAtOnce(input, image)
-			}
-			throw error
-		}
+		const created = (await this.json(
+			"POST",
+			"videos",
+			withExtras(
+				{
+					model: input.model,
+					prompt: input.prompt,
+					...(input.seconds ? { seconds: String(input.seconds) } : {}),
+					...(input.size ? { size: input.size } : {}),
+					...(image ? { input_reference: { image_url: image } } : {}),
+				},
+				input.extras,
+			),
+		)) as VideoJob
 		const id = typeof created.id === "string" ? created.id : undefined
 		if (!id) {
 			throw new MediaApiError("The server didn't give the video an id.")
 		}
-		const job = await this.waitForVideo(id, created)
-		if (job.status !== "completed") {
-			const reason = job.error?.message ?? job.status ?? "unknown"
-			throw new MediaApiError(`The video failed: ${reason}`)
+		try {
+			const job = await this.waitForVideo(id, created)
+			if (job.status !== "completed") {
+				const reason = job.error?.message ?? job.status ?? "unknown"
+				throw new MediaApiError(`The video failed: ${reason}`)
+			}
+			const response = await this.send("GET", `videos/${encodeURIComponent(id)}/content?variant=video`)
+			const bytes = new Uint8Array(await response.arrayBuffer())
+			if (bytes.length === 0) {
+				throw new MediaApiError("The server gave an empty video.")
+			}
+			return { id, bytes, mediaType: mediaTypeOf(response, bytes, "video/mp4") }
+		} finally {
+			// Done, failed or cancelled: the server needn't keep it (and a cancelled job stops).
+			await this.deleteVideo(id)
 		}
-		const response = await this.send("GET", `videos/${encodeURIComponent(id)}/content?variant=video`)
-		const bytes = new Uint8Array(await response.arrayBuffer())
-		if (bytes.length === 0) {
-			throw new MediaApiError("The server gave an empty video.")
-		}
-		return { id, bytes, mediaType: mediaTypeOf(response, bytes, "video/mp4") }
 	}
 
-	/** `POST /videos/generations`: the answer is the video itself, or OpenAI-style `data` as for pictures. */
-	private async generateVideoAtOnce(
-		input: { model: string; prompt: string; seconds?: number; size?: string },
-		image: string | undefined,
-	): Promise<MediaFile & { id: string }> {
-		const response = await this.send("POST", "videos/generations", {
-			model: input.model,
-			prompt: input.prompt,
-			...(input.seconds ? { seconds: input.seconds } : {}),
-			...(input.size ? { size: input.size } : {}),
-			...(image ? { image } : {}),
-		})
-		const told = response.headers.get("content-type")?.toLowerCase() ?? ""
-		if (told.includes("json")) {
-			const [file] = await this.images(await response.json().catch(() => ({})))
-			if (!file) {
-				throw new MediaApiError("The server's answer to videos/generations has no video.")
-			}
-			return { id: "", ...file }
+	/** `DELETE /videos/{id}`, even after a cancel; what it answers doesn't matter. */
+	private async deleteVideo(id: string): Promise<void> {
+		try {
+			await this.fetch(join(this.endpoint.baseUrl, `videos/${encodeURIComponent(id)}`), {
+				method: "DELETE",
+				headers: {
+					...this.endpoint.headers,
+					...(this.endpoint.apiKey ? { Authorization: `Bearer ${this.endpoint.apiKey}` } : {}),
+				},
+				signal: AbortSignal.timeout(DELETE_TIMEOUT_MS),
+			})
+		} catch {
+			// The server forgets it in time anyway.
 		}
-		const bytes = new Uint8Array(await response.arrayBuffer())
-		if (bytes.length === 0) {
-			throw new MediaApiError("The server gave an empty video.")
-		}
-		return { id: "", bytes, mediaType: mediaTypeOf(response, bytes, "video/mp4") }
 	}
 
 	private async waitForVideo(id: string, first: VideoJob): Promise<VideoJob> {
 		const pollMs = this.options.pollMs ?? DEFAULT_POLL_MS
 		const end = Date.now() + (this.options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS)
 		let job = first
-		while (job.status !== "completed" && job.status !== "failed" && job.status !== "cancelled") {
+		while (!FINAL_VIDEO_STATES.has(job.status ?? "")) {
 			if (Date.now() > end) {
 				throw new MediaApiError(`The video ${id} wasn't done in time (still ${job.status ?? "unknown"}).`)
 			}
@@ -394,7 +462,7 @@ export class MediaApi {
 		}
 		if (!response.ok) {
 			const text = await response.text().catch(() => "")
-			throw new MediaApiError(`The media server refused this (${response.status}): ${text.slice(0, 300)}`, response.status)
+			throw errorFromAnswer(response.status, text, response.headers.get("retry-after"))
 		}
 		return response
 	}
