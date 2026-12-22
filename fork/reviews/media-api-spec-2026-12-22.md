@@ -104,6 +104,10 @@ The client MUST pass `error.message`, `param` and the status to the model unchan
   `max_seconds`, `default_fps`, `input_reference: true|false` and `extra_params`; for an image model
   `endpoint: "images/generations"`, `edits: true|false`, `max_n`, `max_images`, `output_formats`, `default_size`.
 - `GET /props` → `media` (and `GET /media`) MAY stay as diagnostics. The client MUST NOT need them.
+- **No local paths (D6, the owner, 2026-12-22).** Nothing the server answers (`/v1/models`, `/props`, `/media`,
+  job objects, error messages, headers) may carry a file path, a folder, a cache or log location, or a temp file
+  name: model files, their folders and the clip cache are private to the server. Clients get model ids only; the
+  paths stay in the server's own log. Found 2026-12-22: `/props` and `/media` sent each model's `file` path.
 - The server MUST accept `model` on every media endpoint. Omitted: the default model of that kind. Unknown: 400,
   `param: "model"`, with the valid names in the message (Q7). Aliases MAY be configured; a built-in list of
   OpenAI's model names is not standard, and stays behind a launcher option that is off by default (Q7).
