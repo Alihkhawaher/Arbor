@@ -66,6 +66,30 @@ Choose a model for each under *Media models* in the OpenAI Compatible settings, 
   <img src="fork/screenshots/media-settings.png" width="620" alt="The Media models settings: a picture model chosen from the server's list" />
 </p>
 
+### 🔌 Connectors that grow themselves
+
+A connector is a folder of small actions the model can call: an API, a service, a device, a sum you need again. The
+model gets seven tools, whatever the number of connectors: `connectors_find`, `connectors_guide`,
+`connectors_describe`, `connectors_read`, `connectors_act`, `connectors_status` and `connectors_test`. When a task
+needs something no connector does, the model adds it in the same turn: it writes the action and a test with its file
+tools, runs the test, then calls the action. The next call already sees it. There's no list to edit and nothing to
+restart.
+
+- **The permission line.** Actions that only look go through `connectors_read`, which follows your *read files*
+  auto-approve switch. Actions that change something go through `connectors_act`, which follows *execute commands*.
+  A destructive action (delete, cancel, revoke) always asks you first.
+- **Safe to run.** Each call runs in a child process of its own, with a time limit. A connector that fails to load
+  shows its error in `connectors_status`, and the others keep working.
+- **Secrets stay secret.** An action asks for an API key by name, and you type it in a password box. It's kept in
+  VS Code's secret storage. If an action echoes a secret Arbor handed it, word for word, Arbor
+  removes it from the result, the error and the log. Each call is logged to a file per
+  day, with the argument names but never their values.
+- **Your folder.** The connectors live in Arbor's storage by default, starting with a bundled read-only example,
+  *quick-checks* (the time in any zone, and whether a web address answers). Set `arbor.connectors.folder` to a
+  folder you keep, such as a git repository, to share them across computers. A connector's data and settings stay
+  in Arbor's storage, outside that folder. The format is in
+  [`apps/vscode/connectors/BUILD.md`](apps/vscode/connectors/BUILD.md).
+
 ### Also in Arbor
 
 - **A tab per session.** Sessions keep running when you switch away; jump between them from the Sessions list.

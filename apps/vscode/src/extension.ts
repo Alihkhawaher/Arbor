@@ -17,6 +17,7 @@ import { WebviewProvider } from "./core/webview"
 import { createClineAPI } from "./exports"
 import { useBundledSkills } from "./hosts/vscode/fork-bundled-skills"
 import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
+import { useConnectorSecrets } from "./hosts/vscode/fork-connectors-host"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
 import path from "node:path"
@@ -81,6 +82,8 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	// Fork: the skills that ship with Arbor (its `skills` folder), before any session looks for skills.
 	useBundledSkills(context.extensionUri.fsPath)
+	// Fork: connectors keep their secrets in VS Code's secret storage.
+	useConnectorSecrets(context)
 
 	// 2. Clean up legacy data patterns within VSCode's native storage.
 	// Moves workspace→global keys, task history→file, custom instructions→rules, etc.

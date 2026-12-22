@@ -75,6 +75,7 @@ describe("stablePrompt on (the fork's default)", () => {
 			"apply_patch",
 			"generate_image",
 			"generate_video",
+			"connectors_act",
 		]) {
 			expect(await guard.hooks?.beforeTool?.(editCall(tool))).toEqual({
 				skip: true,
@@ -86,6 +87,9 @@ describe("stablePrompt on (the fork's default)", () => {
 		).toBeUndefined();
 		expect(
 			await guard.hooks?.beforeTool?.(editCall("transcribe_audio")),
+		).toBeUndefined();
+		expect(
+			await guard.hooks?.beforeTool?.(editCall("connectors_read")),
 		).toBeUndefined();
 	});
 

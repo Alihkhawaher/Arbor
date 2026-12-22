@@ -326,6 +326,7 @@ export interface ClineSayTool {
 		| "summarizeTask"
 		| "useSkill"
 		| "forkMedia" // Fork: generate_image, edit_image, generate_speech, transcribe_audio, generate_video
+		| "forkConnector" // Fork: the connectors_* tools; path is the tool, content its connector, action and args
 	path?: string
 	/** Fork: which media tool, the files it made, and a transcript (sdk/fork-media-display.ts). */
 	mediaTool?: string

@@ -52,6 +52,7 @@ import {
 	isClineFreePromotionEndedMessage,
 	MODEL_NOT_FOUND_GUIDANCE,
 } from "../services/error/ClineError"
+import { connectorSayTool, isConnectorTool } from "./fork-connectors-display"
 import { isMediaGenerationTool, mediaToolProgressSayTool, mediaToolSayTool } from "./fork-media-display"
 import { MessageIdMinter } from "./message-id-minter"
 import { describeCredentialRejectedError, describeMissingCredentialError } from "./provider-credential-error"
@@ -862,6 +863,10 @@ function sdkToolToClineSayTool(toolName: string, input?: unknown): ClineSayTool 
 			if (isMediaGenerationTool(toolName)) {
 				// Fork: generate_image and the other media tools.
 				return mediaToolSayTool(toolName, parsedInput)
+			}
+			if (isConnectorTool(toolName)) {
+				// Fork: the connectors' tools.
+				return connectorSayTool(toolName, parsedInput)
 			}
 			// MCP tools and unknown tools — pass through with the raw tool name.
 			const filePath =

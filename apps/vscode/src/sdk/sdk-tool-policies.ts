@@ -28,6 +28,9 @@ export function buildToolPolicies(
 	set(["editor", "replace_in_file", "write_to_file", "apply_patch", "delete_file"])
 	set(["run_commands", "execute_command"])
 	set(["fetch_web_content", "web_fetch", "web_search"])
+	// Fork: connectors. Reads go with read files, acts and tests with commands (a destructive act also asks in the tool).
+	set(["connectors_find", "connectors_guide", "connectors_describe", "connectors_status", "connectors_read"])
+	set(["connectors_act", "connectors_test"])
 
 	if (mcpHub) {
 		for (const server of mcpHub.getServers()) {
@@ -79,6 +82,12 @@ function isReadTool(toolName: string): boolean {
 		"search_files",
 		"read_media",
 		"transcribe_audio", // Fork
+		// Fork: connectors that only look
+		"connectors_find",
+		"connectors_guide",
+		"connectors_describe",
+		"connectors_status",
+		"connectors_read",
 	].includes(toolName)
 }
 
@@ -92,7 +101,12 @@ export function isEditTool(toolName: string): boolean {
 }
 
 function isCommandTool(toolName: string): boolean {
-	return toolName === "run_commands" || toolName === "execute_command"
+	return (
+		toolName === "run_commands" ||
+		toolName === "execute_command" ||
+		toolName === "connectors_act" || // Fork: connector actions that change something
+		toolName === "connectors_test" // Fork: runs a connector's tests
+	)
 }
 
 function isBrowserTool(toolName: string): boolean {
