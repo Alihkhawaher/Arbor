@@ -508,10 +508,19 @@ export function resolveHooksConfigSearchPaths(
 	return dedupePaths(hooks);
 }
 
+// Fork: skills that ship with the app (Arbor's own, in the extension's `skills` folder). They are searched first: a
+// skill found later with the same name replaces the one found earlier, so the user's own copy wins.
+let bundledSkillsDirectories: string[] = [];
+
+export function setBundledSkillsDirectories(directories: string[]): void {
+	bundledSkillsDirectories = [...directories];
+}
+
 export function resolveSkillsConfigSearchPaths(
 	workspacePath?: string,
 ): string[] {
 	return dedupePaths([
+		...bundledSkillsDirectories,
 		...getWorkspaceSkillDirectories(workspacePath),
 		join(resolveClineDir(), SKILLS_CONFIG_DIRECTORY_NAME),
 		join(

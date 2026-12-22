@@ -73,6 +73,7 @@ export {
 	resolveWorkspaceRulesConfigPaths,
 	resolveWorkspaceTaskSpecsDir,
 	SKILLS_CONFIG_DIRECTORY_NAME,
+	setBundledSkillsDirectories,
 	setClineDir,
 	setClineDirIfUnset,
 	setHomeDir,
