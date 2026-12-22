@@ -554,8 +554,20 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 		const speechModels = [...caps.entries()].filter(([id, c]) => c.endpoint === "audio/speech" || id === settings.speechModel)
 		const takers = (name: string) => speechModels.filter(([, c]) => (c.extra_params ?? []).includes(name)).map(([id]) => id)
 		const offers = (name: string) => advertised(speechCaps, name) || takers(name).length > 0
-		const onlyWith = (name: string) =>
-			speechCaps && !advertised(speechCaps, name) ? ` Used only by the speech models ${takers(name).join(", ")}.` : ""
+		// Words that steer the model away from an option make it refuse what the user asked (seen with the Gulf dialect):
+		// the descriptions say what the models take, and the server's 400 names the right values if the model in use
+		// lacks one.
+		const voicesByModel = new Map<string, string[]>()
+		for (const [id, c] of speechModels) {
+			if (c.voices?.length) {
+				const key = c.voices.join(", ")
+				voicesByModel.set(key, [...(voicesByModel.get(key) ?? []), id])
+			}
+		}
+		const voiceList =
+			voicesByModel.size > 1
+				? ` Voices: ${[...voicesByModel].map(([voices, ids]) => `${voices} (${ids.join(", ")})`).join("; ")}.`
+				: listed(speechCaps?.voices, "Voices")
 		const speechOptions = [
 			...new Set(speechModels.flatMap(([, c]) => otherOptions(c, [...named, "voice", "response_format"]))),
 		]
@@ -565,7 +577,10 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 			createTool<SpeechInput, string>({
 				name: GENERATE_SPEECH_TOOL,
 				description:
-					"Turn text into speech, with the speech model, and save it as a sound file in the working folder. The user can play it in the chat.",
+					"Turn text into speech, with the speech model, and save it as a sound file in the working folder. The user can play it in the chat." +
+					(speechModels.length > 1
+						? " The speech model is chosen in Arbor's settings and may change during the session, so send the voice, language or dialect the user asks for; if the model in use lacks it, the answer says what it has."
+						: ""),
 				inputSchema: {
 					type: "object",
 					properties: {
@@ -575,17 +590,15 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						},
 						voice: {
 							type: "string",
-							description: `The voice. Default ${defaultVoice}.${listed(speechCaps?.voices, "Voices")}`,
+							description: `The voice. Default ${defaultVoice}.${voiceList}`,
 						},
 						format: { type: "string", enum: formats, description: `Default ${defaultFormat}.` },
-						...(offers("speed")
-							? { speed: { type: "number", description: `0.25 to 4. Default 1.${onlyWith("speed")}` } }
-							: {}),
+						...(offers("speed") ? { speed: { type: "number", description: `0.25 to 4. Default 1.` } } : {}),
 						...(offers("instructions")
 							? {
 									instructions: {
 										type: "string",
-										description: `How to say it (tone, accent, pace).${onlyWith("instructions")} Optional.`,
+										description: `How to say it (tone, accent, pace). Optional.`,
 									},
 								}
 							: {}),
@@ -593,7 +606,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 							? {
 									language: {
 										type: "string",
-										description: `The language of the text, as a BCP 47 tag such as en-US or ar-SA.${languages}${onlyWith("language")} Optional.`,
+										description: `The language of the text, as a BCP 47 tag such as en-US or ar-SA.${languages} Optional.`,
 									},
 								}
 							: {}),
@@ -601,7 +614,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 							? {
 									dialect: {
 										type: "string",
-										description: `The model's own dialect code.${dialects}${onlyWith("dialect")} Optional.`,
+										description: `The model's own dialect code.${dialects} Optional.`,
 									},
 								}
 							: {}),

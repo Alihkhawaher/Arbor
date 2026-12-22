@@ -297,8 +297,9 @@ describe("media tools", () => {
 			const speech = (
 				tools.find((tool) => tool.name === "generate_speech")?.inputSchema as { properties: Record<string, any> }
 			).properties
-			expect(speech.dialect.description).toBe(
-				"The model's own dialect code. Dialects: SAU. Used only by the speech models gulf-speech. Optional.",
+			expect(speech.dialect.description).toBe("The model's own dialect code. Dialects: SAU. Optional.")
+			expect(speech.voice.description).toBe(
+				"The voice. Default made-up-voice. Voices: made-up-voice (made-up-speech); Najdi (gulf-speech).",
 			)
 			expect(Object.keys(speech.options.properties)).toEqual(["keep_harakat"])
 			await run("generate_speech", { text: "Hi", dialect: "SAU", options: { keep_harakat: true } }, tools)
