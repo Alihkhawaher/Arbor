@@ -325,6 +325,12 @@
 				"icon": "$(history)"
 			},
 			{
+				"command": "arbor.memory.open",
+				"title": "Open Session Memory",
+				"category": "Arbor",
+				"icon": "$(book)"
+			},
+			{
 				"command": "arbor.sessions.newProject",
 				"title": "New Project",
 				"category": "Arbor",

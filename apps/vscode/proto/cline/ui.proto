@@ -317,6 +317,12 @@ service UiService {
   // Fork: sets one of them; key is e.g. "imageModel"
   rpc setMediaModel(KeyValuePair) returns (Empty);
 
+  // Fork: whether the session memory is on and what it holds, as JSON (shared/fork-memory-status.ts)
+  rpc getSessionMemory(EmptyRequest) returns (String);
+
+  // Fork: opens the session memory's tab; "settings": its settings in VS Code
+  rpc openSessionMemory(StringRequest) returns (Empty);
+
   // Tracks intent signals before task creation or first model activity
   rpc trackIntent(IntentEvent) returns (Empty);
 }

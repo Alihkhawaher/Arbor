@@ -37,6 +37,16 @@ export function readMemorySettings(): MemorySettings {
 	}
 }
 
+export function memoryFile(): string {
+	return arborFile("memory.db")
+}
+
+/** How far the reading of past sessions is, while it runs in this window. Opens nothing. */
+export function memoryIndexing(): { done: number; total: number } | undefined {
+	const progress = memory?.indexer.progress
+	return progress?.running ? { done: progress.done, total: progress.total } : undefined
+}
+
 interface Memory {
 	store: MemoryStore
 	indexer: MemoryIndexer
@@ -50,7 +60,7 @@ let memory: Memory | null | undefined
 function openMemory(): Memory | undefined {
 	if (memory === undefined) {
 		try {
-			const store = new MemoryStore(arborFile("memory.db"))
+			const store = new MemoryStore(memoryFile())
 			const indexer = new MemoryIndexer({
 				store,
 				sessionsDir: resolveSessionDataDir(),
