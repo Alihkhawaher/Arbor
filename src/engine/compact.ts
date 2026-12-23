@@ -94,7 +94,9 @@ const SHORTER = `
 [You wrote this text once already, and it was cut off before its end. Make it half as long, with the headings "Goal" and "Open" first.]`;
 const WAS_CUT = `
 
-[This text was cut off here. Its end is missing, and with it perhaps what is still open: go by the newest messages below, and look at the files themselves.]`;
+[This text was cut off here. Its end is missing, and with it perhaps what is still open: go by the lists here and the newest messages, and look at the files themselves.]`;
+
+type Summary = { text: string; cut: boolean };
 
 export class Compactor {
 	/** The chat's length when it was last tried: without more in it, it would find nothing more. */
@@ -123,9 +125,23 @@ export class Compactor {
 			return false;
 		}
 		const left = window * 0.98 - before - sizeOf(ASK);
-		const made = await this.#ask(gone, Math.min(LONGEST_SUMMARY, limit / 4), why === "tooLong" ? 0 : left, window);
-		const summary = made ? made.text + (made.cut ? WAS_CUT : "") : plainSummary(chat, gone);
+		const longest = Math.min(LONGEST_SUMMARY, limit / 4);
+		let made: Summary | null = null;
+		try {
+			made = await this.#ask(gone, longest, why === "tooLong" ? 0 : left, window);
+		} catch (error) {
+			turn.check();
+			if (!(error instanceof ModelError)) throw error;
+			// There is room left yet, so the work goes on, or ends with what the server says to it.
+			if (why === "asked") turn.note(`The chat could not be made shorter: ${error.message}`, "error");
+			if (why !== "tooLong") return false;
+			// Without a key or credit nothing goes on anyway: the next turn asks for a real summary again.
+			if (["key", "credit"].includes(error.kind)) throw error;
+		}
+		const most = (longest * 3) / talk.scale;
+		let summary = made?.text ?? plainSummary(chat, gone, most);
 		if (made?.cut) {
+			summary += `${WAS_CUT}\n\n${facts(gone, most / 6)}`;
 			// What is open may be missing in it: more of the newest part stays, if anything older is left then.
 			const earlier = cutAt(chat, room * 2);
 			if (older(earlier).length) [from, gone] = [earlier, older(earlier)];
@@ -153,6 +169,7 @@ export class Compactor {
 			given,
 			before: Math.round(before),
 			after: 0,
+			...(talk.foreign && { foreign: true as const }),
 		};
 		const kept = chat.entries.filter((one) => idOf(one) >= from);
 		entry.after = Math.round((headSize(chat) + sizeOf(text) + sum(kept)) * talk.scale);
@@ -164,27 +181,29 @@ export class Compactor {
 	}
 
 	/** Null when no model could write it. `cut`: the shorter one, too, was longer than allowed and has no end. */
-	async #ask(gone: Entry[], longest: number, left: number, window: number): Promise<{ text: string; cut: boolean } | null> {
+	async #ask(gone: Entry[], longest: number, left: number, window: number): Promise<Summary | null> {
 		const { turn } = this;
 		const { chat, talk } = turn;
 		// First all of it, which the server's cache still has; then what of it a smaller window can hold.
 		const fits = left >= SHORTEST_SUMMARY;
-		const part = () => chat.messages(within(gone, (window * 0.6) / talk.scale - headSize(chat)));
-		for (const all of fits ? [true, false] : [false]) {
+		const some = within(gone, (window * 0.6) / talk.scale - headSize(chat));
+		for (const all of [true, false]) {
+			if (all ? !fits : !some.length) continue;
 			try {
 				const room = all ? left : window * 0.35;
 				const ask = (words: string, most: number) => {
-					const make = () => asking(all ? chat.messages() : part(), words);
+					const make = () => asking(chat.messages(all ? undefined : some), words);
 					return turn.request(make, Math.round(Math.min(most, room)), () => {}, () => {});
 				};
 				let answer = await ask(ASK, longest);
 				// Thinking counts in that length too, so the shorter one gets more room where there is some.
 				if (answer.end === "length") answer = await ask(ASK + SHORTER, longest * 2);
 				const text = answer.text.trim();
-				if (text && answer.end !== "refused") return { text, cut: answer.end === "length" };
+				// With a call or a refusal at its end, a text is no summary, but a word on the way to one.
+				if (text && ["done", "length"].includes(answer.end)) return { text, cut: answer.end === "length" };
 			} catch (error) {
 				turn.check();
-				if (!(error instanceof ModelError) || error.kind !== "tooLong") throw error;
+				if (!(error instanceof ModelError) || !["tooLong", "refused"].includes(error.kind)) throw error;
 			}
 		}
 		return null;
@@ -239,33 +258,29 @@ function quoted(said: string[], most: number): string {
 	return `[The user's messages until then, in their own words:]\n\n${rows.join("\n\n---\n\n")}`;
 }
 
-/** Without a model: what the entries say by themselves. */
-function plainSummary(chat: Log, gone: Entry[]): string {
-	const lines = [chat.compacted?.summary ?? "", "(The model could not write a summary. This was taken from the chat as it is.)"];
-	const list = (title: string, rows: string[], most: number) => {
-		if (rows.length)
-			lines.push(
-				`## ${title}\n${[...new Set(rows)]
-					.slice(-most)
-					.map((row) => `- ${row.slice(0, 500)}`)
-					.join("\n")}`,
-			);
+/** Without a model: what the entries say by themselves, in at most about so many characters. */
+function plainSummary(chat: Log, gone: Entry[], most: number): string {
+	const earlier = shorten(chat.compacted?.summary ?? "", Math.round(most / 2));
+	return [earlier, "(The model could not write a summary. This was taken from the chat as it is.)", facts(gone, most / 6)]
+		.filter(Boolean)
+		.join("\n\n");
+}
+
+/** Three lists of what happened, each with its newest rows, in at most so many characters. */
+function facts(gone: Entry[], most: number): string {
+	const list = (title: string, all: string[], count: number) => {
+		let size = 0;
+		const rows = [...new Set(all)].slice(-count).map((row) => `- ${row.slice(0, 500)}`);
+		const newest = rows.slice(rows.findLastIndex((row) => (size += row.length) > most) + 1);
+		return newest.length ? `## ${title}\n${newest.join("\n")}` : "";
 	};
 	const results = gone.filter((entry) => entry.t === "result");
-	list(
-		"Your last answers",
-		gone.flatMap((entry) => (entry.t === "answer" && entry.answer.text.trim() ? [entry.answer.text.trim()] : [])),
-		6,
-	);
-	list(
-		"Files changed",
-		results.filter(({ kind, state }) => kind === "edit" && state === "done").map(({ title }) => title),
-		40,
-	);
-	list(
-		"Other steps, the newest last",
-		results.filter(({ kind, text }) => kind !== "edit" && text !== INTERRUPTED).map(({ title }) => title),
-		30,
-	);
-	return lines.filter(Boolean).join("\n\n");
+	const answers = gone.flatMap((entry) => (entry.t === "answer" ? [entry.answer.text.trim()] : [])).filter(Boolean);
+	const changed = results.filter(({ kind, state }) => kind === "edit" && state === "done");
+	const others = results.filter(({ kind, text }) => kind !== "edit" && text !== INTERRUPTED);
+	return [
+		list("Your last answers", answers, 6),
+		list("Files changed", changed.map(({ title }) => title), 40),
+		list("Other steps, the newest last", others.map(({ title }) => title), 30),
+	].filter(Boolean).join("\n\n");
 }

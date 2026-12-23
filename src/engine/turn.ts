@@ -26,7 +26,7 @@ import type { Core } from "./engine";
 import { type AnswerEntry, type Entry, INTERRUPTED, itemsOf, Log } from "./log";
 import { dayOf, messageText, readRules, systemPrompt, titleOf } from "./prompt";
 import { pause, toModelError, waitFor } from "./servers";
-import type { Talk } from "./talk";
+import type { Queued, Talk } from "./talk";
 
 export type Outcome = "done" | "stopped" | { failed: string };
 /** The user's stop, on its way up. */
@@ -56,6 +56,8 @@ export function untilStop<T>(work: Promise<T>, signal: AbortSignal): Promise<T> 
 export class Turn {
 	done: Promise<void> = Promise.resolve();
 	outcome: Outcome = "done";
+	/** What came until its end is in the chat, so that whatever waits now is newer. */
+	settled = false;
 	log: Log | null = null;
 	/** The items it added, for whoever wants to know of a turn's end. */
 	readonly items: Item[] = [];
@@ -65,6 +67,7 @@ export class Turn {
 	counted: { tokens: number; entries: number } | null = null;
 	#window = 0; // Of the model it asked last.
 	readonly #stopper = new AbortController();
+	#stopped: Set<Queued> | null = null; // What waited when the user stopped it.
 	readonly #compactor: Compactor;
 	#server: { of: string; server: Server } | null = null;
 	/** Notes that came while an answer was written: they stand behind it in the log. */
@@ -93,6 +96,14 @@ export class Turn {
 	}
 
 	stop() {
+		if (!this.#stopped) {
+			try {
+				this.core.collect(this.talk);
+			} catch {
+				// It comes with the next turn.
+			}
+			this.#stopped = new Set(this.talk.queue);
+		}
 		this.#stopper.abort();
 	}
 
@@ -156,11 +167,17 @@ export class Turn {
 		if (!this.log) return;
 		this.#tellNotes();
 		this.calls.close(INTERRUPTED);
-		if (this.outcome === "done") return;
-		// What came for the turn that ended: without a new turn it would wait unseen.
-		this.core.collect(this.talk);
-		while (this.talk.queue.length) this.#enter();
-		this.note(this.outcome === "stopped" ? "Stopped." : this.outcome.failed, this.outcome === "stopped" ? "info" : "error");
+		const { outcome } = this;
+		if (outcome === "done") {
+			this.settled = true;
+			return;
+		}
+		// What came for the turn that ended: without a new turn it would wait unseen. What the user sent after the stop gets one.
+		if (!this.#stopped) this.core.collect(this.talk);
+		const { queue } = this.talk;
+		while (queue.length && (!this.#stopped || this.#stopped.has(queue[0]))) this.#enter();
+		this.note(outcome === "stopped" ? "Stopped." : outcome.failed, outcome === "stopped" ? "info" : "error");
+		this.settled = true;
 	}
 
 	async #work() {
@@ -168,10 +185,11 @@ export class Turn {
 		this.calls.close(INTERRUPTED);
 		const { talk } = this;
 		const queue = talk.queue;
-		if (queue.some(({ from }) => from.by === "user") || !this.chat.lastMessage) {
+		// Only the user's own message ends that: neither a wake nor a compaction, which puts the foreign words into its summary.
+		if (queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
 			talk.foreign = false;
 			talk.foreignYes.clear();
-		} else talk.foreign ||= this.chat.lastMessage.foreign === true;
+		} else talk.foreign ||= this.chat.foreign;
 		const begin = this.compact ? "compact" : "answer";
 		await this.#take();
 		// The session was made before there was a model.
@@ -401,9 +419,10 @@ export class Turn {
 			this.#window = model.context;
 			const { thinking } = this.info();
 			const messages = make();
-			const longest = Number(core.setting("models.longestAnswer")) || null;
+			const wanted = maxOutput ?? (Number(core.setting("models.longestAnswer")) || null);
 			const request = {
-				model, system: head.system, tools: head.tools, messages, session: talk.id, maxOutput: maxOutput ?? longest,
+				model, system: head.system, tools: head.tools, messages, session: talk.id,
+				maxOutput: wanted && model.maxOutput ? Math.min(wanted, model.maxOutput) : wanted,
 				thinking: model.thinking.includes(thinking) ? thinking : ("default" as const),
 			};
 			let over = false;
@@ -583,7 +602,10 @@ class Writer {
 			const shown = this.#calls.get(call.id)?.id ?? this.#call(call.name);
 			this.#ids.calls.push(shown);
 			// Some servers number the calls of each answer anew: a result would go to the wrong one.
-			if (!call.id || taken.has(call.id)) call.id = `call-${newId()}`;
+			if (!call.id || taken.has(call.id)) {
+				call.id = `call-${newId()}`;
+				answer.sealed = null; // It has the old ids in it.
+			}
 			taken.add(call.id);
 			// Cut at the longest length: what is there may look whole and mean something else.
 			const cut = answer.end === "length" && call === last && !isObject(call.args);

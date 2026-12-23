@@ -39,6 +39,7 @@ export type CompactedEntry = {
 	said: string[]; // The user's own words before `from`, for the next summary.
 	given: string[]; // The files they gave.
 	before: number; after: number;
+	foreign?: true; // Words from elsewhere were in the turn before it, and may be in the summary.
 };
 /** What each request begins with. It stays until a compaction, whatever changes around it. */
 export type Head = { system: string; rules: string; tools: ToolSpec[] };
@@ -147,6 +148,11 @@ export class Log extends LogFile {
 
 	get lastMessage() {
 		return this.#lastWhere("message");
+	}
+
+	/** Whether the last turn had words from elsewhere in it, also when they are put away. */
+	get foreign(): boolean {
+		return (this.lastMessage ?? this.compacted)?.foreign === true;
 	}
 
 	get lastAnswer() {

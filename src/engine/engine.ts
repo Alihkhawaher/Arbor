@@ -330,7 +330,8 @@ export class Core {
 			}
 		}
 		this.#report(talk, turn.outcome);
-		if (talk.queue.length > (turn.outcome === "done" ? 0 : waited)) this.begin(talk);
+		// With a disk that fails, what waits would begin turns without end.
+		if (talk.queue.length > (turn.settled ? 0 : waited)) this.begin(talk);
 	}
 
 	/** A sub session is at its end: the one that started it waits for its last words. */

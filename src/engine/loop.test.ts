@@ -245,6 +245,23 @@ test("what waited when it was stopped is in the chat, for the next turn", async 
 	expect((await it.rows(id)).slice(-2)).toEqual(["message: Two", "note: Stopped."]);
 });
 
+test("what is sent right after a stop gets a turn of its own, while the stopped one still ends", async () => {
+	const slow = tool("slow", { run: () => new Promise(() => {}), check: { changes: undefined } });
+	const it = await kit([{ calls: [call("slow")] }, { text: "Here I am." }], [slow]);
+	const id = await it.start("One");
+	await until(() => slow.ran.length);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await it.backend.stop(id);
+	const sent = it.backend.send(id, { text: "Three", files: [] });
+	await Promise.all([sent, it.backend.stop(id)]);
+	await until(async () => (await it.rows(id)).at(-1) === "text: Here I am.");
+	expect((await it.rests(id)).state).toBe("idle");
+	const rows = await it.rows(id);
+	expect(rows.filter((row) => !row.startsWith("slow"))).toEqual([
+		"message: One", "message: Two", "note: Stopped.", "message: Three", "text: Here I am.",
+	]);
+});
+
 test("a lost or busy server is tried again, also in the middle of an answer", async () => {
 	const lost = new ModelError("lost", "The connection broke.", 0, true);
 	const it = await kit([
@@ -319,10 +336,13 @@ test("ids that a server uses twice still find their results", async () => {
 	it.models.send = async (server, request, signal, piece) => {
 		const answer = await send(server, request, signal, (one) => piece("id" in one ? { ...one, id: "0" } : one));
 		for (const one of answer.calls) one.id = "0";
+		answer.sealed = { format: "made-up", data: "the id 0" };
 		return answer;
 	};
 	const id = await it.start("Go");
 	await it.rests(id);
+	const sealed = it.models.requests[2].messages.flatMap((message) => (message.role === "model" ? [message.answer.sealed] : []));
+	expect(sealed).toEqual([{ format: "made-up", data: "the id 0" }, null]);
 	expect((await it.tools(id)).map(({ output }) => output)).toEqual(["text of a", "text of b"]);
 	const results = it.models.requests[2].messages.flatMap((message) => (message.role === "results" ? message.results : []));
 	expect(results.map(({ text }) => text)).toEqual(["text of a", "text of b"]);
