@@ -14,7 +14,7 @@ test("scripts that only look at a page", () => {
 		"(async () => { return document.title })()", "const name = (el) => el.id || el.className; [...document.forms].map(name)",
 		"const found = []; document.querySelectorAll('i').forEach((el) => { if (/buy|pay/i.test(el.title)) found.push(el.title) }); found",
 		"localStorage.getItem('lang')", "document.body.innerText.replace(/\\s+/g, ' ').slice(0, 100)", "new Set([1, 2]).size", "const { a, b } = app; a + b",
-		"Object.keys(app).length // app.remove()", "document.querySelector('#x')?.value ?? 'none'", "performance.now()", "Math.round((3 + 4) / 2 * 100) / 100",
+		"Object.keys(app).length // app.remove()", "document.querySelector('#x')?.value ?? 'none'", "performance.now() - Date.now()", "Math.round((3 + 4) / 2 * 100) / 100",
 		"Array.from(document.images, (img) => img.src)", "(() => { function f(a) { return a.id } return f(document.body) })()",
 		"(function () { var all = document.links; for (var i = 0, n = all.length, found = 0; i < n; i++) if (/buy/.test(all[i].href)) found++; return found })()",
 		"document.querySelector('p').getAttribute('class')", "[...document.links].map((a) => a.href).sort().reverse()", "Array(3).fill(0)", "`a ${`b ${document.title}`} c`.length / 2",
@@ -40,7 +40,7 @@ test("scripts that do something, or may", () => {
 		"(() => 1, app.deleteItem)(5)", "[5].map(function () {} && app.deleteItem)", "const f = () => 1; ((f) => f(5))(app.deleteItem)", "const q = []; ((q) => q.push(1))(app.queue)",
 		"const q = []; for (const q of app.queues) q.push(1)", "{ let count = 1 } count = 5", "{ const q = [] } q.push(1)", "(function del() {}); del(5)", "var location = '/x'", "{ var location = '/x' }",
 		"(() => { let location = 1 })()", "function save() {}", "`${x // }\n, app.deleteItem(5)}`", "x <!-- `\napp.deleteItem(5) // `", "a.in / b; app.deleteItem(5); c / 1",
-		"of / \"/; app.deleteItem(5); \"/ 1", "({ then: app.deleteItem })", "({ ['a']: app.deleteItem })", "app.items.sort()", "app.lists[0].reverse()", "app.items.fill(0)", "const set = new app.Set(); set.add(1)",
+		"of / \"/; app.deleteItem(5); \"/ 1", "({ then: app.deleteItem })", "({ ['a']: app.deleteItem })", "app.items.sort()", "app.buy.now()", "app.lists[0].reverse()", "app.items.fill(0)", "const set = new app.Set(); set.add(1)",
 		"((x) => { x = 5 })()", "'a'.replace('a', 'b' && app.deleteItem)", "app.map(app.deleteItem)", "app.deleteItem\n(5)", "if (1) app.deleteItem(5)", "const { f } = app; f(5)", "(", "'", "history.back()", "document.querySelector('form').requestSubmit()",
 	]) expect([script, onlyReads(script)]).toEqual([script, false]);
 });
