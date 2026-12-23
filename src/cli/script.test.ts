@@ -1,0 +1,124 @@
+import { describe, expect, test } from "bun:test";
+import { madeUpProgram, MadeUpScreen, madeUpSession, type MadeUpProgram, type Played } from "../testing";
+import { main } from "./main";
+
+async function run(program: MadeUpProgram, args: string[], { piped = "", env = {}, stop = new AbortController() }: { piped?: string | null; env?: Record<string, string>; stop?: AbortController } = {}) {
+	const { input } = new MadeUpScreen();
+	input.isTTY = false;
+	let out = "";
+	let beside = "";
+	let closed = 0;
+	const ended = main(args, async () => ({ program, close: async () => void closed++ }), {
+		input, output: { write: (text: string) => ((out += text), true) } as never, errors: { write: (text) => (beside += text) }, env, signal: stop.signal, files: "",
+	});
+	if (piped !== null) {
+		if (piped) input.emit("data", piped);
+		input.emit("end");
+	}
+	return { code: await ended, out, beside, closed };
+}
+
+const asks: Played = async ({ ask, text }) => {
+	const answer = await ask({ title: "Run a command", detail: "npm test", detailKind: "command", ask: { type: "approval", why: ["Runs it"], again: "for npm" } });
+	await text(answer.type === "approval" && answer.yes ? "It ran." : "It did not run.");
+};
+
+describe("arbor -p", () => {
+	test("prints the answer after the last step only, the way beside it", async () => {
+		const program = madeUpProgram([async ({ text, tool }) => {
+			await text("Let me look.");
+			tool({ title: "Read a.ts", state: "done" });
+			await text("It is **fine**.");
+		}]);
+		const { code, out, beside, closed } = await run(program, ["-p", "look", "-C", "/work"], { piped: "from the pipe\n" });
+		expect(out).toBe("It is **fine**.\n");
+		expect(beside).toContain("· Read a.ts\n");
+		expect(beside).toContain("arbor -r made-");
+		expect(program.calls[1][2]).toEqual({ text: "look\n\nfrom the pipe", files: [] });
+		expect([code, closed]).toEqual([0, 1]);
+	});
+
+	test("JSON lines: the session, each item once when it is over, the end", async () => {
+		const { out, code } = await run(madeUpProgram([async ({ text, tool }) => {
+			const step = tool({ title: "a" });
+			step.more("output");
+			step.set({ state: "done" });
+			await text("Good.");
+		}]), ["-p", "--json", "go"]);
+		const lines = out.trim().split("\n").map((line) => JSON.parse(line));
+		expect(lines.map(({ type, item }) => item?.type ?? type)).toEqual(["session", "message", "tool", "text", "end"]);
+		expect(lines[2].item).toMatchObject({ state: "done", output: "output" });
+		expect(lines[4]).toMatchObject({ state: "idle", answer: "Good.", refused: [], usage: { prompt: 1000 } });
+		expect(code).toBe(0);
+	});
+
+	test("what would ask is refused, and allowed only by its exact text", async () => {
+		const refused = await run(madeUpProgram([asks]), ["-p", "go"]);
+		expect([refused.code, refused.out]).toEqual([3, "It did not run.\n"]);
+		expect(refused.beside).toContain('--allow "npm test"');
+		expect((await run(madeUpProgram([asks]), ["-p", "go", "--allow", "npm"])).code).toBe(3);
+		const allowed = await run(madeUpProgram([asks]), ["-p", "go", "--allow", "npm test"]);
+		expect([allowed.code, allowed.out]).toEqual([0, "It ran.\n"]);
+	});
+
+	test("questions, secrets and sub sessions don't hold it up", async () => {
+		const answers: unknown[] = [];
+		const { code } = await run(madeUpProgram([async ({ sub, ask }) => {
+			answers.push(await ask({ title: "q", ask: { type: "question", question: "Which?", options: [] } }));
+			await sub("helper", async (its) => void answers.push(await its.ask({ title: "s", ask: { type: "secret", name: "k", why: "" } })));
+		}]), ["-p", "go"]);
+		expect(answers).toMatchObject([{ type: "question" }, { type: "secret", value: null }]);
+		expect(code).toBe(3);
+	});
+
+	test("Bypass is the option's alone: not the environment's, not an earlier run's, not another session's", async () => {
+		const program = madeUpProgram([asks, asks]);
+		program.list.push(madeUpSession({ id: "was", state: "idle", asking: "bypass" }));
+		await run(program, ["-p", "go", "-r", "was"], { env: { ARBOR_BYPASS: "1" } });
+		expect(program.calls[0]).toEqual(["change", "was", { asking: "auto" }]);
+		await run(program, ["-p", "go", "-r", "was", "--bypass"]);
+		expect(program.calls.filter(([name]) => name === "change")[1]).toEqual(["change", "was", { asking: "bypass" }]);
+		for (const args of [["-p", "go", "--bypass"], ["-p", "go", "--allow", "x"], ["web"]]) {
+			const { code, beside } = await run(madeUpProgram([]), args, { env: { ARBOR_SESSION: "one" } });
+			expect(code).toBe(2);
+			expect(beside).toContain("only the user can");
+		}
+	});
+
+	test("failing, stopping and wrong use have codes of their own", async () => {
+		const failing = await run(madeUpProgram([async () => { throw new Error("The server is gone."); }]), ["-p", "go"]);
+		expect(failing.code).toBe(1);
+		expect(failing.beside).toContain("× The server is gone.");
+		const stop = new AbortController();
+		const stopped = await run(madeUpProgram([({ stopped }) => new Promise((done) => {
+			stopped.addEventListener("abort", () => done());
+			stop.abort();
+		})]), ["-p", "go"], { stop });
+		expect(stopped.code).toBe(130);
+		expect((await run(madeUpProgram([]), ["-p"])).code).toBe(2);
+		expect((await run(madeUpProgram([]), ["go"])).beside).toContain("needs a terminal");
+		expect((await run(madeUpProgram([]), ["-p", "go", "-r", "none"])).code).toBe(1);
+	});
+
+	test("an open pipe that never says anything holds up nothing", async () => {
+		expect((await run(madeUpProgram([({ text }) => text("Yes.")]), ["-p", "go"], { piped: null })).out).toBe("Yes.\n");
+	});
+
+	test("much input goes as a file", async () => {
+		const kept: string[] = [];
+		const program = madeUpProgram([async () => {}], { backend: { keepFile: async (name: string, base64: string) => (kept.push(atob(base64)), `/kept/${name}`) } });
+		await run(program, ["-p", "count"], { piped: "x".repeat(60_000) });
+		expect(kept[0]).toHaveLength(60_000);
+		expect(program.calls[1][2]).toEqual({ text: "count\n\nThe input is in the file /kept/input.txt.", files: [] });
+	});
+});
+
+test("arbor sessions and arbor providers", async () => {
+	const program = madeUpProgram([]);
+	program.list.push(madeUpSession({ id: "a", title: "First\nthing", updated: Date.now() - 7_200_000, folder: "/work", state: "idle" }), madeUpSession({ id: "bcd", title: "Second", updated: Date.now(), state: "waitsForYou" }));
+	const { out } = await run(program, ["sessions"]);
+	expect(out).toMatch(/^bcd  Second +waits for you · now\na    First thing +2 h ago · \/work\n$/);
+	expect(JSON.parse((await run(program, ["sessions", "--json"])).out)).toHaveLength(2);
+	expect((await run(program, ["providers"])).out).toBe("Made up  made-up · http://made.up/v1\n  made-up/small\n");
+	expect((await run(program, ["--version"])).code).toBe(0);
+});
