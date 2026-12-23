@@ -175,6 +175,8 @@ function written(step: Step, files: Files): Loss[] {
 		.filter((file) => !NOWHERE.test(typeof file === "string" ? file : file.text)), false, isFile);
 	if (/^(?:new-item|ni)$/.test(name)) files(pieces.filter((piece) => !piece.text.startsWith("-")), false,
 		args.some((arg) => /^-fo/i.test(arg)) ? isFile : NONE);
+	// What is moved away is lost where it starts something.
+	if (/^(?:mv|mi|move|move-item|ren|rni|rename|rename-item)$/.test(name)) files(pieces.filter(({ text }) => !text.startsWith("-")), false, NONE);
 	const copies = words.COPIES.has(name);
 	if (!copies && !words.WRITES.has(name)) return [];
 	const [from, named]: [Piece[], Piece[]] = [[], []];
