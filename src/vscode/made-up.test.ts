@@ -15,9 +15,10 @@ declare module "bun:test" {
 export const home = tempFolder();
 process.env.HOME = process.env.USERPROFILE = home;
 if (homedir() !== home) throw new Error("The tests would run in the real home folder.");
-/** The system would give the user's own, whatever the home folder is. */
-export const documents = join(home, "Documents");
-mock.module("./documents", () => ({ documentsFolder: async () => documents }));
+/** These name the user's own folders, and so does the system, whatever the home folder is. */
+for (const name of ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]) process.env[name] = join(home, name);
+export const { documentFolders } = { ...(await import("./documents")) };
+mock.module("./documents", () => ({ documentFolders: async () => [home, join(home, "Documents")] }));
 
 type Hear = (value: never) => unknown;
 class Emitter {

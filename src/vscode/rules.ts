@@ -1,43 +1,56 @@
 /** What the old Arbor had in folders for every project: rules, which are one text here, and workflows and hooks, which are gone. */
 
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Rest } from "./move";
 import { Broken, entries, ifThere, readJson } from "./moving";
 import { object } from "./old";
 
-/** `documents`: the user's folder of documents; `data`: Arbor's folder. */
-export async function oldRules(documents: string, data: string): Promise<{ rules: string[]; left: Rest[] }> {
-	const rules: string[] = [];
+/** `documents`: where a folder `Cline` may be; `data`: Arbor's folder. `from`: the folders that had some. */
+export async function oldRules(documents: string[], data: string): Promise<{ rules: string[]; from: string[]; left: Rest[] }> {
 	const left: Rest[] = [];
 	const state = await readJson(join(data, "data", "globalState.json")).catch((error) => {
 		if (!(error instanceof Broken)) throw error;
-		left.push({ what: "which of your rules were off", why: `${error.message} All of them are on now.` });
+		left.push({ what: "which of your rules were off", why: `${error.message} Only those that say so themselves are off.` });
 	});
 	const switches = Object.entries(object(object(state).globalClineRulesToggles));
 	const off = new Set(switches.filter(([, on]) => on === false).map(([file]) => plain(file)));
 
-	for (const file of [...(await filesIn(join(documents, "Cline", "Rules"))), ...(await filesIn(join(data, "rules")))]) {
-		if (!/\.(md|txt)$/i.test(file)) continue;
-		const name = basename(file).replace(/\.\w+$/, "");
-		const words = (await readFile(file, "utf8")).trim();
-		if (off.has(plain(file))) left.push({ what: `the rule "${name}"`, why: `It was off. It is still in ${file}.` });
-		else if (words) rules.push(`# ${name}\n\n${words}`);
+	/** From the text to it with its name: the same one in two folders comes once. */
+	const rules = new Map<string, string>();
+	const from: string[] = [];
+	for (const folder of places(documents, data, "rules")) {
+		for (const name of await filesIn(folder)) {
+			if (!/\.(md|markdown|txt)$/i.test(name)) continue;
+			const file = join(folder, name);
+			const { head, words } = parts(await readFile(file, "utf8"));
+			const title = name.replace(/\.\w+$/, "");
+			if (!words) continue;
+			if (off.has(plain(file)) || /^disabled:\s*["']?true\b/im.test(head)) {
+				left.push({ what: `the rule "${title}"`, why: `It was off. It is still in ${file}.` });
+			} else if (/^(paths|globs?):/im.test(head)) {
+				const why = `It was only for certain files, and your rules here are for all of them. It is still in ${file}.`;
+				left.push({ what: `the rule "${title}"`, why });
+			} else if (!rules.has(words)) {
+				rules.set(words, `# ${title}\n\n${words}`);
+				if (!from.includes(folder)) from.push(folder);
+			}
+		}
 	}
 	const shared = join(homedir(), ".agents", "AGENTS.md");
 	if ((await ifThere(readFile(shared, "utf8"), "")).trim()) {
 		const why = `Other programs read ${shared} too. Put what Arbor should know into your rules.`;
 		left.push({ what: "the rules in .agents", why });
 	}
-	return { rules, left };
+	return { rules: [...rules.values()], from, left };
 }
 
-export async function goneFolders(documents: string, data: string): Promise<Rest[]> {
+export async function goneFolders(documents: string[], data: string): Promise<Rest[]> {
 	const left: Rest[] = [];
 	for (const kind of ["workflows", "hooks"]) {
-		for (const folder of [join(documents, "Cline", kind[0].toUpperCase() + kind.slice(1)), join(data, kind)]) {
-			const names = (await filesIn(folder)).map((file) => basename(file));
+		for (const folder of places(documents, data, kind)) {
+			const names = await filesIn(folder);
 			if (!names.length) continue;
 			left.push({ what: `the ${kind}`, why: `This Arbor has none. They are in ${folder}: ${names.join(", ")}.` });
 		}
@@ -45,15 +58,26 @@ export async function goneFolders(documents: string, data: string): Promise<Rest
 	return left;
 }
 
-/** Also those in folders below, in the order of their names. */
+/** Each folder once. */
+function places(documents: string[], data: string, kind: string): string[] {
+	const all = [join(data, kind), ...documents.map((folder) => join(folder, "Cline", kind[0].toUpperCase() + kind.slice(1)))];
+	return [...new Map(all.map((folder) => [plain(folder), folder])).values()];
+}
+
+/** The names of the files in a folder, in their order, not of those in folders below. A link to a file is one. */
 async function filesIn(folder: string): Promise<string[]> {
-	const found: string[] = [];
-	for (const entry of (await entries(folder)).sort((a, b) => (a.name < b.name ? -1 : 1))) {
-		const path = join(folder, entry.name);
-		found.push(...(entry.isDirectory() ? await filesIn(path) : [path]));
+	const names: string[] = [];
+	for (const { name } of await entries(folder)) {
+		if ((await ifThere(stat(join(folder, name)), null))?.isFile()) names.push(name);
 	}
-	return found;
+	return names.sort();
+}
+
+/** What stands between two lines of `---` at the top says when a rule counts. */
+function parts(content: string): { head: string; words: string } {
+	const [all = "", head = ""] = /^\uFEFF?---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)/.exec(content) ?? [];
+	return { head, words: content.slice(all.length).replace(/^\uFEFF/, "").trim() };
 }
 
 /** A path as it can be compared. */
-const plain = (path: string) => (process.platform === "win32" ? path.replaceAll("\\", "/").toLowerCase() : path);
+const plain = (path: string) => (process.platform === "win32" ? resolve(path).toLowerCase() : resolve(path));

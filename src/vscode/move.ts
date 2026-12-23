@@ -22,8 +22,8 @@ export interface Move {
 	storage: string;
 	/** The old Arbor's settings in VS Code, as the user set them. */
 	setting(key: string): unknown;
-	/** The user's folder of documents. */
-	documents(): Promise<string>;
+	/** The folders in which the old Arbor may have had its folder `Cline`. */
+	documents(): Promise<string[]>;
 	parts: Pick<Arbor, "backend" | "mcp" | "adopt">;
 }
 
@@ -247,14 +247,14 @@ class Round {
 	private async moveRules(): Promise<void> {
 		const { data, documents, parts: { backend } } = this.move;
 		if (this.did.has("rules own") && this.did.has("rules gone")) return;
-		const folder = await documents();
+		const folders = await documents();
 		await this.once("rules", "own", "The rules for every project", async () => {
-			const { rules, left } = await oldRules(folder, data);
+			const { rules, from, left } = await oldRules(folders, data);
 			if (rules.length) {
 				const { table, values } = await backend.settings();
 				if (!table.some(({ key }) => key === "rules.own")) throw new Error("Their part of Arbor isn't there.");
 				if (values["rules.own"]) {
-					const why = `You have new ones here. The old files are in ${folder}.`;
+					const why = `You have new ones here. The old files are in ${from.join(" and ")}.`;
 					left.push({ what: "the old rules for every project", why });
 				} else {
 					await backend.set("rules.own", rules.join("\n\n"));
@@ -265,7 +265,7 @@ class Round {
 			return false;
 		});
 		await this.once("rules", "gone", "The names of the workflows and hooks", async () => {
-			this.left.push(...(await goneFolders(folder, data)));
+			this.left.push(...(await goneFolders(folders, data)));
 			return false;
 		});
 	}
