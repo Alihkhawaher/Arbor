@@ -1,15 +1,19 @@
-/** Puts the parts of Arbor together for the command line. */
+/** Opens the program for the command line. */
 
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { oldFolder, openArbor as open } from "../program";
 import type { Core } from "./follow";
+import { openLink } from "./system";
 
 /** The program, and what ends it: every turn is stopped and all is on the disk when that is done. */
-export interface Arbor { program: Core; close(): Promise<void> }
+export interface Arbor { program: Core; close(): Promise<void>; problems?: string[] }
 
-/** Where Arbor keeps everything, the extension too. */
-export const data = () => join(homedir(), ".arbor");
-
+/** `~/.arbor`, the extension's too. What the parts bring along lies beside this program (`build.ts`). */
 export async function openArbor(): Promise<Arbor> {
-	throw new Error(`The engine is not joined to the command line yet; it will keep its data in ${data()}.`);
+	const folder = oldFolder();
+	const program = await open({
+		data: join(homedir(), ".arbor"), files: (part) => join(import.meta.dirname, "files", part), openLink, old: folder ? { folder } : undefined,
+	});
+	return { program, close: program.close, problems: program.problems };
 }

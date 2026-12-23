@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 import { createCipheriv, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { openConnect } from "../index";
 import { type Run, vaultKey } from "./key";
 import { type OldVault, VaultStore } from "./store";
 
@@ -11,11 +12,12 @@ const SECRET = "made-up-secret-1234567890";
 const open: VaultStore[] = [];
 const folders: string[] = [];
 const ending: (() => void)[] = [];
+/** Only then Bun lets go of a closed database's files. */
+const letGo = () => (globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
 afterEach(async () => {
 	for (const end of ending.splice(0)) end();
 	for (const vault of open.splice(0)) await vault.close();
-	// It lets go of a closed database's file only then.
-	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
+	letGo();
 	for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -52,6 +54,15 @@ test("two programs that begin at the same time have one key", async () => {
 	await Promise.all(vaults.map((each, index) => each.set(`name-${index}`, `${SECRET}-${index}`, "a test")));
 	for (let index = 0; index < 6; index++)
 		expect(await vaults[5 - index].get(`name-${index}`, "a test")).toBe(`${SECRET}-${index}`);
+});
+
+test("the page hears where the key lies open, and nothing when the system has it", async () => {
+	const at = folder();
+	expect(await vault(at).screen().openKey()).toBe(join(at, "vault-key.json"));
+	const { run } = keeper();
+	const kept = new VaultStore(folder(), undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", run));
+	open.push(kept);
+	expect(await kept.screen().openKey()).toBeNull();
 });
 
 test("the log says who read what, once for a while, and no value", async () => {
@@ -124,12 +135,12 @@ test("a damaged secret says so, and the others stay", async () => {
 });
 
 /** As the extension before this one wrote it. */
-function oldVault(key: Buffer, values: Record<string, string>): string {
-	const file = join(folder(), "vault.db");
+function oldVault(key: Buffer, values: Record<string, string>, at = folder()): string {
+	const file = join(at, "vault.db");
 	const db = new DatabaseSync(file);
 	db.exec(
-		"CREATE TABLE secrets (name TEXT PRIMARY KEY, kind TEXT, label TEXT, iv TEXT, tag TEXT, data TEXT, added_ms INTEGER, "
-			+ "changed_ms INTEGER)"
+		"PRAGMA journal_mode = WAL; CREATE TABLE secrets (name TEXT PRIMARY KEY, kind TEXT, label TEXT, iv TEXT, tag TEXT, data "
+			+ "TEXT, added_ms INTEGER, changed_ms INTEGER)"
 	);
 	for (const [name, value] of Object.entries({ "\u0000vault-check": "arbor-vault", ...values })) {
 		const iv = randomBytes(12);
@@ -206,6 +217,33 @@ test("an old vault that nobody used is nothing to speak of", async () => {
 		expect((await store.log(null)).filter(({ name, who }) => !name && /before this one/.test(who))).toEqual([]);
 	}
 });
+
+test("the Arbor before this one, in another program's folder: its vault comes with its key, and nothing changes", async () => {
+	const key = randomBytes(32);
+	const there = folder();
+	for (const name of ["arbor", "settings"]) mkdirSync(join(there, "data", name), { recursive: true });
+	oldVault(key, { mine: SECRET }, join(there, "data", "arbor"));
+	letGo();
+	writeFileSync(join(there, "data", "settings", "old_mcp_settings.json"), "{}");
+	const state = () => readdirSync(there, { recursive: true, withFileTypes: true }).map((one) => {
+		const path = join(one.parentPath, one.name);
+		return `${path} ${statSync(path).mtimeMs} ${one.isFile() ? readFileSync(path).toString("base64") : ""}`;
+	}).sort();
+	const before = state();
+	const data = folder();
+	const start = async (vaultKey?: () => Promise<string>) => {
+		const { source, secrets, mcp } = openConnect({
+			data, files: "", openLink: async () => {}, old: { folder: there, vaultKey },
+		});
+		const found = [await secrets.names(), await mcp.list()];
+		await source.stop?.();
+		return found;
+	};
+	expect(await start()).toEqual([[], []]); // The command line has no key, and doesn't settle it.
+	expect(await start(async () => key.toString("hex"))).toEqual([["mine"], []]);
+	expect(await start()).toEqual([["mine"], []]);
+	expect(state()).toEqual(before);
+}, 30_000);
 
 test("an old vault with another key copies nothing, says so, and is tried again", async () => {
 	const key = randomBytes(32);

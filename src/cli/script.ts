@@ -62,6 +62,11 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	let end!: (state: SessionInfo["state"]) => void;
 	let fail!: (error: unknown) => void;
 	const over = new Promise<SessionInfo["state"]>((done, failed) => ((end = done), (fail = failed)));
+	over.catch(() => {}); // It may fail before anybody waits for it.
+	/** Made for this message, which never got in: nobody has a use for it. */
+	const unmake = async () => {
+		if (!past && !sent) await backend.remove(info.id).catch(() => {});
+	};
 	const look = () => {
 		// Before the message is in, a session that rests only hasn't begun.
 		if (!sent) return;
@@ -76,7 +81,10 @@ export async function script(program: Core, options: Options, { piped, out, besi
 		if (!following.info) fail(new Error("The session was deleted while it ran."));
 		else if (resting) end(following.info.state);
 	};
-	const following = await Following.start(program, info.id, look, (error) => fail(error));
+	const following = await Following.start(program, info.id, look, (error) => fail(error)).catch(async (error) => {
+		await unmake();
+		throw error;
+	});
 	const stop = () => void backend.stop(info.id).catch(() => {});
 	try {
 		info = following.info ?? info;
@@ -97,7 +105,7 @@ export async function script(program: Core, options: Options, { piped, out, besi
 		return signal.aborted ? EXIT.stopped : state === "failed" ? EXIT.failed : refused.length ? EXIT.refused : EXIT.good;
 	} finally {
 		signal.removeEventListener("abort", stop);
-		over.catch(() => {});
 		following.end();
+		await unmake();
 	}
 }

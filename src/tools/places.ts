@@ -1,0 +1,84 @@
+/** Where a tool may read and write without a question, and why it asks elsewhere. */
+
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, parse } from "node:path";
+import type { Need, ToolContext } from "../api";
+import { isFar, isInside, realPath, shown, upFrom } from "./files";
+import { isFolder } from "./steps";
+
+export type Where = Pick<ToolContext, "session" | "host">;
+
+const inGit = (path: string) => /(?:^|[\\/])\.git(?:[\\/]|$)/i.test(path);
+/** Where VS Code and its kin keep what they start. */
+const ofEditor = (path: string) => /[\\/](?:Code(?: - Insiders)?|VSCodium|Cursor|Windsurf)[\\/]User(?:[\\/]|$)/.test(path);
+/** In Arbor's folder, but like any project: what is there starts nothing by itself. */
+const SHARED = ["connectors", "example", "tasks"];
+
+/** Whether it is one of Arbor's own files, which may hold what is private and change what is allowed. */
+export function isArbors({ session, host }: Where, path: string): boolean {
+	const data = realPath(host.data);
+	const folder = realPath(session.folder);
+	if (!isInside(data, path) || (isInside(data, folder) && isInside(folder, path))) return false;
+	return !SHARED.some((name) => isInside(join(data, name), path));
+}
+
+/** What a session was given in there: its own results and logs, and the skills. */
+function isGiven({ session, host }: Where, path: string): boolean {
+	const data = realPath(host.data);
+	return isInside(join(data, "skills"), path)
+		|| upFrom(path).some((folder) => basename(folder) === session.id && isInside(data, folder));
+}
+
+/** The folder that a lasting yes opens; none when that would be a whole drive or all that is the user's. */
+function opened(path: string): string | null {
+	const folder = isFolder(path) ? path : dirname(path);
+	return parse(folder).root === folder || isInside(folder, realPath(homedir())) ? null : folder;
+}
+
+const isOpen = ({ session, host }: Where, path: string, kinds: string[]) =>
+	upFrom(path).some((folder) => kinds.some((kind) => host.allowed(session.id, `${kind}:${folder}`)));
+
+const again = (kind: string, folder: string | null): Pick<Need, "again"> =>
+	folder ? { again: { keys: [`${kind}:${folder}`], label: `in ${folder}, until this session ends`, until: "session" } } : {};
+
+/** Why reading this asks. */
+export function asksToRead(where: Where, path: string): Need | null {
+	const { session, host } = where;
+	const given = host.attached(session.id);
+	if (isFar(path)) return given.includes(path) ? null : { why: `Reads from another computer or a device: ${path}`, always: true };
+	const real = realPath(path);
+	if (isInside(realPath(session.folder), real) || given.some((one) => isInside(realPath(one), real))
+		|| isGiven(where, real)) return null;
+	if (isArbors(where, real)) return { why: `Reads one of Arbor's own files, which may hold what is private: ${path}`,
+		always: true };
+	if (SHARED.some((name) => isInside(join(realPath(host.data), name), real)) || isOpen(where, real, ["read", "edit"])) return null;
+	return { why: `Reads outside this session's folder: ${path}`, ...again("read", opened(real)) };
+}
+
+/** Why changing this asks. `null`: never, as it is the session's own to change. */
+export function asksToEdit(where: Where, path: string): Need {
+	const { session } = where;
+	const folder = realPath(session.folder);
+	const name = shown(session.folder, path);
+	if (isFar(path)) return { why: `Changes a file on another computer or a device: ${path}`, always: true };
+	const real = realPath(path);
+	if (isArbors(where, real)) return { why: `Changes one of Arbor's own files, which decide what is allowed: ${path}`,
+		always: true };
+	if (inGit(path) || inGit(real)) return { why: `Changes a file of git's own, which can start programs: ${name}`, always: true };
+	if (ofEditor(real)) return { why: `Changes the editor's own settings, which can start programs: ${path}`, always: true };
+	if (isInside(folder, real)) return { why: "Changes files",
+		again: { keys: ["edit"], label: "for changes to files in this folder, until this session ends", until: "session" } };
+	if (isOpen(where, real, ["edit"])) return { why: "Changes files",
+		again: { keys: ["edit"], label: "for changes to files, until this session ends", until: "session" } };
+	return { why: `Changes a file outside this session's folder: ${path}`, ...again("edit", opened(dirname(real))) };
+}
+
+/** What may start a program or say what is allowed: a command that writes there asks always. */
+export const isGuarded = (where: Where, path: string) => !isFar(path)
+	&& [path, realPath(path)].some((one) => isArbors(where, one) || inGit(one) || ofEditor(one));
+
+/** Temporary files, but for a project that somebody keeps there. */
+export function isTemporary({ session }: Where, path: string): boolean {
+	const real = realPath(path);
+	return isInside(realPath(tmpdir()), real) && !isInside(realPath(session.folder), real);
+}

@@ -1,0 +1,276 @@
+/** Arbor's tabs: each is the one page, at a place of its own, and VS Code's side of it (`Shell`). */
+
+import { randomBytes, randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { stat } from "node:fs/promises";
+import * as vscode from "vscode";
+import { type Message, type Place, type Program, serve, type Shell, type ToProgram } from "../api";
+
+export const TAB = "arbor.page";
+/** Before and after of a change: a text that is not a file. */
+const BEFORE = "arbor-before";
+type Side = { session: string; path: string; side: "before" | "after" };
+const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|ogg|opus|flac|m4a|aac|mp4|m4v|webm|mov|mkv)$/i;
+
+const TITLES: Record<Place["page"], string> = {
+	chat: "New session", stats: "Use of models", settings: "Arbor Settings", vault: "Vault", memory: "Session Memory",
+	connectors: "Connectors", sessions: "Sessions", browser: "Browser",
+};
+
+/** What a tab keeps in VS Code's store of this window, to come back to after a restart. */
+type Kept = { place: Place; state: unknown };
+interface Tab extends Kept {
+	id: string;
+	panel: vscode.WebviewPanel;
+	/** For its message box, until the page fetches it. */
+	brought: Message | null;
+	leave(): void;
+}
+
+export class Tabs implements vscode.Disposable {
+	private readonly tabs = new Map<string, Tab>();
+	/** The chat that was in front last: what comes from the editor goes there. */
+	private last: Tab | undefined;
+	private readonly rest: vscode.Disposable[];
+
+	constructor(
+		private readonly context: vscode.ExtensionContext,
+		private readonly program: Promise<Omit<Program, "shell">>,
+		/** Name and icon of a session, undefined when there is none. */
+		private readonly look: (session: string) => { title: string; icon: vscode.Uri } | undefined,
+		/** The tab in front shows this session now, or none. */
+		private readonly front: (session: string | null) => void,
+	) {
+		this.rest = [
+			vscode.window.registerWebviewPanelSerializer(TAB, {
+				deserializeWebviewPanel: async (panel, id) => {
+					const kept = typeof id === "string" ? context.workspaceState.get<Kept>(`tab ${id}`) : undefined;
+					this.fill(panel, kept?.place ?? { page: "chat", session: null }, kept ? String(id) : randomUUID(), kept?.state);
+				},
+			}),
+			vscode.workspace.registerTextDocumentContentProvider(BEFORE, {
+				provideTextDocumentContent: async ({ query }) => {
+					const { session, path, side } = JSON.parse(query) as Side;
+					return (await (await program).workspace.change(session, path))[side] ?? "";
+				},
+			}),
+		];
+	}
+
+	/** Shows a place: in the tab that has it already, else in a new one. */
+	open(place: Place): void {
+		const there = [...this.tabs.values()].find((tab) => same(tab.place, place));
+		if (!there) {
+			const options = { enableFindWidget: true };
+			this.fill(vscode.window.createWebviewPanel(TAB, "Arbor", vscode.ViewColumn.Active, options), place, randomUUID(), null);
+			return;
+		}
+		if (JSON.stringify(there.place) !== JSON.stringify(place)) {
+			this.shows(there, place);
+			this.load(there);
+		}
+		there.panel.reveal();
+	}
+
+	/** Puts words or files into the message box of the chat that was in front last, or of a new one. */
+	bring(message: Message): void {
+		if (!this.last) this.open({ page: "chat", session: null });
+		const tab = this.last!;
+		const { text, files } = tab.brought ?? { text: "", files: [] };
+		tab.brought = { text: [text, message.text].filter(Boolean).join("\n\n"), files: [...files, ...message.files] };
+		tab.panel.reveal();
+		void tab.panel.webview.postMessage({ event: { type: "changed", what: "brought" } });
+	}
+
+	/** A session has another name or state. */
+	redraw(session: string): void {
+		for (const tab of this.tabs.values()) if (sessionOf(tab.place) === session) this.dress(tab);
+	}
+
+	/** A session is gone, and so are its tabs. */
+	gone(session: string): void {
+		for (const tab of [...this.tabs.values()]) if (sessionOf(tab.place) === session) tab.panel.dispose();
+	}
+
+	private fill(panel: vscode.WebviewPanel, place: Place, id: string, state: unknown): void {
+		const tab: Tab = { id, panel, place, state: state ?? null, brought: null, leave: () => {} };
+		this.tabs.set(id, tab);
+		const { webview } = panel;
+		webview.options = { enableScripts: true, localResourceRoots: [this.context.extensionUri, ...everywhere()] };
+		const port = { send: (message: unknown) => void webview.postMessage(message), receive: async (_: ToProgram) => {} };
+		const shell = this.shell(tab);
+		webview.onDidReceiveMessage(async (message: ToProgram) => {
+			try {
+				const program = await this.program;
+				// A page's first question: it is new here, and what an earlier one had open is no longer looked at.
+				if (message.of === "shell" && message.call === "begin") {
+					tab.leave();
+					tab.leave = serve({ ...program, shell }, port);
+				}
+				await port.receive(message);
+			} catch (error) {
+				const why = error instanceof Error ? error.message : error;
+				port.send({ answer: message.ask, error: `Arbor could not start: ${why}` });
+			}
+		});
+		panel.onDidChangeViewState(() => {
+			// VS Code throws a hidden page away and loads it again when it is shown.
+			if (!panel.visible) tab.leave();
+			this.lookAt(tab);
+		});
+		panel.onDidDispose(() => {
+			tab.leave();
+			this.tabs.delete(id);
+			if (this.last === tab) this.last = undefined;
+			void this.context.workspaceState.update(`tab ${id}`, undefined);
+		});
+		this.shows(tab, place);
+		this.load(tab);
+		this.lookAt(tab);
+	}
+
+	private lookAt(tab: Tab): void {
+		if (!tab.panel.active) return;
+		if (tab.place.page === "chat") this.last = tab;
+		this.front(sessionOf(tab.place));
+	}
+
+	private shows(tab: Tab, place: Place): void {
+		tab.place = place;
+		this.dress(tab);
+		this.keep(tab);
+		this.lookAt(tab);
+	}
+
+	private keep({ id, place, state }: Tab): void {
+		void this.context.workspaceState.update(`tab ${id}`, { place, state } satisfies Kept);
+	}
+
+	private dress({ panel, place }: Tab): void {
+		const session = sessionOf(place);
+		const look = session === null ? undefined : this.look(session);
+		// Not known yet: a tab that came back keeps the name it had.
+		if (session !== null && !look) return;
+		const chat = place.page === "chat";
+		const title = chat ? (look?.title ?? TITLES.chat) : [TITLES[place.page], look?.title].filter(Boolean).join(": ");
+		if (panel.title !== title) panel.title = title;
+		panel.iconPath = (chat && look?.icon) || vscode.Uri.joinPath(this.context.extensionUri, "icons", "idle.svg");
+	}
+
+	/** (Re)loads the page. Nothing from the internet gets in, and no code but Arbor's own runs. */
+	private load({ id, panel: { webview } }: Tab): void {
+		const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "dist", name));
+		const nonce = randomBytes(16).toString("base64");
+		const own = webview.cspSource;
+		const policy = [
+			"default-src 'none'", `script-src 'nonce-${nonce}'`, `style-src ${own}`, `font-src ${own}`,
+			`img-src ${own} data: blob:`, `media-src ${own} blob:`,
+		].join("; ");
+		webview.html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="${file("page.css")}">
+</head>
+<body>
+<script nonce="${nonce}">{
+	const code = acquireVsCodeApi();
+	code.setState("${id}");
+	globalThis.acquireVsCodeApi = () => code;
+}</script>
+<script nonce="${nonce}" src="${file("page.js")}"></script>
+</body>
+</html>`;
+	}
+
+	private shell(tab: Tab): Shell {
+		const pick = async (options: vscode.OpenDialogOptions) =>
+			((await vscode.window.showOpenDialog(options)) ?? []).map(({ fsPath }) => fsPath);
+		return {
+			begin: async () => ({
+				where: "vscode",
+				version: String(this.context.extension.packageJSON.version),
+				place: tab.place,
+				kept: tab.state,
+				folders: (vscode.workspace.workspaceFolders ?? []).map(({ uri }) => uri.fsPath),
+			}),
+			shows: async (place) => this.shows(tab, place),
+			keep: async (state) => {
+				tab.state = state;
+				this.keep(tab);
+			},
+			brought: async () => {
+				const { brought } = tab;
+				tab.brought = null;
+				return brought;
+			},
+			openPlace: async (place) => this.open(place),
+			openFile: async (path, line) => {
+				const what = await stat(path).catch(() => null);
+				if (!what) throw new Error(`There is no ${path}.`);
+				if (what.isDirectory()) return void (await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(path)));
+				const at = line === null ? undefined : new vscode.Position(Math.max(0, line - 1), 0);
+				const options = { viewColumn: beside(), selection: at && new vscode.Range(at, at) };
+				await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(path), options);
+			},
+			openChange: async (session, path) => {
+				const side = (side: "before" | "after") =>
+					vscode.Uri.file(path).with({ scheme: BEFORE, query: JSON.stringify({ session, path, side }) });
+				// The file itself on the right, so that it can be edited there.
+				const after = existsSync(path) ? vscode.Uri.file(path) : side("after");
+				const title = `${vscode.workspace.asRelativePath(path)} (before and after)`;
+				await vscode.commands.executeCommand("vscode.diff", side("before"), after, title, { viewColumn: beside() });
+			},
+			openLink,
+			pickFolder: async () =>
+				(await pick({ canSelectFolders: true, canSelectFiles: false, openLabel: "Work Here" }))[0] ?? null,
+			pickFiles: () => pick({ canSelectMany: true, openLabel: "Add" }),
+			fileUrl: async (path) => {
+				if (!MEDIA.test(path)) throw new Error("Only pictures, sound and video are shown here.");
+				return String(tab.panel.webview.asWebviewUri(vscode.Uri.file(path)));
+			},
+		};
+	}
+
+	dispose(): void {
+		for (const { leave } of this.tabs.values()) leave();
+		for (const one of this.rest) one.dispose();
+	}
+}
+
+export async function openLink(url: string): Promise<void> {
+	if (!URL.canParse(url) || !/^https?:$/.test(new URL(url).protocol)) throw new Error("Only http and https links are opened.");
+	// As text: VS Code writes the signs of a `Uri` anew, which breaks the addresses of sign-ins.
+	await vscode.commands.executeCommand("vscode.open", url);
+}
+
+function sessionOf(place: Place): string | null {
+	return place.page === "chat" || place.page === "stats" ? place.session : null;
+}
+
+/** Whether a tab at `one` is the tab for `other`. A new session never is: there can be several. */
+function same(one: Place, other: Place): boolean {
+	if (one.page !== other.page) return false;
+	if (one.page === "chat") return sessionOf(one) !== null && sessionOf(one) === sessionOf(other);
+	if (one.page === "browser" && other.page === "browser") return one.id === other.id;
+	return sessionOf(one) === sessionOf(other);
+}
+
+/** Where a file opens so that it doesn't cover the chat that names it: in a group that shows no page of ours, else in a new one. */
+function beside(): vscode.ViewColumn {
+	const ours = ({ activeTab }: vscode.TabGroup) =>
+		// VS Code puts something of its own before the name.
+		activeTab?.input instanceof vscode.TabInputWebview && activeTab.input.viewType.endsWith(TAB);
+	return vscode.window.tabGroups.all.find((group) => !ours(group))?.viewColumn ?? vscode.ViewColumn.Beside;
+}
+
+/**
+ * A page shows the pictures of any folder a session works in or a user picks from, and VS Code asks for the folders before
+ * the page is loaded. It can only show them: the page's policy lets it send nothing out.
+ */
+function everywhere(): vscode.Uri[] {
+	if (process.platform !== "win32") return [vscode.Uri.file("/")];
+	return [..."abcdefghijklmnopqrstuvwxyz"].map((letter) => vscode.Uri.file(`${letter}:/`));
+}

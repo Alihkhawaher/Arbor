@@ -1,0 +1,241 @@
+/** The providers the user set up, what they offer, and which model a session gets when nobody says. */
+
+import {
+	type Message, ModelError, type ModelInfo, type ModelRef, type Models, type Provider, providerSecret, type Secrets, type Server,
+	type SettingValue, type Usage,
+} from "../api";
+import type { Store } from "./store";
+
+/** How long tries go on. The tests make it shorter. */
+export const patience = {
+	first: 1_000, longest: 30_000, // The wait before the second try, which then doubles, up to this.
+	lost: 5, busy: 20, // So many more tries: a server that loads a large model takes minutes.
+	stop: 1_000, // For a tool to end by itself after a stop.
+};
+/** Beside the settings, but none of them: no screen shows it. */
+const CHOSEN = "models.chosen";
+const IS_OLD = 10 * 60_000;
+const ASK_AGAIN = 60_000;
+/** For what a turn wants to know of its model, at most. */
+const TURN_WAITS = 5_000;
+
+/** Null: it isn't worth another try, or there were enough. */
+export function waitFor(error: ModelError, tries: number): number | null {
+	if (error.kind !== "lost" && error.kind !== "busy") return null;
+	if (tries >= patience[error.kind]) return null;
+	return error.wait > 0 ? Math.min(error.wait, 120_000) : Math.min(patience.first * 2 ** tries, patience.longest);
+}
+
+export const toModelError = (error: unknown): ModelError =>
+	error instanceof ModelError ? error : new ModelError("refused", error instanceof Error ? error.message : String(error));
+
+/** Resolves after `ms`, or at once when it is stopped. */
+export function pause(ms: number, signal: AbortSignal): Promise<void> {
+	return new Promise((done) => {
+		if (signal.aborted) return done();
+		const end = () => {
+			clearTimeout(timer);
+			signal.removeEventListener("abort", end);
+			done();
+		};
+		const timer = setTimeout(end, ms);
+		signal.addEventListener("abort", end);
+	});
+}
+
+/** Where a provider's secrets go to: whoever changes this address would have them sent there. */
+function hostOf(provider: Provider): string {
+	const { url = "", ...others } = provider.values;
+	try {
+		return new URL(url).origin;
+	} catch {
+		return JSON.stringify([provider.known, url, others.region ?? ""]);
+	}
+}
+
+export class Servers {
+	/** The lists that are asked for right now, and when a provider was asked last. */
+	readonly #asking = new Map<string, Promise<ModelInfo[]>>();
+	readonly #asked = new Map<string, number>();
+
+	constructor(
+		private readonly store: Store, private readonly api: Models, private readonly secrets: Secrets,
+		private readonly setting: (key: string) => SettingValue, private readonly changed: () => void,
+	) {}
+
+	provider(id: string): Provider {
+		const provider = this.store.providers.get().find((one) => one.id === id);
+		if (!provider) throw new Error(`The provider "${id}" is not set up any more. Choose another model.`);
+		return provider;
+	}
+
+	async server(id: string): Promise<Server> {
+		const provider = this.provider(id);
+		const secrets: Record<string, string> = {};
+		for (const field of provider.secrets) {
+			const value = await this.secrets.get(providerSecret(id, field), "models");
+			if (value) secrets[field] = value;
+		}
+		return { provider, secrets };
+	}
+
+	async save(given: Provider, secrets: Record<string, string>): Promise<Provider> {
+		const known = this.api.known.find(({ id }) => id === given.known);
+		if (!known) throw new Error(`Arbor knows no provider "${given.known}".`);
+		const values = Object.fromEntries(
+			Object.entries(given.values)
+				.map(([key, value]) => [key, value.trim()])
+				.filter(([, value]) => value),
+		);
+		const name = given.name.trim() || known.name;
+		const all = this.store.providers.get();
+		const id = given.id || freeId(name, all.map((one) => one.id));
+		if (!/^[\w.-]+$/.test(id)) throw new Error('The id of a provider has only letters, digits, ".", "_" and "-".');
+		const before = all.find((one) => one.id === id);
+		const provider: Provider = { id, name, known: known.id, values, secrets: [...(before?.secrets ?? [])] };
+		const sameHost = !before || hostOf(before) === hostOf(provider);
+		const typedNow = new Map<string, string | null>();
+		for (const { key, secret } of known.fields) {
+			if (!secret) continue;
+			const typed = secrets[key]?.trim();
+			if (typed === undefined && (sameHost || !provider.secrets.includes(key))) continue;
+			provider.secrets = provider.secrets.filter((one) => one !== key);
+			if (typed) provider.secrets.push(key);
+			typedNow.set(key, typed || null);
+		}
+		const missing = known.fields.find(
+			({ key, required, secret }) => required && !(secret ? provider.secrets.includes(key) : values[key]),
+		);
+		if (missing) throw new Error(`"${missing.label}" is missing.`);
+		for (const [key, value] of typedNow) await this.secrets.set(providerSecret(id, key), value, "settings");
+		this.store.providers.change((list) => (before ? list.map((one) => (one.id === id ? provider : one)) : [...list, provider]));
+		this.#forget(id);
+		this.changed();
+		return provider;
+	}
+
+	async remove(id: string) {
+		const provider = this.provider(id);
+		for (const field of provider.secrets) await this.secrets.set(providerSecret(id, field), null, "settings");
+		this.store.providers.change((list) => list.filter((one) => one.id !== id));
+		this.#forget(id);
+		this.changed();
+	}
+
+	#forget(id: string) {
+		this.#asked.delete(id);
+		if (this.store.models.get()[id]) this.store.models.change(({ [id]: _, ...others }) => others);
+	}
+
+	/** What a provider offers; `fresh`: asked now, else as it said within the last minutes, or at last when it can't be reached. */
+	async models(id: string, fresh: boolean): Promise<ModelInfo[]> {
+		const known = this.store.models.get()[id];
+		if (!fresh && known && Date.now() - known.at < IS_OLD) return known.models;
+		try {
+			return await this.#ask(id);
+		} catch (error) {
+			if (!fresh && known) return known.models;
+			throw error;
+		}
+	}
+
+	#ask(id: string): Promise<ModelInfo[]> {
+		let asking = this.#asking.get(id);
+		if (!asking) {
+			this.#asked.set(id, Date.now());
+			const ask = async () => {
+				const models = await this.api.list(await this.server(id), AbortSignal.timeout(30_000));
+				this.store.models.change((all) => ({ ...all, [id]: { at: Date.now(), models } }));
+				return models;
+			};
+			asking = ask().finally(() => this.#asking.delete(id));
+			this.#asking.set(id, asking);
+		}
+		return asking;
+	}
+
+	/** What is known of a model. A server not asked yet is asked now, for a few seconds; an old answer is made new beside the work. */
+	async info(ref: ModelRef, signal: AbortSignal): Promise<ModelInfo> {
+		const known = this.store.model(ref);
+		const isNew = known && known.info.context > 0 && Date.now() - known.at < IS_OLD;
+		if (!isNew && Date.now() - (this.#asked.get(ref.provider) ?? 0) > ASK_AGAIN) this.#ask(ref.provider).catch(() => {});
+		if (known) return known.info;
+		const asking = this.#asking.get(ref.provider);
+		if (asking) await Promise.race([asking.catch(() => {}), pause(TURN_WAITS, signal)]);
+		return this.store.model(ref)?.info ?? {
+			id: ref.model, name: ref.model, context: 0, maxOutput: 0, takes: [], tools: true, thinking: [], price: null,
+		};
+	}
+
+	/** The one of the settings, else the one the user chose last, else the first with tools that is known. */
+	usual(): ModelRef | null {
+		const providers = this.store.providers.get();
+		for (const text of [this.setting("models.default"), this.store.setting(CHOSEN)]) {
+			const ref = readRef(String(text ?? ""));
+			if (ref && providers.some(({ id }) => id === ref.provider)) return ref;
+		}
+		for (const { id } of providers) {
+			const first = this.store.models.get()[id]?.models.find(({ tools }) => tools);
+			if (first) return { provider: id, model: first.id };
+		}
+		return null;
+	}
+
+	/** The same; providers that nobody has asked yet for their models are asked. */
+	async find(): Promise<ModelRef | null> {
+		for (const { id } of this.store.providers.get()) {
+			const usual = this.usual();
+			if (usual) return usual;
+			await this.models(id, false).catch(() => {});
+		}
+		return this.usual();
+	}
+
+	/** The user chose this one for a session. */
+	chose({ provider, model }: ModelRef) {
+		const text = `${provider}/${model}`;
+		if (this.store.setting(CHOSEN) !== text) this.store.set(CHOSEN, text);
+	}
+
+	/** One question outside of any chat. */
+	async complete(ref: ModelRef, { text, files }: Message, signal: AbortSignal, used: (usage: Usage) => void): Promise<string> {
+		const server = await this.server(ref.provider);
+		const model = await this.info(ref, signal);
+		for (let tries = 0; ; tries++) {
+			try {
+				const messages = [{ role: "user" as const, text, files }];
+				const request = {
+					model,
+					system: "",
+					tools: [],
+					messages,
+					thinking: "default" as const,
+					maxOutput: null,
+					session: "",
+				};
+				const answer = await this.api.send(server, request, signal, () => {});
+				used(answer.usage);
+				if (!answer.text.trim()) throw new Error("The model gave no answer.");
+				return answer.text;
+			} catch (error) {
+				if (!(error instanceof ModelError)) throw error;
+				const wait = tries < 3 ? waitFor(error, tries) : null;
+				if (wait === null || signal.aborted) throw error;
+				await pause(wait, signal);
+			}
+		}
+	}
+}
+
+/** "provider/model": a provider's id has no slash, a model's may. */
+export function readRef(text: string): ModelRef | null {
+	const at = text.indexOf("/");
+	return at > 0 && at < text.length - 1 ? { provider: text.slice(0, at), model: text.slice(at + 1) } : null;
+}
+
+function freeId(name: string, taken: string[]): string {
+	const plain = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "server";
+	let id = plain;
+	for (let n = 2; taken.includes(id); n++) id = `${plain}-${n}`;
+	return id;
+}

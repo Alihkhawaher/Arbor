@@ -37,12 +37,15 @@ function open(key: Buffer, name: string, sealed: Uint8Array): string {
 
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
+	private readonly keyFile: string;
 
 	/** `changed`: a name came, went or has a new value. */
 	constructor(
 		private readonly folder: string, private readonly old?: OldVault, private readonly changed: () => void = () => {},
 		private readonly keyOf: typeof vaultKey = vaultKey,
-	) {}
+	) {
+		this.keyFile = join(folder, "vault-key.json");
+	}
 
 	/** `session`: in the log, for whom it was read. A name that isn't there is null, and stands in the log too. */
 	async get(name: string, who: string, session: string | null = null): Promise<string | null> {
@@ -109,6 +112,10 @@ export class VaultStore implements Secrets {
 		return {
 			list: () => this.list(),
 			log: (before) => this.log(before),
+			openKey: async () => {
+				await this.ready(); // The first use chooses where the key is.
+				return isOpen(this.keyFile) ? this.keyFile : null;
+			},
 			reveal: (name) => this.show(name),
 			set: (name, value, label) => this.change(name, value, "you", label),
 			remove: (name) => this.change(name, null, "you"),
@@ -174,8 +181,7 @@ export class VaultStore implements Secrets {
 				CREATE INDEX IF NOT EXISTS log_at ON log (at);`);
 			const check = () => db.prepare("SELECT value FROM meta WHERE name = 'check'").get() as Row | undefined;
 			const isNew = !check();
-			const file = join(this.folder, "vault-key.json");
-			const key = await this.keyOf(file, isNew);
+			const key = await this.keyOf(this.keyFile, isNew);
 			db.prepare("INSERT OR IGNORE INTO meta VALUES ('check', ?)").run(seal(key, "check", CHECK));
 			try {
 				open(key, "check", check()?.value as Uint8Array);
@@ -184,8 +190,8 @@ export class VaultStore implements Secrets {
 					"The vault's key is not the one its secrets were kept with. Nothing was changed: put the right key back."
 				);
 			}
-			if (isNew && isOpen(file))
-				this.write(db, "", "added", `Arbor: this system keeps no keys, so the vault's is in ${file}`, null);
+			if (isNew && isOpen(this.keyFile))
+				this.write(db, "", "added", `Arbor: this system keeps no keys, so the vault's is in ${this.keyFile}`, null);
 			await this.copyOld(db, key, DatabaseSync);
 			return { db, key };
 		} catch (error) {

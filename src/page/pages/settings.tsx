@@ -1,0 +1,151 @@
+/** The settings: drawn from the table of all parts, with the lists that are more than a value between them. */
+
+import type { Setting as Line, SettingValue } from "../../api";
+import { RotateCcw, Search, X } from "../../view/icons";
+import { Finder } from "../../view/search";
+import { nameOfRef, refOf, useModelOptions } from "../models";
+import { Button, IconButton } from "../parts/button";
+import { Choice } from "../parts/choice";
+import { Field, Segments, Setting, Switch } from "../parts/field";
+import { Empty } from "../parts/mark";
+import { List, Row } from "../parts/row";
+import { arbor, go, run, useAsked } from "../program";
+import { withCode } from "../session/items";
+import { type Child, useEffect, useMemo, useState } from "../view";
+import { McpServers } from "./mcp";
+import { Providers } from "./providers";
+
+/** What stands on a page besides the values, over them or under them. */
+const MORE: Record<string, { over?: () => Child; under?: () => Child }> = {
+	Models: { over: Providers }, Approvals: { under: Allowed }, "MCP servers": { over: McpServers },
+};
+
+export function SettingsScreen({ at }: { at: string }) {
+	const [settings] = useAsked(() => arbor.backend.settings(), [], "settings");
+	const [words, setWords] = useState("");
+	const table = settings?.table ?? [];
+	const finder = useMemo(() => new Finder(table, ({ label, help, page }) => `${label} ${help} ${page}`), [table]);
+	if (!settings) return <div className="screen" />;
+	const pages = [...new Set(["Models", "Approvals", ...table.map(({ page }) => page), "MCP servers"])];
+	const wanted = table.find(({ key }) => key === at)?.page ?? at;
+	const on = pages.find((page) => page.toLowerCase() === wanted.toLowerCase()) ?? pages[0];
+	const show = (page: string) => (setWords(""), go({ page: "settings", at: page }, true));
+	const found = words.trim() ? finder.search(words).map(({ item }) => item) : null;
+	const line = (each: Line) => <Value key={each.key} line={each} value={settings.values[each.key] ?? each.default} />;
+	const { over: Over, under: Under } = MORE[on] ?? {};
+	const find = <Field value={words} onChange={setWords} label="Find a setting" placeholder="Find a setting" icon={<Search size={16} />} />;
+	return (
+		<div className="screen narrow-aware">
+			<div className="settings">
+				<nav aria-label="Settings">
+					{find}
+					<List label="Pages">{pages.map((page) => <Row key={page} title={page} on={!found && page === on} onPress={() => show(page)} />)}</List>
+					<Choice label="Page" value={on} onChange={show} options={pages.map((page) => ({ value: page, label: page }))} />
+				</nav>
+				<div className="scrolls">
+					{found ? (
+						<>
+							<h1>Found</h1>
+							{found.map(line)}
+							{!found.length && <Empty title="Nothing found">No setting has these words.</Empty>}
+						</>
+					) : (
+						<>
+							<h1>{on}</h1>
+							{Over && <Over />}
+							{table.filter(({ page }) => page === on).map(line)}
+							{Under && <Under />}
+						</>
+					)}
+				</div>
+			</div>
+		</div>
+	);
+}
+
+const same = (one: SettingValue, other: SettingValue) => JSON.stringify(one) === JSON.stringify(other);
+
+/** A setting with the control that its kind has. A switch or a choice counts at once, what is typed when the field is left. */
+function Value({ line, value }: { line: Line; value: SettingValue }) {
+	const { key, kind, label, help, default: usual } = line;
+	const set = (next: SettingValue | null) => run(arbor.backend.set(key, next));
+	const large = kind.type === "list" || (kind.type === "text" && kind.lines);
+	return (
+		<div className={large ? "large" : undefined}>
+			<Setting title={label} about={help}>
+				{(id) => (
+					<div className="value">
+						{!same(value, usual) && <IconButton icon={<RotateCcw size={16} />} label="Back to what it was at first" onPress={() => void set(null)} />}
+						<Control id={id} line={line} value={value} set={set} />
+					</div>
+				)}
+			</Setting>
+		</div>
+	);
+}
+
+function Control({ id, line: { kind, label }, value, set }: { id: string; line: Line; value: SettingValue; set: (value: SettingValue) => Promise<boolean> }): Child {
+	const [typed, setTyped] = useState<string | null>(null);
+	// Another page, or the program itself, has changed it.
+	useEffect(() => setTyped(null), [JSON.stringify(value)]);
+	const text = (now: string, read: (text: string) => SettingValue, more: object = {}, wrong = "") => {
+		const keep = () => {
+			if (typed === null || wrong) return;
+			if (same(read(typed), value)) setTyped(null);
+			else void set(read(typed));
+		};
+		return <Field id={id} value={typed ?? now} onChange={setTyped} onLeave={keep} onEnter={"lines" in more ? undefined : keep} wrong={wrong || undefined} {...more} />;
+	};
+	switch (kind.type) {
+		case "switch":
+			return <Switch id={id} on={value === true} onChange={(on) => void set(on)} />;
+		case "number": {
+			const { min, max, unit } = kind;
+			const number = Number((typed ?? "").replace(/[\s,]/g, ""));
+			const wrong = typed !== null && !(typed.trim() && number >= min && number <= max) ? `From ${min.toLocaleString("en")} to ${max.toLocaleString("en")}` : "";
+			return <div className="amount">{text(Number(value).toLocaleString("en"), () => number, {}, wrong)}<span className="quiet">{unit}</span></div>;
+		}
+		case "choice":
+			return kind.choices.length <= 3 && kind.choices.every((choice) => choice.label.length <= 12) ? (
+				<Segments label={label} value={String(value)} options={kind.choices} onChange={(next) => void set(next)} />
+			) : (
+				<Choice id={id} label={label} value={String(value)} options={kind.choices} onChange={(next) => void set(next)} />
+			);
+		case "model":
+			return <ModelChoice id={id} label={label} value={String(value)} set={set} />;
+		case "list":
+			return text((value as string[]).join("\n"), (all) => all.split("\n").map((one) => one.trim()).filter(Boolean), { lines: 3, mono: true, placeholder: "One on a line" });
+		case "folder":
+			return (
+				<div className="amount">
+					{text(String(value), (path) => path.trim(), { mono: true })}
+					<Button onPress={() => void run(arbor.shell.pickFolder().then((path) => (path ? set(path) : null)))}>Choose</Button>
+				</div>
+			);
+		case "text":
+			return text(String(value), (all) => all, kind.lines ? { lines: 6 } : {});
+	}
+}
+
+function ModelChoice({ id, label, value, set }: { id: string; label: string; value: string; set: (value: string) => void }) {
+	const options = useModelOptions(nameOfRef(refOf(value)));
+	return <Choice id={id} label={label} none="None" value={value || undefined} onChange={set} options={[{ value: "", label: "None" }, ...options]} />;
+}
+
+/** The lasting answers of "Don't ask again", to take back. */
+function Allowed() {
+	const [allowed = []] = useAsked(() => arbor.backend.allowed(), [], "settings");
+	return (
+		<section aria-label="Allowed for good">
+			<h2>Allowed for good</h2>
+			<p className="quiet">{allowed.length ? "What you answered with “don't ask again”. Taken away, it asks again." : "Nothing yet. What you answer with “don't ask again” will be here."}</p>
+			{allowed.map(({ key, label, folder }) => (
+				<div className="line-row" key={`${key} ${folder}`}>
+					<span className="cut">{withCode(label)}</span>
+					<span className="quiet cut end">{folder ?? "Everywhere"}</span>
+					<IconButton icon={<X size={14} />} label={`Ask again: ${label.replace(/`/g, "")}`} onPress={() => void run(arbor.backend.forbid(key, folder))} />
+				</div>
+			))}
+		</section>
+	);
+}

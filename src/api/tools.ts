@@ -16,6 +16,8 @@ export interface Tool extends ToolSpec {
 	kind: ToolKind;
 	also?: string[]; // Names of older chats and of other programs' tools that mean this one. They are offered to no model.
 	mostChars?: number; // What the model reads of a result, 8,000 when missing: its start and end, and the file with the rest.
+	/** The arguments as the tool will take them, under its schema's own names: for a hook, which looks for these. Missing: they are so already. */
+	named?(args: Args): Args;
 	/** What this call would do. The engine asks it before every run; it changes nothing. A throw is the call's result, as in `run`. */
 	check(args: Args, context: ToolContext): Check | Promise<Check>;
 	/** Does it. A throw is a failed result: its message goes to the model. Ends soon after `context.signal`. */
@@ -107,11 +109,14 @@ export interface Secrets {
 export interface ToolSource {
 	settings?: Setting[];
 	start?(host: Host): void; // Once, before anything else but `settings`. Returns at once: what is slow begins at its first use.
+	/** Waited for before `tools`, at the start of a turn: for an answer that is under way. Ends after about 2 seconds at the latest. */
+	ready?(session: SessionInfo): Promise<void>;
 	/** The tools for a session, asked at the start of a turn. The engine keeps what a chat began with, so that its cache holds. */
 	tools(session: SessionInfo): Tool[];
 	prompt?(session: SessionInfo): Promise<string>; // More for the system prompt of a new session, e.g. the skills there are.
 	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added, the message that began it first. Returns at once.
 	sessionGone?(session: string): void;
+	changed?(what: "providers" | "settings"): void; // The user changed these. Returns at once.
 	stop?(): Promise<void>; // The program ends: processes are stopped, files closed.
 }
 
@@ -122,4 +127,17 @@ export interface Checkpoints {
 	restore(session: SessionInfo, item: number): Promise<void>; // Fails when there is no copy.
 	undo(session: SessionInfo): Promise<void>; // Takes the last restore back, once.
 	forget(session: string): Promise<void>;
+}
+
+/** Commands that no model wrote: the user's hooks. `src/tools` runs them in the shell that its own tool uses, with the same environment. */
+export interface CommandRunner {
+	/**
+	 * Runs it in the session's folder with `input` on its stdin. Ends with all it started: at its end, when its time is up, and at the
+	 * stop. Fails only when no shell can be started.
+	 */
+	run(command: string, how: { session: SessionInfo; input: string; seconds: number; most: number; signal: AbortSignal }): Promise<{
+		code: number | null; // Null: it was ended, by the signal or as its time was up.
+		late: boolean; // Its time was up.
+		out: string; error: string; // At most `most` characters of each; the rest is read and dropped.
+	}>;
 }

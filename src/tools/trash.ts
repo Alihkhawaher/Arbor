@@ -1,0 +1,135 @@
+/** The recycle bin (the trash): files are moved there, never past it, and only when it can take them. */
+
+import { randomInt } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, dirname, extname, join, parse } from "node:path";
+import { reason } from "./args";
+import { onWindows } from "./files";
+import { runProgram } from "./git";
+
+export interface Trash {
+	/** Why it can't take this; null when it can. */
+	refuses(path: string): Promise<string | null>;
+	/** Moves it there, or fails and leaves it where it is. */
+	take(path: string): Promise<void>;
+}
+
+/** The size of a file, or of all in a folder. Links count as themselves. */
+async function sizeOf(path: string): Promise<number> {
+	const found = await lstat(path);
+	if (!found.isDirectory()) return found.size;
+	const all = await Promise.all((await readdir(path)).map((name) => sizeOf(join(path, name)).catch(() => 0)));
+	return all.reduce((sum, size) => sum + size, 0);
+}
+
+const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+const said = async (program: string, ...args: string[]): Promise<string> => {
+	const answer = await runProgram(join(system, `${program}.exe`), args, system, { seconds: 10 });
+	return answer.ok ? answer.out.toString() : "";
+};
+const CURRENT = "Software\\Microsoft\\Windows\\CurrentVersion";
+/** A number in a key of the registry; undefined when it isn't there. */
+async function setting(key: string, name: string): Promise<number | undefined> {
+	const found = new RegExp(`^\\s+${name}\\s+REG_DWORD\\s+0x([0-9a-f]+)`, "im").exec(await said("reg", "query", key, "/v", name));
+	return found ? parseInt(found[1], 16) : undefined;
+}
+
+let user = ""; // Whose bin it is, by Windows' own number.
+/** The user's bin on a drive. Null: that drive has none. */
+async function binOn(root: string): Promise<string | null> {
+	if (!/^[a-z]:\\$/i.test(root) || !existsSync(join(root, "$Recycle.Bin"))) return null;
+	user ||= /S-1-[\d-]+/.exec(await said("whoami", "/user", "/fo", "csv", "/nh"))?.[0] ?? "";
+	return user ? join(root, "$Recycle.Bin", user) : null;
+}
+
+const volumes = new Map<string, string>(); // By drive: Windows' own name of it.
+const SMALL = 10 * 2 ** 20;
+const TICKS = 116_444_736_000_000_000n; // Between 1601 and 1970, in Windows' steps of 100 ns.
+const holds = (bin: string) =>
+	existsSync(bin) ? readdirSync(bin).filter((name) => name.startsWith("$I")).reduce((sum, name) => sum
+		+ Number(readFileSync(join(bin, name)).readBigUInt64LE(8)), 0) : 0;
+
+/** Windows' own: next to each thing (`$R…`) is a small file (`$I…`) with its size, its time and where it was. `folder`: for tests. */
+export function windowsTrash(folder?: string): Trash {
+	const binFor = async (path: string) => folder ?? (await binOn(parse(path).root));
+	return {
+		async refuses(path) {
+			const { root } = parse(path);
+			const bin = await binFor(path);
+			if (!bin) return `${root} has no recycle bin`;
+			const volume = volumes.get(root) ?? /Volume(\{[^}]+\})/.exec(await said("mountvol", root, "/L"))?.[1] ?? "";
+			volumes.set(root, volume);
+			const key = `HKCU\\${CURRENT}\\Explorer\\BitBucket\\Volume\\${volume}`;
+			const [off, most, ...policies] = await Promise.all([
+				setting(key, "NukeOnDelete"), setting(key, "MaxCapacity"),
+				...["HKCU", "HKLM"].map((of) => setting(`${of}\\${CURRENT}\\Policies\\Explorer`, "NoRecycleFiles")),
+			]);
+			if (off || policies.some(Boolean)) return `the recycle bin of ${root} is switched off`;
+			const size = await sizeOf(path);
+			if (size < SMALL) return null; // Adding up what is in there takes long.
+			// Without a size of its own it takes about this part of the drive.
+			const disk = statfsSync(root);
+			const room = (most === undefined ? disk.bsize * disk.blocks * 0.05 : most * 2 ** 20) - holds(bin);
+			return size > room ? `it has ${Math.ceil(size / 2 ** 20)} MB, more than the recycle bin of ${root} has room for` : null;
+		},
+		async take(path) {
+			const bin = await binFor(path);
+			if (!bin) throw new Error("there is no recycle bin");
+			mkdirSync(bin, { recursive: true });
+			const name = `${Array.from({ length: 6 }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[randomInt(36)]).join("")}${extname(path)}`;
+			const record = Buffer.alloc(28 + 2 * (path.length + 1));
+			record.writeBigUInt64LE(2n, 0);
+			record.writeBigUInt64LE(BigInt(await sizeOf(path)), 8);
+			record.writeBigUInt64LE(BigInt(Date.now()) * 10_000n + TICKS, 16);
+			record.writeUInt32LE(path.length + 1, 24);
+			record.write(path, 28, "utf16le");
+			writeFileSync(join(bin, `$I${name}`), record, { flag: "wx" });
+			try {
+				renameSync(path, join(bin, `$R${name}`));
+			} catch (error) {
+				rmSync(join(bin, `$I${name}`));
+				throw error;
+			}
+		},
+	};
+}
+
+/** macOS has a folder; on Linux each thing has a note beside it that says where it was (freedesktop.org's trash). */
+export function plainTrash(folder?: string): Trash {
+	const isMac = process.platform === "darwin";
+	const own = folder ?? (isMac ? join(homedir(), ".Trash")
+		: join(process.env.XDG_DATA_HOME ?? join(homedir(), ".local", "share"), "Trash"));
+	const files = isMac ? own : join(own, "files");
+	return {
+		async refuses(path) {
+			mkdirSync(files, { recursive: true });
+			return statSync(dirname(path)).dev === statSync(files).dev ? null : "it is on another disk than the trash";
+		},
+		async take(path) {
+			const { name, ext } = parse(path);
+			let free = basename(path);
+			for (let n = 2; existsSync(join(files, free)); n++) free = `${name} ${n}${ext}`;
+			mkdirSync(files, { recursive: true });
+			const note = join(own, "info", `${free}.trashinfo`);
+			if (!isMac) {
+				mkdirSync(dirname(note), { recursive: true });
+				const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+				writeFileSync(note, `[Trash Info]\nPath=${encodeURI(path)}\nDeletionDate=${now}\n`, { flag: "wx" });
+			}
+			try {
+				renameSync(path, join(files, free));
+			} catch (error) {
+				if (!isMac) rmSync(note);
+				throw error;
+			}
+		},
+	};
+}
+
+export const ownTrash = (): Trash => (onWindows ? windowsTrash() : plainTrash());
+
+/** The words for a move that failed. */
+export const stuck = (path: string, error: unknown) =>
+	`${path} couldn't be moved to the recycle bin, so it is still there: ${reason(error)}.`;

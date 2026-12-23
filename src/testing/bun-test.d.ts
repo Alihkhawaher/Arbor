@@ -10,10 +10,10 @@ declare module "bun:test" {
 	}
 	export const test: Test;
 	export function describe(name: string, run: () => void): void;
-	export function beforeAll(run: Run): void;
+	export function beforeAll(run: Run, wait?: number): void;
 	export function beforeEach(run: Run): void;
 	export function afterEach(run: Run): void;
-	export function afterAll(run: Run): void;
+	export function afterAll(run: Run, wait?: number): void;
 
 	interface Expect<Result> {
 		not: Expect<Result>;

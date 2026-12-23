@@ -1,0 +1,89 @@
+/** Pictures, sound and video of the disk, in a row and beside a message. */
+
+import { nameOf } from "../say";
+import { IconButton } from "../parts/button";
+import { Path } from "../parts/turn";
+import { File as FileIcon, Pause, Play, X } from "../../view/icons";
+import { type Child, useEffect, useRef, useState } from "../view";
+import { kindOf, openFile, urlOf } from "../files";
+
+/** The address of a file; undefined until it is known, null when it can't be shown. */
+export function useUrl(path: string): string | null | undefined {
+	const [url, setUrl] = useState<string | null | undefined>(undefined);
+	useEffect(() => {
+		let gone = false;
+		if (kindOf(path)) void urlOf(path).then((found) => gone || setUrl(found));
+		else setUrl(null);
+		return () => void (gone = true);
+	}, [path]);
+	return url;
+}
+
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+function Sound({ from, name }: { from: string; name: string }) {
+	const sound = useRef<HTMLAudioElement | null>(null);
+	const [at, setAt] = useState({ now: 0, all: 0, on: false });
+	const read = () => {
+		const { currentTime: now = 0, duration = 0, paused = true } = sound.current ?? {};
+		setAt({ now, all: Number.isFinite(duration) ? duration : 0, on: !paused });
+	};
+	return (
+		<div className="sound">
+			<audio ref={sound} src={from} preload="metadata" onLoadedMetadata={read} onTimeUpdate={read} onPlay={read} onPause={read} onEnded={read} />
+			<IconButton
+				icon={at.on ? <Pause size={16} /> : <Play size={16} />}
+				label={at.on ? "Pause" : "Play"}
+				onPress={() => (at.on ? sound.current?.pause() : void sound.current?.play().catch(() => {}))}
+			/>
+			<input
+				type="range" className="slide" aria-label={`Where in ${name}`} min={0} max={at.all || 1} step={0.1} value={at.now}
+				style={{ "--share": `${(100 * at.now) / (at.all || 1)}%` }}
+				onChange={(event) => sound.current && (sound.current.currentTime = Number(event.target.value))}
+			/>
+			<span className="number">{clock(at.now)} of {clock(at.all)}</span>
+		</div>
+	);
+}
+
+/** One file of a row: what can be seen or heard is, any other is its name, which opens. */
+export function Media({ path }: { path: string }): Child {
+	const url = useUrl(path);
+	const kind = kindOf(path);
+	const name = nameOf(path);
+	if (url && kind === "picture") {
+		return (
+			<button type="button" className="picture" data-tip={`Open ${name}`} onClick={() => openFile(path)}>
+				<img src={url} alt={name} />
+			</button>
+		);
+	}
+	if (url && kind === "video") return <video src={url} controls preload="metadata" aria-label={name} />;
+	if (url && kind === "sound") return <Sound from={url} name={name} />;
+	return (
+		<button type="button" className="link" onClick={() => openFile(path)}>
+			<Path>{path}</Path>
+		</button>
+	);
+}
+
+/** Files that go with a message, small; `onRemove` for one that isn't sent yet. */
+export function Attached({ files, onRemove }: { files: string[]; onRemove?: (path: string) => void }) {
+	return files.length ? (
+		<div className="attached">
+			{files.map((path) => <One key={path} path={path} onRemove={onRemove} />)}
+		</div>
+	) : null;
+}
+function One({ path, onRemove }: { path: string; onRemove?: (path: string) => void }) {
+	const url = useUrl(path);
+	return (
+		<span className="file-chip">
+			<button type="button" data-tip={path} onClick={() => openFile(path)}>
+				{url && kindOf(path) === "picture" ? <img src={url} alt="" /> : <FileIcon size={16} />}
+				<bdi className="cut">{nameOf(path)}</bdi>
+			</button>
+			{onRemove && <IconButton icon={<X size={14} />} label={`Take out ${nameOf(path)}`} onPress={() => onRemove(path)} />}
+		</span>
+	);
+}

@@ -1,0 +1,72 @@
+/** What a coding agent does to a project: files, commands, web pages, questions and skills, with the copies that make it safe. */
+
+import { join } from "node:path";
+import type { Checkpoints, CommandRunner, Host, Setting, ToolSource, Workspace } from "../api";
+import { askTool, Skills } from "./ask";
+import { Changes } from "./changes";
+import { OwnCheckpoints } from "./checkpoints";
+import { Commands } from "./commands";
+import { deleteTool } from "./delete";
+import { editTool, writeTool } from "./edit";
+import { readTool } from "./read";
+import { runnerWith } from "./runner";
+import { endWorkers, findTool, searchTool } from "./search";
+import { shellFor } from "./shells";
+import { ownTrash } from "./trash";
+import { webTool } from "./web";
+import { OwnWorkspace } from "./workspace";
+
+const SETTINGS: Setting[] = [
+	{
+		key: "commands.shell", page: "Commands", label: "Shell",
+			help: "Automatic takes PowerShell 7 on Windows and Bash elsewhere. A new session takes a change.", default: "auto",
+		kind: { type: "choice", choices: [{ value: "auto", label: "Automatic" }, { value: "powershell", label: "PowerShell" },
+			{ value: "bash", label: "Bash" }] },
+	},
+	{
+		key: "commands.timeout", page: "Commands", label: "Leave a command running after",
+			help: "It goes on beside the session, which gets a message when it ends.",
+		default: 120, kind: { type: "number", min: 5, max: 3600, step: 5, unit: "seconds" },
+	},
+	{
+		key: "checkpoints.on", page: "Checkpoints", label: "Keep checkpoints", default: true, kind: { type: "switch" },
+		help: "Keeps the project's files as they were before each message, so that you can go back to them. It needs git, and changes nothing in your repository.",
+	},
+	{
+		key: "skills.off", page: "Skills", label: "Skills that are off", default: [], kind: { type: "list" },
+		help: "By their names. A skill that is off is neither offered to the model nor listed behind \"/\".",
+	},
+];
+
+/** `files`: the folder of what comes with this part, its skills. */
+export function openTools({ data, files }: { data: string; files: string }): { source: ToolSource; workspace: Workspace;
+	checkpoints: Checkpoints; commands: CommandRunner } {
+	const kept = join(data, "checkpoints");
+	const changes = new Changes(kept);
+	const checkpoints = new OwnCheckpoints(kept, changes);
+	const commands = new Commands(checkpoints);
+	let host: Host | null = null;
+	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[]);
+	const workspace = new OwnWorkspace(changes, checkpoints, skills);
+	const plain = [readTool(changes), writeTool(changes), editTool(changes), deleteTool(changes, ownTrash()), searchTool, findTool,
+		webTool, askTool, skills.tool];
+	const shell = () => shellFor(String(host?.setting("commands.shell") ?? "auto"));
+	const source: ToolSource = {
+		settings: SETTINGS,
+		start(given) {
+			host = checkpoints.host = workspace.host = given;
+			void commands.findSurvivors(given).catch(() => {}); // At the next start once more.
+		},
+		tools() {
+			if (!host) return [];
+			return [...plain, commands.tool(shell(), Number(host.setting("commands.timeout")))];
+		},
+		prompt: async ({ folder }) => skills.prompt(folder),
+		sessionGone: (session) => void commands.end(session),
+		async stop() {
+			endWorkers();
+			await commands.end();
+		},
+	};
+	return { source, workspace, checkpoints, commands: runnerWith(shell) };
+}
