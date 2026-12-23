@@ -13,7 +13,6 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { setImmediate as rest } from "node:timers/promises";
@@ -57,8 +56,8 @@ function sqlite(): typeof import("node:sqlite") {
 	const warn = process.emitWarning;
 	process.emitWarning = () => {};
 	try {
-		return createRequire(import.meta.url)("node:sqlite");
-	} catch {
+		const found = process.getBuiltinModule("node:sqlite");
+		if (found) return found;
 		throw new Error("This version of VS Code or Node has no SQLite, which the session memory needs. A newer one has it.");
 	} finally {
 		process.emitWarning = warn;
@@ -151,7 +150,11 @@ export class Store {
 	}
 
 	close(): void {
-		if (this.db.isOpen) this.db.close();
+		try {
+			this.db.close();
+		} catch {
+			// It is closed already.
+		}
 	}
 
 	private write<T>(work: () => T): T {
@@ -161,8 +164,11 @@ export class Store {
 			this.db.exec("COMMIT");
 			return made;
 		} catch (error) {
-			// It may be over already: a full disk ends it by itself.
-			if (this.db.isTransaction) this.db.exec("ROLLBACK");
+			try {
+				this.db.exec("ROLLBACK");
+			} catch {
+				// It is over already: a full disk ends it by itself. Node 22.15 can't tell.
+			}
 			throw error;
 		}
 	}

@@ -1,5 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { tempFolder } from "../../testing";
 import { until } from "../testing.test";
 import { fault, Hand, inBrowser, web } from "./testing.test";
 
@@ -7,7 +10,8 @@ inBrowser("the user and the browser", () => {
 	const hand = new Hand();
 	beforeAll(() => web.open());
 	afterAll(async () => {
-		await hand.tabs.end();
+		// Bun gives this five seconds. A browser that takes longer goes with the program.
+		await Promise.race([hand.tabs.end(), new Promise((done) => setTimeout(done, 4_000))]);
 		web.close();
 	});
 
@@ -34,6 +38,81 @@ inBrowser("the user and the browser", () => {
 		expect(await why("act", { action: "scroll", text: "down" })).toEqual([]);
 	}, 40_000);
 
+	test("all that clicks is judged: typing, checking and keys with a target too", async () => {
+		await hand.use("open", { url: web.at("/shop", "shop.example") });
+		const buys = async (args: Record<string, unknown>) => (await hand.refused("act", args)).some((why) => why.startsWith("May buy"));
+		for (const action of ["click", "double_click", "check", "uncheck"]) expect([action, await buys({ action, target: "Buy now" })]).toEqual([action, true]);
+		expect(await buys({ action: "type", target: "Buy now", text: "x" })).toBe(true);
+		expect(await buys({ action: "press", target: "Buy now", text: "Escape" })).toBe(true);
+		expect(await buys({ action: "right_click", target: "Buy now" })).toBe(false);
+		await hand.tabs.current("one")?.run(`[...document.querySelectorAll("button")].find((el) => el.textContent === "Buy now").focus(); 1`);
+		for (const text of ["Enter", "Control+Enter", "shift + return", "Space", "Control+Space"]) expect([text, await buys({ action: "press", text })]).toEqual([text, true]);
+		expect(await buys({ action: "type", text: "a b" })).toBe(true);
+		expect(await buys({ action: "press", text: "Tab" })).toBe(false);
+		await hand.tabs.current("one")?.run(`document.querySelector("[name=what]").focus(); 1`);
+		expect(await hand.refused("act", { action: "press", text: "Control+Enter" })).toContain(`Sends something to shop.example:${web.port}: "what"`);
+		// A line's end in a text is no Enter.
+		const sent = web.got.length;
+		await hand.use("act", { action: "type", target: "[name=what]", text: "a\rb" });
+		expect(web.got.length).toBe(sent);
+	}, 40_000);
+
+	test("a site in a frame of an own page is asked for like the site itself", async () => {
+		await hand.use("open", { url: web.at("/around?shop.example") });
+		expect(await hand.refused("act", { action: "click", target: "Buy now" })).toEqual([`Uses shop.example:${web.port} in your name`, `May buy or pay something on shop.example:${web.port}: "Buy now"`]);
+		const three = hand.context("three");
+		const text = await hand.use("open", { url: web.at("/around?router.lan") }, three);
+		expect(text).toContain("in this computer's own network");
+		expect(text).not.toContain("Buy now");
+		expect(await fault(hand.whole("act", { action: "click", target: "Turn" }, three))).toContain("own network");
+		expect(await hand.use("read", {}, three)).toContain("Buy now");
+	}, 40_000);
+
+	test("a file outside of the folder is shown only after a yes, however the page got there", async () => {
+		const folder = tempFolder();
+		mkdirSync(join(folder, "in"));
+		const [secret, inside, picture] = ["secret.txt", "in/page.html", "photo.svg"].map((name) => join(folder, name));
+		writeFileSync(secret, "The hidden words");
+		writeFileSync(picture, `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>`);
+		writeFileSync(inside, `<p>Inside <a href="../secret.txt">Way out</a>`);
+		writeFileSync(join(folder, "in/frame.html"), `<p>Has a frame <iframe src="../secret.txt"></iframe>`);
+		writeFileSync(join(folder, "in/picture.html"), `<p>Has a picture <img src="../photo.svg">`);
+		const on = hand.context("files", { folder: join(folder, "in") });
+		const open = (file: string) => hand.use("open", { url: pathToFileURL(join(folder, "in", file)).href }, on);
+		const asks = [`Shows the model ${secret}, outside of the session's folder`];
+
+		expect(await open("page.html")).toContain("Inside");
+		expect(hand.needs).toEqual([]);
+		const led = await hand.use("act", { action: "click", target: "Way out" }, on);
+		expect(led).toContain("outside of the session's folder");
+		expect(led).not.toContain("hidden words");
+		for (const what of ["page", "screenshot", "console"]) expect(await hand.refused("read", { what }, on)).toEqual(asks);
+		// Nothing tells what is on it either.
+		for (const [name, args] of [["run", { script: "document.body.innerText" }], ["act", { action: "click", target: "hidden words" }], ["act", { action: "wait", text: "hidden words" }], ["storage", { action: "get", kind: "local" }]] as const) {
+			expect(await fault(hand.whole(name, args, on))).toContain("outside of the session's folder");
+		}
+
+		await open("page.html");
+		const ran = await hand.use("run", { script: `location.href = ${JSON.stringify(pathToFileURL(secret).href)}; 7` }, on);
+		expect(ran).toContain("7");
+		expect(ran).not.toContain("hidden words");
+		expect(await hand.refused("read", {}, on)).toEqual(asks);
+
+		const framed = await open("frame.html");
+		expect(framed).toContain("outside of the session's folder");
+		expect(framed).not.toContain("hidden words");
+		expect(await hand.refused("read", {}, on)).toEqual(asks);
+
+		expect(await open("picture.html")).toContain("Has a picture");
+		expect(await hand.refused("read", {}, on)).toEqual([]);
+		expect(await hand.refused("read", { what: "screenshot" }, on)).toEqual([`Shows the model ${picture}, outside of the session's folder`]);
+
+		await open("frame.html");
+		expect(await hand.use("read", {}, on)).toContain("hidden words");
+		// Once is enough for a session.
+		expect(await open("frame.html")).toContain("hidden words");
+	}, 40_000);
+
 	test("what was judged is what is done", async () => {
 		await hand.use("open", { url: web.at("/shop", "shop.example") });
 		const turn = { action: "click", target: "Turn" };
@@ -52,8 +131,37 @@ inBrowser("the user and the browser", () => {
 		const text = await hand.use("open", { url: web.at("/moved") }, two);
 		expect(text).toContain("in this computer's own network");
 		expect(text).not.toContain("Tea shop");
+		// A no stays a no, whatever comes after it.
+		expect((await hand.refused("read", {}, two)).length).toBe(1);
+		expect(await hand.use("act", { action: "scroll", text: "down" }, two)).not.toContain("Tea shop");
 		expect(await hand.use("read", {}, two)).toContain("Tea shop");
 		expect(hand.needs[0].why).toContain("own network");
+		// What such a page said doesn't come up on the next one.
+		const four = hand.context("four");
+		await hand.use("open", { url: web.at("/more") }, four);
+		await hand.use("run", { script: `location.href = "${web.at("/tells", "router.lan")}"; 1` }, four);
+		const back = await hand.use("act", { action: "back" }, four);
+		expect(back).toContain("More of it");
+		expect(back).not.toContain("Told by");
+		expect((await hand.refused("read", { what: "console" }, four)).length).toBe(1);
+	}, 40_000);
+
+	test("a script on an own page asks when it can't be seen where it sends something to", async () => {
+		await hand.use("open", { url: web.at("/shop") });
+		const why = async (script: string) => (await hand.refused("run", { script })).map((why) => why.split(":")[0]);
+		for (const plain of [
+			"document.title", `fetch("/more").then((r) => r.status)`, `fetch('${web.at("/more")}', { method: "POST" })`, "[...document.links].map((a) => ({ href: a.href }))", "location.href",
+			`const data = [1, 2]; data[0]`, `document.querySelector("button").click()`, `new WebSocket("ws://localhost:1/x")`,
+		]) expect([plain, await why(plain)]).toEqual([plain, []]);
+		for (const hidden of [
+			`fetch("https://" + ["news", "example"].join("."))`, "const h = 'news.example'; fetch(`https://${h}/`)", `window["fe" + "tch"]("x")`, `const f = fetch; f(name)`, `new Image().src = name`,
+			`location = name`, `location.href = name`, `eval(name)`, `document.body.innerHTML = name`, `[]["at"]["constructor"](name)()`, `navigator.sendBeacon(name)`, `document.links[0].href = name`,
+		]) expect([hidden, await why(hidden)]).toEqual([hidden, ["May send something elsewhere"]]);
+		await hand.use("open", { url: web.at("/shop", "shop.example") });
+		expect(await why("fetch(name)")).toEqual(["May send something elsewhere", "Uses shop.example", "Sends something to shop.example"]);
+		await hand.use("open", { url: web.at("/shop") });
+		expect(await why(`new WebSocket("wss://news.example/x")`)).toEqual(["Sends something to news.example"]);
+		expect(await why(`fetch("//news.example/x")`)).toEqual([`Sends something to news.example`]);
 	}, 40_000);
 
 	test("Plan mode looks and changes nothing", async () => {
@@ -75,6 +183,18 @@ inBrowser("the user and the browser", () => {
 		const kept = hand.kept.map(({ text }) => text).join("\n");
 		expect(kept).toContain("what=tea");
 		expect(kept).not.toContain("sesame");
+		await hand.use("open", { url: web.at("/form") });
+		await hand.use("act", { action: "click", target: "Send it" });
+		const parts = await hand.use("read", { what: "request", id: /#(\d+) POST/.exec(await hand.use("read", { what: "network" }))?.[1] });
+		expect(parts).toContain("tea");
+		expect(parts).not.toContain("4321");
+		await hand.use("run", { script: `fetch("/answer", { method: "POST", body: JSON.stringify({ pin: 5566, text: "${"y".repeat(1_960)}", token: "topsecret" }) }).then((r) => r.text()).then((t) => t.length)` });
+		const answer = await hand.use("read", { what: "request", id: /#(\d+) POST/.exec(await hand.use("read", { what: "network", filter: "answer" }))?.[1] });
+		expect(answer).toContain(`"n":5`);
+		for (const hidden of ["9876", "123456", "5566", "topsecret"]) expect([hidden, answer.includes(hidden)]).toEqual([hidden, false]);
+		const all = hand.kept.map(({ text }) => text).join("\n");
+		expect(all).toContain("yyyy");
+		for (const hidden of ["5566", "topsec", "4321"]) expect([hidden, all.includes(hidden)]).toEqual([hidden, false]);
 		await hand.use("open", { url: web.at("/login") });
 		const cookies = await hand.use("storage", { action: "get", kind: "cookies" });
 		expect(cookies).toContain("sid: (hidden, 12 characters)");

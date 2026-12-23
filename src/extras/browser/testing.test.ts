@@ -64,6 +64,12 @@ export class Hand {
 
 	context = (session = "one", more = {}): MadeUpContext => madeUpContext({ id: session, folder: this.folder, ...more }, this.host);
 
+	/** Looks at a call that the user then says no to: it doesn't run. */
+	async refused(name: string, args: Record<string, unknown> = {}, context = this.context()): Promise<string[]> {
+		const { needs = [] } = await (this.tools.tools.find((tool) => tool.name === `browser_${name}`) as Tool).check(args, context);
+		return needs.map(({ why }) => why);
+	}
+
 	/** Looks at a call, then does it: the user says yes to everything. `between`: what happens while they think. */
 	async whole(name: string, args: Record<string, unknown>, context = this.context(), between?: () => Promise<unknown>): Promise<ToolResult> {
 		const tool = this.tools.tools.find((tool) => tool.name === `browser_${name}`) as Tool;
@@ -103,6 +109,10 @@ export const web: MadeUpWeb = new MadeUpWeb({
 	"/covered": page(`<button onclick="this.after(' reached')">Under</button><div style="position:fixed;inset:0;background:#fff8">Accept cookies</div>`),
 	"/shop": page(`<form method=post action="/order"><input name=what value=tea><input type=password name=secretword><button>Send it</button></form><button onclick="this.after(' bought')">Buy now</button>
 		<form><input type=search name=q placeholder=Search></form><button onclick="this.after(' turned')">Turn</button><a href="/more">Checkout</a>`),
+	"/around": page(`<p>Own page<iframe id=in></iframe><script>document.getElementById("in").src = "http://" + location.search.slice(1) + ":" + location.port + "/shop"</script>`),
+	"/form": page(`<form method=post enctype=multipart/form-data action="/order"><input name=what value=tea><input name=pin value=4321><button>Send it</button></form>`),
+	"/answer": (_, answer) => answer.writeHead(200, { "content-type": "application/json" }).end(`{"pin":9876,"n":5,"code":"123456","items":"${"x".repeat(3_000)}","token":"topsecret"}`),
+	"/tells": page(`<p>Tells<script>console.error("Told by " + location.hostname)</script>`),
 	"/order": page("<p>Thanks"),
 	"/login": (_, answer) => answer.writeHead(200, { "content-type": "text/html", "set-cookie": ["sid=s3cr3ts3cr3t; HttpOnly", "theme=dark"] }).end(page(`<script>localStorage.setItem("accessToken", "abcdefgh"); localStorage.setItem("lang", "ar")</script>`)),
 	"/draw": page(`<body style="margin:0;height:100vh;background:#fff" onclick="document.body.style.background='red'"><input id=in autofocus oninput="document.title=this.value">`),

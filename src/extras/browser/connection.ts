@@ -21,7 +21,7 @@ const SWITCHES = [
 	"--mute-audio", "--password-store=basic", "--use-mock-keychain", "--metrics-recording-only", "--disable-sync", "--disable-extensions",
 	"--disable-default-apps", "--disable-component-update", "--disable-background-networking", "--disable-breakpad",
 	"--disable-search-engine-choice-screen", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
-	"--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication",
+	"--disable-features=Translate,MediaRouter,OptimizationHints,AutofillServerCommunication,BackForwardCache",
 	"--force-device-scale-factor=2", // Live pictures are never sharper than this, whatever a page is told.
 ];
 

@@ -7,7 +7,8 @@ inBrowser("in a browser", () => {
 	const hand = new Hand();
 	beforeAll(() => web.open());
 	afterAll(async () => {
-		await hand.tabs.end();
+		// Bun gives this five seconds. A browser that takes longer goes with the program.
+		await Promise.race([hand.tabs.end(), new Promise((done) => setTimeout(done, 4_000))]);
 		web.close();
 	});
 

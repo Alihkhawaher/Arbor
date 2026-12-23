@@ -57,11 +57,11 @@ export class Tabs {
 				if (this.connection === made) this.connection = null;
 				for (const page of [...this.pages.values()]) this.lose(page);
 			};
-			// Nobody else has this profile, so what is left of its downloads is from an earlier time.
-			const downloads = `${browser.profile}-downloads`;
-			rmSync(downloads, { recursive: true, force: true });
-			mkdirSync(downloads);
-			browser.tell("", "Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: downloads, eventsEnabled: true });
+			// Nobody else has this profile, so what is left here is of downloads that broke off. Whole ones go to a folder that is never emptied.
+			const loading = `${browser.profile}-loading`;
+			rmSync(loading, { recursive: true, force: true });
+			mkdirSync(loading);
+			browser.tell("", "Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: loading, eventsEnabled: true });
 			browser.tell("", "Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] });
 			browser.tell("", "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
 			return browser;
@@ -75,12 +75,17 @@ export class Tabs {
 		const others = [...this.pages.values()].filter((page) => page.owner !== null);
 		if (owner !== null && others.length >= PAGES) others.sort((a, b) => a.used - b.used)[0].close();
 		const made = this.opening.then(async () => {
-			const browser = await this.start();
-			clearTimeout(this.idle);
-			const page = new Promise<Page>((come, fail) => (this.expected = { owner, come, fail }));
-			// In a window of its own: a page behind another one is drawn no more after it goes elsewhere.
-			browser.call("", "Target.createTarget", { url: "about:blank", newWindow: true }).catch((error) => this.expected?.fail(error));
-			return page.finally(() => (this.expected = null));
+			for (let tries = 1; ; tries++) {
+				const browser = await this.start();
+				clearTimeout(this.idle);
+				const come = new Promise<Page>((come, fail) => (this.expected = { owner, come, fail }));
+				// In a window of its own: a page behind another one is drawn no more after it goes elsewhere.
+				browser.call("", "Target.createTarget", { url: "about:blank", newWindow: true }).catch((error) => this.expected?.fail(error));
+				const page = await come.finally(() => (this.expected = null));
+				// On a busy computer one in a hundred or so never comes to life: it takes an address and shows nothing, for good.
+				if ((await page.lives()) || tries === 3) return page;
+				page.close();
+			}
 		});
 		this.opening = made.catch(() => {});
 		return made;
@@ -158,13 +163,14 @@ export class Tabs {
 		if (state !== "completed") return void page.news.push(big ? `${name} is larger than 100 MB and wasn't downloaded.` : `The download of ${name} broke off.`);
 		// Only letters that no system reads as something else, and never over another file.
 		const plain = basename(name).replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^[. ]+|[. ]+$/g, "").slice(-120) || "download";
-		const folder = `${browser.profile}-downloads`;
+		const folder = join(this.folder, "downloads");
 		const end = extname(plain);
 		let path = join(folder, plain);
 		for (let n = 2; existsSync(path); n++) path = join(folder, `${basename(plain, end)} (${n})${end}`);
 		try {
-			renameSync(join(folder, guid), path);
-			page.news.push(`Downloaded: ${path} (${receivedBytes} bytes). It is kept until Arbor's browser starts anew.`);
+			mkdirSync(folder, { recursive: true });
+			renameSync(join(`${browser.profile}-loading`, guid), path);
+			page.news.push(`Downloaded: ${path} (${receivedBytes} bytes)`);
 		} catch (error) {
 			page.news.push(`The download of ${name} couldn't be kept: ${(error as Error).message}`);
 		}

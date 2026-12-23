@@ -26,4 +26,13 @@ test("secrets are known by their names and by what was typed", () => {
 	expect(hidden.clean(`{"x":"correct horse","token":"abc","n":1} a=1&api_key=9 correct%20horse Bearer abcdefghijk`)).toBe(
 		`{"x":"(hidden)","token":"(hidden)","n":1} a=1&api_key=(hidden) (hidden) Bearer (hidden)`,
 	);
+	const same = (text: string) => expect(hidden.clean(text)).toBe(text);
+	expect(hidden.clean(`{"pin":1234,"cvc": 99}`)).toBe(`{"pin":"(hidden)","cvc": "(hidden)"}`);
+	expect(hidden.clean(`{"code":"123456","smsCode":"77"} code=4/0AbCdEf12345`)).toBe(`{"code":"(hidden)","smsCode":"(hidden)"} code=(hidden)`);
+	same(`{"code":404,"n":12345} {"code":"NOT_FOUND"} statusCode=200000`);
+	// Cut off at its end, and JSON inside of a text.
+	expect(hidden.clean(`{"token":"abcde`)).toBe(`{"token":"(hidden)"`);
+	expect(hidden.clean(String.raw`"{\"token\":\"ab\\\"c\",\"n\":1}"`)).toBe(String.raw`"{\"token\":\"(hidden)\",\"n\":1}"`);
+	const form = (pin: string) => `--x\r\nContent-Disposition: form-data; name="pin"\r\n\r\n${pin}\r\n--x\r\nContent-Disposition: form-data; name="a"\r\n\r\nb\r\n--x--`;
+	expect(hidden.clean(form("12"))).toBe(form("(hidden)"));
 });

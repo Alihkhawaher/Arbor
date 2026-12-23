@@ -227,3 +227,44 @@ test("a message that couldn't be sent is sent a minute later, and a broken file 
 	rmSync(folder, { recursive: true });
 	expect(await pass(1)).toEqual([]);
 });
+
+test("a command that is watched ends with the program, and with its timer", async () => {
+	for (const how of ["program", "user"]) {
+		const { set, timers, host, clock } = program();
+		const file = join(tempFolder(), "pid").replaceAll("\\", "/");
+		const command = node(`const fs = require('fs'); if (fs.existsSync('${file}')) { fs.writeFileSync('${file}', String(process.pid)); setInterval(() => {}, 1000) }`);
+		await set({ note: "Go", command, every: 1 });
+		writeFileSync(file, "");
+		clock.now += MINUTE;
+		timers.tick();
+		const pid = Number(await until(() => readFileSync(file, "utf8")));
+		if (how === "program") await timers.source.stop?.();
+		else host.jobs[0].stop();
+		await until(() => {
+			try {
+				return !process.kill(pid, 0);
+			} catch {
+				return true;
+			}
+		});
+		expect(host.sent).toEqual([]);
+	}
+}, 30_000);
+
+test("the timers of a session that is gone go from the disk, also those of another program", async () => {
+	const { set, folder } = program();
+	await set({ note: "A private note", minutes: 600 });
+	const second = program(folder, `${process.pid}`);
+	second.timers.source.sessionGone?.("b");
+	expect(readdirSync(folder).length).toBe(1);
+	second.timers.source.sessionGone?.("a");
+	expect(readdirSync(folder)).toEqual([]);
+});
+
+test("whether a text is in a file outside of the folder is asked for", async () => {
+	const { timers, context } = program();
+	const needs = async (file: string, has?: string) => (await timers.tool.check({ note: "x", file, has }, context())).needs?.length;
+	expect(await needs(join(tempFolder(), "x"), "key")).toBe(1);
+	expect(await needs(join(tempFolder(), "x"))).toBe(0);
+	expect(await needs("x", "key")).toBe(0);
+});
