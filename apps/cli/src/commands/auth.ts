@@ -4,21 +4,15 @@ import {
 	createOAuthClientCallbacks,
 	ensureCustomProvidersLoaded,
 	getProviderAuthHandler,
+	listLocalProviders,
 	loginAndSaveProviderOAuthCredentials,
 	type ProviderSettings,
 	type ProviderSettingsManager,
 	saveProviderOAuthCredentials,
 } from "@cline/core";
-import { clineProviderStageTitle } from "@cline/shared";
 import { Command } from "commander";
 import React from "react";
 import { disableOpenTuiGraphicsProbe } from "../tui/opentui-env";
-import {
-	CHOOSE_ANOTHER_PROVIDER,
-	clineProviderRemovedMessage,
-	getClineProviderStage,
-	isClineProviderRemoved,
-} from "../utils/cline-provider-stage";
 import open from "../utils/open";
 import {
 	getPersistedProviderApiKey,
@@ -26,9 +20,8 @@ import {
 	normalizeAuthProviderId,
 	normalizeProviderId,
 	type OAuthCredentials,
-	toProviderApiKey,
 } from "../utils/provider-auth";
-import { listLocalProviders } from "../utils/provider-catalog";
+import { CLINE_PASS_REMOVED_MESSAGE } from "../utils/retired-providers";
 import { identifyTelemetryAccount } from "../utils/telemetry";
 
 export {
@@ -36,7 +29,6 @@ export {
 	isOAuthProvider,
 	normalizeAuthProviderId,
 	normalizeProviderId,
-	toProviderApiKey,
 };
 export type { OAuthCredentials };
 
@@ -402,17 +394,12 @@ export async function runAuthCommand(input: AuthCommandInput): Promise<number> {
 		typeof input.baseurl === "string" ||
 		typeof input.azureApiVersion === "string";
 
+	if (normalizeAuthProviderId(input.explicitProvider ?? "") === "cline-pass") {
+		input.io.writeErr(CLINE_PASS_REMOVED_MESSAGE);
+		return 1;
+	}
+
 	if (hasQuickSetupFlags) {
-		// Quick setup makes the provider active, which a retired Cline provider
-		// cannot be. Signing in (`cline auth cline`) still works.
-		if (
-			isClineProviderRemoved(
-				normalizeAuthProviderId(input.explicitProvider ?? ""),
-			)
-		) {
-			input.io.writeErr(clineProviderRemovedMessage());
-			return 1;
-		}
 		if (!input.explicitProvider?.trim()) {
 			input.io.writeErr(
 				"auth quick setup requires --provider <id> when using --apikey/--modelid/--baseurl/--azure-api-version",
@@ -447,18 +434,15 @@ export async function runAuthProviderCommand(
 ): Promise<number> {
 	if (!isOAuthProvider(providerId)) {
 		io.writeErr(
-			`provider "${providerId}" does not support OAuth login (supported: cline, openai-codex, oca)`,
+			`provider "${providerId}" does not support OAuth login (supported: openai-codex, oca)`,
 		);
 		return 1;
 	}
-	// A retired Cline provider can sign in (for remote config) but must not
-	// become the active provider.
-	const removed = isClineProviderRemoved(providerId);
 	try {
 		const settings = await loginAndSaveProviderOAuthCredentials(
 			providerSettingsManager,
 			providerId,
-			{ callbacks: createOAuthCallbacks(io), setLastUsed: !removed },
+			{ callbacks: createOAuthCallbacks(io) },
 		);
 		identifyTelemetryAccount({
 			id: settings.auth?.accountId,
@@ -467,11 +451,6 @@ export async function runAuthProviderCommand(
 		io.writeln(
 			`${c.green}You are now logged in to ${c.cyan}${providerId}${c.reset}`,
 		);
-		if (removed) {
-			io.writeln(
-				`${clineProviderStageTitle("removed", getClineProviderStage())}, so ${providerId} was not made your active provider. ${CHOOSE_ANOTHER_PROVIDER}.`,
-			);
-		}
 		return 0;
 	} catch (error) {
 		io.writeErr(error instanceof Error ? error.message : String(error));

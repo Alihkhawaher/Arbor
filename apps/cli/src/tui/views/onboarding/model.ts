@@ -4,10 +4,6 @@ import type {
 	ModelOperation,
 } from "@cline/shared";
 import { isChatProviderModel } from "../../../utils/chat-models";
-import {
-	type ClineProviderStage,
-	clineProviderCapabilities,
-} from "../../../utils/cline-provider-stage";
 import type {
 	LocalCliStatus,
 	ProviderLocalCli,
@@ -20,12 +16,10 @@ import {
 export type OnboardingStep =
 	| "menu"
 	| "oauth_pending"
-	| "device_code"
 	| "byo_provider"
 	| "byo_apikey"
 	| "local_cli_setup"
 	| "local_models"
-	| "cline_pass_subscription"
 	| "cline_model"
 	| "model_picker"
 	| "custom_model_id"
@@ -58,30 +52,7 @@ export interface MenuOption {
 	icon: string;
 }
 
-export type ClinePassSubscriptionAction =
-	| "subscribe"
-	| "refresh"
-	| "skip"
-	| "back";
-
-export interface ClinePassSubscriptionOption {
-	value: ClinePassSubscriptionAction;
-	label: string;
-}
-
 export const MAIN_MENU: MenuOption[] = [
-	{
-		label: "Sign in with Cline",
-		value: "cline",
-		detail: "Latest models with regular free promos",
-		icon: "\u263a",
-	},
-	{
-		label: "Sign in with ClinePass",
-		value: "cline-pass",
-		detail: "Low cost subscription for everyone",
-		icon: "\u2726",
-	},
 	{
 		label: "Sign in with ChatGPT",
 		value: "openai-codex",
@@ -131,48 +102,6 @@ export function canContinueLocalCliSetup(
 	return true;
 }
 
-export function getMainMenuOptions(options?: {
-	isClinePassEnabled?: boolean;
-	clineProviderStage?: ClineProviderStage;
-}): MenuOption[] {
-	if (!clineProviderCapabilities(options?.clineProviderStage).canSignUp) {
-		// Provider setup first; existing Cline accounts can still sign in.
-		const [cline, ...rest] = MAIN_MENU.filter(
-			(option) => option.value !== "cline-pass",
-		);
-		return [
-			...rest,
-			{
-				...cline,
-				label: "Sign in to Cline",
-				detail: "Use your existing Cline account",
-			},
-		];
-	}
-	return MAIN_MENU.filter(
-		(option) => option.value !== "cline-pass" || options?.isClinePassEnabled,
-	);
-}
-
-export const CLINE_PASS_SUBSCRIPTION_OPTIONS: ClinePassSubscriptionOption[] = [
-	{
-		value: "subscribe",
-		label: "Subscribe to ClinePass",
-	},
-	{
-		value: "refresh",
-		label: "Re-check subscription status",
-	},
-	{
-		value: "skip",
-		label: "Skip for now",
-	},
-	{
-		value: "back",
-		label: "Go back",
-	},
-];
-
 export interface OnboardingResult {
 	providerId: string;
 	modelId: string;
@@ -197,12 +126,6 @@ export interface ModelEntry {
 	name: string;
 	supportsReasoning: boolean;
 }
-
-export type ClinePassSubscriptionStatus =
-	| "loading"
-	| "subscribed"
-	| "unsubscribed"
-	| "error";
 
 export interface ProviderCatalogItem {
 	id: string;
@@ -236,8 +159,11 @@ export function toProviderEntry(provider: ProviderCatalogItem): ProviderEntry {
 		name: provider.name,
 		isOAuth: isOAuthProvider(provider.id),
 		isLocalAuth: isLocalAuthProvider(provider.id),
+		// A token only counts where the provider still signs in with one.
 		hasAuth:
-			Boolean(provider.apiKey) || provider.oauthAccessTokenPresent === true,
+			Boolean(provider.apiKey) ||
+			(isOAuthProvider(provider.id) &&
+				provider.oauthAccessTokenPresent === true),
 		...(provider.capabilities ? { capabilities: provider.capabilities } : {}),
 		models: provider.models,
 		defaultModelId: provider.defaultModelId,
@@ -273,12 +199,6 @@ export function toModelEntriesFromKnownModels(
 }
 
 export function getOAuthProviderLabel(providerId: string): string {
-	if (providerId === "cline-pass") {
-		return "ClinePass";
-	}
-	if (providerId === "cline") {
-		return "Cline";
-	}
 	if (providerId === "openai-codex") {
 		return "ChatGPT";
 	}
@@ -286,6 +206,5 @@ export function getOAuthProviderLabel(providerId: string): string {
 }
 
 export function shouldUseFeaturedClineModelPicker(providerId: string): boolean {
-	// ClinePass uses the featured picker too, with Subscribed/Free sections
-	return providerId === "cline" || providerId === "cline-pass";
+	return providerId === "cline";
 }

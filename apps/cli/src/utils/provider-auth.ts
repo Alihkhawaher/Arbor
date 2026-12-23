@@ -1,5 +1,4 @@
 import {
-	formatProviderOAuthApiKey,
 	getPersistedProviderApiKey as getCorePersistedProviderApiKey,
 	isLocalAuthProvider,
 	isOAuthProvider,
@@ -7,6 +6,7 @@ import {
 	type ProviderOAuthCredentials,
 	type ProviderSettings,
 } from "@cline/core";
+import { getRetiredProviderMessage } from "./retired-providers";
 
 export type OAuthCredentials = ProviderOAuthCredentials;
 
@@ -23,13 +23,6 @@ export function normalizeAuthProviderId(providerId: string): string {
 }
 
 export { isLocalAuthProvider, isOAuthProvider };
-
-export function toProviderApiKey(
-	providerId: string,
-	credentials: Pick<OAuthCredentials, "access">,
-): string {
-	return formatProviderOAuthApiKey(providerId, credentials);
-}
 
 export function getPersistedProviderApiKey(
 	providerId: string,
@@ -55,6 +48,7 @@ export function isProviderConfigured(
 	settings: ProviderSettings | undefined,
 ): boolean {
 	if (!settings) return false;
+	if (getRetiredProviderMessage(providerId, settings)) return false;
 	if (isOAuthProvider(providerId)) {
 		// getPersistedProviderApiKey covers both auth.accessToken and apiKey.
 		return Boolean(getPersistedProviderApiKey(providerId, settings));

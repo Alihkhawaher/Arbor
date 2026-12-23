@@ -36,31 +36,21 @@ import { getPersistedProviderApiKey } from "../commands/auth";
 import { resolveSystemPrompt } from "../runtime/prompt";
 import { subscribeToAgentEvents } from "../runtime/session-events";
 import { createCliCore } from "../session/session";
-import { isClineOrgIndividualInferenceSubscriptionErrorMessage } from "../utils/cline-pass-errors";
-import { assertClineProviderAvailable } from "../utils/cline-provider-stage";
 import { getCliBuildInfo } from "../utils/common";
 import { randomSessionId, resolveWorkspaceRoot } from "../utils/helpers";
 import type { ResolvedCliReasoning } from "../utils/reasoning";
+import { getRetiredProviderMessage } from "../utils/retired-providers";
 import type { Config } from "../utils/types";
 import {
 	ACP_AUTH_METHODS,
-	type AcpAuthMethodId,
+	ACP_PROVIDERS,
 	type AcpAuthResult,
 	authenticateAcpProvider,
-	getAcpAuthMethods,
 	isAcpAuthMethodId,
+	isAcpProviderId,
 } from "./auth";
 import { AUTO_APPROVE_CONFIG_ID, parseAutoApproveValue } from "./auto-approve";
 import { buildConfigOptions } from "./config-options";
-import {
-	buildOrganizationConfigOption,
-	fetchClineOrganizations,
-	getAcpOrgSubscriptionMessage,
-	ORGANIZATION_CONFIG_ID,
-	PERSONAL_ACCOUNT_VALUE,
-	switchClineOrganization,
-	usesClineAccount,
-} from "./organizations";
 import { requestAcpToolApproval } from "./permissions";
 import { replaySessionHistory } from "./session-load";
 import {
@@ -98,8 +88,8 @@ interface SessionState {
 	/**
 	 * Most recent unrecoverable agent error for the in-flight turn.
 	 *
-	 * The runtime reports fatal failures (bad credentials, subscription
-	 * restrictions, provider outages) as an `error` event and still resolves
+	 * The runtime reports fatal failures (bad credentials, provider
+	 * outages) as an `error` event and still resolves
 	 * `send()` normally, so the message has to be stashed here for `prompt()` to
 	 * turn into an error response.
 	 */
@@ -144,7 +134,7 @@ export class AcpAgent implements Agent {
 				name,
 				version,
 			},
-			authMethods: getAcpAuthMethods().map((m) => ({
+			authMethods: ACP_AUTH_METHODS.map((m) => ({
 				id: m.id,
 				name: m.name,
 			})),
@@ -159,9 +149,12 @@ export class AcpAgent implements Agent {
 			this.authResult = this.tryRestoreAuth();
 
 			if (!this.authResult) {
+				const saved =
+					this.providerSettingsManager.getLastUsedProviderSettings();
 				throw RequestError.authRequired(
 					undefined,
-					"Call authenticate before starting a session",
+					(saved && getRetiredProviderMessage(saved.provider, saved)) ||
+						"Call authenticate before starting a session",
 				);
 			}
 		}
@@ -197,8 +190,7 @@ export class AcpAgent implements Agent {
 			CHAT_MODEL_QUERY_OPTIONS,
 		);
 		// Model ids are provider-scoped, so the default must come from the
-		// provider's own catalog: `cline-pass` uses `cline-pass/…` ids that mean
-		// nothing to `cline`, and vice versa.
+		// provider's own catalog.
 		const defaultModelId = await resolveDefaultModelId(
 			providerId,
 			process.env.CLINE_MODEL,
@@ -223,9 +215,6 @@ export class AcpAgent implements Agent {
 			}),
 		);
 
-		const organizationOption =
-			await this.getOrganizationConfigOption(providerId);
-
 		return {
 			sessionId,
 			modes: {
@@ -243,7 +232,6 @@ export class AcpAgent implements Agent {
 				providerModels,
 				currentMode: defaultMode,
 				autoApproveTools: this.defaultAutoApproveTools,
-				organizationOption,
 			}),
 		};
 	}
@@ -472,7 +460,7 @@ export class AcpAgent implements Agent {
 						"Cannot change provider: CLINE_PROVIDER environment variable is set",
 					);
 				}
-				if (!isAcpAuthMethodId(value)) {
+				if (!isAcpProviderId(value)) {
 					throw RequestError.invalidParams(
 						undefined,
 						`Unknown provider: ${value}`,
@@ -488,7 +476,7 @@ export class AcpAgent implements Agent {
 				// Re-resolve the model against the new provider's catalog: keep the
 				// current one when it's offered there too, otherwise fall back to the
 				// provider's declared default rather than whichever model happens to
-				// be listed first (for cline-pass that is an unrelated free model).
+				// be listed first.
 				const providerModels = await Llms.getModelsForProvider(
 					value,
 					CHAT_MODEL_QUERY_OPTIONS,
@@ -498,27 +486,6 @@ export class AcpAgent implements Agent {
 					session.currentModelId,
 					providerModels,
 				);
-				break;
-			}
-
-			case ORGANIZATION_CONFIG_ID: {
-				try {
-					await switchClineOrganization({
-						apiKey: this.accountApiKey,
-						providerSettingsManager: this.providerSettingsManager,
-						organizationId: value === PERSONAL_ACCOUNT_VALUE ? null : value,
-					});
-				} catch (error) {
-					const message = describeAgentError(error);
-					throw RequestError.internalError(
-						{ message },
-						`Failed to switch account: ${message}`,
-					);
-				}
-
-				// Restart the backend session so subsequent turns run under the
-				// newly selected account.
-				await this.teardownSessionManager(session);
 				break;
 			}
 
@@ -564,13 +531,7 @@ export class AcpAgent implements Agent {
 				);
 		}
 
-		const organizationOption = await this.getOrganizationConfigOption(
-			session.currentProviderId,
-		);
-		const configOptions = await buildAllConfigOptions(
-			session,
-			organizationOption,
-		);
+		const configOptions = await buildAllConfigOptions(session);
 		sendConfigOptionUpdate(this.conn, params.sessionId, configOptions);
 		return { configOptions };
 	}
@@ -611,41 +572,22 @@ export class AcpAgent implements Agent {
 		this.sessions.clear();
 	}
 
-	private get accountApiKey(): string {
-		return process.env.CLINE_API_KEY ?? this.authResult?.apiKey ?? "";
-	}
-
-	private async getOrganizationConfigOption(
-		providerId: string,
-	): Promise<SessionConfigOption | undefined> {
-		if (!usesClineAccount(providerId)) {
-			return undefined;
-		}
-		const organizations = await fetchClineOrganizations({
-			apiKey: this.accountApiKey,
-			providerSettingsManager: this.providerSettingsManager,
-		});
-		return organizations
-			? buildOrganizationConfigOption(organizations)
-			: undefined;
-	}
-
 	/**
 	 * Attempt to restore authentication from persisted provider settings.
 	 *
 	 * When a previous session already completed an OAuth login the credentials
 	 * are saved to disk via `ProviderSettingsManager`.  On a fresh ACP
-	 * connection we check each known auth method for a persisted API key so
+	 * connection we check each selectable provider for a persisted API key so
 	 * the client doesn't have to re-authenticate every time.
 	 */
 	private tryRestoreAuth(): AcpAuthResult | undefined {
-		for (const method of ACP_AUTH_METHODS) {
+		for (const method of ACP_PROVIDERS) {
 			const settings = this.providerSettingsManager.getProviderSettings(
 				method.id,
 			);
 			const apiKey = getPersistedProviderApiKey(method.id, settings);
 			if (apiKey) {
-				return { providerId: method.id as AcpAuthMethodId, apiKey };
+				return { providerId: method.id, apiKey };
 			}
 		}
 		return undefined;
@@ -768,7 +710,14 @@ export class AcpAgent implements Agent {
 		const workspaceRoot = resolveWorkspaceRoot(cwd);
 		// Resolve credentials: env vars take precedence, then session provider.
 		const providerId = process.env.CLINE_PROVIDER ?? session.currentProviderId;
-		assertClineProviderAvailable(providerId);
+		const retired = getRetiredProviderMessage(
+			providerId,
+			this.providerSettingsManager.getProviderSettings(providerId),
+			this.authResult?.apiKey,
+		);
+		if (retired) {
+			throw new Error(retired);
+		}
 		const apiKey = process.env.CLINE_API_KEY ?? this.authResult?.apiKey ?? "";
 		const systemPrompt = await resolveSystemPrompt({
 			cwd,
@@ -838,7 +787,7 @@ async function resolveDefaultModelId(
 /**
  * Convert a fatal agent error into a JSON-RPC error for the prompt response.
  *
- * Credential/subscription problems map to `auth_required` (-32000) so clients
+ * Credential problems map to `auth_required` (-32000) so clients
  * can offer a re-auth affordance rather than just printing text; everything
  * else is an internal error.
  *
@@ -848,11 +797,6 @@ async function resolveDefaultModelId(
  * the object ACP actually receives.
  */
 function toAcpPromptError(error: Error): RequestError {
-	if (isClineOrgIndividualInferenceSubscriptionErrorMessage(error)) {
-		const message = getAcpOrgSubscriptionMessage();
-		return RequestError.internalError({ message }, message);
-	}
-
 	const message = describeAgentError(error);
 	const isAuthProblem = isLikelyAuthError(error);
 	return isAuthProblem
@@ -862,7 +806,7 @@ function toAcpPromptError(error: Error): RequestError {
 
 async function getProviderOptions(): Promise<SessionConfigSelectOption[]> {
 	return Promise.all(
-		getAcpAuthMethods().map(async (m) => {
+		ACP_PROVIDERS.map(async (m) => {
 			const provider = await Llms.getProvider(m.id);
 			return {
 				value: m.id,
@@ -874,7 +818,6 @@ async function getProviderOptions(): Promise<SessionConfigSelectOption[]> {
 
 async function buildAllConfigOptions(
 	session: SessionState,
-	organizationOption?: SessionConfigOption,
 ): Promise<SessionConfigOption[]> {
 	const [providerOptions, providerModels] = await Promise.all([
 		getProviderOptions(),
@@ -890,7 +833,6 @@ async function buildAllConfigOptions(
 		providerModels,
 		currentMode: session.currentMode,
 		autoApproveTools: session.autoApproveTools,
-		organizationOption,
 	});
 }
 

@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, resolve } from "node:path";
 import type { Command } from "commander";
-import { assertClineProviderAvailable } from "../../utils/cline-provider-stage";
+import { getRetiredProviderMessage } from "../../utils/retired-providers";
 import { ensureSchedulerHub } from "./client";
 import {
 	addSharedOptions,
@@ -302,7 +302,10 @@ export function registerScheduleUpdateCommand(
 						flags: opts,
 					});
 				}
-				assertClineProviderAvailable(opts.provider);
+				const retired = getRetiredProviderMessage(opts.provider ?? "");
+				if (retired) {
+					throw new Error(retired);
+				}
 				const updated = await client.updateSchedule(scheduleId, {
 					name: opts.name,
 					cronPattern: opts.cron,

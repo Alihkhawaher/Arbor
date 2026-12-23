@@ -8,9 +8,7 @@ import { useOnboardingController } from "./controller";
 import { getOAuthProviderLabel, type OnboardingResult } from "./model";
 import {
 	OnboardingClineModelScreen,
-	OnboardingClinePassSubscriptionScreen,
 	OnboardingCustomModelIdScreen,
-	OnboardingDeviceCodeScreen,
 	OnboardingDoneScreen,
 	OnboardingLocalCliScreen,
 	OnboardingMainMenuScreen,
@@ -66,22 +64,6 @@ export function OnboardingView(props: OnboardingViewProps) {
 				authUrl={state.authUrl}
 				compact={compact}
 				contentWidth={contentWidth}
-				label={getOAuthProviderLabel(state.oauthProvider)}
-				mouse={mouse}
-				oauthProvider={state.oauthProvider}
-			/>
-		);
-	}
-
-	if (state.step === "device_code") {
-		return (
-			<OnboardingDeviceCodeScreen
-				compact={compact}
-				contentWidth={contentWidth}
-				deviceError={state.deviceError}
-				deviceStatus={state.deviceStatus}
-				deviceUserCode={state.deviceUserCode}
-				deviceVerifyUrl={state.deviceVerifyUrl}
 				label={getOAuthProviderLabel(state.oauthProvider)}
 				mouse={mouse}
 			/>
@@ -146,24 +128,6 @@ export function OnboardingView(props: OnboardingViewProps) {
 		);
 	}
 
-	if (state.step === "cline_pass_subscription") {
-		return (
-			<OnboardingClinePassSubscriptionScreen
-				compact={compact}
-				contentWidth={contentWidth}
-				currentPlanName={state.clinePassCurrentPlanName}
-				error={state.clinePassSubscriptionError}
-				mouse={mouse}
-				openStatus={state.clinePassSubscriptionOpenStatus}
-				options={state.clinePassSubscriptionOptions}
-				planFeatures={state.clinePassPlanFeatures}
-				selected={state.clinePassSubscriptionSelected}
-				status={state.clinePassSubscriptionStatus}
-				subscriptionUrl={state.clinePassSubscriptionUrl}
-			/>
-		);
-	}
-
 	if (state.step === "model_picker") {
 		return (
 			<OnboardingModelPickerScreen
@@ -209,7 +173,6 @@ export function OnboardingView(props: OnboardingViewProps) {
 	return (
 		<OnboardingMainMenuScreen
 			contentWidth={contentWidth}
-			menuNote={state.menuNote}
 			menuOptions={state.menuOptions}
 			menuSelected={state.menuSelected}
 			mouse={mouse}

@@ -6,11 +6,7 @@ import {
 	upgradeManagedHub,
 	watchManagedHubBuildMismatch,
 } from "@cline/core";
-import {
-	formatDisplayUserInput,
-	isClineProvider,
-	isLocalRuntime,
-} from "@cline/shared";
+import { formatDisplayUserInput, isLocalRuntime } from "@cline/shared";
 import type { KeyEvent } from "@opentui/core";
 import { useRenderer, useTerminalDimensions } from "@opentui/react";
 import type { ChoiceContext } from "@opentui-ui/dialog";
@@ -21,17 +17,11 @@ import {
 } from "@opentui-ui/dialog/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-	CLINE_PASS_NOTICE_ID,
-	shouldSuppressClineCliMigrationNoticeForActiveProvider,
-} from "../kanban-migration/notice";
-import { MigrationNoticeContent } from "../kanban-migration/notice-dialog";
-import {
 	isSameRepoStatus,
 	type RepoStatus,
 	readRepoStatus,
 } from "../utils/repo-status";
 import { buildCheckpointPickerItems } from "./checkpoint-picker-items";
-import { resolveSlashCommand } from "./commands/slash-command-registry";
 import type { TranscriptScrollHandle } from "./components/chat-message-list";
 import { DialogThemeSync } from "./components/dialog-theme-sync";
 import {
@@ -65,18 +55,12 @@ import { Toast, type ToastState, type ToastVariant } from "./components/toast";
 import { EventBridgeProvider } from "./contexts/event-bridge-context";
 import { SessionProvider, useSession } from "./contexts/session-context";
 import { ThemeProvider } from "./hooks/theme-provider";
-import { useAccountDialog } from "./hooks/use-account-dialog";
 import { useAgentEventHandlers } from "./hooks/use-agent-events";
 import { useAutocomplete } from "./hooks/use-autocomplete";
-import { useCloudSessions } from "./hooks/use-cloud-sessions";
 import { useConfigPanel } from "./hooks/use-config-panel";
 import { useLocalCommandActions } from "./hooks/use-local-command-actions";
 import { useMcpManager } from "./hooks/use-mcp-manager";
-import {
-	activateProvider,
-	type OpenModelSelectorOptions,
-	useModelSelector,
-} from "./hooks/use-model-selector";
+import { activateProvider, useModelSelector } from "./hooks/use-model-selector";
 import { usePromptInputController } from "./hooks/use-prompt-input-controller";
 import { useQueuedPrompts } from "./hooks/use-queued-prompts";
 import { useRootKeyboard } from "./hooks/use-root-keyboard";
@@ -202,7 +186,6 @@ function App(props: TuiProps) {
 		(invocation: LocalSlashCommandInvocation) => void
 	>(() => {});
 	const transcriptScrollRef = useRef<TranscriptScrollHandle | null>(null);
-	const initialNoticeShownRef = useRef(false);
 	const editingQueuedPrompt = useMemo(
 		() =>
 			editingQueuedPromptId
@@ -346,58 +329,8 @@ function App(props: TuiProps) {
 		refocusTextarea: () => refocusTextareaRef.current(),
 	});
 
-	const openAccount = useAccountDialog({
-		dialog,
-		termHeight,
-		loadAccount: props.loadClineAccount,
-		switchAccount: props.switchClineAccount,
-		onAccountChange: props.onAccountChange,
-		openModelSelector,
-		refocusTextarea: () => refocusTextareaRef.current(),
-	});
-
-	const cloud = useCloudSessions({
-		client: props.cloudSessions,
-		dialog,
-		termHeight,
-		cwd: props.config.cwd,
-		localBranch: repoStatus.branch,
-		providerId: props.config.providerId,
-		modelId: props.config.modelId,
-		hasLocalConversation: session.hasSubmitted || session.entries.length > 0,
-		onEnterCloud: () => {
-			if (session.uiMode === "plan") toggleMode();
-		},
-		loadClineAccount: props.loadClineAccount,
-		onAccountChange: props.onAccountChange,
-		replaceEntries: session.replaceEntries,
-		setIsRunning: session.setIsRunning,
-		showToast,
-		refocusTextarea: () => refocusTextareaRef.current(),
-	});
-	const { reset: resetCloudSession, detach: detachCloudSession } = cloud;
-	const propsOnResumeSession = props.onResumeSession;
-	const resumeSession = useCallback(
-		async (sessionId: string) => {
-			const result = await propsOnResumeSession(sessionId);
-			// A resumed chat is local, so it must not keep sending to Cloud.
-			detachCloudSession();
-			return result;
-		},
-		[detachCloudSession, propsOnResumeSession],
-	);
-	const { active: cloudActive, pickModel: pickCloudModel } = cloud;
-	const openTargetModelSelector = useCallback(
-		(options?: OpenModelSelectorOptions) =>
-			cloudActive && !options?.startWithProviderChange
-				? pickCloudModel()
-				: openModelSelector(options),
-		[cloudActive, openModelSelector, pickCloudModel],
-	);
-
 	const clearConversation = useCallback(async () => {
 		const shouldRestartSession = session.hasSubmitted;
-		resetCloudSession();
 		session.clearEntries();
 		session.setHasSubmitted(false);
 		if (!shouldRestartSession) {
@@ -417,7 +350,7 @@ function App(props: TuiProps) {
 		} finally {
 			refocusTextareaRef.current();
 		}
-	}, [props, resetCloudSession, session]);
+	}, [props, session]);
 
 	const openCheckpointRestore = useCallback(async () => {
 		if (checkpointRestoreInFlightRef.current) {
@@ -630,54 +563,6 @@ function App(props: TuiProps) {
 		[props, showToast],
 	);
 
-	const notice = props.initialNotice;
-	const onInitialNoticeShown = props.onInitialNoticeShown;
-	const currentProviderId = props.config.providerId;
-	// The provider stage banner replaces its dialog once that was closed.
-	const [stageBanner, setStageBanner] = useState(
-		notice?.providerStage && notice.dismissed ? notice : undefined,
-	);
-	useEffect(() => {
-		if (!notice || notice.dismissed) return;
-		if (initialNoticeShownRef.current) return;
-		if (appView !== "home" && !(notice.anyView && appView === "chat")) return;
-		if (
-			notice.id === CLINE_PASS_NOTICE_ID &&
-			shouldSuppressClineCliMigrationNoticeForActiveProvider(currentProviderId)
-		) {
-			initialNoticeShownRef.current = true;
-			return;
-		}
-
-		initialNoticeShownRef.current = true;
-		const timeout = setTimeout(() => {
-			void dialog
-				.choice<boolean>({
-					content: (ctx: ChoiceContext<boolean>) => (
-						<MigrationNoticeContent {...ctx} notice={notice} />
-					),
-				})
-				.then(async (configure) => {
-					if (configure && notice.providerStage) {
-						await openModelSelector({ startWithProviderChange: true });
-					}
-				})
-				.finally(() => {
-					if (notice.providerStage) setStageBanner(notice);
-					Promise.resolve(onInitialNoticeShown?.(notice)).catch(() => {});
-					refocusTextareaRef.current();
-				});
-		}, 0);
-		return () => clearTimeout(timeout);
-	}, [
-		appView,
-		currentProviderId,
-		dialog,
-		notice,
-		onInitialNoticeShown,
-		openModelSelector,
-	]);
-
 	const [hubBuildMismatch, setHubBuildMismatch] =
 		useState<ManagedHubBuildMismatchEvent | null>(null);
 	const hubBuildWatchEnabled = shouldWatchManagedHubBuild(props.config);
@@ -858,40 +743,25 @@ function App(props: TuiProps) {
 		setSessionLastTotalTokens,
 	]);
 
-	const { handleSlashCommand: handleLocalSlashCommand, openHistory } =
-		useLocalCommandActions({
-			slashCommandRegistry,
-			canForkSession,
-			openAccount,
-			openConfig,
-			openMcpManager,
-			openModelSelector: openTargetModelSelector,
-			openSkills,
-			openThemePicker,
-			refocusTextarea: () => refocusTextareaRef.current(),
-			setAppView,
-			onClearConversation: clearConversation,
-			onResumeSession: resumeSession,
-			onExportHistorySession: props.onExportHistorySession,
-			onDeleteHistorySession: props.onDeleteHistorySession,
-			onCompact: props.onCompact,
-			onFork: props.onFork,
-			onUndo: openCheckpointRestore,
-			onExit: exitCline,
-		});
-	const handleSlashCommand = useCallback<typeof handleLocalSlashCommand>(
-		(command, invocation) => {
-			const name = resolveSlashCommand(slashCommandRegistry, command)?.name;
-			// These act on the local session, not the cloud conversation on screen.
-			if (cloudActive && (name === "compact" || name === "fork")) {
-				showToast(`/${name} isn't available in Cline Cloud yet.`);
-				return true;
-			}
-			return handleLocalSlashCommand(command, invocation);
-		},
-		[cloudActive, handleLocalSlashCommand, showToast, slashCommandRegistry],
-	);
-
+	const { handleSlashCommand, openHistory } = useLocalCommandActions({
+		slashCommandRegistry,
+		canForkSession,
+		openConfig,
+		openMcpManager,
+		openModelSelector,
+		openSkills,
+		openThemePicker,
+		refocusTextarea: () => refocusTextareaRef.current(),
+		setAppView,
+		onClearConversation: clearConversation,
+		onResumeSession: props.onResumeSession,
+		onExportHistorySession: props.onExportHistorySession,
+		onDeleteHistorySession: props.onDeleteHistorySession,
+		onCompact: props.onCompact,
+		onFork: props.onFork,
+		onUndo: openCheckpointRestore,
+		onExit: exitCline,
+	});
 	const startupActionsRef = useRef({ openConfig, openHistory });
 	startupActionsRef.current = { openConfig, openHistory };
 	useEffect(() => {
@@ -909,13 +779,13 @@ function App(props: TuiProps) {
 				return;
 			}
 			if (result.action === "change-model") {
-				await openTargetModelSelector();
+				await openModelSelector();
 				return;
 			}
 
 			await Promise.resolve(handleSlashCommand(result.action));
 		},
-		[handleSlashCommand, openModelSelector, openTargetModelSelector],
+		[handleSlashCommand, openModelSelector],
 	);
 
 	const commandPaletteOpenRef = useRef(false);
@@ -981,7 +851,7 @@ function App(props: TuiProps) {
 		autocomplete,
 		slashCommandRegistry,
 		handleSlashCommand,
-		onSubmit: cloud.active ? cloud.submit : props.onSubmit,
+		onSubmit: props.onSubmit,
 		initialPrompt: props.initialPrompt,
 		providerId: props.config.providerId,
 		modelId: props.config.modelId,
@@ -1041,17 +911,8 @@ function App(props: TuiProps) {
 			promoteQueuedPrompt(selectedQueuedPromptId);
 			return;
 		}
-		if (
-			cloud.active &&
-			!cloud.hasRepository &&
-			!promptInput.getCurrentInputText().trimStart().startsWith("/")
-		) {
-			void cloud.pickRepository();
-			return;
-		}
 		promptInput.handleSubmit();
 	}, [
-		cloud,
 		editingQueuedPromptId,
 		promoteQueuedPrompt,
 		promptInput,
@@ -1109,13 +970,9 @@ function App(props: TuiProps) {
 		getCurrentInputText: promptInput.getCurrentInputText,
 		setInputKey: promptInput.setInputKey,
 		setInputValue: promptInput.setInputValue,
-		onAbort: cloud.hasSession ? cloud.abort : props.onAbort,
+		onAbort: props.onAbort,
 		onExit: exitCline,
 		onToggleMode: toggleMode,
-		isCloudTarget: cloud.active,
-		onToggleCloudTarget: cloud.toggleTarget,
-		onChangeCloudRepo:
-			cloud.active && !cloud.hasSession ? cloud.pickRepository : undefined,
 		onClearConversation: clearConversation,
 		onRestoreCheckpoint: openCheckpointRestore,
 		onOpenCommandPalette: openCommandPalette,
@@ -1144,10 +1001,8 @@ function App(props: TuiProps) {
 		onLargeTextPaste: promptInput.handleLargeTextPaste,
 		onInputFocusRequest: focusPromptInput,
 		repoStatus,
-		cloud: cloud.statusBar,
 		textareaRef: promptInput.textareaRef,
 		transcriptScrollRef,
-		loadIndividualSubscriptionPlans: props.loadIndividualSubscriptionPlans,
 		queuedPrompts,
 		selectedQueuedPromptId,
 		editingQueuedPrompt,
@@ -1201,14 +1056,7 @@ function App(props: TuiProps) {
 	} else if (session.hasSubmitted || appView === "chat") {
 		content = <ChatView {...viewProps} />;
 	} else {
-		content = (
-			<HomeView
-				{...viewProps}
-				stageNotice={
-					isClineProvider(currentProviderId) ? stageBanner : undefined
-				}
-			/>
-		);
+		content = <HomeView {...viewProps} />;
 	}
 
 	return wrapWithBridge(

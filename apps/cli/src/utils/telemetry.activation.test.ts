@@ -61,36 +61,6 @@ describe("captureCliExtensionActivated", () => {
 		captureCliExtensionActivated();
 		expect(hoisted.captureExtensionActivated).toHaveBeenCalledTimes(1);
 	});
-
-	test("identifies the active organization before capturing activation", () => {
-		const account = {
-			id: "user-1",
-			email: "user@example.com",
-			provider: "cline",
-			organizationId: "org-1",
-			organizationName: "Acme Corp",
-			memberId: "member-9",
-		};
-		captureCliExtensionActivated(undefined, account);
-
-		expect(hoisted.identifyAccount).toHaveBeenCalledTimes(1);
-		expect(hoisted.identifyAccount).toHaveBeenCalledWith(undefined, account);
-
-		// identifyAccount must be invoked strictly before captureExtensionActivated
-		// so the org_id common properties land on user.extension_activated.
-		const identifyOrder =
-			hoisted.identifyAccount.mock.invocationCallOrder[0] ?? Infinity;
-		const captureOrder =
-			hoisted.captureExtensionActivated.mock.invocationCallOrder[0] ??
-			-Infinity;
-		expect(identifyOrder).toBeLessThan(captureOrder);
-		expect(hoisted.captureExtensionActivated).toHaveBeenCalledTimes(1);
-	});
-
-	test("does not call identifyAccount when no account context is provided", () => {
-		captureCliExtensionActivated();
-		expect(hoisted.identifyAccount).not.toHaveBeenCalled();
-	});
 });
 
 describe("identifyTelemetryAccount", () => {
@@ -102,10 +72,7 @@ describe("identifyTelemetryAccount", () => {
 	test("forwards account context to core identifyAccount on the CLI telemetry service", () => {
 		const account = {
 			id: "user-2",
-			organizationId: "org-2",
-			organizationName: "Beta Inc",
-			memberId: "member-7",
-			provider: "cline",
+			provider: "openai-codex",
 		};
 		identifyTelemetryAccount(account);
 		expect(hoisted.identifyAccount).toHaveBeenCalledWith(undefined, account);

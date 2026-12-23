@@ -3,11 +3,7 @@ import { homedir } from "node:os";
 import { basename } from "node:path";
 import type { ToolPolicy } from "@cline/core";
 
-import {
-	CLINE_DEFAULT_MODEL_ID,
-	isClineProvider,
-	registerDisposable,
-} from "@cline/shared";
+import { CLINE_DEFAULT_MODEL_ID, registerDisposable } from "@cline/shared";
 import type { Command } from "commander";
 import { createDashboardCommand } from "./commands/dashboard-command";
 import { registerHistoryCommand } from "./commands/history-command";
@@ -20,7 +16,6 @@ import {
 	autoUpdateOnStartup,
 	getPreferredKanbanInstaller,
 } from "./commands/update";
-import type { CliMigrationNotice } from "./kanban-migration/notice";
 import {
 	CLI_DEFAULT_CHECKPOINT_CONFIG,
 	CLI_DEFAULT_MAX_CONSECUTIVE_MISTAKES,
@@ -33,10 +28,7 @@ import {
 	buildCliCompactionConfig,
 	CLI_COMPACTION_MODE_EXPECTED_TEXT,
 } from "./utils/compaction-mode";
-import {
-	refreshCliFeatureFlagsInBackground,
-	setCliFeatureFlagsAccountContext,
-} from "./utils/feature-flags";
+import { refreshCliFeatureFlagsInBackground } from "./utils/feature-flags";
 import {
 	configureSandboxEnvironment,
 	normalizeAutoApproveArgs,
@@ -46,7 +38,6 @@ import {
 	c,
 	installStreamErrorGuards,
 	setCurrentOutputMode,
-	writeDiagnostic,
 	writeErr,
 	writeln,
 } from "./utils/output";
@@ -57,6 +48,7 @@ import {
 	normalizeProviderId,
 } from "./utils/provider-auth";
 import { resolveCliReasoning } from "./utils/reasoning";
+import { getRetiredProviderMessage } from "./utils/retired-providers";
 import {
 	resolveStartupCompactionMode,
 	resolveStartupMode,
@@ -66,7 +58,6 @@ import { rewriteTeamPrompt, TEAM_COMMAND_USAGE } from "./utils/team-command";
 import {
 	captureCliExtensionActivated,
 	getCliTelemetryService,
-	identifyTelemetryAccount,
 } from "./utils/telemetry";
 import type { Config } from "./utils/types";
 
@@ -145,12 +136,6 @@ function writePromptArgError(args: string[]): void {
 	writeErr(
 		`Unknown command or unquoted prompt: ${renderedArgs}\nPrompt text must be passed as a single quoted argument, for example: arbor "fix the tests". Use "arbor --help" to see available commands and flags.`,
 	);
-}
-
-function startupTargetTakesPrecedenceOverMigrationNotice(
-	target: TuiStartupTarget | undefined,
-): boolean {
-	return target === "config" || target === "history";
 }
 
 export async function runCli(): Promise<void> {
@@ -988,47 +973,30 @@ export async function runCli(): Promise<void> {
 	};
 	registerDisposable(stopUserInstructionService);
 	try {
-		const persistedClineAccountId = providerSettingsManager
-			.getProviderSettings("cline")
-			?.auth?.accountId?.trim();
-		if (persistedClineAccountId) {
-			setCliFeatureFlagsAccountContext({ id: persistedClineAccountId });
-		}
 		refreshCliFeatureFlagsInBackground();
 		const lastUsedProviderSettings =
-			providerSettingsManager.getLastUsedProviderSettings({
-				isClinePassEnabled: true,
-			});
+			providerSettingsManager.getLastUsedProviderSettings();
 		const provider = normalizeProviderId(
 			args.provider?.trim() || lastUsedProviderSettings?.provider || "cline",
 		);
 		let selectedProviderSettings =
 			providerSettingsManager.getProviderSettings(provider);
 
-		// Apply locally persisted Cline account identity so subsequent events
-		// (task.*, workspace.initialized) carry user_id when available.
-		// Note: user.extension_activated fires anonymously earlier in startup
-		// and cannot be retroactively updated; this is by design for
-		// lightweight subcommand and pre-auth CLI flows. See CLINE-2406.
-		if (provider === "cline") {
-			const savedAuth = selectedProviderSettings?.auth;
-			if (savedAuth?.accountId) {
-				identifyTelemetryAccount({
-					id: savedAuth.accountId,
-					provider: "cline",
-					organizationId: savedAuth.organizationId,
-					organizationName: savedAuth.organizationName,
-					memberId: savedAuth.memberId,
-				});
-			}
-		}
-
 		const persistedApiKey = getPersistedProviderApiKey(
 			provider,
 			selectedProviderSettings,
 		);
 		const providedApiKey = args.key?.trim() || undefined;
-		let apiKey = providedApiKey || persistedApiKey || undefined;
+		// A saved choice Arbor cannot run any more: the interactive UI opens
+		// provider setup, a headless run stops here.
+		const retiredProviderMessage = getRetiredProviderMessage(
+			provider,
+			selectedProviderSettings,
+			providedApiKey,
+		);
+		let apiKey = retiredProviderMessage
+			? undefined
+			: providedApiKey || persistedApiKey || undefined;
 
 		const isYoloMode = effectiveMode === "yolo";
 		const isZenMode = args.mode === "zen";
@@ -1043,42 +1011,10 @@ export async function runCli(): Promise<void> {
 			(!process.stdin.isTTY && !args.interactive);
 		const isInteractive = (args.interactive || !args.prompt) && !isHeadless;
 
-		let clineProviderStageNotice: CliMigrationNotice | undefined;
-		if (isClineProvider(provider)) {
-			const {
-				CHOOSE_ANOTHER_PROVIDER,
-				clineProviderCapabilities,
-				clineProviderRemovedMessage,
-				getClineProviderStage,
-				getClineProviderStageNotice,
-			} = await import("./utils/cline-provider-stage");
-			const stage = getClineProviderStage();
-			if (
-				!isInteractive &&
-				!clineProviderCapabilities(stage).canUseClineProvider
-			) {
-				writeErr(clineProviderRemovedMessage(stage));
-				process.exitCode = 1;
-				return;
-			}
-			const notice = getClineProviderStageNotice(provider, stage);
-			if (notice && !isInteractive && args.outputMode !== "json") {
-				// Once per stage, so scripted runs are not nagged on every call.
-				const { isClineCliNoticeShown, markClineCliMigrationNoticeShown } =
-					await import("./kanban-migration/notice");
-				const headlessId = `${notice.id}-headless`;
-				if (!isClineCliNoticeShown(headlessId)) {
-					writeDiagnostic(
-						`${notice.title}. ${CHOOSE_ANOTHER_PROVIDER}. Read the announcement: ${notice.url}`,
-					);
-					try {
-						markClineCliMigrationNoticeShown(undefined, headlessId);
-					} catch {
-						// A read-only data dir must not fail the run.
-					}
-				}
-			}
-			if (isInteractive) clineProviderStageNotice = notice;
+		if (retiredProviderMessage && !isInteractive) {
+			writeErr(retiredProviderMessage);
+			process.exitCode = 1;
+			return;
 		}
 
 		if (!apiKey && isOAuthProvider(provider) && !isHeadless && !isInteractive) {
@@ -1225,12 +1161,15 @@ export async function runCli(): Promise<void> {
 					: apiKey && !isOAuthProvider(provider)
 						? { apiKey }
 						: {};
-			providerSettingsManager.saveProviderSettings({
-				...(selectedProviderSettings ?? {}),
-				provider,
-				model: config.modelId,
-				...persistApiKey,
-			});
+			// A retired choice stays as saved until another one is set up.
+			if (!retiredProviderMessage) {
+				providerSettingsManager.saveProviderSettings({
+					...(selectedProviderSettings ?? {}),
+					provider,
+					model: config.modelId,
+					...persistApiKey,
+				});
+			}
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			writeln(
@@ -1284,51 +1223,9 @@ export async function runCli(): Promise<void> {
 				return;
 			}
 			const runInteractive = await loadInteractiveRuntimeModule();
-			const initialClineProviderSettings =
-				provider === "cline" ? selectedProviderSettings : undefined;
-			let initialNotice:
-				| import("./kanban-migration/notice").CliMigrationNotice
-				| undefined;
-			let markInitialNoticeShown:
-				| ((
-						notice: import("./kanban-migration/notice").CliMigrationNotice,
-				  ) => void)
-				| undefined;
-			const {
-				getClineCliMigrationNotice,
-				isClineCliNoticeShown,
-				markClineCliMigrationNoticeShown,
-			} = await import("./kanban-migration/notice");
-			if (clineProviderStageNotice) {
-				// The dialog once per stage; after that only the banner.
-				initialNotice = {
-					...clineProviderStageNotice,
-					dismissed: isClineCliNoticeShown(clineProviderStageNotice.id),
-				};
-			} else if (
-				!startupTargetTakesPrecedenceOverMigrationNotice(startupTarget) &&
-				isFullTTY
-			) {
-				const { getClineProviderCapabilities } = await import(
-					"./utils/cline-provider-stage"
-				);
-				initialNotice = getClineCliMigrationNotice(undefined, process.env, {
-					activeProviderId: provider,
-					hideClinePass: !getClineProviderCapabilities().canSignUp,
-				});
-			}
-			if (initialNotice) {
-				markInitialNoticeShown = (notice) => {
-					markClineCliMigrationNoticeShown(undefined, notice.id);
-				};
-			}
 			await runInteractive(config, userInstructionService, resumeSessionId, {
 				initialPrompt: args.prompt,
-				clineApiBaseUrl: initialClineProviderSettings?.baseUrl,
-				clineProviderSettings: initialClineProviderSettings,
 				startupTarget,
-				initialNotice,
-				onInitialNoticeShown: markInitialNoticeShown,
 			});
 			return;
 		}

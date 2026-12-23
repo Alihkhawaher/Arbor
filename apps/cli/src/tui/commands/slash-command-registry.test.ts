@@ -95,14 +95,7 @@ describe("slash command registry", () => {
 		expect(
 			getVisibleSystemSlashCommands(registry).map((cmd) => cmd.name),
 		).toEqual(
-			expect.arrayContaining([
-				"settings",
-				"mcp",
-				"account",
-				"model",
-				"skills",
-				"quit",
-			]),
+			expect.arrayContaining(["settings", "mcp", "model", "skills", "quit"]),
 		);
 		expect(resolveSlashCommand(registry, "skills")).toMatchObject({
 			source: "tui",
@@ -302,18 +295,5 @@ describe("slash command registry", () => {
 		expect(
 			getVisibleSystemSlashCommands(registry).map((command) => command.name),
 		).toContain("settings");
-	});
-
-	it("always exposes the account command", () => {
-		const registry = buildSlashCommandRegistry({});
-
-		expect(resolveSlashCommand(registry, "account")).toMatchObject({
-			source: "tui",
-			execution: "local",
-			visible: true,
-		});
-		expect(
-			getVisibleSystemSlashCommands(registry).map((command) => command.name),
-		).toContain("account");
 	});
 });

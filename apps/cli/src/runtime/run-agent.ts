@@ -1,7 +1,6 @@
 import {
 	type AgentEvent,
 	type AgentResult,
-	type ProviderSettings,
 	prewarmFileIndex,
 	SessionSource,
 	type UserInstructionConfigService,
@@ -10,13 +9,12 @@ import type { ConsecutiveMistakeLimitContext } from "@cline/shared";
 import { createSessionId } from "@cline/shared";
 import { logCliError } from "../logging/errors";
 import { createCliCore } from "../session/session";
-import { resolveClineWelcomeLine } from "../tui/interactive-welcome";
 import {
 	askQuestionInTerminal,
 	requestToolApproval,
 	submitAndExitInTerminal,
 } from "../utils/approval";
-import { formatCliErrorMessage } from "../utils/cline-pass-errors";
+import { formatCliErrorMessage } from "../utils/cline-free-model-errors";
 import { handleEvent, handleTeamEvent } from "../utils/events";
 import {
 	shouldZeroClineFreeModelCost,
@@ -137,25 +135,10 @@ export async function runAgent(
 	prompt: string,
 	config: Config,
 	userInstructionService?: UserInstructionConfigService,
-	options?: {
-		clineApiBaseUrl?: string;
-		clineProviderSettings?: ProviderSettings;
-	},
 ): Promise<void> {
 	// A clean one-shot run should not inherit a stale nonzero process exit code
 	// from lower layers or prior bookkeeping inside the same process.
 	process.exitCode = 0;
-
-	if (config.verbose) {
-		const clineWelcomeLine = await resolveClineWelcomeLine({
-			config,
-			clineApiBaseUrl: options?.clineApiBaseUrl,
-			clineProviderSettings: options?.clineProviderSettings,
-		});
-		if (clineWelcomeLine && config.outputMode !== "json") {
-			writeln(clineWelcomeLine);
-		}
-	}
 
 	const startTime = performance.now();
 	void prewarmFileIndex(config.cwd).catch((error: unknown) => {
