@@ -3,10 +3,12 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { madeUpHost, madeUpSession, tempFolder } from "../testing";
+import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
 import { Skills } from "./ask";
 import { Changes } from "./changes";
 import { OwnCheckpoints } from "./checkpoints";
+import { Commands } from "./commands";
+import { shellFor } from "./shells";
 import { OwnWorkspace } from "./workspace";
 
 const never = new AbortController().signal;
@@ -215,8 +217,43 @@ test("a folder in a repository, and what git doesn't hold", async () => {
 	const without = (...names: string[]) => p.points.without(p.session, names.map(p.at));
 	expect(await without("sub/a.txt", "sub/k.log", "sub/dist", "sub/dist/x.js", "sub")).toEqual([null, "git ignores it", null, null,
 		"git ignores sub/k.log"]);
+	// Two folders deep in one that git ignores, `ls-files --directory` ends with an error of its own.
+	for (const name of ["sub/dist/assets/more/x.js", "sub/private/many/more/1.txt"]) p.write(name, "");
+	p.write(".gitignore", "*.log\ndist/\nprivate/\n");
+	expect(await without("sub/dist/assets/more/x.js", "sub/dist/assets/more", "sub/dist/assets/none/x.js")).toEqual([null, null, null]);
+	expect(await without("sub/private/many/more/1.txt", "sub/private/many/more", "sub/private")).toEqual(["git ignores it",
+		"git ignores sub/private/many/more/1.txt", "git ignores it"]);
 	expect(await p.points.without(p.session, [outside])).toEqual(["it is outside the project"]);
 	expect(await p.points.now(p.session, [p.top], never)).toContain("git's tree");
+});
+
+test("a command that deletes deep in a folder that git ignores", async () => {
+	const deep = ["1.js", "a/1.js", "a/2.js", "a/b/1.js", "a/b/2.js", "a/b/c/1.js", "a/b/c/2.js"];
+	const p = await made({ "a.txt": "1", ".gitignore": "dist/\nprivate/\n",
+		...Object.fromEntries(["dist", "private"].flatMap((top) => deep.map((name) => [`${top}/${name}`, "x"]))) });
+	const context = madeUpContext(p.session, p.host);
+	Object.assign(p.host.settings, { "commands.shell": "bash", "commands.timeout": 60 });
+	const commands = new Commands(p.points);
+	const tool = commands.tool(shellFor("bash"), 60);
+	/** What is asked in Bypass, and in Auto when `rm` is allowed in this project. */
+	const asks = async (command: string) => {
+		const { needs = [] } = await tool.check({ command }, context);
+		const [bypass, auto] = [needs.filter(({ always }) => always), needs.filter(({ again }) => again?.keys.join() !== "command:rm")];
+		expect(auto).toEqual(bypass);
+		return auto.map(({ why }) => why);
+	};
+	for (const names of ["a/1.js", "a/b/1.js", "a/b/c/1.js", "a/*.js", "a/b/*.js", "a/b/c/*"]) {
+		// What a build makes again: nothing is asked, and it runs.
+		expect(await asks(`rm dist/${names}`), names).toEqual([]);
+		expect(await tool.run({ command: `rm dist/${names}` }, context), names).toMatchObject({ ok: true });
+		// What nothing makes again asks, for the right reason.
+		const [why, ...others] = await asks(`rm private/${names}`);
+		expect(why, names).toContain("this would be gone for good: private/a/");
+		expect(why, names).toContain("(git ignores it)");
+		expect(others, names).toEqual([]);
+	}
+	expect(["dist", "private"].map((top) => deep.filter((name) => p.text(`${top}/${name}`) !== null))).toEqual([["1.js"], deep]);
+	await commands.end();
 });
 
 test("a restore that fails halfway, many files, and submodules", async () => {

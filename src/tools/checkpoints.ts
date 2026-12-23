@@ -220,7 +220,9 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			const isBuilt = (name: string) => name.split("/").some((part) => BUILT.has(part));
 			const list = (...more: string[]) => this.need({ ...repository, env: {} },
 				["ls-files", "-z", ...more, "--", name || "."]).then(names);
-			const lists = await Promise.all([list("--others", "--ignored", "--exclude-standard", "--directory"),
+			const hidden = ["--others", "--ignored", "--exclude-standard"];
+			// `--directory` spares the names in a large folder, but is an error of git's two folders deep in an ignored one.
+			const lists = await Promise.all([list(...hidden, "--directory").catch(() => list(...hidden)),
 				list("--others", "--exclude-standard"), list("--stage")]).catch(() => null);
 			if (!lists) return "git can't say what is in it";
 			const [ignored, fresh, known] = lists;
