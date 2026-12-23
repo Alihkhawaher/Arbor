@@ -304,7 +304,7 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
 filled from the saved sessions in the background and as each turn ends. Tools `memory_search` and `memory_read`,
 approved like reads. Settings `arbor.memory.*`. See the README.
 
-To look at it: `arbor.memory.open` (the book button above the Sessions list and on a chat tab) and the *Session
+To look at it: `arbor.memory.open` (the bookshelf button above the Sessions list and on a chat tab) and the *Session
 Memory* part of the Features page (`ForkSessionMemory.tsx`, over `getSessionMemory` and `openSessionMemory` in
 `ui.proto`) open one tab, with the search box in focus. `hosts/vscode/fork-memory-panel.ts` is the page,
 `sdk/fork-memory-page.ts` what it may ask for, `hosts/vscode/fork-memory-host.ts` joins them to VS Code. Every answer

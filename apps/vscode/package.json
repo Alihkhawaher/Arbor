@@ -328,7 +328,7 @@
 				"command": "arbor.memory.open",
 				"title": "Search Session Memory",
 				"category": "Arbor",
-				"icon": "$(book)"
+				"icon": "$(library)"
 			},
 			{
 				"command": "arbor.sessions.newProject",
