@@ -1,0 +1,223 @@
+/**
+ * Session memory: what was said and done in every session, to search. The engine tells of each turn at its end; the texts wait in a
+ * list and are written a little later, so nobody waits for the disk. A file that is broken is made anew from what can be read.
+ */
+
+import { setImmediate as rest } from "node:timers/promises";
+import type { Args, Host, Item, Memo, Memory, SessionInfo, Tool, ToolContext, ToolItem, ToolSource } from "../../api";
+import { date, number, text } from "../args";
+import { type Entry, isBroken, isBusy, type Known, type Line, Store } from "./store";
+import { clip, clipEnds, snippet, wordsOf } from "./text";
+
+/** How many entries a page of the list has, and how much of each. */
+const PAGE = 40;
+const SHOWN = 1_200;
+/** The longest text that is kept of one item. */
+const MOST = 20_000;
+/** Lines written at a time: some 20 ms, which nobody notices. */
+const STEP = 40;
+/** After a failure it waits so long, in ms. */
+const AGAIN = 1_000;
+const KINDS: Memo["kind"][] = ["user", "answer", "tool", "network"];
+
+/** What is kept of an item; null: nothing. Of files that were read only the name: they are on the disk, and may hold a secret. */
+export function keep(item: Item): Line | null {
+	const line = (kind: Memo["kind"], text: string) => (text.trim() ? { item: item.id, at: item.at, kind, text: clip(text.trim(), MOST) } : null);
+	if (item.type === "text") return line("answer", item.text);
+	if (item.type === "message") {
+		const { from } = item;
+		const words = [item.text, ...item.files].join("\n");
+		if (from.by === "user") return line("user", words);
+		const who = from.by === "session" ? `session ${from.session}` : from.by === "itself" ? "its own timer or command" : from.name;
+		return words.trim() ? line("tool", `Message from ${who}:\n${words}`) : null;
+	}
+	// The memory's own answers would be found again by every later search.
+	if (item.type !== "tool" || item.kind === "memory") return null;
+	return line("tool", describe(item));
+}
+
+function describe({ title, detail, output, kind, state }: ToolItem): string {
+	const parts = [state === "done" ? title : `${title} (${state})`];
+	if (detail && detail !== title) parts.push(clip(detail, 2_000));
+	if (state === "failed" || !["read", "edit"].includes(kind)) parts.push(clipEnds(output.trim(), kind === "session" ? 4_000 : 1_500));
+	return parts.filter(Boolean).join("\n");
+}
+
+export class SessionMemory {
+	private store: Promise<Store> | null = null;
+	private host: Host | null = null;
+	private readonly queue: { session: Known; lines: Line[] }[] = [];
+	private writing: Promise<void> | null = null;
+	private ended = false;
+
+	constructor(private readonly folder: string) {}
+
+	private open(): Promise<Store> {
+		this.store ??= rest()
+			.then(() => Store.open(this.folder))
+			.catch((error) => {
+				if (isBroken(error)) return Store.rescue(Store.newest(this.folder));
+				throw error;
+			});
+		// One that fails is tried again at the next need.
+		this.store.catch(() => (this.store = null));
+		return this.store;
+	}
+
+	/** Does something with the file. Is it broken, once more with the new one. */
+	private async with<T>(work: (store: Store) => T | Promise<T>): Promise<T> {
+		const store = await this.open();
+		try {
+			return await work(store);
+		} catch (error) {
+			if (!isBroken(error)) throw error;
+			store.close();
+			this.store = Store.rescue(store.file);
+			this.store.catch(() => (this.store = null));
+			return work(await this.store);
+		}
+	}
+
+	private on = () => this.host?.setting("memory.on") === true;
+
+	/** Puts lines on the list. */
+	add(session: SessionInfo, lines: Line[]): void {
+		if (!this.on() || !lines.length || this.ended) return;
+		const { id, title, folder, project, updated } = session;
+		this.queue.push({ session: { id, title, folder, project: project ?? "", updated }, lines });
+		this.writing ??= this.write().finally(() => (this.writing = null));
+	}
+
+	private async write(): Promise<void> {
+		await rest();
+		while (this.queue.length) {
+			const { session, lines } = this.queue[0];
+			try {
+				await this.with((store) => store.add(session, lines.slice(0, STEP)));
+				lines.splice(0, STEP);
+				if (!lines.length) this.queue.shift();
+				await rest();
+			} catch (error) {
+				// Another program writes, or the disk is full: later. At the end there is no later.
+				if (this.ended && !isBusy(error)) return;
+				await new Promise((done) => setTimeout(done, this.ended ? 50 : AGAIN));
+			}
+		}
+		this.host?.tell({ type: "changed", what: "memory" });
+	}
+
+	/** For the pages. */
+	readonly memory: Memory = {
+		counts: async () => ({
+			...(await this.with((store) => store.counts())), waiting: this.queue.reduce((sum, { lines }) => sum + lines.length, 0),
+		}),
+		search: async ({ words, session, project }, from) => {
+			const given = wordsOf(words);
+			const wanted = { words: given, session, places: project ? [project] : undefined, before: from ? Number(from) : undefined };
+			const found = await this.with((store) => store.search({ ...wanted, most: PAGE + 1 }));
+			const more = found.length > PAGE && found.pop() !== undefined;
+			return { found: found.map((entry) => this.memo(entry, SHOWN, given)), next: more ? String(found[PAGE - 1].id) : null };
+		},
+		read: async (id) => {
+			const [entry] = await this.with((store) => store.around(id, 0));
+			if (!entry) throw new Error("This entry is no longer in the memory.");
+			return this.memo(entry, MOST, []);
+		},
+		forget: async (session) => {
+			for (const waiting of this.queue) if (waiting.session.id === session) waiting.lines.length = 0;
+			await this.with((store) => store.forget(session));
+			this.host?.tell({ type: "changed", what: "memory" });
+		},
+	};
+
+	private memo({ id, session, title, at, kind, text }: Entry, most: number, words: string[]): Memo {
+		const now = this.host?.sessions().find((info) => info.id === session)?.title;
+		const cut = text.length > most;
+		return { id, session, title: now || title || "(no name)", at, kind, text: cut && words.length ? snippet(text, words, most) : clip(text, most), cut };
+	}
+
+	readonly source: ToolSource = {
+		settings: [{
+			key: "memory.on", page: "Memory", label: "Session memory",
+			help: "Keeps what is said and done in every session on this computer, so that you and the model can search it later.",
+			kind: { type: "switch" }, default: true,
+		}],
+		start: (host) => void (this.host = host),
+		tools: () => (this.on() ? [this.searchTool, this.readTool] : []),
+		turnEnded: (session, items) => this.add(session, items.map(keep).filter((line) => line !== null)),
+		stop: async () => {
+			this.ended = true;
+			// Two seconds are enough for a whole list; the program's end doesn't wait for a file that stays locked.
+			await Promise.race([this.writing, new Promise((done) => setTimeout(done, 2_000).unref())]);
+			await this.store?.then((store) => store.close(), () => {});
+		},
+	};
+
+	private readonly searchTool: Tool = {
+		name: "memory_search", kind: "memory", mostChars: 20_000,
+		about: "Searches the user's earlier sessions: what they wrote, answers, tool steps, requests of the browser. Use it before you ask the user to repeat something, and when they speak of earlier work, a decision or a name you don't know. An entry is found when it has all the words, also as parts of longer ones, in any language. The newest come first; memory_read gives one whole.",
+		schema: {
+			type: "object", required: ["words"], additionalProperties: false,
+			properties: {
+				words: { type: "string", description: "One to three telling words find more than a sentence." },
+				kind: { type: "string", enum: KINDS, description: "Only what the user wrote, only answers, only tool steps, or only requests of the browser." },
+				project: { type: "string", description: "Only sessions whose project or folder has this in its name." },
+				days: { type: "number", description: "Only the last so many days." },
+				session: { type: "string", description: "Only the session with this id. Your own is left out unless you name it." },
+				most: { type: "number", description: "How many to give, 10 when left out, 50 at most." },
+			},
+		},
+		check: (args) => ({ title: `Search the memory for "${clip(text(args, "words"), 60)}"`, inPlan: true, changes: [] }),
+		run: async (args, context) => {
+			const words = wordsOf(text(args, "words"));
+			if (!words.length) throw new Error('"words" is empty. Give one or more words to look for.');
+			const kind = KINDS.find((kind) => kind === args.kind);
+			if (args.kind && !kind) throw new Error(`"kind" is one of ${KINDS.join(", ")}.`);
+			const days = number(args, "days");
+			const session = text(args, "session") || undefined;
+			const most = Math.min(Math.max(number(args, "most") ?? 10, 1), 50);
+			const wanted = {
+				words, kind, session, most: most + 1, places: this.places(text(args, "project"), context.host),
+				not: session || kind === "network" ? undefined : context.session.id, since: days ? Date.now() - days * 86_400_000 : undefined,
+			};
+			const found = await this.with((store) => store.search(wanted, () => context.signal.aborted));
+			if (!found.length) return { ok: true, text: "Nothing found. Try fewer or shorter words, or another spelling." };
+			const lines = found.slice(0, most).map((entry) => `${head(this.memo(entry, MOST, []))}\n  ${snippet(entry.text, words, 300)}`);
+			if (found.length > most) lines.push("There are more: narrow it with another word, days, project or kind.");
+			return { ok: true, text: lines.join("\n") };
+		},
+	};
+
+	/** The projects and folders that have this in their name. */
+	private places(name: string, host: Host): string[] | undefined {
+		if (!name) return undefined;
+		const has = (place: string) => place.toLowerCase().includes(name.toLowerCase());
+		const folders = host.sessions().map((session) => session.folder).filter(has);
+		return [...new Set([...host.projects().filter((project) => has(project.name) || has(project.folder)).map(({ id }) => id), ...folders, name])];
+	}
+
+	private readonly readTool: Tool = {
+		name: "memory_read", kind: "memory", mostChars: 30_000,
+		about: "Gives an entry of the memory whole, and what stood around it in its session.",
+		schema: {
+			type: "object", required: ["id"], additionalProperties: false,
+			properties: {
+				id: { type: "number", description: "The number after # in what memory_search gave." },
+				around: { type: "number", description: "So many entries before and after it too, 10 at most." },
+			},
+		},
+		check: (args) => ({ title: `Read entry #${number(args, "id") ?? "?"} of the memory`, inPlan: true, changes: [] }),
+		run: async (args: Args, _context: ToolContext) => {
+			const id = number(args, "id");
+			if (id === null) throw new Error('"id" is missing: memory_search gives it, after #.');
+			const around = Math.min(Math.max(number(args, "around") ?? 0, 0), 10);
+			const found = await this.with((store) => store.around(id, around));
+			if (!found.length) throw new Error(`There is no entry #${id}. memory_search gives the numbers.`);
+			const lines = found.map((entry) => `${head(this.memo(entry, MOST, []))}\n${clip(entry.text, entry.id === id ? MOST : 1_500)}`);
+			return { ok: true, text: `Session ${found[0].session}, folder ${found[0].folder || "unknown"}\n\n${lines.join("\n\n")}` };
+		},
+	};
+}
+
+const WHAT: Record<Memo["kind"], string> = { user: "the user wrote", answer: "answer", tool: "tool step", network: "request of the browser" };
+const head = (memo: Memo) => `#${memo.id} ${date(memo.at)}, ${WHAT[memo.kind]} in "${clip(memo.title, 80)}" (${memo.session})`;
