@@ -48,6 +48,7 @@ const PROVIDERS = {
 		"openai-compatible": {
 			settings: { provider: "openai-compatible", apiKey: "k1", model: "m-2", baseUrl: "http://192.168.0.9:1234/v1" },
 		},
+		bedrock: { settings: { headers: { a: "b" }, aws: { region: "eu-1", sessionToken: "k5" } } },
 		anthropic: { settings: { apiKey: "k2", model: "claude" } },
 		"some-host": { settings: { apiKey: "k3", baseUrl: "https://example.com/v1" } },
 		strange: { settings: { apiKey: "k4" } },
@@ -91,19 +92,25 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 	const list = join(it.data, "moved.json");
 	expect(words).toBe(
 		"Arbor moved 4 sessions over from the version before. The old files are still there. " +
-			`1 thing could not be read; ${list} names them.`,
+			`2 things could not be moved; ${list} names them.`,
 	);
-	expect(JSON.parse(readFileSync(list, "utf8")).problems).toEqual(["Provider strange: this Arbor doesn't know it"]);
+	expect(JSON.parse(readFileSync(list, "utf8")).problems).toEqual([
+		"Provider bedrock: its own headers are not sent any more", "Provider strange: this Arbor doesn't know it",
+	]);
 	expect(existsSync(join(it.data, "moving"))).toBe(false);
 	expect(readFileSync(join(it.data, "connectors/mine/connector.json"), "utf8")).toBe("{}");
 
 	const { made } = it;
 	expect(made.providers.map(({ id, known, name, values }) => [id, known, name, values.url])).toEqual([
-		["openai-compatible", "custom", "", "http://192.168.0.9:1234/v1"], ["anthropic", "anthropic", "", undefined],
+		["openai-compatible", "custom", "", "http://192.168.0.9:1234/v1"], ["bedrock", "bedrock", "", undefined],
+		["anthropic", "anthropic", "", undefined],
 		["some-host", "custom", "some-host", "https://example.com/v1"],
 	]);
-	expect(made.secrets).toEqual({ "openai-compatible": { key: "k1" }, anthropic: { key: "k2" }, "some-host": { key: "k3" } });
-	expect(JSON.stringify(made.providers)).not.toContain("k1");
+	expect(made.secrets).toEqual({
+		"openai-compatible": { key: "k1" }, bedrock: { token: "k5" }, anthropic: { key: "k2" }, "some-host": { key: "k3" },
+	});
+	expect(JSON.stringify(made.providers)).not.toMatch(/k\d/);
+	expect(made.providers[1].values).toEqual({ region: "eu-1" });
 	expect(made.set).toEqual({ "model.default": "openai-compatible/m-2" });
 	expect(made.projects).toEqual([{ id: "p1", name: "Shop", folder: "/shop" }]);
 	expect(made.mcp).toEqual({

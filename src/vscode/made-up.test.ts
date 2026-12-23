@@ -213,6 +213,10 @@ export function madeUpContext(workspaceState = memento(), globalState = memento(
 export const KNOWN: KnownProvider[] = [
 	{ id: "custom", name: "Own", about: "", local: true, keyPage: "", fields: [field("url", true), field("key", false, true)] },
 	{ id: "anthropic", name: "Anthropic", about: "", local: false, keyPage: "", fields: [field("key", true, true)] },
+	{
+		id: "bedrock", name: "Bedrock", about: "", local: false, keyPage: "",
+		fields: [field("region", true), field("token", false, true)],
+	},
 ];
 function field(key: string, required: boolean, secret = false) {
 	return { key, label: key, help: "", default: "", required, secret, choices: [] };

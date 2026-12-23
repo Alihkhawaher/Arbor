@@ -22,10 +22,12 @@ export interface Move {
 
 /** Providers that have another name now. One that isn't known here is moved as a server of the user's own, if it has an address. */
 const NAMES: Record<string, string> = {
-	"openai-compatible": "custom", openai: "custom", "openai-native": "openai", gemini: "google",
+	"openai-compatible": "custom", openai: "custom", "openai-native": "openai", "vercel-ai-gateway": "vercel",
 };
+/** Fields of a provider that have another name now. */
+const FIELDS: Record<string, string> = { key: "apiKey", url: "baseUrl", project: "projectId", token: "sessionToken" };
 /** The old Arbor's settings in VS Code, and what they are called here. One that isn't there any more stays behind. */
-const SETTINGS: [old: string, now: string][] = [];
+const SETTINGS: [old: string, now: string][] = [["memory.enabled", "memory.on"]];
 
 /** Gives what the user should know, in one or two sentences; nothing when there was nothing to move. */
 export async function moveOver({ data, storage, setting, parts: { backend, mcp, adopt } }: Move): Promise<string> {
@@ -61,9 +63,11 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 			const saved = object(await readJson(join(old, "settings", "providers.json")));
 			for (const [id, entry] of Object.entries(object(saved.providers))) {
 				await attempt(`Provider ${id}`, async () => {
-					const { provider, secrets } = providerOf(id, object(object(entry).settings), known);
+					const settings = object(object(entry).settings);
+					const { provider, secrets } = providerOf(id, settings, known);
 					if (!there.has(provider.id)) await backend.saveProvider(provider, secrets);
 					providers.set(id, provider.id);
+					if (Object.keys(object(settings.headers)).length) throw new Error("its own headers are not sent any more");
 				});
 			}
 			// The settings said "openai" where the engine said "openai-compatible".
@@ -132,7 +136,7 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 		await rm(lock, { force: true });
 	}
 	const count = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
-	const missing = problems.length ? ` ${count(problems.length, "thing")} could not be read; ${done} names them.` : "";
+	const missing = problems.length ? ` ${count(problems.length, "thing")} could not be moved; ${done} names them.` : "";
 	if (!sessions && !providers.size && !missing) return "";
 	return `Arbor moved ${count(sessions, "session")} over from the version before. The old files are still there.${missing}`;
 }
@@ -146,9 +150,10 @@ function providerOf(id: string, saved: Record<string, unknown>, known: readonly 
 	const name = kind.id === (NAMES[id] ?? id) ? "" : id;
 	const provider: Provider = { id: id.replace(/[^\w.-]/g, "-"), name, known: kind.id, values: {}, secrets: [] };
 	const secrets: Record<string, string> = {};
+	// What belongs to one of the big clouds stood in a group of its own.
+	const all = { ...object(saved.azure), ...object(saved.aws), ...object(saved.gcp), ...saved };
 	for (const { key, secret } of kind.fields) {
-		const own = saved[key] ?? object(saved.azure)[key] ?? object(saved.aws)[key];
-		const value = text(key === "url" ? url : key === "key" ? saved.apiKey : own);
+		const value = text(all[FIELDS[key] ?? key]);
 		if (value) (secret ? secrets : provider.values)[key] = value;
 	}
 	return { provider, secrets };
