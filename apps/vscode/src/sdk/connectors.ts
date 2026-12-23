@@ -442,7 +442,8 @@ export function specGaps(folder: string, manifest: ConnectorManifest, actions: D
 	const tests = testFiles(folder)
 		.map((file) => fs.readFileSync(path.join(folder, file), "utf8"))
 		.join("\n")
-	for (const action of actions) {
+	// One that can't be called says why itself (its problem), and may not have a description or an input.
+	for (const action of actions.filter((action) => !action.problem)) {
 		const lacks = (rule: string, what: string) => gaps.push(`${rule} ${action.name}: ${what}`)
 		if (action.description.length < 20) {
 			lacks("S3", "a description that says what it does")

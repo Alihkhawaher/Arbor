@@ -489,6 +489,11 @@ describe("guides that travel with a call", () => {
 		expect(await call(CONNECTOR_TOOL_NAMES.act, { name: "bare", action: "send_it", args: { to: "x" } })).toBe("1")
 	})
 
+	it("keeps a connector going beside something that isn't an action", async () => {
+		connector("mixed", `export const actions = [null, { name: "get_one", kind: "read", run: () => 1 }]`)
+		expect(await call(CONNECTOR_TOOL_NAMES.read, { name: "mixed", action: "get_one" })).toBe("1")
+	})
+
 	it("every argument of the connector tools is described", () => {
 		for (const tool of tools.values()) {
 			const { properties = {} } = tool.inputSchema as { properties?: Record<string, { description?: string }> }
