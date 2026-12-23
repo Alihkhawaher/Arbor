@@ -1,6 +1,5 @@
 import crypto from "crypto"
 import fs from "fs"
-import { type JwtPayload, jwtDecode } from "jwt-decode"
 import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
 import {
@@ -134,19 +133,5 @@ export async function createOcaHeaders(accessToken: string, taskId: string): Pro
 		"client-ide": host.platform || "unknown",
 		"client-ide-version": host.version || "unknown",
 		"opc-request-id": opcRequestId,
-	}
-}
-
-/**
- * Decodes a JWT payload without validation and returns the 'sub' claim.
- * Use only for non-security, informational, or display purposes.
- * @param token JWT string
- */
-function parseJwtPayload<T extends JwtPayload>(token: string): T | null {
-	try {
-		const payload = jwtDecode<T>(token)
-		return payload
-	} catch {
-		return null
 	}
 }

@@ -1,6 +1,6 @@
+import { decodeJwtPayload } from "@cline/shared"
 import { OcaAuthState, OcaUserInfo } from "@shared/proto/cline/oca_account"
 import axios from "axios"
-import { jwtDecode } from "jwt-decode"
 import { Controller } from "@/core/controller"
 import { getAxiosSettings } from "@/shared/net"
 import { Logger } from "@/shared/services/Logger"
@@ -64,7 +64,11 @@ export class OcaAuthProvider {
 	 * Subclasses can override if the logic differs from standard JWT.
 	 */
 	protected decodeJwt(token: string): any {
-		return jwtDecode(token)
+		const payload = decodeJwtPayload(token)
+		if (!payload) {
+			throw new Error("The sign-in token can't be read")
+		}
+		return payload
 	}
 
 	private async getUserAccountInfo(token: string): Promise<OcaUserInfo> {

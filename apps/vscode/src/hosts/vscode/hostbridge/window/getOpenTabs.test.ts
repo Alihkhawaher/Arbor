@@ -2,11 +2,11 @@ import { strict as assert } from "assert"
 import * as fs from "fs/promises"
 import { afterEach, beforeEach, describe, it } from "mocha"
 import * as os from "os"
-import pWaitFor from "p-wait-for"
 import * as path from "path"
 import * as vscode from "vscode"
 import { getOpenTabs } from "@/hosts/vscode/hostbridge/window/getOpenTabs"
 import { GetOpenTabsRequest } from "@/shared/proto/host/window"
+import { waitUntil } from "@/utils/wait-until"
 
 describe("Hostbridge - Window - getOpenTabs", () => {
 	async function createAndOpenTestDocument(name: string, column: vscode.ViewColumn): Promise<vscode.TextDocument> {
@@ -24,7 +24,7 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 	async function waitForAllTabsClosed(): Promise<void> {
 		await vscode.commands.executeCommand("workbench.action.closeAllEditors")
 		// Wait for tabs to actually close (Windows can be slow to process this)
-		await pWaitFor(
+		await waitUntil(
 			async () => {
 				const request = GetOpenTabsRequest.create({})
 				const response = await getOpenTabs(request)
@@ -65,7 +65,7 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 		const second = await createAndOpenTestDocument("open-tabs-2", vscode.ViewColumn.Two)
 
 		// Wait for tabs to be fully created
-		await pWaitFor(
+		await waitUntil(
 			async () => {
 				const request = GetOpenTabsRequest.create({})
 				const response = await getOpenTabs(request)
@@ -97,7 +97,7 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 		const doc = await createAndOpenTestDocument("two-groups", vscode.ViewColumn.One)
 		await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Two, preview: false })
 		const request = GetOpenTabsRequest.create({})
-		await pWaitFor(async () => (await getOpenTabs(request)).paths.length === 2, { timeout: 8000, interval: 50 })
+		await waitUntil(async () => (await getOpenTabs(request)).paths.length === 2, { timeout: 8000, interval: 50 })
 		const response = await getOpenTabs(request)
 		assert.deepStrictEqual(response.paths, [doc.uri.fsPath, doc.uri.fsPath])
 	})
@@ -109,7 +109,7 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 		await createAndOpenTestDocument("same-column-3", vscode.ViewColumn.One)
 
 		// Wait for tabs to be fully created
-		await pWaitFor(
+		await waitUntil(
 			async () => {
 				const request = GetOpenTabsRequest.create({})
 				const response = await getOpenTabs(request)
@@ -149,7 +149,7 @@ describe("Hostbridge - Window - getOpenTabs", () => {
 		await createAndOpenTestDocument("includes-deleted", vscode.ViewColumn.One)
 
 		// Wait for tabs to be created
-		await pWaitFor(
+		await waitUntil(
 			async () => {
 				const request = GetOpenTabsRequest.create({})
 				const response = await getOpenTabs(request)

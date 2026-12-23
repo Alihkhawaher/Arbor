@@ -1,6 +1,5 @@
 import { arePathsEqual } from "@utils/path"
 import { getShell, getShellForProfile } from "@utils/shell"
-import pWaitFor from "p-wait-for"
 import * as vscode from "vscode"
 import {
 	getUnobservedTerminalCommandDisposition,
@@ -8,6 +7,7 @@ import {
 	type TerminalProcessResultPromise as ITerminalProcessResultPromise,
 } from "@/integrations/terminal/types"
 import { Logger } from "@/shared/services/Logger"
+import { waitUntil } from "@/utils/wait-until"
 import { mergePromise, VscodeTerminalProcess } from "./VscodeTerminalProcess"
 import { TerminalInfo, TerminalRegistry } from "./VscodeTerminalRegistry"
 
@@ -265,7 +265,7 @@ export class VscodeTerminalManager {
 			Logger.log(
 				`[TerminalManager Test] Waiting for shell integration for terminal ${vscodeTerminalInfo.id} with timeout ${this.shellIntegrationTimeout}ms`,
 			)
-			pWaitFor(() => vscodeTerminalInfo.terminal.shellIntegration !== undefined, {
+			waitUntil(() => vscodeTerminalInfo.terminal.shellIntegration !== undefined, {
 				timeout: this.shellIntegrationTimeout,
 			})
 				.then(() => {

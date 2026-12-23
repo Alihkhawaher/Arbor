@@ -1,9 +1,9 @@
 import type { SessionHistoryRecord } from "@cline/core"
 import type { HistoryItem } from "@shared/HistoryItem"
-import getFolderSize from "get-folder-size"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { McpHub } from "@/services/mcp/McpHub"
 import type { TelemetryService } from "@/services/telemetry/TelemetryService"
+import { folderSize } from "@/utils/folder-size"
 import { deleteLegacyTask, readApiConversationHistory, readTaskHistory, readUiMessages } from "./legacy-state-reader"
 import { sdkMessagesToClineMessages } from "./message-translator"
 import type { SdkSessionLifecycle } from "./sdk-session-lifecycle"
@@ -71,11 +71,7 @@ vi.mock("./legacy-state-reader", () => ({
 	taskDirPath: vi.fn((taskId: string, dataDir?: string) => `${dataDir ?? "default"}/tasks/${taskId}`),
 }))
 
-vi.mock("get-folder-size", () => ({
-	default: {
-		loose: vi.fn(),
-	},
-}))
+vi.mock("@/utils/folder-size", () => ({ folderSize: vi.fn() }))
 
 describe("SdkTaskHistory", () => {
 	beforeEach(() => {
@@ -86,7 +82,7 @@ describe("SdkTaskHistory", () => {
 		legacyStateReaderMock.apiConversationHistory = []
 		legacyStateReaderMock.apiConversationHistoryByDataDir.clear()
 		vi.clearAllMocks()
-		vi.mocked(getFolderSize.loose).mockReset()
+		vi.mocked(folderSize).mockReset()
 	})
 
 	afterEach(() => {
@@ -412,7 +408,7 @@ describe("SdkTaskHistory", () => {
 	})
 
 	it("backfills SDK task size from the session artifact directory", async () => {
-		vi.mocked(getFolderSize.loose).mockResolvedValue(4096 as never)
+		vi.mocked(folderSize).mockResolvedValue(4096)
 		const { history, updateSession } = makeHistory([
 			makeSessionRecord("task-1", {
 				metadata: { title: "Build feature" },
@@ -425,7 +421,7 @@ describe("SdkTaskHistory", () => {
 			size: 4096,
 		})
 
-		expect(getFolderSize.loose).toHaveBeenCalledWith("/tmp/cline/sessions/task-1", { bigint: false })
+		expect(folderSize).toHaveBeenCalledWith("/tmp/cline/sessions/task-1")
 		expect(updateSession).toHaveBeenCalledWith(
 			"task-1",
 			expect.objectContaining({
@@ -438,7 +434,7 @@ describe("SdkTaskHistory", () => {
 	})
 
 	it("caches zero-byte SDK task size from the session artifact directory", async () => {
-		vi.mocked(getFolderSize.loose).mockResolvedValue(0 as never)
+		vi.mocked(folderSize).mockResolvedValue(0)
 		const { history, updateSession } = makeHistory([
 			makeSessionRecord("task-1", {
 				messagesPath: "/tmp/cline/sessions/task-1/task-1.messages.json",
@@ -454,7 +450,7 @@ describe("SdkTaskHistory", () => {
 			size: 0,
 		})
 
-		expect(getFolderSize.loose).toHaveBeenCalledTimes(1)
+		expect(folderSize).toHaveBeenCalledTimes(1)
 		expect(updateSession).toHaveBeenCalledTimes(1)
 		expect(updateSession).toHaveBeenCalledWith(
 			"task-1",
@@ -472,7 +468,7 @@ describe("SdkTaskHistory", () => {
 			size: 2048,
 		})
 
-		expect(getFolderSize.loose).not.toHaveBeenCalled()
+		expect(folderSize).not.toHaveBeenCalled()
 		expect(updateSession).not.toHaveBeenCalled()
 	})
 
@@ -513,7 +509,7 @@ describe("SdkTaskHistory", () => {
 	})
 
 	it("keeps cached SDK task size when updating history without measuring artifacts", async () => {
-		vi.mocked(getFolderSize.loose).mockResolvedValue(8192 as never)
+		vi.mocked(folderSize).mockResolvedValue(8192)
 		const existing = makeSessionRecord("task-1", {
 			metadata: { size: 1024 },
 			messagesPath: "/tmp/cline/sessions/task-1/task-1.messages.json",
@@ -522,7 +518,7 @@ describe("SdkTaskHistory", () => {
 
 		await history.updateTaskHistoryItem(makeHistoryItem("task-1"))
 
-		expect(getFolderSize.loose).not.toHaveBeenCalled()
+		expect(folderSize).not.toHaveBeenCalled()
 		expect(updateSession).toHaveBeenCalledWith(
 			"task-1",
 			expect.objectContaining({
@@ -532,7 +528,7 @@ describe("SdkTaskHistory", () => {
 	})
 
 	it("does not cache unavailable artifact size as zero", async () => {
-		vi.mocked(getFolderSize.loose).mockRejectedValue(new Error("unreadable"))
+		vi.mocked(folderSize).mockRejectedValue(new Error("unreadable"))
 		const existing = makeSessionRecord("task-1", {
 			messagesPath: "/tmp/cline/sessions/task-1/task-1.messages.json",
 		})
@@ -541,7 +537,7 @@ describe("SdkTaskHistory", () => {
 		const result = await history.findHistoryItem("task-1")
 
 		expect(result?.size).toBeUndefined()
-		expect(getFolderSize.loose).toHaveBeenCalledTimes(1)
+		expect(folderSize).toHaveBeenCalledTimes(1)
 		expect(updateSession).not.toHaveBeenCalled()
 	})
 

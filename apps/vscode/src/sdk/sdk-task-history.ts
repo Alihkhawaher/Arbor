@@ -6,10 +6,10 @@ import { formatDisplayUserInput, parseUserInputMode } from "@cline/shared"
 import { resolveSessionDataDir } from "@cline/shared/storage"
 import type { ClineMessage } from "@shared/ExtensionMessage"
 import type { HistoryItem } from "@shared/HistoryItem"
-import getFolderSize from "get-folder-size"
 import type { McpHub } from "@/services/mcp/McpHub"
 import type { TelemetryService } from "@/services/telemetry/TelemetryService"
 import { Logger } from "@/shared/services/Logger"
+import { folderSize } from "@/utils/folder-size"
 import { deleteLegacyTask, readApiConversationHistory, readTaskHistory, readUiMessages, taskDirPath } from "./legacy-state-reader"
 import {
 	appendLegacyResumeWarning,
@@ -769,10 +769,7 @@ export class SdkTaskHistory {
 		}
 
 		try {
-			const size = await getFolderSize.loose(path.dirname(messagesPath), {
-				bigint: false,
-			})
-			return Number.isFinite(size) ? size : undefined
+			return await folderSize(path.dirname(messagesPath))
 		} catch (error) {
 			Logger.warn(`[SdkTaskHistory] Failed to calculate SDK session size: ${record.sessionId}`, error)
 			return undefined

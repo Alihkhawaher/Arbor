@@ -622,3 +622,6 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
 - **Asking and plan mode:** a delete asks with commands approved; plan mode refuses an unmarked MCP tool, `python -c`
   that writes, an edit; the ticks per MCP tool, with a server whose name has a space.
 - **Speed:** a llama.cpp server's own numbers, and a measured one.
+- **Three more packages replaced** (folder size, waiting for the terminal, reading a token): a chat's size in the
+  history, the first command in a new terminal, the OCA sign-in.
+- **The renaming:** the example's tasks from an older build still show their browser and session rows.
