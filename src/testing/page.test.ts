@@ -235,6 +235,83 @@ describe("the page", () => {
 		expect(answers()).toEqual([1]);
 	});
 
+	inPage("nothing folded is allowed: the first press opens it, the next one counts, by keys and by the mouse", async () => {
+		const folded = () => run<boolean>("Boolean(document.querySelector('.more-lines'))");
+		const long = (program: MadeUpLibrary) => void (program.chats.late = numbered([command("x", { ...WAITS, detail: Array.from({ length: 60 }, (_, line) => `echo ${line}`).join("\n") })]));
+		const click = () => browser.click(".ask .go");
+		for (const [allow, again] of [[() => browser.key("Enter"), false], [() => browser.key("Ctrl+Enter"), true], [click, false]] as const) {
+			await open("late", long);
+			await wait(550);
+			expect(await folded()).toBe(true);
+			await allow();
+			await browser.rest();
+			expect([answers(), await folded()]).toEqual([[], false]);
+			// Pressed twice in a hurry is pressed once.
+			await allow();
+			expect(answers()).toEqual([]);
+			await wait(550);
+			await allow();
+			expect(lastCall(made, "backend.answer")).toEqual(["late", 1, { type: "approval", yes: true, again, words: "" }]);
+		}
+		// A no needs nothing to be open.
+		await open("late", long);
+		await wait(550);
+		await browser.key("Escape");
+		expect(lastCall(made, "backend.answer")?.[2]).toMatchObject({ yes: false });
+	});
+
+	inPage("only Enter and Ctrl+Enter allow, and once: not with Shift or Alt, nor while Enter is held on the button", async () => {
+		await open("late");
+		await wait(550);
+		const press = (keys: string, at: string) => run<boolean>(`document.querySelector(${JSON.stringify(at)}).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ${keys} }))`);
+		for (const keys of ["shiftKey: true", "altKey: true", "ctrlKey: true, shiftKey: true"]) expect(await press(keys, "main")).toBe(true);
+		// On a button the browser itself would press it: that is what is taken away.
+		for (const keys of ["shiftKey: true", "altKey: true", "repeat: true"]) expect(await press(keys, ".ask .go")).toBe(false);
+		expect(await press("", ".ask .go")).toBe(true);
+		expect(answers()).toEqual([]);
+		await browser.key("Enter");
+		expect(answers()).toEqual([9]);
+	});
+
+	inPage("a long change is there to its last line, and one that lacks a part can't be allowed", async () => {
+		const added = (lines: number, says = "") => `--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1,900 @@\n${"+x\n".repeat(lines)}${says}`;
+		const edit = (detail: string) => (program: MadeUpLibrary) => void (program.chats.late = numbered([tool("edit", "Write a.txt", { ...WAITS, detail, detailKind: "diff" })]));
+		await open("late", edit(added(900)));
+		expect(await run("[document.querySelectorAll('.ask .line').length, document.querySelectorAll('.ask .unfold').length]")).toEqual([900, 0]);
+		expect(await run("document.querySelector('.ask .go').disabled")).toBe(false);
+		await open("late", edit(added(400, "… 500 more lines")));
+		await wait(550);
+		await browser.key("Enter");
+		await wait(550);
+		await browser.key("Enter");
+		expect([answers(), await run("document.querySelector('.ask .go').disabled")]).toEqual([[], true]);
+		expect(await run("document.querySelector('.ask').textContent")).toContain("A part of this change is missing here");
+		await press("Reject");
+		expect(answers()).toEqual([1]);
+	});
+
+	const HOOKS = (commands: string) => tool("question", "Hooks in /made-up/hooks.json", {
+		tool: "hooks", state: "waits", detail: commands, detailKind: "text",
+		ask: { type: "question", question: `This project's hooks are new to you. They are in /made-up/hooks.json. Run them?\n\n${commands}`, options: ["Run them", "Not now"] },
+	});
+
+	inPage("the user's own commands stand in their question letter by letter, and run only when all were open", async () => {
+		const odd = "Stop: del *.tmp *.log \\\\server\\a _b_ [x](https://a.example) `c` <br> a\u202eb";
+		await open("late", (program) => (program.chats.late = numbered([HOOKS(odd)])));
+		expect(await run("document.querySelector('.ask .command').textContent")).toBe(odd.replace("\u202e", "<U+202E>"));
+		await press("Run them");
+		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "question", text: "Run them" });
+		for (const [answer, presses] of [["Run them", 2], ["Not now", 1]] as const) {
+			await open("late", (program) => (program.chats.late = numbered([HOOKS(Array.from({ length: 40 }, (_, line) => `Stop: echo ${line}`).join("\n"))])));
+			for (let time = 1; time <= presses; time++) {
+				expect(answers()).toEqual([]);
+				await press(answer);
+				await wait(550);
+			}
+			expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "question", text: answer });
+		}
+	});
+
 	inPage("letters that hide something are shown by number wherever something is allowed", async () => {
 		const turned = "a\u202eb";
 		const ask = { ...ALLOW, why: [`Why ${turned}`], again: `for ${turned}` };
@@ -331,7 +408,7 @@ describe("the page", () => {
 		expect(await run("document.querySelector('[role=alert]').textContent")).toBe("The server doesn't answer.");
 		expect(await run("document.querySelector('.composer textarea').value")).toBe("Once more");
 		await wait(450);
-		expect(made.begins.kept).toEqual({ drafts: { done: { text: "Once more", files: [] } } });
+		expect(made.begins.kept).toEqual({ drafts: { done: { text: "Once more", files: [], asked: null } } });
 		// The same page again: what wasn't sent is there.
 		await openPage(browser, made);
 		await browser.rest();
@@ -351,6 +428,41 @@ describe("the page", () => {
 		await run("void dispatchEvent(new Event('pagehide'))");
 		await browser.frame();
 		expect(kept()?.length).toBe(30_046);
+	});
+
+	/** The same page after VS Code threw it away. */
+	const loadAgain = async () => {
+		await run("void dispatchEvent(new Event('pagehide'))");
+		await browser.frame();
+		await openPage(browser, made);
+		await browser.rest();
+	};
+
+	inPage("what was chosen for a new session is kept with its text, and gone when it began", async () => {
+		await open(null);
+		const mode = () => run("document.querySelector('[aria-label=Mode] [aria-checked=true]').textContent");
+		await run("[...document.querySelectorAll('[aria-label=Mode] [role=radio]')].find((each) => each.textContent === 'Plan').click()");
+		await type("Count the packets");
+		await loadAgain();
+		expect([await mode(), await inBox()]).toEqual(["Plan", "Count the packets"]);
+		await type("");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.create")?.[0]).toMatchObject({ mode: "plan" });
+		made.begins.place = { page: "chat", session: null };
+		await loadAgain();
+		expect([await mode(), await inBox()]).toEqual(["Act", ""]);
+	});
+
+	inPage("words that answer a question still do when the page was loaded again", async () => {
+		await open("late");
+		await type("Use the small test first");
+		await loadAgain();
+		await type("");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.answer")).toEqual(["late", 9, { type: "approval", yes: false, again: false, words: "Use the small test first" }]);
+		expect(lastCall(made, "backend.send")).toBeUndefined();
 	});
 
 	inPage("a first message that didn't go waits in the new session's box", async () => {
@@ -383,6 +495,17 @@ describe("the page", () => {
 		store();
 		await browser.rest();
 		expect(lastCall(made, "backend.send")?.[1]).toEqual({ text: "Use this", files: ["/made-up/kept/photo.png"] });
+	});
+
+	inPage("a link's name leads nowhere else, and the real address stands beside one that says another", async () => {
+		const text = "[https://good.example](https://evil.example/a) and [good.example](https://good.example/b) and [the **notes**](https://c.example)";
+		await open("done", (program) => (program.chats.done = numbered([say(text)])));
+		const links = await run("[...document.querySelectorAll('.text a')].map((each) => [each.textContent, each.getAttribute('href'), each.dataset.tip, each.nextElementSibling?.matches('bdi') ? each.nextElementSibling.textContent : ''])");
+		expect(links).toEqual([
+			["https://good.example", "https://evil.example/a", "https://evil.example/a", "(evil.example)"],
+			["good.example", "https://good.example/b", "https://good.example/b", ""],
+			["the notes", "https://c.example", "https://c.example", ""],
+		]);
 	});
 
 	inPage("a file that is made later becomes a link; an address for mail is text", async () => {
@@ -703,6 +826,44 @@ describe("the page", () => {
 		expect(lastCall(made, "vault.remove")).toEqual(["mail/password"]);
 	});
 
+	inPage("a secret that is shown goes after a while and with the page, and out of the clipboard too", async () => {
+		const shown = () => run<string | null>("document.querySelector('dialog code')?.textContent ?? null");
+		const show = async (mayLook: string) => {
+			await openAt({ page: "vault" });
+			// A thousand times faster, and a clipboard of its own.
+			await run(`{
+				const later = window.setTimeout;
+				window.setTimeout = (what, ms = 0) => later(what, ms >= 10_000 ? ms / 50 : ms);
+				window.board = "before";
+				Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => void (window.board = text), readText: async () => window.board } });
+				Object.defineProperty(navigator, "permissions", { value: { query: async () => ({ state: "${mayLook}" }) } });
+				document.hasFocus = () => true;
+			}`);
+			await browser.click("[aria-label='Show it']");
+			await browser.until("document.querySelector('dialog code')");
+		};
+		await show("granted");
+		await browser.click("dialog [aria-label=Copy]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		expect(await run("board")).toBe("made-up-secret");
+		expect(await run("document.querySelector('dialog [role=status]').textContent")).toContain("taken out of the clipboard after a minute");
+		await browser.until("!document.querySelector('dialog')");
+		await browser.until("board === ''");
+		// Something else was copied since: that stays.
+		await show("granted");
+		await browser.click("dialog [aria-label=Copy]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		await run("board = 'mine'");
+		await wait(1500);
+		expect(await run("board")).toBe("mine");
+		await show("prompt");
+		await browser.click("dialog [aria-label=Copy]");
+		await browser.until("document.querySelector('dialog [role=status]')?.textContent.includes('It stays in the clipboard')");
+		await run("{ Object.defineProperty(document, 'hidden', { value: true }); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); }");
+		await browser.frame();
+		expect(await shown()).toBeNull();
+	});
+
 	inPage("the session memory: found by words, page after page, and forgotten", async () => {
 		await openAt({ page: "memory" });
 		expect(await run("document.querySelectorAll('.memo').length")).toBe(40);
@@ -842,6 +1003,27 @@ describe("the page", () => {
 		await browser.rest();
 		expect(lastCall(made, "backend.useTemplate")).toEqual(["example", true]);
 		expect(await run("document.querySelector('.recorded')?.textContent")).toContain("came with Arbor");
+	});
+
+	inPage("a task pressed twice begins once, and doesn't pull back who went elsewhere meanwhile", async () => {
+		let give = () => {};
+		let asked = 0;
+		await open(null, (program) => {
+			program.begins.where = "browser";
+			const answer = program.backend.useTemplate("example", true);
+			program.backend = { ...program.backend, useTemplate: () => (asked++, new Promise((done) => (give = () => done(answer)))) };
+		});
+		const shown = () => run("document.querySelector('.recorded') ? 'the task' : document.querySelector('.session-head .title')?.textContent");
+		await run("[...document.querySelectorAll('button')].find((each) => each.textContent.includes('Tasks to try')).click()");
+		await browser.until("document.querySelector(\"[aria-label='Look at a finished one']\")");
+		await run("{ const eye = document.querySelector(\"[aria-label='Look at a finished one']\"); eye.click(); eye.click(); }");
+		await browser.frame();
+		expect(asked).toBe(1);
+		await press("Loans end a day late", "document.querySelector('.sessions')");
+		await browser.until("document.querySelector('.session-head .title')?.textContent === 'Loans end a day late'");
+		give();
+		await wait(100);
+		expect(await shown()).toBe("Loans end a day late");
 	});
 
 	inPage("from Arbor's own server: nothing the page does is held back, and it finds its way back after a break", async () => {

@@ -24,6 +24,15 @@ const SCREENS: Record<string, Screen> = {
 	approval: { at: chat("late") },
 	long: { at: chat("late"), set: (made) => void (made.chats.late = numbered([command("x", { state: "waits", detail: `npm test${"\n".repeat(30)}rm notes\u202etxt.md`, ask: { type: "approval", why: ["Runs a command"], again: "for `npm test` in this project" } })])) },
 	edit: { at: chat("late"), set: (made) => void (made.chats.late = numbered([tool("edit", "Edit src/due.ts", { state: "waits", detail: EDIT.repeat(4), detailKind: "diff", ask: { type: "approval", why: ["Changes a file"], again: null } })])) },
+	opened: {
+		at: chat("late"), set: (made) => void (made.chats.late = numbered([command("x", { state: "waits", detail: `npm test${Array.from({ length: 14 }, (_, line) => ` \\\n  --file test/part-${line + 1}.ts`).join("")}`, ask: { type: "approval", why: ["Runs a command"], again: "for `npm test` in this project" } })])),
+		then: async (browser) => (await new Promise((done) => setTimeout(done, 600)), await browser.key("Enter")),
+	},
+	hooks: {
+		at: chat("late"), set: (made) => void (made.chats.late = numbered([tool("question", "Hooks in /made-up/seed-library/.arbor/hooks.json", {
+			tool: "hooks", state: "waits", ask: { type: "question", options: ["Run them", "Not now"], question: `This project's hooks, or files they run, are new to you or were changed: commands that Arbor runs by itself from now on, without a question. They are in /made-up/seed-library/.arbor/hooks.json. Run them?\n\nPreToolUse (edit|write): node scripts/look.mjs --only *.ts\nPostToolUse (edit): npx prettier --write src/**/*.ts\nStop: npm test\n\nA yes is to these commands and to these files as they are now, but not to what they load: scripts/look.mjs.` },
+		})])),
+	},
 	busy: { at: chat("spring"), then: async (_browser, made) => live(made, "spring") },
 	beside: { at: chat("spring"), then: (browser) => browser.click(".beside button[aria-expanded]") },
 	question: { at: chat("winter") },
