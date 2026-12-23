@@ -92,7 +92,10 @@ old_docs/**
 !src/integrations/theme/default-themes/**
 
 # Include icons
-!assets/icons/**
+# Fork: Arbor's and the providers' only; Cline's logo, icon font and social icons stay out (vsce lets a "!" line win)
+assets/icons/**
+!assets/icons/arbor*
+!assets/icons/providers/**
 
 # Bundler input lists consumed when generating dist/THIRD_PARTY_NOTICES.txt
 dist/.third-party/**
@@ -109,3 +112,9 @@ webview-ui/.vite-port
 *storybook.log
 storybook-static
 **/StorybookDecorator.tsx
+
+# Fork: webview build inputs and the lock file of a skill that isn't shipped
+webview-ui/.storybook/**
+webview-ui/*.json
+webview-ui/*.mjs
+skills-lock.json
