@@ -1,14 +1,17 @@
 /**
- * Once, at the first start: what the user had in the Arbor before this one comes along. The old files stay as they are. Each
- * step can be done again, so a move that broke off begins anew; what is broken is left out and named at the end.
+ * What the user had in the Arbor before this one comes along, once, at the first start. The old files stay as they are.
+ * `moved.json` has what came over, by kind and id: only the rest is tried again at a later start, and what the user has
+ * deleted since doesn't come back.
  */
 
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { fits, type KnownProvider, type Provider } from "../api";
-import { list, object, oldSessions, readJson, text } from "./old";
+import { alone, Broken, copyWhole, entries, ifThere, readJson, writeWhole } from "./moving";
+import { list, object, oldSessions, text } from "./old";
 import type { Parts } from "./parts";
 
 export interface Move {
@@ -16,10 +19,27 @@ export interface Move {
 	data: string;
 	/** VS Code's folder for the extension, where the old Arbor had its connectors and oldest chats. */
 	storage: string;
-	/** The old Arbor's settings in VS Code. */
+	/** The old Arbor's settings in VS Code, as the user set them. */
 	setting(key: string): unknown;
 	parts: Pick<Parts, "backend" | "mcp" | "adopt">;
 }
+
+/** Something that didn't come over, in the user's words. */
+export interface Rest { what: string; why: string }
+export interface Moved {
+	/** "4 sessions", "1 provider". */
+	moved: string[];
+	/** Tried again at the next start. */
+	failed: Rest[];
+	/** This Arbor has no place for it. Told once. */
+	left: Rest[];
+	/** The user doesn't know it yet. */
+	news: boolean;
+	/** Another window is at it. */
+	busy: boolean;
+}
+
+interface Kept { finished: boolean; did: string[]; failed: Rest[]; left: Rest[]; pictures: Record<string, string> }
 
 /** Providers that have another name now. One that isn't known here is moved as a server of the user's own, if it has an address. */
 const NAMES: Record<string, string> = {
@@ -27,164 +47,319 @@ const NAMES: Record<string, string> = {
 };
 /** Fields of a provider that have another name now. */
 const FIELDS: Record<string, string> = { key: "apiKey", url: "baseUrl", project: "projectId", token: "sessionToken" };
-/** The old Arbor's settings in VS Code, and what they are called here. One that isn't there any more stays behind. */
+/** The old Arbor's settings in VS Code, and what they are called here, */
 const SETTINGS: [old: string, now: string][] = [
 	["memory.enabled", "memory.on"], ["connectors.timeoutSeconds", "connectors.time"], ["media.baseUrl", "media.server"],
 	["media.outputFolder", "media.folder"], ["media.ffmpegPath", "media.ffmpeg"],
 ];
+/** and those that aren't there any more. One that says what was so anyway is not worth a word. */
+const GONE: [old: string, what: string, usual?: unknown][] = [
+	["connectors.enabled", "whether connectors are on", true], ["media.model", "the model that reads sound"],
+	["media.soundApi", "how sound is sent", "transcriptions"],
+	["media.autoModels", "whether media models are found by themselves", true],
+	["media.imageModel", "the model for pictures"], ["media.imageEditModel", "the model that changes pictures"],
+	["media.speechModel", "the model for speech"], ["media.speechVoice", "the voice for speech"],
+	["media.transcriptionModel", "the model for transcripts"], ["media.videoModel", "the model for videos"],
+];
+/** What a browser makes again by itself, and the marks of one that runs. */
+const CACHES = /^((Code |GPU|GrShader|Shader|Dawn\w*)?Cache|CacheStorage|lockfile|Singleton\w*|DevToolsActivePort)$/;
 
-/** Gives what the user should know, in one or two sentences; nothing when there was nothing to move. */
-export async function moveOver({ data, storage, setting, parts: { backend, mcp, adopt } }: Move): Promise<string> {
-	const old = join(data, "data");
-	const done = join(data, "moved.json");
-	if (existsSync(done) || !existsSync(old)) return "";
-	const lock = join(data, "moving");
-	if (!(await take(lock))) return "";
-	const problems: string[] = [];
-	const attempt = async (what: string, step: () => Promise<unknown>) => {
-		try {
-			await step();
-		} catch (error) {
-			problems.push(`${what}: ${error instanceof Error ? error.message : error}`);
-		}
+const NOTHING: Moved = { moved: [], failed: [], left: [], news: false, busy: false };
+
+export async function moveOver(move: Move): Promise<Moved> {
+	const file = join(move.data, "moved.json");
+	const read = async (): Promise<Kept> => {
+		const kept = object(await readJson(file)) as Partial<Kept>;
+		return { finished: false, did: [], failed: [], left: [], pictures: {}, ...kept };
 	};
-	const set = async (key: string, value: unknown) => {
-		const { table, values } = await backend.settings();
-		const known = table.find((one) => one.key === key);
-		// What the user has set here already counts.
-		if (known && fits(known, value) && values[key] === known.default) await backend.set(key, value);
-	};
+	if (!existsSync(join(move.data, "data")) || (await read()).finished) return NOTHING;
+	const moved = await alone(move.data, async () => {
+		// Another window may have been at it just now.
+		const kept = await read();
+		return kept.finished ? NOTHING : new Round(move, kept, file).run();
+	});
+	return moved ?? { ...NOTHING, busy: true };
+}
+
+/** One try. */
+class Round {
+	private readonly old: string;
+	private readonly did: Set<string>;
+	private readonly count = new Map<string, number>();
+	private readonly failed: Rest[] = [];
+	private readonly left: Rest[] = [];
+	/** What a session belongs to couldn't be read: moved now, it would be without it for good. */
+	private wait = false;
 	/** From an old name of a provider to the provider here. */
-	const providers = new Map<string, string>();
-	const members = new Map<string, string>();
-	let parents: Record<string, unknown> = {};
-	let recorded: unknown[] = [];
-	let sessions = 0;
-	try {
-		await attempt("Providers", async () => {
-			const known = await backend.knownProviders();
-			const there = new Set((await backend.providers()).map(({ id }) => id));
-			const saved = object(await readJson(join(old, "settings", "providers.json")));
-			for (const [id, entry] of Object.entries(object(saved.providers))) {
-				await attempt(`Provider ${id}`, async () => {
-					const settings = object(object(entry).settings);
-					const { provider, secrets } = providerOf(id, settings, known);
-					if (!there.has(provider.id)) await backend.saveProvider(provider, secrets);
-					providers.set(id, provider.id);
-					if (Object.keys(object(settings.headers)).length) throw new Error("its own headers are not sent any more");
-				});
-			}
-			// The settings said "openai" where the engine said "openai-compatible".
-			for (const [one, other] of [["openai", "openai-compatible"], ["openai-compatible", "openai"]]) {
-				if (!providers.has(one) && providers.has(other)) providers.set(one, providers.get(other)!);
-			}
-			const last = text(saved.lastUsedProvider);
-			const model = text(object(object(object(saved.providers)[last]).settings).model);
-			if (providers.has(last) && model) await set("models.default", `${providers.get(last)}/${model}`);
-		});
-		await attempt("Settings", async () => {
-			for (const [before, now] of SETTINGS) await set(now, setting(before));
-		});
-		await attempt("Projects", async () => {
-			const kept = object(await readJson(join(old, "arbor", "projects.json")));
-			const there = new Set((await backend.projects()).map(({ id }) => id));
-			for (const project of list(kept.projects).map(object)) {
-				const [id, name, folder] = [text(project.id), text(project.name), text(project.folder)];
-				if (!id || !folder || there.has(id)) continue;
-				// Its folder may be gone: then its sessions come without it.
-				await attempt(`Project ${name}`, async () => there.add((await backend.saveProject({ id, name, folder })).id));
-			}
-			for (const [session, id] of Object.entries(object(kept.members)).filter(([, id]) => there.has(text(id)))) {
-				members.set(session, text(id));
-			}
-		});
-		await attempt("Sub sessions", async () => (parents = object(await readJson(join(old, "arbor", "subtasks.json")))));
-		await attempt("The example", async () => {
-			recorded = Object.values(object(await readJson(join(storage, "fork", "example-tasks.json"))));
-		});
-		await attempt("MCP servers", async () => {
-			const there = new Set((await mcp.list()).map(({ name }) => name));
-			const saved = object(object(await readJson(join(old, "settings", "cline_mcp_settings.json"))).mcpServers);
-			for (const [name, entry] of Object.entries(saved)) {
-				if (there.has(name)) continue;
-				// Also whether it is off, and what it may do without asking. Its keys go into the vault from there.
-				await attempt(`MCP server ${name}`, () => mcp.save(name, object(entry), null));
-			}
-		});
-		await attempt("Connectors", async () => {
-			const own = text(setting("connectors.folder")).trim().replace(/^~(?=[\\/]|$)/, homedir());
-			const from = own ? resolve(own) : join(storage, "fork", "connectors");
-			// This one comes with Arbor.
-			const filter = (file: string) => file !== join(from, "quick-checks");
-			await add(from, join(data, "connectors"), filter);
-			await add(join(storage, "fork", "connectors-data"), join(data, "connect", "connectors-data"));
-		});
-		// It has to be there before the browser is used, and can take a while: beside the sessions.
-		const browser = attempt("The browser's sign-ins", () =>
-			copyProfile(join(storage, "arbor-browser"), join(data, "extras", "browser", "profile")),
-		);
-		const chats = await oldSessions(old, storage);
-		const keep = (name: string, base64: string) => backend.keepFile(name, base64);
-		for (const chat of chats) {
-			await attempt(`Session ${chat.id}`, async () => {
-				const past = await chat.read(keep, (name) => providers.get(name) ?? null);
-				if (!past.messages.length) return;
-				past.info.parent ||= text(parents[chat.id]) || null;
-				past.info.project = members.get(chat.id) ?? members.get(past.info.parent ?? "") ?? null;
-				past.info.recorded = recorded.includes(chat.id);
-				await adopt(past);
-				sessions++;
+	private readonly providers = new Map<string, string>();
+	private readonly members = new Map<string, string>();
+
+	constructor(private readonly move: Move, private readonly kept: Kept, private readonly file: string) {
+		this.old = join(move.data, "data");
+		this.did = new Set(kept.did);
+	}
+
+	async run(): Promise<Moved> {
+		// Where this can't be written nothing is begun, as nobody would know of it later.
+		await this.save(false);
+		// It has to be there before the browser is used, and can take a while: beside the others.
+		const browser = this.once("browser", "profile", "The sign-ins of the browser pane", () => this.profile());
+		await this.group("The providers", () => this.moveProviders(), true);
+		await this.group("The projects", () => this.moveProjects(), true);
+		await this.group("The settings", () => this.moveSettings());
+		await this.group("The MCP servers", () => this.moveServers());
+		await this.group("The connectors", () => this.moveConnectors());
+		await this.group("The timers", () => this.nameTimers());
+		await this.group("The sessions", () => this.moveSessions());
+		await browser;
+		await rm(join(this.move.data, "moved.half"), { recursive: true, force: true }).catch(() => {});
+		await this.save(true);
+
+		const moved = [...this.count].map(([kind, many]) => `${many} ${kind}${many === 1 ? "" : "s"}`);
+		const names = (all: Rest[]) => all.map(({ what }) => what).sort().join("\n");
+		const news = moved.length > 0 || this.left.length > 0 || names(this.failed) !== names(this.kept.failed);
+		return { moved, failed: this.failed, left: this.left, news, busy: false };
+	}
+
+	private save(end: boolean): Promise<void> {
+		const { pictures, left } = this.kept;
+		return writeWhole(this.file, {
+			finished: end && !this.failed.length, did: [...this.did], failed: end ? this.failed : this.kept.failed,
+			left: [...left, ...this.left], pictures,
+		} satisfies Kept);
+	}
+
+	private fail(what: string, error: unknown): void {
+		this.failed.push({ what, why: error instanceof Error ? error.message : String(error) });
+	}
+
+	/** Several things: what goes wrong with one of them is caught there, and here what goes wrong with their list. */
+	private async group(what: string, work: () => Promise<void>, sessionsNeedIt = false): Promise<void> {
+		try {
+			await work();
+		} catch (error) {
+			this.fail(what, error);
+			this.wait ||= sessionsNeedIt && !(error instanceof Broken);
+		}
+	}
+
+	/** One thing, unless it came over before. `work` gives false for what isn't worth telling. */
+	private async once(kind: string, id: string, what: string, work: () => Promise<unknown>): Promise<void> {
+		const key = `${kind} ${id}`;
+		if (this.did.has(key)) return;
+		try {
+			if ((await work()) !== false) this.count.set(kind, (this.count.get(kind) ?? 0) + 1);
+			this.did.add(key);
+		} catch (error) {
+			this.fail(what, error);
+		}
+	}
+
+	private async moveProviders(): Promise<void> {
+		const { backend } = this.move.parts;
+		const known = await backend.knownProviders();
+		const there = new Set((await backend.providers()).map(({ id }) => id));
+		const saved = object(await readJson(join(this.old, "settings", "providers.json")));
+		for (const [id, entry] of Object.entries(object(saved.providers))) {
+			const settings = object(object(entry).settings);
+			const again = this.did.has(`provider ${id}`);
+			await this.once("provider", id, `The provider ${id}`, async () => {
+				const made = providerOf(id, settings, known);
+				if (!made) {
+					this.left.push({ what: `the provider ${id}`, why: "This Arbor doesn't know it, and it has no address." });
+					return false;
+				}
+				const { provider, secrets } = made;
+				// Also when it can't be saved now: it will be there later, and its sessions belong to it.
+				this.providers.set(id, provider.id);
+				if (there.has(provider.id)) return false;
+				await backend.saveProvider(provider, secrets);
+				if (Object.keys(object(settings.headers)).length) {
+					this.left.push({ what: `the headers of the provider ${id}`, why: "This Arbor sends no headers of your own." });
+				}
+				return true;
+			});
+			if (again && there.has(idOf(id))) this.providers.set(id, idOf(id));
+		}
+		// The settings said "openai" where the engine said "openai-compatible".
+		for (const [one, other] of [["openai", "openai-compatible"], ["openai-compatible", "openai"]]) {
+			if (!this.providers.has(one) && this.providers.has(other)) this.providers.set(one, this.providers.get(other)!);
+		}
+		const last = text(saved.lastUsedProvider);
+		const model = text(object(object(object(saved.providers)[last]).settings).model);
+		const provider = this.providers.get(last);
+		if (provider && model) await this.setting("models.default", `${provider}/${model}`, "The model for new sessions");
+	}
+
+	private async moveProjects(): Promise<void> {
+		const { backend } = this.move.parts;
+		const kept = object(await readJson(join(this.old, "arbor", "projects.json")));
+		const there = new Set((await backend.projects()).map(({ id }) => id));
+		const gone = new Set<string>();
+		for (const project of list(kept.projects).map(object)) {
+			const [id, name, folder] = [text(project.id), text(project.name), text(project.folder)];
+			if (!id || !folder) continue;
+			if (this.did.has(`project ${id}`) && !there.has(id)) gone.add(id);
+			await this.once("project", id, `The project ${name}`, async () => {
+				if (there.has(id)) return false;
+				await backend.saveProject({ id, name, folder });
+				return true;
 			});
 		}
-		await browser;
-		await writeFile(done, JSON.stringify({ at: Date.now(), sessions, problems }, null, "\t"));
-	} finally {
-		await rm(lock, { force: true });
+		// A project that can't be made now, as its disk is away, finds its sessions when it can.
+		for (const [session, id] of Object.entries(object(kept.members))) {
+			if (text(id) && !gone.has(text(id))) this.members.set(session, text(id));
+		}
 	}
-	const count = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
-	const missing = problems.length ? ` ${count(problems.length, "thing")} could not be moved; ${done} names them.` : "";
-	const servers = new Set(providers.values()).size; // One can stand there under two names.
-	const moved = [sessions && count(sessions, "session"), servers && count(servers, "provider")].filter(Boolean);
-	if (!moved.length && !missing) return "";
-	return `Arbor moved ${moved.join(" and ") || "nothing"} over from the version before. The old files are still there.${missing}`;
+
+	private async setting(key: string, value: unknown, what: string): Promise<void> {
+		await this.once("setting", key, what, async () => {
+			const { table, values } = await this.move.parts.backend.settings();
+			const known = table.find((one) => one.key === key);
+			// It comes with a part of Arbor that could not be opened this time.
+			if (!known) throw new Error("Its part of Arbor isn't there.");
+			const why = `It was ${JSON.stringify(value)}, which doesn't fit any more.`;
+			if (!fits(known, value)) this.left.push({ what, why });
+			// What the user has set here already counts.
+			else if (values[key] === known.default) await this.move.parts.backend.set(key, value);
+			return false;
+		});
+	}
+
+	private async moveSettings(): Promise<void> {
+		for (const [before, now] of SETTINGS) {
+			const value = this.move.setting(before);
+			if (value !== undefined) await this.setting(now, value, `The setting ${before}`);
+		}
+		for (const [before, what, usual] of GONE) {
+			if (this.move.setting(before) !== usual) await this.leave(before, what, (value) => `It was ${JSON.stringify(value)}.`);
+		}
+		await this.leave("media.apiKeyVariable", "the media server's key", (value) =>
+			`It is in the environment variable ${value}. Put it into the vault as media/key.`,
+		);
+	}
+
+	private async leave(key: string, what: string, why: (value: unknown) => string): Promise<void> {
+		const value = this.move.setting(key);
+		if (value === undefined || value === "") return;
+		await this.once("setting", key, what, async () => (this.left.push({ what, why: why(value) }), false));
+	}
+
+	private async moveServers(): Promise<void> {
+		const { mcp } = this.move.parts;
+		const there = new Set((await mcp.list()).map(({ name }) => name));
+		const saved = object(object(await readJson(join(this.old, "settings", "cline_mcp_settings.json"))).mcpServers);
+		for (const [name, entry] of Object.entries(saved)) {
+			await this.once("MCP server", name, `The MCP server ${name}`, async () => {
+				if (there.has(name)) return false;
+				// Also whether it is off, and what it may do without asking. Its keys go into the vault from there.
+				await mcp.save(name, object(entry), null);
+				return true;
+			});
+		}
+	}
+
+	private async moveConnectors(): Promise<void> {
+		const { data, storage, setting } = this.move;
+		const own = text(setting("connectors.folder")).trim().replace(/^~(?=[\\/]|$)/, homedir());
+		const bring = async (kind: string, from: string, to: string, what: string) => {
+			for (const entry of await entries(from)) {
+				// The first comes with Arbor; the user's own folder may be a git repository.
+				if (kind === "connector" && ["quick-checks", ".git"].includes(entry.name)) continue;
+				await this.once(kind, entry.name, `${what} ${entry.name}`, async () => {
+					if (existsSync(join(to, entry.name))) return false;
+					await copyWhole(join(from, entry.name), join(to, entry.name), join(data, "moved.half", "connector"));
+					return kind === "connector" && existsSync(join(to, entry.name, "connector.json"));
+				});
+			}
+		};
+		const kept = join(storage, "fork", "connectors-data");
+		await bring("connector's data", kept, join(data, "connect", "connectors-data"), "The data of the connector");
+		const from = own ? resolve(own) : join(storage, "fork", "connectors");
+		await bring("connector", from, join(data, "connectors"), "The connector");
+	}
+
+	/** The old browser pane's sign-ins. */
+	private async profile(): Promise<false> {
+		const [from, to] = [join(this.move.storage, "arbor-browser"), join(this.move.data, "extras", "browser", "profile")];
+		if (!(await ifThere(lstat(from), null)) || existsSync(to)) return false;
+		for (const mark of ["lockfile", "SingletonLock"]) {
+			// A link that leads nowhere is one too.
+			if (await ifThere(lstat(join(from, mark)), null)) {
+				throw new Error("The old browser is still open. Close it, or sign in again.");
+			}
+		}
+		const wanted = (file: string) => file === from || !CACHES.test(basename(file));
+		await copyWhole(from, to, join(this.move.data, "moved.half", "browser"), wanted);
+		return false;
+	}
+
+	private async nameTimers(): Promise<void> {
+		for (const timer of list(await readJson(join(this.move.storage, "fork", "continue-timers.json"))).map(object)) {
+			const at = typeof timer.dueMs === "number" ? new Date(timer.dueMs).toLocaleString() : "an unknown time";
+			await this.once("timer", text(timer.id) || at, "a timer", async () => {
+				this.left.push({ what: `the timer for ${at}`, why: `It was to go on with: ${text(timer.note) || "its session"}` });
+				return false;
+			});
+		}
+	}
+
+	private async moveSessions(): Promise<void> {
+		const { storage, parts } = this.move;
+		const known = async (what: string, file: string) => {
+			let found: Record<string, unknown> = {};
+			await this.group(what, async () => void (found = object(await readJson(file))), true);
+			return found;
+		};
+		const parents = await known("Which session is under which", join(this.old, "arbor", "subtasks.json"));
+		const recorded = Object.values(await known("The example", join(storage, "fork", "example-tasks.json")));
+		if (this.wait) throw new Error("They wait until the lists they belong to can be read.");
+		for (const chat of await oldSessions(this.old, storage, (what, error) => this.fail(what, error))) {
+			await this.once("session", chat.id, chat.name, async () => {
+				const pictures: Record<string, string> = {};
+				const lost: string[] = [];
+				try {
+					const past = await chat.read({
+						keep: (name, base64) => this.picture(name, base64, chat.id, pictures),
+						provider: (name) => this.providers.get(name) ?? null,
+						left: (why) => lost.push(why),
+					});
+					if (!past) return false;
+					past.info.parent ||= text(parents[chat.id]) || null;
+					past.info.project = this.members.get(chat.id) ?? this.members.get(past.info.parent ?? "") ?? null;
+					past.info.recorded = recorded.includes(chat.id);
+					await parts.adopt(past);
+				} catch (error) {
+					// The next try finds them.
+					Object.assign(this.kept.pictures, pictures);
+					throw error;
+				}
+				for (const key of Object.keys(pictures)) delete this.kept.pictures[key];
+				for (const why of lost) this.left.push({ what: `the name and folder of ${chat.name}`, why });
+				return true;
+			});
+			// Should this end here, nothing that was moved is moved again.
+			await this.save(false).catch(() => {});
+		}
+	}
+
+	private async picture(name: string, base64: string, session: string, own: Record<string, string>): Promise<string> {
+		const key = `${session} ${createHash("sha256").update(base64).digest("hex")}`;
+		const before = own[key] ?? this.kept.pictures[key];
+		own[key] = before && existsSync(before) ? before : await this.move.parts.backend.keepFile(name, base64);
+		return own[key];
+	}
 }
 
-/** What a browser makes again by itself, and the marks of one that runs. */
-const LEFT_OUT = /^((Code |GPU|GrShader|Shader|Dawn\w*)?Cache|CacheStorage|lockfile|Singleton\w*|DevToolsActivePort)$/;
-
-/** The old browser pane's sign-ins. All of it or nothing: with half a profile a browser may not start. */
-async function copyProfile(from: string, to: string): Promise<void> {
-	if (!existsSync(from) || existsSync(to)) return;
-	for (const mark of ["lockfile", "SingletonLock"]) {
-		// A link that leads nowhere is one too.
-		const runs = await lstat(join(from, mark)).catch(() => null);
-		if (runs) throw new Error("the old browser is still open; sign in again in the new one");
-	}
-	const half = `${to}.half`;
-	try {
-		await rm(half, { recursive: true, force: true });
-		await mkdir(dirname(to), { recursive: true });
-		await cp(from, half, { recursive: true, filter: (file) => file === from || !LEFT_OUT.test(basename(file)) });
-		await rename(half, to);
-	} catch (error) {
-		await rm(half, { recursive: true, force: true }).catch(() => {});
-		throw error;
-	}
-}
-
-/** Copies a folder, if there is one, into another. What is there already stays. */
-async function add(from: string, to: string, filter = (_file: string) => true): Promise<void> {
-	if (existsSync(from) && from !== to) await cp(from, to, { recursive: true, force: false, errorOnExist: false, filter });
-}
+const idOf = (id: string) => id.replace(/[^\w.-]/g, "-");
 
 function providerOf(id: string, saved: Record<string, unknown>, known: readonly KnownProvider[]) {
 	const find = (name: string) => known.find((one) => one.id === name);
-	const url = text(saved.baseUrl);
-	const kind = find(NAMES[id] ?? id) ?? (url ? find("custom") : undefined);
-	if (!kind) throw new Error("this Arbor doesn't know it");
+	const kind = find(NAMES[id] ?? id) ?? (text(saved.baseUrl) ? find("custom") : undefined);
+	if (!kind) return null;
 	// No name: the known one's. A server that only has an address here keeps the name the old Arbor had for it.
 	const name = kind.id === (NAMES[id] ?? id) ? "" : id;
-	const provider: Provider = { id: id.replace(/[^\w.-]/g, "-"), name, known: kind.id, values: {}, secrets: [] };
+	const provider: Provider = { id: idOf(id), name, known: kind.id, values: {}, secrets: [] };
 	const secrets: Record<string, string> = {};
 	// What belongs to one of the big clouds stood in a group of its own.
 	const all = { ...object(saved.azure), ...object(saved.aws), ...object(saved.gcp), ...saved };
@@ -193,33 +368,4 @@ function providerOf(id: string, saved: Record<string, unknown>, known: readonly 
 		if (value) (secret ? secrets : provider.values)[key] = value;
 	}
 	return { provider, secrets };
-}
-
-/** One window moves, the others go on. A lock whose window is gone counts for nothing. */
-async function take(lock: string): Promise<boolean> {
-	for (const again of [true, false]) {
-		try {
-			await writeFile(lock, String(process.pid), { flag: "wx" });
-			return true;
-		} catch {
-			if (!again || (await held(lock))) return false;
-			await rm(lock, { force: true });
-		}
-	}
-	return false;
-}
-
-/** After an hour it isn't: the number of a program that is gone is given to another one. */
-async function held(lock: string): Promise<boolean> {
-	const age = Date.now() - ((await stat(lock).catch(() => null))?.mtimeMs ?? 0);
-	if (age > 3_600_000) return false;
-	const owner = Number(await readFile(lock, "utf8").catch(() => ""));
-	// Its window has made it and not written into it yet.
-	if (!owner) return age < 10_000;
-	try {
-		process.kill(owner, 0);
-		return true;
-	} catch {
-		return false;
-	}
 }

@@ -3,9 +3,10 @@
  * code: whatever isn't as expected is left out, and the rest is taken.
  */
 
-import { readdir, readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { ModelAnswer, ModelMessage, ModelRef, PastSession } from "../api";
+import { Broken, entries, readJson } from "./moving";
 
 type Json = Record<string, unknown>;
 type Results = Extract<ModelMessage, { role: "results" }>;
@@ -17,17 +18,6 @@ export const object = (value: unknown): Json =>
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const number = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
-
-/** A JSON file. Null when there is none; a broken one is an error with its name. */
-export async function readJson(file: string): Promise<unknown> {
-	const content = await readFile(file, "utf8").catch(() => null);
-	if (content === null) return null;
-	try {
-		return JSON.parse(content);
-	} catch {
-		throw new Error(`${file} is broken`);
-	}
-}
 
 /** What the user typed, out of the mark that was put around it for the model; what was added beside it for the model goes. */
 const typed = (words: string) =>
@@ -132,51 +122,77 @@ const usageOf = (metrics: Json, model: ModelRef, at: number): ModelAnswer["usage
 export interface OldSession {
 	id: string;
 	at: number;
-	read(keep: Keep, provider: (old: string) => string | null): Promise<PastSession>;
+	/** For the user. */
+	name: string;
+	/** Null when nothing was ever said in it. */
+	read(reader: Reader): Promise<PastSession | null>;
+}
+export interface Reader {
+	keep: Keep;
+	/** The provider here for an old name, null when there is none. */
+	provider(old: string): string | null;
+	/** Something small of it is lost for good. */
+	left(why: string): void;
 }
 
-/** All of them, the newest first. `data`: its data folder; `storage`: VS Code's folder for the extension, for its oldest form. */
-export async function oldSessions(data: string, storage: string): Promise<OldSession[]> {
-	const folder = join(data, "sessions");
+/**
+ * All of them, the newest first. `data`: its data folder; `storage`: VS Code's folder for the extension, for its oldest form.
+ * `fault` hears of what can't be read; the others are given all the same.
+ */
+export async function oldSessions(
+	data: string, storage: string, fault: (what: string, error: unknown) => void,
+): Promise<OldSession[]> {
 	const found: OldSession[] = [];
-	for (const id of await readdir(folder).catch(() => [])) {
-		for (const name of await readdir(join(folder, id)).catch(() => [])) {
-			const agent = name.endsWith(".messages.json") ? name.slice(0, -".messages.json".length) : null;
-			if (agent === null) continue;
-			const file = join(folder, id, name);
-			const at = Math.round((await stat(file)).mtimeMs);
+	const attempt = async (what: string, work: () => Promise<void>) => work().catch((error) => fault(what, error));
+	const folder = join(data, "sessions");
+	const inFolder = async (own: string, id: string) => {
+		for (const { name: file } of await entries(own)) {
+			if (!file.endsWith(".messages.json")) continue;
+			const agent = file.slice(0, -".messages.json".length);
+			const main = agent === id;
+			const at = Math.round((await stat(join(own, file))).mtimeMs);
+			const name = `The ${main ? "" : "sub "}session of ${new Date(at).toLocaleString()} (${main ? id : agent})`;
 			found.push({
-				id: agent === id ? id : `${id}__${agent}`,
-				at,
-				read: async (keep, provider) => {
-					const about = object(await readJson(join(folder, id, `${id}.json`)).catch(() => null));
-					const kept = object(await readJson(file));
-					const messages = list(kept.messages);
-					const head = object(about.metadata);
-					const title = agent === id ? text(head.title) || heading(text(about.prompt)) : "";
+				id: main ? id : `${id}__${agent}`, at, name,
+				async read(reader) {
+					const about = object(await readJson(join(own, `${id}.json`)).catch((error) => {
+						if (!(error instanceof Broken)) throw error;
+						reader.left(error.message);
+					}));
+					const { messages } = object(await readJson(join(own, file)));
+					if (!Array.isArray(messages)) throw new Error(`${join(own, file)} has no messages.`);
+					const title = main ? text(object(about.metadata).title) || heading(text(about.prompt)) : "";
 					return past({
-						id: agent === id ? id : `${id}__${agent}`, parent: agent === id ? text(about.parent_session_id) : id,
-						messages, title, folder: text(about.cwd), provider: text(about.provider), model: text(about.model),
+						id: this.id, parent: main ? text(about.parent_session_id) : id, messages, title, folder: text(about.cwd),
+						provider: text(about.provider), model: text(about.model),
 						begun: Date.parse(text(about.started_at)), used: at,
-					}, keep, provider);
+					}, reader);
 				},
 			});
 		}
-	}
-	for (const task of list(await readJson(join(storage, "state", "taskHistory.json")).catch(() => null)).map(object)) {
-		const id = text(task.id);
-		if (!/^[\w-]+$/.test(id)) continue;
-		const at = number(task.ts);
-		found.push({
-			id, at,
-			read: async (keep, provider) => past({
-				id, parent: "", messages: list(await readJson(join(storage, "tasks", id, "api_conversation_history.json"))),
-				title: heading(text(task.task)), folder: text(task.cwdOnTaskInitialization),
-				provider: text(task.apiProvider), model: text(task.modelId),
-				begun: /^\d{13}/.test(id) ? Number.parseInt(id) : 0, used: at,
-			}, keep, provider),
-		});
-	}
+	};
+	await attempt("The list of sessions", async () => {
+		for (const entry of await entries(folder)) {
+			if (!entry.isDirectory()) continue;
+			await attempt(`The session ${entry.name}`, () => inFolder(join(folder, entry.name), entry.name));
+		}
+	});
+	await attempt("The list of the oldest sessions", async () => {
+		for (const task of list(await readJson(join(storage, "state", "taskHistory.json"))).map(object)) {
+			const id = text(task.id);
+			if (!/^[\w-]+$/.test(id)) continue;
+			const [at, title] = [number(task.ts), heading(text(task.task))];
+			found.push({
+				id, at, name: `The session "${title || id}"`,
+				read: async (reader) => past({
+					id, parent: "", title,
+					messages: list(await readJson(join(storage, "tasks", id, "api_conversation_history.json"))),
+					folder: text(task.cwdOnTaskInitialization), provider: text(task.apiProvider), model: text(task.modelId),
+					begun: /^\d{13}/.test(id) ? Number.parseInt(id) : 0, used: at,
+				}, reader),
+			});
+		}
+	});
 	return found.sort((a, b) => b.at - a.at);
 }
 
@@ -184,12 +200,16 @@ export async function oldSessions(data: string, storage: string): Promise<OldSes
 type Found = Record<"id" | "parent" | "title" | "folder" | "provider" | "model", string> &
 	Record<"begun" | "used", number> & { messages: unknown[] };
 
-async function past(old: Found, keep: Keep, provider: (old: string) => string | null): Promise<PastSession> {
+async function past(old: Found, { keep, provider }: Reader): Promise<PastSession | null> {
 	// What it ran on at its end counts, not what it began with.
 	const last = object(old.messages.map((message) => object(object(message).modelInfo)).findLast(({ id }) => text(id)));
 	const own = provider(text(last.provider) || old.provider);
 	const model = { provider: own ?? "", model: text(last.id) || old.model };
 	const messages = await conversation(old.messages, keep, model, old.begun || old.used);
+	if (!messages.length) {
+		if (old.messages.every((message) => object(object(message).metadata).displayOnly === true)) return null;
+		throw new Error("It has messages, but none that can be understood.");
+	}
 	const timed = old.messages.some((message) => number(object(message).ts));
 	const first = messages.find(({ message }) => message.role === "user")?.message;
 	const created = old.begun || messages[0]?.at || old.used;

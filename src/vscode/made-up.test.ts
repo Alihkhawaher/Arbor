@@ -1,6 +1,7 @@
 /** A made-up VS Code and a made-up program, for the tests of this folder. It has no tests of its own. */
 
 import { mock } from "bun:test";
+import { homedir } from "node:os";
 import type { Backend, Event, KnownProvider, NewSession, Project, Provider, SessionInfo, ToPage } from "../api";
 import { madeUpSession, tempFolder } from "../testing";
 import type { Parts } from "./parts";
@@ -8,6 +9,11 @@ import type { Parts } from "./parts";
 declare module "bun:test" {
 	export const mock: { module(name: string, make: () => unknown): void };
 }
+
+/** The extension looks for Arbor's folder there: never the real one, whatever shell the tests are started in. */
+export const home = tempFolder();
+process.env.HOME = process.env.USERPROFILE = home;
+if (homedir() !== home) throw new Error("The tests would run in the real home folder.");
 
 type Hear = (value: never) => unknown;
 class Emitter {
@@ -122,6 +128,8 @@ export const code = {
 	panels: [] as Panel[],
 	ran: [] as unknown[][],
 	said: [] as string[],
+	/** Texts that were opened. */
+	shown: [] as string[],
 	/** The answers to the next boxes and lists, in order. */
 	answers: [] as unknown[],
 	commands: new Map<string, (...args: unknown[]) => unknown>(),
@@ -132,6 +140,8 @@ export const code = {
 	clipboard: "",
 	selectedInTerminal: "",
 	settings: {} as Record<string, unknown>,
+	/** From the opened folder's own .vscode/settings.json. */
+	folderSettings: {} as Record<string, unknown>,
 	groups: [] as unknown[],
 	run: (name: string, ...args: unknown[]) => Promise.resolve(code.commands.get(name)?.(...args)),
 };
@@ -165,7 +175,9 @@ mock.module("vscode", () => ({
 		},
 		registerWebviewPanelSerializer: (_: string, serializer: never) => ((code.serializer = serializer), nothing),
 		showErrorMessage: async (words: string) => void code.said.push(words),
-		showInformationMessage: async (words: string) => void code.said.push(words),
+		showInformationMessage: async (words: string, ...buttons: string[]) =>
+			(code.said.push(words), buttons.length ? answer() : undefined),
+		showTextDocument: async ({ content }: { content: string }) => void code.shown.push(content),
 		showWarningMessage: async (words: string) => (code.said.push(words), answer()),
 		showInputBox: answer,
 		showQuickPick: async (items: { label: string }[]) => {
@@ -180,7 +192,11 @@ mock.module("vscode", () => ({
 		workspaceFolders: [{ uri: Uri.file("/work") }],
 		registerTextDocumentContentProvider: (scheme: string, provider: never) => (code.texts.set(scheme, provider), nothing),
 		asRelativePath: (path: string) => path,
-		getConfiguration: () => ({ get: (key: string) => code.settings[key] }),
+		openTextDocument: async (what: object) => what,
+		getConfiguration: () => ({
+			get: (key: string) => code.settings[key] ?? code.folderSettings[key],
+			inspect: (key: string) => ({ globalValue: code.settings[key], workspaceValue: code.folderSettings[key] }),
+		}),
 	},
 	languages: { registerCodeActionsProvider: () => nothing },
 	commands: {
@@ -236,6 +252,8 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 		open: [] as string[],
 		called: [] as unknown[][],
 		closed: false,
+		/** The system's keychain. */
+		locked: false,
 		tell: (event: Event) => hearing.forEach((hear) => hear(event)),
 		change(id: string, fields: Partial<SessionInfo>) {
 			const info = { ...made.sessions.get(id)!, ...fields };
@@ -270,13 +288,17 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 			made.tell({ type: "changed", what: "projects" });
 		},
 		saveProvider: async (provider: Provider, secrets: object) => {
+			if (made.locked) throw new Error("The keychain is locked.");
 			made.providers.push(provider);
 			made.secrets[provider.id] = secrets;
 			return provider;
 		},
 		settings: async () => ({
-			table: [{ key: "models.default", page: "", label: "", help: "", kind: { type: "model" }, default: "" }],
-			values: { "models.default": "" },
+			table: [
+				{ key: "models.default", page: "", label: "", help: "", kind: { type: "model" }, default: "" },
+				{ key: "media.ffmpeg", page: "", label: "", help: "", kind: { type: "text", lines: false }, default: "" },
+			],
+			values: { "models.default": "", "media.ffmpeg": "", ...made.set },
 		}),
 		set: async (key: string, value: unknown) => void (made.set[key] = value),
 		keepFile: async (name: string) => (made.files.push(name), `/kept/${made.files.length}-${name}`),
