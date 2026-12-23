@@ -8,7 +8,7 @@ import { fixes, ofEditor, ofTerminal } from "./bring";
 import { moveOver } from "./move";
 import { openParts, type Parts } from "./parts";
 import type { Row } from "./rows";
-import { type At, openLink, Tabs } from "./tabs";
+import { openLink, Tabs } from "./tabs";
 import { SessionTree } from "./tree";
 
 let parts: Promise<Parts> | undefined;
@@ -75,7 +75,8 @@ async function welcome({ globalState, extension }: vscode.ExtensionContext, tree
 function commands(program: Promise<Parts>, tree: SessionTree, tabs: Tabs) {
 	const backend = async () => (await program).backend;
 	const page = (place: Place) => async () => tabs.open(place);
-	const chat = (session: string | null, under?: At["under"]) => tabs.open({ page: "chat", session, under });
+	const chat = (session: string | null, under?: Extract<Place, { page: "chat" }>["under"]) =>
+		tabs.open({ page: "chat", session, under });
 	const at = (row: Row | undefined) => row ?? tree.selected;
 	const project = (row: Row | undefined) => (row?.type === "project" ? row.project : undefined);
 	const step = async (by: number) => {

@@ -4,7 +4,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import * as vscode from "vscode";
-import { type Message, type NewSession, type Place, type Program, serve, type Shell, type ToProgram } from "../api";
+import { type Message, type Place, type Program, serve, type Shell, type ToProgram } from "../api";
 
 export const TAB = "arbor.page";
 /** Before and after of a change: a text that is not a file. */
@@ -17,13 +17,8 @@ const TITLES: Record<Place["page"], string> = {
 	connectors: "Connectors", sessions: "Sessions", browser: "Browser",
 };
 
-/** Wished for in the contract; it stands here until it is there. A new chat can belong to a project or a session, */
-export type At = Place & { under?: Pick<NewSession, "parent" | "project" | "folder"> };
-/** and a page that hears of a change of "brought", or begins, fetches what is for its message box. */
-type TabShell = Shell & { brought(): Promise<Message | null> };
-
 /** What a tab keeps in VS Code's store of this window, to come back to after a restart. */
-type Kept = { place: At; state: unknown };
+type Kept = { place: Place; state: unknown };
 interface Tab extends Kept {
 	id: string;
 	panel: vscode.WebviewPanel;
@@ -63,7 +58,7 @@ export class Tabs implements vscode.Disposable {
 	}
 
 	/** Shows a place: in the tab that has it already, else in a new one. */
-	open(place: At): void {
+	open(place: Place): void {
 		const there = [...this.tabs.values()].find((tab) => same(tab.place, place));
 		if (!there) {
 			const options = { enableFindWidget: true };
@@ -97,7 +92,7 @@ export class Tabs implements vscode.Disposable {
 		for (const tab of [...this.tabs.values()]) if (sessionOf(tab.place) === session) tab.panel.dispose();
 	}
 
-	private fill(panel: vscode.WebviewPanel, place: At, id: string, state: unknown): void {
+	private fill(panel: vscode.WebviewPanel, place: Place, id: string, state: unknown): void {
 		const tab: Tab = { id, panel, place, state: state ?? null, brought: null, leave: () => {} };
 		this.tabs.set(id, tab);
 		const { webview } = panel;
@@ -140,7 +135,7 @@ export class Tabs implements vscode.Disposable {
 		this.front(sessionOf(tab.place));
 	}
 
-	private shows(tab: Tab, place: At): void {
+	private shows(tab: Tab, place: Place): void {
 		tab.place = place;
 		this.dress(tab);
 		this.keep(tab);
@@ -190,7 +185,7 @@ export class Tabs implements vscode.Disposable {
 </html>`;
 	}
 
-	private shell(tab: Tab): TabShell {
+	private shell(tab: Tab): Shell {
 		const pick = async (options: vscode.OpenDialogOptions) =>
 			((await vscode.window.showOpenDialog(options)) ?? []).map(({ fsPath }) => fsPath);
 		return {

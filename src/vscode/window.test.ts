@@ -203,8 +203,10 @@ test("a hidden tab costs nothing, and finds its place and its words when it is s
 	await panel.ask("backend", "open", "a");
 	await panel.ask("shell", "keep", { words: "half a mess" });
 	expect(hearing.size).toBe(before + 1);
+	expect(made.open).toEqual(["a"]);
 	panel.show(false);
 	expect(hearing.size).toBe(before);
+	expect(made.open).toEqual([]);
 	made.change("a", { title: "x" });
 	expect(panel.events()).toEqual([]);
 	panel.show(true);
