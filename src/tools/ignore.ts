@@ -1,9 +1,8 @@
-/** The rules of `.gitignore` files, and of `.arborignore`: what a project keeps from the agent. */
+/** The rules of `.gitignore` files. */
 
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
-import { isInside, realPath, slashes, spelled } from "./files";
-import { isFolder as isFolderAt } from "./steps";
+import { dirname, join } from "node:path";
+import { slashes, spelled } from "./files";
 
 interface Rule {
 	keeps: boolean; // `!name`
@@ -93,15 +92,6 @@ export function isLeftOut(all: Rules[], path: string, name: string, isFolder: bo
 	return false;
 }
 
-/** The text of an ignore file, with those it takes in by `!include name`. */
-function lines(file: string): string {
-	const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-	return text.replace(/^!include[ \t](.+)$/gm, (_, other: string) => {
-		const path = join(dirname(file), other.trim());
-		return existsSync(path) ? readFileSync(path, "utf8") : "";
-	});
-}
-
 /** The folder and those above it, up to the one with the repository; without one, only the folder itself. The highest first. */
 export function projectFolders(folder: string): string[] {
 	const folders: string[] = [];
@@ -112,35 +102,8 @@ export function projectFolders(folder: string): string[] {
 	}
 }
 
-export const rulesIn = (folder: string, names: string[]): Rules | null => {
-	const text = names.map((name) => lines(join(folder, name))).join("\n");
+export function rulesIn(folder: string): Rules | null {
+	const file = join(folder, ".gitignore");
+	const text = existsSync(file) ? readFileSync(file, "utf8") : "";
 	return text.trim() ? rulesOf(slashes(folder).replace(/\/$/, ""), text) : null;
-};
-
-/** `.clineignore` is what users have from before. */
-export const KEPT_BY = [".arborignore", ".clineignore"];
-
-export interface Kept {
-	/** Whether the project keeps this path from the agent. */
-	has(path: string): boolean;
-	/** The rules, for a walk that begins in the project's folder. */
-	rules: Rules[];
-}
-
-/** Read anew for each call, so that a change counts at once. */
-export function keptIn(folder: string): Kept {
-	const rules = projectFolders(folder).map((at) => rulesIn(at, KEPT_BY)).filter((one) => one !== null);
-	const has = (path: string): boolean => {
-		for (const { folder: top } of rules) {
-			if (!isInside(top, path)) continue;
-			const parts = slashes(relative(top, path)).split("/").filter(Boolean);
-			for (let n = 1; n <= parts.length; n++) {
-				const at = `${top}/${parts.slice(0, n).join("/")}`;
-				const isFolder = n < parts.length || isFolderAt(at);
-				if (isLeftOut(rules.filter((one) => isInside(one.folder, at)), at, parts[n - 1], isFolder)) return true;
-			}
-		}
-		return false;
-	};
-	return { rules, has: (path) => rules.length > 0 && (has(path) || has(realPath(path))) };
 }

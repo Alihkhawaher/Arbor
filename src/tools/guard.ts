@@ -3,8 +3,7 @@
 import type { Check, Need } from "../api";
 import { namesOf, onlyReads } from "./again";
 import { oneLine } from "./args";
-import { isFar, shown, slashes } from "./files";
-import { keptIn } from "./ignore";
+import { isFar, slashes } from "./files";
 import { leavesOf } from "./leaves";
 import { lossesOf, type Copies } from "./losses";
 import { asksToRead, isArbors, type Where } from "./places";
@@ -21,7 +20,6 @@ export interface Look extends Pick<Check, "inPlan" | "changes"> {
 /** Without this variable, an Arbor started here would take itself for the user's and could ask nothing. */
 const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w{0,9}i\w{0,9}|--ignore-environment)\s|\benv:[\\/]?\w*\*|-UseNewEnvironment/i;
 
-/** Fails when the command names a file that `.arborignore` keeps. */
 export async function lookAt(line: string, shell: Shell, where: Where, copies: Copies): Promise<Look> {
 	const { folder } = where.session;
 	const free: Look = { needs: [], inPlan: true, changes: [], copy: [], undo: [] };
@@ -34,8 +32,6 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		unknown = error.message;
 	}
 	if (known) {
-		const step = { at: [folder], shell, changed: new Set<string>() };
-		refuseKept(known.paths.flatMap((path) => [path, ...(/[*?[]/.test(path) ? (filesOf(path, step) ?? []) : [])]), folder);
 		const reads = known.paths.map((path) => asksToRead(where, path)).filter((need) => need !== null);
 		if (known.does === "reads") return { ...free, needs: once(reads) };
 		const { steps } = stepsOf(line, shell, folder);
@@ -48,7 +44,6 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		return { needs: [{ why, always: true }], inPlan, copy: [folder], undo: [] };
 	}
 	const paths = pathsIn(steps);
-	refuseKept(paths, folder);
 	const needs: Need[] = [];
 	const small = slashes(line).toLowerCase();
 	const own = paths.find((path) => !isFar(path) && isArbors(where, path));
@@ -101,10 +96,3 @@ function pathsIn(steps: Step[]): string[] {
 	}
 	return [...paths];
 }
-
-function refuseKept(paths: string[], folder: string): void {
-	const kept = keptIn(folder);
-	const path = paths.find((path) => kept.has(path));
-	if (path) throw new Error(`Nothing was run: the project keeps ${shown(folder, path)} from you by its .arborignore. Go on without this file, or ask the user for what you need from it.`);
-}
-

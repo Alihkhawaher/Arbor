@@ -302,13 +302,12 @@ test("without a repository", async () => {
 });
 
 test("files for the screens", async () => {
-	const p = await made({ "src/main.ts": "", "src/domain.ts": "", "docs/main menu.md": "", "x.log": "", ".gitignore": "*.log\n",
-		"s.key": "", ".arborignore": "*.key\n" });
+	const p = await made({ "src/main.ts": "", "src/domain.ts": "", "docs/main menu.md": "", "x.log": "", ".gitignore": "*.log\n" });
 	expect(await p.workspace.find(p.top, "main", 10)).toEqual(["src/main.ts", "docs/main menu.md", "src/domain.ts"]);
 	expect(await p.workspace.find(p.top, "smts", 1)).toEqual(["src/main.ts"]);
 	expect(await p.workspace.find(p.top, "", 3)).toHaveLength(3);
-	expect(await p.workspace.find(p.top, "key", 10)).toEqual([]);
-	expect(await p.workspace.exist(p.top, ["src/main.ts", "none.ts", "s.key", p.at("src")])).toEqual([p.at("src/main.ts"), null,
-		null, p.at("src")]);
+	expect(await p.workspace.find(p.top, "x.log", 10)).toEqual([]);
+	expect(await p.workspace.exist(p.top, ["src/main.ts", "none.ts", "x.log", p.at("src")])).toEqual([p.at("src/main.ts"), null,
+		p.at("x.log"), p.at("src")]);
 	expect(p.workspace.changes("none")).rejects.toThrow("isn't there");
 });
