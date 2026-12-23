@@ -618,6 +618,14 @@ leaves this PC; a net under a step is better than a question before it. The same
   sentence that names what to use instead. The 53 lines become tests, and the harmless ones that are refused today
   (`rustc -V`, `tsc -v`, `go build ./...`) have to pass. One reader for plan mode, for Auto and for what may be lost.
   The list of programs and options, and the lines, come as data shared with the Rust Arbor: a change is made in both.
+- **A connector's secrets** (`vault-host.ts`, `connectors-runner.ts`; found by the Rust Arbor's review, 2026-12-23). Today a
+  connector that names `connectors/<another>/<name>` gets that one's secret and can write over it, and a plain name falls back
+  to any secret of the vault with that name. To do: refuse names of other connectors and of Arbor's own secrets, let `set` write
+  only under the connector's own name, drop the fallback or put it in `BUILD.md`, and cut a handed out secret from results also
+  in base64 and percent-encoded. A shared name (`weather/api_key`) stays readable, as `BUILD.md` says.
+  For the owner to decide: whether a secret already in the vault is asked about when a connector first uses it, and again when
+  its code changes. Today it is given without a question. The Rust Arbor asks.
+- `MarkdownBlock.tsx` shows the Mac's keys for Act Mode on every system.
 
 ## Reading and writing speed
 

@@ -53,6 +53,7 @@ import {
 	MODEL_NOT_FOUND_GUIDANCE,
 } from "../services/error/ClineError"
 import { connectorSayTool, isConnectorTool } from "./connectors-display"
+import { mcpToolOf } from "./mcp-tool-names"
 import { isMediaGenerationTool, mediaToolProgressSayTool, mediaToolSayTool } from "./media-display"
 import { MessageIdMinter } from "./message-id-minter"
 import { describeCredentialRejectedError, describeMissingCredentialError } from "./provider-credential-error"
@@ -1183,6 +1184,9 @@ export function extractToolOutputText(output: unknown): string {
  * Returns undefined if the tool name doesn't match the MCP naming convention.
  */
 function parseMcpToolName(toolName: string): { serverName: string; toolName: string } | undefined {
+	// Arbor: the names the server and tool really have, if it is a known one.
+	const known = mcpToolOf(toolName)
+	if (known) return known
 	const separatorIndex = toolName.indexOf("__")
 	if (separatorIndex <= 0) return undefined
 	const serverName = toolName.substring(0, separatorIndex)

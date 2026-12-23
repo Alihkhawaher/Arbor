@@ -1,11 +1,12 @@
 import { existsSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
-import { defaultMcpToolNameTransform, findRunCommandsLoss } from "@cline/core"
+import { findRunCommandsLoss } from "@cline/core"
 import type { AutoApprovalSettings } from "@shared/AutoApprovalSettings"
 import type { McpHub } from "@/services/mcp/McpHub"
 import type { Asking } from "@/shared/task-asking"
 import { DELETE_TOOL_NAME } from "./delete-files"
+import { mcpToolName } from "./mcp-tool-names"
 
 /**
  * Build SDK `toolPolicies` for tools governed by Cline's auto-approval UI.
@@ -82,11 +83,6 @@ export function isToolAutoApproved(toolName: string, settings: AutoApprovalSetti
 	}
 
 	return false
-}
-
-/** The name the SDK gives an MCP tool: a server's name may have characters a model's tool name can't. */
-function mcpToolName(serverName: string, toolName: string): string {
-	return defaultMcpToolNameTransform({ serverName, toolName })
 }
 
 /**

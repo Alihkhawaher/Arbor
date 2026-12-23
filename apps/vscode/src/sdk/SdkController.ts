@@ -71,6 +71,7 @@ import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertNotClinePass } from "./cline-pass-gate"
 import { buildStartSessionInput, createHistoryItemFromSession, resolveApiKey, resolveBaseUrl } from "./cline-session-factory"
 import { isExampleTask } from "./example-tasks"
+import { knowMcpServers } from "./mcp-tool-names"
 import {
 	createMediaGenerationTools,
 	forgetMediaCapabilities,
@@ -495,6 +496,7 @@ export class Controller {
 				ExtensionRegistryInfo.version,
 				telemetryService,
 			)
+		knowMcpServers(() => this.mcpHub.getServers())
 
 		this.ocaAuthService = main ? OcaAuthService.getInstance() : OcaAuthService.initialize(this)
 
