@@ -1,6 +1,0 @@
-{
-	"name": "nothing",
-	"version": "0.0.0",
-	"private": true,
-	"description": "Stands in for packages Arbor doesn't need: the Codex and Claude Code programs (700 MB), which their users have installed themselves."
-}
