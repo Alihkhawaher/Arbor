@@ -17,17 +17,25 @@ export const FORK_ALL_OFF = {
 	agentTeams: false,
 };
 
+/** Writes the settings file into a data folder that a test file sets up itself. */
+export function writeForkSettings(
+	dataDir: string,
+	settings: unknown = FORK_ALL_OFF,
+): void {
+	mkdirSync(join(dataDir, "settings"), { recursive: true });
+	writeFileSync(
+		join(dataDir, "settings", "fix-cline-patches.json"),
+		JSON.stringify(settings),
+	);
+}
+
 export function useForkSettings(settings: unknown = FORK_ALL_OFF): void {
 	let dir = "";
 	let previous: string | undefined;
 	beforeAll(() => {
 		previous = process.env.CLINE_DATA_DIR;
 		dir = mkdtempSync(join(tmpdir(), "fork-settings-"));
-		mkdirSync(join(dir, "settings"));
-		writeFileSync(
-			join(dir, "settings", "fix-cline-patches.json"),
-			JSON.stringify(settings),
-		);
+		writeForkSettings(dir, settings);
 		process.env.CLINE_DATA_DIR = dir;
 	});
 	afterAll(() => {
