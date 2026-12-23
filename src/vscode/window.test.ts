@@ -100,7 +100,7 @@ test("one message names what didn't come over, and tries again", async () => {
 	expect(code.said).toEqual([
 		"Arbor moved 2 sessions and 1 project over from the version before. The old files are still there. "
 			+ "Not moved yet: The provider a, The provider b, The provider c, The provider d and 2 more. "
-			+ "Arbor tries again at its next start. This version has no place for: the voice for speech.",
+			+ "Arbor tries again at its next start. Left behind: the voice for speech.",
 		"Not moved yet: The provider f. Arbor tries again at its next start.", "Everything from the version before is here.",
 	]);
 
