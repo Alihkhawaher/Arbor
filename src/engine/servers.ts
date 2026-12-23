@@ -12,6 +12,8 @@ export const patience = {
 	lost: 5, busy: 20, // So many more tries: a server that loads a large model takes minutes.
 	stop: 1_000, // For a tool to end by itself after a stop.
 };
+/** Beside the settings, but none of them: no screen shows it. */
+const CHOSEN = "models.chosen";
 const IS_OLD = 10 * 60_000;
 const ASK_AGAIN = 60_000;
 /** For what a turn wants to know of its model, at most. */
@@ -165,21 +167,34 @@ export class Servers {
 		};
 	}
 
-	/** The one of the settings, else the one used last, else the first there is. */
+	/** The one of the settings, else the one the user chose last, else the first with tools that is known. */
 	usual(): ModelRef | null {
-		const isThere = (ref: ModelRef | null) => ref !== null && this.store.providers.get().some(({ id }) => id === ref.provider);
-		const chosen = readRef(String(this.setting("model.default")));
-		if (isThere(chosen)) return chosen;
-		let last: { model: ModelRef; updated: number } | null = null;
-		for (const { model, updated, recorded } of this.store.sessions()) {
-			if (model && !recorded && isThere(model) && updated > (last?.updated ?? -1)) last = { model, updated };
+		const providers = this.store.providers.get();
+		for (const text of [this.setting("models.default"), this.store.setting(CHOSEN)]) {
+			const ref = readRef(String(text ?? ""));
+			if (ref && providers.some(({ id }) => id === ref.provider)) return ref;
 		}
-		if (last) return last.model;
-		for (const { id } of this.store.providers.get()) {
-			const first = this.store.models.get()[id]?.models[0];
+		for (const { id } of providers) {
+			const first = this.store.models.get()[id]?.models.find(({ tools }) => tools);
 			if (first) return { provider: id, model: first.id };
 		}
 		return null;
+	}
+
+	/** The same; providers that nobody has asked yet for their models are asked. */
+	async find(): Promise<ModelRef | null> {
+		for (const { id } of this.store.providers.get()) {
+			const usual = this.usual();
+			if (usual) return usual;
+			await this.models(id, false).catch(() => {});
+		}
+		return this.usual();
+	}
+
+	/** The user chose this one for a session. */
+	chose({ provider, model }: ModelRef) {
+		const text = `${provider}/${model}`;
+		if (this.store.setting(CHOSEN) !== text) this.store.set(CHOSEN, text);
 	}
 
 	/** One question outside of any chat. */

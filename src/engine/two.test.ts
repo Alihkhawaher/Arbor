@@ -12,6 +12,8 @@ test("two engines on one folder see each other's sessions, settings, projects an
 	const id = await one.start("Hello");
 	await two.engine.backend.sessions();
 	await until(async () => (await two.backend.sessions()).some((info) => info.id === id && info.state === "waitsForYou"), 5_000);
+	expect((await two.tools(id))[0]).toMatchObject({ state: "running", output: "" });
+	await fails(two.backend.answer(id, 1, yes), "another window");
 	// It works there: here it can't be stopped, restored or taken away.
 	await fails(two.backend.stop(id), "another window");
 	await fails(two.backend.remove(id), "another window");

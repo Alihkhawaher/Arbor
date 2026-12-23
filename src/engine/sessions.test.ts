@@ -272,16 +272,61 @@ test("the tasks that come with Arbor: the recorded example without a model, the 
 	await it.rests(run.id);
 	expect(run).toMatchObject({ title: "Check my Linux", asking: "auto", mode: "act", recorded: false });
 	expect(readdirSync(run.folder).sort()).toEqual(["GUIDE.md", "look.sh"]);
-	expect(readFileSync(join(run.folder, "look.sh"), "utf8").includes("\r")).toBe(false);
+	expect(readFileSync(join(run.folder, "look.sh")).includes(13)).toBe(false);
 	expect((await it.backend.projects()).map(({ name }) => name)).toEqual(["Arbor's example", "Health Check"]);
 	// Another run begins with the files as they came, and what the last one left is kept.
 	writeFileSync(join(run.folder, "notes.md"), "mine");
 	const next = await it.backend.useTemplate("check-my-linux", false);
 	await it.rests(next.id);
 	expect(readdirSync(next.folder)).toHaveLength(2);
-	const [kept] = readdirSync(join(it.data, "tasks-earlier"));
-	expect(readFileSync(join(it.data, "tasks-earlier", kept, "notes.md"), "utf8")).toBe("mine");
+	expect(readFileSync(join(it.data, "tasks-earlier", "check-my-linux", "notes.md"), "utf8")).toBe("mine");
 	expect(await it.backend.projects()).toHaveLength(2);
+});
+
+test("a script for Windows' own PowerShell is plain ASCII, as that reads it in the PC's old encoding", () => {
+	expect(readFileSync(join(import.meta.dirname, "templates/check-my-pc/look.ps1")).every((byte) => byte < 128 && byte !== 13)).toBe(true);
+});
+
+test("a new session has the model the user chose last, else the first that can use tools", async () => {
+	const all = [{ ...MODEL, id: "plain", tools: false }, MODEL, { ...MODEL, id: "large" }];
+	const made = madeUpModels([begin({ message: "Look", model: "made-up/large" }), ...Array(5).fill({ text: "a" })]);
+	const it = await kit([], [], { models: { ...made, requests: made.requests, list: async () => all } });
+	const usual = async () => (await it.backend.create({ folder: it.folder })).model?.model;
+	expect(await usual()).toBe("small");
+	const id = await it.start("Go");
+	await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
+	// That a session chose one for another doesn't count.
+	expect((await it.backend.sessions()).some(({ model }) => model?.model === "large")).toBe(true);
+	expect(await usual()).toBe("small");
+	await it.backend.change(id, { model: { provider: PROVIDER.id, model: "large" } });
+	expect(await usual()).toBe("large");
+	await it.backend.set("models.default", "made-up/plain");
+	expect(await usual()).toBe("plain");
+	expect(Object.keys((await it.backend.settings()).values)).not.toContain("models.chosen");
+});
+
+test("a session made before there was a provider begins when there is one", async () => {
+	const it = await kit([{ text: "a" }]);
+	await it.backend.removeProvider(PROVIDER.id);
+	const id = await it.start();
+	expect((await it.info(id)).model).toBeNull();
+	await it.backend.saveProvider({ ...PROVIDER, id: "mine" }, {});
+	await it.backend.send(id, { text: "Go", files: [] });
+	await it.rests(id);
+	expect((await it.info(id)).model).toEqual({ provider: "mine", model: MODEL.id });
+	expect((await it.rows(id)).at(-1)).toBe("text: a");
+});
+
+test("a part gets all items of a chat, whole, and those of a turn with its message first", async () => {
+	const long = "x".repeat(20_000);
+	const it = await kit([{ calls: [{ name: "do", args: {} }] }, { text: "b" }], [tool("do", { run: async () => ({ ok: true, text: long }) })]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const items = await it.host.items(id);
+	expect(items.map(({ type }) => type)).toEqual(["message", "tool", "text"]);
+	expect(items[1]).toMatchObject({ output: long, cut: false });
+	expect((await it.tools(id))[0].cut).toBe(true);
+	expect(it.ended[0].items[0].type).toBe("message");
 });
 
 test("settings, projects and what the window holds", async () => {

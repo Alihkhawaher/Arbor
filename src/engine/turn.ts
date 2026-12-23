@@ -173,6 +173,9 @@ export class Turn {
 		} else talk.foreign ||= this.chat.lastMessage.foreign === true;
 		const begin = this.compact ? "compact" : "answer";
 		await this.#take();
+		// The session was made before there was a model.
+		const first = this.info().model ? null : await untilStop(this.core.servers.find(), this.signal);
+		if (first) this.core.update(talk.id, { model: first });
 		await this.#prepare();
 		if (begin === "compact") {
 			this.compact = false;
@@ -395,7 +398,7 @@ export class Turn {
 				this.#server = { of: ref.provider, server: await core.servers.server(ref.provider) };
 			this.#window = model.context;
 			const { thinking } = this.info();
-			const longest = Number(core.setting("model.longestAnswer")) || null;
+			const longest = Number(core.setting("models.longestAnswer")) || null;
 			const request = {
 				model, system: head.system, tools: head.tools, messages, session: talk.id, maxOutput: maxOutput ?? longest,
 				thinking: model.thinking.includes(thinking) ? thinking : ("default" as const),

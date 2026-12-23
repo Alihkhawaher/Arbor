@@ -231,6 +231,17 @@ function toolItem(entry: ResultEntry): ToolItem {
 	};
 }
 
+/** The item of a result with all of it. */
+function wholeItem(entry: ResultEntry): ToolItem {
+	const item = toolItem(entry);
+	try {
+		const all = (file: string | undefined, short: string) => (file ? readFileSync(file, "utf8") : short);
+		return { ...item, detail: all(entry.whole?.detail, item.detail), output: all(entry.whole?.output, item.output), cut: false };
+	} catch {
+		return item; // Somebody deleted the file: what is here still counts.
+	}
+}
+
 /** A call that a crash left without a result. */
 const brokenOff = (id: number, at: number, name: string): ToolItem => ({
 	type: "tool", id, at, tool: name, kind: "read", state: "stopped", title: name, detail: "", detailKind: "text", written: 0,
@@ -258,15 +269,26 @@ export function itemsOf(entry: Entry): Item[] {
 	return [];
 }
 
-/** The last items before number `before`, `most` of them, the oldest first. */
-export function readItems(path: string, before: number, most: number): { items: Item[]; more: boolean } {
+/** Every item of a chat, whole, the oldest first. */
+export function allItems(path: string): Item[] {
+	return readItems(path, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, { whole: true }).items;
+}
+
+/** The last items before number `before`, `most` of them, the oldest first. `runs`: its last calls have no result yet. */
+export function readItems(
+	path: string,
+	before: number,
+	most: number,
+	{ whole = false, runs = false } = {},
+): { items: Item[]; more: boolean } {
 	const items = new Map<number, Item>();
 	walk(path, (entry) => {
-		for (const item of itemsOf(entry)) if (item.id < before) items.set(item.id, item);
+		const found = whole && entry.t === "result" ? [wholeItem(entry)] : itemsOf(entry);
+		for (const item of found) if (item.id < before) items.set(item.id, item);
 		if (entry.t === "answer") {
 			entry.answer.calls.forEach((call, n) => {
 				const id = entry.ids.calls[n];
-				if (id < before && !items.has(id)) items.set(id, brokenOff(id, entry.at, call.name));
+				if (id < before && !items.has(id)) items.set(id, { ...brokenOff(id, entry.at, call.name), ...(runs && { state: "running", output: "" }) });
 			});
 		}
 		// The results of an answer stand behind it, each with a smaller number than what may have come between them.
@@ -280,12 +302,8 @@ export function readItems(path: string, before: number, most: number): { items: 
 export function readItem(path: string, id: number): Item | null {
 	let found: Item | null = null;
 	walk(path, (entry) => {
-		found = itemsOf(entry).find((item) => item.id === id) ?? null;
-		if (found?.type === "tool" && entry.t === "result" && entry.whole) {
-			const all = (file: string | undefined, short: string) => (file ? readFileSync(file, "utf8") : short);
-			const { detail, output } = entry.whole;
-			found = { ...found, detail: all(detail, found.detail), output: all(output, found.output), cut: false };
-		}
+		const items = entry.t === "result" && entry.id === id ? [wholeItem(entry)] : itemsOf(entry);
+		found = items.find((item) => item.id === id) ?? null;
 		return found !== null || (entry.t !== "result" && entry.t !== "note" && idOf(entry) < id);
 	});
 	return found;

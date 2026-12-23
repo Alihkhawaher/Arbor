@@ -59,7 +59,11 @@ export function makeBackend(core: Core): Backend {
 
 	return {
 		sessions: async () => core.sessions(),
-		create: async (session) => core.create(session, { by: "user" }),
+		async create(session) {
+			const info = core.create(session, { by: "user" });
+			if (session.model) servers.chose(session.model);
+			return info;
+		},
 		async change(id, { asking, ...change }: SessionChange) {
 			const talk = core.talk(id);
 			if (asking) talk.asking = asking;
@@ -68,6 +72,7 @@ export function makeBackend(core: Core): Backend {
 			const fields = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
 			if (Object.keys(fields).length) core.update(id, fields);
 			else core.touch(id);
+			if (change.model) servers.chose(change.model);
 			core.lookAgain();
 		},
 		async remove(id) {
@@ -121,7 +126,9 @@ export function makeBackend(core: Core): Backend {
 			core.talk(id).jobs.get(job)?.stop();
 		},
 		async answer(id, item, answer) {
-			core.talk(id).answer(item, answer);
+			const talk = core.talk(id);
+			if (!talk.turn && store.elsewhere.has(id)) throw new Error("This session works in another window of Arbor. Answer it there.");
+			talk.answer(item, answer);
 		},
 		async compact(id) {
 			const talk = core.talk(id);

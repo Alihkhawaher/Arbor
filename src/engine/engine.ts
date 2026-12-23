@@ -23,7 +23,7 @@ import {
 } from "../api";
 import type { EngineParts } from "./index";
 import { newId, reason, writeWhole } from "./disk";
-import { lastWords, LogFile, readItems } from "./log";
+import { allItems, lastWords, LogFile, readItems } from "./log";
 import { Servers } from "./servers";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
@@ -319,6 +319,9 @@ export class Core {
 			// They stay in the folder for the next turn.
 		}
 		this.touch(talk.id);
+		// What the crash of an earlier turn left open comes before the message, but not for them.
+		const first = turn.items.findIndex(({ type }) => type === "message");
+		if (first > 0) turn.items.unshift(...turn.items.splice(first, 1));
 		for (const source of turn.items.length ? this.sources : []) {
 			try {
 				source.turnEnded?.(this.info(talk.id), turn.items);
@@ -374,7 +377,9 @@ export class Core {
 	open(id: string) {
 		const talk = this.talk(id);
 		talk.flush();
-		const { items, more } = readItems(this.store.log(id), Number.POSITIVE_INFINITY, PAGE);
+		// Calls without a result aren't broken off when another program works on it: they run there.
+		const runs = !talk.turn && this.store.elsewhere.has(id);
+		const { items, more } = readItems(this.store.log(id), Number.POSITIVE_INFINITY, PAGE, { runs });
 		const all = new Map<number, Item>(items.map((item) => [item.id, item]));
 		for (const item of talk.live.items) all.set(item.id, item);
 		const sorted = [...all.values()].sort((a, b) => a.id - b.id);
@@ -438,6 +443,7 @@ export class Core {
 			setting: (key) => core.setting(key),
 			sessions: () => core.sessions(),
 			projects: () => core.store.projects.get(),
+			items: async (session) => allItems(core.store.log(core.store.session(session).id)),
 			send: async (session, message, from) => core.send(session, message, from),
 			start: async (session, message, from) => core.start(session, message, from),
 			addJob: (session, job, stop) => core.addJob(session, job, stop),

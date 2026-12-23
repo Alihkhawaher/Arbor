@@ -3,11 +3,11 @@ import type { Setting } from "../api";
 /** The engine's own settings; the other parts bring theirs. */
 export const SETTINGS: Setting[] = [
 	{
-		key: "model.default", page: "Models", label: "Model for new sessions", kind: { type: "model" }, default: "",
-		help: "Each session can have another one. Empty: the model used last.",
+		key: "models.default", page: "Models", label: "Model for new sessions", kind: { type: "model" }, default: "",
+		help: "Each session can have another one. Empty: the one you chose last.",
 	},
 	{
-		key: "model.longestAnswer", page: "Models", label: "Longest answer", default: 0,
+		key: "models.longestAnswer", page: "Models", label: "Longest answer", default: 0,
 		kind: { type: "number", min: 0, max: 1_000_000, step: 1_000, unit: "tokens" },
 		help: "0: as much as the model gives. An answer that is cut off is continued.",
 	},
