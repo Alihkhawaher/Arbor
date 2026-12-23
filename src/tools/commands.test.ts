@@ -90,7 +90,9 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 			writeFileSync(join(context.session.folder, "child.js"),
 				"require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => console.log('on'), 50)");
 			const file = join(context.session.folder, "pid");
-			const running = run(context, isPower ? "Start-Process -NoNewWindow node child.js" : "node child.js &");
+			const running = run(context, isPower
+				? "Start-Process -NoNewWindow node child.js; while (!(Test-Path pid)) { Start-Sleep -Milliseconds 50 }"
+				: "node child.js & until [ -s pid ]; do sleep 0.05; done");
 			expect(await until(() => existsSync(file) && readFileSync(file, "utf8") !== "")).toBe(true);
 			const pid = Number(readFileSync(file, "utf8"));
 			await sleep(3_000);

@@ -8,7 +8,7 @@ import { leavesOf } from "./leaves";
 import { lossesOf, type Copies } from "./losses";
 import { asksToRead, isArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
-import { filesOf, isFolder, MOST_WORDS, stepsOf, type Step } from "./steps";
+import { filesOf, isFolder, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
 import { DELETERS, EMPTIERS, GOES, LOSING, programName } from "./words";
 
 export interface Look extends Pick<Check, "inPlan" | "changes"> {
@@ -49,8 +49,9 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	const own = paths.find((path) => !isFar(path) && isArbors(where, path));
 	if (own || small.includes(slashes(where.host.data).toLowerCase())) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
-	const losses = await lossesOf(steps, line, where, copies);
-	needs.push(...losses.needs, ...(await leavesOf(steps, where)));
+	const started = steps.flatMap(withStarted);
+	const losses = await lossesOf(started, line, where, copies);
+	needs.push(...losses.needs, ...(await leavesOf(started, where)));
 	if (!sure) {
 		const word = line.split(/[\s;|&(){}"'`<>,[\]]+/)
 			.find((word) => LOSING.has(programName(word)) || LOSING.has(word.toLowerCase()));

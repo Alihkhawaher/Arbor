@@ -24,6 +24,20 @@
 		"TO": "--context --project --namespace -n --site --env -e --app -a --stage --profile --config --target --prod --stack --stack-name --region",
 		"RUNS": "--to-command --checkpoint-action --use-compress-program --upload-pack --receive-pack --exec --config --rsh --eval --script-shell --node-options --init-script --require --import --loader --plugin --rulesdir --unzip-command"
 	},
+	"LEADS": {
+		"npx bunx pnpx uvx corepack dotenv cross-env shx": "",
+		"npm pnpm yarn bun": "exec x dlx",
+		"uv poetry pipx pipenv pdm hatch": "run",
+		"bundle bundler mise": "exec x",
+		"python python3 py": "-m"
+	},
+	"OTHER_NAMES": {
+		"@changesets/cli": "changeset",
+		"@railway/cli": "railway",
+		"aws-cdk": "cdk",
+		"firebase-tools": "firebase",
+		"netlify-cli": "netlify"
+	},
 	"RUNS_OF": {
 		"git rebase": "-x",
 		"git clone": "-u -c",
