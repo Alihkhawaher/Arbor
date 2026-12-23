@@ -26,7 +26,7 @@ ones, beside 36,000 lines of Arbor's own; and 1,260 packages. The new program is
 
 | Folder | What | Lines at most, tests apart |
 |---|---|---|
-| `src/api` | the contract: events, sessions, tools, models, settings | 800 |
+| `src/api` | the contract: events, sessions, tools, models, settings | 900 |
 | `src/net`, `src/models` | HTTP and streams; every model provider, as a table over five formats | 3,500 |
 | `src/engine` | the loop, compaction, prompt and rules, sessions on disk, projects, settings, stats, sub tasks | 5,000 |
 | `src/tools` | files, search, edit, commands and their guard, checkpoints, web pages, skills | 5,000 |
