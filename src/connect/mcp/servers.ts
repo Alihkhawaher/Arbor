@@ -41,6 +41,7 @@ export class Servers implements McpServers {
 	constructor(
 		private readonly folder: string, private readonly vault: VaultStore,
 		private readonly openLink: (url: string) => Promise<void>,
+		private readonly before = "", // The settings file of the Arbor before this one. Whoever moves its data saves its servers.
 	) {
 		this.file = new JsonFile(join(folder, "mcp.json"));
 		this.kept = new JsonFile(join(folder, "mcp-kept.json"));
@@ -52,9 +53,9 @@ export class Servers implements McpServers {
 		void this.wake();
 	}
 
-	/** Makes the file the first time. */
+	/** Makes the file the first time. Who had an Arbor before gets their own Exa from there, or none when they took it out. */
 	private begin(): void {
-		if (!this.file.there) this.file.change((file) => void (file.mcpServers = FIRST));
+		if (!this.file.there) this.file.change((file) => void (file.mcpServers = existsSync(this.before) ? {} : FIRST));
 	}
 
 	private rows(): Record<string, Fields> {

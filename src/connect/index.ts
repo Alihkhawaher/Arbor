@@ -48,7 +48,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 	const own = join(data, "connect");
 	let host: Host | null = null;
 	const vault = new VaultStore(own, old, () => host?.tell({ type: "changed", what: "vault" }));
-	const mcp = new Servers(own, vault, openLink);
+	const mcp = new Servers(own, vault, openLink, join(data, "data", "settings", "cline_mcp_settings.json"));
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
 	const media = new MediaTools(own, vault);
 	return {

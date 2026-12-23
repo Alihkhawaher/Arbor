@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fits } from "../api";
 import { madeUpContext, madeUpHost, tempFolder } from "../testing";
@@ -52,6 +52,27 @@ test("the parts together: their settings, their tools, and an end", async () => 
 	await source.stop?.();
 	expect(readdirSync(data).sort()).toEqual(["connect", "connectors", "one"]);
 }, 30_000);
+
+test("the MCP servers of a new user, and of one who had an Arbor before", async () => {
+	const all: ReturnType<typeof openConnect>[] = [];
+	const open = (data: string) => {
+		all.push(openConnect({ data, files, openLink: async () => {} }));
+		return all.at(-1)!.mcp;
+	};
+	expect((await open(tempFolder()).list()).map(({ name }) => name)).toEqual(["exa"]);
+
+	const data = tempFolder();
+	mkdirSync(join(data, "data", "settings"), { recursive: true });
+	writeFileSync(join(data, "data", "settings", "cline_mcp_settings.json"), "{}");
+	expect(await open(data).list()).toEqual([]);
+	// It is decided once. What the move brings is as it was, also turned off.
+	rmSync(join(data, "data"), { recursive: true });
+	const mcp = open(data);
+	expect(await mcp.list()).toEqual([]);
+	await mcp.save("exa", { url: "http://127.0.0.1:9/mcp", disabled: true }, null);
+	expect((await mcp.list()).map(({ name, state }) => [name, state])).toEqual([["exa", "off"]]);
+	for (const { source } of all) await source.stop?.();
+});
 
 test("bundled as the program is, it runs on Node", async () => {
 	const folder = tempFolder();
