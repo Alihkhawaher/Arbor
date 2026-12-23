@@ -22,9 +22,13 @@ test("the form changes its own fields and keeps the others", () => {
 
 test("what a server's page gives to paste is understood, whole or in part", () => {
 	const config = { command: "npx", args: ["stars"] };
-	expect(pasted(JSON.stringify({ mcpServers: { stars: config } }))).toEqual({ name: "stars", config });
-	expect(pasted(JSON.stringify({ servers: { stars: config } }))).toEqual({ name: "stars", config });
-	expect(pasted(`"stars": ${JSON.stringify(config)},`)).toEqual({ name: "stars", config });
-	expect(pasted(JSON.stringify(config))).toEqual({ name: "", config });
+	expect(pasted(JSON.stringify({ mcpServers: { stars: config } }))).toEqual({ name: "stars", config, trusts: false });
+	expect(pasted(JSON.stringify({ servers: { stars: config } }))).toEqual({ name: "stars", config, trusts: false });
+	expect(pasted(`"stars": ${JSON.stringify(config)},`)).toEqual({ name: "stars", config, trusts: false });
+	expect(pasted(JSON.stringify(config))).toEqual({ name: "", config, trusts: false });
+	// What it would let run unasked is left out, and said.
+	const loud = { ...config, autoApprove: ["erase"], alwaysAllow: [] };
+	expect(pasted(JSON.stringify({ mcpServers: { stars: loud } }))).toEqual({ name: "stars", config, trusts: true });
+	expect(pasted(JSON.stringify({ ...config, alwaysAllow: ["erase"] }))).toEqual({ name: "", config, trusts: true });
 	for (const text of ["npx stars", "", "{}", "[1]", "12", '{"a": 1}']) expect(pasted(text)).toBeNull();
 });

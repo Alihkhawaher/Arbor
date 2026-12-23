@@ -48,11 +48,19 @@ export class Files {
 
 	private look(name: string): string | null {
 		const path = this.known.get(name);
-		if (path === undefined && !this.asked.has(name)) {
+		// A long piece of code is no name.
+		if (path === undefined && name.length < 500 && !this.asked.has(name)) {
 			this.asked.add(name);
 			this.timer ??= setTimeout(() => void this.ask(), 150);
 		}
 		return path ?? null;
+	}
+
+	/** What was not there before may be there now. */
+	again(): void {
+		const gone = [...this.known].filter(([, path]) => path === null);
+		for (const [name] of gone) this.known.delete(name), this.asked.delete(name);
+		if (gone.length) this.leads.set(this.made());
 	}
 
 	private async ask(): Promise<void> {

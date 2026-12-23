@@ -185,6 +185,10 @@ const SETTINGS: Setting[] = [
 	setting("media.folder", "Media", "Folder for what is made", "Empty: beside the session's files.", { type: "folder" }, ""),
 ];
 
+/** What the made-up browser shows: a bar, a line and a button. */
+const SHOT =
+	"/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAEMuMjoyKkM6NjpLR0NPZKZsZFxcZMySmnmm8dT++u3U6eX//////////+Xp////////////////////////////2wBDAUdLS2RXZMRsbMT//+n/////////////////////////////////////////////////////////////////////wAARCABkAKADASIAAhEBAxEB/8QAGAABAQEBAQAAAAAAAAAAAAAAAAMCAQT/xAAlEAEAAQMEAgICAwAAAAAAAAAAAgEDURITFJERYTGhITJBQnH/xAAWAQEBAQAAAAAAAAAAAAAAAAAAAQL/xAAZEQEBAQEBAQAAAAAAAAAAAAAAEQESAiH/2gAMAwEAAhEDEQA/AJANsAAAAAAAAAAAAAAAAAAPXxLeZdnEt5l2uVrSnyxW4hxLeZdnEt5l2tqpk1UyUiPEt5l2cS3mXa2qmTVTJSI8S3mXZxLeZdraqZNVMlIjxLeZdnEt5l2tqpk1UyUiPEt5l2cS3mXa2qmXaVpX4KRDiW8y7OJbzLtcKRDiW8y7OJbzLtcKRDiW8y7OJbzLtcKRDiW8y7OJbzLtcKQZufw05KNa+EExrRX0aK+hWRrRX0aK+gZGtFfRor6Bka0V9GivoGW4fDmivpqNPFBHQAAAAAAAHJSpH5r4dSv/ANU3Zi5l1rdhn6N2Gfp5xnrW+cejdhn6N2Gfp5w605x6N2GfpqM4yr4pV5VLH71/wz1tTfOLgNsAAAAAAAAAADF2FZ+PHj8NhuVc+IbMs0NmWaLjPOL1qGzLNDZlmi4c4dahsyzRu3brCXmvj4UF5w60AVkAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB//Z";
+
 export interface MadeUpLibrary extends Program {
 	/** All that was asked, as "backend.send", with what was given. */
 	calls: [call: string, ...given: unknown[]][];
@@ -389,7 +393,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		} as Program["memory"],
 		browser: {
 			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {},
-			frame: async (_id, after) => (after < 1 ? { version: 1, width: 640, height: 400, jpeg: "" } : null),
+			frame: async (_id, after) => (after < 1 ? { version: 1, width: 1280, height: 800, jpeg: SHOT } : null),
 		} as Program["browser"],
 	};
 	const made: MadeUpLibrary = {

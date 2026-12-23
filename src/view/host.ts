@@ -256,7 +256,7 @@ export function holdField(dom: any, type: string, props: Props): void {
 	const text = `${value}`;
 	if (dom.type === "number") {
 		// "1." and "1" are the same number: leave what is being typed.
-		// biome-ignore lint/suspicious/noDoubleEquals: "1.0" and 1 are the same here.
+		// Not "===": "1.0" and 1 are the same here.
 		if ((value === 0 && dom.value === "") || dom.value != value) {
 			dom.value = text;
 		}

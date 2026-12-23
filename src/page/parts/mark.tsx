@@ -37,7 +37,6 @@ export const Mark = ({ state }: { state: MarkState }) => (
 export const Progress = (p: { value: number; max?: number; line?: number; label: string }) => {
 	const share = (value: number) => `${Math.min(100, Math.max(0, (100 * value) / (p.max ?? 1)))}%`;
 	return (
-		// biome-ignore lint/a11y/useFocusableInteractive: it only tells.
 		<div
 			className="bar"
 			role="progressbar"

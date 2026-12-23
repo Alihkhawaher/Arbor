@@ -1,5 +1,7 @@
 /** Text on a terminal: how wide it is, where it breaks, how it is coloured, and what of it may go out at all. */
 
+import { honest as shown } from "../api";
+
 export type Style = "" | "strong" | "code" | "quiet" | "good" | "wait" | "bad";
 export type Span = [style: Style, text: string];
 
@@ -18,9 +20,7 @@ const STEERING = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]P_^X][^\x07\x1b]*(?:\x07|\x1b\\
 export const clean = (text: string) => text.replace(/\r\n?/g, "\n").replace(STEERING, "").replaceAll("\t", "    ");
 
 /** For what the user says yes to: characters that nobody sees, or that turn the order of the others around, are shown by number. */
-export const honest = (text: string) =>
-	clean(text).replace(/[\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff\u{e0000}-\u{e007f}]/gu, (hidden) =>
-		`<U+${hidden.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}>`);
+export const honest = (text: string) => shown(clean(text));
 
 /** One line of it. */
 export const oneLine = (text: string) => clean(text).replace(/\s+/g, " ").trim();

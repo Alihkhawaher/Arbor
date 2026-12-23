@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, type Item, OUTPUT_KEPT, type Port,
+	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, honest, type Item, OUTPUT_KEPT, type Port,
 	type Program, serve, type Setting, type ToPage, type ToProgram,
 } from "./index";
 
@@ -186,6 +186,10 @@ test("a lost connection fails what waits, and what is asked later", async () => 
 	lost();
 	await expect(waits).rejects.toThrow("lost");
 	await expect(program.backend.sessions()).rejects.toThrow("lost");
+});
+
+test("letters that nobody sees, or that turn others around, are shown by number; the tab and the line's end stay", () => {
+	expect(honest("rm x\u202etxt.\u200b\x1b[2K\ta\r\nb\rc \u0628")).toBe("rm x<U+202E>txt.<U+200B><U+001B>[2K\ta\r\nb<U+000D>c \u0628");
 });
 
 test("a service can go through a promise", async () => {
