@@ -116,6 +116,13 @@ function guarded(name: string, source: ToolSource, problems: string[]): ToolSour
 				problems.push(failed(name, error));
 			}
 		},
+		async ready(session) {
+			try {
+				if (host) await source.ready?.(session);
+			} catch (error) {
+				say(session, error);
+			}
+		},
 		tools(session) {
 			try {
 				return host ? source.tools(session) : [];
@@ -134,6 +141,7 @@ function guarded(name: string, source: ToolSource, problems: string[]): ToolSour
 		},
 		turnEnded: (session, items) => host && source.turnEnded?.(session, items),
 		sessionGone: (session) => host && source.sessionGone?.(session),
+		changed: (what) => host && source.changed?.(what),
 		stop: async () => source.stop?.(),
 	};
 }

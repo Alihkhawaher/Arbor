@@ -378,6 +378,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		} as Program["vault"],
 		connectors: { list: async () => connectors, setOn: async (name: string, on: boolean) => (Object.assign(connectors.find((each) => each.name === name) ?? {}, { on }), made.tell({ type: "changed", what: "connectors" })) },
 		memory: {
+			old: async () => null, takeOld: async () => {},
 			counts: async () => ({ sessions: 3012, entries: 108_300, bytes: 193e6, waiting: 0 }),
 			async search({ words, session: only }, from) {
 				const found = memos.filter((memo) => memo.text.toLowerCase().includes(words.toLowerCase()) && (!only || memo.session === only));
