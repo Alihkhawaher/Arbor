@@ -482,7 +482,8 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .file-chip > .icon-button { width: 24px; height: 24px; margin-inline: -6px 2px; }
 .note { padding: 5px 0; overflow-wrap: anywhere; }
 .ask .what { margin-bottom: 6px; overflow-wrap: anywhere; }
-.ask .why { margin: 8px 0 0; color: var(--quiet); }
+.ask .why { margin: 8px 0 0; color: var(--quiet); white-space: pre-line; overflow-wrap: anywhere; }
+.ask .why + .long { margin-top: 4px; }
 .ask .buttons { margin-top: 12px; }
 .ask .buttons .cut { white-space: normal; }
 .ask .secret { max-width: 420px; margin: 8px 0; }
