@@ -81,7 +81,7 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	const folder = chosen.folder ?? parent?.folder ?? project?.folder ?? begun.folders[0] ?? "";
 	const all = sessions.use();
 	const last = useMemo(() => all.filter((info) => !info.parent && (project ? info.project === project.id : info.folder === folder)).sort((a, b) => b.updated - a.updated).slice(0, 5), [all, project, folder]);
-	const usual = refOf(String(settings?.values["model.default"] ?? ""));
+	const usual = refOf(String(settings?.values["models.default"] ?? ""));
 	const model: ModelRef | null = chosen.model ?? parent?.model ?? usual;
 	const pick = () => void run(arbor.shell.pickFolder().then((path) => path && setOwn({ ...own, folder: path, project: null })));
 
@@ -102,7 +102,7 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	const useModel = async (name: string) => {
 		setOwn({ ...own, model: refOf(name) ?? undefined });
 		// The first one chosen is the one for new sessions.
-		if (!usual) await run(arbor.backend.set("model.default", name)).then(askAgain);
+		if (!usual) await run(arbor.backend.set("models.default", name)).then(askAgain);
 	};
 	const places: Child = projects.length > 0 && !parent && (
 		<Choice

@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Browser, browserPath } from "./browser";
 import { openPage } from "./page";
-import type { Item } from "../api";
+import type { Item, Place } from "../api";
 import { ANSWER, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, say } from "./library";
 import { THEMES } from "./themes";
 
@@ -13,8 +13,9 @@ describe("the page", () => {
 	let made: MadeUpLibrary;
 	/** The parts on their wall, or a session with this program behind it. */
 	const parts = (theme = "dark") => openPage(browser, null, theme, "testing/parts.tsx");
-	const open = async (session: string | null, set?: (program: MadeUpLibrary) => void, theme = "dark") => {
-		made = madeUpLibrary({ page: "chat", session });
+	const open = (session: string | null, set?: (program: MadeUpLibrary) => void, theme?: string) => openAt({ page: "chat", session }, set, theme);
+	const openAt = async (place: Place, set?: (program: MadeUpLibrary) => void, theme = "dark") => {
+		made = madeUpLibrary(place);
 		set?.(made);
 		await openPage(browser, made, theme);
 		await browser.rest();
@@ -312,7 +313,7 @@ describe("the page", () => {
 		await browser.click(".start .choice");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(made.values["model.default"]).toBe("workshop/birch-coder-30b");
+		expect(made.values["models.default"]).toBe("workshop/birch-coder-30b");
 		await browser.click(".start .step.last .button");
 		await browser.until("document.querySelector('.composer')");
 	});
@@ -325,6 +326,89 @@ describe("the page", () => {
 		await browser.rest();
 		expect(made.calls.filter(([call]) => call === "backend.open").length).toBe(2);
 		expect(await rows()).toBe(before);
+	});
+
+	/** The control of the setting with this label. */
+	const control = (label: string) => `document.getElementById([...document.querySelectorAll(".setting label")].find((each) => each.textContent === "${label}").htmlFor)`;
+	const values = () => made.calls.filter(([call]) => call === "backend.set").map(([, ...given]) => given);
+
+	inPage("a switch counts at once, a number when it is one and the field is left", async () => {
+		await openAt({ page: "settings", at: "asks.edit" });
+		expect(await run("document.querySelector('h1').textContent")).toBe("Approvals");
+		await run(`${control("Edit files")}.click()`);
+		await browser.rest();
+		expect(await run(`${control("Edit files")}.ariaChecked`)).toBe("true");
+		await run("[...document.querySelectorAll('.settings nav .row > button')].find((each) => each.textContent === 'Models').click()");
+		await browser.rest();
+		const answer = `${control("Longest answer")}`;
+		await run(`${answer}.select(); ${answer}.focus()`);
+		await browser.type("999,999");
+		expect(await run("document.querySelector('.field-wrong').textContent")).toBe("From 0 to 200,000");
+		await browser.key("Enter");
+		expect(values()).toEqual([["asks.edit", true]]);
+		await run(`${answer}.select()`);
+		await browser.type("32,000");
+		await browser.key("Tab");
+		await browser.rest();
+		expect(values().at(-1)).toEqual(["models.longestAnswer", 32_000]);
+		expect(await run(`${answer}.value`)).toBe("32,000");
+		await run(`${answer}.closest(".value").querySelector("[aria-label^='Back to']").click()`);
+		await browser.rest();
+		expect(values().at(-1)).toEqual(["models.longestAnswer", null]);
+		expect(await run(`${answer}.value`)).toBe("0");
+	});
+
+	inPage("settings are found by their words; a list is one on a line", async () => {
+		await openAt({ page: "settings", at: "" });
+		await browser.click("[aria-label='Find a setting']");
+		await browser.type("never");
+		await browser.rest();
+		const field = control("Never run");
+		expect(await run(`${field}.value`)).toBe("shutdown\nformat");
+		await run(`${field}.focus(); ${field}.setSelectionRange(99, 99)`);
+		await browser.key("Enter");
+		await browser.type("  mkfs ");
+		await run(`${field}.blur()`);
+		await browser.rest();
+		expect(values()).toEqual([["commands.never", ["shutdown", "format", "mkfs"]]]);
+	});
+
+	inPage("an allowed answer is taken back", async () => {
+		await openAt({ page: "settings", at: "Approvals" });
+		await browser.click("[aria-label='Ask again: npm test']");
+		await browser.rest();
+		expect(lastCall(made, "backend.forbid")).toEqual(["command:npm test", "/made-up/seed-library"]);
+		expect(await run("document.querySelectorAll('.settings .line-row').length")).toBe(1);
+	});
+
+	inPage("a provider that doesn't answer is kept, says why, and is not made twice", async () => {
+		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.fails["backend.models"] = "Nobody answers at this address.")));
+		await browser.click(".settings .title-line .button");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.click("dialog button[type=submit]");
+		await browser.rest();
+		expect(await run("document.querySelector('dialog [role=alert]').textContent")).toBe("Nobody answers at this address.");
+		await browser.click("dialog button[type=submit]");
+		await browser.rest();
+		expect(await run("document.querySelector('dialog')")).toBeNull();
+		expect(made.calls.filter(([call]) => call === "backend.saveProvider").map(([, provider]) => (provider as { id: string }).id)).toEqual(["", "workshop"]);
+	});
+
+	inPage("an MCP server is added by pasting what its page gives, and a tool stops asking", async () => {
+		await openAt({ page: "settings", at: "mcp servers" });
+		await browser.click(".settings .title-line .button");
+		await browser.until("document.querySelector('dialog textarea')");
+		await browser.type('{"mcpServers": {"stars": {"command": "npx", "args": ["-y", "star maps"], "env": {"API_KEY": "made-up"}, "timeout": 60}}}');
+		await browser.rest();
+		expect(await run("[...document.querySelectorAll('dialog :is(input, textarea)')].map((each) => each.value)")).toEqual(['npx -y "star maps"', "stars", "API_KEY=made-up"]);
+		await browser.click("dialog .button.go");
+		await browser.rest();
+		expect(lastCall(made, "mcp.save")).toEqual(["stars", { command: "npx", args: ["-y", "star maps"], env: { API_KEY: "made-up" }, timeout: 60 }, null]);
+		await run("document.querySelector('.settings .scrolls .row > button').click()");
+		await browser.rest();
+		await browser.click("[aria-label='forget: asks before']");
+		await browser.rest();
+		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});
 
 	inPage("every text can be read in every theme", async () => {
@@ -345,12 +429,16 @@ describe("the page", () => {
 			return found;
 		})()`;
 		for (const theme of Object.keys(THEMES)) {
-			for (const screen of ["late", "done", "spring", "new", "parts"]) {
-				await (screen === "parts" ? parts(theme) : open(screen === "new" ? null : screen, undefined, theme));
-				expect({ theme, screen, poor: await run(poor) }).toEqual({ theme, screen, poor: [] });
+			const places: Place[] = [
+				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
+				...["Models", "Approvals", "MCP servers"].map((at): Place => ({ page: "settings", at })),
+			];
+			for (const place of [null, ...places]) {
+				await (place ? openAt(place, undefined, theme) : parts(theme));
+				expect({ theme, place, poor: await run(poor) }).toEqual({ theme, place, poor: [] });
 			}
 		}
-	}, 60_000);
+	}, 90_000);
 
 	const box = "document.querySelector('.long-list > [tabindex]')";
 	const toEnd = `${box}.scrollHeight - ${box}.clientHeight - ${box}.scrollTop`;

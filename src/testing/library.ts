@@ -173,8 +173,8 @@ const KNOWN: KnownProvider[] = [
 ];
 const setting = (key: string, page: string, label: string, help: string, kind: Setting["kind"], usual: SettingValue): Setting => ({ key, page, label, help, kind, default: usual });
 const SETTINGS: Setting[] = [
-	setting("model.default", "Models", "Model for new sessions", "Each session can have another one.", { type: "model" }, ""),
-	setting("model.longestAnswer", "Models", "Longest answer", "0: as long as the model likes.", { type: "number", min: 0, max: 200_000, step: 1000, unit: "tokens" }, 0),
+	setting("models.default", "Models", "Model for new sessions", "Each session can have another one.", { type: "model" }, ""),
+	setting("models.longestAnswer", "Models", "Longest answer", "0: as long as the model likes.", { type: "number", min: 0, max: 200_000, step: 1000, unit: "tokens" }, 0),
 	setting("asks.read", "Approvals", "Read files", "Look at files and folders, and search them.", { type: "switch" }, true),
 	setting("asks.edit", "Approvals", "Edit files", "Change files in the session's folder. Every change can be taken back.", { type: "switch" }, false),
 	setting("asks.web", "Approvals", "Open web pages", "Read a page or search the web.", { type: "switch" }, true),
@@ -392,7 +392,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		} as Program["browser"],
 	};
 	const made: MadeUpLibrary = {
-		calls: [], brought: [], fails: {}, values: { "model.default": "workshop/birch-coder-30b" },
+		calls: [], brought: [], fails: {}, values: { "models.default": "workshop/birch-coder-30b" },
 		chats: Object.fromEntries(Object.entries(CHATS).map(([id, items]) => [id, numbered(items)])),
 		list: [
 			session("late", "Loans end a day late", 1, { state: "waitsForYou" }), session("winter", "Longer loans in winter", 6, { state: "waitsForYou" }),

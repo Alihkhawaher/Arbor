@@ -38,6 +38,12 @@ const SCREENS: Record<string, Screen> = {
 	fill: { at: chat("done"), then: (browser) => browser.click(".fill") },
 	mention: { at: chat("done"), then: async (browser) => (await browser.click(".composer textarea"), await browser.type("Look at @"), await browser.until("document.querySelector('.float [role=option]')")) },
 	files: { at: chat("done"), then: async (browser) => (await browser.click("[aria-label^='Add files']"), await browser.until("document.querySelector('.composer .file-chip img')"), await browser.click(".composer textarea"), await browser.type("Use this picture for the app\nand the notes")) },
+	models: { at: { page: "settings", at: "Models" } },
+	approvals: { at: { page: "settings", at: "asks.edit" } },
+	rules: { at: { page: "settings", at: "Rules" }, then: async (browser) => (await browser.click("[aria-label='Find a setting']"), await browser.type("a")) },
+	mcp: { at: { page: "settings", at: "MCP servers" }, then: (browser) => browser.click(".settings .scrolls .row > button") },
+	server: { at: { page: "settings", at: "MCP servers" }, then: async (browser) => (await browser.click(".settings .title-line .button"), await browser.until("document.querySelector('dialog textarea')"), await browser.type("node \"my tides.mjs\" --all")) },
+	provider: { at: { page: "settings", at: "Models" }, then: (browser) => browser.click(".settings .scrolls .row > button") },
 	browser: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
 	parts: {},
 };

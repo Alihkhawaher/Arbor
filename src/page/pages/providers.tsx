@@ -95,7 +95,7 @@ export function Providers() {
 				{offered?.map(({ provider, models, problem }) => (
 					<Row
 						key={provider.id} title={provider.name} lead={<Mark state={problem ? "failed" : "done"} />} onPress={() => setOpen(provider)}
-						detail={problem || provider.values.url || known?.find(({ id }) => id === provider.known)?.name} end={problem ? undefined : many(models.length, "model")}
+						detail={problem || provider.values.url || known?.find(({ id, name }) => id === provider.known && name !== provider.name)?.name} end={problem ? undefined : many(models.length, "model")}
 					/>
 				))}
 			</List>

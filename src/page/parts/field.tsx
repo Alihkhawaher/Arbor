@@ -22,6 +22,8 @@ export interface FieldProps {
 	/** What is wrong with it, said under it. */
 	wrong?: string;
 	onEnter?: () => void;
+	/** The keyboard goes elsewhere. */
+	onLeave?: () => void;
 	onKeyDown?: (event: Happening<KeyboardEvent>) => void;
 	onPaste?: (event: Happening<ClipboardEvent>) => void;
 	hold?: Holder<HTMLTextAreaElement | HTMLInputElement | null>;
@@ -55,6 +57,7 @@ export function Field(p: FieldProps) {
 		"aria-describedby": p.wrong ? wrong : undefined,
 		onChange: (event: Happening) => p.onChange(event.target.value),
 		onPaste: p.onPaste,
+		onBlur: p.onLeave,
 		onKeyDown: (event: Happening<KeyboardEvent>) => {
 			p.onKeyDown?.(event);
 			// Enter that ends a word of Chinese or Japanese is not meant for us.

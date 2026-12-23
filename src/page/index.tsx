@@ -6,6 +6,7 @@ import { watchLook } from "./look";
 import { Button, IconButton } from "./parts/button";
 import { Empty } from "./parts/mark";
 import { Tips } from "./parts/tip";
+import { SettingsScreen } from "./pages/settings";
 import { NewSessionScreen } from "./pages/start";
 import { begin, begun, notice, place } from "./program";
 import { SessionScreen } from "./session/session";
@@ -16,6 +17,8 @@ function Screen({ at }: { at: Place }): Child {
 	switch (at.page) {
 		case "chat":
 			return at.session ? <SessionScreen key={at.session} id={at.session} /> : <NewSessionScreen under={at.under ?? {}} />;
+		case "settings":
+			return <SettingsScreen at={at.at} />;
 		default:
 			return null;
 	}
@@ -42,9 +45,11 @@ const Broken = ({ error }: { error: unknown }) => (
 
 function Page() {
 	const at = place.use();
+	// The settings keep what is searched and typed while one goes from page to page.
+	const { page } = at;
 	return (
 		<main className={`arbor ${begun.where}`}>
-			<Guard key={JSON.stringify(at)} instead={(error: unknown) => <Broken error={error} />}><Screen at={at} /></Guard>
+			<Guard key={page === "settings" ? page : JSON.stringify(at)} instead={(error: unknown) => <Broken error={error} />}><Screen at={at} /></Guard>
 			<Notice />
 			<Tips />
 		</main>
