@@ -9,7 +9,6 @@ import {
 	isSettingsKey,
 	type LocalState,
 	type LocalStateKey,
-	type RemoteConfigFields,
 	type SecretKey,
 	SecretKeys,
 	type Secrets,
@@ -22,7 +21,6 @@ import { initializeDistinctId } from "@/services/logging/distinctId"
 import { Logger } from "@/shared/services/Logger"
 import { readTaskSettingsFromStorage, writeTaskSettingsToStorage } from "./disk"
 import { STATE_MANAGER_NOT_INITIALIZED } from "./error-messages"
-import { filterAllowedRemoteConfigFields } from "./remote-config/utils"
 import { readGlobalStateFromStorage, readSecretsFromStorage, readWorkspaceStateFromStorage } from "./utils/state-helpers"
 export interface PersistenceErrorEvent {
 	error: Error
@@ -66,7 +64,6 @@ export class StateManager {
 	private globalStateCache: GlobalStateAndSettings = {} as GlobalStateAndSettings
 	private taskStateCache: Partial<Settings> = {}
 	private sessionOverrideCache: Partial<Settings> = {}
-	private remoteConfigCache: Partial<RemoteConfigFields> = {} as RemoteConfigFields
 	private secretsCache: Secrets = {} as Secrets
 	private workspaceStateCache: LocalState = {} as LocalState
 
@@ -228,23 +225,13 @@ export class StateManager {
 				}
 			}
 		}
-		// The tab's own values come before the shared ones (managed settings and a task's own settings still win).
+		// The tab's own values come before the shared ones (a session override and a task's own settings still win).
 		const readsOwn = (key: SettingsKey) =>
-			isOwnKey(key) &&
-			this.remoteConfigCache[key] === undefined &&
-			this.sessionOverrideCache[key] === undefined &&
-			tab.taskStateCache[key] === undefined
+			isOwnKey(key) && this.sessionOverrideCache[key] === undefined && tab.taskStateCache[key] === undefined
 		tab.getSettingWithOverride = (key) => {
 			const value = readsOwn(key) ? own[key] : StateManager.prototype.getSettingWithOverride.call(tab, key)
 			// biome-ignore lint/suspicious/noExplicitAny: the key's own type, which TypeScript can't follow through call()
 			return value as any
-		}
-		// Cline copies a changed API configuration into the managed settings too, which every tab would then take as
-		// its own; a session's provider and model must not get there (from the Settings tab neither, or the default
-		// would override every session).
-		tab.setRemoteConfigState = (updates) => {
-			const rest = Object.fromEntries(Object.entries(updates).filter(([key]) => !isModelSelectionKey(key)))
-			StateManager.prototype.setRemoteConfigState.call(tab, rest as Partial<GlobalStateAndSettings>)
 		}
 		tab.setGlobalState = (key, value) => {
 			if (key in keepOwn({ [key]: value } as Partial<GlobalStateAndSettings>)) {
@@ -264,13 +251,6 @@ export class StateManager {
 			// biome-ignore lint/suspicious/noExplicitAny: the key's own type, which TypeScript can't follow through call()
 			return value as any
 		}
-		// Managed settings are replaced as a whole, so the tab must never get a copy of its own.
-		Object.defineProperty(tab, "remoteConfigCache", {
-			get: () => this.remoteConfigCache,
-			set: (value) => {
-				this.remoteConfigCache = value
-			},
-		})
 		return tab
 	}
 
@@ -324,18 +304,6 @@ export class StateManager {
 
 		// Schedule debounced persistence
 		this.scheduleDebouncedPersistence()
-	}
-
-	private setRemoteConfigState(updates: Partial<GlobalStateAndSettings>): void {
-		if (!this.isInitialized) {
-			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
-		}
-
-		// Update cache in one go
-		this.remoteConfigCache = {
-			...this.remoteConfigCache,
-			...filterAllowedRemoteConfigFields(updates),
-		}
 	}
 
 	/**
@@ -508,56 +476,6 @@ export class StateManager {
 	}
 
 	/**
-	 * Set method for remote config field - updates cache immediately (no persistence)
-	 * Remote config is read-only from the extension's perspective and only stored in memory
-	 */
-	setRemoteConfigField<K extends keyof RemoteConfigFields>(key: K, value: RemoteConfigFields[K]): void {
-		if (!this.isInitialized) {
-			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
-		}
-
-		// Update cache immediately for instant access (no persistence needed)
-		this.remoteConfigCache[key] = value
-	}
-
-	/**
-	 * Get method for remote config settings - returns cache immediately (no persistence)
-	 * Remote config is read-only from the extension's perspective and only stored in memory
-	 */
-	getRemoteConfigSettings(): Partial<RemoteConfigFields> {
-		if (!this.isInitialized) {
-			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
-		}
-
-		return this.remoteConfigCache
-	}
-
-	/**
-	 * Clear remote config cache
-	 * Used when switching organizations or when remote config is no longer applicable
-	 */
-	clearRemoteConfig(): void {
-		if (!this.isInitialized) {
-			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
-		}
-
-		this.remoteConfigCache = {} as GlobalStateAndSettings
-	}
-
-	/**
-	 * Atomically replace the entire remote config cache.
-	 * Use this instead of clearRemoteConfig() + setRemoteConfigField() loops
-	 * to avoid a window where the cache is empty and concurrent readers get stale data.
-	 */
-	replaceRemoteConfig(newCache: Partial<RemoteConfigFields>): void {
-		if (!this.isInitialized) {
-			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
-		}
-
-		this.remoteConfigCache = { ...newCache }
-	}
-
-	/**
 	 * Convenience method for getting API configuration
 	 * Ensures cache is initialized if not already done
 	 */
@@ -601,7 +519,6 @@ export class StateManager {
 
 		// Batch update settings (stored in global state)
 		if (Object.keys(settingsUpdates).length > 0) {
-			this.setRemoteConfigState(settingsUpdates)
 			this.setGlobalStateBatch(settingsUpdates)
 		}
 
@@ -613,14 +530,11 @@ export class StateManager {
 
 	/**
 	 * Get method for global settings keys - reads from in-memory cache
-	 * Precedence: remote config > session override > task settings > global settings
+	 * Precedence: session override > task settings > global settings
 	 */
 	getGlobalSettingsKey<K extends keyof Settings>(key: K): Settings[K] {
 		if (!this.isInitialized) {
 			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
-		}
-		if (this.remoteConfigCache[key] !== undefined) {
-			return this.remoteConfigCache[key] as Settings[K]
 		}
 		if (this.sessionOverrideCache[key] !== undefined) {
 			return this.sessionOverrideCache[key] as Settings[K]
@@ -637,9 +551,6 @@ export class StateManager {
 	getGlobalStateKey<K extends keyof GlobalState>(key: K): GlobalState[K] {
 		if (!this.isInitialized) {
 			throw new Error(STATE_MANAGER_NOT_INITIALIZED)
-		}
-		if (this.remoteConfigCache[key] !== undefined) {
-			return this.remoteConfigCache[key] as GlobalState[K]
 		}
 		return this.globalStateCache[key]
 	}
@@ -707,7 +618,6 @@ export class StateManager {
 		this.secretsCache = {} as Secrets
 		this.workspaceStateCache = {} as LocalState
 		this.taskStateCache = {}
-		this.remoteConfigCache = {} as GlobalStateAndSettings
 		this.sessionOverrideCache = {}
 
 		this.isInitialized = false
@@ -889,13 +799,9 @@ export class StateManager {
 
 	/**
 	 * Helper to get a setting value with override support
-	 * Precedence: remote config > session override > task settings > global settings
+	 * Precedence: session override > task settings > global settings
 	 */
 	private getSettingWithOverride<K extends keyof Settings>(key: K): Settings[K] {
-		const remoteValue = this.remoteConfigCache[key]
-		if (remoteValue !== undefined) {
-			return remoteValue
-		}
 		if (this.sessionOverrideCache[key] !== undefined) {
 			return this.sessionOverrideCache[key]
 		}
@@ -919,14 +825,6 @@ export class StateManager {
 	private constructApiConfigurationFromCache(): ApiConfiguration {
 		// Build secrets object
 		const secrets = Object.fromEntries(SecretKeys.map((key) => [key, this.getSecret(key)])) as Secrets
-
-		// Preserve legacy fallback behavior for LiteLLM API key:
-		// if a remoteLiteLlmApiKey is set (via remote config), it should
-		// take precedence over the local liteLlmApiKey.
-		const remoteLiteLlmApiKey = this.secretsCache.remoteLiteLlmApiKey
-		if (remoteLiteLlmApiKey !== undefined && remoteLiteLlmApiKey !== null && remoteLiteLlmApiKey !== "") {
-			secrets.liteLlmApiKey = remoteLiteLlmApiKey
-		}
 
 		// Build API handler settings object with task override support
 		const settings = Object.fromEntries(ApiHandlerSettingsKeys.map((key) => [key, this.getSettingWithOverride(key)]))

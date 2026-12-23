@@ -1,4 +1,3 @@
-import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import { describe, expect, it } from "vitest";
 import {
 	buildConfigOptions,
@@ -25,15 +24,6 @@ const providerOptions = [
 	{ value: "openrouter", name: "OpenRouter" },
 ];
 
-const organizationOption: SessionConfigOption = {
-	type: "select",
-	id: "organization",
-	name: "Account",
-	category: "_account",
-	currentValue: "personal",
-	options: [{ value: "personal", name: "Personal" }],
-};
-
 describe("buildProviderConfigOption", () => {
 	it("builds the provider selector from the current provider", () => {
 		const option = buildProviderConfigOption("cline", providerOptions);
@@ -55,10 +45,7 @@ describe("buildProviderConfigOption", () => {
 	});
 });
 
-describe.each([
-	false,
-	true,
-])("ACP config options (organization: %s)", (includeOrganization) => {
+describe("ACP config options", () => {
 	const options = buildConfigOptions({
 		currentProviderId: "cline",
 		providerOptions,
@@ -66,7 +53,6 @@ describe.each([
 		providerModels,
 		currentMode: "act",
 		autoApproveTools: false,
-		organizationOption: includeOrganization ? organizationOption : undefined,
 	});
 
 	it("tags only the model selector with the model category", () => {
@@ -104,7 +90,6 @@ describe.each([
 			"model",
 			"mode",
 			"auto_approve",
-			...(includeOrganization ? ["organization"] : []),
 		]);
 	});
 });

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react"
 import { getModeSpecificFields, type NormalizedApiConfig } from "@/components/settings/utils/providerUtils"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { ModelsServiceClient } from "@/services/grpc-client"
+import { isRetiredProvider } from "@/utils/retiredProvider"
 
 /**
  * Neutral placeholder returned while the catalog has not yet produced a
@@ -38,11 +39,14 @@ function getActiveProviderAndModelId(apiConfiguration: ReturnType<typeof useExte
 	const provider = toLegacyApiProvider(
 		(mode === "plan" ? apiConfiguration?.planModeApiProvider : apiConfiguration?.actModeApiProvider) || "anthropic",
 	) as ApiProvider
+	// A provider that is no longer offered has no model to show.
+	if (isRetiredProvider(provider)) {
+		return { provider, modelId: undefined }
+	}
 	const modeFields = getModeSpecificFields(apiConfiguration, mode)
 
 	const providerSpecificModelIds: Partial<Record<string, string | undefined>> = {
 		cline: modeFields.clineModelId,
-		"cline-pass": modeFields.clinePassModelId,
 		deepseek: modeFields.apiModelId,
 		openai: modeFields.openAiModelId,
 		openrouter: modeFields.openRouterModelId,
@@ -94,6 +98,9 @@ export function useNormalizedApiConfiguration(mode: Mode): NormalizedApiConfig {
 
 	useEffect(() => {
 		setResolvedInfo(undefined)
+		if (isRetiredProvider(provider)) {
+			return
+		}
 		let cancelled = false
 		// The host-side handler awaits the catalog on a cache miss, so a
 		// single round-trip yields authoritative data. We do not retry

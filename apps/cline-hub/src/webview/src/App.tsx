@@ -19,7 +19,6 @@ import {
 	ServerIcon,
 	SettingsIcon,
 	Trash2Icon,
-	UserCircleIcon,
 	WrenchIcon,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -94,8 +93,7 @@ type View =
 	| "tools"
 	| "channels"
 	| "schedules"
-	| "settings"
-	| "account";
+	| "settings";
 const VIEW_PATHS: Record<View, string> = {
 	home: "/",
 	sessions: "/sessions",
@@ -111,7 +109,6 @@ const VIEW_PATHS: Record<View, string> = {
 	channels: "/channels",
 	schedules: "/schedules",
 	settings: "/settings",
-	account: "/settings/account",
 };
 
 const CHAT_SESSION_QUERY_PARAM = "id";
@@ -122,13 +119,11 @@ const SETTINGS_SECTION_PATHS: Record<SettingsSection, string> = {
 	MCP: "/settings/mcp",
 	Channels: "/settings/channels",
 	Schedules: "/settings/schedules",
-	Account: "/settings/account",
 };
 
 const CUSTOMIZATION_VIEW_SECTIONS = {
 	rules: "Rules",
 	hooks: "Hooks",
-	mcp: "MCP",
 	skills: "Skills",
 	agents: "Agents",
 	plugins: "Plugins",
@@ -157,21 +152,13 @@ function viewFromPath(pathname: string): View {
 	)
 		return "rules";
 	if (pathname === VIEW_PATHS.hooks) return "hooks";
-	if (
-		pathname === "/marketplace" ||
-		pathname === VIEW_PATHS.mcp ||
-		pathname === "/marketplace/mcp"
-	)
-		return "mcp";
-	if (pathname === VIEW_PATHS.plugins || pathname === "/marketplace/plugins")
-		return "plugins";
-	if (pathname === VIEW_PATHS.skills || pathname === "/marketplace/skills")
-		return "skills";
+	if (pathname === VIEW_PATHS.mcp) return "mcp";
+	if (pathname === VIEW_PATHS.plugins) return "plugins";
+	if (pathname === VIEW_PATHS.skills) return "skills";
 	if (pathname === VIEW_PATHS.agents) return "agents";
 	if (pathname === VIEW_PATHS.tools) return "tools";
 	if (pathname === VIEW_PATHS.channels) return "channels";
 	if (pathname === VIEW_PATHS.schedules) return "schedules";
-	if (pathname === VIEW_PATHS.account) return "account";
 	if (
 		pathname === VIEW_PATHS.settings ||
 		pathname.startsWith(`${VIEW_PATHS.settings}/`)
@@ -366,7 +353,6 @@ function Shell({
 		{ view: "models", label: "Models", icon: BotIcon },
 		{ view: "channels", label: "Channels", icon: LinkIcon },
 		{ view: "schedules", label: "Schedules", icon: ClockIcon },
-		{ view: "account", label: "Account", icon: UserCircleIcon },
 		{ view: "settings", label: "Settings", icon: SettingsIcon },
 	] satisfies Array<{
 		view: Exclude<
@@ -451,15 +437,6 @@ function Shell({
 				<div className="mt-auto pt-6 max-[720px]:mt-2 max-[720px]:pt-0">
 					<div className="flex min-w-0 items-center gap-2 px-2 text-xs text-muted-foreground">
 						<span className="shrink-0">{version ? `v${version}` : "v-"}</span>
-						<span className="shrink-0 text-border">|</span>
-						<a
-							className="truncate underline-offset-2 transition-colors hover:text-foreground hover:underline"
-							href="https://github.com/cline/cline/issues/new"
-							rel="noopener noreferrer"
-							target="_blank"
-						>
-							Report issue
-						</a>
 					</div>
 				</div>
 			</aside>
@@ -622,7 +599,9 @@ function HomeView({
 											{[
 												client.clientType,
 												client.version ? `v${client.version}` : undefined,
-												client.pid !== undefined ? `pid ${client.pid}` : undefined,
+												client.pid !== undefined
+													? `pid ${client.pid}`
+													: undefined,
 											]
 												.filter(Boolean)
 												.join(" · ")}
@@ -1348,16 +1327,6 @@ function App() {
 				/>
 			);
 		}
-		if (view === "account") {
-			return (
-				<SettingsView
-					chrome="content"
-					initialSection="Account"
-					key="account"
-					onClose={() => navigate("home")}
-				/>
-			);
-		}
 		if (view === "models") {
 			return (
 				<SettingsView
@@ -1390,24 +1359,18 @@ function App() {
 		}
 		if (view === "mcp") {
 			return (
-				<CustomizationSectionView
-					catalogPrimitive="mcp"
-					key={view}
-					section={CUSTOMIZATION_VIEW_SECTIONS[view]}
-				/>
-			);
-		}
-		if (view === "skills" || view === "plugins") {
-			return (
-				<CustomizationSectionView
-					catalogPrimitive={view === "skills" ? "skill" : "plugin"}
-					key={view}
-					section={CUSTOMIZATION_VIEW_SECTIONS[view]}
+				<SettingsView
+					chrome="content"
+					initialSection="MCP"
+					key="mcp"
+					onClose={() => navigate("home")}
 				/>
 			);
 		}
 		if (
 			view === "rules" ||
+			view === "skills" ||
+			view === "plugins" ||
 			view === "hooks" ||
 			view === "agents" ||
 			view === "tools"

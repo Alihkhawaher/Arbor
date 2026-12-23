@@ -37,7 +37,7 @@ hooksE2e("Hooks - workspace hook runs from this window's workspace root", async 
 	await fs.rm(markerPath, { force: true })
 
 	try {
-		await helper.signin(sidebar)
+		await helper.setUpClineApiKey(sidebar)
 
 		const inputbox = sidebar.getByTestId("chat-input")
 		await expect(inputbox).toBeVisible()
@@ -90,7 +90,7 @@ hooksE2e("Hooks - injected context reaches the model and later prompts stay real
 	await fs.rm(markerPath, { force: true })
 
 	try {
-		await helper.signin(sidebar)
+		await helper.setUpClineApiKey(sidebar)
 
 		const inputbox = sidebar.getByTestId("chat-input")
 		await expect(inputbox).toBeVisible()

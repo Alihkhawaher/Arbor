@@ -8,22 +8,15 @@ import {
 	RuntimeOAuthTokenManager,
 } from "./runtime-oauth-token-manager";
 
-const {
-	getValidOpenAICodexCredentials,
-	getValidClineCredentials,
-	getValidOcaCredentials,
-} = vi.hoisted(() => ({
-	getValidOpenAICodexCredentials: vi.fn(),
-	getValidClineCredentials: vi.fn(),
-	getValidOcaCredentials: vi.fn(),
-}));
+const { getValidOpenAICodexCredentials, getValidOcaCredentials } = vi.hoisted(
+	() => ({
+		getValidOpenAICodexCredentials: vi.fn(),
+		getValidOcaCredentials: vi.fn(),
+	}),
+);
 
 vi.mock("../../auth/codex", () => ({
 	getValidOpenAICodexCredentials,
-}));
-
-vi.mock("../../auth/cline", () => ({
-	getValidClineCredentials,
 }));
 
 vi.mock("../../auth/oca", () => ({
@@ -87,12 +80,12 @@ describe("RuntimeOAuthTokenManager", () => {
 		);
 	});
 
-	it("resolves ClinePass OAuth using Cline storage and WorkOS formatting", async () => {
+	it("refreshes OCA with the saved mode and persists the result", async () => {
 		const getProviderSettings = vi.fn().mockReturnValue({
-			provider: "cline",
-			baseUrl: "https://api.cline.test",
+			provider: "oca",
+			oca: { mode: "internal" },
 			auth: {
-				accessToken: "workos:access-old",
+				accessToken: "access-old",
 				refreshToken: "refresh-old",
 				expiresAt: Date.now() - 1_000,
 				accountId: "acct-old",
@@ -100,7 +93,7 @@ describe("RuntimeOAuthTokenManager", () => {
 		});
 		const saveProviderSettings = vi.fn();
 
-		getValidClineCredentials.mockResolvedValueOnce({
+		getValidOcaCredentials.mockResolvedValueOnce({
 			access: "access-new",
 			refresh: "refresh-new",
 			expires: 4_000_000_000_000,
@@ -116,28 +109,28 @@ describe("RuntimeOAuthTokenManager", () => {
 		});
 
 		const result = await manager.resolveProviderApiKey({
-			providerId: "cline-pass",
+			providerId: "oca",
 		});
 
-		expect(getProviderSettings).toHaveBeenCalledWith("cline");
-		expect(getValidClineCredentials).toHaveBeenCalledWith(
+		expect(getProviderSettings).toHaveBeenCalledWith("oca");
+		expect(getValidOcaCredentials).toHaveBeenCalledWith(
 			expect.objectContaining({
 				access: "access-old",
 				refresh: "refresh-old",
 			}),
-			expect.objectContaining({ apiBaseUrl: "https://api.cline.test" }),
-			{ forceRefresh: false },
+			expect.objectContaining({ forceRefresh: false }),
+			expect.objectContaining({ mode: "internal" }),
 		);
 		expect(result).toMatchObject({
-			apiKey: "workos:access-new",
+			apiKey: "access-new",
 			accountId: "acct-new",
 			refreshed: true,
 		});
 		expect(saveProviderSettings).toHaveBeenCalledWith(
 			expect.objectContaining({
-				provider: "cline",
+				provider: "oca",
 				auth: expect.objectContaining({
-					accessToken: "workos:access-new",
+					accessToken: "access-new",
 					refreshToken: "refresh-new",
 					accountId: "acct-new",
 					expiresAt: 4_000_000_000_000,
@@ -209,7 +202,7 @@ describe("RuntimeOAuthTokenManager", () => {
 			filePath: join(testDir, "providers.json"),
 		});
 		settings.saveProviderSettings({
-			provider: "cline",
+			provider: "openai-codex",
 			auth: {
 				accessToken: "old",
 				refreshToken: "single-use",
@@ -218,8 +211,8 @@ describe("RuntimeOAuthTokenManager", () => {
 			},
 		});
 		let finish!: () => void;
-		getValidClineCredentials.mockImplementation(
-			async (credentials, _options, { forceRefresh }) => {
+		getValidOpenAICodexCredentials.mockImplementation(
+			async (credentials, { forceRefresh }) => {
 				if (!forceRefresh && credentials.access === "new") return credentials;
 				await new Promise<void>((resolve) => {
 					finish = resolve;
@@ -239,19 +232,19 @@ describe("RuntimeOAuthTokenManager", () => {
 			providerSettingsManager: settings,
 		});
 		const a = first.resolveProviderApiKey({
-			providerId: "cline",
+			providerId: "openai-codex",
 			forceRefresh: true,
 		});
 		await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
 		const b = second.resolveProviderApiKey({
-			providerId: "cline-pass",
+			providerId: "openai-codex",
 			forceRefresh: true,
 		});
 		finish();
 		expect((await Promise.all([a, b])).map((result) => result?.apiKey)).toEqual(
-			["workos:new", "workos:new"],
+			["new", "new"],
 		);
-		expect(getValidClineCredentials.mock.calls[1][2]).toEqual({
+		expect(getValidOpenAICodexCredentials.mock.calls[1][1]).toMatchObject({
 			forceRefresh: false,
 		});
 	});
@@ -261,7 +254,7 @@ describe("RuntimeOAuthTokenManager", () => {
 			filePath: join(testDir, "providers.json"),
 		});
 		settings.saveProviderSettings({
-			provider: "cline",
+			provider: "openai-codex",
 			auth: {
 				accessToken: "old",
 				refreshToken: "single-use",
@@ -270,7 +263,7 @@ describe("RuntimeOAuthTokenManager", () => {
 			},
 		});
 		let finish!: () => void;
-		getValidClineCredentials.mockImplementation(async () => {
+		getValidOpenAICodexCredentials.mockImplementation(async () => {
 			await new Promise<void>((resolve) => {
 				finish = resolve;
 			});
@@ -284,13 +277,15 @@ describe("RuntimeOAuthTokenManager", () => {
 		const manager = new RuntimeOAuthTokenManager({
 			providerSettingsManager: settings,
 		});
-		const result = manager.resolveProviderApiKey({ providerId: "cline" });
+		const result = manager.resolveProviderApiKey({
+			providerId: "openai-codex",
+		});
 		await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-		settings.saveProviderSettings({ provider: "cline", auth: {} });
+		settings.saveProviderSettings({ provider: "openai-codex", auth: {} });
 		finish();
 		expect(await result).toBeNull();
 		expect(
-			settings.getProviderSettings("cline")?.auth?.accessToken,
+			settings.getProviderSettings("openai-codex")?.auth?.accessToken,
 		).toBeUndefined();
 	});
 });

@@ -1261,15 +1261,13 @@ export function normalizeUsage(
 	// Cline's included models have no per-request charge, even when the
 	// response includes the upstream inference or market cost.
 	const includedClineUsage =
-		selection?.providerId === "cline-pass" ||
-		(selection?.providerId === "cline" &&
-			(selection.modelId.startsWith("cline-pass/") ||
-				selection.modelId.startsWith("cline-free/") ||
-				selection.modelId.endsWith(":free") ||
-				(pricing?.input === 0 &&
-					pricing?.output === 0 &&
-					(pricing.cacheRead ?? 0) === 0 &&
-					(pricing.cacheWrite ?? 0) === 0)));
+		selection?.providerId === "cline" &&
+		(selection.modelId.startsWith("cline-free/") ||
+			selection.modelId.endsWith(":free") ||
+			(pricing?.input === 0 &&
+				pricing?.output === 0 &&
+				(pricing.cacheRead ?? 0) === 0 &&
+				(pricing.cacheWrite ?? 0) === 0));
 	const resolvedTotalCost = includedClineUsage
 		? 0
 		: totalCost !== undefined

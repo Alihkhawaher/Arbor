@@ -2,14 +2,12 @@ import { ModelInfo, openAiModelInfoSafeDefaults } from "@shared/api"
 import { Mode } from "@shared/storage/types"
 import { VSCodeButton, VSCodeLink } from "@vscode/webview-ui-toolkit/react"
 import { RefreshCwIcon } from "lucide-react"
-import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useProviderConfig } from "@/hooks/useProviderConfig"
 import { useProviderModelSelection } from "@/hooks/useProviderModelSelection"
 import { useProviderModels } from "@/hooks/useProviderModels"
 import { DebouncedTextField } from "../common/DebouncedTextField"
 import { ModelAutocomplete } from "../common/ModelAutocomplete"
 import { ModelInfoView } from "../common/ModelInfoView"
-import { LockIcon, RemotelyConfiguredInputWrapper } from "../common/RemotelyConfiguredInputWrapper"
 import ReasoningEffortSelector from "../ReasoningEffortSelector"
 import { reasoningEffortPatch } from "../utils/reasoningEffort"
 import { useProviderApiKeyField } from "../utils/useProviderApiKeyField"
@@ -33,7 +31,6 @@ interface LiteLlmProviderProps {
 }
 
 export const LiteLlmProvider = ({ showModelOptions, isPopup, currentMode }: LiteLlmProviderProps) => {
-	const { remoteConfigSettings } = useExtensionState()
 	const { models, defaultModelId, isLoading, isStale, error, refresh } = useProviderModels(LITELLM_PROVIDER_ID)
 	const { config, write, commitSelection, reasoningEffort } = useProviderConfig(LITELLM_PROVIDER_ID)
 	const { selectedModelId, selectedModelInfo, commitModelSelection } = useProviderModelSelection(
@@ -74,34 +71,26 @@ export const LiteLlmProvider = ({ showModelOptions, isPopup, currentMode }: Lite
 
 	return (
 		<div>
-			<RemotelyConfiguredInputWrapper hidden={remoteConfigSettings?.liteLlmBaseUrl === undefined}>
-				<DebouncedTextField
-					disabled={remoteConfigSettings?.liteLlmBaseUrl !== undefined}
-					initialValue={config?.baseUrl || ""}
-					onChange={handleBaseUrlChange}
-					placeholder={"Default: http://localhost:4000"}
-					style={{ width: "100%" }}
-					type="text">
-					<div className="flex items-center gap-2 mb-1">
-						<span style={{ fontWeight: 500 }}>Base URL (optional)</span>
-						{remoteConfigSettings?.liteLlmBaseUrl !== undefined && <LockIcon />}
-					</div>
-				</DebouncedTextField>
-			</RemotelyConfiguredInputWrapper>
-			<RemotelyConfiguredInputWrapper hidden={!remoteConfigSettings?.configuredApiKeys?.litellm}>
-				<DebouncedTextField
-					disabled={remoteConfigSettings?.configuredApiKeys?.litellm}
-					initialValue={savedApiKeyMask}
-					onChange={handleApiKeyChange}
-					placeholder="Default: noop"
-					style={{ width: "100%" }}
-					type="password">
-					<div className="flex items-center gap-2 mb-1">
-						<span style={{ fontWeight: 500 }}>API Key</span>
-						{remoteConfigSettings?.configuredApiKeys?.litellm && <LockIcon />}
-					</div>
-				</DebouncedTextField>
-			</RemotelyConfiguredInputWrapper>
+			<DebouncedTextField
+				initialValue={config?.baseUrl || ""}
+				onChange={handleBaseUrlChange}
+				placeholder={"Default: http://localhost:4000"}
+				style={{ width: "100%" }}
+				type="text">
+				<div className="flex items-center gap-2 mb-1">
+					<span style={{ fontWeight: 500 }}>Base URL (optional)</span>
+				</div>
+			</DebouncedTextField>
+			<DebouncedTextField
+				initialValue={savedApiKeyMask}
+				onChange={handleApiKeyChange}
+				placeholder="Default: noop"
+				style={{ width: "100%" }}
+				type="password">
+				<div className="flex items-center gap-2 mb-1">
+					<span style={{ fontWeight: 500 }}>API Key</span>
+				</div>
+			</DebouncedTextField>
 			{showModelOptions && (
 				<>
 					{isStale && <div role="status">Model list may be stale for the current LiteLLM configuration.</div>}

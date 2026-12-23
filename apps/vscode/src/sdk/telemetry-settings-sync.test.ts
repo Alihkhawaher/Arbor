@@ -7,7 +7,6 @@ import { syncTelemetrySettingFromSharedGlobalSettings } from "./telemetry-settin
 
 const state = vi.hoisted(() => ({
 	telemetrySetting: undefined as TelemetrySetting | boolean | undefined,
-	remoteTelemetrySetting: undefined as TelemetrySetting | undefined,
 	setGlobalState: vi.fn(),
 }))
 
@@ -32,7 +31,6 @@ vi.mock("@cline/core", () => ({
 function makeStateManager() {
 	return {
 		getGlobalSettingsKey: vi.fn(() => state.telemetrySetting),
-		getRemoteConfigSettings: vi.fn(() => ({ telemetrySetting: state.remoteTelemetrySetting })),
 		setGlobalState: state.setGlobalState,
 	}
 }
@@ -48,7 +46,6 @@ describe("syncTelemetrySettingFromSharedGlobalSettings", () => {
 		settingsPath = join(tempDir, "global-settings.json")
 		process.env.CLINE_GLOBAL_SETTINGS_PATH = settingsPath
 		state.telemetrySetting = undefined
-		state.remoteTelemetrySetting = undefined
 		state.setGlobalState.mockReset()
 	})
 

@@ -27,7 +27,6 @@ import {
 	syncHubClientsAndSessions,
 	syncHubHealth,
 } from "./server/hub";
-import { fetchMarketplaceCatalog } from "./server/marketplace";
 import {
 	loadModels,
 	runProviderOAuthLogin,
@@ -62,7 +61,6 @@ const PUBLIC_BROWSER_PATHS = new Set([
 	"/version",
 	"/health",
 	"/config.json",
-	"/api/marketplace/catalog",
 	"/icon.png",
 	"/icon.svg",
 	"/icon.ico",
@@ -132,21 +130,6 @@ export async function startClineHubDashboardServer(): Promise<ClineHubDashboardS
 			}
 			if (url.pathname === "/config.json") {
 				return createJsonResponse(browserConfig);
-			}
-			if (url.pathname === "/api/marketplace/catalog") {
-				try {
-					return createJsonResponse(await fetchMarketplaceCatalog());
-				} catch (error) {
-					return createJsonResponse(
-						{
-							error:
-								error instanceof Error
-									? error.message
-									: "Failed to fetch marketplace catalog",
-						},
-						502,
-					);
-				}
 			}
 			return assets.serve(url.pathname);
 		},

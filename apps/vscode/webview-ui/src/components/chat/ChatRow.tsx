@@ -35,7 +35,6 @@ import { MouseEvent, memo, useCallback, useEffect, useMemo, useRef, useState } f
 import { useSize } from "react-use"
 import { isOptionsAskActive } from "@/components/chat/chat-view/shared/buttonConfig"
 import { OptionsButtons } from "@/components/chat/OptionsButtons"
-import { CloudProvisioningRow } from "@/components/cloud/CloudProvisioningRow"
 import { WithCopyButton } from "@/components/common/CopyButton"
 import Thumbnails from "@/components/common/Thumbnails"
 import McpResponseDisplay from "@/components/mcp/chat-display/McpResponseDisplay"
@@ -84,7 +83,6 @@ interface ChatRowProps {
 	mode?: Mode
 	reasoningContent?: string
 	responseStarted?: boolean
-	retryFailedRequest?: () => Promise<boolean>
 }
 
 export interface QuoteButtonState {
@@ -151,21 +149,15 @@ export const ChatRowContent = memo(
 		mode,
 		reasoningContent,
 		responseStarted,
-		retryFailedRequest,
 	}: ChatRowContentProps) => {
 		const {
-			backgroundEditEnabled: backgroundEditSetting,
+			backgroundEditEnabled,
 			mcpServers,
 			vscodeTerminalExecutionMode,
 			showFeatureTips,
-			enableCheckpointsSetting: checkpointsSetting,
+			enableCheckpointsSetting,
 			turnState,
-			currentCloudTask,
 		} = useRowState() // Fork: not the chat, which changes with every streamed piece (fork-row-state.tsx)
-		// Cloud tasks edit files inside the sandbox: there is no local editor to
-		// preview in, so diffs render inline, and no local workspace to checkpoint.
-		const backgroundEditEnabled = backgroundEditSetting || !!currentCloudTask
-		const enableCheckpointsSetting = checkpointsSetting && !currentCloudTask
 		const [quoteButtonState, setQuoteButtonState] = useState<QuoteButtonState>({
 			visible: false,
 			top: 0,
@@ -425,7 +417,6 @@ export const ChatRowContent = memo(
 							</div>
 							{backgroundEditEnabled && tool.path && (tool.diff || tool.content) ? (
 								<DiffEditRow
-									canOpenFile={!currentCloudTask}
 									isLoading={message.partial}
 									patch={tool.diff || tool.content!}
 									path={tool.path}
@@ -470,12 +461,7 @@ export const ChatRowContent = memo(
 								<span className="font-bold">Cline wants to create a new file:</span>
 							</div>
 							{backgroundEditEnabled && tool.path && tool.content ? (
-								<DiffEditRow
-									canOpenFile={!currentCloudTask}
-									patch={tool.content}
-									path={tool.path}
-									startLineNumbers={tool.startLineNumbers}
-								/>
+								<DiffEditRow patch={tool.content} path={tool.path} startLineNumbers={tool.startLineNumbers} />
 							) : (
 								<CodeAccordian
 									code={tool.content!}
@@ -850,7 +836,6 @@ export const ChatRowContent = memo(
 								mode={mode}
 								reasoningContent={reasoningContent}
 								responseStarted={responseStarted}
-								retryFailedRequest={retryFailedRequest}
 							/>
 						)
 					case "api_req_finished":
@@ -932,10 +917,7 @@ export const ChatRowContent = memo(
 							<UserMessageWithRestore
 								files={message.files}
 								images={message.images}
-								// Edit-and-regenerate rebuilds the conversation as a local session, which
-								// a cloud task cannot use; without a timestamp the row is read-only.
-								messageTs={currentCloudTask ? undefined : message.ts}
-								noRestore={!!currentCloudTask}
+								messageTs={message.ts}
 								sendMessageFromChatRow={sendMessageFromChatRow}
 								text={message.text}
 							/>
@@ -953,7 +935,7 @@ export const ChatRowContent = memo(
 							</div>
 						)
 					case "error":
-						return <ErrorRow errorType="error" message={message} retryFailedRequest={retryFailedRequest} />
+						return <ErrorRow errorType="error" message={message} />
 					case "diff_error":
 						return <ErrorRow errorType="diff_error" message={message} />
 					case "clineignore_error":
@@ -996,12 +978,8 @@ export const ChatRowContent = memo(
 									Cline may have trouble viewing the command's output. Please update VSCode (
 									<code>CMD/CTRL + Shift + P</code> → "Update") and make sure you're using a supported shell:
 									zsh, bash, fish, or PowerShell (<code>CMD/CTRL + Shift + P</code> → "Terminal: Select Default
-									Profile").
-									<a
-										className="px-1"
-										href="https://github.com/cline/cline/wiki/Troubleshooting-%E2%80%90-Shell-Integration-Unavailable">
-										Still having trouble?
-									</a>
+									Profile"). If it still fails, set Terminal Execution Mode to Background Exec in Arbor's
+									terminal settings.
 								</div>
 							</div>
 						)
@@ -1049,8 +1027,6 @@ export const ChatRowContent = memo(
 						)
 					case "compaction":
 						return <CompactionRow message={message} />
-					case "cloud_provisioning":
-						return <CloudProvisioningRow active={lastModifiedMessage?.ts === message.ts} message={message} />
 					default:
 						return (
 							<div>
@@ -1069,13 +1045,7 @@ export const ChatRowContent = memo(
 			case "ask":
 				switch (message.ask) {
 					case "mistake_limit_reached":
-						return (
-							<ErrorRow
-								errorType="mistake_limit_reached"
-								message={message}
-								retryFailedRequest={retryFailedRequest}
-							/>
-						)
+						return <ErrorRow errorType="mistake_limit_reached" message={message} />
 					case "completion_result":
 						if (message.text) {
 							const hasChanges = message.text.endsWith(COMPLETION_RESULT_CHANGES_FLAG) ?? false

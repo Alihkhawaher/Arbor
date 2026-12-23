@@ -1,10 +1,9 @@
-import { CLINE_ACCOUNT_AUTH_ERROR_MESSAGE } from "@shared/ClineAccount"
 import type { ClineMessage, TurnPhase } from "@shared/ExtensionMessage"
 import type { Mode } from "@shared/storage/types"
 import type { ClineAskResponse } from "@shared/WebviewMessage"
 import type { StateManager } from "@/core/storage/StateManager"
 import { Logger } from "@/shared/services/Logger"
-import { ClineProviderRemovedError, taskErrorText } from "./cline-provider-gate"
+import { ClinePassGoneError, taskErrorText } from "./cline-pass-gate"
 import type { SdkInteractionCoordinator } from "./sdk-interaction-coordinator"
 import type { SdkMessageCoordinator } from "./sdk-message-coordinator"
 import type { SdkSessionConfigBuilder } from "./sdk-session-config-builder"
@@ -256,11 +255,9 @@ export class SdkFollowupCoordinator {
 			const errorMsg = error instanceof Error ? error.message : String(error)
 			const isClineAuth =
 				this.options.isClineManagedProviderActive() &&
-				(errorMsg.includes(CLINE_ACCOUNT_AUTH_ERROR_MESSAGE) ||
-					errorMsg.toLowerCase().includes("missing api key") ||
-					errorMsg.toLowerCase().includes("unauthorized"))
+				(errorMsg.toLowerCase().includes("missing api key") || errorMsg.toLowerCase().includes("unauthorized"))
 
-			if (error instanceof ClineProviderRemovedError) {
+			if (error instanceof ClinePassGoneError) {
 				// Appended to the transcript (not only streamed): the state post below
 				// replaces the webview's rows wholesale and would drop a streamed-only row.
 				this.options.messages.appendAndEmit(

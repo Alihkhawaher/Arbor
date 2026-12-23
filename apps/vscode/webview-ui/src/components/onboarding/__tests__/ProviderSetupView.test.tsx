@@ -7,10 +7,6 @@ import { StateServiceClient } from "@/services/grpc-client"
 import ProviderSetupView from "../ProviderSetupView"
 
 vi.mock("@/context/ExtensionStateContext", () => ({ useExtensionState: vi.fn() }))
-const handleSignIn = vi.fn()
-vi.mock("@/context/ClineAuthContext", () => ({
-	useClineSignIn: () => ({ isLoginLoading: false, authStatusMessage: null, handleSignIn }),
-}))
 vi.mock("@/components/settings/ApiOptions", () => ({
 	default: vi.fn(() => <div>Provider configuration</div>),
 }))
@@ -26,20 +22,13 @@ vi.mock("@/services/grpc-client", () => ({
 }))
 
 const setShowWelcome = vi.fn()
-const hideAccount = vi.fn()
 const hideSettings = vi.fn()
-const configure = (
-	apiConfiguration?: Partial<ApiConfiguration>,
-	separate = false,
-	stage: "paused" | "warning" | "removed" = "warning",
-) => {
+const configure = (apiConfiguration?: Partial<ApiConfiguration>, separate = false) => {
 	vi.mocked(useExtensionState).mockReturnValue({
 		apiConfiguration,
-		clineProviderStage: { stage },
 		mode: "act",
 		planActSeparateModelsSetting: separate,
 		setShowWelcome,
-		hideAccount,
 		hideSettings,
 	} as any)
 }
@@ -51,24 +40,8 @@ beforeEach(() => {
 })
 
 describe("ProviderSetupView", () => {
-	it.each(["paused", "warning"] as const)("offers sign-in for existing accounts in the %s stage", (stage) => {
-		configure(undefined, false, stage)
-		render(<ProviderSetupView />)
-		expect(screen.getByText(/Already have a Cline account\?/)).toBeInTheDocument()
-		fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
-		expect(handleSignIn).toHaveBeenCalledOnce()
-		expect(screen.queryByText(/sign up|create/i)).not.toBeInTheDocument()
-	})
-
-	it("offers no Cline sign-in after removal", () => {
-		configure(undefined, false, "removed")
-		render(<ProviderSetupView />)
-		expect(screen.queryByRole("button", { name: "Sign in" })).not.toBeInTheDocument()
-		expect(screen.queryByText(/Already have a Cline account/)).not.toBeInTheDocument()
-	})
-
-	it.each([undefined, "cline", "cline-pass"] as const)("requires an external provider instead of %s", (provider) => {
-		configure({ planModeApiProvider: provider, actModeApiProvider: provider })
+	it.each([undefined, "cline-pass"] as const)("requires a chosen provider instead of %s", (provider) => {
+		configure({ planModeApiProvider: provider as any, actModeApiProvider: provider as any })
 		render(<ProviderSetupView />)
 
 		expect(screen.getByRole("heading", { name: "Welcome to Arbor" })).toBeInTheDocument()
@@ -77,9 +50,25 @@ describe("ProviderSetupView", () => {
 			expect.objectContaining({ isOnboarding: true, showModelOptions: true }),
 			expect.anything(),
 		)
-		expect(screen.queryByText(/ClinePass|Login to Cline|Get Started for Free/)).not.toBeInTheDocument()
+		expect(screen.queryByText(/Cline account|Sign in|Get Started for Free/)).not.toBeInTheDocument()
+		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+		expect(ApiOptions).toHaveBeenLastCalledWith(
+			expect.objectContaining({ apiErrorMessage: "Choose a provider." }),
+			expect.anything(),
+		)
+		expect(StateServiceClient.setWelcomeViewCompleted).not.toHaveBeenCalled()
+	})
+
+	it("needs an API key for the cline provider, and completes with one", async () => {
+		configure({ planModeApiProvider: "cline", actModeApiProvider: "cline" })
+		const { rerender } = render(<ProviderSetupView />)
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 		expect(StateServiceClient.setWelcomeViewCompleted).not.toHaveBeenCalled()
+
+		configure({ planModeApiProvider: "cline", actModeApiProvider: "cline", clineApiKey: "test-key" })
+		rerender(<ProviderSetupView />)
+		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+		await waitFor(() => expect(setShowWelcome).toHaveBeenCalledWith(false))
 	})
 
 	it("holds the validation error until Continue, then blocks missing configuration and invalid API keys", () => {
@@ -104,7 +93,7 @@ describe("ProviderSetupView", () => {
 	})
 
 	it("requires both modes and lets users configure each separately", () => {
-		configure({ planModeApiProvider: "cline", actModeApiProvider: "anthropic", apiKey: "test-key" }, true)
+		configure({ planModeApiProvider: "cline-pass" as any, actModeApiProvider: "anthropic", apiKey: "test-key" }, true)
 		render(<ProviderSetupView />)
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 		expect(ApiOptions).toHaveBeenLastCalledWith(
@@ -122,7 +111,6 @@ describe("ProviderSetupView", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 		await waitFor(() => expect(setShowWelcome).toHaveBeenCalledWith(false))
 		expect(StateServiceClient.setWelcomeViewCompleted).toHaveBeenCalledWith({ value: true })
-		expect(hideAccount).toHaveBeenCalled()
 		expect(hideSettings).toHaveBeenCalled()
 	})
 

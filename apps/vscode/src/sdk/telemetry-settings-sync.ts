@@ -6,7 +6,6 @@ import { Logger } from "@/shared/services/Logger"
 
 interface TelemetryStateManager {
 	getGlobalSettingsKey(key: "telemetrySetting"): TelemetrySetting | boolean | undefined
-	getRemoteConfigSettings(): { telemetrySetting?: TelemetrySetting }
 	setGlobalState(key: "telemetrySetting", value: TelemetrySetting): void
 }
 
@@ -41,8 +40,7 @@ export function syncTelemetrySettingFromSharedGlobalSettings(stateManager: Telem
 		}
 
 		const telemetrySetting = telemetrySettingFromSharedGlobalSettings()
-		const remoteTelemetrySetting = stateManager.getRemoteConfigSettings().telemetrySetting
-		if (remoteTelemetrySetting === undefined && stateManager.getGlobalSettingsKey("telemetrySetting") !== telemetrySetting) {
+		if (stateManager.getGlobalSettingsKey("telemetrySetting") !== telemetrySetting) {
 			// Keep the legacy in-memory state mirrored so existing VS Code telemetry
 			// providers that still read StateManager observe the shared setting.
 			stateManager.setGlobalState("telemetrySetting", telemetrySetting)

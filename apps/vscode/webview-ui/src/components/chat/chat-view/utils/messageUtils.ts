@@ -146,6 +146,10 @@ export function filterVisibleMessages(messages: ClineMessage[]): ClineMessage[] 
 				}
 				break
 		}
+		// Saved chats from earlier versions can hold rows that no longer have a view.
+		if ((message.say as string | undefined) === "cloud_provisioning") {
+			return false
+		}
 		switch (message.say) {
 			case "api_req_finished": // combineApiRequests removes this from modifiedMessages anyways
 			case "deleted_api_reqs": // aggregated api_req metrics from deleted messages

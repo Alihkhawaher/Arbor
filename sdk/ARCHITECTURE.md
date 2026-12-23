@@ -10,7 +10,7 @@ This document is the architecture source of truth for the Cline SDK repository. 
 **What this covers:**
 - Package boundaries and responsibilities
 - Dependency direction and layering rules
-- Runtime flows (local, hub-backed, remote-config managed)
+- Runtime flows (local, hub-backed)
 - Design seams (repeated patterns instead of one-off integrations)
 - Architectural constraints and why they exist
 
@@ -52,7 +52,6 @@ Owns reusable low-level contracts and infrastructure:
 - extension registry contracts
 - prompt and parsing helpers
 - storage path helpers
-- remote-config schemas, managed instruction materialization, telemetry normalization, and blob upload primitives
 
 Design rule:
 
@@ -107,33 +106,23 @@ Owns stateful orchestration:
 - hub server and scheduled-runtime services under `src/hub/`
 - hub discovery, the detached hub daemon, and the `@cline/core/hub/daemon-entry` subpath
 - host-side hub client adapters (`NodeHubClient`, `HubSessionClient`, `HubUIClient`, `connectToHub`) exported from `@cline/core/hub`
-- the experimental cloud-session client exported from `@cline/core/cloud`: cloud API access, remote session lifecycle, and transcript reconciliation
 
 Design rules:
 
 - `core` is the app-facing orchestration layer over `agents`.
 - `session/fork-metadata` owns fork ancestry and removal of inherited handoff markers; hosts retain title, transcript, and workspace-restore policies.
-- `@cline/core/cloud` owns remote cloud-session state and emits immutable snapshots and events. Viewers hydrating active runs with `readMessages` reconcile canonical history at completion even if they missed the run start. Desktop uses `HubCloudSessionClient` over its existing shared Hub connection. `HubCloudSessionService` in the daemon owns its account-scoped controller, refresh-aware credentials, organization lookup, provisioning, sandbox connections, queues, approvals, and transcript reconciliation. Desktop projects the snapshots into its UI; feature gating and host persistence remain in the app. Direct controller hosts (including handoff flows) can still supply authentication. Importing this subpath does not initialize a local agent.
-- While a cloud connection is retained, discovery uses existing Hub session `updatedAt` and original run-event timestamps rather than proxy API timestamps or local hydration end times. After connection disposal, discovery preserves known activity and accepts API activity only above the API clock recorded at disposal. Accepted API activity advances the retained clock so a later failed open cannot rewind it. An API bump first received after disposal remains indistinguishable from real activity. Rows without Hub evidence use API activity with creation-time fallback. Hub record times can also reflect metadata writes and some session-reconstruction paths.
-- `artifacts/publish` owns the opt-in publication tool, file preparation, and batch/result contract. Hosts inject a publisher; `artifacts/cloud` owns cloud upload policies, storage transfers, and signed-URL retrieval. Default local tool catalogs do not include publication.
-- `CloudSessionApi` and `HubCloudSessionClient` expose signed artifact download URLs without resuming the sandbox. The Hub binds requests to the viewer’s account scope; hosts keep signed URLs transient and retrieve file bytes directly from storage.
-- `cloud/models` owns cloud model eligibility; `services/cloud-handoff` owns Git preparation, preflight, fingerprints, transcript verification, and confirmed snapshot publication (`publishCloudHandoff`). Hosts retain source capture coordination, persistence, feature gating, and draft recovery.
-- Cloud RPC validates an explicit operation allowlist and binds requests to the viewer’s observed hub instance and account-scope generation before dispatch. A host can also supply its signed-in account id; the Hub checks it against persisted account identity before running the operation. Handoff and prompt dispatch lifecycle callbacks stay with direct controller hosts and are excluded from the serializable RPC arguments. Viewer disconnects do not stop cloud work or close daemon-owned sandbox connections. Account changes retire the old controller and invalidate viewer caches; daemon shutdown disposes it. Cloud events carry a hub-instance id, account-scope generation, and revision; reconnecting subscriptions receive a complete snapshot set, including an empty set, and remove sessions and approvals absent from it. Scope checks run at command/auth boundaries and periodically, avoiding provider-settings reads per streamed event. Token refresh updates credential-based scope identity without retiring the same account’s controller. When the auth server rejects the stored Cline credentials outright, the controller’s token source stops refreshing and reports no token until the stored credentials change (sign-in, sign-out, or rotation) or the controller is replaced; transient refresh failures are still retried on every request. Discovery caches, pending listing requests, and newly created fallback rows are scoped to their organization; switching the sidebar preserves other organizations’ task state without displaying their rows. The discovery deadline covers organization resolution and listing together; an unresolved organization yields no cloud rows at the deadline. After an organization switch, desktop attempts a cloud-enabled organization refresh without making switch success or viewer cleanup depend on it. Fresh requests invalidate the old cache before fetching; a returning viewer also invalidates it to cover switches made while the Hub was unreachable. Cloud events are excluded from the durable local event log so old-account transcripts cannot be replayed after a scope change. Dispatched cloud mutations are never automatically resent after a lost reply.
-- Hosts own archived-history previews. The Hub supplies snapshot data through `readArchivedMessages`.
-- The cloud controller resumes suspended sessions and restores saved tasks. The Hub's [`session.resume`](./DOC.md#starting-a-runtime-from-saved-hub-history) reuses the `session.create` startup path.
-- Hosts capture and confirm Git snapshots. For `create` with `localGit` and `initialMessage`, the Hub owns publication, verification, creation, and initial send through viewer disconnects. Requests stay pinned to the prepared account; overlapping calls with the same `requestId` share that work.
-- The hub retains pending first-task creation options with its controller across desktop viewer disconnects and reconnects. The controller consumes that intent when an inner task exists or is created. Account changes dispose the old scope and its intent.
+- `artifacts/publish` owns the opt-in publication tool, file preparation, and batch/result contract. Hosts inject a publisher. Default local tool catalogs do not include publication.
 - hub-related modules live under `packages/core/src/hub/`, grouped by service:
   - `client/` contains host-facing hub clients and browser connection helpers
   - `daemon/` contains detached daemon startup, entrypoint, and local runtime handler wiring
   - `discovery/` contains endpoint defaults, discovery records, and workspace owner resolution
   - `server/` contains WebSocket server startup, native/browser socket adapters, server transport, server helpers, and `handlers/` for hub command dispatch
-- Desktop MCP configuration and on-demand inspection use the local Hub's typed `mcp.servers.*` and `mcp.settings.ensure` commands through `createHubMcpApi`. The Hub resolves the settings path, validates registrations, preserves machine-managed metadata, serializes mutations/probes, and closes inspection clients. These commands require a registered token-authenticated connection because listings expose static credentials and stdio inspection executes configured commands. Accepted MCP requests count toward activity, replacement/recovery, drain and shutdown checks. Desktop Settings and Marketplace call the same Hub API, including when an SSH task is selected. Interactive MCP OAuth uses owner-scoped `mcp.oauth.start/next/cancel` commands: the Hub owns attempts, callback servers, credential writes and cancellation; Desktop only opens browser URLs and forwards viewer lifetime. URLs are bounded, private poll snapshots rather than durable events. Configuration mutations invalidate authorization before entering the queue; signal/transport/client checks under the settings lock prevent late credential writes. OAuth remains active work until its network and listener cleanup completes. Session MCP runtimes keep owning task tool connections.
+- Desktop MCP configuration and on-demand inspection use the local Hub's typed `mcp.servers.*` and `mcp.settings.ensure` commands through `createHubMcpApi`. The Hub resolves the settings path, validates registrations, preserves machine-managed metadata, serializes mutations/probes, and closes inspection clients. These commands require a registered token-authenticated connection because listings expose static credentials and stdio inspection executes configured commands. Accepted MCP requests count toward activity, replacement/recovery, drain and shutdown checks. Desktop Settings call the same Hub API, including when an SSH task is selected. Interactive MCP OAuth uses owner-scoped `mcp.oauth.start/next/cancel` commands: the Hub owns attempts, callback servers, credential writes and cancellation; Desktop only opens browser URLs and forwards viewer lifetime. URLs are bounded, private poll snapshots rather than durable events. Configuration mutations invalidate authorization before entering the queue; signal/transport/client checks under the settings lock prevent late credential writes. OAuth remains active work until its network and listener cleanup completes. Session MCP runtimes keep owning task tool connections.
 - MCP URL connection deadlines cover transport startup and initialization. Timeout cleanup aborts the connection lifetime, including OAuth discovery and refresh requests, before closing the in-flight transport. Late responses cannot restart network work. This releases queued mutations and accepted shutdown work. Existing keys remain exact through the Settings form, sidecar and Hub validation for renaming, toggling (including passive remote probes), deleting and inspecting; only destination names use creation-name validation. Catalog reads retain the default Hub reply deadline; queued mutations and probes wait for completion without a client reply deadline.
 - Provider commands require token-authenticated connection authority, captured during the WebSocket upgrade independently of workspace registration. A loopback browser origin or self-registration cannot grant provider access; trusted in-process calls remain allowed.
 - Registered browser `session.messages` callers request chunks with `chunkHistory` and continue with a connection-bound `historyCursor`. A `history.cancel` frame names the initial request ID to cancel queued or active history without closing the shared connection. Snapshots use private files unlinked before writing. Closing the handle or exiting the process reclaims their storage. The adapter allows two concurrent preparations across connections and two active transfers per connection, with one five-minute deadline covering queueing, preparation and delivery. Cancellation settles a pending preparation reply immediately but retains admission until the underlying read settles. Each chunk is below 128 Ki UTF-16 code units. Preparation and browser assembly still load the complete history. Legacy replies, canonical history and runtime restoration are unchanged.
 - Only Desktop currently uses the `providers.*` Hub commands; CLI and VS Code still access provider settings directly through `ProviderSettingsManager`.
-- Provider/model management is exposed by the shared daemon's typed `providers.*` commands: catalog listing, model discovery, recommended models, provider settings writes, custom provider creation, and model overrides. `createHubProvidersApi` uses an existing registered connection, does not retry dispatched mutations, and never falls back to host-side file writes. Desktop calls its local Hub even when an SSH environment is selected. Credential removal, shared Cline Pass storage cleanup, and legacy-secret cleanup execute in the daemon; Desktop retains account/feature-flag and cloud-view reactions. OAuth and voice operations remain separate migrations. Accepted provider mutations count as active work in Hub status and replacement/recovery checks; draining rejects new mutations, and shutdown waits for accepted settings and model-file writes to settle.
+- Provider/model management is exposed by the shared daemon's typed `providers.*` commands: catalog listing, model discovery, recommended models, provider settings writes, custom provider creation, and model overrides. `createHubProvidersApi` uses an existing registered connection, does not retry dispatched mutations, and never falls back to host-side file writes. Desktop calls its local Hub even when an SSH environment is selected. Credential removal and legacy-secret cleanup execute in the daemon. OAuth and voice operations remain separate migrations. Accepted provider mutations count as active work in Hub status and replacement/recovery checks; draining rejects new mutations, and shutdown waits for accepted settings and model-file writes to settle.
 - settings mutations belong in core services and hub commands, not in host-specific file writes. Hosts should call the core settings facade or the `settings.*` hub command family and react to `settings.changed`.
 
 ## Runtime Flows
@@ -165,7 +154,7 @@ field.
 
 ### Hub-Backed Runtime
 
-The hub health endpoint includes its `hubId`. Restart callers compare this instance identity while waiting for shutdown, so a replacement started by reconnecting clients at the same address counts as retirement of the original hub. Desktop local activity is recorded only at its local hub observer subscription; cloud session projection does not write to that activity list.
+The hub health endpoint includes its `hubId`. Restart callers compare this instance identity while waiting for shutdown, so a replacement started by reconnecting clients at the same address counts as retirement of the original hub. Desktop local activity is recorded only at its local hub observer subscription.
 
 1. Host constructs a `RuntimeHost` through `@cline/core`.
 2. `@cline/core` selects `HubRuntimeHost` or `RemoteRuntimeHost` through `packages/core/src/runtime/host.ts`.
@@ -425,17 +414,6 @@ Cache eviction releases cache-owned text only; original output remains under ord
 4. Detached connector starts are persisted only after a child process is created. Internal detached children preserve that state when they exit, while a clean user-interactive exit disables autostart.
 5. CLI and dashboard hosts pass their connector CLI launch specification through the detached process environment. The package-owned daemon entrypoint uses that specification to start connector reconnect wrappers without importing application code.
 6. The detached hub entrypoint exposes `hubDaemonReady`, which resolves only after the WebSocket server is listening. It begins reconnect attempts after signaling readiness, and reconnect failures remain best-effort rather than taking down the hub.
-
-### Remote-Config Managed Runtime
-
-1. A host or core wrapper fetches a normalized `RemoteConfigBundle`.
-2. `@cline/shared/remote-config` caches the bundle when configured.
-3. Shared remote-config materializes managed rules/workflows/skills under workspace-local `.cline/<plugin>/`.
-4. Shared remote-config derives generic OpenTelemetry config and session blob upload metadata from the bundle.
-5. `@cline/core` exposes the app-facing integration wrapper that applies extensions, telemetry, and session metadata to `StartSessionInput`.
-6. `@cline/core` consumes the prepared local overrides during local bootstrap.
-
-This keeps reusable remote-config behavior in `shared` while the session-specific bridge remains in `core`.
 
 ## Design Seams
 
@@ -854,7 +832,6 @@ Do not move these concerns into `@cline/agents`:
 - provider settings storage
 - RPC lifecycle
 - host-specific approvals
-- remote-config policy caching
 
 Diagnostics derived from a run (for example run stall telemetry, see `DOC.md`)
 belong in a `core` observer of runtime events. `agents` only emits the events and
@@ -864,7 +841,7 @@ merges host-supplied properties through `runEndTelemetryProperties`.
 
 Do not make `@cline/core` organization- or provider-specific.
 
-If a capability is truly generic and app-facing, add a generic core seam. Reusable remote-config parsing, materialization, and upload primitives belong in `@cline/shared/remote-config`.
+If a capability is truly generic and app-facing, add a generic core seam.
 
 ### Use One-Way Optional Layers
 
@@ -1191,58 +1168,7 @@ whether the terminal failure returned or threw, without error/transcript text.
 Desktop reconciliation retains the full live failed turn until a saved terminal
 error reaches its user-run count and is not a previously displayed error ID.
 
-### Host connector transport
-
-`LocalRuntimeHost` and `createLocalHubScheduleRuntimeHandlers` accept an optional
-`connectorsRequest` callback for discovery and execution during startup and resume.
-It supplies host authentication without reading local connector credentials or
-state. Without it, the local behavior described below is unchanged.
-
-### Composio beta access
-
-Composio management in the desktop sidecar and tool registration/execution in
-local runtimes (including the detached hub) require the account-scoped PostHog
-flag `CLINE_COMPOSIO_BETA` to be exactly `true`. The shared core account flag
-evaluator reads the current Cline account ID from provider settings, caches the
-evaluation in memory for one minute, and discards grants on account changes.
-Missing identity, provider configuration, or flag values deny access; internal
-email domains do not bypass this gate. Saved connector schemas alone cannot
-enable tools. Existing sessions recheck access before each tool execution.
-Disconnect/cancel cleanup remains available after access is removed. The Cline
-API proxy must enforce the same flag server-side for authenticated requests.
-
-The connector client uses `/api/v1/connectors` with the Cline `{ success, data }`
-envelope. The sidecar fetches every catalog and connection page, including empty
-pages with continuation tokens, and rejects failed, malformed, or cyclic
-pagination before caching or reconciliation. Disabled accounts (`is_disabled`)
-are excluded. Connection state stores IDs, timestamps, and display metadata;
-connection and status-refresh flows never fetch or persist app tool schemas.
-The connector dialog uses the catalog tool count when known.
-
-At local session bootstrap, core creates a server-owned tool-router session and
-registers only `COMPOSIO_SEARCH_TOOLS`, `COMPOSIO_MANAGE_CONNECTIONS`,
-`COMPOSIO_WAIT_FOR_CONNECTIONS`, and `COMPOSIO_MULTI_EXECUTE_TOOL`. The model
-searches for relevant app tools, receives their schemas in search results, and
-executes them through multi-execute without registering app tools in subsequent
-model requests. The flow works without saved connections and can connect apps
-within the same session. Missing or failed meta-session creation leaves connector
-tools unavailable; saved app schemas never provide a fallback. Execution uses
-`/meta-tools/{slug}/execute` with the session ID and arguments.
-
-Customize > Connectors displays the usage-ranked catalog, with search across
-all loaded apps and installation/connection management in its detail dialog.
-The backend includes managed-auth toolkits before anyone has connected them,
-and provisions their auth configuration on first installation. This requires
-the full-catalog backend in core-platform PR #3383. Catalog responses must
-use the paginated contract; malformed responses are rejected.
-
-Connector metadata and cancellation tombstones live in
-`settings/composio/<sha256-account-id>.json`. Each account has separate
-availability/catalog caches and pending operations. Async management requests
-retain their initiating account and refuse to send with another account's token.
-The core extension does not read this state file. It scopes meta-session creation
-to the signed-in account and checks identity again before registration and
-execution in an existing session.
+### OAuth token refresh
 
 `RuntimeOAuthTokenManager` serializes credential reads, refreshes, and saves
 using a SQLite exclusive transaction keyed by provider settings path and storage
@@ -1323,6 +1249,5 @@ event when its turn ends.
 Workers return observations and local screenshot paths. The main agent owns
 fixes, retries, evidence publication and assembling the opt-in
 `report_ux_verification` call, and can combine several workers into one report.
-The cloud computer-use prompt requests this delegation when available and keeps
-manual verification as a fallback. Report persistence, UI grouping, image access
+Report persistence, UI grouping, image access
 and rendering continue through the existing host boundaries.

@@ -21,8 +21,6 @@ async function waitForPortListening(port: number, timeoutMs: number): Promise<vo
 }
 
 async function navigateToCodexProvider(sidebar: import("@playwright/test").Frame): Promise<void> {
-	await sidebar.getByText("Bring my own API key").click()
-	await sidebar.getByRole("button", { name: "Continue" }).click()
 	const providerSelectorInput = sidebar.getByTestId("provider-selector-input")
 	await providerSelectorInput.click({ delay: 100 })
 	await providerSelectorInput.pressSequentially("chatgpt", { delay: 50 })

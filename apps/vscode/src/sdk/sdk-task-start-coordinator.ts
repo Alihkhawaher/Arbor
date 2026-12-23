@@ -1,14 +1,13 @@
-import { getProviderAuthStorageId } from "@cline/core"
 import { createSessionId } from "@cline/shared"
-import { CLINE_ACCOUNT_AUTH_ERROR_MESSAGE } from "@shared/ClineAccount"
 import type { ClineMessage } from "@shared/ExtensionMessage"
 import type { HistoryItem } from "@shared/HistoryItem"
 import type { Settings } from "@shared/storage/state-keys"
 import type { Mode } from "@shared/storage/types"
 import type { StateManager } from "@/core/storage/StateManager"
 import { Logger } from "@/shared/services/Logger"
+import { isClineManagedProvider } from "@/shared/utils/cline"
 import { isDirectory } from "@/utils/fs"
-import { ClineProviderRemovedError, isClineProviderRemoved, taskErrorText } from "./cline-provider-gate"
+import { ClinePassGoneError, isClinePass, taskErrorText } from "./cline-pass-gate"
 import { PROVIDER_FAILURE_ERROR_TYPE, PROVIDER_FAILURE_PHASE, type ProviderFailureTelemetry } from "./provider-failure-telemetry"
 import type { SdkMessageCoordinator } from "./sdk-message-coordinator"
 import type { SdkSessionConfigBuilder } from "./sdk-session-config-builder"
@@ -21,10 +20,6 @@ import type { VscodeSessionHost } from "./vscode-session-host"
 type StartInput = Parameters<VscodeSessionHost["start"]>[0]
 type InitialMessages = StartInput["initialMessages"]
 type SessionConfig = Awaited<ReturnType<SdkSessionConfigBuilder["build"]>>
-
-function usesClineAccountAuth(providerId: string): boolean {
-	return getProviderAuthStorageId(providerId) === "cline"
-}
 
 export interface SdkTaskStartCoordinatorOptions {
 	stateManager: StateManager
@@ -55,7 +50,7 @@ export interface SdkTaskStartCoordinatorOptions {
 	resolveContextMentions: (text: string) => Promise<string>
 	isClineManagedProviderActive: () => boolean
 	emitClineAuthError: (task?: string) => void
-	/** A start was refused before any session existed (retired Cline provider). */
+	/** A start was refused before any session existed (ClinePass, which is gone). */
 	onStartBlocked: (task: TaskProxy, input: { prompt: string; images?: string[]; files?: string[] }) => void
 	captureProviderApiError?: (event: ProviderFailureTelemetry) => void
 	postStateToWebview: () => Promise<void>
@@ -100,14 +95,13 @@ export class SdkTaskStartCoordinator {
 					`[SdkController] Session config: provider=${config.providerId}, model=${config.modelId}, hasApiKey=${!!config.apiKey}`,
 				)
 
-				// Runs before the Cline auth check, so a retired provider never prompts for sign-in.
-				if (isClineProviderRemoved(config.providerId)) {
+				if (isClinePass(config.providerId)) {
 					// Show the prompt as the task so the error renders as a chat row, not as the task text.
 					const blockedId = createSessionId()
 					const blockedTask = this.createAndSetTask(blockedId)
 					const taskTs = this.emitInitialTaskMessage(blockedId, prompt ?? "", images, files)
 					// The webview keys messages by ts, so the error needs a later one.
-					this.handleInitError(new ClineProviderRemovedError(), blockedId, taskTs + 1)
+					this.handleInitError(new ClinePassGoneError(), blockedId, taskTs + 1)
 					// Nothing is running: settle the streaming phase set for this start, so the
 					// chat offers Retry / Start New Task instead of an endless Thinking + Cancel.
 					this.options.onStartBlocked(blockedTask, { prompt: prompt ?? "", images, files })
@@ -115,9 +109,9 @@ export class SdkTaskStartCoordinator {
 					return undefined
 				}
 
-				if (usesClineAccountAuth(config.providerId) && !config.apiKey) {
+				if (isClineManagedProvider(config.providerId) && !config.apiKey) {
 					Logger.warn(
-						`[SdkController] ${config.providerId} provider selected but no Cline auth token — emitting auth error`,
+						`[SdkController] ${config.providerId} provider selected but it has no API key — emitting auth error`,
 					)
 					// No task/session id exists yet, so this preflight auth UI path is
 					// intentionally not recorded as task-joinable provider error telemetry.
@@ -300,9 +294,7 @@ export class SdkTaskStartCoordinator {
 		const reinitErrorMsg = error instanceof Error ? error.message : String(error)
 		const isClineAuthReinit =
 			this.options.isClineManagedProviderActive() &&
-			(reinitErrorMsg.includes(CLINE_ACCOUNT_AUTH_ERROR_MESSAGE) ||
-				reinitErrorMsg.toLowerCase().includes("missing api key") ||
-				reinitErrorMsg.toLowerCase().includes("unauthorized"))
+			(reinitErrorMsg.toLowerCase().includes("missing api key") || reinitErrorMsg.toLowerCase().includes("unauthorized"))
 
 		if (isClineAuthReinit) {
 			this.options.emitClineAuthError()

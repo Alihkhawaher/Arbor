@@ -77,7 +77,6 @@ enum ClineSay {
   SUBAGENT_USAGE = 36;
   COMPACTION = 37;
   PLAN_COMPLETION_RESULT = 38;
-  CLOUD_PROVISIONING = 39;
 }
 
 // Enum for ClineSayTool tool types
@@ -268,17 +267,11 @@ service UiService {
   // Subscribe to MCP button clicked events
   rpc subscribeToMcpButtonClicked(EmptyRequest) returns (stream Empty);
 
-  // Subscribe to customize button clicked events
-  rpc subscribeToMarketplaceButtonClicked(EmptyRequest) returns (stream Empty);
-
   // Subscribe to history button click events
   rpc subscribeToHistoryButtonClicked(EmptyRequest) returns (stream Empty);
 
   // Subscribe to chat button clicked events (when the chat button is clicked in VSCode)
   rpc subscribeToChatButtonClicked(EmptyRequest) returns (stream Empty);
-
-  // Subscribe to account button click events
-  rpc subscribeToAccountButtonClicked(EmptyRequest) returns (stream Empty);
 
   // Subscribe to settings button clicked events
   rpc subscribeToSettingsButtonClicked(EmptyRequest) returns (stream Empty);
@@ -297,9 +290,6 @@ service UiService {
 
   // Opens a URL in the default browser
   rpc openUrl(StringRequest) returns (Empty);
-
-  // Opens the Cline walkthrough
-  rpc openWalkthrough(EmptyRequest) returns (Empty);
 
   // Fork: opens Settings in their own tab; the value is JSON: {"target"?, "modelTab"?}
   rpc openSettingsTab(StringRequest) returns (Empty);

@@ -120,19 +120,15 @@ describe("hub runtime wiring", () => {
 		);
 
 		const customFetch = (async () => new Response()) as unknown as typeof fetch;
-		const connectorsRequest = async () => new Response();
 		createLocalHubScheduleRuntimeHandlers({
 			fetch: customFetch,
-			connectorsRequest,
 		});
 
 		expect(localRuntimeHostMock).toHaveBeenCalledTimes(1);
 		const constructorArgs = localRuntimeHostMock.mock.calls[0]?.[0] as {
 			fetch?: typeof fetch;
-			connectorsRequest?: typeof connectorsRequest;
 		};
 		expect(constructorArgs.fetch).toBe(customFetch);
-		expect(constructorArgs.connectorsRequest).toBe(connectorsRequest);
 	});
 
 	it("leaves fetch undefined when createLocalHubScheduleRuntimeHandlers is called without one", async () => {

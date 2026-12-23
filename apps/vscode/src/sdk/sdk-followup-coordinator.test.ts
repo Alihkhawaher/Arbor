@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { StateManager } from "@/core/storage/StateManager"
-import { CLINE_PROVIDER_REMOVED_MESSAGE } from "@/shared/cline-provider-stage"
-import { ClineProviderRemovedError } from "./cline-provider-gate"
+import { CLINE_PASS_GONE_MESSAGE } from "@/shared/utils/cline"
+import { ClinePassGoneError } from "./cline-pass-gate"
 import { SdkFollowupCoordinator, type SdkFollowupCoordinatorOptions } from "./sdk-followup-coordinator"
 
 vi.mock("@/shared/services/Logger", () => ({
@@ -582,18 +582,18 @@ describe("SdkFollowupCoordinator", () => {
 		expect(options.postStateToWebview).toHaveBeenCalledOnce()
 	})
 
-	it("shows retirement guidance instead of Cline sign-in when resume is blocked", async () => {
+	it("shows the ClinePass notice instead of the API key request when resume is blocked", async () => {
 		const task = makeTask("task-1")
 		const { coordinator, options } = makeCoordinator({ task })
 		options.isClineManagedProviderActive.mockReturnValue(true)
-		options.sessions.startNewSession.mockRejectedValue(new ClineProviderRemovedError())
+		options.sessions.startNewSession.mockRejectedValue(new ClinePassGoneError())
 
 		await coordinator.askResponse("continue")
 
 		expect(options.emitClineAuthError).not.toHaveBeenCalled()
 		// Appended to the transcript, so the state post that follows keeps the row on screen.
 		expect(options.messages.appendAndEmit).toHaveBeenCalledWith(
-			[expect.objectContaining({ say: "error", text: CLINE_PROVIDER_REMOVED_MESSAGE })],
+			[expect.objectContaining({ say: "error", text: CLINE_PASS_GONE_MESSAGE })],
 			{ type: "status", payload: { sessionId: "task-1", status: "error" } },
 		)
 		expect(options.messages.emitSessionEvents).not.toHaveBeenCalled()

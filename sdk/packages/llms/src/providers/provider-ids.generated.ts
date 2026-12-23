@@ -64,7 +64,6 @@ export const GENERATED_PROVIDER_IDS = [
 	"cheapllm",
 	"chutes",
 	"claudinio",
-	"cline-pass",
 	"cloudcode",
 	"cloudferro-sherlock",
 	"cloudflare-workers-ai",

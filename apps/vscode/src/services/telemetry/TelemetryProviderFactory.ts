@@ -147,9 +147,6 @@ export class NoOpTelemetryProvider implements ITelemetryProvider {
 	logRequired(_event: string, _properties?: TelemetryProperties): void {
 		Logger.log(`[NoOpTelemetryProvider] REQUIRED ${_event}: ${JSON.stringify(_properties)}`)
 	}
-	identifyUser(_userInfo: any, _properties?: TelemetryProperties): void {
-		Logger.info(`[NoOpTelemetryProvider] identifyUser - ${JSON.stringify(_userInfo)} - ${JSON.stringify(_properties)}`)
-	}
 	isEnabled(): boolean {
 		return false
 	}

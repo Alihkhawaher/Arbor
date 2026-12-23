@@ -54,11 +54,6 @@ const buildConfig = {
 } as const;
 
 const builds: Parameters<typeof Bun.build>[0][] = [
-	{
-		entrypoints: ["./src/cloud/index.ts"],
-		outdir: "./dist/cloud",
-		...buildConfig,
-	},
 	// Build main exports separately to avoid Bun bundler output path conflicts
 	{
 		entrypoints: ["./src/index.ts"],

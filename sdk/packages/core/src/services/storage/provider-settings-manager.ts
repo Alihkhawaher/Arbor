@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { basename, dirname } from "node:path";
 import { resolveProviderSettingsPath } from "@cline/shared/storage";
-import { getProviderAuthHandler } from "../../auth/provider-auth-registry";
 import { hashSecret, sdkDebug } from "../../logging/early-logger";
 import {
 	emptyStoredProviderSettings,
@@ -44,13 +43,6 @@ export interface SaveProviderSettingsOptions {
 	setLastUsed?: boolean;
 	tokenSource?: ProviderTokenSource;
 }
-
-export interface ResolveLastUsedProviderSettingsOptions {
-	isClinePassEnabled?: boolean;
-}
-
-const CLINE_PROVIDER_ID = "cline";
-const CLINE_PASS_PROVIDER_ID = "cline-pass";
 
 /**
  * A pasted credential can carry invisible control or format characters (BOM,
@@ -252,47 +244,14 @@ export class ProviderSettingsManager {
 				: previous.lastUsedProvider,
 		};
 		this.write(next);
-		const prevClineAuth = previous.providers["cline"]?.settings?.auth;
-		const nextClineAuth =
-			validatedSettings.provider === "cline"
-				? validatedSettings.auth
-				: next.providers["cline"]?.settings?.auth;
-		const authDropped =
-			!!prevClineAuth?.accessToken && !nextClineAuth?.accessToken;
 		sdkDebug(
-			`providers.save providerId=${providerId} tokenSource=${tokenSource} clineAuthWasPresent=${!!prevClineAuth?.accessToken} clineAuthIsPresent=${!!nextClineAuth?.accessToken} authDropped=${authDropped}`,
+			`providers.save providerId=${providerId} tokenSource=${tokenSource}`,
 		);
 		return next;
 	}
 
-	private resolveProviderSettings(
-		state: StoredProviderSettings,
-		providerId: string,
-	): ProviderSettings | undefined {
-		const directSettings = state.providers[providerId]?.settings;
-		const authHandler = getProviderAuthHandler(providerId);
-		const storageProviderId = authHandler?.storageProviderId;
-		if (!storageProviderId || storageProviderId === providerId) {
-			return directSettings;
-		}
-
-		const authSettings = state.providers[storageProviderId]?.settings;
-		if (!authSettings) {
-			return directSettings;
-		}
-
-		return ProviderSettingsSchema.parse({
-			...(authSettings.auth ? { auth: authSettings.auth } : {}),
-			...(authSettings.apiKey ? { apiKey: authSettings.apiKey } : {}),
-			...(authSettings.baseUrl ? { baseUrl: authSettings.baseUrl } : {}),
-			...(directSettings ?? {}),
-			provider: providerId,
-		});
-	}
-
 	getProviderSettings(providerId: string): ProviderSettings | undefined {
-		const state = this.read();
-		return this.resolveProviderSettings(state, providerId);
+		return this.read().providers[providerId]?.settings;
 	}
 
 	getVoiceInputSettings(): VoiceInputSettings | undefined {
@@ -312,30 +271,9 @@ export class ProviderSettingsManager {
 		return state;
 	}
 
-	private resolveLastUsedProviderId(
-		state: StoredProviderSettings,
-		options: ResolveLastUsedProviderSettingsOptions,
-	): string | undefined {
-		const providerId = state.lastUsedProvider;
-		if (
-			providerId === CLINE_PASS_PROVIDER_ID &&
-			options.isClinePassEnabled === false
-		) {
-			return CLINE_PROVIDER_ID;
-		}
-
-		return providerId;
-	}
-
-	getLastUsedProviderSettings(
-		options: ResolveLastUsedProviderSettingsOptions = {},
-	): ProviderSettings | undefined {
-		const state = this.read();
-		const providerId = this.resolveLastUsedProviderId(state, options);
-		if (!providerId) {
-			return undefined;
-		}
-		return this.resolveProviderSettings(state, providerId);
+	getLastUsedProviderSettings(): ProviderSettings | undefined {
+		const { lastUsedProvider, providers } = this.read();
+		return lastUsedProvider ? providers[lastUsedProvider]?.settings : undefined;
 	}
 
 	getProviderConfig(
@@ -350,10 +288,9 @@ export class ProviderSettingsManager {
 	}
 
 	getLastUsedProviderConfig(
-		options: ToProviderConfigOptions &
-			ResolveLastUsedProviderSettingsOptions = {},
+		options: ToProviderConfigOptions = {},
 	): ProviderConfig | undefined {
-		const settings = this.getLastUsedProviderSettings(options);
+		const settings = this.getLastUsedProviderSettings();
 		if (!settings) {
 			return undefined;
 		}

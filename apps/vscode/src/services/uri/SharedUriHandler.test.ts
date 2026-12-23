@@ -28,7 +28,7 @@ import { SharedUriHandler } from "./SharedUriHandler"
 describe("SharedUriHandler", () => {
 	let sandbox: sinon.SinonSandbox
 	let handleOpenRouterCallbackStub: sinon.SinonStub
-	let handleAuthCallbackStub: sinon.SinonStub
+	let handleOcaAuthCallbackStub: sinon.SinonStub
 	let handleTaskCreationStub: sinon.SinonStub
 
 	beforeEach(async () => {
@@ -53,12 +53,12 @@ describe("SharedUriHandler", () => {
 		await ErrorService.initialize()
 
 		handleOpenRouterCallbackStub = sandbox.stub().resolves()
-		handleAuthCallbackStub = sandbox.stub().resolves()
+		handleOcaAuthCallbackStub = sandbox.stub().resolves()
 		handleTaskCreationStub = sandbox.stub().resolves()
 		const mockWebviewProvider = {
 			controller: {
 				handleOpenRouterCallback: handleOpenRouterCallbackStub,
-				handleAuthCallback: handleAuthCallbackStub,
+				handleOcaAuthCallback: handleOcaAuthCallbackStub,
 				handleTaskCreation: handleTaskCreationStub,
 			},
 		} as any
@@ -94,26 +94,19 @@ describe("SharedUriHandler", () => {
 			})
 		})
 
-		describe("Auth callback handling", () => {
-			it("should successfully handle auth callback with idToken", async () => {
-				const result = await SharedUriHandler.handleUri("vscode://cline.cline/auth?idToken=jwt123&provider=google")
+		describe("OCA callback handling", () => {
+			it("should pass the code and state on", async () => {
+				const result = await SharedUriHandler.handleUri("vscode://cline.cline/auth/oca?code=abc&state=xyz")
 
 				expect(result).to.be.true
-				sinon.assert.calledOnceWithExactly(handleAuthCallbackStub, "jwt123", "google")
+				sinon.assert.calledOnceWithExactly(handleOcaAuthCallbackStub, "abc", "xyz")
 			})
 
-			it("should successfully handle auth callback without provider", async () => {
-				const result = await SharedUriHandler.handleUri("vscode://cline.cline/auth?idToken=jwt123")
-
-				expect(result).to.be.true
-				sinon.assert.calledOnceWithExactly(handleAuthCallbackStub, "jwt123", null)
-			})
-
-			it("should return false when idToken is missing", async () => {
-				const result = await SharedUriHandler.handleUri("vscode://cline.cline/auth?provider=google")
+			it("should return false when the state is missing", async () => {
+				const result = await SharedUriHandler.handleUri("vscode://cline.cline/auth/oca?code=abc")
 
 				expect(result).to.be.false
-				expect(handleAuthCallbackStub.called).to.be.false
+				expect(handleOcaAuthCallbackStub.called).to.be.false
 			})
 		})
 
@@ -122,7 +115,7 @@ describe("SharedUriHandler", () => {
 				const result = await SharedUriHandler.handleUri("vscode://cline.cline/unknown?param=value")
 
 				expect(result).to.be.false
-				expect(handleAuthCallbackStub.called).to.be.false
+				expect(handleOcaAuthCallbackStub.called).to.be.false
 				expect(handleOpenRouterCallbackStub.called).to.be.false
 			})
 		})
@@ -193,36 +186,32 @@ describe("SharedUriHandler", () => {
 				const result = await SharedUriHandler.handleUri("invalid://uri")
 
 				expect(result).to.be.false
-				expect(handleAuthCallbackStub.called).to.be.false
+				expect(handleOcaAuthCallbackStub.called).to.be.false
 				expect(handleOpenRouterCallbackStub.called).to.be.false
 			})
 		})
 
 		describe("Query parameter parsing", () => {
 			it("should correctly parse multiple query parameters", async () => {
-				const result = await SharedUriHandler.handleUri(
-					"vscode://cline.cline/auth?idToken=jwt123&provider=github&extra=param",
-				)
+				const result = await SharedUriHandler.handleUri("vscode://cline.cline/auth/oca?code=abc&state=xyz&extra=param")
 
 				expect(result).to.be.true
-				sinon.assert.calledOnceWithExactly(handleAuthCallbackStub, "jwt123", "github")
+				sinon.assert.calledOnceWithExactly(handleOcaAuthCallbackStub, "abc", "xyz")
 			})
 
 			it("should handle URL-encoded parameters", async () => {
-				const result = await SharedUriHandler.handleUri(
-					"vscode://cline.cline/auth?idToken=jwt%20with%20spaces&provider=google",
-				)
+				const result = await SharedUriHandler.handleUri("vscode://cline.cline/openrouter?code=key%20with%20spaces")
 
 				expect(result).to.be.true
 				// URLSearchParams should decode %20 to spaces
-				sinon.assert.calledOnceWithExactly(handleAuthCallbackStub, "jwt with spaces", "google")
+				sinon.assert.calledOnceWithExactly(handleOpenRouterCallbackStub, "key with spaces")
 			})
 
 			it("should handle empty query string", async () => {
 				const result = await SharedUriHandler.handleUri("vscode://cline.cline/openrouter")
 
 				expect(result).to.be.false
-				expect(handleAuthCallbackStub.called).to.be.false
+				expect(handleOcaAuthCallbackStub.called).to.be.false
 				expect(handleOpenRouterCallbackStub.called).to.be.false
 			})
 		})
@@ -236,10 +225,10 @@ describe("SharedUriHandler", () => {
 			})
 
 			it("should handle HTTPS scheme URIs", async () => {
-				const result = await SharedUriHandler.handleUri("https://example.com/auth?idToken=jwt123&provider=github")
+				const result = await SharedUriHandler.handleUri("https://example.com/openrouter?code=test123")
 
 				expect(result).to.be.true
-				sinon.assert.calledOnceWithExactly(handleAuthCallbackStub, "jwt123", "github")
+				sinon.assert.calledOnceWithExactly(handleOpenRouterCallbackStub, "test123")
 			})
 		})
 	})

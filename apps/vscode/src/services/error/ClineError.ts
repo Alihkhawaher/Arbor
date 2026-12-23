@@ -1,13 +1,6 @@
-import {
-	getClineOrgIndividualInferenceSubscriptionMessage,
-	isClineFreeModelLimitMessage,
-	isClineModelNotFoundMessage,
-	isClineNotSubscribedMessage,
-	isClineOrgIndividualInferenceSubscriptionMessage,
-	isClinePassLimitMessage,
-} from "@cline/llms"
+import { isClineFreeModelLimitMessage, isClineModelNotFoundMessage } from "@cline/llms"
 import { serializeError } from "serialize-error"
-import { CLINE_ACCOUNT_AUTH_ERROR_MESSAGE } from "../../shared/ClineAccount"
+import { CLINE_API_KEY_NEEDED_MESSAGE } from "../../shared/utils/cline"
 
 export enum ClineErrorType {
 	Auth = "auth",
@@ -15,9 +8,6 @@ export enum ClineErrorType {
 	Balance = "balance",
 	SpendLimit = "spendLimit",
 	QuotaExceeded = "quotaExceeded",
-	Entitlement = "entitlement",
-	OrgClinePassRestriction = "orgClinePassRestriction",
-	ClinePassLimit = "clinePassLimit",
 	ClineFreeModelLimit = "clineFreeModelLimit",
 	ClineFreePromotionEnded = "clineFreePromotionEnded",
 	/** HTTP 404/405/410: the model id or endpoint path does not exist on the server. */
@@ -36,7 +26,7 @@ export const MODEL_NOT_FOUND_GUIDANCE =
 // Status families with a dedicated UI. Everything else in 4xx stays on the
 // generic row, which shows the real status and message. 407 is deliberately
 // not Auth: it is the proxy rejecting credentials, not the provider, and the
-// sign-in card would point the user at the wrong account.
+// auth message would point the user at the wrong key.
 const AUTH_STATUSES = new Set([401, 403])
 const PAYMENT_REQUIRED_STATUS = 402
 const NOT_FOUND_STATUSES = new Set([404, 405, 410])
@@ -49,7 +39,7 @@ export const CLINE_FREE_PROMOTION_ENDED_ERROR_CODE = "cline_free_promotion_ended
  * Detects a request against a retired free model: once a promotion ends the
  * cline-free/ model is removed from the catalog and the backend answers "model
  * not found". The modelId gate keeps ordinary model-not-found errors on their
- * generic path. Mirrors the CLI's detection in apps/cli/src/utils/cline-pass-errors.ts.
+ * generic path. Mirrors the CLI's detection in apps/cli/src/utils/cline-free-model-errors.ts.
  */
 export function isClineFreePromotionEndedMessage(message: string, modelId?: string): boolean {
 	if (!modelId?.toLowerCase().startsWith(CLINE_FREE_MODEL_ID_PREFIX)) {
@@ -211,32 +201,10 @@ export class ClineError extends Error {
 		}
 
 		if (
-			rawMessage === getClineOrgIndividualInferenceSubscriptionMessage() ||
-			(detailMessage ? isClineOrgIndividualInferenceSubscriptionMessage(detailMessage) : false) ||
-			(rawMessage ? isClineOrgIndividualInferenceSubscriptionMessage(rawMessage) : false)
-		) {
-			return ClineErrorType.OrgClinePassRestriction
-		}
-
-		if (
-			(detailMessage ? isClineNotSubscribedMessage(detailMessage) : false) ||
-			(rawMessage ? isClineNotSubscribedMessage(rawMessage) : false)
-		) {
-			return ClineErrorType.Entitlement
-		}
-
-		if (
 			(detailMessage ? isClineFreeModelLimitMessage(detailMessage) : false) ||
 			(rawMessage ? isClineFreeModelLimitMessage(rawMessage) : false)
 		) {
 			return ClineErrorType.ClineFreeModelLimit
-		}
-
-		if (
-			(detailMessage ? isClinePassLimitMessage(detailMessage) : false) ||
-			(rawMessage ? isClinePassLimitMessage(rawMessage) : false)
-		) {
-			return ClineErrorType.ClinePassLimit
 		}
 
 		// Retired free models must be classified before the status branch: the
@@ -281,7 +249,7 @@ export class ClineError extends Error {
 		if (message) {
 			// Check for specific error codes/messages if applicable
 			const authErrorRegex = [/(?:in)?valid[-_ ]?(?:api )?(?:token|key)/i, /authentication[-_ ]?failed/i, /unauthorized/i]
-			if (message?.includes(CLINE_ACCOUNT_AUTH_ERROR_MESSAGE) || authErrorRegex.some((regex) => regex.test(message))) {
+			if (rawMessage?.includes(CLINE_API_KEY_NEEDED_MESSAGE) || authErrorRegex.some((regex) => regex.test(message))) {
 				return ClineErrorType.Auth
 			}
 

@@ -7,7 +7,6 @@ import type { DialogPalette } from "../../themes";
 import {
 	CLINE_MODEL_PICKER_TIER_LABELS,
 	type ClineModelPickerEntry,
-	freeTierDescriptionFor,
 } from "./cline-model-picker";
 import { CHANGE_PROVIDER_ACTION } from "./model-selector";
 import { ProviderRow } from "./provider-row";
@@ -55,7 +54,6 @@ export function ClineModelSelectorContent(
 			entryIndex: number;
 		}[] = [];
 		let lastTier: string | null = null;
-		const freeTierDescription = freeTierDescriptionFor(entries);
 		for (let i = 0; i < entries.length; i++) {
 			const entry = entries[i];
 			if (!entry) continue;
@@ -66,8 +64,6 @@ export function ClineModelSelectorContent(
 						key: `tier-${entry.tier}`,
 						kind: "header",
 						label: CLINE_MODEL_PICKER_TIER_LABELS[entry.tier],
-						description:
-							entry.tier === "free" ? freeTierDescription : undefined,
 						tags: [],
 						isCurrent: false,
 						entryIndex: -1,

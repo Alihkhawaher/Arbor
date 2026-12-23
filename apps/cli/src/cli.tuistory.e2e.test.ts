@@ -12,7 +12,7 @@
 // Run with: bun run test:e2e:tuistory
 // ---------------------------------------------------------------------------
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { launchTerminal, type Session } from "tuistory";
@@ -56,10 +56,6 @@ function createCliEnv(
 		CLINE_HOOKS_LOG_PATH: path.join(dataDir, "logs", "hooks.jsonl"),
 		CLINE_TELEMETRY_DISABLED: "1",
 		CLINE_NO_AUTO_UPDATE: "1",
-		// Without this, the ClinePass promo dialog renders over the chat view.
-		// The stream-grepping interactive suite doesn't notice the overlay, but
-		// tuistory's screen snapshot reflects what the user actually sees.
-		CLINE_DISABLE_CLINE_PASS_NOTICE: "1",
 		// The parent vitest process sets CI/VITEST; clear them so the spawned
 		// CLI renders as a real interactive terminal.
 		CI: undefined,
@@ -209,39 +205,6 @@ describe("cli tuistory e2e", () => {
 		const screen = await session.text();
 		expect(screen).toContain("Settings");
 		expect(screen).toContain("▸ Provider");
-	});
-
-	it("dismisses the ClinePass promo with any key and marks it as shown", async () => {
-		// Re-enable the promo dialog that the shared env suppresses.
-		const env = createCliEnv({ CLINE_DISABLE_CLINE_PASS_NOTICE: undefined });
-		const dataDir = env.CLINE_DATA_DIR as string;
-		const session = await launchCli([], env);
-
-		await session.waitForText("Try ClinePass", { timeout: LAUNCH_TIMEOUT_MS });
-		await session.waitForText("Press Enter to open, any other key to close", {
-			timeout: UI_TIMEOUT_MS,
-		});
-
-		// Any key other than Enter dismisses the dialog (Esc is unreliable in
-		// some terminals, notably on Windows).
-		await session.type("x");
-		await session.text({
-			waitFor: (text) => !text.includes("Try ClinePass"),
-			timeout: UI_TIMEOUT_MS,
-		});
-
-		const screen = await session.text();
-		expect(screen).toContain("What can I do for you?");
-		expect(screen).not.toContain("Open ClinePass");
-
-		// The "shown" marker is persisted once the dialog is dismissed so the
-		// promo doesn't reappear on the next launch.
-		const markerPath = path.join(dataDir, "settings", "cli-notices.json");
-		await session.waitIdle({ timeout: UI_TIMEOUT_MS });
-		expect(existsSync(markerPath)).toBe(true);
-		expect(readFileSync(markerPath, "utf8")).toContain(
-			'"cline-cli-cline-pass-intro": true',
-		);
 	});
 
 	it("asks once before starting in a folder that is not trusted yet", async () => {

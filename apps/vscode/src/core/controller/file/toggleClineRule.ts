@@ -28,7 +28,7 @@ export async function toggleClineRule(controller: Controller, request: ToggleCli
 		throw new Error("Missing or invalid parameters for toggleClineRule")
 	}
 
-	// Handle the three different scopes
+	// Handle the two scopes
 	switch (scope) {
 		case RuleScope.GLOBAL: {
 			const toggles = controller.stateManager.getGlobalSettingsKey("globalClineRulesToggles")
@@ -42,12 +42,6 @@ export async function toggleClineRule(controller: Controller, request: ToggleCli
 			controller.stateManager.setWorkspaceState("localClineRulesToggles", toggles)
 			break
 		}
-		case RuleScope.REMOTE: {
-			const toggles = controller.stateManager.getGlobalStateKey("remoteRulesToggles")
-			toggles[rulePath] = enabled
-			controller.stateManager.setGlobalState("remoteRulesToggles", toggles)
-			break
-		}
 		default:
 			throw new Error(`Invalid scope: ${scope}`)
 	}
@@ -58,25 +52,23 @@ export async function toggleClineRule(controller: Controller, request: ToggleCli
 	// inside the scope's rule roots; anything else keeps only the state toggle.
 	// If a rule file cannot be written, the state toggle is reverted so the
 	// panel keeps showing what the SDK will actually load.
-	if (scope !== RuleScope.REMOTE) {
-		let result: RuleFrontmatterWriteResult = "failed"
-		try {
-			const allowedRoots = await resolveRuleWriteRoots(scope === RuleScope.GLOBAL ? "global" : "local")
-			result = await setRuleDisabledInFrontmatter(rulePath, enabled, allowedRoots)
-		} catch (error) {
-			Logger.warn(`toggleClineRule: could not persist frontmatter for ${rulePath}`, error)
-		}
-		if (result === "failed") {
-			Logger.warn(`toggleClineRule: reverting toggle for ${rulePath}; the rule file could not be updated`)
-			if (scope === RuleScope.GLOBAL) {
-				const toggles = controller.stateManager.getGlobalSettingsKey("globalClineRulesToggles")
-				toggles[rulePath] = !enabled
-				controller.stateManager.setGlobalState("globalClineRulesToggles", toggles)
-			} else {
-				const toggles = controller.stateManager.getWorkspaceStateKey("localClineRulesToggles")
-				toggles[rulePath] = !enabled
-				controller.stateManager.setWorkspaceState("localClineRulesToggles", toggles)
-			}
+	let result: RuleFrontmatterWriteResult = "failed"
+	try {
+		const allowedRoots = await resolveRuleWriteRoots(scope === RuleScope.GLOBAL ? "global" : "local")
+		result = await setRuleDisabledInFrontmatter(rulePath, enabled, allowedRoots)
+	} catch (error) {
+		Logger.warn(`toggleClineRule: could not persist frontmatter for ${rulePath}`, error)
+	}
+	if (result === "failed") {
+		Logger.warn(`toggleClineRule: reverting toggle for ${rulePath}; the rule file could not be updated`)
+		if (scope === RuleScope.GLOBAL) {
+			const toggles = controller.stateManager.getGlobalSettingsKey("globalClineRulesToggles")
+			toggles[rulePath] = !enabled
+			controller.stateManager.setGlobalState("globalClineRulesToggles", toggles)
+		} else {
+			const toggles = controller.stateManager.getWorkspaceStateKey("localClineRulesToggles")
+			toggles[rulePath] = !enabled
+			controller.stateManager.setWorkspaceState("localClineRulesToggles", toggles)
 		}
 	}
 
@@ -91,11 +83,9 @@ export async function toggleClineRule(controller: Controller, request: ToggleCli
 	// Get the current state to return in the response
 	const globalToggles = controller.stateManager.getGlobalSettingsKey("globalClineRulesToggles")
 	const localToggles = controller.stateManager.getWorkspaceStateKey("localClineRulesToggles")
-	const remoteToggles = controller.stateManager.getGlobalStateKey("remoteRulesToggles")
 
 	return ToggleClineRules.create({
 		globalClineRulesToggles: { toggles: globalToggles },
 		localClineRulesToggles: { toggles: localToggles },
-		remoteRulesToggles: { toggles: remoteToggles },
 	})
 }

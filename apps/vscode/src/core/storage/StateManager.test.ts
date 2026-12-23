@@ -12,7 +12,6 @@ mock.module("./disk", () => ({
 	readTaskSettingsFromStorage: async () => ({}),
 	writeTaskSettingsToStorage: async () => {},
 }))
-mock.module("./remote-config/utils", () => ({ filterAllowedRemoteConfigFields: () => ({}) }))
 
 describe("StateManager initialization", () => {
 	let temporaryDirectory: string | undefined

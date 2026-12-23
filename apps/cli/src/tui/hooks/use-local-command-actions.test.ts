@@ -10,7 +10,6 @@ function makeActions(
 ): Omit<LocalSlashCommandActionInput, "name"> {
 	return {
 		isRunning: false,
-		openAccount: vi.fn(),
 		openConfig: vi.fn(),
 		openMcpManager: vi.fn(async () => false),
 		openModelSelector: vi.fn(),

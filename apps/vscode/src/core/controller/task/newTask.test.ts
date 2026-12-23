@@ -12,40 +12,12 @@ function makeController() {
 	return { controller, initTask }
 }
 
-describe("newTask execution target", () => {
-	it("refuses a cloud request that names no repository instead of starting locally", async () => {
-		const { controller, initTask } = makeController()
-
-		await expect(
-			newTask(controller, NewTaskRequest.create({ text: "hello", executionTarget: "cloud", cloudRepoUrl: "  " })),
-		).rejects.toThrow("Choose a GitHub repository")
-		expect(initTask).not.toHaveBeenCalled()
-	})
-
-	it("passes the cloud target through when the repository is set", async () => {
-		const { controller, initTask } = makeController()
-
-		await newTask(
-			controller,
-			NewTaskRequest.create({
-				text: "hello",
-				executionTarget: "cloud",
-				cloudRepoUrl: "https://github.com/cline/fixture",
-				cloudBranch: "main",
-			}),
-		)
-
-		expect(initTask).toHaveBeenCalledWith("hello", [], [], undefined, expect.any(Object), {
-			repoUrl: "https://github.com/cline/fixture",
-			branch: "main",
-		})
-	})
-
-	it("starts locally when no execution target is given", async () => {
+describe("newTask", () => {
+	it("starts a task with the given text", async () => {
 		const { controller, initTask } = makeController()
 
 		await newTask(controller, NewTaskRequest.create({ text: "hello" }))
 
-		expect(initTask).toHaveBeenCalledWith("hello", [], [], undefined, expect.any(Object), undefined)
+		expect(initTask).toHaveBeenCalledWith("hello", [], [], undefined, expect.any(Object))
 	})
 })

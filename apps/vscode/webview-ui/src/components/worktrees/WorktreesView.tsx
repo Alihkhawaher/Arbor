@@ -251,15 +251,7 @@ Please help me resolve these merge conflicts, then complete the merge, and delet
 				{/* Description */}
 				<p className="text-sm text-[var(--vscode-descriptionForeground)] m-0 mb-4">
 					Git worktrees let you work on multiple branches at the same time, each in its own folder. Open worktrees in
-					their own windows so Cline can work on multiple tasks in parallel.{" "}
-					<a
-						className="text-[var(--vscode-textLink-foreground)] hover:text-[var(--vscode-textLink-activeForeground)]"
-						href="https://docs.cline.bot/features/worktrees"
-						rel="noopener noreferrer"
-						style={{ fontSize: "inherit" }}
-						target="_blank">
-						Learn more
-					</a>
+					their own windows so Arbor can work on multiple tasks in parallel.
 				</p>
 
 				{/* .worktreeinclude status */}
@@ -273,15 +265,7 @@ Please help me resolve these merge conflicts, then complete the merge, and delet
 						{hasWorktreeInclude ? (
 							<p className="text-sm text-[var(--vscode-testing-iconPassed)] m-0">
 								<Check className="w-4 h-4 inline-block align-text-bottom mr-1" />
-								.worktreeinclude detected.{" "}
-								<a
-									className="text-[var(--vscode-textLink-foreground)] hover:text-[var(--vscode-textLink-activeForeground)]"
-									href="https://docs.cline.bot/features/worktrees#worktreeinclude"
-									rel="noopener noreferrer"
-									style={{ fontSize: "inherit" }}
-									target="_blank">
-									Learn more
-								</a>
+								.worktreeinclude detected. Files that it lists and Git ignores are copied into new worktrees.
 							</p>
 						) : (
 							<div className="flex flex-col gap-2">
@@ -294,15 +278,8 @@ Please help me resolve these merge conflicts, then complete the merge, and delet
 									<code className="bg-[var(--vscode-textCodeBlock-background)] px-1 rounded">
 										node_modules/
 									</code>{" "}
-									to new worktrees, so you don't have to reinstall dependencies.{" "}
-									<a
-										className="text-[var(--vscode-textLink-foreground)] hover:text-[var(--vscode-textLink-activeForeground)]"
-										href="https://docs.cline.bot/features/worktrees#worktreeinclude"
-										rel="noopener noreferrer"
-										style={{ fontSize: "inherit" }}
-										target="_blank">
-										Learn more
-									</a>
+									to new worktrees, so you don't have to reinstall dependencies. Only files that Git ignores are
+									copied.
 								</p>
 								{hasGitignore && (
 									<VSCodeButton

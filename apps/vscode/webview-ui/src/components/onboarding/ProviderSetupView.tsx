@@ -1,22 +1,16 @@
 import type { Mode } from "@shared/storage/types"
-import { isClineManagedProvider } from "@shared/utils/cline"
 import { useEffect, useState } from "react"
 import ArborLogo from "@/assets/ArborLogo"
-import { ClineAuthStatus } from "@/components/account/ClineAuthStatus"
 import { Button } from "@/components/ui/button"
-import { useClineSignIn } from "@/context/ClineAuthContext"
 import { useExtensionState } from "@/context/ExtensionStateContext"
-import { useClineProviderCapabilities } from "@/hooks/useClineProviderCapabilities"
 import { StateServiceClient } from "@/services/grpc-client"
+import { isRetiredProvider } from "@/utils/retiredProvider"
 import { validateApiConfiguration } from "@/utils/validate"
 import { TabButton } from "../mcp/configuration/McpConfigurationView"
 import ApiOptions from "../settings/ApiOptions"
 
 const ProviderSetupView = () => {
-	const { apiConfiguration, mode, planActSeparateModelsSetting, setShowWelcome, hideAccount, hideSettings } =
-		useExtensionState()
-	const { canUseClineProvider } = useClineProviderCapabilities()
-	const { isLoginLoading, authStatusMessage, handleSignIn } = useClineSignIn()
+	const { apiConfiguration, mode, planActSeparateModelsSetting, setShowWelcome, hideSettings } = useExtensionState()
 	const [currentMode, setCurrentMode] = useState<Mode>(mode)
 	const [isSubmitting, setIsSubmitting] = useState(false)
 	const [submitError, setSubmitError] = useState<string>()
@@ -27,7 +21,7 @@ const ProviderSetupView = () => {
 		.map((checkedMode) => {
 			const provider = checkedMode === "plan" ? apiConfiguration?.planModeApiProvider : apiConfiguration?.actModeApiProvider
 			const error =
-				!provider || isClineManagedProvider(provider)
+				!provider || isRetiredProvider(provider)
 					? "Choose a provider."
 					: validateApiConfiguration(checkedMode, apiConfiguration)
 			return error && planActSeparateModelsSetting ? `${checkedMode === "plan" ? "Plan" : "Act"}: ${error}` : error
@@ -53,7 +47,6 @@ const ProviderSetupView = () => {
 		try {
 			await StateServiceClient.setWelcomeViewCompleted({ value: true })
 			setShowWelcome(false)
-			hideAccount()
 			hideSettings()
 			StateServiceClient.captureOnboardingProgress({
 				step: 0,
@@ -97,22 +90,6 @@ const ProviderSetupView = () => {
 				<Button disabled={isSubmitting} onClick={handleSubmit}>
 					{isSubmitting ? "Saving..." : "Continue"}
 				</Button>
-				{/* Existing accounts still work until removal; the host closes onboarding on sign-in. */}
-				{canUseClineProvider && (
-					<>
-						<p className="m-0 text-center text-sm text-description">
-							Already have a Cline account?{" "}
-							<button
-								className="cursor-pointer border-0 bg-transparent p-0 text-link hover:underline disabled:cursor-not-allowed disabled:opacity-50"
-								disabled={isLoginLoading}
-								onClick={handleSignIn}
-								type="button">
-								Sign in
-							</button>
-						</p>
-						<ClineAuthStatus message={authStatusMessage} />
-					</>
-				)}
 			</div>
 		</div>
 	)

@@ -6,8 +6,8 @@ import { refreshClineRecommendedModels, resetClineRecommendedModelsCacheForTests
 // The HTTP fetch + normalization + offline fallback lives in the SDK
 // (`@cline/core` `fetchClineRecommendedModels`). These tests cover the
 // extension-side wrapper: delegation to the SDK and in-memory caching. There is
-// intentionally no feature-flag gate here; onboarding must not race against the
-// remote-config cache and accidentally keep the hardcoded fallback list.
+// intentionally no feature-flag gate here; onboarding must not accidentally
+// keep the hardcoded fallback list.
 
 describe("refreshClineRecommendedModels", () => {
 	beforeEach(() => {
@@ -28,7 +28,6 @@ describe("refreshClineRecommendedModels", () => {
 		const sdkResult = {
 			recommended: [{ id: "anthropic/claude-sonnet-4.6", name: "Claude Sonnet 4.6", description: "Remote", tags: ["NEW"] }],
 			free: [{ id: "cline-free/glm-5", name: "GLM 5", description: "Remote free", tags: [] }],
-			clinePass: [],
 		}
 		const sdkSpy = vi.spyOn(sdkCore, "fetchClineRecommendedModels").mockResolvedValue(sdkResult)
 
@@ -42,7 +41,6 @@ describe("refreshClineRecommendedModels", () => {
 		const sdkResult = {
 			recommended: [{ id: "google/gemini-3.1-pro-preview", name: "Gemini 3.1 Pro", description: "Remote", tags: ["NEW"] }],
 			free: [],
-			clinePass: [],
 		}
 		const sdkSpy = vi.spyOn(sdkCore, "fetchClineRecommendedModels").mockResolvedValue(sdkResult)
 
@@ -63,7 +61,6 @@ describe("refreshClineRecommendedModels", () => {
 					{ id: "anthropic/claude-sonnet-4.6", name: "Claude Sonnet 4.6", description: "Remote", tags: ["NEW"] },
 				],
 				free: [],
-				clinePass: [],
 			})
 
 		const firstResult = await refreshClineRecommendedModels()

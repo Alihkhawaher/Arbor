@@ -391,10 +391,6 @@ const INTERLEAVED_REASONING_OVERLAYS: Record<
 		"reflection/beam-free": "reasoning_content",
 		"reflection/beam-1.0-501b-a23b": "reasoning_content",
 	},
-	"cline-pass": {
-		"reflection/beam-free": "reasoning_content",
-		"reflection/beam-1.0-501b-a23b": "reasoning_content",
-	},
 };
 
 export function withInterleavedReasoningOverlay(
@@ -592,7 +588,6 @@ export async function fetchModelsDevCatalog(
 export async function fetchLiveProviderModels(
 	modelsDevUrl: string,
 	fetcher: typeof fetch = fetch,
-	options: { includeClineCloudModels?: boolean } = {},
 ): Promise<Record<string, Record<string, ModelInfo>>> {
 	const emptyProviderModels: Record<string, Record<string, ModelInfo>> = {};
 	const [providerModels, clineRecommendedPayload] = await Promise.all([
@@ -607,7 +602,6 @@ export async function fetchLiveProviderModels(
 				? normalizeClineRecommendedProviderModels(
 						clineRecommendedPayload,
 						providerModels,
-						options,
 					)
 				: {},
 		).map(([providerId, models]) => [

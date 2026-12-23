@@ -5,12 +5,7 @@ import { e2e } from "./utils/helpers"
 e2e("Views - can set up API keys and navigate to Settings from Chat", async ({ sidebar }) => {
 	// Use the page object to interact with editor outside the sidebar
 	// Verify initial state
-	await expect(sidebar.getByRole("button", { name: "Login to Cline" })).toBeVisible()
-	await expect(sidebar.getByText("Bring my own API key")).toBeVisible()
-
-	// Navigate to API key setup
-	await sidebar.getByText("Bring my own API key").click()
-	await sidebar.getByRole("button", { name: "Continue" }).click()
+	await expect(sidebar.getByText("Welcome to Arbor")).toBeVisible()
 
 	const providerSelectorInput = sidebar.getByTestId("provider-selector-input")
 
@@ -22,7 +17,7 @@ e2e("Views - can set up API keys and navigate to Settings from Chat", async ({ s
 	// Wait for dropdown to appear and find Cline option
 	await expect(sidebar.getByTestId("provider-option-cline")).toBeVisible()
 	await sidebar.getByTestId("provider-option-cline").click({ delay: 100 })
-	await expect(sidebar.getByRole("button", { name: "Sign Up with Cline" })).toBeVisible()
+	await expect(sidebar.getByRole("textbox", { name: "Cline API Key" })).toBeVisible()
 
 	// Switch to OpenRouter and complete setup
 	await providerSelectorInput.click({ delay: 100 })
@@ -35,8 +30,6 @@ e2e("Views - can set up API keys and navigate to Settings from Chat", async ({ s
 	await expect(apiKeyInput).toHaveValue("test-api-key")
 	await apiKeyInput.click({ delay: 100 })
 	await sidebar.getByRole("button", { name: "Continue" }).click()
-
-	await expect(sidebar.getByRole("button", { name: "Login to Cline" })).not.toBeVisible()
 
 	// Verify start up page is no longer visible
 	await expect(apiKeyInput).not.toBeVisible()

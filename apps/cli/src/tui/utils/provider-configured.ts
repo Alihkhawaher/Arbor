@@ -3,6 +3,7 @@ import {
 	Llms,
 	ProviderSettingsManager,
 } from "@cline/core";
+import { getRetiredProviderMessage } from "../../utils/retired-providers";
 import type { TuiProps } from "../types";
 
 /**
@@ -36,11 +37,14 @@ export function isProviderConfigured(
 	config: TuiProps["config"],
 	env: NodeJS.ProcessEnv = process.env,
 ): boolean {
+	const manager = new ProviderSettingsManager();
+	const settings = manager.getProviderSettings(config.providerId);
+	if (getRetiredProviderMessage(config.providerId, settings, config.apiKey)) {
+		return false;
+	}
 	if (config.apiKey?.trim()) {
 		return true;
 	}
-	const manager = new ProviderSettingsManager();
-	const settings = manager.getProviderSettings(config.providerId);
 	const providerConfig = manager.getProviderConfig(config.providerId, {
 		includeKnownModels: false,
 	});

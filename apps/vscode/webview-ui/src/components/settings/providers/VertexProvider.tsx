@@ -11,7 +11,6 @@ import { useProviderUsageCostDisplay } from "@/hooks/useProviderUsageCostDisplay
 import { DROPDOWN_Z_INDEX, DropdownContainer } from "../ApiOptions"
 import { DebouncedTextField } from "../common/DebouncedTextField"
 import { ModelInfoView } from "../common/ModelInfoView"
-import { LockIcon, RemotelyConfiguredInputWrapper } from "../common/RemotelyConfiguredInputWrapper"
 import ReasoningEffortSelector from "../ReasoningEffortSelector"
 import { type ReasoningEffortSelection, reasoningEffortPatch } from "../utils/reasoningEffort"
 import { type ModelPickerSelection, ModelPickerWithManualEntry } from "./ModelPickerWithManualEntry"
@@ -49,7 +48,7 @@ function withCustomModelDefaults(overrides?: ProviderModelOverrides): ProviderMo
  * The GCP Vertex AI provider configuration component
  */
 export const VertexProvider = ({ showModelOptions, isPopup, currentMode }: VertexProviderProps) => {
-	const { apiConfiguration, remoteConfigSettings } = useExtensionState()
+	const { apiConfiguration } = useExtensionState()
 	const { models: allVertexModels, defaultModelId, isLoading, isStale, error } = useProviderModels("vertex")
 	const { config, write, commitSelection, reasoningEffort } = useProviderConfig("vertex")
 	const { selectedModel, selectedModelId, selectedModelInfo } = useProviderModelSelection("vertex", currentMode, {
@@ -198,45 +197,35 @@ export const VertexProvider = ({ showModelOptions, isPopup, currentMode }: Verte
 				flexDirection: "column",
 				gap: 5,
 			}}>
-			<RemotelyConfiguredInputWrapper hidden={remoteConfigSettings?.vertexProjectId === undefined}>
-				<DebouncedTextField
-					disabled={remoteConfigSettings?.vertexProjectId !== undefined}
-					initialValue={vertexProjectId}
-					onChange={handleProjectIdChange}
-					placeholder="Enter Project ID..."
-					style={{ width: "100%" }}>
-					<div className="flex items-center gap-2 mb-1">
-						<span style={{ fontWeight: 500 }}>Google Cloud Project ID</span>
-						{remoteConfigSettings?.vertexProjectId !== undefined && <LockIcon />}
-					</div>
-				</DebouncedTextField>
-			</RemotelyConfiguredInputWrapper>
+			<DebouncedTextField
+				initialValue={vertexProjectId}
+				onChange={handleProjectIdChange}
+				placeholder="Enter Project ID..."
+				style={{ width: "100%" }}>
+				<div className="flex items-center gap-2 mb-1">
+					<span style={{ fontWeight: 500 }}>Google Cloud Project ID</span>
+				</div>
+			</DebouncedTextField>
 
-			<RemotelyConfiguredInputWrapper hidden={remoteConfigSettings?.vertexRegion === undefined}>
-				<DropdownContainer className="dropdown-container" zIndex={DROPDOWN_Z_INDEX - 1}>
-					<div
-						className="flex items-center gap-2 mb-1"
-						style={{ opacity: remoteConfigSettings?.vertexRegion !== undefined ? 0.4 : 1 }}>
-						<label htmlFor="vertex-region-dropdown">
-							<span className="font-medium">Google Cloud Region</span>
-						</label>
-						{remoteConfigSettings?.vertexRegion !== undefined && <LockIcon />}
-					</div>
-					<VSCodeDropdown
-						disabled={remoteConfigSettings?.vertexRegion !== undefined}
-						id="vertex-region-dropdown"
-						onChange={(event) => handleRegionChange((event.target as HTMLSelectElement).value)}
-						style={{ width: "100%" }}
-						value={vertexRegion}>
-						<VSCodeOption value="">Select a region...</VSCodeOption>
-						{REGIONS.map((region) => (
-							<VSCodeOption key={region} value={region}>
-								{region}
-							</VSCodeOption>
-						))}
-					</VSCodeDropdown>
-				</DropdownContainer>
-			</RemotelyConfiguredInputWrapper>
+			<DropdownContainer className="dropdown-container" zIndex={DROPDOWN_Z_INDEX - 1}>
+				<div className="flex items-center gap-2 mb-1">
+					<label htmlFor="vertex-region-dropdown">
+						<span className="font-medium">Google Cloud Region</span>
+					</label>
+				</div>
+				<VSCodeDropdown
+					id="vertex-region-dropdown"
+					onChange={(event) => handleRegionChange((event.target as HTMLSelectElement).value)}
+					style={{ width: "100%" }}
+					value={vertexRegion}>
+					<VSCodeOption value="">Select a region...</VSCodeOption>
+					{REGIONS.map((region) => (
+						<VSCodeOption key={region} value={region}>
+							{region}
+						</VSCodeOption>
+					))}
+				</VSCodeDropdown>
+			</DropdownContainer>
 
 			<p
 				style={{

@@ -1,34 +1,12 @@
-import {
-	type ClineSubscriptionPlan,
-	extractClineFreeModelLimitResetTime,
-} from "@cline/core";
-import { CLINE_CREDIT_PURCHASES_ENDED } from "@cline/shared";
+import { extractClineFreeModelLimitResetTime } from "@cline/core";
 import { useTerminalDimensions } from "@opentui/react";
 import type React from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import "opentui-spinner/react";
 import {
-	CLI_CLINE_PASS_SUBSCRIBERS_ONLY_MESSAGE,
-	getClineOrgIndividualInferenceSubscriptionMessage,
-	getClinePassLimitDetailMessage,
-	getCliSubscriptionUrl,
-	getIndividualPlanFeatures,
 	isClineFreeModelLimitErrorMessage,
 	isClineFreePromotionEndedErrorMessage,
-	isClineOrgIndividualInferenceSubscriptionErrorMessage,
-	isClinePassLimitErrorMessage,
-	isClinePassSubscriptionError,
-} from "../../utils/cline-pass-errors";
-import {
-	CHOOSE_ANOTHER_PROVIDER,
-	CLINE_PROVIDER_REMOVED_GUIDANCE,
-	clineProviderRemovedMessage,
-	getClineProviderCapabilities,
-} from "../../utils/cline-provider-stage";
-import {
-	CLINE_CREDITS_DASHBOARD_URL,
-	isClineAccountCreditsErrorMessage,
-} from "../cline-account";
+} from "../../utils/cline-free-model-errors";
 import { getUserMessageBackground } from "../palette";
 import type { ResolvedTheme } from "../themes";
 import type { ChatEntry } from "../types";
@@ -280,184 +258,6 @@ function ToolCallView(props: {
 	);
 }
 
-function ClineCreditsClinePassErrorView(props: {
-	defaultFg?: string;
-	theme: ResolvedTheme;
-}) {
-	const linkColor = props.theme.accents.act;
-	const subscriptionUrl = getCliSubscriptionUrl();
-	const { canPurchase } = getClineProviderCapabilities();
-	return (
-		<box flexDirection="row">
-			<text fg="red" content="* " />
-			<box
-				flexDirection="column"
-				border
-				borderStyle="rounded"
-				borderColor="red"
-				paddingX={1}
-			>
-				<text fg="red">Cline Credits depleted</text>
-				<text
-					fg={props.defaultFg}
-					selectable
-					content={
-						canPurchase
-							? "You have run out of Cline credits. Add credits in the dashboard or purchase and switch to ClinePass to continue."
-							: `You have run out of Cline credits. ${CLINE_CREDIT_PURCHASES_ENDED} ${CHOOSE_ANOTHER_PROVIDER} to continue.`
-					}
-				/>
-				{canPurchase && (
-					<>
-						<box flexDirection="row">
-							<text fg="gray">Purchase Credits: </text>
-							<text fg={linkColor} selectable>
-								<a href={CLINE_CREDITS_DASHBOARD_URL}>
-									{CLINE_CREDITS_DASHBOARD_URL}
-								</a>
-							</text>
-						</box>
-						<box flexDirection="row">
-							<text fg="gray">Purchase ClinePass: </text>
-							<text fg={linkColor} selectable>
-								<a href={subscriptionUrl}>{subscriptionUrl}</a>
-							</text>
-						</box>
-						<box flexDirection="row">
-							<text fg="gray">Switch to ClinePass: </text>
-							<text fg="gray">
-								type /settings in CLI and switch provider to ClinePass
-							</text>
-						</box>
-					</>
-				)}
-			</box>
-		</box>
-	);
-}
-
-function ClineCreditsErrorView(props: {
-	defaultFg?: string;
-	theme: ResolvedTheme;
-}) {
-	return (
-		<ClineCreditsClinePassErrorView
-			defaultFg={props.defaultFg}
-			theme={props.theme}
-		/>
-	);
-}
-
-function ClinePassSubscriptionErrorView(props: {
-	defaultFg?: string;
-	loadIndividualSubscriptionPlans?: () => Promise<ClineSubscriptionPlan[]>;
-	theme: ResolvedTheme;
-}) {
-	const subscriptionUrl = getCliSubscriptionUrl();
-	const { canPurchase } = getClineProviderCapabilities();
-	const [planFeatures, setPlanFeatures] = useState<string[]>([]);
-	const planAccent = props.theme.accents.plan;
-
-	useEffect(() => {
-		if (!canPurchase || !props.loadIndividualSubscriptionPlans) {
-			return;
-		}
-		let isMounted = true;
-		void props
-			.loadIndividualSubscriptionPlans()
-			.then((plans) => {
-				if (isMounted) {
-					setPlanFeatures(getIndividualPlanFeatures(plans));
-				}
-			})
-			.catch(() => {
-				// Keep the subscription error view usable if plan metadata is unavailable.
-			});
-
-		return () => {
-			isMounted = false;
-		};
-	}, [canPurchase, props.loadIndividualSubscriptionPlans]);
-
-	return (
-		<box flexDirection="row">
-			<text fg={planAccent} content="* " />
-			<box
-				flexDirection="column"
-				border
-				borderStyle="rounded"
-				borderColor={planAccent}
-				paddingX={1}
-			>
-				<text fg={planAccent}>ClinePass subscription required</text>
-				<text
-					fg={props.defaultFg}
-					selectable
-					content={
-						canPurchase
-							? "No access to ClinePass subscription models yet. Subscribe to ClinePass, the low cost open weights model coding plan."
-							: CLI_CLINE_PASS_SUBSCRIBERS_ONLY_MESSAGE
-					}
-				/>
-				{planFeatures.length > 0 && (
-					<box flexDirection="column" marginTop={1}>
-						<text fg={props.defaultFg}>ClinePass includes:</text>
-						{planFeatures.map((feature) => (
-							<text key={feature} fg={props.defaultFg} selectable>
-								<span fg="green">✓ </span>
-								<span>{feature}</span>
-							</text>
-						))}
-					</box>
-				)}
-				{canPurchase && (
-					<>
-						<box flexDirection="row">
-							<text fg="gray">Subscribe: </text>
-							<text fg={props.theme.accents.act} selectable>
-								<a href={subscriptionUrl}>Open subscription page</a>
-							</text>
-						</box>
-						<box flexDirection="row">
-							<text fg="gray">URL: </text>
-							<text fg={props.theme.accents.act} selectable>
-								<a href={subscriptionUrl}>{subscriptionUrl}</a>
-							</text>
-						</box>
-					</>
-				)}
-			</box>
-		</box>
-	);
-}
-
-function ClineOrgIndividualInferenceSubscriptionErrorView(props: {
-	defaultFg?: string;
-	theme: ResolvedTheme;
-}) {
-	const planAccent = props.theme.accents.plan;
-
-	return (
-		<box flexDirection="row">
-			<text fg={planAccent} content="* " />
-			<box
-				flexDirection="column"
-				border
-				borderStyle="rounded"
-				borderColor={planAccent}
-				paddingX={1}
-			>
-				<text fg={planAccent}>Personal ClinePass required</text>
-				<text
-					fg={props.defaultFg}
-					selectable
-					content={getClineOrgIndividualInferenceSubscriptionMessage()}
-				/>
-			</box>
-		</box>
-	);
-}
-
 function CompactionDividerRow(props: {
 	entry: Extract<ChatEntry, { kind: "compaction" }>;
 }) {
@@ -486,47 +286,6 @@ function CompactionDividerRow(props: {
 			)}
 			<text fg={labelColor} selectable content={label} />
 			<text fg="gray" content={` ${"─".repeat(ruleWidth)}`} />
-		</box>
-	);
-}
-
-function ClinePassLimitErrorView(props: {
-	message: string;
-	defaultFg?: string;
-	theme: ResolvedTheme;
-}) {
-	const detail = getClinePassLimitDetailMessage(props.message) ?? props.message;
-	const accent = props.theme.accents.act;
-
-	return (
-		<box flexDirection="row">
-			<text fg={accent} content="* " />
-			<box
-				flexDirection="column"
-				border
-				borderStyle="rounded"
-				borderColor={accent}
-				paddingX={1}
-			>
-				<text fg={props.theme.accents.error}>ClinePass limit reached</text>
-				<text fg={props.defaultFg} selectable content={detail} />
-				<text
-					fg={props.defaultFg}
-					selectable
-					content="Switch to Cline usage-based billing and retry with the Cline provider."
-				/>
-				<box flexDirection="row">
-					<text fg="gray">Headless CLI: </text>
-					<text fg={props.defaultFg} selectable content="rerun with " />
-					<code
-						content="--provider cline"
-						filetype="bash"
-						syntaxStyle={getSyntaxStyle(props.theme)}
-						selectable
-					/>
-					<text fg={props.defaultFg} selectable content="." />
-				</box>
-			</box>
 		</box>
 	);
 }
@@ -609,7 +368,6 @@ export function ChatEntryView(props: {
 	accent?: string;
 	/** Mode the entry was produced in (resolved with the current-mode fallback). */
 	mode?: SyntaxAccentMode;
-	loadIndividualSubscriptionPlans?: () => Promise<ClineSubscriptionPlan[]>;
 	theme: ResolvedTheme;
 }) {
 	const { entry, mode = "act", theme } = props;
@@ -731,51 +489,6 @@ export function ChatEntryView(props: {
 			);
 
 		case "error":
-			// Guidance, not a crash: no "Error:" prefix (or "Failed to resume
-			// session:" and the like), no red.
-			if (entry.text.endsWith(CLINE_PROVIDER_REMOVED_GUIDANCE)) {
-				return (
-					<box flexDirection="row">
-						<text fg="gray" content="* " />
-						<text
-							fg={defaultFg}
-							selectable
-							content={clineProviderRemovedMessage()}
-						/>
-					</box>
-				);
-			}
-			if (isClineAccountCreditsErrorMessage(entry.text)) {
-				return <ClineCreditsErrorView defaultFg={defaultFg} theme={theme} />;
-			}
-			if (isClineOrgIndividualInferenceSubscriptionErrorMessage(entry.text)) {
-				return (
-					<ClineOrgIndividualInferenceSubscriptionErrorView
-						defaultFg={defaultFg}
-						theme={theme}
-					/>
-				);
-			}
-			if (isClinePassSubscriptionError(entry.text)) {
-				return (
-					<ClinePassSubscriptionErrorView
-						defaultFg={defaultFg}
-						loadIndividualSubscriptionPlans={
-							props.loadIndividualSubscriptionPlans
-						}
-						theme={theme}
-					/>
-				);
-			}
-			if (isClinePassLimitErrorMessage(entry.text)) {
-				return (
-					<ClinePassLimitErrorView
-						message={entry.text}
-						defaultFg={defaultFg}
-						theme={theme}
-					/>
-				);
-			}
 			if (isClineFreeModelLimitErrorMessage(entry.text)) {
 				return (
 					<ClineFreeModelLimitErrorView

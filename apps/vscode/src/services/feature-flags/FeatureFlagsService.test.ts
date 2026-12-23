@@ -1,5 +1,4 @@
 import { describe, expect, it, mock } from "bun:test"
-import { clineProviderCapabilities } from "@/shared/cline-provider-stage"
 import { FeatureFlag } from "@/shared/services/feature-flags/feature-flags"
 import type { FeatureFlagsAndPayloads, FeatureFlagsSettings, IFeatureFlagsProvider } from "./providers/IFeatureFlagsProvider"
 
@@ -34,66 +33,31 @@ class DeferredFeatureFlagsProvider implements IFeatureFlagsProvider {
 }
 
 describe("FeatureFlagsService", () => {
-	it("reads the stage from the variant and copy from the payload", async () => {
-		const { FeatureFlagsService } = await import("./FeatureFlagsService")
-		const provider = new DeferredFeatureFlagsProvider()
-		const service = new FeatureFlagsService(provider)
-		const poll = service.poll(null)
-		provider.pending[0].resolve({
-			featureFlags: { [FeatureFlag.CLINE_PROVIDER_STAGE]: "removed" },
-			featureFlagPayloads: {
-				[FeatureFlag.CLINE_PROVIDER_STAGE]: { title: "Retired", supportUrl: "https://example.com/support" },
-			},
-		})
-		await poll
-		expect(service.getClineProviderStage()).toMatchObject({ stage: "removed", announcement: { title: "Retired" } })
-	})
-
 	it("does not treat a payload as an enabled flag", async () => {
 		const { FeatureFlagsService } = await import("./FeatureFlagsService")
 		const provider = new DeferredFeatureFlagsProvider()
 		const service = new FeatureFlagsService(provider)
 		const poll = service.poll(null)
 		provider.pending[0].resolve({
-			featureFlags: { [FeatureFlag.CLINE_PROVIDER_STAGE]: false },
-			featureFlagPayloads: { [FeatureFlag.CLINE_PROVIDER_STAGE]: { title: "Retired" } },
+			featureFlags: { [FeatureFlag.REMOTE_BANNERS]: false },
+			featureFlagPayloads: { [FeatureFlag.REMOTE_BANNERS]: { title: "Payload" } },
 		})
 		await poll
-		// Fork: Arbor's own stage, without the payload's copy.
-		expect(service.getClineProviderStage()).toEqual({ stage: "warning" })
+		expect(service.getBooleanFlagEnabled(FeatureFlag.REMOTE_BANNERS)).toBe(false)
 	})
 
-	it("Fork: is at the warning stage when no flag gives one", async () => {
-		const { FeatureFlagsService } = await import("./FeatureFlagsService")
-		const provider = new DeferredFeatureFlagsProvider()
-		const service = new FeatureFlagsService(provider)
-		expect(service.getClineProviderStage()).toEqual({ stage: "warning" })
-
-		// The no-op provider of a build without a PostHog key answers with nothing.
-		const poll = service.poll(null)
-		provider.pending[0].resolve({})
-		await poll
-		expect(service.getClineProviderStage()).toEqual({ stage: "warning" })
-		expect(clineProviderCapabilities(service.getClineProviderStage())).toMatchObject({
-			canSignUp: false,
-			canPurchase: false,
-			showNotice: true,
-			canUseClineProvider: true,
-		})
-	})
-
-	it("keeps the last good stage when a later fetch fails", async () => {
+	it("keeps the last good flags when a later fetch fails", async () => {
 		const { FeatureFlagsService } = await import("./FeatureFlagsService")
 		const provider = new DeferredFeatureFlagsProvider()
 		const service = new FeatureFlagsService(provider)
 		const first = service.poll(null)
-		provider.pending[0].resolve({ featureFlags: { [FeatureFlag.CLINE_PROVIDER_STAGE]: "removed" } })
+		provider.pending[0].resolve({ featureFlags: { [FeatureFlag.WORKTREES]: true } })
 		await first
 
 		const second = service.poll("account-123")
 		provider.pending[1].reject(new Error("network down"))
 		await expect(second).rejects.toThrow("network down")
-		expect(service.getClineProviderStage()?.stage).toBe("removed")
+		expect(service.getBooleanFlagEnabled(FeatureFlag.WORKTREES)).toBe(true)
 	})
 
 	it("keeps the authenticated result when an older anonymous poll resolves last", async () => {
@@ -106,12 +70,12 @@ describe("FeatureFlagsService", () => {
 
 		expect(provider.pending.map((request) => request.distinctId)).toEqual([undefined, "account-123"])
 
-		provider.pending[1].resolve({ featureFlags: { [FeatureFlag.CLOUD_SESSIONS]: true } })
+		provider.pending[1].resolve({ featureFlags: { [FeatureFlag.WORKTREES]: true } })
 		await authenticatedPoll
-		expect(service.getBooleanFlagEnabled(FeatureFlag.CLOUD_SESSIONS)).toBe(true)
+		expect(service.getBooleanFlagEnabled(FeatureFlag.WORKTREES)).toBe(true)
 
-		provider.pending[0].resolve({ featureFlags: { [FeatureFlag.CLOUD_SESSIONS]: false } })
+		provider.pending[0].resolve({ featureFlags: { [FeatureFlag.WORKTREES]: false } })
 		await anonymousPoll
-		expect(service.getBooleanFlagEnabled(FeatureFlag.CLOUD_SESSIONS)).toBe(true)
+		expect(service.getBooleanFlagEnabled(FeatureFlag.WORKTREES)).toBe(true)
 	})
 })

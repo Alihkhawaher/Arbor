@@ -1,4 +1,3 @@
-import { type ClineProviderStage, resolveClineProviderStage } from "@/shared/cline-provider-stage"
 import { FEATURE_FLAGS, FeatureFlag, FeatureFlagDefaultValue } from "@/shared/services/feature-flags/feature-flags"
 import { Logger } from "@/shared/services/Logger"
 import { telemetryService } from "../telemetry"
@@ -6,11 +5,6 @@ import type { FeatureFlagPayload, FeatureFlagsAndPayloads, IFeatureFlagsProvider
 
 // Default cache time-to-live (TTL) for feature flags - an hour
 const DEFAULT_CACHE_TTL = 60 * 60 * 1000
-
-// Fork: Arbor has no PostHog key, so no flag ever gives the stage of Cline's closing accounts. "warning": no sign-up,
-// ClinePass offer or purchase, and Cline's end notice for those on its provider; sign-in and the provider still work.
-// They end on January 15, 2027: whether to go to "removed" then is the owner's decision, so no date switches it here.
-const ARBOR_CLINE_PROVIDER_STAGE: ClineProviderStage = { stage: "warning" }
 
 type CacheInfo = {
 	updateTime: number
@@ -72,7 +66,7 @@ export class FeatureFlagsService {
 				this.cache.set(flag, payload ?? false)
 			}
 		} catch (error) {
-			// Keep the last good flags (a network blip must not drop the provider stage); retry on next poll.
+			// Keep the last good flags on a network blip; retry on next poll.
 			if (pollGeneration === this.pollGeneration) {
 				this.cacheInfo = { ...this.cacheInfo, updateTime: 0 }
 			}
@@ -111,8 +105,7 @@ export class FeatureFlagsService {
 	 * Wrapper: safely get boolean flag with default fallback
 	 * Only check the cached value of a feature flag. If not cached, return defaultValue.
 	 * Useful for performance-sensitive paths where we don't want to await a network call.
-	 * Cache is updated periodically via poll(), and is generated on extension startup,
-	 * and whenever the user logs in.
+	 * The cache is filled on extension startup.
 	 */
 	public getBooleanFlagEnabled(flagName: FeatureFlag): boolean {
 		return this.cache.get(flagName) === true
@@ -123,17 +116,6 @@ export class FeatureFlagsService {
 	 */
 	public getFlagPayload(flagName: FeatureFlag): FeatureFlagPayload | undefined {
 		return this.cache.get(flagName) ?? FeatureFlagDefaultValue[flagName]
-	}
-
-	public getClineProviderStage(): ClineProviderStage {
-		// Read the variant separately: a JSON payload must never enable a false flag.
-		const flags = this.cacheInfo.flagsPayload
-		return (
-			resolveClineProviderStage(
-				flags?.featureFlags?.[FeatureFlag.CLINE_PROVIDER_STAGE],
-				flags?.featureFlagPayloads?.[FeatureFlag.CLINE_PROVIDER_STAGE],
-			) ?? ARBOR_CLINE_PROVIDER_STAGE // Fork
-		)
 	}
 
 	public getWorktreesEnabled(): boolean {

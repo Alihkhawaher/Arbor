@@ -1,6 +1,5 @@
 import { useTerminalDimensions } from "@opentui/react";
 import { useState } from "react";
-import type { CliMigrationNotice } from "../../kanban-migration/notice";
 import {
 	AutocompleteDropdown,
 	type AutocompleteDropdownProps,
@@ -11,7 +10,6 @@ import {
 	resolveModelDisplayName,
 	resolveModelMaxInputTokens,
 	StatusBar,
-	type StatusBarCloud,
 } from "../components/status-bar";
 import { TrackedRobot, useMouseTracker } from "../components/tracked-robot";
 import { useSession } from "../contexts/session-context";
@@ -44,9 +42,6 @@ export function HomeView(props: {
 	textareaRef?: React.MutableRefObject<TextareaHandle | null>;
 	autocomplete?: AutocompleteDropdownProps;
 	onToggleMode: () => void;
-	cloud?: StatusBarCloud;
-	/** Cline provider stage banner, shown after its dialog was closed. */
-	stageNotice?: CliMigrationNotice;
 }) {
 	const {
 		config,
@@ -67,7 +62,6 @@ export function HomeView(props: {
 	} | null>(null);
 
 	const theme = useTheme();
-	const banner = props.stageNotice;
 	const terminalBg = theme.background;
 	const defaultFg = theme.defaultForeground;
 	const accent = getThemeModeAccent(theme, session.uiMode);
@@ -115,22 +109,6 @@ export function HomeView(props: {
 				</text>
 			</box>
 
-			{banner?.url && (
-				<box marginBottom={1} flexShrink={0} maxWidth={contentWidth}>
-					<text
-						fg={
-							banner.providerStage === "warning"
-								? theme.accents.plan
-								: defaultFg
-						}
-						selectable
-					>
-						{banner.title}. Read the announcement:{" "}
-						<a href={banner.url}>{banner.url}</a>
-					</text>
-				</box>
-			)}
-
 			<box flexDirection="column" width={contentWidth} flexShrink={0}>
 				<InputBar
 					accent={accent}
@@ -175,7 +153,6 @@ export function HomeView(props: {
 								gitDiffStats={repoStatus.diffStats}
 								onToggleMode={props.onToggleMode}
 								variant="home"
-								cloud={props.cloud}
 							/>
 						</box>
 					)}

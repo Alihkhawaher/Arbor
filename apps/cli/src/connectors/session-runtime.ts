@@ -16,9 +16,8 @@ import {
 } from "../commands/auth";
 import type { CliLoggerAdapter } from "../logging/adapter";
 import { resolveSystemPrompt } from "../runtime/prompt";
-import { assertClineProviderAvailable } from "../utils/cline-provider-stage";
-import { resolveCliSessionMetadata } from "../utils/enterprise";
 import { resolveWorkspaceRoot } from "../utils/helpers";
+import { getRetiredProviderMessage } from "../utils/retired-providers";
 import {
 	parseLocalRowMetadata,
 	parseRowMetadata,
@@ -64,17 +63,22 @@ export async function buildConnectorStartRequest(input: {
 }): Promise<ChatStartSessionRequest> {
 	const providerSettingsManager = new ProviderSettingsManager();
 	const lastUsedProviderSettings =
-		providerSettingsManager.getLastUsedProviderSettings({
-			isClinePassEnabled: true,
-		});
+		providerSettingsManager.getLastUsedProviderSettings();
 	const provider = normalizeProviderId(
 		input.options.provider?.trim() ||
 			lastUsedProviderSettings?.provider ||
 			"cline",
 	);
-	assertClineProviderAvailable(provider);
 	let selectedProviderSettings =
 		providerSettingsManager.getProviderSettings(provider);
+	const retired = getRetiredProviderMessage(
+		provider,
+		selectedProviderSettings,
+		input.options.apiKey,
+	);
+	if (retired) {
+		throw new Error(retired);
+	}
 	const persistedApiKey = getPersistedProviderApiKey(
 		provider,
 		selectedProviderSettings,
@@ -257,17 +261,12 @@ export async function getOrCreateSessionId<
 	if (!sessionId) {
 		throw new Error("runtime start returned an empty session id");
 	}
-	const remoteConfigMetadata = await resolveCliSessionMetadata(sessionId).catch(
-		() => undefined,
-	);
-
 	await input.client
 		.updateSession({
 			sessionId,
 			metadata: {
 				transport: input.transport,
 				...input.sessionMetadata,
-				...(remoteConfigMetadata ?? {}),
 				...(threadState.participantKey
 					? { participantKey: threadState.participantKey }
 					: {}),

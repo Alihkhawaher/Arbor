@@ -402,48 +402,27 @@ export class ProviderSettingsManager {
 	}
 }
 
-const WORKOS_TOKEN_PREFIX = "workos:"
-
-export function getProviderAuthStorageId(providerId: string): string | undefined {
-	const normalized = providerId.trim().toLowerCase()
-	if (normalized === "cline" || normalized === "cline-pass") {
-		return "cline"
-	}
-	if (normalized === "oca" || normalized === "openai-codex") {
-		return normalized
-	}
-	return undefined
-}
-
-function formatClineApiKey(accessToken: string): string {
-	const token = accessToken.trim()
-	return token.toLowerCase().startsWith(WORKOS_TOKEN_PREFIX) ? token : `${WORKOS_TOKEN_PREFIX}${token}`
-}
-
 export function getProviderAuthHandler(providerId: string) {
-	const storageProviderId = getProviderAuthStorageId(providerId)
-	if (!storageProviderId) {
+	const normalized = providerId.trim().toLowerCase()
+	if (normalized !== "oca" && normalized !== "openai-codex") {
 		return undefined
 	}
-	return {
-		providerId,
-		storageProviderId,
-		getApiKey(settings: Record<string, unknown> | undefined): string | undefined {
-			const auth = settings?.auth as { accessToken?: string; apiKey?: string } | undefined
-			const accessToken = auth?.accessToken?.trim()
-			if (accessToken) {
-				return storageProviderId === "cline" ? formatClineApiKey(accessToken) : accessToken
-			}
-			return (settings?.apiKey as string | undefined)?.trim() || auth?.apiKey?.trim() || undefined
-		},
-	}
+	return { providerId, getApiKey: (settings: Record<string, unknown> | undefined) => persistedApiKey(settings, true) }
+}
+
+// `cline` takes an API key only: a saved sign-in token stays in the file and is never used.
+function persistedApiKey(settings: Record<string, unknown> | undefined, useAccessToken: boolean): string | undefined {
+	const auth = settings?.auth as { accessToken?: string; apiKey?: string } | undefined
+	return (
+		(useAccessToken ? auth?.accessToken?.trim() : undefined) ||
+		(settings?.apiKey as string | undefined)?.trim() ||
+		auth?.apiKey?.trim() ||
+		undefined
+	)
 }
 
 export function resolveProviderApiKeyFromSettings(manager: ProviderSettingsManager, providerId: string): string | undefined {
-	const handler = getProviderAuthHandler(providerId)
-	const storageProviderId = handler?.storageProviderId ?? providerId
-	const settings = manager.getProviderSettings(storageProviderId)
-	return handler?.getApiKey(settings) ?? ((settings?.apiKey as string | undefined)?.trim() || undefined)
+	return persistedApiKey(manager.getProviderSettings(providerId), providerId.trim().toLowerCase() !== "cline")
 }
 
 export interface ModelCatalogConfig {
@@ -463,7 +442,6 @@ function titleCaseFromId(id: string): string {
 
 export async function listLocalProviders(
 	manager: ProviderSettingsManager,
-	options: { isClinePassEnabled?: boolean } = {},
 ): Promise<{ providers: Array<Record<string, unknown>>; settingsPath: string }> {
 	const state = manager.read()
 	const providers = Object.entries(MODEL_COLLECTIONS_BY_PROVIDER_ID)
@@ -485,7 +463,6 @@ export async function listLocalProviders(
 				baseUrlDescription: "The base endpoint to use for provider requests.",
 			}
 		})
-		.filter((provider) => options.isClinePassEnabled === true || provider.id !== "cline-pass")
 		.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
 
 	return { providers, settingsPath: manager.getFilePath() }
@@ -547,14 +524,6 @@ export async function fetchClineRecommendedModels(_options?: {
 }
 
 export function createOAuthClientCallbacks() {
-	return {}
-}
-
-export async function getValidClineCredentials(): Promise<OAuthCredentials | undefined> {
-	return undefined
-}
-
-export async function loginClineOAuth(): Promise<OAuthCredentials> {
 	return {}
 }
 

@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import {
 	type HubCommandEnvelope,
 	type HubReplyEnvelope,
@@ -24,15 +23,7 @@ import { ProviderSettingsManager } from "../../../services/storage/provider-sett
 import { errorReply, okReply } from "./context";
 
 const providerId = z.string().trim().min(1);
-const listSchema = z
-	.object({ isClinePassEnabled: z.boolean().optional() })
-	.strict();
-const modelsSchema = z
-	.object({
-		providerId,
-		includeCloudModels: z.boolean().optional(),
-	})
-	.strict();
+const modelsSchema = z.object({ providerId }).strict();
 /** Match the merge/delete semantics of saveLocalProviderSettings before validating persisted state. */
 function objectPatch<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
 	const fields = Object.fromEntries(
@@ -112,9 +103,9 @@ export async function handleProviderCommand(
 		const manager = new ProviderSettingsManager();
 		switch (envelope.command) {
 			case "providers.list": {
-				const options = listSchema.parse(payload);
+				z.object({}).strict().parse(payload);
 				await ensureCustomProvidersLoaded(manager);
-				return okReply(envelope, await listLocalProviders(manager, options));
+				return okReply(envelope, await listLocalProviders(manager));
 			}
 			case "providers.models.list": {
 				const input = modelsSchema.parse(payload);
@@ -126,11 +117,6 @@ export async function handleProviderCommand(
 						manager.getProviderConfig(input.providerId, {
 							includeKnownModels: false,
 						}),
-						{
-							loadLatest:
-								input.providerId === "cline" &&
-								input.includeCloudModels === true,
-						},
 					),
 				);
 			}
@@ -144,17 +130,12 @@ export async function handleProviderCommand(
 			}
 			case "providers.settings.save": {
 				const input = saveSchema.parse(payload);
-				const storageProviderId =
-					getProviderAuthHandler(input.providerId)?.storageProviderId ??
-					input.providerId;
-				const stored = manager.getProviderSettings(storageProviderId);
-				const previous = storageProviderId === "cline" ? stored : undefined;
-				// A pasted key replaces browser sign-in, including shared Cline Pass auth.
+				// A pasted key replaces browser sign-in.
 				if (
 					input.apiKey?.trim() &&
 					getProviderAuthHandler(input.providerId) &&
 					input.auth === undefined &&
-					stored?.auth?.accessToken
+					manager.getProviderSettings(input.providerId)?.auth?.accessToken
 				) {
 					input.auth = {
 						accessToken: "",
@@ -162,41 +143,14 @@ export async function handleProviderCommand(
 						apiKey: "",
 						accountId: "",
 					};
-					if (storageProviderId !== input.providerId) {
-						await saveLocalProviderSettings(manager, {
-							providerId: storageProviderId,
-							apiKey: input.apiKey,
-							auth: input.auth,
-						});
-					}
 				}
 				const saved = await saveLocalProviderSettings(manager, input);
 				if (!saved.enabled) {
-					// Cline Pass stores its credentials under "cline"; removing just the
-					// visible provider would leave the shared account signed in.
-					if (storageProviderId !== saved.providerId) {
-						await saveLocalProviderSettings(manager, {
-							providerId: storageProviderId,
-							enabled: false,
-						});
-					}
 					// ProviderSettingsManager imports missing providers from legacy secrets.
 					// Remove those too so the next read cannot undo this sign-out.
-					clearLegacyProviderCredentials(storageProviderId);
+					clearLegacyProviderCredentials(input.providerId);
 				}
-				// Ordinary preferences must not reset cloud views. Compare credentials
-				// so hosts can react specifically to sign-in, sign-out, or a key change.
-				const current =
-					storageProviderId === "cline"
-						? manager.getProviderSettings("cline")
-						: undefined;
-				return okReply(envelope, {
-					...saved,
-					clineCredentialsChanged:
-						storageProviderId === "cline" &&
-						(previous?.apiKey !== current?.apiKey ||
-							!isDeepStrictEqual(previous?.auth, current?.auth)),
-				});
+				return okReply(envelope, { ...saved });
 			}
 			case "providers.add": {
 				const input = addSchema.parse(payload);

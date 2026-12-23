@@ -8,7 +8,7 @@ const contextValue = (overrides: Record<string, unknown> = {}) =>
 		clineMessages: [],
 		mode: "act",
 		mcpServers: [],
-		remoteRulesToggles: {},
+		globalClineRulesToggles: {},
 		navigateToSettings: vi.fn(),
 		...overrides,
 	}) as unknown as ExtensionStateContextType
@@ -20,10 +20,10 @@ describe("useStableRowState", () => {
 		const before = result.current
 		expect("clineMessages" in before).toBe(false)
 		// A streamed piece: a new chat, new copies of equal settings, new functions.
-		rerender({ value: contextValue({ clineMessages: [{ ts: 1, type: "say", say: "text" }], remoteRulesToggles: {} }) })
+		rerender({ value: contextValue({ clineMessages: [{ ts: 1, type: "say", say: "text" }], globalClineRulesToggles: {} }) })
 		expect(result.current).toBe(before)
 		// A state post: its counter moves, the rest is equal.
-		rerender({ value: contextValue({ stateVersion: 7, epoch: 2, remoteRulesToggles: {} }) })
+		rerender({ value: contextValue({ stateVersion: 7, epoch: 2, globalClineRulesToggles: {} }) })
 		expect(result.current).toBe(before)
 		expect("stateVersion" in result.current).toBe(false)
 	})

@@ -81,24 +81,19 @@ export class RuntimeOAuthTokenManager {
 		if (!handler) {
 			return null;
 		}
-		return this.resolveWithSingleFlight(
-			handler.providerId,
-			handler.storageProviderId,
-			input.forceRefresh,
-		);
+		return this.resolveWithSingleFlight(handler.providerId, input.forceRefresh);
 	}
 
 	private async resolveWithSingleFlight(
 		providerId: ManagedOAuthProviderId,
-		storageProviderId: ManagedOAuthProviderId,
 		forceRefresh = false,
 	): Promise<RuntimeOAuthResolution | null> {
-		const currentInFlight = this.refreshInFlight.get(storageProviderId);
+		const currentInFlight = this.refreshInFlight.get(providerId);
 		if (currentInFlight) {
 			return currentInFlight;
 		}
 		const initialSettings =
-			this.providerSettingsManager.getProviderSettings(storageProviderId);
+			this.providerSettingsManager.getProviderSettings(providerId);
 		if (
 			!initialSettings ||
 			!getProviderOAuthCredentialsFromSettings(providerId, initialSettings)
@@ -108,31 +103,28 @@ export class RuntimeOAuthTokenManager {
 		const originalAuth = initialSettings.auth;
 		const pending = withOAuthRefreshLock(
 			this.providerSettingsManager.getFilePath(),
-			storageProviderId,
+			providerId,
 			() =>
 				this.resolveProviderApiKeyInternal(
 					providerId,
-					storageProviderId,
 					// Another holder may already have rotated the token while we
 					// waited. Read disk under the lock and reuse that fresh token.
 					forceRefresh &&
 						authSettingsEqual(
 							originalAuth,
-							this.providerSettingsManager.getProviderSettings(
-								storageProviderId,
-							)?.auth,
+							this.providerSettingsManager.getProviderSettings(providerId)
+								?.auth,
 						),
 				),
 		).finally(() => {
-			this.refreshInFlight.delete(storageProviderId);
+			this.refreshInFlight.delete(providerId);
 		});
-		this.refreshInFlight.set(storageProviderId, pending);
+		this.refreshInFlight.set(providerId, pending);
 		return pending;
 	}
 
 	private async resolveProviderApiKeyInternal(
 		providerId: ManagedOAuthProviderId,
-		storageProviderId: ManagedOAuthProviderId,
 		forceRefresh: boolean,
 	): Promise<RuntimeOAuthResolution | null> {
 		const handler = getProviderAuthHandler(providerId);
@@ -140,11 +132,9 @@ export class RuntimeOAuthTokenManager {
 			return null;
 		}
 		const settings =
-			this.providerSettingsManager.getProviderSettings(storageProviderId);
+			this.providerSettingsManager.getProviderSettings(providerId);
 		if (!settings) {
-			sdkDebug(
-				`oauth.resolve providerId=${providerId} storageProviderId=${storageProviderId} outcome=no_settings`,
-			);
+			sdkDebug(`oauth.resolve providerId=${providerId} outcome=no_settings`);
 			return null;
 		}
 
@@ -153,14 +143,12 @@ export class RuntimeOAuthTokenManager {
 			settings,
 		);
 		if (!currentCredentials) {
-			sdkDebug(
-				`oauth.resolve providerId=${providerId} storageProviderId=${storageProviderId} outcome=no_credentials`,
-			);
+			sdkDebug(`oauth.resolve providerId=${providerId} outcome=no_credentials`);
 			return null;
 		}
 
 		sdkDebug(
-			`oauth.resolve.start providerId=${providerId} storageProviderId=${storageProviderId} forceRefresh=${forceRefresh} accessTokenHash=${hashSecret(currentCredentials.access)} refreshTokenHash=${hashSecret(currentCredentials.refresh)}`,
+			`oauth.resolve.start providerId=${providerId} forceRefresh=${forceRefresh} accessTokenHash=${hashSecret(currentCredentials.access)} refreshTokenHash=${hashSecret(currentCredentials.refresh)}`,
 		);
 
 		const nextCredentials = await handler.refresh({
@@ -172,7 +160,7 @@ export class RuntimeOAuthTokenManager {
 		// A settings write (sign-out or a new sign-in) need not wait for an
 		// HTTP refresh. Never resurrect/overwrite credentials it replaced.
 		const latestSettings =
-			this.providerSettingsManager.getProviderSettings(storageProviderId);
+			this.providerSettingsManager.getProviderSettings(providerId);
 		if (!authSettingsEqual(settings.auth, latestSettings?.auth)) {
 			return null;
 		}

@@ -1221,8 +1221,6 @@ export interface HubSessionActivity {
 	participantClientCount: number;
 	/** Plugin command requests executing even without an attached session. */
 	activePluginRequests: number;
-	/** Cloud session commands, such as provisioning, executing in the hub. */
-	activeCloudCommands: number;
 	/** Provider settings and model-file writes accepted by the Hub. */
 	activeProviderMutations: number;
 	/** MCP configuration and connection checks accepted by the Hub. */
@@ -1276,7 +1274,6 @@ export function summarizeHubSessionActivity(
 	const count = (
 		key:
 			| "activePluginRequests"
-			| "activeCloudCommands"
 			| "activeProviderMutations"
 			| "activeMcpRequests",
 	) => {
@@ -1292,7 +1289,6 @@ export function summarizeHubSessionActivity(
 		activeSessionCount,
 		participantClientCount: clientIds.size,
 		activePluginRequests: count("activePluginRequests"),
-		activeCloudCommands: count("activeCloudCommands"),
 		activeProviderMutations: count("activeProviderMutations"),
 		activeMcpRequests: count("activeMcpRequests"),
 	};
@@ -1303,7 +1299,6 @@ export function hasActiveHubSessions(payload: unknown): boolean {
 	return (
 		activity.activeSessionCount > 0 ||
 		activity.activePluginRequests > 0 ||
-		activity.activeCloudCommands > 0 ||
 		activity.activeProviderMutations > 0 ||
 		activity.activeMcpRequests > 0
 	);
@@ -1353,7 +1348,6 @@ export async function localHubHasNoActiveSessions(
 		return (
 			activity.activeSessionCount === 0 &&
 			activity.activePluginRequests === 0 &&
-			activity.activeCloudCommands === 0 &&
 			activity.activeProviderMutations === 0 &&
 			activity.activeMcpRequests === 0
 		);

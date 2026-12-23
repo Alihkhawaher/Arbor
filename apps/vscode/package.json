@@ -130,19 +130,9 @@
 				"icon": "$(server)"
 			},
 			{
-				"command": "arbor.marketplaceButtonClicked",
-				"title": "Customize",
-				"icon": "$(wrench)"
-			},
-			{
 				"command": "arbor.historyButtonClicked",
 				"title": "History",
 				"icon": "$(history)"
-			},
-			{
-				"command": "arbor.accountButtonClicked",
-				"title": "Cline Account",
-				"icon": "$(account)"
 			},
 			{
 				"command": "arbor.settingsButtonClicked",
@@ -438,13 +428,8 @@
 					"when": "view == arbor.sessionTree"
 				},
 				{
-					"command": "arbor.marketplaceButtonClicked",
+					"command": "arbor.mcpButtonClicked",
 					"group": "1_pages@2",
-					"when": "view == arbor.sessionTree"
-				},
-				{
-					"command": "arbor.accountButtonClicked",
-					"group": "1_pages@3",
 					"when": "view == arbor.sessionTree"
 				},
 				{
@@ -658,13 +643,8 @@
 					"when": "activeWebviewPanelId == 'arbor.chat'"
 				},
 				{
-					"command": "arbor.marketplaceButtonClicked",
+					"command": "arbor.mcpButtonClicked",
 					"group": "1_pages@2",
-					"when": "activeWebviewPanelId == 'arbor.chat'"
-				},
-				{
-					"command": "arbor.accountButtonClicked",
-					"group": "1_pages@3",
 					"when": "activeWebviewPanelId == 'arbor.chat'"
 				},
 				{
@@ -867,13 +847,11 @@
 		"test:integration": "bun run compile-tests && vscode-test",
 		"test:unit": "bun scripts/run-bun-unit-tests.ts",
 		"test:vitest": "vitest run --config vitest.config.ts",
-		"test:cloud": "vitest run --config vitest.cloud.config.ts",
 		"test:vitest:watch": "vitest --config vitest.config.ts",
 		"test:bun": "bun scripts/run-bun-tests.ts",
 		"test:bun:unit": "bun scripts/run-bun-unit-tests.ts",
 		"test:coverage": "bun run compile-tests && vscode-test --coverage",
 		"dev:mcp-oauth-test-server": "bun src/dev/mcp-oauth-test-server/server.ts",
-		"dev:cloud-sessions": "bun src/dev/local-cloud-server.ts",
 		"e2e": "playwright test -c playwright.config.ts",
 		"test:e2e": "bun run build:production && node src/test/e2e/utils/build.mjs && playwright test",
 		"test:e2e:ui": "bun scripts/interactive-playwright.ts",

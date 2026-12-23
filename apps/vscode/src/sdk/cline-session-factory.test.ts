@@ -403,66 +403,38 @@ describe("normalizeProviderReasoningSettings", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildSessionConfig", () => {
-	it("resolves Cline OAuth credentials after defaulting to the Cline provider", async () => {
+	it("resolves the saved Cline API key after defaulting to the Cline provider", async () => {
 		mocks.stateManager.getApiConfiguration.mockReturnValue({} as any)
 		mocks.providerSettingsManager.getProviderSettings.mockReturnValue({
 			provider: "cline",
-			auth: {
-				accessToken: "workos:test-access-token",
-				refreshToken: "test-refresh-token",
-			},
+			apiKey: "cline-api-key",
 		} as any)
 
 		const config = await buildSessionConfig({ cwd: "/tmp/workspace" })
 
 		expect(config.providerId).toBe("cline")
-		expect(config.apiKey).toBe("workos:test-access-token")
+		expect(config.apiKey).toBe("cline-api-key")
 		expect(config.systemPrompt).toContain("# Workspace Configuration")
 		expect(config.systemPrompt).toContain(JSON.stringify("/tmp/workspace"))
 	})
 
-	it("resolves ClinePass from the shared Cline OAuth credentials", async () => {
-		mocks.providerSettingsManager.getProviderSettings.mockImplementation((providerId?: string) => {
-			if (providerId !== "cline") {
-				return undefined
-			}
-			return {
-				provider: "cline",
-				auth: {
-					accessToken: "workos:shared-cline-token",
-					refreshToken: "shared-refresh-token",
-				},
-			} as any
-		})
-
-		const apiKey = resolveApiKey("cline-pass", {
-			actModeApiProvider: "cline-pass",
-		} as any)
-
-		expect(apiKey).toBe("workos:shared-cline-token")
-		expect(mocks.providerSettingsManager.getProviderSettings).toHaveBeenCalledWith("cline")
-	})
-
-	it("preserves explicit ClinePass API keys from state before OAuth storage", () => {
+	it("preserves explicit Cline API keys from state over providers.json", () => {
 		mocks.providerSettingsManager.getProviderSettings.mockReturnValue({
 			provider: "cline",
-			auth: { accessToken: "workos:stored-token" },
+			apiKey: "stored-key",
 		} as any)
 
-		expect(resolveApiKey("cline-pass", { clineApiKey: "workos:configured-token" } as any)).toBe("workos:configured-token")
+		expect(resolveApiKey("cline", { clineApiKey: "configured-cline-key" } as any)).toBe("configured-cline-key")
 		expect(mocks.providerSettingsManager.getProviderSettings).not.toHaveBeenCalled()
 	})
 
-	it("preserves explicit Cline API keys from state before OAuth storage", () => {
+	it("never uses an old Cline sign-in token as an API key", () => {
 		mocks.providerSettingsManager.getProviderSettings.mockReturnValue({
 			provider: "cline",
-			auth: { accessToken: "workos:stored-token" },
+			auth: { accessToken: "workos:stored-token", refreshToken: "refresh-token" },
 		} as any)
 
-		expect(resolveApiKey("cline", { clineApiKey: "workos:configured-cline-token" } as any)).toBe(
-			"workos:configured-cline-token",
-		)
-		expect(mocks.providerSettingsManager.getProviderSettings).not.toHaveBeenCalled()
+		expect(resolveApiKey("cline", { clineApiKey: "workos:old-token" } as any)).toBeUndefined()
 	})
 
 	it("resolves OpenAI Compatible API keys from migrated SDK provider settings", () => {
@@ -1574,19 +1546,19 @@ describe("buildSessionConfig", () => {
 		expect(config.providerConfig).not.toHaveProperty("sap")
 	})
 
-	it("uses ClinePass model storage and omits empty nested apiKey so SDK OAuth can fill it", async () => {
+	it("uses Cline model storage and omits an empty nested apiKey", async () => {
 		mocks.stateManager.getApiConfiguration.mockReturnValue({
-			actModeApiProvider: "cline-pass",
-			actModeClinePassModelId: "cline-pass/glm-5.2",
+			actModeApiProvider: "cline",
+			actModeClineModelId: "anthropic/claude-sonnet-4.6",
 		} as any)
 		mocks.providerSettingsManager.getProviderSettings.mockReturnValue(undefined)
 
 		const config = await buildSessionConfig({ cwd: "/tmp/workspace" })
 
-		expect(config.providerId).toBe("cline-pass")
-		expect(config.modelId).toBe("cline-pass/glm-5.2")
+		expect(config.providerId).toBe("cline")
+		expect(config.modelId).toBe("anthropic/claude-sonnet-4.6")
 		expect(config.apiKey).toBe("")
-		expect(config.providerConfig).toMatchObject({ providerId: "cline-pass", modelId: "cline-pass/glm-5.2" })
+		expect(config.providerConfig).toMatchObject({ providerId: "cline", modelId: "anthropic/claude-sonnet-4.6" })
 		expect(config.providerConfig).not.toHaveProperty("apiKey")
 	})
 

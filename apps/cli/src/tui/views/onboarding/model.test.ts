@@ -7,8 +7,8 @@ vi.mock("../../../utils/local-cli", () => ({
 
 import {
 	canContinueLocalCliSetup,
-	getMainMenuOptions,
 	getOAuthProviderLabel,
+	MAIN_MENU,
 	resolveProviderSetupRoute,
 	shouldUseFeaturedClineModelPicker,
 	toModelEntriesFromKnownModels,
@@ -17,47 +17,12 @@ import {
 } from "./model";
 
 describe("onboarding model helpers", () => {
-	it("hides ClinePass from the main menu unless its feature flag is enabled", () => {
-		expect(
-			getMainMenuOptions().some((option) => option.value === "cline-pass"),
-		).toBe(false);
-		expect(
-			getMainMenuOptions({ isClinePassEnabled: false }).some(
-				(option) => option.value === "cline-pass",
-			),
-		).toBe(false);
-		expect(
-			getMainMenuOptions({ isClinePassEnabled: true }).some(
-				(option) => option.value === "cline-pass",
-			),
-		).toBe(true);
-	});
-
-	it("offers provider setup and Cline sign-in only while a provider stage is active", () => {
-		const options = getMainMenuOptions({
-			isClinePassEnabled: true,
-			clineProviderStage: { stage: "paused" },
-		});
-		expect(options.map((option) => option.value)).toEqual([
+	it("offers ChatGPT sign-in, local models and provider setup", () => {
+		expect(MAIN_MENU.map((option) => option.value)).toEqual([
 			"openai-codex",
 			"local",
 			"byo",
-			"cline",
 		]);
-		expect(options.at(-1)?.label).toBe("Sign in to Cline");
-		expect(
-			getMainMenuOptions({ clineProviderStage: { stage: "warning" } }).at(-1)
-				?.label,
-		).toBe("Sign in to Cline");
-	});
-
-	it("keeps Cline sign-in in onboarding once the provider is removed", () => {
-		expect(
-			getMainMenuOptions({
-				isClinePassEnabled: true,
-				clineProviderStage: { stage: "removed" },
-			}).map((option) => option.value),
-		).toEqual(["openai-codex", "local", "byo", "cline"]);
 	});
 
 	it("maps provider catalog entries into onboarding provider entries", () => {
@@ -73,9 +38,9 @@ describe("onboarding model helpers", () => {
 		).toEqual({
 			id: "cline",
 			name: "Cline",
-			isOAuth: true,
+			isOAuth: false,
 			isLocalAuth: false,
-			hasAuth: true,
+			hasAuth: false,
 			models: 12,
 			defaultModelId: "openai/gpt-5.3-codex",
 		});
@@ -203,15 +168,12 @@ describe("onboarding model helpers", () => {
 	});
 
 	it("formats OAuth provider labels for onboarding status views", () => {
-		expect(getOAuthProviderLabel("cline")).toBe("Cline");
-		expect(getOAuthProviderLabel("cline-pass")).toBe("ClinePass");
 		expect(getOAuthProviderLabel("openai-codex")).toBe("ChatGPT");
 		expect(getOAuthProviderLabel("oca")).toBe("oca");
 	});
 
-	it("uses the featured Cline model picker for the Cline and ClinePass providers", () => {
+	it("uses the featured Cline model picker for the Cline provider", () => {
 		expect(shouldUseFeaturedClineModelPicker("cline")).toBe(true);
-		expect(shouldUseFeaturedClineModelPicker("cline-pass")).toBe(true);
 		expect(shouldUseFeaturedClineModelPicker("anthropic")).toBe(false);
 	});
 });

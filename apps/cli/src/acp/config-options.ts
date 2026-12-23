@@ -16,7 +16,6 @@ interface ConfigOptionsInput {
 	providerModels: Record<string, { name?: string; description?: string }>;
 	currentMode: string;
 	autoApproveTools: boolean;
-	organizationOption?: SessionConfigOption;
 }
 
 export function buildProviderConfigOption(
@@ -83,13 +82,11 @@ export function buildConfigOptions({
 	providerModels,
 	currentMode,
 	autoApproveTools,
-	organizationOption,
 }: ConfigOptionsInput): SessionConfigOption[] {
 	return [
 		buildProviderConfigOption(currentProviderId, providerOptions),
 		buildModelConfigOption(currentModelId, providerModels),
 		buildModeConfigOption(currentMode),
 		buildAutoApproveConfigOption(autoApproveTools),
-		...(organizationOption ? [organizationOption] : []),
 	];
 }

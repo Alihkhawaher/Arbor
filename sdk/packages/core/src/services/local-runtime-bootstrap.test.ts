@@ -873,20 +873,15 @@ describe("prepareLocalRuntimeBootstrap", () => {
 		expect(bootstrap.providerConfig.fetch).toBeUndefined();
 	});
 
-	it.each([
-		"cline",
-		"cline-pass",
-	])("adds required source request headers for %s", async (providerId) => {
+	it("adds required source request headers for cline", async () => {
+		const providerId = "cline";
 		const { prepareLocalRuntimeBootstrap } = await import(
 			"./local-runtime-bootstrap"
 		);
 
 		const input = createStartInput();
 		input.config.providerId = providerId;
-		input.config.modelId =
-			providerId === "cline-pass"
-				? "cline-pass/test-model"
-				: "anthropic/claude-haiku-4.5";
+		input.config.modelId = "anthropic/claude-haiku-4.5";
 		const config = input.config as typeof input.config & {
 			headers: Record<string, string>;
 			providerConfig: {

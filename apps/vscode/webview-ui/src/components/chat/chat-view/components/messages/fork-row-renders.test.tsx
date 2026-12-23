@@ -29,7 +29,6 @@ const handlers = (): MessageHandlers =>
 	({
 		executeButtonAction: vi.fn(),
 		handleSendMessage: vi.fn(),
-		retryFailedRequest: vi.fn(),
 	}) as unknown as MessageHandlers
 
 const state = (clineMessages: ClineMessage[]) =>

@@ -1,30 +1,32 @@
 import type { ProviderSettingsManager } from "@cline/core";
 import { loginAndSaveProviderOAuthCredentials } from "@cline/core";
 import { getPersistedProviderApiKey } from "../commands/auth";
-import { isClineProviderRemoved } from "../utils/cline-provider-stage";
 import { writeDiagnostic } from "../utils/output";
 
-/**
- * Supported ACP OAuth provider IDs.
- *
- * This list doubles as the set of selectable providers (see
- * `setSessionConfigOption`)
- */
+/** Sign-ins offered to ACP clients. */
 export const ACP_AUTH_METHODS = [
-	{ id: "cline", name: "Sign in with Cline" },
-	{ id: "cline-pass", name: "Sign in with ClinePass" },
 	{ id: "openai-codex", name: "Sign in with ChatGPT Subscription" },
 ] as const;
 
 export type AcpAuthMethodId = (typeof ACP_AUTH_METHODS)[number]["id"];
 
 export function isAcpAuthMethodId(id: string): id is AcpAuthMethodId {
-	return getAcpAuthMethods().some((m) => m.id === id);
+	return ACP_AUTH_METHODS.some((m) => m.id === id);
 }
 
-/** Auth methods offered right now; removed Cline providers drop out. */
-export function getAcpAuthMethods() {
-	return ACP_AUTH_METHODS.filter((m) => !isClineProviderRemoved(m.id));
+/**
+ * Providers an ACP session can select (see `setSessionConfigOption`). `cline`
+ * takes an API key (`CLINE_API_KEY` or a saved one), so it has no sign-in.
+ */
+export const ACP_PROVIDERS = [
+	{ id: "cline", name: "Cline" },
+	{ id: "openai-codex", name: "ChatGPT Subscription" },
+] as const;
+
+export type AcpProviderId = (typeof ACP_PROVIDERS)[number]["id"];
+
+export function isAcpProviderId(id: string): id is AcpProviderId {
+	return ACP_PROVIDERS.some((p) => p.id === id);
 }
 
 /**
@@ -78,7 +80,7 @@ async function performOAuthLogin(input: {
 }
 
 export interface AcpAuthResult {
-	providerId: AcpAuthMethodId;
+	providerId: AcpProviderId;
 	apiKey: string;
 }
 

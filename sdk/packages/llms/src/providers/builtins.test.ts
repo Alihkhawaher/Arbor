@@ -254,54 +254,9 @@ describe("vertex builtin models", () => {
 	});
 });
 
-describe("cline-pass builtin spec", () => {
-	it("registers a distinct Cline-compatible provider with a custom model list", async () => {
-		const models = await getModelsForProvider("cline-pass");
-		const provider = await getProvider("cline-pass");
-
-		expect(provider).toMatchObject({
-			id: "cline-pass",
-			name: "ClinePass",
-			baseUrl: `${CLINE_ENVIRONMENTS.production.apiBaseUrl}/api/v1`,
-			client: "openai-compatible",
-			capabilities: expect.arrayContaining([
-				"oauth",
-				"tools",
-				"reasoning",
-				"prompt-cache",
-			]),
-		});
-		expect(models).toHaveProperty(provider?.defaultModelId ?? "");
-		expect(Object.keys(models).length).toBeGreaterThan(0);
-		for (const model of Object.values(models)) {
-			expect(model.contextWindow).toBeGreaterThan(0);
-			expect(model.maxInputTokens).toBeGreaterThan(0);
-			expect(model.maxTokens).toBeGreaterThan(0);
-			expect(model.capabilities).toEqual(expect.arrayContaining(["tools"]));
-			expect(model.pricing).toBeDefined();
-		}
-	});
-
-	it("defaults to a subscribed-tier model, not a free one", async () => {
-		const models = await getModelsForProvider("cline-pass");
-		const provider = await getProvider("cline-pass");
-
-		expect(provider?.defaultModelId).toMatch(/^cline-pass\//);
-		expect(
-			Object.keys(models).some((id) => !id.startsWith("cline-pass/")),
-		).toBe(true);
-	});
-});
-
 describe("built-in provider metadata", () => {
-	it("declares OpenRouter image transport for Cline-compatible gateways", async () => {
+	it("declares OpenRouter image transport for Cline and OpenRouter", async () => {
 		await expect(getProvider("cline")).resolves.toMatchObject({
-			metadata: {
-				imageTransport: "openrouter",
-				responseEnvelope: "success-data",
-			},
-		});
-		await expect(getProvider("cline-pass")).resolves.toMatchObject({
 			metadata: {
 				imageTransport: "openrouter",
 				responseEnvelope: "success-data",
@@ -428,7 +383,7 @@ describe("built-in provider metadata", () => {
 
 	it("marks popular providers with a provider capability and rank", async () => {
 		await expect(getProvider("cline")).resolves.toMatchObject({
-			name: "Cline Usage-Billing",
+			name: "Cline",
 			capabilities: expect.arrayContaining(["popular"]),
 			metadata: { popularRank: 90 }, // Fork: after the others; it was 1.
 		});

@@ -21,6 +21,7 @@ import {
 import { createOAuthClientCallbacks } from "../../auth/client";
 import {
 	getProviderAuthHandler,
+	hasOnlyApiKeyAuth,
 	loginAndSaveProviderOAuthCredentials,
 	type ProviderOAuthCredentials,
 	saveProviderOAuthCredentials,
@@ -63,11 +64,6 @@ import { isProviderSettingsUsable } from "./provider-readiness";
 export { ensureCustomProvidersLoaded } from "./local-provider-registry";
 
 const CLINE_PROVIDER_ID = "cline";
-const CLINE_PASS_PROVIDER_ID = "cline-pass";
-
-export interface ListLocalProvidersOptions {
-	isClinePassEnabled?: boolean;
-}
 
 export interface UpdateLocalProviderRequest {
 	providerId: string;
@@ -114,10 +110,14 @@ function resolveVisibleApiKey(settings: {
 	return settings.apiKey ?? settings.auth?.apiKey;
 }
 
-function hasOAuthAccessToken(settings: {
-	auth?: { accessToken?: string };
-}): boolean {
-	return (settings.auth?.accessToken?.trim() ?? "").length > 0;
+function hasOAuthAccessToken(
+	providerId: string,
+	settings: { auth?: { accessToken?: string } },
+): boolean {
+	return (
+		!hasOnlyApiKeyAuth(providerId) &&
+		(settings.auth?.accessToken?.trim() ?? "").length > 0
+	);
 }
 
 function titleCaseFromId(id: string): string {
@@ -189,13 +189,11 @@ async function resolveProviderModelMap(
 	const provider = await LlmsModels.getProvider(providerId);
 	const shouldLoadLiveCatalog =
 		!isPrivateModelCatalogProvider(providerId) && !provider?.modelsSourceUrl;
-	const isClinePass = providerId === CLINE_PASS_PROVIDER_ID;
 
 	const resolved = await resolveProviderConfig(
 		providerId,
 		{
 			loadLatestOnInit: shouldLoadLiveCatalog || options.loadLatest,
-			includeClineCloudModels: options.loadLatest,
 			loadPrivateOnAuth: true,
 			// Endpoint-owned catalogs (LiteLLM, Baseten, Ollama, custom
 			// `modelsSourceUrl` providers, ...) have no bundled fallback, so a
@@ -209,9 +207,6 @@ async function resolveProviderModelMap(
 	);
 
 	if (providerId === "litellm" && resolved?.knownModels) {
-		return resolved.knownModels;
-	}
-	if (isClinePass && resolved?.knownModels) {
 		return resolved.knownModels;
 	}
 
@@ -949,7 +944,6 @@ export function markLocalProviderEnabled(
 
 export async function listLocalProviders(
 	manager: ProviderSettingsManager,
-	options: ListLocalProvidersOptions = {},
 ): Promise<{
 	providers: ProviderListItem[];
 	settingsPath: string;
@@ -978,15 +972,6 @@ export async function listLocalProviders(
 					featuredData,
 				);
 				const directSettings = state.providers[id]?.settings;
-				// Providers that store their credentials under another provider
-				// (ClinePass signs in as "cline") are enabled whenever that
-				// provider is: one Cline sign-in configures both, so both must
-				// show wherever `enabled` gates a picker.
-				const storageProviderId = getProviderAuthHandler(id)?.storageProviderId;
-				const sharedSettings =
-					storageProviderId && storageProviderId !== id
-						? state.providers[storageProviderId]?.settings
-						: undefined;
 				const persistedSettings = manager.getProviderSettings(id);
 				const name = info?.name ?? titleCaseFromId(id);
 				const capabilities = resolveProviderCapabilities(
@@ -1003,7 +988,7 @@ export async function listLocalProviders(
 						models: modelList.length,
 						color: stableColor(id),
 						letter: createLetter(name),
-						enabled: Boolean(directSettings ?? sharedSettings),
+						enabled: Boolean(directSettings),
 						// Distinct from `enabled` (any persisted entry, which
 						// migrations and empty saves can create): true only when
 						// the saved settings hold real credentials or a usable
@@ -1021,7 +1006,7 @@ export async function listLocalProviders(
 							? resolveVisibleApiKey(persistedSettings)
 							: undefined,
 						oauthAccessTokenPresent: persistedSettings
-							? hasOAuthAccessToken(persistedSettings)
+							? hasOAuthAccessToken(id, persistedSettings)
 							: undefined,
 						baseUrl: persistedSettings?.baseUrl ?? info?.baseUrl,
 						defaultModelId: info?.defaultModelId,
@@ -1062,12 +1047,7 @@ export async function listLocalProviders(
 			a.provider.id.localeCompare(b.provider.id)
 		);
 	});
-	let providers = providerEntries.map((entry) => entry.provider);
-	if (options.isClinePassEnabled !== true) {
-		providers = providers.filter(
-			(provider) => provider.id !== CLINE_PASS_PROVIDER_ID,
-		);
-	}
+	const providers = providerEntries.map((entry) => entry.provider);
 
 	const configuredVoiceInput = manager.getVoiceInputSettings();
 	const voiceProvider = configuredVoiceInput
@@ -1092,9 +1072,9 @@ export async function getLocalProviderModels(
 	const id = providerId.trim();
 	const modelMap = await resolveProviderModelMap(id, config, options);
 	let models = toSortedProviderModels(modelMap);
-	if (id === CLINE_PROVIDER_ID || id === CLINE_PASS_PROVIDER_ID) {
+	if (id === CLINE_PROVIDER_ID) {
 		// Stamp the recommended-feed tiers onto the list so every client's
-		// picker gets Recommended/Free/Subscribed data without fetching and
+		// picker gets Recommended/Free data without fetching and
 		// joining the feed itself. A miss only means models without tier
 		// decoration.
 		models = applyClineFeaturedModels(
@@ -1102,10 +1082,7 @@ export async function getLocalProviderModels(
 			models,
 			await getCachedClineRecommendedModels(
 				options?.loadLatest
-					? {
-							catalogLoader: () =>
-								getLiveModelsCatalog({ includeClineCloudModels: true }),
-						}
+					? { catalogLoader: () => getLiveModelsCatalog() }
 					: undefined,
 			),
 		);
@@ -1550,11 +1527,4 @@ export async function loginAndSaveLocalProviderOAuthCredentials(
 		callbacks,
 		telemetry,
 	});
-}
-
-export function resolveLocalClineAuthToken(
-	settings: ProviderSettings | undefined,
-): string | undefined {
-	const token = settings?.auth?.accessToken?.trim() || settings?.apiKey?.trim();
-	return token && token.length > 0 ? token : undefined;
 }

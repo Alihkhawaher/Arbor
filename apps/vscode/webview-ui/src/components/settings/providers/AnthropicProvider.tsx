@@ -9,7 +9,6 @@ import { ApiKeyField } from "../common/ApiKeyField"
 import { BaseUrlField } from "../common/BaseUrlField"
 import { ModelInfoView } from "../common/ModelInfoView"
 import { ModelSelector } from "../common/ModelSelector"
-import { RemotelyConfiguredInputWrapper } from "../common/RemotelyConfiguredInputWrapper"
 import ReasoningEffortSelector from "../ReasoningEffortSelector"
 import { type ReasoningEffortSelection, reasoningEffortPatch } from "../utils/reasoningEffort"
 import { useProviderApiKeyField } from "../utils/useProviderApiKeyField"
@@ -29,7 +28,7 @@ interface AnthropicProviderProps {
  * The Anthropic provider configuration component
  */
 export const AnthropicProvider = ({ showModelOptions, isPopup, currentMode }: AnthropicProviderProps) => {
-	const { apiConfiguration, remoteConfigSettings } = useExtensionState()
+	const { apiConfiguration } = useExtensionState()
 	const { config, write, commitSelection, reasoningEffort } = useProviderConfig(PROVIDER_ID)
 
 	// Get the normalized configuration
@@ -94,17 +93,13 @@ export const AnthropicProvider = ({ showModelOptions, isPopup, currentMode }: An
 				signupUrl="https://console.anthropic.com/settings/keys"
 			/>
 
-			<RemotelyConfiguredInputWrapper hidden={remoteConfigSettings?.anthropicBaseUrl === undefined}>
-				<BaseUrlField
-					disabled={!!remoteConfigSettings?.anthropicBaseUrl}
-					initialValue={config?.baseUrl}
-					label="Use custom base URL"
-					onChange={handleBaseUrlChange}
-					onClear={handleBaseUrlClear}
-					placeholder="Default: https://api.anthropic.com"
-					showLockIcon={!!remoteConfigSettings?.anthropicBaseUrl}
-				/>
-			</RemotelyConfiguredInputWrapper>
+			<BaseUrlField
+				initialValue={config?.baseUrl}
+				label="Use custom base URL"
+				onChange={handleBaseUrlChange}
+				onClear={handleBaseUrlClear}
+				placeholder="Default: https://api.anthropic.com"
+			/>
 
 			{showModelOptions && (
 				<>

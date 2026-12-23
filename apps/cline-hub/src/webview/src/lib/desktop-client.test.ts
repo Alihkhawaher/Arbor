@@ -21,8 +21,8 @@ function lastDesktopCommand(postToHost: ReturnType<typeof vi.fn>) {
 describe("HubDesktopClient", () => {
 	it("does not reject pending desktop commands for unrelated hub errors", async () => {
 		const { client, postToHost } = createClient();
-		const pending = client.invoke<{ installedKeys: string[] }>(
-			"list_marketplace_installed_entries",
+		const pending = client.invoke<{ plugins: string[] }>(
+			"list_user_instruction_configs",
 		);
 		const command = lastDesktopCommand(postToHost);
 
@@ -34,16 +34,16 @@ describe("HubDesktopClient", () => {
 				type: "desktopCommandResult",
 				id: command.id,
 				ok: true,
-				result: { installedKeys: ["plugin:goal"] },
+				result: { plugins: ["goal"] },
 			},
 		});
 
-		await expect(pending).resolves.toEqual({ installedKeys: ["plugin:goal"] });
+		await expect(pending).resolves.toEqual({ plugins: ["goal"] });
 	});
 
 	it("rejects pending desktop commands for browser transport failures", async () => {
 		const { client } = createClient();
-		const pending = client.invoke("list_marketplace_installed_entries");
+		const pending = client.invoke("list_user_instruction_configs");
 
 		client.handleMessage({
 			data: { type: "status", text: "Disconnected from the Cline Hub server." },

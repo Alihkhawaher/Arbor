@@ -12,7 +12,7 @@ export interface MaterializedGeneratedMedia {
 }
 
 const materializedMediaDirectories = new Set<string>();
-// Transcripts are re-hydrated on every cloud snapshot; reuse files already written.
+// Transcripts are re-hydrated again and again; reuse files already written.
 const materializedMediaByContent = new Map<
 	string,
 	MaterializedGeneratedMedia

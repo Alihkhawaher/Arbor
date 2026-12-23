@@ -51,7 +51,6 @@ import {
 } from "../../tasks";
 import { SessionSource } from "../../types/common";
 import type { CoreSessionEvent } from "../../types/events";
-import { HubCloudSessionService } from "./cloud-session-service";
 import type { HubConnectionAuthority } from "./command-transport";
 import {
 	handleApprovalRespond,
@@ -311,18 +310,7 @@ export class HubServerTransport implements NativeHubTransport {
 	private readonly plugins: PluginRegistry = getProcessPluginRegistry();
 	private unsubscribePluginStatus?: () => void;
 
-	private readonly cloud: HubCloudSessionService;
-
 	constructor(readonly options: HubWebSocketServerOptions) {
-		this.cloud = new HubCloudSessionService({
-			...options.cloudSessionOptions,
-			logger: options.logger,
-			telemetry: options.telemetry,
-			publish: (event, version) =>
-				this.publish(
-					buildHubEvent("cloud.event", { event, ...version }, event?.sessionId),
-				),
-		});
 		this.plugins.setLogger(hubPluginLogger);
 		this.unsubscribePluginStatus = this.plugins.subscribe((status) => {
 			this.publish(
@@ -794,7 +782,6 @@ export class HubServerTransport implements NativeHubTransport {
 			() => true,
 			"Hub shutting down before capability request was resolved.",
 		);
-		await this.cloud.dispose();
 		await this.sessionSearch.dispose();
 		await this.tasks.dispose();
 		await this.sessionHost.dispose("hub_server_stop");
@@ -850,16 +837,6 @@ export class HubServerTransport implements NativeHubTransport {
 					);
 			}
 
-			if (
-				authority === null &&
-				(envelope.command === "cloud.command" ||
-					envelope.command === "cloud.watch")
-			)
-				return errorReply(
-					envelope,
-					"client_not_registered",
-					"Register before accessing cloud sessions",
-				);
 			if (
 				authority === null &&
 				(envelope.command.startsWith("providers.") ||
@@ -930,57 +907,6 @@ export class HubServerTransport implements NativeHubTransport {
 		}
 		if (isAgendaTaskCommand(envelope.command)) {
 			return await this.taskCommands.handleCommand(envelope, authority);
-		}
-		if (
-			envelope.command === "cloud.command" ||
-			envelope.command === "cloud.watch"
-		) {
-			const clientId = envelope.clientId?.trim();
-			if (
-				!clientId ||
-				!this.clients.has(clientId) ||
-				(authority && authority.clientId !== clientId)
-			) {
-				return errorReply(
-					envelope,
-					"client_not_registered",
-					"Register before accessing cloud sessions",
-				);
-			}
-			if (
-				this.draining &&
-				envelope.command === "cloud.command" &&
-				["create", "attach", "send"].includes(
-					String(envelope.payload?.operation),
-				)
-			)
-				return drainingReply(envelope);
-			try {
-				if (envelope.command === "cloud.watch")
-					return okReply(envelope, this.cloud.watch());
-				const cloudArgs = envelope.payload?.args;
-				if (
-					envelope.payload?.operation === "create" &&
-					Array.isArray(cloudArgs) &&
-					cloudArgs[0]?.localGit !== undefined &&
-					!authority?.crossWorkspace
-				)
-					throw new Error(
-						"Local Git publication requires a token-authenticated Hub workspace",
-					);
-				const result = await this.cloud.command(
-					String(envelope.payload?.operation ?? ""),
-					envelope.payload?.args,
-					envelope.payload?.scope,
-				);
-				return okReply(envelope, result);
-			} catch (error) {
-				return errorReply(
-					envelope,
-					"cloud_command_failed",
-					error instanceof Error ? error.message : String(error),
-				);
-			}
 		}
 		if (envelope.command.startsWith("mcp.")) {
 			const request = handleMcpManagementCommand(
@@ -1074,7 +1000,6 @@ export class HubServerTransport implements NativeHubTransport {
 						activeMcpRequests:
 							this.pendingMcpRequests.size +
 							this.mcpManagement.oauth.activeCount,
-						activeCloudCommands: this.cloud.activeCommands,
 					},
 				};
 			}
@@ -1417,7 +1342,6 @@ export class HubServerTransport implements NativeHubTransport {
 			hubId: this.hubId,
 			draining: this.draining,
 			activeRpcTurns,
-			activeCloudCommands: this.cloud.activeCommands,
 			activePluginRequests: this.pendingPluginCommands.size,
 			activeProviderMutations: this.pendingProviderMutations.size,
 			activeMcpRequests:
@@ -1429,7 +1353,6 @@ export class HubServerTransport implements NativeHubTransport {
 			// Idle = safe to stop: nothing executing and nothing accepted-but-unstarted.
 			idle:
 				activeRpcTurns === 0 &&
-				this.cloud.activeCommands === 0 &&
 				this.pendingPluginCommands.size === 0 &&
 				this.pendingProviderMutations.size === 0 &&
 				this.pendingMcpRequests.size === 0 &&
@@ -1475,32 +1398,6 @@ export class HubServerTransport implements NativeHubTransport {
 		// request raised while it was away instead of leaving the turn parked,
 		// and deliver capability requests that waited for this client to
 		// reconnect.
-		const cloud = this.cloud.snapshot();
-		queueMicrotask(() => {
-			if (!this.listeners.get(clientId)?.has(entry)) return;
-			try {
-				entry.listener(
-					buildHubEvent(
-						"cloud.event",
-						{
-							...cloud,
-							snapshots: entry.sessionId
-								? cloud.snapshots.filter(
-										(snapshot) => snapshot.sessionId === entry.sessionId,
-									)
-								: cloud.snapshots,
-							...(entry.sessionId ? { sessionId: entry.sessionId } : {}),
-						},
-						entry.sessionId,
-					),
-				);
-			} catch (error) {
-				logHubBoundaryError(
-					"listener threw while recovering cloud state",
-					error,
-				);
-			}
-		});
 		const pending = pendingApprovalEvents(this.ctx, options?.sessionId);
 		queueMicrotask(() => {
 			const listeners = this.listeners.get(clientId);
@@ -1561,8 +1458,7 @@ export class HubServerTransport implements NativeHubTransport {
 		// Durability before delivery: append to the event log and fan out the
 		// sequence-stamped envelope, so live listeners and replaying clients
 		// observe identical frames and the cursor is always meaningful.
-		// Cloud snapshots are recovered with cloud.watch, never from an old account event log.
-		if (this.eventLog && event.event !== "cloud.event") {
+		if (this.eventLog) {
 			try {
 				event = this.eventLog.append(event);
 			} catch (error) {

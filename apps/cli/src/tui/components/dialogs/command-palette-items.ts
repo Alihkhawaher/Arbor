@@ -3,7 +3,6 @@ export type CommandPaletteAction =
 	| "change-model"
 	| "change-provider"
 	| "theme"
-	| "account"
 	| "mcp"
 	| "plugins"
 	| "compact"
@@ -78,13 +77,6 @@ const ACTION_ITEMS: Array<{
 		shortcut: "Opt+G",
 		description: "Open plugin settings",
 		keywords: ["plugins", "extensions", "settings"],
-	},
-	{
-		action: "account",
-		label: "Open Account",
-		shortcut: "Opt+A",
-		description: "View or switch your Cline account",
-		keywords: ["account", "login", "auth", "cline"],
 	},
 	{
 		action: "compact",

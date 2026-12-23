@@ -6,9 +6,7 @@ import { disableCurrentDirectoryExecutableSearch } from "@cline/shared"
 import * as vscode from "vscode"
 import { Logger } from "@/shared/services/Logger"
 import { waitForStream } from "./core/controller/grpc-handler"
-import { sendAccountButtonClickedEvent } from "./core/controller/ui/subscribeToAccountButtonClicked"
 import { sendHistoryButtonClickedEvent } from "./core/controller/ui/subscribeToHistoryButtonClicked"
-import { sendMarketplaceButtonClickedEvent } from "./core/controller/ui/subscribeToMarketplaceButtonClicked"
 import { sendMcpButtonClickedEvent } from "./core/controller/ui/subscribeToMcpButtonClicked"
 import { sendWorktreesButtonClickedEvent } from "./core/controller/ui/subscribeToWorktreesButtonClicked"
 import { watchLiveSettings } from "./core/storage/fork-live-settings"
@@ -42,7 +40,6 @@ import { sendShowWebviewEvent } from "./core/controller/ui/subscribeToShowWebvie
 import { HookDiscoveryCache } from "./core/hooks/HookDiscoveryCache"
 import { migrateOpenAiCompatibleBaseUrlToV1 } from "./core/storage/openai-base-url-migration"
 import {
-	cleanupMcpMarketplaceCatalogFromGlobalState,
 	cleanupOldApiKey,
 	migrateCustomInstructionsToGlobalRules,
 	migrateTaskHistoryToFile,
@@ -62,7 +59,6 @@ import { EDIT_PREVIEW_URI_SCHEME, editPreviewContentProvider, VscodeEditPreview 
 import { VscodeWebviewProvider } from "./hosts/vscode/VscodeWebviewProvider"
 import { exportVSCodeStorageToSharedFiles } from "./hosts/vscode/vscode-to-file-migration"
 import { ExtensionRegistryInfo } from "./registry"
-import { AuthService, LogoutReason } from "./sdk/auth-service"
 import { telemetryService } from "./services/telemetry"
 import type { RolloutBundleActivation } from "./services/telemetry/rollout-metadata"
 import { LG_TASK_URI_PATH, SharedUriHandler, TASK_URI_PATH } from "./services/uri/SharedUriHandler"
@@ -174,22 +170,12 @@ export async function activate(context: vscode.ExtensionContext) {
 		),
 	)
 	context.subscriptions.push(
-		vscode.commands.registerCommand(commands.MarketplaceButton, () =>
-			chatTabs.openPage("subscribeToMarketplaceButtonClicked", sendMarketplaceButtonClickedEvent),
-		),
-	)
-	context.subscriptions.push(
 		// Fork: Settings open in their own tab.
 		vscode.commands.registerCommand(commands.SettingsButton, () => chatTabs.openSettings()),
 	)
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.HistoryButton, () =>
 			chatTabs.openPage("subscribeToHistoryButtonClicked", sendHistoryButtonClickedEvent),
-		),
-	)
-	context.subscriptions.push(
-		vscode.commands.registerCommand(commands.AccountButton, () =>
-			chatTabs.openPage("subscribeToAccountButtonClicked", sendAccountButtonClickedEvent),
 		),
 	)
 	context.subscriptions.push(
@@ -553,28 +539,6 @@ ${ctx.cellJson || "{}"}
 		}),
 	)
 
-	// Listen for secrets changes (cross-window login/logout sync).
-	// NOTE: Credentials now live in providers.json (single source of truth).
-	// This listener catches legacy secrets.json writes from older windows and
-	// triggers a re-read from providers.json via restoreRefreshTokenAndRetrieveAuthInfo().
-	const unsubSecrets = storageContext.secrets.onDidChange((event) => {
-		if (event.key === "cline:clineAccountId") {
-			const secretValue = storageContext.secrets.get<string>(event.key)
-			const activeWebview = WebviewProvider.getVisibleInstance()
-			const controller = activeWebview?.controller
-
-			const authService = AuthService.getInstance(controller)
-			if (secretValue) {
-				// Secret was added or updated - restore auth info (login from another window)
-				authService?.restoreRefreshTokenAndRetrieveAuthInfo()
-			} else {
-				// Secret was removed - handle logout for all windows
-				authService?.handleDeauth(LogoutReason.CROSS_WINDOW_SYNC)
-			}
-		}
-	})
-	context.subscriptions.push({ dispose: unsubSecrets })
-
 	Logger.log(`[Cline] extension activated in ${performance.now() - activationStartTime} ms`)
 
 	return createClineAPI(
@@ -768,9 +732,6 @@ async function cleanupLegacyVSCodeStorage(context: ExtensionContext): Promise<vo
 
 		// Ensure taskHistory.json exists and migrate legacy state (runs once)
 		await migrateTaskHistoryToFile(context)
-
-		// Clean up MCP marketplace catalog from global state (moved to disk cache)
-		await cleanupMcpMarketplaceCatalogFromGlobalState(context)
 
 		// lastShownAnnouncementId will be set when announcement is shown
 		// after activation so we don't need to set it here.

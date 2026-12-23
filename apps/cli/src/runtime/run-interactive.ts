@@ -8,16 +8,9 @@ import {
 	type UserInstructionConfigService,
 } from "@cline/core";
 import { formatModeSwitchNotice } from "@cline/shared";
-import type { CliMigrationNotice } from "../kanban-migration/notice";
 import { logCliError } from "../logging/errors";
 import { exportHistorySession } from "../session/history-export";
 import { deleteSession } from "../session/session";
-import {
-	loadClineAccountSnapshot,
-	loadIndividualSubscriptionPlans,
-	onProviderChange,
-	switchClineAccount,
-} from "../tui/cline-account";
 import type {
 	InteractiveConfigItem,
 	LoadInteractiveConfigDataOptions,
@@ -25,12 +18,10 @@ import type {
 import {
 	type InteractiveSlashCommand,
 	listInteractiveSlashCommands,
-	resolveClineWelcomeLine,
 } from "../tui/interactive-welcome";
 import { disableOpenTuiGraphicsProbe } from "../tui/opentui-env";
 import type { QueuedPromptItem, TuiStartupTarget } from "../tui/types";
 import { type ChatCommandState, chatCommandHost } from "../utils/chat-commands";
-import { isClineProviderRemoved } from "../utils/cline-provider-stage";
 import { applyCliCompactionMode } from "../utils/compaction-mode";
 import {
 	shouldZeroClineFreeModelCost,
@@ -44,6 +35,7 @@ import {
 } from "../utils/output";
 import { createWorkspaceChatCommandHost } from "../utils/plugin-chat-commands";
 import { readRepoStatus } from "../utils/repo-status";
+import { getRetiredProviderMessage } from "../utils/retired-providers";
 import type { Config } from "../utils/types";
 import {
 	clearAbortInProgress,
@@ -53,10 +45,6 @@ import {
 } from "./active-runtime";
 import { createInteractiveApprovalController } from "./interactive/approvals";
 import { runInteractiveChatCommand } from "./interactive/chat-command-runner";
-import {
-	createCliCloudSessions,
-	isCloudSessionsEnabled,
-} from "./interactive/cloud-sessions";
 import { createInteractiveConfigDataLoader } from "./interactive/config-data";
 import {
 	formatInteractiveExitSummary,
@@ -118,10 +106,6 @@ export async function applyInteractiveModelChange(input: {
 }): Promise<void> {
 	const { config, providerSettingsManager, sessionRuntime } = input;
 	await sessionRuntime.ensureReady();
-	await onProviderChange({
-		config,
-		providerId: config.providerId,
-	});
 	const existing = providerSettingsManager.getProviderSettings(
 		config.providerId,
 	) ?? {
@@ -184,12 +168,8 @@ export async function runInteractive(
 	userInstructionService?: UserInstructionConfigService,
 	resumeSessionId?: string,
 	options?: {
-		clineApiBaseUrl?: string;
-		clineProviderSettings?: ProviderSettings;
 		startupTarget?: TuiStartupTarget;
 		initialPrompt?: string;
-		initialNotice?: CliMigrationNotice;
-		onInitialNoticeShown?: (notice: CliMigrationNotice) => void | Promise<void>;
 	},
 ): Promise<void> {
 	assertInteractivePreflight(config);
@@ -282,6 +262,16 @@ export async function runInteractive(
 		askQuestionRef: tuiAskQuestion,
 	});
 	const providerSettingsManager = new ProviderSettingsManager();
+	// No session can start on a retired choice; the TUI opens provider setup,
+	// and the old session stays in /history.
+	const needsProviderSetup = !!getRetiredProviderMessage(
+		config.providerId,
+		providerSettingsManager.getProviderSettings(config.providerId),
+		config.apiKey,
+	);
+	if (needsProviderSetup) {
+		resumeSessionId = undefined;
+	}
 	let zeroCurrentTurnCost = false;
 
 	const sessionRuntime = createInteractiveSessionRuntime({
@@ -333,11 +323,7 @@ export async function runInteractive(
 			if (modeChangePromise) {
 				await modeChangePromise;
 			}
-			// A retired Cline provider has no session; the mode applies once the
-			// user picks another provider.
-			if (!isClineProviderRemoved(config.providerId)) {
-				await sessionRuntime.ensureReady();
-			}
+			await sessionRuntime.ensureReady();
 			const from = config.mode;
 			await sessionRuntime.applyMode(mode);
 			if (isInteractiveMode(from)) {
@@ -527,45 +513,15 @@ export async function runInteractive(
 			}
 		: undefined;
 
-	const cloudSessions = isCloudSessionsEnabled()
-		? createCliCloudSessions(config.workspaceRoot?.trim() || config.cwd)
-		: undefined;
-
 	tuiApp = await renderOpenTui({
 		config,
-		cloudSessions: cloudSessions?.client,
 		startupTarget: options?.startupTarget,
 		initialPrompt: options?.initialPrompt,
-		initialNotice: options?.initialNotice,
-		onInitialNoticeShown: options?.onInitialNoticeShown,
 		loadDeferredInitialMessages,
 		initialRepoStatus,
 		workflowSlashCommands,
 		loadAdditionalSlashCommands,
 		subscribeAdditionalSlashCommands,
-		loadWelcomeLine: async () =>
-			await resolveClineWelcomeLine({
-				config,
-				clineApiBaseUrl: options?.clineApiBaseUrl,
-				clineProviderSettings: options?.clineProviderSettings,
-			}),
-		loadClineAccount: async () =>
-			await loadClineAccountSnapshot({
-				config,
-				clineApiBaseUrl: options?.clineApiBaseUrl,
-			}),
-		loadIndividualSubscriptionPlans: async () =>
-			await loadIndividualSubscriptionPlans({
-				config,
-				clineApiBaseUrl: options?.clineApiBaseUrl,
-				clineProviderSettings: options?.clineProviderSettings,
-			}),
-		switchClineAccount: async (organizationId) =>
-			await switchClineAccount({
-				config,
-				organizationId,
-				clineApiBaseUrl: options?.clineApiBaseUrl,
-			}),
 		loadConfigData: configDataLoader.loadConfigData,
 		onToggleConfigItem,
 		onDeleteConfigItem,
@@ -802,20 +758,6 @@ export async function runInteractive(
 			await sessionRuntime.ensureReady();
 			await sessionRuntime.restartEmpty();
 		},
-		onAccountChange: async () => {
-			await sessionRuntime.ensureReady();
-			await loadClineAccountSnapshot({
-				config,
-				clineApiBaseUrl: options?.clineApiBaseUrl,
-			}).catch((error) => {
-				logCliError(
-					config.logger,
-					"Cline account refresh after account change failed",
-					{ error },
-				);
-			});
-			await sessionRuntime.restartWithCurrentMessages();
-		},
 		// resumeSession initializes the manager and starts the selected session
 		// directly. Ensuring a session first would mint an empty history entry
 		// when the TUI was launched through `cline history`.
@@ -864,8 +806,7 @@ export async function runInteractive(
 	if (
 		!loadDeferredInitialMessages &&
 		options?.startupTarget !== "history" &&
-		// A blocked Cline provider waits for a provider change; the notice explains.
-		!isClineProviderRemoved(config.providerId)
+		!needsProviderSetup
 	) {
 		setTimeout(() => {
 			void sessionRuntime.ensureReady().catch((error) => {
@@ -884,7 +825,6 @@ export async function runInteractive(
 	try {
 		await tuiApp.waitUntilExit();
 	} finally {
-		await cloudSessions?.dispose().catch(() => {});
 		exitSummary = await cleanupRuntime();
 	}
 	if (exitSummary) {

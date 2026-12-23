@@ -18,7 +18,7 @@ function isUsageCostDisplay(value: string | undefined): value is UsageCostDispla
  *
  * Returns `"hide"` when cost is unknowable or meaningless for the
  * provider, and `"subscription"` when usage is billed through a
- * flat-rate subscription (e.g. ChatGPT Plus/Pro, ClinePass) — in that
+ * flat-rate subscription (e.g. ChatGPT Plus/Pro) — in that
  * case any computed dollar figure is a per-token API-rate estimate, not
  * an actual charge. Cost displays must render only for `"show"`, which
  * matches the CLI's `shouldShowCliUsageCost` consumer.

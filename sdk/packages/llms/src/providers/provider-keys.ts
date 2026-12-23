@@ -176,7 +176,9 @@ export const MODELS_DEV_PROVIDER_KEY_MAP = Object.fromEntries(
  * supported AI SDK package. IDs use Cline's generated provider identifiers
  * after applying MODELS_DEV_PROVIDER_KEY_MAP.
  */
-export const MODELS_DEV_BLOCKED_PROVIDER_IDS: ReadonlySet<string> = new Set();
+export const MODELS_DEV_BLOCKED_PROVIDER_IDS: ReadonlySet<string> = new Set([
+	"cline-pass",
+]);
 
 export const MODELS_DEV_CURRENT_BUILTIN_PROVIDER_KEYS = new Set(
 	PROVIDER_IDS_MAP.map((entry) => entry.modelsDevKey),

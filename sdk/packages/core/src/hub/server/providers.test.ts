@@ -216,12 +216,12 @@ describe("hub provider management", () => {
 	});
 
 	it.each([
-		"cline",
-		"cline-pass",
-	])("replaces shared OAuth credentials when pasting a %s key", async (providerId) => {
+		"openai-codex",
+		"oca",
+	])("replaces the browser sign-in when pasting a %s key", async (providerId) => {
 		const manager = new ProviderSettingsManager();
 		manager.saveProviderSettings({
-			provider: "cline",
+			provider: providerId,
 			auth: {
 				accessToken: "token",
 				refreshToken: "refresh",
@@ -230,14 +230,14 @@ describe("hub provider management", () => {
 		});
 		await api.saveSettings({ providerId, apiKey: "manual-key" });
 		expect(
-			new ProviderSettingsManager().getProviderSettings("cline"),
+			new ProviderSettingsManager().getProviderSettings(providerId),
 		).toMatchObject({ apiKey: "manual-key" });
 		expect(
-			new ProviderSettingsManager().getProviderSettings("cline")?.auth
+			new ProviderSettingsManager().getProviderSettings(providerId)?.auth
 				?.accessToken,
 		).toBeUndefined();
 		expect(
-			new ProviderSettingsManager().getProviderSettings("cline")?.auth
+			new ProviderSettingsManager().getProviderSettings(providerId)?.auth
 				?.accountId,
 		).toBeUndefined();
 	});
@@ -415,51 +415,27 @@ describe("hub provider management", () => {
 		}
 	});
 
-	it("includes cloud-only models only when requested", async () => {
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async (input: string | URL | Request) => {
-				if (String(input) === "https://models.dev/api.json")
-					return Response.json({});
-				return Response.json({
-					clineCloud: [{ id: "cline-cloud/cloud-only", name: "Cloud Only" }],
-				});
-			}),
-		);
-		const local = await api.listModels({ providerId: "cline" });
-		expect(
-			local.models.some((model) => model.id.startsWith("cline-cloud/")),
-		).toBe(false);
-		const cloud = await api.listModels({
+	it("preserves settings patch/clear behavior", async () => {
+		const stored = () =>
+			new ProviderSettingsManager().getProviderSettings("cline");
+		await api.saveSettings({
 			providerId: "cline",
-			includeCloudModels: true,
+			apiKey: "old",
+			auth: { accountId: "account" },
 		});
-		expect(cloud.models).toContainEqual(
-			expect.objectContaining({ id: "cline-cloud/cloud-only" }),
-		);
-	});
-
-	it("preserves settings patch/clear behavior and reports only credential changes", async () => {
-		expect(
-			await api.saveSettings({
-				providerId: "cline",
-				apiKey: "old",
-				auth: { accountId: "account" },
-			}),
-		).toMatchObject({ clineCredentialsChanged: true });
-		expect(
-			await api.saveSettings({
-				providerId: "cline",
-				baseUrl: "https://example.test",
-			}),
-		).toMatchObject({ clineCredentialsChanged: false });
-		expect(
-			await api.saveSettings({ providerId: "cline", apiKey: "new" }),
-		).toMatchObject({ clineCredentialsChanged: true });
+		await api.saveSettings({
+			providerId: "cline",
+			baseUrl: "https://example.test",
+		});
+		expect(stored()).toMatchObject({
+			apiKey: "old",
+			baseUrl: "https://example.test",
+			auth: { accountId: "account" },
+		});
+		await api.saveSettings({ providerId: "cline", apiKey: "new" });
+		expect(stored()?.apiKey).toBe("new");
 		await api.saveSettings({ providerId: "cline", baseUrl: "" });
-		expect(
-			new ProviderSettingsManager().getProviderSettings("cline")?.baseUrl,
-		).toBeUndefined();
+		expect(stored()?.baseUrl).toBeUndefined();
 	});
 
 	it("merges nested settings and accepts the forms' field-clear values", async () => {
@@ -484,7 +460,7 @@ describe("hub provider management", () => {
 		expect(settings?.aws).toEqual({ region: "us-east-1" });
 	});
 
-	it("clears shared Cline Pass credentials and legacy secrets on disable", async () => {
+	it("clears credentials and legacy secrets on disable", async () => {
 		const manager = new ProviderSettingsManager();
 		manager.saveProviderSettings({
 			provider: "cline",
@@ -500,8 +476,8 @@ describe("hub provider management", () => {
 			}),
 		);
 		expect(
-			await api.saveSettings({ providerId: "cline-pass", enabled: false }),
-		).toMatchObject({ enabled: false, clineCredentialsChanged: true });
+			await api.saveSettings({ providerId: "cline", enabled: false }),
+		).toMatchObject({ enabled: false });
 		expect(
 			new ProviderSettingsManager().getProviderSettings("cline"),
 		).toBeUndefined();
@@ -515,7 +491,6 @@ describe("hub provider management", () => {
 		expect(result.recommended.length).toBeGreaterThan(0);
 		expect(result).toMatchObject({
 			free: expect.any(Array),
-			clinePass: expect.any(Array),
 		});
 	});
 

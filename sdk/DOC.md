@@ -43,7 +43,7 @@ either budget does not trigger another whole-turn retry.
 
 Cached text excludes native image data. Cache admission uses the persisted JSON/string model-preview size for the truncation threshold; YAML size controls only cache capacity. Plain strings stay unchanged; structured cached text is serialized as YAML, preserving multiline payloads as literal blocks without automatic wrapping. Original history and tool events keep their existing format. Recovery uses the existing `read_files` output and per-line limits; disabling that tool does not disable caching or remove recovery notices.
 
-Tools created with `createTool` may set `resultPolicy: "cache-oversized"`. Core enables this for MCP and Composio tools. Original output remains in history and events; synchronous model preparation sends a bounded preview with a `cline://cache/<encoded-session-id>/<result-id>.result.txt` URI for cached oversized responses. Use `read_files` with `start_line`/`end_line` to read omitted content. Shell and filesystem search tools do not support these URIs. The stateless agent runtime does not own a cache.
+Tools created with `createTool` may set `resultPolicy: "cache-oversized"`. Core enables this for MCP tools. Original output remains in history and events; synchronous model preparation sends a bounded preview with a `cline://cache/<encoded-session-id>/<result-id>.result.txt` URI for cached oversized responses. Use `read_files` with `start_line`/`end_line` to read omitted content. Shell and filesystem search tools do not support these URIs. The stateless agent runtime does not own a cache.
 
 Entries expire after five further model iterations without a cache read, across follow-up turns. Explicit reads refresh expiry; model requests do not. A 16 MiB UTF-8 text limit per session evicts least recently read entries; individually larger results have no recovery URI. Shutdown, history reset, and restore clear the cache, and resume does not regenerate entries. Missing reads instruct the agent to refetch with an appropriate read/query tool without repeating side-effecting actions. Evicting cached text does not remove original conversation output or change earlier recovery notices; URI references remain until the cache is cleared. Cache-miss feedback appears only when an agent attempts to read missing content.
 
@@ -59,7 +59,7 @@ A missing ID returns `invalid_resume`, a missing session returns `session_not_fo
 
 Only `unsupported_command` permits falling back to `session.messages` followed by `session.create` with explicit history.
 
-## Cloud sessions (experimental)
+## Conversation summaries and artifact tools
 
 `summarizeConversation({ messages, config, signal? })` from `@cline/core` returns
 a continuation note without changing session history or compaction state.
@@ -69,12 +69,6 @@ response. It shortens older context to fit the model's input limit and rejects
 requests if the retained context cannot fit. It also rejects
 empty, incomplete, failed, or cancelled output. Claude Code, Codex CLI, OpenCode,
 and Dify are unsupported because they may execute their own tools.
-
-`CloudSessionApi` and `CloudSessionController` are exported from `@cline/core/cloud`.
-The API handles REST requests; the controller handles remote Hub connections,
-session lifecycle, transcript reconciliation, and approvals. Hosts provide API
-URLs and a fresh-token callback; feature gating and account selection stay in the
-host. Importing this subpath does not start a local agent.
 
 `createPublishArtifactsTool({ publish })` from `@cline/core` creates the opt-in
 `publish_artifacts` tool. It validates batches and local file paths, defaults IDs
@@ -121,155 +115,6 @@ child tools, hooks, telemetry, and lifecycle callbacks remain owned by that
 delegation implementation. Oversized findings use Core's existing result cache;
 the main agent can recover omitted text with `read_files` rather than repeating
 UI actions. The worker is independent of the report schema and renderer.
-
-For cloud sessions, inject `createArtifactPublisher({ request, cloudSessionId })`
-from `@cline/core/cloud`. The host provides authenticated transport and the owning
-session ID. The publisher uploads directly with one signed policy per batch,
-refreshes expired policies, and retries transient failures with the same IDs.
-The service remains responsible for upload authorization and limits.
-
-`createArtifactFetcher({ request, cloudSessionId })` from `@cline/core/cloud`
-returns `fetchArtifact({ artifactId, signal? })`, which downloads a streaming
-`Response`. Each fetcher caches up to 128 signed URLs, refreshing 30 seconds before
-expiry or once after a storage HTTP 403. Missing files and file bytes are not cached.
-Reuse one fetcher per authenticated account/session; discard it on sign-out or
-account changes. Cache hits do not recheck session permissions until URL renewal.
-Wait for a successful publication result before fetching a new artifact. The caller
-consumes or cancels the response body and applies any read size limit. The optional
-signal cancels the download, including while reading its body. This helper does not
-register an agent tool or attach files to messages.
-
-`HubCloudSessionClient.getArtifactDownloadUrl(sessionId, artifactId)` resolves
-an existing artifact through the authenticated Hub without starting its sandbox.
-It returns a signed HTTPS URL and expiry for clients that download directly.
-
-For ordinary creation, `CloudCreationUnconfirmedError` means a dispatched request
-could not be reconciled. It remains a `CloudSessionError` with code `request_failed`;
-hosts should direct users to their session list instead of offering a blind retry.
-
-Use `subscribe` for immutable snapshots and live events, `attach`/`readMessages`
-to open a session, and `send` for a follow-up. Attaching a provisioning or failed
-session returns its receipt without connecting. `detach` closes this viewer, not
-the remote task. Call `dispose` when the host shuts down.
-Use `readArchivedMessages` to fetch a snapshot without attaching or changing
-canonical session state. It returns `null` when no snapshot exists.
-The optional sixth argument to `send` accepts a `beforeDispatch` callback.
-The callback runs before submission and can throw to prevent it. A successful
-return without `recoveredAfterDisconnect` confirms acknowledgement.
-The callback does not confirm acceptance.
-`create({ ...input, initialMessage: { text, images } })` creates the task and sends
-the first message, returning the session attachment and `initialSend`. Without
-`initialMessage`, creation does not send; `initialPrompt` is metadata only.
-Retry a failed initial send on the created target only when `dispatched` is `false`.
-The Hub continues after viewer disconnects. A lost reply raises `request_failed`;
-check cloud tasks before retrying.
-Hub clients can publish an approved snapshot before creation with `localGit`.
-Pass the `organizationId` returned by `prepareHandoffRepository`, or `null` for Personal.
-Omit the preview-only `sourceBranch`, `files`, and `commits` fields from the plan.
-This requires token-authenticated workspace access.
-Attachments must be image data URLs within the shared media-size limits.
-New checkpoint commits are unsigned and skip commit hooks, including pre-commit secret scans.
-Pre-push hooks run in the live source checkout and can modify it.
-Git supplies the captured commit SHA to those hooks on stdin.
-The sensitive-path checks inspect filenames, not file contents.
-Publication creates no local branch or tracking configuration.
-Remote branches remain if verification or cloud creation fails.
-Viewers hydrating active runs with `readMessages` reconcile canonical history at
-completion even when they missed the run-start event and earlier content deltas.
-
-`create` accepts `sandboxType: "standard" | "resumable"` (default: `"standard"`).
-The controller resumes suspended sessions when opened and restores their saved tasks.
-
-Hosts replacing controllers during credential refresh can share the
-`pendingInitialTasks: Map<string, CloudCreationOptions>` constructor option.
-It retains first-task approval/thinking/reasoning preferences, including updates
-through `restoreCreationOptions`, until the inner task is found or created (or
-the outer session is deleted). `dispose` preserves an injected map; without one,
-the controller owns and clears its pending state. Restoring options alone never
-authorizes recreation of a missing established task.
-
-### Hub-owned cloud viewers
-
-`HubCloudSessionClient` from `@cline/core/cloud` uses an authenticated,
-registered `NodeHubClient` from `@cline/core/hub`. Reuse the host's existing
-Hub connection, or create and connect a `NodeHubClient` with the Hub URL,
-auth token, client ID, and workspace root. The cloud client accepts an async
-connection factory and connects lazily; `connect()` explicitly hydrates it.
-
-```ts
-import { HubCloudSessionClient } from "@cline/core/cloud";
-import type { NodeHubClient } from "@cline/core/hub";
-
-async function openCloudSession(hub: NodeHubClient, sessionId: string) {
-  const viewer = new HubCloudSessionClient(async () => {
-    await hub.connect();
-    return hub;
-  });
-  const unsubscribe = viewer.subscribe((event) => console.log(event));
-  try {
-    await viewer.attach(sessionId);
-    return await viewer.readMessages(sessionId);
-  } finally {
-    unsubscribe();
-    await viewer.dispose();
-  }
-}
-```
-
-The Hub owns the account-scoped controller, credentials, organization lookup,
-provisioning, and sandbox connections. Disposing a viewer releases its subscription
-and projected state; admitted cloud work and sandbox connections continue. The
-host retains ownership of its shared `NodeHubClient`. Account changes retire the
-old controller; Hub shutdown disposes it. Direct controller hosts instead own
-and dispose their controller and its connections.
-
-The viewer supports the serializable operations in `CLOUD_HUB_OPERATIONS`,
-with arguments/results described by `CloudHubArgs` and `CloudHubResult`.
-`CloudHubScope` binds commands to the observed Hub instance and account generation;
-callers use the viewer methods rather than constructing RPC envelopes. Snapshot
-recovery includes empty sets, removes deleted sessions, and rejects stale revisions.
-Dispatched actions are not automatically resent after an uncertain reply.
-Handoff callbacks and the sixth `send` lifecycle argument are direct-controller
-features and cannot cross this RPC boundary. Hub-backed creation defaults to
-`"resumable"` sandboxes.
-
-Hosts with a separate signed-in account can include `expectedAccountId` in the
-scope passed to `prepareHandoffRepository`, `listModels`, and `create`. The Hub
-rejects a mismatch with its persisted account before running the operation.
-
-Discovery caches, pending listing requests, and newly created fallback rows are
-scoped to their organization; switching the sidebar preserves other organizations’
-task state without displaying their rows. Discovery’s `timeoutMs` covers both
-organization resolution and listing. If the organization is still unknown at
-the deadline, discovery returns no cloud rows; cached rows are used only after
-establishing their matching organization.
-
-After a successful organization switch, `refreshOrganization()` invalidates the
-Hub's cached organization before fetching the current one. A fetch failure leaves
-the old cache invalidated. Account-switch success and desktop cleanup must not
-depend on this optional refresh; cloud-disabled hosts skip it. A new viewer's
-watch also invalidates the cache, covering switches made while the Hub was
-unreachable without interrupting existing cloud work.
-
-## Experimental cloud handoff
-
-`loadCloudModels` and `CloudSessionController.listModels()` provide eligible cloud
-models. Handoff requires the selected model; it never substitutes another.
-
-`publishCloudHandoff({ controller, input, assertCurrent })` from `@cline/core/cloud`
-publishes a confirmed Git snapshot and creates the cloud task with its initial
-message, defaulting to a resumable sandbox. Hosts prevent duplicate confirmation
-and supply `assertCurrent`, which throws if the account changes or the host is
-disposed. Git work already underway can finish; the guard prevents subsequent
-creation. The function provides no automatic retry or rollback.
-
-Use `create({ handoff, ... })` to provision and seed, or `seedHandoff(id, seed)` for
-an existing target. Persist target IDs and dispatch markers through the callbacks;
-use `recoverOnly` after uncertain dispatch to avoid duplicate conversations.
-Handoff creation requires `onCreating`: durably save intent before returning, and reject a previously unconfirmed intent after restart.
-Callback errors preserve their original type; they do not prove an earlier POST was rejected or permit clearing its intent.
-`CloudHandoffSeedRejectedError` means no seed was dispatched; clear only the seed marker before retrying the saved target.
-`verifyHandoffTranscript` checks the seeded history; `waitUntilReady(id)` waits for provisioning.
 
 ## Voice input models
 
@@ -395,8 +240,8 @@ an SSH environment.
 
 | Method | Hub command |
 | --- | --- |
-| `list({ isClinePassEnabled })` | `providers.list` |
-| `listModels({ providerId, includeCloudModels })` | `providers.models.list` |
+| `list()` | `providers.list` |
+| `listModels({ providerId })` | `providers.models.list` |
 | `recommendedModels()` | `providers.models.recommended` |
 | `saveSettings({ providerId, ...settings })` | `providers.settings.save` |
 | `add({ providerId, name, baseUrl, ...options })` | `providers.add` |
@@ -404,22 +249,20 @@ an SSH environment.
 
 The network-free catalog includes saved voice selection and authentication
 metadata. Model discovery uses current provider credentials and omits bundled
-known-model overrides; Cline cloud models are included only when explicitly
-requested. Recommended models retain the bundled offline fallback.
+known-model overrides. Recommended models retain the bundled offline fallback.
 
 Settings writes merge nested configuration. Null or empty-string nested values
-remove individual fields. Disabling Cline Pass also removes its shared Cline
-credentials, and disabling a provider clears applicable legacy secrets so they
+remove individual fields. Disabling a provider clears applicable legacy secrets so they
 cannot restore the removed credentials. `saveSettings` returns
 `clineCredentialsChanged` alongside the saved provider id, enabled state, and
-settings path, allowing hosts to update account and cloud views. Provider API
+settings path. Provider API
 calls do not automatically resend dispatched requests after a connection loss.
 OAuth login and audio transcription remain separate APIs.
 
 ### Hub MCP management
 
 `createHubMcpApi(client)` uses an existing registered, token-authenticated local
-Hub connection. Desktop Settings and Marketplace use it for machine-wide MCP
+Hub connection. Desktop Settings use it for machine-wide MCP
 settings even while a remote environment is selected.
 
 ```ts
@@ -432,7 +275,7 @@ await mcp.delete("local");
 ```
 
 `ensureSettings()` creates the settings file without rewriting an existing file;
-`install(args)` accepts marketplace MCP install arguments using the existing
+`install(args)` accepts MCP install arguments using the existing
 parser and registers the transport without opening a connection. Callers cannot choose a settings path. Invalid requests fail before
 writing. Deletion and rename-source lookup use the exact stored key, including
 whitespace and reserved names, so malformed entries remain removable or repairable.
@@ -597,13 +440,6 @@ refresh or new session.
 The AI SDK adapter maps unified `length` to `max-tokens` and missing or unrecognized reasons (including `other`) to `unknown`. Explicit `stop`, `tool-calls`, `content-filter`, and `error` retain their meanings. The agent also treats a stream without a finish event as unknown.
 
 Without tool activity, an unknown response is preserved in history and continued once, with the model-visible user message “Previous turn ended unexpectedly. Continue from where you left off.” The message uses `displayRole: "system"` and `userRunSpan: 0`, matching injected hook context so it stays out of live and replayed chat transcripts. The system prompt is unchanged. A second unknown completion fails the run. Queued user instructions are consumed before the continuation, including in the first iteration. Tool calls receive their results through the normal loop; provider-executed actions are not replayed.
-
-## Host connector transport
-
-Pass `connectorsRequest: (path, init) => Promise<Response>` to `LocalRuntimeHost`
-and `createLocalHubScheduleRuntimeHandlers` to supply connector authentication.
-Paths start with `/api/v1/connectors`; the host supplies the API origin and
-authentication. Omit it to retain local account authentication and rollout checks.
 
 ## MCP Apps (experimental)
 

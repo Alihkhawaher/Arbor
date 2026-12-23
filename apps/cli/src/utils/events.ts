@@ -3,7 +3,7 @@ import {
 	formatCompactionDividerLabel,
 	parseCompactionNoticeMetadata,
 } from "../tui/utils/compaction-status";
-import { formatCliErrorMessage } from "./cline-pass-errors";
+import { formatCliErrorMessage } from "./cline-free-model-errors";
 import { materializeGeneratedMedia } from "./generated-media";
 import { formatToolInput, formatToolOutput, truncate } from "./helpers";
 import {

@@ -47,7 +47,6 @@ export const FALLBACK_CLINE_RECOMMENDED_MODELS: ClineRecommendedModelsData =
 		normalizeResponse(GENERATED_CLINE_RECOMMENDED_MODELS) ?? {
 			recommended: [],
 			free: [],
-			clinePass: [],
 		},
 		getGeneratedProviderModels(),
 	);
@@ -61,14 +60,6 @@ function cloneRecommendedModels(
 			tags: [...model.tags],
 		})),
 		free: data.free.map((model) => ({ ...model, tags: [...model.tags] })),
-		clinePass: data.clinePass.map((model) => ({
-			...model,
-			tags: [...model.tags],
-		})),
-		clineCloud: data.clineCloud?.map((model) => ({
-			...model,
-			tags: [...model.tags],
-		})),
 	};
 }
 
@@ -96,24 +87,17 @@ function normalizeResponse(raw: unknown): ClineRecommendedModelsData | null {
 		? data.recommended
 		: [];
 	const freeRaw = Array.isArray(data.free) ? data.free : [];
-	const clinePassRaw = Array.isArray(data.clinePass) ? data.clinePass : [];
 	const recommended = recommendedRaw
 		.map(normalizeModel)
 		.filter((model): model is ClineRecommendedModel => model !== null);
 	const free = freeRaw
 		.map(normalizeModel)
 		.filter((model): model is ClineRecommendedModel => model !== null);
-	const clinePass = clinePassRaw
-		.map(normalizeModel)
-		.filter((model): model is ClineRecommendedModel => model !== null);
-	const clineCloud = (Array.isArray(data.clineCloud) ? data.clineCloud : [])
-		.map(normalizeModel)
-		.filter((model): model is ClineRecommendedModel => model !== null);
-	if (recommended.length === 0 && free.length === 0 && clinePass.length === 0) {
+	if (recommended.length === 0 && free.length === 0) {
 		return null;
 	}
 
-	return { recommended, free, clinePass, clineCloud };
+	return { recommended, free };
 }
 
 function getConfiguredApiBaseUrl(
@@ -249,8 +233,6 @@ function resolveCatalogDisplayNames(
 	return {
 		recommended: withNames(data.recommended, [catalog?.openrouter]),
 		free: withNames(data.free, [catalog?.cline, catalog?.openrouter]),
-		clinePass: withNames(data.clinePass, [catalog?.["cline-pass"]]),
-		clineCloud: data.clineCloud && withNames(data.clineCloud, [catalog?.cline]),
 	};
 }
 
@@ -387,12 +369,6 @@ const FEATURED_TIER_BUCKETS: Record<
 		{ tier: "recommended", select: (data) => data.recommended },
 		{ tier: "free", select: (data) => data.free },
 	],
-	// ClinePass surfaces its subscription models plus the free models (both
-	// ride the same Cline API; free models bill $0 outside the quota).
-	"cline-pass": [
-		{ tier: "subscribed", select: (data) => data.clinePass },
-		{ tier: "free", select: (data) => data.free },
-	],
 };
 
 export function idSlug(modelId: string): string {
@@ -401,7 +377,7 @@ export function idSlug(modelId: string): string {
 
 /**
  * Stamps recommended-feed tiers onto a provider's model list so clients can
- * render Recommended/Free/Subscribed sections straight off `ProviderModel`
+ * render Recommended/Free sections straight off `ProviderModel`
  * instead of fetching and joining the feed themselves. Feed ids are matched
  * through the Vercel/OpenRouter alias rules (the feed can spell a model
  * differently from the catalog), with a fallback on the id's slug after "/"

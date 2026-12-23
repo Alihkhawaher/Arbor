@@ -19,22 +19,28 @@ import type { HubContext } from "./state";
 import type { BrowserPeer } from "./types";
 import { openExternalUrl } from "./utils";
 
-export function resolveBrowserDefaults(ctx: HubContext): {
+export async function resolveBrowserDefaults(ctx: HubContext): Promise<{
 	provider?: string;
 	model?: string;
 	workspaceRoot: string;
 	cwd: string;
-} {
+}> {
+	await ensureCustomProvidersLoaded(providerSettingsManager);
 	const lastUsed = providerSettingsManager.getLastUsedProviderSettings();
+	const provider =
+		lastUsed?.provider ??
+		ctx.lastSessionContext?.providerId ??
+		process.env.CLINE_PROVIDER?.trim();
+	// A saved selection can name a provider that is not offered; the browser
+	// then picks another one.
+	const offered = !provider || Llms.getProviderIds().includes(provider);
 	return {
-		provider:
-			lastUsed?.provider ??
-			ctx.lastSessionContext?.providerId ??
-			process.env.CLINE_PROVIDER?.trim(),
-		model:
-			lastUsed?.model ??
-			ctx.lastSessionContext?.modelId ??
-			process.env.CLINE_MODEL?.trim(),
+		provider: offered ? provider : undefined,
+		model: offered
+			? (lastUsed?.model ??
+				ctx.lastSessionContext?.modelId ??
+				process.env.CLINE_MODEL?.trim())
+			: undefined,
 		workspaceRoot: ctx.lastSessionContext?.workspaceRoot ?? workspaceRoot,
 		cwd:
 			ctx.lastSessionContext?.cwd ??
@@ -47,9 +53,8 @@ export async function loadProviders(
 	ctx: HubContext,
 	peer: BrowserPeer,
 ): Promise<void> {
-	await ensureCustomProvidersLoaded(providerSettingsManager);
+	const defaults = await resolveBrowserDefaults(ctx);
 	const state = providerSettingsManager.read();
-	const defaults = resolveBrowserDefaults(ctx);
 	const ids = Llms.getProviderIds().sort((a, b) => a.localeCompare(b));
 	const providers = (
 		await Promise.all(
@@ -123,9 +128,7 @@ export async function sendProviderCatalog(
 	peer: BrowserPeer,
 ): Promise<void> {
 	await ensureCustomProvidersLoaded(providerSettingsManager);
-	const payload = await listLocalProviders(providerSettingsManager, {
-		isClinePassEnabled: true,
-	});
+	const payload = await listLocalProviders(providerSettingsManager);
 	ctx.send(peer, {
 		type: "provider_catalog",
 		providers: payload.providers,

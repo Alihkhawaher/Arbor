@@ -42,4 +42,6 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   `fork/`, the commit log).
   The Cline name and logo are not ours: the extension's name, icon and logos are Arbor's (`assets/icons/arbor*`,
   `webview-ui/src/assets/ArborLogo.tsx`). The chat's own wording still says "Cline" in places ("Cline wants to
-  edit this file"); the sign-in to Cline's account keeps Cline's logo, as it is their service.
+  edit this file").
+- What needed Cline's own service (account, ClinePass, cloud sessions, Marketplace, remote config) is in
+  `fork/archive`, which nothing builds, lints or tests. Don't import from it.

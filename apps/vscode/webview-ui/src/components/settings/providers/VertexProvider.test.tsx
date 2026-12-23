@@ -20,10 +20,6 @@ vi.mock("@/hooks/useProviderModels", () => ({ useProviderModels: vi.fn() }))
 vi.mock("@/hooks/useProviderUsageCostDisplay", () => ({ useProviderUsageCostDisplay: () => "show" }))
 vi.mock("../ReasoningEffortSelector", () => ({ default: () => null }))
 vi.mock("../common/ModelInfoView", () => ({ ModelInfoView: () => null }))
-vi.mock("../common/RemotelyConfiguredInputWrapper", () => ({
-	LockIcon: () => null,
-	RemotelyConfiguredInputWrapper: ({ children }: { children?: ReactNode }) => children,
-}))
 vi.mock("../common/DebouncedTextField", () => ({
 	DebouncedTextField: ({
 		children,
@@ -125,9 +121,7 @@ function setSelection(custom: boolean): void {
 describe("VertexProvider custom models", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-		vi.mocked(useExtensionState).mockReturnValue({ apiConfiguration: {}, remoteConfigSettings: undefined } as ReturnType<
-			typeof useExtensionState
-		>)
+		vi.mocked(useExtensionState).mockReturnValue({ apiConfiguration: {} } as ReturnType<typeof useExtensionState>)
 		vi.mocked(useProviderModels).mockReturnValue({
 			models: { "gemini-3.5-flash": knownModelInfo },
 			defaultModelId: "gemini-3.5-flash",

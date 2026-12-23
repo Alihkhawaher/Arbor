@@ -26,6 +26,7 @@ import {
 	ProviderProtocolSchema,
 } from "@cline/shared";
 import { z } from "zod";
+import { isRemovedProvider } from "../../auth/provider-auth-registry";
 import { sdkDebug } from "../../logging/early-logger";
 import type {
 	ProviderSettings,
@@ -507,7 +508,11 @@ export function registerProviderSettingsProvider(
 	settings: ProviderSettings,
 ): void {
 	const providerId = settings.provider.trim();
-	if (!providerId || LlmsModels.isBuiltInProviderId(providerId)) {
+	if (
+		!providerId ||
+		isRemovedProvider(providerId) ||
+		LlmsModels.isBuiltInProviderId(providerId)
+	) {
 		return;
 	}
 

@@ -147,12 +147,6 @@ const HELP_ROWS: HelpRow[] = [
 	},
 	{
 		kind: "entry",
-		id: "c-account",
-		key: "/account",
-		desc: "View Cline account and switch account",
-	},
-	{
-		kind: "entry",
 		id: "c-compact",
 		key: "/compact",
 		desc: "Compact context window",

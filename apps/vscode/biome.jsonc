@@ -150,8 +150,7 @@
 				"!!src/dev/**",
 				"!!src/extension.ts",
 				"!!src/integrations/git/commit-message-generator.ts",
-				"!!src/integrations/terminal/**",
-				"!!src/core/controller/ui/openWalkthrough.ts"
+				"!!src/integrations/terminal/**"
 			],
 			"plugins": [
 				"src/dev/grit/vscode-api.grit"

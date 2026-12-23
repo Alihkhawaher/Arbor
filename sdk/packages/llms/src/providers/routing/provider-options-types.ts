@@ -62,7 +62,6 @@ export function inferProviderOptionsTarget(
 ): AiSdkProviderOptionsTarget {
 	switch (providerId) {
 		case "cline":
-		case "cline-pass":
 			return "cline";
 		case "openai-native":
 			return "openai";

@@ -39,7 +39,6 @@ const {
 			activeSessionCount: number;
 			participantClientCount: number;
 			activePluginRequests: number;
-			activeCloudCommands?: number;
 			activeProviderMutations?: number;
 			activeMcpRequests?: number;
 		}> => ({
@@ -568,7 +567,6 @@ describe("ensureDetachedHubServer", () => {
 	});
 
 	it.each([
-		"activeCloudCommands",
 		"activeProviderMutations",
 		"activeMcpRequests",
 	] as const)("preserves an older hub with %s instead of retiring it", async (activity) => {
@@ -1135,7 +1133,6 @@ describe("upgradeManagedHub", () => {
 	});
 
 	it.each([
-		"activeCloudCommands",
 		"activeProviderMutations",
 		"activeMcpRequests",
 	] as const)("leaves a hub with %s running when not forced", async (activity) => {

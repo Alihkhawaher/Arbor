@@ -5,10 +5,9 @@ import { MeterProvider } from "@opentelemetry/sdk-metrics"
 import { StateManager } from "@/core/storage/StateManager"
 import { HostProvider } from "@/hosts/host-provider"
 import { getErrorLevelFromString } from "@/services/error"
-import { getDistinctId, setDistinctId } from "@/services/logging/distinctId"
+import { getDistinctId } from "@/services/logging/distinctId"
 import { Setting } from "@/shared/proto/index.host"
 import { Logger } from "@/shared/services/Logger"
-import type { ClineAccountUserInfo } from "../../../auth/AuthService"
 import type { ITelemetryProvider, TelemetryProperties, TelemetrySettings } from "../ITelemetryProvider"
 
 /**
@@ -19,7 +18,6 @@ export class OpenTelemetryTelemetryProvider implements ITelemetryProvider {
 	private meter: Meter | null = null
 	private logger: OTELLogger | null = null
 	private telemetrySettings: TelemetrySettings
-	private userAttributes: Record<string, string> = {}
 	// Lazy instrument caches for metrics
 	private counters = new Map<string, ReturnType<Meter["createCounter"]>>()
 	private histograms = new Map<string, ReturnType<Meter["createHistogram"]>>()
@@ -120,7 +118,6 @@ export class OpenTelemetryTelemetryProvider implements ITelemetryProvider {
 				attributes: {
 					distinct_id: getDistinctId(),
 					...this.flattenProperties(properties),
-					...this.userAttributes,
 				},
 			})
 		}
@@ -136,61 +133,8 @@ export class OpenTelemetryTelemetryProvider implements ITelemetryProvider {
 					distinct_id: getDistinctId(),
 					_required: true,
 					...this.flattenProperties(properties),
-					...this.userAttributes,
 				},
 			})
-		}
-	}
-
-	public identifyUser(userInfo: ClineAccountUserInfo, properties: TelemetryProperties = {}): void {
-		if (!this.isEnabled() || !userInfo) {
-			return
-		}
-
-		// Always refresh cached user/org attributes so subsequent logs
-		// include up-to-date organization context (e.g. after org switch
-		// or extension restart with the same user ID).
-		this.userAttributes = this.buildUserAttributes(userInfo, properties)
-
-		const distinctId = getDistinctId()
-
-		// Only emit identification event and update distinct ID when the
-		// user ID actually changes (first login or user switch).
-		if (userInfo.id !== distinctId) {
-			if (this.logger) {
-				this.logger.emit({
-					severityText: "INFO",
-					body: "user_identified",
-					attributes: {
-						...this.userAttributes,
-						alias: distinctId,
-					},
-				})
-			}
-
-			// Ensure distinct ID is updated so that we will not identify the user again
-			setDistinctId(userInfo.id)
-		}
-	}
-
-	/**
-	 * Build a flat record of user and organization attributes for use as
-	 * OpenTelemetry log/event attributes.
-	 */
-	private buildUserAttributes(userInfo: ClineAccountUserInfo, properties: TelemetryProperties = {}): Record<string, string> {
-		const activeOrg = userInfo.organizations?.find((org) => org.active)
-
-		return {
-			user_id: userInfo.id,
-			user_name: userInfo.displayName || "",
-
-			...(activeOrg && {
-				organization_id: activeOrg.organizationId,
-				organization_name: activeOrg.name,
-				member_id: activeOrg.memberId,
-				member_role: activeOrg.roles[0] || "member",
-			}),
-			...this.flattenProperties(properties),
 		}
 	}
 

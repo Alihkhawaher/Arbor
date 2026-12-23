@@ -176,7 +176,7 @@ export interface ProviderModel {
 	description?: string;
 	/**
 	 * Present when the Cline recommended-models feed features this model
-	 * (cline / cline-pass providers only), so pickers can lead with the
+	 * (`cline` provider only), so pickers can lead with the
 	 * feed's tiers without fetching and joining the feed themselves.
 	 */
 	featured?: ProviderModelFeatured;
@@ -432,59 +432,6 @@ export type ProviderSettingsActionRequest =
 	| GetProviderModelsActionRequest
 	| SaveProviderSettingsActionRequest
 	| AddProviderActionRequest;
-
-export type ClineAccountActionRequest =
-	| {
-			action: "clineAccount";
-			operation: "fetchMe";
-	  }
-	| {
-			action: "clineAccount";
-			operation: "fetchBalance";
-			userId?: string;
-	  }
-	| {
-			action: "clineAccount";
-			operation: "fetchUsageTransactions";
-			userId?: string;
-	  }
-	| {
-			action: "clineAccount";
-			operation: "fetchPaymentTransactions";
-			userId?: string;
-	  }
-	| {
-			action: "clineAccount";
-			operation: "fetchUserOrganizations";
-	  }
-	| {
-			action: "clineAccount";
-			operation: "fetchOrganizationBalance";
-			organizationId: string;
-	  }
-	| {
-			action: "clineAccount";
-			operation: "fetchOrganizationUsageTransactions";
-			organizationId: string;
-			memberId?: string;
-	  }
-	| {
-			action: "clineAccount";
-			operation: "switchAccount";
-			organizationId?: string | null;
-	  }
-	| {
-			action: "clineAccount";
-			operation: "fetchFeaturebaseToken";
-	  }
-	| {
-			action: "clineAccount";
-			operation: "fetchCurrentUserPlan";
-	  };
-
-export type ProviderActionRequest =
-	| ProviderSettingsActionRequest
-	| ClineAccountActionRequest;
 
 export interface ProviderOAuthLoginResponse {
 	provider: string;

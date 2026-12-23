@@ -1,28 +1,24 @@
 import {
-	completeClineDeviceAuth,
 	getProviderConfigFields,
 	isLocalAuthProvider,
 	isOAuthProvider,
+	listLocalProviders,
 	loginLocalProvider,
 	type ProviderConfigFieldKey,
 	type ProviderConfigFieldRequirement,
 	ProviderSettingsManager,
 	saveLocalProviderOAuthCredentials,
 	saveLocalProviderSettings,
-	startClineDeviceAuth,
 } from "@cline/core";
-import { getClineEnvironmentConfig } from "@cline/shared";
 import type { ChoiceContext } from "@opentui-ui/dialog";
 import { useDialogKeyboard } from "@opentui-ui/dialog/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isClineProviderRemoved } from "../../../utils/cline-provider-stage";
 import {
 	checkLocalCliInstalled,
 	type LocalCliStatus,
 	type ProviderLocalCli,
 } from "../../../utils/local-cli";
 import open from "../../../utils/open";
-import { listLocalProviders } from "../../../utils/provider-catalog";
 import { useDialogPalette } from "../../hooks/use-theme";
 import {
 	getDefaultAwsRegion,
@@ -39,11 +35,7 @@ import {
 	getSearchableListRowsWindow,
 	type SearchableItem,
 } from "../searchable-list";
-import {
-	buildClinePassSubscriptionPageUrl,
-	resolveOAuthWaitKeyAction,
-	saveManualProviderApiKey,
-} from "./provider-picker-helpers";
+import { resolveOAuthWaitKeyAction } from "./provider-picker-helpers";
 
 interface ProviderItem {
 	id: string;
@@ -256,33 +248,26 @@ export function ProviderPickerContent(
 	);
 }
 
-export type ExistingProviderAction =
-	| "use_existing"
-	| "reconfigure"
-	| "open_subscription_page"
-	| "open_usage_billing";
+export type ExistingProviderAction = "use_existing" | "reconfigure";
 
 export interface ExistingProviderOption {
 	value: ExistingProviderAction;
 	label: string;
-	onSelect?: () => Promise<void> | void;
 }
 
 export function UseExistingOrReconfigureContent(
 	props: ChoiceContext<ExistingProviderOption> & {
 		providerName: string;
-		extraOptions?: ExistingProviderOption[];
 	},
 ) {
-	const { resolve, dismiss, dialogId, providerName, extraOptions } = props;
+	const { resolve, dismiss, dialogId, providerName } = props;
 	const palette = useDialogPalette();
 	const options: ExistingProviderOption[] = useMemo(
 		() => [
 			{ value: "use_existing", label: "Use existing configuration" },
 			{ value: "reconfigure", label: "Configure again" },
-			...(extraOptions ?? []),
 		],
-		[extraOptions],
+		[],
 	);
 	const [selected, setSelected] = useState(0);
 
@@ -335,87 +320,6 @@ export function UseExistingOrReconfigureContent(
 
 			<text fg="gray">↑/↓ navigate, Enter to select, Esc to go back</text>
 		</box>
-	);
-}
-
-function ClinePassBrowserPageContent(
-	props: ChoiceContext<boolean> & {
-		providerName: string;
-		pageLabel: string;
-		url: string;
-		openedStatus: string;
-	},
-) {
-	const {
-		resolve,
-		dismiss,
-		dialogId,
-		providerName,
-		pageLabel,
-		url,
-		openedStatus,
-	} = props;
-	const palette = useDialogPalette();
-	const [status, setStatus] = useState("Opening browser...");
-
-	useEffect(() => {
-		void open(url, { wait: false })
-			.then(() => {
-				setStatus(openedStatus);
-			})
-			.catch(() => {
-				setStatus("Could not open browser automatically. Open the URL below.");
-			});
-	}, [url, openedStatus]);
-
-	useDialogKeyboard((key) => {
-		if (key.name === "escape") {
-			dismiss();
-			return;
-		}
-		if (key.name === "return" || key.name === "enter") {
-			resolve(true);
-		}
-	}, dialogId);
-
-	return (
-		<box flexDirection="column" paddingX={1} gap={1}>
-			<text fg={palette.act}>
-				<strong>{providerName}</strong>
-			</text>
-
-			<text>{status}</text>
-
-			<text fg="gray">{pageLabel}:</text>
-			<text fg={palette.act} selectable>
-				<a href={url}>{url}</a>
-			</text>
-
-			<text fg="gray">
-				<em>Enter or Esc to go back</em>
-			</text>
-		</box>
-	);
-}
-
-export function ClinePassSubscriptionContent(
-	props: ChoiceContext<boolean> & {
-		providerName: string;
-	},
-) {
-	const subscriptionUrl = useMemo(
-		() =>
-			buildClinePassSubscriptionPageUrl(getClineEnvironmentConfig().appBaseUrl),
-		[],
-	);
-
-	return (
-		<ClinePassBrowserPageContent
-			{...props}
-			pageLabel="Subscription page"
-			url={subscriptionUrl}
-			openedStatus="Opened subscription page in your browser."
-		/>
 	);
 }
 
@@ -744,37 +648,18 @@ export function LocalCliStatusContent(
 	);
 }
 
-/**
- * Resolves `true` on successful login, `"use_api_key"` when the user opts
- * into manual API key entry (only offered with `allowApiKeyFallback`).
- */
-export type OAuthLoginResult = boolean | "use_api_key";
-
+/** Resolves `true` on successful login. */
 export function OAuthLoginContent(
-	props: ChoiceContext<OAuthLoginResult> & {
+	props: ChoiceContext<boolean> & {
 		providerId: string;
 		providerName: string;
-		allowApiKeyFallback?: boolean;
 	},
 ) {
-	const {
-		resolve,
-		dismiss,
-		dialogId,
-		providerId,
-		providerName,
-		allowApiKeyFallback,
-	} = props;
+	const { resolve, dismiss, dialogId, providerId, providerName } = props;
 	const palette = useDialogPalette();
-	const [mode, setMode] = useState<"browser" | "device">(
-		providerId === "cline" ? "device" : "browser",
-	);
 	const [status, setStatus] = useState("Opening browser...");
 	const [authUrl, setAuthUrl] = useState("");
 	const [error, setError] = useState("");
-	const [deviceUserCode, setDeviceUserCode] = useState("");
-	const [deviceVerifyUrl, setDeviceVerifyUrl] = useState("");
-	const [deviceError, setDeviceError] = useState("");
 	const activeAuthAttemptRef = useRef<AuthAttempt | undefined>(undefined);
 
 	const startAuthAttempt = useCallback(() => {
@@ -795,70 +680,8 @@ export function OAuthLoginContent(
 		return activeAuthAttemptRef.current === attempt && !attempt.cancelled;
 	}, []);
 
-	const startDeviceAuthCodeFlow = useCallback(() => {
-		cancelAuthAttempt();
-		const attempt = startAuthAttempt();
-		setMode("device");
-		setError("");
-		setDeviceUserCode("");
-		setDeviceVerifyUrl("");
-		setDeviceError("");
-
-		const manager = new ProviderSettingsManager();
-		const existing = manager.getProviderSettings(providerId);
-		const apiBaseUrl =
-			existing?.baseUrl?.trim() || getClineEnvironmentConfig().apiBaseUrl;
-
-		startClineDeviceAuth()
-			.then((result) => {
-				if (!isActiveAuthAttempt(attempt)) return;
-				setDeviceUserCode(result.userCode);
-				setDeviceVerifyUrl(
-					result.verificationUriComplete || result.verificationUri,
-				);
-
-				completeClineDeviceAuth({
-					deviceCode: result.deviceCode,
-					expiresInSeconds: result.expiresInSeconds,
-					pollIntervalSeconds: result.pollIntervalSeconds,
-					apiBaseUrl,
-					provider: providerId,
-				})
-					.then((credentials) => {
-						if (!isActiveAuthAttempt(attempt)) return;
-						saveLocalProviderOAuthCredentials(
-							manager,
-							providerId,
-							existing,
-							credentials,
-							{ setLastUsed: !isClineProviderRemoved(providerId) },
-						);
-						resolve(true);
-					})
-					.catch((err: unknown) => {
-						if (!isActiveAuthAttempt(attempt)) return;
-						setDeviceError(err instanceof Error ? err.message : String(err));
-					});
-			})
-			.catch((err: unknown) => {
-				if (!isActiveAuthAttempt(attempt)) return;
-				setDeviceError(err instanceof Error ? err.message : String(err));
-			});
-	}, [
-		providerId,
-		resolve,
-		startAuthAttempt,
-		isActiveAuthAttempt,
-		cancelAuthAttempt,
-	]);
-
 	// biome-ignore lint/correctness/useExhaustiveDependencies: run once on mount
 	useEffect(() => {
-		if (providerId === "cline") {
-			startDeviceAuthCodeFlow();
-			return cancelAuthAttempt;
-		}
-
 		const attempt = startAuthAttempt();
 		const manager = new ProviderSettingsManager();
 		const existing = manager.getProviderSettings(providerId);
@@ -896,53 +719,10 @@ export function OAuthLoginContent(
 	}, []);
 
 	useDialogKeyboard((key) => {
-		const action = resolveOAuthWaitKeyAction(key, allowApiKeyFallback);
-		if (action === "ignore") return;
+		if (resolveOAuthWaitKeyAction(key) === "ignore") return;
 		cancelAuthAttempt();
-		if (action === "use_api_key") {
-			resolve("use_api_key");
-			return;
-		}
 		dismiss();
 	}, dialogId);
-
-	const cancelHint = allowApiKeyFallback
-		? "K to enter an API key instead, any other key to cancel"
-		: "Press any key to cancel";
-	const cancelHintColor = allowApiKeyFallback ? "white" : "gray";
-
-	if (mode === "device") {
-		return (
-			<box flexDirection="column" paddingX={1} gap={1}>
-				<text fg={palette.act}>
-					<strong>{providerName}</strong>
-				</text>
-
-				{!deviceUserCode && !deviceError && (
-					<text fg="gray">Requesting device code...</text>
-				)}
-
-				{deviceUserCode && !deviceError && (
-					<box flexDirection="column" gap={1}>
-						<text fg="gray">Your code:</text>
-						<text fg="white" selectable>
-							<strong>{deviceUserCode}</strong>
-						</text>
-						<text fg="gray">Visit this URL and enter the code above:</text>
-						<text fg={palette.act} selectable>
-							<a href={deviceVerifyUrl}>{deviceVerifyUrl}</a>
-						</text>
-					</box>
-				)}
-
-				{deviceError && <text fg="red">{deviceError}</text>}
-
-				<text fg={cancelHintColor}>
-					<em>{cancelHint}</em>
-				</text>
-			</box>
-		);
-	}
 
 	return (
 		<box flexDirection="column" paddingX={1} gap={1}>
@@ -960,95 +740,8 @@ export function OAuthLoginContent(
 
 			{error && <text fg="red">{error}</text>}
 
-			<text fg={cancelHintColor}>
-				<em>{cancelHint}</em>
-			</text>
-		</box>
-	);
-}
-
-/**
- * Manual API key entry for OAuth-capable providers — the escape hatch for
- * when OAuth login isn't working. Saving clears any stored OAuth tokens so
- * the manual key takes effect (see saveManualProviderApiKey).
- */
-export function OAuthApiKeyInputContent(
-	props: ChoiceContext<boolean> & {
-		providerId: string;
-		providerName: string;
-		providerSettingsManager: ProviderSettingsManager;
-	},
-) {
-	const {
-		resolve,
-		dismiss,
-		dialogId,
-		providerId,
-		providerName,
-		providerSettingsManager,
-	} = props;
-	const palette = useDialogPalette();
-	const [saveError, setSaveError] = useState("");
-	const [value, setValue] = useState("");
-
-	const submit = async () => {
-		const apiKey = value.trim();
-		if (!apiKey) return;
-		setSaveError("");
-		try {
-			await saveManualProviderApiKey(
-				providerSettingsManager,
-				providerId,
-				apiKey,
-			);
-			resolve(true);
-		} catch (error) {
-			setSaveError(error instanceof Error ? error.message : String(error));
-		}
-	};
-
-	useDialogKeyboard((key) => {
-		if (key.name === "escape") {
-			dismiss();
-			return;
-		}
-		if (key.name === "return") {
-			submit();
-		}
-	}, dialogId);
-
-	return (
-		<box flexDirection="column" paddingX={1} gap={1}>
-			<text fg={palette.act}>
-				<strong>{providerName}</strong>
-			</text>
-			{saveError && <text fg="red">{saveError}</text>}
-
 			<text fg="gray">
-				Use an API key from your Cline dashboard instead of OAuth login. This
-				replaces any saved login tokens.
-			</text>
-
-			<box flexDirection="column">
-				<text fg="gray">API key</text>
-				<box
-					border
-					borderStyle="rounded"
-					borderColor={palette.act}
-					paddingX={1}
-				>
-					<input
-						value={value}
-						onInput={setValue}
-						placeholder="Paste your API key"
-						flexGrow={1}
-						focused
-					/>
-				</box>
-			</box>
-
-			<text fg="gray">
-				<em>Enter to save, Esc to go back</em>
+				<em>Press any key to cancel</em>
 			</text>
 		</box>
 	);

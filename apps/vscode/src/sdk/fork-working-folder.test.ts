@@ -62,7 +62,6 @@ describe("a session's working folder", () => {
 
 		controller.task = { taskId: "t1" }
 		controller.turnStateTracker = { set: vi.fn() }
-		controller.cloud = { cancelPendingStart: vi.fn() }
 		controller.taskControl = {
 			clearTask: vi.fn(async () => {
 				controller.task = undefined
@@ -76,7 +75,6 @@ describe("a session's working folder", () => {
 		const controller = controllerWith({ postStateToWebview: vi.fn(async () => {}) })
 		await controller.setWorkingFolder("/picked")
 		controller.turnStateTracker = { set: vi.fn() }
-		controller.cloud = { cancelPendingStart: vi.fn() }
 		controller.taskControl = { clearTask: vi.fn(async () => {}) }
 		await controller.clearTask()
 		expect(controller.chosenFolder).toBe("/picked")
@@ -92,7 +90,7 @@ describe("a session's working folder", () => {
 	})
 
 	it("of a session opened again is the one it ran in, while that is there", async () => {
-		const controller = controllerWith({ postStateToWebview: vi.fn(async () => {}), cloud: { isCloudSessionId: () => false } })
+		const controller = controllerWith({ postStateToWebview: vi.fn(async () => {}) })
 		controller.task = { taskId: "t1" }
 		await controller.keepFolderOf("t1", __dirname)
 		expect(controller.chosenFolder).toBe(__dirname)

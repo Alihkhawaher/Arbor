@@ -1,12 +1,22 @@
 import { type ProviderSettings, ProviderSettingsManager } from "@cline/core";
 import { CLINE_DEFAULT_MODEL_ID } from "@cline/shared";
-import { assertClineProviderAvailable } from "../../utils/cline-provider-stage";
+import { getRetiredProviderMessage } from "../../utils/retired-providers";
 
 export const DEFAULT_SCHEDULE_PROVIDER = "cline";
 
 interface ProviderSettingsReader {
 	getLastUsedProviderSettings(): ProviderSettings | undefined;
 	getProviderSettings(providerId: string): ProviderSettings | undefined;
+}
+
+function assertProviderUsable(
+	provider: string,
+	settings?: ProviderSettings,
+): void {
+	const retired = getRetiredProviderMessage(provider, settings);
+	if (retired) {
+		throw new Error(retired);
+	}
 }
 
 function trimToUndefined(value: string | undefined): string | undefined {
@@ -24,7 +34,7 @@ export function resolveScheduleModelSelection(
 	const explicitProvider = trimToUndefined(options.provider);
 	const explicitModel = trimToUndefined(options.model);
 	if (explicitProvider && explicitModel) {
-		assertClineProviderAvailable(explicitProvider);
+		assertProviderUsable(explicitProvider);
 		return { provider: explicitProvider, model: explicitModel };
 	}
 
@@ -50,6 +60,6 @@ export function resolveScheduleModelSelection(
 		);
 	}
 
-	assertClineProviderAvailable(provider);
+	assertProviderUsable(provider, selectedProviderSettings);
 	return { provider, model };
 }

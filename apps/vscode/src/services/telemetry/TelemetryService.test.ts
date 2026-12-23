@@ -28,21 +28,6 @@ describe("Telemetry system is abstracted and can easily switch between providers
 		// Reset HostProvider after tests
 		HostProvider.reset()
 	})
-	const MOCK_USER_INFO = {
-		id: "test-user-123",
-		displayName: "Test User",
-		email: "test@example.com",
-		createdAt: new Date().toISOString(),
-		organizations: [
-			{
-				active: true,
-				memberId: "member-456",
-				name: "Test Org",
-				organizationId: "org-123",
-				roles: ["admin"],
-			},
-		],
-	}
 	const MOCK_METADATA: TelemetryMetadata = {
 		extension_version: "1.2.3",
 		cline_type: "cline-unit-test",
@@ -147,8 +132,6 @@ describe("Telemetry system is abstracted and can easily switch between providers
 
 			// Spy on the provider's log method to verify metadata
 			const logSpy = sinon.spy(noOpProvider, "log")
-			const identifyUserSpy = sinon.spy(noOpProvider, "identifyUser")
-			const recordCounterSpy = sinon.spy(noOpProvider, "recordCounter")
 
 			const telemetryService = new TelemetryService([noOpProvider], MOCK_METADATA)
 
@@ -172,37 +155,12 @@ describe("Telemetry system is abstracted and can easily switch between providers
 				"Button clicked event should include only the expected metadata properties",
 			)
 
-			// Test identify includes metadata
-			telemetryService.identifyAccount(MOCK_USER_INFO)
-
-			assert.ok(identifyUserSpy.calledOnce, "IdentifyUser should be called once")
-			const [userInfo, metadata] = identifyUserSpy.firstCall.args
-			assert.deepStrictEqual(userInfo, MOCK_USER_INFO, "User info should match")
-			assert.deepStrictEqual(metadata, MOCK_METADATA, "Identify user should include only the expected metadata properties")
-
-			// Test org attributes are included in standard attributes (metrics)
-			telemetryService.captureProviderApiError({
-				ulid: "task-456",
-				model: "gpt-4",
-				errorMessage: "boom",
-				provider: "openai",
-			})
-
-			assert.ok(recordCounterSpy.called, "recordCounter should be called for provider API errors")
-			const recordCounterArgs = recordCounterSpy.firstCall.args
-			const recordCounterAttributes = recordCounterArgs[2] as Record<string, unknown>
-			assert.strictEqual(recordCounterAttributes.organization_id, "org-123")
-			assert.strictEqual(recordCounterAttributes.organization_name, "Test Org")
-			assert.strictEqual(recordCounterAttributes.member_id, "member-456")
-
 			// Test direct provider calls don't include metadata
 			noOpProvider.log("direct_event", { custom: "data" })
 			assert.ok(logSpy.calledWith("direct_event", { custom: "data" }), "Direct provider log should not add metadata")
 
 			// Restore spies
 			logSpy.restore()
-			identifyUserSpy.restore()
-			recordCounterSpy.restore()
 
 			await noOpProvider.dispose()
 		})
@@ -215,8 +173,6 @@ describe("Telemetry system is abstracted and can easily switch between providers
 			// Spy on both providers to verify they both receive events
 			const logSpy1 = sinon.spy(noOpProvider1, "log")
 			const logSpy2 = sinon.spy(noOpProvider2, "log")
-			const identifyUserSpy1 = sinon.spy(noOpProvider1, "identifyUser")
-			const identifyUserSpy2 = sinon.spy(noOpProvider2, "identifyUser")
 
 			// Create TelemetryService with multiple providers
 			const telemetryService = new TelemetryService([noOpProvider1, noOpProvider2], MOCK_METADATA)
@@ -247,12 +203,6 @@ describe("Telemetry system is abstracted and can easily switch between providers
 			assert.deepStrictEqual(properties1, expectedProperties, "First provider should receive correct properties")
 			assert.deepStrictEqual(properties2, expectedProperties, "Second provider should receive correct properties")
 
-			// Test user identification with multiple providers
-			telemetryService.identifyAccount(MOCK_USER_INFO)
-
-			assert.ok(identifyUserSpy1.calledOnce, "First provider should receive user identification")
-			assert.ok(identifyUserSpy2.calledOnce, "Second provider should receive user identification")
-
 			// Verify provider count
 			const providers = telemetryService.getProviders()
 			assert.strictEqual(providers.length, 2, "Should have exactly 2 providers")
@@ -260,8 +210,6 @@ describe("Telemetry system is abstracted and can easily switch between providers
 			// Cleanup
 			logSpy1.restore()
 			logSpy2.restore()
-			identifyUserSpy1.restore()
-			identifyUserSpy2.restore()
 			await noOpProvider1.dispose()
 			await noOpProvider2.dispose()
 		})
@@ -276,12 +224,10 @@ describe("Telemetry system is abstracted and can easily switch between providers
 
 			// Test various telemetry methods
 			posthogTelemetryService.captureButtonClick("test-button", "task-123")
-			posthogTelemetryService.identifyAccount(MOCK_USER_INFO)
 			posthogTelemetryService.captureTaskFeedback("task-123", "thumbs_up")
 
 			// Test provider methods directly
 			posthogProvider.log("test_event", { test: "property" })
-			posthogProvider.identifyUser(MOCK_USER_INFO, { additional: "data" })
 
 			// Verify provider state
 			const isEnabled = posthogProvider.isEnabled()
@@ -303,7 +249,6 @@ describe("Telemetry system is abstracted and can easily switch between providers
 
 			// Test various telemetry methods - should all be no-ops
 			noOpTelemetryService.captureButtonClick("test-button", "task-789")
-			noOpTelemetryService.identifyAccount(MOCK_USER_INFO)
 			noOpTelemetryService.captureTaskFeedback("task-789", "thumbs_up")
 			noOpTelemetryService.captureProviderApiError({
 				ulid: "task-789",
@@ -314,7 +259,6 @@ describe("Telemetry system is abstracted and can easily switch between providers
 
 			// Test provider methods directly
 			noOpProvider.log("test_event", { test: "property" })
-			noOpProvider.identifyUser(MOCK_USER_INFO, { additional: "data" })
 
 			// Verify provider state
 			const isEnabled = noOpProvider.isEnabled()
@@ -362,7 +306,6 @@ describe("Telemetry system is abstracted and can easily switch between providers
 			// Should handle all operations safely
 			const telemetryService = new TelemetryService([unsupportedProvider], MOCK_METADATA)
 			telemetryService.captureButtonClick("test-button", "task-456")
-			telemetryService.identifyAccount(MOCK_USER_INFO)
 
 			await unsupportedProvider.dispose()
 		})

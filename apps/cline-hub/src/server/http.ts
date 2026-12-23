@@ -70,10 +70,6 @@ export function isWebviewRoute(pathname: string): boolean {
 		pathname === "/skills" ||
 		pathname === "/agents" ||
 		pathname === "/tools" ||
-		pathname === "/marketplace" ||
-		pathname === "/marketplace/mcp" ||
-		pathname === "/marketplace/skills" ||
-		pathname === "/marketplace/plugins" ||
 		pathname === "/channels" ||
 		pathname === "/schedules" ||
 		pathname === "/settings" ||

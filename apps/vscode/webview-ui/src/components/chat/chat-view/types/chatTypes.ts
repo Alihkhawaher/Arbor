@@ -93,7 +93,6 @@ export interface MessageHandlers {
 	executeButtonAction: (invocation: ButtonActionInvocation) => Promise<boolean>
 	handleSendMessage: (text: string, images: string[], files: string[]) => Promise<void>
 	handleTaskCloseButtonClick: () => void
-	retryFailedRequest: () => Promise<boolean>
 	startNewTask: () => Promise<boolean>
 }
 
@@ -129,5 +128,4 @@ export interface WelcomeSectionProps {
 	telemetrySetting: string
 	version: string
 	taskHistory: any[]
-	shouldShowQuickWins: boolean
 }

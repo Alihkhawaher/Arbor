@@ -28,7 +28,6 @@ const LABELS: Record<string, string> = {
 	vertex: "Vertex AI",
 	bedrock: "Amazon Bedrock",
 	cline: "Cline",
-	"cline-pass": "ClinePass",
 	litellm: "LiteLLM",
 	deepseek: "DeepSeek",
 	"vscode-lm": "VS Code LM",
@@ -51,7 +50,6 @@ const FAMILIES: Record<string, ProviderFamily> = {
 	gemini: "gemini",
 	vertex: "gemini",
 	cline: "cline",
-	"cline-pass": "cline",
 }
 
 /** Whether a server address is this computer or the local network. */

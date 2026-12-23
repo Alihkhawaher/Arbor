@@ -55,7 +55,7 @@ describe("resolveProviderRequestHeaders", () => {
 
 	it("uses host client context for Cline billing headers when provided", () => {
 		const headers = resolveProviderRequestHeaders({
-			providerId: "cline-pass",
+			providerId: "cline",
 			sessionId: "sess-vscode",
 			source: "core",
 			defaultSource: "core",

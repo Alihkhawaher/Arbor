@@ -120,7 +120,6 @@ describe("createCline", () => {
 
 	it.each([
 		"cline",
-		"cline-pass",
 	])("routes composed %s gateway reasoning onto the request body", async (providerId) => {
 		const modelId = "anthropic/claude-sonnet-4-5";
 		fetchMock.mockResolvedValue(jsonCompletionResponse(modelId));
@@ -139,8 +138,6 @@ describe("createCline", () => {
 
 		// Cross-layer contract: option routing must emit gateway reasoning into
 		// the providerOptions bucket the shared "cline" AI SDK provider reads.
-		// Both gateway ids ("cline" and "cline-pass") hit the same Cline API
-		// through this provider, so their options key to the "cline" bucket.
 		// Uses an explicit budget because effort-based reasoning is portable
 		// and travels via the AI SDK top-level option, not provider options.
 		const request: GatewayStreamRequest = {
@@ -194,8 +191,6 @@ describe("createCline", () => {
 	it.each([
 		["cline", "doGenerate"],
 		["cline", "doStream"],
-		["cline-pass", "doGenerate"],
-		["cline-pass", "doStream"],
 	] as const)("sends the resolved %s surface headers on the wire (%s)", async (providerId, operation) => {
 		const modelId = "deepseek/deepseek-v4-flash";
 		fetchMock.mockResolvedValue(

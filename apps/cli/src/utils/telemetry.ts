@@ -76,32 +76,16 @@ export async function disposeCliTelemetryService(): Promise<void> {
 	await current.dispose();
 }
 
-/**
- * Optional account context used to enrich the CLI activation event. Mirrors
- * the legacy `cline` extension behavior where `user.extension_activated`
- * carries `organization_id`, `organization_name`, and `member_id` derived
- * from the active Cline organization when the user is authenticated.
- *
- * All fields are optional. When omitted, the activation event is emitted
- * without account/organization properties (matching unauthenticated runs).
- */
+/** Account context attached to CLI telemetry after a sign-in. */
 export interface CliTelemetryAccountContext {
 	id?: string;
 	email?: string;
 	provider?: string;
-	organizationId?: string;
-	organizationName?: string;
-	memberId?: string;
 }
 
 /**
- * Attaches account/organization context to the CLI telemetry service so
- * subsequent events (including the `user.extension_activated` activation
- * event when called before {@link captureCliExtensionActivated}) carry
- * `organization_id`, `organization_name`, `member_id`, etc.
- *
- * Safe to call multiple times; the latest values win, mirroring the legacy
- * singleton-based behavior.
+ * Attaches account context to the CLI telemetry service. Safe to call
+ * multiple times; the latest values win.
  */
 export function identifyTelemetryAccount(
 	account: CliTelemetryAccountContext,
@@ -116,27 +100,15 @@ export function identifyTelemetryAccount(
  * multiple times per process; only the first call emits. Routed through the
  * normal capture path so the user's telemetry opt-out setting is honored.
  *
- * When `account` is provided, `identifyAccount` is called first so the
- * activation event payload includes `organization_id`, `organization_name`,
- * `member_id`, and similar account identifiers — matching the legacy CLI
- * funnel observed in `otel.otel_logs`.
- *
  * The memoization gate lives in {@link ./telemetry.activation-gate} so a
  * test-only reset helper can be exposed from a separate `*.test-helpers.ts`
  * file rather than from this production module.
  */
-export function captureCliExtensionActivated(
-	logger?: BasicLogger,
-	account?: CliTelemetryAccountContext,
-): void {
+export function captureCliExtensionActivated(logger?: BasicLogger): void {
 	if (wasActivationCaptured()) {
 		return;
 	}
 	markActivationCaptured();
 	const telemetry = getCliTelemetryService(logger);
-	if (account) {
-		identifyAccount(telemetry, account);
-		void identifyFeatureFlagsAccount(account, logger);
-	}
 	captureExtensionActivated(telemetry);
 }

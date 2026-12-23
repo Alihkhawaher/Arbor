@@ -6,17 +6,17 @@ mock.module("@/services/logging/distinctId", () => ({
 
 describe("PostHogFeatureFlagsProvider", () => {
 	it("uses the identity captured by the poll", async () => {
-		const getAllFlagsAndPayloads = mock(async () => ({ featureFlags: { "ext-cloud-sessions": true } }))
+		const getAllFlagsAndPayloads = mock(async () => ({ featureFlags: { "worktree-exp": true } }))
 		const { PostHogFeatureFlagsProvider } = await import("./PostHogFeatureFlagsProvider")
 		const provider = new PostHogFeatureFlagsProvider({ getAllFlagsAndPayloads } as never)
 
 		await provider.getAllFlagsAndPayloads({
 			distinctId: "polled-account",
-			flagKeys: ["ext-cloud-sessions"],
+			flagKeys: ["worktree-exp"],
 		})
 
 		expect(getAllFlagsAndPayloads).toHaveBeenCalledWith("polled-account", {
-			flagKeys: ["ext-cloud-sessions"],
+			flagKeys: ["worktree-exp"],
 		})
 	})
 
