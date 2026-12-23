@@ -46,7 +46,7 @@ function refusal(error: unknown): unknown {
 	} catch {
 		// No JSON.
 	}
-	const words = error.body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
+	const words = error.body.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim(); // Whoever hides secrets in it cuts it.
 	return new Error(words ? `${error.message} It says: ${words}` : error.message);
 }
 
@@ -62,7 +62,7 @@ export function openSite(site: Site, ends: Ends): Wire {
 		let replied = false;
 		const take = (text: string) => {
 			const read: unknown = JSON.parse(text);
-			for (const message of (Array.isArray(read) ? read : [read]) as Message[]) {
+			for (const message of (Array.isArray(read) ? read : [read]).filter(isFields) as Message[]) {
 				if (message.method === undefined && message.id === wanted) replied = true;
 				ends.message(message);
 			}
@@ -95,9 +95,11 @@ export function openSite(site: Site, ends: Ends): Wire {
 					site, site.url, "POST", { ...accept, "content-type": "application/json" }, either, JSON.stringify(message),
 				);
 			} catch (error) {
+				// Whatever else it says: by the protocol that is a connection it doesn't know, as after a restart.
+				if (error instanceof NetError && error.status === 404 && session)
+					throw new Forgotten("The server has forgotten this connection.");
 				const said = refusal(error);
 				if (said instanceof ServerError || !(error instanceof NetError)) throw said;
-				if (error.status === 404 && session) throw new Forgotten("The server has forgotten this connection.");
 				if (!greeted && message.method === "initialize" && [400, 404, 405].includes(error.status))
 					throw new OtherForm(say(said));
 				throw said;
@@ -128,14 +130,21 @@ export function openSite(site: Site, ends: Ends): Wire {
 }
 
 /** The older form: a lasting stream of events says where messages go, and brings every answer. */
-export async function openOldSite(site: Site, ends: Ends, signal: AbortSignal): Promise<Wire> {
+export async function openOldSite(site: Site, ends: Ends, signal: AbortSignal, patience = 30_000): Promise<Wire> {
 	const closing = new AbortController();
+	let late = "";
+	const timer = setTimeout(() => {
+		late = `The server didn't say in ${patience / 1000} seconds where messages go.`;
+		closing.abort();
+	}, patience);
 	const stream = await ask(
 		site, site.url, "GET", { accept: "text/event-stream" }, AbortSignal.any([closing.signal, signal]),
 	).catch((error) => {
-		throw refusal(error);
+		clearTimeout(timer);
+		throw late ? new Error(late) : refusal(error);
 	});
 	if (!/text\/event-stream/.test(stream.headers["content-type"] ?? "")) {
+		clearTimeout(timer);
 		closing.abort();
 		throw new Error("What answers at this address is no MCP server.");
 	}
@@ -151,16 +160,19 @@ export async function openOldSite(site: Site, ends: Ends, signal: AbortSignal): 
 					throw new Error("The server leads to another one for its messages. That isn't followed.");
 				post = to.href;
 				found();
-			} else if (data.trim()) ends.message(JSON.parse(data));
+			} else if (data.trim()) {
+				const message: unknown = JSON.parse(data);
+				if (isFields(message)) ends.message(message as Message);
+			}
 		}
 	})().then(
-		() => "The server closed the connection.", (error) => (closing.signal.aborted ? "The server was stopped." : say(error)),
+		() => "The server closed the connection.",
+		(error) => late || (closing.signal.aborted ? "The server was stopped." : say(error)),
 	);
 	void reading.then((why) => {
 		ends.closed(why);
 		found();
 	});
-	const timer = setTimeout(() => closing.abort(), 30_000);
 	await ready;
 	clearTimeout(timer);
 	if (!post) throw new Error((await reading) || "The server doesn't say where messages go.");

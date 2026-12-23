@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { PROVIDER } from "../testing";
 import { always, end, fails, kit, type Kit, tool, until, yes } from "./kit.test";
 
 afterEach(end);
@@ -123,3 +124,27 @@ test("a note while a session's files are put back leaves its lock where it is", 
 	expect(locked).toEqual([true, true]);
 	expect(existsSync(join(it.data, "sessions", id, "lock"))).toBe(false);
 });
+
+test("the parts hear of changed providers and settings, from their own window and from another", async () => {
+	const heard: Record<string, string[]> = { one: [], two: [] };
+	const part = (name: string) => ({
+		source: {
+			changed: (what: string) => {
+				heard[name].push(what);
+				if (what === "settings") throw new Error("It breaks");
+			},
+		},
+	});
+	const one = await kit([], [], part("one"));
+	const two = await kit([], [], { ...part("two"), data: one.data });
+	for (const list of Object.values(heard)) list.length = 0;
+	await one.backend.saveProvider({ ...PROVIDER, id: "", name: "Another" }, {});
+	expect([...new Set(heard.one)]).toEqual(["providers"]);
+	await until(() => heard.two.includes("providers"), 5_000);
+	await one.backend.saveProject({ id: "", name: "p", folder: one.folder });
+	await one.backend.set("rules.own", "x");
+	expect([...new Set(heard.one)]).toEqual(["providers", "settings"]);
+	await until(() => heard.two.includes("settings"), 5_000);
+	expect(heard.two).not.toContain("projects");
+	expect(two.events.some((event) => event.type === "changed" && event.what === "settings")).toBe(true);
+}, 20_000);

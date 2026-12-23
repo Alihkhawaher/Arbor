@@ -1,48 +1,43 @@
-/** All files of a folder but those that `.gitignore` leaves out or the project keeps from the agent. */
+/** All files of a folder but those that `.gitignore` leaves out. */
 
 import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { slashes, upFrom } from "./files";
-import { globPattern, isLeftOut, KEPT_BY, projectFolders, rulesIn, type Rules } from "./ignore";
+import { isInside, realPath, slashes, upFrom } from "./files";
+import { globPattern, isLeftOut, projectFolders, rulesIn, type Rules } from "./ignore";
 
-const BY_GIT = [".gitignore"];
 const NEVER = new Set([".git", ".hg", ".svn", "node_modules"]);
 
-const rulesOfAll = (folders: string[], names: string[]) =>
-	folders.map((folder) => rulesIn(folder, names)).filter((rules) => rules !== null);
-
-/** Paths with "/", in no order. Folders end in "/" and are given only when asked for. */
-export async function walk(folder: string, signal: AbortSignal, folders = false): Promise<string[]> {
+/** Paths with "/", in no order. Folders end in "/" and are given only when asked for. `session`: the folder of who asks. */
+export async function walk(folder: string, session: string, signal: AbortSignal, folders = false): Promise<string[]> {
 	const above = existsSync(join(folder, ".git")) ? [] : projectFolders(folder).filter((path) => path !== folder);
-	const kept = rulesOfAll(above, KEPT_BY);
-	const byGit = rulesOfAll(above, BY_GIT);
+	const rules = above.map(rulesIn).filter((one) => one !== null);
 	// Who asks for a folder that is left out, such as one of a package, means it.
 	const isMeant = upFrom(folder).some((path) => NEVER.has(basename(path))
-		|| (path !== dirname(path) && isLeftOut(byGit, slashes(path), basename(path), true)));
+		|| (path !== dirname(path) && isLeftOut(rules, slashes(path), basename(path), true)));
+	// A link may lead to where a question would be asked.
+	const own = [folder, session].map(realPath);
+	const isOwn = (path: string) => own.some((one) => isInside(one, realPath(path)));
 	const found: string[] = [];
-	const go = async (at: string, kept: Rules[], byGit: Rules[]): Promise<void> => {
+	const go = async (at: string, rules: Rules[]): Promise<void> => {
 		const entries = await readdir(at, { withFileTypes: true }).catch(() => []); // Closed to us, or gone meanwhile.
 		if (signal.aborted) throw new Error("The user stopped this call.");
-		const names = new Set(entries.filter(({ name }) => name.startsWith(".")).map(({ name }) => name));
-		const own = (files: string[], rules: Rules[]) =>
-			(files.some((name) => names.has(name)) ? [...rules, rulesIn(at, files)].filter((one) => one !== null) : rules);
-		const [keptHere, gitHere] = [own(KEPT_BY, kept), own(BY_GIT, byGit)];
+		const here = entries.some(({ name }) => name === ".gitignore") ? [...rules, rulesIn(at)].filter((one) => one !== null) : rules;
 		const inner: Promise<void>[] = [];
 		for (const entry of entries) {
 			const path = `${at}/${entry.name}`;
 			const isFolder = entry.isDirectory();
-			if (isLeftOut(keptHere, path, entry.name, isFolder)
-				|| (!isMeant && ((isFolder && NEVER.has(entry.name)) || isLeftOut(gitHere, path, entry.name, isFolder)))) continue;
+			if (!isMeant && ((isFolder && NEVER.has(entry.name)) || isLeftOut(here, path, entry.name, isFolder))) continue;
 			if (isFolder) {
 				if (folders) found.push(`${path}/`);
-				inner.push(go(path, keptHere, gitHere));
+				inner.push(go(path, here));
 			} else if (entry.isFile()) found.push(path);
-			else if (entry.isSymbolicLink()) inner.push(stat(path).then((there) => void (there.isFile() && found.push(path)), () => {}));
+			else if (entry.isSymbolicLink()) inner.push(stat(path)
+				.then((there) => void (there.isFile() && isOwn(path) && found.push(path)), () => {}));
 		}
 		await Promise.all(inner);
 	};
-	await go(slashes(folder).replace(/\/$/, ""), kept, byGit);
+	await go(slashes(folder).replace(/\/$/, ""), rules);
 	return found;
 }
 

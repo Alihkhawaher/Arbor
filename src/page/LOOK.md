@@ -40,10 +40,15 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 - **Go, plain, risky.** One `go` button on a screen. `risky` only for what cannot be taken back.
 - **Switch or tick.** A switch acts at once; a tick is part of a form that is sent. Two to four short values: `Segments`; more: `Choice`.
 - **Tips** are for icons and keys. What one has to know stands on the page.
-- **An `Ask`** hears no key in its first half second, so that what was being typed doesn't answer it.
+- **An `Ask`** hears no key in the half second after the keys became its own, so that what was being typed doesn't answer it, and
+  shows none while something is written in the message box. Enter allows nothing that is out of sight: the first press brings it.
+  All of what is asked for can be seen: letters that hide are shown by number (`honest`), long lines go on in the next one, and
+  what is below is counted (`Long`).
 - **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until
   the reader scrolls up; nothing above moves what is being read.
 - **What is too wide** (code, changes, output) fades out at its right edge until one has scrolled there; code has a button to wrap it.
+- **`Sheet`** is a screen that is read from the top (vault, memory, use of models). `Sure` asks before what can't be taken back, `Some` shows the first of many.
+- **`Bars`**: amounts in one colour, at most two parts of it, its numbers in a table under it and in the tip of each bar.
 - **`Text`** never makes HTML of a message. Links, files and pictures go through the functions given to it.
 
 ## The style sheet

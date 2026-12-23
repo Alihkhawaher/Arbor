@@ -42,7 +42,7 @@ How the code is laid out, built and tested: `AGENTS.md`. Read both first.
 - The extension is *Arbor*, id `arbor.arbor`. Its commands, views and context keys are `arbor.*` (`package.json`;
   the code takes the prefix from the package name, `src/registry.ts`, as Cline's Nightly does), so they never
   clash with the Marketplace Cline's. Its data is in `~/.arbor` and it has its own Hub, so both run side by side
-  (`arbor/PLAN.md`, "Arbor's own folder"). A project's `.cline/` and `.clinerules` keep their names. In Cline's code
+  (`arbor/PLAN.md`, "Arbor's own folder"). In the new program (the owner, 2026-12-23) a project's rules are `AGENTS.md` and `CLAUDE.md`, its skills `.arbor/skills`, and only `.gitignore` leaves files out; `.clinerules`, `.clineignore` and `.cline/` are read only by the old one. In Cline's code
   use `resolveClineDir()` (SDK, CLI) or `resolveArborDir()` (extension), never `~/.cline`; comments of Cline's that
   still say `~/.cline` mean this folder. Never test against the real folders:
   `source arbor/test-home.sh` after `env.sh`, before any test, gives a made-up home.

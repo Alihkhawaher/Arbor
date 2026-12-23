@@ -130,6 +130,8 @@ export interface Vault {
 	/** The file in which its key lies open, as this system keeps no keys: the page says so for as long as it is so. Null: the system has it. */
 	openKey(): Promise<string | null>;
 	log(before: number | null): Promise<{ at: number; name: string; did: string; who: string; session: string | null }[]>;
+	/** The file in which its key lies open, as this system keeps no keys: the page says so for as long as it is so. Null: the system has it. */
+	openKey(): Promise<string | null>;
 }
 
 export interface Connector {
@@ -186,6 +188,12 @@ export interface Browser {
 	size(id: string, width: number, height: number, scale: number): Promise<void>; // The size it is shown in.
 	/** The newest picture when it is newer than `after`, else null: a slow page skips pictures. `jpeg` is base64. */
 	frame(id: string, after: number): Promise<{ version: number; width: number; height: number; jpeg: string } | null>;
+}
+
+/** What an Arbor before version 5 left. It is only read. */
+export interface OldArbor {
+	folder: string; // The one above its `data`. It may be Arbor's own folder or another one.
+	vaultKey?(): Promise<string | undefined>; // Only VS Code can read it.
 }
 
 /** What `src/engine` gives to whoever puts the program together (`src/vscode`, `src/cli`). */

@@ -1,6 +1,7 @@
 /** Paths as models write them, where they lead, and how they are shown. */
 
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
 
@@ -62,4 +63,35 @@ export const entryAt = (path: string) => (isFar(path) ? undefined : lstatSync(pa
 export function upFrom(folder: string): string[] {
 	const above = dirname(folder);
 	return above === folder ? [folder] : [folder, ...upFrom(above)];
+}
+
+/** Writes a file beside its place and then moves it there, so that it is whole at any time, also when the disk is full. */
+export function writeWhole(path: string, content: string | Buffer): void {
+	const place = realPath(path);
+	const found = statSync(place, { throwIfNoEntry: false });
+	// A new file would be nobody's other name, and another user's no more.
+	if (found && (found.nlink > 1 || (process.getuid && found.uid !== process.getuid()))) return writeFileSync(place, content);
+	const beside = `${place}.${randomUUID().slice(0, 8)}.tmp`;
+	try {
+		writeFileSync(beside, content, { flag: "wx" });
+		if (found) chmodSync(beside, found.mode);
+		renameSync(beside, place);
+	} catch (error) {
+		rmSync(beside, { force: true });
+		// The folder takes no new file, or a program has this one open: it may be written all the same.
+		if (!found || !["EACCES", "EPERM", "EBUSY"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+		writeFileSync(place, content);
+	}
+}
+
+/** What a file of Arbor's own holds. One that is damaged is put aside: nothing may stop because of it. */
+export function readOwn<Kind>(path: string, none: Kind): Kind {
+	if (!existsSync(path)) return none;
+	const text = readFileSync(path, "utf8");
+	try {
+		return (JSON.parse(text) as Kind | null) ?? none;
+	} catch {
+		renameSync(path, `${path}.damaged`);
+		return none;
+	}
 }

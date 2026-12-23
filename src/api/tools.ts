@@ -16,6 +16,8 @@ export interface Tool extends ToolSpec {
 	kind: ToolKind;
 	also?: string[]; // Names of older chats and of other programs' tools that mean this one. They are offered to no model.
 	mostChars?: number; // What the model reads of a result, 8,000 when missing: its start and end, and the file with the rest.
+	/** The arguments as the tool will take them, under its schema's own names: for a hook, which looks for these. Missing: they are so already. */
+	named?(args: Args): Args;
 	/** What this call would do. The engine asks it before every run; it changes nothing. A throw is the call's result, as in `run`. */
 	check(args: Args, context: ToolContext): Check | Promise<Check>;
 	/** Does it. A throw is a failed result: its message goes to the model. Ends soon after `context.signal`. */
@@ -125,4 +127,17 @@ export interface Checkpoints {
 	restore(session: SessionInfo, item: number): Promise<void>; // Fails when there is no copy.
 	undo(session: SessionInfo): Promise<void>; // Takes the last restore back, once.
 	forget(session: string): Promise<void>;
+}
+
+/** Commands that no model wrote: the user's hooks. `src/tools` runs them in the shell that its own tool uses, with the same environment. */
+export interface CommandRunner {
+	/**
+	 * Runs it in the session's folder with `input` on its stdin. Ends with all it started: at its end, when its time is up, and at the
+	 * stop. Fails only when no shell can be started.
+	 */
+	run(command: string, how: { session: SessionInfo; input: string; seconds: number; most: number; signal: AbortSignal }): Promise<{
+		code: number | null; // Null: it was ended, by the signal or as its time was up.
+		late: boolean; // Its time was up.
+		out: string; error: string; // At most `most` characters of each; the rest is read and dropped.
+	}>;
 }

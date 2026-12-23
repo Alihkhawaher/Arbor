@@ -6,7 +6,6 @@ import type { Args, Need, Tool, ToolContext, ToolResult } from "../api";
 import { count, neededText, numberOf, reason, schema } from "./args";
 import type { Changes } from "./changes";
 import { pathOf, shown, slashes } from "./files";
-import { keptIn } from "./ignore";
 import { officeText } from "./office";
 import { pdfText } from "./pdf";
 import { asksToRead } from "./places";
@@ -20,12 +19,9 @@ const MOST_PICTURE = 10 * 1024 * 1024;
 const PICTURES = /\.(?:png|jpe?g|gif|webp|bmp)$/i;
 const MEDIA = /\.(?:mp3|wav|ogg|flac|m4a|mp4|webm|mov|mkv|avi)$/i;
 
-/** The path in a call, when the session may see it at all. */
-export function pathIn(args: Args, { session }: Pick<ToolContext, "session">, name = "file_path"): string {
-	const path = pathOf(session.folder, neededText(args, name));
-	if (keptIn(session.folder).has(path)) throw new Error(`The project keeps ${shown(session.folder, path)} from you by its .arborignore. Go on without it, or ask the user for what you need from it.`);
-	return path;
-}
+/** The path in a call. */
+export const pathIn = (args: Args, { session }: Pick<ToolContext, "session">, name = "file_path") =>
+	pathOf(session.folder, neededText(args, name));
 
 export const needs = (need: Need | null) => (need ? [need] : []);
 
@@ -54,7 +50,7 @@ export const readTool = (changes: Changes): Tool => ({
 		const path = pathIn(args, context);
 		const found = statSync(path, { throwIfNoEntry: false });
 		if (!found) throw notThere(path);
-		if (found.isDirectory()) return { ok: true, text: entries(path, context) };
+		if (found.isDirectory()) return { ok: true, text: entries(path) };
 		if (PICTURES.test(path) || MEDIA.test(path)) {
 			if (PICTURES.test(path) && found.size > MOST_PICTURE) throw new Error(`${slashes(path)} has ${Math.round(found.size / 2 ** 20)} MB, more than a model takes. Make a smaller copy of it first.`);
 			return { ok: true, text: `${slashes(path)} is shown to you.`, files: [path] };
@@ -65,10 +61,8 @@ export const readTool = (changes: Changes): Tool => ({
 	},
 });
 
-function entries(folder: string, { session }: ToolContext): string {
-	const kept = keptIn(session.folder);
-	const all = readdirSync(folder, { withFileTypes: true }).filter((entry) => !kept.has(pathOf(folder, entry.name)));
-	const names = all.map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name)).sort();
+function entries(folder: string): string {
+	const names = readdirSync(folder, { withFileTypes: true }).map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name)).sort();
 	const rest = names.length > MOST_ENTRIES ? `\n[${MOST_ENTRIES} of ${names.length}. Find the others with glob.]` : "";
 	return names.length ? names.slice(0, MOST_ENTRIES).join("\n") + rest : "[The folder is empty.]";
 }

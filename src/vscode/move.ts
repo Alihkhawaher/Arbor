@@ -13,6 +13,7 @@ import { fits, type KnownProvider, type Provider } from "../api";
 import type { Arbor } from "../program";
 import { alone, Broken, copyWhole, entries, ifThere, readJson, writeWhole } from "./moving";
 import { list, object, oldSessions, text } from "./old";
+import { goneFolders, oldRules } from "./rules";
 
 export interface Move {
 	/** Arbor's folder; the old Arbor's files are in `data` in it. */
@@ -21,6 +22,8 @@ export interface Move {
 	storage: string;
 	/** The old Arbor's settings in VS Code, as the user set them. */
 	setting(key: string): unknown;
+	/** The folders in which the old Arbor may have had its folder `Cline`. */
+	documents(): Promise<string[]>;
 	parts: Pick<Arbor, "backend" | "mcp" | "adopt">;
 }
 
@@ -31,7 +34,7 @@ export interface Moved {
 	moved: string[];
 	/** Tried again at the next start. */
 	failed: Rest[];
-	/** This Arbor has no place for it. Told once. */
+	/** It stays behind, as this Arbor has no place for it or another form. Told once. */
 	left: Rest[];
 	/** The user doesn't know it yet. */
 	news: boolean;
@@ -107,6 +110,7 @@ class Round {
 		await this.group("The providers", () => this.moveProviders(), true);
 		await this.group("The projects", () => this.moveProjects(), true);
 		await this.group("The settings", () => this.moveSettings());
+		await this.group("Your rules for every project", () => this.moveRules());
 		await this.group("The MCP servers", () => this.moveServers());
 		await this.group("The connectors", () => this.moveConnectors());
 		await this.group("The timers", () => this.nameTimers());
@@ -165,8 +169,8 @@ class Round {
 			const again = this.did.has(`provider ${id}`);
 			await this.once("provider", id, `The provider ${id}`, async () => {
 				const made = providerOf(id, settings, known);
-				if (!made) {
-					this.left.push({ what: `the provider ${id}`, why: "This Arbor doesn't know it, and it has no address." });
+				if (typeof made === "string") {
+					this.left.push({ what: `the provider ${id}`, why: made });
 					return false;
 				}
 				const { provider, secrets } = made;
@@ -237,6 +241,33 @@ class Round {
 		await this.leave("media.apiKeyVariable", "the media server's key", (value) =>
 			`It is in the environment variable ${value}. Put it into the vault as media/key.`,
 		);
+	}
+
+	/** The rules for every project were files. Here they are one text. */
+	private async moveRules(): Promise<void> {
+		const { data, documents, parts: { backend } } = this.move;
+		if (this.did.has("rules own") && this.did.has("rules gone")) return;
+		const folders = await documents();
+		await this.once("rules", "own", "The rules for every project", async () => {
+			const { rules, from, left } = await oldRules(folders, data);
+			if (rules.length) {
+				const { table, values } = await backend.settings();
+				if (!table.some(({ key }) => key === "rules.own")) throw new Error("Their part of Arbor isn't there.");
+				if (values["rules.own"]) {
+					const why = `You have new ones here. The old files are in ${from.join(" and ")}.`;
+					left.push({ what: "the old rules for every project", why });
+				} else {
+					await backend.set("rules.own", rules.join("\n\n"));
+					this.count.set("rule", rules.length);
+				}
+			}
+			this.left.push(...left);
+			return false;
+		});
+		await this.once("rules", "gone", "The names of the workflows and hooks", async () => {
+			this.left.push(...(await goneFolders(folders, data)));
+			return false;
+		});
 	}
 
 	private async leave(key: string, what: string, why: (value: unknown) => string): Promise<void> {
@@ -353,19 +384,22 @@ class Round {
 
 const idOf = (id: string) => id.replace(/[^\w.-]/g, "-");
 
+/** Or why it can't be one here, also later. */
 function providerOf(id: string, saved: Record<string, unknown>, known: readonly KnownProvider[]) {
 	const find = (name: string) => known.find((one) => one.id === name);
 	const kind = find(NAMES[id] ?? id) ?? (text(saved.baseUrl) ? find("custom") : undefined);
-	if (!kind) return null;
+	if (!kind) return "This Arbor doesn't know it, and it has no address.";
 	// No name: the known one's. A server that only has an address here keeps the name the old Arbor had for it.
 	const name = kind.id === (NAMES[id] ?? id) ? "" : id;
 	const provider: Provider = { id: idOf(id), name, known: kind.id, values: {}, secrets: [] };
 	const secrets: Record<string, string> = {};
 	// What belongs to one of the big clouds stood in a group of its own.
 	const all = { ...object(saved.azure), ...object(saved.aws), ...object(saved.gcp), ...saved };
-	for (const { key, secret } of kind.fields) {
-		const value = text(all[FIELDS[key] ?? key]);
+	for (const { key, label, secret, required, default: usual } of kind.fields) {
+		// The old Arbor didn't write down what was as usual, such as a known provider's address.
+		const value = text(all[FIELDS[key] ?? key]).trim() || (secret ? "" : usual);
 		if (value) (secret ? secrets : provider.values)[key] = value;
+		else if (required) return `"${label}" is missing.`;
 	}
 	return { provider, secrets };
 }

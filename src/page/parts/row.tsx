@@ -28,9 +28,11 @@ export interface RowProps {
 	sub?: boolean;
 	onPress?: () => void;
 	onMenu?: (event: Happening<MouseEvent>) => void;
+	/** F2. */
+	onRename?: () => void;
 }
 export const Row = (p: RowProps) => (
-	<div role="listitem" className={names("row", p.on && "on", p.sub && "sub")} onContextMenu={p.onMenu}>
+	<div role="listitem" className={names("row", p.on && "on", p.sub && "sub")} onContextMenu={p.onMenu} onKeyDown={(event) => event.key === "F2" && p.onRename && (event.preventDefault(), p.onRename())}>
 		<button type="button" aria-current={p.on ? "true" : undefined} onClick={p.onPress}>
 			{p.lead !== undefined && <span className="lead">{p.lead}</span>}
 			<bdi className="title cut">{p.title}</bdi>
@@ -42,7 +44,7 @@ export const Row = (p: RowProps) => (
 );
 
 /** Rows that belong together, under a heading with how many there are. `closed` makes it one that folds. */
-export function Group(p: { title: string; count?: number; icon?: Child; closed?: boolean; children?: Child }) {
+export function Group(p: { title: string; count?: number; icon?: Child; closed?: boolean; acts?: Child; children?: Child }) {
 	const [closed, setClosed] = useState(p.closed ?? false);
 	const head = (
 		<>
@@ -52,7 +54,6 @@ export function Group(p: { title: string; count?: number; icon?: Child; closed?:
 		</>
 	);
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for forms.
 		<div className="group" role="group" aria-label={p.title}>
 			{p.closed === undefined ? (
 				<div className="head">{head}</div>
@@ -61,6 +62,7 @@ export function Group(p: { title: string; count?: number; icon?: Child; closed?:
 					{head}
 				</button>
 			)}
+			{p.acts && <span className="acts">{p.acts}</span>}
 			{!closed && p.children}
 		</div>
 	);

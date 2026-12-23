@@ -187,13 +187,14 @@ export class Client {
 	}
 
 	private take(message: Message): void {
-		const { id, method, params = {} } = message;
+		const { id, method } = message;
+		const params = isFields(message.params) ? message.params : {};
 		if (method) {
 			if (method === "notifications/tools/list_changed") this.listChanged();
 			else if (method === "notifications/progress") {
 				const { progress, total, message: text } = params;
-				const part = total ? `${progress}/${total}` : "";
-				this.waiting.get(Number(params.progressToken))?.more([part, textOf(text)].filter(Boolean).join(" "));
+				const part = typeof progress === "number" && typeof total === "number" ? `${progress}/${total}` : "";
+				this.waiting.get(numberOf(params.progressToken))?.more([part, textOf(text)].filter(Boolean).join(" "));
 			}
 			if (id === undefined || id === null) return;
 			// Arbor offers a server nothing to ask for; that it is alive it may ask.
@@ -205,14 +206,17 @@ export class Client {
 			).catch(() => {});
 			return;
 		}
-		const waiting = this.waiting.get(Number(id));
+		const waiting = this.waiting.get(numberOf(id));
 		if (!waiting) return;
 		if (isFields(message.error)) {
 			const { code, message: text, data } = message.error;
-			waiting.fail(new ServerError(Number(code), textOf(text) || "The server refused without saying why.", data));
+			waiting.fail(new ServerError(numberOf(code), textOf(text) || "The server refused without saying why.", data));
 		} else waiting.done(isFields(message.result) ? message.result : {});
 	}
 }
+
+/** What a server sends may be anything; `Number` of an object can throw. */
+const numberOf = (value: unknown) => (typeof value === "number" || typeof value === "string" ? Number(value) : Number.NaN);
 
 /** A header takes plain characters only. */
 function plain(value: string): string {

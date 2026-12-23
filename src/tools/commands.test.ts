@@ -1,9 +1,10 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { madeUpContext, madeUpHost, type MadeUpContext } from "../testing";
 import { Commands } from "./commands";
 import { onWindows } from "./files";
+import { readable, Run } from "./run";
 import { shellFor } from "./shells";
 
 const commands = new Commands({ without: async (_, paths) => paths.map(() => null), now: async () => "" });
@@ -17,7 +18,7 @@ const isAlive = (pid: number) => {
 	}
 };
 const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
-const until = async (is: () => boolean, seconds = 10) => {
+const until = async (is: () => boolean, seconds = 40) => {
 	for (const start = Date.now(); !is() && Date.now() - start < seconds * 1000; ) await sleep(50);
 	return is();
 };
@@ -84,14 +85,35 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 			expect(await until(() => !isAlive(pid))).toBe(true);
 		},
 
+		"a stop when the shell has ended, and what it left goes on": async () => {
+			const context = contextFor(shell);
+			writeFileSync(join(context.session.folder, "child.js"),
+				"require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => console.log('on'), 50)");
+			const file = join(context.session.folder, "pid");
+			const running = run(context, isPower ? "Start-Process -NoNewWindow node child.js" : "node child.js &");
+			expect(await until(() => existsSync(file) && readFileSync(file, "utf8") !== "")).toBe(true);
+			const pid = Number(readFileSync(file, "utf8"));
+			await sleep(3_000);
+			expect(isAlive(pid)).toBe(true);
+			context.stop();
+			expect((await running).text).toContain("The user stopped it");
+			expect(await until(() => !isAlive(pid))).toBe(true);
+		},
+
 		"one that takes long is left running, and wakes the session": async () => {
+			// It goes on until the test has seen its first line, however long the shell takes to start.
 			const context = contextFor(shell, 1);
-			const { ok, text } = await run(context, `echo first; ${wait(4)}; echo last; exit 2`);
+			const go = join(context.session.folder, "go");
+			writeFileSync(join(context.session.folder, "wait.mjs"),
+				"import { existsSync } from 'node:fs'; setInterval(() => existsSync('go') && process.exit(), 50);");
+			const { ok, text } = await run(context, "echo first; node wait.mjs; echo last; exit 2");
 			expect(ok).toBe(true);
-			expect(text).toContain("first");
 			expect(text).toContain("left running");
 			expect(context.host.jobs.length).toBe(1);
-			expect(await until(() => context.host.sent.length > 0, 20)).toBe(true);
+			expect(await until(() => readFileSync(context.host.jobs[0].job.log as string, "utf8").includes("first"))).toBe(true);
+			expect(context.host.sent.length).toBe(0);
+			writeFileSync(go, "");
+			expect(await until(() => context.host.sent.length > 0)).toBe(true);
 			expect(context.host.jobs.length).toBe(0);
 			const [{ message, from }] = context.host.sent;
 			expect(from).toEqual({ by: "itself" });
@@ -116,8 +138,36 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 	test(shell, async () => {
 		await Promise.all(Object.entries(cases).map(([name, run]) =>
 			run().catch((error) => Promise.reject(new Error(`${name}: ${error.message}`)))));
-	}, 60_000);
+	}, 120_000);
 }
+
+test("too much output, and a log that can't be written", async () => {
+	const context = contextFor("auto");
+	const { most } = Run;
+	Run.most = 3_000_000;
+	writeFileSync(join(context.session.folder, "a.mjs"), "setInterval(() => console.log('x'.repeat(100_000)), 1);");
+	const { ok, text } = await run(context, "node a.mjs");
+	Run.most = most;
+	expect(ok).toBe(false);
+	expect(text).toContain("It was stopped, as its output is longer than 3,000,000 characters");
+	const other = contextFor("auto");
+	writeFileSync(join(other.host.data, "commands"), "a file where the logs' folder should be");
+	writeFileSync(join(other.session.folder, "a.mjs"), "for (let i = 0; i < 300_000; i++) console.log('line ' + i);");
+	const second = await run(other, "node a.mjs");
+	expect(second.ok).toBe(true);
+	expect(second.text).toContain("Not all of its output could be kept");
+	expect(second.text.endsWith("line 299999")).toBe(true);
+	expect(statSync(join(other.host.data, "commands")).isFile()).toBe(true);
+}, 60_000);
+
+test("the output as it is read", () => {
+	const cases: [string, string][] = [["a\r\nb\r\r\nc", "a\nb\nc"], ["10%\r20%\r100%\ndone\r", "100%\ndone"], ["\r\n\r", "\n"],
+		["\x1b[31mred\x1b[0m \x1b]0;title\x07x\0", "red x"], ["a\rb\r\n", "b\n"]];
+	for (const [text, wanted] of cases) expect(readable(text), JSON.stringify(text)).toBe(wanted);
+	const start = process.cpuUsage().user;
+	for (const part of ["x", "\r", "\r\n", "\x1b[", "\x1b[1", "\x1b]", "a\r", " "]) readable(part.repeat(1_000_000 / part.length));
+	expect(process.cpuUsage().user - start).toBeLessThan(5_000_000); // Of the processor: others may run beside it.
+});
 
 test("what changed since it was looked at isn't run", async () => {
 	const context = contextFor(onWindows ? "powershell" : "bash");

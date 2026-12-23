@@ -8,7 +8,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { NetError, nearby, request } from "../../net";
-import { type Fields, isFields, textOf, within } from "../util";
+import { type Fields, isFields, sleep, textOf, within } from "../util";
 
 /** What is kept of a sign-in. */
 interface Grant {
@@ -23,6 +23,8 @@ export interface Keeper { read(): Promise<string | null>; write(value: string | 
 
 const PATIENCE = 5 * 60_000;
 const EARLY = 60_000; // So long before its end a token is exchanged for a new one.
+
+const isFresh = ({ ends }: Grant) => !ends || Date.now() < ends - EARLY;
 
 export class SignIn {
 	private grant: Grant | null | undefined;
@@ -39,7 +41,7 @@ export class SignIn {
 		}
 		const { grant } = this;
 		if (!grant) return null;
-		if (!grant.ends || Date.now() < grant.ends - EARLY) return grant.access;
+		if (isFresh(grant)) return grant.access;
 		this.refreshing ??= this.refresh(grant).finally(() => (this.refreshing = null));
 		return this.refreshing;
 	}
@@ -50,22 +52,30 @@ export class SignIn {
 	}
 
 	private async refresh(grant: Grant): Promise<string | null> {
+		const other = await this.other(grant);
+		if (other) return isFresh(other) ? other.access : this.refresh(other);
 		if (!grant.refresh) return this.keep(null);
-		// Another program on the same folder may have done it: a refresh token often counts only once.
-		const kept = JSON.parse((await this.keeper.read()) ?? "null") as Grant | null;
-		if (kept && kept.refresh !== grant.refresh && kept.server === this.server) {
-			this.grant = kept;
-			if (!kept.ends || Date.now() < kept.ends - EARLY) return kept.access;
-			return this.refresh(kept);
-		}
 		try {
 			const given = await this.exchange(grant, { grant_type: "refresh_token", refresh_token: grant.refresh });
 			return await this.keep({ ...grant, ...given, refresh: given.refresh || grant.refresh });
 		} catch (error) {
-			// Only the server's own "no" ends a sign-in; it may just be out of reach.
-			if (error instanceof Refused) return this.keep(null);
-			throw error;
+			if (!(error instanceof Refused) || !error.code) throw error; // Out of reach or busy: that ends nothing.
+			// Any other "no" isn't about this sign-in. Without it the server asks for a new one, and the old one stays until then.
+			if (error.code !== "invalid_grant") return null;
+			for (let turn = 0; turn < 4; turn++) {
+				const other = await this.other(grant);
+				if (other) return isFresh(other) ? other.access : this.refresh(other);
+				await sleep(250); // The other program may have it already and not have kept it yet.
+			}
+			return this.keep(null);
 		}
+	}
+
+	/** The new one that another program on the same folder has got meanwhile: a refresh token often counts only once. */
+	private async other(grant: Grant): Promise<Grant | null> {
+		const kept = JSON.parse((await this.keeper.read()) ?? "null") as Grant | null;
+		if (kept?.server !== this.server || kept.access === grant.access) return null;
+		return this.grant = kept;
 	}
 
 	private async keep(grant: Grant | null): Promise<string | null> {
@@ -207,12 +217,19 @@ export class SignIn {
 			} catch {
 				// Then without its words.
 			}
-			throw new Refused(textOf(said.error_description) || textOf(said.error) || error.message);
+			// Too many requests is no word about the sign-in, whatever else it says.
+			const code = error.status === 429 ? "" : textOf(said.error);
+			throw new Refused(textOf(said.error_description) || textOf(said.error) || error.message, code);
 		}
 	}
 }
 
-class Refused extends Error {}
+class Refused extends Error {
+	/** `code`: the word that the protocol has for it, such as "invalid_grant". */
+	constructor(message: string, readonly code = "") {
+		super(message);
+	}
+}
 
 const words = (list: unknown) => (Array.isArray(list) ? list.filter((one) => typeof one === "string").join(" ") : "");
 
@@ -223,6 +240,7 @@ async function listen(port: number, state: string, issuer: string): Promise<{ ur
 	const code = new Promise<string>((yes, no) => [done, fail] = [yes, no]);
 	code.catch(() => {});
 	const server = createServer((asked, answer) => {
+		if (!URL.canParse(asked.url ?? "/", "http://127.0.0.1")) return void answer.writeHead(400).end();
 		const url = new URL(asked.url ?? "/", "http://127.0.0.1");
 		const given = url.searchParams;
 		// Another page of the browser can call this address too, but it doesn't know the state.

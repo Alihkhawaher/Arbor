@@ -1,7 +1,7 @@
 /** What a coding agent does to a project: files, commands, web pages, questions and skills, with the copies that make it safe. */
 
 import { join } from "node:path";
-import type { Checkpoints, Host, Setting, ToolSource, Workspace } from "../api";
+import type { Checkpoints, CommandRunner, Host, Setting, ToolSource, Workspace } from "../api";
 import { askTool, Skills } from "./ask";
 import { Changes } from "./changes";
 import { OwnCheckpoints } from "./checkpoints";
@@ -9,6 +9,7 @@ import { Commands } from "./commands";
 import { deleteTool } from "./delete";
 import { editTool, writeTool } from "./edit";
 import { readTool } from "./read";
+import { runnerWith } from "./runner";
 import { endWorkers, findTool, searchTool } from "./search";
 import { shellFor } from "./shells";
 import { ownTrash } from "./trash";
@@ -39,7 +40,7 @@ const SETTINGS: Setting[] = [
 
 /** `files`: the folder of what comes with this part, its skills. */
 export function openTools({ data, files }: { data: string; files: string }): { source: ToolSource; workspace: Workspace;
-	checkpoints: Checkpoints } {
+	checkpoints: Checkpoints; commands: CommandRunner } {
 	const kept = join(data, "checkpoints");
 	const changes = new Changes(kept);
 	const checkpoints = new OwnCheckpoints(kept, changes);
@@ -49,15 +50,16 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 	const workspace = new OwnWorkspace(changes, checkpoints, skills);
 	const plain = [readTool(changes), writeTool(changes), editTool(changes), deleteTool(changes, ownTrash()), searchTool, findTool,
 		webTool, askTool, skills.tool];
+	const shell = () => shellFor(String(host?.setting("commands.shell") ?? "auto"));
 	const source: ToolSource = {
 		settings: SETTINGS,
 		start(given) {
 			host = checkpoints.host = workspace.host = given;
+			void commands.findSurvivors(given).catch(() => {}); // At the next start once more.
 		},
 		tools() {
 			if (!host) return [];
-			const shell = shellFor(String(host.setting("commands.shell")));
-			return [...plain, commands.tool(shell, Number(host.setting("commands.timeout")))];
+			return [...plain, commands.tool(shell(), Number(host.setting("commands.timeout")))];
 		},
 		prompt: async ({ folder }) => skills.prompt(folder),
 		sessionGone: (session) => void commands.end(session),
@@ -66,5 +68,5 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 			await commands.end();
 		},
 	};
-	return { source, workspace, checkpoints };
+	return { source, workspace, checkpoints, commands: runnerWith(shell) };
 }

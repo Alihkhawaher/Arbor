@@ -1,16 +1,16 @@
 /** Before there is a session: the model to connect, once, and then where to begin. */
 
 import type { Asking, Message, Mode, ModelRef, NewSession, Project, SessionChange, Thinking } from "../../api";
-import { Check, Folder, FolderOpen } from "../../view/icons";
+import { Check, Eye, Folder, FolderOpen } from "../../view/icons";
 import { nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Mark } from "../parts/mark";
-import { List, Row } from "../parts/row";
+import { Group, List, Row } from "../parts/row";
 import { Path, Step } from "../parts/turn";
 import { arbor, begun, go, run, say, sessions, useAsked, useSession } from "../program";
 import { ago, many, nameOf } from "../say";
-import { MessageBox } from "../session/box";
+import { keepDraft, MessageBox } from "../session/box";
 import { stateOf } from "../session/items";
 import { type Child, useMemo, useState } from "../view";
 import { ProviderForm } from "./providers";
@@ -18,6 +18,9 @@ import { ProviderForm } from "./providers";
 const Count = ({ count, state }: { count: number; state?: "done" | "now" }) => (
 	<span className={`count ${state ?? ""}`}>{state === "done" ? <Check size={14} strokeWidth={3} /> : count}</span>
 );
+
+/** Begins a task that came with Arbor, or shows a finished one. */
+const beginTask = (task: string, look: boolean) => void run(arbor.backend.useTemplate(task, look).then(({ id }) => go({ page: "chat", session: id }, true)));
 
 /** Address, model, folder: a session can begin when these three are there. */
 function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFolder: () => void; model: string; onModel: (name: string) => void }) {
@@ -60,7 +63,7 @@ function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFo
 			</Step>
 			{recorded && (
 				<p className="quiet">
-					No model at hand? <Button kind="plain" onPress={() => void run(arbor.backend.useTemplate(recorded.id, true).then(({ id }) => go({ page: "chat", session: id }, true)))}>Look at a finished session</Button>
+					No model at hand? <Button kind="plain" onPress={() => beginTask(recorded.id, true)}>Look at a finished session</Button>
 				</p>
 			)}
 		</div>
@@ -88,8 +91,8 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	const create = async (message: Message): Promise<boolean> => {
 		try {
 			const { id } = await arbor.backend.create({ ...chosen, folder, project: project?.id ?? parent?.project ?? null, ...(model ? { model } : {}) });
-			// The session is there: what fails now is said on its own page.
-			void run(arbor.backend.send(id, message));
+			// The session is there: what didn't go waits in its own message box.
+			if (!(await run(arbor.backend.send(id, message)))) keepDraft(id, message);
 			go({ page: "chat", session: id }, true);
 			return true;
 		} catch (error) {
@@ -127,12 +130,17 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 								<Row key={info.id} title={info.title} lead={stateOf(info.state) ? <Mark state={stateOf(info.state) as "done"} /> : null} end={ago(info.updated)} onPress={() => go({ page: "chat", session: info.id })} />
 							))}
 						</List>
-						{!last.length && !parent && templates.length > 0 && (
-							<List label="To begin with">
-								{templates.map(({ id, title, about }) => (
-									<Row key={id} title={title} detail={about} onPress={() => void run(arbor.backend.useTemplate(id, false).then((info) => go({ page: "chat", session: info.id }, true)))} />
-								))}
-							</List>
+						{!parent && templates.length > 0 && (
+							<Group key={String(last.length > 0)} title="Tasks to try" closed={last.length > 0}>
+								<List label="Tasks to try">
+									{templates.map(({ id, title, about, recorded: seen }) => (
+										<Row
+											key={id} title={title} detail={about} onPress={() => beginTask(id, false)}
+											acts={seen && <IconButton icon={<Eye size={16} />} label="Look at a finished one" onPress={() => beginTask(id, true)} />}
+										/>
+									))}
+								</List>
+							</Group>
 						)}
 					</div>
 				)}

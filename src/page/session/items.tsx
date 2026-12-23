@@ -1,17 +1,17 @@
 /** What a session is made of, a row each: messages, words, thoughts, and what was done, with its questions where they stand. */
 
-import type { Answer, Ask as Asked, MessageItem, Origin, ToolItem } from "../../api";
+import { type Answer, type Ask as Asked, honest, type MessageItem, type Origin, type ToolItem } from "../../api";
 import { RotateCcw } from "../../view/icons";
 import { Button, Link } from "../parts/button";
 import { Field } from "../parts/field";
 import type { MarkState } from "../parts/mark";
 import { type MenuItems, useMenu } from "../parts/menu";
-import { Answers, Ask, Mine, Path, Step } from "../parts/turn";
+import { Answers, Ask, Long, Mine, Path, Step } from "../parts/turn";
 import { arbor, go, run, useClock, useSession } from "../program";
 import { lasted, many, short } from "../say";
 import { count, unified } from "../text/compare";
 import { Change, type Leads, Text } from "../text/text";
-import { type Child, memo, useMemo, useState } from "../view";
+import { type Child, memo, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
 
@@ -55,13 +55,16 @@ function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 }
 
 /** "for `npm test` in this project": the names in it are code. */
-const withCode = (text: string): Child => text.split("`").map((part, index) => (index % 2 ? <code key={index} className="mono">{part}</code> : part));
+export const withCode = (text: string): Child => text.split("`").map((part, index) => (index % 2 ? <code key={index} className="mono">{part}</code> : part));
 
 const TITLES: Partial<Record<ToolItem["kind"], string>> = { command: "Run this command?", edit: "Change this?", session: "Start this session?" };
 
 function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; hand: Hand; active: boolean }) {
 	const [secret, setSecret] = useState("");
 	const [sent, setSent] = useState(false);
+	// Something else is asked: nothing of the answer before counts for it.
+	useLayoutEffect(() => (setSecret(""), setSent(false)), [ask]);
+	useEffect(() => void (item.cut && ask.type === "approval" && hand.followed.whole(item.id)), [item.cut, ask]);
 	const answer = (given: Answer) => {
 		if (sent) return;
 		setSent(true);
@@ -78,8 +81,8 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 	if (ask.type === "secret") {
 		const give = () => secret && answer({ type: "secret", value: secret });
 		return (
-			<Ask title="A secret is needed" about={ask.name}>
-				<p>{ask.why}</p>
+			<Ask title="A secret is needed" about={honest(ask.name)}>
+				<p><span className="quiet">The model says why:</span> <bdi>{honest(ask.why)}</bdi></p>
 				<div className="secret"><Field value={secret} onChange={setSecret} label={ask.name} secret onEnter={give} /></div>
 				<p className="quiet">It goes into the vault. No model and no session sees it.</p>
 				<div className="buttons">
@@ -90,19 +93,24 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 		);
 	}
 	const decide = (yes: boolean, again = false) => answer({ type: "approval", yes, again, words: "" });
-	const hint = (keys: string) => (active ? keys : undefined);
+	// Only what is here as a whole can be allowed.
+	const ready = active && !item.cut;
+	const hint = (keys: string) => (ready ? keys : undefined);
+	const again = ask.again === null ? null : honest(ask.again);
 	return (
 		<Ask
 			title={TITLES[item.kind] ?? "Allow this?"}
-			keys={active ? (key) => (key === "always" ? ask.again !== null && decide(true, true) : decide(key === "yes")) : undefined}
+			what={ask}
+			keys={ready ? (key) => (key === "always" ? ask.again !== null && decide(true, true) : decide(key === "yes")) : undefined}
 		>
-			{item.detailKind === "command" ? <div className="command mono">{item.detail}</div> : <div className="what">{item.title}</div>}
-			{item.detailKind !== "command" && <Detail item={item} />}
-			{ask.why.map((why) => <p key={why} className="why">{withCode(why)}</p>)}
+			{item.detailKind !== "command" && <div className="what">{honest(item.title)}</div>}
+			<Long>{item.detailKind === "command" ? <div className="command mono" dir="ltr">{honest(item.detail)}</div> : <Detail item={item} />}</Long>
+			{item.cut && <p className="why">This is only its beginning. <Link onPress={() => void hand.followed.whole(item.id)}>Load the rest</Link></p>}
+			{ask.why.map((why) => <p key={why} className="why">{withCode(honest(why))}</p>)}
 			<div className="buttons">
-				<Button kind="go" keys={hint("Enter")} disabled={sent} onPress={() => decide(true)}>Allow</Button>
-				{ask.again !== null && (
-					<Button keys={hint("Ctrl Enter")} disabled={sent} onPress={() => decide(true, true)}>Allow, and don't ask again {withCode(ask.again)}</Button>
+				<Button kind="go" keys={hint("Enter")} disabled={sent || item.cut} onPress={() => decide(true)}>Allow</Button>
+				{again !== null && (
+					<Button keys={hint("Ctrl Enter")} disabled={sent || item.cut} onPress={() => decide(true, true)}>Allow, and don't ask again {withCode(again)}</Button>
 				)}
 				<Button kind="plain" keys={hint("Esc")} disabled={sent} onPress={() => decide(false)}>Reject</Button>
 			</div>
@@ -116,12 +124,12 @@ function Detail({ item }: { item: ToolItem }): Child {
 	if (files.length) {
 		return files.map(({ path, lines }, index) => (
 			<div key={index}>
-				{files.length > 1 && <div className="quiet"><Path>{path}</Path></div>}
+				{files.length > 1 && <div className="quiet"><Path>{honest(path)}</Path></div>}
 				<Change path={path || item.title} lines={lines} />
 			</div>
 		));
 	}
-	return item.detail && <pre className="output">{item.detail}</pre>;
+	return item.detail && <pre className="output">{honest(item.detail)}</pre>;
 }
 
 /** What was done, and to what: "Edit src/a.ts" has a verb, a command has not. */
@@ -129,7 +137,7 @@ function titleOf({ kind, title, state }: ToolItem): [verb: string, what: Child] 
 	if (state === "writing") return [title.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase()), null];
 	if (kind === "command") return ["Run", <span className="mono">{title.split("\n")[0]}</span>];
 	const [, verb, what] = /^(\S+)\s+([^]*)$/.exec(title) ?? [title, title, ""];
-	return [verb, /^\S*[\\/]\S*$/.test(what) && !what.includes("://") ? <Path>{what}</Path> : <bdi>{what}</bdi>];
+	return [verb, /[\\/]/.test(what) && !/\s|:\/\//.test(what) ? <Path>{what}</Path> : <bdi>{what}</bdi>];
 }
 
 const MARKS: Record<ToolItem["state"], MarkState> = {
@@ -154,7 +162,7 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 		item.output && <pre key="output" className="output">{item.output.trimEnd()}</pre>,
 		item.cut && <Link key="cut" onPress={() => void hand.followed.whole(item.id)}>Show all of it</Link>,
 	].filter(Boolean);
-	const open = hand.followed.opened.get(item.id) ?? (runs || item.state === "failed" || (item.kind === "edit" && item.state === "done"));
+	const open = hand.followed.opened.get(row.key) ?? (runs || item.state === "failed" || (item.kind === "edit" && item.state === "done"));
 	const media = item.files.length > 0 && <div className="media">{item.files.map((path) => <Media key={path} path={path} />)}</div>;
 	return (
 		<Step
@@ -164,7 +172,7 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 			what={item.session ? <SessionLink id={item.session} /> : what}
 			end={<>{changed && <Counts {...changed} />}{end}</>}
 			open={open || Boolean(media)}
-			onOpen={inside.length ? () => hand.followed.fold(item.id, !open) : undefined}
+			onOpen={inside.length ? () => hand.followed.fold(row.key, !open) : undefined}
 		>
 			{open && inside}
 			{media}
@@ -182,7 +190,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 	const [item] = row.items;
 	const ends = { first: row.first, last: row.last };
 	const { followed } = hand;
-	const folds = (open = followed.opened.get(item.id) ?? false) => ({ open, onOpen: () => followed.fold(item.id, !open) });
+	const folds = (open = followed.opened.get(row.key) ?? false) => ({ open, onOpen: () => followed.fold(row.key, !open) });
 	const thinks = useClock(item.type === "thinking" && item.took === null);
 	if (row.items.length > 1) {
 		return (

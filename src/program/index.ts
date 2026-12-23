@@ -3,12 +3,14 @@
  * that can't be opened leaves a gap that says why; without the vault or the engine there is nothing to open.
  */
 
-import type { Browser, Checkpoints, Engine, Host, Memory, Program, SessionInfo, ToolSource, Workspace } from "../api";
+import type { Browser, Checkpoints, CommandRunner, Engine, Host, Memory, Program, SessionInfo, ToolSource, Workspace } from "../api";
 import { type Given as ConnectGiven, openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { models } from "../models";
 import { openTools } from "../tools";
+
+export { oldFolder } from "./old";
 
 export interface Given extends Omit<ConnectGiven, "files"> {
 	/** Where the files are that a part brings along, by the part's name. */
@@ -46,7 +48,7 @@ export async function openArbor({ data, files, openLink, old }: Given, parts = P
 
 	const connect = await need("The vault", () => parts.openConnect({ data, files: files("connect"), openLink, old }));
 	const tools = tryTo("What works on files", () => parts.openTools({ data, files: files("tools") }));
-	const extras = tryTo("The memory, the browser and the timers", () => parts.openExtras(data));
+	const extras = tryTo("The memory, the browser and the timers", () => parts.openExtras(data, old));
 
 	// A chat's tools begin with those that are always the same, so that a server's cache holds longest.
 	const sources = [
@@ -61,6 +63,7 @@ export async function openArbor({ data, files, openLink, old }: Given, parts = P
 	try {
 		engine = await need("The engine", () => parts.openEngine({
 			data, models: parts.models(), secrets: connect.secrets, sources, checkpoints: typeof tools === "string" ? noCheckpoints(tools) : tools.checkpoints,
+			commands: typeof tools === "string" ? gap<CommandRunner>(tools) : tools.commands,
 		}));
 	} catch (error) {
 		await Promise.allSettled(sources.map((source) => source.stop?.()));
@@ -106,6 +109,14 @@ function guarded(name: string, source: ToolSource, problems: string[]): ToolSour
 		if (!said.has(`${id} ${text}`)) host?.note(id, text);
 		said.add(`${id} ${text}`);
 	};
+	/** Where there is no chat that could say it. The other parts hear of it all the same. */
+	const quietly = (tell: () => void) => {
+		try {
+			if (host) tell();
+		} catch (error) {
+			console.error(`${name} failed: ${reason(error)}`);
+		}
+	};
 	return {
 		settings: source.settings,
 		start(given) {
@@ -139,9 +150,15 @@ function guarded(name: string, source: ToolSource, problems: string[]): ToolSour
 				return "";
 			}
 		},
-		turnEnded: (session, items) => host && source.turnEnded?.(session, items),
-		sessionGone: (session) => host && source.sessionGone?.(session),
-		changed: (what) => host && source.changed?.(what),
+		turnEnded(session, items) {
+			try {
+				if (host) source.turnEnded?.(session, items);
+			} catch (error) {
+				say(session, error);
+			}
+		},
+		sessionGone: (session) => quietly(() => source.sessionGone?.(session)),
+		changed: (what) => quietly(() => source.changed?.(what)),
 		stop: async () => source.stop?.(),
 	};
 }

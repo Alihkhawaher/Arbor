@@ -18,12 +18,13 @@ export type Block =
 	| { type: "table"; align: Align[]; head: Inline[][]; rows: Inline[][][]; dir: Direction }
 	| { type: "rule" };
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^`]*)$/;
-const HEADING = /^ {0,3}(#{1,6})(?:\s+(.*?))??(?:\s+#+)?\s*$/;
+// No two parts of one of these can take the same letters in turn: a long line that nearly fits would freeze the page.
+const FENCE = /^ {0,3}(`{3,}|~{3,})([^`]*)$/;
+const HEADING = /^ {0,3}(#{1,6})(?:\s(.*))?$/;
 const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^ {0,3}> ?/;
 const ITEM = /^( *)([-*+]|(\d{1,9})[.)])(?:( +)(.*)|$)/;
-const LINE = /^ {0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+const LINE = /^ {0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*(\|\s*)?$/;
 /** Deeper than this nobody can read it, and a message made to break us can't. */
 const DEEP = 12;
 
@@ -78,7 +79,13 @@ function parseBlock(lines: string[], at: number, open: boolean, depth: number): 
 	}
 	const heading = HEADING.exec(line);
 	if (heading) {
-		const inside = parseInline(heading[2] ?? "", isOpen(at + 1));
+		// The signs at its end belong to it, and are not shown: "## Title ##".
+		const words = (heading[2] ?? "").trim();
+		let end = words.length;
+		while (words[end - 1] === "#") {
+			end--;
+		}
+		const inside = parseInline(end === 0 || /\s/.test(words[end - 1]) ? words.slice(0, end).trim() : words, isOpen(at + 1));
 		return [{ type: "heading", level: heading[1].length, inside, dir: directionOf(inside) }, at + 1];
 	}
 	if (RULE.test(line)) {
@@ -145,10 +152,17 @@ function parseList(lines: string[], at: number, open: boolean, depth: number): [
 			// Models indent by two what belongs to "1. ", where the rule asks for three.
 			const belongs = deep >= Math.min(own, item[1].length + 2);
 			if (blank(line)) {
-				const next = lines.slice(end).find((each) => !blank(each));
+				let to = end + 1;
+				while (to < lines.length && blank(lines[to])) {
+					to++;
+				}
+				const next = lines[to];
 				if (next === undefined || !(indentOf(next) >= Math.min(own, item[1].length + 2) || ITEM.test(next))) {
 					break;
 				}
+				inside.push(...Array<string>(to - end).fill(""));
+				end = to;
+				continue;
 			} else if (!belongs && (blank(lines[end - 1]) || interrupts(line) || ITEM.test(line))) {
 				break;
 			}

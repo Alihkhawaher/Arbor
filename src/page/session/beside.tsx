@@ -8,7 +8,7 @@ import { Float } from "../parts/float";
 import { Mark, Progress } from "../parts/mark";
 import { Path } from "../parts/turn";
 import { arbor, begun, go, run, sessions, useAsked, useClock, useSession } from "../program";
-import { ago, lasted, many, money, short, speed } from "../say";
+import { ago, lasted, many, money, short, since, speed } from "../say";
 import { compare, fold } from "../text/compare";
 import { Change } from "../text/text";
 import { type Child, useMemo, useRef, useState } from "../view";
@@ -158,7 +158,7 @@ export function Numbers({ info, live }: { info: SessionInfo; live: Live | null }
 			{state === "waitsForYou" && <span className="waits">Waits for you</span>}
 			{state === "waitsForOthers" && "Waits for what runs beside it"}
 			{state === "failed" && <span className="less">Failed</span>}
-			{state === "idle" && usage && `Done ${ago(info.updated) === "now" ? "now" : `${ago(info.updated)} ago`}`}
+			{state === "idle" && usage && `Done ${since(info.updated)}`}
 		</>
 	);
 	const reads = live?.phase === "reading" ? live.speed : usage?.readSpeed;

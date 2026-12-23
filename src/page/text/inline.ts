@@ -23,20 +23,21 @@ const TO = /^\(\s*(?:<([^<>\n]*)>|((?:[^\s()\\]|\\.|\([^\s()]*\))*))(?:\s+(?:"[^
 /** A link's text is not looked for further than this. */
 const FAR = 2000;
 
-/** The end of the brackets that begin at `at`, or -1. */
-function closing(text: string, at: number): number {
-	let depth = 0;
-	for (let index = at; index < Math.min(text.length, at + FAR); index++) {
+/** Where each bracket that is closed has its end. */
+function closings(text: string): Map<number, number> {
+	const open: number[] = [];
+	const ends = new Map<number, number>();
+	for (let index = 0; index < text.length; index++) {
 		const sign = text[index];
 		if (sign === "\\") {
 			index++;
 		} else if (sign === "[") {
-			depth++;
-		} else if (sign === "]" && --depth === 0) {
-			return index;
+			open.push(index);
+		} else if (sign === "]" && open.length) {
+			ends.set(open.pop() as number, index);
 		}
 	}
-	return -1;
+	return ends;
 }
 
 /** An address in plain text goes on to the next space, without the full stop or bracket that belongs to the sentence. */
@@ -56,6 +57,7 @@ function bare(text: string, at: number): string {
 /** `open`: the text is still coming in, so what is begun counts as ended here, and is not shown as signs first. */
 export function parseInline(text: string, open = false): Inline[] {
 	const parts: (Inline | Run)[] = [];
+	let brackets: Map<number, number> | undefined;
 	let from = 0;
 	let at = 0;
 	const add = (part: Inline | Run, to: number) => {
@@ -93,7 +95,7 @@ export function parseInline(text: string, open = false): Inline[] {
 			if (end >= 0 || open) {
 				const code = text.slice(at + ticks.length, end < 0 ? undefined : end).replace(/\n/g, " ");
 				add(
-					code ? { type: "code", text: /^ .*[^ ].* $/.test(code) ? code.slice(1, -1) : code } : "",
+					code ? { type: "code", text: code.startsWith(" ") && code.endsWith(" ") && code.trim() ? code.slice(1, -1) : code } : "",
 					end < 0 ? text.length : end + ticks.length,
 				);
 			} else {
@@ -121,7 +123,9 @@ export function parseInline(text: string, open = false): Inline[] {
 		} else if (sign === "[" || (sign === "!" && text[at + 1] === "[")) {
 			const picture = sign === "!";
 			const first = at + (picture ? 1 : 0);
-			const end = closing(text, first);
+			brackets ??= closings(text);
+			const found = brackets.get(first) ?? -1;
+			const end = found - first < FAR ? found : -1;
 			const to = end < 0 ? null : TO.exec(text.slice(end + 1, end + 1 + FAR));
 			const name = text.slice(first + 1, end);
 			if (to) {
@@ -145,7 +149,7 @@ export function parseInline(text: string, open = false): Inline[] {
 				at++;
 			}
 		} else if (sign === "\n") {
-			const hard = / {2,}$/.test(text.slice(from, at));
+			const hard = text.slice(from, at).endsWith("  ");
 			add(hard ? { type: "break" } : " ", at + 1);
 		} else if (sign === "h") {
 			const to = bare(text, at);
@@ -158,6 +162,22 @@ export function parseInline(text: string, open = false): Inline[] {
 		parts.push(text.slice(from));
 	}
 	return pair(parts, open);
+}
+
+/** A run of the letters that files' names have, with their folders, and a line's number. */
+const RUN = /((?:[A-Za-z]:(?=[\\/])|~(?=[\\/]))?[\p{L}\p{N}_@.+\\/-]+)(:\d+(?:-\d+|:\d+)?)?/gu;
+/** Longer than any path that is worth a link, and slow to look through. */
+const TOO_LONG = 300;
+
+/** What could be the name of a file in a plain text: "src/a.ts:12". The full stop of the sentence isn't part of it. */
+export function filesIn(text: string): { at: number; name: string }[] {
+	const found: { at: number; name: string }[] = [];
+	for (const { index, 1: run, 2: line = "" } of text.matchAll(RUN)) {
+		if (run.length > TOO_LONG) continue;
+		const name = run.replace(/[^\p{L}\p{N}_]+$/u, "");
+		if (/[\p{L}\p{N}_-]\.[A-Za-z]\w{0,9}$/u.test(name)) found.push({ at: index, name: name === run ? name + line : name });
+	}
+	return found;
 }
 
 const isRun = (part: Inline | Run): part is Run => typeof part === "object" && "run" in part;
@@ -175,19 +195,34 @@ function plain(parts: (Inline | Run)[]): Inline[] {
 	return list;
 }
 
+/** Signs in signs deeper than this stay signs: nobody means them, and a text made of them would end the page. */
+const DEEP = 20;
+
 /** Each sign that can close something goes with the nearest one before it that can open the same. */
 function pair(parts: (Inline | Run)[], open: boolean): Inline[] {
 	const done: (Inline | Run)[] = [];
 	/** Under this there is nothing to open with, for each sign: it was looked through already. */
 	const floor: Record<string, number> = {};
-	const wrap = (at: number, two: boolean) => {
+	const depths = new Map<Inline | Run, number>();
+	/** Gives whether it could. */
+	const wrap = (at: number, two: boolean): boolean => {
+		let depth = 1;
+		for (let index = at + 1; index < done.length; index++) {
+			depth = Math.max(depth, 1 + (depths.get(done[index]) ?? 0));
+		}
+		if (depth > DEEP) {
+			return false;
+		}
 		const opener = done[at] as Run;
 		const inside = plain(done.splice(at + 1));
 		opener.count -= two ? 2 : 1;
 		if (opener.count === 0) {
 			done.pop();
 		}
-		done.push({ type: opener.run === "~" ? "gone" : two ? "strong" : "em", inside });
+		const made: Inline = { type: opener.run === "~" ? "gone" : two ? "strong" : "em", inside };
+		depths.set(made, depth);
+		done.push(made);
+		return true;
 	};
 	for (const part of parts) {
 		if (isRun(part) && part.closes) {
@@ -202,7 +237,9 @@ function pair(parts: (Inline | Run)[], open: boolean): Inline[] {
 					!((opener.closes || part.opens) && (opener.count + part.count) % 3 === 0 && (opener.count % 3 || part.count % 3))
 				) {
 					const two = opener.count >= 2 && part.count >= 2;
-					wrap(at, two);
+					if (!wrap(at, two)) {
+						break;
+					}
 					part.count -= two ? 2 : 1;
 					at = done.length - 1;
 				}
@@ -219,8 +256,8 @@ function pair(parts: (Inline | Run)[], open: boolean): Inline[] {
 	if (open) {
 		for (let at = done.length - 1; at >= 0; at--) {
 			const part = done[at];
-			if (isRun(part) && part.opens && part.run === "*" && part.count === 2) {
-				wrap(at, true);
+			if (isRun(part) && part.opens && part.run === "*" && part.count === 2 && !wrap(at, true)) {
+				break;
 			}
 		}
 	}

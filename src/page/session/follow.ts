@@ -22,8 +22,11 @@ const isRead = (item: Item) => item.type === "tool" && item.kind === "read" && i
 /** What stands on the trunk; a message stands between two of them. */
 const isStep = (item: Item | undefined) => item !== undefined && item.type !== "message";
 
-/** The rows for these items. A row that says the same as before is the same object, so it isn't drawn again. */
-export function rowsOf(items: readonly Item[], working: boolean, before: Map<string, Shown>): Shown[] {
+/**
+ * The rows for these items. A row that says the same as before is the same object, so it isn't drawn again. `keys`: whether the
+ * keys are for the question now.
+ */
+export function rowsOf(items: readonly Item[], working: boolean, before: Map<string, Shown>, keys = true): Shown[] {
 	const rows: Shown[] = [];
 	const asking = items.find(waiting);
 	for (let at = 0; at < items.length; at++) {
@@ -32,12 +35,13 @@ export function rowsOf(items: readonly Item[], working: boolean, before: Map<str
 		const own = items.slice(from, at + 1);
 		const grows = working && at === items.length - 1;
 		const row: Shown = {
-			key: String(items[from].id),
+			// Older reads may join a row at its beginning: it stays the same row, where the reader sees it.
+			key: String(own.find(({ id }) => before.has(String(id)))?.id ?? own[0].id),
 			items: own,
 			first: isStep(own[0]) && !isStep(items[from - 1]),
 			last: isStep(own[0]) && !isStep(items[at + 1]) && !grows,
 			grows,
-			asks: own[0] === asking,
+			asks: keys && own[0] === asking,
 		};
 		const old = before.get(row.key);
 		const same =
@@ -51,8 +55,8 @@ export function rowsOf(items: readonly Item[], working: boolean, before: Map<str
 export class Followed {
 	chat: Chat | null = null;
 	live: Live | null = null;
-	/** Rows that the user opened or closed, by the item's number. */
-	readonly opened = new Map<number, boolean>();
+	/** Rows that the user opened or closed, by their keys. */
+	readonly opened = new Map<string, boolean>();
 	private early: Extract<Event, { type: "chat" }>[] | null = null;
 	private fetching = false;
 	private drawn = 0;
@@ -134,15 +138,16 @@ export class Followed {
 		}
 	}
 
-	fold(id: number, open: boolean): void {
-		this.opened.set(id, open);
+	fold(key: string, open: boolean): void {
+		this.opened.set(key, open);
 		// The row is drawn anew, as its object is a new one.
-		this.rows.delete(String(id));
+		const row = this.rows.get(key);
+		if (row) this.rows.set(key, { ...row });
 		this.draw();
 	}
 
-	shown(working: boolean): Shown[] {
-		const rows = rowsOf(this.chat?.items ?? [], working, this.rows);
+	shown(working: boolean, keys: boolean): Shown[] {
+		const rows = rowsOf(this.chat?.items ?? [], working, this.rows, keys);
 		this.rows = new Map(rows.map((row) => [row.key, row]));
 		return rows;
 	}

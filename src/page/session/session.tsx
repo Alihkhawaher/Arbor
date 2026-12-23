@@ -9,6 +9,7 @@ import { Field } from "../parts/field";
 import { LongList } from "../parts/long-list";
 import { Empty } from "../parts/mark";
 import { MenuButton, type MenuItems } from "../parts/menu";
+import { Sure } from "../parts/sheet";
 import { arbor, begun, go, notice, run, say, useAsked, useSession } from "../program";
 import type { Child } from "../view";
 import { useEffect, useMemo, useRef, useState } from "../view";
@@ -22,10 +23,19 @@ export function SessionScreen({ id }: { id: string }) {
 	const followed = useFollowed(id);
 	const [again, setAgain] = useState(0);
 	const files = useMemo(() => new Files(info?.folder ?? ""), [info?.folder]);
+	// What was named before it was there may have been made since.
+	useEffect(() => files.again(), [files, info?.state]);
 	const leads = files.leads.use();
 	const working = info?.state === "working";
 	const latest = useRef(info);
 	latest.current = info;
+	/** Whether something stands in the message box, and which question waited when it was begun. */
+	const [writes, setWrites] = useState(() => draftOf(id).text !== "");
+	const begunFor = useRef<number | null>(null);
+	const onWrites = (on: boolean) => {
+		begunFor.current = on ? (followed.chat?.items.find(waiting)?.id ?? null) : null;
+		setWrites(on);
+	};
 
 	/** Puts a text into the message box, in front of what is there. */
 	const putBack = (text: string, own: string[]) => {
@@ -55,7 +65,7 @@ export function SessionScreen({ id }: { id: string }) {
 	useEffect(() => {
 		if (!working) return;
 		const listen = (event: KeyboardEvent) => {
-			if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog[open], :popover-open:not(.tip)")) return;
+			if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || document.querySelector("dialog[open], :popover-open:not(.tip)")) return;
 			event.preventDefault();
 			stop();
 		};
@@ -67,7 +77,15 @@ export function SessionScreen({ id }: { id: string }) {
 
 	const asked = followed.chat?.items.find(waiting);
 	const send = async (message: Message): Promise<boolean> => {
-		// Words while something waits are the answer to it.
+		// Words that were begun while something waits are the answer to it, and to nothing else. What waits now, not at the last drawing.
+		const asked = followed.chat?.items.find(waiting);
+		const meant = begunFor.current;
+		if (meant !== null && meant !== asked?.id) {
+			begunFor.current = null;
+			notice.set({ text: "What you were answering doesn't wait any more. Your text is still here: send it again if it should go as a message.", bad: false });
+			return false;
+		}
+		if (meant === null) return run(arbor.backend.send(id, message));
 		if (asked?.ask?.type === "question" && !message.files.length) return run(arbor.backend.answer(id, asked.id, { type: "question", text: message.text }));
 		if (asked?.ask?.type === "approval" && !message.files.length) return run(arbor.backend.answer(id, asked.id, { type: "approval", yes: false, again: false, words: message.text }));
 		return run(arbor.backend.send(id, message));
@@ -86,7 +104,7 @@ export function SessionScreen({ id }: { id: string }) {
 		<div className="screen narrow-aware">
 			<Head info={info} />
 			<LongList
-				key={id} items={followed.shown(working)} keyOf={(row) => row.key} draw={draw} follow role="log" label="Session" guess={36}
+				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow role="log" label="Session" guess={36}
 				onStart={() => void followed.older()}
 			/>
 			<Beside info={info} onTakeBack={putBack} />
@@ -97,7 +115,7 @@ export function SessionScreen({ id }: { id: string }) {
 					<>
 						<MessageBox
 							draft={id} folder={info.folder} placeholder={placeholder} chosen={info} again={again}
-							onChange={(next, message) => void change(next, message)} onSend={send}
+							onChange={(next, message) => void change(next, message)} onSend={send} onWrites={onWrites}
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
 						/>
@@ -118,7 +136,16 @@ const Recorded = () => (
 
 /** Its name, and what can be done with all of it. In VS Code the tab has the name, so there it is only over a sub session. */
 function Head({ info }: { info: SessionInfo }) {
-	const { items, asked } = useSessionMenu(info);
+	const { items, asked, rename } = useSessionMenu(info);
+	useEffect(() => {
+		const listen = (event: KeyboardEvent) => {
+			if (event.key !== "F2" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+			event.preventDefault();
+			rename();
+		};
+		addEventListener("keydown", listen);
+		return () => removeEventListener("keydown", listen);
+	}, []);
 	return (
 		<div className="session-head">
 			<div>
@@ -150,15 +177,9 @@ export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Ch
 			{open === "name" && <Rename title="The session's name" name={info.title} onClose={close} onName={(title) => arbor.backend.change(info.id, { title })} />}
 			{open === "move" && <Move info={info} onClose={close} />}
 			{open === "remove" && (
-				<Dialog
-					title={`Delete “${info.title}”?`} onClose={close}
-					foot={<>
-						<Button kind="plain" keys="Esc" onPress={close}>Cancel</Button>
-						<Button kind="risky" onPress={() => (close(), void run(arbor.backend.remove(info.id)))}>Delete</Button>
-					</>}
-				>
-					<p className="quiet">It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.</p>
-				</Dialog>
+				<Sure title={`Delete “${info.title}”?`} does="Delete" onClose={close} onYes={() => void run(arbor.backend.remove(info.id))}>
+					It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.
+				</Sure>
 			)}
 		</>
 	);

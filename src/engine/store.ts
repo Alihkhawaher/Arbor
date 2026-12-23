@@ -28,6 +28,10 @@ export class Store {
 	readonly providers: Shared<Provider[]>;
 	readonly allowed: Shared<Allowed[]>;
 	readonly models: Shared<Known>;
+	/** The hooks the user said yes to: the hash of each file, by its path. */
+	readonly hooks: Shared<Record<string, string>>;
+	/** The files with an old name that the user was told of. */
+	readonly oldNames: Shared<string[]>;
 	/** What sessions do that work in another program. */
 	readonly elsewhere = new Map<string, State>();
 	readonly #owners = new Map<string, string>();
@@ -44,6 +48,8 @@ export class Store {
 		this.providers = file("providers.json", []);
 		this.allowed = file("allowed.json", []);
 		this.models = file("models.json", {});
+		this.hooks = file("hooks-allowed.json", {});
+		this.oldNames = file("oldnames.json", []);
 		this.programs = new Programs(data);
 		this.#list = new Lines(join(data, "sessions", "list.jsonl"));
 		this.#sums = new Lines(join(data, "sums.jsonl"));
