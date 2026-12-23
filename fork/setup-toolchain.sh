@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts the toolchain this repo needs into .tools/ (ignored by git), without touching the PC's own Node or Bun:
-# Bun 1.4.2 (package.json pins it), Node 24 LTS (better-sqlite3 has no prebuilt binary for Node 23) and gitleaks
+# Bun 1.4.2 (package.json pins it), Node 24 LTS (the repo asks for 22 or later) and gitleaks
 # (Cline's pre-commit hook scans for secrets with it).
 # Then:  source fork/env.sh
 set -euo pipefail

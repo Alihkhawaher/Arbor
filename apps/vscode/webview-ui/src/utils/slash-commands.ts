@@ -1,11 +1,7 @@
 import type { McpServer } from "@shared/mcp"
-import { PLATFORM_CONFIG, PlatformType } from "@/config/platform.config"
-import { BASE_SLASH_COMMANDS, type SlashCommand, VSCODE_ONLY_COMMANDS } from "../../../src/shared/slashCommands.ts"
+import { BASE_SLASH_COMMANDS, type SlashCommand } from "../../../src/shared/slashCommands.ts"
 
 export type { SlashCommand }
-
-const DEFAULT_SLASH_COMMANDS: SlashCommand[] =
-	PLATFORM_CONFIG.type === PlatformType.VSCODE ? [...BASE_SLASH_COMMANDS, ...VSCODE_ONLY_COMMANDS] : BASE_SLASH_COMMANDS
 
 function getWorkflowCommands(
 	localWorkflowToggles: Record<string, boolean>,
@@ -164,7 +160,7 @@ export function getMatchingSlashCommands(
 ): SlashCommand[] {
 	const workflowCommands = getWorkflowCommands(localWorkflowToggles, globalWorkflowToggles)
 	const mcpPromptCommands = getMcpPromptCommands(mcpServers)
-	const allCommands = [...DEFAULT_SLASH_COMMANDS, ...workflowCommands, ...mcpPromptCommands]
+	const allCommands = [...BASE_SLASH_COMMANDS, ...workflowCommands, ...mcpPromptCommands]
 
 	if (!query) {
 		return allCommands
@@ -213,7 +209,7 @@ export function validateSlashCommand(
 
 	const workflowCommands = getWorkflowCommands(localWorkflowToggles, globalWorkflowToggles)
 	const mcpPromptCommands = getMcpPromptCommands(mcpServers)
-	const allCommands = [...DEFAULT_SLASH_COMMANDS, ...workflowCommands, ...mcpPromptCommands]
+	const allCommands = [...BASE_SLASH_COMMANDS, ...workflowCommands, ...mcpPromptCommands]
 
 	// case insensitive matching
 	const exactMatch = allCommands.some((cmd) => cmd.name.toLowerCase() === command.toLowerCase())

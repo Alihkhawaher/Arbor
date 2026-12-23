@@ -93,7 +93,7 @@ export interface MessageHandlers {
 	executeButtonAction: (invocation: ButtonActionInvocation) => Promise<boolean>
 	handleSendMessage: (text: string, images: string[], files: string[]) => Promise<void>
 	handleTaskCloseButtonClick: () => void
-	startNewTask: (source?: "chat_new_task" | "navbar") => Promise<boolean>
+	startNewTask: () => Promise<boolean>
 }
 
 /**

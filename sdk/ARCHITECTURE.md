@@ -288,7 +288,7 @@ Generated media crosses package boundaries as follows:
 4. `@cline/core` projects live media as `content_end(media)`. The hub publishes
    `assistant.media`, preserving the same media ID, and clients deduplicate live
    and hydrated content by that ID.
-5. Web clients share `GeneratedMediaContent` from `@cline/ui` for image, audio,
+5. The VS Code webview and Cline Hub use `GeneratedMediaContent` for image, audio,
    video, file, and unavailable-source rendering. Inline bytes are exposed only
    through short-lived browser-owned object URLs; remote and artifact sources
    require a client-owned trusted resolver. CLI and ACP clients provide
@@ -1118,8 +1118,6 @@ completed turn. Report and cleanup failures are logged separately.
 - `*.ts` — TypeScript source
 - `*.test.ts` — unit tests (Vitest)
 - `*.e2e.test.ts` — end-to-end tests requiring full integration
-- `*.ts` in examples — runnable example files (plugins, hooks)
-- `*.md` files in `apps/examples/` — documentation and markdown-based specs (cron, events)
 
 ### Key Type Locations
 
@@ -1147,7 +1145,6 @@ The following packages are published to npm:
 - `@cline/llms` — provider integrations and model manifests
 - `@cline/agents` — the agent loop and tool orchestration
 - `@cline/core` — the main SDK with session management, hub, and configuration
-- `@cline/ui` — shared web theme and reusable agent UI React components
 
 ### Internal Apps
 
@@ -1155,7 +1152,6 @@ The following workspace apps are internal and not published as SDK packages:
 
 - `apps/cli` — CLI implementation
 - `apps/webview` — VS Code webview
-- `apps/examples` — example plugins and integrations
 
 ### Display-only session errors
 
@@ -1217,13 +1213,13 @@ and teammates. The parent’s `subagent_<name>` delegation call still follows th
 parent’s approval policy. Tool allowlists and disabled-tool filtering remain in
 effect when constructing child tools. Inherited runtime hooks are unchanged.
 
-### UX verification presentation boundary
+### UX verification report boundary
 
-The reusable `@cline/ui` UX verification carousel consumes a report contract owned by `@cline/shared`. It handles report validation, screenshot presentation, native inline image load failures and navigation. It does not depend on a verification tool, subagent executor, transcript grouping, persistence changes or a particular host. Web, Desktop and IDE consumers can supply image renderers and expanded-image callbacks.
+`@cline/shared` owns the UX verification report contract. It does not depend on a verification tool, subagent executor, transcript grouping, persistence changes or a particular host.
 
 Hosts own remote-image authorization, fetch-error-driven signed URL recovery and focus-managed expanded-image dialogs. Report production, product integration, CLI text rendering and transcript reshaping remain independent concerns.
 
-UX screenshot evidence specializes the existing `GeneratedMediaSchema` to supported raster images rather than introducing another transport shape. Reports can retain artifact IDs while Desktop/IDE/web consumers reuse their existing media-access lifecycle through the renderer callback. The shared UI performs no artifact lookup, upload, signed-URL refresh or transcript mutation.
+UX screenshot evidence specializes the existing `GeneratedMediaSchema` to supported raster images rather than introducing another transport shape. Reports can retain artifact IDs while Desktop/IDE/web consumers reuse their existing media-access lifecycle.
 
 MCP OAuth ownership is keyed by the transport-captured connection authority, independently of caller-selected client IDs. Socket cleanup retains that authority. Explicit user cancellation can restore the original enabled state; viewer disconnect cancellation leaves the server disabled. Clients carry that distinction through the cancellation command and check cancellation before each browser launch.
 

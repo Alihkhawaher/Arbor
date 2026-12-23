@@ -14,11 +14,13 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
 - Work on the `fork` branch. Merge a Cline release by its tag (`git fetch upstream --tags`, `git merge vX.Y.Z`),
   never by `upstream/main`. Keep Cline's own code changes small and in place, so merges stay easy; new work goes
   in new files where it can.
+- Arbor stands on its own (the owner, 2026-12-23): new files get plain names, without `fork-` or `Fork`, and new code no
+  "Fork:" comments. The older ones are renamed in one go.
 - Files are LF (`.gitattributes`: `eol=lf`). Python on Windows writes CRLF unless told `newline="\n"`; check
   before committing.
 - Toolchain: `bash fork/setup-toolchain.sh` once, then `source fork/env.sh` in every shell. It puts Bun 1.4.2,
-  Node 24 and gitleaks in `.tools/` (ignored); the PC's own Node 23 has no prebuilt `better-sqlite3`, and Cline's
-  pre-commit hook needs gitleaks.
+  Node 24 and gitleaks in `.tools/` (ignored); the repo asks for Node 22 or later, and Cline's pre-commit
+  hook needs gitleaks.
 - Version: Cline's, with a two-digit build number at its end: `4.1.3001` is the first build on Cline 4.1.30, then
   `4.1.3002`; the first on 4.1.31 is `4.1.3101`. Raise it (`apps/vscode/package.json` and `bun.lock`) for every build
   that is installed or released.
@@ -26,13 +28,18 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   The extension's vitest runs only `src/sdk/**` and a few listed folders (`apps/vscode/vitest.config.ts`): put new
   tests there. After a change in `sdk/packages/*`, run `bun run build:sdk` before the extension's tsc or tests.
   The build leaves generated files in `apps/vscode/proto`: `git checkout -- apps/vscode/proto`.
+- Real VS Code try-outs open windows that interrupt the owner: do them once, when all the work is finished and
+  merged, not after each change. The same for full test suites: while working, only the tests a change touches.
 - The extension is *Arbor*, id `arbor.arbor`. Its commands, views and context keys are `arbor.*` (`package.json`;
   the code takes the prefix from the package name, `src/registry.ts`, as Cline's Nightly does), so they never
   clash with the Marketplace Cline's. Its data is in `~/.arbor` and it has its own Hub, so both run side by side
   (`fork/PLAN.md`, "Arbor's own folder"). A project's `.cline/` and `.clinerules` keep their names. In Cline's code
   use `resolveClineDir()` (SDK, CLI) or `resolveArborDir()` (extension), never `~/.cline`; comments of Cline's that
   still say `~/.cline` mean this folder. Never test against the real folders: set HOME and USERPROFILE to a made-up one.
-- Apache 2.0: keep `LICENSE` and the notices, and mark what we changed (this file, `fork/`, the commit log).
+- License (the owner's decision, 2026-12-23): files that aren't in Cline 4.1.30 are Arbor's, under PolyForm Shield 1.0.0;
+  Cline's files stay Apache 2.0, changed ones too. Root `LICENSE` says which is which and has both texts;
+  `apps/vscode/LICENSE` is a copy of it. Keep Cline's text and notices, and mark what we changed ("Fork:" comments,
+  `fork/`, the commit log).
   The Cline name and logo are not ours: the extension's name, icon and logos are Arbor's (`assets/icons/arbor*`,
   `webview-ui/src/assets/ArborLogo.tsx`). The chat's own wording still says "Cline" in places ("Cline wants to
   edit this file").

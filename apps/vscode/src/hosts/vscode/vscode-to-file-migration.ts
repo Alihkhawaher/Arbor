@@ -3,8 +3,8 @@
  *
  * VSCode historically stored global state, workspace state, and secrets via the
  * ExtensionContext API (backed by SQLite under ~/.vscode/). This module migrates
- * that data to the shared file-backed stores in ~/.cline/data/ so all platforms
- * (VSCode, CLI, JetBrains) share the same persistence layer.
+ * that data to the shared file-backed stores in ~/.cline/data/ so
+ * VSCode and the CLI share the same persistence layer.
  *
  * ## Migration semantics
  *
@@ -15,7 +15,7 @@
  *   state is still migrated even though globals+secrets were already exported previously.
  *
  * - **Merge strategy: file-backed store wins.** If a key already exists in the
- *   file store (e.g. because CLI or JetBrains wrote it), we do NOT overwrite.
+ *   file store (e.g. because the CLI wrote it), we do NOT overwrite.
  *   This prevents the migration from clobbering newer data written by another client.
  *
  * - VSCode storage is NOT cleared after migration. This ensures safe downgrade:
@@ -28,7 +28,7 @@
  *   so task history is NOT yet shared across clients.
  *
  *   TODO: Migrate taskHistory.json and task data files ({globalStorageFsPath}/tasks/)
- *   to ~/.cline/data/ so that tasks created in VSCode are visible in CLI/JetBrains
+ *   to ~/.cline/data/ so that tasks created in VSCode are visible in the CLI
  *   and vice versa. See also: checkpoints at {globalStorageFsPath}/checkpoints/.
  */
 

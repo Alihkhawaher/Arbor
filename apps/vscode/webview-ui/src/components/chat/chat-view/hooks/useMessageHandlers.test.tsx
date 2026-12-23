@@ -839,16 +839,16 @@ describe("useMessageHandlers — send routing", () => {
 		})
 	})
 
-	it("attributes a navbar new-task transition to the navbar", async () => {
+	it("attributes a new-task transition to the chat", async () => {
 		mockTurnState = { phase: "completed", seq: 4 }
 		const { result } = renderHook(() => useMessageHandlers(completedConversation, makeChatState(completedConversation)))
 
 		await act(async () => {
-			await result.current.startNewTask("navbar")
+			await result.current.startNewTask()
 		})
 
 		expect(clearTask).toHaveBeenCalledTimes(1)
-		expect(trackIntent).toHaveBeenCalledWith(expect.objectContaining({ action: "new_task_clicked", source: "navbar" }))
+		expect(trackIntent).toHaveBeenCalledWith(expect.objectContaining({ action: "new_task_clicked", source: "chat_new_task" }))
 	})
 
 	it("keeps a draft typed while a new task's RPC is still pending", async () => {

@@ -798,6 +798,7 @@ export {
 	enrichPromptWithMentions,
 	ensureChatWorkspace,
 	getFileIndex,
+	loadIgnoreRules,
 	prewarmFileIndex,
 } from "./services/workspace";
 export type {

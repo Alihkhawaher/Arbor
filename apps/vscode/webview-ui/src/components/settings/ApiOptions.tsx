@@ -4,7 +4,6 @@ import Fuse from "fuse.js"
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import styled from "styled-components"
 
-import { PLATFORM_CONFIG, PlatformType } from "@/config/platform.config"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useProviderListings } from "@/hooks/useProviderListings"
 import { isRetiredProvider, RETIRED_PROVIDER_NOTE } from "@/utils/retiredProvider"
@@ -128,19 +127,12 @@ const ApiOptions = ({
 		// Source the list from the live SDK provider catalog (same data the
 		// hub client uses) so user-configured/custom providers appear too,
 		// instead of a static hand-maintained list.
-		let providers = catalogProviderListings
+		return catalogProviderListings
 			.filter((provider) => !isRetiredProvider(provider.id))
 			.map((provider) => ({
 				value: provider.id,
 				label: provider.name,
 			}))
-		// Filter by platform
-		if (PLATFORM_CONFIG.type !== PlatformType.VSCODE) {
-			// Don't include VS Code LM API for non-VSCode platforms
-			providers = providers.filter((option) => option.value !== "vscode-lm")
-		}
-
-		return providers
 	}, [catalogProviderListings])
 
 	const currentProviderLabel = useMemo(() => {

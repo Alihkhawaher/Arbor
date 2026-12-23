@@ -37,8 +37,7 @@ export async function readTextFromClipboard(): Promise<string> {
 
 /**
  * Opens an external URL in the default browser.
- * Uses the host bridge RPC first (VS Code's openExternal which handles remote environments).
- * Falls back to the `open` npm package if the host doesn't implement the RPC (e.g., JetBrains).
+ * Uses the host bridge RPC (VS Code's openExternal, which handles remote environments).
  *
  * When CLINE_CAPTURE_BROWSER is set (debug harness mode), the URL is captured
  * to a file and/or posted to the debug harness instead of opening a real browser.
@@ -58,18 +57,11 @@ export async function openExternal(url: string): Promise<void> {
 	try {
 		await HostProvider.env.openExternal(StringRequest.create({ value: url }))
 	} catch (error) {
-		// Fallback for hosts that don't implement openExternal (e.g., JetBrains plugin)
-		Logger.warn(`Host openExternal RPC failed, falling back to 'open' package: ${error}`)
-		try {
-			const open = (await import("open")).default
-			await open(url)
-		} catch (fallbackError) {
-			Logger.error(`Fallback 'open' also failed: ${fallbackError}`)
-			HostProvider.window.showMessage({
-				type: ShowMessageType.ERROR,
-				message: `Failed to open URL: ${url}`,
-			})
-		}
+		Logger.error(`Host openExternal RPC failed: ${error}`)
+		HostProvider.window.showMessage({
+			type: ShowMessageType.ERROR,
+			message: `Failed to open URL: ${url}`,
+		})
 	}
 }
 

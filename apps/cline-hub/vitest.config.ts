@@ -25,6 +25,13 @@ export default defineConfig({
 				replacement: resolve(rootDir, "../../sdk/packages/shared/src/index.ts"),
 			},
 			{
+				find: /^@cline\/shared\/browser$/,
+				replacement: resolve(
+					rootDir,
+					"../../sdk/packages/shared/src/index.browser.ts",
+				),
+			},
+			{
 				find: /^@cline\/shared\/(.+)$/,
 				replacement: resolve(rootDir, "../../sdk/packages/shared/src/$1"),
 			},
@@ -32,6 +39,6 @@ export default defineConfig({
 	},
 	test: {
 		environment: "node",
-		include: ["src/**/*.test.ts"],
+		include: ["src/**/*.test.{ts,tsx}"],
 	},
 });

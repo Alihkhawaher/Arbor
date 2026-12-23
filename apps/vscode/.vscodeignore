@@ -17,10 +17,7 @@ node_modules/
 # Scoped to the sub-package dirs so it doesn't shadow the top-level
 # node_modules/@vscode/codicons re-include below.
 webview-ui/node_modules/**
-testing-platform/node_modules/**
-standalone/**/node_modules/**
 src/**
-standalone/**
 # Build/dev tooling and inputs — bundled into dist/extension.js, not needed in the VSIX.
 bunfig.toml
 esbuild.mjs
@@ -30,8 +27,6 @@ test-setup.js
 .env.example
 scripts/**
 proto/**
-testing-platform/**
-tests/**
 .gitignore
 .yarnrc
 esbuild.js
@@ -49,15 +44,9 @@ eslint-rules/**
 # sdk (separate monorepo with its own build/release pipeline)
 sdk/**
 
-# Source-of-truth for the marketplace README (the .vsix only ever sees the
-# README.md that scripts/marketplace-readme.mjs swaps into place). The backup
-# only exists if a publish aborts mid-swap; neither should ship in the .vsix.
-README.marketplace.md
-.README.github.bak
 package.json.backup
 
 # Custom
-**/demo.gif
 .nvmrc
 .gitattributes
 .prettierignore
@@ -65,7 +54,6 @@ package.json.backup
 .github/
 eslint-rules/
 old_docs/
-evals/
 .codespellrc
 buf.yaml
 .clinerules/
@@ -107,14 +95,6 @@ coverage/**
 webview-ui/coverage/**
 webview-ui/.vite-port
 
-# Ignore Storybook files
-**/*.stories.tsx
-*storybook.log
-storybook-static
-**/StorybookDecorator.tsx
-
-# Fork: webview build inputs and the lock file of a skill that isn't shipped
-webview-ui/.storybook/**
+# Fork: webview build inputs
 webview-ui/*.json
 webview-ui/*.mjs
-skills-lock.json

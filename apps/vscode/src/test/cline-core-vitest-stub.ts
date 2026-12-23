@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { GENERATED_CLINE_RECOMMENDED_MODELS, getGeneratedModelsForProvider, MODEL_COLLECTIONS_BY_PROVIDER_ID } from "@cline/llms"
-import { CLINE_DEFAULT_MODEL_ID, type CoreSpawnReason } from "@cline/shared"
+import { CLINE_DEFAULT_MODEL_ID } from "@cline/shared"
 import { createFileReadExecutor } from "../../../../sdk/packages/core/src/extensions/tools/executors/file-read"
 
 export interface OAuthCredentials {
@@ -88,6 +88,7 @@ export {
 	StoredModelEntrySchema,
 	syncStoredProviderRegistration,
 } from "../../../../sdk/packages/core/src/services/providers/local-provider-registry"
+export { loadIgnoreRules } from "../../../../sdk/packages/core/src/services/workspace/ignore-rules"
 // Fork: keep the compacted chat (sdk-keep-compacted.ts).
 export {
 	createSessionCompactionState,
@@ -275,8 +276,6 @@ export interface TelemetryMetadata {
 	os_type: string
 	os_version: string
 	is_dev?: string
-	core_spawn_ordinal?: number
-	core_spawn_reason?: CoreSpawnReason
 }
 
 export interface ITelemetryService {

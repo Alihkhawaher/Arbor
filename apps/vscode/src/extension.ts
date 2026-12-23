@@ -96,7 +96,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	await cleanupLegacyVSCodeStorage(context)
 
 	// 3. One-time export of VSCode's native storage to shared file-backed stores.
-	// After this, all platforms (VSCode, CLI, JetBrains) read from ~/.arbor/data/.
+	// After this, VSCode and the CLI read from ~/.arbor/data/.
 	const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
 	const storageContext = createStorageContext({ workspacePath })
 	await exportVSCodeStorageToSharedFiles(context, storageContext)
@@ -601,7 +601,7 @@ function setupHostProvider(context: ExtensionContext) {
 	const createEditPreview = () => new VscodeEditPreview()
 	const createCommentReview = () => getVscodeCommentReviewController()
 
-	const getCallbackUrl = async (path: string, _preferredPort?: number) => {
+	const getCallbackUrl = async (path: string) => {
 		const scheme = vscode.env.uriScheme || "vscode"
 		const callbackUri = vscode.Uri.parse(`${scheme}://${context.extension.id}${path}`)
 

@@ -33,7 +33,7 @@ All contributions must begin with a GitHub Issue, unless the change is for small
 
 Looking for a good first contribution? Check out issues labeled ["good first issue"](https://github.com/cline/cline/labels/good%20first%20issue) or ["help wanted"](https://github.com/cline/cline/labels/help%20wanted). These are specifically curated for new contributors and areas where we'd love some help!
 
-We also welcome contributions to our [documentation](https://github.com/cline/cline/tree/main/docs)! Whether it's fixing typos, improving existing guides, or creating new educational content - we'd love to build a community-driven repository of resources that helps everyone get the most out of Cline. You can start by diving into `/docs` and looking for areas that need improvement.
+We also welcome contributions to Cline's [documentation](https://github.com/cline/cline/tree/main/docs)! Whether it's fixing typos, improving existing guides, or creating new educational content - we'd love to build a community-driven repository of resources that helps everyone get the most out of Cline. The docs live in Cline's repository, not in this one: you can start by diving into its `docs` folder and looking for areas that need improvement.
 
 ## Development Setup
 
@@ -210,6 +210,6 @@ Anyone can contribute code to Cline, but we ask that you follow these guidelines
 
 ## Contribution Agreement
 
-By submitting a pull request, you agree that your contributions will be licensed under the same license as the project ([Apache 2.0](LICENSE)).
+By submitting a pull request, you agree that your contributions have the license of the part they go into: PolyForm Shield 1.0.0 for Arbor's own files, Apache 2.0 for Cline's ([LICENSE](LICENSE)).
 
 Remember: Contributing to Cline isn't just about writing code - it's about being part of a community that's shaping the future of AI-assisted development. Let's build something amazing together! 🚀

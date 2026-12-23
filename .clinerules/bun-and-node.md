@@ -15,28 +15,23 @@ docs, or comments.
 - `bun run --parallel ...` for parallel tasks
 
 The root `bun.lock` is the single lockfile for the whole workspace, including
-`apps/vscode`, `webview-ui`, and `testing-platform`. There are no per-package npm
+`apps/vscode` and `webview-ui`. There are no per-package npm
 lockfiles.
 
 ## Node is the runtime — do NOT rewrite these to bun
 
 The build product runs on Node: the VS Code extension host loads
-`dist/extension.js` as CommonJS under Node, and the standalone `cline-core` is a
-Node process. The following are Node runtime/ABI references and are correct as-is:
+`dist/extension.js` as CommonJS under Node. The following are Node runtime/ABI references and are correct as-is:
 
 | Reference | Why it is Node |
 |-----------|----------------|
-| esbuild `platform: "node"` / `target: "node..."` | The bundle targets the Node runtime (extension host, standalone core). |
-| `TARGET_NODE_VERSION` (`scripts/package-standalone.mjs`) | Pins the Node ABI of the bundled standalone runtime (matches the JetBrains-packaged Node). |
-| `prebuild-install --target=<node version>` | Downloads native `.node` binaries for that Node ABI. |
-| `NODE_PATH=... node cline-core.js` | The standalone core is launched by Node, not bun. |
+| esbuild `platform: "node"` / `target: "node..."` | The bundle targets the Node runtime (extension host). |
 | `node:` import specifiers (e.g. `node:fs`) | Node builtin module scheme; unrelated to tooling. |
 | `process.versions.node`, `engines.node`, `@types/node` | Runtime version probe / declared runtime / its types. |
 | `ELECTRON_RUN_AS_NODE` | VS Code/Electron runs the extension host as Node. |
 
-When a file legitimately uses both bun and node (e.g. `package-standalone.mjs`
-does `bun install` but `prebuild-install --target=<node>`), the `node` token is
-the runtime/ABI target, not tooling. If unsure, leave it.
+When a file legitimately uses both bun and node, the `node` token is the
+runtime/ABI target, not tooling. If unsure, leave it.
 
 ## Tests: bun vs the VS Code host
 

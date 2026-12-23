@@ -116,7 +116,7 @@ UI, and the site may go away with the product. The auto-approve page does not kn
 vault or memory rows.
 Fix: keep for now. If Cline's docs go offline, point them at copies under `docs/` in Arbor's repository through
 one helper. Size medium, merge cost low to high depending on how many are changed.
-**Done 2026-12-23:** the links are gone and the text stands alone.
+**Done 2026-12-23:** the links are gone and the text stands alone. `docs/` was removed too.
 
 **B8. Feature tips mention the quote button Arbor replaced.**
 Where: `webview/components/chat/FeatureTip.tsx:32` ("Use the quote button..."); the other tips say "Cline"
@@ -345,6 +345,7 @@ line win whatever the order, but vsce is not installed in the repository, so thi
 the result. For the rest, add lines at the end: `walkthrough/step*.md` (once the walkthrough is gone),
 `webview-ui/.storybook/**`, `webview-ui/*.json`, `webview-ui/*.mjs`, `skills-lock.json`. Size small, merge cost low.
 **Done 2026-12-23:** in `.vscodeignore`: 156 files listed by `vsce ls` before, 139 after. The icons are left out first, then Arbor's and the providers' named with `!`.
+Storybook was removed 2026-12-23.
 
 **D2. The package is 14 MB, mostly Cline's.**
 `dist/extension.js` is 26 MB unpacked, the webview 10.7 MB, the plugin runtime about 25 MB (95 files, including the
@@ -378,6 +379,7 @@ Fix: a short note at the top of `SECURITY.md` and `CONTRIBUTING.md` ("This is Ar
 repository"), in place. Keep `CHANGELOG.md` as Cline's and keep Arbor's notes in `fork/releases/`. Leave `docs/`
 alone: deleting 173 files invites conflicts for no gain. Size small, merge cost low.
 **Done 2026-12-23:** notes at the top of `SECURITY.md` and `CONTRIBUTING.md`; `CODE_OF_CONDUCT.md` points to this repository.
+**Removed 2026-12-23:** `docs/` and `vscode/README.marketplace.md`.
 
 **D5. Parts of the monorepo Arbor does not build.**
 Where: `apps/examples` (797 files, Cline's desktop app and samples), `apps/vscode-rollout`, `evals/`,
@@ -385,6 +387,9 @@ Where: `apps/examples` (797 files, Cline's desktop app and samples), `apps/vscod
 one Cline customer).
 Why: unused by `fork/build.sh`, but not shipped. `lg-cns-integration` is bundled into `extension.js`.
 Fix: leave. Size none.
+**Removed 2026-12-23:** `apps/examples`, `apps/vscode-rollout` and `evals/`.
+**Done 2026-12-23, in part:** `vscode/standalone` and `vscode/testing-platform` are gone, with the host they were for
+(`fork/PLAN.md`, "No JetBrains host").
 
 ### 2.7 Other
 
@@ -416,14 +421,16 @@ Why: these are the user's documents, and both programs read them. Listed under "
 - `vscode/README.md` is empty, so the `.vsix` ships a 0-byte readme. Cline swaps in `README.marketplace.md` at
   publish (`vscode/scripts/marketplace-readme.mjs`); `fork/build.sh` does not. Note for the fix:
   `README.marketplace.md` is Cline's Marketplace text, so Arbor needs its own source, not that swap.
+  **Removed 2026-12-23:** `README.marketplace.md` and its script.
 
 ## 4. Kept on purpose
 
 - **The `cline` provider**, with an API key, and its service's address in `vscode/src/config.ts`. The sign-in, the
   `cline-pass` provider, the account pages and Cline's logos were kept at first and archived later (2026-12-23).
-- **The names** `~/Documents/Cline/...`, `.clinerules`, `.clineignore`, the `fix-cline-*` settings files and the
+- **The names** `~/Documents/Cline/...`, `.clinerules`, the `fix-cline-*` settings files and the
   `@cline/*` packages. Renaming any would split Arbor from the user's rules and projects, or from every future
   merge. The data folder and the Hub are Arbor's own (`fork/PLAN.md`, "Arbor's own folder").
+  `.clineignore` is now `.arborignore`; the old name still counts.
 - **The chat's wording** "Cline wants to...", "Cline has a question" (`webview/components/chat/ChatRow.tsx:320-718`,
   about 25 lines). Many lines of a file Cline edits often: high merge cost for little gain.
 - **Cline's headers to Cline's own providers**, and the Codex sign-in as `originator: "cline"` (T3). They identify
@@ -435,6 +442,7 @@ Why: these are the user's documents, and both programs read them. Listed under "
 - **`LICENSE`, `THIRD_PARTY_NOTICES.txt`, "Apache 2.0 © Cline Bot Inc."** and the line "Based on Cline" in
   `package.json`: required by the licence.
 - **Cline's `CHANGELOG.md`, `docs/`, `apps/examples`, `evals/`**: not shipped; deleting them only adds merge work.
+  `docs/`, `apps/examples` and `evals/` were removed all the same (2026-12-23).
 - **Internal names**: `ClineMessage`, `ClineEnv`, `clineVersion`, log lines `[Cline]`, proto packages `cline.*`.
   Not seen by users.
 

@@ -799,7 +799,7 @@ class DebugHarness {
 
 	/**
 	 * Send a postMessage to the extension host via the webview's exposed vsCodeApi.
-	 * The vsCodeApi is exposed on window.__clineVsCodeApi by platform.config.ts.
+	 * The vsCodeApi is exposed on window.__clineVsCodeApi by vscode-api.ts.
 	 * This works even though acquireVsCodeApi() can only be called once.
 	 */
 	async webPostMessage(params: { message: any }): Promise<any> {

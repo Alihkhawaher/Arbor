@@ -14,15 +14,10 @@ This repo is a WIP framework for building and orchestrating AI agents. Full refa
 | `@cline/llms` | Provider settings, model catalogs, manifests, handler creation |
 | `@cline/agents` | Stateless agent loop, tool orchestration, hook/extension runtime |
 | `@cline/core` | Stateful orchestration, session lifecycle, storage, config, telemetry, hub runtime services, hub discovery, detached daemon, and hub client adapters (`@cline/core/hub`, `@cline/core/hub/daemon-entry`) |
-| `@cline/ui` | Shared web theme and reusable agent UI React components |
 
 ### Apps
 
 - `apps/cli`: CLI host and local hub management
-- `apps/examples/desktop-app`: Tauri + Next.js desktop app example
-- `apps/examples/vscode`: VS Code extension example
-- `apps/examples/menubar`: hub notification menubar example
-- `examples`: plugin, hook, and cron automation examples (customizations upon Cline SDK)
 
 ## Development Workflow
 
@@ -92,7 +87,7 @@ Additional SDK flags: `--skip-tests`, `--skip-git-tags`.
 
 The script checks out `main` (and pulls latest) before starting. If the working tree is dirty it aborts.
 
-The SDK flow runs: tests → version bump → lockfile update → tarball verification → publish (shared → llms → agents → core → sdk → ui) → optional `sdk-v{VERSION}` tag creation.
+The SDK flow runs: tests → version bump → lockfile update → tarball verification → publish (shared → llms → agents → core → sdk) → optional `sdk-v{VERSION}` tag creation.
 
 ### CLI Release
 
@@ -157,7 +152,7 @@ If you need fine-grained control over individual steps:
 5. `npm login` — ensure you're authenticated with the npm registry.
 6. Publish in dependency order:
    ```sh
-   cd packages/shared && bun publish && cd ../llms && bun publish && cd ../agents && bun publish && cd ../core && bun publish && cd ../ui && bun publish && cd ../../
+   cd packages/shared && bun publish && cd ../llms && bun publish && cd ../agents && bun publish && cd ../core && bun publish && cd ../../
    ```
 7. For tagged production releases, create and push a git tag: `git tag -a sdk-v{VERSION} -m "SDK v{VERSION}" && git push origin sdk-v{VERSION}`.
 
@@ -186,7 +181,7 @@ bun pm ls @cline/core @cline/agents @cline/llms
 
 ### CI
 
-The CI publish workflow (`.github/workflows/sdk-publish.yml`) follows the same order: build → version → check-publish → publish (shared → llms → agents → core → sdk → ui). It supports `nightly` and `latest` channels and is triggered by manual dispatch only. Every CLI and SDK publish job waits for a reviewer to approve the run in the `PublishNPM` GitHub environment.
+The CI publish workflow (`.github/workflows/sdk-publish.yml`) follows the same order: build → version → check-publish → publish (shared → llms → agents → core → sdk). It supports `nightly` and `latest` channels and is triggered by manual dispatch only. Every CLI and SDK publish job waits for a reviewer to approve the run in the `PublishNPM` GitHub environment.
 
 ### Root Automation Scope
 

@@ -50,7 +50,6 @@ import type { MediaSessionConfig } from "./fork-media-generate-tools"
 import type { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
 import type { SdkSessionHost } from "./session-host"
 import { createVscodeExtraTools } from "./vscode-runtime-builder"
-import { getEffectiveTerminalExecutionMode } from "./vscode-terminal-execution-mode"
 
 export interface VscodeSessionHostOptions {
 	mcpHub: McpHub
@@ -147,12 +146,11 @@ export class VscodeSessionHost implements SdkSessionHost {
 			if (cwd && !isWorkspaceTrusted(cwd)) {
 				throw new Error(`${cwd} is not a trusted folder. Open it in VS Code and trust it first.`)
 			}
-			const requestedTerminalExecutionMode = StateManager.get().getGlobalStateKey("vscodeTerminalExecutionMode")
 			const extraTools = await createVscodeExtraTools(options.mcpHub, {
 				cwd: input.config.cwd,
 				mode: input.config.mode,
 				getTerminalManager: options.getTerminalManager,
-				vscodeTerminalExecutionMode: getEffectiveTerminalExecutionMode(requestedTerminalExecutionMode),
+				vscodeTerminalExecutionMode: StateManager.get().getGlobalStateKey("vscodeTerminalExecutionMode"),
 				foregroundCommands: options.foregroundCommands,
 			})
 			const config: ClineCoreStartInput["config"] = {

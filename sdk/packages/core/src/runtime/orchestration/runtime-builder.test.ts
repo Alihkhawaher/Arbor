@@ -18,6 +18,7 @@ import { setHomeDir } from "@cline/shared/storage";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUserInstructionConfigService } from "../../extensions/config";
 import { PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME } from "../../extensions/tools/command-guard-extension";
+import { IGNORE_EXTENSION_NAME } from "../../extensions/tools/ignore-extension";
 import { useForkSettings } from "../../fork-test-settings";
 import { TelemetryService } from "../../services/telemetry/TelemetryService";
 import type { CoreSessionConfig } from "../../types/config";
@@ -226,7 +227,7 @@ describe("DefaultRuntimeBuilder", () => {
 		tempDirs.push(tempHome, workspaceRoot);
 		setHomeDir(tempHome);
 
-		const globalAgentsDir = join(tempHome, ".cline", "agents");
+		const globalAgentsDir = join(tempHome, ".arbor", "agents");
 		mkdirSync(globalAgentsDir, { recursive: true });
 		writeFileSync(
 			join(globalAgentsDir, "code-reviewer.yml"),
@@ -354,6 +355,27 @@ Use the review guidance.`,
 		expect(
 			(actRuntime.extensions ?? []).map((extension) => extension.name),
 		).not.toContain(PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME);
+	});
+
+	it.each([
+		"act",
+		"plan",
+		"yolo",
+	] as const)("keeps the files of .arborignore from the agent in %s mode", async (mode) => {
+		const cwd = mkdtempSync(join(tmpdir(), "cline-arborignore-"));
+		tempDirs.push(cwd);
+		writeFileSync(join(cwd, ".arborignore"), ".env\n");
+		const runtime = await new DefaultRuntimeBuilder().build({
+			config: makeBaseConfig({ mode, cwd }),
+		});
+		const hook = (runtime.extensions ?? []).find(
+			(extension) => extension.name === IGNORE_EXTENSION_NAME,
+		)?.hooks?.beforeTool;
+		const tool = runtime.tools.find((t) => t.name === "read_files");
+		const input = { files: [{ path: join(cwd, ".env") }] };
+		expect(await hook?.({ tool, input } as never)).toMatchObject({
+			skip: true,
+		});
 	});
 
 	it("does not register the plan-mode command-guard when tools are disabled", async () => {

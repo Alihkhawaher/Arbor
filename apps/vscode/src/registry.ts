@@ -95,9 +95,7 @@ export interface HostInfo {
 	 */
 	os: string
 	/**
-	 * The type of the cline host environment, e.g. 'VSCode Extension', 'Cline for JetBrains', 'CLI'
-	 * This is different from the platform because there are many JetBrains IDEs, but they all use the same
-	 * plugin.
+	 * The type of the cline host environment, e.g. 'VSCode Extension' or 'CLI'
 	 */
 	ide: string
 	/**
@@ -105,7 +103,7 @@ export interface HostInfo {
 	 */
 	distinctId: string
 	/**
-	 * The version of the host platform, e.g. 1.103.0 for VSCode, or 2025.1.1.1 for JetBrains IDEs.
+	 * The version of the host platform, e.g. 1.103.0 for VSCode.
 	 */
 	hostVersion?: string
 	/**

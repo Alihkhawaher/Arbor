@@ -1,6 +1,6 @@
 # Arbor: plan
 
-Arbor is a public fork of [cline/cline](https://github.com/cline/cline) (Apache 2.0), built from the `v4.1.30` release.
+Arbor is a public fork of [cline/cline](https://github.com/cline/cline) (Apache 2.0), built from the `v4.1.30` release. Arbor's own files are under PolyForm Shield 1.0.0 since 4.1.3003 (`LICENSE`).
 It adds to the VS Code extension what Cline's engine half has and VS Code doesn't show, plus what neither has.
 
 Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline's. A Cline release is merged into
@@ -30,7 +30,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 ## What Cline 4.1.30 already has (see `sdk/ARCHITECTURE.md`, `sdk/DOC.md`)
 
 - Child sessions: subagent and team-task sessions are stored with their root (`session.list { rootOnly }`); the
-  desktop app draws subagent trees from them.
+  desktop app (Cline's) draws subagent trees from them.
 - Subagents (`spawn_agent`), agent teams (`team_spawn_teammate`, `team_run_task`, `team_await_runs`, …) and team
   messaging (`team_send_message`, `team_broadcast`, `team_read_mailbox`).
 - `session.resume` and `session.send_input` on the Hub.
@@ -162,8 +162,7 @@ start.
 **Not shared before either:** the vault's key (VS Code's secret storage, per extension; the copied vault opens with it),
 connectors' secrets, the *Continue later* timers and the browser pane's profile (VS Code's storage for Arbor).
 
-**Left as Cline's:** the folder on an SSH host (`remote-environments.ts`) that only Cline's desktop app uses, and
-`apps/examples`.
+**Left as Cline's:** the folder on an SSH host (`remote-environments.ts`) that only Cline's desktop app uses.
 
 ## Continue triggers: how they work
 
@@ -489,7 +488,18 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
 - **A readme in the `.vsix`**: Cline keeps `apps/vscode/README.md` empty and swaps in its Marketplace text when it
   publishes. `fork/build.sh` writes the repository's README there instead (`fork/vsix-readme.mjs`:
   links and pictures point at GitHub, an SVG becomes its PNG, as vsce refuses SVGs) and puts the empty file back.
+- **No JetBrains host** (2026-12-23): Cline's JetBrains plugin ran the extension in a Node process of its own
+  ("standalone", "cline-core"), over gRPC. Arbor has no such plugin, so that host is removed: `src/standalone`,
+  `src/hosts/external`, the SQLite lock, the testing platform and its recorder of gRPC calls, their scripts and npm
+  packages, and the branches for it in `src` and the webview. The host bridge (`HostProvider`, `proto/host`) stays, as
+  the VS Code host is built on it; it has only the calls VS Code answers. `bun run protos` still writes its descriptor
+  to `dist-standalone/proto`.
 - **What else from Cline doesn't fit Arbor**: Fable's review, `fork/cline-leftovers.md` (2026-12-23).
+- **Unused parts of Cline's repository removed** (2026-12-23: lean code, and no more Cline releases are expected):
+  `docs/`, `assets/`, `evals/`, the example apps and SDK examples, `apps/vscode-rollout`, Storybook, the Marketplace
+  publishing files, the Windows signing action, some release workflows and skills, and `@cline/ui`. Its used parts
+  moved: `GeneratedMediaContent` into `apps/vscode/webview-ui/src/components/chat/` (a copy in
+  `apps/cline-hub/src/webview/src/components/`), the Markdown and Mermaid files into `apps/cline-hub/src/webview/src/lib/markdown/`.
 
 - **Nothing that needs Cline's own service.** The account, ClinePass, cloud sessions, the Marketplace and the
   organizations' remote config are archived in `fork/archive/cline-*`, each with a README that says what it was and
@@ -515,6 +525,19 @@ recorded instead: a restore then throws away edits that weren't committed, and n
   restore never takes an older state for it.
 - Thousands of line-ending warnings, or no git name and e-mail, no longer fail it.
 - A session in a subfolder: a restore no longer deletes new files elsewhere in the repository.
+
+## Files kept from the agent (.arborignore)
+
+Cline read `.clineignore` until its move to the SDK; in 4.1.30 nothing did. Arbor has it again, under its own name:
+
+- **Rules:** `sdk/packages/core/src/services/workspace/ignore-rules.ts`. The ignore files of the working folder and of the
+  folders above it, up to the repository's. Read on each tool call, so a change counts at once. `.clineignore` counts too.
+- **Tools:** `extensions/tools/ignore-extension.ts`, a `beforeTool` hook in every session with tools (sub agents and
+  the extension's own tools too): `read_files`, `editor`, `apply_patch`, the media tools and `run_commands`. For a command it
+  looks at the files given to programs that show, copy or send a file, and at `<` and `>`. Search leaves the files out.
+- **The ignore file** itself can be read, not changed, by the agent.
+- **Not covered:** programs that open files themselves (`node script.js`, `git show`, `grep -r .`), MCP servers and
+  connectors. The readme says so.
 
 ## Performance
 

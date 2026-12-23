@@ -28,6 +28,7 @@ import {
 import simpleGit from "simple-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeamEvent } from "../../extensions/tools/team";
+import { writeForkSettings } from "../../fork-test-settings";
 import { CORE_TELEMETRY_EVENTS } from "../../services/telemetry/core-events";
 import { TelemetryService } from "../../services/telemetry/TelemetryService";
 import {
@@ -187,6 +188,8 @@ describe("LocalRuntimeHost", () => {
 		delete process.env.CLINE_DATA_DIR;
 		setHomeDir(isolatedHomeDir);
 		setClineDir(process.env.CLINE_DIR);
+		// Fork: these are Cline's own tests, so Arbor's changes are off (a date on each message, for one).
+		writeForkSettings(join(process.env.CLINE_DIR, "data"));
 	});
 
 	afterEach(() => {

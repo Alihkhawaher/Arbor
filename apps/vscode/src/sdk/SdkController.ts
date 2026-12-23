@@ -336,8 +336,8 @@ export class Controller {
 
 	// Lazy terminal manager for foreground (VS Code terminal) command execution.
 	// Created on first use; shared across all sessions in this Controller's lifetime.
-	// Only used in the `vscodeTerminal` execution mode — `backgroundExec` and the
-	// standalone (JetBrains/CLI) host use the custom tool's SDK shell executor.
+	// Only used in the `vscodeTerminal` execution mode — `backgroundExec` uses the
+	// custom tool's SDK shell executor.
 	private _terminalManager?: VscodeTerminalManager
 
 	// Registry of in-flight foreground (VS Code terminal) command executions.
@@ -454,7 +454,7 @@ export class Controller {
 		// NOT ensureSettingsDirectoryExists() which returns the VSCode extension
 		// storage path (HostProvider.globalStorageFsPath/settings/). The MCP
 		// settings file lives at ~/.cline/data/settings/cline_mcp_settings.json
-		// (shared across VSCode, CLI, and JetBrains clients).
+		// (shared by VSCode and the CLI).
 		this.mcpHub =
 			main?.mcpHub ??
 			new McpHub(
@@ -662,13 +662,6 @@ export class Controller {
 			onDidBecomeIdle: () => this.handleSessionBecameIdle(),
 			foregroundCommands: this.foregroundCommands,
 			getTerminalManager: () => {
-				// Guarded by getEffectiveTerminalExecutionMode() at the read sites
-				// (vscode-session-host.ts, sdk-session-config-change-coordinator.ts):
-				// this factory itself is only invoked when a caller has already
-				// resolved to "vscodeTerminal" mode on a real VS Code host, but
-				// VscodeTerminalManager's constructor still assumes
-				// vscode.window.onDidStartTerminalShellExecution exists, which the
-				// standalone (JetBrains/CLI) stub does not provide.
 				if (!this._terminalManager) {
 					this._terminalManager = new VscodeTerminalManager()
 					this.applyTerminalSettings(this._terminalManager)

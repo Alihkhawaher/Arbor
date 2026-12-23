@@ -761,4 +761,4 @@ Contributions to the Cline extension are welcome! Please follow these guidelines
 
 When adding new tools or API providers, follow the existing patterns in the `src/integrations/` and `src/api/providers/` directories, respectively. Ensure that your code is well-documented and includes appropriate error handling.
 
-The `.clineignore` file allows users to specify files and directories that Cline should not access. When implementing new features, respect the `.clineignore` rules and ensure that your code does not attempt to read or modify ignored files.
+The `.arborignore` file (or `.clineignore`, its old name) lists files and directories that the agent should not access (`sdk/packages/core/src/extensions/tools/ignore-extension.ts`). When implementing new features, respect its rules and ensure that your code does not attempt to read or modify ignored files.

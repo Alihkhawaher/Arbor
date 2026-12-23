@@ -43,6 +43,7 @@ import {
 	type ToolRoutingRule,
 } from "../../extensions/tools";
 import { createPlanModeCommandGuardExtension } from "../../extensions/tools/command-guard-extension";
+import { createIgnoreExtension } from "../../extensions/tools/ignore-extension";
 import {
 	AgentTeamsRuntime,
 	bootstrapAgentTeams,
@@ -598,6 +599,8 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 		const injectedExtensions = [
 			userInstructionPlugin,
 			planModeCommandGuard,
+			// The project's .arborignore keeps files from every tool.
+			normalized.enableTools ? createIgnoreExtension(config.cwd) : undefined,
 		].filter((extension) => extension !== undefined);
 		const runtimeExtensions =
 			injectedExtensions.length > 0

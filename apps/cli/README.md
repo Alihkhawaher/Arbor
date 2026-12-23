@@ -378,4 +378,4 @@ See [DEVELOPMENT.md](./DEVELOPMENT.md) for local development setup, monorepo str
 
 ## License
 
-[Apache 2.0 © Cline Bot Inc.](https://github.com/cline/cline/blob/main/LICENSE)
+Arbor's own part: PolyForm Shield 1.0.0. Cline's part: Apache 2.0, © Cline Bot Inc. Both are in the `LICENSE` file that comes with it.

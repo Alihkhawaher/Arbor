@@ -31,7 +31,3 @@ coverage
 *.njsproj
 *.sln
 *.sw?
-
-# Storybook
-*storybook.log
-storybook-static

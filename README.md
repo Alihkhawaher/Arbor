@@ -214,6 +214,7 @@ Point Arbor at a server that can draw, speak or film, and the results play in th
 ## Also in Arbor
 
 - **Web search** through [Exa](https://exa.ai/mcp), set up as an MCP server with no key, at a free rate limit. The model's searches go to Exa without asking first; turn the server off under *MCP Servers* if you don't want that.
+- **Files kept from the agent:** list them in a file called `.arborignore` in your project, written like a `.gitignore`. The agent's file tools, searches and media tools then refuse them, and so do commands such as `cat`, `grep` and `cp`. Only you can change the list, and a file you name with @ yourself is still sent. A `.clineignore` from Cline counts too. It is a rule for the agent, not a lock: a program it runs, or an MCP server, can still open any file.
 - **Choose a session's folder** above the message box; its hooks come along.
 - **Sessions that wake themselves up** when a long command, a sub agent or a timer finishes.
 - **Photos, videos and sound** in the chat, within the limits your model's server reports. One the model makes with a script shows in its answer too.
@@ -249,4 +250,4 @@ Arbor is not made by the Cline team. It installs next to Cline under its own nam
 
 Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md). Cline's desktop app and JetBrains plugin are not part of Arbor, and neither is what needs Cline's own service: the account, ClinePass, cloud tasks and the Marketplace. They are archived in [`fork/archive`](fork/archive). Cline's models work with a Cline API key, for as long as Cline offers them.
 
-Licensed [Apache 2.0](LICENSE), like Cline. © 2026 Cline Bot Inc. for Cline's code.
+**License.** Use Arbor freely, at work too, and read, change and share its code. What you may not do is use Arbor's own part to offer a product that competes with it, even a free one: that part has the [PolyForm Shield License 1.0.0](LICENSE). Cline's part stays under the [Apache License 2.0](LICENSE), © 2026 Cline Bot Inc. Versions up to 4.1.3002 were published under Apache 2.0 as a whole and stay so.

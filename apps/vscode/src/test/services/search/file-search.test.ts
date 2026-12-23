@@ -8,7 +8,6 @@ import should from "should"
 import sinon from "sinon"
 import { Readable } from "stream"
 import { HostProvider } from "@/hosts/host-provider"
-import { SearchWorkspaceItemsRequest_SearchItemType, SearchWorkspaceItemsResponse } from "@/shared/proto/host/workspace"
 import { setVscodeHostProviderMock } from "@/test/host-provider-test-utils"
 
 // bun loads real ESM, so sinon cannot stub the `@services/search/file-search`
@@ -306,7 +305,6 @@ describe("File Search", () => {
 			// Override searchWorkspaceFiles (via mock.module delegate) for this test
 			searchWorkspaceFilesOverride = (async () => ({
 				items: mockItems.slice(0, 2),
-				source: "ripgrep",
 			})) as typeof realSearchWorkspaceFiles
 
 			const result = await fileSearch.searchWorkspaceFiles("", "/workspace", 2)
@@ -314,88 +312,10 @@ describe("File Search", () => {
 			should(result.items).be.an.Array()
 			should(result.items).have.length(2)
 			should(result.items).deepEqual(mockItems.slice(0, 2))
-			should(result.source).equal("ripgrep")
-		})
-
-		it("should not duplicate a folder when the host returns it as both an explicit folder and a parent of a file", async () => {
-			// Repro for CLINE-2092 review feedback: with `selectedType=undefined`, the
-			// host-index path returned `src/` as an explicit folder *and* `src/main.ts`
-			// as a file, then the parent-walk re-added `src` as an inferred dir, so the
-			// picker showed `src` twice.
-			const hostResponse = SearchWorkspaceItemsResponse.create({
-				items: [
-					{ path: "src", type: SearchWorkspaceItemsRequest_SearchItemType.FOLDER, label: "src" },
-					{ path: "src/main.ts", type: SearchWorkspaceItemsRequest_SearchItemType.FILE, label: "main.ts" },
-				],
-			})
-			const searchItemsStub = sandbox.stub(HostProvider.workspace, "searchWorkspaceItems").resolves(hostResponse)
-			sandbox.stub(HostProvider.window, "getOpenTabs").resolves({ paths: [] } as any)
-
-			const result = await fileSearch.searchWorkspaceFiles("", "/workspace", 20)
-
-			should(searchItemsStub.calledOnce).be.true()
-			should(result.source).equal("host_index")
-
-			const srcEntries = result.items.filter((item) => item.path === "src")
-			should(srcEntries).have.length(1)
-			should(srcEntries[0]).have.properties({ path: "src", type: "folder" })
-		})
-
-		it("normalizes platform separators in host-index results and dedupes them against open tabs", async () => {
-			// The JetBrains host relativizes with java.nio Path, so on Windows every
-			// nested item arrives as `cline\sdk\README.md`. The webview then shows
-			// only the label for such paths (every README rendered as "/README.md"),
-			// and the open-tabs dedupe, which already normalizes to `/`, misses them.
-			// Built with `path.sep` so the conversion is exercised on Windows CI and
-			// the test stays a valid no-op on POSIX.
-			const hostPath = (...segments: string[]) => segments.join(path.sep)
-			const hostResponse = SearchWorkspaceItemsResponse.create({
-				items: [
-					{
-						path: hostPath("cline", "sdk", "README.md"),
-						type: SearchWorkspaceItemsRequest_SearchItemType.FILE,
-						label: "README.md",
-					},
-					{
-						path: hostPath("cline", "evals", "README.md"),
-						type: SearchWorkspaceItemsRequest_SearchItemType.FILE,
-						label: "README.md",
-					},
-					{ path: hostPath("cline", "evals"), type: SearchWorkspaceItemsRequest_SearchItemType.FOLDER, label: "evals" },
-				],
-			})
-			sandbox.stub(HostProvider.workspace, "searchWorkspaceItems").resolves(hostResponse)
-			sandbox.stub(HostProvider.window, "getOpenTabs").resolves({ paths: ["/workspace/cline/sdk/README.md"] } as any)
-
-			const result = await fileSearch.searchWorkspaceFiles("", "/workspace", 20)
-
-			should(result.source).equal("host_index")
-			const paths = result.items.map((item) => item.path)
-			should(paths.some((p) => p.includes("\\"))).be.false()
-			should(paths.filter((p) => p === "cline/sdk/README.md")).have.length(1)
-			should(paths).containEql("cline/evals/README.md")
-			should(paths.filter((p) => p === "cline/evals")).have.length(1)
-			should(paths).containEql("cline")
-		})
-
-		it.skipIf(process.platform === "win32")("keeps literal backslashes in POSIX filenames", async () => {
-			// A backslash is a legal filename character outside Windows, so only the
-			// platform separator may be rewritten — otherwise `foo\bar.txt` would be
-			// offered as the nonexistent `foo/bar.txt`.
-			const hostResponse = SearchWorkspaceItemsResponse.create({
-				items: [{ path: "foo\\bar.txt", type: SearchWorkspaceItemsRequest_SearchItemType.FILE, label: "foo\\bar.txt" }],
-			})
-			sandbox.stub(HostProvider.workspace, "searchWorkspaceItems").resolves(hostResponse)
-			sandbox.stub(HostProvider.window, "getOpenTabs").resolves({ paths: [] } as any)
-
-			const result = await fileSearch.searchWorkspaceFiles("", "/workspace", 20)
-
-			should(result.items.map((item) => item.path)).containEql("foo\\bar.txt")
 		})
 
 		it("continues search when the host cannot return open tabs", async () => {
 			sandbox.stub(HostProvider.window, "getOpenTabs").rejects(new Error("getOpenTabs unavailable"))
-			sandbox.stub(HostProvider.workspace, "searchWorkspaceItems").rejects({ code: 12, message: "not implemented" })
 
 			const mockStdout = new Readable({
 				read() {
@@ -425,7 +345,6 @@ describe("File Search", () => {
 			// Separators are normalized to "/" on every platform, Windows included.
 			const expectedPath = "src/main.ts"
 
-			should(result.source).equal("ripgrep")
 			should(result.items).containDeep([{ path: expectedPath, type: "file", label: "main.ts" }])
 		})
 
@@ -450,10 +369,10 @@ describe("File Search", () => {
 			// This replaces the actual implementation of searchWorkspaceFiles to avoid the dynamic import
 			searchWorkspaceFilesOverride = (async (query: string, _workspacePath: string, limit: number) => {
 				if (!query.trim()) {
-					return { items: mockItems.slice(0, limit), source: "ripgrep" }
+					return { items: mockItems.slice(0, limit) }
 				}
 				// Simulate the fuzzy search behavior
-				return { items: [mockItems[1]], source: "ripgrep" }
+				return { items: [mockItems[1]] }
 			}) as typeof realSearchWorkspaceFiles
 
 			const result = await fileSearch.searchWorkspaceFiles("imp", "/workspace", 2)
