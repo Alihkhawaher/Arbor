@@ -94,6 +94,23 @@ test("the old data is in Arbor's folder, or in Cline's if an Arbor was there, or
 	expect(await found([cline, mark])).toBe(".cline");
 	expect(await found([arbor])).toBe(".arbor");
 	expect(await found([arbor, cline, mark])).toBe(".arbor");
+	// This is what a copy leaves that was called off.
+	expect(await found([".arbor/data/logs/x.log", cline, mark])).toBe(".cline");
+	// An early Arbor left its mark only in VS Code's folder for it.
+	const context = madeUpContext() as { secrets: object; globalStorageUri: Uri };
+	writeFileSync(join(context.globalStorageUri.fsPath, "x"), "");
+	expect(await found([cline], context)).toBe(".cline");
+	atHome();
+});
+
+test("where the old data is stays as it was found first", async () => {
+	atHome(".cline/data/arbor/projects.json");
+	const { made } = await start();
+	const file = join(home, ".arbor", "moved.json");
+	await until(() => existsSync(file) && /"finished": true/.test(readFileSync(file, "utf8")));
+	mkdirSync(join(home, ".arbor", "data", "sessions"), { recursive: true });
+	expect((await given()).old!.folder).toBe(join(home, ".cline"));
+	expect(made.adopted).toEqual([]);
 	atHome();
 });
 
