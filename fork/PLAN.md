@@ -126,7 +126,7 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
   reload (`useKeepTaskId.ts`). The *main* controller has no page; it owns what all share: MCP servers, providers,
   sign-in, timers. A page's events go only to it (the optional `controller` of the `subscribeTo*` senders). Mode
   and auto-approve belong to a tab (`StateManager.forTab`); provider and model are shared. Edits that are approved
-  by themselves open no file, and a diff that needs approval opens beside the chat (`fork-chat-column.ts`).
+  by themselves open no file, and a diff that needs approval opens beside the chat, or behind the file the user is in (`fork-chat-column.ts`).
 - **The *Sessions* view** (`hosts/vscode/fork-session-tree.ts`, built by `buildSessionTree` and
   `groupSessionTree` in `sdk-session-tree.ts`), the whole of the Arbor side bar: *Waiting for you*, *Working*,
   then by last use; under each task its subagents, teammates and team (nested by `parentSessionId`), commands
