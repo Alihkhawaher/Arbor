@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelError, type ModelMessage, type ModelRequest } from "../api";
-import type { madeUpModels } from "../testing";
+import { type madeUpModels, PROVIDER, tempFolder } from "../testing";
 import { forever, kit, type Kit, sleep, tool, until } from "./kit.test";
 
 type Turns = Parameters<typeof madeUpModels>[0];
@@ -554,4 +554,41 @@ test("a refusal that no picture is left to blame for ends the turn", async () =>
 	await it.backend.send(id, { text: "Look", files: [picture] });
 	expect((await it.rests(id)).state).toBe("failed");
 	expect((await it.rows(id)).at(-1)).toBe("note: Invalid image");
+});
+
+test("a picture that can't be read right now goes as its path, and doesn't stand in the way of the next message", async () => {
+	const it = await kit([{ text: "One." }, { text: "Two." }]);
+	// A folder of this name can't be copied, as little as a file that another program has locked.
+	const picture = join(it.folder, "a.png");
+	mkdirSync(picture);
+	const id = (await it.backend.create({ folder: it.folder })).id;
+	await it.backend.send(id, { text: "Look", files: [picture] });
+	expect((await it.rests(id)).state).toBe("idle");
+	const [message] = it.models.requests[0].messages;
+	expect(message.role === "user" && message.files).toEqual([]);
+	expect(message.role === "user" && message.text).toContain(`- ${picture}`);
+	expect((await it.rows(id))[1]).toBe(`note: The model gets only the path of what can't be read right now: ${picture}`);
+	await it.backend.send(id, { text: "Go on", files: [] });
+	await it.rests(id);
+	expect((await it.rows(id)).at(-1)).toBe("text: Two.");
+});
+
+test("a stop is heard while a part gives its words for the prompt, and while a key is read", async () => {
+	const never = new Promise<never>(() => {});
+	const slow = await kit([], [], { source: { prompt: () => never } });
+	let locked = false;
+	const secrets = { get: async () => (locked ? never : "key"), set: async () => {}, names: async () => [] };
+	const data = tempFolder();
+	writeFileSync(join(data, "providers.json"), JSON.stringify([{ ...PROVIDER, secrets: ["key"] }]));
+	const vault = await kit([], [], { secrets, data });
+	await vault.backend.models(PROVIDER.id, true);
+	locked = true;
+	for (const it of [slow, vault]) {
+		const id = await it.start("Go");
+		await sleep(30);
+		expect((await it.info(id)).state).toBe("working");
+		await it.backend.stop(id);
+		expect((await it.rests(id)).state).toBe("idle");
+		expect(await it.rows(id)).toEqual(["message: Go", "note: Stopped."]);
+	}
 });

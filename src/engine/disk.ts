@@ -36,17 +36,19 @@ function rest(ms: number) {
 	Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** Windows refuses to move what a virus scanner or another program looks at for a moment. */
-export function move(from: string, to: string) {
+/** Windows refuses to move or open what a virus scanner or another program holds for a moment. */
+function patiently<T>(work: () => T): T {
 	for (let tries = 0; ; tries++) {
 		try {
-			return renameSync(from, to);
+			return work();
 		} catch (error) {
 			if (tries === 10 || !["EPERM", "EACCES", "EBUSY"].includes(codeOf(error))) throw error;
 			rest(10);
 		}
 	}
 }
+
+export const move = (from: string, to: string) => patiently(() => renameSync(from, to));
 
 /** Whole or not at all. */
 export function writeWhole(path: string, content: string | Uint8Array) {
@@ -69,7 +71,7 @@ export function putAside(path: string, folder: string, name: string) {
 
 function readText(path: string): string | null {
 	try {
-		return readFileSync(path, "utf8");
+		return patiently(() => readFileSync(path, "utf8"));
 	} catch (error) {
 		if (codeOf(error) === "ENOENT") return null;
 		throw error;
@@ -89,12 +91,12 @@ export class Shared<T> {
 
 	constructor(readonly path: string, private readonly empty: T) {
 		this.#value = empty;
-		this.#load();
+		this.#glance();
 	}
 
 	/** Not to be changed by whoever gets it. */
 	get(): T {
-		if (Date.now() - this.#looked >= LOOK_AGAIN) this.#load();
+		if (Date.now() - this.#looked >= LOOK_AGAIN) this.#glance();
 		return this.#value;
 	}
 
@@ -132,7 +134,16 @@ export class Shared<T> {
 		return now ? `${now.mtimeMs} ${now.size} ${now.ino}` : "none";
 	}
 
-	/** False when it can't be read: then what was there before counts on. */
+	/** When it can't be read now, what was there before counts on. */
+	#glance() {
+		try {
+			this.#load();
+		} catch {
+			// Busy: the next look finds it.
+		}
+	}
+
+	/** False when what is in it is no JSON. Throws when it can't be read: then nothing is known of it. */
 	#load(): boolean {
 		const mark = this.#look();
 		if (mark === this.#mark) return true;
@@ -141,7 +152,8 @@ export class Shared<T> {
 			this.#value = text === null ? this.empty : (JSON.parse(text) as T);
 			this.#mark = mark;
 			return true;
-		} catch {
+		} catch (error) {
+			if (!(error instanceof SyntaxError)) throw error;
 			return false;
 		}
 	}
@@ -310,6 +322,10 @@ export class Programs {
 	/** Two that start at the same moment each see the other, so neither takes itself for the only one. */
 	alone(): boolean {
 		return !readdirSync(this.#folder).some((id) => id !== this.id && this.lives(id));
+	}
+
+	holds(folder: string): boolean {
+		return readText(join(folder, "lock")) === this.id;
 	}
 
 	/** True when this program may write to the session in this folder, until `release`. */

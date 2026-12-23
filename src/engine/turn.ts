@@ -269,7 +269,7 @@ export class Turn {
 		const { talk, core } = this;
 		const { message, from, foreign, lead } = talk.queue[0];
 		const info = this.info();
-		const { files, media } = this.#keep(message.files);
+		const { files, media, missed } = this.#keep(message.files);
 		const before = this.chat.lastMessage ?? null;
 		const day = dayOf(Date.now());
 		const title = from.by === "session" && core.store.has(from.session) ? core.store.session(from.session).title : "";
@@ -289,22 +289,30 @@ export class Turn {
 			...(talk.foreign && { foreign: true }),
 		});
 		talk.queue.shift();
+		if (missed.length) this.note(`The model gets only the path of what can't be read right now: ${missed.join(", ")}`);
 		core.update(talk.id, { updated: Date.now(), ...(!info.title && { title: titleOf(message.text, files) }) });
 		return id;
 	}
 
 	/** Media stay as they were when they were sent, in the session's own folder; what was pasted moves there. */
-	#keep(files: string[]): { files: string[]; media: string[] } {
+	#keep(files: string[]): { files: string[]; media: string[]; missed: string[] } {
 		const pasted = join(this.core.store.data, "pasted") + sep;
 		const kept: string[] = [];
 		const media: string[] = [];
+		const missed: string[] = [];
 		for (const file of files) {
 			const path = resolve(file);
-			const mine = this.keepMedia(path, path.startsWith(pasted));
+			let mine: string | null = null;
+			try {
+				mine = this.keepMedia(path, path.startsWith(pasted));
+			} catch {
+				// Another program has it open. The message counts all the same.
+				missed.push(path);
+			}
 			kept.push(path.startsWith(pasted) && mine ? mine : path);
 			if (mine && MEDIA.test(path)) media.push(mine);
 		}
-		return { files: kept, media };
+		return { files: kept, media, missed };
 	}
 
 	/** A copy of a file for the model; null when it is none for it. */
@@ -340,7 +348,8 @@ export class Turn {
 	async newHead() {
 		const info = this.info();
 		const rules = readRules(String(this.core.setting("rules.own")), info.folder);
-		const more = await Promise.all(this.core.sources.map((source) => source.prompt?.(info) ?? ""));
+		const asked = this.core.sources.map(async (source) => (await source.prompt?.(info)) ?? "");
+		const more = await untilStop(Promise.all(asked), this.signal);
 		const tools: ToolSpec[] = this.tools.map(({ name, about, schema }) => ({ name, about, schema }));
 		this.chat.add({ t: "head", id: this.chat.next, system: systemPrompt(info.folder, rules, more), rules, tools });
 	}
@@ -354,8 +363,8 @@ export class Turn {
 		return model;
 	}
 
-	model(): Promise<ModelInfo> {
-		return this.core.servers.info(this.ref(), this.signal);
+	async model(): Promise<ModelInfo> {
+		return untilStop(this.core.servers.info(this.ref(), this.signal), this.signal);
 	}
 
 	/** One answer; when the conversation is too long for the model, after it was made shorter. */
@@ -413,9 +422,9 @@ export class Turn {
 			this.check();
 			// Asked anew each time: the user may have chosen another model while a server was down.
 			const ref = this.ref();
-			const model = await untilStop(this.model(), this.signal);
+			const model = await this.model();
 			if (this.#server?.of !== ref.provider)
-				this.#server = { of: ref.provider, server: await core.servers.server(ref.provider) };
+				this.#server = { of: ref.provider, server: await untilStop(core.servers.server(ref.provider), this.signal) };
 			this.#window = model.context;
 			const { thinking } = this.info();
 			const messages = make();

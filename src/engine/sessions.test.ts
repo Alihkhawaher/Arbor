@@ -252,6 +252,31 @@ test("a chat of another program comes in as it was, and goes on", async () => {
 	await it.backend.send("old-1", { text: "Go on", files: [] });
 	await it.rests("old-1");
 	expect(it.models.requests[0].messages.map(({ role }) => role)).toEqual(["user", "model", "results", "user"]);
+
+	// Some servers count the calls of each answer from 0 again.
+	const [first, answered] = past.messages.slice(1);
+	if (answered.message.role !== "results" || first.message.role !== "model") throw new Error();
+	const { answer } = first.message;
+	const call = { ...answer.calls[0], id: "0" };
+	const step = (sealed: string, ...texts: string[]): PastSession["messages"] => [
+		{
+			at: 2,
+			message: { role: "model", answer: { ...answer, calls: texts.map(() => call), sealed: { format: "made-up", data: sealed } } },
+		},
+		{ at: 3, message: { role: "results", results: texts.map((text) => ({ id: "0", name: "read", ok: true, text, files: [] })) } },
+	];
+	const messages = [past.messages[0], ...step("one", "a"), ...step("two", "b"), ...step("three", "c", "d")];
+	await it.engine.adopt({ info: { ...past.info, id: "old-2" }, messages });
+	expect((await it.tools("old-2")).map(({ output }) => output)).toEqual(["a", "b", "c", "d"]);
+	await it.backend.send("old-2", { text: "Go on", files: [] });
+	await it.rests("old-2");
+	const sent = it.models.requests[1].messages;
+	const asked = sent.flatMap((message) => (message.role === "model" ? message.answer.calls.map(({ id }) => id) : []));
+	const got = sent.flatMap((message) => (message.role === "results" ? message.results : []));
+	expect(new Set(asked).size).toBe(4);
+	expect(got.map(({ id }) => id)).toEqual(asked);
+	expect(got.map(({ text }) => text)).toEqual(["a", "b", "c", "d"]);
+	expect(sent.flatMap((message) => (message.role === "model" ? [message.answer.sealed?.data] : []))).toEqual(["one", undefined, undefined]);
 });
 
 test("the tasks that come with Arbor: the recorded example without a model, the others in a folder of their own", async () => {
