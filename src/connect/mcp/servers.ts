@@ -101,7 +101,7 @@ export class Servers implements McpServers {
 		const next = stowed(name, row, (at, value) => void secrets.push([at, value]));
 		if (next === row) return row;
 		for (const [at, value] of secrets) await this.vault.change(at, value, "the MCP settings", `For the MCP server ${name}`);
-		const { may } = this.keptOf(name, row);
+		const { may } = this.keptOf(name, next); // Without the new secrets it is what it was: one in `args` was only typed in anew.
 		if (this.rows()[name]) this.write((rows) => void (rows[name] = next));
 		this.keep(name, next, { may: [...new Set([...may, ...secrets.map(([at]) => at)])] });
 		return next;

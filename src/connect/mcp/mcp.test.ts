@@ -9,6 +9,7 @@ import { madeUpContext, madeUpHost, type MadeUpHost, madeUpSession, tempFolder }
 import { type Fields, findProgram, JsonFile } from "../util";
 import { vaultKey } from "../vault/key";
 import { VaultStore } from "../vault/store";
+import { filled, stowed } from "./entry";
 import { toolName, vaultPlace } from "./names";
 import { Servers } from "./servers";
 import { SignIn } from "./signin";
@@ -81,6 +82,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 		const { progressToken } = message.params._meta;
 		send({ method: "notifications/progress", params: { progressToken, progress: 1, message: "with " + process.env.MY_KEY } });
 	}
+	if (name === "look" && args.at === "args") return give([{ type: "text", text: JSON.stringify(process.argv.slice(2)) }]);
 	if (name === "look" && args.at === "secret") return give([{ type: "text", text: "It is " + process.env.MY_KEY }]);
 	if (name === "look" && args.at === "no") return give([{ type: "text", text: "There is no such place." }], { isError: true });
 	if (name === "look" && args.at === "picture") {
@@ -290,6 +292,79 @@ test("what asks: by the server's words, by the name where it says nothing, and t
 	expect((await checks(true)).end.needs.length).toBe(1);
 	expect((await checks(true)).look.needs).toEqual([]);
 	expect(readFileSync(join(folder, "starts"), "utf8")).toBe("x"); // None of it starts the server again.
+});
+
+test("which values of an entry go into the vault", async () => {
+	const put = (row: Fields) => {
+		const vault = new Map<string, string>();
+		const next = stowed("one", row, (name, value) => void vault.set(name, value));
+		return { next, vault };
+	};
+	const NEW = "made-up-9f8e7d";
+	const secret: Fields[] = [
+		...[
+			"GITHUB_PAT", "GITHUB_PERSONAL_ACCESS_TOKEN", "githubPat", "DB_PASS", "PGPASSWORD", "dbPass", "SMTP_PWD", "MY_AUTH",
+			"APIKEY",
+			"AWS_CREDENTIALS", "KEY_PASSPHRASE", "SESSION_COOKIE", "MY_JWT",
+		].map((name) => ({ env: { [name]: NEW } })),
+		...["Authorization", "X-Api-Key", "Cookie"].map((name) => ({ headers: { [name]: `Bearer ${NEW}` } })),
+		{ env: { DATABASE_URL: `postgres://me:${NEW}@host/db` } }, { url: `https://host/mcp?a=1&api_key=${NEW}&b=2` },
+		{ url: `https://me:${NEW}@host/mcp` }, { transport: { type: "stdio", args: ["--token", NEW] } },
+		...[
+			["--api-key", NEW], ["-y", "x", "--github-pat", NEW, "--read"], [`--api-key=${NEW}`],
+			["run", "-e", `GITHUB_PAT=${NEW}`, "it"],
+			[`--env=API_KEY=${NEW}`], ["--header", `Authorization: Bearer ${NEW}`], [`--header=Authorization: Bearer ${NEW}`],
+			[`X-Api-Key:${NEW}`], [`https://host/mcp?token=${NEW}`], [`--url=https://host/?key=${NEW}`],
+			[`postgresql://me:${NEW}@host:5432/db`], ["-c", `API_KEY=${NEW} npx it`], ["-c", `cd x && API_KEY="${NEW}" npx it`],
+		].map((args) => ({ args })),
+	];
+	for (const row of secret) {
+		const { next, vault } = put(row);
+		expect(JSON.stringify(next)).not.toContain(NEW);
+		expect([...vault.values()]).toEqual([NEW]); // Alone, so that it is also found alone in what the server says.
+		expect((await filled(next, async (name) => vault.get(name) ?? null)).row).toEqual(row);
+		expect(put(next).next).toBe(next); // Once is enough.
+	}
+	const plain: Fields = {
+		command: "npx", url: "https://host/mcp?page=2", env: {
+			PATH: "/bin", GIT_AUTHOR_NAME: "made up", KEYWORDS: "a b", KEY_FILE: "/a/b.pem", AUTH_TYPE: "oauth-code",
+			USE_AUTH: "true",
+			MAX_TOKENS: "4096", BYPASS: "made-up", TOKEN: "${env:TOKEN}",
+		},
+		args: [
+			"-y", "@made/auth-server", "auth-server:latest", "--no-auth", "server.js", "--token-file", "./a.txt", "--auth",
+			"--port", "80",
+			"--auth-server-url", "https://host/x", "C:\\keys\\a", "--max-tokens", "4096", "-v", "keys:/data",
+			"Authorization:${AUTH}",
+		],
+	};
+	expect(put(plain).next).toBe(plain);
+
+	// Two of the same name keep apart, and one that is there already isn't written over.
+	const two = put({
+		env: { TOKEN: "made-up-a", OTHER: "${vault:mcp/one/api-key}" }, args: ["--TOKEN", "made-up-b", "--api-key", "made-up-c"],
+	});
+	expect(Object.fromEntries(two.vault)).toEqual({
+		"mcp/one/TOKEN": "made-up-a", "mcp/one/TOKEN-2": "made-up-b", "mcp/one/api-key-2": "made-up-c",
+	});
+});
+
+test("a secret among the arguments: it arrives, isn't in the file, and a new one doesn't make another server", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder, "--github-pat", "made-up-pat-1") }, folder);
+	await ready(at);
+	const file = join(folder, "mcp.json");
+	expect(readFileSync(file, "utf8")).not.toContain("made-up-pat-1");
+	expect(await at.call("one__look", { at: "args" })).toContain('"--github-pat","[secret]"');
+	const identity = () => JSON.parse(readFileSync(join(folder, "mcp-kept.json"), "utf8")).one.identity;
+	const before = identity();
+	// The user types a new one into the file. Its other secret still belongs to it.
+	writeFileSync(file, readFileSync(file, "utf8").replace("${vault:mcp/one/github-pat}", "made-up-pat-2"));
+	await ready(at);
+	expect(await at.call("one__look", { at: "secret" })).toBe("It is [secret]");
+	expect(await at.vault.get("mcp/one/github-pat", "a test")).toBe("made-up-pat-2");
+	expect(readFileSync(file, "utf8")).not.toContain("made-up-pat-2");
+	expect(identity()).toBe(before);
 });
 
 test("another address under the same name gets no secret of the first, and no lasting yes", async () => {
