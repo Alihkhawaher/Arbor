@@ -8,7 +8,7 @@ import { type Given as ConnectGiven, openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { models } from "../models";
-import { openTools } from "./tools";
+import { openTools } from "../tools";
 
 export interface Given extends Omit<ConnectGiven, "files"> {
 	/** Where the files are that a part brings along, by the part's name. */

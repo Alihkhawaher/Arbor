@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -8,8 +9,8 @@ import { openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { madeUpModels, tempFolder } from "../testing";
+import { openTools } from "../tools";
 import { type Arbor, openArbor } from ".";
-import { openTools } from "./tools";
 
 /** A server as people run one at home. It answers with the last thing it was told. */
 const requests: { model: string; messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
@@ -85,6 +86,47 @@ test("all of Arbor opens, talks, closes, and finds everything again", async () =
 		await again.close();
 	}
 }, 60_000);
+
+test("a session works on the files, and its checkpoint takes the work back", async () => {
+	const project = tempFolder();
+	const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Made up", "-c", "user.email=made@up", "-c", "core.autocrlf=false", ...args], { cwd: project });
+	git("init", "-q");
+	writeFileSync(join(project, "due.txt"), "Monday\n");
+	git("add", "due.txt");
+	git("commit", "-q", "-m", "Begin");
+	const turns = [
+		{ calls: [{ name: "read_file", args: { file_path: "due.txt" } }] },
+		{ calls: [{ name: "write_file", args: { file_path: "due.txt", content: "Friday\n" } }] },
+		{ text: "It is Friday now." },
+	];
+	const arbor = await openArbor(around(folder()), { ...noted([]), models: () => madeUpModels(turns) });
+	try {
+		expect((await arbor.workspace.skills(project)).length).toBeGreaterThan(0); // Those that come along.
+		const provider = await arbor.backend.saveProvider({ id: "", name: "", known: "custom", values: {}, secrets: [] }, {});
+		const { id } = await arbor.backend.create({ folder: project, model: { provider: provider.id, model: "small" } });
+		const asked: string[] = [];
+		const leave = arbor.listen(async (event) => {
+			if (event.type !== "session" || event.info.state !== "waitsForYou") return;
+			for (const item of (await arbor.backend.open(id)).items) {
+				if (item.type !== "tool" || !item.ask || asked.includes(item.title)) continue;
+				asked.push(item.title);
+				await arbor.backend.answer(id, item.id, { type: "approval", yes: true, again: false, words: "" });
+			}
+		});
+		await say(arbor, id, "Make it Friday");
+		leave();
+		expect(asked).toEqual(["Edit due.txt"]);
+		expect(readFileSync(join(project, "due.txt"), "utf8")).toBe("Friday\n");
+		expect(await arbor.workspace.changes(id)).toEqual([{ path: "due.txt", state: "changed", added: 1, removed: 1 }]);
+		const { items } = await arbor.backend.open(id);
+		await arbor.backend.restore(id, items[0].id, { files: true, chat: false });
+		expect(readFileSync(join(project, "due.txt"), "utf8")).toBe("Monday\n");
+		await arbor.backend.undoRestore(id);
+		expect(readFileSync(join(project, "due.txt"), "utf8")).toBe("Friday\n");
+	} finally {
+		await arbor.close();
+	}
+}, 30_000);
 
 /** The parts, each of which writes down when it ends. */
 function noted(ends: string[], change: Partial<Record<"connect" | "tools" | "extras" | "engine", () => never>> = {}) {
