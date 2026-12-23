@@ -215,7 +215,9 @@ export class Page {
 	private async look(): Promise<void> {
 		const past = await this.call("Page.getNavigationHistory").catch(() => null);
 		// Just as another page takes its place it can't tell; `load` asks once more.
-		if (past) this.past = { at: past.currentIndex, entries: past.entries };
+		// The empty page that a window begins with stays in it now and then.
+		const empty = past?.currentIndex > 0 && past.entries[0].url === "about:blank" ? 1 : 0;
+		if (past) this.past = { at: past.currentIndex - empty, entries: past.entries.slice(empty) };
 		this.around.changed();
 	}
 
