@@ -15,7 +15,9 @@ import { soundsFinal, toolName, vaultPlace } from "./names";
 import { Server } from "./server";
 
 /** What Arbor comes with: the web search of Exa, which needs no key. */
-const FIRST = { exa: { type: "streamableHttp", url: "https://mcp.exa.ai/mcp", autoApprove: ["web_search_exa", "web_fetch_exa"] } };
+export const FIRST = {
+	exa: { type: "streamableHttp", url: "https://mcp.exa.ai/mcp", autoApprove: ["web_search_exa", "web_fetch_exa"] },
+};
 const FRESH = 24 * 3600_000; // An older list of tools is asked for again before the server is needed.
 export const FREE = "approvals.mcp";
 
@@ -122,7 +124,10 @@ export class Servers implements McpServers {
 		await this.look();
 		for (const [name, row] of Object.entries(this.rows())) {
 			if (!isOn(row) || faultOf(row) || this.running.get(name)?.state === "signIn") continue;
-			if (Date.now() - this.keptOf(name, row).at > FRESH) void this.server(name, row).ready().catch(() => {});
+			const { at } = this.keptOf(name, row);
+			// Nobody has asked for the server that Arbor comes with: without a network a new user sees no error.
+			const quiet = !at && name in FIRST && identity(row) === identity(FIRST.exa);
+			if (Date.now() - at > FRESH) void this.server(name, row).ready(null, quiet).catch(() => {});
 		}
 	}
 
@@ -262,7 +267,7 @@ export class Servers implements McpServers {
 				name, config: row, on,
 				state: !on ? "off"
 					: fault ? "failed"
-					: server && server.state !== "off" ? server.state
+					: server && (server.state !== "off" || server.isAway) ? server.state
 					: tools.length ? "ready"
 					: "starting",
 				problem: fault || (on && server?.problem) || "",

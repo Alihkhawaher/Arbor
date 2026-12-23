@@ -27,6 +27,7 @@ export class Server {
 	private client: Client | null = null;
 	private opening: Promise<Client> | null = null;
 	private failed = 0;
+	private why = ""; // It failed.
 	private challenge = "";
 	private signIn: SignIn | null = null;
 	private secrets: string[] = [];
@@ -46,16 +47,21 @@ export class Server {
 		this.around.changed();
 	}
 
-	/** An open way to the server: the one there is, or a new one. */
-	ready(session: string | null = null): Promise<Client> {
+	/** It couldn't be reached, and that is no news for the user. */
+	get isAway(): boolean {
+		return this.state === "off" && this.failed > 0;
+	}
+
+	/** An open way to the server: the one there is, or a new one. `quiet`: when it fails, only the log says so. */
+	ready(session: string | null = null, quiet = false): Promise<Client> {
 		if (this.client && !this.client.closed) return Promise.resolve(this.client);
 		if (this.gone.signal.aborted) return Promise.reject(new Error("The server was changed or removed meanwhile."));
-		if (Date.now() - this.failed < REST) return Promise.reject(new Error(this.problem));
-		this.opening ??= this.open(session).finally(() => (this.opening = null));
+		if (Date.now() - this.failed < REST) return Promise.reject(new Error(this.why));
+		this.opening ??= this.open(session, quiet).finally(() => (this.opening = null));
 		return this.opening;
 	}
 
-	private async open(session: string | null): Promise<Client> {
+	private async open(session: string | null, quiet: boolean): Promise<Client> {
 		this.be("starting");
 		this.note(`\n[${new Date().toISOString()}] Starting.\n`);
 		try {
@@ -81,8 +87,9 @@ export class Server {
 			this.failed = Date.now();
 			// A program that ends at once has said why on its error output, if anywhere.
 			const said = this.row.url ? "" : this.log.split("Starting.\n").at(-1)?.trim().split("\n").slice(-12, -1).join("\n");
-			this.be("failed", clip(said ? `${why}\n${said}` : why, 2000));
-			throw new Error(this.problem);
+			this.why = clip(said ? `${why}\n${said}` : why, 2000);
+			this.be(quiet ? "off" : "failed", quiet ? "" : this.why);
+			throw new Error(this.why);
 		}
 	}
 

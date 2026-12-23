@@ -11,7 +11,7 @@ import { vaultKey } from "../vault/key";
 import { VaultStore } from "../vault/store";
 import { filled, stowed } from "./entry";
 import { toolName, vaultPlace } from "./names";
-import { Servers } from "./servers";
+import { FIRST, Servers } from "./servers";
 import { SignIn } from "./signin";
 import { openOldSite } from "./web";
 
@@ -447,6 +447,63 @@ test("the first file has Exa", () => {
 		(servers as unknown as { file: JsonFile }).file.read().mcpServers
 	).toMatchObject({ exa: { url: "https://mcp.exa.ai/mcp" } });
 });
+
+test("the first start without a network: no waiting, no error, and Exa is there once it can be reached", async () => {
+	const address = FIRST.exa.url;
+	ending.push(() => void (FIRST.exa.url = address));
+	let mode = "silent";
+	const asked: string[] = [];
+	FIRST.exa.url = await site((request, body, reply): any => {
+		asked.push(`${JSON.stringify(request.headers)} ${body}`);
+		if (mode === "silent") return null;
+		if (mode === "broken") return request.socket.destroy();
+		const message = JSON.parse(body || "{}");
+		if (message.id === undefined) return reply.writeHead(202).end();
+		json(reply, { id: message.id, ...answer(message) });
+	});
+	const start = () => {
+		const folder = tempFolder();
+		const vault = new VaultStore(
+			folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
+		);
+		const servers = new Servers(folder, vault, async () => {});
+		const host = madeUpHost();
+		const began = performance.now();
+		servers.start(host);
+		expect(servers.tools(madeUpSession())).toEqual([]);
+		expect(performance.now() - began).toBeLessThan(500);
+		ending.push(() => vault.close(), () => servers.stop());
+		return { servers, host };
+	};
+	const one = async (servers: Servers) => (await servers.list())[0];
+
+	// It never answers: the end doesn't wait for it either.
+	const first = start();
+	await until(() => asked.length, "it was asked");
+	expect(asked[0]).toContain('"clientInfo":{"name":"Arbor"');
+	const began = performance.now();
+	await first.servers.stop();
+	expect(performance.now() - began).toBeLessThan(1000);
+
+	mode = "broken";
+	const { servers, host } = start();
+	const seen = new Set<string>();
+	await until(async () => {
+		const { state, problem } = await one(servers);
+		seen.add(state + problem);
+		return state === "off";
+	}, "it was given up");
+	expect([...seen].filter((state) => !["starting", "off"].includes(state))).toEqual([]);
+	expect(host.told.filter(({ type }) => type !== "changed")).toEqual([]);
+	expect(await servers.log("exa")).toContain("127.0.0.1"); // Who looks for the reason finds it.
+	// Who asks for it by hand is told, and from then on it stands there.
+	await expect(servers.restart("exa")).rejects.toThrow("127.0.0.1");
+	expect((await one(servers)).state).toBe("failed");
+
+	mode = "there";
+	await until(() => servers.tools(madeUpSession()).length, "a later chat has its tools");
+	expect((await one(servers)).state).toBe("ready");
+}, 30_000);
 
 test.if(process.platform === "win32")("Windows: a program is never taken from the current folder", () => {
 	const folder = tempFolder();
