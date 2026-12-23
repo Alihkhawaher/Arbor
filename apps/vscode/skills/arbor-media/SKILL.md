@@ -29,9 +29,9 @@ scripts): the tools carry the address, the key and the headers.
 
 ## Choosing the model
 
-Each tool that makes something takes a `model`. Without it, the user's or the server's default does the job, which is
-right for a plain request. When the job needs something special (words in the picture, a change by reference pictures,
-a language or dialect, a better or a quicker result), call `list_media_models` first and give the id that fits:
+You choose the model for each job; the server doesn't. Call `list_media_models` and give the id that fits as `model`.
+Only when the user set a model for that kind (the tool says so) may you leave it out; name another when the job needs
+one.
 
 - Take a model that can do the job, by what the server says of it (`can`, `good_for`, `languages`, `voices`).
 - `status` says whether it is loaded, and `seconds` how long it takes to load and to run. When the loaded one is good

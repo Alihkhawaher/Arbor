@@ -237,7 +237,7 @@ describe("media tools", () => {
 			})
 		})
 
-		it("needs no settings: each model that isn't set is the server's own, unless that is turned off", async () => {
+		it("needs no settings: the agent chooses from the server's list, and Arbor fills nothing in", async () => {
 			await server.close()
 			server = await startFakeMediaServer({
 				media: {
@@ -258,7 +258,9 @@ describe("media tools", () => {
 			const tools = await toolsFor()
 			expect(names(tools)).toEqual(["generate_image", "edit_image", "generate_video"])
 			await run("generate_image", { prompt: "A hat" }, tools)
-			expect(asked()[0].json).toMatchObject({ model: "their-picture" })
+			expect(asked()[0].json).not.toHaveProperty("model")
+			await run("generate_image", { prompt: "A hat", model: "their-picture" }, tools)
+			expect(asked()[1].json).toMatchObject({ model: "their-picture" })
 			expect(await serverMediaModels(session(), settings)).toEqual({
 				imageModel: "their-picture",
 				imageEditModel: "their-edit",
@@ -266,7 +268,7 @@ describe("media tools", () => {
 			})
 			settings = { ...settings, imageModel: "my-own" }
 			await run("generate_image", { prompt: "A hat" }, tools)
-			expect(asked()[1].json).toMatchObject({ model: "my-own" })
+			expect(asked()[2].json).toMatchObject({ model: "my-own" })
 			settings = { ...settings, imageModel: "", autoModels: false }
 			expect(names(await toolsFor())).toEqual([])
 		})
@@ -398,14 +400,13 @@ describe("media tools", () => {
 				kind: "image",
 				endpoint: "images/generations",
 				edits: true,
-				default: true,
 				can: ["generate", "edit", "reference"],
 				good_for: "text and references",
 				status: { value: "unloaded" },
 				seconds: { load: 40, run: 25 },
 				extra_params: ["steps"],
 			},
-			"plain-video": { kind: "video", endpoint: "videos", default: true, input_reference: false },
+			"plain-video": { kind: "video", endpoint: "videos", input_reference: false },
 		}
 		beforeEach(async () => {
 			await server.close()
@@ -428,8 +429,25 @@ describe("media tools", () => {
 			expect(output).toContain("Model: quick-image")
 		})
 
-		it("takes the server's default when none is named", async () => {
-			await run("generate_image", { prompt: "A hat", options: { seed: 7, steps: 9 } })
+		it("sends none when the agent names none and the user set none, and gives the server's answer as it is", async () => {
+			await server.close()
+			const said = '"model" is needed; these can: quick-image (loaded), fine-image.'
+			server = await startFakeMediaServer({ media, refuseModel: { undefined: said } })
+			const tools = await toolsFor()
+			await expect(run("generate_image", { prompt: "A hat" }, tools)).rejects.toThrow(said)
+			expect(asked()).toHaveLength(1)
+			const schema = tools.find((tool) => tool.name === "generate_image")?.inputSchema as Record<string, any>
+			expect(schema.required).toEqual(["prompt", "model"])
+			expect(Object.keys(schema.properties.options.properties)).toEqual(["seed", "steps"])
+		})
+
+		it("uses the model the user set when the agent names none, with what that model takes", async () => {
+			settings = { ...settings, imageModel: "fine-image" }
+			const tools = await toolsFor()
+			const schema = tools.find((tool) => tool.name === "generate_image")?.inputSchema as Record<string, any>
+			expect(schema.required).toEqual(["prompt"])
+			expect(schema.properties.model.description).toContain("fine-image, which the user set")
+			await run("generate_image", { prompt: "A hat", options: { seed: 7, steps: 9 } }, tools)
 			expect(asked()[0].json).toMatchObject({ model: "fine-image", steps: 9 })
 			expect(asked()[0].json).not.toHaveProperty("seed")
 		})
@@ -442,7 +460,6 @@ describe("media tools", () => {
 					"quick-image": { ...media["quick-image"], max_n: 1 },
 					"plain-speech": {
 						endpoint: "audio/speech",
-						default: true,
 						can: ["speak"],
 						response_formats: ["wav"],
 						extra_params: [],
@@ -453,23 +470,10 @@ describe("media tools", () => {
 			expect(asked()[0].json).toMatchObject({ n: 6 })
 			await run("generate_speech", { text: "Hi", model: "plain-speech", format: "mp3" })
 			expect(asked()[1].json).toMatchObject({ response_format: "mp3" })
-			// None named, but the server says what it can: the dialect goes along, for the server to refuse, not lost.
+			// None named, none set: the dialect goes along too, not lost.
 			await run("generate_speech", { text: "Hi", dialect: "SAU" })
-			expect(asked()[2].json).toMatchObject({ model: "plain-speech", dialect: "SAU" })
-		})
-
-		it("sends an edit with no model named to the marked default, even one that can't edit", async () => {
-			await server.close()
-			server = await startFakeMediaServer({
-				media: {
-					"quick-image": { ...media["quick-image"], default: true },
-					"fine-image": { ...media["fine-image"], default: false },
-				},
-				refuseModel: { "quick-image": "quick-image can't edit a picture; fine-image can." },
-			})
-			fs.writeFileSync(path.join(dir, "hat.png"), FAKE_PNG)
-			await expect(run("edit_image", { prompt: "Red", images: ["hat.png"] })).rejects.toThrow("fine-image can.")
-			expect(asked().map((request) => request.fields?.model)).toEqual(["quick-image"])
+			expect(asked()[2].json).toMatchObject({ dialect: "SAU" })
+			expect(asked()[2].json).not.toHaveProperty("model")
 		})
 
 		it("puts no other model in place of one that can't, and gives the server's error as it is", async () => {
