@@ -1,4 +1,5 @@
 import { lookup } from "node:dns/promises";
+import { rmSync } from "node:fs";
 import { isIP } from "node:net";
 import { isAbsolute, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,6 +28,13 @@ export async function placeOf(url: string): Promise<Place> {
 export function outside(file: string, folder: string): boolean {
 	const way = relative(folder, file);
 	return !folder || way.startsWith("..") || isAbsolute(way);
+}
+
+/** Deletes what is there. What a program holds open stays: it goes another time. */
+export function remove(path: string): void {
+	try {
+		rmSync(path, { recursive: true, force: true });
+	} catch {}
 }
 
 export const keyOf = (place: Place) => `browser:${place.name}`;

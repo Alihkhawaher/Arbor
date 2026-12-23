@@ -78,11 +78,14 @@ inBrowser("in a browser", () => {
 
 	test("a download is kept under a safe name", async () => {
 		await hand.use("open", { url: web.at("/load") });
-		const text = await hand.use("act", { action: "click", target: "Get it" });
+		let text = await hand.use("act", { action: "click", target: "Get it" });
+		// On a busy computer its end comes only with a later look.
+		await until(async () => text.includes("Downloaded: ") || (text += await hand.use("read")).includes("Downloaded: "));
 		const path = /Downloaded: (.*?) \(7 bytes\)/.exec(text)?.[1] ?? text;
 		expect(path).toMatch(/[\\/]tea list\.csv$|[\\/]_?tea list\.csv$/);
 		expect(readFileSync(path, "utf8")).toBe("green;2");
-		expect(await hand.use("open", { url: web.at("/tea.csv") })).toContain("Downloaded: ");
+		text = await hand.use("open", { url: web.at("/tea.csv") });
+		await until(async () => text.includes("Downloaded: ") || (text += await hand.use("read")).includes("Downloaded: "));
 	}, 40_000);
 
 	test("a question box doesn't hold up the page: no, or yes when the call says so", async () => {

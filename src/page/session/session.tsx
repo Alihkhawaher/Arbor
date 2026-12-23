@@ -10,11 +10,12 @@ import { LongList } from "../parts/long-list";
 import { Empty } from "../parts/mark";
 import { MenuButton, type MenuItems } from "../parts/menu";
 import { Sure } from "../parts/sheet";
+import { draftOf, keepDraft } from "../kept";
 import { arbor, begun, go, notice, run, say, useAsked, useSession } from "../program";
 import type { Child } from "../view";
 import { useEffect, useMemo, useRef, useState } from "../view";
 import { Beside, Fill, Numbers, Parent } from "./beside";
-import { draftOf, FolderName, keepDraft, MessageBox } from "./box";
+import { FolderName, MessageBox } from "./box";
 import { type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
 
@@ -31,16 +32,17 @@ export function SessionScreen({ id }: { id: string }) {
 	latest.current = info;
 	/** Whether something stands in the message box, and which question waited when it was begun. */
 	const [writes, setWrites] = useState(() => draftOf(id).text !== "");
-	const begunFor = useRef<number | null>(null);
 	const onWrites = (on: boolean) => {
-		begunFor.current = on ? (followed.chat?.items.find(waiting)?.id ?? null) : null;
+		const draft = draftOf(id);
+		// Kept with the text: it is still the answer when the page was loaded again meanwhile.
+		if (on && draft.asked === undefined) keepDraft(id, { ...draft, asked: followed.chat?.items.find(waiting)?.id ?? null });
 		setWrites(on);
 	};
 
 	/** Puts a text into the message box, in front of what is there. */
 	const putBack = (text: string, own: string[]) => {
-		const { text: typed, files: with_ } = draftOf(id);
-		keepDraft(id, { text: [text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])] });
+		const { text: typed, files: with_, ...draft } = draftOf(id);
+		keepDraft(id, { ...draft, text: [text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])] });
 		setAgain((count) => count + 1);
 	};
 	const draw = useMemo(() => {
@@ -79,9 +81,9 @@ export function SessionScreen({ id }: { id: string }) {
 	const send = async (message: Message): Promise<boolean> => {
 		// Words that were begun while something waits are the answer to it, and to nothing else. What waits now, not at the last drawing.
 		const asked = followed.chat?.items.find(waiting);
-		const meant = begunFor.current;
+		const meant = draftOf(id).asked ?? null;
 		if (meant !== null && meant !== asked?.id) {
-			begunFor.current = null;
+			keepDraft(id, { ...draftOf(id), asked: null });
 			notice.set({ text: "What you were answering doesn't wait any more. Your text is still here: send it again if it should go as a message.", bad: false });
 			return false;
 		}

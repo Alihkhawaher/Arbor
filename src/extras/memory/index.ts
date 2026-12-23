@@ -64,6 +64,10 @@ export class SessionMemory {
 	/** When a session was forgotten: what is just being read of it doesn't come back. */
 	private readonly forgotten = new Map<string, number>();
 	private taking: Promise<void> | null = null;
+	/** The older memory while it is read. A copy of it can be large, so that one is kept until it isn't needed any more. */
+	private older: Promise<OldMemory | null> | null = null;
+	private readers = 0;
+	private taken = false;
 
 	/** `old`: the data of the Arbor before this one. */
 	constructor(private readonly folder: string, private readonly old = "") {}
@@ -148,15 +152,24 @@ export class SessionMemory {
 	/** Does something with the old memory and the sessions that only it knows. A session that was forgotten here is known. */
 	private async withOld<T>(work: (old: OldMemory, gone: Gone[]) => T | Promise<T>): Promise<T | null> {
 		const { host } = this;
-		if (!host || !this.on() || !this.old) return null;
+		if (!host || !this.on() || !this.old || this.taken || this.ended) return null;
 		const known = await this.with((store) => store.known());
 		const sessions = new Set(host.sessions().map(({ id }) => id));
-		const old = OldMemory.open(this.old);
+		this.readers++;
 		try {
+			const old = await (this.older ??= OldMemory.open(this.old, this.folder));
 			return old && (await work(old, old.gone((id) => sessions.has(id) || (known.get(id) ?? 0) > 0)));
 		} finally {
-			old?.close();
+			this.readers--;
+			await this.closeOld();
 		}
+	}
+
+	private async closeOld(): Promise<void> {
+		const old = await this.older?.catch(() => null);
+		if (!this.older || this.readers || (old?.copy && !this.taken && !this.ended)) return;
+		this.older = null;
+		old?.close();
 	}
 
 	private async take(): Promise<void> {
@@ -173,6 +186,7 @@ export class SessionMemory {
 				// Only now it is here: what a stop cuts off is offered again.
 				if (!(await this.slowly({ ...known, updated: last }, []))) return;
 			}
+			this.taken = true;
 		}).catch((error: Error) => {
 			throw new Error(`The older memory can't be read: ${error.message}`);
 		});
@@ -265,7 +279,7 @@ export class SessionMemory {
 			this.ended = true;
 			clearTimeout(this.missed);
 			// Two seconds are enough for a whole list; the program's end doesn't wait for a file that stays locked.
-			await Promise.race([this.writing, new Promise((done) => setTimeout(done, 2_000).unref())]);
+			await Promise.race([Promise.allSettled([this.writing, this.taking]).then(() => this.closeOld()), new Promise((done) => setTimeout(done, 2_000).unref())]);
 			await this.store?.then((store) => store.close(), () => {});
 		},
 	};

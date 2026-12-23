@@ -155,10 +155,16 @@ export function unified(diff: string): { path: string; lines: (Line | Hidden)[] 
 			path = nameOf(line);
 		} else if (line.startsWith("+++ ") && nameOf(line) !== "/dev/null") {
 			path = nameOf(line);
-		} else if (line.startsWith("…")) {
-			// It was cut off by whoever made it, and says so: "… 120 more lines".
+		} else if (files.length && line.trim()) {
+			// None of the change's lines. It may say that whoever made it cut it off: "… 120 more lines".
 			files.at(-1)?.lines.push({ kind: "hidden", lines: [], words: line });
 		}
 	}
 	return files;
 }
+
+/** Whether such a change has all the lines that it says it has. */
+export const isWhole = (diff: string): boolean => {
+	const words = unified(diff).flatMap(({ lines }) => lines.map((line) => (line.kind === "hidden" ? line.words : "")));
+	return !words.some((each) => each?.startsWith("…"));
+};
