@@ -1,0 +1,160 @@
+/** What a command sends out of this computer, and to where. A place is asked about once in a session; what isn't known, each time. */
+
+import type { Need } from "../api";
+import { oneLine } from "./args";
+import { isFar, pathOf, shown } from "./files";
+import { foldersOfGit, shownStep } from "./losses";
+import type { Where } from "./places";
+import { addressesOf } from "./push";
+import type { Step } from "./steps";
+import { deploys, has, hasLetter, lists, names, ofGit } from "./words";
+
+const UNKNOWN = "only the shell knows where that is";
+const isOpen = (place: string) => /[$%`]/.test(place);
+
+export function isThisComputer(server: string): boolean {
+	const name = server.slice(server.lastIndexOf("@") + 1).toLowerCase();
+	return /^(?:localhost|[^:]*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[?::1\]?)(?::\d+)?$/.test(name);
+}
+
+export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
+	const places = new Map<string, string>(); // With why it asks.
+	const unclear = new Set<string>();
+	const add = (place: string | null, why: string) => {
+		if (place === null || isOpen(place)) unclear.add(`${why}: ${UNKNOWN}`);
+		else places.set(place, why);
+	};
+	const moved: string[] = []; // Addresses that remotes get in the same line: what is pushed may go there.
+	let pushes = false;
+	for (const step of steps) {
+		const { name, args } = step;
+		if (name === "git") {
+			const [sub, rest] = ofGit(args);
+			if (sub === "remote" && /^(?:add|set-url)$/.test(rest[0] ?? "")) moved.push(...rest.slice(1)
+				.filter((arg) => /[:$]/.test(arg)));
+			// The remote comes after `push`, too.
+			const inner = /^(?:subtree|lfs)$/.test(sub) && rest.includes("push")
+				? rest.slice(rest.indexOf("push") + 1).filter((arg) => !arg.startsWith("-")) : null;
+			const sent = sub === "push" ? rest : inner;
+			if (!sent || hasLetter(sent, "n") || has(sent, "--dry-run")) continue;
+			pushes = true;
+			const folders = foldersOfGit(step);
+			const all = await Promise.all(folders.map((folder) => addressesOf(folder, sent)));
+			if (!folders.length || all.includes(null)) add(null, `\`${shownStep(step)}\` pushes`);
+			for (const address of all.flatMap((some) => some ?? [])) pushed(address, where, add);
+		} else if (deploys(name, args)) add(deployed(step, where), `\`${shownStep(step)}\` puts something where others use it`);
+		else {
+			const place = sentTo(name, args);
+			if (place !== undefined) add(place, `\`${shownStep(step)}\` sends something out`);
+		}
+	}
+	if (pushes) for (const address of moved) pushed(address, where, add);
+	const again = (place: string): Need["again"] =>
+		({ keys: [`send:${place}`], label: `for ${oneLine(place, 60)}, until this session ends`, until: "session" });
+	return [
+		...[...unclear].map((why): Need => ({ why, always: true })),
+		...[...places].map(([place, why]): Need => ({ why: `${why}, to ${place}`, always: true, once: true, again: again(place) })),
+	];
+}
+
+function pushed(address: string, where: Where, add: (place: string | null, why: string) => void): void {
+	const place = isOpen(address) ? null : repository(address, where.session.folder);
+	if (place !== undefined) add(place, "Pushes, and everyone may be able to read what is there");
+}
+
+/** `github.com/ana/hats`; undefined for a folder on this computer. */
+export function repository(address: string, folder: string): string | undefined {
+	const plain = address.trim().replace(/\/+$/, "").replace(/\.git$/, "");
+	const url = /^([a-z][\w+.-]*):\/\/([^/]*)\/?(.*)$/i.exec(plain);
+	if (url?.[1].toLowerCase() === "file") return undefined;
+	// `git@github.com:ana/hats`, not `C:\hats`.
+	const short = url ? null : /^([^/\\:]{2,}):\/?(.*)$/.exec(plain);
+	if (!url && !short) {
+		const path = pathOf(folder, plain);
+		return isFar(path) ? path : undefined;
+	}
+	const [server, path] = url ? [url[2], url[3]] : [short?.[1] ?? "", short?.[2] ?? ""];
+	const own = server.slice(server.lastIndexOf("@") + 1).toLowerCase().replace(/^(?:www|ssh)\.github\.com/, "github.com");
+	// The port of ssh says nothing of the place.
+	const name = url?.[1].toLowerCase().startsWith("http") ? own.replace(/:443$/, "") : own.replace(/:\d+$/, "");
+	return isThisComputer(name) ? undefined : `${name}/${path}`;
+}
+
+/** The server of the first address in the words, else what may be one. */
+function webPlace(args: string[]): string | null | undefined {
+	const of = (address: string) => address.split(/[/?#]/)[0].replace(/^.*@/, "").toLowerCase();
+	const whole = args.map((arg) => /^(?:--url=)?[a-z]+:\/\/(.*)$/i.exec(arg)?.[1]).find((rest) => rest !== undefined);
+	const bare = whole ?? args.findLast((arg) => !/^[-@]|[={ \\]/.test(arg));
+	return bare === undefined ? null : isThisComputer(of(bare)) ? undefined : of(bare);
+}
+
+/** Whether curl sends a file: `-T a`, `-F x=@a`, `-d @a`, `--json @a`. */
+function curlSends(args: string[]): boolean {
+	const isFile = (flag: string, value: string) => {
+		if (flag === "--upload-file" || flag === "T") return true;
+		if (flag === "--form" || flag === "F") return /=[@<]/.test(value);
+		if (flag === "--data-urlencode") return /^[^=]*@/.test(value);
+		return /^(?:--data|--data-binary|--data-ascii|--json|d)$/.test(flag) && value.startsWith("@");
+	};
+	return args.some((arg, at) => {
+		const next = args[at + 1] ?? "";
+		if (arg.startsWith("--")) return isFile(arg, next);
+		// The first letter with a value takes the rest for it.
+		const letters = /^-[^TFdoHXuAbcemwxrKDECyYzPQt]*([TFdoHXuAbcemwxrKDECyYzPQt])(.*)$/s.exec(arg);
+		return letters !== null && isFile(letters[1], letters[2] || next);
+	});
+}
+
+const hostOf = (name: string) => name.replace(/^[a-z]+:\/\//i, "").split(/[:/]/)[0].replace(/^.*@/, "").toLowerCase();
+
+/** Where a program sends files: null when nobody knows, undefined when it sends none. */
+function sentTo(name: string, args: string[]): string | null | undefined {
+	if (has(args, "--dry-run --help")) return undefined;
+	const words = names(args);
+	const [one = "", two = ""] = words;
+	const last = words.length > 1 ? (words.at(-1) as string) : "";
+	const isElsewhere = (to: string) => /^[^/\\:]{2,}:/.test(to) && !isThisComputer(hostOf(to));
+	switch (name) {
+		case "curl": return curlSends(args) ? webPlace(args) : undefined;
+		case "wget": return args.some((arg) => /^--(?:post|body)-file/.test(arg)) ? webPlace(args) : undefined;
+		case "iwr": case "irm": case "invoke-webrequest": case "invoke-restmethod":
+			return args.some((arg) => /^-(?:inf|form)/i.test(arg)) ? webPlace(args) : undefined;
+		case "scp": case "pscp": case "rsync": return isOpen(last) ? null : isElsewhere(last) ? hostOf(last) : undefined;
+		case "sftp": case "psftp": return words.length && !isThisComputer(hostOf(words.at(-1) as string))
+			? hostOf(words.at(-1) as string) : undefined;
+		case "rclone": return /^(?:copy|copyto|sync|move|moveto|rcat)$/.test(one) && isElsewhere(last) ? last : undefined;
+		case "aws": case "gsutil": case "gcloud":
+			return words.slice(0, 3).some((word) => /^(?:cp|mv|r?sync)$/.test(word)) ? /^(?:s3|gs):\/\/[^/]+/.exec(last)?.[0] : undefined;
+		case "docker": case "podman": case "docker-compose": {
+			if (/^build/.test(one) && args.includes("--push")) return `the registry of ${name} ${one}`;
+			if ((one === "compose" || name === "docker-compose") && words.includes("push")) return `the registry of ${name}`;
+			return one === "push" || (/^(?:image|manifest)$/.test(one) && two === "push") ? image(last) : undefined;
+		}
+		case "gh": {
+			if (one === "gist" && /^(?:create|edit)$/.test(two)) return "gist.github.com";
+			return one === "release" && two === "upload" ? "the releases on GitHub" : undefined;
+		}
+		default: return undefined;
+	}
+}
+
+/** `docker.io/ana/hats` for `ana/hats:2`. */
+function image(name: string): string | undefined {
+	const whole = name.replace(/@.*$/, "").replace(/:[^/:]*$/, "");
+	const [server] = whole.split("/");
+	if (whole.includes("/") && /[.:]|^localhost$/.test(server)) return isThisComputer(server) ? undefined : whole;
+	return `docker.io/${whole}`;
+}
+
+/** `vercel --prod in web`: the program with the words that say to where, and the folder it does it for. */
+function deployed({ name, args, at }: Step, { session }: Where): string | null {
+	const said = args.flatMap((arg, n) => {
+		if (/^deploy(?:$|[:-])/.test(arg)) return [arg];
+		if (!lists.TO.has(arg.split("=")[0])) return [];
+		const next = args[n + 1];
+		return arg.includes("=") || next === undefined || next.startsWith("-") ? [arg] : [arg, next];
+	});
+	if (!at.length) return null;
+	const folders = at.map((folder) => shown(session.folder, folder)).join(" or ");
+	return [name, ...said].join(" ") + (folders === "." ? "" : ` in ${folders}`);
+}
