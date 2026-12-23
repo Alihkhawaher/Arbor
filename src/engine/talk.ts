@@ -44,6 +44,8 @@ export class Talk {
 	scale = 1;
 	/** Tools the user was told about: they came after this chat began. */
 	readonly told = new Set<string>();
+	/** What the user was told about hooks, and the files they said no to. */
+	readonly toldOfHooks = new Set<string>();
 	/** Files are written back, or the session is taken away: nothing may begin. */
 	held = false;
 	readonly #waiting = new Map<number, (answer: Answer) => void>();

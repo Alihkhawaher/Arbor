@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } fr
 import { join, resolve } from "node:path";
 import {
 	type Checkpoints,
+	type CommandRunner,
 	type Event,
 	fits,
 	type Host,
@@ -52,6 +53,9 @@ export class Core {
 	readonly sources: Source[];
 	readonly settings: Setting[];
 	readonly checkpoints: Checkpoints;
+	readonly commands: CommandRunner | undefined;
+	/** Questions about hooks that wait: a yes to one may answer others. */
+	readonly askingHooks = new Set<AbortController>();
 	readonly models: Models;
 	readonly secrets: Secrets;
 	readonly host: Host;
@@ -68,6 +72,7 @@ export class Core {
 		this.sources = [new SessionTools(this), ...parts.sources];
 		this.settings = [...SETTINGS, ...parts.sources.flatMap((source) => source.settings ?? [])];
 		this.checkpoints = parts.checkpoints;
+		this.commands = parts.commands;
 		this.models = parts.models;
 		this.secrets = parts.secrets;
 		this.servers = new Servers(

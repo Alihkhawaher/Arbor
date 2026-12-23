@@ -189,7 +189,7 @@ test("a lost connection fails what waits, and what is asked later", async () => 
 });
 
 test("letters that nobody sees, or that turn others around, are shown by number; the tab and the line's end stay", () => {
-	expect(honest("rm x\u202etxt.\u200b\x1b[2K\ta\r\nb\rc \u0628")).toBe("rm x<U+202E>txt.<U+200B><U+001B>[2K\ta\r\nb<U+000D>c \u0628");
+	expect(honest("rm x\u202etxt.\u200b\x1b[2K\u{e0041}\ta\r\nb\rc \u0628")).toBe("rm x<U+202E>txt.<U+200B><U+001B>[2K<U+E0041>\ta\r\nb<U+000D>c \u0628");
 });
 
 test("a service can go through a promise", async () => {

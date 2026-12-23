@@ -1,20 +1,20 @@
 /** What reaches out: the vault, MCP servers, connectors, and media. */
 
 import { join } from "node:path";
-import type { Connectors, Host, McpServers, Secrets, SessionInfo, Setting, ToolSource, Vault } from "../api";
+import type { Connectors, Host, McpServers, OldArbor, Secrets, SessionInfo, Setting, ToolSource, Vault } from "../api";
 import { ConnectorTools, FREE as CONNECTORS_FREE, TIME } from "./connectors/tools";
 import { FFMPEG } from "./media/ffmpeg";
 import { MADE, MediaTools } from "./media/make";
 import { SERVER } from "./media/offers";
 import { FREE as MCP_FREE, Servers } from "./mcp/servers";
-import { type OldVault, VaultStore } from "./vault/store";
+import { VaultStore } from "./vault/store";
 import { vaultTools } from "./vault/tools";
 
 export interface Given {
 	data: string; // Arbor's folder.
 	files: string; // `src/connect/files`, wherever it was put.
 	openLink(url: string): Promise<void>; // For signing in to MCP servers.
-	old?: OldVault; // The vault of the Arbor before this one, which is copied once.
+	old?: OldArbor; // Its vault is copied once.
 }
 
 /** Before a turn's tools are gathered `ready` is waited for, at most about 2 seconds; `changed` tells what the user changed. */
@@ -53,11 +53,12 @@ const SETTINGS: Setting[] = [
 export function openConnect({ data, files, openLink, old }: Given): Connect {
 	const own = join(data, "connect");
 	let host: Host | null = null;
-	const vault = new VaultStore(own, old, () => {
+	const oldVault = old?.vaultKey && { file: join(old.folder, "data", "arbor", "vault.db"), key: old.vaultKey };
+	const vault = new VaultStore(own, oldVault, () => {
 		host?.tell({ type: "changed", what: "vault" });
 		if (host) media.renew(false); // It may be the key that was missing.
 	});
-	const mcp = new Servers(own, vault, openLink, join(data, "data", "settings"));
+	const mcp = new Servers(own, vault, openLink, old && join(old.folder, "data", "settings"));
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
 	const media = new MediaTools(own, vault);
 	return {

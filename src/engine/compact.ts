@@ -150,7 +150,7 @@ export class Compactor {
 			...(chat.compacted?.said ?? []),
 			...gone.flatMap((entry) => (isSaid(entry) ? [shorten(entry.text, MOST_SAID_ONCE)] : [])),
 		];
-		const last = chat.lastMessage;
+		const last = chat.lastSent;
 		const text = [
 			`[The older part of this chat is put away. This is what you wrote down of it.]\n\n${summary}`,
 			quoted(said, Math.min(MOST_SAID, limit)),
@@ -217,7 +217,7 @@ function asking(messages: ModelMessage[], words: string): ModelMessage[] {
 	return messages;
 }
 
-const isSaid = (entry: Entry): entry is MessageEntry => entry.t === "message" && !entry.own && entry.from.by === "user";
+const isSaid = (entry: Entry): entry is MessageEntry => entry.t === "message" && !entry.own && !entry.blocked && entry.from.by === "user";
 const shorten = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}\n[…]` : text);
 
 /** The number from which on all stays: at most `room` tokens, no call without its results, and all that nobody has answered. */

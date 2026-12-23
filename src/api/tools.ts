@@ -126,3 +126,16 @@ export interface Checkpoints {
 	undo(session: SessionInfo): Promise<void>; // Takes the last restore back, once.
 	forget(session: string): Promise<void>;
 }
+
+/** Commands that no model wrote: the user's hooks. `src/tools` runs them in the shell that its own tool uses, with the same environment. */
+export interface CommandRunner {
+	/**
+	 * Runs it in the session's folder with `input` on its stdin. Ends with all it started: at its end, when its time is up, and at the
+	 * stop. Fails only when no shell can be started.
+	 */
+	run(command: string, how: { session: SessionInfo; input: string; seconds: number; most: number; signal: AbortSignal }): Promise<{
+		code: number | null; // Null: it was ended, by the signal or as its time was up.
+		late: boolean; // Its time was up.
+		out: string; error: string; // At most `most` characters of each; the rest is read and dropped.
+	}>;
+}
