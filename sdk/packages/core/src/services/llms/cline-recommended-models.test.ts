@@ -58,10 +58,6 @@ const ENDPOINT_PAYLOAD = {
 			description: "",
 		},
 	],
-	clinePass: [
-		{ id: "cline-pass/glm-5.2", name: "cline-pass/glm-5.2", description: "" },
-		{ id: "cline-pass/mystery", name: "cline-pass/mystery", description: "" },
-	],
 };
 
 const CATALOG = {
@@ -83,16 +79,12 @@ const CATALOG = {
 			"Laguna S 2.1 (free)",
 		),
 	},
-	"cline-pass": {
-		"cline-pass/glm-5.2": model("cline-pass/glm-5.2", "GLM-5.2"),
-	},
 };
 
 function namesOf(data: ClineRecommendedModelsData) {
 	return {
 		recommended: data.recommended.map((m) => m.name),
 		free: data.free.map((m) => m.name),
-		clinePass: data.clinePass.map((m) => m.name),
 	};
 }
 
@@ -115,39 +107,12 @@ describe("fetchClineRecommendedModels", () => {
 			recommended: ["Claude Opus 5", "named-model", "unnamed-model", "GLM-5.2"],
 			// Free markers are redundant next to the pickers' FREE chips.
 			free: ["DeepSeek V4 Flash", "GLM-5.2", "Laguna S 2.1"],
-			clinePass: ["GLM-5.2", "mystery"],
 		});
 		// Ids are preserved untouched.
 		expect(data.free.map((m) => m.id)).toEqual([
 			"deepseek/deepseek-v4-flash",
 			"cline-free/glm-5.2",
 			"poolside/laguna-s-2.1:free",
-		]);
-	});
-
-	it("keeps the cloud-only ClineFree models", async () => {
-		const data = await fetchClineRecommendedModels({
-			baseUrl: BASE_URL,
-			fetchImpl: jsonResponse({
-				...ENDPOINT_PAYLOAD,
-				clineCloud: [
-					{
-						id: "cline-cloud/deepseek-v4.1-flash",
-						name: "cline-cloud/deepseek-v4.1-flash",
-						description: "",
-					},
-				],
-			}),
-			catalogLoader: async () => CATALOG,
-		});
-
-		expect(data.clineCloud).toEqual([
-			{
-				id: "cline-cloud/deepseek-v4.1-flash",
-				name: "deepseek-v4.1-flash",
-				description: "",
-				tags: [],
-			},
 		]);
 	});
 
@@ -179,7 +144,6 @@ describe("fetchClineRecommendedModels", () => {
 		expect(namesOf(data)).toEqual({
 			recommended: ["claude-opus-5", "named-model", "unnamed-model", "glm-5.2"],
 			free: ["deepseek-v4-flash", "glm-5.2", "laguna-s-2.1"],
-			clinePass: ["glm-5.2", "mystery"],
 		});
 	});
 
@@ -278,14 +242,6 @@ describe("applyClineFeaturedModels", () => {
 				tags: [],
 			},
 		],
-		clinePass: [
-			{
-				id: "cline-pass/kimi-k3",
-				name: "Kimi K3",
-				description: "Leading open weights model",
-				tags: [],
-			},
-		],
 	};
 
 	it("stamps recommended and free tiers onto the cline model list", () => {
@@ -316,18 +272,7 @@ describe("applyClineFeaturedModels", () => {
 		expect(models[3]?.featured).toBeUndefined();
 	});
 
-	it("stamps subscribed and free tiers for cline-pass and skips other providers", () => {
-		const models = applyClineFeaturedModels(
-			"cline-pass",
-			[
-				{ id: "cline-pass/kimi-k3", name: "Kimi K3" },
-				{ id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash" },
-			],
-			data,
-		);
-		expect(models[0]?.featured?.tier).toBe("subscribed");
-		expect(models[1]?.featured?.tier).toBe("free");
-
+	it("skips providers without a recommended feed", () => {
 		const untouched = [{ id: "claude-sonnet-4-6", name: "Claude Sonnet" }];
 		expect(applyClineFeaturedModels("anthropic", untouched, data)).toBe(
 			untouched,
@@ -345,7 +290,6 @@ describe("applyClineFeaturedModels", () => {
 					tags: ["FREE"],
 				},
 			],
-			clinePass: [],
 		};
 
 		// Catalog knows the model only under the cline-free prefix: the slug
@@ -380,7 +324,6 @@ describe("applyClineFeaturedModels", () => {
 					{ id: "vendor-b/shared-slug", name: "B", description: "", tags: [] },
 				],
 				free: [],
-				clinePass: [],
 			},
 		);
 		expect(ambiguous[0]?.featured).toBeUndefined();
@@ -543,7 +486,7 @@ describe("generated offline featured models", () => {
 				return {};
 			},
 		});
-		for (const tier of ["recommended", "free", "clinePass"] as const) {
+		for (const tier of ["recommended", "free"] as const) {
 			const generated = GENERATED_CLINE_RECOMMENDED_MODELS[tier] ?? [];
 			expect(generated.length).toBeGreaterThan(0);
 			expect(data[tier].map((entry) => entry.id)).toEqual(
@@ -559,31 +502,25 @@ describe("generated offline featured models", () => {
 			(entry) => catalog.openrouter?.[entry.id]?.name,
 		);
 		expect(recommended).toBeDefined();
-		expect(recommended?.name).toBe(catalog.openrouter[recommended!.id].name);
-		for (const providerId of ["cline", "cline-pass"]) {
+		expect(recommended?.name).toBe(
+			catalog.openrouter[recommended?.id ?? ""].name,
+		);
+		{
 			const featured = applyClineFeaturedModels(
-				providerId,
-				Object.values(
-					providerId === "cline"
-						? { ...catalog.openrouter, ...catalog.cline }
-						: catalog["cline-pass"],
-				).map((entry) => ({ id: entry.id, name: entry.name ?? entry.id })),
+				"cline",
+				Object.values({ ...catalog.openrouter, ...catalog.cline }).map(
+					(entry) => ({ id: entry.id, name: entry.name ?? entry.id }),
+				),
 				data,
 			);
-			const tiers =
-				providerId === "cline"
-					? [
-							{ tier: "recommended", entries: data.recommended },
-							{ tier: "free", entries: data.free },
-						]
-					: [
-							{ tier: "subscribed", entries: data.clinePass },
-							{ tier: "free", entries: data.free },
-						];
+			const tiers = [
+				{ tier: "recommended", entries: data.recommended },
+				{ tier: "free", entries: data.free },
+			];
 			for (const { tier, entries } of tiers) {
 				const stamped = featured
 					.filter((entry) => entry.featured?.tier === tier)
-					.sort((a, b) => a.featured!.rank - b.featured!.rank);
+					.sort((a, b) => (a.featured?.rank ?? 0) - (b.featured?.rank ?? 0));
 				// The feed can spell a vendor differently from the catalog
 				// ("spacexai/grok-4.7" vs OpenRouter's "x-ai/grok-4.7"); the matcher
 				// then stamps the catalog's id via its slug fallback, so compare
@@ -613,7 +550,10 @@ describe("resolveClineDefaultModelId", () => {
 		const fetchImpl = vi.fn(
 			async () =>
 				new Response(
-					JSON.stringify({ free: [{ id: "cline-free/live" }], recommended: [] }),
+					JSON.stringify({
+						free: [{ id: "cline-free/live" }],
+						recommended: [],
+					}),
 					{ status: 200 },
 				),
 		) as unknown as typeof fetch;

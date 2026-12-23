@@ -8,23 +8,10 @@ export * as Llms from "@cline/llms";
 export {
 	buildClineClientHeaders,
 	ClineFreeModelLimitError,
-	ClineNotSubscribedError,
-	ClineOrgIndividualInferenceSubscriptionError,
-	ClinePassLimitError,
 	extractClineFreeModelLimitResetTime,
-	extractClinePassLimitMessage,
-	getClineNotSubscribedMessage,
-	getClineOrgIndividualInferenceSubscriptionMessage,
-	getClinePassSubscriptionUrl,
 	isClineFreeModelLimitError,
 	isClineFreeModelLimitMessage,
 	isClineModelNotFoundMessage,
-	isClineNotSubscribedError,
-	isClineNotSubscribedMessage,
-	isClineOrgIndividualInferenceSubscriptionError,
-	isClineOrgIndividualInferenceSubscriptionMessage,
-	isClinePassLimitError,
-	isClinePassLimitMessage,
 } from "@cline/llms";
 // Shared contracts and path helpers re-exported for app consumers.
 export type {
@@ -51,7 +38,6 @@ export type {
 	ChatStartSessionArtifacts,
 	ChatStartSessionRequest,
 	ChatTurnResult,
-	ClineAccountActionRequest,
 	ConnectorHookEvent,
 	ContentBlock,
 	FeatureFlagPayload,
@@ -67,7 +53,6 @@ export type {
 	ListProvidersActionRequest,
 	Message,
 	MessageWithMetadata,
-	ProviderActionRequest,
 	ProviderCatalogResponse,
 	ProviderListItem,
 	ProviderModel,
@@ -122,41 +107,9 @@ export {
 } from "@cline/shared";
 export * from "@cline/shared/storage";
 export {
-	type ClineAccountBalance,
-	type ClineAccountOperations,
-	type ClineAccountOrganization,
-	type ClineAccountOrganizationBalance,
-	type ClineAccountOrganizationUsageTransaction,
-	type ClineAccountPaymentTransaction,
-	ClineAccountService,
-	type ClineAccountServiceOptions,
-	type ClineAccountTelemetryIdentity,
-	type ClineAccountUsageTransaction,
-	type ClineAccountUser,
-	type ClineOrganization,
-	type ClineSubscriptionPlan,
-	executeClineAccountAction,
-	type FeaturebaseTokenResponse,
-	isClineAccountActionRequest,
-	type ProviderActionExecutor,
-	persistClineAccountTelemetryIdentity,
-	RpcClineAccountService,
-	resolveClineAccountTelemetryIdentity,
-	type UserCurrentPlan,
-	type UserRemoteConfigOrganization,
-	type UserRemoteConfigResponse,
-} from "./account";
-export {
 	createOAuthClientCallbacks,
 	type OAuthClientCallbacksOptions,
 } from "./auth/client";
-export {
-	completeClineDeviceAuth,
-	getValidClineCredentials,
-	loginClineOAuth,
-	refreshClineToken,
-	startClineDeviceAuth,
-} from "./auth/cline";
 export {
 	getValidOpenAICodexCredentials,
 	loginOpenAICodex,
@@ -168,10 +121,8 @@ export {
 	refreshOcaToken,
 } from "./auth/oca";
 export {
-	formatProviderOAuthApiKey,
 	getPersistedProviderApiKey,
 	getProviderAuthHandler,
-	getProviderAuthStorageId,
 	getProviderOAuthCredentialsFromSettings,
 	isOAuthProvider,
 	loginAndSaveProviderOAuthCredentials,
@@ -481,16 +432,6 @@ export {
 	sdkDebug,
 	setSdkLogger,
 } from "./logging/early-logger";
-export {
-	buildRemoteConfigSessionBlobUploadMetadata,
-	createRemoteConfigSessionMessagesArtifactUploader,
-	type PreparedRemoteConfigCoreIntegration,
-	type PrepareRemoteConfigCoreIntegrationOptions,
-	prepareRemoteConfigCoreIntegration,
-	REMOTE_CONFIG_SESSION_BLOB_UPLOAD_METADATA_KEY,
-	readRemoteConfigSessionBlobUploadMetadata,
-	registerRemoteConfigSessionBlobUpload,
-} from "./remote-config/integration";
 export type { RuntimeCapabilities } from "./runtime/capabilities";
 export { normalizeRuntimeCapabilities } from "./runtime/capabilities";
 export type {
@@ -575,7 +516,6 @@ export {
 	WorkerSandbox,
 	type WorkerSandboxOptions,
 } from "./runtime/tools/worker-sandbox";
-export * from "./services/cloud-handoff";
 export { listActiveConnectors } from "./services/connectors/active-connectors";
 export {
 	disableConnectorAutostart,
@@ -624,7 +564,6 @@ export {
 	isPluginDisabledGlobally,
 	isTelemetryOptedOutGlobally,
 	isToolDisabledGlobally,
-	readCloudModelIdGlobally,
 	readCompactionModeGlobally,
 	readCompactionStrategyGlobally,
 	readGlobalSettings,
@@ -636,7 +575,6 @@ export {
 	resolveDisabledToolNames,
 	resolveModelToolSettings,
 	setAutoUpdateEnabledGlobally,
-	setCloudModelIdGlobally,
 	setCompactionModeGlobally,
 	setCompactionStrategyGlobally,
 	setDisabledAgentPlugin,
@@ -657,26 +595,6 @@ export {
 	startLocalModelPull,
 } from "./services/local-models/local-models-service";
 export type { LocalRuntimeBackend } from "./services/local-models/runtimes/shared";
-export type {
-	MarketplaceActionResult,
-	MarketplaceEntryInput,
-	MarketplacePrimitiveType,
-	MarketplaceSpawnCommand,
-	MarketplaceSpawnResult,
-	UninstallMarketplaceEntryOptions,
-} from "./services/marketplace";
-export {
-	findInstalledGlobalMarketplaceSkillName,
-	getGlobalMarketplaceSkillPaths,
-	getMarketplaceSkillCandidates,
-	isMarketplaceSkillInstalled,
-	marketplaceEntryKey,
-	resolveMarketplaceMcpServerName,
-	uninstallMarketplaceEntry,
-	uninstallMarketplaceMcpServerFromSettings,
-	uninstallMarketplacePlugin,
-	uninstallMarketplaceSkill,
-} from "./services/marketplace";
 export type {
 	McpInstallOptions,
 	McpInstallResult,
@@ -764,7 +682,6 @@ export {
 	markLocalProviderEnabled,
 	normalizeOAuthProvider,
 	refreshProviderModelsFromSource,
-	resolveLocalClineAuthToken,
 	saveLocalProviderOAuthCredentials,
 	saveLocalProviderSettings,
 	saveVoiceInputSettings,
@@ -844,7 +761,6 @@ export {
 	captureWorkspaceInitError,
 	captureWorkspaceInitialized,
 	captureWorkspacePathResolved,
-	clearAccountTelemetryIdentity,
 	identifyAccount,
 } from "./services/telemetry/core-events";
 export type { ITelemetryAdapter } from "./services/telemetry/ITelemetryAdapter";
@@ -949,7 +865,6 @@ export {
 export {
 	countUserRunMessages,
 	getUserRunSpan,
-	isUserRunMessage,
 	type MessageDisplayRole,
 	resolveMessageDisplayRole,
 } from "./session/user-run-messages";
@@ -1002,8 +917,6 @@ export {
 	createPublishArtifactsTool,
 } from "./artifacts/publish";
 export { createUxVerificationReportTool } from "./artifacts/ux-verification";
-export type { ConnectorsRequest } from "./extensions/composio/composio-meta-tools";
-export { resolveComposioConnectionStatePath } from "./extensions/composio/composio-tools-extension";
 export {
 	createCompactionStateAwarePrepareTurn,
 	createContextCompactionPrepareTurn,
@@ -1084,11 +997,6 @@ export { createHubPluginCommandsApi } from "./hub/client/plugin-commands";
 export { createHubProvidersApi } from "./hub/client/providers";
 export * from "./remote/remote-environments";
 export { ensureLoginShellPath } from "./remote/shell-path";
-export {
-	isClineAccountFeatureEnabled,
-	isClineConnectorsEnabled,
-	isClineConnectorsRemoved,
-} from "./services/feature-flags/cline-account-feature-flags";
 export {
 	applyClineFeaturedModels,
 	type ClineRecommendedModel,

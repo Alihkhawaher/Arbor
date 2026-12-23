@@ -91,17 +91,17 @@ describe("models-dev-catalog", () => {
 		).toBe(beam);
 	});
 
-	it("bundles zero prices for every Cline Pass model without a live refresh", () => {
-		const models = Object.values(getGeneratedModelsForProvider("cline-pass"));
-		expect(models.length).toBeGreaterThan(0);
-		for (const model of models) {
-			expect(model.pricing, model.id).toEqual({
-				input: 0,
-				output: 0,
-				cacheRead: 0,
-				cacheWrite: 0,
-			});
-		}
+	it("does not generate the blocked cline-pass provider from models.dev", () => {
+		const payload: ModelsDevPayload = {
+			"cline-pass": {
+				id: "cline-pass",
+				npm: "@ai-sdk/openai-compatible",
+				models: { "some-model": { tool_call: true } },
+			},
+		};
+
+		expect(normalizeModelsDevProviderModels(payload)).toEqual({});
+		expect(normalizeModelsDevProviderSpecs(payload)).toEqual({});
 	});
 
 	it("normalizes current built-ins and providers using supported AI SDK packages", () => {
@@ -534,14 +534,14 @@ describe("models-dev-catalog", () => {
 		expect(providerModels.greenpt).not.toHaveProperty("green-s");
 	});
 
-	it("normalizes Cline recommended clinePass models as a generated provider source", () => {
+	it("borrows catalog capabilities for Cline free models, with defaults", () => {
 		const result = normalizeClineRecommendedProviderModels(
 			{
-				clinePass: [
+				free: [
 					{
 						id: "base-model",
-						name: "ClinePass Base Model",
-						description: "Included in ClinePass",
+						name: "Base Model",
+						description: "Free for a while",
 					},
 					{
 						id: "custom-model",
@@ -570,11 +570,11 @@ describe("models-dev-catalog", () => {
 			},
 		);
 
-		expect(result["cline-pass"]).toEqual({
+		expect(result.cline).toEqual({
 			"base-model": {
 				id: "base-model",
-				name: "OpenRouter Base Model",
-				description: "Included in ClinePass",
+				name: "OpenRouter Base Model (free)",
+				description: "Free for a while",
 				contextWindow: 200_000,
 				maxInputTokens: 180_000,
 				maxTokens: 16_384,
@@ -588,7 +588,7 @@ describe("models-dev-catalog", () => {
 			},
 			"custom-model": {
 				id: "custom-model",
-				name: "Custom Model",
+				name: "Custom Model (free)",
 				description: undefined,
 				contextWindow: 128_000,
 				maxInputTokens: 128_000,
@@ -599,12 +599,12 @@ describe("models-dev-catalog", () => {
 		});
 	});
 
-	it("matches Cline recommended clinePass models against OpenRouter model slugs", () => {
+	it("matches Cline free models against OpenRouter model slugs", () => {
 		const result = normalizeClineRecommendedProviderModels(
 			{
-				clinePass: [
+				free: [
 					{
-						id: "cline-pass/glm-5.2",
+						id: "cline-free/glm-5.2",
 					},
 				],
 			},
@@ -623,9 +623,9 @@ describe("models-dev-catalog", () => {
 			},
 		);
 
-		expect(result["cline-pass"]?.["cline-pass/glm-5.2"]).toMatchObject({
-			id: "cline-pass/glm-5.2",
-			name: "GLM 5.2",
+		expect(result.cline?.["cline-free/glm-5.2"]).toMatchObject({
+			id: "cline-free/glm-5.2",
+			name: "GLM 5.2 (free)",
 			contextWindow: 256_000,
 			maxInputTokens: 200_000,
 			maxTokens: 32_000,
@@ -633,20 +633,16 @@ describe("models-dev-catalog", () => {
 		});
 	});
 
-	it("returns no ClinePass models when clinePass is empty or missing", () => {
+	it("returns no Cline models when the free list is empty or missing", () => {
 		expect(normalizeClineRecommendedProviderModels({}, {})).toEqual({});
-		expect(
-			normalizeClineRecommendedProviderModels({ clinePass: [] }, {}),
-		).toEqual({});
+		expect(normalizeClineRecommendedProviderModels({ free: [] }, {})).toEqual(
+			{},
+		);
 	});
 
 	it("falls back to Vercel only for Cline recommended models OpenRouter doesn't list", () => {
 		const result = normalizeClineRecommendedProviderModels(
 			{
-				clinePass: [
-					{ id: "cline-pass/vercel-only" },
-					{ id: "cline-pass/glm-5.2" },
-				],
 				free: [{ id: "cline-free/vercel-only" }, { id: "cline-free/glm-5.2" }],
 			},
 			{
@@ -680,34 +676,23 @@ describe("models-dev-catalog", () => {
 			},
 		);
 
-		for (const id of ["cline-free/vercel-only", "cline-pass/vercel-only"]) {
-			expect(result["cline-pass"]?.[id]).toMatchObject({
-				contextWindow: 1_000_000,
-				maxTokens: 64_000,
-				capabilities: ["images", "tools", "reasoning"],
-				pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-			});
-		}
 		expect(result.cline?.["cline-free/vercel-only"]).toMatchObject({
 			name: "Acme Vercel Only (free)",
 			contextWindow: 1_000_000,
+			maxTokens: 64_000,
+			capabilities: ["images", "tools", "reasoning"],
+			pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		});
 		// Any OpenRouter match wins over every Vercel alias
-		for (const id of ["cline-free/glm-5.2", "cline-pass/glm-5.2"]) {
-			expect(result["cline-pass"]?.[id]).toMatchObject({
-				contextWindow: 200_000,
-			});
-		}
 		expect(result.cline?.["cline-free/glm-5.2"]).toMatchObject({
 			name: "GLM 5.2 (free)",
 			contextWindow: 200_000,
 		});
 	});
 
-	it("includes Cline free models alongside ClinePass models", () => {
+	it("adds Cline free models at no charge", () => {
 		const result = normalizeClineRecommendedProviderModels(
 			{
-				clinePass: [{ id: "cline-pass/glm-5.1", name: "glm-5.1" }],
 				free: [{ id: "cline-free/kat-coder-pro", name: "kat-coder-pro" }],
 			},
 			{
@@ -725,13 +710,7 @@ describe("models-dev-catalog", () => {
 			},
 		);
 
-		const models = result["cline-pass"] ?? {};
-		// ClinePass models stay first so the provider default remains a pass model
-		expect(Object.keys(models)).toEqual([
-			"cline-pass/glm-5.1",
-			"cline-free/kat-coder-pro",
-		]);
-		expect(models["cline-free/kat-coder-pro"]).toMatchObject({
+		expect(result.cline?.["cline-free/kat-coder-pro"]).toMatchObject({
 			id: "cline-free/kat-coder-pro",
 			name: "KAT Coder Pro (free)",
 			contextWindow: 256_000,
@@ -739,60 +718,14 @@ describe("models-dev-catalog", () => {
 			// free models are billed at $0 regardless of catalog pricing
 			pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		});
-		expect(result.cline?.["cline-free/kat-coder-pro"]).toMatchObject({
-			id: "cline-free/kat-coder-pro",
-			name: "KAT Coder Pro (free)",
-			pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		});
-		expect(models["cline-free/kat-coder-pro"]).not.toBe(
-			result.cline?.["cline-free/kat-coder-pro"],
-		);
-	});
-
-	it("includes Cline Cloud models only when explicitly requested", () => {
-		const payload = {
-			clinePass: [{ id: "cline-pass/glm-5.2", name: "glm-5.2" }],
-			clineCloud: [
-				{
-					id: "cline-cloud/claude-sonnet-4.6",
-					name: "Claude Sonnet 4.6",
-				},
-			],
-		};
-		expect(
-			normalizeClineRecommendedProviderModels(payload, {}).cline ?? {},
-		).not.toHaveProperty("cline-cloud/claude-sonnet-4.6");
-
-		const result = normalizeClineRecommendedProviderModels(
-			payload,
-			{},
-			{
-				includeClineCloudModels: true,
-			},
-		);
-
-		expect(result.cline?.["cline-cloud/claude-sonnet-4.6"]).toMatchObject({
-			id: "cline-cloud/claude-sonnet-4.6",
-			name: "Claude Sonnet 4.6",
-			pricing: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-		});
-		expect(result["cline-pass"]).not.toHaveProperty(
-			"cline-cloud/claude-sonnet-4.6",
-		);
 	});
 
 	it.each([
 		"cline-free/deepseek-v4-flash",
 		"deepseek/deepseek-v4-flash",
-	])("labels a free model with ID %s when its name matches a ClinePass model", (freeId) => {
+	])("labels a free model with ID %s", (freeId) => {
 		const result = normalizeClineRecommendedProviderModels(
 			{
-				clinePass: [
-					{
-						id: "cline-pass/deepseek-v4-flash",
-						name: "DeepSeek V4 Flash",
-					},
-				],
 				free: [
 					{
 						id: freeId,
@@ -803,19 +736,12 @@ describe("models-dev-catalog", () => {
 			{},
 		);
 
-		expect(result["cline-pass"]?.["cline-pass/deepseek-v4-flash"]?.name).toBe(
-			"DeepSeek V4 Flash",
-		);
-		expect(result["cline-pass"]?.[freeId]?.name).toBe(
-			"DeepSeek V4 Flash (free)",
-		);
 		expect(result.cline?.[freeId]?.name).toBe("DeepSeek V4 Flash (free)");
 	});
 
-	it("resolves free-model capabilities by slug and preserves free-only Cline catalog payloads", () => {
+	it("resolves free-model capabilities by slug", () => {
 		const suffixed = normalizeClineRecommendedProviderModels(
 			{
-				clinePass: [{ id: "cline-pass/glm-5.1" }],
 				free: [{ id: "cline-free/trinity-large-preview:free" }],
 			},
 			{
@@ -833,26 +759,11 @@ describe("models-dev-catalog", () => {
 			},
 		);
 		expect(
-			suffixed["cline-pass"]?.["cline-free/trinity-large-preview:free"],
-		).toMatchObject({
-			name: "Trinity Large Preview (free)",
-			contextWindow: 512_000,
-		});
-		expect(
 			suffixed.cline?.["cline-free/trinity-large-preview:free"],
 		).toMatchObject({
 			name: "Trinity Large Preview (free)",
 			contextWindow: 512_000,
 		});
-
-		// free bucket alone updates the Cline provider catalog but does not rotate
-		// ClinePass away from its bundled subscription list/default.
-		const freeOnly = normalizeClineRecommendedProviderModels(
-			{ free: [{ id: "cline-free/kat-coder-pro" }] },
-			{},
-		);
-		expect(freeOnly.cline?.["cline-free/kat-coder-pro"]).toBeDefined();
-		expect(freeOnly["cline-pass"]).toBeUndefined();
 	});
 
 	it("normalizes cline-free ids from the free endpoint bucket", () => {
@@ -888,7 +799,7 @@ describe("models-dev-catalog", () => {
 	it("resolves OpenRouter display names for free models with full catalog ids", () => {
 		// The recommended-models endpoint sends slug-like names (e.g.
 		// "deepseek-v4-flash"); the overlay must keep the OpenRouter display
-		// name so merged cline/cline-pass catalogs don't show raw ids.
+		// name so the merged cline catalog doesn't show raw ids.
 		const result = normalizeClineRecommendedProviderModels(
 			{
 				free: [
@@ -1214,7 +1125,7 @@ describe("models-dev-catalog", () => {
 		expect(result["openai-native"]).toHaveProperty("gpt-live");
 	});
 
-	it("fetches live models from models.dev and Cline recommended clinePass models", async () => {
+	it("fetches live models from models.dev and Cline recommended free models", async () => {
 		const fetcher = vi.fn(async (url: string) => {
 			if (url === "https://models.dev/api.json") {
 				return {
@@ -1239,9 +1150,9 @@ describe("models-dev-catalog", () => {
 			return {
 				ok: true,
 				json: async () => ({
-					clinePass: [
+					free: [
 						{
-							id: "cline-pass/live-base-model",
+							id: "cline-free/live-base-model",
 							name: "vendor/live-base-model",
 						},
 					],
@@ -1262,9 +1173,9 @@ describe("models-dev-catalog", () => {
 			}),
 		);
 		expect(result.openrouter).toHaveProperty("vendor/live-base-model");
-		expect(result["cline-pass"]?.["cline-pass/live-base-model"]).toMatchObject({
-			id: "cline-pass/live-base-model",
-			name: "Live Base Model",
+		expect(result.cline?.["cline-free/live-base-model"]).toMatchObject({
+			id: "cline-free/live-base-model",
+			name: "Live Base Model (free)",
 			contextWindow: 256_000,
 			maxInputTokens: 200_000,
 			maxTokens: 32_000,
@@ -1286,7 +1197,6 @@ describe("models-dev-catalog", () => {
 						} satisfies ModelsDevPayload)
 					: {
 							free: [{ id: "reflection/beam-1.0-501b-a23b" }],
-							clinePass: [{ id: "reflection/beam-1.0-501b-a23b" }],
 						},
 		}));
 
@@ -1295,13 +1205,10 @@ describe("models-dev-catalog", () => {
 			fetcher as unknown as typeof fetch,
 		);
 
-		for (const providerId of ["cline", "cline-pass"]) {
-			expect(
-				result[providerId]?.["reflection/beam-1.0-501b-a23b"]?.metadata
-					?.interleavedReasoningField,
-				providerId,
-			).toBe("reasoning_content");
-		}
+		expect(
+			result.cline?.["reflection/beam-1.0-501b-a23b"]?.metadata
+				?.interleavedReasoningField,
+		).toBe("reasoning_content");
 		// The overlay is Cline routing data; OpenRouter itself is untouched.
 		expect(
 			result.openrouter?.["reflection/beam-1.0-501b-a23b"]?.metadata,
@@ -1333,10 +1240,10 @@ describe("models-dev-catalog", () => {
 		);
 
 		expect(result["openai-native"]?.["gpt-live"]?.name).toBe("GPT Live");
-		expect(result["cline-pass"]).toBeUndefined();
+		expect(result.cline).toBeUndefined();
 	});
 
-	it("keeps Cline recommended clinePass models when models.dev fails", async () => {
+	it("keeps Cline recommended free models when models.dev fails", async () => {
 		const fetcher = vi.fn(async (url: string) => {
 			if (url === "https://models.dev/api.json") {
 				return { ok: false, status: 503 };
@@ -1345,9 +1252,9 @@ describe("models-dev-catalog", () => {
 			return {
 				ok: true,
 				json: async () => ({
-					clinePass: [
+					free: [
 						{
-							id: "cline-pass/live-default-model",
+							id: "cline-free/live-default-model",
 							name: "Live Default Model",
 						},
 					],
@@ -1361,11 +1268,9 @@ describe("models-dev-catalog", () => {
 		);
 
 		expect(result["openai-native"]).toBeUndefined();
-		expect(
-			result["cline-pass"]?.["cline-pass/live-default-model"],
-		).toMatchObject({
-			id: "cline-pass/live-default-model",
-			name: "Live Default Model",
+		expect(result.cline?.["cline-free/live-default-model"]).toMatchObject({
+			id: "cline-free/live-default-model",
+			name: "Live Default Model (free)",
 			contextWindow: 128_000,
 			maxInputTokens: 128_000,
 			maxTokens: 8_192,

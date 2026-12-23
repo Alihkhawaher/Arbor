@@ -156,10 +156,6 @@ export function getUserRunSpan(message: MessageLike): number {
 	return 1;
 }
 
-export function isUserRunMessage(message: MessageLike): boolean {
-	return getUserRunSpan(message) > 0;
-}
-
 export function countUserRunMessages(
 	messages: readonly MessageLike[] | undefined,
 ): number {

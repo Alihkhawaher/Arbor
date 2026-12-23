@@ -23,8 +23,6 @@ import {
 	type AgentPluginPackageDiagnostic,
 	loadAgentPluginPackages,
 } from "../extensions/agent-plugin";
-import type { ConnectorsRequest } from "../extensions/composio/composio-meta-tools";
-import { createComposioToolsExtension } from "../extensions/composio/composio-tools-extension";
 import {
 	resolveAndLoadAgentPlugins,
 	resolvePluginSkillDirectoriesFromPaths,
@@ -290,7 +288,6 @@ export interface PrepareLocalRuntimeBootstrapOptions {
 	 * AI gateway providers can use a custom HTTP implementation.
 	 */
 	defaultFetch?: typeof fetch;
-	connectorsRequest?: ConnectorsRequest;
 	onPluginEvent: (event: { name: string; payload?: unknown }) => void;
 	/** A plugin this session uses became degraded or failed after start. */
 	onPluginIssue?: (issue: SessionPluginIssue) => void;
@@ -343,7 +340,6 @@ export async function prepareLocalRuntimeBootstrap(
 		defaultCapabilities,
 		defaultToolPolicies,
 		defaultFetch,
-		connectorsRequest,
 		onPluginEvent,
 		onPluginIssue,
 		onCheckpointProblem,
@@ -544,16 +540,8 @@ export async function prepareLocalRuntimeBootstrap(
 		}
 	}
 
-	// Composio registers only search/connect/execute meta tools in-process,
-	// independently of persisted desktop connections. Compiled hosts cannot
-	// spawn the drop-in plugin sandbox.
-	const composioToolsExtension = await createComposioToolsExtension({
-		request: connectorsRequest,
-		logger: localConfig?.logger,
-	});
 	const builtInExtensionList = [
 		...(fileHookExtension ? [fileHookExtension] : []),
-		...(composioToolsExtension ? [composioToolsExtension] : []),
 	];
 	const builtInExtensions =
 		builtInExtensionList.length > 0 ? builtInExtensionList : undefined;

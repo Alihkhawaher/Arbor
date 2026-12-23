@@ -306,7 +306,6 @@ export async function hubHasLiveSessions(
 		return (
 			activity.activeSessionCount > 0 ||
 			(activity.activePluginRequests ?? 0) > 0 ||
-			(activity.activeCloudCommands ?? 0) > 0 ||
 			(activity.activeProviderMutations ?? 0) > 0 ||
 			(activity.activeMcpRequests ?? 0) > 0
 		);
@@ -1007,7 +1006,6 @@ export async function upgradeManagedHub(
 			observedSessionCount = activity.activeSessionCount;
 			observedBackgroundRequests =
 				(activity.activePluginRequests ?? 0) +
-				(activity.activeCloudCommands ?? 0) +
 				(activity.activeProviderMutations ?? 0) +
 				(activity.activeMcpRequests ?? 0);
 			if (observedSessionCount === 0 && observedBackgroundRequests === 0) {

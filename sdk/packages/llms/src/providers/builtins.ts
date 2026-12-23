@@ -27,20 +27,10 @@ import type {
 	ProviderClient,
 	ProviderProtocol,
 } from "../catalog/types";
-import type {
-	BuiltinSpec,
-	ProviderApiLine,
-	ProviderFamily,
-} from "./builtin-types";
+import type { BuiltinSpec, ProviderApiLine } from "./builtin-types";
 import {
 	ClineFreeModelLimitError,
-	ClineNotSubscribedError,
-	ClineOrgIndividualInferenceSubscriptionError,
-	ClinePassLimitError,
-	extractClinePassLimitMessage,
 	isClineFreeModelLimitMessage,
-	isClineNotSubscribedMessage,
-	isClineOrgIndividualInferenceSubscriptionMessage,
 } from "./errors";
 import { BUILT_IN_PROVIDER, normalizeProviderId } from "./ids";
 import { toGatewayModelCapabilities } from "./model-capabilities";
@@ -64,7 +54,6 @@ export const DEFAULT_INTERNAL_OCA_BASE_URL =
 	"https://code-internal.aiservice.us-chicago-1.oci.oraclecloud.com/20250206/app/litellm";
 export const DEFAULT_EXTERNAL_OCA_BASE_URL =
 	"https://code.aiservice.us-chicago-1.oci.oraclecloud.com/20250206/app/litellm";
-const CLINE_PASS_PROVIDER_ID = "cline-pass";
 const OPENAI_CODEX_DEFAULT_MODEL_ID = "gpt-5.6-terra";
 const NATIVE_WEB_SEARCH_MODEL_TOOL_CAPABILITIES: readonly GatewayModelToolCapability[] =
 	[{ name: "web_search" }];
@@ -400,20 +389,6 @@ function generatedModels(providerId: string): Record<string, ModelInfo> {
 	return cloneModels(getGeneratedModelsForProvider(providerId));
 }
 
-function firstGeneratedModelId(providerId: string): string {
-	// The generated list is release-date ordered and mixes tiers (cline-pass/*,
-	// cline-free/*, :free). Only a subscribed-tier model is a safe default;
-	// fall back to the first entry only when the catalog has none.
-	const generatedModelList = Object.keys(
-		getGeneratedModelsForProvider(providerId),
-	);
-	return (
-		generatedModelList.find((id) => id.startsWith(`${providerId}/`)) ??
-		generatedModelList[0] ??
-		""
-	);
-}
-
 function pickAnthropicModel(match: (id: string) => boolean): ModelInfo {
 	const entry = Object.entries(generatedModels("anthropic")).find(([id]) =>
 		match(id),
@@ -664,52 +639,7 @@ function inferClient(spec: BuiltinSpec): ProviderClient {
 	}
 }
 
-function createClineLikeSpec(
-	input: Pick<BuiltinSpec, "id" | "name" | "defaultModelId"> & {
-		family?: ProviderFamily;
-	} & Partial<
-			Pick<
-				BuiltinSpec,
-				| "description"
-				| "popular"
-				| "modelsProviderId"
-				| "modelsFactory"
-				| "metadata"
-				| "defaults"
-			>
-		>,
-): BuiltinSpec {
-	return {
-		id: input.id,
-		name: input.name,
-		description: input.description ?? "Cline API endpoint",
-		family: input.family ?? "openai-compatible",
-		popular: input.popular,
-		modelToolCapabilities: NATIVE_WEB_SEARCH_MODEL_TOOL_CAPABILITIES,
-		capabilities: ["reasoning", "prompt-cache", "tools", "oauth"],
-		modelsProviderId: input.modelsProviderId,
-		modelsFactory: input.modelsFactory,
-		defaultModelId: input.defaultModelId,
-		apiKeyEnv: ["CLINE_API_KEY"],
-		defaults: {
-			get baseUrl(): string {
-				return `${getClineEnvironmentConfig().apiBaseUrl}/api/v1`;
-			},
-			...input.defaults,
-		},
-		metadata: {
-			...ANTHROPIC_AND_QWEN_CACHE_ROUTING_METADATA,
-			imageTransport: "openrouter",
-			responseEnvelope: "success-data",
-			...input.metadata,
-		},
-	};
-}
-
-async function handleClineResponseError(
-	response: Response,
-	providerId: string,
-): Promise<void> {
+async function handleClineResponseError(response: Response): Promise<void> {
 	if (response.status < 400) {
 		return;
 	}
@@ -719,61 +649,37 @@ async function handleClineResponseError(
 		.text()
 		.catch(() => "");
 
-	if (isClineOrgIndividualInferenceSubscriptionMessage(body)) {
-		throw new ClineOrgIndividualInferenceSubscriptionError(providerId);
-	}
-
 	if (isClineFreeModelLimitMessage(body)) {
-		throw new ClineFreeModelLimitError(body, providerId);
-	}
-
-	const clinePassLimitMessage = extractClinePassLimitMessage(body);
-	if (clinePassLimitMessage) {
-		throw new ClinePassLimitError(clinePassLimitMessage, providerId);
-	}
-
-	if (isClineNotSubscribedMessage(body)) {
-		throw new ClineNotSubscribedError(providerId);
+		throw new ClineFreeModelLimitError(body, "cline");
 	}
 }
 
-const cline = createClineLikeSpec({
+const cline: BuiltinSpec = {
 	id: "cline",
+	name: "Cline",
+	description: "Cline API endpoint",
 	family: "cline",
-	name: "Cline Usage-Billing",
 	popular: 90, // Fork: Cline's own service comes after the other popular ones.
+	modelToolCapabilities: NATIVE_WEB_SEARCH_MODEL_TOOL_CAPABILITIES,
+	capabilities: ["reasoning", "prompt-cache", "tools"],
 	modelsFactory: buildClineModels,
 	// A new user has no credits yet, so the offline default is the first free
 	// model. Core's resolveClineDefaultModelId prefers the live feed's first free.
 	defaultModelId:
-		GENERATED_CLINE_RECOMMENDED_MODELS.free?.[0]?.id ??
-		CLINE_DEFAULT_MODEL_ID,
+		GENERATED_CLINE_RECOMMENDED_MODELS.free?.[0]?.id ?? CLINE_DEFAULT_MODEL_ID,
+	apiKeyEnv: ["CLINE_API_KEY"],
 	defaults: {
-		options: {
-			onResponseError: async (response: Response) => {
-				await handleClineResponseError(response, "cline");
-			},
+		get baseUrl(): string {
+			return `${getClineEnvironmentConfig().apiBaseUrl}/api/v1`;
 		},
+		options: { onResponseError: handleClineResponseError },
 	},
-});
-
-const clinePass = createClineLikeSpec({
-	id: CLINE_PASS_PROVIDER_ID,
-	family: "cline",
-	name: "ClinePass",
-	popular: 91, // Fork: as above.
-	description: "Cline API endpoint with ClinePass models",
-	modelsProviderId: CLINE_PASS_PROVIDER_ID,
-	defaultModelId: firstGeneratedModelId(CLINE_PASS_PROVIDER_ID),
-	metadata: { usageCostDisplay: "subscription" },
-	defaults: {
-		options: {
-			onResponseError: async (response: Response) => {
-				await handleClineResponseError(response, CLINE_PASS_PROVIDER_ID);
-			},
-		},
+	metadata: {
+		...ANTHROPIC_AND_QWEN_CACHE_ROUTING_METADATA,
+		imageTransport: "openrouter",
+		responseEnvelope: "success-data",
 	},
-});
+};
 
 /**
  * Handwritten providers plus generated providers that require Cline-specific
@@ -822,7 +728,6 @@ const OPENAI_COMPATIBLE_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 		metadata: { apiKeyOptional: true },
 	},
 	cline,
-	clinePass,
 	{
 		id: "deepseek",
 		name: "DeepSeek",

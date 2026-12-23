@@ -65,10 +65,10 @@ describe("getProviderConfigFields", () => {
 		);
 	});
 
-	it("returns oauth auth with no fields for cline", () => {
+	it("asks for an API key for cline", () => {
 		const result = getProviderConfigFields("cline");
-		expect(result.authMethod).toBe("oauth");
-		expect(result.fields).toEqual({});
+		expect(result.authMethod).toBe("api-key");
+		expect(result.fields.apiKey).toBeDefined();
 	});
 
 	it("returns oauth auth with no fields for openai-codex", () => {

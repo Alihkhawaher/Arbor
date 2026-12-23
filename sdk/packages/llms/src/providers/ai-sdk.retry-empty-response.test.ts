@@ -179,7 +179,6 @@ describe("openai-compatible wire format (openrouter / cline / custom endpoints)"
 
 	it.each([
 		"cline",
-		"cline-pass",
 	])("exposes only returned HTTP IDs for %s", async (providerId) => {
 		for (const requestId of ["backend-request", undefined]) {
 			const config = {

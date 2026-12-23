@@ -50,7 +50,7 @@ export const DEFAULT_CLINE_REQUEST_HEADERS: Record<string, string> = {
 };
 
 function isClineBillingProvider(providerId: string): boolean {
-	return providerId === "cline" || providerId === "cline-pass";
+	return providerId === "cline";
 }
 
 function trimNonEmpty(value: string | undefined): string | undefined {

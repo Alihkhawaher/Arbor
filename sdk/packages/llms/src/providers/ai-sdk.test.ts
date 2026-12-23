@@ -239,8 +239,6 @@ describe("ai-sdk usage normalization", () => {
 
 	describe("cost extraction with pricing fallback", () => {
 		it.each([
-			["cline-pass", "included-model", { input: 3, output: 15 }],
-			["cline", "cline-pass/included-model", undefined],
 			["cline", "cline-free/free-model", undefined],
 			["cline", "vendor/model:free", undefined],
 			["cline", "vendor/promotional-model", { input: 0, output: 0 }],

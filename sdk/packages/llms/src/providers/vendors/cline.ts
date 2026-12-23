@@ -189,9 +189,8 @@ export interface ClineProvider {
 export function createCline(options: ClineProviderOptions): ClineProvider {
 	const providerFetch = createClineFetch(options);
 	const compatible = createOpenAICompatible({
-		// Both Cline gateway providers ("cline" and "cline-pass") share this AI
-		// SDK provider and the same Cline API; option routing keys their
-		// providerOptions to the "cline" bucket (see buildProviderAndAliasPatch).
+		// Option routing keys providerOptions to the "cline" bucket (see
+		// buildProviderAndAliasPatch).
 		name: "cline",
 		baseURL: withoutTrailingSlash(options.baseURL),
 		apiKey: options.apiKey,

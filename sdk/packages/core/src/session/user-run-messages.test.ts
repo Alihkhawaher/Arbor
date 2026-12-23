@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
 	countUserRunMessages,
 	getUserRunSpan,
-	isUserRunMessage,
 	resolveMessageDisplayRole,
 } from "./user-run-messages";
 
@@ -93,7 +92,6 @@ describe("user run messages", () => {
 		expect(getUserRunSpan(basicCompaction)).toBe(3);
 		expect(getUserRunSpan(agenticCompaction)).toBe(2);
 		expect(countUserRunMessages(messages)).toBe(6);
-		expect(isUserRunMessage(basicCompaction)).toBe(true);
 		expect(resolveMessageDisplayRole(basicCompaction)).toBe("system");
 	});
 

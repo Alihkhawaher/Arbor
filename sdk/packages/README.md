@@ -32,7 +32,6 @@ This directory is the single documentation source for package-level responsibili
 - Put scheduled execution and schedule persistence in `@cline/core` hub services.
 - Put hub discovery, attach flows, and session-oriented client adapters in `@cline/core/hub`.
 - Put cross-package utility types and path/session constants in `@cline/shared`.
-- Put remote-config schemas, materialization, telemetry normalization, and blob upload primitives in `@cline/shared/remote-config`.
 - Put shared web tokens and visual foundations in `@cline/ui`; keep fonts,
   shell layout, and product-specific animation with each consuming app.
 

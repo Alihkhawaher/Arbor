@@ -5,7 +5,7 @@ import {
 	createGatewayApiHandlerAsync,
 	toGatewayRequestMessages,
 } from "./compat";
-import { ClineNotSubscribedError } from "./errors";
+import { ClineFreeModelLimitError } from "./errors";
 import { DEFAULT_GATEWAY_MAX_OUTPUT_FRACTION } from "./gateway";
 import type { Message } from "./types";
 
@@ -698,7 +698,7 @@ describe("createGatewayApiHandler.createMessage", () => {
 		);
 	});
 
-	it("throws ClineNotSubscribedError for ClinePass required-plan 403 responses", async () => {
+	it("throws ClineFreeModelLimitError for free-limit 429 responses", async () => {
 		streamTextSpy.mockReturnValue({
 			fullStream: (async function* () {
 				yield { type: "finish", finishReason: "stop" };
@@ -710,17 +710,17 @@ describe("createGatewayApiHandler.createMessage", () => {
 				new Response(
 					JSON.stringify({
 						error: {
-							message: "the user is not subscribed to required model plan",
+							message: "Daily free limit reached on model test/model",
 						},
 					}),
-					{ status: 403 },
+					{ status: 429 },
 				),
 		) as unknown as typeof fetch;
 
 		const handler = createGatewayApiHandler({
-			providerId: "cline-pass",
+			providerId: "cline",
 			clientType: "openai-compatible",
-			modelId: "premium-model",
+			modelId: "test/model",
 			apiKey: "test-key",
 			fetch: providerFetch,
 		});
@@ -739,7 +739,7 @@ describe("createGatewayApiHandler.createMessage", () => {
 			factoryConfig?.fetch?.("https://api.cline.bot/api/v1/chat/completions", {
 				method: "POST",
 			}),
-		).rejects.toBeInstanceOf(ClineNotSubscribedError);
+		).rejects.toBeInstanceOf(ClineFreeModelLimitError);
 	});
 });
 

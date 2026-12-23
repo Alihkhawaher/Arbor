@@ -14,21 +14,16 @@ describe("the order of the provider list", () => {
 	});
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-	it("puts Omni Server first, and Cline's entries last of the popular ones", async () => {
+	it("puts Omni Server first, and Cline's entry last of the popular ones", async () => {
 		const manager = new ProviderSettingsManager({
 			filePath: join(dir, "providers.json"),
 		});
-		const { providers } = await listLocalProviders(manager, {
-			isClinePassEnabled: true,
-		});
+		const { providers } = await listLocalProviders(manager);
 		const popular = providers.filter((provider) =>
 			provider.capabilities?.includes("popular"),
 		);
 		expect(providers[0]?.id).toBe("omni");
-		expect(popular.slice(-2).map((provider) => provider.id)).toEqual([
-			"cline",
-			"cline-pass",
-		]);
+		expect(popular.slice(-1).map((provider) => provider.id)).toEqual(["cline"]);
 		// The popular ones lead the list, so the same order is what the picker shows.
 		expect(providers.slice(0, popular.length)).toEqual(popular);
 		expect(popular.length).toBeGreaterThan(3);

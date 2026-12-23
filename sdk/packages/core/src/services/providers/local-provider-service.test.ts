@@ -34,7 +34,6 @@ import {
 	markLocalProviderEnabled,
 	normalizeOAuthProvider,
 	refreshProviderModelsFromSource,
-	resolveLocalClineAuthToken,
 	saveLocalProviderSettings,
 	saveVoiceInputSettings,
 	transcribeConfiguredVoiceInput,
@@ -931,7 +930,6 @@ describe("addLocalProvider – model ID parsing via modelsSourceUrl", () => {
 						},
 					],
 					free: [],
-					clinePass: [],
 				}),
 				{
 					status: 200,
@@ -955,82 +953,7 @@ describe("addLocalProvider – model ID parsing via modelsSourceUrl", () => {
 		});
 	});
 
-	it("uses only live ClinePass models when live models are found", async () => {
-		const fetchMock = vi.fn(async (url: string) => {
-			if (url === "https://models.dev/api.json") {
-				return new Response(
-					JSON.stringify({
-						openrouter: {
-							models: {
-								"vendor/live-pass-model": {
-									name: "Live Pass Model",
-									tool_call: true,
-									reasoning: true,
-									limit: { context: 256_000, input: 200_000, output: 32_000 },
-								},
-								"vendor/live-free-model": {
-									name: "Live Free Model",
-									tool_call: true,
-									reasoning: true,
-									limit: { context: 512_000, input: 400_000, output: 64_000 },
-								},
-							},
-						},
-					}),
-					{
-						status: 200,
-						headers: { "content-type": "application/json" },
-					},
-				);
-			}
-
-			return new Response(
-				JSON.stringify({
-					clinePass: [
-						{
-							id: "cline-pass/live-pass-model",
-							name: "vendor/live-pass-model",
-						},
-					],
-					free: [{ id: "cline-free/live-free-model" }],
-				}),
-				{
-					status: 200,
-					headers: { "content-type": "application/json" },
-				},
-			);
-		});
-		vi.stubGlobal("fetch", fetchMock);
-
-		const { models } = await getLocalProviderModels("cline-pass");
-
-		// models.dev, the recommended-models feed via the live catalog, and
-		// the recommended-models feed again for the featured-tier overlay
-		// (separately cached; both caches are cold here).
-		expect(fetchMock).toHaveBeenCalledTimes(3);
-		expect(models.map((model) => model.id)).toEqual(
-			expect.arrayContaining([
-				"cline-pass/live-pass-model",
-				"cline-free/live-free-model",
-			]),
-		);
-		expect(
-			models.find((model) => model.id === "cline-pass/live-pass-model"),
-		).toMatchObject({
-			id: "cline-pass/live-pass-model",
-			name: "Live Pass Model",
-			supportsReasoning: true,
-		});
-		expect(
-			models.find((model) => model.id === "cline-free/live-free-model"),
-		).toMatchObject({
-			id: "cline-free/live-free-model",
-			name: "Live Free Model (free)",
-			supportsReasoning: true,
-		});
-	});
-
-	it("adds live Cline Cloud models to the Cline provider", async () => {
+	it("stamps the free tier from a freshly loaded Cline feed", async () => {
 		const fetchMock = vi.fn(async (url: string) => {
 			if (url === "https://models.dev/api.json") {
 				return new Response(JSON.stringify({}), { status: 200 });
@@ -1042,12 +965,6 @@ describe("addLocalProvider – model ID parsing via modelsSourceUrl", () => {
 						{
 							id: "cline-free/live-free-model",
 							name: "Live Free Model",
-						},
-					],
-					clineCloud: [
-						{
-							id: "cline-cloud/claude-sonnet-4.6",
-							name: "Claude Sonnet 4.6",
 						},
 					],
 				}),
@@ -1063,59 +980,9 @@ describe("addLocalProvider – model ID parsing via modelsSourceUrl", () => {
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 		expect(models).toContainEqual(
 			expect.objectContaining({
-				id: "cline-cloud/claude-sonnet-4.6",
-				name: "Claude Sonnet 4.6",
-			}),
-		);
-		expect(models).toContainEqual(
-			expect.objectContaining({
 				id: "cline-free/live-free-model",
 				featured: expect.objectContaining({ tier: "free" }),
 			}),
-		);
-	});
-
-	it("falls back to generated ClinePass models when no live ClinePass models are found", async () => {
-		const fetchMock = vi.fn(async (url: string) => {
-			if (url === "https://models.dev/api.json") {
-				return new Response(
-					JSON.stringify({
-						openrouter: {
-							models: {
-								"vendor/live-openrouter-model": {
-									name: "Live OpenRouter Model",
-									tool_call: true,
-								},
-							},
-						},
-					}),
-					{
-						status: 200,
-						headers: { "content-type": "application/json" },
-					},
-				);
-			}
-
-			return new Response(JSON.stringify({ clinePass: [] }), {
-				status: 200,
-				headers: { "content-type": "application/json" },
-			});
-		});
-		vi.stubGlobal("fetch", fetchMock);
-
-		const { models } = await getLocalProviderModels("cline-pass");
-
-		// models.dev, the recommended-models feed via the live catalog, and
-		// the recommended-models feed again for the featured-tier overlay
-		// (separately cached; both caches are cold here).
-		const generatedId = Object.keys(
-			LlmsModels.getGeneratedModelsForProvider("cline-pass"),
-		).find((id) => id.startsWith("cline-pass/"));
-		expect(fetchMock).toHaveBeenCalledTimes(3);
-		expect(generatedId).toBeDefined();
-		expect(models.map((model) => model.id)).toContain(generatedId);
-		expect(models.map((model) => model.id)).not.toContain(
-			"vendor/live-openrouter-model",
 		);
 	});
 
@@ -2850,22 +2717,6 @@ describe("listLocalProviders", () => {
 		expect(ids).toContain("list-provider-b");
 	});
 
-	it("hides ClinePass when the ClinePass feature flag is disabled", async () => {
-		const { providers } = await listLocalProviders(manager, {
-			isClinePassEnabled: false,
-		});
-
-		expect(providers.map((p) => p.id)).not.toContain("cline-pass");
-	});
-
-	it("includes ClinePass when the ClinePass feature flag is enabled", async () => {
-		const { providers } = await listLocalProviders(manager, {
-			isClinePassEnabled: true,
-		});
-
-		expect(providers.map((p) => p.id)).toContain("cline-pass");
-	});
-
 	it("stamps featured tiers from the bundled fallback without a feed fetch", async () => {
 		const fetchMock = vi.fn();
 		vi.stubGlobal("fetch", fetchMock);
@@ -2911,7 +2762,6 @@ describe("listLocalProviders", () => {
 							},
 						],
 						free: [{ id: freeId, name: "Live Free", description: "" }],
-						clinePass: [],
 					}),
 					{ status: 200, headers: { "Content-Type": "application/json" } },
 				),
@@ -2961,92 +2811,39 @@ describe("listLocalProviders", () => {
 		});
 	});
 
-	it("marks alias providers enabled without copying shared OAuth credentials", async () => {
-		manager.saveProviderSettings(
-			{
-				provider: "cline",
-				auth: {
-					accessToken: "shared-token",
-					refreshToken: "shared-refresh",
-				},
-			},
-			{ setLastUsed: false, tokenSource: "oauth" },
-		);
-
-		markLocalProviderEnabled(manager, "cline-pass", { tokenSource: "oauth" });
+	it("marks a provider enabled without any credentials", async () => {
+		markLocalProviderEnabled(manager, "openai-codex", { tokenSource: "oauth" });
 
 		const state = manager.read();
-		expect(state.providers["cline-pass"]?.settings).toEqual({
-			provider: "cline-pass",
+		expect(state.providers["openai-codex"]?.settings).toEqual({
+			provider: "openai-codex",
 		});
-		expect(state.providers["cline-pass"]?.tokenSource).toBe("oauth");
+		expect(state.providers["openai-codex"]?.tokenSource).toBe("oauth");
 	});
 
-	it("resolves shared OAuth metadata for ClinePass catalog entries", async () => {
+	it("reports a saved sign-in in the provider list", async () => {
 		manager.saveProviderSettings(
 			{
-				provider: "cline",
+				provider: "openai-codex",
 				auth: {
-					accessToken: "shared-token",
-					refreshToken: "shared-refresh",
+					accessToken: "access-token",
+					refreshToken: "refresh-token",
 				},
 			},
 			{ setLastUsed: false, tokenSource: "oauth" },
 		);
-		markLocalProviderEnabled(manager, "cline-pass", { tokenSource: "oauth" });
+		markLocalProviderEnabled(manager, "openai-codex", { tokenSource: "oauth" });
 
-		const { providers } = await listLocalProviders(manager, {
-			isClinePassEnabled: true,
-		});
-		const clinePass = providers.find(
-			(provider) => provider.id === "cline-pass",
+		const { providers } = await listLocalProviders(manager);
+		const codex = providers.find((provider) => provider.id === "openai-codex");
+
+		expect(manager.getProviderSettings("openai-codex")?.auth?.accessToken).toBe(
+			"access-token",
 		);
-
-		expect(clinePass).toMatchObject({
+		expect(codex).toMatchObject({
 			enabled: true,
 			oauthAccessTokenPresent: true,
 		});
-	});
-
-	it("enables ClinePass from a Cline sign-in that never wrote a ClinePass entry", async () => {
-		// Desktop onboarding signs in as "cline" only; the shared credentials
-		// make ClinePass usable, so it must surface as enabled without its own
-		// providers.json entry.
-		manager.saveProviderSettings(
-			{
-				provider: "cline",
-				auth: {
-					accessToken: "shared-token",
-					refreshToken: "shared-refresh",
-				},
-			},
-			{ setLastUsed: false, tokenSource: "oauth" },
-		);
-
-		const { providers } = await listLocalProviders(manager, {
-			isClinePassEnabled: true,
-		});
-		const clinePass = providers.find(
-			(provider) => provider.id === "cline-pass",
-		);
-
-		expect(manager.read().providers["cline-pass"]).toBeUndefined();
-		expect(clinePass).toMatchObject({
-			enabled: true,
-			configured: true,
-			oauthAccessTokenPresent: true,
-		});
-	});
-
-	it("keeps ClinePass disabled when Cline has no entry", async () => {
-		const { providers } = await listLocalProviders(manager, {
-			isClinePassEnabled: true,
-		});
-		const clinePass = providers.find(
-			(provider) => provider.id === "cline-pass",
-		);
-
-		expect(clinePass?.enabled).toBe(false);
 	});
 
 	it("exposes model count", async () => {
@@ -3093,9 +2890,9 @@ describe("listLocalProviders", () => {
 		);
 
 		expect(openai?.modelList?.length).toBeGreaterThan(0);
-		expect(
-			openai?.modelList?.some((model) => model.id === "gpt-5.5"),
-		).toBe(true);
+		expect(openai?.modelList?.some((model) => model.id === "gpt-5.5")).toBe(
+			true,
+		);
 	});
 
 	it("exposes provider-specific config fields for Vertex", async () => {
@@ -3192,11 +2989,6 @@ describe("listLocalProviders", () => {
 // ===========================================================================
 
 describe("normalizeOAuthProvider", () => {
-	it("normalizes 'cline' to 'cline'", () => {
-		expect(normalizeOAuthProvider("cline")).toBe("cline");
-		expect(normalizeOAuthProvider("  CLINE  ")).toBe("cline");
-	});
-
 	it("normalizes 'oca' to 'oca'", () => {
 		expect(normalizeOAuthProvider("oca")).toBe("oca");
 		expect(normalizeOAuthProvider("OCA")).toBe("oca");
@@ -3204,68 +2996,17 @@ describe("normalizeOAuthProvider", () => {
 
 	it("normalizes 'openai-codex' to 'openai-codex'", () => {
 		expect(normalizeOAuthProvider("openai-codex")).toBe("openai-codex");
-		expect(normalizeOAuthProvider("OPENAI-CODEX")).toBe("openai-codex");
+		expect(normalizeOAuthProvider("  OPENAI-CODEX  ")).toBe("openai-codex");
 	});
 
 	it("throws for unsupported providers", () => {
 		expect(() => normalizeOAuthProvider("anthropic")).toThrow(
 			"does not support OAuth login",
 		);
+		expect(() => normalizeOAuthProvider("cline")).toThrow(
+			"does not support OAuth login",
+		);
 		expect(() => normalizeOAuthProvider("")).toThrow();
-	});
-});
-
-// ===========================================================================
-// resolveLocalClineAuthToken
-// ===========================================================================
-
-describe("resolveLocalClineAuthToken", () => {
-	it("returns undefined when settings is undefined", () => {
-		expect(resolveLocalClineAuthToken(undefined)).toBeUndefined();
-	});
-
-	it("returns accessToken when present", () => {
-		expect(
-			resolveLocalClineAuthToken({
-				provider: "cline" as never,
-				auth: { accessToken: "tok123" },
-			}),
-		).toBe("tok123");
-	});
-
-	it("falls back to apiKey when accessToken is absent", () => {
-		expect(
-			resolveLocalClineAuthToken({
-				provider: "cline" as never,
-				apiKey: "api-key-456",
-			}),
-		).toBe("api-key-456");
-	});
-
-	it("prefers accessToken over apiKey", () => {
-		expect(
-			resolveLocalClineAuthToken({
-				provider: "cline" as never,
-				apiKey: "api-key",
-				auth: { accessToken: "access-token" },
-			}),
-		).toBe("access-token");
-	});
-
-	it("returns undefined when both accessToken and apiKey are empty strings", () => {
-		expect(
-			resolveLocalClineAuthToken({
-				provider: "cline" as never,
-				apiKey: "   ",
-				auth: { accessToken: "  " },
-			}),
-		).toBeUndefined();
-	});
-
-	it("returns undefined when both fields are absent", () => {
-		expect(
-			resolveLocalClineAuthToken({ provider: "cline" as never }),
-		).toBeUndefined();
 	});
 });
 

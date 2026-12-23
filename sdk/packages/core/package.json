@@ -34,10 +34,6 @@
 		"./services/feature-flags/posthog": {
 			"types": "./dist/services/feature-flags/posthog.d.ts",
 			"import": "./dist/services/feature-flags/posthog.js"
-		},
-		"./cloud": {
-			"types": "./dist/cloud/index.d.ts",
-			"import": "./dist/cloud/index.js"
 		}
 	},
 	"scripts": {

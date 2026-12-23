@@ -38,7 +38,6 @@ Rules:
 - `shared` stays low-level and reusable
 - `agents` stays stateless — no session/storage/config concerns
 - `core` owns stateful orchestration, including the shared-hub daemon, server, and client adapters under `src/hub/`
-- `@cline/core/cloud` owns remote cloud-session transport and state. The shared hub owns desktop cloud controllers, credentials, organization lookup, and connections; desktop owns feature gating, persistence, and UI projection.
 
 ## Change Routing
 
@@ -47,7 +46,6 @@ Route changes to the package that owns the concern:
 - model/provider schemas or handler behavior: `@cline/llms`
 - stateless loop, tool orchestration, streaming, hook/extension runtime: `@cline/agents`
 - session lifecycle, storage, config watching, default tools, plugin loading, telemetry, hub runtime services, hub discovery, hub daemon spawn, and session-oriented client helpers (`HubSessionClient`, `HubUIClient`, `connectToHub`): `@cline/core` (hub pieces live under `src/hub/`)
-- remote-config schemas, managed instruction materialization, blob upload metadata, and OpenTelemetry config normalization: `@cline/shared/src/remote-config`
 - host-specific UX or shell behavior: app package
 
 ## Verifying Changes
@@ -94,7 +92,6 @@ If you touch hub/bootstrap/session flows, please update `ARCHITECTURE.md`.
 - Don't move stateful logic down into `agents`
 - For `@cline/llms` provider/model routing rules, follow [packages/llms/AGENTS.md](./packages/llms/AGENTS.md).
 - Don't put app-specific behavior into `core` unless it is truly shared host behavior
-- Keep remote-config primitives generic in `shared`; host-facing session integration belongs in `core`
 
 ### Refactor Standard
 

@@ -6,8 +6,13 @@ import {
 	createSapAiCoreProvider,
 } from "./ai-sdk";
 import { BUILTIN_PROVIDER_REGISTRATIONS } from "./builtins-runtime";
+import { resolveGatewayProviderRegistrationSync } from "./compat";
 import { createGateway } from "./gateway";
-import { BUILT_IN_PROVIDER_IDS, normalizeProviderId } from "./ids";
+import {
+	BUILT_IN_PROVIDER_IDS,
+	isBuiltInProviderId,
+	normalizeProviderId,
+} from "./ids";
 import {
 	getModelsForProvider,
 	getProvider,
@@ -103,25 +108,31 @@ describe("provider-ids", () => {
 		);
 	});
 
-	it("registers ClinePass as a distinct Cline-compatible built-in provider", async () => {
-		expect(BUILT_IN_PROVIDER_IDS).toContain("cline-pass");
-		const models = await getModelsForProvider("cline-pass");
-		const provider = await getProvider("cline-pass");
+	it("registers Cline as a plain API-key provider", async () => {
+		const provider = await getProvider("cline");
 
-		expect(provider).toMatchObject({
-			id: "cline-pass",
-			name: "ClinePass",
-			client: "openai-compatible",
+		expect(provider?.env).toEqual(["CLINE_API_KEY"]);
+		expect(provider?.capabilities).not.toContain("oauth");
+		const registration = BUILTIN_PROVIDER_REGISTRATIONS.find(
+			(item) => item.manifest.id === "cline",
+		);
+		await expect(registration?.loadProvider?.()).resolves.toMatchObject({
+			createProvider: createClineProvider,
 		});
-		expect(models).toHaveProperty(provider?.defaultModelId ?? "");
+	});
 
-		for (const providerId of ["cline", "cline-pass"]) {
-			const registration = BUILTIN_PROVIDER_REGISTRATIONS.find(
-				(item) => item.manifest.id === providerId,
-			);
-			await expect(registration?.loadProvider?.()).resolves.toMatchObject({
-				createProvider: createClineProvider,
-			});
+	it("treats a saved cline-pass id like any other unknown id", async () => {
+		for (const providerId of ["cline-pass", "no-such-provider"]) {
+			expect(normalizeProviderId(providerId)).toBe(providerId);
+			expect(isBuiltInProviderId(providerId)).toBe(false);
+			await expect(getProvider(providerId)).resolves.toBeUndefined();
+			await expect(getModelsForProvider(providerId)).resolves.toEqual({});
+			expect(
+				resolveGatewayProviderRegistrationSync({
+					providerId,
+					modelId: "any-model",
+				}),
+			).toBeUndefined();
 		}
 	});
 

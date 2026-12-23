@@ -1,18 +1,5 @@
 export * from "./agent";
 export * from "./agents";
-export {
-	CLINE_CREDIT_PURCHASES_ENDED,
-	CLINE_PASS_CLOSED,
-	CLINE_PROVIDER_ANNOUNCEMENT_URL,
-	CLINE_PROVIDER_END_DATE,
-	CLINE_PROVIDER_REFUNDS_URL,
-	type ClineProviderStage,
-	type ClineProviderStageNotice,
-	clineProviderCapabilities,
-	clineProviderStageNotice,
-	clineProviderStageTitle,
-	resolveClineProviderStage,
-} from "./cline-provider-stage";
 export type {
 	ConnectorAuthorizationDecision,
 	ConnectorAuthorizationRequest,
@@ -358,52 +345,6 @@ export {
 	CLINE_DEFAULT_MODEL_ID,
 } from "./providers/defaults";
 export { isClineProvider } from "./providers/utils";
-export { REMOTE_URI_SCHEME } from "./remote-config/constants";
-export type {
-	AnthropicModel,
-	AnthropicSettings,
-	APIKeySettings,
-	AwsBedrockCustomModel,
-	AwsBedrockModel,
-	AwsBedrockSettings,
-	EnterpriseTelemetry,
-	GlobalInstructionsFile,
-	LiteLLMModel,
-	LiteLLMSettings,
-	MCPServer,
-	OpenAiCompatible,
-	OpenAiCompatibleModel,
-	PromptUploading,
-	ProviderSettings,
-	RemoteConfig,
-	RemoteMCPServer,
-	S3AccessKeySettings,
-	VertexModel,
-	VertexSettings,
-} from "./remote-config/schema";
-export {
-	AllowedMCPServerSchema,
-	AnthropicModelSchema,
-	AnthropicSchema,
-	APIKeySchema,
-	AwsBedrockCustomModelSchema,
-	AwsBedrockModelSchema,
-	AwsBedrockSettingsSchema,
-	ClineModelSchema,
-	ClineSettingsSchema,
-	EnterpriseTelemetrySchema,
-	GlobalInstructionsFileSchema,
-	LiteLLMModelSchema,
-	LiteLLMSchema,
-	OpenAiCompatibleModelSchema,
-	OpenAiCompatibleSchema,
-	PromptUploadingSchema,
-	RemoteConfigSchema,
-	RemoteMCPServerSchema,
-	S3AccessKeySettingsSchema,
-	VertexModelSchema,
-	VertexSettingsSchema,
-} from "./remote-config/schema";
 export { CLINE_DEFAULT_RPC_ADDRESS, CLINE_DEFAULT_RPC_PORT } from "./rpc";
 export type {
 	AddProviderActionRequest,
@@ -416,7 +357,6 @@ export type {
 	ChatStartSessionResponse,
 	ChatToolCallResult,
 	ChatTurnResult,
-	ClineAccountActionRequest,
 	EnterpriseAuthenticateRequest,
 	EnterpriseAuthenticateResponse,
 	EnterpriseStatusRequest,
@@ -425,7 +365,6 @@ export type {
 	EnterpriseSyncResponse,
 	GetProviderModelsActionRequest,
 	ListProvidersActionRequest,
-	ProviderActionRequest,
 	ProviderCapability,
 	ProviderCatalogResponse,
 	ProviderClient,
@@ -483,7 +422,6 @@ export {
 	CLINE_ENVIRONMENTS,
 	DEFAULT_CLINE_ENVIRONMENT,
 	getClineEnvironmentConfig,
-	resolveClineAppUrl,
 	resolveClineEnvironment,
 } from "./runtime/cline-environment";
 export type {

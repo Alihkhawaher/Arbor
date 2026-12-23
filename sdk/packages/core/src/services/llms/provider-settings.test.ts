@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 import { safeParseSettings, toProviderConfig } from "./provider-settings";
 
 describe("provider settings", () => {
-	it("formats Cline OAuth access tokens for runtime API keys", () => {
+	it("uses an OAuth access token as the runtime API key", () => {
 		const config = toProviderConfig({
-			provider: "cline",
-			model: "anthropic/claude-sonnet-4.6",
+			provider: "openai-codex",
+			model: "gpt-5.5",
 			auth: {
 				accessToken: "oauth-access-token",
 			},
 		});
 
-		expect(config.apiKey).toBe("workos:oauth-access-token");
+		expect(config.apiKey).toBe("oauth-access-token");
 		expect(config.accessToken).toBe("oauth-access-token");
 	});
 

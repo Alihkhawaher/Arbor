@@ -617,17 +617,12 @@ export interface ClineRecommendedModel {
 export interface ClineRecommendedModelsData {
 	recommended: ClineRecommendedModel[];
 	free: ClineRecommendedModel[];
-	clinePass: ClineRecommendedModel[];
-	/** Free models offered only to cloud sessions (ClineFree). */
-	clineCloud?: ClineRecommendedModel[];
 }
 
 export interface HubProviderSaveResult {
 	providerId: string;
 	enabled: boolean;
 	settingsPath: string;
-	/** Whether the shared Cline account credentials changed during this write. */
-	clineCredentialsChanged: boolean;
 }
 
 export interface HubProviderModelsUpdateInput {
@@ -656,8 +651,8 @@ export interface HubCommandInputMap {
 	"mcp.servers.inspect": { name: string };
 	"mcp.servers.install": { args: string[] };
 
-	"providers.list": { isClinePassEnabled?: boolean };
-	"providers.models.list": { providerId: string; includeCloudModels?: boolean };
+	"providers.list": Record<string, never>;
+	"providers.models.list": { providerId: string };
 	"providers.models.recommended": Record<string, never>;
 	"providers.settings.save": Omit<SaveProviderSettingsActionRequest, "action">;
 	"providers.add": Omit<AddProviderActionRequest, "action">;
@@ -746,13 +741,10 @@ export type HubProviderCommandName =
 export type HubCommandName =
 	| HubMcpCommandName
 	| HubProviderCommandName
-	| "cloud.command"
-	| "cloud.watch"
 	| "client.register"
 	| "client.update"
 	| "client.unregister"
 	| "client.list"
-	| "cline.account.get_current"
 	| "prompt_commands.list"
 	| "prompt_commands.execute"
 	| "mention_files.search"
@@ -888,7 +880,6 @@ export interface HubReplyEnvelope {
 }
 
 export type HubEventName =
-	| "cloud.event"
 	| "hub.client.registered"
 	| "hub.client.disconnected"
 	| "session.created"

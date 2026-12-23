@@ -1021,7 +1021,6 @@ describe("sdk-gateway", () => {
 			"aihubmix",
 			"anthropic",
 			"cline",
-			"cline-pass",
 			"minimax",
 			"oca",
 			"openrouter",
@@ -3747,7 +3746,6 @@ describe("sdk-gateway", () => {
 	});
 
 	it.each([
-		"cline-pass",
 		"cline",
 	])("emits zero cost for included models on %s", async (providerId) => {
 		streamTextSpy.mockReturnValue({

@@ -1,20 +1,9 @@
-import {
-	decodeJwtPayload,
-	getClineEnvironmentConfig,
-	type ITelemetryService,
-} from "@cline/shared";
+import { decodeJwtPayload, type ITelemetryService } from "@cline/shared";
 import type { ProviderSettingsManager } from "../services/storage/provider-settings-manager";
 import type { ProviderSettings } from "../types/provider-settings";
-import {
-	type ClineOAuthCredentials,
-	getValidClineCredentials,
-	loginClineOAuth,
-} from "./cline";
 import { getValidOpenAICodexCredentials, loginOpenAICodex } from "./codex";
 import { getValidOcaCredentials, loginOcaOAuth } from "./oca";
 import type { OAuthCredentials, OAuthLoginCallbacks } from "./types";
-
-const WORKOS_TOKEN_PREFIX = "workos:";
 
 export type ProviderOAuthCredentials = OAuthCredentials;
 
@@ -41,7 +30,6 @@ export interface ProviderAuthSaveCredentialsInput {
 
 export interface ProviderAuthHandler {
 	providerId: string;
-	storageProviderId: string;
 	getApiKey(settings: ProviderSettings | undefined): string | undefined;
 	login(input: ProviderAuthLoginInput): Promise<ProviderOAuthCredentials>;
 	refresh(
@@ -49,21 +37,6 @@ export interface ProviderAuthHandler {
 	): Promise<ProviderOAuthCredentials | null>;
 	saveCredentials(input: ProviderAuthSaveCredentialsInput): ProviderSettings;
 	isConfigured(settings: ProviderSettings | undefined): boolean;
-	normalizeStoredAccessToken?(accessToken: string): string;
-}
-
-function formatClineApiKey(accessToken: string): string {
-	const token = accessToken.trim();
-	return token.toLowerCase().startsWith(WORKOS_TOKEN_PREFIX)
-		? token
-		: `${WORKOS_TOKEN_PREFIX}${token}`;
-}
-
-function stripClineApiKeyPrefix(accessToken: string): string {
-	const token = accessToken.trim();
-	return token.toLowerCase().startsWith(WORKOS_TOKEN_PREFIX)
-		? token.slice(WORKOS_TOKEN_PREFIX.length)
-		: token;
 }
 
 function readExpiryFromToken(accessToken: string): number | null {
@@ -77,7 +50,7 @@ function readExpiryFromToken(accessToken: string): number | null {
 
 function deriveCredentialExpiry(
 	settings: ProviderSettings,
-	normalizedAccessToken: string,
+	accessToken: string,
 ): number {
 	const explicitExpiry = settings.auth?.expiresAt;
 	if (
@@ -88,7 +61,7 @@ function deriveCredentialExpiry(
 		return explicitExpiry;
 	}
 
-	const jwtExpiry = readExpiryFromToken(normalizedAccessToken);
+	const jwtExpiry = readExpiryFromToken(accessToken);
 	if (jwtExpiry) {
 		return jwtExpiry;
 	}
@@ -99,15 +72,10 @@ function deriveCredentialExpiry(
 
 function createCredentialsFromSettings(
 	settings: ProviderSettings,
-	options?: { normalizeAccessToken?: (accessToken: string) => string },
 ): ProviderOAuthCredentials | null {
-	const rawAccess = settings.auth?.accessToken?.trim();
+	const access = settings.auth?.accessToken?.trim();
 	const refreshToken = settings.auth?.refreshToken?.trim();
-	if (!rawAccess || !refreshToken) {
-		return null;
-	}
-	const access = options?.normalizeAccessToken?.(rawAccess) ?? rawAccess;
-	if (!access) {
+	if (!access || !refreshToken) {
 		return null;
 	}
 
@@ -122,19 +90,15 @@ function createCredentialsFromSettings(
 
 function saveOAuthCredentials(input: {
 	manager: ProviderSettingsManager;
-	storageProviderId: string;
+	providerId: string;
 	settings?: ProviderSettings;
 	credentials: ProviderOAuthCredentials;
-	formatAccessToken?: (accessToken: string) => string;
 	setLastUsed?: boolean;
 	save?: boolean;
 }): ProviderSettings {
-	const accessToken =
-		input.formatAccessToken?.(input.credentials.access) ??
-		input.credentials.access;
 	const auth: NonNullable<ProviderSettings["auth"]> = {
 		...(input.settings?.auth ?? {}),
-		accessToken,
+		accessToken: input.credentials.access,
 		refreshToken: input.credentials.refresh,
 		accountId: input.credentials.accountId,
 		expiresAt: input.credentials.expires,
@@ -153,10 +117,8 @@ function saveOAuthCredentials(input: {
 	}
 
 	const merged: ProviderSettings = {
-		...(input.settings ?? {
-			provider: input.storageProviderId as ProviderSettings["provider"],
-		}),
-		provider: input.storageProviderId as ProviderSettings["provider"],
+		...input.settings,
+		provider: input.providerId as ProviderSettings["provider"],
 		auth,
 	};
 	if (input.save !== false) {
@@ -172,26 +134,19 @@ function saveOAuthCredentials(input: {
 
 function createOAuthHandler(input: {
 	providerId: string;
-	storageProviderId?: string;
-	formatAccessToken?: (accessToken: string) => string;
-	normalizeStoredAccessToken?: (accessToken: string) => string;
 	login: (input: ProviderAuthLoginInput) => Promise<ProviderOAuthCredentials>;
 	refresh: (
 		input: ProviderAuthRefreshInput,
 	) => Promise<ProviderOAuthCredentials | null>;
 }): ProviderAuthHandler {
-	const storageProviderId = input.storageProviderId ?? input.providerId;
 	return {
 		providerId: input.providerId,
-		storageProviderId,
 		getApiKey(settings) {
-			const accessToken = settings?.auth?.accessToken?.trim();
-			if (accessToken) {
-				return input.formatAccessToken?.(accessToken) ?? accessToken;
-			}
-
 			return (
-				settings?.apiKey?.trim() || settings?.auth?.apiKey?.trim() || undefined
+				settings?.auth?.accessToken?.trim() ||
+				settings?.apiKey?.trim() ||
+				settings?.auth?.apiKey?.trim() ||
+				undefined
 			);
 		},
 		login: input.login,
@@ -199,53 +154,16 @@ function createOAuthHandler(input: {
 		saveCredentials(saveInput) {
 			return saveOAuthCredentials({
 				...saveInput,
-				storageProviderId,
-				formatAccessToken: input.formatAccessToken,
+				providerId: input.providerId,
 			});
 		},
 		isConfigured(settings) {
 			return !!settings?.auth?.accessToken;
 		},
-		normalizeStoredAccessToken: input.normalizeStoredAccessToken,
 	};
 }
 
-function createClineAuthHandler(input: {
-	providerId: string;
-	storageProviderId?: string;
-}): ProviderAuthHandler {
-	return createOAuthHandler({
-		providerId: input.providerId,
-		storageProviderId: input.storageProviderId,
-		formatAccessToken: formatClineApiKey,
-		normalizeStoredAccessToken: stripClineApiKeyPrefix,
-		login: ({ settings, callbacks, telemetry }) =>
-			loginClineOAuth({
-				apiBaseUrl:
-					settings?.baseUrl?.trim() || getClineEnvironmentConfig().apiBaseUrl,
-				useWorkOSDeviceAuth: true,
-				callbacks,
-				telemetry,
-			}),
-		refresh: ({ settings, credentials, forceRefresh, telemetry }) =>
-			getValidClineCredentials(
-				credentials as ClineOAuthCredentials,
-				{
-					apiBaseUrl:
-						settings.baseUrl?.trim() || getClineEnvironmentConfig().apiBaseUrl,
-					telemetry,
-				},
-				{ forceRefresh },
-			),
-	});
-}
-
 const providerAuthHandlers = [
-	createClineAuthHandler({ providerId: "cline" }),
-	createClineAuthHandler({
-		providerId: "cline-pass",
-		storageProviderId: "cline",
-	}),
 	createOAuthHandler({
 		providerId: "oca",
 		login: ({ settings, callbacks, telemetry }) =>
@@ -286,22 +204,13 @@ export function isOAuthProvider(providerId: string): boolean {
 	return getProviderAuthHandler(providerId) !== undefined;
 }
 
-export function getProviderAuthStorageId(
-	providerId: string,
-): string | undefined {
-	return getProviderAuthHandler(providerId)?.storageProviderId;
-}
-
 export function resolveProviderApiKeyFromSettings(
 	manager: ProviderSettingsManager,
 	providerId: string,
 ): string | undefined {
-	const handler = getProviderAuthHandler(providerId);
-	const storageProviderId = handler?.storageProviderId ?? providerId;
-	const settings = manager.getProviderSettings(storageProviderId);
-	return (
-		handler?.getApiKey(settings) ??
-		getPersistedProviderApiKey(providerId, settings)
+	return getPersistedProviderApiKey(
+		providerId,
+		manager.getProviderSettings(providerId),
 	);
 }
 
@@ -319,7 +228,7 @@ export async function loginAndSaveProviderOAuthCredentials(
 	if (!handler) {
 		throw new Error(`Provider "${providerId}" does not support OAuth login`);
 	}
-	const existing = manager.getProviderSettings(handler.storageProviderId);
+	const existing = manager.getProviderSettings(handler.providerId);
 	const credentials = await handler.login({
 		settings: existing,
 		callbacks: input.callbacks,
@@ -337,11 +246,9 @@ export function getProviderOAuthCredentialsFromSettings(
 	providerId: string,
 	settings: ProviderSettings,
 ): ProviderOAuthCredentials | null {
-	const handler = getProviderAuthHandler(providerId);
-	if (!handler) return null;
-	return createCredentialsFromSettings(settings, {
-		normalizeAccessToken: handler.normalizeStoredAccessToken,
-	});
+	return isOAuthProvider(providerId)
+		? createCredentialsFromSettings(settings)
+		: null;
 }
 
 export function saveProviderOAuthCredentials(input: {
@@ -367,6 +274,22 @@ export function saveProviderOAuthCredentials(input: {
 	});
 }
 
+/** ClinePass is gone from Arbor, but earlier versions saved settings for it. */
+export function isRemovedProvider(providerId: string): boolean {
+	return providerId.trim().toLowerCase() === "cline-pass";
+}
+
+/**
+ * Arbor does not sign in to Cline. A sign-in token that an earlier version (or
+ * Cline itself) saved for `cline` or `cline-pass` stays in the file, but it is
+ * not an API key and nothing here can refresh it, so it is never used.
+ */
+export function hasOnlyApiKeyAuth(providerId: string): boolean {
+	return (
+		providerId.trim().toLowerCase() === "cline" || isRemovedProvider(providerId)
+	);
+}
+
 export function getPersistedProviderApiKey(
 	providerId: string,
 	settings?: ProviderSettings,
@@ -377,24 +300,11 @@ export function getPersistedProviderApiKey(
 	}
 
 	return (
-		settings?.auth?.accessToken?.trim() ||
+		(hasOnlyApiKeyAuth(providerId)
+			? undefined
+			: settings?.auth?.accessToken?.trim()) ||
 		settings?.apiKey?.trim() ||
 		settings?.auth?.apiKey?.trim() ||
 		undefined
-	);
-}
-
-export function formatProviderOAuthApiKey(
-	providerId: string,
-	credentials: Pick<ProviderOAuthCredentials, "access">,
-): string {
-	const handler = getProviderAuthHandler(providerId);
-	if (!handler) return credentials.access;
-
-	return (
-		handler.getApiKey({
-			provider: handler.storageProviderId,
-			auth: { accessToken: credentials.access },
-		}) ?? credentials.access
 	);
 }

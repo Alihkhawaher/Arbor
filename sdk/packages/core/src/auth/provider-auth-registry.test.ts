@@ -1,22 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	formatProviderOAuthApiKey,
-	getPersistedProviderApiKey,
 	getProviderAuthHandler,
-	getProviderAuthStorageId,
 	getProviderOAuthCredentialsFromSettings,
 	isOAuthProvider,
 	loginAndSaveProviderOAuthCredentials,
-	resolveProviderApiKeyFromSettings,
 } from "./provider-auth-registry";
 
-const { loginClineOAuth } = vi.hoisted(() => ({
-	loginClineOAuth: vi.fn(),
-}));
-
-vi.mock("./cline", () => ({
-	getValidClineCredentials: vi.fn(),
-	loginClineOAuth,
+const { loginOpenAICodex } = vi.hoisted(() => ({
+	loginOpenAICodex: vi.fn(),
 }));
 
 vi.mock("./oca", () => ({
@@ -26,7 +17,7 @@ vi.mock("./oca", () => ({
 
 vi.mock("./codex", () => ({
 	getValidOpenAICodexCredentials: vi.fn(),
-	loginOpenAICodex: vi.fn(),
+	loginOpenAICodex,
 }));
 
 describe("provider auth registry", () => {
@@ -35,8 +26,8 @@ describe("provider auth registry", () => {
 	});
 
 	it("returns handlers for managed OAuth providers only", () => {
-		expect(getProviderAuthHandler("cline")?.providerId).toBe("cline");
-		expect(getProviderAuthHandler("cline-pass")?.providerId).toBe("cline-pass");
+		expect(getProviderAuthHandler("cline")).toBeUndefined();
+		expect(getProviderAuthHandler("cline-pass")).toBeUndefined();
 		expect(getProviderAuthHandler("oca")?.providerId).toBe("oca");
 		expect(getProviderAuthHandler("openai-codex")?.providerId).toBe(
 			"openai-codex",
@@ -45,42 +36,16 @@ describe("provider auth registry", () => {
 		expect(isOAuthProvider("openai-codex-cli")).toBe(false);
 	});
 
-	it("returns storage provider IDs from handlers", () => {
-		expect(getProviderAuthStorageId("cline")).toBe("cline");
-		expect(getProviderAuthStorageId("cline-pass")).toBe("cline");
-		expect(getProviderAuthStorageId("oca")).toBe("oca");
-		expect(getProviderAuthStorageId("openai-codex")).toBe("openai-codex");
-		expect(getProviderAuthStorageId("openai-codex-cli")).toBeUndefined();
-	});
-
-	it("formats Cline WorkOS tokens without double-prefixing", () => {
-		expect(formatProviderOAuthApiKey("cline", { access: "abc" })).toBe(
-			"workos:abc",
-		);
-		expect(formatProviderOAuthApiKey("cline-pass", { access: "abc" })).toBe(
-			"workos:abc",
-		);
-		expect(formatProviderOAuthApiKey("cline", { access: "workos:abc" })).toBe(
-			"workos:abc",
-		);
-		expect(
-			getPersistedProviderApiKey("cline-pass", {
-				provider: "cline",
-				auth: { accessToken: "abc" },
-			}),
-		).toBe("workos:abc");
-	});
-
-	it("login/save for ClinePass stores credentials under Cline storage", async () => {
-		loginClineOAuth.mockResolvedValueOnce({
+	it("login/save stores credentials and keeps the saved API key", async () => {
+		loginOpenAICodex.mockResolvedValueOnce({
 			access: "new-access",
 			refresh: "new-refresh",
 			expires: 4_000_000_000_000,
 			accountId: "acct-new",
-			metadata: { sessionStartedAtMs: 1_700_000_000_000 },
+			metadata: { sessionStartedAtMs: 1_700_000_000_001 },
 		});
 		const getProviderSettings = vi.fn().mockReturnValue({
-			provider: "cline",
+			provider: "openai-codex",
 			apiKey: "manual-key",
 		});
 		const saveProviderSettings = vi.fn();
@@ -91,7 +56,7 @@ describe("provider auth registry", () => {
 
 		const saved = await loginAndSaveProviderOAuthCredentials(
 			manager,
-			"cline-pass",
+			"openai-codex",
 			{
 				callbacks: {
 					onAuth: vi.fn(),
@@ -100,68 +65,12 @@ describe("provider auth registry", () => {
 			},
 		);
 
-		expect(getProviderSettings).toHaveBeenCalledWith("cline");
+		expect(getProviderSettings).toHaveBeenCalledWith("openai-codex");
 		expect(saved).toMatchObject({
-			provider: "cline",
+			provider: "openai-codex",
 			apiKey: "manual-key",
 			auth: {
-				accessToken: "workos:new-access",
-				refreshToken: "new-refresh",
-				accountId: "acct-new",
-				expiresAt: 4_000_000_000_000,
-				metadata: { sessionStartedAtMs: 1_700_000_000_000 },
-			},
-		});
-		expect(saveProviderSettings).toHaveBeenCalledWith(
-			expect.objectContaining({ provider: "cline" }),
-			{ tokenSource: "oauth" },
-		);
-	});
-
-	it("ClinePass resolves API keys from Cline storage", () => {
-		const getProviderSettings = vi.fn().mockReturnValue({
-			provider: "cline",
-			auth: { accessToken: "abc" },
-		});
-		const manager = { getProviderSettings } as never;
-
-		expect(resolveProviderApiKeyFromSettings(manager, "cline-pass")).toBe(
-			"workos:abc",
-		);
-		expect(getProviderSettings).toHaveBeenCalledWith("cline");
-	});
-
-	it("login/save stores credentials under handler storageProviderId", async () => {
-		loginClineOAuth.mockResolvedValueOnce({
-			access: "new-access",
-			refresh: "new-refresh",
-			expires: 4_000_000_000_000,
-			accountId: "acct-new",
-			metadata: { sessionStartedAtMs: 1_700_000_000_001 },
-		});
-		const getProviderSettings = vi.fn().mockReturnValue({
-			provider: "cline",
-			apiKey: "manual-key",
-		});
-		const saveProviderSettings = vi.fn();
-		const manager = {
-			getProviderSettings,
-			saveProviderSettings,
-		} as never;
-
-		const saved = await loginAndSaveProviderOAuthCredentials(manager, "cline", {
-			callbacks: {
-				onAuth: vi.fn(),
-				onPrompt: vi.fn(async () => ""),
-			},
-		});
-
-		expect(getProviderSettings).toHaveBeenCalledWith("cline");
-		expect(saved).toMatchObject({
-			provider: "cline",
-			apiKey: "manual-key",
-			auth: {
-				accessToken: "workos:new-access",
+				accessToken: "new-access",
 				refreshToken: "new-refresh",
 				accountId: "acct-new",
 				expiresAt: 4_000_000_000_000,
@@ -169,22 +78,22 @@ describe("provider auth registry", () => {
 			},
 		});
 		expect(saveProviderSettings).toHaveBeenCalledWith(
-			expect.objectContaining({ provider: "cline" }),
+			expect.objectContaining({ provider: "openai-codex" }),
 			{ tokenSource: "oauth" },
 		);
 	});
 
 	it("login/save preserves existing auth metadata when incoming metadata is missing", async () => {
-		loginClineOAuth.mockResolvedValueOnce({
+		loginOpenAICodex.mockResolvedValueOnce({
 			access: "new-access",
 			refresh: "new-refresh",
 			expires: 4_000_000_000_000,
 			accountId: "acct-new",
 		});
 		const getProviderSettings = vi.fn().mockReturnValue({
-			provider: "cline",
+			provider: "openai-codex",
 			auth: {
-				accessToken: "workos:old-access",
+				accessToken: "old-access",
 				refreshToken: "old-refresh",
 				accountId: "acct-old",
 				metadata: {
@@ -199,16 +108,20 @@ describe("provider auth registry", () => {
 			saveProviderSettings,
 		} as never;
 
-		const saved = await loginAndSaveProviderOAuthCredentials(manager, "cline", {
-			callbacks: {
-				onAuth: vi.fn(),
-				onPrompt: vi.fn(async () => ""),
+		const saved = await loginAndSaveProviderOAuthCredentials(
+			manager,
+			"openai-codex",
+			{
+				callbacks: {
+					onAuth: vi.fn(),
+					onPrompt: vi.fn(async () => ""),
+				},
 			},
-		});
+		);
 
 		expect(saved).toMatchObject({
 			auth: {
-				accessToken: "workos:new-access",
+				accessToken: "new-access",
 				metadata: {
 					provider: "workos",
 					sessionStartedAtMs: 1_700_000_000_003,
@@ -218,7 +131,7 @@ describe("provider auth registry", () => {
 	});
 
 	it("login/save does not let undefined incoming metadata erase existing metadata", async () => {
-		loginClineOAuth.mockResolvedValueOnce({
+		loginOpenAICodex.mockResolvedValueOnce({
 			access: "new-access",
 			refresh: "new-refresh",
 			expires: 4_000_000_000_000,
@@ -226,9 +139,9 @@ describe("provider auth registry", () => {
 			metadata: { provider: undefined, tokenType: "Bearer" },
 		});
 		const getProviderSettings = vi.fn().mockReturnValue({
-			provider: "cline",
+			provider: "openai-codex",
 			auth: {
-				accessToken: "workos:old-access",
+				accessToken: "old-access",
 				refreshToken: "old-refresh",
 				accountId: "acct-old",
 				metadata: {
@@ -243,16 +156,20 @@ describe("provider auth registry", () => {
 			saveProviderSettings,
 		} as never;
 
-		const saved = await loginAndSaveProviderOAuthCredentials(manager, "cline", {
-			callbacks: {
-				onAuth: vi.fn(),
-				onPrompt: vi.fn(async () => ""),
+		const saved = await loginAndSaveProviderOAuthCredentials(
+			manager,
+			"openai-codex",
+			{
+				callbacks: {
+					onAuth: vi.fn(),
+					onPrompt: vi.fn(async () => ""),
+				},
 			},
-		});
+		);
 
 		expect(saved).toMatchObject({
 			auth: {
-				accessToken: "workos:new-access",
+				accessToken: "new-access",
 				metadata: {
 					provider: "workos",
 					sessionStartedAtMs: 1_700_000_000_004,
@@ -263,13 +180,13 @@ describe("provider auth registry", () => {
 	});
 
 	it("reads persisted auth metadata back into OAuth credentials", () => {
-		const handler = getProviderAuthHandler("cline");
+		const handler = getProviderAuthHandler("openai-codex");
 		const credentials =
 			handler &&
-			getProviderOAuthCredentialsFromSettings("cline", {
-				provider: "cline",
+			getProviderOAuthCredentialsFromSettings("openai-codex", {
+				provider: "openai-codex",
 				auth: {
-					accessToken: "workos:stored-access",
+					accessToken: "stored-access",
 					refreshToken: "stored-refresh",
 					expiresAt: 4_000_000_000_000,
 					accountId: "acct-stored",
