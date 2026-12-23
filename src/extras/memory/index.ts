@@ -52,8 +52,6 @@ function describe({ kind, state, ...item }: ToolItem): string {
 	return parts.filter(Boolean).join("\n");
 }
 
-interface Old { old(): Promise<{ sessions: number; entries: number; taking: boolean } | null>; takeOld(): Promise<void> }
-
 export class SessionMemory {
 	private store: Promise<Store> | null = null;
 	private host: Host | null = null;
@@ -201,7 +199,7 @@ export class SessionMemory {
 	}
 
 	/** For the pages. */
-	readonly memory: Memory & Old = {
+	readonly memory: Memory = {
 		old: async () => {
 			const gone = (await this.withOld((_, gone) => gone).catch(() => null)) ?? [];
 			return gone.length || this.taking ? { sessions: gone.length, entries: gone.reduce((sum, { entries }) => sum + entries, 0), taking: this.taking !== null } : null;

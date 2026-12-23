@@ -15,13 +15,16 @@ export interface Found<T> {
 const starts = (text: string, at: number) =>
 	at === 0 || !/[\p{L}\p{N}]/u.test(text[at - 1]) || (/\d/.test(text[at]) && !/\d/.test(text[at - 1]));
 
+/** What a place further back costs, in a long text no more than in a short one: a longer name is no better find. */
+const later = (at: number) => at / (at + 20) / 2;
+
 /** The word as it stands: best at the start of a word of the text. */
 function whole(text: string, word: string): { score: number; ranges: Range[] } | null {
 	let first = -1;
 	for (let at = text.indexOf(word); at >= 0; at = text.indexOf(word, at + 1)) {
 		if (starts(text, at)) {
 			return {
-				score: 4 - at / (text.length + 1) / 2,
+				score: 4 - later(at),
 				ranges: [[at, at + word.length - 1]],
 			};
 		}
@@ -32,7 +35,7 @@ function whole(text: string, word: string): { score: number; ranges: Range[] } |
 	return first < 0
 		? null
 		: {
-				score: 3 - first / (text.length + 1) / 2,
+				score: 3 - later(first),
 				ranges: [[first, first + word.length - 1]],
 			};
 }

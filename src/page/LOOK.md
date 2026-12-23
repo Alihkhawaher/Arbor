@@ -1,0 +1,52 @@
+# How Arbor looks
+
+One look for VS Code (from 300 px on) and the browser. The values are in `look.css`; this page says when to use what.
+See it: `bun src/testing/pictures.ts [part of a name]` draws every screen in every theme into `.tools/look/`: the real
+page, with the made-up program of `src/testing/library.ts` behind it.
+
+**The idea.** A turn is a trunk: a thin line with one mark for each step. An answer is plain text beside it, without a frame. A frame
+is only for what you type in, what waits for you, and what floats. Colour means something or it isn't there.
+
+| | |
+|---|---|
+| **Colours** | In VS Code the ground and the text are the theme's, in a browser our own, light and dark. Fills, lines and quiet text are mixed from the two. Ours are only three: **leaf** (goes on, chosen, a link), **amber** (waits for you), **red** (failed, deletes). Code has four more. |
+| **Contrast** | All text has at least 4.5 : 1, in every theme: `look.ts` moves a colour that has less. A new text colour, or a new ground under text, goes into its table. |
+| **High contrast** | Lines in place of tints. What is chosen or pointed at gets an outline. |
+| **Type** | `--head` for names, titles and numbers; `--read` for what is read; `--mono` for code, paths typed by hand, commands. 14/22 for messages, 13/18 for everything else, 12 for what stands beside. Titles 15 and 20. Bold (600) for what is chosen, a title, the main button. |
+| **Room** | Steps of 2 up to 8, then 12, 16, 20, 24. A line is 28 high, a button and a field 32. The column that is read is 736 wide at most. Below 520 px (`.narrow-aware`, a container and not the window) the margins shrink and key hints go. |
+| **Corners** | 6 for what is pressed or typed in, 8 for code and pictures, 10 for boxes and what floats, 12 for a dialog. |
+| **Marks** | Dot: done. Turning ring: works. Full diamond: waits for you. Empty diamond: waits for others. Cross: failed. Green dot: done since you looked. The same in a session, the list and the settings, and never told by colour alone. |
+| **Motion** | Only the ring turns; nothing slides or fades. It stands still for who asked for less motion. |
+| **Bypass** | The one thing that is dark on light, or light on dark: its half of Auto \| Bypass, with a line round the message box. It has no colour, as amber is taken and nothing has failed. |
+| **Icons** | 16 (14 in a line), drawn in lines, from `view/icons`. One without a word has a `label`: tip and screen reader in one. |
+
+## Words
+
+- Simple and short: "Read 3 files", "Run this command?", "There is no such folder." No "please", no "successfully", no exclamation mark.
+- What one works in is a "session", and one it starts a "sub session": never chat, task or conversation.
+- A button says what happens: "Delete", not "OK". The way out is "Cancel" and changes nothing.
+- An empty place says what will be there and has the one button that begins it. A failure says what happened and what to do.
+- Numbers have their unit: `6 s`, `31.9 t/s`, `66k`.
+
+## Direction
+
+Each paragraph takes its own from its first strong letter; code, paths and the trunk always go left to right. A name in another script is
+wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
+
+## Parts
+
+- **Keys.** A group (menu, tabs, segments, rows) is one stop for Tab; arrows, Home, End and letters go through it (`useArrows`). Esc closes
+  the topmost thing only, and the keyboard goes back to where it was.
+- **Go, plain, risky.** One `go` button on a screen. `risky` only for what cannot be taken back.
+- **Switch or tick.** A switch acts at once; a tick is part of a form that is sent. Two to four short values: `Segments`; more: `Choice`.
+- **Tips** are for icons and keys. What one has to know stands on the page.
+- **An `Ask`** hears no key in its first half second, so that what was being typed doesn't answer it.
+- **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until
+  the reader scrolls up; nothing above moves what is being read.
+- **What is too wide** (code, changes, output) fades out at its right edge until one has scrolled there; code has a button to wrap it.
+- **`Text`** never makes HTML of a message. Links, files and pictures go through the functions given to it.
+
+## The style sheet
+
+Plain CSS, no classes per property. One rule to a line where it fits in 120 letters; related values together. Colours only by their names
+from the top of the file, never by value. Left and right only for code and the trunk, else `inline-start` and `inline-end`.

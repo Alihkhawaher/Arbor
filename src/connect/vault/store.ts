@@ -1,0 +1,233 @@
+/**
+ * The vault: secrets on this computer, each encrypted on its own (AES-256-GCM) and bound to its name, with a log of who read or
+ * changed what. No error and no log line has a value in it, and no error a wrong name: that may be a key pasted into the wrong box.
+ */
+
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import type { Secrets, Vault } from "../../api";
+import { isOpen, vaultKey } from "./key";
+
+/** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
+export interface OldVault { file: string; key(): Promise<string | undefined> }
+
+const NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/;
+const LOG_LINES = 20_000;
+const PAGE = 200;
+const AGAIN = 10 * 60_000; // Reading the same again within this time is no new line: a provider's key is read for every request.
+const CHECK = "arbor-vault";
+
+type Row = Record<string, string | number | null | Uint8Array>;
+
+function seal(key: Buffer, name: string, value: string): Buffer {
+	const iv = randomBytes(12);
+	const cipher = createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(name));
+	const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+	return Buffer.concat([iv, cipher.getAuthTag(), data]);
+}
+
+function open(key: Buffer, name: string, sealed: Uint8Array): string {
+	const decipher = createDecipheriv("aes-256-gcm", key, sealed.subarray(0, 12), { authTagLength: 16 });
+	decipher.setAAD(Buffer.from(name)).setAuthTag(sealed.subarray(12, 28));
+	return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString("utf8");
+}
+
+export class VaultStore implements Secrets {
+	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
+	private readonly keyFile: string;
+
+	/** `changed`: a name came, went or has a new value. */
+	constructor(
+		private readonly folder: string, private readonly old?: OldVault, private readonly changed: () => void = () => {},
+		private readonly keyOf: typeof vaultKey = vaultKey,
+	) {
+		this.keyFile = join(folder, "vault-key.json");
+	}
+
+	/** `session`: in the log, for whom it was read. A name that isn't there is null, and stands in the log too. */
+	async get(name: string, who: string, session: string | null = null): Promise<string | null> {
+		const { db, key } = await this.ready();
+		const row = this.valid(name) ? this.row(db, name) : undefined;
+		if (this.valid(name)) this.write(db, name, row ? "read" : "missing", who, session);
+		if (!row) return null;
+		db.prepare("UPDATE secrets SET used = ? WHERE name = ?").run(Date.now(), name);
+		return this.unseal(key, name, row);
+	}
+
+	set(name: string, value: string | null, who: string): Promise<void> {
+		return this.change(name, value, who);
+	}
+
+	/** `label` undefined: it stays. */
+	async change(name: string, value: string | null, who: string, label?: string, session: string | null = null): Promise<void> {
+		if (!this.valid(name))
+			throw new Error(
+				"A name in the vault has letters, digits, \".\", \"_\", \"-\" and \"/\", 120 at most, and begins with a letter or "
+					+ "digit."
+			);
+		if (value === "") throw new Error("An empty secret can't be kept.");
+		const { db, key } = await this.ready();
+		const had = this.row(db, name);
+		if (value === null) {
+			if (!had) return;
+			db.prepare("DELETE FROM secrets WHERE name = ?").run(name);
+		} else {
+			db.prepare("INSERT INTO secrets (name, label, sealed, changed) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
+				+ "label = excluded.label, sealed = excluded.sealed, changed = excluded.changed")
+				.run(name, label ?? (had?.label as string) ?? "", seal(key, name, value), Date.now());
+		}
+		this.write(db, name, value === null ? "removed" : had ? "changed" : "added", who, session);
+		this.changed();
+	}
+
+	async names(): Promise<string[]> {
+		return (await this.list()).map(({ name }) => name);
+	}
+
+	async list(): Promise<{ name: string; label: string; changed: number; used: number | null }[]> {
+		const { db } = await this.ready();
+		return db.prepare("SELECT name, label, changed, used FROM secrets ORDER BY name").all().map((row) => ({ ...row })) as never;
+	}
+
+	async log(before: number | null): Promise<{ at: number; name: string; did: string; who: string; session: string | null }[]> {
+		const { db } = await this.ready();
+		return db.prepare(`SELECT at, name, did, who, session FROM log WHERE at < ? ORDER BY at DESC, id DESC LIMIT ${PAGE}`)
+			.all(before ?? Number.MAX_SAFE_INTEGER).map((row) => ({ ...row })) as never;
+	}
+
+	/** Reads one for its screen. */
+	async show(name: string): Promise<string> {
+		const { db, key } = await this.ready();
+		const row = this.valid(name) && this.row(db, name);
+		if (!row) throw new Error("There is no such secret any more.");
+		this.write(db, name, "shown", "you", null);
+		return this.unseal(key, name, row);
+	}
+
+	/** The screen's side: there `set` has a label, and every change is the user's own. */
+	screen(): Vault {
+		return {
+			list: () => this.list(),
+			log: (before) => this.log(before),
+			openKey: async () => {
+				await this.ready(); // The first use chooses where the key is.
+				return isOpen(this.keyFile) ? this.keyFile : null;
+			},
+			reveal: (name) => this.show(name),
+			set: (name, value, label) => this.change(name, value, "you", label),
+			remove: (name) => this.change(name, null, "you"),
+		};
+	}
+
+	async close(): Promise<void> {
+		const opened = await this.opened?.catch(() => null);
+		this.opened = null;
+		opened?.db.close();
+	}
+
+	private valid = (name: string) => NAME.test(name);
+
+	private row(db: DatabaseSync, name: string): Row | undefined {
+		return db.prepare("SELECT label, sealed FROM secrets WHERE name = ?").get(name) as Row | undefined;
+	}
+
+	private unseal(key: Buffer, name: string, row: Row): string {
+		try {
+			return open(key, name, row.sealed as Uint8Array);
+		} catch {
+			throw new Error(`The secret "${name}" is damaged and can't be read. Type it in again.`);
+		}
+	}
+
+	private write(db: DatabaseSync, name: string, did: string, who: string, session: string | null): void {
+		const now = Date.now();
+		if (did === "read" || did === "missing") {
+			const same = db.prepare("SELECT 1 FROM log WHERE name = ? AND did = ? AND who = ? AND session IS ? AND at > ? LIMIT 1");
+			if (same.get(name, did, who, session, now - AGAIN)) return;
+		}
+		// Each line has a time of its own, so that a page of the log ends between two of them.
+		const { at } = db.prepare(
+			"INSERT INTO log (at, name, did, who, session) VALUES (max(?, coalesce((SELECT max(at) FROM log), 0) + 1), ?, ?, ?, "
+				+ "?) RETURNING id AS at"
+		)
+			.get(now, name, did, who, session) as { at: number };
+		if (at % 100 === 0) db.prepare("DELETE FROM log WHERE id <= ?").run(at - LOG_LINES);
+	}
+
+	/** Opens it at its first use. What went wrong is tried anew the next time: a keychain may be unlocked by then. */
+	private ready(): Promise<{ db: DatabaseSync; key: Buffer }> {
+		this.opened ??= this.begin().catch((error) => {
+			this.opened = null;
+			throw error;
+		});
+		return this.opened;
+	}
+
+	private async begin() {
+		const { DatabaseSync } = await import("node:sqlite");
+		mkdirSync(this.folder, { recursive: true, mode: 0o700 });
+		const db = new DatabaseSync(join(this.folder, "vault.db"));
+		try {
+			db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;
+				CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value BLOB);
+				CREATE TABLE IF NOT EXISTS secrets
+					(name TEXT PRIMARY KEY, label TEXT NOT NULL, sealed BLOB NOT NULL, changed INTEGER NOT NULL, used INTEGER);
+				CREATE TABLE IF NOT EXISTS log
+					(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL,
+					did TEXT NOT NULL, who TEXT NOT NULL, session TEXT);
+				CREATE INDEX IF NOT EXISTS log_at ON log (at);`);
+			const check = () => db.prepare("SELECT value FROM meta WHERE name = 'check'").get() as Row | undefined;
+			const isNew = !check();
+			const key = await this.keyOf(this.keyFile, isNew);
+			db.prepare("INSERT OR IGNORE INTO meta VALUES ('check', ?)").run(seal(key, "check", CHECK));
+			try {
+				open(key, "check", check()?.value as Uint8Array);
+			} catch {
+				throw new Error(
+					"The vault's key is not the one its secrets were kept with. Nothing was changed: put the right key back."
+				);
+			}
+			if (isNew && isOpen(this.keyFile))
+				this.write(db, "", "added", `Arbor: this system keeps no keys, so the vault's is in ${this.keyFile}`, null);
+			await this.copyOld(db, key, DatabaseSync);
+			return { db, key };
+		} catch (error) {
+			db.close();
+			throw error;
+		}
+	}
+
+	/** Takes over what the vault before this one has, once. That one stays as it is. */
+	private async copyOld(db: DatabaseSync, key: Buffer, Database: typeof DatabaseSync): Promise<void> {
+		if (!this.old || !existsSync(this.old.file) || db.prepare("SELECT 1 FROM meta WHERE name = 'old'").get()) return;
+		let from: DatabaseSync | null = null;
+		let begun = false;
+		try {
+			const oldKey = Buffer.from((await this.old.key()) ?? "", "hex");
+			if (oldKey.length !== 32) throw new Error();
+			from = new Database(this.old.file, { readOnly: true });
+			const rows = from.prepare("SELECT name, label, iv, tag, data, changed_ms FROM secrets").all() as Row[];
+			const values = rows.map((row) => {
+				const sealed = Buffer.concat(["iv", "tag", "data"].map((part) => Buffer.from(String(row[part]), "base64")));
+				return { ...row, value: open(oldKey, String(row.name), sealed) } as Row & { value: string };
+			});
+			db.exec("BEGIN IMMEDIATE");
+			begun = true;
+			for (const { name, label, value, changed_ms } of values) {
+				if (!this.valid(String(name))) continue; // Its own check row.
+				db.prepare("INSERT OR IGNORE INTO secrets (name, label, sealed, changed) VALUES (?, ?, ?, ?)")
+					.run(name, label ?? "", seal(key, String(name), value), changed_ms);
+			}
+			db.exec("INSERT OR IGNORE INTO meta VALUES ('old', 'copied'); COMMIT");
+			begun = false;
+			this.write(db, "", "copied from the vault before this one", "Arbor", null);
+		} catch {
+			if (begun) db.exec("ROLLBACK");
+			this.write(db, "", "missing", "Arbor: the vault before this one can't be read, its key is another", null);
+		} finally {
+			from?.close();
+		}
+	}
+}

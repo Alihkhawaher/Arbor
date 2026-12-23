@@ -21,6 +21,15 @@ function bundle(args: string[], outdir: string): Promise<void> {
 	});
 }
 
+/** Bun writes the folder a file was built in for `import.meta.url` in CommonJS: wrong everywhere else, and nobody's business. */
+export function refusePaths(folder: string): void {
+	const ways = [root, root.replaceAll("\\", "/"), root.replaceAll("\\", "\\\\")];
+	for (const file of readdirSync(folder).filter((name) => /\.(css|[cm]?js)$/.test(name))) {
+		const made = readFileSync(join(folder, file), "utf8");
+		if (ways.some((way) => made.includes(way))) throw new Error(`${file} has the path of this folder in it`);
+	}
+}
+
 /**
  * VS Code gives its proxy and the user's certificates only to who asks for these four without "node:". Everybody's source has the
  * prefix all the same; it is taken off here, in the extension alone.
@@ -52,6 +61,7 @@ export async function build(): Promise<string> {
 	await Promise.all([bundleExtension("vscode/index.ts", dist), ...BUNDLES.map((args) => bundle(args, dist))]);
 	copyFiles(root, dist);
 	writeFileSync(join(dist, "page.css"), styles(join(root, "page")));
+	refusePaths(dist);
 	return dist;
 }
 

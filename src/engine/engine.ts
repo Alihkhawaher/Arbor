@@ -1,0 +1,512 @@
+/** What the parts of the engine share: sessions and their states, the way of a message into one, and what tools may ask (`Host`). */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
+import {
+	type Checkpoints,
+	type Event,
+	fits,
+	type Host,
+	type Item,
+	type Job,
+	type Message,
+	type Models,
+	type NewSession,
+	type NoteItem,
+	type Origin,
+	type Secrets,
+	type SessionInfo,
+	type Setting,
+	type SettingValue,
+	type State,
+	type ToolSource,
+} from "../api";
+import type { EngineParts } from "./index";
+import { newId, reason, writeWhole } from "./disk";
+import { allItems, lastWords, LogFile, readItems } from "./log";
+import { Servers } from "./servers";
+import { SessionTools } from "./sessions";
+import { SETTINGS } from "./settings";
+import { type Kept, Store } from "./store";
+import { type Queued, Talk } from "./talk";
+import { type Outcome, Turn } from "./turn";
+
+/** How often it looks for what other programs did on this folder. */
+const FOLLOW = 2_000;
+const PAGE = 200;
+const LONGEST_REPORT = 8_000;
+
+export const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+export class Core {
+	readonly store: Store;
+	readonly servers: Servers;
+	readonly sources: ToolSource[];
+	readonly settings: Setting[];
+	readonly checkpoints: Checkpoints;
+	readonly models: Models;
+	readonly secrets: Secrets;
+	readonly host: Host;
+	readonly #talks = new Map<string, Talk>();
+	readonly #hearing = new Set<(event: Event) => void>();
+	/** The state each session was last told with. */
+	readonly #told = new Map<string, State>();
+	readonly #timer: NodeJS.Timeout;
+	#seen: unknown[] = [];
+	closing = false;
+
+	constructor(parts: EngineParts) {
+		this.store = new Store(parts.data);
+		this.sources = [new SessionTools(this), ...parts.sources];
+		this.settings = [...SETTINGS, ...parts.sources.flatMap((source) => source.settings ?? [])];
+		this.checkpoints = parts.checkpoints;
+		this.models = parts.models;
+		this.secrets = parts.secrets;
+		this.servers = new Servers(
+			this.store,
+			parts.models,
+			parts.secrets,
+			(key) => this.setting(key),
+			() => this.changed("providers"),
+		);
+		this.host = this.#makeHost();
+		this.#seen = this.#files();
+		this.#timer = setInterval(() => this.follow(), FOLLOW);
+		this.#timer.unref();
+		for (const source of this.sources) source.start?.(this.host);
+	}
+
+	// ---- Events
+
+	listen(hear: (event: Event) => void): () => void {
+		this.#hearing.add(hear);
+		return () => void this.#hearing.delete(hear);
+	}
+
+	tell = (event: Event) => {
+		for (const hear of this.#hearing) hear(event);
+	};
+
+	changed(what: Extract<Event, { type: "changed" }>["what"]) {
+		this.#seen = this.#files();
+		this.tell({ type: "changed", what });
+	}
+
+	#files() {
+		return [this.store.settings.get(), this.store.projects.get(), this.store.providers.get()];
+	}
+
+	/** What other programs on this folder changed. */
+	follow() {
+		try {
+			for (const id of this.store.follow()) {
+				if (!this.store.has(id)) {
+					this.tell({ type: "sessionGone", session: id });
+					continue;
+				}
+				this.tell({ type: "session", info: this.info(id) });
+				const talk = this.#talks.get(id);
+				if (talk && !talk.turn) talk.anew();
+			}
+			const files = this.#files();
+			(["settings", "projects", "providers"] as const).forEach((what, n) => {
+				if (files[n] !== this.#seen[n]) this.tell({ type: "changed", what });
+			});
+			this.#seen = files;
+		} catch {
+			// The disk is busy or gone for a moment: the next look finds it.
+		}
+	}
+
+	// ---- Settings
+
+	setting(key: string): SettingValue {
+		const setting = this.settings.find((one) => one.key === key);
+		if (!setting) throw new Error(`There is no setting "${key}".`);
+		const value = this.store.setting(key);
+		return fits(setting, value) ? value : setting.default;
+	}
+
+	// ---- Sessions
+
+	talk(id: string): Talk {
+		this.store.session(id);
+		let talk = this.#talks.get(id);
+		if (!talk) this.#talks.set(id, (talk = new Talk(id, this.tell)));
+		return talk;
+	}
+
+	/** The sessions that something will wake which another session does. */
+	#waiting(): Set<string> {
+		const waiting = new Set<string>();
+		const climb = (id: string) => {
+			for (
+				let at = this.store.has(id) ? this.store.session(id).parent : null;
+				at && this.store.has(at) && !waiting.has(at);
+			) {
+				waiting.add(at);
+				if (!this.#talks.get(at)?.owes) return;
+				at = this.store.session(at).parent;
+			}
+		};
+		for (const [id, talk] of this.#talks) if (talk.owes && (talk.turn || talk.jobs.size)) climb(id);
+		return waiting;
+	}
+
+	#state(id: string, waiting: Set<string>): State {
+		const talk = this.#talks.get(id);
+		if (talk?.turn) return talk.waits ? "waitsForYou" : "working";
+		const elsewhere = this.store.elsewhere.get(id);
+		if (elsewhere) return elsewhere;
+		if (talk?.jobs.size || waiting.has(id)) return "waitsForOthers";
+		return talk?.failed ? "failed" : "idle";
+	}
+
+	info(id: string, waiting = this.#waiting()): SessionInfo {
+		const talk = this.#talks.get(id);
+		return {
+			...this.store.session(id),
+			state: this.#state(id, waiting),
+			asking: talk?.asking ?? "auto",
+			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
+			queued: (talk?.queue ?? []).map(({ id, message }) => ({ id, text: message.text })),
+		};
+	}
+
+	sessions(): SessionInfo[] {
+		const waiting = this.#waiting();
+		return this.store.sessions().map(({ id }) => this.info(id, waiting)).sort((a, b) => b.updated - a.updated);
+	}
+
+	/** Changes what is kept of a session, and tells of it. */
+	update(id: string, fields: Partial<Kept>) {
+		this.follow();
+		if (!this.store.has(id)) return;
+		const info = this.info(id);
+		this.store.keep({ ...this.store.session(id), ...fields }, info.state);
+		this.#told.set(id, info.state);
+		this.tell({ type: "session", info: { ...info, ...fields } });
+	}
+
+	/** Something of a session changed that isn't kept: its state, what it runs, what waits. */
+	touch(id: string) {
+		if (!this.store.has(id)) return;
+		let info = this.info(id);
+		if ((this.#told.get(id) ?? "idle") !== info.state) {
+			// All of it is written: what another window changed must be in it.
+			this.follow();
+			if (!this.store.has(id)) return;
+			info = this.info(id);
+			this.#told.set(id, info.state);
+			this.store.keep(this.store.session(id), info.state);
+		}
+		this.tell({ type: "session", info });
+		const { parent } = info;
+		if (parent && this.store.has(parent) && this.info(parent).state !== (this.#told.get(parent) ?? "idle")) this.touch(parent);
+	}
+
+	create(given: NewSession, origin: Origin): SessionInfo {
+		const parent = given.parent ? this.info(given.parent) : null;
+		const projectId = given.project === undefined ? (parent?.project ?? null) : given.project;
+		const project = this.store.projects.get().find(({ id }) => id === projectId);
+		const folder = given.folder || parent?.folder || project?.folder;
+		if (!folder) throw new Error("Choose the folder that the session works in.");
+		if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
+		const model = given.model ?? parent?.model ?? this.servers.usual();
+		const now = Date.now();
+		const sameModel = JSON.stringify(parent?.model) === JSON.stringify(model);
+		const kept: Kept = {
+			id: newId(),
+			title: given.title?.trim() ?? "",
+			folder: resolve(folder),
+			project: project?.id ?? null,
+			origin,
+			parent: parent?.id ?? null,
+			model,
+			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
+			mode: given.mode ?? parent?.mode ?? "act",
+			created: now,
+			updated: now,
+			usage: null,
+			recorded: false,
+		};
+		this.store.add(kept);
+		const talk = this.talk(kept.id);
+		talk.asking = given.asking ?? "auto";
+		talk.owes = parent !== null;
+		const info = this.info(kept.id);
+		this.tell({ type: "session", info });
+		return info;
+	}
+
+	// ---- Messages
+
+	/** Whether a session may act on another one's words as on its user's. Its own sub session and the one that started it may, */
+	#trusts(session: string, from: string): boolean {
+		if (!this.store.has(from) || this.talk(from).foreign) return false;
+		if (this.store.session(from).parent === session) return true;
+		// but none gets done by a session in Bypass what it would have to ask for itself.
+		return (
+			this.store.session(session).parent === from &&
+			(this.talk(session).asking === "auto" || this.talk(from).asking === "bypass")
+		);
+	}
+
+	send(session: string, message: Message, from: Origin, lead = "") {
+		if (this.store.session(session).recorded) throw new Error("This session is a recording, only to look at.");
+		if (this.closing) throw new Error("Arbor is closing.");
+		const foreign = from.by === "elsewhere" || (from.by === "session" && !this.#trusts(session, from.session));
+		const talk = this.talk(session);
+		const parent = this.store.session(session).parent;
+		if (from.by === "session" && from.session === parent) talk.owes = true;
+		if (!lead && talk.owes && parent && (from.by === "user" || (from.by === "session" && from.session === parent))) {
+			const name = from.by === "user" ? `This is a sub session of "${this.store.session(parent).title}" (${parent}). ` : "";
+			lead = `${name}When your work is done, your last answer goes to that session by itself.`;
+		} else if (!lead && from.by === "session") lead = "Answer it with send_to_session if it needs an answer.";
+		talk.queue.push({ id: newId(), message, from, foreign, lead });
+		if (talk.turn || talk.held) this.touch(session);
+		else this.begin(talk);
+	}
+
+	/** A turn for what waits; `compact`: to make the chat shorter. */
+	begin(talk: Talk, compact = false) {
+		if (talk.turn || talk.held || this.closing) return;
+		const folder = this.store.folder(talk.id);
+		if (!this.store.programs.claim(folder)) {
+			// It works in another window, which takes them at its next step.
+			for (const queued of talk.queue.splice(0)) this.#leave(folder, queued);
+			if (!this.store.programs.claim(folder)) return this.touch(talk.id);
+		}
+		// What the program wrote that had it before.
+		this.follow();
+		this.store.elsewhere.delete(talk.id);
+		talk.failed = false;
+		const turn = new Turn(this, talk, compact);
+		talk.turn = turn;
+		this.touch(talk.id);
+		turn.done = turn
+			.run()
+			.then(() => this.#ended(talk, turn))
+			.catch((error) => console.error(`A turn didn't end well: ${reason(error)}`));
+	}
+
+	#leave(folder: string, queued: Queued) {
+		const inbox = join(folder, "inbox");
+		mkdirSync(inbox, { recursive: true });
+		writeWhole(join(inbox, `${queued.id}.json`), JSON.stringify(queued));
+	}
+
+	/** What other programs left for a session. No file can speak for the user, so nothing they allowed counts for it. */
+	collect(talk: Talk) {
+		const inbox = join(this.store.folder(talk.id), "inbox");
+		if (!existsSync(inbox)) return;
+		for (const name of readdirSync(inbox).sort()) {
+			if (!name.endsWith(".json")) continue;
+			try {
+				talk.queue.push({ ...(JSON.parse(readFileSync(join(inbox, name), "utf8")) as Queued), foreign: true });
+			} finally {
+				rmSync(join(inbox, name), { force: true });
+			}
+		}
+	}
+
+	#ended(talk: Talk, turn: Turn) {
+		talk.turn = null;
+		const folder = this.store.folder(talk.id);
+		this.store.programs.release(folder);
+		if (!this.store.has(talk.id)) return;
+		talk.failed = typeof turn.outcome === "object";
+		const waited = talk.queue.length;
+		try {
+			this.collect(talk);
+		} catch {
+			// They stay in the folder for the next turn.
+		}
+		this.touch(talk.id);
+		// What the crash of an earlier turn left open comes before the message, but not for them.
+		const first = turn.items.findIndex(({ type }) => type === "message");
+		if (first > 0) turn.items.unshift(...turn.items.splice(first, 1));
+		for (const source of turn.items.length ? this.sources : []) {
+			try {
+				source.turnEnded?.(this.info(talk.id), turn.items);
+			} catch (error) {
+				console.error(`A part of Arbor failed at a turn's end: ${reason(error)}`);
+			}
+		}
+		this.#report(talk, turn.outcome);
+		// With a disk that fails, what waits would begin turns without end.
+		if (talk.queue.length > (turn.settled ? 0 : waited)) this.begin(talk);
+	}
+
+	/** A sub session is at its end: the one that started it waits for its last words. */
+	#report(talk: Talk, outcome: Outcome) {
+		const { id, title, parent } = this.store.session(talk.id);
+		if (!talk.owes || this.closing || talk.queue.length || this.info(id).state === "waitsForOthers") return;
+		talk.owes = false;
+		if (!parent || !this.store.has(parent)) return;
+		const last = lastWords(this.store.log(id), 1)[0] ?? "";
+		const words =
+			last.length > LONGEST_REPORT ? `${last.slice(0, LONGEST_REPORT)}\n[cut here; read_session gives all of it]` : last;
+		const how = outcome === "done" ? "" : outcome === "stopped" ? "The user stopped it." : `It failed: ${outcome.failed}`;
+		const text = [how, words].filter(Boolean).join("\n\n") || "It ended without a word.";
+		const lead = `Your sub session "${title}" is at its end, and this is its report.`;
+		this.send(parent, { text, files: [] }, { by: "session", session: id }, lead);
+	}
+
+	/** A line for the user. */
+	note(id: string, text: string, level: NoteItem["level"] = "info") {
+		const talk = this.talk(id);
+		if (talk.turn) return talk.turn.note(text, level);
+		this.write(talk, (log) => {
+			const note = { id: log.next++, at: Date.now(), level, text };
+			log.add({ t: "note", ...note });
+			talk.show({ type: "note", ...note });
+		});
+	}
+
+	/** Adds to the chat of a session that rests. */
+	write<T>(talk: Talk, work: (log: LogFile) => T): T {
+		const folder = this.store.folder(talk.id);
+		const held = this.store.programs.holds(folder);
+		if (!held && !this.store.programs.claim(folder))
+			throw new Error("This session works in another window of Arbor right now.");
+		const log = new LogFile(this.store.log(talk.id));
+		try {
+			return work(log);
+		} finally {
+			log.close();
+			if (!held) this.store.programs.release(folder);
+		}
+	}
+
+	// ---- The chat as a page has it
+
+	open(id: string) {
+		const talk = this.talk(id);
+		talk.flush();
+		// Calls without a result aren't broken off when another program works on it: they run there.
+		const runs = !talk.turn && this.store.elsewhere.has(id);
+		const { items, more } = readItems(this.store.log(id), Number.POSITIVE_INFINITY, PAGE, { runs });
+		const all = new Map<number, Item>(items.map((item) => [item.id, item]));
+		for (const item of talk.live.items) all.set(item.id, item);
+		const sorted = [...all.values()].sort((a, b) => a.id - b.id);
+		return { session: id, rev: talk.live.rev, items: sorted.slice(-PAGE), more: more || sorted.length > PAGE };
+	}
+
+	older(id: string, before: number) {
+		return readItems(this.store.log(this.store.session(id).id), before, PAGE);
+	}
+
+	// ---- What parts may ask
+
+	isAllowed(session: string, key: string): boolean {
+		const talk = this.talk(session);
+		if (talk.foreign) return talk.foreignYes.has(key);
+		return talk.yes.has(key) || this.store.isAllowed(key, this.store.session(session).folder);
+	}
+
+	/** Something is allowed now that wasn't: calls that wait for a yes, in any session, may need none any more. */
+	lookAgain() {
+		for (const talk of this.#talks.values()) talk.again();
+	}
+
+	addJob(session: string, job: Job, stop: () => void): () => void {
+		const talk = this.talk(session);
+		talk.jobs.set(job.id, { job, stop });
+		this.touch(session);
+		return () => {
+			if (talk.jobs.get(job.id)?.job !== job) return;
+			talk.jobs.delete(job.id);
+			this.touch(session);
+			// What it was to send came before this, or never will.
+			if (!talk.turn && talk.owes && !talk.queue.length) this.#reportLater(talk);
+		};
+	}
+
+	/** A job that ends sends its message right after, as a rule: then the turn it begins makes the report. */
+	#reportLater(talk: Talk) {
+		setTimeout(() => {
+			if (!talk.turn && talk.owes && this.store.has(talk.id)) this.#report(talk, "done");
+		}, 1_000).unref();
+	}
+
+	/** A session that another one starts. Whatever is asked for, it may do no more than that one. */
+	start(given: NewSession, message: Message, from: Origin): SessionInfo {
+		const parent = given.parent ? this.info(given.parent) : null;
+		const free = parent !== null && !this.talk(parent.id).foreign && from.by !== "elsewhere";
+		const info = this.create(
+			{ ...given, asking: free ? parent.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
+			from,
+		);
+		this.send(info.id, message, from);
+		return this.info(info.id);
+	}
+
+	#makeHost(): Host {
+		const core = this;
+		return {
+			data: this.store.data,
+			secrets: this.secrets,
+			setting: (key) => core.setting(key),
+			sessions: () => core.sessions(),
+			projects: () => core.store.projects.get(),
+			items: async (session) => allItems(core.store.log(core.store.session(session).id)),
+			send: async (session, message, from) => core.send(session, message, from),
+			start: async (session, message, from) => core.start(session, message, from),
+			addJob: (session, job, stop) => core.addJob(session, job, stop),
+			note: (session, text) => core.note(session, text),
+			allowed: (session, key) => core.isAllowed(session, key),
+			attached: (session) => core.attached(session),
+			async complete(model, message, signal, session) {
+				const ref = model ?? (session ? core.store.session(session).model : null) ?? core.servers.usual();
+				if (!ref) throw new Error("No model is set up yet.");
+				return core.servers.complete(ref, message, signal, (usage) => core.store.count(session ?? null, usage));
+			},
+			providers: () => core.store.providers.get(),
+			server: async (provider) =>
+				core.store.providers.get().some(({ id }) => id === provider) ? core.servers.server(provider) : null,
+			models: (provider) => core.servers.models(provider, false),
+			tell: (event) => core.tell(event),
+		};
+	}
+
+	attached(session: string): string[] {
+		const turn = this.talk(session).turn;
+		return turn?.log?.given() ?? [];
+	}
+
+	// ---- The end
+
+	/** Stops a session's work and keeps it from beginning anew, until `free`. */
+	async hold(talk: Talk) {
+		talk.held = true;
+		talk.queue.length = 0;
+		talk.turn?.stop();
+		await talk.turn?.done;
+	}
+
+	async close() {
+		if (this.closing) return;
+		this.closing = true;
+		clearInterval(this.#timer);
+		const turns = [...this.#talks.values()].map(({ turn }) => turn).filter((turn) => turn !== null);
+		for (const turn of turns) turn.stop();
+		await Promise.all(turns.map(({ done }) => done));
+		await Promise.all(
+			this.sources.map(async (source) => {
+				try {
+					await source.stop?.();
+				} catch (error) {
+					console.error(`A part of Arbor didn't end well: ${reason(error)}`);
+				}
+			}),
+		);
+		for (const talk of this.#talks.values()) talk.flush();
+		this.store.close();
+	}
+
+	forget(id: string) {
+		this.#talks.delete(id);
+		this.#told.delete(id);
+	}
+}
