@@ -30,7 +30,7 @@ noisy or unusable results with `search_files` / `grep`:
 |-----------|-----------|-------------------|
 | `out/` | esbuild bundle output | Mirrors `src/` structure as minified JS — every search gets duplicate hits on single-line files |
 | `dist/` | Packaged extension | Entire extension bundled into one minified `extension.js` (~1 long line) |
-| `dist-standalone/` | Standalone build output | Same minification issue |
+| `dist-standalone/` | Descriptor set and plugin wrapper of `bun run protos` | Generated |
 | `src/generated/` | Generated protobuf code | Auto-generated from `proto/`; not the source of truth |
 | `src/shared/proto/` | Generated proto type defs | Auto-generated from `proto/`; not the source of truth |
 | `node_modules/` | Dependencies | Huge, not project source |
@@ -76,8 +76,6 @@ The extension and webview communicate via gRPC-like protocol over VS Code messag
 
 **Run `bun run protos`** after any proto changes—generates types in:
 - `src/shared/proto/` - Shared type definitions
-- `src/generated/grpc-js/` - Service implementations
-- `src/generated/nice-grpc/` - Promise-based clients
 - `src/generated/hosts/` - Generated handlers
 
 **Adding new enum values** (like a new `ClineSay` type) requires updating conversion mappings in `src/shared/proto-conversions/cline-message.ts`
