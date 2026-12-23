@@ -59,7 +59,9 @@ function rules(root: string): string[] {
 	for (const [part, count] of Object.entries(lines)) {
 		if (count > LIMITS[part]) wrong.push(`src/${part} has ${count} lines, ${LIMITS[part]} at most`);
 	}
-	if (process.argv.includes("--lines")) console.log(lines);
+	const all = Object.values(lines).reduce((sum, count) => sum + count, 0);
+	const each = Object.entries(lines).map(([part, count]) => `${part} ${count}/${LIMITS[part]}`);
+	console.log(`Lines, tests apart: ${each.join(", ")}; ${all} in all`);
 	return wrong;
 }
 

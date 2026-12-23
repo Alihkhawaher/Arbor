@@ -8,7 +8,7 @@ Once: `bash arbor/setup-toolchain.sh` at the root, then `bun install` in `src`. 
 
 ```sh
 source arbor/env.sh && cd src
-bun run check          # the rules a program can see, then all types (--lines: how long each part is)
+bun run check          # the rules a program can see, then all types, and says how long each part is
 bun test               # everything; `bun test engine` one folder, `bun test engine/loop` one file
 bun run build          # dist/extension.cjs, dist/page.js, dist/arbor.mjs
 ```
@@ -21,7 +21,7 @@ file of `src` is in the commit. A new work tree has its own packages: `bun insta
 | Folder | What | Begins with |
 |---|---|---|
 | `api` | The contract. The parts know nothing else of each other | types, `applyChange`, `serve` and `connect` |
-| `net`, `models` | HTTP and streams; the model providers | `send`, `events`; `openModels` |
+| `net`, `models` | HTTP and streams; the model providers | `models` |
 | `engine` | The loop, sessions, projects, settings | `openEngine` |
 | `tools`, `connect`, `extras` | What a model can use, and the screens' side of it | `openTools`, `openConnect`, `openExtras` |
 | `view` | Draws: components with hooks. JSX is typed in `jsx.ts` | `createRoot`, `useState`, ... |
