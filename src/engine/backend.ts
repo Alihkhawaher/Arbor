@@ -39,22 +39,21 @@ export function makeBackend(core: Core): Backend {
 		const talk = core.talk(id);
 		await core.hold(talk);
 		try {
-			for (const { stop } of [...talk.jobs.values()]) stop();
 			const folder = store.folder(id);
 			if (!store.programs.claim(folder))
 				throw new Error("This session works in another window of Arbor right now. Stop it there first.");
 			store.programs.release(folder);
+			core.endJobs(id); // They may have files of it open.
 			store.remove(id);
 		} catch (error) {
 			talk.held = false;
+			core.touch(id);
 			throw error;
 		}
-		core.forget(id);
+		core.gone(id);
 		await core.checkpoints
 			.forget(id)
 			.catch((error) => console.error(`The checkpoints of a session could not be removed: ${reason(error)}`));
-		for (const source of core.sources) source.sessionGone?.(id);
-		core.tell({ type: "sessionGone", session: id });
 	}
 
 	return {

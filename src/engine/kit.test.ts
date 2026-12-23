@@ -25,7 +25,9 @@ import { patience } from "./servers";
 
 Object.assign(patience, { first: 2, longest: 5, stop: 60 });
 
-export const until = async (what: () => unknown, ms = 3_000) => {
+/** How long a test waits at most; more where real programs run, which a busy computer starts slowly. */
+export const limit = { ms: 3_000 };
+export const until = async (what: () => unknown, ms = limit.ms) => {
 	for (const end = Date.now() + ms; !(await what()); ) {
 		if (Date.now() > end) throw new Error(`It didn't come: ${what}`);
 		await new Promise((done) => setTimeout(done, 2));

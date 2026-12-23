@@ -127,7 +127,7 @@ export class Core {
 		try {
 			for (const id of this.store.follow()) {
 				if (!this.store.has(id)) {
-					this.tell({ type: "sessionGone", session: id });
+					this.gone(id);
 					continue;
 				}
 				this.tell({ type: "session", info: this.info(id) });
@@ -531,8 +531,29 @@ export class Core {
 		this.store.close();
 	}
 
-	forget(id: string) {
+	/** Stops what a session left running in this program. */
+	endJobs(id: string) {
+		const jobs = this.#talks.get(id)?.jobs;
+		const all = [...(jobs?.values() ?? [])];
+		jobs?.clear();
+		for (const { stop } of all) this.#safely(stop);
+	}
+
+	/** A session was deleted, here or by another program: what it runs in this one ends, and every part hears of it, then the pages. */
+	gone(id: string) {
+		this.endJobs(id);
 		this.#talks.delete(id);
 		this.#told.delete(id);
+		for (const source of this.sources) this.#safely(() => source.sessionGone?.(id));
+		this.tell({ type: "sessionGone", session: id });
+	}
+
+	/** One part that fails keeps none of the others from it. */
+	#safely(work: () => void) {
+		try {
+			work();
+		} catch (error) {
+			console.error(`A part of Arbor failed at the end of a session: ${reason(error)}`);
+		}
 	}
 }

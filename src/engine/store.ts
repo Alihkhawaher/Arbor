@@ -28,7 +28,7 @@ export class Store {
 	readonly providers: Shared<Provider[]>;
 	readonly allowed: Shared<Allowed[]>;
 	readonly models: Shared<Known>;
-	/** The hooks the user said yes to: the hash of each file, by its path. */
+	/** The hooks the user said yes to, and the files their commands name: the hash of each, by its path. */
 	readonly hooks: Shared<Record<string, string>>;
 	/** The files with an old name that the user was told of. */
 	readonly oldNames: Shared<string[]>;

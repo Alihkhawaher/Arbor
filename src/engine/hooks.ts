@@ -1,16 +1,17 @@
 /**
  * The user's own commands that Arbor runs by itself: before and after a call, with a message, and at the end of the work. Their
  * files have the form that Claude Code gave them. They can make Arbor stricter, never looser: a hook stops a call or lets the user
- * be asked, and all other questions come all the same. Nothing of a file runs before the user said yes to exactly this text.
+ * be asked, and all other questions come all the same. Nothing of a file runs before the user said yes to exactly this text, and to
+ * the project's files that its commands name, as they are. They are no lock: when a hook fails, the work goes on without it.
  */
 
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { type Args, type Need, OUTPUT_KEPT, type Tool, type ToolItem, type ToolResult } from "../api";
 import { tooLate } from "./calls";
 import { reason } from "./disk";
-import { foldersOf } from "./prompt";
+import { foldersOf, titleOf } from "./prompt";
 import { samePath } from "./store";
 import type { Turn } from "./turn";
 
@@ -18,7 +19,13 @@ const EVENTS = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"] as cons
 type HookEvent = (typeof EVENTS)[number];
 
 interface Hook { event: HookEvent; matcher: string; fits(names: string[]): boolean; command: string; seconds: number; key: string }
+/** What the user says yes to: a file with exactly this in it. */
+interface Mark { path: string; hash: string }
 interface HookFile { path: string; own: boolean; hash: string; hooks: Hook[]; odd: string[] }
+
+/** `name`: as the model wrote it. */
+interface HookedCall { tool: Tool; name: string; args: Args; changes: string[] | undefined }
+const namesOf = ({ tool, name }: HookedCall) => [tool.name, name, ...(tool.also ?? [])];
 
 const SECONDS = 60;
 const LONGEST = 86_400;
@@ -29,20 +36,21 @@ const TOLD = 10_000;
 const MOST_ENDS = 3;
 const RUN = "Run them";
 const NOT_NOW = "Not now";
+const COVERS = "A yes is to these commands, and to the files they name as they are now, but not to what those load.";
 /** Without these a hook would do something else than its writer meant. */
 const DECIDES = ["args", "if", "shell"];
 
 const isFields = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** A list of names, or else a regular expression that may fit anywhere in one. */
+/** A list of whole names, or else a regular expression that may fit anywhere in one; small and capital letters are alike. */
 function matching(matcher: string): (names: string[]) => boolean {
 	if (!matcher || matcher === "*") return () => true;
 	if (/^[\w\-\s,|]+$/.test(matcher)) {
-		const wanted = matcher.split(/[|,]/).map((name) => name.trim());
-		return (names) => names.some((name) => wanted.includes(name));
+		const wanted = matcher.split(/[|,]/).map((name) => name.trim().toLowerCase());
+		return (names) => names.some((name) => wanted.includes(name.toLowerCase()));
 	}
-	const pattern = new RegExp(matcher);
+	const pattern = new RegExp(matcher, "i");
 	return (names) => names.some((name) => pattern.test(name));
 }
 
@@ -113,14 +121,53 @@ const visible = (text: string) =>
 const listed = ({ hooks }: HookFile) =>
 	hooks.map(({ event, matcher, command }) => `${event}${matcher ? ` (${visible(matcher)})` : ""}: ${visible(command)}`).join("\n");
 
+/** For a page that draws Markdown: all of it as it stands, whatever is in it. */
+function asCode(text: string): string {
+	const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map(([run]) => run.length));
+	const fence = "`".repeat(longest + 1);
+	return `${fence}\n${text}\n${fence}`;
+}
+
+const hashOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+/** What a system or a program adds to a name by itself. */
+const ENDS = ["", ".js", ".cmd", ".bat", ".ps1", ".exe"];
+
+/** The project's files that a command names, as they are now. What it only writes to (`> file`) is none of them. */
+export function filesOf(command: string, folder: string): Mark[] {
+	const top = foldersOf(folder)[0];
+	const read = command.replace(/>>?\s*(?:"[^"]*"|'[^']*'|[^\s;&|]+)/g, " ");
+	const quoted = [...read.matchAll(/"([^"]*)"|'([^']*)'/g)].map((match) => match[1] ?? match[2]);
+	const words = [...quoted, ...read.split(/[\s"'`]+/), ...read.split(/[\s"'`;&|<>()=,]+/)];
+	const found = new Map<string, Mark>();
+	for (let word of new Set(words)) {
+		// A variable before the path is taken for the folder.
+		word = word.replace(/^(?:\$\(pwd\)|\$\{?[\w:]+\}?|%\w+%)[\\/]/i, "./");
+		if (process.platform === "win32") word = word.replace(/^\/([a-z])\//i, "$1:/");
+		for (const end of ENDS) {
+			const path = resolve(folder, word + end);
+			const inside = relative(top, path);
+			if (inside.startsWith("..") || isAbsolute(inside) || found.has(samePath(path))) continue;
+			try {
+				if (statSync(path, { throwIfNoEntry: false })?.isFile()) found.set(samePath(path), { path, hash: hashOf(readFileSync(path)) });
+			} catch {
+				found.set(samePath(path), { path, hash: "can't be read" });
+			}
+		}
+	}
+	return [...found.values()];
+}
+
 const short = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}\n[cut here]` : text);
 
 /** The hooks of one turn, as their files were at its beginning. */
 export class Hooks {
-	#hooks: Hook[] = [];
+	#hooks: (Hook & { file: HookFile })[] = [];
 	/** Of the files that the user hasn't answered about yet. */
 	#open: Hook[] = [];
 	#loaded = false;
+	/** The question about a file that waits: calls side by side need only one. */
+	readonly #asking = new Map<HookFile, Promise<boolean>>();
 
 	constructor(private readonly turn: Turn) {}
 
@@ -136,11 +183,11 @@ export class Hooks {
 		this.#loaded = true;
 		const open: HookFile[] = [];
 		for (const file of this.#files()) {
-			if (file.hooks.length && !this.#isAgreed(file)) open.push(file);
+			if (file.hooks.length && !this.#isAgreed(this.#marks(file))) open.push(file);
 			else this.#take(file);
 		}
 		this.#open = open.flatMap(({ hooks }) => hooks);
-		for (const file of open) if (await this.#agree(file)) this.#take(file);
+		for (const file of open) if (await this.#allowed(file)) this.#take(file);
 		this.#open = [];
 	}
 
@@ -155,7 +202,7 @@ export class Hooks {
 			let file: HookFile = { path, own: path === own, hash: "", hooks: [], odd: [] };
 			try {
 				const bytes = readFileSync(path);
-				file = { ...file, hash: createHash("sha256").update(bytes).digest("hex"), ...parseHooks(bytes.toString("utf8")) };
+				file = { ...file, hash: hashOf(bytes), ...parseHooks(bytes.toString("utf8")) };
 				// The user could not be shown what they say yes to.
 				if (listed(file).length > OUTPUT_KEPT) file = { ...file, hooks: [], odd: ["all of it, as it is too long"] };
 			} catch (error) {
@@ -166,8 +213,9 @@ export class Hooks {
 		return files;
 	}
 
-	#take({ path, hash, hooks, odd }: HookFile) {
-		this.#hooks.push(...hooks);
+	#take(file: HookFile) {
+		const { path, hash, hooks, odd } = file;
+		this.#hooks.push(...hooks.map((hook) => ({ ...hook, file })));
 		if (odd.length) this.#once(`${path} ${hash}`, `Arbor passes over some of ${path}: ${odd.join("; ")}.`);
 	}
 
@@ -178,27 +226,56 @@ export class Hooks {
 		this.turn.note(text);
 	}
 
-	#isAgreed({ path, hash }: HookFile): boolean {
-		return this.turn.core.store.hooks.get()[samePath(path)] === hash;
+	#marks({ path, hash, hooks }: HookFile, of = hooks): Mark[] {
+		return [{ path, hash }, ...of.flatMap(({ command }) => filesOf(command, this.turn.info().folder))];
 	}
 
-	/** Asks the user, in Bypass too. A no counts for this session and those it starts, until the file is another one. */
+	#isAgreed(marks: Mark[]): boolean {
+		const agreed = this.turn.core.store.hooks.get();
+		return marks.every(({ path, hash }) => agreed[samePath(path)] === hash);
+	}
+
+	/** Whether these hooks of a file may run now, with the user's yes where there is none to them as they are. */
+	async #allowed(file: HookFile, hooks = file.hooks): Promise<boolean> {
+		// They may change again while the question stands.
+		while (!this.#isAgreed(this.#marks(file, hooks))) {
+			let asking = this.#asking.get(file);
+			if (!asking) {
+				asking = this.#agree(file).finally(() => this.#asking.delete(file));
+				this.#asking.set(file, asking);
+			}
+			if (!(await asking)) return false;
+		}
+		return true;
+	}
+
+	/** Asks the user, in Bypass too. A no counts for this session and those it starts, until one of the files is another one. */
 	async #agree(file: HookFile): Promise<boolean> {
 		const { turn } = this;
 		const { core, talk, signal } = turn;
-		const { path, own, hash } = file;
-		const refused = `not ${path} ${hash}`;
+		const { path, own } = file;
+		const marks = this.#marks(file);
+		const refused = `not ${JSON.stringify(marks)}`;
 		for (let id: string | null = talk.id; id && core.store.has(id); id = core.store.session(id).parent)
 			if (core.talk(id).toldOfHooks.has(refused)) return false;
-		const list = listed(file);
+		const agreed = core.store.hooks.get();
+		const named = marks.slice(1).map((mark) => {
+			const before = agreed[samePath(mark.path)];
+			return `${visible(relative(turn.info().folder, mark.path))}${before && before !== mark.hash ? " (changed)" : ""}`;
+		});
+		const scripts = named.length ? `\n\nFiles they name:\n${[...new Set(named)].join("\n")}` : "";
+		const list = `${listed(file)}${scripts}`;
+		// The session has no name before its first message is in. One that a hook may stop gives none.
+		const first = talk.queue[0]?.message;
+		if (first && !turn.info().title && !this.has("UserPromptSubmit")) core.update(talk.id, { title: titleOf(first.text, first.files) });
 		const item: ToolItem = {
 			type: "tool", id: turn.number(), at: Date.now(), tool: "hooks", kind: "question", state: "running", title: `Hooks in ${path}`,
 			detail: list, detailKind: "text", written: 0, ask: null, output: "", files: [], session: null, took: null, cut: false,
 		};
 		talk.change({ type: "add", item });
-		const whose = own ? "Your own hooks are new or were changed" : "This project brings hooks, which are new to you or were changed";
-		const question = `${whose}: commands that Arbor runs by itself from now on, without a question. They are in ${path}. Run them?\n\n${list}`;
-		let yes = this.#isAgreed(file);
+		const whose = own ? "Your own hooks, or files they run, are new or were changed" : "This project's hooks, or files they run, are new to you or were changed";
+		const question = `${whose}: commands that Arbor runs by itself from now on, without a question. Run them?\n\n${asCode(`${visible(path)}\n\n${list}`)}\n\n${COVERS}`;
+		let yes = this.#isAgreed(marks);
 		while (!yes) {
 			// Another session may ask the same: one answer is enough for both.
 			const again = new AbortController();
@@ -206,12 +283,12 @@ export class Hooks {
 			const ask = { type: "question" as const, question, options: [RUN, NOT_NOW] };
 			const answer = await turn.calls.wait(item.id, ask, AbortSignal.any([signal, again.signal]));
 			core.askingHooks.delete(again);
-			yes = this.#isAgreed(file);
+			yes = this.#isAgreed(marks);
 			if (yes || signal.aborted) break;
 			if (answer?.type !== "question") continue;
 			if (answer.text.trim() !== RUN) break;
 			yes = true;
-			core.store.hooks.change((all) => ({ ...all, [samePath(path)]: hash }));
+			core.store.hooks.change((all) => ({ ...all, ...Object.fromEntries(marks.map((mark) => [samePath(mark.path), mark.hash])) }));
 			for (const other of core.askingHooks) other.abort();
 		}
 		const state = yes ? "done" : signal.aborted ? "stopped" : "refused";
@@ -219,7 +296,7 @@ export class Hooks {
 		// No call of the model's: it doesn't read this.
 		turn.add({ ...shown, t: "result", call: "", state, text: yes ? "They run." : "They don't run.", media: [] });
 		turn.check();
-		if (!yes) this.#once(refused, `The hooks in ${path} don't run in this session: nobody said yes to them.`);
+		if (!yes) this.#once(refused, `Hooks in ${path} don't run in this session as they are now: nobody said yes to them.`);
 		return yes;
 	}
 
@@ -245,6 +322,7 @@ export class Hooks {
 			const failed = (how: string) =>
 				this.#once(hook.key, `A hook of ${event} did not do its work, and Arbor goes on without it: \`${visible(command)}\` ${how}`);
 			try {
+				if (!(await this.#allowed(hook.file, [hook]))) return [];
 				if (!core.commands) throw new Error("this Arbor can't run hooks");
 				const work = core.commands.run(command, { session, input, seconds, most: READ, signal });
 				const end = await Promise.race([work, tooLate(signal)]);
@@ -267,9 +345,24 @@ export class Hooks {
 		return short(blocked.map(({ hook, error }) => error || `\`${hook.command}\` gave no reason.`).join("\n"), TOLD);
 	}
 
+	/**
+	 * `tool_input` has the schema's own names, whatever the model wrote: a hook looks for these. `tool_files` isn't in Claude Code's
+	 * form: the files the call changes, missing when that isn't known.
+	 */
+	#fields({ tool, args, changes }: HookedCall) {
+		const { folder } = this.turn.info();
+		let input = args;
+		try {
+			input = tool.named?.(args) ?? args;
+		} catch {
+			// The tool will say what is wrong with them.
+		}
+		return { tool_name: tool.name, tool_input: input, tool_files: changes?.map((path) => resolve(folder, path)) };
+	}
+
 	/** Before a call: why it may not run, or what the user must be asked besides. */
-	async before(tool: Tool, name: string, args: Args): Promise<{ no: string | null; needs: Need[] }> {
-		const ends = await this.#run("PreToolUse", { tool_name: tool.name, tool_input: args }, [tool.name, name, ...(tool.also ?? [])]);
+	async before(call: HookedCall): Promise<{ no: string | null; needs: Need[] }> {
+		const ends = await this.#run("PreToolUse", this.#fields(call), namesOf(call));
 		const needs: Need[] = [];
 		const refusals = [this.#why(ends)];
 		for (const { hook, code, out } of ends) {
@@ -290,9 +383,9 @@ export class Hooks {
 	}
 
 	/** After a call that worked: what the model should know besides its result. */
-	async after(tool: Tool, name: string, args: Args, { text, files }: ToolResult): Promise<string | null> {
-		const fields = { tool_name: tool.name, tool_input: args, tool_response: { text, files: files ?? [] } };
-		return this.#why(await this.#run("PostToolUse", fields, [tool.name, name, ...(tool.also ?? [])]));
+	async after(call: HookedCall, { text, files }: ToolResult): Promise<string | null> {
+		const fields = { ...this.#fields(call), tool_response: { text, files: files ?? [] } };
+		return this.#why(await this.#run("PostToolUse", fields, namesOf(call)));
 	}
 
 	/** With a message: why the model doesn't get it, or what it gets besides. */
