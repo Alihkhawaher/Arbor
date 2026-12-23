@@ -1,4 +1,3 @@
-import { GeneratedMediaContent } from "@cline/ui"
 import { COMMAND_OUTPUT_STRING } from "@shared/combineCommandSequences"
 import {
 	ClineApiReqInfo,
@@ -57,6 +56,7 @@ import { RequestStartRowWithChat, UserMessageWithRestore } from "./ForkChatRowPa
 import { ForkConnectorRow } from "./ForkConnectorRow"
 import { ForkMediaRow } from "./ForkMediaRow"
 import { ForkToolRow } from "./ForkToolRow"
+import { GeneratedMediaContent } from "./generated-media"
 import HookMessage from "./HookMessage"
 import { MarkdownRow } from "./MarkdownRow"
 import NewTaskPreview from "./NewTaskPreview"

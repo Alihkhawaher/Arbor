@@ -19,5 +19,8 @@
 		"@cline/core": "workspace:*",
 		"@cline/llms": "workspace:*",
 		"@cline/shared": "workspace:*"
+	},
+	"devDependencies": {
+		"jsdom": "^26.0.0"
 	}
 }

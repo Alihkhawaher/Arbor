@@ -47,36 +47,6 @@ Tools created with `createTool` may set `resultPolicy: "cache-oversized"`. Core 
 
 Entries expire after five further model iterations without a cache read, across follow-up turns. Explicit reads refresh expiry; model requests do not. A 16 MiB UTF-8 text limit per session evicts least recently read entries; individually larger results have no recovery URI. Shutdown, history reset, and restore clear the cache, and resume does not regenerate entries. Missing reads instruct the agent to refetch with an appropriate read/query tool without repeating side-effecting actions. Evicting cached text does not remove original conversation output or change earlier recovery notices; URI references remain until the cache is cleared. Cache-miss feedback appears only when an agent attempts to read missing content.
 
-## Shared agent review UI
-
-`@cline/ui` exports presentation-only components for showing a session's changed
-files and pull-request status. Configure Tailwind v4 and a token entry point before
-importing `@cline/ui/components.css`, following the
-[complete styling setup](./packages/ui/ADOPTION.md#option-2-tailwind-mappings-without-base-styles).
-Then import the components from the package root:
-
-```tsx
-import {
-  AgentChangedFile,
-  AgentChangesPanel,
-  AgentPullRequestBar,
-} from "@cline/ui";
-```
-
-`AgentChangesPanel` owns the Changes header, count, close action, empty state,
-and scroll region. Compose `AgentChangedFile` children to show collapsible paths,
-copy feedback, additions/deletions, host-provided actions, and rendered diff
-content. The host retains change collection, clipboard and editor integration,
-and conversation focus.
-
-`AgentPullRequestBar` accepts normalized `AgentPullRequestData` plus loading and
-error state. The host owns refresh, polling, navigation, and telemetry, and
-provides its accessible checks popover through `renderChecks`. Native hosts can
-intercept links with `onNavigate`; web hosts can omit it to render external
-anchors. `getAgentPullRequestMergeStatus` and
-`summarizeAgentPullRequestChecks` expose the same status normalization for other
-host presentation.
-
 ## Fork metadata
 
 `createForkSessionMetadata` from `@cline/core` copies metadata, replaces fork ancestry, and removes inherited handoff markers. Callers supply the source ID, timestamp, source, and optional `beforeRunCount`; titles and session creation remain caller-owned.
@@ -136,7 +106,7 @@ A stricter verifier policy still applies, with one approval request before
 delegation rather than a second approval inside the worker tool.
 
 The worker returns observations and absolute screenshot paths to the main agent.
-It does not edit the app, upload evidence, or produce the final carousel. The
+It does not edit the app, upload evidence, or produce the final report. The
 main agent can combine multiple workers, fix failures and request fresh checks,
 then use the existing `publish_artifacts` and `report_ux_verification` tools when
 registered. Publication errors remain blockers; workers never supply invented
@@ -568,74 +538,6 @@ addition when initializing a source-backed catalog.
 Provider capabilities are inherited when registering models, so stored per-model
 capability overrides continue to take precedence after refreshes.
 
-## Shared UI session rows
-
-`@cline/ui` exports `AgentSessionRow`, `AgentSessionRowEditor`, and
-`AgentSessionOverview`, together with their public props types. These are
-presentation primitives for session navigation, rename, and metadata content;
-the host retains session data, routing, menus, permissions, formatting, and
-interaction policy. Import the shared component stylesheet with the host theme.
-
-`AgentSessionRow` owns the row geometry, selected/hover appearance, timestamp
-placement, and pending/provisioning/running/unread status-dot precedence. Hosts
-provide the already-formatted `label` and `timestamp`, optional `leading` and
-`pinnedIndicator` content, and a sibling `action`. Root DOM props and refs pass
-through to the row wrapper for host-owned context-menu or hover-card triggers.
-
-The default control is the desktop native `button`; its `disabled` and
-`onSelect` props apply only in that mode. URL or router navigation uses the
-mutually exclusive `renderControl` mode, which receives the shared navigation
-`className` and row `children` for the host's link or router control. The host
-control owns its href, accessibility, disabled behavior, and event handling.
-The control union prevents combining `renderControl` with `disabled` or
-`onSelect`, and keeps optional actions as siblings so interactive elements are
-not nested.
-
-`AgentSessionRowEditor` supplies the matching edit frame while the host owns
-the rename input, focus, Enter/Escape/blur handling, and saving state.
-`AgentSessionOverview` renders a title and `[label, value, fullValue?]`
-metadata rows; the host owns the hover-card lifecycle, positioning, and
-metadata formatting. See the [session-row adoption guide](./packages/ui/ADOPTION.md#session-rows)
-for the import, slot, and trigger/ref examples.
-
-## Shared context usage presentation (`@cline/ui`)
-
-`AgentContextUsage` exposes desktop's context ring and token breakdown through
-its `children` render callback. It adds no wrapper: the host receives
-`AgentContextUsagePresentation` (`triggerLabel`, `ring`, and `details`) and keeps
-its own accessible trigger, popover, positioning, focus, and keyboard behavior.
-
-`AgentContextUsageProps` accepts `usage: AgentContextUsageData`, optional
-`costLabel: ReactNode`, and the required render callback. Usage contains
-`tokensIn`, `tokensOut`, `cacheReadTokens`, and optional `contextWindow`.
-Supply current-request metrics and the model's authoritative context capacity,
-not accumulated session token traffic. The component renders nothing when
-usage is empty or context capacity is unavailable or nonpositive. Cached tokens
-are part of input usage, not additional context consumption.
-
-`costLabel` is a separate host-formatted cost. Numeric zero is displayed;
-previously hidden falsy values remain omitted. Desktop retains its existing
-cost formatter and usage source. Import the component and all three public
-types from `@cline/ui`; see [UI adoption guidance](packages/ui/ADOPTION.md) for
-theme setup, styling, and composition examples.
-
-## Shared command output and image presentation (`@cline/ui`)
-
-`AgentCommandOutput` renders `output` with a running cursor controlled by
-`isRunning`. Optional `children` let the host retain ANSI rendering or normalize
-control characters. It follows new output initially, pauses when the user
-scrolls away, and resumes within 24px of the bottom. Hosts own output collection,
-limits, and session identity; remount it when switching commands. `tabIndex` and
-`classNames.viewport` / `classNames.cursor` allow host-specific accessibility styling.
-
-`AgentImageLightboxContent` renders an image and two close controls calling
-`onClose`. The host owns the dialog, positioning, Escape handling, focus management,
-and image navigation. `backdropTabIndex` can exclude the backdrop from a managed
-dialog's tab order. Image source validation and resolution remain host-owned;
-provider-generated URLs must go through an explicit host trust policy before
-rendering. This presentation primitive does not replace `GeneratedMediaContent`
-or its inline-byte validation.
-
 ## Shell executor errors
 
 The executor returned by `createShellExecutor` rejects on execution failure.
@@ -787,14 +689,8 @@ No message text leaves the client: `textSignature` and `session.input_sent`'s
 `bumpKind` are enums computed locally
 (`packages/core/src/services/telemetry/stall-signals.ts`).
 
-### UX verification report renderer
+### UX verification report contract
 
 `@cline/shared/browser` exports `UxVerificationReportSchema`, `UxVerificationCheckSchema`, `UxScreenshotSchema` and their types. A report contains a title, environment subtitle and ordered checks with unique IDs, passed/failed/blocked statuses, observations and optional action labels. Passed/failed checks require screenshot evidence. This contract describes presentation independently of how checks are run.
 
-`@cline/ui` exports `AgentUxVerification` with `output` and `state` (`running`, `completed`, `error`). It validates the report and renders screenshot evidence, derived status counts, titles, observations, thumbnails and optional slideshow. Left/Right switch slides and pause playback; Space toggles playback while the carousel itself has focus. Import `@cline/ui/components.css` for styling.
-
-Native inline screenshots use validated browser-owned Blob URLs and show a fallback on load errors. Hosts supply `renderScreenshot(check, className, presentation)` for trusted remote or authenticated asset references, including retrying signed URLs only after a fetch error; the renderer performs no URL refresh or transport. Hosts supply `onExpandScreenshot(check)` to open their own image viewer. No producer tool, subagent lifecycle, storage format, CLI projection or product transcript policy is part of this component.
-
 UX verification screenshots reuse canonical `GeneratedMedia` with `modality: "image"` and the supported raster media types. `source` supports inline `base64`, trusted host-resolved `url`, or stable `artifact` references. The screenshot's `id`, optional `name`, and `sizeBytes` are preserved. Hosts can pass screenshots directly to an existing generated-media/artifact renderer; there are no separate top-level `data` or `url` screenshot fields. Signed access URLs remain transient host state when using artifact references.
-
-UX screenshot renderers receive `presentation: "slide" | "thumbnail"`. Thumbnail rendering must be non-interactive, so hosts should keep retry controls in the main image and expanded view only. The shared generated-media renderer handles native image load failures, so expanded inline evidence also shows an unavailable state.
