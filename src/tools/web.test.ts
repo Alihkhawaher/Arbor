@@ -1,0 +1,135 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
+import { askTool, heading, Skills } from "./ask";
+import { openTools } from "./index";
+import { pageText } from "./page";
+import { webTool } from "./web";
+
+test("the text of a page", () => {
+	const page = `<!DOCTYPE html><html><head><title>Fish &amp; chips</title><style>p > a { }</style></head><body class="[&>p]:x"><!-- <p>no</p> -->
+		<nav><a href="/x">Menu</a><nav>inner</nav> more</nav><h1>All&nbsp;of it</h1><p>One <b>bold</b>
+		word, <a title="a > b" href='../next?a=1&amp;b=2'>next <i>page</i></a><br>line 2 &#x41;&#66;&unknown; 1 < 2</p>
+		<ul><li>first<li><p>second</p></li></ul><pre>a  &lt;b&gt;
+  c</pre><script>if (a < b) document.write("<p>x</p>")</script><table><tr><th>k</th><td>v</td></tr></table><img src=a.png alt="A cat"><a href="javascript:x()">do</a></body>`;
+	expect(pageText(page, "https://a.example/docs/here/")).toBe(
+		"Fish & chips\n\n# All of it\n\nOne bold word, [next page](https://a.example/docs/next?a=1&b=2)\nline 2 AB&unknown; 1 < 2\n\n- first\n- second\n\n```\na  <b>\n  c\n```\n\nk | v |\n\n[Picture: A cat]do",
+	);
+	const start = performance.now();
+	for (const part of ["<", "<!--", "<a href=\"", "<script>", "<div>", "```\n", "&#", "</a>", "\n- ",
+		"<p x='"]) pageText(part.repeat(20_000), "https://a.example/");
+	expect(performance.now() - start).toBeLessThan(5_000);
+});
+
+const pages: Record<string, (asked: IncomingMessage, answer: ServerResponse) => void> = {
+	"/": (_, answer) => answer.setHeader("content-type", "text/html").end("<title>Home</title><p>Hello</p>"),
+	"/old": (_, answer) => answer.setHeader("content-type",
+		"text/html; charset=windows-1256").end(Buffer.from([0xe3, 0xd1, 0xcd, 0xc8, 0xc7])),
+	"/json": (_, answer) => answer.setHeader("content-type", "application/json").end('{"a": "<b>"}'),
+	"/moved": (_, answer) => answer.writeHead(302, { location: "/json" }).end(),
+	"/round": (_, answer) => answer.writeHead(302, { location: "/round" }).end(),
+	"/away": (_, answer) => answer.writeHead(302, { location: "http://127.0.0.2:9/secret" }).end(),
+	"/file": (_, answer) => answer.writeHead(302, { location: "file:///etc/passwd" }).end(),
+	"/none": (_, answer) => answer.writeHead(404).end(),
+	"/closed": (_, answer) => answer.writeHead(403).end(),
+	"/bytes": (_, answer) => answer.setHeader("content-type", "application/zip").end(Buffer.from([1, 0, 2])),
+	"/picture": (_, answer) => answer.setHeader("content-type", "image/png").end("png"),
+	"/scripts": (_, answer) => answer.setHeader("content-type", "text/html").end("<script>make()</script>"),
+	"/large": (_, answer) => answer.setHeader("content-type", "text/plain").end("x".repeat(11 * 2 ** 20)),
+	"/slow": () => {},
+};
+const server = createServer((asked, answer) => pages[asked.url ?? ""](asked, answer));
+const listening = new Promise<string>((done) =>
+	server.listen(0, "127.0.0.1", () => done(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)));
+afterAll(() => {
+	server.closeAllConnections();
+	server.close();
+});
+
+test("web_fetch", async () => {
+	const top = await listening;
+	const context = madeUpContext();
+	const get = async (path: string) => (await webTool.run({ url: `${top}${path}#part` }, context)).text.replace(/^\[.*\]\n/, "");
+	expect(await get("/")).toBe("Home\n\nHello");
+	expect(await get("/old")).toBe("مرحبا");
+	expect(await get("/json")).toBe('{"a": "<b>"}');
+	expect((await webTool.run({ url: `${top}/moved` }, context)).text).toBe(`[${top}/json]\n{"a": "<b>"}`);
+	expect(await get("/scripts")).toContain("its scripts make it");
+	const picture = await webTool.run({ url: `${top}/picture` }, context);
+	expect(readFileSync(picture.files?.[0] ?? "", "utf8")).toBe("png");
+	for (const [path, message] of [["/round", "again and again"], ["/away", "It wasn't opened"], ["/file", "no web address"],
+		["/none", "don't guess"], ["/closed", "sign-in"], ["/bytes", "is no text"], ["/large", "10 MB"]]) {
+		expect(get(path), path).rejects.toThrow(message);
+	}
+	const slow = get("/slow");
+	setTimeout(context.stop, 50);
+	expect(slow).rejects.toThrow("topped");
+	const needs = async (url: string) => (await webTool.check({ url }, context)).needs ?? [];
+	for (const near of ["localhost:3000", "http://[::1]/", "192.168.1.1", "http://0x7f.1/"]) expect((await needs(near))[0].why,
+		near).toContain("this computer or its network");
+	expect(await needs("https://93.184.215.14/a")).toEqual([]);
+	context.host.yes.add(`one ${(await needs(top))[0].again?.keys[0]}`);
+	expect(await needs(top)).toEqual([]);
+	for (const url of ["ftp://a.example", "", "https://a:b@a.example/"]) expect(webTool.check({ url }, context) as Promise<unknown>,
+		url).rejects.toThrow();
+});
+
+test("ask_user_question", async () => {
+	const context = madeUpContext();
+	const asked: [string, string[]][] = [];
+	let answer: string | null = "blue";
+	context.ask = async (question, options) => {
+		asked.push([question, options]);
+		return answer;
+	};
+	expect((await askTool.run({ question: "Which?", options: '["red", "blue", "red"]' },
+		context)).text).toBe("The user's answer: blue");
+	expect((await askTool.run({ question: "Which?", follow_up: [] }, context)).ok).toBe(true);
+	expect(asked).toEqual([["Which?", ["red", "blue"]], ["Which?", []]]);
+	answer = " ";
+	expect((await askTool.run({ question: "Which?" }, context)).text).toContain("Decide yourself");
+	answer = null;
+	expect(askTool.run({ question: "Which?" }, context)).rejects.toThrow("stopped");
+});
+
+test("skills, and all tools together", async () => {
+	expect(heading("---\nname: a\ndescription: >\n  one\n  two: 2\nother: 'x'\n---\nname: b")).toEqual({ name: "a",
+		description: "one two: 2", other: "x" });
+	const [folder, data] = [tempFolder(), tempFolder()];
+	const write = (top: string, name: string, about: string) => {
+		mkdirSync(join(top, name), { recursive: true });
+		writeFileSync(join(top, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${about}\n---\n\n# How\n`);
+	};
+	write(join(folder, ".claude", "skills"), "deploy", "of the project");
+	write(join(data, "skills"), "deploy", "of the user");
+	write(join(data, "skills"), "letters", "of the user");
+	mkdirSync(join(data, "skills", "empty"));
+	const { source, workspace, checkpoints } = openTools({ data, files: join(import.meta.dirname, "files") });
+	const session = madeUpSession({ folder });
+	const host = madeUpHost({ data, list: [session] });
+	for (const { key, default: value } of source.settings ?? []) host.settings[key] = value;
+	expect(source.tools(session)).toEqual([]);
+	source.start?.(host);
+	const tools = source.tools(session);
+	expect(tools.map(({ name }) => name).sort()).toEqual(
+		["ask_user_question", "delete_file", "edit", "glob", "grep_search", "read_file", "run_shell_command", "skill", "web_fetch",
+			"write_file"],
+	);
+	const names = tools.flatMap(({ name, also = [] }) => [name, ...also]);
+	expect(names.length).toBe(new Set(names).size);
+	const prompt = await source.prompt?.(session);
+	expect(prompt).toContain("- deploy: of the project\n- letters: of the user\n- arbor-media: How to");
+	expect((await workspace.skills(folder)).map(({ name }) => name)).toEqual(["deploy", "letters", "arbor-media", "devbox-vms",
+		"windows-sandbox"]);
+	const skill = tools.find(({ name }) => name === "skill");
+	const context = madeUpContext({ folder }, host);
+	expect((await skill?.run({ name: "/Letters" }, context))?.text).toMatch(/skills\/letters\]\n# How$/);
+	expect(skill?.run({ skill: "none" }, context) as Promise<unknown>).rejects.toThrow("There are: deploy, letters");
+	expect(new Skills([]).prompt(tempFolder())).toBe("");
+	expect(await checkpoints.make(session, 1, context.signal)).toContain("no git repository");
+	source.sessionGone?.("one");
+	await source.stop?.();
+});
