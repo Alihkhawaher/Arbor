@@ -11,7 +11,7 @@ export function isBrowserTool(toolName: string): boolean {
 	return toolName.startsWith("browser_") && toolName !== "browser_action"
 }
 
-const SESSION_TOOLS = ["start_session", "send_to_session", "list_sessions", "list_models", "continue_later"]
+const SESSION_TOOLS = ["start_session", "send_to_session", "list_sessions", "list_models", "list_media_models", "continue_later"]
 
 export function isSessionTool(toolName: string): boolean {
 	return SESSION_TOOLS.includes(toolName)

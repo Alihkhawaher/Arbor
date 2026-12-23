@@ -180,6 +180,7 @@ Point Arbor at an OpenAI Compatible server that can draw, speak or film, and the
 <summary>More</summary>
 
 - The model can make or change a picture, turn text into speech, transcribe or translate sound, and make a video. It calls the server's `/images`, `/audio` and `/videos` endpoints with your provider's key.
+- With several models on the server, the AI picks: it lists them, sees what each does and which is loaded, and names one for the job.
 - Each file lands in the session's `media` folder.
 - If the server's model list says what each model does, there is nothing to set up. Otherwise, or to choose another, set the models under *Media models* in the OpenAI Compatible settings.
 - The showcase above ran against a real server, with sound; its waits play 8× faster.
