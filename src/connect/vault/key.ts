@@ -25,7 +25,9 @@ const PATIENCE = 60_000; // The system may ask the user to unlock the keychain f
 const SERVICE = "arbor-vault";
 
 const run: Run = (program, args, input) => new Promise((done) => {
-	const child = spawn(program, args, { windowsHide: true, stdio: ["pipe", "pipe", "ignore"], timeout: PATIENCE });
+	// PowerShell 7 gives its own modules along, and Windows' own PowerShell can't load them.
+	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+	const child = spawn(program, args, { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"], timeout: PATIENCE });
 	let out = "";
 	child.stdout.setEncoding("utf8").on("data", (text) => (out += text));
 	child.stdin.on("error", () => {});
@@ -47,6 +49,10 @@ async function keep(key: string, system: string, run: Run): Promise<Place> {
 	if (system === "win32") {
 		const { code, out } = await dpapi("Protect", run, key);
 		if (code === 0 && out) return { in: "windows", sealed: out };
+		// Windows always has a place for it, so this passes; a key in the open would stay.
+		throw new Error(
+			`Windows didn't seal the vault's key (PowerShell ended with ${code ?? "no word"}). Nothing was kept. Try again.`
+		);
 	} else if (system === "darwin") {
 		await run("security", ["-i"], `add-generic-password -s ${SERVICE} -a ${id} -l "Arbor's vault" -w ${key}\n`);
 		if ((await find({ in: "keychain", id }, run)) === key) return { in: "keychain", id };
@@ -130,7 +136,7 @@ export async function vaultKey(
 	const key = Buffer.from((await find(place, runner)) ?? "", "base64");
 	if (key.length === 32) return key;
 	throw new Error(place.in === "windows"
-		? "Windows doesn't open the vault's key: it was made by another user or on another computer. The secrets are still there, "
-			+ "but only that one can read them."
+		? "Windows doesn't open the vault's key now. The secrets are still there; if the key was made by another user or on "
+			+ "another computer, only that one can read them."
 		: `The vault's key can't be had from ${WHERE[place.in] ?? "its place"} now. Is it locked? The secrets are still there.`);
 }

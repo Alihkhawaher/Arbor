@@ -22,7 +22,11 @@ export const FREE = "approvals.mcp";
 /** What is kept of a server. */
 interface Kept {
 	identity: string; at: number; tools: McpTool[];
-	may: string[]; // Names in the vault besides its own that the user let it read, by saving the entry.
+	/**
+	 * Names in the vault that this entry may read: what was typed into it, and what the user saved. Not for another address or
+	 * program.
+	 */
+	may: string[];
 	round: Record<string, number>; // How often the user had a tool ask again: a lasting yes counts for one round.
 }
 
@@ -96,7 +100,9 @@ export class Servers implements McpServers {
 		const next = stowed(name, row, (at, value) => void secrets.push([at, value]));
 		if (next === row) return row;
 		for (const [at, value] of secrets) await this.vault.change(at, value, "the MCP settings", `For the MCP server ${name}`);
+		const { may } = this.keptOf(name, row);
 		if (this.rows()[name]) this.write((rows) => void (rows[name] = next));
+		this.keep(name, next, { may: [...new Set([...may, ...secrets.map(([at]) => at)])] });
 		return next;
 	}
 
@@ -125,12 +131,11 @@ export class Servers implements McpServers {
 		const who = `the MCP server ${name}`;
 		const server = new Server(name, row, {
 			secret: async (secret, session) => {
-				if (!secret.startsWith(`${place}/`) && !this.keptOf(name, row).may.includes(secret)) {
+				if (!this.keptOf(name, row).may.includes(secret))
 					throw new Error(
-						`Its entry names "${secret}" in the vault, which isn't its own. Save the entry once in Settings, MCP `
-							+ `servers, to allow that.`
+						`Its entry names "${secret}" in the vault, which isn't its own or was given for another address. Save the `
+							+ `entry once in Settings, MCP servers, to allow that.`
 					);
-				}
 				return this.vault.get(secret, who, session);
 			},
 			readSignIn: () => this.vault.get(`${place}/sign-in`, who),
@@ -168,7 +173,8 @@ export class Servers implements McpServers {
 
 	private key(name: string, row: Fields, tool: string): string {
 		const round = this.keptOf(name, row).round[tool] ?? 0;
-		return `mcp:${name}/${tool}${round ? `#${round}` : ""}`;
+		// With what the server is: a yes doesn't pass to another one that gets the same name.
+		return `mcp:${name}@${identity(row)}/${tool}${round ? `#${round}` : ""}`;
 	}
 
 	private tool(called: string, name: string, tool: McpTool): Tool {
@@ -177,10 +183,11 @@ export class Servers implements McpServers {
 		return {
 			name: called, about: tool.about || title,
 			schema: isFields(properties) ? tool.schema : { ...tool.schema, properties: {} }, kind: "mcp",
-			check: (args): Check => {
+			check: (args, { foreign }): Check => {
 				const row = this.rows()[name];
 				const needs: Need[] = [];
-				if (row && !tool.reads && !quiet(row).includes(tool.name)) {
+				// `autoApprove` is the user's word for what they ask themselves. It isn't one for what words from elsewhere want.
+				if (row && !tool.reads && (foreign || !quiet(row).includes(tool.name))) {
 					needs.push({
 						why: tool.destroys ? `${name} says that this can't be taken back`
 							: `Uses ${title} of the MCP server ${name}`,
@@ -297,7 +304,7 @@ export class Servers implements McpServers {
 		});
 		if (was && was !== clean) await this.forget(was);
 		const own = `${vaultPlace(clean)}/`;
-		this.keep(clean, row, { may: namesIn(row).filter((secret) => !secret.startsWith(own)) });
+		this.keep(clean, row, { may: namesIn(row) });
 		for (const secret of await this.vault.names()) {
 			if (secret.startsWith(own) && secret !== `${own}sign-in` && !namesIn(row).includes(secret))
 				await this.vault.change(secret, null, "the MCP settings");

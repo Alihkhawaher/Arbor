@@ -34,8 +34,10 @@ function begin({ command, args, env, cwd }: Program): ChildProcess {
 	});
 }
 
-/** Starts it. `log` gets what it says besides the protocol. */
-export function openProgram(program: Program, ends: Ends, log: (text: string) => void): Wire {
+/** Starts it. `log` gets whole lines that aren't of the protocol, `errors` its error output in pieces, and null at the end. */
+export function openProgram(
+	program: Program, ends: Ends, log: (line: string) => void, errors: (piece: string | null) => void,
+): Wire {
 	const missing = `"${program.command}" isn't `
 		+ `there${program.cwd ? `, or the folder ${program.cwd} isn't` : ""}. Is it installed?`;
 	let child: ChildProcess;
@@ -56,7 +58,7 @@ export function openProgram(program: Program, ends: Ends, log: (text: string) =>
 	});
 	child.on("close", (code, signal) => over(`The server ended by itself (${signal ?? `exit code ${code}`}).`));
 	child.stdin?.on("error", () => {});
-	child.stderr?.setEncoding("utf8").on("data", log);
+	child.stderr?.setEncoding("utf8").on("data", errors).on("end", () => errors(null));
 	child.stdout?.setEncoding("utf8").on("data", (text: string) => {
 		const lines = text.split("\n");
 		begun.push(lines[0]);

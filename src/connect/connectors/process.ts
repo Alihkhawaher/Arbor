@@ -2,10 +2,12 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
-import { endTree, type Fields, hider, plainEnvironment, say } from "../util";
+import { clip, endTree, type Fields, hideIn, hider, pieceHider, plainEnvironment, say } from "../util";
 
 const START = 5000; // To start and load, on top of the action's own time.
 const OUTPUT = 100_000;
+// Of one line of a log, and of what an error or a refusal says. Cut only after secrets are out: half of one is no longer found.
+const LONGEST = 4000;
 
 export type Outcome = { type: "result"; value: unknown } | { type: "refused"; text: string } | { type: "error"; text: string };
 
@@ -35,11 +37,8 @@ function start(node: string, args: string[], cwd: string, ipc: boolean): ChildPr
 export function runJob({ files, node }: Home, { request, folder, time, signal, log, secret }: Job): Promise<Outcome> {
 	const given: string[] = [];
 	const clean = (text: string) => hider(given)(text);
-	const cleaned = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null), (_name, one) => {
-		if (typeof one !== "string" && typeof one !== "number") return one;
-		const left = clean(String(one));
-		return left === String(one) ? one : left;
-	});
+	const pieces = pieceHider(() => given);
+	let show = (text: string) => void (text && log(text)); // Until the end only.
 	return new Promise((done) => {
 		if (signal.aborted) return done({ type: "error", text: "Stopped." });
 		const child = start(node, [join(files, "runner.mjs")], folder, true);
@@ -48,9 +47,11 @@ export function runJob({ files, node }: Home, { request, folder, time, signal, l
 		const end = (outcome: Outcome) => {
 			clearTimeout(timer);
 			signal.removeEventListener("abort", stop);
+			show(pieces(null));
+			show = () => {};
 			if (child.exitCode === null) endTree(child.pid);
-			done(outcome.type === "result" ? { type: "result", value: cleaned(outcome.value) } : {
-				...outcome, text: clean(outcome.text),
+			done(outcome.type === "result" ? { type: "result", value: hideIn(outcome.value ?? null, clean) } : {
+				...outcome, text: clip(clean(outcome.text), LONGEST),
 			});
 		};
 		const wait = (time: number) => {
@@ -63,11 +64,11 @@ export function runJob({ files, node }: Home, { request, folder, time, signal, l
 		const stop = () => end({ type: "error", text: "Stopped." });
 		signal.addEventListener("abort", stop, { once: true });
 		wait(time + START);
-		child.stderr?.setEncoding("utf8").on("data", (text) => (errors = (errors + text).slice(-4000)));
-		child.stdout?.setEncoding("utf8").on("data", (text) => log(clean(text)));
+		child.stderr?.setEncoding("utf8").on("data", (text) => (errors = (errors + text).slice(-OUTPUT)));
+		child.stdout?.setEncoding("utf8").on("data", (text) => show(pieces(text)));
 		child.on("message", async (message: Fields) => {
 			if (message.type === "ready") return void child.send(request);
-			if (message.type === "log") return log(clean(`${message.text}\n`));
+			if (message.type === "log") return show(`${clip(clean(String(message.text)), LONGEST)}\n`);
 			if (message.type !== "secret") return end(message as unknown as Outcome);
 			clearTimeout(timer);
 			const reply = await (
@@ -87,7 +88,10 @@ export function runJob({ files, node }: Home, { request, folder, time, signal, l
 		// By "close" every message of the process has been read.
 		child.on(
 			"close",
-			(code) => end({ type: "error", text: `It ended without an answer (exit code ${code}).\n${errors.trim()}`.trim() }),
+			(code) => end({
+				type: "error",
+				text: `It ended without an answer (exit code ${code}).\n${clean(errors).trim().slice(-LONGEST / 2)}`.trim(),
+			}),
 		);
 	});
 }

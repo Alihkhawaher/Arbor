@@ -1,7 +1,7 @@
 /** One MCP server: started when it is needed, started again when it is gone, with what it said on the way. */
 
 import type { McpServer } from "../../api";
-import { clip, type Fields, hider, say } from "../util";
+import { clip, type Fields, hideIn, hider, pieceHider, say } from "../util";
 import { Client, type McpTool, ServerError, type Wire } from "./client";
 import { type Entry, entryOf, filled } from "./entry";
 import { SignIn } from "./signin";
@@ -88,7 +88,8 @@ export class Server {
 
 	private async openProgram(entry: Entry): Promise<Client> {
 		const client = this.newClient();
-		await this.greet(client, openProgram(entry.program!, client.ends, this.note));
+		const pieces = pieceHider(() => this.secrets);
+		await this.greet(client, openProgram(entry.program!, client.ends, this.note, (piece) => this.note(pieces(piece))));
 		return client;
 	}
 
@@ -140,7 +141,10 @@ export class Server {
 	}
 
 	private async fetchTools(client: Client): Promise<void> {
-		this.around.tools(await client.tools(this.gone.signal));
+		const tools = await client.tools(this.gone.signal);
+		this.around.tools(tools.map((tool) => ({
+			...tool, title: this.hide(tool.title), about: this.hide(tool.about), schema: hideIn(tool.schema, this.hide) as Fields,
+		})));
 	}
 
 	/** Runs a tool. A server that has forgotten the connection didn't run it, so it is asked once more; so with an old token. */
@@ -150,7 +154,7 @@ export class Server {
 			let client: Client | null = null;
 			try {
 				client = await this.ready(session);
-				return await client.call(tool, args, time, signal, more);
+				return await client.call(tool, args, time, signal, (text) => more(this.hide(text)));
 			} catch (error) {
 				const isOver = error instanceof Forgotten || error instanceof SignInNeeded;
 				if (isOver && client) {
@@ -167,8 +171,9 @@ export class Server {
 					? `\nThe last it said:\n${this.log.trim().split("\n").slice(-12).join("\n")}`
 					: "";
 				if (client?.closed && !isOver) this.be("failed", client.closed);
-				const words = this.hide(say(error)) + last;
-				throw error instanceof ServerError ? new ServerError(error.code, words, null) : new Error(words);
+				const words = this.hide(say(error));
+				throw error instanceof ServerError ? new ServerError(error.code, words + last, null)
+					: new Error(clip(words, 2000) + last);
 			}
 		}
 	}

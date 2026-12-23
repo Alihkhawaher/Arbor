@@ -49,7 +49,15 @@ export const actions = [
 	one("whisper", "read", { timeoutSeconds: 20 }, async ({ id }, ctx) => {
 		if (id === "set") return ctx.secrets.set("token", "${SECRET}-new");
 		if (id === "set-shared") return ctx.secrets.set("other/token", "x");
-		const key = await ctx.secrets.get(id ?? "token", "The key of the test service");
+		const key = await ctx.secrets.get(id === "cut" ? "token" : id ?? "token", "The key of the test service");
+		if (id === "cut") {
+			console.log("x".repeat(3985) + key);
+			process.stdout.write("half " + key.slice(0, 14));
+			await new Promise((done) => setTimeout(done, 200));
+			process.stdout.write(key.slice(14) + " whole ");
+			await new Promise((done) => setTimeout(done, 200));
+			return { [key]: 1, list: [{ ["the " + key]: key }] };
+		}
 		console.log("key", key);
 		if (id === "leak/error") throw new Error("Wrong key " + key);
 		return {
@@ -299,6 +307,19 @@ test("secrets: its own, shared ones, none of Arbor's; asked for once, and in no 
 	).toBe(true);
 	for (const file of readdirSync(at.data))
 		if (file.endsWith(".json")) expect(readFileSync(join(at.data, file), "utf8")).not.toContain(SECRET);
+}, 30_000);
+
+test("a secret is in no name of a field, and in no text that was cut or came in pieces", async () => {
+	const at = world();
+	at.put(FILES);
+	await at.vault.set("connectors/shop/token", SECRET, "a test");
+	await at.call("test", { name: "shop" });
+	const context = at.context();
+	const text = await at.call("read", shop("whisper", "cut"), context);
+	expect(text).toContain('"[secret]": 1');
+	expect(text).toContain('"the [secret]": "[secret]"');
+	expect(context.shown).toContain("half [secret] whole");
+	for (const said of [text, context.shown]) expect(said).not.toContain(SECRET.slice(0, 8));
 }, 30_000);
 
 test("what a connector lacks is named by the rules' numbers, and a wrong guard makes an action uncallable", async () => {

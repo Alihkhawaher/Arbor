@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { createCipheriv, randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -10,7 +10,9 @@ import { type OldVault, VaultStore } from "./store";
 const SECRET = "made-up-secret-1234567890";
 const open: VaultStore[] = [];
 const folders: string[] = [];
+const ending: (() => void)[] = [];
 afterEach(async () => {
+	for (const end of ending.splice(0)) end();
 	for (const vault of open.splice(0)) await vault.close();
 	// It lets go of a closed database's file only then.
 	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
@@ -239,7 +241,26 @@ for (const system of ["darwin", "linux"])
 	expect(error).toContain("Is it locked?");
 });
 
-test.if(process.platform === "win32")("Windows seals the key for this user", async () => {
+test("Windows: a key that can't be sealed is no reason to leave it in the open; it is tried again", async () => {
+	const file = join(folder(), "vault-key.json");
+	expect(await vaultKey(file, true, "win32", async () => ({ code: 1, out: "" })).catch(String)).toContain("Try again");
+	expect(existsSync(file)).toBe(false);
+	const back: Run = async (_program, _args, input) => ({ code: 0, out: input.trim() });
+	expect((await vaultKey(file, true, "win32", back)).length).toBe(32);
+});
+
+test.if(
+	process.platform === "win32"
+)("Windows seals the key for this user, also when it was started from PowerShell 7", async () => {
+	const before = process.env.PSModulePath;
+	// A folder of modules that Windows' own PowerShell can't load, as those of PowerShell 7.
+	const modules = folder();
+	const one = join(modules, "Microsoft.PowerShell.Utility");
+	mkdirSync(one);
+	writeFileSync(join(one, "Microsoft.PowerShell.Utility.psd1"), "@{ ModuleVersion = '7.0.0.0'; PowerShellVersion = '7.0'; "
+		+ "CompatiblePSEditions = @('Core'); CmdletsToExport = @('Add-Type'); NestedModules = 'none.dll' }");
+	process.env.PSModulePath = modules;
+	ending.push(() => void (before === undefined ? delete process.env.PSModulePath : (process.env.PSModulePath = before)));
 	const file = join(folder(), "vault-key.json");
 	const key = await vaultKey(file, true);
 	const place = JSON.parse(readFileSync(file, "utf8"));
