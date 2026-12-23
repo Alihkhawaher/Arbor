@@ -7,6 +7,7 @@ import { madeUpContext } from "../testing";
 import { slashes } from "./files";
 import { lookAt, type Look } from "./guard";
 import type { Copies } from "./losses";
+import { asksToEdit } from "./places";
 import type { Shell } from "./reading";
 
 const context = madeUpContext();
@@ -25,12 +26,12 @@ const outside = slashes(join(homedir(), "arbor-made-up-file"));
 beforeAll(() => {
 	process.env.TMP = tmpdir();
 	delete process.env.TMPDIR;
-	for (const name of ["web/src", "private", "empty", "tools", "app/[id]", ".git/hooks"]) mkdirSync(join(folder, name), { recursive: true });
-	for (const name of ["a.txt", "b.txt", "web/a.txt", "web/src/c.ts", "private/key", "tools/key", "tools/make.py", "a b.txt",
+	for (const name of ["web/src", "private", "empty", "tools", "app/[id]", ".git/hooks", ".arbor"]) mkdirSync(join(folder, name), { recursive: true });
+	for (const name of ["a.txt", "b.txt", "web/a.txt", "web/src/c.ts", "private/key", "tools/key", "tools/make.py", ".arbor/hooks.json", "a b.txt",
 		"x.tar"]) writeFileSync(join(folder, name), name);
 	git("init", "-b", "main");
 	writeFileSync(join(folder, ".gitignore"), "private\n");
-	git("add", "a.txt", "web");
+	git("add", "a.txt", "web", ".arbor");
 	git("commit", "-m", "one");
 	git("branch", "old");
 	git("tag", "v1");
@@ -86,6 +87,9 @@ test("what a command loses", async () => {
 			["rm ~ana/x", "instead"], ["rm {}", "instead"],
 		["echo x >> .git/hooks/new", "always"], ["cp a.txt .git/hooks/new", "always"], ["cp a.txt .git/hooks", "always"],
 			["curl -o .git/hooks/new https://example.com", "always"], ["tee -a .git/hooks/new", "always"], ["echo x >> new.txt", ""],
+		["echo x > .arbor/hooks.json", "always"], ["echo x >> web/../.arbor/hooks.json", "always"], ["cp a.txt .arbor/hooks.json", "always"], ["cp a.txt .arbor", ""],
+			["rm .arbor/hooks.json", "always"], ["rm -r .arbor", "always"], ["mv .arbor old", "always"], ["mv .arbor/hooks.json x", "always"], ["cd .arbor && rm hooks.json", "always"],
+			["mv .git/hooks x", "always"], ["cat .arbor/hooks.json", ""], ["echo x > .arbor/skills/a.md", ""], ["cp .arbor/hooks.json a.md", ""],
 		["diskutil eraseDisk JHFS+ a disk2", "always"], ["diskutil list", ""], ["wipefs -a /dev/sda", "always"], ["wipefs /dev/sda", ""],
 			["sgdisk -Z /dev/sda", "always"], ["sgdisk -p /dev/sda", ""], ["parted -s /dev/sda mklabel gpt", "always"], ["parted -l", ""],
 			["blkdiscard /dev/sda", "always"], ["Initialize-Disk 1", "always"], ["fdisk -l", ""],
@@ -151,7 +155,7 @@ test("what a command loses", async () => {
 			["[IO.File]::Replace($x, $y, $z)", "copy"], ["[System.IO.File]::Copy($x, $y, $true)", "copy"], ["[IO.Directory]::Move($x, $y)", "copy"],
 			["[IO.Compression.ZipFile]::ExtractToDirectory($x, $y)", "copy"], ["[IO.Directory]::CreateDirectory('a')", ""], ["$x.Delete()", "always"],
 		["robocopy web private /mir", "always"], ["ls a* , b*", ""], ["Start-Process cmd -ArgumentList '/c del a'", "always"],
-			["Remove-Job 1", ""],
+			["Remove-Job 1", ""], ["Rename-Item .arbor old", "always"], ["Set-Content .arbor\\hooks.json x", "always"],
 	];
 	const cmd: [string, string][] = [
 		["set TMP=web& del %TMP%\\a.txt", "instead"], ["del %TMP%\\arbor-none", ""], ["cd web & del %CD%\\a.txt", "instead"],
@@ -243,6 +247,10 @@ test("what asks nothing, plan mode, and other places", async () => {
 	expect((await whys(`foo ${slashes(context.host.data)}/settings.json`)).join()).toContain("! Names one of Arbor's own files");
 	// Whether it is there already or not.
 	expect((await whys("echo x > .git/hooks/pre-commit")).join()).toContain("! Changes a file of git's own");
+	// For the file tools, too.
+	for (const name of [".arbor", ".arbor/hooks.json"]) expect(asksToEdit(context, join(folder, name))).toEqual({
+		why: `Changes the hooks that Arbor runs by itself: ${name}`, always: true });
+	expect(asksToEdit(context, join(folder, ".arbor/skills/a/SKILL.md")).always).toBeUndefined();
 });
 
 test("every way to name one of Arbor's own files", async () => {

@@ -125,6 +125,7 @@ test("skills, and all tools together", async () => {
 	write(join(folder, ".claude", "skills"), "deploy", "of the project");
 	write(join(data, "skills"), "deploy", "of the user");
 	write(join(data, "skills"), "letters", "of the user");
+	write(join(folder, ".arbor", "skills"), "arbor-media", "of the project");
 	mkdirSync(join(data, "skills", "empty"));
 	const { source, workspace, checkpoints } = openTools({ data, files: join(import.meta.dirname, "files") });
 	const session = madeUpSession({ folder });
@@ -140,7 +141,7 @@ test("skills, and all tools together", async () => {
 	const names = tools.flatMap(({ name, also = [] }) => [name, ...also]);
 	expect(names.length).toBe(new Set(names).size);
 	const prompt = await source.prompt?.(session);
-	expect(prompt).toContain("- deploy: of the project\n- letters: of the user\n- arbor-media: How to");
+	expect(prompt).toContain("- deploy (the user's, not the project's): of the user\n- letters: of the user\n- arbor-media: of the project\n");
 	expect((await workspace.skills(folder)).map(({ name }) => name)).toEqual(["deploy", "letters", "arbor-media", "devbox-vms",
 		"windows-sandbox"]);
 	const skill = tools.find(({ name }) => name === "skill");

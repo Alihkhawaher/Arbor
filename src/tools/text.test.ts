@@ -39,6 +39,8 @@ test("the unified form", () => {
 	);
 	expect(diffOf("", "a\n")).toBe("@@ -0,0 +1 @@\n+a");
 	expect(diffOf("a\n", "a\r\n")).toBe("");
+	// The user says yes to all of it.
+	expect(diffOf("", "a\n".repeat(5_000)).split("\n")).toHaveLength(5_001);
 });
 
 test("encodings and line ends", () => {
