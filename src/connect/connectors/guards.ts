@@ -14,14 +14,17 @@ const LEAVE = "Don't get around it with a command, a script, another action or a
 export const idOf = (connector: string, action: string) => (action.includes(".") ? action : `${connector}.${action}`);
 
 function stepText(connector: string, { action, same, minutes }: Step): string {
-	const limits = [same?.length && `the same ${same.join(", ")}`, minutes && `within ${minutes} minutes`].filter(Boolean).join(", ");
+	const limits = [
+		same?.length && `the same ${same.join(", ")}`, minutes && `within ${minutes} minutes`,
+	].filter(Boolean).join(", ");
 	return `${idOf(connector, action)}${limits && ` (${limits})`}`;
 }
 
 /** A guard in words, on one line. */
 export function guardText(connector: string, { why, blocked, after, check }: Guard): string {
 	const holds = blocked ? ["Blocked: it doesn't run"] : [
-		after?.length && `Only after these, in the same session: ${after.map((step) => stepText(connector, step)).join("; ")}`, check && "Only when its own check passes",
+		after?.length && `Only after these, in the same session: ${after.map((step) => stepText(connector, step)).join("; ")}`,
+		check && "Only when its own check passes",
 	].filter(Boolean);
 	return `${holds.join(". ")}. Why: ${why}`;
 }
@@ -52,11 +55,16 @@ export class Steps {
 	/** Why the guard holds this call back; empty when it doesn't. Its own check comes later, in the connector's process. */
 	hold(session: string, connector: string, { name, guard }: Action, args: Fields): string {
 		if (!guard) return "";
-		if (guard.blocked) return `${connector}.${name} is blocked, and nothing was done.\nWhy: ${guard.why}\nTell the user, and what you can do instead. ${LEAVE}`;
-		const missing = (guard.after ?? []).filter(({ action, same, minutes }) => !this.done.get(session)?.some((ran) => ran.id === idOf(connector, action)
-			&& (!minutes || Date.now() - ran.at <= minutes * 60_000) && (same ?? []).every((arg) => isDeepStrictEqual(ran.args[arg], args[arg]))));
+		if (guard.blocked)
+			return `${connector}.${name} is blocked, and nothing was done.\nWhy: ${guard.why}\nTell the user, and what you can `
+				+ `do instead. ${LEAVE}`;
+		const missing = (guard.after ?? []).filter(({ action, same, minutes }) =>
+			!this.done.get(session)?.some((ran) => ran.id === idOf(connector, action)
+				&& (!minutes || Date.now() - ran.at <= minutes * 60_000)
+				&& (same ?? []).every((arg) => isDeepStrictEqual(ran.args[arg], args[arg]))));
 		if (!missing.length) return "";
 		return `${connector}.${name} is held back by its guard, and nothing was done.\nWhy: ${guard.why}\nFirst, in this session:\n`
-			+ `${missing.map((step) => `- ${stepText(connector, step)}`).join("\n")}\nRead what they give; if all is well, make this call again. ${LEAVE}`;
+			+ `${missing.map((step) => `- ${stepText(connector, step)}`).join("\n")}\n`
+			+ `Read what they give; if all is well, make this call again. ${LEAVE}`;
 	}
 }

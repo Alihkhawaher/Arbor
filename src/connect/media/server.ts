@@ -31,7 +31,10 @@ export class MediaServer {
 	private readonly hide: (text: string) => string;
 	private said = "";
 
-	constructor(private readonly place: Place, private readonly signal: AbortSignal, private readonly show: (text: string) => void = () => {}) {
+	constructor(
+		private readonly place: Place, private readonly signal: AbortSignal,
+		private readonly show: (text: string) => void = () => {},
+	) {
 		this.hide = hider([place.key]);
 	}
 
@@ -39,12 +42,16 @@ export class MediaServer {
 	async models(): Promise<Record<string, Fields | null>> {
 		const { data } = await this.json(await this.send("models", undefined, "GET", LIST_PATIENCE));
 		const rows = Array.isArray(data) ? data.filter(isFields) : [];
-		return Object.fromEntries(rows.filter(({ id }) => textOf(id)).map(({ id, media }) => [textOf(id), isFields(media) ? media : null]));
+		return Object.fromEntries(
+			rows.filter(({ id }) => textOf(id)).map(({ id, media }) => [textOf(id), isFields(media) ? media : null])
+		);
 	}
 
 	/** New pictures, or changed ones when there are `files`. */
 	async pictures(body: Fields, files?: [field: string, file: Medium][]): Promise<Medium[]> {
-		const reply = await this.begin(files ? "images/edits" : "images/generations", body, { stream: true, partial_images: 0 }, files);
+		const reply = await this.begin(
+			files ? "images/edits" : "images/generations", body, { stream: true, partial_images: 0 }, files,
+		);
 		let rows: Fields[] = [];
 		if (isStream(reply)) {
 			for await (const [type, data] of this.events(reply, "Picture")) if (type.endsWith(".completed")) rows.push(data);
@@ -79,7 +86,9 @@ export class MediaServer {
 	}
 
 	async transcript(body: Fields, file: Medium): Promise<string> {
-		const reply = await this.begin("audio/transcriptions", { ...body, response_format: "json" }, { stream: true }, [["file", file]]);
+		const reply = await this.begin(
+			"audio/transcriptions", { ...body, response_format: "json" }, { stream: true }, [["file", file]],
+		);
 		if (!isStream(reply)) return textOf((await this.json(reply)).text).trim();
 		let heard = "";
 		for await (const [type, data] of this.events(reply, "Transcript")) {
@@ -103,7 +112,8 @@ export class MediaServer {
 		const page = `videos/${encodeURIComponent(id)}`;
 		try {
 			const job = await this.follow(page, first);
-			if (job.status !== "completed") throw new Refused(this.hide(`The video failed: ${wordsOf(job.error) || textOf(job.status) || "no reason given"}`));
+			if (job.status !== "completed")
+				throw new Refused(this.hide(`The video failed: ${wordsOf(job.error) || textOf(job.status) || "no reason given"}`));
 			const reply = await this.send(`${page}/content?variant=video`, undefined, "GET");
 			const bytes = await reply.all(MOST);
 			if (!bytes.length) throw new Refused("The media server gave an empty video.");
@@ -135,9 +145,11 @@ export class MediaServer {
 			if (this.signal.aborted || (error instanceof Refused && !error.status && error.field === "event")) throw error;
 		}
 		while (!isOver(job)) {
-			if (Date.now() > end) throw new Refused(`The video wasn't done after ${VIDEO_TIME / 60_000} minutes, so it was given up.`);
+			if (Date.now() > end)
+				throw new Refused(`The video wasn't done after ${VIDEO_TIME / 60_000} minutes, so it was given up.`);
 			const { expected_seconds: left } = job;
-			await pause(typeof left === "number" ? Math.min(30, Math.max(2, left / 4)) * 1000 : 5000, null, { signal: this.signal });
+			const seconds = typeof left === "number" ? Math.min(30, Math.max(2, left / 4)) : 5;
+			await pause(seconds * 1000, null, { signal: this.signal });
 			job = await this.json(await this.send(page, undefined, "GET"));
 			this.tell("Video", job);
 		}
@@ -149,14 +161,18 @@ export class MediaServer {
 			if (!files) return fields;
 			const form = new FormData();
 			for (const [name, value] of Object.entries(fields)) form.append(name, String(value));
-			for (const [name, { bytes, type, name: file }] of files) form.append(name, new Blob([new Uint8Array(bytes)], { type }), file);
+			for (const [name, { bytes, type, name: file }] of files)
+				form.append(name, new Blob([new Uint8Array(bytes)], { type }), file);
 			return form;
 		};
 		try {
 			return await this.send(page, make({ ...body, ...stream }));
 		} catch (error) {
-			const isAboutIt = (error: Refused) => Object.keys(stream).some((name) => (error.field ? error.field === name : error.message.includes(name)));
-			if (error instanceof Refused && [400, 422].includes(error.status) && isAboutIt(error)) return this.send(page, make(body));
+			const isAboutIt = (error: Refused) => Object.keys(stream).some(
+				(name) => (error.field ? error.field === name : error.message.includes(name))
+			);
+			if (error instanceof Refused && [400, 422].includes(error.status) && isAboutIt(error))
+				return this.send(page, make(body));
 			throw error;
 		}
 	}
@@ -200,7 +216,12 @@ export class MediaServer {
 			// Then as it came.
 		}
 		const wait = headers["retry-after"] ? ` Try again after ${headers["retry-after"]} s.` : "";
-		return new Refused(this.hide(`The media server refused this (${status}${field && `, field ${field}`}): ${words || "no reason given"}${wait}`), status, field);
+		return new Refused(
+			this.hide(
+				`The media server refused this (${status}${field && `, field ${field}`}): ${words || "no reason given"}${wait}`
+			),
+			status, field,
+		);
 	}
 
 	private async *events(reply: Reply, what: string): AsyncGenerator<[type: string, data: Fields]> {
@@ -213,7 +234,10 @@ export class MediaServer {
 			}
 			if (!isFields(read)) continue;
 			const type = event || textOf(read.type);
-			if (type === "error") throw new Refused(this.hide(`The media server failed: ${wordsOf(read.error) || wordsOf(read) || "no reason given"}`), 0, "event");
+			if (type === "error")
+				throw new Refused(
+					this.hide(`The media server failed: ${wordsOf(read.error) || wordsOf(read) || "no reason given"}`), 0, "event",
+				);
 			this.tell(what, read);
 			yield [type, read];
 		}
@@ -221,13 +245,18 @@ export class MediaServer {
 
 	/** Shows how far it is, a line whenever that is something new. */
 	private tell(what: string, { phase, step, steps, percent, progress, expected_seconds: left, status }: Fields): void {
-		const done = [percent, progress, typeof step === "number" && typeof steps === "number" ? (100 * step) / steps : null].find((one) => typeof one === "number");
+		const done = [
+			percent, progress, typeof step === "number" && typeof steps === "number" ? (100 * step) / steps : null,
+		].find((one) => typeof one === "number");
 		const stage = textOf(phase) || (what === "Video" ? textOf(status) : "");
 		if (!stage && done === undefined) return;
 		const now = `${stage} ${done === undefined ? "" : Math.floor((done as number) / 10)}`;
 		if (now === this.said) return;
 		this.said = now;
-		const parts = [stage, done !== undefined && `${Math.round(done as number)}%`, typeof left === "number" && `about ${Math.max(1, Math.round(left))} s left`];
+		const parts = [
+			stage, done !== undefined && `${Math.round(done as number)}%`,
+			typeof left === "number" && `about ${Math.max(1, Math.round(left))} s left`,
+		];
 		this.show(`${what}: ${parts.filter(Boolean).join(", ")}\n`);
 	}
 
@@ -254,7 +283,9 @@ export class MediaServer {
 
 const isStream = ({ headers }: Reply) => (headers["content-type"] ?? "").includes("text/event-stream");
 
-const wordsOf = (error: unknown): string => (isFields(error) ? textOf(error.message) || textOf(error.detail) : textOf(error)).trim();
+const wordsOf = (error: unknown): string => (
+	isFields(error) ? textOf(error.message) || textOf(error.detail) : textOf(error)
+).trim();
 
 /** The bytes' own word first, then the server's, then what was asked for. */
 function medium(bytes: Uint8Array, told: string | undefined, asked: string): Medium {

@@ -5,7 +5,9 @@ export const actions = [
 		name: "time_now",
 		description: "The date and time now, here or in another time zone.",
 		kind: "read",
-		input: { type: "object", properties: { timezone: text("An IANA name such as Asia/Tokyo. Without it, this computer's zone.") } },
+		input: {
+			type: "object", properties: { timezone: text("An IANA name such as Asia/Tokyo. Without it, this computer's zone.") },
+		},
 		guide: {
 			when: "When the real date or time matters, or the time at a place. Don't guess either.",
 			returns: "{ timezone, local, utc }: the time written out for that zone, and in UTC.",
@@ -13,13 +15,16 @@ export const actions = [
 		},
 		run({ timezone = Intl.DateTimeFormat().resolvedOptions().timeZone }) {
 			const now = new Date();
-			const local = new Intl.DateTimeFormat("en-GB", { timeZone: timezone, dateStyle: "full", timeStyle: "long" }).format(now);
+			const local = new Intl.DateTimeFormat("en-GB", {
+				timeZone: timezone, dateStyle: "full", timeStyle: "long",
+			}).format(now);
 			return { timezone, local, utc: now.toISOString() };
 		},
 	},
 	{
 		name: "http_status",
-		description: "Whether a web address answers: its status, the address it led to, and how long it took. It doesn't read the page.",
+		description: "Whether a web address answers: its status, the address it led to, and how long it took. It doesn't read the "
+			+ "page.",
 		kind: "read",
 		input: {
 			type: "object",
@@ -43,9 +48,15 @@ export const actions = [
 			try {
 				const reply = await ctx.fetch(url, { method, signal: AbortSignal.timeout(seconds * 1000) });
 				void reply.body?.cancel().catch(() => {});
-				return { ok: reply.ok, status: reply.status, address: reply.url, type: reply.headers.get("content-type"), ms: took() };
+				return {
+					ok: reply.ok, status: reply.status, address: reply.url, type: reply.headers.get("content-type"), ms: took(),
+				};
 			} catch (error) {
-				return { ok: false, error: error.name === "TimeoutError" ? "no answer in time" : String(error.cause?.code ?? error.message), ms: took() };
+				return {
+					ok: false,
+					error: error.name === "TimeoutError" ? "no answer in time" : String(error.cause?.code ?? error.message),
+					ms: took(),
+				};
 			}
 		},
 	},

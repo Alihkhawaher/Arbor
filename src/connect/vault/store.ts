@@ -1,6 +1,6 @@
 /**
- * The vault: secrets on this computer, each encrypted on its own (AES-256-GCM) and bound to its name, with a log of who read
- * or changed what. No error and no log line has a value in it, and no error a wrong name: that may be a key pasted into the wrong box.
+ * The vault: secrets on this computer, each encrypted on its own (AES-256-GCM) and bound to its name, with a log of who read or
+ * changed what. No error and no log line has a value in it, and no error a wrong name: that may be a key pasted into the wrong box.
  */
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
@@ -59,7 +59,11 @@ export class VaultStore implements Secrets {
 
 	/** `label` undefined: it stays. */
 	async change(name: string, value: string | null, who: string, label?: string, session: string | null = null): Promise<void> {
-		if (!this.valid(name)) throw new Error("A name in the vault has letters, digits, \".\", \"_\", \"-\" and \"/\", 120 at most, and begins with a letter or digit.");
+		if (!this.valid(name))
+			throw new Error(
+				"A name in the vault has letters, digits, \".\", \"_\", \"-\" and \"/\", 120 at most, and begins with a letter or "
+					+ "digit."
+			);
 		if (value === "") throw new Error("An empty secret can't be kept.");
 		const { db, key } = await this.ready();
 		const had = this.row(db, name);
@@ -137,7 +141,10 @@ export class VaultStore implements Secrets {
 			if (same.get(name, did, who, session, now - AGAIN)) return;
 		}
 		// Each line has a time of its own, so that a page of the log ends between two of them.
-		const { at } = db.prepare("INSERT INTO log (at, name, did, who, session) VALUES (max(?, coalesce((SELECT max(at) FROM log), 0) + 1), ?, ?, ?, ?) RETURNING id AS at")
+		const { at } = db.prepare(
+			"INSERT INTO log (at, name, did, who, session) VALUES (max(?, coalesce((SELECT max(at) FROM log), 0) + 1), ?, ?, ?, "
+				+ "?) RETURNING id AS at"
+		)
 			.get(now, name, did, who, session) as { at: number };
 		if (at % 100 === 0) db.prepare("DELETE FROM log WHERE id <= ?").run(at - LOG_LINES);
 	}
@@ -156,18 +163,20 @@ export class VaultStore implements Secrets {
 		mkdirSync(this.folder, { recursive: true, mode: 0o700 });
 		const db = new DatabaseSync(join(this.folder, "vault.db"));
 		try {
-			db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;"
-				+ "CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value BLOB);"
-				+ "CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, label TEXT NOT NULL, sealed BLOB NOT NULL, changed INTEGER NOT NULL, used INTEGER);"
-				+ "CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL, did TEXT NOT NULL, who TEXT NOT NULL, session TEXT);"
-				+ "CREATE INDEX IF NOT EXISTS log_at ON log (at);");
+			db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;CREATE TABLE IF NOT EXISTS "
+				+ "meta (name TEXT PRIMARY KEY, value BLOB);CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, label TEXT "
+				+ "NOT NULL, sealed BLOB NOT NULL, changed INTEGER NOT NULL, used INTEGER);CREATE TABLE IF NOT EXISTS log (id "
+				+ "INTEGER PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL, did TEXT NOT NULL, who TEXT NOT NULL, session "
+				+ "TEXT);CREATE INDEX IF NOT EXISTS log_at ON log (at);");
 			const check = () => db.prepare("SELECT value FROM meta WHERE name = 'check'").get() as Row | undefined;
 			const key = await this.keyOf(join(this.folder, "vault-key.json"), !check());
 			db.prepare("INSERT OR IGNORE INTO meta VALUES ('check', ?)").run(seal(key, "check", CHECK));
 			try {
 				open(key, "check", check()?.value as Uint8Array);
 			} catch {
-				throw new Error("The vault's key is not the one its secrets were kept with. Nothing was changed: put the right key back.");
+				throw new Error(
+					"The vault's key is not the one its secrets were kept with. Nothing was changed: put the right key back."
+				);
 			}
 			await this.copyOld(db, key, DatabaseSync);
 			return { db, key };

@@ -59,7 +59,8 @@ async function keep(key: string, system: string, run: Run): Promise<Place> {
 async function find(place: Place, run: Run): Promise<string> {
 	if (place.in === "file") return place.key;
 	if (place.in === "windows") return (await dpapi("Unprotect", run, place.sealed)).out;
-	if (place.in === "keychain") return (await run("security", ["find-generic-password", "-s", SERVICE, "-a", place.id, "-w"], "")).out;
+	if (place.in === "keychain")
+		return (await run("security", ["find-generic-password", "-s", SERVICE, "-a", place.id, "-w"], "")).out;
 	return (await run("secret-tool", ["lookup", "service", SERVICE, "account", place.id], "")).out;
 }
 
@@ -80,7 +81,8 @@ function writeOnce(file: string, place: Place): void {
 		linkSync(own, file);
 	} catch (error) {
 		// Some disks (exFAT) have no links.
-		if ((error as NodeJS.ErrnoException).code !== "EEXIST") writeFileSync(file, JSON.stringify(place), { mode: 0o600, flag: "wx" });
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST")
+			writeFileSync(file, JSON.stringify(place), { mode: 0o600, flag: "wx" });
 	} finally {
 		rmSync(own, { force: true });
 	}
@@ -89,10 +91,16 @@ function writeOnce(file: string, place: Place): void {
 const WHERE = { windows: "Windows", keychain: "the keychain", keyring: "the desktop's keyring", file: "its file" };
 
 /** The key. It is made at the first use only, when `mayMake`: a vault that has secrets already keeps the key it has. */
-export async function vaultKey(file: string, mayMake: boolean, system: string = process.platform, runner: Run = run): Promise<Buffer> {
+export async function vaultKey(
+	file: string, mayMake: boolean, system: string = process.platform, runner: Run = run,
+): Promise<Buffer> {
 	let place = read(file);
 	if (!place) {
-		if (!mayMake) throw new Error(`The vault's key is gone (${file}), and without it the secrets can't be read. They are still there: put the file back.`);
+		if (!mayMake)
+			throw new Error(
+				`The vault's key is gone (${file}), and without it the secrets can't be read. They are still there: put the file `
+					+ `back.`
+			);
 		mkdirSync(dirname(file), { recursive: true });
 		const made = await keep(randomBytes(32).toString("base64"), system, runner);
 		writeOnce(file, made);
@@ -101,6 +109,7 @@ export async function vaultKey(file: string, mayMake: boolean, system: string = 
 	const key = Buffer.from((await find(place, runner)) ?? "", "base64");
 	if (key.length === 32) return key;
 	throw new Error(place.in === "windows"
-		? "Windows doesn't open the vault's key: it was made by another user or on another computer. The secrets are still there, but only that one can read them."
+		? "Windows doesn't open the vault's key: it was made by another user or on another computer. The secrets are still there, "
+			+ "but only that one can read them."
 		: `The vault's key can't be had from ${WHERE[place.in] ?? "its place"} now. Is it locked? The secrets are still there.`);
 }

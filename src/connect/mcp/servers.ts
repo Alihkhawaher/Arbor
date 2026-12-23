@@ -1,6 +1,6 @@
 /**
- * All MCP servers: `mcp.json` in Arbor's folder, in the usual form, and beside it what is kept of each, above all its list of tools.
- * With it a chat has the same tools before a server is up, and a server starts when it is first called.
+ * All MCP servers: `mcp.json` in Arbor's folder, in the usual form, and beside it what is kept of each, above all its list of
+ * tools. With it a chat has the same tools before a server is up, and a server starts when it is first called.
  */
 
 import { createHash } from "node:crypto";
@@ -35,7 +35,8 @@ export class Servers implements McpServers {
 	private readonly leaving = new AbortController();
 
 	constructor(
-		private readonly folder: string, private readonly vault: VaultStore, private readonly openLink: (url: string) => Promise<void>,
+		private readonly folder: string, private readonly vault: VaultStore,
+		private readonly openLink: (url: string) => Promise<void>,
 	) {
 		this.file = new JsonFile(join(folder, "mcp.json"));
 		this.kept = new JsonFile(join(folder, "mcp-kept.json"));
@@ -54,12 +55,16 @@ export class Servers implements McpServers {
 
 	private rows(): Record<string, Fields> {
 		const { mcpServers } = this.file.read();
-		return Object.fromEntries(Object.entries(isFields(mcpServers) ? mcpServers : {}).filter((row): row is [string, Fields] => isFields(row[1])));
+		return Object.fromEntries(
+			Object.entries(isFields(mcpServers) ? mcpServers : {}).filter((row): row is [string, Fields] => isFields(row[1]))
+		);
 	}
 
 	private keptOf(name: string, row: Fields): Kept {
 		const { [name]: kept } = this.kept.read() as Record<string, Kept>;
-		return kept?.identity === identity(row) ? kept : { identity: identity(row), at: 0, tools: [], may: [], round: kept?.round ?? {} };
+		return kept?.identity === identity(row) ? kept : {
+			identity: identity(row), at: 0, tools: [], may: [], round: kept?.round ?? {},
+		};
 	}
 
 	private keep(name: string, row: Fields, change: Partial<Kept>): void {
@@ -121,7 +126,10 @@ export class Servers implements McpServers {
 		const server = new Server(name, row, {
 			secret: async (secret, session) => {
 				if (!secret.startsWith(`${place}/`) && !this.keptOf(name, row).may.includes(secret)) {
-					throw new Error(`Its entry names "${secret}" in the vault, which isn't its own. Save the entry once in Settings, MCP servers, to allow that.`);
+					throw new Error(
+						`Its entry names "${secret}" in the vault, which isn't its own. Save the entry once in Settings, MCP `
+							+ `servers, to allow that.`
+					);
 				}
 				return this.vault.get(secret, who, session);
 			},
@@ -144,7 +152,8 @@ export class Servers implements McpServers {
 	tools(_session: SessionInfo): Tool[] {
 		void this.wake();
 		const taken = new Set<string>();
-		return Object.entries(this.rows()).filter(([, row]) => isOn(row)).flatMap(([name, row]) => this.keptOf(name, row).tools.map((tool) => {
+		const on = Object.entries(this.rows()).filter(([, row]) => isOn(row));
+		return on.flatMap(([name, row]) => this.keptOf(name, row).tools.map((tool) => {
 			const called = toolName(name, tool.name, (one) => taken.has(one));
 			taken.add(called);
 			return this.tool(called, name, tool);
@@ -166,13 +175,15 @@ export class Servers implements McpServers {
 		const title = tool.title || tool.name;
 		const { properties } = tool.schema;
 		return {
-			name: called, about: tool.about || title, schema: isFields(properties) ? tool.schema : { ...tool.schema, properties: {} }, kind: "mcp",
+			name: called, about: tool.about || title,
+			schema: isFields(properties) ? tool.schema : { ...tool.schema, properties: {} }, kind: "mcp",
 			check: (args): Check => {
 				const row = this.rows()[name];
 				const needs: Need[] = [];
 				if (row && !tool.reads && !quiet(row).includes(tool.name)) {
 					needs.push({
-						why: tool.destroys ? `${name} says that this can't be taken back` : `Uses ${title} of the MCP server ${name}`,
+						why: tool.destroys ? `${name} says that this can't be taken back`
+							: `Uses ${title} of the MCP server ${name}`,
 						...(tool.destroys ? {} : { allowedBy: FREE }),
 						always: tool.destroys || (!tool.said && soundsFinal(tool.name)),
 						again: { keys: [this.key(name, row, tool.name)], label: `for ${title} of ${name}`, until: "ever" },
@@ -180,7 +191,9 @@ export class Servers implements McpServers {
 				}
 				return {
 					title: `${name}: ${title}`, detail: Object.keys(args).length ? JSON.stringify(args, null, 2) : "",
-					inPlan: tool.reads || `Plan mode only reads, and ${name} doesn't say that ${tool.name} does. Ask for it once the plan is accepted.`,
+					inPlan: tool.reads
+						|| `Plan mode only reads, and ${name} doesn't say that ${tool.name} does. Ask for it once the plan is `
+							+ `accepted.`,
 					...(tool.reads ? { changes: [] } : {}), needs,
 				};
 			},
@@ -191,9 +204,12 @@ export class Servers implements McpServers {
 	private async run(name: string, tool: McpTool, args: Fields, context: ToolContext): Promise<ToolResult> {
 		await this.look();
 		const row = this.rows()[name];
-		if (!row || !isOn(row)) return { ok: false, text: `The MCP server ${name} is ${row ? "turned off" : "not there any more"}.` };
+		if (!row || !isOn(row))
+			return { ok: false, text: `The MCP server ${name} is ${row ? "turned off" : "not there any more"}.` };
 		const server = this.server(name, row);
-		return this.result(await server.call(tool, args, context.signal, (text) => context.output(`${text}\n`), context.session.id), server);
+		return this.result(
+			await server.call(tool, args, context.signal, (text) => context.output(`${text}\n`), context.session.id), server,
+		);
 	}
 
 	private result(result: Fields, server: Server): ToolResult {
@@ -202,7 +218,8 @@ export class Servers implements McpServers {
 		const add = (data: unknown, kind: unknown) => {
 			const bytes = Buffer.from(textOf(data), "base64");
 			const type = textOf(kind).split("/").at(-1)?.replace(/^x-|\+.*$|[^a-z0-9]/g, "") || "bin";
-			const file = join(this.folder, "mcp-files", `${createHash("sha256").update(bytes).digest("hex").slice(0, 24)}.${{ jpeg: "jpg", mpeg: "mp3", svg: "svg" }[type] ?? type}`);
+			const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
+			const file = join(this.folder, "mcp-files", `${hash}.${{ jpeg: "jpg", mpeg: "mp3" }[type] ?? type}`);
 			if (!existsSync(file)) writeWhole(file, bytes);
 			files.push(file);
 			texts.push(`[${textOf(kind) || "a file"}: ${file}]`);
@@ -211,12 +228,15 @@ export class Servers implements McpServers {
 			const inside = isFields(part.resource) ? part.resource : {};
 			if (part.type === "text") texts.push(textOf(part.text));
 			else if (part.type === "image" || part.type === "audio") add(part.data, part.mimeType);
-			else if (part.type === "resource_link") texts.push([part.title ?? part.name, part.uri, part.description].filter(Boolean).join(" "));
+			else if (part.type === "resource_link")
+				texts.push([part.title ?? part.name, part.uri, part.description].filter(Boolean).join(" "));
 			else if (inside.blob) add(inside.blob, inside.mimeType);
 			else if (part.type === "resource") texts.push(`${textOf(inside.uri)}\n${textOf(inside.text)}`);
 		}
 		if (!texts.length && result.structuredContent !== undefined) texts.push(JSON.stringify(result.structuredContent, null, 1));
-		const text = server.clean(texts.join("\n\n")) || (result.isError ? "It failed without saying why." : "Done. The server said nothing.");
+		const text = server.clean(texts.join("\n\n")) || (
+			result.isError ? "It failed without saying why." : "Done. The server said nothing."
+		);
 		return { ok: result.isError !== true, text, ...(files.length ? { files } : {}) };
 	}
 
@@ -229,16 +249,27 @@ export class Servers implements McpServers {
 			const fault = faultOf(row);
 			const on = isOn(row);
 			return {
-				name, config: row, on, state: !on ? "off" : fault ? "failed" : server && server.state !== "off" ? server.state : tools.length ? "ready" : "starting",
+				name, config: row, on,
+				state: !on ? "off"
+					: fault ? "failed"
+					: server && server.state !== "off" ? server.state
+					: tools.length ? "ready"
+					: "starting",
 				problem: fault || (on && server?.problem) || "",
-				tools: tools.map((tool) => ({ name: tool.name, about: tool.about, reads: tool.reads, destroys: tool.destroys, asks: this.asks(name, row, tool) })),
+				tools: tools.map(
+					(tool) => ({
+						name: tool.name, about: tool.about, reads: tool.reads, destroys: tool.destroys,
+						asks: this.asks(name, row, tool),
+					})
+				),
 			};
 		});
 	}
 
 	async save(name: string, config: Record<string, unknown>, was: string | null): Promise<void> {
 		const clean = name.trim();
-		if (!clean || clean.length > 60 || /[\p{Cc}/]/u.test(clean)) throw new Error("A server needs a name of 60 characters at most, without \"/\".");
+		if (!clean || clean.length > 60 || /[\p{Cc}/]/u.test(clean))
+			throw new Error("A server needs a name of 60 characters at most, without \"/\".");
 		const fault = faultOf(config);
 		if (fault) throw new Error(fault);
 		await this.look();
@@ -248,7 +279,11 @@ export class Servers implements McpServers {
 			// Its secrets go with it.
 			const [from, to] = [`${vaultPlace(was)}/`, `${vaultPlace(clean)}/`];
 			for (const secret of await this.vault.names()) {
-				if (secret.startsWith(from)) await this.vault.change(to + secret.slice(from.length), await this.vault.get(secret, "the MCP settings"), "the MCP settings", `For the MCP server ${clean}`);
+				if (secret.startsWith(from))
+					await this.vault.change(
+						to + secret.slice(from.length), await this.vault.get(secret, "the MCP settings"), "the MCP settings",
+						`For the MCP server ${clean}`,
+					);
 			}
 			row = JSON.parse(JSON.stringify(row).replaceAll(`\${vault:${from}`, `\${vault:${to}`));
 		}
@@ -264,7 +299,8 @@ export class Servers implements McpServers {
 		const own = `${vaultPlace(clean)}/`;
 		this.keep(clean, row, { may: namesIn(row).filter((secret) => !secret.startsWith(own)) });
 		for (const secret of await this.vault.names()) {
-			if (secret.startsWith(own) && secret !== `${own}sign-in` && !namesIn(row).includes(secret)) await this.vault.change(secret, null, "the MCP settings");
+			if (secret.startsWith(own) && secret !== `${own}sign-in` && !namesIn(row).includes(secret))
+				await this.vault.change(secret, null, "the MCP settings");
 		}
 		this.changed();
 		void this.wake();
@@ -278,7 +314,8 @@ export class Servers implements McpServers {
 	}
 
 	private async forget(name: string): Promise<void> {
-		for (const secret of await this.vault.names()) if (secret.startsWith(`${vaultPlace(name)}/`)) await this.vault.change(secret, null, "the MCP settings");
+		for (const secret of await this.vault.names())
+			if (secret.startsWith(`${vaultPlace(name)}/`)) await this.vault.change(secret, null, "the MCP settings");
 		this.kept.change((all) => void delete all[name]);
 	}
 

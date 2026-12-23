@@ -1,4 +1,6 @@
-/** The files that the media tools read and write, and what asks about them. The keys of lasting answers are those of the file tools. */
+/**
+ * The files that the media tools read and write, and what asks about them. The keys of lasting answers are those of the file tools.
+ */
 
 import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -12,7 +14,9 @@ import type { Medium } from "./server";
 const LARGEST = 200 * 1024 * 1024;
 
 /** On another computer, or a device: only to look at it may already send something out. */
-const isFar = (path: string) => process.platform === "win32" && (/^[\\/]{2}/.test(path) || /(^|[\\/])(con|prn|aux|nul|com\d|lpt\d)(\.[^\\/]*)?$/i.test(path));
+const isFar = (path: string) => process.platform === "win32" && (
+	/^[\\/]{2}/.test(path) || /(^|[\\/])(con|prn|aux|nul|com\d|lpt\d)(\.[^\\/]*)?$/i.test(path)
+);
 
 function realPath(path: string): string {
 	if (isFar(path)) return path;
@@ -47,14 +51,20 @@ export function asksToRead(context: ToolContext, given: string[]): Need[] {
 		for (let folder = dirname(real); above.at(-1) !== folder; folder = dirname(folder)) above.push(folder);
 		if (isInside(realPath(host.data), real)) {
 			// What a session was given is in a folder with its name.
-			return above.some((folder) => basename(folder) === session.id) ? [] : [{ why: `Reads one of Arbor's own files, which may hold what is private: ${path}`, always: true }];
+			return above.some((folder) => basename(folder) === session.id) ? [] : [
+				{ why: `Reads one of Arbor's own files, which may hold what is private: ${path}`, always: true },
+			];
 		}
-		if (above.some((folder) => host.allowed(session.id, `read:${folder}`) || host.allowed(session.id, `edit:${folder}`))) return [];
+		if (above.some((folder) => host.allowed(session.id, `read:${folder}`) || host.allowed(session.id, `edit:${folder}`)))
+			return [];
 		const [folder] = above;
-		const isWide = parse(folder).root === folder || isInside(folder, realPath(homedir())); // A whole drive, or all that is the user's.
+		// A whole drive, or all that is the user's.
+		const isWide = parse(folder).root === folder || isInside(folder, realPath(homedir()));
 		return [{
 			why: `Reads outside this session's folder: ${path}`,
-			...(isWide ? {} : { again: { keys: [`read:${folder}`], label: `in ${folder}, until this session ends`, until: "session" } }),
+			...(isWide ? {} : {
+				again: { keys: [`read:${folder}`], label: `in ${folder}, until this session ends`, until: "session" },
+			}),
 		}];
 	});
 }
@@ -68,16 +78,21 @@ export const SAVING: Need = {
 function inside({ session, host }: ToolContext, given: string): string {
 	const path = resolve(session.folder, given.trim());
 	const [folder, real, data] = [session.folder, path, host.data].map(realPath);
-	if (isFar(path) || !isInside(folder, real) || relative(folder, real).includes(":")) throw new Error(`${given} is outside of the session's folder, ${session.folder}. Save it in there.`);
-	if (/(^|[\\/])\.git([\\/]|$)/i.test(real) || (isInside(data, real) && !isInside(data, folder))) throw new Error(`${given} is no place for this: programs keep their own files there.`);
+	if (isFar(path) || !isInside(folder, real) || relative(folder, real).includes(":"))
+		throw new Error(`${given} is outside of the session's folder, ${session.folder}. Save it in there.`);
+	if (/(^|[\\/])\.git([\\/]|$)/i.test(real) || (isInside(data, real) && !isInside(data, folder)))
+		throw new Error(`${given} is no place for this: programs keep their own files there.`);
 	return path;
 }
 
 /** Where something new goes, without its ending. */
 export function placeFor(context: ToolContext, usual: string, given: string, words: string, fallback: string): string {
-	const first = words.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 6).join("-").slice(0, 48);
+	const plain = words.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+	const first = plain.split(/[^a-z0-9]+/).filter(Boolean).slice(0, 6).join("-").slice(0, 48);
 	const now = new Date();
-	const stamp = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+	const stamp = new Date(
+		now.getTime() - now.getTimezoneOffset() * 60_000
+	).toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
 	const name = `${first.replace(/-$/, "") || fallback}-${stamp}`;
 	if (!given.trim()) return join(inside(context, usual), name);
 	const path = inside(context, given);

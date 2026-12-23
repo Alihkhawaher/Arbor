@@ -15,7 +15,8 @@ const LONGEST = 64_000_000; // A line without an end would fill the memory.
 export function findProgram(command: string, env: Record<string, string>, folder: string): string {
 	const known = Object.entries(env).find(([name]) => name.toLowerCase() === "path")?.[1] ?? "";
 	const kinds = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
-	const names = extname(command) && kinds.some((kind) => kind.toLowerCase() === extname(command).toLowerCase()) ? [command] : kinds.map((kind) => command + kind);
+	const names = extname(command) && kinds.some((kind) => kind.toLowerCase() === extname(command).toLowerCase()) ? [command]
+		: kinds.map((kind) => command + kind);
 	const folders = isAbsolute(command) ? [""] : /[\\/]/.test(command) ? [folder] : known.split(delimiter).filter(Boolean);
 	for (const at of folders) {
 		for (const name of names) {
@@ -27,8 +28,8 @@ export function findProgram(command: string, env: Record<string, string>, folder
 }
 
 /**
- * An argument as Windows' shell gives it on unchanged to the program behind a `.cmd` file: quoted for the program, and marked twice for
- * the shell, which reads it here and again where the script passes it on.
+ * An argument as Windows' shell gives it on unchanged to the program behind a `.cmd` file: quoted for the program, and marked twice
+ * for the shell, which reads it here and again where the script passes it on.
  */
 export function forShell(arg: string): string {
 	const quoted = `"${arg.replace(/(\\*)"/g, "$1$1\\\"").replace(/(\\*)$/, "$1$1")}"`;
@@ -90,8 +91,12 @@ export function openProgram(program: Program, ends: Ends, log: (text: string) =>
 		send: (message) => new Promise((done, fail) => {
 			if (gone) return fail(new Error(gone));
 			// A program that couldn't be started says why a moment later.
-			if (!child.stdin?.writable) return void sleep(500).then(() => fail(new Error(gone || "The server doesn't listen any more.")));
-			child.stdin.write(`${JSON.stringify(message)}\n`, (error) => (error ? fail(new Error("The server doesn't listen any more.")) : done()));
+			if (!child.stdin?.writable)
+				return void sleep(500).then(() => fail(new Error(gone || "The server doesn't listen any more.")));
+			child.stdin.write(
+				`${JSON.stringify(message)}\n`,
+				(error) => (error ? fail(new Error("The server doesn't listen any more.")) : done()),
+			);
 		}),
 		async close() {
 			if (gone) return;

@@ -12,7 +12,8 @@ const open: VaultStore[] = [];
 const folders: string[] = [];
 afterEach(async () => {
 	for (const vault of open.splice(0)) await vault.close();
-	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true); // It lets go of a closed database's file only then.
+	// It lets go of a closed database's file only then.
+	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
 	for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
 });
 
@@ -47,7 +48,8 @@ test("two programs that begin at the same time have one key", async () => {
 	const at = folder();
 	const vaults = Array.from({ length: 6 }, () => vault(at));
 	await Promise.all(vaults.map((each, index) => each.set(`name-${index}`, `${SECRET}-${index}`, "a test")));
-	for (let index = 0; index < 6; index++) expect(await vaults[5 - index].get(`name-${index}`, "a test")).toBe(`${SECRET}-${index}`);
+	for (let index = 0; index < 6; index++)
+		expect(await vaults[5 - index].get(`name-${index}`, "a test")).toBe(`${SECRET}-${index}`);
 });
 
 test("the log says who read what, once for a while, and no value", async () => {
@@ -121,13 +123,19 @@ test("a damaged secret says so, and the others stay", async () => {
 function oldVault(key: Buffer, values: Record<string, string>): string {
 	const file = join(folder(), "vault.db");
 	const db = new DatabaseSync(file);
-	db.exec("CREATE TABLE secrets (name TEXT PRIMARY KEY, kind TEXT, label TEXT, iv TEXT, tag TEXT, data TEXT, added_ms INTEGER, changed_ms INTEGER)");
+	db.exec(
+		"CREATE TABLE secrets (name TEXT PRIMARY KEY, kind TEXT, label TEXT, iv TEXT, tag TEXT, data TEXT, added_ms INTEGER, "
+			+ "changed_ms INTEGER)"
+	);
 	for (const [name, value] of Object.entries({ "\u0000vault-check": "arbor-vault", ...values })) {
 		const iv = randomBytes(12);
 		const cipher = createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(name));
 		const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
 		db.prepare("INSERT INTO secrets VALUES (?, 'text', ?, ?, ?, ?, 1, 2)")
-			.run(name, name.includes("check") ? null : "Old one", iv.toString("base64"), cipher.getAuthTag().toString("base64"), data.toString("base64"));
+			.run(
+				name, name.includes("check") ? null : "Old one", iv.toString("base64"), cipher.getAuthTag().toString("base64"),
+				data.toString("base64"),
+			);
 	}
 	db.close();
 	return file;
@@ -185,7 +193,8 @@ function keeper(): { run: Run; kept: Map<string, string>; seen: string[] } {
 	return { run, kept, seen };
 }
 
-for (const system of ["darwin", "linux"]) test(`${system}: the key is with the system, on no command line and not in the file`, async () => {
+for (const system of ["darwin", "linux"])
+	test(`${system}: the key is with the system, on no command line and not in the file`, async () => {
 	const { run, kept, seen } = keeper();
 	const file = join(folder(), "vault-key.json");
 	const key = await vaultKey(file, true, system, run);

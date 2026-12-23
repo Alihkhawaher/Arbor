@@ -5,7 +5,9 @@
 
 import { type Fields, isFields, say, textOf } from "../util";
 
-export interface Message { jsonrpc?: string; id?: string | number | null; method?: string; params?: Fields; result?: unknown; error?: unknown }
+export interface Message {
+	jsonrpc?: string; id?: string | number | null; method?: string; params?: Fields; result?: unknown; error?: unknown;
+}
 
 /** One way to a server. */
 export interface Wire {
@@ -64,7 +66,9 @@ export class Client {
 		this.wire = wire;
 		let first: unknown;
 		try {
-			const hello = await this.request("initialize", { protocolVersion: GREETING, capabilities: {}, clientInfo: ME }, START_TIME, signal);
+			const hello = await this.request(
+				"initialize", { protocolVersion: GREETING, capabilities: {}, clientInfo: ME }, START_TIME, signal,
+			);
 			this.spoken = textOf(hello.protocolVersion) || GREETING;
 			await this.tell("notifications/initialized");
 			return;
@@ -129,7 +133,8 @@ export class Client {
 			const leave = (why: string) => {
 				end(() => fail(new Error(why)));
 				// Where each request has its own connection, its end says it already.
-				if (!this.newer && !this.closed) void this.tell("notifications/cancelled", { requestId: id, reason: why }).catch(() => {});
+				if (!this.newer && !this.closed)
+					void this.tell("notifications/cancelled", { requestId: id, reason: why }).catch(() => {});
 				over.abort();
 			};
 			const stop = () => leave("Stopped.");
@@ -155,7 +160,9 @@ export class Client {
 				meta[`${PREFIX}clientCapabilities`] = {};
 			}
 			const full = Object.keys(meta).length ? { ...params, _meta: meta } : params;
-			this.wire.send({ jsonrpc: "2.0", id, method, params: full }, over.signal, this.headers(method, params, tool)).then(() => {
+			this.wire.send(
+				{ jsonrpc: "2.0", id, method, params: full }, over.signal, this.headers(method, params, tool),
+			).then(() => {
 				if (this.wire.answers) this.waiting.get(id)?.fail(new Error("The server ended its answer before it was whole."));
 			}, (error) => this.waiting.get(id)?.fail(error instanceof Error ? error : new Error(say(error))));
 		});
@@ -190,8 +197,12 @@ export class Client {
 			}
 			if (id === undefined || id === null) return;
 			// Arbor offers a server nothing to ask for; that it is alive it may ask.
-			const answer = method === "ping" ? { result: {} } : { error: { code: -32601, message: `Arbor doesn't know ${method}.` } };
-			void this.wire.send({ jsonrpc: "2.0", id, ...answer }, AbortSignal.timeout(LIST_TIME), this.headers(method, {})).catch(() => {});
+			const answer = method === "ping" ? { result: {} } : {
+				error: { code: -32601, message: `Arbor doesn't know ${method}.` },
+			};
+			void this.wire.send(
+				{ jsonrpc: "2.0", id, ...answer }, AbortSignal.timeout(LIST_TIME), this.headers(method, {}),
+			).catch(() => {});
 			return;
 		}
 		const waiting = this.waiting.get(Number(id));
@@ -205,5 +216,6 @@ export class Client {
 
 /** A header takes plain characters only. */
 function plain(value: string): string {
-	return /^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/.test(value) && !value.startsWith("=?base64?") ? value : `=?base64?${Buffer.from(value).toString("base64")}?=`;
+	return /^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/.test(value) && !value.startsWith("=?base64?") ? value
+		: `=?base64?${Buffer.from(value).toString("base64")}?=`;
 }

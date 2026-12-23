@@ -1,4 +1,6 @@
-/** What needs ffmpeg, which the user installs: pictures and sound out of a video, small copies, and videos that VS Code can play. */
+/**
+ * What needs ffmpeg, which the user installs: pictures and sound out of a video, small copies, and videos that VS Code can play.
+ */
 
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -24,11 +26,23 @@ export class Ffmpeg {
 
 	private run(args: string[], program = this.program): Promise<Buffer> {
 		return new Promise((done, fail) => {
-			const options = { encoding: "buffer", maxBuffer: 256_000_000, timeout: TIME, windowsHide: true, signal: this.signal } as const;
+			const options = {
+				encoding: "buffer", maxBuffer: 256_000_000, timeout: TIME, windowsHide: true, signal: this.signal,
+			} as const;
 			execFile(program, args, options, (error, out, errors) => {
 				if (!error) return done(out);
-				if (error.code === "ENOENT") return fail(new Error("This needs ffmpeg, which wasn't found. The user can install it, or say in the settings, under Media, where it is."));
-				fail(this.signal.aborted ? error : new Error(`ffmpeg couldn't do it: ${(errors.toString().trim().split("\n").at(-1) || error.message).slice(0, 300)}`));
+				if (error.code === "ENOENT")
+					return fail(
+						new Error(
+							"This needs ffmpeg, which wasn't found. The user can install it, or say in the settings, under Media, "
+								+ "where it is."
+						)
+					);
+				fail(
+					this.signal.aborted ? error : new Error(
+						`ffmpeg couldn't do it: ${(errors.toString().trim().split("\n").at(-1) || error.message).slice(0, 300)}`
+					)
+				);
 			});
 		});
 	}
@@ -49,13 +63,24 @@ export class Ffmpeg {
 		// It comes with ffmpeg, in the same folder.
 		const name = basename(this.program).replace(/ffmpeg/i, "ffprobe");
 		const program = dirname(this.program) === "." ? name : join(dirname(this.program), name);
-		const read = JSON.parse((await this.run([...QUIET, "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,width,height", "-of", "json", file], program)).toString());
+		const read = JSON.parse(
+			(
+				await this.run(
+					[
+						...QUIET, "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,width,height", "-of",
+						"json", file,
+					],
+					program,
+				)
+			).toString()
+		);
 		const streams: Fields[] = Array.isArray(read.streams) ? read.streams.filter(isFields) : [];
 		const [picture, sound] = ["video", "audio"].map((type) => streams.find((stream) => stream.codec_type === type));
 		const seconds = Number(read.format?.duration);
 		return {
 			seconds: seconds > 0 ? seconds : null, format: textOf(read.format?.format_name),
-			width: Number(picture?.width) || 0, height: Number(picture?.height) || 0, picture: textOf(picture?.codec_name), sound: textOf(sound?.codec_name),
+			width: Number(picture?.width) || 0, height: Number(picture?.height) || 0, picture: textOf(picture?.codec_name),
+			sound: textOf(sound?.codec_name),
 		};
 	}
 
@@ -63,17 +88,23 @@ export class Ffmpeg {
 	picture(file: string, side: number, at?: number): Promise<Buffer> {
 		return this.run([
 			"-nostdin", ...QUIET, ...(at === undefined ? [] : ["-ss", at.toFixed(3)]), "-i", file, "-frames:v", "1",
-			"-vf", `scale='min(${side},iw)':'min(${side},ih)':force_original_aspect_ratio=decrease`, "-c:v", "mjpeg", "-q:v", "4", "-f", "image2pipe", "-",
+			"-vf", `scale='min(${side},iw)':'min(${side},ih)':force_original_aspect_ratio=decrease`, "-c:v", "mjpeg", "-q:v", "4",
+			"-f", "image2pipe", "-",
 		]);
 	}
 
 	/** Speech as a small MP3. */
 	sound(file: string, from: number, seconds: number): Promise<Buffer> {
-		return this.run(["-nostdin", ...QUIET, "-ss", from.toFixed(3), "-t", seconds.toFixed(3), "-i", file, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", "-f", "mp3", "-"]);
+		return this.run([
+			"-nostdin", ...QUIET, "-ss", from.toFixed(3), "-t", seconds.toFixed(3), "-i", file, "-vn", "-ac", "1", "-ar", "16000",
+			"-b:a", "48k", "-f", "mp3", "-",
+		]);
 	}
 
 	/** A copy without sound for a model that watches videos, with as many pixels as its window has room for. */
-	async copy(file: string, film: Film, from: number, seconds: number, window: number, most: number): Promise<{ bytes: Buffer; size: string }> {
+	async copy(
+		file: string, film: Film, from: number, seconds: number, window: number, most: number,
+	): Promise<{ bytes: Buffer; size: string }> {
 		const pictures = Math.max(1, Math.ceil(seconds * RATE));
 		const tokens = Math.min(VIDEO_TOKENS, (window || 128_000) / 4);
 		const own = film.width * film.height;
@@ -102,9 +133,14 @@ export class Ffmpeg {
 			const isFine = format.includes("mp4") && video.type === "video/mp4" && picture === "h264";
 			if (isFine && ["", "mp3", "flac"].includes(sound)) return { video, note: "" };
 			const how = isFine ? ["-c:v", "copy"] : ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"];
-			const bytes = await this.made((out) => ["-i", file, ...how, "-c:a", "libmp3lame", "-b:a", "160k", "-movflags", "+faststart", out]);
+			const bytes = await this.made(
+				(out) => ["-i", file, ...how, "-c:a", "libmp3lame", "-b:a", "160k", "-movflags", "+faststart", out]
+			);
 			const was = [picture, sound].filter(Boolean).join(" and ");
-			return { video: { ...video, bytes, type: "video/mp4" }, note: `The server sent ${was}. It was turned into ${isFine ? "MP3 sound" : "H.264 and MP3"}, which VS Code plays.` };
+			return {
+				video: { ...video, bytes, type: "video/mp4" },
+				note: `The server sent ${was}. It was turned into ${isFine ? "MP3 sound" : "H.264 and MP3"}, which VS Code plays.`,
+			};
 		} catch (error) {
 			if (this.signal.aborted) throw error;
 			return { video, note: `It was saved as the server sent it, and may not play in the chat: ${say(error)}` };

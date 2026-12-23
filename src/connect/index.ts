@@ -33,10 +33,12 @@ const SETTINGS: Setting[] = [
 		help: "Their actions that change something, and their tests. Destructive actions still ask.",
 	},
 	{
-		key: TIME, page: "Connectors", label: "Time for an action", default: 60, kind: { type: "number", min: 1, max: 600, step: 1, unit: "seconds" },
+		key: TIME, page: "Connectors", label: "Time for an action", default: 60,
+		kind: { type: "number", min: 1, max: 600, step: 1, unit: "seconds" },
 		help: "One that takes longer is stopped, unless it says itself that it needs more.",
 	},
-	line(SERVER, "Media server", "The address of a server with OpenAI's endpoints for pictures, speech and video, for sessions whose own server has none. "
+	line(SERVER, "Media server", "The address of a server with OpenAI's endpoints for pictures, speech and video, for sessions "
+		+ "whose own server has none. "
 		+ "Its key goes into the vault under the name media/key."),
 	line(MADE, "Folder for what is made", "Inside of the session's folder.", "media"),
 	line(FFMPEG, "ffmpeg", "Where the program is, if it isn't found by itself. Videos, most sounds and large pictures need it."),

@@ -85,7 +85,9 @@ export class SignIn {
 	}
 
 	/** Has the user sign in. `challenge`: what the server said when it refused, it may name what to ask for and whom. */
-	async run(challenge: string, own: OwnClient | null, openLink: (url: string) => Promise<void>, signal: AbortSignal): Promise<void> {
+	async run(
+		challenge: string, own: OwnClient | null, openLink: (url: string) => Promise<void>, signal: AbortSignal,
+	): Promise<void> {
 		const about = await this.about(challenge);
 		const who = await this.signer(about.signer);
 		const state = randomBytes(24).toString("base64url");
@@ -100,9 +102,13 @@ export class SignIn {
 				code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
 			})) if (value) page.searchParams.set(name, value);
 			await openLink(page.href);
-			const code = await within(back.code, PATIENCE, "Nobody signed in within five minutes. Try again when you are ready.", signal);
+			const code = await within(
+				back.code, PATIENCE, "Nobody signed in within five minutes. Try again when you are ready.", signal,
+			);
 			const at = { ...client, tokens: who.tokens, resource: about.resource };
-			const given = await this.exchange(at, { grant_type: "authorization_code", code, redirect_uri: back.url, code_verifier: verifier });
+			const given = await this.exchange(at, {
+				grant_type: "authorization_code", code, redirect_uri: back.url, code_verifier: verifier,
+			});
 			await this.keep({ server: this.server, scope, ...at, ...given });
 		} finally {
 			back.close();
@@ -114,10 +120,13 @@ export class SignIn {
 		const { origin, pathname } = new URL(this.server);
 		const path = pathname.replace(/\/$/, "");
 		const named = /\bresource_metadata="([^"]+)"/.exec(challenge)?.[1];
-		const places = named ? [named] : [`${origin}/.well-known/oauth-protected-resource${path}`, `${origin}/.well-known/oauth-protected-resource`];
+		const places = named ? [named] : [
+			`${origin}/.well-known/oauth-protected-resource${path}`, `${origin}/.well-known/oauth-protected-resource`,
+		];
 		const found = await this.first(places);
 		const resource = textOf(found?.resource) || this.server.replace(/[#?].*$/, "");
-		if (new URL(resource).origin !== origin) throw new Error("The server says it is another one than the one you set up. That is not followed.");
+		if (new URL(resource).origin !== origin)
+			throw new Error("The server says it is another one than the one you set up. That is not followed.");
 		const [signer] = Array.isArray(found?.authorization_servers) ? found.authorization_servers : [];
 		return { signer: textOf(signer) || origin, resource, scope: words(found?.scopes_supported) };
 	}
@@ -129,23 +138,29 @@ export class SignIn {
 			`${origin}/.well-known/oauth-authorization-server${path}`, `${origin}/.well-known/openid-configuration${path}`,
 			...(path ? [`${origin}${path}/.well-known/openid-configuration`] : []),
 		]);
-		if (!found) return { issuer: "", authorize: `${origin}/authorize`, tokens: `${origin}/token`, register: `${origin}/register` };
-		if (textOf(found.issuer).replace(/\/$/, "") !== issuer.replace(/\/$/, "")) throw new Error("The one who should do the sign-in gives another name for itself. That is not followed.");
+		if (!found)
+			return { issuer: "", authorize: `${origin}/authorize`, tokens: `${origin}/token`, register: `${origin}/register` };
+		if (textOf(found.issuer).replace(/\/$/, "") !== issuer.replace(/\/$/, ""))
+			throw new Error("The one who should do the sign-in gives another name for itself. That is not followed.");
 		const ways = found.code_challenge_methods_supported;
-		if (!Array.isArray(ways) || !ways.includes("S256")) throw new Error("The sign-in of this server has no protection against a stolen code (PKCE), so Arbor doesn't use it.");
+		if (!Array.isArray(ways) || !ways.includes("S256"))
+			throw new Error("The sign-in of this server has no protection against a stolen code (PKCE), so Arbor doesn't use it.");
 		return {
-			issuer: textOf(found.issuer), authorize: this.safe(textOf(found.authorization_endpoint)), tokens: this.safe(textOf(found.token_endpoint)),
+			issuer: textOf(found.issuer), authorize: this.safe(textOf(found.authorization_endpoint)),
+			tokens: this.safe(textOf(found.token_endpoint)),
 			register: found.registration_endpoint ? this.safe(textOf(found.registration_endpoint)) : "",
 		};
 	}
 
 	private async register(at: string, back: string): Promise<{ client: string; clientSecret: string }> {
-		const help = "Make a client at the service itself and put its ID in the server's entry, as \"oauth\": { \"clientId\": \"...\" }.";
+		const help = "Make a client at the service itself and put its ID in the server's entry, as \"oauth\": { \"clientId\": "
+			+ "\"...\" }.";
 		if (!at) throw new Error(`This service doesn't let programs sign up by themselves. ${help}`);
 		const said = await this.json(at, {
 			type: "application/json",
 			body: JSON.stringify({
-				client_name: "Arbor", redirect_uris: [back], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"],
+				client_name: "Arbor", redirect_uris: [back], grant_types: ["authorization_code", "refresh_token"],
+				response_types: ["code"],
 				token_endpoint_auth_method: "none", application_type: "native",
 			}),
 		}).catch((error) => {
@@ -171,7 +186,8 @@ export class SignIn {
 	/** Only https, but where the server itself is on this computer or its network. */
 	private safe(url: string): string {
 		const plain = nearby(this.server) && url.startsWith("http://") && nearby(url);
-		if (!URL.canParse(url) || !(url.startsWith("https://") || plain)) throw new Error("The sign-in leads to an address without https. That is not followed.");
+		if (!URL.canParse(url) || !(url.startsWith("https://") || plain))
+			throw new Error("The sign-in leads to an address without https. That is not followed.");
 		return url;
 	}
 
@@ -211,10 +227,15 @@ async function listen(port: number, state: string, issuer: string): Promise<{ ur
 		const given = url.searchParams;
 		// Another page of the browser can call this address too, but it doesn't know the state.
 		if (url.pathname !== "/callback" || given.get("state") !== state) return void answer.writeHead(404).end();
-		const wrong = given.get("error_description") || given.get("error") || (given.has("iss") && issuer && given.get("iss") !== issuer ? "It came from somebody else." : "")
+		const wrong = given.get("error_description") || given.get("error") || (
+			given.has("iss") && issuer && given.get("iss") !== issuer ? "It came from somebody else." : ""
+		)
 			|| (given.get("code") ? "" : "It brought no code.");
 		answer.writeHead(200, { "content-type": "text/plain; charset=utf-8", connection: "close" });
-		answer.end(wrong ? `The sign-in didn't work: ${wrong}\nBack in Arbor you can try again.` : "You are signed in. You can close this page and go back to Arbor.");
+		answer.end(
+			wrong ? `The sign-in didn't work: ${wrong}\nBack in Arbor you can try again.`
+				: "You are signed in. You can close this page and go back to Arbor."
+		);
 		if (wrong) fail(new Error(`The sign-in didn't work: ${wrong}`));
 		else done(given.get("code") ?? "");
 	});

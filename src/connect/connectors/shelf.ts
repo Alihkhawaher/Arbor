@@ -1,6 +1,7 @@
 /**
- * The connectors there are: the folders in Arbor's own, and what is kept of each. A connector's code runs in its tests and its actions
- * only; what the actions are is kept from the last test that passed, for the files as they were then. With other files it doesn't count.
+ * The connectors there are: the folders in Arbor's own, and what is kept of each. A connector's code runs in its tests and its
+ * actions only; what the actions are is kept from the last test that passed, for the files as they were then. With other files it
+ * doesn't count.
  */
 
 import { createHash } from "node:crypto";
@@ -60,7 +61,9 @@ export class Shelf {
 		const root = this.folder;
 		let names: string[] = [];
 		try {
-			names = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !/^[._]/.test(entry.name)).map((entry) => entry.name);
+			names = readdirSync(root, { withFileTypes: true }).filter(
+				(entry) => entry.isDirectory() && !/^[._]/.test(entry.name)
+			).map((entry) => entry.name);
 		} catch {
 			mkdirSync(root, { recursive: true });
 		}
@@ -79,9 +82,12 @@ export class Shelf {
 		const kept = this.keptOf(name);
 		const isTested = kept.tested === this.hash(folder, files);
 		const fault = !/^[a-z0-9][a-z0-9-]{0,63}$/.test(name) ? "Its folder's name must be lower-case letters, digits and \"-\"."
-			: manifest.fault || (isTested ? "" : `It is new or was changed since its tests passed. Run connectors_test for ${name} first.`);
+			: manifest.fault || (
+				isTested ? "" : `It is new or was changed since its tests passed. Run connectors_test for ${name} first.`
+			);
 		return {
-			...manifest, title: manifest.title || name, name, folder, on: !kept.off, held: kept.off ? "The user turned it off." : fault,
+			...manifest, title: manifest.title || name, name, folder, on: !kept.off,
+			held: kept.off ? "The user turned it off." : fault,
 			actions: kept.actions, gaps: isTested ? kept.gaps : [fault],
 		};
 	}
@@ -112,7 +118,9 @@ export class Shelf {
 		if (!tests.length) return { ok: false, output: "It has no tests: write tests/<name>.test.mjs.", entry: before };
 		const { passed, output } = await runTests(this.home, tests, folder, TEST_TIME, signal);
 		if (!passed) return { ok: false, output, entry: before };
-		const said = await runJob(this.home, { request: { op: "describe", file: join(folder, "actions.mjs") }, folder, time: DESCRIBE_TIME, signal, log: () => {} });
+		const said = await runJob(this.home, {
+			request: { op: "describe", file: join(folder, "actions.mjs") }, folder, time: DESCRIBE_TIME, signal, log: () => {},
+		});
 		if (said.type !== "result") return { ok: false, output: `actions.mjs can't be read: ${said.text}`, entry: before };
 		const raw = said.value as Action[];
 		const names = new Set<string>();
@@ -122,11 +130,13 @@ export class Shelf {
 			return { ...action, fault, kind: kindOf(manifest, action.name, action.kind) };
 		});
 		if (!actions.length) return { ok: false, output: "actions.mjs has no actions.", entry: before };
-		if (hash !== this.hash(folder, filesOf(folder))) return { ok: false, output: "Its files were changed while the tests ran. Run them again.", entry: before };
+		if (hash !== this.hash(folder, filesOf(folder)))
+			return { ok: false, output: "Its files were changed while the tests ran. Run them again.", entry: before };
 		const { seen } = this.keptOf(name);
 		for (const action of actions) {
 			const now = protectionOf(action);
-			if (!action.fault && (now.guard || now.kind === "destructive") && !isLooser(seen[action.name], now)) seen[action.name] = now;
+			if (!action.fault && (now.guard || now.kind === "destructive") && !isLooser(seen[action.name], now))
+				seen[action.name] = now;
 		}
 		const kinds: Fields = Object.fromEntries(raw.map((action) => [action.name, action.kind]));
 		this.keep(name, { tested: hash, actions, gaps: gapsOf(folder, manifest, actions, kinds), seen });

@@ -21,7 +21,9 @@ export interface Site { url: string; headers: Record<string, string>; token(): P
 
 const forever = { silence: Infinity }; // The client has its own patience.
 
-async function ask(site: Site, url: string, method: string, headers: Record<string, string>, signal: AbortSignal, body?: string): Promise<Reply> {
+async function ask(
+	site: Site, url: string, method: string, headers: Record<string, string>, signal: AbortSignal, body?: string,
+): Promise<Reply> {
 	const token = await site.token();
 	const all = { ...site.headers, ...(token ? { authorization: `Bearer ${token}` } : {}), ...headers };
 	try {
@@ -29,7 +31,8 @@ async function ask(site: Site, url: string, method: string, headers: Record<stri
 	} catch (error) {
 		if (!(error instanceof NetError) || error.kind !== "refused") throw error;
 		const challenge = error.headers["www-authenticate"] ?? "";
-		if (error.status === 401 || (error.status === 403 && /insufficient_scope/.test(challenge))) throw new SignInNeeded(challenge);
+		if (error.status === 401 || (error.status === 403 && /insufficient_scope/.test(challenge)))
+			throw new SignInNeeded(challenge);
 		throw error;
 	}
 }
@@ -88,12 +91,15 @@ export function openSite(site: Site, ends: Ends): Wire {
 			const accept = { accept: "application/json, text/event-stream", ...headers, ...own() };
 			let reply: Reply;
 			try {
-				reply = await ask(site, site.url, "POST", { ...accept, "content-type": "application/json" }, either, JSON.stringify(message));
+				reply = await ask(
+					site, site.url, "POST", { ...accept, "content-type": "application/json" }, either, JSON.stringify(message),
+				);
 			} catch (error) {
 				const said = refusal(error);
 				if (said instanceof ServerError || !(error instanceof NetError)) throw said;
 				if (error.status === 404 && session) throw new Forgotten("The server has forgotten this connection.");
-				if (!greeted && message.method === "initialize" && [400, 404, 405].includes(error.status)) throw new OtherForm(say(said));
+				if (!greeted && message.method === "initialize" && [400, 404, 405].includes(error.status))
+					throw new OtherForm(say(said));
 				throw said;
 			}
 			greeted = true;
@@ -103,7 +109,9 @@ export function openSite(site: Site, ends: Ends): Wire {
 			// The server may let go of the stream before it has the answer, and is asked for the rest.
 			for (let turn = 1; wanted !== undefined && !replied && last && turn <= 10; turn++) {
 				await sleep(Math.min(turn, 5) * 500);
-				const more = await ask(site, site.url, "GET", { ...accept, accept: "text/event-stream", "last-event-id": last }, either).catch((error) => {
+				const more = await ask(
+					site, site.url, "GET", { ...accept, accept: "text/event-stream", "last-event-id": last }, either,
+				).catch((error) => {
 					throw refusal(error);
 				});
 				const next = await read(more, wanted);
@@ -122,7 +130,9 @@ export function openSite(site: Site, ends: Ends): Wire {
 /** The older form: a lasting stream of events says where messages go, and brings every answer. */
 export async function openOldSite(site: Site, ends: Ends, signal: AbortSignal): Promise<Wire> {
 	const closing = new AbortController();
-	const stream = await ask(site, site.url, "GET", { accept: "text/event-stream" }, AbortSignal.any([closing.signal, signal])).catch((error) => {
+	const stream = await ask(
+		site, site.url, "GET", { accept: "text/event-stream" }, AbortSignal.any([closing.signal, signal]),
+	).catch((error) => {
 		throw refusal(error);
 	});
 	if (!/text\/event-stream/.test(stream.headers["content-type"] ?? "")) {
@@ -137,12 +147,15 @@ export async function openOldSite(site: Site, ends: Ends, signal: AbortSignal): 
 			if (event === "endpoint") {
 				const to = new URL(data, site.url);
 				// Else a server could have the headers, with the key in them, sent to another.
-				if (to.origin !== new URL(site.url).origin) throw new Error("The server leads to another one for its messages. That isn't followed.");
+				if (to.origin !== new URL(site.url).origin)
+					throw new Error("The server leads to another one for its messages. That isn't followed.");
 				post = to.href;
 				found();
 			} else if (data.trim()) ends.message(JSON.parse(data));
 		}
-	})().then(() => "The server closed the connection.", (error) => (closing.signal.aborted ? "The server was stopped." : say(error)));
+	})().then(
+		() => "The server closed the connection.", (error) => (closing.signal.aborted ? "The server was stopped." : say(error)),
+	);
 	void reading.then((why) => {
 		ends.closed(why);
 		found();
@@ -155,7 +168,9 @@ export async function openOldSite(site: Site, ends: Ends, signal: AbortSignal): 
 		answers: false,
 		async send(message, stop, headers) {
 			const either = AbortSignal.any([stop, closing.signal]);
-			const reply = await ask(site, post, "POST", { "content-type": "application/json", ...headers }, either, JSON.stringify(message)).catch((error) => {
+			const reply = await ask(
+				site, post, "POST", { "content-type": "application/json", ...headers }, either, JSON.stringify(message),
+			).catch((error) => {
 				throw refusal(error);
 			});
 			await reply.text();

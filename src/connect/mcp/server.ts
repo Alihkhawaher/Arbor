@@ -163,7 +163,9 @@ export class Server {
 					this.challenge = error.challenge;
 					this.be("signIn", error.message);
 				}
-				const last = client?.closed && !this.row.url ? `\nThe last it said:\n${this.log.trim().split("\n").slice(-12).join("\n")}` : "";
+				const last = client?.closed && !this.row.url
+					? `\nThe last it said:\n${this.log.trim().split("\n").slice(-12).join("\n")}`
+					: "";
 				if (client?.closed && !isOver) this.be("failed", client.closed);
 				const words = this.hide(say(error)) + last;
 				throw error instanceof ServerError ? new ServerError(error.code, words, null) : new Error(words);

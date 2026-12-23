@@ -19,7 +19,9 @@ export interface Action {
 	fault?: string; // Why it can't be called.
 }
 
-export interface Manifest { title: string; summary: string; rules: string[]; kinds: Record<string, unknown>; default: unknown; fault: string }
+export interface Manifest {
+	title: string; summary: string; rules: string[]; kinds: Record<string, unknown>; default: unknown; fault: string;
+}
 
 const isKind = (value: unknown): value is Kind => KINDS.includes(value as Kind);
 
@@ -54,11 +56,17 @@ export function manifestOf(folder: string): Manifest {
 
 /** Words in a name that tell what an action does. */
 const WORDS: [Kind, Set<string>][] = ([
-	["destructive", "delete remove destroy drop purge wipe erase revoke cancel void kill terminate uninstall truncate unsubscribe ban block trash clear overwrite"],
-	["write", "create add insert new update edit set put patch post send reply forward write save upload move rename copy archive start stop restart run exec "
-		+ "execute trigger enable disable install deploy publish approve assign share sync import apply mark open close login logout book pay order buy schedule "
+	[
+		"destructive",
+		"delete remove destroy drop purge wipe erase revoke cancel void kill terminate uninstall truncate unsubscribe ban block "
+			+ "trash clear overwrite",
+	],
+	["write", "create add insert new update edit set put patch post send reply forward write save upload move rename copy archive "
+		+ "start stop restart run exec execute trigger enable disable install deploy publish approve assign share sync import "
+		+ "apply mark open close login logout book pay order buy schedule "
 		+ "invite merge push commit submit register subscribe reset rotate grant notify call play print download"],
-	["read", "get list read search find fetch lookup look show view describe check status query count inspect preview ping resolve info stats history health "
+	["read", "get list read search find fetch lookup look show view describe check status query count inspect preview ping "
+		+ "resolve info stats history health "
 		+ "validate verify compare diff calculate compute parse format time now whois summary report measure convert translate"],
 ] as [Kind, string][]).map(([kind, words]) => [kind, new Set(words.split(" "))]);
 
@@ -76,7 +84,9 @@ export function kindOf(manifest: Manifest, name: string, said: unknown): Kind {
 /** What is wrong with the arguments of a call, by the first level of their schema; empty when they fit. */
 export function argumentFault(input: Fields, args: Fields): string {
 	const properties = isFields(input.properties) ? input.properties : {};
-	const missing = (Array.isArray(input.required) ? input.required.map(String) : []).filter((name) => args[name] === undefined || args[name] === null);
+	const missing = (
+		Array.isArray(input.required) ? input.required.map(String) : []
+	).filter((name) => args[name] === undefined || args[name] === null);
 	if (missing.length) return `missing: ${missing.join(", ")}`;
 	for (const [name, value] of Object.entries(args)) {
 		const about = properties[name];
@@ -87,8 +97,10 @@ export function argumentFault(input: Fields, args: Fields): string {
 		}
 		const type = value === null ? "null" : Array.isArray(value) ? "array" : Number.isInteger(value) ? "integer" : typeof value;
 		const wanted = [about.type ?? type].flat();
-		if (!wanted.includes(type) && !(type === "integer" && wanted.includes("number"))) return `${name} must be ${wanted.join(" or ")}`;
-		if (Array.isArray(about.enum) && !about.enum.includes(value)) return `${name} must be one of ${about.enum.map((one) => JSON.stringify(one)).join(", ")}`;
+		if (!wanted.includes(type) && !(type === "integer" && wanted.includes("number")))
+			return `${name} must be ${wanted.join(" or ")}`;
+		if (Array.isArray(about.enum) && !about.enum.includes(value))
+			return `${name} must be one of ${about.enum.map((one) => JSON.stringify(one)).join(", ")}`;
 	}
 	return "";
 }
@@ -125,17 +137,21 @@ export function gapsOf(folder: string, manifest: Manifest, actions: Action[], sa
 		if (!said[action.name] && !manifest.kinds[action.name]) lacks("S4", "its kind");
 		const bare = Object.keys(properties).filter((name) => !isFields(properties[name]) || !properties[name].description);
 		if (bare.length) lacks("S5", `a description of ${bare.join(", ")}`);
-		const missing = [!when && "when", !returns && "returns", !example && "example", !watch && action.kind !== "read" && "watch"].filter(Boolean);
+		const missing = [
+			!when && "when", !returns && "returns", !example && "example", !watch && action.kind !== "read" && "watch",
+		].filter(Boolean);
 		if (missing.length) lacks("S6", `in its guide: ${missing.join(", ")}`);
 		const misfit = example && argumentFault(action.input, example);
 		if (misfit) lacks("S6", `an example that fits its input (${misfit})`);
 		if (!new RegExp(`\\b${action.name}\\b`).test(tests)) lacks("S7", "a test in tests/");
-		if (!action.guard && action.kind === "destructive") lacks("S8", "a guard: blocked, steps that must come first, or a check, and why");
+		if (!action.guard && action.kind === "destructive")
+			lacks("S8", "a guard: blocked, steps that must come first, or a check, and why");
 		if (action.guard?.check && !/\bguard\b/.test(tests)) lacks("S8", "a test of its guard's check");
 		for (const step of action.guard?.after ?? []) {
 			// A step of another connector shows only when it is called.
 			const other = actions.find((one) => one.name === step.action);
-			if (!step.action.includes(".") && (!other || other === action)) lacks("S8", `a step that is there: ${step.action} isn't another action here`);
+			if (!step.action.includes(".") && (!other || other === action))
+				lacks("S8", `a step that is there: ${step.action} isn't another action here`);
 			const has = (one: Action, name: string) => isFields(one.input.properties) && name in one.input.properties;
 			const strange = (step.same ?? []).filter((name) => !has(action, name) || (other && !has(other, name)));
 			if (strange.length) lacks("S8", `${strange.join(", ")} in the input of both actions, as its step names it`);

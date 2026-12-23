@@ -1,6 +1,6 @@
 /**
- * Which server makes and hears things for a session, and what its models can do: the session's own server when it lists such models,
- * else the media server in the settings. No model is ever chosen here: the chat's model reads the list and names one.
+ * Which server makes and hears things for a session, and what its models can do: the session's own server when it lists such
+ * models, else the media server in the settings. No model is ever chosen here: the chat's model reads the list and names one.
  */
 
 import type { Host, Provider, SessionInfo } from "../../api";
@@ -20,7 +20,8 @@ export type Job = "picture" | "change" | "speech" | "transcript" | "video";
 type Known = { at: number; models: Record<string, Fields | null> };
 
 const PAGES: Record<Job, RegExp> = {
-	picture: /^images\/generations$/, change: /^images\/edits$/, speech: /^audio\/speech$/, transcript: /^audio\/transcriptions$/, video: /^videos/,
+	picture: /^images\/generations$/, change: /^images\/edits$/, speech: /^audio\/speech$/, transcript: /^audio\/transcriptions$/,
+	video: /^videos/,
 };
 /** The `kind` of a model, and the words of its `can` that mean this work. */
 const KINDS: Record<Job, [kind: string, can: RegExp]> = {
@@ -29,7 +30,8 @@ const KINDS: Record<Job, [kind: string, can: RegExp]> = {
 };
 /** OpenAI's own names, for servers that list them without a word about what they do. */
 const NAMES: Record<Job, RegExp> = {
-	picture: /(^|\/)(gpt-image|chatgpt-image|dall-e)/, change: /(^|\/)(gpt-image|chatgpt-image|dall-e-2)/, speech: /(^|\/)(tts-1|gpt-[\w.-]+-tts)/,
+	picture: /(^|\/)(gpt-image|chatgpt-image|dall-e)/, change: /(^|\/)(gpt-image|chatgpt-image|dall-e-2)/,
+	speech: /(^|\/)(tts-1|gpt-[\w.-]+-tts)/,
 	transcript: /(^|\/)(whisper|gpt-[\w.-]+-transcribe)/, video: /(^|\/)sora/,
 };
 /** Where a provider is when its address was left as it is. Others have no such endpoints, or their address is always given. */
@@ -38,7 +40,10 @@ const USUAL: Record<string, string> = { openai: "https://api.openai.com/v1", omn
 function does(job: Job, id: string, media: Fields | null): boolean {
 	if (!media) return NAMES[job].test(id);
 	const [kind, words] = KINDS[job];
-	if (textOf(media.kind)) return media.kind === kind && (!Array.isArray(media.can) || !media.can.length || media.can.some((can) => words.test(textOf(can))));
+	if (textOf(media.kind))
+		return media.kind === kind && (
+			!Array.isArray(media.can) || !media.can.length || media.can.some((can) => words.test(textOf(can)))
+		);
 	const page = textOf(media.endpoint).replace(/^\/?(v1\/)?/, "");
 	return PAGES[job].test(page) || (job === "change" && page.startsWith("images/") && media.edits !== false);
 }
@@ -106,14 +111,18 @@ export class Offers {
 		const { [url]: known } = this.kept.read() as Record<string, Known>;
 		if (!url || Date.now() < (this.resting.get(url) ?? (known?.at ?? 0) + FRESH)) return;
 		this.resting.set(url, Date.now() + REST); // Nobody else asks until then.
-		void this.place(url).then((place) => this.read(new MediaServer(place, this.leaving.signal), url)).catch((error: unknown) => {
+		void this.place(url).then(
+			(place) => this.read(new MediaServer(place, this.leaving.signal), url)
+		).catch((error: unknown) => {
 			if (error instanceof Refused && error.status < 500) this.resting.set(url, Date.now() + LONG_REST);
 		});
 	}
 
 	private async read(server: MediaServer, url: string): Promise<Known["models"]> {
 		const models = await server.models();
-		const useful = Object.entries(models).filter(([id, media]) => media || (Object.keys(NAMES) as Job[]).some((job) => NAMES[job].test(id)));
+		const useful = Object.entries(models).filter(
+			([id, media]) => media || (Object.keys(NAMES) as Job[]).some((job) => NAMES[job].test(id))
+		);
 		this.kept.change((all) => void (all[url] = { at: Date.now(), models: Object.fromEntries(useful) }));
 		this.resting.delete(url);
 		return models;
@@ -128,7 +137,10 @@ export class Offers {
 	/** The server for one call. */
 	async server(session: SessionInfo, signal: AbortSignal, show: (text: string) => void): Promise<MediaServer> {
 		const url = this.address(session);
-		if (!url) throw new Error("This session has no server for pictures, speech and video. The user can set one in the settings, under Media.");
+		if (!url)
+			throw new Error(
+				"This session has no server for pictures, speech and video. The user can set one in the settings, under Media."
+			);
 		return new MediaServer(await this.place(url), signal, show);
 	}
 
@@ -143,7 +155,8 @@ export class Offers {
 		const media = all.filter(([id, media]) => (job ? does(job, id, media) : isFields(media)));
 		const shown = media.length ? media : all.filter(([, media]) => media);
 		if (!shown.some(([, media]) => media)) {
-			return `The server doesn't say what its models do. Its models: ${clip((media.length ? media : all).map(([id]) => id).join(", "), LONGEST_LIST) || "none"}`;
+			return "The server doesn't say what its models do. Its models: "
+				+ `${clip((media.length ? media : all).map(([id]) => id).join(", "), LONGEST_LIST) || "none"}`;
 		}
 		return clip(shown.map(([id, media]) => (media ? `${id}: ${JSON.stringify(media)}` : id)).join("\n"), LONGEST_LIST);
 	}

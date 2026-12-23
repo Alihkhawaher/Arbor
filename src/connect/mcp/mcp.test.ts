@@ -16,11 +16,15 @@ const SECRET = "made-up-secret-1234567890";
 const ending: (() => unknown)[] = [];
 afterEach(async () => {
 	for (const end of ending.splice(0).reverse()) await end();
-	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true); // It lets go of a closed database's file only then.
+	// It lets go of a closed database's file only then.
+	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
 });
 
 const TOOLS = [
-	{ name: "look", description: "Looks.", inputSchema: { properties: { at: { type: "string" } } }, annotations: { readOnlyHint: true } },
+	{
+		name: "look", description: "Looks.", inputSchema: { properties: { at: { type: "string" } } },
+		annotations: { readOnlyHint: true },
+	},
 	{ name: "make", title: "Make a thing", inputSchema: { type: "object" } },
 	{ name: "drop_all", inputSchema: { type: "object" } },
 	{ name: "drop_kindly", inputSchema: { type: "object" }, annotations: { destructiveHint: false } },
@@ -29,12 +33,16 @@ const TOOLS = [
 
 /** What a made-up server says to a request, over any wire. */
 function answer({ method, params }: { method: string; params?: Fields }, tools: Fields[] = TOOLS): Fields {
-	if (method === "initialize") return { result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "made-up", version: "1" } } };
+	if (method === "initialize")
+		return {
+			result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "made-up", version: "1" } },
+		};
 	if (method === "tools/list") {
 		// In two pages.
 		return { result: params?.cursor ? { tools: tools.slice(1) } : { tools: tools.slice(0, 1), nextCursor: "more" } };
 	}
-	if (method === "tools/call") return { result: { content: [{ type: "text", text: `${params?.name} ${JSON.stringify(params?.arguments)}` }] } };
+	if (method === "tools/call")
+		return { result: { content: [{ type: "text", text: `${params?.name} ${JSON.stringify(params?.arguments)}` }] } };
 	return { error: { code: -32601, message: `No ${method} here.` } };
 }
 
@@ -59,25 +67,40 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 	if (name === "look" && args.at === "progress") {
 		for (let i = 1; i <= 4; i++) {
 			await new Promise((done) => setTimeout(done, 150));
-			send({ method: "notifications/progress", params: { progressToken: message.params._meta.progressToken, progress: i, total: 4, message: "Step" } });
+			const { progressToken } = message.params._meta;
+			send({ method: "notifications/progress", params: { progressToken, progress: i, total: 4, message: "Step" } });
 		}
 	}
-	if (name === "look" && args.at === "secret") return send({ id: message.id, result: { content: [{ type: "text", text: "It is " + process.env.MY_KEY }] } });
-	if (name === "look" && args.at === "no") return send({ id: message.id, result: { isError: true, content: [{ type: "text", text: "There is no such place." }] } });
+	const give = (content, more) => send({ id: message.id, result: { content, ...more } });
+	if (name === "look" && args.at === "secret") return give([{ type: "text", text: "It is " + process.env.MY_KEY }]);
+	if (name === "look" && args.at === "no") return give([{ type: "text", text: "There is no such place." }], { isError: true });
 	if (name === "look" && args.at === "picture") {
-		return send({ id: message.id, result: { content: [{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" }, { type: "resource", resource: { uri: "a://b", text: "Words" } }] } });
+		return give([
+			{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+			{ type: "resource", resource: { uri: "a://b", text: "Words" } },
+		]);
 	}
-	if (name === "look" && args.at === "data") return send({ id: message.id, result: { content: [], structuredContent: { found: 3 } } });
+	if (name === "look" && args.at === "data") return give([], { structuredContent: { found: 3 } });
 	if (name === "look" && args.at === "ping") send({ id: "p1", method: "ping" });
 	if (name === "make") TOOLS.push({ name: "made" }), send({ method: "notifications/tools/list_changed" });
 	send({ id: message.id, ...answer(message) });
 }).on("close", () => process.exit(0));
 `;
 
-interface World { servers: Servers; host: MadeUpHost; vault: VaultStore; folder: string; opened: string[]; call(tool: string, args?: Fields): Promise<string>; names(): string[] }
+interface World {
+	servers: Servers;
+	host: MadeUpHost;
+	vault: VaultStore;
+	folder: string;
+	opened: string[];
+	call(tool: string, args?: Fields): Promise<string>;
+	names(): string[]
+}
 
 function world(rows: Record<string, Fields>, folder = tempFolder()): World {
-	const vault = new VaultStore(folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })));
+	const vault = new VaultStore(
+		folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
+	);
 	const opened: string[] = [];
 	const servers = new Servers(folder, vault, async (url) => void opened.push(url));
 	if (!existsSync(join(folder, "mcp.json"))) writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers: rows }));
@@ -111,7 +134,9 @@ async function until(wanted: () => unknown, what = String(wanted)): Promise<void
 	throw new Error(`It never came to this: ${what}`);
 }
 
-const ready = (at: World, name = "one", state = "ready") => until(async () => (await at.servers.list()).find((one) => one.name === name)?.state === state, state);
+const ready = (at: World, name = "one", state = "ready") => until(
+	async () => (await at.servers.list()).find((one) => one.name === name)?.state === state, state,
+);
 
 test("names for a model: the server's own where they fit, always the same", () => {
 	const cases: [string, string, string][] = [
@@ -146,7 +171,9 @@ test("a program: its tools, results of every kind, its log, and its key only in 
 	const log = await at.servers.log("one");
 	expect(log).toContain("Welcome!");
 	expect(log).toContain("key is [secret]");
-	expect((await at.vault.log(null)).some(({ name, who }) => name === "mcp/one/MY_KEY" && who === "the MCP server one")).toBe(true);
+	expect(
+		(await at.vault.log(null)).some(({ name, who }) => name === "mcp/one/MY_KEY" && who === "the MCP server one")
+	).toBe(true);
 });
 
 test("a new list of tools is taken over, and kept for the next start before the server is up", async () => {
@@ -207,7 +234,13 @@ test("what asks: by the server's words, by the name where it says nothing, and t
 	const folder = tempFolder();
 	const at = world({ one: program(folder) }, folder);
 	await ready(at);
-	const checks = async () => Object.fromEntries(await Promise.all(at.servers.tools(madeUpSession()).map(async (tool) => [tool.name.slice(5), await tool.check({}, madeUpContext({}, at.host))])));
+	const checks = async () => Object.fromEntries(
+		await Promise.all(
+			at.servers.tools(madeUpSession()).map(
+				async (tool) => [tool.name.slice(5), await tool.check({}, madeUpContext({}, at.host))]
+			)
+		)
+	);
 	const { look, make, drop_all, drop_kindly, end } = await checks();
 	expect(look).toMatchObject({ inPlan: true, changes: [], needs: [] });
 	expect(make.inPlan).toContain("Plan mode only reads");
@@ -274,12 +307,17 @@ test("an entry reads another's secret only after the user saved it", async () =>
 test("the first file has Exa", () => {
 	const servers = new Servers(tempFolder(), new VaultStore(tempFolder()), async () => {});
 	(servers as unknown as { begin(): void }).begin();
-	expect((servers as unknown as { file: JsonFile }).file.read().mcpServers).toMatchObject({ exa: { url: "https://mcp.exa.ai/mcp" } });
+	expect(
+		(servers as unknown as { file: JsonFile }).file.read().mcpServers
+	).toMatchObject({ exa: { url: "https://mcp.exa.ai/mcp" } });
 });
 
 test.if(process.platform === "win32")("Windows: a script starts too, and its arguments come through as they are", async () => {
 	const folder = tempFolder();
-	writeFileSync(join(folder, "show.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("args", JSON.stringify(process.argv.slice(2)));');
+	writeFileSync(
+		join(folder, "show.mjs"),
+		'import { writeFileSync } from "node:fs"; writeFileSync("args", JSON.stringify(process.argv.slice(2)));',
+	);
 	writeFileSync(join(folder, "tool.cmd"), `@"${process.execPath}" "%~dp0show.mjs" %*\r\n`);
 	const args = ["plain", "two words", 'a "quoted" one', "a&b|c>d", "100%", "%PATH%", "end\\", "^caret!", "(x)", ""];
 	const at = world({ one: { command: "tool", args, cwd: folder, env: { PATH: `${folder};${process.env.PATH}` } } }, folder);
@@ -301,7 +339,9 @@ async function site(handle: (asked: IncomingMessage, body: string, answer: Serve
 	return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 }
 
-const json = (reply: ServerResponse, value: unknown, status = 200, headers = {}) => void reply.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(value));
+const json = (
+	reply: ServerResponse, value: unknown, status = 200, headers = {},
+) => void reply.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(value));
 const event = (value: unknown, id = "") => `${id ? `id: ${id}\n` : ""}data: ${JSON.stringify(value)}\n\n`;
 
 test("streamable HTTP: JSON and streams, a session that is forgotten, a stream that lets go, a key in a header", async () => {
@@ -313,10 +353,13 @@ test("streamable HTTP: JSON and streams, a session that is forgotten, a stream t
 		if (asked.method === "DELETE") return reply.end();
 		if (asked.method === "GET") {
 			expect(asked.headers["last-event-id"]).toBe("e7");
-			return reply.writeHead(200, { "content-type": "text/event-stream" }).end(event({ jsonrpc: "2.0", id: 4, result: { content: [{ type: "text", text: "late" }] } }));
+			return reply.writeHead(200, { "content-type": "text/event-stream" }).end(
+				event({ jsonrpc: "2.0", id: 4, result: { content: [{ type: "text", text: "late" }] } })
+			);
 		}
 		const message = JSON.parse(body);
-		if (message.method === "initialize") return json(reply, { id: message.id, ...answer(message) }, 200, { "mcp-session-id": `s${++session}` });
+		if (message.method === "initialize")
+			return json(reply, { id: message.id, ...answer(message) }, 200, { "mcp-session-id": `s${++session}` });
 		if (asked.headers["mcp-session-id"] !== `s${session}`) return json(reply, {}, 404);
 		if (message.id === undefined) return reply.writeHead(202).end();
 		if (message.params?.arguments?.at === "forget") {
@@ -324,7 +367,8 @@ test("streamable HTTP: JSON and streams, a session that is forgotten, a stream t
 			return json(reply, {}, 404);
 		}
 		reply.writeHead(200, { "content-type": "text/event-stream" });
-		if (message.params?.arguments?.at === "late") return reply.end(event({ method: "notifications/progress", params: { progressToken: message.id, progress: 1 } }, "e7"));
+		if (message.params?.arguments?.at === "late")
+			return reply.end(event({ method: "notifications/progress", params: { progressToken: message.id, progress: 1 } }, "e7"));
 		reply.write(event({ method: "notifications/message", params: {} }));
 		reply.end(event({ id: message.id, ...answer(message) }));
 	});
@@ -360,23 +404,43 @@ test("the older form with a stream beside it, found without being told", async (
 });
 
 test("an older server that sends its messages elsewhere isn't followed", async () => {
-	const url = await site((_asked, _body, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).write("event: endpoint\ndata: http://127.0.0.2:9/x\n\n"));
+	const url = await site(
+		(_asked, _body, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).write(
+			"event: endpoint\ndata: http://127.0.0.2:9/x\n\n"
+		)
+	);
 	const at = world({ one: { url, type: "sse" } });
 	await ready(at, "one", "failed");
 	expect((await at.servers.list())[0].problem).toContain("leads to another one");
 });
 
 test("a server that knows only the newer protocol", async () => {
-	const tools = [{ name: "find", inputSchema: { properties: { place: { type: "string", "x-mcp-header": "Place" } } }, annotations: { readOnlyHint: true } }];
+	const tools = [
+		{
+			name: "find", inputSchema: { properties: { place: { type: "string", "x-mcp-header": "Place" } } },
+			annotations: { readOnlyHint: true },
+		},
+	];
 	const url = await site((asked, body, reply): any => {
 		const message = JSON.parse(body);
 		const meta = message.params?._meta;
 		if (meta?.["io.modelcontextprotocol/protocolVersion"] !== "2026-07-28") {
-			return json(reply, { id: message.id, error: { code: -32022, message: "Unsupported protocol version", data: { supported: ["2026-07-28"] } } }, 400);
+			return json(
+				reply,
+				{
+					id: message.id,
+					error: { code: -32022, message: "Unsupported protocol version", data: { supported: ["2026-07-28"] } },
+				},
+				400,
+			);
 		}
 		expect(asked.headers).toMatchObject({ "mcp-protocol-version": "2026-07-28", "mcp-method": message.method });
-		if (message.method === "server/discover") return json(reply, { id: message.id, result: { resultType: "complete", capabilities: { tools: {} } } });
-		if (message.method === "tools/call") expect(asked.headers).toMatchObject({ "mcp-name": "find", "mcp-param-place": `=?base64?${Buffer.from("Zürich").toString("base64")}?=` });
+		if (message.method === "server/discover")
+			return json(reply, { id: message.id, result: { resultType: "complete", capabilities: { tools: {} } } });
+		if (message.method === "tools/call")
+			expect(asked.headers).toMatchObject({
+				"mcp-name": "find", "mcp-param-place": `=?base64?${Buffer.from("Zürich").toString("base64")}?=`,
+			});
 		json(reply, { id: message.id, ...answer(message, tools) });
 	});
 	const at = world({ one: { url } });
@@ -385,11 +449,19 @@ test("a server that knows only the newer protocol", async () => {
 });
 
 test("a site that is no MCP server, and one that refuses, give their own words", async () => {
-	const url = await site((asked, _body, reply) => (asked.url === "/no" ? json(reply, "Come back tomorrow", 429) : reply.writeHead(200, { "content-type": "text/html" }).end("<p>Hello")));
-	const at = world({ one: { url: `${url}/no` }, two: { url: `${url}/page`, type: "sse" }, three: { url: "http://127.0.0.1:9/" } });
+	const url = await site(
+		(asked, _body, reply) => (
+			asked.url === "/no" ? json(reply, "Come back tomorrow", 429)
+				: reply.writeHead(200, { "content-type": "text/html" }).end("<p>Hello")
+		)
+	);
+	const at = world({
+		one: { url: `${url}/no` }, two: { url: `${url}/page`, type: "sse" }, three: { url: "http://127.0.0.1:9/" },
+	});
 	for (const name of ["one", "two", "three"]) await ready(at, name, "failed");
 	const problems = (await at.servers.list()).map(({ problem }) => problem);
-	for (const [index, says] of ["Come back tomorrow", "is no MCP server", "Nothing answers"].entries()) expect(problems[index]).toContain(says);
+	for (const [index, says] of ["Come back tomorrow", "is no MCP server", "Nothing answers"].entries())
+		expect(problems[index]).toContain(says);
 });
 
 interface Signer { issuer?: string; methods?: string[]; register?: boolean; lasts?: number; resource?: string; iss?: string }
@@ -401,11 +473,15 @@ async function guarded(signer: Signer = {}) {
 	const base = await site((asked, body, reply): any => {
 		const at = `http://${asked.headers.host}`;
 		const url = new URL(asked.url ?? "", at);
-		if (url.pathname === "/meta") return json(reply, { resource: signer.resource ?? `${at}/mcp`, authorization_servers: [`${at}/auth`], scopes_supported: ["a", "b"] });
+		if (url.pathname === "/meta")
+			return json(reply, {
+				resource: signer.resource ?? `${at}/mcp`, authorization_servers: [`${at}/auth`], scopes_supported: ["a", "b"],
+			});
 		if (url.pathname === "/.well-known/oauth-authorization-server/auth") {
 			return json(reply, {
 				issuer: signer.issuer ?? `${at}/auth`, authorization_endpoint: `${at}/authorize?x=1`, token_endpoint: `${at}/token`,
-				...(signer.register === false ? {} : { registration_endpoint: `${at}/register` }), code_challenge_methods_supported: signer.methods ?? ["S256"],
+				...(signer.register === false ? {} : { registration_endpoint: `${at}/register` }),
+				code_challenge_methods_supported: signer.methods ?? ["S256"],
 			});
 		}
 		if (url.pathname === "/register") {
@@ -418,7 +494,9 @@ async function guarded(signer: Signer = {}) {
 			if (given.get("grant_type") === "refresh_token") {
 				seen.refreshed++;
 				if (given.get("refresh_token") !== `${seen.good}-again`) return json(reply, { error: "invalid_grant" }, 400);
-			} else if (createHash("sha256").update(given.get("code_verifier") ?? "").digest("base64url") !== challenge) return json(reply, { error: "invalid_grant" }, 400);
+			} else if (
+				createHash("sha256").update(given.get("code_verifier") ?? "").digest("base64url") !== challenge
+			) return json(reply, { error: "invalid_grant" }, 400);
 			seen.good = `token-${seen.tokens.length}`;
 			return json(reply, { access_token: seen.good, refresh_token: `${seen.good}-again`, expires_in: signer.lasts ?? 3600 });
 		}
@@ -450,7 +528,9 @@ test("signing in: found, registered, brought back, kept, renewed, and ended", as
 	const signing = at.servers.signIn("one");
 	await until(() => at.opened.length, "the page is opened");
 	const page = new URL(at.opened[0]);
-	expect(Object.fromEntries(page.searchParams)).toMatchObject({ x: "1", client_id: "client-1", scope: "read write", resource: url, code_challenge_method: "S256" });
+	expect(Object.fromEntries(page.searchParams)).toMatchObject({
+		x: "1", client_id: "client-1", scope: "read write", resource: url, code_challenge_method: "S256",
+	});
 	expect(await browse(page.href, (back) => back.searchParams.set("state", "guessed"))).toBe(404);
 	expect(await browse(page.href)).toBe(200);
 	await signing;
@@ -483,7 +563,8 @@ test("a token is renewed in time, once for calls side by side", async () => {
 
 test("a sign-in that isn't right is not followed", async () => {
 	const cases: [Signer, string][] = [
-		[{ issuer: "https://somebody.else" }, "gives another name for itself"], [{ methods: ["plain"] }, "PKCE"], [{ register: false }, "clientId"],
+		[{ issuer: "https://somebody.else" }, "gives another name for itself"], [{ methods: ["plain"] }, "PKCE"],
+		[{ register: false }, "clientId"],
 		[{ resource: "https://somebody.else/mcp" }, "says it is another one"],
 	];
 	for (const [signer, says] of cases) {

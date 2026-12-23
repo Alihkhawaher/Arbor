@@ -14,7 +14,8 @@ const SECRET = "made-up-secret-1234567890";
 const ending: (() => unknown)[] = [];
 afterEach(async () => {
 	for (const end of ending.splice(0).reverse()) await end();
-	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true); // It lets go of a closed database's file only then.
+	// It lets go of a closed database's file only then.
+	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
 });
 
 /** A whole connector, with every guard. */
@@ -23,7 +24,8 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 const text = (description) => ({ type: "string", description });
 const one = (name, kind, more, run) => ({
-	name, kind, description: "Does what " + name + " says, for a test.", input: { type: "object", properties: { id: text("Which one") } },
+	name, kind, description: "Does what " + name + " says, for a test.",
+	input: { type: "object", properties: { id: text("Which one") } },
 	guide: { when: "In tests.", returns: "What it did.", watch: "Look twice.", example: { id: "a" } }, run, ...more,
 });
 const did = (ctx, what) => (appendFileSync(join(ctx.dataDir, "did"), what + "\\n"), { did: what });
@@ -37,16 +39,23 @@ export const actions = [
 		return { id, seen: ctx.settings.get("seen", 0) };
 	}),
 	one("save", "write", {}, async ({ id }, ctx) => (ctx.settings.set("seen", 5), did(ctx, "save " + id))),
-	one("wipe", "destructive", { guard: { why: "It is gone for good.", after: [{ action: "show", same: ["id"], minutes: 5 }] } }, async ({ id }, ctx) => did(ctx, "wipe " + id)),
+	one("wipe", "destructive", {
+		guard: { why: "It is gone for good.", after: [{ action: "show", same: ["id"], minutes: 5 }] },
+	}, async ({ id }, ctx) => did(ctx, "wipe " + id)),
 	one("pay", "write", { guard: "It pays real money." }, async (_args, ctx) => did(ctx, "pay")),
-	one("ship", "write", { guard: async ({ id }) => id === "test" || (id === "odd" ? undefined : id + " is live.") }, async ({ id }, ctx) => did(ctx, "ship " + id)),
+	one("ship", "write", {
+		guard: async ({ id }) => id === "test" || (id === "odd" ? undefined : id + " is live."),
+	}, async ({ id }, ctx) => did(ctx, "ship " + id)),
 	one("whisper", "read", { timeoutSeconds: 20 }, async ({ id }, ctx) => {
 		if (id === "set") return ctx.secrets.set("token", "${SECRET}-new");
 		if (id === "set-shared") return ctx.secrets.set("other/token", "x");
 		const key = await ctx.secrets.get(id ?? "token", "The key of the test service");
 		console.log("key", key);
 		if (id === "leak/error") throw new Error("Wrong key " + key);
-		return { key, base64: Buffer.from("user:" + key).toString("base64"), address: "https://x/?k=" + encodeURIComponent(key), length: key.length };
+		return {
+			key, base64: Buffer.from("user:" + key).toString("base64"),
+			address: "https://x/?k=" + encodeURIComponent(key), length: key.length,
+		};
 	}),
 ];
 `;
@@ -58,13 +67,16 @@ test("show, save, wipe, pay, ship and whisper are there", () => assert.equal(act
 test("the guard of ship", async () => assert.equal(await actions[4].guard({ id: "test" }), true));
 `;
 const FILES = {
-	"connector.json": JSON.stringify({ title: "Shop", summary: "Things of a made-up shop.", rules: ["Only for tests."] }), "actions.mjs": ACTIONS,
+	"connector.json": JSON.stringify({ title: "Shop", summary: "Things of a made-up shop.", rules: ["Only for tests."] }),
+	"actions.mjs": ACTIONS,
 	"GUIDE.md": "How to use the shop.", "tests/shop.test.mjs": TESTS,
 };
 
 function world() {
 	const data = tempFolder();
-	const vault = new VaultStore(data, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })));
+	const vault = new VaultStore(
+		data, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
+	);
 	ending.push(() => vault.close());
 	writeFileSync(join(data, "connectors-kept.json"), `{ "quick-checks": {} }`); // It was there already and was taken away.
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data, files: FILES_OF_THIS, node: "node" }, vault);
@@ -133,7 +145,9 @@ test("actions run in a process of their own: log, faults, a crash, a time limit,
 	process.env.MADE_UP_API_KEY = SECRET;
 	await at.call("test", { name: "shop" });
 	const context = at.context();
-	expect(await at.call("read", shop("show", "a"), context)).toContain("Watch for this with shop:\n- Only for tests.\n- Look twice.");
+	expect(await at.call("read", shop("show", "a"), context)).toContain(
+		"Watch for this with shop:\n- Only for tests.\n- Look twice."
+	);
 	expect(context.shown).toBe('looking at {"id":"a"}\n');
 	expect(await at.call("read", shop("show", "a"), context)).not.toContain("Watch for this");
 	const [env, bad, crash] = await Promise.all(["env", "bad", "crash"].map((id) => at.call("read", shop("show", id))));
@@ -170,7 +184,8 @@ test("the first change gives the guide, then asks, and destructive ones always a
 		again: { keys: ["connector:shop.save"], label: "for save of Shop", until: "ever" },
 	}]);
 	expect(await at.call("act", shop("save", "a"))).toContain("save a");
-	expect(await at.call("act", shop("save", "a"), at.context("two"))).toContain("Nothing was done yet"); // Another session hasn't read it.
+	// Another session hasn't read it.
+	expect(await at.call("act", shop("save", "a"), at.context("two"))).toContain("Nothing was done yet");
 	expect(await at.call("read", shop("show", "a"))).toContain('"seen": 5');
 
 	await at.call("read", shop("show", "a"));
@@ -183,7 +198,9 @@ test("every guard holds: steps for the same thing, its own check, and blocked", 
 	at.put(FILES);
 	await at.call("test", { name: "shop" });
 	await at.call("guide", { name: "shop" });
-	expect(await at.call("act", shop("wipe", "a"))).toContain("First, in this session:\n- shop.show (the same id, within 5 minutes)");
+	expect(await at.call("act", shop("wipe", "a"))).toContain(
+		"First, in this session:\n- shop.show (the same id, within 5 minutes)"
+	);
 	await at.call("read", shop("show", "b"));
 	await at.call("read", shop("show", "bad"));
 	expect(await at.call("act", shop("wipe", "a"))).toContain("held back");
@@ -204,11 +221,17 @@ test("a guard that lost something asks each time, until the user agreed", async 
 	const at = world();
 	at.put(FILES);
 	await at.call("test", { name: "shop" });
-	at.put({ "actions.mjs": ACTIONS.replace(', minutes: 5 }] }', ' }], blocked: false }').replace('{ guard: "It pays real money." }', "{}") });
+	at.put({
+		"actions.mjs": ACTIONS.replace(
+			', minutes: 5 }] }', ' }], blocked: false }',
+		).replace('{ guard: "It pays real money." }', "{}"),
+	});
 	expect(await at.call("test", { name: "shop" })).toContain("passed");
 	await at.call("guide", { name: "shop" });
 	const pay = await at.check("act", shop("pay"));
-	expect(pay.needs?.[0]).toMatchObject({ always: true, why: "This action has less of a guard than before. Before: Blocked: it doesn't run. Why: It pays real money." });
+	expect(pay.needs?.[0]).toMatchObject({
+		always: true, why: "This action has less of a guard than before. Before: Blocked: it doesn't run. Why: It pays real money.",
+	});
 	expect((await at.check("act", shop("pay"))).needs?.length).toBe(2);
 	expect(await at.call("act", shop("pay"))).toContain("pay");
 	expect((await at.check("act", shop("pay"))).needs?.length).toBe(1);
@@ -227,7 +250,8 @@ test("secrets: its own, shared ones, none of Arbor's; asked for once, and in no 
 	const said = await at.call("read", shop("whisper"), context);
 	expect(context.asked.at(-1)).toBe("connectors/shop/token: The key of the test service");
 	expect(said).toContain(`"length": ${SECRET.length}`);
-	for (const form of [SECRET, Buffer.from(`user:${SECRET}`).toString("base64").slice(8, 30)]) expect(said + context.shown).not.toContain(form);
+	for (const form of [SECRET, Buffer.from(`user:${SECRET}`).toString("base64").slice(8, 30)])
+		expect(said + context.shown).not.toContain(form);
 	expect(context.shown).toContain("key [secret]");
 	await at.vault.set("weather/key", SECRET, "you");
 	await at.vault.set("provider/one/key", SECRET, "you");
@@ -235,29 +259,43 @@ test("secrets: its own, shared ones, none of Arbor's; asked for once, and in no 
 	await at.vault.set("leak/error", SECRET, "you");
 	expect(await at.call("read", shop("whisper", "weather/key"))).toContain("[secret]");
 	expect(await at.call("read", shop("whisper", "leak/error"))).toContain("Wrong key [secret]");
-	for (const name of ["provider/one/key", "connectors/other/token", "mcp/x/sign-in"]) expect(await at.call("read", shop("whisper", name))).toContain("not for connectors");
+	for (const name of ["provider/one/key", "connectors/other/token", "mcp/x/sign-in"])
+		expect(await at.call("read", shop("whisper", name))).toContain("not for connectors");
 	expect(await at.call("read", shop("whisper", "set-shared"))).toContain("only under plain names");
 	await at.call("read", shop("whisper", "set"));
 	expect(await at.vault.get("connectors/shop/token", "a test")).toBe(`${SECRET}-new`);
-	expect((await at.vault.log(null)).some(({ who, session, did }) => who === "the connector shop" && session === "one" && did === "read")).toBe(true);
-	for (const file of readdirSync(at.data)) if (file.endsWith(".json")) expect(readFileSync(join(at.data, file), "utf8")).not.toContain(SECRET);
+	expect(
+		(await at.vault.log(null)).some(
+			({ who, session, did }) => who === "the connector shop" && session === "one" && did === "read"
+		)
+	).toBe(true);
+	for (const file of readdirSync(at.data))
+		if (file.endsWith(".json")) expect(readFileSync(join(at.data, file), "utf8")).not.toContain(SECRET);
 }, 30_000);
 
 test("what a connector lacks is named by the rules' numbers, and a wrong guard makes an action uncallable", async () => {
 	const at = world();
 	at.put({
 		"actions.mjs": `export const actions = [
-			{ name: "delete_it", kind: "read", description: "x", input: { properties: { id: { type: "string" } } }, guide: { example: { id: 5 } }, run: () => 1 },
+			{
+				name: "delete_it", kind: "read", description: "x", input: { properties: { id: { type: "string" } } },
+				guide: { example: { id: 5 } }, run: () => 1,
+			},
 			{ name: "odd", guard: { why: "x", blockd: true }, run: () => 1 },
 			{ name: "Bad Name", run: 5 },
-			{ name: "go", kind: "read", description: "Goes on to the next one", guard: { why: "x", after: [{ action: "nowhere" }] }, input: {}, run: () => 1 },
+			{
+				name: "go", kind: "read", description: "Goes on to the next one",
+				guard: { why: "x", after: [{ action: "nowhere" }] }, input: {}, run: () => 1,
+			},
 		];`,
 		"tests/a.test.mjs": 'import test from "node:test"; test("odd", () => {});',
 	}, "bare");
 	const said = await at.call("test", { name: "bare" });
 	for (const gap of [
-		"S1 connector.json", "S2 GUIDE.md", "S3 delete_it", "S5 delete_it: a description of id", "S6 delete_it: in its guide: when, returns, watch", "S6 delete_it: an example that fits",
-		"S7 delete_it", "S8 delete_it: a guard", 'odd: its guard is wrong: it knows no "blockd"', "Bad Name: its name must be lower_snake_case; run(args, ctx) is missing", "S8 go: a step that is there: nowhere",
+		"S1 connector.json", "S2 GUIDE.md", "S3 delete_it", "S5 delete_it: a description of id",
+		"S6 delete_it: in its guide: when, returns, watch", "S6 delete_it: an example that fits",
+		"S7 delete_it", "S8 delete_it: a guard", 'odd: its guard is wrong: it knows no "blockd"',
+		"Bad Name: its name must be lower_snake_case; run(args, ctx) is missing", "S8 go: a step that is there: nowhere",
 	]) expect(said).toContain(gap);
 	expect(await at.call("act", { name: "bare", action: "odd" })).toContain("can't be called");
 	expect((await at.connectors.list())[0].actions[0]).toMatchObject({ name: "delete_it", kind: "destructive" });
@@ -289,10 +327,14 @@ test("finding, the way to build one, and what a new session is told", async () =
 test("kinds and arguments", () => {
 	const manifest = { ...manifestOf("nowhere"), kinds: { delete_draft: "write" } };
 	const cases: [string, unknown, string][] = [
-		["delete_x", "read", "destructive"], ["delete_draft", undefined, "write"], ["get_x", undefined, "read"], ["get_x", "write", "write"], ["frob", undefined, "write"], ["toString", "read", "read"],
+		["delete_x", "read", "destructive"], ["delete_draft", undefined, "write"], ["get_x", undefined, "read"],
+		["get_x", "write", "write"], ["frob", undefined, "write"], ["toString", "read", "read"],
 	];
 	for (const [name, said, kind] of cases) expect(`${name} ${kindOf(manifest, name, said)}`).toBe(`${name} ${kind}`);
-	const input = { required: ["a"], properties: { a: { type: "integer" }, b: { enum: ["x", "y"] }, c: { type: ["string", "null"] }, d: { type: "number" } } };
+	const input = {
+		required: ["a"],
+		properties: { a: { type: "integer" }, b: { enum: ["x", "y"] }, c: { type: ["string", "null"] }, d: { type: "number" } },
+	};
 	expect(argumentFault(input, { a: 1, b: "x", c: null, d: 2 })).toBe("");
 	expect(argumentFault(input, {})).toBe("missing: a");
 	expect(argumentFault(input, { a: 1.5 })).toBe("a must be integer");
@@ -308,7 +350,9 @@ test("the vault's tools show names only, and none of Arbor's own", async () => {
 	expect((await list.run({}, at.context())).text).toBe("weather/key: The weather");
 	const context = at.context();
 	context.replies.push(SECRET);
-	expect(await ask.run({ name: "mail/token", why: "For mail" }, context)).toEqual({ ok: true, text: '"mail/token" is in the vault now.' });
+	expect(
+		await ask.run({ name: "mail/token", why: "For mail" }, context)
+	).toEqual({ ok: true, text: '"mail/token" is in the vault now.' });
 	expect((await ask.run({ name: "mail/other", why: "For mail" }, context)).ok).toBe(false);
 	for (const name of ["provider/one/key", "mcp/x/sign-in", SECRET + " "]) {
 		const { ok, text } = await ask.run({ name, why: "x" }, context);
@@ -324,7 +368,9 @@ test("quick-checks comes with Arbor, tested, and stays away once it was taken aw
 	const host = madeUpHost({ settings: { "connectors.time": 20 } });
 	const open = () => {
 		const vault = new VaultStore(data);
-		const connectors = new ConnectorTools({ folder: join(data, "connectors"), data, files: FILES_OF_THIS, node: "node" }, vault);
+		const connectors = new ConnectorTools(
+			{ folder: join(data, "connectors"), data, files: FILES_OF_THIS, node: "node" }, vault,
+		);
 		connectors.start(host);
 		ending.push(() => vault.close(), () => connectors.stop());
 		return connectors;
@@ -335,7 +381,11 @@ test("quick-checks comes with Arbor, tested, and stays away once it was taken aw
 	expect(brought).toMatchObject({ name: "quick-checks", on: true, gaps: [], missing: [] });
 	expect(brought.actions.map(({ name, kind }) => `${name} ${kind}`)).toEqual(["time_now read", "http_status read"]);
 	const read = connectors.tools().find(({ name }) => name === "connectors_read");
-	expect((await read?.run({ name: "quick-checks", action: "time_now", args: { timezone: "Asia/Tokyo" } }, madeUpContext({}, host)))?.text).toContain("Asia/Tokyo");
+	expect(
+		(
+			await read?.run({ name: "quick-checks", action: "time_now", args: { timezone: "Asia/Tokyo" } }, madeUpContext({}, host))
+		)?.text
+	).toContain("Asia/Tokyo");
 	rmSync(join(data, "connectors", "quick-checks"), { recursive: true });
 	host.told = [];
 	const later = open();

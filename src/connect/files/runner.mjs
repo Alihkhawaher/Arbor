@@ -44,7 +44,8 @@ function guardFault(guard) {
 		if (!isObject(step) || typeof step.action !== "string" || !step.action) return "each step in after needs an action";
 		const extra = other(step, ["action", "same", "minutes"]);
 		if (extra) return `a step knows no "${extra}", only action, same and minutes`;
-		if (step.same !== undefined && !(Array.isArray(step.same) && step.same.every((name) => typeof name === "string"))) return "same must be a list of names of arguments";
+		if (step.same !== undefined && !(Array.isArray(step.same) && step.same.every((name) => typeof name === "string")))
+			return "same must be a list of names of arguments";
 		if (step.minutes !== undefined && !(step.minutes > 0)) return "minutes must be a number above 0";
 	}
 	return guard.blocked || after.length || guard.check ? "" : "it needs blocked: true, steps in after, or a check";
@@ -56,15 +57,19 @@ function describe(action) {
 	const faults = [
 		!/^[a-z][a-z0-9_]{0,63}$/.test(action.name) && "its name must be lower_snake_case",
 		typeof action.run !== "function" && "run(args, ctx) is missing",
-		action.kind !== undefined && !["read", "write", "destructive"].includes(action.kind) && "kind must be read, write or destructive",
+		action.kind !== undefined && !["read", "write", "destructive"].includes(action.kind)
+			&& "kind must be read, write or destructive",
 		guard !== undefined && guardFault(guard) && `its guard is wrong: ${guardFault(guard)}`,
 	].filter(Boolean);
 	const { when, returns, watch, example } = isObject(action.guide) ? action.guide : {};
 	const line = (value) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 4000) : undefined);
 	return {
-		name: String(action.name), about: line(action.description) ?? "", kind: action.kind, input: isObject(action.input) ? action.input : {},
+		name: String(action.name), about: line(action.description) ?? "", kind: action.kind,
+		input: isObject(action.input) ? action.input : {},
 		guide: { when: line(when), returns: line(returns), watch: line(watch), example: isObject(example) ? example : undefined },
-		guard: faults.length || !guard ? undefined : { why: line(guard.why), blocked: guard.blocked || undefined, after: guard.after, check: guard.check ? true : undefined },
+		guard: faults.length || !guard ? undefined : {
+			why: line(guard.why), blocked: guard.blocked || undefined, after: guard.after, check: guard.check ? true : undefined,
+		},
 		seconds: action.timeoutSeconds > 0 ? action.timeoutSeconds : undefined, fault: faults.join("; ") || undefined,
 	};
 }
@@ -94,7 +99,9 @@ function context({ connector, data }) {
 			all, get: (name, other) => all()[name] ?? other,
 			set: (name, value) => writeFileSync(file, `${JSON.stringify({ ...all(), [name]: value }, null, "\t")}\n`),
 		},
-		secrets: { get: (name, why) => secret("get", name, why && String(why)), set: (name, value) => secret("set", name, String(value)) },
+		secrets: {
+			get: (name, why) => secret("get", name, why && String(why)), set: (name, value) => secret("set", name, String(value)),
+		},
 	};
 }
 
@@ -113,7 +120,8 @@ async function refusal(action, args, ctx) {
 async function handle(request) {
 	const loaded = await import(pathToFileURL(request.file).href);
 	const actions = loaded.actions ?? loaded.default?.actions ?? loaded.default;
-	if (!Array.isArray(actions)) throw new Error("actions.mjs must export `actions`, a list of { name, description, kind, input, guide, run }.");
+	if (!Array.isArray(actions))
+		throw new Error("actions.mjs must export `actions`, a list of { name, description, kind, input, guide, run }.");
 	if (request.op === "describe") return { type: "result", value: actions.map(describe) };
 	const action = actions.find((one) => one?.name === request.action);
 	const ctx = context(request);
@@ -126,7 +134,9 @@ process.on("message", async (message) => {
 	const waits = waiting.get(message.id);
 	if (waits) return message.error ? waits.fail(new Error(message.error)) : waits.done(message.value);
 	const answer = await handle(message).catch((error) => ({
-		type: "error", text: error instanceof Error ? `${error.name}: ${error.message}\n${String(error.stack).split("\n").slice(1, 6).join("\n")}` : String(error),
+		type: "error",
+		text: error instanceof Error ? `${error.name}: ${error.message}\n${String(error.stack).split("\n").slice(1, 6).join("\n")}`
+			: String(error),
 	}));
 	await send(answer).catch(() => {});
 	process.exit(0);

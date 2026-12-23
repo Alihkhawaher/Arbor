@@ -40,7 +40,8 @@ export function hider(secrets: Iterable<string>): (text: string) => string {
 	const forms = new Set<string>();
 	for (const secret of secrets) {
 		if (secret.length < 4) continue;
-		// Base64 of a text around the secret holds one of three shapes of it, without the letters that it shares with its neighbours.
+		// Base64 of a text around the secret holds one of three shapes of it, without the letters that it shares with its
+		// neighbours.
 		for (const before of [0, 1, 2]) {
 			const whole = Buffer.concat([Buffer.alloc(before), Buffer.from(secret)]);
 			const base64 = whole.toString("base64").slice(Math.ceil((before * 8) / 6), Math.floor((whole.length * 8) / 6));
@@ -127,10 +128,20 @@ export class JsonFile {
 	}
 }
 
-/** What a program of somebody else's gets of this one's environment: what programs need to run, and no key that happens to be set. */
+/**
+ * What a program of somebody else's gets of this one's environment: what programs need to run, and no key that happens to be set.
+ */
 export function plainEnvironment(): Record<string, string> {
-	const wanted = /^(path|pathext|home|homedrive|homepath|user|username|userprofile|userdomain|logname|shell|term|lang|lc_\w+|tz|tmp|temp|tmpdir|appdata|localappdata|programdata|programfiles.*|commonprogramfiles.*|systemroot|systemdrive|windir|comspec|os|number_of_processors|processor_\w+|computername|hostname|xdg_\w+|display|wayland_display|dbus_session_bus_address|https?_proxy|no_proxy|all_proxy|node_extra_ca_certs|ssl_cert_\w+)$/i;
-	return Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => wanted.test(entry[0]) && !!entry[1]));
+	const wanted = new RegExp(`^(${[
+		"path|pathext|home|homedrive|homepath|user|username|userprofile|userdomain|logname|shell|term|lang|lc_\\w+|tz",
+		"tmp|temp|tmpdir|appdata|localappdata|programdata|programfiles.*|commonprogramfiles.*|systemroot|systemdrive|windir",
+		"comspec|os|number_of_processors|processor_\\w+|computername",
+		"hostname|xdg_\\w+|display|wayland_display|dbus_session_bus_address",
+		"https?_proxy|no_proxy|all_proxy|node_extra_ca_certs|ssl_cert_\\w+",
+	].join("|")})$`, "i");
+	return Object.fromEntries(
+		Object.entries(process.env).filter((entry): entry is [string, string] => wanted.test(entry[0]) && !!entry[1])
+	);
 }
 
 /** Ends a program with all that it started. On other systems than Windows it must lead its own group (`detached`). */
@@ -138,7 +149,9 @@ export function endTree(pid: number | undefined): void {
 	if (!pid) return;
 	try {
 		if (process.platform === "win32") {
-			spawn("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }).on("error", () => {}).unref();
+			spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+				windowsHide: true, stdio: "ignore",
+			}).on("error", () => {}).unref();
 		} else process.kill(-pid, "SIGKILL");
 	} catch {
 		// It is gone already.
