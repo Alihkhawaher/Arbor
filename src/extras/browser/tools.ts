@@ -1,15 +1,12 @@
 /** The model's tools for the browser. What it does on the pages of others, signed in as the user, it asks for; its own work it doesn't. */
 
-import { lookup } from "node:dns/promises";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { isIP } from "node:net";
-import { join, relative, isAbsolute } from "node:path";
-import { fileURLToPath } from "node:url";
+import { isAbsolute, join, relative } from "node:path";
 import type { Args, Check, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { nearby } from "../../net";
 import { text } from "../args";
 import type { Line } from "../memory/store";
 import { clip } from "../memory/text";
+import { forSite, keyOf, placeOf } from "../place";
 import { address, type Tabs } from "./index";
 import type { About, Element, Page, Request } from "./page";
 import { buys } from "./scripts";
@@ -24,26 +21,6 @@ const SENDS = /\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource|submit|r
 
 const GIVES = "It gives the page's text, in it what can be used as [7] button \"Save\", and what went wrong since the last look: errors in the console, requests that failed or were answered 400 or more.";
 const SHOP = "The user sees the page live and can use it too.";
-
-/** Where a page is, for the questions: this computer's own pages, its network, a file, or a site. */
-interface Place { kind: "own" | "near" | "file" | "web"; name: string }
-
-async function placeOf(url: string): Promise<Place> {
-	const { protocol, hostname, host } = new URL(url);
-	if (protocol === "file:") return { kind: "file", name: fileURLToPath(url) };
-	if (!/^https?:$/.test(protocol) || /^(localhost|.*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/.test(hostname)) return { kind: "own", name: host || url };
-	if (nearby(url)) return { kind: "near", name: host };
-	if (isIP(hostname)) return { kind: "web", name: host };
-	// A name of the internet can lead into this network all the same.
-	const late = new Promise<[]>((done) => setTimeout(done, 3_000, []).unref());
-	const found = await Promise.race([lookup(hostname, { all: true }).catch(() => []), late]);
-	const inside = found.some(({ address, family }) => nearby(`http://${family === 6 ? `[${address}]` : address}`));
-	return { kind: inside ? "near" : "web", name: host };
-}
-
-const keyOf = (place: Place) => `browser:${place.name}`;
-/** One question for each site; a plain yes counts until the session ends. */
-const forSite = (place: Place, why: string): Need => ({ why, once: true, again: { keys: [keyOf(place)], label: `for ${place.name} in this project`, until: "project" } });
 
 export class BrowserTools {
 	/** What a call was judged by: where the page was, and what it seemed to do. It is done only if that is still so. */

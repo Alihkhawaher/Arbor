@@ -218,7 +218,12 @@ export class Page {
 		if (this.requests.length > KEPT) this.requests.splice(0, KEPT / 10);
 	}
 
-	private request = (session: string, key: string) => this.requests.findLast((request) => request.key === key && request.session === session);
+	/** By its key alone: what the page asks for a frame that runs apart is answered in that frame's session, which has the body then. */
+	private request(session: string, key: string): Request | undefined {
+		const found = this.requests.findLast((request) => request.key === key);
+		if (found) found.session = session;
+		return found;
+	}
 
 	private answered(request: Request, response: Told, timestamp?: number): void {
 		Object.assign(request, {
@@ -437,7 +442,9 @@ export class Page {
 		// A download is no page: the one before stays.
 		if (errorText && !isDownload && !(errorText === "net::ERR_ABORTED" && this.loads)) throw new Error(`${url} didn't open: ${WHY[errorText] ?? errorText}.`);
 		await this.settle(signal);
-		return this.requests.findLast((request) => request.id > before && request.type === "Document" && request.session === this.main)?.status;
+		// The first is the page's own, the others are of frames; a redirect keeps the key.
+		const own = this.requests.find((request) => request.id > before && request.type === "Document")?.key;
+		return this.requests.findLast((request) => request.key === own)?.status;
 	}
 
 	async history(step: -1 | 1): Promise<void> {
