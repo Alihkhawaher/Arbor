@@ -1,4 +1,4 @@
-import { resolveClineProviderStage } from "@/shared/cline-provider-stage"
+import { type ClineProviderStage, resolveClineProviderStage } from "@/shared/cline-provider-stage"
 import { FEATURE_FLAGS, FeatureFlag, FeatureFlagDefaultValue } from "@/shared/services/feature-flags/feature-flags"
 import { Logger } from "@/shared/services/Logger"
 import { telemetryService } from "../telemetry"
@@ -6,6 +6,11 @@ import type { FeatureFlagPayload, FeatureFlagsAndPayloads, IFeatureFlagsProvider
 
 // Default cache time-to-live (TTL) for feature flags - an hour
 const DEFAULT_CACHE_TTL = 60 * 60 * 1000
+
+// Fork: Arbor has no PostHog key, so no flag ever gives the stage of Cline's closing accounts. "warning": no sign-up,
+// ClinePass offer or purchase, and Cline's end notice for those on its provider; sign-in and the provider still work.
+// They end on January 15, 2027: whether to go to "removed" then is the owner's decision, so no date switches it here.
+const ARBOR_CLINE_PROVIDER_STAGE: ClineProviderStage = { stage: "warning" }
 
 type CacheInfo = {
 	updateTime: number
@@ -120,12 +125,14 @@ export class FeatureFlagsService {
 		return this.cache.get(flagName) ?? FeatureFlagDefaultValue[flagName]
 	}
 
-	public getClineProviderStage() {
+	public getClineProviderStage(): ClineProviderStage {
 		// Read the variant separately: a JSON payload must never enable a false flag.
 		const flags = this.cacheInfo.flagsPayload
-		return resolveClineProviderStage(
-			flags?.featureFlags?.[FeatureFlag.CLINE_PROVIDER_STAGE],
-			flags?.featureFlagPayloads?.[FeatureFlag.CLINE_PROVIDER_STAGE],
+		return (
+			resolveClineProviderStage(
+				flags?.featureFlags?.[FeatureFlag.CLINE_PROVIDER_STAGE],
+				flags?.featureFlagPayloads?.[FeatureFlag.CLINE_PROVIDER_STAGE],
+			) ?? ARBOR_CLINE_PROVIDER_STAGE // Fork
 		)
 	}
 
