@@ -24,6 +24,7 @@ import { chatSize, Compactor, isFull } from "./compact";
 import { newId, reason } from "./disk";
 import type { Core } from "./engine";
 import { type AnswerEntry, type Entry, INTERRUPTED, itemsOf, Log } from "./log";
+import { oldFiles, oldFilesNote } from "./oldnames";
 import { dayOf, messageText, readRules, systemPrompt, titleOf } from "./prompt";
 import { pause, toModelError, waitFor } from "./servers";
 import type { Queued, Talk } from "./talk";
@@ -335,7 +336,11 @@ export class Turn {
 		this.tools = this.core.sources
 			.flatMap((source) => source.tools(info))
 			.filter(({ name }) => !names.has(name) && names.add(name));
-		if (!this.chat.head) return this.newHead();
+		if (!this.chat.head) {
+			await this.newHead();
+			if (!info.parent) this.#tellOldNames(info.folder);
+			return;
+		}
 		const known = new Set(this.chat.head.tools.map(({ name }) => name));
 		const late = this.tools.filter(({ name }) => !known.has(name) && !this.talk.told.has(name)).map(({ name }) => name);
 		if (!late.length) return;
@@ -343,6 +348,18 @@ export class Turn {
 		this.note(
 			`New since this chat began: ${late.join(", ")}. This chat can use them after it is made shorter; a new one has them.`,
 		);
+	}
+
+	#tellOldNames(folder: string) {
+		try {
+			const { oldNames } = this.core.store;
+			const files = oldFiles(folder).filter(({ path }) => !oldNames.get().includes(path));
+			if (!files.length) return;
+			this.note(oldFilesNote(files));
+			oldNames.change((all) => [...new Set([...all, ...files.map(({ path }) => path)])]);
+		} catch {
+			// The disk is busy: the next session tells it.
+		}
 	}
 
 	async newHead() {

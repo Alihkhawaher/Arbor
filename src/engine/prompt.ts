@@ -46,10 +46,10 @@ export function systemPrompt(folder: string, rules: string, more: string[]): str
 
 /** More would leave no room for the work. */
 const LONGEST_RULE = 200_000;
-const NAMES = ["AGENTS.md", "CLAUDE.md", ".clinerules"];
+const NAMES = ["AGENTS.md", "CLAUDE.md", ".arborrules"];
 
 /** From the repository's root down to the folder, so that the nearest rules come last. */
-function foldersOf(folder: string): string[] {
+export function foldersOf(folder: string): string[] {
 	const folders = [folder];
 	while (!existsSync(join(folders[0], ".git"))) {
 		const above = dirname(folders[0]);
