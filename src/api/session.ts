@@ -47,7 +47,7 @@ export interface SessionInfo {
 	usage: Usage | null; // Of its last request to a model.
 	jobs: Job[]; // What runs beside it and wakes it at its end.
 	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
-	recorded: boolean; // One of the example's: to look at, not to go on with.
+	recorded: boolean; // It came with Arbor (`Backend.templates`): to look at, not to go on with.
 }
 
 export interface Job {

@@ -26,7 +26,7 @@ ones, beside 36,000 lines of Arbor's own; and 1,260 packages. The new program is
 
 | Folder | What | Lines at most, tests apart |
 |---|---|---|
-| `src/api` | the contract: events, sessions, tools, models, settings | 800 |
+| `src/api` | the contract: events, sessions, tools, models, settings | 900 |
 | `src/net`, `src/models` | HTTP and streams; every model provider, as a table over five formats | 3,500 |
 | `src/engine` | the loop, compaction, prompt and rules, sessions on disk, projects, settings, stats, sub tasks | 5,000 |
 | `src/tools` | files, search, edit, commands and their guard, checkpoints, web pages, skills | 5,000 |
@@ -64,3 +64,23 @@ the owner's answer and are not begun.
 2. Models, engine, tools, connect, extras side by side, each against the contract; the chat screen.
 3. The extension and the command line program around them; settings and the other screens.
 4. The whole program tried in VS Code, reviewed, then the old folders go, with Part 2 of `LICENSE`.
+
+## To mind while writing the tools
+
+- The guard's reading lists are shared with the Rust Arbor as data; take over its newest ones, not the lists in the old folders.
+- The old guard takes seconds on a command with thousands of repeats (`PLAN.md`): the new one's time must grow with the length only.
+- cmd takes a quoted `"cd"` for a name, not for its own command: in `cmd /c '"cd" src & del .env'` the delete happens in the folder
+  where it started. A test for it.
+- A command is looked at whole: a `--force` far behind its `git push` counts. One of more than 4,000 words always asks.
+- Look at a path again right before a delete runs, not only when it was asked.
+- Open, for the owner: whether the model's commands run in Git Bash where it is installed, else in PowerShell, as in the Rust Arbor.
+
+## Added on the way
+
+- **Task templates that ship with Arbor** (the owner, 2026-12-23, through the Rust Arbor's session): one project, for now named "Health Check", with
+  two tasks, "Check my PC" for Windows and "Check my Linux" (over
+  ssh, or WSL). Each is a small folder with a guide (what a finding means, the fix, its undo, what is never done), a script that only looks, and
+  a first message. The agent looks, shows a table, asks which to fix, fixes one at a time and looks again. They start in Auto, never in Bypass. The
+  files are the same in both Arbors and are taken over unchanged; `look.sh` keeps its LF in the package.
+- **"This PC"**: a quick look at each start, quiet when all is well, and a page for it. After the templates.
+- Opening the list of approvals must not move the chat away from its end (the old page does).

@@ -1,0 +1,45 @@
+# Arbor, written anew
+
+What it must do and by which rules: [`../arbor/REWRITE.md`](../arbor/REWRITE.md). This folder is a project of its own; nothing in it uses the old folders.
+
+## Build and test
+
+Once: `bash arbor/setup-toolchain.sh` at the root, then `bun install` in `src`. In every shell, from the root:
+
+```sh
+source arbor/env.sh && cd src
+bun run check          # the rules a program can see, then all types, and says how long each part is
+bun test               # everything; `bun test engine` one folder, `bun test engine/loop` one file
+bun run build          # dist/extension.cjs, dist/page.js, dist/arbor.mjs
+```
+
+Tests run in `src`, where `bunfig.toml` gives them a made-up home. The commit hook looks for secrets, always, and runs `check` when a
+file of `src` is in the commit. A new work tree has its own packages: `bun install` again (3 seconds).
+
+## Where things are
+
+| Folder | What | Begins with |
+|---|---|---|
+| `api` | The contract. The parts know nothing else of each other | types, `applyChange`, `serve` and `connect` |
+| `net`, `models` | HTTP and streams; the model providers | `models` |
+| `engine` | The loop, sessions, projects, settings | `openEngine` |
+| `tools`, `connect`, `extras` | What a model can use, and the screens' side of it | `openTools`, `openConnect`, `openExtras` |
+| `view` | Draws: components with hooks. JSX is typed in `jsx.ts` | `createRoot`, `useState`, ... |
+| `page` | Every screen, for VS Code and the browser | `show`; `start.ts` finds the program behind it |
+| `vscode`, `cli` | Put the parts together | `activate`; `arbor` |
+| `testing` | Made-up models, engine and temp folders | `madeUpModels`, `madeUpHost`, `madeUpContext`, `tempFolder` |
+
+A part takes from another only through `api`. Besides: all but `api`, `view` and `page` may use `net`, `page` uses `view`, and `vscode`
+and `cli` take each part's `index.ts`. `check` holds everybody to it, and to each part's number of lines.
+
+## How it fits together
+
+`vscode` or `cli` opens the parts (`openConnect` first, for the vault; then tools, extras and models; `openEngine` gets them all) and makes a
+`Program` of what they give. `serve` lets a page have it over any connection, `connect` is its other end, so a page calls
+`program.backend.send(...)` as if it were beside it. A chat comes by `backend.open`, then follows the events with `applyChange`; when that says
+`false`, the page opens the chat again.
+
+## Ways of writing
+
+Tabs, 132 columns, LF. Comments say what the code can't. No packages: `typescript` and two packages of types are for developing only. Types of
+Bun's test runner that are missing go into `testing/bun-test.d.ts`.

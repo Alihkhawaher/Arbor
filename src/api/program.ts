@@ -1,7 +1,6 @@
 /**
- * All that a screen can ask or do. A page in VS Code, one in a browser and the command line have the same `Program`, over the
- * channel (`channel.ts`) or directly. Every method answers with plain data, or fails with an `Error` whose message is for the
- * user, in plain words.
+ * All that a screen can ask or do: the same for a page in VS Code, one in a browser (both over `channel.ts`) and the command
+ * line. Every method answers with plain data, or fails with an `Error` whose message is for the user, in plain words.
  */
 
 import type { Answer, Chat, Event, Item } from "./chat";
@@ -61,8 +60,10 @@ export interface Backend {
 	allowed(): Promise<{ key: string; label: string; folder: string | null }[]>;
 	forbid(key: string, folder: string | null): Promise<void>;
 	keepFile(name: string, base64: string): Promise<string>; // Bytes that were pasted or dropped. Gives a path for `Message.files`.
-	/** Arbor's example: its project, made when it isn't there, and its recorded sessions. `fresh`: the shop as it was, for a run. */
-	example(fresh: boolean): Promise<{ project: Project; sessions: string[]; prompt: string }>;
+	/** Tasks that come with Arbor and fit this computer, its example too. `recorded`: there is a finished one to look at. */
+	templates(): Promise<{ id: string; title: string; about: string; recorded: boolean }[]>;
+	/** Its folder anew (an earlier one is kept aside), its project, and a session in Auto that begins. `look`: the recorded one, no model needed. */
+	useTemplate(id: string, look: boolean): Promise<SessionInfo>;
 }
 
 /** What a page shows. */
@@ -174,7 +175,7 @@ export interface Browser {
 	go(id: string, to: { url: string } | "back" | "forward" | "reload" | "stop"): Promise<void>;
 	input(id: string, input: BrowserInput): Promise<void>;
 	size(id: string, width: number, height: number, scale: number): Promise<void>; // The size it is shown in.
-	/** The newest picture when it is newer than `after`, else null. Older ones are never kept: a slow page skips pictures. */
+	/** The newest picture when it is newer than `after`, else null: a slow page skips pictures. `jpeg` is base64. */
 	frame(id: string, after: number): Promise<{ version: number; width: number; height: number; jpeg: string } | null>;
 }
 
