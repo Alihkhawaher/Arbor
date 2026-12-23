@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Job, ModelRequest, PastSession } from "../api";
+import type { Job, ModelRequest, PastSession, SessionInfo } from "../api";
 import { madeUpModels, MODEL, PROVIDER } from "../testing";
-import { end, fails, kit, tool, until } from "./kit.test";
+import { end, fails, kit, sleep, tool, until } from "./kit.test";
 
 afterEach(end);
 
@@ -384,4 +384,31 @@ test("without a model the turn says what to do", async () => {
 	const id = await it.start("Hello");
 	expect((await it.rests(id)).state).toBe("failed");
 	expect((await it.rows(id)).at(-1)).toContain("No model is set up yet");
+});
+
+test("a part gets ready before its tools are gathered; one that can't, or a stop, holds nothing up", async () => {
+	const late = tool("late");
+	const all = [tool("early")];
+	let wait: Promise<void> | null = null;
+	const source = {
+		tools: () => all,
+		ready: async ({ title }: SessionInfo) => {
+			if (title === "Fail") throw new Error("No network");
+			if (wait) return wait;
+			await sleep(20);
+			if (!all.includes(late)) all.push(late);
+		},
+	};
+	const it = await kit([{ text: "a" }, { text: "b" }], [], { source });
+	const names = (n: number) => it.models.requests[n].tools.map(({ name }) => name).filter((name) => ["early", "late"].includes(name));
+	await it.rests(await it.start("Fail"));
+	expect(names(0)).toEqual(["early"]);
+	await it.rests(await it.start("Go"));
+	expect(names(1)).toEqual(["early", "late"]);
+	wait = new Promise(() => {});
+	const id = await it.start("Never");
+	await until(async () => (await it.rows(id)).length === 1);
+	await it.backend.stop(id);
+	expect((await it.rests(id)).state).toBe("idle");
+	expect(await it.rows(id)).toEqual(["message: Never", "note: Stopped."]);
 });

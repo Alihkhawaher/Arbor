@@ -58,7 +58,8 @@ test("files with an old name are told of once in each project, also after a rest
 	put(join(folder, rules[0]), "Be kind.");
 	put(join(folder, "AGENTS.md"), "Be quick.");
 	put(join(folder, ignore[0]), "secret");
-	put(join(folder, ignore[1]), "secret"); // This one has its new name already.
+	put(join(folder, skills[0], "two", "SKILL.md"), "Another");
+	put(join(folder, ".arbor/skills/two/SKILL.md"), "Another"); // In its new place already.
 	put(join(inner, skills[0], "one", "SKILL.md"), "A skill");
 	const notes = async (one: typeof it, where: string) => {
 		const id = await one.start("Go", { folder: where });
@@ -70,8 +71,9 @@ test("files with an old name are told of once in each project, also after a rest
 	const [note, ...others] = await notes(it, inner);
 	expect(others).toEqual([]);
 	expect(note.split("\n").slice(1)).toEqual([
-		`- ${join(folder, rules[0])} → AGENTS.md`,
-		`- ${join(inner, skills[0])} → .arbor/skills`,
+		`- ${join(folder, rules[0])}: Put its rules into AGENTS.md.`,
+		`- ${join(folder, ignore[0])}: Arbor no longer keeps the files it names from the agent. Searches leave out what .gitignore names, but the agent can read such a file.`,
+		`- ${join(inner, skills[0])}: Move it to .arbor/skills.`,
 	]);
 	expect(await notes(it, folder)).toEqual([]);
 	await it.engine.close();

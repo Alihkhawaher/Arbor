@@ -22,7 +22,7 @@ import { CUT, isObject, readArgs } from "./args";
 import { Calls } from "./calls";
 import { chatSize, Compactor, isFull } from "./compact";
 import { newId, reason } from "./disk";
-import type { Core } from "./engine";
+import type { Core, Source } from "./engine";
 import { type AnswerEntry, type Entry, INTERRUPTED, itemsOf, Log } from "./log";
 import { oldFiles, oldFilesNote } from "./oldnames";
 import { dayOf, messageText, readRules, systemPrompt, titleOf } from "./prompt";
@@ -329,8 +329,18 @@ export class Turn {
 		return to;
 	}
 
+	/** One that fails here only lacks tools. */
+	async #ready(source: Source) {
+		try {
+			await source.ready?.(this.info());
+		} catch (error) {
+			console.error(`A part of Arbor could not get ready: ${reason(error)}`);
+		}
+	}
+
 	/** The tools there are now, and what every request begins with, if the chat has nothing yet. */
 	async #prepare() {
+		await untilStop(Promise.all(this.core.sources.map((source) => this.#ready(source))), this.signal);
 		const info = this.info();
 		const names = new Set<string>();
 		this.tools = this.core.sources

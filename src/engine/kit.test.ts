@@ -17,10 +17,10 @@ import {
 	type Tool,
 	type ToolContext,
 	type ToolItem,
-	type ToolSource,
 } from "../api";
 import { type MadeUpModels, madeUpModels, MODEL, PROVIDER, tempFolder } from "../testing";
 import { type EngineParts, openEngine } from "./index";
+import type { Source } from "./engine";
 import { patience } from "./servers";
 
 Object.assign(patience, { first: 2, longest: 5, stop: 60 });
@@ -86,7 +86,7 @@ export async function end() {
 
 export async function kit(
 	turns: Parameters<typeof madeUpModels>[0] = [], tools: Tool[] = [],
-	more: Partial<EngineParts> & { source?: Partial<ToolSource>; models?: MadeUpModels; context?: number } = {},
+	more: Partial<EngineParts> & { source?: Partial<Source>; models?: MadeUpModels; context?: number } = {},
 ): Promise<Kit> {
 	const { source, context, ...parts } = more;
 	const data = parts.data ?? join(tempFolder(), "data");
