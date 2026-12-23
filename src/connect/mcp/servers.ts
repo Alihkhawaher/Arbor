@@ -21,8 +21,12 @@ export const FIRST = {
 const FRESH = 24 * 3600_000; // An older list of tools is asked for again before the server is needed.
 export const FREE = "approvals.mcp";
 
+/** Raised when lists that were kept before are no good any more: they are asked for again. */
+const FORM = 2;
+
 /** What is kept of a server. */
 interface Kept {
+	form?: number;
 	identity: string; at: number; tools: McpTool[];
 	/**
 	 * Names in the vault that this entry may read: what was typed into it, and what the user saved. Not for another address or
@@ -71,14 +75,14 @@ export class Servers implements McpServers {
 
 	private keptOf(name: string, row: Fields): Kept {
 		const { [name]: kept } = this.kept.read() as Record<string, Kept>;
-		return kept?.identity === identity(row) ? kept : {
-			identity: identity(row), at: 0, tools: [], may: [], round: kept?.round ?? {},
-		};
+		if (kept?.identity !== identity(row))
+			return { identity: identity(row), at: 0, tools: [], may: [], round: kept?.round ?? {} };
+		return kept.form === FORM ? kept : { ...kept, at: 0, tools: [] };
 	}
 
 	private keep(name: string, row: Fields, change: Partial<Kept>): void {
 		this.kept.change((all) => {
-			all[name] = { ...this.keptOf(name, row), ...change };
+			all[name] = { ...this.keptOf(name, row), form: FORM, ...change };
 		});
 	}
 

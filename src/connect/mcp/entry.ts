@@ -14,11 +14,19 @@ export interface Entry {
 }
 
 const CALL_TIME = 120_000;
-/** What a word in the name of a secret is like, */
-const SECRET = /key(?!word|board)|token|secret|(?<!by|com)pass(w|phrase|$)|pwd|auth(?!or(s|ity)?$)|cred|cookie|bearer|jwt|^pat$/;
-/** and what the first or the last one is when the value only is about one. */
-const NOT = /^(no|disable|skip)$/;
-const ABOUT = /^(file|path|dir|url|uri|host|server|port|cmd|command|type|method|mode|helper|process)$/;
+/** A word that names a secret, wherever it stands in the name of a value, */
+const SECRET = new RegExp(`^(${[
+	"(?!mon|hot|tur|public|sort|primary)\\w*keys?", "\\w*tokens?", "\\w*secrets?", "\\w*passw(or)?ds?", "(?!by|com)\\w*pass",
+	"passphrase|passcode|pwd|creds?|credentials?|cookies?|authorization|bearer|jwt|pat|sig|signature",
+].join("|")})\\d*$`);
+/** unless the name says that the value is only about one: by its last word, its first one, or what kind of key it is. */
+const ABOUT = new RegExp(`(^| )(${[
+	"file|path|dir|url|uri|host|server|port|endpoint|cmd|command|helper|process|type|method|mode|provider|user|username|name|email",
+	"prefix|suffix|header name|algorithm|format|version|region|realm|domain|scopes?|audience|issuer|limit|size|length|count|ttl",
+	"expiry|timeout|enabled|required",
+].join("|")})$|^(no|disable|skip|use|enable|require|with|allow|is|has) |(^| )(public|sort|primary|foreign|cache|index) key`);
+/** "Auth" alone is mostly a way to sign in. At the end of a name it is what one signs in with. */
+const AUTH = /. auth( header| string)?$|^auth (header|string)$/;
 const NO_SECRET = /^(true|false|yes|no|on|off|none|null|\d)$/i;
 const HEADER = /^(x-|authorization$|proxy-authorization$|cookie$|api-?key$)/i;
 const MARK = /\$\{(vault|env):([^}]+)\}/g;
@@ -107,10 +115,10 @@ export async function filled(
 	return { row: full, secrets };
 }
 
-/** Whether a value of this name is a secret. "GITHUB_PAT", "dbPass" and "--api-key" are; "KEY_FILE" and "--no-auth" aren't. */
+/** Whether a value of this name is a secret. "GITHUB_PAT", "dbPass" and "--api-key" are; "KEY_FILE" and "AUTH_USER" aren't. */
 function isSecret(name: string): boolean {
 	const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-	return !NOT.test(words[0] ?? "") && !ABOUT.test(words.at(-1) ?? "") && words.some((word) => SECRET.test(word));
+	return !ABOUT.test(words.join(" ")) && (words.some((word) => SECRET.test(word)) || AUTH.test(words.join(" ")));
 }
 
 /**
