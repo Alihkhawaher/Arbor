@@ -10,11 +10,12 @@ import { LongList } from "../parts/long-list";
 import { Empty } from "../parts/mark";
 import { MenuButton, type MenuItems } from "../parts/menu";
 import { Sure } from "../parts/sheet";
+import { draftOf, keepDraft } from "../kept";
 import { arbor, begun, go, notice, run, say, useAsked, useSession } from "../program";
 import type { Child } from "../view";
 import { useEffect, useMemo, useRef, useState } from "../view";
 import { Beside, Fill, Numbers, Parent } from "./beside";
-import { draftOf, FolderName, keepDraft, MessageBox } from "./box";
+import { FolderName, MessageBox } from "./box";
 import { type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
 

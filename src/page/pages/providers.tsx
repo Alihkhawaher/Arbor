@@ -2,6 +2,7 @@
 
 import type { KnownProvider, Provider } from "../../api";
 import { Plus, RefreshCw } from "../../view/icons";
+import { formOf, useKept } from "../kept";
 import { loadModels, useOffered } from "../models";
 import { Button, IconButton, Link } from "../parts/button";
 import { Choice } from "../parts/choice";
@@ -16,11 +17,14 @@ import { useId, useState } from "../view";
 
 /** The fields of one provider, filled in, tried and saved. `onSaved` gets it with how many models it has. */
 export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; label?: string; onSaved: (provider: Provider, models: number) => void }) {
-	const [id, setId] = useState(p.provider?.known ?? p.begin ?? p.known[0]?.id ?? "");
+	const [typed] = useState(() => formOf<{ id: string; name: string; values: Record<string, string> }>(`provider ${p.provider?.id ?? ""}`));
+	const [id, setId] = useState(p.provider?.known ?? typed?.id ?? p.begin ?? p.known[0]?.id ?? "");
 	const known = p.known.find((each) => each.id === id);
-	const [name, setName] = useState(p.provider?.name ?? "");
-	const [values, setValues] = useState<Record<string, string>>({});
+	const [name, setName] = useState(typed?.name ?? p.provider?.name ?? "");
+	const [values, setValues] = useState<Record<string, string>>(typed?.values ?? {});
 	const [saved, setSaved] = useState(p.provider);
+	const isOpen = (key: string) => known?.fields.some((field) => field.key === key && !field.secret);
+	useKept(`provider ${saved?.id ?? ""}`, { id, name, values: Object.fromEntries(Object.entries(values).filter(([key]) => isOpen(key))) });
 	const [state, setState] = useState<{ busy: boolean; problem: string }>({ busy: false, problem: "" });
 	const own = useId();
 	if (!known) return null;

@@ -747,6 +747,38 @@ describe("the page", () => {
 	const listed = () => run<string[]>("[...document.querySelectorAll('.sessions > .scrolls .row')].map((row) => (row.matches('.sub') ? '- ' : '') + row.querySelector('.title').textContent)");
 	const press = (words: string, within = "document") => run(`[...${within}.querySelectorAll("button")].find((each) => each.textContent.trim() === ${JSON.stringify(words)}).click()`);
 
+	inPage("what was typed into the forms of a server and a provider is there again, but for what may be secret", async () => {
+		const values = () => run("[...document.querySelectorAll('dialog input, dialog textarea')].map((each) => each.value)");
+		const begin = async (at?: string) => {
+			if (at) made.begins.place = { page: "settings", at }, await loadAgain();
+			await browser.until("[...document.querySelectorAll('.settings button')].some((each) => each.textContent.trim() === 'Add one')");
+			await press("Add one", "document.querySelector('.settings')");
+			await browser.until("document.querySelector('dialog')");
+		};
+		await openAt({ page: "settings", at: "MCP servers" });
+		await begin();
+		await run("document.querySelector('dialog textarea').focus()");
+		await browser.type('{"mcpServers": {"tides": {"command": "node", "args": ["tides.mjs"], "env": {"TIDES_PASS": "hush-hush"}}}}');
+		await browser.rest();
+		await begin("MCP servers");
+		expect(JSON.stringify(made.begins.kept)).not.toContain("hush-hush");
+		expect(await values()).toEqual(["node tides.mjs", "tides", "TIDES_PASS="]);
+		expect(await run("document.querySelector('dialog').textContent")).toContain("wasn't kept");
+		await browser.key("Escape");
+		await begin("MCP servers");
+		expect(await values()).toEqual(["", "", ""]);
+
+		await begin("Models");
+		await run("document.querySelector('dialog input').focus()");
+		await browser.type("http://127.0.0.1:9/v1");
+		await run("document.querySelector('dialog input[type=password]').focus()");
+		await browser.type("hush-hush");
+		await browser.rest();
+		await begin("Models");
+		expect(JSON.stringify(made.begins.kept)).not.toContain("hush-hush");
+		expect((await values() as string[]).join("|")).toContain("http://127.0.0.1:9/v1");
+	});
+
 	inPage("the sessions stand beside the page in a browser; a press shows one, F2 renames it", async () => {
 		await openAt({ page: "chat", session: "late" }, inBrowser);
 		expect((await listed()).slice(0, 4)).toEqual(["Loans end a day late", "Longer loans in winter", "Get the reminder ready for spring", "- ترجمة رسالة التذكير"]);

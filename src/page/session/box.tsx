@@ -1,6 +1,6 @@
 /** The message box: what to do next, with which files, by which model, and how much it may do without asking. */
 
-import type { Asking, Message, Mode, ModelRef, NewSession, SessionChange, Thinking } from "../../api";
+import type { Asking, Message, Mode, ModelRef, SessionChange, Thinking } from "../../api";
 import { ArrowUp, Folder, Plus, Square, Zap } from "../../view/icons";
 import { modelOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { IconButton } from "../parts/button";
@@ -8,38 +8,14 @@ import { Choice } from "../parts/choice";
 import { Field, Segments } from "../parts/field";
 import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
-import { arbor, begun, run } from "../program";
+import { draftOf, keepDraft } from "../kept";
+import { arbor, run } from "../program";
 import { nameOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
 
-/** `own`: what was chosen for a session that isn't there yet. `asked`: the question that waited when the text was begun. */
-interface Draft extends Message { own?: NewSession; asked?: number | null }
-/** What isn't sent yet, by session; it is still there after the page was loaded again. */
-let drafts: Map<string, Draft> | undefined;
-let keeping: ReturnType<typeof setTimeout> | undefined;
-const NOTHING: Draft = { text: "", files: [] };
-
-export function draftOf(key: string): Draft {
-	drafts ??= new Map(Object.entries((begun.kept as { drafts?: Record<string, Draft> } | null)?.drafts ?? {}));
-	return drafts.get(key) ?? NOTHING;
-}
+const NOTHING: Message = { text: "", files: [] };
 const messageOf = (key: string): Message => (({ text, files }) => ({ text, files }))(draftOf(key));
-export function keepDraft(key: string, draft: Draft): void {
-	draftOf(key);
-	drafts?.delete(key);
-	if (draft.text || draft.files.length || Object.keys(draft.own ?? {}).length) drafts?.set(key, draft);
-	// While one types, too: VS Code throws the page away as soon as its tab is hidden.
-	keeping ??= setTimeout(keepNow, 400);
-}
-/** The last twenty, the newest first, and no more than the place for them takes. */
-function keepNow(): void {
-	clearTimeout(keeping);
-	keeping = undefined;
-	let room = 500_000;
-	const kept = [...(drafts ?? [])].slice(-20).reverse().filter(([, { text }]) => (room -= text.length) > 0);
-	void arbor.shell.keep({ drafts: Object.fromEntries(kept.reverse()) }).catch(() => {});
-}
 
 const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
 export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking }
@@ -121,13 +97,6 @@ export function MessageBox(p: BoxProps) {
 		void run(take());
 		return arbor.listen((event) => event.type === "changed" && event.what === "brought" && void run(take()));
 	}, [p.draft]);
-
-	useEffect(() => {
-		const leaving = () => keeping && keepNow();
-		addEventListener("visibilitychange", leaving);
-		addEventListener("pagehide", leaving);
-		return () => (removeEventListener("visibilitychange", leaving), removeEventListener("pagehide", leaving));
-	}, []);
 
 	const empty = !message.text.trim() && !message.files.length;
 	useLayoutEffect(() => p.onWrites?.(!empty), [empty, p.draft]);
