@@ -24,7 +24,8 @@ export function refusal(file: string, wanted: string): string | null {
 	const path = join(file, "..", wanted).replaceAll("\\", "/").replace(/\/index(\.ts)?$/, "");
 	const [other, inside] = path.split("/");
 	if (other === part) return null;
-	if (inside) return `take it from src/${other} itself, not from a file in it`;
+	if (inside && other !== "view") return `take it from src/${other} itself, not from a file in it`;
+	if (other === "testing") return "it is for tests only";
 	if (other === "api" || JOINERS.includes(part)) return null;
 	if (other === "view" && part === "page") return null;
 	if (other === "net" && !["api", "page", "view"].includes(part)) return null;
