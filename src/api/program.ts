@@ -25,7 +25,7 @@ export interface Backend {
 	remove(session: string): Promise<void>; // Into Arbor's `trash`, with its sub sessions. The page asks before.
 
 	open(session: string): Promise<Chat>; // Its last 200 items at most. From this call on its changes come as events.
-	close(session: string): Promise<void>; // The page shows it no more, so its changes needn't come. Its work goes on.
+	close(session: string): Promise<void>; // Once for each `open`: the page shows it no more, so its changes needn't come. Its work goes on.
 	older(session: string, before: number): Promise<{ items: Item[]; more: boolean }>; // 200 at most, the oldest first.
 	item(session: string, item: number): Promise<Item>; // One item whole, where `ToolItem.cut` says that there is more.
 
@@ -62,13 +62,15 @@ export interface Backend {
 	keepFile(name: string, base64: string): Promise<string>; // Bytes that were pasted or dropped. Gives a path for `Message.files`.
 	/** Tasks that come with Arbor and fit this computer, its example too. `recorded`: there is a finished one to look at. */
 	templates(): Promise<{ id: string; title: string; about: string; recorded: boolean }[]>;
-	/** Its folder anew (an earlier one is kept aside), its project, and a session in Auto that begins. `look`: the recorded one, no model needed. */
+	/** Its folder anew (the last one before is kept aside), its project, and a session in Auto that begins. `look`: the recorded one, no model needed. */
 	useTemplate(id: string, look: boolean): Promise<SessionInfo>;
 }
 
 /** What a page shows. */
 export type Place =
-	| { page: "chat" | "stats"; session: string | null }
+	/** `under`: for a new session, given to `create` with its first message. Never how it asks: no place may change that. */
+	| { page: "chat"; session: string | null; under?: Pick<NewSession, "parent" | "project" | "folder"> }
+	| { page: "stats"; session: string | null }
 	| { page: "settings"; at: string }
 	| { page: "vault" | "memory" | "connectors" | "sessions" }
 	| { page: "browser"; id: string | null };
@@ -85,6 +87,7 @@ export interface Shell {
 	openLink(url: string): Promise<void>; // http and https only.
 	pickFolder(): Promise<string | null>;
 	pickFiles(): Promise<string[]>;
+	brought(): Promise<Message | null>; // For the message box: what the user sent here from the editor, once. "changed" tells of it.
 	fileUrl(path: string): Promise<string>; // An address from which this page can load a picture, sound or video of the disk.
 }
 
@@ -141,7 +144,7 @@ export type Connectors = { list(): Promise<Connector[]>; setOn(name: string, on:
 export interface Memo {
 	id: number; session: string;
 	title: string; // The session's name, also when the session itself is gone.
-	at: number; kind: "user" | "answer" | "tool" | "network";
+	at: number; kind: "user" | "message" | "answer" | "tool" | "network"; // "message": words from another session, a timer or outside.
 	text: string; cut: boolean; // `cut`: there is more of it, `Memory.read`.
 }
 

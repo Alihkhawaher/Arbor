@@ -71,7 +71,7 @@ export type Event =
 	| { type: "session"; info: SessionInfo } // A session is new, or something of it changed: its state, name, model, numbers.
 	| { type: "sessionGone"; session: string }
 	/** Ask again for what you show of it. */
-	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" }
+	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "brought" }
 	| { type: "frame"; page: string }; // `Browser.frame` has a newer picture of this page.
 
 /** What a page holds of a chat: its end, and what it has fetched before that. */

@@ -23,7 +23,10 @@ export interface Port<Out, In> {
 const LOST = "The connection to Arbor is lost.";
 type Method = (...args: unknown[]) => Promise<unknown>;
 
-/** Answers one page. The changes of a chat go to it only while it has the chat open. Call what it returns when the page is gone. */
+/**
+ * Answers one page. The changes of a chat go to it only while it has the chat open. Call what it returns when the page is gone:
+ * a closed tab says no goodbye, so the chats it still has open are closed for it.
+ */
 export function serve(program: Program, port: Port<ToPage, ToProgram>): () => void {
 	/** How often each chat is open in this page. */
 	const open = new Map<string, number>();
@@ -32,10 +35,15 @@ export function serve(program: Program, port: Port<ToPage, ToProgram>): () => vo
 		if (now > 0) open.set(session, now);
 		else open.delete(session);
 	};
+	/** The same, but only once the program has said that it is open. */
+	const held: string[] = [];
+	let gone = false;
+	const close = (session: string) => void program.backend.close(session).catch(() => {});
 	const leave = program.listen((event) => {
 		if (event.type !== "chat" || open.has(event.session)) port.send({ event });
 	});
 	port.receive = async ({ ask, of, call, args }) => {
+		if (gone) return;
 		try {
 			const service = SERVICES.includes(of) ? (program[of] as unknown as Record<string, Method>) : undefined;
 			if (!service || call in Object.prototype || typeof service[call] !== "function") {
@@ -44,17 +52,29 @@ export function serve(program: Program, port: Port<ToPage, ToProgram>): () => vo
 			// Before the call, so that no change is lost between the chat's copy and the first event.
 			const session = of === "backend" && (call === "open" || call === "close") ? String(args[0]) : null;
 			if (session !== null) count(session, call === "open" ? 1 : -1);
+			if (session !== null && call === "close" && held.includes(session)) held.splice(held.indexOf(session), 1);
+			let value: unknown;
 			try {
-				port.send({ answer: ask, value: (await service[call](...args)) ?? null });
+				value = (await service[call](...args)) ?? null;
 			} catch (error) {
 				if (session !== null && call === "open") count(session, -1);
 				throw error;
 			}
+			if (session !== null && call === "open") {
+				if (gone) close(session);
+				else held.push(session);
+			}
+			if (!gone) port.send({ answer: ask, value });
 		} catch (error) {
-			port.send({ answer: ask, error: error instanceof Error ? error.message : String(error) });
+			if (!gone) port.send({ answer: ask, error: error instanceof Error ? error.message : String(error) });
 		}
 	};
-	return leave;
+	return () => {
+		if (gone) return;
+		gone = true;
+		leave();
+		held.splice(0).forEach(close);
+	};
 }
 
 /** The program, as a page has it. `lost` ends it: every question that waits fails, as do later ones. Then connect anew and open the chat again. */

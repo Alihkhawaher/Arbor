@@ -49,6 +49,8 @@ how full the context is. In VS Code the ground and the text take the theme's col
 
 ## Kept names
 
+The new Arbor is version **5.0.0** (the owner, 2026-12-23): numbers of its own, no longer Cline's with two digits more.
+
 The extension's id (`arbor.arbor`), its data folder `~/.arbor`, commands `arbor.*`. Old chats, projects, settings, keys and vault are moved
 over once, by a reader of the old files written from what they look like on disk; the old ones stay where they are.
 
