@@ -71,5 +71,6 @@ the owner's answer and are not begun.
 - The old guard takes seconds on a command with thousands of repeats (`PLAN.md`): the new one's time must grow with the length only.
 - cmd takes a quoted `"cd"` for a name, not for its own command: in `cmd /c '"cd" src & del .env'` the delete happens in the folder
   where it started. A test for it.
+- A command is looked at whole: a `--force` far behind its `git push` counts. One of more than 4,000 words always asks.
 - Look at a path again right before a delete runs, not only when it was asked.
 - Open, for the owner: whether the model's commands run in Git Bash where it is installed, else in PowerShell, as in the Rust Arbor.
