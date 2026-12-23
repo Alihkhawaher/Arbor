@@ -1,15 +1,17 @@
 import { afterAll, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ModelAnswer, ModelError, type ModelInfo, type ModelRequest, type Piece, type Server } from "../api";
-import type { NetError } from "../net";
+import { NetError } from "../net";
 import { models } from ".";
 import { framesOf, sign } from "./bedrock";
 import type { Json } from "./common";
+import { complete } from "./families";
+import { isLlama } from "./list";
 import { claudeOf } from "./messages";
 import { levelsOf, lineOf, nearest } from "./table";
 import { addressOf } from "./target";
@@ -313,6 +315,8 @@ test("each failure has its kind, and no message holds the key", async () => {
 		said("busy", 503, { error: { type: "unavailable_error", message: "Loading model" } }, "llamacpp"),
 		said("busy", 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } }, "anthropic"),
 		said("busy", 500, "<html>Oh no</html>"),
+		said("refused", 500, { error: { code: 500, message: "image input is not supported - hint: a projector is missing" } },
+			"llamacpp"),
 		said("refused", 404, { error: { message: "No such model" } }),
 		said("refused", 422, { detail: [{ loc: ["body"], msg: "Extra inputs are not permitted" }] }, "mistral"),
 	];
@@ -340,7 +344,8 @@ test("an error in the middle of an answer is one, with what it says", async () =
 			{ type: "response.failed", response: { error: { code: "context_length_exceeded", message: "x" } } }]), "tooLong"],
 		["deepseek", "made-up", Buffer.from('data: {"choices":[{"delta":{"content":"So"}}]}\n\ndata: {"choi\n\n'), "lost"],
 		["bedrock", "claude", Buffer.concat([...CLAUDE.slice(0, 9).map(inFrame),
-			frame({ ":message-type": "exception", ":exception-type": "throttlingException" }, { message: "Too many" })]), "busy"],
+			frame({ ":message-type": "exception", ":exception-type": "throttlingException" },
+				{ message: "Too many tokens, please wait before trying again." })]), "busy"],
 		["bedrock", "claude", Buffer.concat([...CLAUDE.slice(0, 9).map(inFrame),
 			frame({ ":message-type": "exception", ":exception-type": "validationException" }, { message: "No" })]), "refused"],
 	];
@@ -660,6 +665,170 @@ test("files are read when they are sent, only for a model that takes them, and t
 	expect([await shown(5), await shown(6), await shown(7), await shown(8)]).toEqual(["xxxxx", "----xx", "----xxx", "----xxxx"]);
 }, 60_000);
 
+/** The first bytes of a picture with this size, and zeros after them. */
+function picture(name: string, width: number, height: number, size = 200): string {
+	const bytes = Buffer.alloc(size);
+	const kind = name.split(".").at(-1);
+	if (kind === "png") {
+		bytes.write("\x89PNG\r\n\x1a\n", "latin1");
+		bytes.writeUInt32BE(width, 16);
+		bytes.writeUInt32BE(height, 20);
+	} else if (kind === "gif") {
+		bytes.write("GIF89a");
+		bytes.writeUInt16LE(width, 6);
+		bytes.writeUInt16LE(height, 8);
+	} else if (kind === "webp") {
+		bytes.write("RIFF....WEBPVP8X");
+		bytes.writeUIntLE(width - 1, 24, 3);
+		bytes.writeUIntLE(height - 1, 27, 3);
+	} else {
+		// A block of the camera's own, and only then the size.
+		Buffer.of(0xff, 0xd8, 0xff, 0xe1, 0, 100).copy(bytes);
+		Buffer.of(0xff, 0xc2, 0, 17, 8, height >> 8, height & 255, width >> 8, width & 255).copy(bytes, 104);
+	}
+	const path = join(folder, name);
+	writeFileSync(path, bytes);
+	return path;
+}
+
+/** What a server is sent for these files: "x" for each picture, or the line in its place. */
+async function shownTo(known: string, id: string, files: string[], context = 1_000_000) {
+	const at = serve(known, (_, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).end(known === "anthropic"
+		? events(CLAUDE) : CHAT));
+	await models().send(at.server, ask(id, { model: model(id, { context }),
+		messages: files.map((file) => ({ role: "user" as const, text: "", files: [file] })) }), never(), () => {});
+	const messages: Json[] = at.got[0].json.messages.filter(({ role }: Json) => role === "user");
+	return messages.map(({ content: [part] }) => (part.type === "text" ? part.text : "x"));
+}
+
+test("a picture that is too large for the server never reaches it", async () => {
+	const large = picture("nine.png", 100, 100, 9_000_000);
+	const five = picture("five.png", 100, 100, 5_000_000);
+	const wide = ["png", "gif", "webp", "jpg"].map((kind) => picture(`wide.${kind}`, 100, 8001));
+	const fits = ["png", "gif", "webp", "jpg"].map((kind) => picture(`fits.${kind}`, 8000, 100));
+	const claude = await shownTo("anthropic", "claude-opus-5-6", [large, five, ...wide, ...fits]);
+	expect(claude[0]).toBe("[The file nine.png is too large to be sent: it has 9 MB, and 7.5 MB is the most here.]");
+	expect(claude[2]).toBe("[The file wide.png is too large to be sent: it has 8001 pixels, and 8000 is the most here.]");
+	expect(claude.map((one) => (one === "x" ? "x" : "-")).join("")).toBe("-x----xxxx");
+	// A Claude has its limits at others too; another model doesn't.
+	expect((await shownTo("openrouter", "anthropic/claude-opus-5.6", [large]))[0]).toContain("too large");
+	expect(await shownTo("deepseek", "made-up", [large, wide[0]])).toEqual(["x", "x"]);
+
+	// Amazon takes less.
+	const bedrock = serve("bedrock", (_, reply) => reply.writeHead(200, { "content-type": FRAMES }).end(FORMATS[4].bytes), {}, "");
+	await models().send(bedrock.server, ask("global.anthropic.claude-opus-5-6",
+		{ messages: [{ role: "user", text: "", files: [five] }] }), never(), () => {});
+	expect(bedrock.got[0].json.messages[0].content[0].text).toContain("5 MB, and 3.8 MB is the most");
+});
+
+test("many pictures: the oldest are left out, and earlier when one of them is wide", async () => {
+	const small = Array.from({ length: 25 }, (_, at) => picture(`s${at}.png`, 3000, 100));
+	const wide = picture("screen.png", 3840, 2160);
+	const row = (shown: string[]) => shown.map((one) => (one === "x" ? "x" : "-")).join("");
+	expect(row(await shownTo("anthropic", "claude-opus-5-6", small))).toBe("x".repeat(25));
+	expect(row(await shownTo("anthropic", "claude-opus-5-6", [...small.slice(0, 19), wide]))).toBe("x".repeat(20));
+	expect(row(await shownTo("anthropic", "claude-opus-5-6",
+		[...small.slice(0, 20), wide]))).toBe(`${"-".repeat(11)}${"x".repeat(10)}`);
+	// It stays so when the wide one itself is left out.
+	expect(row(await shownTo("anthropic", "claude-opus-5-6",
+		[wide, ...small.slice(0, 20)]))).toBe(`${"-".repeat(11)}${"x".repeat(10)}`);
+	expect(row(await shownTo("fireworks", "made-up",
+		Array.from({ length: 121 }, () => small[0])))).toBe(`${"-".repeat(61)}${"x".repeat(60)}`);
+	expect(row(await shownTo("anthropic", "claude-haiku-4-5", Array.from({ length: 101 }, () => small[0]),
+		200_000))).toBe(`${"-".repeat(51)}${"x".repeat(50)}`);
+});
+
+test("a picture the server refuses is left out, and the chat goes on", async () => {
+	const [old, bad, other] = ["old", "bad", "other"].map((name, at) => picture(`${name}.png`, 100 + at, 100));
+	const isBad = (body: string) => body.includes(readFileSync(bad).toString("base64"));
+	const at = serve("deepseek", (got, reply) => {
+		if (isBad(got.body)) return json({ error: { message: "messages.2.content.0.image: Could not process image" } }, 400)(got,
+			reply);
+		return reply.writeHead(200, { "content-type": "text/event-stream" }).end(CHAT);
+	});
+	const api = models();
+	const said = (...files: string[]) => ({ role: "user" as const, text: "See", files });
+	// The same file twice is no trouble.
+	const messages: ModelRequest["messages"] = [said(old), said(bad), said(other, old)];
+	expect((await api.send(at.server, ask("x", { messages }), never(), () => {})).text).toBe(WANT.text);
+	const refusals = at.got.length - 1;
+	expect(refusals).toBeLessThan(4);
+	expect(at.got.at(-1)!.body).toContain("[The file bad.png isn't sent: the server refused it.]");
+	// It is known now, and what follows is taken at once.
+	const next = picture("next.png", 50, 50);
+	await api.send(at.server, ask("x", { messages: [...messages, said(next)] }), never(), () => {});
+	expect(at.got).toHaveLength(refusals + 2);
+	for (const file of [next, old]) expect(at.got.at(-1)!.body).toContain(readFileSync(file).toString("base64"));
+
+	// When it wasn't the picture, or nothing helps, it is an error as any other, and nothing is remembered.
+	const no = serve("deepseek", (got, reply) =>
+		json({ error: { message: got.body.includes("image_url") ? "Invalid image" : "No such model" } }, 400)(got, reply));
+	expect((await failure(models().send(no.server, ask("x", { messages: [said(old)] }), never(),
+		() => {}))).message).toContain("No such model");
+	expect(no.got).toHaveLength(2);
+	const plain = serve("deepseek", json({ error: { message: "No such model" } }, 404));
+	await failure(models().send(plain.server, ask("x", { messages: [said(old)] }), never(), () => {}));
+	expect(plain.got).toHaveLength(1);
+});
+
+test("a picture of a phone is no video", async () => {
+	const paths = ["heic", "heix", "mif1", "avif"].map((brand) => {
+		const path = join(folder, `${brand}.bin`);
+		writeFileSync(path, Buffer.concat([Buffer.from(`\0\0\0\x20ftyp${brand}`, "latin1"), Buffer.alloc(100)]));
+		return path;
+	});
+	const at = serve("deepseek", (_, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).end(CHAT));
+	const takes: ModelInfo["takes"] = ["image", "video"];
+	await models().send(at.server, ask("x", { model: model("x", { takes }),
+		messages: [{ role: "user", text: "See", files: paths }] }), never(), () => {});
+	expect(at.got[0].json.messages[1].content
+		.filter(({ text }: Json) => text?.includes("of a kind that can't be sent"))).toHaveLength(4);
+});
+
+test("a server that is silent about what it is gets its request all the same", async () => {
+	const target = { root: () => "", get: async () => { throw new NetError("broken", "It said nothing for 5 seconds."); },
+		fail: () => ({ kind: "lost" }) };
+	expect(await isLlama(target as never)).toBeUndefined();
+	const gone = { ...target, get: async () => { throw new NetError("unreached", "Nothing answers."); } };
+	expect(await isLlama(gone as never).catch((error: NetError) => error.kind)).toBe("unreached");
+});
+
+test("what a request costs: what goes into the cache, and a long prompt", async () => {
+	const usage = { input_tokens: 1000, output_tokens: 100, input_tokens_details: { cached_tokens: 200, cache_write_tokens: 400 } };
+	const openai = serve("openai", (_, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).end(events([
+		{ type: "response.output_text.delta", output_index: 0, delta: "Yes" }, { type: "response.completed", response: { usage } },
+	])));
+	const price = { prompt: 1, cached: 0.1, written: 5 };
+	const paid = await models().send(openai.server, ask("gpt-6-sol", { model: model("gpt-6-sol", { price }) }), never(), () => {});
+	expect(paid.usage.cost).toBeCloseTo((800 + 100 + 20 + 500) / 1e6, 9);
+
+	const haiku = async (tokens: number) => {
+		const at = serve("anthropic", (_, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).end(events([
+			{ type: "message_start", message: { usage: { input_tokens: 1000, cache_read_input_tokens: tokens - 1000 } } },
+				...CLAUDE.slice(1),
+		])));
+		const [{ price }] = (await listed("anthropic", { "/v1/models?limit=1000": { data: [{ id: "claude-haiku-5-5" }] } })).found;
+		return (await models().send(at.server, ask("claude-haiku-5-5", { model: model("claude-haiku-5-5", { price }) }), never(),
+			() => {})).usage.cost;
+	};
+	expect(await haiku(100_000)).toBeCloseTo((1000 * 0.1 + 99_000 * 0.01 + 30 * 0.5) / 1e6, 9);
+	expect(await haiku(100_001)).toBeCloseTo((1000 * 0.5 + 99_001 * 0.05 + 30 * 2.5) / 1e6, 9);
+});
+
+test("the older Claudes in the clouds have their own window", () => {
+	const known = (id: string) => {
+		const made = model(id, { context: 0, takes: [] });
+		complete("bedrock", made);
+		return [made.context, made.maxOutput];
+	};
+	expect(known("us.anthropic.claude-opus-4-1-20250805-v1:0")).toEqual([200_000, 32_000]);
+	expect(known("anthropic.claude-opus-4-20250514-v1:0")).toEqual([200_000, 32_000]);
+	expect(known("claude-opus-4@20250514")).toEqual([200_000, 32_000]);
+	expect(known("global.anthropic.claude-sonnet-4-5-20250929-v1:0")).toEqual([200_000, 64_000]);
+	expect(known("global.anthropic.claude-opus-4-5-20251101-v1:0")).toEqual([200_000, 64_000]);
+	expect(known("anthropic.claude-opus-4-8")).toEqual([1_000_000, 128_000]);
+});
+
 // ---- Lists ------------------------------------------------------------------------------------------------------------
 
 /** The list of a made-up server that answers each path with what stands for it here. */
@@ -695,14 +864,17 @@ test("a list says what each model can do, in the server's own words", async () =
 	expect((await listed("lmstudio", { "/v1/models": { data: [{ id: "old" }] } })).found.map(({ id }) => id)).toEqual(["old"]);
 
 	const ollama = await listed("ollama", {
-		"/api/tags": { models: [{ name: "a:8b" }, { name: "b:latest" }, { name: "c-embed" }] },
+		"/api/tags": { models: [{ name: "a:8b" }, { name: "b:latest" }, { name: "c-embed" }, { name: "d" }] },
 			"/api/ps": { models: [{ name: "a:8b", context_length: 32_000 }] },
+		"/api/show c-embed": { capabilities: ["embedding"] },
+			"/api/show d": { capabilities: ["completion", "thinking"], thinking: { values: [false, true] } },
 		"/api/show a:8b": { capabilities: ["completion", "tools", "thinking", "vision"], thinking: { values: ["none", "low", "max"] },
 			parameters: "num_ctx  1000" },
 		"/api/show b:latest": { capabilities: ["completion"], parameters: 'stop "x"\nnum_ctx                        16000' },
 	});
-	expect(ollama.found.map(({ id, context, takes, thinking }) => [id, context, takes, thinking])).toEqual([
-		["a:8b", 32_000, ["image"], ["off", "low", "max"]], ["b:latest", 16_000, [], ["off", "low", "medium", "high", "max"]],
+	expect(ollama.found.map(({ id, context, takes, tools, thinking }) => [id, context, takes, tools, thinking])).toEqual([
+		["a:8b", 32_000, ["image"], true, ["off", "low", "max"]], ["b:latest", 16_000, [], false, []],
+		["d", 0, [], false, ["off", "high"]],
 	]);
 
 	const router = await listed("openrouter", { "/v1/models": { data: [

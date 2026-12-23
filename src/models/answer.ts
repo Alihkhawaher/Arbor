@@ -142,7 +142,7 @@ export class Out {
 
 const speedOf = (tokens: number, ms: number) => (tokens < FEWEST || ms < SHORTEST ? 0 : (tokens * 1000) / ms);
 
-/** Only Anthropic takes more for what it puts into its cache: a quarter on top. */
+/** Anthropic, and OpenAI since GPT-5.6, take a quarter more for what they put into their cache. */
 function costOf(said: Said, price: ModelInfo["price"]): number | null {
 	if (!price || !said.prompt) return null;
 	const fresh = Math.max(0, said.prompt - said.cached) + said.stored * 0.25;

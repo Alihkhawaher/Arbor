@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempFolder } from "../testing";
 import { fitArgs, readArgs } from "./args";
@@ -118,4 +118,21 @@ test("a session is claimed by one program at a time", () => {
 	writeFileSync(join(data, "lock"), "");
 	expect(one.claim(data)).toBe(true);
 	one.close();
+});
+
+test("a small file that can't be read right now is not taken for a broken one", () => {
+	const path = join(tempFolder(), "settings.json");
+	const shared = new Shared<Record<string, number>>(path, {});
+	shared.change(() => ({ a: 1 }));
+	// Reading a folder fails, as reading a file does that another program has locked.
+	rmSync(path);
+	mkdirSync(path);
+	expect(() => shared.change((all) => ({ ...all, b: 2 }))).toThrow();
+	expect(shared.get()).toEqual({ a: 1 });
+	expect(existsSync(`${path}.broken`)).toBe(false);
+	expect(existsSync(`${path}.lock`)).toBe(false);
+	rmdirSync(path);
+	writeFileSync(path, "{ broken");
+	expect(shared.change((all) => ({ ...all, b: 2 }))).toEqual({ a: 1, b: 2 });
+	expect(existsSync(`${path}.broken`)).toBe(true);
 });

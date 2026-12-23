@@ -1,6 +1,6 @@
 /** An engine with a made-up model, tools and pages, for the tests of this folder. */
 
-import { afterEach, expect } from "bun:test";
+import { expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -74,20 +74,15 @@ export interface Kit {
 	waits(id: string): Promise<ToolItem>;
 }
 
-const open: { kit: Kit; pages: { chat: Chat; missed: boolean }[] }[] = [];
+const open: Kit[] = [];
 
-afterEach(async () => {
-	for (const { kit, pages } of open.splice(0)) {
-		for (const { chat, missed } of pages) {
-			const known = (await kit.backend.sessions()).some(({ id }) => id === chat.session);
-			if (!known || missed) continue;
-			const { items } = await kit.backend.open(chat.session);
-			expect(chat.items.slice(-items.length)).toEqual(items);
-			expect(chat.items.map(({ id }) => id)).toEqual(chat.items.map(({ id }) => id).toSorted((a, b) => a - b));
-		}
-		await kit.engine.close();
-	}
-});
+/**
+ * Closes what a test opened, and looks whether every page has what is on the disk. Each file with tests has to give it to
+ * `afterEach` itself: from here it would count only for the first file that loads this one.
+ */
+export async function end() {
+	for (const { engine } of open.splice(0)) await engine.close();
+}
 
 export async function kit(
 	turns: Parameters<typeof madeUpModels>[0] = [], tools: Tool[] = [],
@@ -135,6 +130,21 @@ export async function kit(
 		for (const page of pages)
 			if (page.chat.session === plain.session && !applyChange(page.chat, plain.rev, plain.change)) page.missed = true;
 	});
+	const close = engine.close.bind(engine);
+	let closed = false;
+	engine.close = async () => {
+		if (closed) return;
+		closed = true;
+		await close();
+		// A page knows nothing of what another engine does with its chat after this one is closed.
+		for (const { chat, missed } of pages) {
+			const known = (await backend.sessions()).some(({ id }) => id === chat.session);
+			if (!known || missed) continue;
+			const { items } = await backend.open(chat.session);
+			expect(chat.items.slice(-items.length)).toEqual(items);
+			expect(chat.items.map(({ id }) => id)).toEqual(chat.items.map(({ id }) => id).toSorted((a, b) => a - b));
+		}
+	};
 	const folder = tempFolder();
 	if (!(await backend.providers()).length) {
 		await backend.saveProvider({ ...PROVIDER, id: "" }, {});
@@ -175,7 +185,7 @@ export async function kit(
 			return found as ToolItem;
 		},
 	};
-	open.push({ kit: made, pages });
+	open.push(made);
 	return made;
 }
 

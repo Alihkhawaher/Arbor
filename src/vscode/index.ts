@@ -9,6 +9,7 @@ import { fixes, ofEditor, ofTerminal } from "./bring";
 import { moveOver } from "./move";
 import type { Row } from "./rows";
 import { openLink, Tabs } from "./tabs";
+import { tell } from "./told";
 import { SessionTree } from "./tree";
 
 let parts: Promise<Arbor> | undefined;
@@ -50,8 +51,12 @@ export function activate(context: vscode.ExtensionContext, open = openArbor): vo
 			});
 			await tree.ready;
 			for (const id of tree.sessions.keys()) tabs.redraw(id);
-			const setting = (key: string) => vscode.workspace.getConfiguration("arbor").get(key);
-			await welcome(context, tree, await moveOver({ data, storage: context.globalStorageUri.fsPath, setting, parts }));
+			// The user's own only: a folder that is opened brings settings too.
+			const setting = (key: string) => vscode.workspace.getConfiguration("arbor").inspect(key)?.globalValue;
+			const move = () => moveOver({ data, storage: context.globalStorageUri.fsPath, setting, parts });
+			void tell(move)
+				.catch((error) => vscode.window.showErrorMessage(`Arbor could not move your old data over: ${words(error)}`))
+				.then(() => welcome(context, tree));
 		})
 		.catch((error) => vscode.window.showErrorMessage(`Arbor could not start: ${words(error)}`));
 }
@@ -63,9 +68,8 @@ export async function deactivate(): Promise<void> {
 
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** Once: what was moved over from the old Arbor, or for a new user the example. */
-async function welcome({ globalState, extension }: vscode.ExtensionContext, tree: SessionTree, moved: string): Promise<void> {
-	if (moved) void vscode.window.showInformationMessage(moved);
+/** Once, for a new user: the example. */
+async function welcome({ globalState, extension }: vscode.ExtensionContext, tree: SessionTree): Promise<void> {
 	if (globalState.get("welcomed")) return;
 	await globalState.update("welcomed", true);
 	if (tree.sessions.size) return;

@@ -191,8 +191,12 @@ export class Core {
 	/** Something of a session changed that isn't kept: its state, what it runs, what waits. */
 	touch(id: string) {
 		if (!this.store.has(id)) return;
-		const info = this.info(id);
+		let info = this.info(id);
 		if ((this.#told.get(id) ?? "idle") !== info.state) {
+			// All of it is written: what another window changed must be in it.
+			this.follow();
+			if (!this.store.has(id)) return;
+			info = this.info(id);
 			this.#told.set(id, info.state);
 			this.store.keep(this.store.session(id), info.state);
 		}
@@ -330,7 +334,8 @@ export class Core {
 			}
 		}
 		this.#report(talk, turn.outcome);
-		if (talk.queue.length > (turn.outcome === "done" ? 0 : waited)) this.begin(talk);
+		// With a disk that fails, what waits would begin turns without end.
+		if (talk.queue.length > (turn.settled ? 0 : waited)) this.begin(talk);
 	}
 
 	/** A sub session is at its end: the one that started it waits for its last words. */
@@ -362,13 +367,15 @@ export class Core {
 	/** Adds to the chat of a session that rests. */
 	write<T>(talk: Talk, work: (log: LogFile) => T): T {
 		const folder = this.store.folder(talk.id);
-		if (!this.store.programs.claim(folder)) throw new Error("This session works in another window of Arbor right now.");
+		const held = this.store.programs.holds(folder);
+		if (!held && !this.store.programs.claim(folder))
+			throw new Error("This session works in another window of Arbor right now.");
 		const log = new LogFile(this.store.log(talk.id));
 		try {
 			return work(log);
 		} finally {
 			log.close();
-			this.store.programs.release(folder);
+			if (!held) this.store.programs.release(folder);
 		}
 	}
 
