@@ -113,6 +113,8 @@ export const web: MadeUpWeb = new MadeUpWeb({
 	"/form": page(`<form method=post enctype=multipart/form-data action="/order"><input name=what value=tea><input name=pin value=4321><button>Send it</button></form>`),
 	"/answer": (_, answer) => answer.writeHead(200, { "content-type": "application/json" }).end(`{"pin":9876,"n":5,"code":"123456","items":"${"x".repeat(3_000)}","token":"topsecret"}`),
 	"/tells": page(`<p>Tells<script>console.error("Told by " + location.hostname)</script>`),
+	"/long": page(`<body style="margin:0"><div style="height:7000px;background:linear-gradient(red,blue)">`),
+	"/wide": page(`<body style="margin:0"><div style="height:500px;width:6000px;background:red">`),
 	"/order": page("<p>Thanks"),
 	"/login": (_, answer) => answer.writeHead(200, { "content-type": "text/html", "set-cookie": ["sid=s3cr3ts3cr3t; HttpOnly", "theme=dark"] }).end(page(`<script>localStorage.setItem("accessToken", "abcdefgh"); localStorage.setItem("lang", "ar")</script>`)),
 	"/draw": page(`<body style="margin:0;height:100vh;background:#fff" onclick="document.body.style.background='red'"><input id=in autofocus oninput="document.title=this.value">`),

@@ -217,6 +217,39 @@ inBrowser("the user and the browser", () => {
 		expect(existsSync(files[0])).toBe(false);
 	}, 40_000);
 
+	test("no picture is larger than services take: a long page comes in parts", async () => {
+		const size = (file: string) => {
+			const data = readFileSync(file);
+			// The mark with a JPEG's size: FF C0 to C2, then length, depth, height, width.
+			for (let at = 2; at < data.length; at += 2 + data.readUInt16BE(at + 2)) if (data[at + 1] >= 0xc0 && data[at + 1] <= 0xc2) return [data.readUInt16BE(at + 7), data.readUInt16BE(at + 5)];
+			return [];
+		};
+		const picture = async (args: Record<string, unknown>) => {
+			const { text, files = [] } = await hand.whole("read", args);
+			return { text, size: size(files[0]) };
+		};
+		await hand.use("open", { url: web.at("/long") });
+		const sides = [];
+		let from: string | undefined = "0";
+		for (; from !== undefined; ) {
+			const part = await picture({ what: "full_screenshot", from });
+			sides.push(part.size);
+			from = /"from": (\d+)/.exec(part.text)?.[1];
+			expect(part.text).toContain(`${from === undefined ? 7000 : from} of 7000`);
+		}
+		expect(sides).toEqual([[1_280, 3_000], [1_280, 3_000], [1_280, 1_000]]);
+		expect((await picture({ what: "screenshot" })).size).toEqual([1_280, 800]);
+		const page = hand.tabs.current("one");
+		page?.size(2_000, 1_200, 2);
+		expect((await picture({ what: "screenshot" })).size).toEqual([3_000, 1_800]);
+		expect((await picture({ what: "full_screenshot" })).size).toEqual([2_000, 3_000]);
+		page?.size(1_280, 800, 1);
+		await hand.use("open", { url: web.at("/wide") });
+		const wide = await picture({ what: "full_screenshot" });
+		expect(wide.size).toEqual([3_000, 400]);
+		expect(wide.text).toContain("the whole page");
+	}, 40_000);
+
 	test("the user watches and takes over; the model waits meanwhile", async () => {
 		const { browser } = hand.tabs;
 		const { id, session } = await browser.open(web.at("/draw"));

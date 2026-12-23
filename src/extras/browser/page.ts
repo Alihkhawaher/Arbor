@@ -12,6 +12,8 @@ const COMES = 30_000;
 const ANSWERS = 10_000;
 const QUIET = 4_000;
 const KEPT = 1_000;
+/** The longest side of a picture, in its pixels: services refuse larger ones when there are many in a request. */
+const SIDE = 3_000;
 /** So long after its last touch the user counts as using the page: the model waits. */
 const USING = 5_000;
 /** Nobody fetches the pictures any more: no new ones are made. */
@@ -495,11 +497,17 @@ export class Page {
 		}
 	}
 
-	async screenshot(full: boolean): Promise<Buffer> {
-		const { cssContentSize: size } = full ? await this.call("Page.getLayoutMetrics") : { cssContentSize: null };
-		const clip = size && { x: 0, y: 0, width: size.width, height: Math.min(size.height, 10_000), scale: 1 };
-		const { data } = await this.answers(this.call("Page.captureScreenshot", { format: "jpeg", quality: 75, ...(clip && { clip, captureBeyondViewport: true }) }, COMES));
-		return Buffer.from(data, "base64");
+	/** What the window shows, or with `from` a part of the whole page, from so many px on. `to` is where the part ends, `height` where the page does. */
+	async screenshot(from: number | null): Promise<{ jpeg: Buffer; from: number; to: number; height: number }> {
+		const { cssContentSize: whole, cssVisualViewport: view } = await this.call("Page.getLayoutMetrics");
+		const area = from === null ? { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight } : { x: 0, y: Math.min(Math.max(from, 0), Math.max(whole.height - 1, 0)), width: whole.width, height: 0 };
+		// The browser itself makes a picture larger by the screen's sharpness.
+		const scale = Math.min(from === null ? this.scale : 1, SIDE / area.width, from === null ? SIDE / area.height : 1);
+		if (from !== null) area.height = Math.min(whole.height - area.y, Math.floor(SIDE / scale));
+		// Without a part named, the picture is what the window really shows; with one the page is laid out anew for it.
+		const clip = from === null && scale === this.scale ? {} : { clip: { ...area, scale: scale / this.scale }, captureBeyondViewport: true };
+		const { data } = await this.answers(this.call("Page.captureScreenshot", { format: "jpeg", quality: 75, ...clip }, COMES));
+		return { jpeg: Buffer.from(data, "base64"), from: area.y, to: Math.round(area.y + area.height), height: whole.height };
 	}
 
 	cookies = async (): Promise<Told[]> => (await this.call("Network.getCookies", { urls: [this.url] })).cookies;

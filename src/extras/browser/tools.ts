@@ -3,7 +3,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Check, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { text } from "../args";
+import { number, text } from "../args";
 import type { Line } from "../memory/store";
 import { clip } from "../memory/text";
 import { forSite, keyOf, outside, type Place, placeOf } from "../place";
@@ -296,6 +296,7 @@ export class BrowserTools {
 				properties: {
 					what: { type: "string", enum: READS, description: '"page" when left out.' },
 					id: { type: "number", description: 'With "request": its number.' },
+					from: { type: "number", description: 'With "full_screenshot": so many px from the top, for the next part of a long page.' },
 					filter: { type: "string", description: "Only lines with this in them: of the page, the console or the requests." },
 				},
 			},
@@ -467,12 +468,15 @@ export class BrowserTools {
 			return { ok: true, text: await details(page, request, this.tabs.hidden) };
 		}
 		if (!READS.includes(what)) throw new Error(`"what" is one of ${READS.join(", ")}.`);
-		const picture = await page.screenshot(what === "full_screenshot");
+		const full = what === "full_screenshot";
+		const { jpeg, from, to, height } = await page.screenshot(full ? (number(args, "from") ?? 0) : null);
 		const folder = join(this.pictures, context.session.id);
 		mkdirSync(folder, { recursive: true });
 		const path = join(folder, `${Date.now()}.jpg`);
-		writeFileSync(path, picture);
-		return { ok: true, text: `A picture of ${page.url}${what === "full_screenshot" ? ", the whole page" : ""}: ${path}`, files: [path] };
+		writeFileSync(path, jpeg);
+		const part = !full ? "" : from === 0 && to >= height ? ", the whole page" : `, cut: px ${from} to ${to} of ${height}`;
+		const next = full && to < height ? `\nThe next part: browser_read with "what": "full_screenshot", "from": ${to}.` : "";
+		return { ok: true, text: `A picture of ${page.url}${part}: ${path}${next}`, files: [path] };
 	}
 }
 
