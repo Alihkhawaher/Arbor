@@ -25,7 +25,7 @@ function messageOf({ moved, failed, left, busy }: Moved): string {
 	if (busy) return "Another window of Arbor is moving it right now.";
 	const words = moved.length ? [`Arbor moved ${joined(moved)} over from the version before. The old files are still there.`] : [];
 	if (failed.length) words.push(`Not moved yet: ${joined(short(failed))}. Arbor tries again at its next start.`);
-	if (left.length) words.push(`This version has no place for: ${joined(short(left))}.`);
+	if (left.length) words.push(`Left behind: ${joined(short(left))}.`);
 	return words.join(" ") || "Everything from the version before is here.";
 }
 
@@ -41,6 +41,6 @@ function listOf({ failed, left }: Moved): string {
 		all.length ? `## ${title}\n\n${all.map(({ what, why }) => `- ${what}: ${why}`).join("\n")}\n` : "";
 	return [
 		"# From the Arbor before this one\n", part("Not moved yet; Arbor tries again at its next start", failed),
-		part("Without a place in this version", left),
+		part("Left behind", left),
 	].filter(Boolean).join("\n");
 }

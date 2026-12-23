@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -11,6 +11,30 @@ import { Timers } from "./timers";
 
 const MINUTE = 60_000;
 const node = (script: string) => `"${process.execPath}" -e "${script}"`;
+/** A command that only waits: it writes its number into the file. It ends by itself after 20 seconds, whatever becomes of the test. */
+const WAITS = "setTimeout(() => {}, 20000)";
+const waiting = new Set<number>();
+const alive = (pid: number) => {
+	try {
+		return process.kill(pid, 0);
+	} catch {
+		return false;
+	}
+};
+/** The one whose number is in the file; it is ended after the test in any case. */
+async function pidIn(file: string): Promise<number> {
+	const pid = Number(await until(() => existsSync(file) && readFileSync(file, "utf8")));
+	waiting.add(pid);
+	return pid;
+}
+async function ends(pid: number): Promise<void> {
+	await until(() => !alive(pid));
+	waiting.delete(pid); // The system may give its number to another program.
+}
+afterEach(() => {
+	for (const pid of waiting) if (alive(pid)) process.kill(pid, "SIGKILL");
+	waiting.clear();
+});
 
 /** A program with timers, whose clock the test moves. */
 function program(folder = tempFolder(), mark = "one", clock = { now: Date.now() }) {
@@ -163,15 +187,9 @@ test("a command that doesn't end is ended with all that it started", async () =>
 	const on = context();
 	const file = join(tempFolder(), "pid");
 	setTimeout(() => on.stop(), 1_500);
-	await expect(set({ note: "x", command: node(`require('fs').writeFileSync('${file.replaceAll("\\", "/")}', String(process.pid)); setInterval(() => {}, 1000)`) }, on)).rejects.toThrow("Stopped");
-	const pid = Number(readFileSync(file, "utf8"));
-	await until(() => {
-		try {
-			return !process.kill(pid, 0);
-		} catch {
-			return true;
-		}
-	});
+	await expect(set({ note: "x", command: node(`require('fs').writeFileSync('${file.replaceAll("\\", "/")}', String(process.pid)); ${WAITS}`) }, on)).rejects.toThrow("Stopped");
+	const pid = await pidIn(file);
+	await ends(pid);
 }, 30_000);
 
 test("an address: a server that comes up is a change, and the own network asks", async () => {
@@ -226,4 +244,40 @@ test("a message that couldn't be sent is sent a minute later, and a broken file 
 	expect((await pass(1)).length).toBe(1);
 	rmSync(folder, { recursive: true });
 	expect(await pass(1)).toEqual([]);
+});
+
+test("a command that is watched ends with the program, and with its timer", async () => {
+	for (const how of ["program", "user"]) {
+		const { set, timers, host, clock } = program();
+		const file = join(tempFolder(), "pid").replaceAll("\\", "/");
+		const command = node(`const fs = require('fs'); if (fs.existsSync('${file}')) { fs.writeFileSync('${file}', String(process.pid)); ${WAITS} }`);
+		await set({ note: "Go", command, every: 1 });
+		writeFileSync(file, "");
+		clock.now += MINUTE;
+		timers.tick();
+		const pid = await pidIn(file);
+		expect(alive(pid)).toBe(true);
+		if (how === "program") await timers.source.stop?.();
+		else host.jobs[0].stop();
+		await ends(pid);
+		expect(host.sent).toEqual([]);
+	}
+}, 30_000);
+
+test("the timers of a session that is gone go from the disk, also those of another program", async () => {
+	const { set, folder } = program();
+	await set({ note: "A private note", minutes: 600 });
+	const second = program(folder, `${process.pid}`);
+	second.timers.source.sessionGone?.("b");
+	expect(readdirSync(folder).length).toBe(1);
+	second.timers.source.sessionGone?.("a");
+	expect(readdirSync(folder)).toEqual([]);
+});
+
+test("whether a text is in a file outside of the folder is asked for", async () => {
+	const { timers, context } = program();
+	const needs = async (file: string, has?: string) => (await timers.tool.check({ note: "x", file, has }, context())).needs?.length;
+	expect(await needs(join(tempFolder(), "x"), "key")).toBe(1);
+	expect(await needs(join(tempFolder(), "x"))).toBe(0);
+	expect(await needs("x", "key")).toBe(0);
 });

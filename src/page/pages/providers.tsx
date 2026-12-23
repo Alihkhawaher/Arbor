@@ -9,6 +9,7 @@ import { Dialog } from "../parts/dialog";
 import { Field } from "../parts/field";
 import { Mark } from "../parts/mark";
 import { List, Row } from "../parts/row";
+import { Sure } from "../parts/sheet";
 import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
 import { useId, useState } from "../view";
@@ -48,7 +49,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 		<form className="form" onSubmit={(event) => (event.preventDefault(), void save())}>
 			{!p.provider && p.known.length > 1 && (
 				<Choice
-					label="Provider" value={id} onChange={(next) => (setId(next), setValues({}), setSaved(undefined))}
+					label="Provider" value={id} disabled={state.busy} onChange={(next) => (setId(next), setValues({}), setSaved(undefined))}
 					options={p.known.map((each) => ({ value: each.id, label: each.name, detail: each.about, group: each.local ? "On your own computers" : "On the net" }))}
 				/>
 			)}
@@ -112,15 +113,9 @@ export function Providers() {
 				</Dialog>
 			)}
 			{removing && (
-				<Dialog
-					title={`Remove “${removing.name}”?`} onClose={() => setRemoving(null)}
-					foot={<>
-						<Button kind="plain" keys="Esc" onPress={() => setRemoving(null)}>Cancel</Button>
-						<Button kind="risky" onPress={() => (setRemoving(null), void run(arbor.backend.removeProvider(removing.id)))}>Remove</Button>
-					</>}
-				>
-					<p className="quiet">Its key goes from the vault. Sessions that use it ask for another model.</p>
-				</Dialog>
+				<Sure title={`Remove “${removing.name}”?`} does="Remove" onClose={() => setRemoving(null)} onYes={() => void run(arbor.backend.removeProvider(removing.id))}>
+					Its key goes from the vault. Sessions that use it ask for another model.
+				</Sure>
 			)}
 		</section>
 	);

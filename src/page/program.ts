@@ -24,10 +24,10 @@ export let arbor: Program;
 export let begun: Begun;
 export const place = new Store<Place>({ page: "chat", session: null });
 export const sessions = new Store<SessionInfo[]>([]);
-/** Said over the page until it is taken away: what failed, or what can still be undone. */
-export const notice = new Store<{ text: string; bad: boolean; act?: { label: string; run: () => void } } | null>(null);
+/** Said over the page until it is taken away: what failed, or what can still be undone. `stays`: what fails after it is only its result. */
+export const notice = new Store<{ text: string; bad: boolean; stays?: boolean; act?: { label: string; run: () => void } } | null>(null);
 
-export const say = (error: unknown) => notice.set({ text: error instanceof Error ? error.message : String(error), bad: true });
+export const say = (error: unknown) => notice.value?.stays || notice.set({ text: error instanceof Error ? error.message : String(error), bad: true });
 /** Does something that can fail, says why, and gives whether it went well. */
 export const run = (doing: Promise<unknown>): Promise<boolean> => doing.then(() => true, (error) => (say(error), false));
 

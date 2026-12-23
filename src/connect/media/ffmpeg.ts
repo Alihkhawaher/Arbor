@@ -5,8 +5,8 @@
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
-import { type Fields, isFields, say, textOf } from "../util";
+import { basename, dirname, isAbsolute, join } from "node:path";
+import { type Fields, findProgram, isFields, say, textOf } from "../util";
 import type { Medium } from "./server";
 
 export const FFMPEG = "media.ffmpeg";
@@ -24,20 +24,29 @@ export interface Film { seconds: number | null; width: number; height: number; p
 export class Ffmpeg {
 	constructor(private readonly program: string, private readonly signal: AbortSignal) {}
 
-	private run(args: string[], program = this.program): Promise<Buffer> {
+	/**
+	 * ffprobe comes with ffmpeg, in the same folder. Empty: it isn't there, or only named by a path that hangs on the current
+	 * folder.
+	 */
+	private where(tool: "ffmpeg" | "ffprobe"): string {
+		const name = basename(this.program).replace(/ffmpeg/i, tool);
+		if (/[\\/]/.test(this.program)) return isAbsolute(this.program) ? join(dirname(this.program), name) : "";
+		return process.platform === "win32" ? findProgram(name, process.env, "", ".exe") : name;
+	}
+
+	private run(args: string[], tool: "ffmpeg" | "ffprobe" = "ffmpeg"): Promise<Buffer> {
 		return new Promise((done, fail) => {
+			const missing = () => fail(new Error(
+				"This needs ffmpeg, which wasn't found. The user can install it, or say in the settings, under Media, where it is."
+			));
+			const program = this.where(tool);
+			if (!program) return missing();
 			const options = {
 				encoding: "buffer", maxBuffer: 256_000_000, timeout: TIME, windowsHide: true, signal: this.signal,
 			} as const;
 			execFile(program, args, options, (error, out, errors) => {
 				if (!error) return done(out);
-				if (error.code === "ENOENT")
-					return fail(
-						new Error(
-							"This needs ffmpeg, which wasn't found. The user can install it, or say in the settings, under Media, "
-								+ "where it is."
-						)
-					);
+				if (error.code === "ENOENT") return missing();
 				fail(
 					this.signal.aborted ? error : new Error(
 						`ffmpeg couldn't do it: ${(errors.toString().trim().split("\n").at(-1) || error.message).slice(0, 300)}`
@@ -60,9 +69,6 @@ export class Ffmpeg {
 	}
 
 	async film(file: string): Promise<Film> {
-		// It comes with ffmpeg, in the same folder.
-		const name = basename(this.program).replace(/ffmpeg/i, "ffprobe");
-		const program = dirname(this.program) === "." ? name : join(dirname(this.program), name);
 		const read = JSON.parse(
 			(
 				await this.run(
@@ -70,7 +76,7 @@ export class Ffmpeg {
 						...QUIET, "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,width,height", "-of",
 						"json", file,
 					],
-					program,
+					"ffprobe",
 				)
 			).toString()
 		);

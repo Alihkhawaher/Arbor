@@ -18,6 +18,7 @@ const LOG_LINES = 20_000;
 const PAGE = 200;
 const AGAIN = 10 * 60_000; // Reading the same again within this time is no new line: a provider's key is read for every request.
 const CHECK = "arbor-vault";
+const OLD_CHECK = "\u0000vault-check"; // The row with the same text, in the vault before this one.
 
 type Row = Record<string, string | number | null | Uint8Array>;
 
@@ -204,28 +205,45 @@ export class VaultStore implements Secrets {
 		if (!this.old || !existsSync(this.old.file) || db.prepare("SELECT 1 FROM meta WHERE name = 'old'").get()) return;
 		let from: DatabaseSync | null = null;
 		let begun = false;
+		let problem = "its key is another";
+		const busy = "it is damaged or another program holds it";
 		try {
 			const oldKey = Buffer.from((await this.old.key()) ?? "", "hex");
+			const value = (name: string, row: Row) => open(
+				oldKey, name, Buffer.concat(["iv", "tag", "data"].map((part) => Buffer.from(String(row[part]), "base64"))),
+			);
 			if (oldKey.length !== 32) throw new Error();
+			problem = busy;
 			from = new Database(this.old.file, { readOnly: true });
-			const rows = from.prepare("SELECT name, label, iv, tag, data, changed_ms FROM secrets").all() as Row[];
-			const values = rows.map((row) => {
-				const sealed = Buffer.concat(["iv", "tag", "data"].map((part) => Buffer.from(String(row[part]), "base64")));
-				return { ...row, value: open(oldKey, String(row.name), sealed) } as Row & { value: string };
-			});
+			// It tells a wrong key from a damaged value. By its constant name: Node 22 gives one with a zero byte back as empty.
+			const check = from.prepare("SELECT iv, tag, data FROM secrets WHERE name = ?").get(OLD_CHECK) as Row | undefined;
+			problem = "its key is another";
+			if (!check || value(OLD_CHECK, check) !== CHECK) throw new Error();
+			problem = busy;
+			const rows = from.prepare(
+				"SELECT name, label, iv, tag, data, changed_ms FROM secrets WHERE name <> ?"
+			).all(OLD_CHECK) as Row[];
+			const put = db.prepare("INSERT OR IGNORE INTO secrets (name, label, sealed, changed) VALUES (?, ?, ?, ?)");
 			db.exec("BEGIN IMMEDIATE");
 			begun = true;
-			for (const { name, label, value, changed_ms } of values) {
-				if (!this.valid(String(name))) continue; // Its own check row.
-				db.prepare("INSERT OR IGNORE INTO secrets (name, label, sealed, changed) VALUES (?, ?, ?, ?)")
-					.run(name, label ?? "", seal(key, String(name), value), changed_ms);
+			this.write(db, "", "copied from the vault before this one", "Arbor", null);
+			for (const row of rows) {
+				const name = String(row.name);
+				let sealed: Buffer;
+				try {
+					sealed = seal(key, name, value(name, row));
+				} catch {
+					this.write(db, name, "missing", "Arbor: it is damaged in the vault before this one, and wasn't copied", null);
+					continue;
+				}
+				if (this.valid(name)) put.run(name, row.label ?? "", sealed, row.changed_ms);
+				else this.write(db, "", "missing", "Arbor: a name in the vault before this one isn't allowed here", null);
 			}
 			db.exec("INSERT OR IGNORE INTO meta VALUES ('old', 'copied'); COMMIT");
 			begun = false;
-			this.write(db, "", "copied from the vault before this one", "Arbor", null);
 		} catch {
 			if (begun) db.exec("ROLLBACK");
-			this.write(db, "", "missing", "Arbor: the vault before this one can't be read, its key is another", null);
+			this.write(db, "", "missing", `Arbor: the vault before this one can't be read, ${problem}`, null);
 		} finally {
 			from?.close();
 		}

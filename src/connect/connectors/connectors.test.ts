@@ -49,7 +49,15 @@ export const actions = [
 	one("whisper", "read", { timeoutSeconds: 20 }, async ({ id }, ctx) => {
 		if (id === "set") return ctx.secrets.set("token", "${SECRET}-new");
 		if (id === "set-shared") return ctx.secrets.set("other/token", "x");
-		const key = await ctx.secrets.get(id ?? "token", "The key of the test service");
+		const key = await ctx.secrets.get(id === "cut" ? "token" : id ?? "token", "The key of the test service");
+		if (id === "cut") {
+			console.log("x".repeat(3985) + key);
+			process.stdout.write("half " + key.slice(0, 14));
+			await new Promise((done) => setTimeout(done, 200));
+			process.stdout.write(key.slice(14) + " whole ");
+			await new Promise((done) => setTimeout(done, 200));
+			return { [key]: 1, list: [{ ["the " + key]: key }] };
+		}
 		console.log("key", key);
 		if (id === "leak/error") throw new Error("Wrong key " + key);
 		return {
@@ -103,6 +111,7 @@ function world() {
 	return {
 		data, vault, connectors, host, put, context,
 		async call(name: string, args: Fields, at = context()) {
+			await tool(name).check(args, at); // As the engine does, with the same arguments.
 			const { ok, text } = await tool(name).run(args, at);
 			return ok ? text : `NO ${text}`;
 		},
@@ -193,6 +202,33 @@ test("the first change gives the guide, then asks, and destructive ones always a
 	expect(wipe.needs).toEqual([{ why: "Shop: this can't be taken back", always: true }]);
 }, 30_000);
 
+test("what couldn't run when it was judged doesn't run later in the same answer, as nobody was asked", async () => {
+	const at = world();
+	at.put(FILES);
+	await at.call("test", { name: "shop" });
+	const tool = (name: string) => at.connectors.tools().find((one) => one.name === `connectors_${name}`)!;
+	/** All calls of an answer are looked at before the first runs. */
+	const answer = async (...calls: [string, Fields][]) => {
+		const context = at.context();
+		const needs = await Promise.all(calls.map(async ([name, args]) => (await tool(name).check(args, context)).needs));
+		const texts: string[] = [];
+		for (const [name, args] of calls) texts.push((await tool(name).run(args, context)).text);
+		return { needs, texts };
+	};
+	const two = await answer(["act", shop("save", "a")], ["act", shop("save", "b")]);
+	expect(two.needs).toEqual([undefined, undefined]);
+	expect(two.texts[0]).toContain("How to use the shop.");
+	expect(two.texts[1]).toContain("the user wasn't asked");
+	at.connectors.forget("one");
+	expect((await answer(["guide", { name: "shop" }], ["act", shop("save", "a")])).texts[1]).toContain("the user wasn't asked");
+	// The guard held it when it was judged; the step before it lets it go.
+	expect((await answer(["read", shop("show", "a")], ["act", shop("wipe", "a")])).texts[1]).toContain("the user wasn't asked");
+	expect(at.did()).toEqual([]);
+	const asked = await answer(["act", shop("wipe", "a")]);
+	expect(asked.needs[0]?.length).toBe(1);
+	expect(asked.texts[0]).toContain("wipe a");
+}, 30_000);
+
 test("every guard holds: steps for the same thing, its own check, and blocked", async () => {
 	const at = world();
 	at.put(FILES);
@@ -271,6 +307,19 @@ test("secrets: its own, shared ones, none of Arbor's; asked for once, and in no 
 	).toBe(true);
 	for (const file of readdirSync(at.data))
 		if (file.endsWith(".json")) expect(readFileSync(join(at.data, file), "utf8")).not.toContain(SECRET);
+}, 30_000);
+
+test("a secret is in no name of a field, and in no text that was cut or came in pieces", async () => {
+	const at = world();
+	at.put(FILES);
+	await at.vault.set("connectors/shop/token", SECRET, "a test");
+	await at.call("test", { name: "shop" });
+	const context = at.context();
+	const text = await at.call("read", shop("whisper", "cut"), context);
+	expect(text).toContain('"[secret]": 1');
+	expect(text).toContain('"the [secret]": "[secret]"');
+	expect(context.shown).toContain("half [secret] whole");
+	for (const said of [text, context.shown]) expect(said).not.toContain(SECRET.slice(0, 8));
 }, 30_000);
 
 test("what a connector lacks is named by the rules' numbers, and a wrong guard makes an action uncallable", async () => {
@@ -384,7 +433,10 @@ test("quick-checks comes with Arbor, tested, and stays away once it was taken aw
 	).toEqual(["time_now read", "http_status read", "webhook_try write"]);
 	const call = async (tool: string, action: string, args: object) => {
 		const found = connectors.tools().find(({ name }) => name === tool);
-		return (await found?.run({ name: "quick-checks", action, args }, madeUpContext({}, host)))?.text;
+		const context = madeUpContext({}, host);
+		const given = { name: "quick-checks", action, args };
+		await found?.check(given, context);
+		return (await found?.run(given, context))?.text;
 	};
 	expect(await call("connectors_read", "time_now", { timezone: "Asia/Tokyo" })).toContain("Asia/Tokyo");
 	await call("connectors_guide", "webhook_try", {});

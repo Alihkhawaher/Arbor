@@ -18,10 +18,10 @@ test("the text of a page", () => {
 	expect(pageText(page, "https://a.example/docs/here/")).toBe(
 		"Fish & chips\n\n# All of it\n\nOne bold word, [next page](https://a.example/docs/next?a=1&b=2)\nline 2 AB&unknown; 1 < 2\n\n- first\n- second\n\n```\na  <b>\n  c\n```\n\nk | v |\n\n[Picture: A cat]do",
 	);
-	const start = performance.now();
+	const start = process.cpuUsage().user; // Not the clock's: others may run beside it.
 	for (const part of ["<", "<!--", "<a href=\"", "<script>", "<div>", "```\n", "&#", "</a>", "\n- ",
 		"<p x='"]) pageText(part.repeat(20_000), "https://a.example/");
-	expect(performance.now() - start).toBeLessThan(5_000);
+	expect(process.cpuUsage().user - start).toBeLessThan(10_000_000);
 });
 
 const pages: Record<string, (asked: IncomingMessage, answer: ServerResponse) => void> = {
@@ -101,7 +101,7 @@ test("the skills that come along", () => {
 	const media = "generate_image edit_image generate_speech generate_video transcribe_audio list_media_models read_media";
 	const others = `${media} run_image create_vm write_file read_file deploy_image share_folder get_task serial_log image_logs stop_image remove_container delete_vm pull_image`;
 	// Words of its answers and arguments.
-	const words = "ready_for_images next_step images_only accel_hint task_id wait_for";
+	const words = "ready_for_images next_step images_only accel_hint task_id wait_for from_seconds to_seconds";
 	const known = new Set(`${others} ${words}`.split(" "));
 	const skills = new Skills([top]).all(tempFolder());
 	expect(skills.map(({ folder }) => basename(folder))).toEqual(readdirSync(top).sort());

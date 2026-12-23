@@ -29,9 +29,15 @@ test("a row that says the same stays the same object", () => {
 	expect(next.map((row, index) => row === first[index])).toEqual([true, true, false]);
 });
 
-test("only the oldest open question has the keys", () => {
+test("older reads that join a row at its beginning leave it the same row", () => {
+	const known = new Map(rows([tool(5), tool(6), text(7)]).map((row) => [row.key, row]));
+	expect(rows([text(2), tool(3), tool(4), tool(5), tool(6), text(7)], false, known).map(({ key, items }) => `${key}x${items.length}`)).toEqual(["2x1", "5x4", "7x1"]);
+});
+
+test("only the oldest open question has the keys, and none while something is written", () => {
 	const ask = { state: "waits", ask: { type: "approval", why: [], again: null } };
 	expect(rows([tool(1, ask), tool(2, ask)]).map(({ asks }) => asks)).toEqual([true, false]);
+	expect(rowsOf([tool(1, ask)], false, new Map(), false)[0].asks).toBe(false);
 });
 
 test("what is written before the caret asks for a file or a skill", () => {

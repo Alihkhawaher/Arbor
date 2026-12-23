@@ -5,7 +5,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import type { Tool, ToolContext } from "../api";
 import { schema, stopIfAsked } from "./args";
-import type { Changes } from "./changes";
+import { LARGE, type Changes } from "./changes";
 import { NOT_IN_PLAN } from "./edit";
 import { entryAt, isFar, isInside, itselfAt, onWindows, realPath, shown, slashes } from "./files";
 import { asksToEdit } from "./places";
@@ -77,8 +77,9 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			const why = await refuses(path);
 			if (why && !agreed) throw new Error(`Nothing was deleted: the recycle bin can't take ${name} now, as ${why}. Try again, so that the user is asked.`);
 			stopIfAsked(context);
-			// Its content is kept for the list of what this session changed; in a folder there may be too much.
-			if (entryAt(path)?.isFile()) changes.keep(id, path);
+			// Its content is kept for the list of what this session changed, unless it is too much, as it may be in a folder.
+			const found = entryAt(path);
+			if (found?.isFile() && found.size <= LARGE) changes.keep(id, path);
 			if (why) {
 				rmSync(path, { recursive: true });
 				return { ok: true, text: `Deleted ${name} for good, as the user agreed.` };

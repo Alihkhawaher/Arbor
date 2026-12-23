@@ -52,7 +52,7 @@ const INDEX = `
 const ENTRY = "e.id, e.kind, e.text, e.session, s.title, s.folder FROM entries e LEFT JOIN sessions s ON s.id = e.session";
 
 /** Node has it from 22.13 on. Its word that it is new is for programmers, not for the terminal. */
-function sqlite(): typeof import("node:sqlite") {
+export function sqlite(): typeof import("node:sqlite") {
 	const warn = process.emitWarning;
 	process.emitWarning = () => {};
 	try {
@@ -150,7 +150,11 @@ export class Store {
 	}
 
 	close(): void {
-		if (this.db.isOpen) this.db.close();
+		try {
+			this.db.close();
+		} catch {
+			// It is closed already.
+		}
 	}
 
 	private write<T>(work: () => T): T {
@@ -160,8 +164,11 @@ export class Store {
 			this.db.exec("COMMIT");
 			return made;
 		} catch (error) {
-			// It may be over already: a full disk ends it by itself.
-			if (this.db.isTransaction) this.db.exec("ROLLBACK");
+			try {
+				this.db.exec("ROLLBACK");
+			} catch {
+				// It is over already: a full disk ends it by itself. Node 22.15 can't tell.
+			}
 			throw error;
 		}
 	}

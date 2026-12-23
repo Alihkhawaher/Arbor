@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Block, parse, Reader } from "./blocks";
 import { Colored, colorLine, languageOf, type Piece } from "./colors";
 import { compare, count, fold, unified } from "./compare";
-import { directionOf, type Inline, parseInline, wordsOf } from "./inline";
+import { directionOf, filesIn, type Inline, parseInline, wordsOf } from "./inline";
 
 /** A short way to write down what was read. */
 const line = (list: Inline[]): string =>
@@ -105,6 +105,8 @@ describe("blocks", () => {
 		["a list right after a text", "Here:\n- a\n3. b", "p(Here:) ul(p(a)) ol3(p(b))"],
 		["a year is no list", "It was in\n1984. A year", "p(It was in 1984. A year)"],
 		["a quote", "> a\n> - b\nstill b\n\nc", "quote(p(a) ul(p(b still b))) p(c)"],
+		["a heading's signs at its end", "## Two ##\n# C#\n# ##\n#no", "h2(Two) h1(C#) h1() p(#no)"],
+		["empty lines in a list", "- a\n\n\n\n  b\n- c\n\n\nd", "ul(p(a) p(b); p(c)) p(d)"],
 		["a rule", "a\n\n---\n***", "p(a) rule rule"],
 		["a table", "| a | b |\n|:--|--:|\n| 1 | `x|y` |\n| 2 \\| 3 |", "table(a|b / 1|<c>x|y</c> / 2 | 3|)"],
 		["a table right after a text", "Text\na | b\n--|--\n1 | 2\n\nend", "p(Text) table(a|b / 1|2) p(end)"],
@@ -240,6 +242,54 @@ describe("before and after", () => {
 		expect(performance.now() - since).toBeLessThan(1000);
 	});
 });
+
+test("the names of files in a text", () => {
+	const names = (text: string) => filesIn(text).map(({ at, name }) => (expect(text.slice(at, at + name.length)).toBe(name), name));
+	expect(names("See src/a.ts:12-15, C:\\x\\b.md, ~/c.json and ../d/e.test.ts. Not 1.5 or this/that.")).toEqual(["src/a.ts:12-15", "C:\\x\\b.md", "~/c.json", "../d/e.test.ts"]);
+	expect(names("اقرأ الملف ملاحظات.md:3 (.env.local)")).toEqual(["ملاحظات.md:3", ".env.local"]);
+	expect(names(`${"a".repeat(400)}.ts b.ts`)).toEqual(["b.ts"]);
+});
+
+test("what a cut change says about its rest is shown", () => {
+	const [{ lines }] = unified("--- a/x.ts\n+++ b/x.ts\n@@ -1,3 +1,200 @@\n a\n+b\n… 197 more lines");
+	expect(lines.at(-1)).toEqual({ kind: "hidden", lines: [], words: "… 197 more lines" });
+});
+
+test("no text takes long, whatever its 100,000 letters are", () => {
+	const SIZE = 100_000;
+	const of = (piece: string, begin = "", end = "") => begin + piece.repeat(Math.ceil(SIZE / piece.length)) + end;
+	const texts = [
+		`${"*a ".repeat(30_000)}${"b* ".repeat(30_000)}`, `${"**a ".repeat(30_000)}${"b** ".repeat(30_000)}`, `${"[".repeat(900)}a${"](b)".repeat(900)}`,
+		..."a0.-/\\#*_~`|[]()<>!:&=+ \t\n@\"'{".split("").flatMap((letter) => [of(letter), of(letter, "a ", " b"), of(letter, "# a", "b"), of(letter, "- ", "x")]),
+		..."a-|a.|a/|a:|a@a.|x.y |../|a b |* a|*a |**a |_a |*a_ |` |`a``b |``` |[a](|[a](b |[a]|![|<a|<a@a.|<br|https://a)|https://((|http |\\a|\\\n|a  \n|:-|--|- |- a\n\n|- a\n|> |> a\n|1. a\n\n\n|# a\n|``|~~a |&amp;|0xab,".split("|").map((piece) => of(piece)),
+		...["| a ", "|-", "|---", "a|b\n", "a|b\n--|--\n", "|`"].map((piece) => of(piece)),
+		`a|b\n-${" ".repeat(SIZE)}:`, `\`\`\`${" ".repeat(SIZE)}\``, `a${" ".repeat(SIZE)}b\nc`, `\` ${"x".repeat(SIZE)}\``, `- a${"\n".repeat(SIZE)}b`, `[a](${" ".repeat(SIZE)}`,
+	];
+	const slow: string[] = [];
+	for (const text of texts) {
+		for (const [name, read] of [["read", () => parse(text)], ["growing", () => parse(text, true)], ["files", () => filesIn(text)]] as const) {
+			const since = performance.now();
+			read();
+			const took = performance.now() - since;
+			if (took > 400) slow.push(`${name} ${Math.round(took)} ms: ${JSON.stringify(text.slice(0, 12))} … ${JSON.stringify(text.slice(-4))}`);
+		}
+	}
+	expect(slow).toEqual([]);
+}, 120_000);
+
+test("no line of code takes long", () => {
+	const slow: string[] = [];
+	for (const language of ["ts", "c", "java", "json", "py", "rs", "go", "swift", "php", "rb", "sh", "ps1", "sql", "html", "css", "yaml", "toml", "docker", "diff", "md"]) {
+		for (const piece of ["a", "a-", "a.", "a:", "0", "-", " ", "\"", "'", "`", "\\", "/", "#", "@", "$", "${", "<", "&", "=", "(", "[", "for (", "A-B", "case ", "* ", "::", "x ", "0."]) {
+			const line = piece.repeat(Math.floor(2000 / piece.length));
+			const since = performance.now();
+			new Colored().read(`${line}\n`.repeat(50), language);
+			const took = performance.now() - since;
+			if (took > 400) slow.push(`${language} ${Math.round(took)} ms: ${JSON.stringify(piece)}`);
+		}
+	}
+	expect(slow).toEqual([]);
+}, 120_000);
 
 test("the words of a line", () => expect(wordsOf(parseInline("a **b `c`** [d](e)"))).toBe("a b c d"));
 

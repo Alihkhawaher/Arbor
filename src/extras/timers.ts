@@ -6,13 +6,13 @@
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Args, Host, Need, Origin, Tool, ToolContext, ToolSource } from "../api";
 import { NetError, request } from "../net";
 import { date, number, text } from "./args";
 import { clip } from "./memory/text";
-import { forSite, placeOf } from "./place";
+import { forSite, outside, placeOf } from "./place";
 import { endAll } from "./process";
 
 const SECOND = 1_000;
@@ -50,7 +50,8 @@ export class Timers {
 	private host: Host | null = null;
 	private readonly known = new Map<string, Known>();
 	private next: NodeJS.Timeout | undefined;
-	private readonly busy = new Set<string>();
+	/** Those that look, or send, just now. */
+	private readonly busy = new Map<string, AbortController>();
 	private started = 0;
 	private ended = false;
 
@@ -113,10 +114,23 @@ export class Timers {
 	}
 
 	private remove(id: string): void {
+		this.busy.get(id)?.abort();
 		rmSync(this.file(id), { force: true });
 		const known = this.known.get(id);
 		this.known.delete(id);
 		known?.over();
+	}
+
+	/** The files of a session's timers that another program has, or had. It sees that they are gone. */
+	private clear(session: string): void {
+		if (!existsSync(this.folder)) return;
+		for (const name of readdirSync(this.folder)) {
+			try {
+				if (JSON.parse(readFileSync(join(this.folder, name), "utf8")).session === session) rmSync(join(this.folder, name), { force: true });
+			} catch {
+				// Half a file, or it is gone already.
+			}
+		}
 	}
 
 	private put(timer: Timer): void {
@@ -142,9 +156,10 @@ export class Timers {
 			// The clock was put back: it would wait for the whole difference too.
 			if (timer.delay && timer.due - now > timer.delay) this.put({ ...timer, due: now + timer.delay });
 			else if (timer.due <= now && !this.busy.has(timer.id)) {
-				this.busy.add(timer.id);
+				const stopper = new AbortController();
+				this.busy.set(timer.id, stopper);
 				const later = () => this.again({ ...timer, due: this.now() + MINUTE, delay: MINUTE });
-				void this.fire(timer).catch(later).finally(() => {
+				void this.fire(timer, stopper.signal).catch(later).finally(() => {
 					this.busy.delete(timer.id);
 					this.wait();
 				});
@@ -153,14 +168,14 @@ export class Timers {
 		this.wait();
 	}
 
-	private async fire(timer: Timer): Promise<void> {
+	private async fire(timer: Timer, signal: AbortSignal): Promise<void> {
 		const { id, session, note, every, watch, due, until } = timer;
 		const info = this.host?.sessions().find((info) => info.id === session);
 		if (!info) return this.remove(id);
 		const now = this.now();
 		let said = "";
 		if (watch) {
-			const seen = await look(watch);
+			const seen = await look(watch, signal);
 			const came = watch.has ? seen.has : seen.hash !== watch.seen;
 			if (!came && now < until) return this.again({ ...timer, due: this.now() + watch.pause, delay: watch.pause, watch: { ...watch, seen: seen.hash } });
 			const what = `${{ command: "the command", file: "the file", url: "the address" }[watch.kind]} ${watch.what}`;
@@ -194,10 +209,12 @@ export class Timers {
 		tools: () => [this.tool],
 		sessionGone: (session) => {
 			for (const { id } of this.of(session)) this.remove(id);
+			this.clear(session);
 		},
 		stop: async () => {
 			this.ended = true;
 			clearTimeout(this.next);
+			for (const stopper of this.busy.values()) stopper.abort();
 		},
 	};
 
@@ -261,6 +278,10 @@ export class Timers {
 			if (watch?.kind === "url") {
 				const place = await placeOf(watch.what);
 				if (place.kind === "near") needs.push(forSite(place, `Asks ${place.name}, in your own network, again and again`));
+			}
+			// Whether a text is in it tells what is in it.
+			if (watch?.kind === "file" && watch.has && outside(watch.what, context.session.folder) && !context.host.attached(context.session.id).includes(watch.what)) {
+				needs.push({ why: `Looks for a text in ${watch.what}, outside of the session's folder` });
 			}
 			return {
 				title: `Go on ${this.when(timer)}`, needs, inPlan: watch?.kind !== "command" || "In Plan mode a timer can't run a command.",

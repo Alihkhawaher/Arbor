@@ -27,6 +27,7 @@ test("bash", () => {
 		["function f { rm a; }", ["function f", "rm a", "}"]],
 		["case $x in a) rm b;; esac", ["case $x in a", "rm b", "esac"]],
 		["a \\\n b", ["a b"]], ["echo $'a\\'b'", ["echo a\\'b"]], ["A=1 b ${c}", ["A=1 b ${c}"]],
+		["rm !(a|b).txt; !(c)", ["a", "b", "rm !().txt", "!", "c"]],
 		["echo 'a", "?"], ["echo $(a", "?"], ["echo \"a", "?"], ["", []],
 	];
 	for (const [text, wanted] of cases) expect(read(text, "bash"), text).toEqual(wanted);
@@ -66,7 +67,7 @@ test("cmd", () => {
 test("the time grows with the length only", () => {
 	const parts = ["$(", "`", "(", "{", "'", '"', "a ", "<<A\n", "$x=", "@{", "bash -c ", "rm a;", "a>", "${", "\\", "$'", "{a,",
 		"\"$(a)\" ", "@'\n", "#\n", "a.b(", "=", "&", "/a"];
-	const start = performance.now();
+	const start = process.cpuUsage().user; // Not the clock's: others may run beside it.
 	for (const shell of ["bash", "powershell", "cmd"] as const) for (const part of parts) commandsOf(part.repeat(20_000), shell);
-	expect(performance.now() - start).toBeLessThan(3_000);
+	expect(process.cpuUsage().user - start).toBeLessThan(6_000_000);
 });

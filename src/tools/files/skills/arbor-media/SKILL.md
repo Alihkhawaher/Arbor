@@ -10,8 +10,13 @@ models, else the media server in Arbor's settings. What comes back is saved in t
 or a player for the sound or video, in the chat.
 
 A tool is there when the server lists a model for it. If the user asks for something whose tool you don't have, say that the server
-offers no model for it, or was off, and that the media server is set in Settings, Media. Don't reach the server another way (curl,
-scripts): the tools carry the address and the key. `read_media` is always there: it shows you a picture, a video or a sound.
+offers no model for it, or hasn't answered yet, and that the media server is set in Settings, Media. Don't reach the server another way (curl,
+scripts): the tools carry the address and the key. `read_media` is always there: it shows you a picture, a video or a sound, if you take that kind. If you don't, it says so and lists
+models that do: call it again with one of them as `model` ("provider/model", or only the id when it is the session's provider), and
+that model tells you what is there. A video comes as itself or as pictures, by what the model takes.
+
+Videos, most sounds, large pictures, and a part of a file (`from_seconds`, `to_seconds`) need ffmpeg on the user's computer. When the
+message says that it is missing, tell the user to install it, or to give its whole path in Settings, Media.
 
 ## Choosing the model
 

@@ -1,5 +1,6 @@
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { isAbsolute, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Need } from "../api";
 import { nearby } from "../net";
@@ -18,6 +19,11 @@ export async function placeOf(url: string): Promise<Place> {
 	const found = await Promise.race([lookup(hostname, { all: true }).catch(() => []), late]);
 	const inside = found.some(({ address, family }) => nearby(`http://${family === 6 ? `[${address}]` : address}`));
 	return { kind: inside ? "near" : "web", name: host };
+}
+
+export function outside(file: string, folder: string): boolean {
+	const way = relative(folder, file);
+	return !folder || way.startsWith("..") || isAbsolute(way);
 }
 
 export const keyOf = (place: Place) => `browser:${place.name}`;

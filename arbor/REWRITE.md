@@ -57,8 +57,9 @@ over once, by a reader of the old files written from what they look like on disk
 ## Not taken over
 
 The `cline` provider and every address of Cline's, the JetBrains bridge and its protobuf services, the plugin system, Mermaid,
-the terminal program's full-screen interface as it was, settings nobody uses. The chat bots of the command line program wait for
-the owner's answer and are not begun.
+the terminal program's full-screen interface as it was, settings nobody uses. The chat bots of the command line program (Slack,
+Discord, Telegram, WhatsApp, Google Chat, Linear) aren't taken over either (the owner, 2026-12-23): an agent needs to be managed, and a chat
+app is no good place for that. Who wants to reach Arbor from elsewhere builds an app of their own; connectors are for what the agent uses.
 
 ## Order
 
@@ -86,3 +87,15 @@ the owner's answer and are not begun.
   files are the same in both Arbors and are taken over unchanged; `look.sh` keeps its LF in the package.
 - **"This PC"**: a quick look at each start, quiet when all is well, and a page for it. After the templates.
 - Opening the list of approvals must not move the chat away from its end (the old page does).
+- **The old session memory** (the owner, 2026-12-23): entries of sessions that were deleted don't come over by themselves. The memory's page says
+  how many there are, with a button that brings them over at any time. The old file is only read.
+- **Exa's server** may be asked for its tools at the very first start, before the user does anything (the owner, 2026-12-23): the first chat has web
+  search then. Only the program's name and version are sent; without a network it costs no time and shows no error.
+- **No files of Cline's in a project** (the owner, 2026-12-23): rules are `AGENTS.md` and `CLAUDE.md`, skills `.arbor/skills` (and `.agents/skills`,
+  `.claude/skills`). `.gitignore` alone says what searches and lists leave out; the agent can still read such a file by its path, and no file keeps
+  one from it. `.clinerules`, `.clineignore` and `.cline/` are no longer read. Where a project still has one, the chat says so once; Arbor renames
+  and deletes nothing by itself.
+- **Hooks** (the owner, 2026-12-23: before the first installation): the user's own commands that run by themselves, in Claude Code's form, `.arbor/hooks.json`
+  in a project and `hooks.json` in Arbor's data: `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`; JSON on stdin; exit 2 blocks, and stderr
+  is the reason for the model. A file runs only after the user's yes to exactly this text. A hook can make Arbor stricter, never looser. Workflows
+  aren't taken over: a skill does the same.

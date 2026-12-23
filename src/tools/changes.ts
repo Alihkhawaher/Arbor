@@ -1,9 +1,12 @@
 /** Files that a session's tools read and change: what it knows of them, and a copy of each from before every message's first change. */
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { spelled } from "./files";
+import { readOwn, spelled, writeWhole } from "./files";
+
+/** Larger files have no copy: neither here nor in a checkpoint. */
+export const LARGE = 100 * 2 ** 20;
 
 /** `copy`: null when the file wasn't there. `item`: the message that was being answered. */
 export interface Before { item: number; path: string; copy: string | null }
@@ -32,8 +35,7 @@ export class Changes {
 	of(session: string): Before[] {
 		let known = this.known.get(session);
 		if (!known) {
-			const file = join(this.folder, session, "before.json");
-			known = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Before[]) : [];
+			known = readOwn<Before[]>(join(this.folder, session, "before.json"), []);
 			this.known.set(session, known);
 		}
 		return known;
@@ -51,7 +53,7 @@ export class Changes {
 		const [all, item] = [this.of(session), this.items.get(session) ?? 0];
 		if (all.some((one) => one.item === item && spelled(one.path) === spelled(path))) return;
 		all.push(this.copyOf(session, item, path));
-		writeFileSync(join(this.folder, session, "before.json"), JSON.stringify(all));
+		writeWhole(join(this.folder, session, "before.json"), JSON.stringify(all));
 	}
 
 	private copyOf(session: string, item: number, path: string): Before {
@@ -60,7 +62,7 @@ export class Changes {
 		if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return { item, path, copy: null };
 		const bytes = readFileSync(path);
 		const copy = createHash("sha256").update(bytes).digest("hex");
-		if (!existsSync(join(folder, copy))) writeFileSync(join(folder, copy), bytes);
+		if (!existsSync(join(folder, copy))) writeWhole(join(folder, copy), bytes);
 		return { item, path, copy };
 	}
 
@@ -75,7 +77,7 @@ export class Changes {
 			if (copy === null) rmSync(path, { force: true });
 			else {
 				mkdirSync(dirname(path), { recursive: true });
-				writeFileSync(path, this.content(session, copy));
+				writeWhole(path, this.content(session, copy));
 			}
 		}
 	}

@@ -123,17 +123,17 @@ const LANGUAGES: Record<string, Language> = {
 	},
 	xml: {
 		remark: [["<!--", "-->"]],
-		also: [["word", /<\/?[\w:.-]+|<!\w+|\/?>/], ["name", /[\w:@.-]+(?==["'{])/], ["string", /(?<==)(?:"[^"]*"|'[^']*')/], ["number", /&#?\w+;/]],
+		also: [["word", /<\/?[\w:.-]+|<!\w+|\/?>/], ["name", /(?<![\w:@.-])[\w:@.-]+(?==["'{])/], ["string", /(?<==)(?:"[^"]*"|'[^']*')/], ["number", /&#?\w+;/]],
 	},
 	css: {
 		remark: C,
 		quotes: "\"'",
-		also: [["word", /@[\w-]+|!important/], ["name", /--[\w-]+|[\w-]+(?=\s*:(?:\s|$))/], ["number", /#[\da-f]{3,8}\b|\b\d*\.?\d+(?:%|[a-z]+)?/i]],
+		also: [["word", /@[\w-]+|!important/], ["name", /--[\w-]+|(?<![\w-])[\w-]+(?=\s*:(?:\s|$))/], ["number", /#[\da-f]{3,8}\b|\b\d*\.?\d+(?:%|[a-z]+)?/i]],
 	},
 	yaml: {
 		words: "true false null yes no on off",
 		quotes: "\"'",
-		also: [["remark", /(?:^|(?<=\s))#.*/], ["name", /[\w./$-]+(?=\s*:(?:\s|$))/], ["word", /^(?:---|\.\.\.)$/]],
+		also: [["remark", /(?:^|(?<=\s))#.*/], ["name", /(?<![\w./$-])[\w./$-]+(?=\s*:(?:\s|$))/], ["word", /^(?:---|\.\.\.)$/]],
 	},
 	toml: {
 		words: "true false",

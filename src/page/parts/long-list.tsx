@@ -22,6 +22,8 @@ export interface LongListProps<T> {
 	draw: (item: T) => Child;
 	/** The usual height of a row. */
 	guess?: number;
+	/** Those that are always on the page, also out of sight. */
+	keep?: (item: T) => boolean;
 	/** Begins at the end and stays there while the reader does: for a session. */
 	follow?: boolean;
 	/** The reader comes near the beginning: there may be more before it. */
@@ -43,6 +45,8 @@ class Scroll {
 	/** The row at the upper edge, and how far into it the edge is: this stays where it is when anything else changes. */
 	anchor = { key: "", into: 0 };
 	drawn: number[] = [];
+	/** The keys of those that are always drawn. */
+	kept: string[] = [];
 	items: readonly unknown[] | null = null;
 
 	constructor(
@@ -52,7 +56,7 @@ class Scroll {
 		this.heights = new Heights(guess);
 	}
 
-	/** The rows to draw: those in sight and near it, and those with the keyboard or the selection, which must not go. */
+	/** The rows to draw: those in sight and near it, and those with the keyboard, the selection or a sound that plays, which must not go. */
 	wanted(box: HTMLElement | null): number[] {
 		const { heights } = this;
 		const height = box?.clientHeight || 800;
@@ -63,7 +67,10 @@ class Scroll {
 		const kept = [document.activeElement, document.getSelection()?.anchorNode].map((node) =>
 			node && box?.contains(node) ? [...this.rows].find(([, row]) => row.contains(node))?.[0] : undefined,
 		);
-		for (const key of new Set(kept)) {
+		for (const [key, row] of this.rows) {
+			if ([...row.querySelectorAll<HTMLMediaElement>("audio, video")].some(({ paused }) => !paused)) kept.push(key);
+		}
+		for (const key of new Set([...kept, ...this.kept])) {
 			const index = key === undefined ? -1 : heights.index(key);
 			if (index >= 0 && (index < from || index > to)) {
 				list.push(index);
@@ -125,6 +132,7 @@ export function LongList<T>(p: LongListProps<T>) {
 	if (scroll.items !== p.items) {
 		scroll.items = p.items;
 		heights.setKeys(p.items.map(p.keyOf));
+		scroll.kept = p.keep ? p.items.filter(p.keep).map(p.keyOf) : [];
 	}
 	scroll.drawn = scroll.wanted(box.current);
 
@@ -221,7 +229,6 @@ export function LongList<T>(p: LongListProps<T>) {
 				ref={box}
 				role={p.role ?? "list"}
 				aria-label={p.label}
-				// biome-ignore lint/a11y/noNoninteractiveTabindex: so that the keys scroll it.
 				tabIndex={0}
 				onScroll={() => {
 					if (box.current) {

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tempFolder } from "../testing";
-import { madeUpProgram, pause } from "./made-up.test";
+import { documentFolders, home, madeUpProgram, pause } from "./made-up.test";
 import { moveOver } from "./move";
 import { replace } from "./moving";
 import { conversation } from "./old";
@@ -21,12 +21,14 @@ const hash = (folder: string) =>
 		.map((file) => [file, statSync(file).mtimeMs, readFileSync(file, "utf8")]);
 
 function old(files: Files, stored: Files = {}, settings: Files = {}) {
-	const [data, storage] = [tempFolder(), tempFolder()];
+	const [data, storage, documents] = [tempFolder(), tempFolder(), tempFolder()];
 	write(join(data, "data"), files);
 	write(storage, stored);
 	const { made, program } = madeUpProgram();
+	const folders = [documents];
 	return {
-		data, storage, made, program, move: () => moveOver({ data, storage, setting: (key) => settings[key], parts: program }),
+		data, storage, documents, folders, made, program,
+		move: () => moveOver({ data, storage, setting: (key) => settings[key], documents: async () => folders, parts: program }),
 	};
 }
 
@@ -387,6 +389,94 @@ test("a setting of a part that could not be opened waits for it", async () => {
 	it.program.backend.settings = settings;
 	await it.move();
 	expect(it.made.set).toEqual({ "media.ffmpeg": "/bin/ffmpeg" });
+});
+
+test("the rules for every project become one text; what was off or only for some files is named", async () => {
+	const it = old({ "arbor/x": "" });
+	const { data, documents, made } = it;
+	const more = join(documents, "..", "Moved");
+	write(join(documents, "Cline/Rules"), {
+		"b.txt": "Second.\n", "a.md": "\uFEFF---\ndescription: x\n---\nFirst.\r\nMore.\n---\nEnd.",
+		"on.markdown": "Third.\n---\ndisabled: true\n---\nStill.",
+		"off.md": "Never.", "off too.md": "---\r\ndisabled: true\r\n---\r\nNever.", "empty.md": "---\na: b\n---\n",
+		"some.md": '---\npaths:\n  - "src/**"\n---\nOnly there.', "picture.png": "x", "below/deep.md": "Never read.",
+	});
+	write(more, { "Cline/Rules/same.md": "Second.", "Cline/Rules/more.md": "Fourth." });
+	write(data, {
+		"rules/own.md": "Zero.",
+		"data/globalState.json": {
+			globalClineRulesToggles: {
+				[join(documents, "Cline/Rules/off.md")]: false, [join(documents, "Cline/Rules/on.markdown")]: true,
+			},
+		},
+	});
+	write(home, { ".agents/AGENTS.md": "Shared." });
+	it.folders.push(more, documents);
+	const { moved, failed, left } = await it.move();
+	rmSync(join(home, ".agents"), { recursive: true });
+	rmSync(more, { recursive: true });
+	expect(made.set["rules.own"]).toBe([
+		"# own\n\nZero.", "# a\n\nFirst.\r\nMore.\n---\nEnd.", "# b\n\nSecond.",
+		"# on\n\nThird.\n---\ndisabled: true\n---\nStill.", "# more\n\nFourth.",
+	].join("\n\n"));
+	expect([moved, failed]).toEqual([["5 rules"], []]);
+	expect(left.map(({ what, why }) => `${what}: ${why.split(".")[0]}`)).toEqual([
+		'the rule "off too": It was off', 'the rule "off": It was off',
+		'the rule "some": It was only for certain files, and your rules here are for all of them',
+		`the rules in .agents: Other programs read ${join(home, ".agents").split(".")[0]}`,
+	]);
+	expect(readFileSync(join(documents, "Cline/Rules/off.md"), "utf8")).toBe("Never.");
+
+	// What the user takes out of them stays out.
+	made.set["rules.own"] = "";
+	expect((await it.move()).left).toEqual([]);
+	expect(made.set["rules.own"]).toBe("");
+});
+
+test("workflows and hooks are named with their folder", async () => {
+	const it = old({ "arbor/x": "" });
+	write(it.documents, { "Cline/Workflows/release.md": "x", "Cline/Hooks/PreToolUse": "x", "Cline/Rules/x.png": "" });
+	write(it.data, { "workflows/build.md": "x" });
+	const skill = (folder: string, name: string) => `In Arbor a skill does the same now. The old ones are in ${folder}: ${name}.`;
+	expect((await it.move()).left).toEqual([
+		{ what: "the workflows", why: skill(join(it.data, "workflows"), "build.md") },
+		{ what: "the workflows", why: skill(join(it.documents, "Cline", "Workflows"), "release.md") },
+		{
+			what: "the hooks",
+			why: "Arbor has hooks of another form now: see the guide on hooks. "
+				+ `The old ones are in ${join(it.documents, "Cline", "Hooks")}: PreToolUse.`,
+		},
+	]);
+});
+
+test("the documents are where the system says too, but in a made-up home nothing outside of it is asked for", async () => {
+	const env = { OneDrive: "/one", OneDriveCommercial: "/work" };
+	const asked: string[] = [];
+	const ask = async () => (asked.push("system"), "/moved");
+	const usual = ["/me", join("/me", "Documents")];
+	expect(await documentFolders("/me", "/me", env, ask)).toEqual(
+		[...usual, join("/one", "Documents"), join("/work", "Documents"), "/moved"],
+	);
+	expect(await documentFolders("/me", "/me", {}, () => Promise.reject(new Error("No answer.")))).toEqual(usual);
+	expect(await documentFolders("/me", "/other", env, ask)).toEqual(usual);
+	expect(asked).toEqual(["system"]);
+});
+
+test("rules the user has here already stay, and those that can't be read yet are tried again", async () => {
+	const mine = old({ "arbor/x": "" });
+	write(mine.documents, { "Cline/Rules/a.md": "Old." });
+	mine.made.set["rules.own"] = "Mine.";
+	expect((await mine.move()).left.map(({ what }) => what)).toEqual(["the old rules for every project"]);
+	expect(mine.made.set["rules.own"]).toBe("Mine.");
+
+	// A folder in place of the file can't be read. Then nobody knows which rules were off.
+	const it = old({ "globalState.json/x": "" });
+	write(it.documents, { "Cline/Rules/a.md": "Old." });
+	expect((await it.move()).failed.map(({ what }) => what)).toEqual(["The rules for every project"]);
+	expect(it.made.set).toEqual({});
+	rmSync(join(it.data, "data/globalState.json"), { recursive: true });
+	await it.move();
+	expect(it.made.set["rules.own"]).toBe("# a\n\nOld.");
 });
 
 test("timers and settings without a place are named once", async () => {

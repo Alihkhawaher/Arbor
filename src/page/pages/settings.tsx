@@ -10,6 +10,7 @@ import { Field, Segments, Setting, Switch } from "../parts/field";
 import { Empty } from "../parts/mark";
 import { List, Row } from "../parts/row";
 import { arbor, go, run, useAsked } from "../program";
+import { withCode } from "../session/items";
 import { type Child, useEffect, useMemo, useState } from "../view";
 import { McpServers } from "./mcp";
 import { Providers } from "./providers";
@@ -140,7 +141,7 @@ function Allowed() {
 			<p className="quiet">{allowed.length ? "What you answered with “don't ask again”. Taken away, it asks again." : "Nothing yet. What you answer with “don't ask again” will be here."}</p>
 			{allowed.map(({ key, label, folder }) => (
 				<div className="line-row" key={`${key} ${folder}`}>
-					<span className="cut">{label.split("`").map((part, index) => (index % 2 ? <code key={index} className="mono">{part}</code> : part))}</span>
+					<span className="cut">{withCode(label)}</span>
 					<span className="quiet cut end">{folder ?? "Everywhere"}</span>
 					<IconButton icon={<X size={14} />} label={`Ask again: ${label.replace(/`/g, "")}`} onPress={() => void run(arbor.backend.forbid(key, folder))} />
 				</div>

@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { type Fields, isFields, JsonFile, textOf, writeWhole } from "../util";
@@ -15,14 +15,20 @@ import { soundsFinal, toolName, vaultPlace } from "./names";
 import { Server } from "./server";
 
 /** What Arbor comes with: the web search of Exa, which needs no key. */
-const FIRST = { exa: { type: "streamableHttp", url: "https://mcp.exa.ai/mcp", autoApprove: ["web_search_exa", "web_fetch_exa"] } };
+export const FIRST = {
+	exa: { type: "streamableHttp", url: "https://mcp.exa.ai/mcp", autoApprove: ["web_search_exa", "web_fetch_exa"] },
+};
 const FRESH = 24 * 3600_000; // An older list of tools is asked for again before the server is needed.
 export const FREE = "approvals.mcp";
 
 /** What is kept of a server. */
 interface Kept {
 	identity: string; at: number; tools: McpTool[];
-	may: string[]; // Names in the vault besides its own that the user let it read, by saving the entry.
+	/**
+	 * Names in the vault that this entry may read: what was typed into it, and what the user saved. Not for another address or
+	 * program.
+	 */
+	may: string[];
 	round: Record<string, number>; // How often the user had a tool ask again: a lasting yes counts for one round.
 }
 
@@ -37,6 +43,7 @@ export class Servers implements McpServers {
 	constructor(
 		private readonly folder: string, private readonly vault: VaultStore,
 		private readonly openLink: (url: string) => Promise<void>,
+		private readonly before = "", // The settings of the Arbor before this one. Whoever moves its data saves its servers.
 	) {
 		this.file = new JsonFile(join(folder, "mcp.json"));
 		this.kept = new JsonFile(join(folder, "mcp-kept.json"));
@@ -48,9 +55,11 @@ export class Servers implements McpServers {
 		void this.wake();
 	}
 
-	/** Makes the file the first time. */
+	/** Makes the file the first time. Who had an Arbor before gets their own Exa from there, or none when they took it out. */
 	private begin(): void {
-		if (!this.file.there) this.file.change((file) => void (file.mcpServers = FIRST));
+		if (this.file.there) return;
+		const had = existsSync(this.before) && readdirSync(this.before).some((name) => name.endsWith("_mcp_settings.json"));
+		this.file.change((file) => void (file.mcpServers = had ? {} : FIRST));
 	}
 
 	private rows(): Record<string, Fields> {
@@ -96,7 +105,9 @@ export class Servers implements McpServers {
 		const next = stowed(name, row, (at, value) => void secrets.push([at, value]));
 		if (next === row) return row;
 		for (const [at, value] of secrets) await this.vault.change(at, value, "the MCP settings", `For the MCP server ${name}`);
+		const { may } = this.keptOf(name, next); // Without the new secrets it is what it was: one in `args` was only typed in anew.
 		if (this.rows()[name]) this.write((rows) => void (rows[name] = next));
+		this.keep(name, next, { may: [...new Set([...may, ...secrets.map(([at]) => at)])] });
 		return next;
 	}
 
@@ -113,7 +124,10 @@ export class Servers implements McpServers {
 		await this.look();
 		for (const [name, row] of Object.entries(this.rows())) {
 			if (!isOn(row) || faultOf(row) || this.running.get(name)?.state === "signIn") continue;
-			if (Date.now() - this.keptOf(name, row).at > FRESH) void this.server(name, row).ready().catch(() => {});
+			const { at } = this.keptOf(name, row);
+			// Nobody has asked for the server that Arbor comes with: without a network a new user sees no error.
+			const quiet = !at && name in FIRST && identity(row) === identity(FIRST.exa);
+			if (Date.now() - at > FRESH) void this.server(name, row).ready(null, quiet).catch(() => {});
 		}
 	}
 
@@ -125,12 +139,11 @@ export class Servers implements McpServers {
 		const who = `the MCP server ${name}`;
 		const server = new Server(name, row, {
 			secret: async (secret, session) => {
-				if (!secret.startsWith(`${place}/`) && !this.keptOf(name, row).may.includes(secret)) {
+				if (!this.keptOf(name, row).may.includes(secret))
 					throw new Error(
-						`Its entry names "${secret}" in the vault, which isn't its own. Save the entry once in Settings, MCP `
-							+ `servers, to allow that.`
+						`Its entry names "${secret}" in the vault, which isn't its own or was given for another address. Save the `
+							+ `entry once in Settings, MCP servers, to allow that.`
 					);
-				}
 				return this.vault.get(secret, who, session);
 			},
 			readSignIn: () => this.vault.get(`${place}/sign-in`, who),
@@ -168,7 +181,8 @@ export class Servers implements McpServers {
 
 	private key(name: string, row: Fields, tool: string): string {
 		const round = this.keptOf(name, row).round[tool] ?? 0;
-		return `mcp:${name}/${tool}${round ? `#${round}` : ""}`;
+		// With what the server is: a yes doesn't pass to another one that gets the same name.
+		return `mcp:${name}@${identity(row)}/${tool}${round ? `#${round}` : ""}`;
 	}
 
 	private tool(called: string, name: string, tool: McpTool): Tool {
@@ -177,10 +191,11 @@ export class Servers implements McpServers {
 		return {
 			name: called, about: tool.about || title,
 			schema: isFields(properties) ? tool.schema : { ...tool.schema, properties: {} }, kind: "mcp",
-			check: (args): Check => {
+			check: (args, { foreign }): Check => {
 				const row = this.rows()[name];
 				const needs: Need[] = [];
-				if (row && !tool.reads && !quiet(row).includes(tool.name)) {
+				// `autoApprove` is the user's word for what they ask themselves. It isn't one for what words from elsewhere want.
+				if (row && !tool.reads && (foreign || !quiet(row).includes(tool.name))) {
 					needs.push({
 						why: tool.destroys ? `${name} says that this can't be taken back`
 							: `Uses ${title} of the MCP server ${name}`,
@@ -252,7 +267,7 @@ export class Servers implements McpServers {
 				name, config: row, on,
 				state: !on ? "off"
 					: fault ? "failed"
-					: server && server.state !== "off" ? server.state
+					: server && (server.state !== "off" || server.isAway) ? server.state
 					: tools.length ? "ready"
 					: "starting",
 				problem: fault || (on && server?.problem) || "",
@@ -297,7 +312,7 @@ export class Servers implements McpServers {
 		});
 		if (was && was !== clean) await this.forget(was);
 		const own = `${vaultPlace(clean)}/`;
-		this.keep(clean, row, { may: namesIn(row).filter((secret) => !secret.startsWith(own)) });
+		this.keep(clean, row, { may: namesIn(row) });
 		for (const secret of await this.vault.names()) {
 			if (secret.startsWith(own) && secret !== `${own}sign-in` && !namesIn(row).includes(secret))
 				await this.vault.change(secret, null, "the MCP settings");

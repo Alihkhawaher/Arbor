@@ -17,6 +17,8 @@ const { DATABASES, EMPTIES, VALUED, VERCEL_LOOKS } = lists;
 /** By program: its options with a value, and how many words it wants for itself. */
 export const STARTERS = WORDS.STARTERS as unknown as Record<string, [values: string, own: number]>;
 
+/** A whole disk or a part of one: what is written there takes the place of all that is on it. */
+export const DEVICE = /^(?:\/dev\/(?:[shv]d[a-z]|xvd|nvme|r?disk|mmcblk|dm-|md\d|mapper\/)|[\\/]{2}[.?][\\/](?:physicaldrive|harddisk|[a-z]:$))/i;
 /** What is written there is kept nowhere. */
 export const NOWHERE = /^(?:nul:?|\$null|\/dev\/(?:null|tty|stderr|stdout|fd\/\d))$/i;
 
@@ -25,9 +27,9 @@ const EMPTIES_TABLE =
 
 /** A delete in the code of a language, or in a shell's within it. */
 export const DELETE_CALL =
-	/(?:\.|::)(?:delete\w*|rm(?:sync|tree|dir\w*)?|unlink\w*|remove_(?:file|dir\w*)|removedirs)\s*\(|\bos\.remove\b|\b(?:rm|rmdir|del|rd)\s+[-/\w"'.~*]|\bremove-item\b|\bfs\.truncate/i;
+	/(?:\.|::)(?:delete\w*|rm(?:sync|tree|dir\w*)?|unlink\w*|remove_(?:file|dir\w*)|removedirs)\s*\(|\bos\.remove\b|\b(?:rm|rmdir|del|rd)\s+[-/\\\w"'.~*{[$%@]|\bremove-item\b|\bfs\.truncate/i;
 /** In a language's code: it writes a file. */
-export const WRITE_CALL = /write(?:_?file|_text|_bytes|all\w+)\w*\s*\(|\bopen\s*\([^)]{0,200},\s*(?:mode\s*=\s*)?["'][wax]|\b(?:rename|copyFile|move|copy2?|copytree)\w*\s*\(/i;
+export const WRITE_CALL = /write(?:_?file|_text|_bytes|all\w)\w{0,40}\s*\(|\bopen\s*\([^)]{0,200},\s*(?:mode\s*=\s*)?["'][wax]|\b(?:rename|copyFile|move|copy2?|copytree)\w*\s*\(/i;
 
 /** The words that are neither options nor the values of those that have one before a subcommand. */
 export function names(args: string[]): string[] {
@@ -86,16 +88,22 @@ const FINAL: Record<string, Test> = {
 			: /^(?:(?:release|repo|issue) delete|release delete-asset)$/.test(what);
 	},
 	"format format.com": (args) => /^[a-z]:$/i.test(args[0] ?? ""),
-	"diskpart format-volume clear-disk": () => true,
+	"diskpart format-volume clear-disk initialize-disk blkdiscard pvremove vgremove lvremove mkswap": () => true,
+	diskutil: (_, __, ___, words) => words.slice(0, 2).some((word) => /^(?:erase|delete|reformat|partition|zero|random|secureerase)/i.test(word)),
+	wipefs: (args) => hasLetter(args, "a") || hasLetter(args, "o") || has(args, "--all --offset"),
+	sgdisk: (args) => args.some((arg) => arg.startsWith("-") && !/^-(?:[bDEFfiLOPpvV]|-(?:backup|display|end|first|info|list|pretend|print|verify))/.test(arg)),
+	parted: (_, __, ___, words) => words.some((word) => /^(?:mk|rm$|resize|rescue$|set$|name$)/.test(word)),
+	"fdisk gdisk cfdisk sfdisk": (args) => !has(args, "-l --list -d --dump -J --json -s -v -V"),
+	cryptsetup: (_, one) => /^(?:luksformat|lukserase|erase|reencrypt)$/i.test(one),
+	nvme: (_, one) => /^(?:format|sanitize)$/.test(one),
 	"kubectl vssadmin wbadmin wrangler": deletesOne,
 	helm: (_, one) => /^(uninstall|delete)$/.test(one),
-	"terraform tofu pulumi cdk fly flyctl": destroys,
+	"terraform tofu pulumi cdk fly flyctl zfs zpool": destroys,
 	vercel: (_, one) => /^(rm|remove)$/.test(one),
 	"heroku netlify": (_, one) => /(destroy|delete)$/.test(one),
 	"aws az gcloud": inCloud,
 	gsutil: (_, one) => /^r[mb]$/.test(one),
 	prisma: (_, one, two) => one === "migrate" && two === "reset",
-	dd: (args) => args.some((arg) => /^of=(?:\/dev\/(?:[shv]d|xvd|nvme|r?disk|mmcblk)|\\\\\.\\)/i.test(arg)),
 };
 /** The same for what is gone from this computer, whatever its names say. */
 const volumes: Test = (args, _, __, words) => words.includes("down") && has(args, "-v --volumes");
@@ -115,7 +123,7 @@ const test = (tests: Map<string, Test>, name: string, args: string[]) => {
 	const words = names(args);
 	return tests.get(name)?.(args, words[0] ?? "", words[1] ?? "", words) ?? false;
 };
-export const isFinal = (name: string, args: string[]) => (test(final, name, args) || name.startsWith("mkfs")) && !isOnlyTold(args);
+export const isFinal = (name: string, args: string[]) => (test(final, name, args) || /^(?:mkfs|newfs)/.test(name)) && !isOnlyTold(args);
 export const isGone = (name: string, args: string[]) => test(gone, name, args)
 	|| (name.startsWith("remove-") && !DELETERS.has(name) && !FORGETS.has(name));
 

@@ -4,7 +4,7 @@
  */
 
 import { basename, join } from "node:path";
-import { readdirSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
 import { oneLine } from "./args";
 import { entryAt, isFar, isInside, pathOf, shown } from "./files";
@@ -20,13 +20,13 @@ import { has, hasLetter, NOWHERE } from "./words";
 export interface Copies {
 	/** For each file or folder: why no copy of it can be made, or null when one can, or none is needed. */
 	without(session: SessionInfo, paths: string[]): Promise<(string | null)[]>;
-	/** Copies the project's files as they are now, and says how to get at them. Fails when it can't. */
-	now(session: SessionInfo, signal: AbortSignal): Promise<string>;
+	/** Copies the project's files as they are now, and says how to get at them. Fails when one of these isn't in the copy. */
+	now(session: SessionInfo, paths: string[], signal: AbortSignal): Promise<string>;
 }
 
 export interface Losses {
 	needs: Need[];
-	copy: boolean; // A checkpoint has to be made before it runs.
+	copy: string[]; // Files and folders that a checkpoint has to be made of before it runs.
 	undo: string[]; // How to get back what git forgets the name of.
 }
 
@@ -42,17 +42,19 @@ const HISTORY = "git forgets commits that nothing else names";
 
 const isFile = (path: string) => !isFar(path) && (statSync(path, { throwIfNoEntry: false })?.isFile() ?? false);
 const isThere = (path: string) => isFar(path) || entryAt(path) !== undefined;
+/** What only adds to a file, or makes a new one, takes nothing away. */
+const NONE = () => false;
 const isFilled = (folder: string) => isFolder(folder) && readdirSync(folder).length > 0;
 
 export const shownStep = ({ name, args }: Step) => oneLine([name, ...args].join(" "), 80);
 
 export async function lossesOf(steps: Step[], text: string, where: Where, copies: Copies): Promise<Losses> {
 	const found: [Step, Loss][] = [];
-	const result: Losses = { needs: [], copy: false, undo: [] };
+	const result: Losses = { needs: [], copy: [], undo: [] };
 	const add = (why: string, plain = false) =>
 		result.needs.push({ why, always: true, ...(plain
 			? { instead: "Use delete_file: it moves files to the recycle bin, where they can be got back." } : {}) });
-	for (const [at, step] of steps.entries()) for (const loss of await lossesIn(step, steps[at - 1], text)) found.push([step, loss]);
+	for (const [at, step] of steps.entries()) for (const loss of await lossesIn(step, steps[at - 1], text, where)) found.push([step, loss]);
 	for (const [step, loss] of found) {
 		const what = `\`${shownStep(step) || oneLine(step.command.writes.map(({ name }) => `> ${name.text}`).join(" "), 80)}\``;
 		if (loss === "final") add(`${what} can't be called back`);
@@ -60,9 +62,11 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 		else if ("unseen" in loss) add(`What ${what} takes away may be gone for good: ${loss.unseen}`, loss.plain);
 		else if ("over" in loss) {
 			const folders = loss.over.length ? loss.over : [where.session.folder];
+			const guarded = folders.find((path) => isGuarded(where, path));
 			const [why] = (await copies.without(where.session, folders)).filter((why) => why !== null);
-			if (why) add(`${what} may write over files that have no copy: ${why}`);
-			else result.copy = true;
+			if (guarded) add(asksToEdit(where, guarded).why);
+			else if (why) add(`${what} may write over files that have no copy: ${why}`);
+			else result.copy.push(...folders);
 		} else {
 			const files = [...new Set(loss.files)].filter((path) => !isTemporary(where, path));
 			const guarded = files.find((path) => isGuarded(where, path));
@@ -71,8 +75,10 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 				continue;
 			}
 			const why = await copies.without(where.session, files);
+			// Checkpoints are built on what is in there.
+			for (const [at, path] of files.entries()) if (!isFar(path) && existsSync(join(path, ".git"))) why[at] = "a git repository is in it";
 			const gone = files.filter((_, at) => why[at] !== null);
-			if (gone.length < files.length) result.copy = true;
+			result.copy.push(...files.filter((_, at) => why[at] === null));
 			if (!gone.length) continue;
 			const shownFiles = gone.slice(0, 3).map((path) => shown(where.session.folder, path)).join(", ")
 				+ (gone.length > 3 ? ` and ${gone.length - 3} more` : "");
@@ -83,17 +89,23 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 	return result;
 }
 
-async function lossesIn(step: Step, last: Step | undefined, text: string): Promise<Loss[]> {
+type Files = (names: (Piece | string)[], plain?: boolean, only?: (path: string) => boolean) => void;
+
+async function lossesIn(step: Step, last: Step | undefined, text: string, where: Where): Promise<Loss[]> {
 	const losses: Loss[] = [];
-	const files = (names: (Piece | string)[], plain?: boolean, only: (path: string) => boolean = isThere) => {
+	const files: Files = (names, plain, only = isThere) => {
+		if (names.some((name) => words.DEVICE.test(typeof name === "string" ? name : name.text))) losses.push("final");
 		const all = names.map((name) => filesOf(name, step));
-		if (all.includes(null)) losses.push({ unseen: SHELL_ONLY, plain });
-		const found = all.flatMap((some) => some ?? []).filter(only);
+		if (all.includes(null) && only !== NONE) losses.push({ unseen: SHELL_ONLY, plain });
+		// A new file of git's own counts, too: it may start a program.
+		const found = all.flatMap((some) => some ?? []).filter((path) => only(path) || isGuarded(where, path));
 		if (found.length) losses.push({ files: found, plain });
 	};
 	const { command, name, args } = step;
-	files(command.writes.filter(({ name, adds }) => !adds && !NOWHERE.test(name.text)).map(({ name }) => name), false, (path) =>
-		isFar(path) || isFile(path));
+	for (const isAdded of [false, true]) {
+		files(command.writes.filter(({ name, adds }) => adds === isAdded && !NOWHERE.test(name.text)).map(({ name }) => name), false,
+			isAdded ? NONE : (path) => isFar(path) || isFile(path));
+	}
 	for (const call of command.calls) {
 		if (/^(?:delete\w*|unlink\w*|remove\w*dir\w*)$/.test(call)) losses.push({ unseen: "it deletes in code" });
 		else if (/^writeall/.test(call)) {
@@ -104,11 +116,11 @@ async function lossesIn(step: Step, last: Step | undefined, text: string): Promi
 		} else if (/^(?:copy(?:to)?|move(?:to)?|replace|openwrite|create(?:text)?|save|extracttodirectory)$/.test(call)) losses.push({ over: [] });
 	}
 	if (!name || words.SHELLS.has(name)) return losses;
-	if (!has(args, "-WhatIf -whatif")) files(...written(step));
+	if (!has(args, "-WhatIf -whatif")) losses.push(...written(step, files));
 	if (words.DELETERS.has(name)) losses.push(...deleted(step));
 	else if (words.EMPTIERS.has(name)) {
 		const named = step.pieces.filter((piece) => !piece.text.startsWith("-"));
-		if (!named.length || step.more) losses.push({ unseen: SHELL_ONLY });
+		if (!named.length || step.given) losses.push({ unseen: SHELL_ONLY });
 		else files(named);
 	} else if (name === "git") losses.push(...(await ofGit(step)));
 	else losses.push(...ofProgram(step, text, files), ...unpacked(step));
@@ -116,19 +128,14 @@ async function lossesIn(step: Step, last: Step | undefined, text: string): Promi
 }
 
 /** What a program with these words takes away, if it isn't a plain delete and not git. */
-function ofProgram(step: Step, text: string, files: (names: (Piece | string)[]) => void): Loss[] {
+function ofProgram(step: Step, text: string, files: Files): Loss[] {
 	const { name, args, command } = step;
 	if (words.isFinal(name, args) || words.empties(name, args, text)) return ["final"];
 	if (words.isGone(name, args)) return [{ unseen: "no checkpoint holds that" }];
 	if (step.inner) return []; // The commands in it follow.
 	const all = [...args, ...command.texts];
-	if (name === "find" || name === "fd") {
-		const runs = args.findIndex((arg) => /^(?:-exec|-execdir|-ok|-okdir|-x|-X|--exec|--exec-batch)$/.test(arg));
-		const starts = runs < 0 ? "" : words.programName(args[runs + 1] ?? "");
-		const code = words.SHELLS.has(starts) && all.some((one) => words.DELETE_CALL.test(one));
-		return args.includes("-delete") || words.DELETERS.has(starts) || words.EMPTIERS.has(starts) || code
-			? [{ unseen: SHELL_ONLY, plain: true }] : [];
-	}
+	// What it starts follows as a command of its own.
+	if (name === "find" || name === "fd") return args.includes("-delete") ? [{ unseen: SHELL_ONLY, plain: true }] : [];
 	if (name === "robocopy" && args.some((arg) => /^\/(?:mir|purge)$/i.test(arg))) files(args.slice(1, 2));
 	if (name === "rsync" && args.some((arg) => arg.startsWith("--delete"))) {
 		const to = args.findLast((arg) => !arg.startsWith("-")) ?? "";
@@ -153,8 +160,8 @@ function ofProgram(step: Step, text: string, files: (names: (Piece | string)[]) 
 const VALUES = "-include -filter -exclude -erroraction -ea -stream -credential -value -encoding -inputobject -variable -width -delimiter -fromsession -tosession -m --mode -S --suffix -s".split(" ");
 const isPart = (arg: string, whole: string, least = 3) => arg.length >= least && whole.startsWith(arg.toLowerCase());
 
-/** The files that `Set-Content`, `cp`, `curl -o` and their kin write over, and which of them count. */
-function written(step: Step): [names: (Piece | string)[], plain: false, only: (path: string) => boolean] {
+/** What `Set-Content`, `cp`, `curl -o` and their kin write over. */
+function written(step: Step, files: Files): Loss[] {
 	const { name, args, pieces } = step;
 	const after = (is: (arg: string) => boolean) => [
 		...pieces.filter((_, at) => at > 0 && is(args[at - 1])),
@@ -162,16 +169,17 @@ function written(step: Step): [names: (Piece | string)[], plain: false, only: (p
 	];
 	const out: Record<string, (arg: string) => boolean> = {
 		curl: (arg) => /^(?:--output|-[a-zA-Z]*o)$/.test(arg), wget: (arg) => /^(?:-O|--output-document)$/.test(arg),
-		sort: (arg) => /^(?:-o|--output)$/.test(arg), dd: (arg) => arg === "of",
+		sort: (arg) => /^(?:-o|--output)$/.test(arg), dd: (arg) => arg === "of", find: (arg) => /^-f(?:print[0f]?|ls)$/.test(arg),
 	};
-	if (/^(?:iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(name)) return [after((arg) => /^-outf/i.test(arg)), false, isFile];
-	if (Object.hasOwn(out, name)) return [after(out[name])
-		.filter((file) => !NOWHERE.test(typeof file === "string" ? file : file.text)), false, isFile];
-	if (/^(?:new-item|ni)$/.test(name)) return [args.some((arg) => /^-fo/i.test(arg))
-		? pieces.filter((piece) => !piece.text.startsWith("-")) : [], false, isFile];
+	if (/^(?:iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(name)) files(after((arg) => /^-outf/i.test(arg)), false, isFile);
+	if (Object.hasOwn(out, name)) files(after(out[name])
+		.filter((file) => !NOWHERE.test(typeof file === "string" ? file : file.text)), false, isFile);
+	if (/^(?:new-item|ni)$/.test(name)) files(pieces.filter((piece) => !piece.text.startsWith("-")), false,
+		args.some((arg) => /^-fo/i.test(arg)) ? isFile : NONE);
 	const copies = words.COPIES.has(name);
-	if (!copies && !words.WRITES.has(name)) return [[], false, isFile];
+	if (!copies && !words.WRITES.has(name)) return [];
 	const [from, named]: [Piece[], Piece[]] = [[], []];
+	let isAdded = /^(?:add-content|ac)$/.test(name);
 	let to: Piece | undefined;
 	for (let at = 0; at < pieces.length; at++) {
 		const arg = args[at];
@@ -180,17 +188,25 @@ function written(step: Step): [names: (Piece | string)[], plain: false, only: (p
 			.some((whole) => isPart(arg, whole))) from.push(...pieces.slice(++at, at + 1));
 		else if (VALUES.some((whole) => isPart(arg, whole, whole.length < 3 ? 2 : 3) && arg.length > 1)) at++;
 		else if (copies ? /^(?:-n|--no-clobber)$/.test(arg) : isPart(arg, "-append", 2) || isPart(arg, "-noclobber", 4)
-			|| arg === "--append") return [[], false, isFile];
+			|| arg === "--append") isAdded = true;
 		else if (!arg.startsWith("-") && !(step.shell === "cmd" && /^\/./.test(arg))) named.push(pieces[at]);
 	}
 	// The text may be the second one.
-	if (!copies) return [name === "tee" ? named : [...from, ...named].slice(0, 1), false, isFile];
-	to ??= named.length + from.length > 1 ? named.pop() : undefined;
-	if (!to) return [[], false, isFile];
+	const only = isAdded ? NONE : isFile;
+	if (!copies) files(name === "tee" ? named : [...from, ...named].slice(0, 1), false, only);
+	else to ??= named.length + from.length > 1 ? named.pop() : undefined;
+	if (!to) return [];
 	const goal = filesOf(to, step);
-	if (!goal?.some(isFolder)) return [[to], false, isFile];
-	const sources = [...from, ...named].map((source) => filesOf(source, step) ?? [source.text]).flat();
-	return [goal.flatMap((folder) => sources.map((source) => join(folder, basename(source)))), false, isThere];
+	if (!goal?.some(isFolder)) {
+		files([to], false, only);
+		return [];
+	}
+	const sources = [...from, ...named].map((source) => filesOf(source, step));
+	// `cp $x web` may write over any file in there.
+	if (step.given || sources.includes(null)) return isAdded || !goal.some(isFilled) ? [] : [{ over: goal.filter(isFilled) }];
+	files(goal.flatMap((folder) => sources.flatMap((some) => some ?? [])
+		.map((source) => ({ text: join(folder, basename(source)), open: false, quoted: true }))), false, isAdded ? NONE : isThere);
+	return [];
 }
 
 function deleted(step: Step): Loss[] {
@@ -211,7 +227,7 @@ function deleted(step: Step): Loss[] {
 	const real = named.filter(({ text }) => !/^(?:env|variable|function|alias):/i.test(text));
 	if (named.length && !real.length) return [];
 	const all = real.map((name) => filesOf(name, step));
-	if (!all.length || step.more || all.includes(null)) return [{ unseen: SHELL_ONLY, plain: true }];
+	if (!all.length || step.given || all.includes(null)) return [{ unseen: SHELL_ONLY, plain: true }];
 	const files = all.flatMap((some) => some ?? []).filter(isThere);
 	return files.length ? [{ files, plain: true }] : [];
 }
@@ -277,7 +293,8 @@ function edited(step: Step): Loss[] {
 	}
 	if (!inPlace) return [];
 	const files = named.slice(hasCode ? 0 : 1).map((name) => filesOf(name, step));
-	if (!files.length || files.includes(null) || step.more) return [{ over: [] }];
+	if (step.given) return step.given.length ? [{ over: step.given }] : [{ unseen: SHELL_ONLY }];
+	if (!files.length || files.includes(null)) return [{ over: [] }];
 	const there = files.flatMap((some) => some ?? []).filter(isFile);
 	return there.length ? [{ files: there }] : [];
 }

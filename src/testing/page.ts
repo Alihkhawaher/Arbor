@@ -13,8 +13,8 @@ const root = join(import.meta.dirname, "..");
 export const LOOK = join(root, "../.tools/look");
 const built = new Map<string, string>();
 
-/** One file for a page in a theme, that needs nothing from anywhere. */
-function pageFile(entry: string, theme: string): string {
+/** Builds an entry into one script, once. Gives its text. */
+function build(entry: string): string {
 	const out = join(LOOK, "built");
 	const name = entry.replace(/\W+/g, "-");
 	if (!built.has(entry)) {
@@ -23,14 +23,31 @@ function pageFile(entry: string, theme: string): string {
 			{ cwd: root, encoding: "utf8", windowsHide: true },
 		);
 		if (status) throw new Error(stderr);
-		const script = readFileSync(join(out, `${name}.js`), "utf8").replace(/<\/script/g, "<\\/script");
-		const code = "acquireVsCodeApi = () => ({ postMessage: (message) => toProgram(JSON.stringify(message)) });";
-		built.set(entry, `<script>${code}</script><script>${script}</script>`);
+		const script = readFileSync(join(out, `${name}.js`), "utf8");
+		built.set(entry, script);
 	}
+	return built.get(entry) as string;
+}
+
+/** One file for a page in a theme, that needs nothing from anywhere. */
+function pageFile(entry: string, theme: string): string {
+	const out = join(LOOK, "built");
+	const name = entry.replace(/\W+/g, "-");
+	const code = "acquireVsCodeApi = () => ({ postMessage: (message) => toProgram(JSON.stringify(message)) });";
+	const script = build(entry).replace(/<\/script/g, "<\\/script");
 	mkdirSync(out, { recursive: true });
 	const file = join(out, `${name}-${theme}.html`);
-	writeFileSync(file, begins(theme, styles(join(root, "page"))) + built.get(entry));
+	writeFileSync(file, begins(theme, styles(join(root, "page"))) + `<script>${code}</script><script>${script}</script>`);
 	return `file:///${file.replace(/\\/g, "/").replace(/^\//, "")}`;
+}
+
+/** A folder with the page as Arbor's own server gives it to a browser. */
+export function pageFolder(): string {
+	const out = join(LOOK, "built/web");
+	mkdirSync(out, { recursive: true });
+	writeFileSync(join(out, "page.js"), build("page/start.ts"));
+	writeFileSync(join(out, "page.css"), styles(join(root, "page")));
+	return out;
 }
 
 const leaving = new WeakMap<Browser, () => void>();

@@ -14,7 +14,13 @@ export interface Entry {
 }
 
 const CALL_TIME = 120_000;
-const SECRET = /key|token|secret|passw|auth|credential|cookie|bearer|\bpat\b/i;
+/** What a word in the name of a secret is like, */
+const SECRET = /key(?!word|board)|token|secret|(?<!by|com)pass(w|phrase|$)|pwd|auth(?!or(s|ity)?$)|cred|cookie|bearer|jwt|^pat$/;
+/** and what the first or the last one is when the value only is about one. */
+const NOT = /^(no|disable|skip)$/;
+const ABOUT = /^(file|path|dir|url|uri|host|server|port|cmd|command|type|method|mode|helper|process)$/;
+const NO_SECRET = /^(true|false|yes|no|on|off|none|null|\d)$/i;
+const HEADER = /^(x-|authorization$|proxy-authorization$|cookie$|api-?key$)/i;
 const MARK = /\$\{(vault|env):([^}]+)\}/g;
 
 const texts = (value: unknown): Record<string, string> => Object.fromEntries(
@@ -101,33 +107,67 @@ export async function filled(
 	return { row: full, secrets };
 }
 
+/** Whether a value of this name is a secret. "GITHUB_PAT", "dbPass" and "--api-key" are; "KEY_FILE" and "--no-auth" aren't. */
+function isSecret(name: string): boolean {
+	const words = name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+	return !NOT.test(words[0] ?? "") && !ABOUT.test(words.at(-1) ?? "") && words.some((word) => SECRET.test(word));
+}
+
 /**
  * The entry without values that look like secrets: each goes to `put` with its place in the vault, and its name stands in its
  * stead. The same entry when there is none.
  */
 export function stowed(server: string, row: Fields, put: (name: string, value: string) => void): Fields {
-	const place = vaultPlace(server);
+	const taken = new Set(namesIn(row));
+	const given = new Map<string, string>();
 	const away = (name: string, value: string) => {
-		const at = `${place}/${name.replace(/[^A-Za-z0-9._-]/g, "_")}`;
-		put(at, value);
-		return `\${vault:${at}}`;
+		// Without the word before it: what the server says may have the secret alone.
+		const [, kind = "", secret] = /^((?:bearer|basic|token)\s+)?(.+)$/is.exec(value)!;
+		const base = `${vaultPlace(server)}/${name.replace(/^-+/, "").replace(/[^A-Za-z0-9._-]/g, "_").slice(-50)}`;
+		let at = base;
+		for (let next = 2; taken.has(at) || (given.has(at) && given.get(at) !== secret); next++) at = `${base}-${next}`;
+		given.set(at, secret);
+		put(at, secret);
+		return `${kind}\${vault:${at}}`;
 	};
-	const isPlain = (name: string, value: unknown): value is string => typeof value === "string" && !!value && SECRET.test(name)
-		&& !value.includes("${");
-	const part = (fields: unknown) => (isFields(fields)
-		? Object.fromEntries(
-			Object.entries(fields).map(([name, value]) => [name, isPlain(name, value) ? away(name, value) : value])
-		) : fields);
-	const next: Fields = { ...row };
-	for (const name of ["env", "headers"]) if (name in row) next[name] = part(row[name]);
-	if (isFields(row.oauth) && isPlain("secret", row.oauth.clientSecret))
-		next.oauth = { ...row.oauth, clientSecret: away("client-secret", row.oauth.clientSecret) };
-	if (typeof row.url === "string") {
-		next.url = row.url.replace(
-			/([?&])([^=&#]+)=([^&#]+)/g,
-			(whole, sign, name, value) => (isPlain(name, value) ? `${sign}${name}=${away(name, value)}` : whole),
-		);
-	}
-	if (isFields(row.transport)) next.transport = stowed(server, row.transport, put);
+	const isPlain = (name: string, value: unknown): value is string => typeof value === "string" && !!value.trim()
+		&& !value.includes("${") && !NO_SECRET.test(value) && isSecret(name)
+		&& !(/tokens/i.test(name) && /^\d+$/.test(value)); // As many as a model may write.
+	/** What stands inside of a text: in an address, or in a line for a shell. */
+	const inside = (text: string) => text.replace(
+		/(^|[?&\s])(-*[\w.-]+)=(["']?)([^&#\s"']+)/g, (whole, before, name, quote, value) => (
+			isPlain(name, value) ? `${before}${name}=${quote}${away(name, value)}` : whole
+		),
+	).replace(/(:\/\/[^/\s:@]*:)([^/\s@]+)(?=@)/g, (whole, before, value) => (
+		value.includes("${") ? whole : before + away("password", value)
+	));
+	/** "--api-key=...", "API_KEY=...", "--env=API_KEY=..." or "Authorization: ...". */
+	const argument = (text: string): string => {
+		const [, name = "", sign = "", value = ""] = /^(-*[A-Za-z][\w.-]*)(=|:\s*)(.+)$/s.exec(text) ?? [];
+		// A colon stands in names of programs as well: "auth-server:latest".
+		const isOne = sign === "=" ? !/\s/.test(value) : sign.length > 1 || HEADER.test(name);
+		if (isOne && !value.includes("://") && isPlain(name, value)) return name + sign + away(name, value);
+		return sign === "=" && (name.startsWith("-") || !/\s/.test(value)) ? name + sign + argument(value) : inside(text);
+	};
+	const part = (fields: unknown) => (isFields(fields) ? Object.fromEntries(Object.entries(fields).map(
+		([name, value]) => [name, isPlain(name, value) ? away(name, value) : typeof value === "string" ? inside(value) : value]
+	)) : fields);
+	const clean = (from: Fields): Fields => {
+		const next: Fields = { ...from };
+		for (const name of ["env", "headers"]) if (name in from) next[name] = part(from[name]);
+		if (isFields(from.oauth) && isPlain("secret", from.oauth.clientSecret))
+			next.oauth = { ...from.oauth, clientSecret: away("client-secret", from.oauth.clientSecret) };
+		if (typeof from.url === "string") next.url = inside(from.url);
+		if (Array.isArray(from.args))
+			next.args = from.args.map((one, at, all) => {
+				if (typeof one !== "string") return one;
+				const before = textOf(all[at - 1]);
+				const follows = /^--?[A-Za-z][\w.-]*$/.test(before) && !/^--?[A-Za-z][\w-]*$/.test(one) && !one.includes("://");
+				return follows && isPlain(before, one) ? away(before, one) : argument(one);
+			});
+		if (isFields(from.transport)) next.transport = clean(from.transport);
+		return next;
+	};
+	const next = clean(row);
 	return JSON.stringify(next) === JSON.stringify(row) ? row : next;
 }

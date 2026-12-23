@@ -10,7 +10,6 @@ import { isFar, pathOf, shown, slashes } from "./files";
 import { asksToRead } from "./places";
 import { needs, notThere } from "./read";
 import { fitting, walk } from "./walk";
-import { keptIn } from "./ignore";
 
 const MOST_FOUND = 100;
 const MOST_NAMES = 200;
@@ -147,10 +146,11 @@ function placeIn(args: Args, { session }: ToolContext, pattern = ""): { place: s
 
 function checked(what: string, place: string, context: ToolContext): Check {
 	const { folder } = context.session;
-	if (keptIn(folder).has(place)) throw new Error(`The project keeps ${shown(folder, place)} from you by its .arborignore. Go on without it.`);
 	const where = place === folder ? "" : ` in ${shown(folder, place)}`;
 	return { title: `${what}${where}`, inPlan: true, changes: [], needs: needs(asksToRead(context, place)) };
 }
+
+const LEFT_OUT = " Files that .gitignore names are left out.";
 
 export const searchTool: Tool = {
 	name: "grep_search",
@@ -178,11 +178,11 @@ export const searchTool: Tool = {
 		const names = textOf(args, "glob")?.trim();
 		const fits = names ? fitting(names) : () => true;
 		const top = `${slashes(place).replace(/\/$/, "")}/`;
-		const files = found.isDirectory() ? (await walk(place, context.signal)).filter((path) => fits(path.slice(top.length))).sort()
+		const files = found.isDirectory() ? (await walk(place, folder, context.signal)).filter((path) => fits(path.slice(top.length))).sort()
 			: [slashes(place)];
 		const { matches, files: withSome, lines } = files.length ? await searched(files, pattern, context.signal)
 			: { matches: 0, files: 0, lines: [] };
-		if (!matches) return { ok: true, text: `No match for ${pattern} in ${count(files.length, "file")}${names ? ` that fit ${names}` : ""}.` };
+		if (!matches) return { ok: true, text: `No match for ${pattern} in ${count(files.length, "file")}${names ? ` that fit ${names}` : ""}.${found.isDirectory() ? LEFT_OUT : ""}` };
 		// Paths as they are shown elsewhere: from the session's folder on.
 		const own = `${slashes(folder)}/`;
 		const all = lines.map((line) => (line.startsWith(own) ? line.slice(own.length) : line));
@@ -207,8 +207,8 @@ export const findTool: Tool = {
 		const top = `${slashes(place).replace(/\/$/, "")}/`;
 		const fits = fitting(rest || "**");
 		const isThere = isFar(place) || statSync(place, { throwIfNoEntry: false })?.isDirectory();
-		const all = isThere ? (await walk(place, context.signal)).filter((path) => fits(path.slice(top.length))) : [];
-		if (!all.length) return { ok: true, text: `No file fits ${pattern} in ${shown(folder, isThere ? place : pathOf(folder, textOf(args, "path") ?? "."))}. Files that .gitignore names are left out.` };
+		const all = isThere ? (await walk(place, folder, context.signal)).filter((path) => fits(path.slice(top.length))) : [];
+		if (!all.length) return { ok: true, text: `No file fits ${pattern} in ${shown(folder, isThere ? place : pathOf(folder, textOf(args, "path") ?? "."))}.${LEFT_OUT}` };
 		// When there are too many to look at, their names have to do.
 		const times = all.length > 10_000 ? null
 			: new Map(await Promise.all(all.map(async (path): Promise<[string, number]> =>

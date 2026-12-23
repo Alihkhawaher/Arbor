@@ -1,6 +1,6 @@
 /** What a model is told besides the conversation. What changes with the day or the mode stands before the user's message. */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { type } from "node:os";
 import { basename, dirname, join } from "node:path";
 import type { Mode, Origin } from "../api";
@@ -46,10 +46,10 @@ export function systemPrompt(folder: string, rules: string, more: string[]): str
 
 /** More would leave no room for the work. */
 const LONGEST_RULE = 200_000;
-const NAMES = ["AGENTS.md", "CLAUDE.md", ".clinerules"];
+export const RULE_FILES = ["AGENTS.md", "CLAUDE.md"];
 
 /** From the repository's root down to the folder, so that the nearest rules come last. */
-function foldersOf(folder: string): string[] {
+export function foldersOf(folder: string): string[] {
 	const folders = [folder];
 	while (!existsSync(join(folders[0], ".git"))) {
 		const above = dirname(folders[0]);
@@ -59,25 +59,23 @@ function foldersOf(folder: string): string[] {
 	return folders;
 }
 
-function ruleFiles(path: string): string[] {
-	const found = statSync(path, { throwIfNoEntry: false });
-	if (!found?.isDirectory()) return found ? [path] : [];
-	return readdirSync(path).filter((name) => /\.(md|txt)$/i.test(name)).sort().map((name) => join(path, name));
-}
+/** Without what stands at its head for other programs. */
+export const ruleText = (text: string) =>
+	text.replace(/^\uFEFF/, "").replace(/^---\r?\n[\s\S]*?\n---\r?\n/, "").trim().slice(0, LONGEST_RULE);
 
 /** The user's own rules and the folder's, as they stand in the system prompt; empty when there are none. */
 export function readRules(own: string, folder: string): string {
 	const rules = new Map<string, string>(); // By their text: a project often has the same file under two names.
 	const add = (name: string, text: string) => {
-		const rule = text.replace(/^\uFEFF/, "").replace(/^---\r?\n[\s\S]*?\n---\r?\n/, "").trim().slice(0, LONGEST_RULE);
+		const rule = ruleText(text);
 		if (rule && !rules.has(rule)) rules.set(rule, name);
 	};
 	add("From the user, for every project", own);
-	for (const path of foldersOf(folder).flatMap((above) => NAMES.flatMap((name) => ruleFiles(join(above, name))))) {
+	for (const path of foldersOf(folder).flatMap((above) => RULE_FILES.map((name) => join(above, name)))) {
 		try {
 			add(path, readFileSync(path, "utf8"));
 		} catch {
-			// One that can't be read is as good as none.
+			// There is none, or it can't be read.
 		}
 	}
 	if (!rules.size) return "";

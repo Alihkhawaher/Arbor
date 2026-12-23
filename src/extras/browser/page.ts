@@ -2,7 +2,7 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserInput, BrowserPage } from "../../api";
-import type { Hidden } from "../secrets";
+import { type Hidden, isSecret } from "../secrets";
 import { BUSY, type Connection, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
 import { BINDING, SCRIPT, WORLD } from "./scripts";
@@ -12,6 +12,8 @@ const COMES = 30_000;
 const ANSWERS = 10_000;
 const QUIET = 4_000;
 const KEPT = 1_000;
+/** The longest side of a picture, in its pixels: services refuse larger ones when there are many in a request. */
+const SIDE = 3_000;
 /** So long after its last touch the user counts as using the page: the model waits. */
 const USING = 5_000;
 /** Nobody fetches the pictures any more: no new ones are made. */
@@ -24,13 +26,14 @@ export interface Request {
 	status?: number; words?: string; got?: Record<string, string>; mime?: string; cached?: boolean;
 	took?: number; size?: number; failed?: string;
 }
-export interface Said { kind: string; text: string; where: string }
+/** `from`: where the page was then. */
+export interface Said { kind: string; text: string; where: string; from: string }
 export interface Reading { title: string; url: string; text: string; top: number; height: number; view: number }
 /** One frame of the page, and the world in it where our scripts are. */
 interface Frame { id: string; session: string; world: string }
 export interface Element { frame: Frame; object: string }
-/** `does`: what a click on it, or Enter in it, seems to do. */
-export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean }
+/** `does`: what a click on it, or Enter in it, seems to do. `url`: of the frame that it is in. */
+export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean; url: string }
 interface Picture { version: number; width: number; height: number; jpeg: string }
 
 /** What a page needs of the browser around it. */
@@ -63,6 +66,9 @@ export class Page {
 	private readonly frames = new Map<string, Frame>();
 	/** The page's own session and those of frames that run apart, with the one each hangs on. */
 	private readonly sessions = new Map<string, { parent: string; frame: string }>();
+	/** The address of each frame, and the files that the page took pictures and the like from. */
+	private readonly places = new Map<string, string>();
+	private readonly taken = new Set<string>();
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
@@ -92,6 +98,10 @@ export class Page {
 			tell("Emulation.setFocusEmulationEnabled", { enabled: true });
 		}
 		tell("Runtime.runIfWaitingForDebugger");
+	}
+
+	lives(): Promise<boolean> {
+		return this.call("Runtime.evaluate", { expression: "1" }, 5_000).then(() => true, () => false);
 	}
 
 	/** Whether a message is for this page. */
@@ -130,7 +140,15 @@ export class Page {
 		"Log.entryAdded": ({ entry }) => entry.source !== "network" && entry.level === "error" && this.say("error", entry.text, { url: entry.url, lineNumber: entry.lineNumber }),
 		"Page.frameStartedLoading": ({ frameId }) => frameId === this.target && this.load(true),
 		"Page.frameStoppedLoading": ({ frameId }) => frameId === this.target && this.load(false),
-		"Page.frameNavigated": ({ frame }) => frame.id === this.target && this.went(frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "")),
+		"Page.frameNavigated": ({ frame }) => {
+			const url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
+			if (frame.id === this.target) {
+				this.places.clear();
+				this.taken.clear();
+				this.went(url);
+			} else this.places.set(frame.id, url);
+		},
+		"Page.frameDetached": ({ frameId, reason }) => reason === "remove" && this.places.delete(frameId),
 		"Page.navigatedWithinDocument": ({ frameId, url }) => frameId === this.target && this.went(url),
 		"Page.javascriptDialogOpening": ({ type, message }, session) => {
 			const yes = this.accept || type === "alert" || type === "beforeunload";
@@ -149,6 +167,7 @@ export class Page {
 			const before = redirectResponse && this.request(session, requestId);
 			if (before) this.answered(before, redirectResponse, timestamp);
 			if (/^(data|blob):/.test(request.url)) return;
+			if (/^file:/.test(request.url) && !/^(Document|Script|Stylesheet|Font)$/.test(type)) this.taken.add(request.url);
 			this.add({ key: requestId, session, method: request.method, url: request.url, type: type ?? "Other", sent: request.headers, body: request.postData ?? "" }, timestamp);
 		},
 		"Network.webSocketCreated": ({ requestId, url }, session) => this.add({ key: requestId, session, method: "GET", url, type: "WebSocket", sent: {}, body: "" }, 0),
@@ -198,13 +217,15 @@ export class Page {
 	private async look(): Promise<void> {
 		const past = await this.call("Page.getNavigationHistory").catch(() => null);
 		// Just as another page takes its place it can't tell; `load` asks once more.
-		if (past) this.past = { at: past.currentIndex, entries: past.entries };
+		// The empty page that a window begins with stays in it now and then.
+		const empty = past?.currentIndex > 0 && past.entries[0].url === "about:blank" ? 1 : 0;
+		if (past) this.past = { at: past.currentIndex - empty, entries: past.entries.slice(empty) };
 		this.around.changed();
 	}
 
 	private say(kind: string, text: string, at?: { url?: string; lineNumber?: number }): void {
 		const where = at?.url ? `${at.url}:${(at.lineNumber ?? 0) + 1}` : "";
-		this.said.push({ kind, text: text.slice(0, 4_000), where });
+		this.said.push({ kind, text: this.around.hidden.clean(text).slice(0, 4_000), where, from: this.url });
 		if (this.said.length > KEPT) this.told.said = Math.max(0, this.told.said - this.said.splice(0, KEPT / 10).length);
 	}
 
@@ -232,6 +253,9 @@ export class Page {
 			...(response.requestHeaders && { sent: response.requestHeaders }), ...(timestamp !== undefined && { took: this.since(request, timestamp), size: response.encodedDataLength }),
 		});
 	}
+
+	/** The addresses of all that it shows: its own, those of its frames, and for a picture of it those of its pictures from files. */
+	shows = (pictures: boolean): string[] => [this.url, ...this.places.values(), ...(pictures ? this.taken : [])];
 
 	/** What went wrong since the model last looked, and what else it should know. */
 	problems(): string[] {
@@ -328,10 +352,11 @@ export class Page {
 
 	/** What using it would do. Null: what has the focus. */
 	async about(element: Element | null, enter: boolean): Promise<About | null> {
-		if (element) return this.inside(element.frame, "(el, enter) => arbor.about(el, enter)", [element, enter]);
+		const of = ({ id }: Frame) => ({ url: this.places.get(id) ?? this.url });
+		if (element) return { ...(await this.inside(element.frame, "(el, enter) => arbor.about(el, enter)", [element, enter])), ...of(element.frame) };
 		for (const frame of await this.all()) {
 			const about = await this.inside(frame, "(enter) => arbor.about(null, enter)", [enter]).catch(() => null);
-			if (about) return about;
+			if (about) return { ...about, ...of(frame) };
 		}
 		return null;
 	}
@@ -389,7 +414,7 @@ export class Page {
 			if (!text) return this.press("Delete");
 		}
 		// Letter by letter, as pages listen to keys; a long text at once.
-		if (text.length > 200 || text.includes("\n")) return void (await this.answers(this.call("Input.insertText", { text })));
+		if (text.length > 200 || /[\r\n]/.test(text)) return void (await this.answers(this.call("Input.insertText", { text })));
 		for (const letter of text) await this.keys([keyEvent("down", letter, "", 0), keyEvent("up", letter, "", 0)]);
 	}
 
@@ -472,11 +497,17 @@ export class Page {
 		}
 	}
 
-	async screenshot(full: boolean): Promise<Buffer> {
-		const { cssContentSize: size } = full ? await this.call("Page.getLayoutMetrics") : { cssContentSize: null };
-		const clip = size && { x: 0, y: 0, width: size.width, height: Math.min(size.height, 10_000), scale: 1 };
-		const { data } = await this.answers(this.call("Page.captureScreenshot", { format: "jpeg", quality: 75, ...(clip && { clip, captureBeyondViewport: true }) }, COMES));
-		return Buffer.from(data, "base64");
+	/** What the window shows, or with `from` a part of the whole page, from so many px on. `to` is where the part ends, `height` where the page does. */
+	async screenshot(from: number | null): Promise<{ jpeg: Buffer; from: number; to: number; height: number }> {
+		const { cssContentSize: whole, cssVisualViewport: view } = await this.call("Page.getLayoutMetrics");
+		const area = from === null ? { x: view.pageX, y: view.pageY, width: view.clientWidth, height: view.clientHeight } : { x: 0, y: Math.min(Math.max(from, 0), Math.max(whole.height - 1, 0)), width: whole.width, height: 0 };
+		// The browser itself makes a picture larger by the screen's sharpness.
+		const scale = Math.min(from === null ? this.scale : 1, SIDE / area.width, from === null ? SIDE / area.height : 1);
+		if (from !== null) area.height = Math.min(whole.height - area.y, Math.floor(SIDE / scale));
+		// Without a part named, the picture is what the window really shows; with one the page is laid out anew for it.
+		const clip = from === null && scale === this.scale ? {} : { clip: { ...area, scale: scale / this.scale }, captureBeyondViewport: true };
+		const { data } = await this.answers(this.call("Page.captureScreenshot", { format: "jpeg", quality: 75, ...clip }, COMES));
+		return { jpeg: Buffer.from(data, "base64"), from: area.y, to: Math.round(area.y + area.height), height: whole.height };
 	}
 
 	cookies = async (): Promise<Told[]> => (await this.call("Network.getCookies", { urls: [this.url] })).cookies;
@@ -576,7 +607,7 @@ const WHY: Record<string, string> = {
 function preview(arg: Told): string {
 	const { preview, description, type } = arg;
 	if (!preview || arg.subtype === "error" || arg.subtype === "node") return description ?? type;
-	const parts = preview.properties.map(({ name, value }: Told) => (preview.subtype === "array" ? value : `${name}: ${value}`));
+	const parts = preview.properties.map(({ name, value }: Told) => (preview.subtype === "array" ? value : `${name}: ${isSecret(name) ? "(hidden)" : value}`));
 	const inside = [...parts, ...(preview.overflow ? ["…"] : [])].join(", ");
 	return preview.subtype === "array" ? `[${inside}]` : `{${inside}}`;
 }

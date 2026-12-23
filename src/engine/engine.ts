@@ -38,10 +38,18 @@ const LONGEST_REPORT = 8_000;
 
 export const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
+/** Both are asked for in the contract. */
+export type Source = ToolSource & {
+	/** Before the tools of a turn are gathered: what is still unknown is looked up, for a moment at most. */
+	ready?(session: SessionInfo): Promise<void>;
+	/** The user, or another window, changed them. Returns at once. */
+	changed?(what: "providers" | "settings"): void;
+};
+
 export class Core {
 	readonly store: Store;
 	readonly servers: Servers;
-	readonly sources: ToolSource[];
+	readonly sources: Source[];
 	readonly settings: Setting[];
 	readonly checkpoints: Checkpoints;
 	readonly models: Models;
@@ -89,6 +97,19 @@ export class Core {
 
 	changed(what: Extract<Event, { type: "changed" }>["what"]) {
 		this.#seen = this.#files();
+		this.#tellChanged(what);
+	}
+
+	/** The parts hear it first, so that a page that asks at once gets what is new. */
+	#tellChanged(what: Extract<Event, { type: "changed" }>["what"]) {
+		for (const source of this.sources) {
+			if (what !== "providers" && what !== "settings") break;
+			try {
+				source.changed?.(what);
+			} catch (error) {
+				console.error(`A part of Arbor failed at a change of the ${what}: ${reason(error)}`);
+			}
+		}
 		this.tell({ type: "changed", what });
 	}
 
@@ -108,11 +129,11 @@ export class Core {
 				const talk = this.#talks.get(id);
 				if (talk && !talk.turn) talk.anew();
 			}
-			const files = this.#files();
+			const before = this.#seen;
+			const files = (this.#seen = this.#files());
 			(["settings", "projects", "providers"] as const).forEach((what, n) => {
-				if (files[n] !== this.#seen[n]) this.tell({ type: "changed", what });
+				if (files[n] !== before[n]) this.#tellChanged(what);
 			});
-			this.#seen = files;
 		} catch {
 			// The disk is busy or gone for a moment: the next look finds it.
 		}
