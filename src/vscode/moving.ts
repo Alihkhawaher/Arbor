@@ -1,8 +1,8 @@
 /** What a move stands on: the list of what has come over, one window at a time, and copies that are whole or not there. */
 
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { cp, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { dirname, join, relative } from "node:path";
 
 /** A file that is there and is no JSON. It is as broken the next time; any other error may be gone by then. */
 export class Broken extends Error {}
@@ -53,7 +53,9 @@ export async function copyWhole(from: string, to: string, half: string, wanted =
 		await rm(half, { recursive: true, force: true });
 		await mkdir(dirname(half), { recursive: true });
 		await mkdir(dirname(to), { recursive: true });
-		await cp(from, half, { recursive: true, filter: wanted });
+		// What is behind a link is copied: the link would lead into a folder that isn't Arbor's.
+		const real = await realpath(from);
+		await cp(real, half, { recursive: true, filter: (file) => wanted(join(from, relative(real, file))) });
 		await replace(half, to);
 	} catch (error) {
 		await rm(half, { recursive: true, force: true }).catch(() => {});

@@ -6,7 +6,7 @@ import { Dialog } from "../parts/dialog";
 import { Field } from "../parts/field";
 import { Row, List } from "../parts/row";
 import { Sheet, Sure } from "../parts/sheet";
-import { arbor, run, say, useAsked } from "../program";
+import { arbor, notice, run, say, useAsked } from "../program";
 import { ago, since } from "../say";
 import { SessionLink } from "../session/items";
 import { useEffect, useId, useState } from "../view";
@@ -14,13 +14,45 @@ import { useEffect, useId, useState } from "../view";
 type Secret = Awaited<ReturnType<typeof arbor.vault.list>>[number];
 type Used = Awaited<ReturnType<typeof arbor.vault.log>>;
 
+/** So long a value is seen, and so long a copied one stays in the clipboard. */
+const SEEN = 30_000;
+const COPIED = 60_000;
+
+/** Copies a secret, and takes it away again after a minute if nothing else was copied since. Gives what the user should know. */
+async function copySecret({ name, value }: { name: string; value: string }): Promise<string> {
+	await navigator.clipboard.writeText(value);
+	const query = navigator.permissions?.query({ name: "clipboard-read" as PermissionName }).catch(() => null);
+	if ((await query)?.state !== "granted") return "Copied. It stays in the clipboard until something else is copied: this page may not look there.";
+	setTimeout(async () => {
+		// Only the page that has the keyboard may look.
+		if (!document.hasFocus()) await new Promise((back) => addEventListener("focus", back, { once: true }));
+		try {
+			if ((await navigator.clipboard.readText()) === value) await navigator.clipboard.writeText("");
+		} catch {
+			notice.set({ text: `“${name}” may still be in the clipboard. It stays there until something else is copied.`, bad: true });
+		}
+	}, COPIED);
+	return "Copied. It is taken out of the clipboard after a minute, or when you come back here after that, as long as this page is open.";
+}
+
 export function VaultScreen() {
 	const [list, again] = useAsked(() => arbor.vault.list(), [], "vault");
 	const [open, setOpen] = useState<{ what: "add" | "change" | "remove"; secret?: Secret } | null>(null);
 	const [seen, setSeen] = useState<{ name: string; value: string } | null>(null);
 	const [looked, setLooked] = useState(0);
 	const [lies] = useAsked(() => arbor.vault.openKey());
+	const [copied, setCopied] = useState("");
 	const close = () => setOpen(null);
+	useEffect(() => {
+		setCopied("");
+		if (!seen) return;
+		const hide = () => setSeen(null);
+		const away = () => document.hidden && hide();
+		away();
+		const timer = setTimeout(hide, SEEN);
+		addEventListener("visibilitychange", away);
+		return () => (clearTimeout(timer), removeEventListener("visibilitychange", away));
+	}, [seen]);
 	const reveal = async (name: string) => {
 		setSeen({ name, value: await arbor.vault.reveal(name) });
 		setLooked((times) => times + 1);
@@ -59,8 +91,9 @@ export function VaultScreen() {
 				<Dialog title={seen.name} onClose={() => setSeen(null)} foot={<Button keys="Esc" onPress={() => setSeen(null)}>Close</Button>}>
 					<div className="title-line">
 						<code className="mono">{seen.value}</code>
-						<IconButton icon={<Copy size={16} />} label="Copy" onPress={() => void run(navigator.clipboard.writeText(seen.value))} />
+						<IconButton icon={<Copy size={16} />} label="Copy" onPress={() => void run(copySecret(seen).then(setCopied))} />
 					</div>
+					{copied && <p className="quiet" role="status">{copied}</p>}
 				</Dialog>
 			)}
 		</Sheet>

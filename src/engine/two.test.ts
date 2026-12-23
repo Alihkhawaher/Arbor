@@ -3,6 +3,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Host } from "../api";
 import { PROVIDER } from "../testing";
 import { always, end, fails, kit, type Kit, tool, until, yes } from "./kit.test";
 
@@ -101,6 +102,30 @@ test("what one window changes of a session, the other doesn't write back", async
 	await until(async () => (await two.info(id)).state === "waitsForOthers", 5_000);
 	expect((await two.info(id)).mode).toBe("plan");
 	end();
+}, 20_000);
+
+test("a session that one window deletes ends in the other as well, whichever part fails at it", async () => {
+	const heard: string[] = [];
+	const sources = (name: string) => [
+		{ tools: () => [], sessionGone: () => { throw new Error("It breaks"); } },
+		{ tools: () => [], sessionGone: (id: string) => void heard.push(`${name} ${id}`) },
+	];
+	const hosts: Host[] = [];
+	const parts = (name: string) => [{ tools: () => [], start: (host: Host) => void hosts.push(host) }, ...sources(name)];
+	const one = await kit([{ text: "a" }], [], { sources: parts("one") });
+	const two = await kit([], [], { data: one.data, sources: parts("two") });
+	const id = await one.start("Hello");
+	await one.rests(id);
+	await until(async () => (await two.backend.sessions()).some((info) => info.id === id && info.state === "idle"), 5_000);
+	const stopped: string[] = [];
+	const job = (id: string) => ({ id, kind: "command", title: "npm run dev", since: 1, until: null, log: null }) as const;
+	hosts[0].addJob(id, job("a"), () => { throw new Error("It breaks"); });
+	hosts[0].addJob(id, job("b"), () => void stopped.push("b"));
+	await two.backend.remove(id);
+	await until(() => one.events.some(({ type }) => type === "sessionGone"), 5_000);
+	expect(stopped).toEqual(["b"]);
+	expect(heard.sort()).toEqual([`one ${id}`, `two ${id}`]);
+	expect(two.events.filter(({ type }) => type === "sessionGone")).toHaveLength(1);
 }, 20_000);
 
 test("a note while a session's files are put back leaves its lock where it is", async () => {

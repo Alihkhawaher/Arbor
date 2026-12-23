@@ -7,10 +7,10 @@ import type { Rest } from "./move";
 import { Broken, entries, ifThere, readJson } from "./moving";
 import { object } from "./old";
 
-/** `documents`: where a folder `Cline` may be; `data`: Arbor's folder. `from`: the folders that had some. */
-export async function oldRules(documents: string[], data: string): Promise<{ rules: string[]; from: string[]; left: Rest[] }> {
+/** `documents`: where a folder `Cline` may be; `old`: the one above the old Arbor's `data`. `from`: the folders that had some. */
+export async function oldRules(documents: string[], old: string): Promise<{ rules: string[]; from: string[]; left: Rest[] }> {
 	const left: Rest[] = [];
-	const state = await readJson(join(data, "data", "globalState.json")).catch((error) => {
+	const state = await readJson(join(old, "data", "globalState.json")).catch((error) => {
 		if (!(error instanceof Broken)) throw error;
 		left.push({ what: "which of your rules were off", why: `${error.message} Only those that say so themselves are off.` });
 	});
@@ -20,7 +20,7 @@ export async function oldRules(documents: string[], data: string): Promise<{ rul
 	/** From the text to it with its name: the same one in two folders comes once. */
 	const rules = new Map<string, string>();
 	const from: string[] = [];
-	for (const folder of places(documents, data, "rules")) {
+	for (const folder of places(documents, old, "rules")) {
 		for (const name of await filesIn(folder)) {
 			if (!/\.(md|markdown|txt)$/i.test(name)) continue;
 			const file = join(folder, name);
@@ -50,10 +50,10 @@ const INSTEAD = {
 	workflows: "In Arbor a skill does the same now.", hooks: "Arbor has hooks of another form now: see the guide on hooks.",
 };
 
-export async function goneFolders(documents: string[], data: string): Promise<Rest[]> {
+export async function goneFolders(documents: string[], old: string): Promise<Rest[]> {
 	const left: Rest[] = [];
 	for (const kind of ["workflows", "hooks"] as const) {
-		for (const folder of places(documents, data, kind)) {
+		for (const folder of places(documents, old, kind)) {
 			const names = await filesIn(folder);
 			if (!names.length) continue;
 			left.push({ what: `the ${kind}`, why: `${INSTEAD[kind]} The old ones are in ${folder}: ${names.join(", ")}.` });
@@ -63,8 +63,8 @@ export async function goneFolders(documents: string[], data: string): Promise<Re
 }
 
 /** Each folder once. */
-function places(documents: string[], data: string, kind: string): string[] {
-	const all = [join(data, kind), ...documents.map((folder) => join(folder, "Cline", kind[0].toUpperCase() + kind.slice(1)))];
+function places(documents: string[], old: string, kind: string): string[] {
+	const all = [join(old, kind), ...documents.map((folder) => join(folder, "Cline", kind[0].toUpperCase() + kind.slice(1)))];
 	return [...new Map(all.map((folder) => [plain(folder), folder])).values()];
 }
 

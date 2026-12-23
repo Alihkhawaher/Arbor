@@ -66,14 +66,14 @@ export class Page {
 	private readonly frames = new Map<string, Frame>();
 	/** The page's own session and those of frames that run apart, with the one each hangs on. */
 	private readonly sessions = new Map<string, { parent: string; frame: string }>();
-	/** The address of each frame, and the files that the page took pictures and the like from. */
-	private readonly places = new Map<string, string>();
+	/** The address of each frame with the one around it, and the files that the page took pictures and the like from. */
+	private readonly places = new Map<string, { url: string; parent: string }>();
 	private readonly taken = new Set<string>();
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
 	/** `target` is also the id of its main frame. */
-	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null) {
+	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, private readonly maker = "") {
 		this.begin(main, "", target);
 	}
 
@@ -146,8 +146,10 @@ export class Page {
 				this.places.clear();
 				this.taken.clear();
 				this.went(url);
-			} else this.places.set(frame.id, url);
+			} else this.places.set(frame.id, { url, parent: frame.parentId ?? this.places.get(frame.id)?.parent ?? "" });
 		},
+		// An empty one goes nowhere: a page can write into it all the same.
+		"Page.frameAttached": ({ frameId, parentFrameId }) => this.places.has(frameId) || this.places.set(frameId, { url: "about:blank", parent: parentFrameId }),
 		"Page.frameDetached": ({ frameId, reason }) => reason === "remove" && this.places.delete(frameId),
 		"Page.navigatedWithinDocument": ({ frameId, url }) => frameId === this.target && this.went(url),
 		"Page.javascriptDialogOpening": ({ type, message }, session) => {
@@ -255,7 +257,15 @@ export class Page {
 	}
 
 	/** The addresses of all that it shows: its own, those of its frames, and for a picture of it those of its pictures from files. */
-	shows = (pictures: boolean): string[] => [this.url, ...this.places.values(), ...(pictures ? this.taken : [])];
+	shows = (pictures: boolean): string[] => [this.target, ...this.places.keys()].map((id) => this.whose(id)).concat(pictures ? [...this.taken] : []);
+
+	/** The address that a frame counts as, without one the page itself: what a page writes into a frame or a window of its own is that page's. */
+	whose(id = this.target): string {
+		const { url, parent } = this.places.get(id) ?? { url: this.url, parent: "" };
+		const maker = /^blob:(https?:.*)/.exec(url)?.[1];
+		if (maker || !/^(about|data|blob):/.test(url)) return maker ?? url;
+		return id === this.target ? this.maker || url : this.whose(parent || this.target);
+	}
 
 	/** What went wrong since the model last looked, and what else it should know. */
 	problems(): string[] {
@@ -352,7 +362,7 @@ export class Page {
 
 	/** What using it would do. Null: what has the focus. */
 	async about(element: Element | null, enter: boolean): Promise<About | null> {
-		const of = ({ id }: Frame) => ({ url: this.places.get(id) ?? this.url });
+		const of = ({ id }: Frame) => ({ url: this.whose(id) });
 		if (element) return { ...(await this.inside(element.frame, "(el, enter) => arbor.about(el, enter)", [element, enter])), ...of(element.frame) };
 		for (const frame of await this.all()) {
 			const about = await this.inside(frame, "(enter) => arbor.about(null, enter)", [enter]).catch(() => null);

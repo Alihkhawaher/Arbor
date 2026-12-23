@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Item, SessionInfo, State, ToolItem } from "../../api";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../../testing";
 import { keep, SessionMemory } from "./index";
-import { letGo } from "../testing.test";
+import { letGo, until } from "../testing.test";
 import { type Line, Store } from "./store";
 import { clip, clipEnds, fold, snippet, wordsOf } from "./text";
 
@@ -358,4 +358,27 @@ test("a step that fails is taken back, also where Node can't tell whether it sti
 		throw new Error("the first");
 	})).toThrow("the first");
 	db.close();
+});
+
+test("a newer Arbor's file: it is said once, nothing piles up, and nothing is tried again", async () => {
+	const first = start();
+	first.tell("one", said(1, "wool"));
+	await first.written();
+	await first.memory.source.stop?.();
+	const db = new DatabaseSync(join(first.folder, "memory.1.db"));
+	db.exec("PRAGMA user_version = 99");
+	db.close();
+	const { memory, host, tell } = start(first.folder);
+	const { open: before } = Store;
+	let opened = 0;
+	Store.open = (folder) => (opened++, before.call(Store, folder));
+	for (let n = 2; n < 5; n++) tell("one", said(n, "more wool"));
+	await until(() => host.notes.length);
+	tell("one", said(5, "still more"));
+	await sleep(1_300);
+	expect(host.notes).toEqual(["The session memory keeps nothing new until Arbor starts again. A newer Arbor made this session memory. Use that one, or move the file away."]);
+	Store.open = before;
+	expect(opened).toBe(1);
+	expect((memory as unknown as { queue: unknown[] }).queue).toEqual([]);
+	await expect(memory.memory.counts()).rejects.toThrow("A newer Arbor");
 });

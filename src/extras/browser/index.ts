@@ -112,7 +112,7 @@ export class Tabs {
 		const opener = all.find((page) => page.target === openerId) ?? (this.expected ? undefined : all.sort((a, b) => b.used - a.used)[0]);
 		const owner = opener ? opener.owner : (this.expected?.owner ?? null);
 		const around = { hidden: this.hidden, changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }) };
-		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner);
+		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, opener?.whose());
 		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {
 			opener.news.push("The page tried to open one more window; it has too many already.");
 			return page.close();

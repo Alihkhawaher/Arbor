@@ -7,11 +7,11 @@ import { BrowserTools } from "./browser/tools";
 import { SessionMemory } from "./memory";
 import { Timers } from "./timers";
 
-/** `data`: Arbor's folder. This part keeps to `extras` in it. `old`: its memory is only read. */
-export function openExtras(data: string, old?: OldArbor): { source: ToolSource; memory: Memory; browser: Browser } {
+/** `data`: Arbor's folder. This part keeps to `extras` in it. `old`: its memory is only read. `once`: the program ends after one turn. */
+export function openExtras(data: string, old?: OldArbor, once = false): { source: ToolSource; memory: Memory; browser: Browser } {
 	const folder = join(data, "extras");
 	const memory = new SessionMemory(join(folder, "memory"), old && join(old.folder, "data"));
-	const timers = new Timers(join(folder, "timers"));
+	const timers = new Timers(join(folder, "timers"), once);
 	const tabs = new Tabs(join(folder, "browser"));
 	const browser = new BrowserTools(tabs, join(folder, "browser", "pictures"), (session, lines) => memory.add(session, lines));
 	return {
@@ -22,12 +22,13 @@ export function openExtras(data: string, old?: OldArbor): { source: ToolSource; 
 			start: (host) => {
 				memory.source.start?.(host);
 				tabs.host = host;
+				setImmediate(() => browser.tidy(host.sessions()));
 				timers.source.start?.(host);
 			},
 			tools: (session) => [...memory.source.tools(session), ...browser.tools, ...timers.source.tools(session)],
 			turnEnded: (session, items) => memory.source.turnEnded?.(session, items),
 			sessionGone: (session) => {
-				// A picture that another program holds open can't be deleted. The timers must go all the same.
+				// A picture that another program holds open can't be deleted: it goes at the next start. The timers must go all the same.
 				for (const forget of [() => timers.source.sessionGone?.(session), () => tabs.forget(session), () => browser.forget(session)]) {
 					try {
 						forget();

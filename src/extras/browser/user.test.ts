@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { tempFolder } from "../../testing";
+import { madeUpSession, tempFolder } from "../../testing";
 import { until } from "../testing.test";
 import { fault, Hand, inBrowser, web } from "./testing.test";
 
@@ -25,13 +25,23 @@ inBrowser("the user and the browser", () => {
 		const uses = "Uses false project";
 		expect(await why("act", { action: "click", target: "Turn" })).toEqual([uses]);
 		expect(hand.needs[0].again?.keys).toEqual([`browser:shop.example:${web.port}`]);
-		expect(await why("act", { action: "click", target: "Checkout" })).toEqual([uses]);
+		expect(await why("act", { action: "click", target: "Checkout" })).toEqual([uses, "May true never"]);
+		for (const target of ["This one", "Delete"]) expect(await why("act", { action: "click", target })).toEqual([uses, "Sends true session"]);
+		expect(await why("act", { action: "click", target: "Read on" })).toEqual([uses]);
+		await hand.use("open", { url: web.at("/shop", "shop.example") });
+		await hand.tabs.current("one")?.run(`document.querySelector("x-field").shadowRoot.querySelector("input").focus()`);
+		expect(await hand.refused("act", { action: "press", text: "Enter" })).toContain(`Sends something to shop.example:${web.port}: "deep"`);
 		expect(await why("act", { action: "type", target: "Search", text: "tea", submit: true })).toEqual([uses]);
 		expect(await why("act", { action: "click", target: "Send it" })).toEqual([uses, "Sends true session"]);
 		expect(await why("act", { action: "type", target: "[name=what]", text: "milk", submit: true })).toEqual([uses, "Sends true session"]);
 		expect(await why("act", { action: "click", target: "Buy now" })).toEqual([uses, "May true never"]);
-		expect(await why("run", { script: "fetch('/more').then((r) => r.status)" })).toEqual([uses, "Sends true session"]);
+		expect(await why("run", { script: "fetch('/more').then((r) => r.status)" })).toEqual([uses, "May true session"]);
 		expect(await why("run", { script: "document.title" })).toEqual([uses]);
+		expect(await why("run", { script: "document.body.innerText.includes('Buy now')" })).toEqual([uses]);
+		for (const script of ["window.app?.deleteItem(5)", "window.app = 5", "document.querySelector('button').click()"]) {
+			expect(await why("run", { script })).toEqual([uses, "May true session"]);
+			expect(hand.needs.at(-1)?.again).toEqual({ keys: [`browser.script:shop.example:${web.port}`], label: `for scripts on shop.example:${web.port} in this session`, until: "session" });
+		}
 		await hand.use("open", { url: web.at("/more") });
 		await hand.use("run", { script: `fetch("${web.at("/more", "news.example")}").catch(() => 1); 2` });
 		expect(hand.needs.map(({ why }) => why)).toEqual([`Sends something to news.example:${web.port}: the script below`]);
@@ -67,6 +77,27 @@ inBrowser("the user and the browser", () => {
 		expect(await fault(hand.whole("act", { action: "click", target: "Turn" }, three))).toContain("own network");
 		expect(await hand.use("read", {}, three)).toContain("Buy now");
 	}, 40_000);
+
+	test("what a site writes into a frame or a window of its own is still the site's", async () => {
+		const asked = (n: string) => [`Uses shop.example:${web.port} in your name`, `May buy or pay something on shop.example:${web.port}: "Buy ${n}"`];
+		for (const url of [web.at("/made", "shop.example"), web.at("/around?shop.example#/made")]) {
+			await hand.use("open", { url });
+			for (const n of ["one", "two", "three", "four"]) {
+				await until(async () => (await hand.use("read", {})).includes(`Buy ${n}`));
+				expect(await hand.refused("act", { action: "click", target: `Buy ${n}` })).toEqual(asked(n));
+			}
+		}
+		await hand.use("open", { url: web.at("/made", "shop.example") });
+		expect(await hand.use("act", { action: "click", target: "A window" })).toContain("Buy five");
+		expect(await hand.refused("act", { action: "click", target: "Buy five" })).toEqual(asked("five"));
+		expect(await hand.refused("run", { script: "opener.app.go()" })).toContain(`May send or change something on shop.example:${web.port}: the script below`);
+		await hand.use("act", { action: "close" });
+		await hand.use("open", { url: web.at("/made") });
+		await until(async () => (await hand.use("read", {})).includes("Buy one"));
+		expect(await hand.refused("act", { action: "click", target: "Buy one" })).toEqual([]);
+		await hand.use("open", { url: "about:blank" });
+		expect(await hand.refused("run", { script: "document.body.append('x')" })).toEqual([]);
+	}, 60_000);
 
 	test("a file outside of the folder is shown only after a yes, however the page got there", async () => {
 		const folder = tempFolder();
@@ -158,7 +189,7 @@ inBrowser("the user and the browser", () => {
 			`location = name`, `location.href = name`, `eval(name)`, `document.body.innerHTML = name`, `[]["at"]["constructor"](name)()`, `navigator.sendBeacon(name)`, `document.links[0].href = name`,
 		]) expect([hidden, await why(hidden)]).toEqual([hidden, ["May send something elsewhere"]]);
 		await hand.use("open", { url: web.at("/shop", "shop.example") });
-		expect(await why("fetch(name)")).toEqual(["May send something elsewhere", "Uses shop.example", "Sends something to shop.example"]);
+		expect(await why("fetch(name)")).toEqual(["May send something elsewhere", "Uses shop.example", "May send or change something on shop.example"]);
 		await hand.use("open", { url: web.at("/shop") });
 		expect(await why(`new WebSocket("wss://news.example/x")`)).toEqual(["Sends something to news.example"]);
 		expect(await why(`fetch("//news.example/x")`)).toEqual([`Sends something to news.example`]);
@@ -215,6 +246,12 @@ inBrowser("the user and the browser", () => {
 		expect((await hand.whole("read", { what: "full_screenshot" })).files?.length).toBe(1);
 		hand.tools.forget("one");
 		expect(existsSync(files[0])).toBe(false);
+		// What couldn't be deleted then goes at the next start; those of sessions that are there stay.
+		const kept = (await hand.whole("read", { what: "screenshot" })).files ?? [];
+		hand.tools.tidy([madeUpSession({ id: "one" })]);
+		expect(existsSync(kept[0])).toBe(true);
+		hand.tools.tidy([]);
+		expect(existsSync(kept[0])).toBe(false);
 	}, 40_000);
 
 	test("no picture is larger than services take: a long page comes in parts", async () => {

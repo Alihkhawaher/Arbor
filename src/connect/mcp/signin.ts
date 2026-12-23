@@ -62,10 +62,10 @@ export class SignIn {
 			if (!(error instanceof Refused) || !error.code) throw error; // Out of reach or busy: that ends nothing.
 			// Any other "no" isn't about this sign-in. Without it the server asks for a new one, and the old one stays until then.
 			if (error.code !== "invalid_grant") return null;
-			for (let turn = 0; turn < 4; turn++) {
-				const other = await this.other(grant);
+			for (let turn = 0; turn < 5; turn++) {
+				if (turn) await sleep(250); // The other program may have it already and not have kept it yet.
+				const other = await this.other(grant); // The last look is right before the end: nobody's new one is thrown away.
 				if (other) return isFresh(other) ? other.access : this.refresh(other);
-				await sleep(250); // The other program may have it already and not have kept it yet.
 			}
 			return this.keep(null);
 		}
