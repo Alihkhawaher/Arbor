@@ -38,7 +38,8 @@ export interface Check {
  * asks once for all that are left. The rules are in `arbor/PLAN.md`, "Settled, not built yet"; here is what they need.
  */
 export interface Need {
-	why: string; // As the user reads it: "Changes files", "Pushes to github.com/a/b, which is public".
+	/** As the user reads it: "Changes files", "Pushes to github.com/a/b, which is public". What it names may follow, one in a line. */
+	why: string;
 	always?: boolean; // It asks in Bypass too: what is lost has no copy, or something leaves this computer.
 	allowedBy?: string; // The key of a switch in the settings which, when on, is the yes.
 	/** What a lasting yes is for. Missing: it asks each time. */
