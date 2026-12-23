@@ -91,6 +91,7 @@ export class Store {
 		if (!id) return null;
 		if (line.kept) this.#sessions.set(id, line.kept);
 		else this.#sessions.delete(id);
+		if (line.kept && !line.state) return id;
 		this.elsewhere.delete(id);
 		if (line.state && line.state !== "idle" && line.by && line.by !== this.programs.id && this.programs.lives(line.by)) {
 			this.elsewhere.set(id, line.state);
@@ -144,9 +145,10 @@ export class Store {
 		this.keep(kept, "idle");
 	}
 
+	/** `state`: what it does in this program. While it works in another one, only that one says. */
 	keep(kept: Kept, state: State) {
 		this.#sessions.set(kept.id, kept);
-		this.#list.add({ kept, state, by: this.programs.id });
+		this.#list.add({ kept, by: this.programs.id, ...(!this.elsewhere.has(kept.id) && { state }) });
 	}
 
 	/** Into the trash, where it can be found by its id. */

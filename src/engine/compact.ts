@@ -68,6 +68,7 @@ export type CompactWhy = "asked" | "full" | "tooLong";
 /** What stays word for word is read anew by the server: a quarter of the limit, and never more than this. */
 const MOST_KEPT = 30_000;
 const LONGEST_SUMMARY = 12_000;
+const SHORTEST_SUMMARY = 1_500;
 /** The user's own words beside the summary, in characters. */
 const MOST_SAID = 16_000;
 const MOST_SAID_ONCE = 4_000;
@@ -113,7 +114,8 @@ export class Compactor {
 			if (why === "asked") turn.note("There is nothing older yet to make shorter.");
 			return false;
 		}
-		const summary = (await this.#ask(gone, Math.min(LONGEST_SUMMARY, limit / 4), window)) ?? plainSummary(chat, gone);
+		const left = window * 0.98 - before - sizeOf(ASK);
+		const summary = (await this.#ask(gone, Math.min(LONGEST_SUMMARY, limit / 4), why === "tooLong" ? 0 : left, window)) ?? plainSummary(chat, gone);
 		const said = [...(chat.compacted?.said ?? []), ...gone.flatMap((entry) => (isSaid(entry) ? [shorten(entry.text, MOST_SAID_ONCE)] : []))];
 		const last = chat.lastMessage;
 		const text = [
@@ -134,15 +136,16 @@ export class Compactor {
 	}
 
 	/** Null when no model could write it. */
-	async #ask(gone: Entry[], longest: number, window: number): Promise<string | null> {
+	async #ask(gone: Entry[], longest: number, left: number, window: number): Promise<string | null> {
 		const { turn } = this;
 		const { chat, talk } = turn;
-		const fits = (chatSize(chat) * talk.scale + longest) * 1.05 < window;
 		// First all of it, which the server's cache still has; then what of it a smaller window can hold.
+		const fits = left >= SHORTEST_SUMMARY;
 		const part = () => chat.messages(within(gone, (window * 0.6) / talk.scale - headSize(chat)));
-		for (const messages of fits ? [() => chat.messages(), part] : [part]) {
+		for (const all of fits ? [true, false] : [false]) {
 			try {
-				const answer = await turn.request(asking(messages()), Math.round(longest), () => {}, () => {});
+				const most = Math.round(all ? Math.min(longest, left) : longest);
+				const answer = await turn.request(asking(all ? chat.messages() : part()), most, () => {}, () => {});
 				if (answer.text.trim() && answer.end !== "refused") return answer.text.trim();
 			} catch (error) {
 				turn.check();

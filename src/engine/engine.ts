@@ -236,6 +236,9 @@ export class Core {
 			for (const queued of talk.queue.splice(0)) this.#leave(folder, queued);
 			if (!this.store.programs.claim(folder)) return this.touch(talk.id);
 		}
+		// What the program wrote that had it before.
+		this.follow();
+		this.store.elsewhere.delete(talk.id);
 		talk.failed = false;
 		const turn = new Turn(this, talk, compact);
 		talk.turn = turn;
