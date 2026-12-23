@@ -31,6 +31,10 @@ const SETTINGS: Setting[] = [
 		key: "checkpoints.on", page: "Checkpoints", label: "Keep checkpoints", default: true, kind: { type: "switch" },
 		help: "Keeps the project's files as they were before each message, so that you can go back to them. It needs git, and changes nothing in your repository.",
 	},
+	{
+		key: "skills.off", page: "Skills", label: "Skills that are off", default: [], kind: { type: "list" },
+		help: "By their names. A skill that is off is neither offered to the model nor listed behind \"/\".",
+	},
 ];
 
 /** `files`: the folder of what comes with this part, its skills. */
@@ -40,11 +44,11 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 	const changes = new Changes(kept);
 	const checkpoints = new OwnCheckpoints(kept, changes);
 	const commands = new Commands(checkpoints);
-	const skills = new Skills([join(data, "skills"), join(files, "skills")]);
+	let host: Host | null = null;
+	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[]);
 	const workspace = new OwnWorkspace(changes, checkpoints, skills);
 	const plain = [readTool(changes), writeTool(changes), editTool(changes), deleteTool(changes, ownTrash()), searchTool, findTool,
 		webTool, askTool, skills.tool];
-	let host: Host | null = null;
 	const source: ToolSource = {
 		settings: SETTINGS,
 		start(given) {

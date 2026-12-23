@@ -46,8 +46,8 @@ export function heading(text: string): Record<string, string> {
 const FOLDERS = [".arbor/skills", ".agents/skills", ".claude/skills", ".cline/skills"];
 
 export class Skills {
-	/** `own`: the folders of Arbor's own and of the user's. */
-	constructor(private readonly own: string[]) {}
+	/** `own`: the folders of the user's and of Arbor's own. `off`: the names of those that the user turned off. */
+	constructor(private readonly own: string[], private readonly off: () => string[] = () => []) {}
 
 	/** The nearest first: a project's skill goes before the user's of the same name, and that before Arbor's own. */
 	all(folder: string): Skill[] {
@@ -63,14 +63,15 @@ export class Skills {
 					{ name, about: oneLine(description, 400), folder: realpathSync(join(place, entry)) });
 			}
 		}
+		for (const name of this.off()) found.delete(name.trim().toLowerCase());
 		return [...found.values()];
 	}
 
 	prompt(folder: string): string {
 		const all = this.all(folder);
 		if (!all.length) return "";
-		const lines = all.map(({ name, about }) => `- ${name}: ${about}`);
-		return `Skills are guides for certain work. When one fits the task, read it with the tool skill before you begin:\n${lines.join("\n")}`;
+		const about = "Skills are guides for certain work. When one fits the task, read it with the tool skill before you begin:";
+		return [about, ...all.map(({ name, about }) => `- ${name}: ${about}`)].join("\n");
 	}
 
 	readonly tool: Tool = {

@@ -1,8 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
 import { askTool, heading, Skills } from "./ask";
 import { openTools } from "./index";
@@ -95,6 +95,25 @@ test("ask_user_question", async () => {
 	expect(askTool.run({ question: "Which?" }, context)).rejects.toThrow("stopped");
 });
 
+test("the skills that come along", () => {
+	const top = join(import.meta.dirname, "files", "skills");
+	// Those of src/connect/media, and of devbox VM Manager's own server.
+	const media = "generate_image edit_image generate_speech generate_video transcribe_audio list_media_models read_media";
+	const others = `${media} run_image create_vm write_file read_file deploy_image share_folder get_task serial_log image_logs stop_image remove_container delete_vm pull_image`;
+	// Words of its answers and arguments.
+	const words = "ready_for_images next_step images_only accel_hint task_id wait_for";
+	const known = new Set(`${others} ${words}`.split(" "));
+	const skills = new Skills([top]).all(tempFolder());
+	expect(skills.map(({ folder }) => basename(folder))).toEqual(readdirSync(top).sort());
+	for (const { name, about, folder } of skills) {
+		expect(basename(folder)).toBe(name);
+		expect(about.length, name).toBeGreaterThan(40);
+		const text = readFileSync(join(folder, "SKILL.md"), "utf8");
+		const named = [...text.matchAll(/\b[a-z]+(?:_[a-z]+)+\b/g)].map(([one]) => one);
+		expect(named.filter((one) => !known.has(one)), name).toEqual([]);
+	}
+});
+
 test("skills, and all tools together", async () => {
 	expect(heading("---\nname: a\ndescription: >\n  one\n  two: 2\nother: 'x'\n---\nname: b")).toEqual({ name: "a",
 		description: "one two: 2", other: "x" });
@@ -128,6 +147,9 @@ test("skills, and all tools together", async () => {
 	const context = madeUpContext({ folder }, host);
 	expect((await skill?.run({ name: "/Letters" }, context))?.text).toMatch(/skills\/letters\]\n# How$/);
 	expect(skill?.run({ skill: "none" }, context) as Promise<unknown>).rejects.toThrow("There are: deploy, letters");
+	host.settings["skills.off"] = ["Deploy", "arbor-media"];
+	expect((await workspace.skills(folder)).map(({ name }) => name)).toEqual(["letters", "devbox-vms", "windows-sandbox"]);
+	expect(await source.prompt?.(session)).not.toContain("deploy");
 	expect(new Skills([]).prompt(tempFolder())).toBe("");
 	expect(await checkpoints.make(session, 1, context.signal)).toContain("no git repository");
 	source.sessionGone?.("one");
