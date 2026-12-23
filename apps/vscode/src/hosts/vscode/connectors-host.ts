@@ -86,6 +86,7 @@ export function createArborConnectorTools(deps: {
 		builtinFolder: path.join(assets(), "builtin"),
 		dataFolder: (connector) => path.join(storageFolder(), "connectors-data", connector),
 		logFolder: () => path.join(storageFolder(), "connectors-logs"),
+		guardsFile: () => path.join(storageFolder(), "connectors-guards.json"),
 		timeoutMs: () => {
 			const seconds = Number(config().get<number>("timeoutSeconds", DEFAULT_TIMEOUT_SECONDS))
 			return Math.min(Math.max(Number.isFinite(seconds) ? seconds : DEFAULT_TIMEOUT_SECONDS, 1), 600) * 1000

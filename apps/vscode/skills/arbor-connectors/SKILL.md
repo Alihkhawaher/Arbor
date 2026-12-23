@@ -18,19 +18,27 @@ change is usable in your very next call.
 4. `connectors_read` for an action that only looks; `connectors_act` for one that changes something. A destructive
    action (delete, cancel, revoke) asks the user first; if they say no, tell them nothing was done.
 
-`connectors_status` shows every connector and why one fails to load.
+5. An action with a guard is blocked, or runs only after the steps the guard names or when its check passes. Do those
+   steps and read what they give back. Never get around a guard with a command, a script or an edit: tell the user its reason, only they lift it.
+
+`connectors_status` shows every connector, its guards, and why one fails to load.
 
 ## When no connector does it: build it, in the same turn
 
 1. Reuse first: look with `connectors_find`, read the closest connector's guide.
-2. `connectors_guide` with name `build`: the spec (S1 to S7), the format, the `ctx` an action gets, and your connectors folder.
+2. `connectors_guide` with name `build`: the spec (S1 to S8), the format, the `ctx` an action gets, and your connectors folder.
 3. Extend the connector that fits (one more action in its `actions.mjs`) rather than making a new one; a new
    connector is for a new service or subject. Prefer a connector action to a one-off script: it stays, it is tested,
    the next session finds it.
 4. Write the action with your normal file tools, with its kind (`read`, `write`, `destructive`), a clear description,
    a JSON schema and its `guide` for the AI that calls it (when, returns, watch, example); a test in
    `tests/<name>.test.mjs`; what the connector is about in its `GUIDE.md`.
-5. `connectors_test` it until the tests pass and the spec is met, then call it with `connectors_read` or `connectors_act`, and finish the user's task.
+5. Ask yourself what it could break when it is called wrongly. If that is harm, give it a `guard` with your reason: held
+   until the steps that make it safe are done (look, back up, dry run), a function that checks what must be true
+   first, or blocked when nothing makes it safe. Every
+   destructive action needs one. This protects the user, and only a connector can do it: so put a dangerous step in a
+   connector, not in a command.
+6. `connectors_test` it until the tests pass and the spec is met, then call it with `connectors_read` or `connectors_act`, and finish the user's task.
 
 ## Rules
 

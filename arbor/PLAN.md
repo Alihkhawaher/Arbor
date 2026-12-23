@@ -437,13 +437,22 @@ in Plan mode. Settings `arbor.connectors.*`. See the README.
 How to make and use one comes with the tools, as a rule kept in a rules file or a memory can be missed (the owner,
 2026-12-23):
 
-- `BUILD.md` is the spec, S1 to S7. `specGaps` checks it: `connectors_test` says "met" or what is missing, and
+- `BUILD.md` is the spec, S1 to S8. `specGaps` checks it: `connectors_test` says "met" or what is missing, and
   `connectors_status` and `connectors_guide` list the gaps. A connector with gaps still runs.
 - Every action has a `guide`: when, returns, watch, example. A session's first change through a connector gives back its
   guide and doesn't run, unless it was read; the first look through one with rules or a `watch` brings them; an error
   brings the action's guide.
 - `rules` in `connector.json` hold for one connector. `RULES.md` in the connectors folder holds for all: it stands in
   `connectors_find`'s description, so every session has it (the first 2,000 characters).
+
+- **Guards** protect the user (the owner, 2026-12-23): `guard` on an action blocks it (a reason alone), holds it until
+  other actions ran in the session (`after`, with the `same` arguments, within `minutes`), or has a function that checks
+  what must be true (`check`; only `true` passes). Arbor holds them (`connectors-guards.ts`, the check in `runner.mjs`);
+  a wrong guard keeps the action from running. S8 wants one on every destructive action, and the tool texts ask the model
+  to put dangerous steps in a connector. As the model writes these files, Arbor keeps the strictest protection seen in
+  `connectors-guards.json` in its storage; less than that asks the user once.
+  Known limits: a command that does the same thing goes by the rules for commands; an action copied under a new name
+  starts without a record; a change in code outside the check function isn't seen.
 
 ## How the model works
 
@@ -643,6 +652,7 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
 - **MCP warning:** beside the switch and on the MCP page, gone when the switch is off.
 - **Connector guides and spec:** the first change gives the guide and the second runs; `connectors_test` on
   *quick-checks* says the spec is met; a `RULES.md` reaches a new session; a real model builds a connector by the spec.
+- **Guards:** blocked, steps, a check, and a guard taken out (asks); a real model gives a delete action a guard by itself.
 - **Work rules:** the system prompt has them once in act, plan and yolo mode and with an own prompt; a model asked for a
   small change leaves no stray files.
 - **Speed:** a llama.cpp server's own numbers, and a measured one.

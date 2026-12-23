@@ -4,9 +4,12 @@
 //
 //   {op: "describe", file}                         -> {type: "described", actions: [...]}
 //   {op: "run", file, action, args, connector, dataDir} -> {type: "result", value} | {type: "error", message}
+//                                                           | {type: "refused", message}: its guard's check says no
+//   {op: "check", ...the same}                   -> only the guard's check: result or refused
 //
 // While an action runs it may send {type: "log", text} and ask the parent for a secret:
 // {type: "secret", id, op: "get" | "set", name, value?} -> {type: "secret-reply", id, value?, error?}.
+import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -62,6 +65,62 @@ function guideOf(action) {
 	}
 }
 
+/** The short forms written out: a reason alone blocks, a function alone is the check. */
+function fullGuard({ guard }) {
+	if (typeof guard === "string") return { why: guard, blocked: true }
+	if (typeof guard === "function") return { why: "Its own check has to pass first.", check: guard }
+	return guard
+}
+
+/** Why the guard's check refuses this call. Only `true` lets it run: nothing, false or an error doesn't. */
+async function refusal(action, args, ctx) {
+	const guard = fullGuard(action)
+	if (!guard?.check) return undefined
+	try {
+		const answer = await guard.check(structuredClone(args), ctx)
+		if (answer === true) return undefined
+		return typeof answer === "string" && answer.trim() ? answer.trim().slice(0, 4000) : guard.why
+	} catch (error) {
+		return `The check failed: ${error instanceof Error ? error.message : String(error)}`
+	}
+}
+
+/** An action's guard as plain data. One that isn't right is a problem: the action then can't be called at all. */
+function guardOf(action) {
+	const wrong = (what) => ({ problem: `its guard is wrong: ${what}` })
+	if (action.guard === undefined) return {}
+	const guard = fullGuard(action)
+	if (!guard || typeof guard !== "object") return wrong("it must be a reason, a function or {why, blocked, after, check}")
+	// A misspelled word must not leave the action with less of a guard than was meant.
+	const other = (object, known) => Object.keys(object).find((key) => !known.includes(key))
+	const unknown = other(guard, ["why", "blocked", "after", "check"])
+	if (unknown) return wrong(`it has no "${unknown}", only why, blocked, after and check`)
+	if (guard.check !== undefined && typeof guard.check !== "function") return wrong("check must be a function")
+	if (typeof guard.why !== "string" || !guard.why.trim()) return wrong("why (the reason) is missing")
+	if (guard.blocked !== undefined && typeof guard.blocked !== "boolean") return wrong("blocked must be true or false")
+	const after = guard.after ?? []
+	if (!Array.isArray(after)) return wrong("after must be a list of {action, same, minutes}")
+	for (const step of after) {
+		if (typeof step?.action !== "string" || !step.action) return wrong("each step in after needs an action")
+		const extra = other(step, ["action", "same", "minutes"])
+		if (extra) return wrong(`a step has no "${extra}", only action, same and minutes`)
+		if (step.same !== undefined && !(Array.isArray(step.same) && step.same.every((arg) => typeof arg === "string")))
+			return wrong("same must be a list of argument names")
+		if (step.minutes !== undefined && !(step.minutes > 0)) return wrong("minutes must be a number above 0")
+	}
+	if (!guard.blocked && !after.length && !guard.check) return wrong("it needs blocked: true, steps in after, or a check")
+	const steps = after.map(({ action, same, minutes }) => ({ action, same, minutes }))
+	return {
+		guard: {
+			why: guard.why.trim().slice(0, 4000),
+			blocked: guard.blocked || undefined,
+			after: steps.length ? steps : undefined,
+			// Its source stands for the function: Arbor sees by it that the check was changed.
+			check: guard.check && createHash("sha256").update(String(guard.check)).digest("hex").slice(0, 16),
+		},
+	}
+}
+
 function describe(actions) {
 	const out = []
 	for (const action of actions) {
@@ -73,12 +132,15 @@ function describe(actions) {
 		if (typeof action.name !== "string" || !NAME.test(action.name)) problems.push("name must be lower_snake_case")
 		if (typeof action.run !== "function") problems.push("run(args, ctx) is missing")
 		if (action.kind !== undefined && !KINDS.has(action.kind)) problems.push("kind must be read, write or destructive")
+		const { guard, problem: guardProblem } = guardOf(action)
+		if (guardProblem) problems.push(guardProblem)
 		out.push({
 			name: String(action.name),
 			description: typeof action.description === "string" ? action.description.trim() : "",
 			input: action.input && typeof action.input === "object" ? action.input : { type: "object", properties: {} },
 			kind: KINDS.has(action.kind) ? action.kind : undefined,
 			guide: guideOf(action),
+			guard,
 			timeoutSeconds: Number.isFinite(action.timeoutSeconds) ? action.timeoutSeconds : undefined,
 			problem: problems.length ? problems.join("; ") : undefined,
 		})
@@ -152,10 +214,17 @@ async function handle(request) {
 		const actions = await loadActions(request.file)
 		if (request.op === "describe") {
 			await send({ type: "described", actions: describe(actions) })
-		} else if (request.op === "run") {
+		} else if (request.op === "run" || request.op === "check") {
 			const action = actions.find((a) => a?.name === request.action)
 			if (!action || typeof action.run !== "function") throw new Error(`No action named ${request.action}`)
-			const value = await action.run(request.args ?? {}, context(request))
+			const args = request.args ?? {}
+			const ctx = context(request)
+			const refused = await refusal(action, args, ctx)
+			if (refused) {
+				await send({ type: "refused", message: refused })
+				process.exit(0)
+			}
+			const value = request.op === "check" ? null : await action.run(args, ctx)
 			let safe
 			try {
 				safe = value === undefined ? null : JSON.parse(JSON.stringify(value))

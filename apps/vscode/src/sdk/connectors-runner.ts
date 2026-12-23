@@ -44,9 +44,13 @@ export interface RunRequest {
 	signal?: AbortSignal
 	secrets: ConnectorSecrets
 	onLog?: (text: string) => void
+	checkOnly?: boolean
 }
 
-export type RunResult = { ok: true; value: unknown } | { ok: false; error: string; timedOut?: boolean; stopped?: boolean }
+export type RunResult =
+	| { ok: true; value: unknown }
+	/** refused: the check of the action's guard said no, so the action didn't run; error is its reason. */
+	| { ok: false; error: string; timedOut?: boolean; stopped?: boolean; refused?: boolean }
 
 export interface TestResult {
 	passed: boolean
@@ -103,10 +107,11 @@ export class ConnectorRunner {
 		return result.value as DescribedAction[]
 	}
 
+	/** Runs an action, after the check of its guard; with checkOnly, the check alone. */
 	run(request: RunRequest): Promise<RunResult> {
 		return this.request(
 			{
-				op: "run",
+				op: request.checkOnly ? "check" : "run",
 				file: request.file,
 				action: request.action,
 				args: request.args,
@@ -226,6 +231,9 @@ export class ConnectorRunner {
 						finish({ ok: true, value })
 						break
 					}
+					case "refused":
+						finish({ ok: false, refused: true, error: String(msg.message ?? "") })
+						break
 					case "error":
 						finish({ ok: false, error: [msg.message, msg.stack].filter(Boolean).join("\n") })
 						break

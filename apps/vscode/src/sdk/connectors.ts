@@ -5,7 +5,8 @@
  * however many connectors there are. Each one is a subfolder of a connectors folder:
  *
  *   <folder>/<name>/connector.json   title, summary, rules, default kind, per-action kinds
- *   <folder>/<name>/actions.mjs      the actions: name, description, input (JSON schema), kind, guide, run(args, ctx)
+ *   <folder>/<name>/actions.mjs      the actions: name, description, input (JSON schema), kind, guide, guard,
+ *                                    run(args, ctx)
  *   <folder>/<name>/GUIDE.md         how to use it
  *   <folder>/<name>/tests/*.test.mjs node:test tests
  *
@@ -51,6 +52,26 @@ export interface ActionGuide {
 	example?: Record<string, unknown>
 }
 
+/** An action that must have run before a guarded one, in the same session and without an error. */
+export interface GuardStep {
+	/** An action of this connector, or `connector.action` of another. */
+	action: string
+	/** The arguments that must be the same in both calls, so the step was for the same thing. */
+	same?: string[]
+	/** How long the step counts. Without it: for the whole session. */
+	minutes?: number
+}
+
+/** What holds a dangerous action back (connectors-guards.ts): it is blocked, waits for other steps, or has a check. */
+export interface ActionGuard {
+	/** The danger, for the model and the user. */
+	why: string
+	blocked?: boolean
+	after?: GuardStep[]
+	/** A function that looks whether the action may run now (runner.mjs calls it). Here: a hash of its source. */
+	check?: string
+}
+
 /** An action as the connector's module describes it. */
 export interface DescribedAction {
 	name: string
@@ -58,6 +79,7 @@ export interface DescribedAction {
 	input: Record<string, unknown>
 	kind?: ConnectorKind
 	guide?: ActionGuide
+	guard?: ActionGuard
 	timeoutSeconds?: number
 	/** Why it can't be called (a bad name, no run function). */
 	problem?: string
@@ -442,9 +464,13 @@ export function specGaps(folder: string, manifest: ConnectorManifest, actions: D
 	const tests = testFiles(folder)
 		.map((file) => fs.readFileSync(path.join(folder, file), "utf8"))
 		.join("\n")
-	// One that can't be called says why itself (its problem), and may not have a description or an input.
-	for (const action of actions.filter((action) => !action.problem)) {
+	for (const action of actions) {
 		const lacks = (rule: string, what: string) => gaps.push(`${rule} ${action.name}: ${what}`)
+		// It may not have a description or an input then.
+		if (action.problem) {
+			lacks("Can't be called,", action.problem)
+			continue
+		}
 		if (action.description.length < 20) {
 			lacks("S3", "a description that says what it does")
 		}
@@ -473,6 +499,25 @@ export function specGaps(folder: string, manifest: ConnectorManifest, actions: D
 		}
 		if (!tests.includes(action.name)) {
 			lacks("S7", `a test in ${TESTS_FOLDER}/`)
+		}
+		if (!action.guard && classifyAction(manifest, action) === "destructive") {
+			lacks("S8", "a guard: blocked, the steps that must come first, or a check, and why")
+		}
+		if (action.guard?.check && !/\bguard\b/.test(tests)) {
+			lacks("S8", "a test of its guard's check: one call it lets run, one it refuses")
+		}
+		for (const step of action.guard?.after ?? []) {
+			// An action of another connector shows only when it is called.
+			const target = actions.find((other) => other.name === step.action)
+			if (!step.action.includes(".") && (!target || target === action)) {
+				lacks("S8", `guard.after names ${step.action}, which isn't another action here`)
+			}
+			const unknown = (step.same ?? []).filter(
+				(arg) => !(arg in properties) || (target && !(arg in ((target.input?.properties ?? {}) as object))),
+			)
+			if (unknown.length) {
+				lacks("S8", `guard.after says the same ${unknown.join(", ")}, which both actions must have in input`)
+			}
 		}
 	}
 	return gaps

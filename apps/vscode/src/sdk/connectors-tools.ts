@@ -19,6 +19,9 @@
  * session gives its guide back instead of running, unless that was read; the first look through one brings its traps
  * with the result; a call that fails brings the action's guide.
  *
+ * A dangerous action can have a guard (connectors-guards.ts): it is blocked, waits until other steps are done in the
+ * session, or has a check of its own. The model is asked to put one on what is dangerous; taking one away needs the user's yes.
+ *
  * It evolves itself: when a task needs something no connector does, the model adds an action to a connector with its
  * file tools, and the next call already sees it. Every read, act and test is logged to a file a day, with the names
  * of the arguments, never their values.
@@ -38,6 +41,7 @@ import {
 	TESTS_FOLDER,
 	testFiles,
 } from "./connectors"
+import { ConnectorGuards, guardText, ONLY_THE_USER } from "./connectors-guards"
 import { type ConnectorRunner, type ConnectorSecrets, secretsFor } from "./connectors-runner"
 
 export const CONNECTOR_TOOL_NAMES = {
@@ -56,6 +60,9 @@ export const RULES_FILE = "RULES.md"
 /** The option the user picks to let a destructive action run. */
 export const RUN_IT = "Run it"
 export const DONT_RUN = "Don't run it"
+/** The options for a guard that was taken away or loosened. */
+export const LOOSEN_IT = "Allow the change"
+export const KEEP_IT = "Keep the protection"
 
 export interface ConnectorToolsDeps {
 	index: ConnectorIndex
@@ -69,6 +76,8 @@ export interface ConnectorToolsDeps {
 	dataFolder: (connector: string) => string
 	/** Where the per-day call logs go. */
 	logFolder: () => string
+	/** Where Arbor keeps the protections of the actions it has seen (connectors-guards.ts). */
+	guardsFile: () => string
 	/** The time limit of an action that doesn't set its own. */
 	timeoutMs: () => number
 	/** How to build a connector (connectors/BUILD.md). */
@@ -151,6 +160,7 @@ const NO_CONNECTOR = `If no connector does what the task needs, build it: ${CONN
 function howToUse(entry: ConnectorEntry, action: ConnectorAction): string {
 	const { when, returns, watch, example } = action.guide ?? {}
 	return [
+		action.guard && `Guard: ${guardText(entry.name, action.guard)}`,
 		entry.rules.length ? `Rules of ${entry.name}:\n${entry.rules.map((rule) => `- ${rule}`).join("\n")}` : undefined,
 		when && `When: ${when}`,
 		returns && `Returns: ${returns}`,
@@ -189,9 +199,14 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 	const knowsHow = (context: AgentToolContext, entry: ConnectorEntry, action: ConnectorAction): boolean =>
 		given.has(keyOf(context, entry)) || given.has(keyOf(context, entry, action))
 
+	const guards = new ConnectorGuards(deps.guardsFile, deps.now)
+	const sessionOf = (context: AgentToolContext) => context.sessionId ?? context.agentId ?? ""
+
 	const refresh = async () => {
 		deps.index.watch()
-		return deps.index.refresh()
+		const all = await deps.index.refresh()
+		guards.remember(all)
+		return all
 	}
 
 	const findConnector = async (name: string): Promise<ConnectorEntry> => {
@@ -252,12 +267,70 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 					.join("\n"),
 			)
 		}
+		const lost = guards.loosened(entry, action)
+		if (lost) {
+			const answer = await deps.ask(
+				[
+					`The protection of ${entry.name}.${action.name} was loosened. It was:`,
+					lost,
+					`Now: ${action.guard ? guardText(entry.name, action.guard) : "no guard"} [${action.kind}].`,
+					"Allow this from now on?",
+				].join("\n"),
+				[LOOSEN_IT, KEEP_IT],
+				context,
+			)
+			if (answer.trim() !== LOOSEN_IT) {
+				log("guard kept")
+				return `The user keeps the protection of ${entry.name}.${action.name}${answer.trim() && answer.trim() !== KEEP_IT ? `; they said: ${answer.trim()}` : ""}. Nothing was done. Put it back in ${path.join(entry.folder, ACTIONS_FILE)}:\n${lost}`
+			}
+			guards.accept(entry, action)
+		}
+		const held = guards.held(sessionOf(context), entry, action, args)
+		if (held) {
+			log("held by its guard")
+			throw new Error(held)
+		}
+		const timeoutMs = action.timeoutSeconds
+			? Math.min(Math.max(1, action.timeoutSeconds) * 1000, MAX_ACTION_TIMEOUT_MS)
+			: deps.timeoutMs()
+		const run = async (checkOnly: boolean) => {
+			const result = await deps.runner.run({
+				file: path.join(entry.folder, ACTIONS_FILE),
+				connector: entry.name,
+				action: action.name,
+				args,
+				dataDir: deps.dataFolder(entry.name),
+				cwd: entry.folder,
+				timeoutMs,
+				checkOnly,
+				signal: context.signal,
+				secrets: secretsFor(deps.secrets, { action: `${entry.name}.${action.name}`, sessionId: context.sessionId }),
+				onLog: (text) =>
+					writeLog(deps, { tool: "log", connector: entry.name, action: action.name, log: text.slice(0, 2000) }),
+			})
+			if (!result.ok && result.refused) {
+				log("refused by its guard")
+				throw new Error(
+					`${entry.name}.${action.name} is held by the check of its guard: nothing was done.\nWhy: ${result.error}\nPut that right first, then call it again. ${ONLY_THE_USER}`,
+				)
+			}
+			return result
+		}
 		if (action.kind === "destructive") {
+			// The user is asked only for what would run; the check runs once more right before the action.
+			if (action.guard?.check) {
+				const checked = await run(true)
+				if (!checked.ok) {
+					log(checked.timedOut ? "timed out" : checked.stopped ? "stopped" : "error")
+					throw new Error(`The check of ${entry.name}.${action.name} failed, so nothing was done: ${checked.error}`)
+				}
+			}
 			const shown = JSON.stringify(args)
 			const answer = await deps.ask(
 				[
 					`The connector "${entry.title}" wants to run ${action.name}, which can't be undone.`,
 					firstSentence(action.description, 300),
+					...(action.guard ? [`Its guard lets it run. The danger: ${action.guard.why}`] : []),
 					`Arguments: ${shown.length > 600 ? `${shown.slice(0, 600)}…` : shown}`,
 				].join("\n"),
 				[RUN_IT, DONT_RUN],
@@ -268,22 +341,7 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 				return `The user did not let ${entry.name}.${action.name} run${answer.trim() && answer.trim() !== DONT_RUN ? `; they said: ${answer.trim()}` : ""}. Nothing was done.`
 			}
 		}
-		const timeoutMs = action.timeoutSeconds
-			? Math.min(Math.max(1, action.timeoutSeconds) * 1000, MAX_ACTION_TIMEOUT_MS)
-			: deps.timeoutMs()
-		const result = await deps.runner.run({
-			file: path.join(entry.folder, ACTIONS_FILE),
-			connector: entry.name,
-			action: action.name,
-			args,
-			dataDir: deps.dataFolder(entry.name),
-			cwd: entry.folder,
-			timeoutMs,
-			signal: context.signal,
-			secrets: secretsFor(deps.secrets, { action: `${entry.name}.${action.name}`, sessionId: context.sessionId }),
-			onLog: (text) =>
-				writeLog(deps, { tool: "log", connector: entry.name, action: action.name, log: text.slice(0, 2000) }),
-		})
+		const result = await run(false)
 		if (!result.ok) {
 			log(result.timedOut ? "timed out" : result.stopped ? "stopped" : "error")
 			throw new Error(
@@ -292,13 +350,14 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 					howToUse(entry, action),
 					entry.builtin
 						? undefined
-						: `When you know why and the guide doesn't say it, add it to the action's guide.watch in ${path.join(entry.folder, ACTIONS_FILE)}: the next session then knows.`,
+						: `When you know why and the guide doesn't say it, add it to the action's guide.watch in ${path.join(entry.folder, ACTIONS_FILE)}: the next session then knows. If it could do harm this way, give it a guard.`,
 				]
 					.filter(Boolean)
 					.join("\n"),
 			)
 		}
 		log("ok")
+		guards.ran(sessionOf(context), entry, action, args)
 		return show(result.value)
 	}
 
@@ -317,6 +376,7 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 		description: [
 			"Search Arbor's connectors: small actions that reach services, APIs, devices and calculations (anything added to them before). Matches connector names, summaries, and action names and descriptions; no query lists every connector.",
 			'Look here before writing a script or calling an API by hand: reuse what is there. When nothing does what the task needs, build it in the same turn (connectors_guide name "build"): add an action to the connector that fits, or make a new one, with its guide and a test, then call it.',
+			"A dangerous step (it deletes, overwrites, pays, sends to many, stops or changes something live) belongs in a connector, not in a command or a script: only there can it have a guard, which blocks it, holds it until other steps are done, or checks what must be true first, with the reason you give.",
 			rules &&
 				`The user's rules for every connector: ${rules.length > MAX_RULES_CHARS ? `${rules.slice(0, MAX_RULES_CHARS)}… (all of them: connectors_guide name "rules")` : rules}`,
 		]
@@ -408,7 +468,7 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 			"Actions:",
 			...entry.actions.map(
 				(a) =>
-					`- ${a.name} [${a.kind}]: ${firstSentence(a.description)}${a.problem ? ` (can't be called: ${a.problem})` : ""}`,
+					`- ${a.name} [${a.kind}]: ${firstSentence(a.description)}${a.guard ? ` Guard: ${guardText(entry.name, a.guard)}` : ""}${a.problem ? ` (can't be called: ${a.problem})` : ""}`,
 			),
 			"",
 			readGuide(entry.folder) || `(No ${GUIDE_FILE} yet: write one in ${entry.folder}.)`,
@@ -464,13 +524,13 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 	const act = createTool<{ name: string; action: string; args?: Record<string, unknown> }, string>({
 		name: CONNECTOR_TOOL_NAMES.act,
 		description:
-			"Run a connector action that changes something (kind write or destructive): sends, creates, edits, starts, deletes. A destructive action asks the user first; if they say no, nothing is done. Read a connector's guide before its first write: without that, the first call gives you the guide and doesn't run.",
+			"Run a connector action that changes something (kind write or destructive): sends, creates, edits, starts, deletes. A destructive action asks the user first; if they say no, nothing is done. Read a connector's guide before its first write: without that, the first call gives you the guide and doesn't run. An action with a guard is blocked, or runs only after the steps its guard names or when its check passes: do what it asks, and never work around it.",
 		inputSchema: { type: "object", properties: { ...nameAndAction, args: argsSchema }, required: ["name", "action"] },
 		timeoutMs: TOOL_TIMEOUT_MS,
 		execute: async ({ name, action, args }, context) => {
 			const { entry, found } = await findAction(String(name), String(action))
 			const own = howToUse(entry, found)
-			if ((own || readGuide(entry.folder)) && !knowsHow(context, entry, found)) {
+			if (!found.guard?.blocked && (own || readGuide(entry.folder)) && !knowsHow(context, entry, found)) {
 				given.add(keyOf(context, entry))
 				writeLog(deps, {
 					tool: CONNECTOR_TOOL_NAMES.act,
@@ -508,6 +568,7 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 				return [
 					`- ${c.name}${c.builtin ? " (bundled)" : ""}: ${c.error ? `ERROR ${c.error}` : `${c.actions.length} actions (${kinds})`}`,
 					...problems.map((p) => `    problem: ${p}`),
+					...c.actions.flatMap((a) => (a.guard ? [`    guard: ${a.name}: ${guardText(c.name, a.guard)}`] : [])),
 					...c.gaps.map((gap) => `    lacks: ${gap}`),
 				].join("\n")
 			})
@@ -526,7 +587,7 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 
 	const test = createTool<{ name: string }, string>({
 		name: CONNECTOR_TOOL_NAMES.test,
-		description: `Run a connector's tests (${TESTS_FOLDER}/*.test.mjs, node:test), check it against the spec (what its actions and their guides must have) and report what passed. Run them after you add or change an action, before you call it for real.`,
+		description: `Run a connector's tests (${TESTS_FOLDER}/*.test.mjs, node:test), check it against the spec (what its actions, their guides and guards must have) and report what passed. Run them after you add or change an action, before you call it for real.`,
 		inputSchema: {
 			type: "object",
 			properties: { name: { type: "string", description: "The connector's name." } },

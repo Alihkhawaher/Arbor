@@ -143,6 +143,7 @@ A connector is a folder of small actions the model can call: an API, a service, 
 - The model gets seven tools, however many connectors there are: `connectors_find`, `connectors_guide`, `connectors_describe`, `connectors_read`, `connectors_act`, `connectors_status` and `connectors_test`.
 - **Guides built in:** every action carries its own guide for the AI: when to use it, what it returns, its traps and an example. The guide comes with the call, so nothing depends on the model remembering a rules file. The first change through a connector in a session shows the guide before anything runs.
 - **A spec, checked:** `connectors_test` runs a connector's tests and says what it still lacks of the spec.
+- **Guards on what is dangerous:** the model is asked to put a guard on every action that could do harm, with the reason. A guard blocks the action, holds it until other steps are done first (look, back up, dry run), or checks for itself what must be true. Arbor enforces it in every session. Taking a guard away or changing its check needs your yes.
 - **Your rules:** one line each in `RULES.md` in your connectors folder, and every session gets them.
 - **Permissions:** actions that only look follow your *read files* auto-approve switch. Actions that change something follow *execute commands*. A destructive action (delete, cancel, revoke) always asks you first.
 - **Isolation:** each call runs in its own process with a time limit. A connector that fails to load shows its error in `connectors_status`, and the others keep working.

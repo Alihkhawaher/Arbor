@@ -7,7 +7,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ConnectorIndex, checkArgs, classifyAction, kindFromName } from "./connectors"
 import { connectorSayTool } from "./connectors-display"
 import { ConnectorRunner, type ConnectorSecrets, redactSecrets } from "./connectors-runner"
-import { CONNECTOR_TOOL_NAMES, createConnectorTools, DONT_RUN, logFileFor, RULES_FILE, RUN_IT } from "./connectors-tools"
+import {
+	CONNECTOR_TOOL_NAMES,
+	createConnectorTools,
+	DONT_RUN,
+	KEEP_IT,
+	LOOSEN_IT,
+	logFileFor,
+	RULES_FILE,
+	RUN_IT,
+} from "./connectors-tools"
 import { buildToolPolicies, isToolAutoApproved } from "./sdk-tool-policies"
 
 const ASSETS = path.resolve(__dirname, "../../connectors")
@@ -23,6 +32,8 @@ let answer: string
 let secretStore: Map<string, string>
 let tools: Map<string, AgentTool>
 let makeTools: () => void
+/** The time the tools see; undefined is now. */
+let clock: Date | undefined
 
 const context: AgentToolContext = { agentId: "agent", sessionId: "session", iteration: 0 }
 
@@ -70,6 +81,7 @@ beforeEach(() => {
 	fs.mkdirSync(userFolder, { recursive: true })
 	asked = []
 	answer = RUN_IT
+	clock = undefined
 	secretStore = new Map()
 	index = new ConnectorIndex({
 		roots: () => [
@@ -88,6 +100,8 @@ beforeEach(() => {
 			builtinFolder: path.join(ASSETS, "builtin"),
 			dataFolder: (name) => path.join(dataRoot, name),
 			logFolder: () => logFolder,
+			now: () => clock ?? new Date(),
+			guardsFile: () => path.join(tmp, "guards.json"),
 			timeoutMs: () => 5_000,
 			buildGuide: () => fs.readFileSync(path.join(ASSETS, "BUILD.md"), "utf8"),
 			ask: async (question) => {
@@ -501,6 +515,143 @@ describe("guides that travel with a call", () => {
 				expect(schema.description, `${tool.name}.${name}`).toBeTruthy()
 			}
 		}
+	})
+})
+
+describe("guards", () => {
+	const text = { type: "object", properties: { id: { type: "string", description: "Which one." } } }
+	/** A connector "disks" whose wipe has this guard (JavaScript source), and a look that fails for "broken". */
+	const disks = (guard: string, kind = "destructive") =>
+		connector(
+			"disks",
+			`import * as fs from "node:fs"
+			const input = ${JSON.stringify(text)}
+			export const actions = [
+				{ name: "show_disk", kind: "read", input, run: ({ id }) => { if (id === "broken") throw new Error("not there"); return { id } } },
+				{ name: "zero_disk", kind: "${kind}", input, ${guard ? `guard: ${guard},` : ""}
+					run: ({ id }) => { fs.appendFileSync(${JSON.stringify(path.join(tmp, "wiped.txt"))}, id); return "wiped" } },
+			]`,
+		)
+	const wipe = (id: string, ctx?: AgentToolContext) =>
+		call(CONNECTOR_TOOL_NAMES.act, { name: "disks", action: "zero_disk", args: { id } }, ctx)
+	const look = (id: string, ctx?: AgentToolContext) =>
+		call(CONNECTOR_TOOL_NAMES.read, { name: "disks", action: "show_disk", args: { id } }, ctx)
+	const readGuideFirst = () => call(CONNECTOR_TOOL_NAMES.guide, { name: "disks" })
+	const wiped = () => (fs.existsSync(path.join(tmp, "wiped.txt")) ? fs.readFileSync(path.join(tmp, "wiped.txt"), "utf8") : "")
+
+	it("a blocked action never runs, and says why", async () => {
+		for (const guard of ['{ why: "Ends the archive.", blocked: true }', '"Ends the archive."']) {
+			disks(guard)
+			await expect(wipe("a")).rejects.toThrow(/BLOCKED[\s\S]*Ends the archive\./)
+		}
+		expect(await readGuideFirst()).toContain("BLOCKED")
+		expect(asked).toEqual([])
+		expect(wiped()).toBe("")
+	})
+
+	it("holds an action until its steps ran, for the same thing, in the same session, without an error", async () => {
+		disks('{ why: "Names are easy to mix up.", after: [{ action: "show_disk", same: ["id"] }] }')
+		await readGuideFirst()
+		await expect(wipe("a")).rejects.toThrow(/Names are easy to mix up[\s\S]*disks\.show_disk \(the same id\)/)
+		await look("b")
+		await look("a", { ...context, sessionId: "another" })
+		await expect(wipe("a")).rejects.toThrow(/held by its guard/)
+		await expect(look("broken")).rejects.toThrow(/not there/)
+		await expect(wipe("broken")).rejects.toThrow(/held by its guard/)
+		expect(asked).toEqual([])
+		await look("a")
+		expect(await wipe("a")).toBe("wiped")
+		expect(asked).toHaveLength(1)
+		expect(wiped()).toBe("a")
+	})
+
+	it("a step stops counting after its minutes", async () => {
+		disks('{ why: "It changes fast.", after: [{ action: "show_disk", same: ["id"], minutes: 10 }] }')
+		await readGuideFirst()
+		await look("a")
+		clock = new Date(Date.now() + 11 * 60_000)
+		await expect(wipe("a")).rejects.toThrow(/within 10 minutes/)
+		await look("a")
+		expect(await wipe("a")).toBe("wiped")
+	})
+
+	it("a check lets a call run only with true, and the user isn't asked for one it refuses", async () => {
+		disks(`async ({ id }) => {
+			if (id === "live") return "The disk is in use: unmount it."
+			if (id === "odd") return
+			if (id === "bad") throw new Error("no answer")
+			return true
+		}`)
+		await readGuideFirst()
+		await expect(wipe("live")).rejects.toThrow(/The disk is in use: unmount it\./)
+		await expect(wipe("odd")).rejects.toThrow(/held by the check/)
+		await expect(wipe("bad")).rejects.toThrow(/The check failed: no answer/)
+		expect(asked).toEqual([])
+		expect(wiped()).toBe("")
+		expect(await wipe("spare")).toBe("wiped")
+	})
+
+	it("a guard that isn't right keeps the action from running", async () => {
+		for (const guard of [
+			"{ blocked: true }",
+			'{ why: "x" }',
+			'{ why: "x", after: [{}] }',
+			"5",
+			'{ why: "x", check: "yes" }',
+			'{ why: "x", check: () => true, block: true }',
+		]) {
+			disks(guard)
+			await expect(wipe("a")).rejects.toThrow(/its guard is wrong/)
+		}
+		expect(wiped()).toBe("")
+	})
+
+	it("asks the user before an action runs that lost its guard, had its check changed, or got a milder kind", async () => {
+		const steps: [string, string, string, string][] = [
+			['"Ends the archive."', "destructive", "", "destructive"],
+			["() => false", "destructive", "() => true", "destructive"],
+			[
+				'{ why: "x", after: [{ action: "show_disk" }] }',
+				"destructive",
+				'{ why: "x", after: [{ action: "show_disk", minutes: 5 }] }',
+				"destructive",
+			],
+			['"Ends the archive."', "destructive", '"Ends the archive."', "write"],
+		]
+		for (const [before, kind, after, milder] of steps) {
+			fs.rmSync(path.join(tmp, "guards.json"), { force: true })
+			disks(before, kind)
+			await readGuideFirst()
+			disks(after, milder)
+			answer = KEEP_IT
+			asked = []
+			expect(await wipe("a")).toMatch(/The user keeps the protection/)
+			expect(asked).toHaveLength(1)
+			expect(asked[0]).toContain("was loosened")
+		}
+		expect(wiped()).toBe("")
+
+		fs.rmSync(path.join(tmp, "guards.json"), { force: true })
+		disks('"Ends the archive."', "write")
+		await readGuideFirst()
+		disks("", "write")
+		answer = LOOSEN_IT
+		asked = []
+		expect(await wipe("a")).toBe("wiped")
+		expect(await wipe("a")).toBe("wiped")
+		expect(asked).toHaveLength(1)
+	})
+
+	it("adding a guard asks nothing, and the spec wants one on what is destructive", async () => {
+		disks("")
+		expect(await call(CONNECTOR_TOOL_NAMES.status, {})).toContain("S8 zero_disk: a guard")
+		disks('{ why: "x", after: [{ action: "nothing_here" }, { action: "show_disk", same: ["size"] }] }')
+		const status = await call(CONNECTOR_TOOL_NAMES.status, {})
+		expect(status).toContain("S8 zero_disk: guard.after names nothing_here")
+		expect(status).toContain("S8 zero_disk: guard.after says the same size")
+		disks("() => true")
+		expect(await call(CONNECTOR_TOOL_NAMES.status, {})).toContain("S8 zero_disk: a test of its guard's check")
+		expect(asked).toEqual([])
 	})
 })
 

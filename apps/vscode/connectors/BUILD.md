@@ -30,6 +30,7 @@ finished when its tests pass and the spec is met. One that lacks something still
 - **S6** Every action has a `guide` (see "The guide of an action"): `when`, `returns` and an `example` whose arguments fit
   `input`; an action that changes something also has `watch`.
 - **S7** Every action is run in a test in `tests/`, with made-up data.
+- **S8** Every destructive action has a `guard` (see "Guards"): blocked, the steps that must come first, or a check, and why.
 
 What the check can't see, and holds as much:
 
@@ -60,12 +61,68 @@ guide: {
 },
 ```
 
-**Where a thing you learn goes.** Write it where the next session gets it by itself, in the same turn, and never only in
-the chat or a memory:
+## Guards: what protects the user
+
+You write these actions yourself, so think as you write one of what it could break when it is called wrongly: with the
+wrong id, too early, twice, on the live system instead of the test one. Then put a guard on it. Arbor holds the guard, so
+it counts in every session, whatever the AI there knows or forgets. A command or a script has nothing like it: that is why
+a dangerous step belongs in a connector.
+
+```js
+// Runs only after these ran in the same session, without an error:
+guard: {
+	why: "Wiping can't be undone, and names are easy to mix up.",   // the danger, in words the user understands
+	after: [
+		{ action: "show_device", same: ["device"] },               // for the same device
+		{ action: "back_up", same: ["device"], minutes: 60 },      // no longer than an hour ago
+	],
+},
+
+// Looks for itself whether it may run now. true lets it run; a text refuses, and is the reason:
+guard: {
+	why: "The site is live: a release while orders come in loses them.",
+	check: async (args, ctx) => {
+		const { open } = await (await ctx.fetch(`https://shop.example.com/orders?site=${args.site}`)).json()
+		return open === 0 || `${open} orders are still open on ${args.site}: wait until they are done.`
+	},
+},
+
+// Doesn't run at all:
+guard: { why: "It pays out real money. The user does this by hand.", blocked: true },
+
+// In short: a reason alone blocks, a function alone is the check.
+guard: "It pays out real money. The user does this by hand.",
+guard: async (args) => args.host !== "live" || "Only for test hosts.",
+```
+
+- **Hold it (`after`)** when there is a safe order: look before you delete, back up before you change, a test or a dry run
+  before the live one, a draft before you send. If the step isn't there yet, write it: an action that shows exactly what
+  would be hit. `same` names the arguments that must be equal in both calls; use it whenever the step is about one thing.
+- **Check it (`check`)** when the state decides, not the order: a recent backup is there, nobody is signed in, the amount is
+  below a limit, the target is a test one. It gets the action's `args` and `ctx`, runs right before the action every time,
+  and only looks. Only `true` lets the action run: anything else refuses, and so does an error. Say in the text what is
+  wrong and how to put it right. Test it in `tests/` with `action.guard.check`: a call it lets run and one it refuses.
+- **Together:** `after` and `check` can stand in one guard; both must be met.
+- **Block it (`blocked`)** when no order makes it safe, when you aren't sure what it does, or when it did harm: money,
+  accounts and rights, whole systems, what can't be undone. Tell the user that you blocked it and why.
+- **Which actions:** every destructive one must have a guard. Think of the `write` ones too: sending to many people,
+  paying, publishing, restarting or changing something live, and anything that costs money.
+- **`why` is yours to fill in,** with the real danger ("deletes the mailbox and its archive"), not "dangerous".
+- **A step counts only when it worked:** it must throw when it fails or finds something wrong, not return quietly.
+- **A guard is the user's to lift.** Arbor keeps the strictest protection it has seen of an action. One that lost its
+  guard or a part of it, whose check was changed, or that no longer counts as destructive, asks the user before it runs
+  again. Don't rename or copy an action to get rid of its guard, and don't do its work with a command. Add guards freely; that asks nothing.
+- A step of another connector is written `connector.action`.
+- A destructive action still asks the user each time, after its guard.
+
+## Where a thing you learn goes
+
+Write it where the next session gets it by itself, in the same turn, and never only in the chat or a memory:
 
 | What | Where |
 |---|---|
 | A limit, trap or fix of one action | its `guide.watch` |
+| A danger: it did harm, or nearly | its `guard` |
 | What holds for every action of a connector ("always the work account") | `rules` in its `connector.json` |
 | How the service works, the order of steps | its `GUIDE.md` |
 | The user's rule for every connector ("never send without asking me") | `{{folder}}/RULES.md`, one line each: every session gets it with these tools |
@@ -117,6 +174,7 @@ export const actions = [
 			returns: "{place, days: [{date, high, low, rain}]}, at most 7 days; degrees Celsius.",
 			example: { place: "Paris" },
 		},
+		// guard: { why, after, check, blocked } // for a dangerous action: see "Guards"
 		timeoutSeconds: 30,                     // optional; the setting arbor.connectors.timeoutSeconds otherwise
 		run: async (args, ctx) => {
 			const key = await ctx.secrets.get("api_key", "The Weather API key (from your account page)")
@@ -136,7 +194,7 @@ export const actions = [
   auto-approve switch.
 - `write`: changes something (sends, creates, edits, starts). Called with `connectors_act`, which follows the
   "execute commands" switch.
-- `destructive`: deletes, cancels, revokes, wipes. `connectors_act` always asks the user first.
+- `destructive`: deletes, cancels, revokes, wipes. `connectors_act` always asks the user first, and it must have a guard.
 
 An action's kind is what `kinds` in `connector.json` says; otherwise the stricter of the action's own `kind` and
 what its name says (a `delete_`/`remove_` name is destructive, `send_`/`create_`/`update_` and the like are write,
@@ -190,3 +248,4 @@ Run them with `connectors_test` (name of the connector). Then call the action fo
 - `connectors_test` says that the tests passed and "The spec: met".
 - You called the action for real and read what came back.
 - What you learned on the way is in the guide.
+- Everything that could do harm has a guard, and you told the user what you blocked and why.
