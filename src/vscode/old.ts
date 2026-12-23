@@ -1,0 +1,175 @@
+/**
+ * Reads what the Arbor before this one left, and changes nothing of it. Its forms are known from files it wrote, not from its
+ * code: whatever isn't as expected is left out, and the rest is taken.
+ */
+
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
+import type { ModelAnswer, ModelMessage, ModelRef, PastSession } from "../api";
+
+type Json = Record<string, unknown>;
+type Results = Extract<ModelMessage, { role: "results" }>;
+/** Keeps the bytes of a picture and gives its path. */
+export type Keep = (name: string, base64: string) => Promise<string>;
+
+export const object = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {});
+export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+export const text = (value: unknown): string => (typeof value === "string" ? value : "");
+const number = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+
+/** A JSON file. Null when there is none; a broken one is an error with its name. */
+export async function readJson(file: string): Promise<unknown> {
+	const content = await readFile(file, "utf8").catch(() => null);
+	if (content === null) return null;
+	try {
+		return JSON.parse(content);
+	} catch {
+		throw new Error(`${file} is broken`);
+	}
+}
+
+/** What the user typed, out of the mark that was put around it for the model. */
+const typed = (words: string) => words.replace(/^\s*<user_input[^>]*>([\s\S]*?)<\/user_input>\s*$/, "$1").trim();
+const heading = (words: string) => typed(words).split("\n", 1)[0].slice(0, 80);
+
+/** The text of a tool's result, and its pictures. Results of several files or commands are a list of `query` and `result`. */
+async function resultOf(content: unknown, keep: Keep, files: string[]): Promise<{ text: string; ok: boolean }> {
+	if (!Array.isArray(content)) return { text: typeof content === "string" ? content : JSON.stringify(content ?? ""), ok: true };
+	const parts: string[] = [];
+	let ok = true;
+	for (const part of content.map(object)) {
+		if ("result" in part) {
+			const inner = await resultOf(part.result, keep, files);
+			parts.push(content.length > 1 ? `${text(part.query)}:\n${inner.text}` : inner.text);
+			ok &&= part.success !== false && inner.ok;
+		} else if (part.type === "image") {
+			const path = await picture(part, keep);
+			if (path) files.push(path);
+		} else {
+			parts.push(text(part.text) || JSON.stringify(part));
+		}
+	}
+	return { text: parts.join("\n\n"), ok };
+}
+
+async function picture(block: Json, keep: Keep): Promise<string | null> {
+	const source = { ...block, ...object(block.source) };
+	const kind = /^image\/(png|jpeg|gif|webp)$/.exec(text(source.mediaType) || text(source.media_type))?.[1];
+	return kind && text(source.data) ? keep(`picture.${kind}`, text(source.data)) : null;
+}
+
+/** One conversation. Every call gets a result, as a model's server refuses a conversation where one is missing. */
+export async function conversation(messages: unknown[], keep: Keep, model: ModelRef, begun = 0): Promise<PastSession["messages"]> {
+	const all: PastSession["messages"] = [];
+	let results: Results["results"] = [];
+	let at = begun;
+	for (const old of messages.map(object)) {
+		if (object(old.metadata).displayOnly === true) continue;
+		at = number(old.ts) || at;
+		const blocks = typeof old.content === "string" ? [{ type: "text", text: old.content }] : list(old.content).map(object);
+		const words = (type: string) => blocks.filter((block) => block.type === type).map((block) => text((block as Json)[type]));
+		if (old.role === "assistant") {
+			const calls = blocks.map(object).filter(({ type, id, name }) => type === "tool_use" && text(id) && text(name));
+			const answer: ModelAnswer = {
+				text: words("text").join("\n\n"), thinking: words("thinking").join("\n\n"), sealed: null, end: calls.length ? "calls" : "done",
+				calls: calls.map(({ id, name, input }) => ({ id: text(id), name: text(name), args: JSON.stringify(input ?? {}) })),
+				usage: usageOf(object(old.metrics), model, at),
+			};
+			if (!answer.text && !answer.thinking && !calls.length) continue;
+			all.push({ at, message: { role: "model", answer } });
+			results = answer.calls.map(({ id, name }) => ({ id, name, ok: false, text: "No result was kept.", files: [] }));
+			if (calls.length) all.push({ at, message: { role: "results", results } });
+		} else if (old.role === "user") {
+			const files: string[] = [];
+			for (const block of blocks.map(object)) {
+				if (block.type === "tool_result") {
+					const place = results.find(({ id }) => id === block.tool_use_id);
+					if (!place) continue;
+					const found: string[] = [];
+					const result = await resultOf(block.content, keep, found);
+					Object.assign(place, { text: result.text, ok: result.ok && block.is_error !== true, files: found });
+				} else if (block.type === "image") {
+					const path = await picture(block, keep);
+					if (path) files.push(path);
+				} else if (block.type === "file" && text(block.path)) {
+					files.push(text(block.path));
+				}
+			}
+			const said = words("text").map(typed).filter(Boolean).join("\n\n");
+			if (said || files.length) all.push({ at, message: { role: "user", text: said, files } });
+		}
+	}
+	return all;
+}
+
+const usageOf = (metrics: Json, model: ModelRef, at: number): ModelAnswer["usage"] => ({
+	model, at, prompt: number(metrics.inputTokens), cached: number(metrics.cacheReadTokens), written: number(metrics.outputTokens),
+	readSpeed: 0, writeSpeed: 0, measured: false, firstPiece: 0, time: 0, drafted: 0, draftsKept: 0,
+	cost: typeof metrics.cost === "number" ? metrics.cost : null,
+});
+
+/** A session of the old Arbor: what is known without reading its conversation, and a way to read that. */
+export interface OldSession {
+	id: string;
+	at: number;
+	read(keep: Keep, provider: (old: string) => string | null): Promise<PastSession>;
+}
+
+/** All of them, the newest first. `data`: its data folder; `storage`: VS Code's folder for the extension, for its oldest form. */
+export async function oldSessions(data: string, storage: string): Promise<OldSession[]> {
+	const folder = join(data, "sessions");
+	const found: OldSession[] = [];
+	for (const id of await readdir(folder).catch(() => [])) {
+		for (const name of await readdir(join(folder, id)).catch(() => [])) {
+			const agent = name.endsWith(".messages.json") ? name.slice(0, -".messages.json".length) : null;
+			if (agent === null) continue;
+			const file = join(folder, id, name);
+			found.push({
+				id: agent === id ? id : `${id}__${agent}`,
+				at: (await stat(file)).mtimeMs,
+				read: async (keep, provider) => {
+					const about = object(await readJson(join(folder, id, `${id}.json`)));
+					const kept = object(await readJson(file));
+					const messages = list(kept.messages);
+					const head = object(about.metadata);
+					const title = agent === id ? text(head.title) || heading(text(about.prompt)) : "";
+					return past({
+						id: agent === id ? id : `${id}__${agent}`, parent: agent === id ? text(about.parent_session_id) : id, messages, title,
+						folder: text(about.cwd), provider: text(about.provider), model: text(about.model), begun: Date.parse(text(about.started_at)),
+					}, keep, provider);
+				},
+			});
+		}
+	}
+	for (const task of list(await readJson(join(storage, "state", "taskHistory.json")).catch(() => null)).map(object)) {
+		const id = text(task.id);
+		if (!/^[\w-]+$/.test(id)) continue;
+		found.push({
+			id, at: number(task.ts),
+			read: async (keep, provider) => past({
+				id, parent: "", messages: list(await readJson(join(storage, "tasks", id, "api_conversation_history.json"))), title: heading(text(task.task)),
+				folder: text(task.cwdOnTaskInitialization), provider: text(task.apiProvider), model: text(task.modelId), begun: Number.parseInt(id),
+			}, keep, provider),
+		});
+	}
+	return found.sort((a, b) => b.at - a.at);
+}
+
+interface Found { id: string; parent: string; messages: unknown[]; title: string; folder: string; provider: string; model: string; begun: number }
+
+async function past(old: Found, keep: Keep, provider: (old: string) => string | null): Promise<PastSession> {
+	// What it ran on at its end counts, not what it began with.
+	const last = object(old.messages.map((message) => object(object(message).modelInfo)).findLast(({ id }) => text(id)));
+	const own = provider(text(last.provider) || old.provider);
+	const model = { provider: own ?? "", model: text(last.id) || old.model };
+	const messages = await conversation(old.messages, keep, model, old.begun || 0);
+	const first = messages.find(({ message }) => message.role === "user")?.message;
+	const created = old.begun || messages[0]?.at || 0;
+	return {
+		info: {
+			id: old.id, title: old.title || (first?.role === "user" ? heading(first.text) : ""), folder: old.folder, recorded: false,
+			created, updated: messages.at(-1)?.at || created, parent: old.parent || null, model: own && model.model ? model : null,
+		},
+		messages,
+	};
+}

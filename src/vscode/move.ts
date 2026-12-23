@@ -1,0 +1,177 @@
+/**
+ * Once, at the first start: what the user had in the Arbor before this one comes along. The old files stay as they are. Each
+ * step can be done again, so a move that broke off begins anew; what is broken is left out and named at the end.
+ */
+
+import { existsSync } from "node:fs";
+import { cp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fits, type KnownProvider, type Provider } from "../api";
+import { list, object, oldSessions, readJson, text } from "./old";
+import type { Parts } from "./parts";
+
+export interface Move {
+	/** Arbor's folder; the old Arbor's files are in `data` in it. */
+	data: string;
+	/** VS Code's folder for the extension, where the old Arbor had its connectors and oldest chats. */
+	storage: string;
+	/** The old Arbor's settings in VS Code. */
+	setting(key: string): unknown;
+	parts: Pick<Parts, "backend" | "mcp" | "adopt">;
+}
+
+/** Providers that have another name now. One that isn't known here is moved as a server of the user's own, if it has an address. */
+const NAMES: Record<string, string> = { "openai-compatible": "custom", openai: "custom", "openai-native": "openai", gemini: "google" };
+/** The old Arbor's settings in VS Code, and what they are called here. One that isn't there any more stays behind. */
+const SETTINGS: [old: string, now: string][] = [];
+
+/** Gives what the user should know, in one or two sentences; nothing when there was nothing to move. */
+export async function moveOver({ data, storage, setting, parts: { backend, mcp, adopt } }: Move): Promise<string> {
+	const old = join(data, "data");
+	const done = join(data, "moved.json");
+	if (existsSync(done) || !existsSync(old)) return "";
+	const lock = join(data, "moving");
+	if (!(await take(lock))) return "";
+	const problems: string[] = [];
+	const attempt = async (what: string, step: () => Promise<unknown>) => {
+		try {
+			await step();
+		} catch (error) {
+			problems.push(`${what}: ${error instanceof Error ? error.message : error}`);
+		}
+	};
+	const set = async (key: string, value: unknown) => {
+		const { table, values } = await backend.settings();
+		const known = table.find((one) => one.key === key);
+		// What the user has set here already counts.
+		if (known && fits(known, value) && values[key] === known.default) await backend.set(key, value);
+	};
+	/** From an old name of a provider to the provider here. */
+	const providers = new Map<string, string>();
+	const members = new Map<string, string>();
+	let parents: Record<string, unknown> = {};
+	let recorded: unknown[] = [];
+	let sessions = 0;
+	try {
+		await attempt("Providers", async () => {
+			const known = await backend.knownProviders();
+			const there = new Set((await backend.providers()).map(({ id }) => id));
+			const saved = object(await readJson(join(old, "settings", "providers.json")));
+			for (const [id, entry] of Object.entries(object(saved.providers))) {
+				await attempt(`Provider ${id}`, async () => {
+					const { provider, secrets } = providerOf(id, object(object(entry).settings), known);
+					if (!there.has(provider.id)) await backend.saveProvider(provider, secrets);
+					providers.set(id, provider.id);
+				});
+			}
+			// The settings said "openai" where the engine said "openai-compatible".
+			for (const [one, other] of [["openai", "openai-compatible"], ["openai-compatible", "openai"]]) {
+				if (!providers.has(one) && providers.has(other)) providers.set(one, providers.get(other)!);
+			}
+			const last = text(saved.lastUsedProvider);
+			const model = text(object(object(object(saved.providers)[last]).settings).model);
+			if (providers.has(last) && model) await set("model.default", `${providers.get(last)}/${model}`);
+		});
+		await attempt("Settings", async () => {
+			for (const [before, now] of SETTINGS) await set(now, setting(before));
+		});
+		await attempt("Projects", async () => {
+			const kept = object(await readJson(join(old, "arbor", "projects.json")));
+			const there = await backend.projects();
+			const now = new Map<string, string>();
+			for (const project of list(kept.projects).map(object)) {
+				const [name, folder] = [text(project.name), text(project.folder)];
+				if (!name || !folder) continue;
+				const same = there.find((one) => one.name === name && one.folder === folder);
+				now.set(text(project.id), (same ?? (await backend.saveProject({ id: "", name, folder }))).id);
+			}
+			for (const [session, project] of Object.entries(object(kept.members))) {
+				const id = now.get(text(project));
+				if (id) members.set(session, id);
+			}
+		});
+		await attempt("Sub sessions", async () => (parents = object(await readJson(join(old, "arbor", "subtasks.json")))));
+		await attempt("The example", async () => {
+			recorded = Object.values(object(await readJson(join(storage, "fork", "example-tasks.json"))));
+		});
+		await attempt("MCP servers", async () => {
+			const there = new Set((await mcp.list()).map(({ name }) => name));
+			const saved = object(object(await readJson(join(old, "settings", "cline_mcp_settings.json"))).mcpServers);
+			for (const [name, entry] of Object.entries(saved)) {
+				if (there.has(name)) continue;
+				await attempt(`MCP server ${name}`, async () => {
+					const { disabled, autoApprove, ...config } = object(entry);
+					await mcp.save(name, config, null);
+					for (const tool of list(autoApprove).map(text)) await mcp.setAsks(name, tool, false);
+					if (disabled === true) await mcp.setOn(name, false);
+				});
+			}
+		});
+		await attempt("Connectors", async () => {
+			const from = text(setting("connectors.folder")).trim() || join(storage, "fork", "connectors");
+			const to = join(data, "connectors");
+			if (existsSync(from) && from !== to) await cp(from, to, { recursive: true, force: false, errorOnExist: false });
+		});
+		const chats = await oldSessions(old, storage);
+		for (const chat of chats) {
+			await attempt(`Session ${chat.id}`, async () => {
+				const past = await chat.read((name, base64) => backend.keepFile(name, base64), (name) => providers.get(name) ?? null);
+				if (!past.messages.length) return;
+				past.info.parent ||= text(parents[chat.id]) || null;
+				past.info.project = members.get(chat.id) ?? members.get(past.info.parent ?? "") ?? null;
+				past.info.recorded = recorded.includes(chat.id);
+				await adopt(past);
+				sessions++;
+			});
+		}
+		await writeFile(done, JSON.stringify({ at: Date.now(), sessions, problems }, null, "\t"));
+	} finally {
+		await rm(lock, { force: true });
+	}
+	const missing = problems.length ? ` ${problems.length} thing${problems.length === 1 ? "" : "s"} could not be read; ${done} names them.` : "";
+	if (!sessions && !providers.size && !missing) return "";
+	return `Arbor moved ${sessions} session${sessions === 1 ? "" : "s"} over from the version before. The old files are still there.${missing}`;
+}
+
+function providerOf(id: string, saved: Record<string, unknown>, known: readonly KnownProvider[]) {
+	const find = (name: string) => known.find((one) => one.id === name);
+	const url = text(saved.baseUrl);
+	const kind = find(NAMES[id] ?? id) ?? (url ? find("custom") : undefined);
+	if (!kind) throw new Error("this Arbor doesn't know it");
+	// No name: the known one's. A server that only has an address here keeps the name the old Arbor had for it.
+	const name = kind.id === (NAMES[id] ?? id) ? "" : id;
+	const provider: Provider = { id: id.replace(/[^\w.-]/g, "-"), name, known: kind.id, values: {}, secrets: [] };
+	const secrets: Record<string, string> = {};
+	for (const { key, secret } of kind.fields) {
+		const value = text(key === "url" ? url : key === "key" ? saved.apiKey : (saved[key] ?? object(saved.azure)[key] ?? object(saved.aws)[key]));
+		if (value) (secret ? secrets : provider.values)[key] = value;
+	}
+	return { provider, secrets };
+}
+
+/** One window moves, the others go on. A lock whose window is gone counts for nothing. */
+async function take(lock: string): Promise<boolean> {
+	for (const again of [true, false]) {
+		try {
+			const file = await open(lock, "wx");
+			await file.writeFile(String(process.pid));
+			await file.close();
+			return true;
+		} catch {
+			const owner = Number(await readFile(lock, "utf8").catch(() => ""));
+			if (!again || lives(owner)) return false;
+			await rm(lock, { force: true });
+		}
+	}
+	return false;
+}
+
+function lives(pid: number): boolean {
+	if (!pid || pid === process.pid) return false;
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch {
+		return false;
+	}
+}

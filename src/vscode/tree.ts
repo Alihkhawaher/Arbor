@@ -1,0 +1,196 @@
+/** The Sessions view, the whole of Arbor's side bar. It is drawn from what the program tells, so it asks for nothing twice. */
+
+import * as vscode from "vscode";
+import type { Event, Program, Project, SessionInfo, State } from "../api";
+import { ago, iconOf, inOrder, type Row, rowsOf } from "./rows";
+
+const WORDS: Record<State, string> = {
+	idle: "", working: "works", waitsForYou: "waits for you", waitsForOthers: "waits for others", failed: "failed",
+};
+/** Changes that come together draw the view once. */
+const REST = 100;
+/** "5 min" gets older although nothing happens. */
+const MINUTE = 60_000;
+
+/** What a row shows of a session. A working one changes many times a second, and mostly in its numbers. */
+const shown = ({ title, project, parent, state, model, asking, updated, jobs }: SessionInfo) =>
+	JSON.stringify([title, project, parent, state, model, asking, Math.floor(updated / MINUTE), jobs]);
+
+export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposable {
+	readonly sessions = new Map<string, SessionInfo>();
+	projects: Project[] = [];
+	/** The icon of each provider, by its id. */
+	private icons = new Map<string, string>();
+	private rows: Row[] = [];
+	private parents = new Map<string, Row>();
+	private differ = false;
+	private readonly changed = new vscode.EventEmitter<void>();
+	readonly onDidChangeTreeData = this.changed.event;
+	private readonly view: vscode.TreeView<Row>;
+	private readonly clock: NodeJS.Timeout;
+	private soon: NodeJS.Timeout | undefined;
+	private leave = () => {};
+	/** The session of the tab in front, which is marked in the view. */
+	shown: string | null = null;
+
+	constructor(private readonly folder: vscode.Uri, private readonly program: Promise<Pick<Program, "backend" | "listen">>) {
+		this.view = vscode.window.createTreeView("arbor.sessions", { treeDataProvider: this, showCollapseAll: true });
+		this.clock = setInterval(() => this.view.visible && this.redraw(), MINUTE);
+		this.view.onDidChangeVisibility(({ visible }) => visible && this.redraw());
+		this.ready = this.begin();
+		this.ready.catch(() => {});
+	}
+
+	/** Settled when the first list is there. */
+	readonly ready: Promise<void>;
+
+	private async begin(): Promise<void> {
+		const { backend, listen } = await this.program;
+		// Listening first: a session that changes while the list is on its way is newer than the list.
+		const newer = new Set<string>();
+		this.leave = listen((event) => {
+			if (event.type === "session") newer.add(event.info.id);
+			if (event.type === "sessionGone") newer.add(event.session);
+			this.hear(event, backend);
+		});
+		const [sessions] = await Promise.all([backend.sessions(), this.askProjects(backend), this.askProviders(backend)]);
+		for (const info of sessions) if (!newer.has(info.id)) this.sessions.set(info.id, info);
+		this.draw();
+	}
+
+	private hear(event: Event, backend: Program["backend"]): void {
+		if (event.type === "session") {
+			const before = this.sessions.get(event.info.id);
+			this.sessions.set(event.info.id, event.info);
+			if (before && shown(before) === shown(event.info)) return;
+		} else if (event.type === "sessionGone") this.sessions.delete(event.session);
+		else if (event.type !== "changed") return;
+		else if (event.what === "projects") return void this.askProjects(backend).then(() => this.redraw(), () => {});
+		else if (event.what === "providers") return void this.askProviders(backend).then(() => this.redraw(), () => {});
+		else return;
+		this.redraw();
+	}
+
+	private async askProjects(backend: Program["backend"]): Promise<void> {
+		this.projects = await backend.projects();
+	}
+
+	private async askProviders(backend: Program["backend"]): Promise<void> {
+		const [known, providers] = await Promise.all([backend.knownProviders(), backend.providers()]);
+		this.icons = new Map(providers.map((one) => [one.id, iconOf(one, known.find(({ id }) => id === one.known))]));
+	}
+
+	private redraw(): void {
+		this.soon ??= setTimeout(() => this.draw(), REST);
+	}
+
+	private draw(): void {
+		clearTimeout(this.soon);
+		this.soon = undefined;
+		const all = [...this.sessions.values()];
+		const waiting = all.filter(({ state }) => state === "waitsForYou").length;
+		this.view.badge = waiting ? { value: waiting, tooltip: waiting === 1 ? "1 session waits for you" : `${waiting} sessions wait for you` } : undefined;
+		this.differ = new Set(all.map((info) => this.icons.get(info.model?.provider ?? "")).filter(Boolean)).size > 1;
+		this.rows = rowsOf(all, this.projects);
+		this.parents.clear();
+		const note = (row: Row) => row.rows.forEach((under) => {
+			this.parents.set(under.id, row);
+			note(under);
+		});
+		this.rows.forEach(note);
+		this.changed.fire();
+		this.mark(this.shown);
+	}
+
+	/** Marks the row of the session whose tab is in front; the keyboard stays where it is. */
+	mark(session: string | null): void {
+		this.shown = session;
+		const row = session === null ? undefined : this.row(session);
+		if (!row || !this.view.visible || this.view.selection[0]?.id === row.id) return;
+		this.view.reveal(row, { select: true, focus: false }).then(undefined, () => {});
+	}
+
+	private row(session: string, rows = this.rows): Row | undefined {
+		for (const row of rows) {
+			const found = row.type === "session" && row.info.id === session ? row : this.row(session, row.rows);
+			if (found) return found;
+		}
+		return undefined;
+	}
+
+	get selected(): Row | undefined {
+		return this.view.selection[0];
+	}
+
+	/** Every session, from the top of the view down. */
+	list(): SessionInfo[] {
+		return inOrder(this.rows);
+	}
+
+	/** How many sub sessions a row has, all the way down. */
+	under(row: Row): number {
+		return inOrder(row.rows).length;
+	}
+
+	/** Its name for people. */
+	title(info: SessionInfo): string {
+		return info.title || "New session";
+	}
+
+	/** The mark of what it does; at rest its provider's, when the sessions run on more than one. */
+	icon({ state, model }: SessionInfo): vscode.Uri {
+		const provider = this.differ ? this.icons.get(model?.provider ?? "") : undefined;
+		return vscode.Uri.joinPath(this.folder, "icons", `${state === "idle" && provider ? provider : state}.svg`);
+	}
+
+	async getChildren(row?: Row): Promise<Row[]> {
+		if (row) return row.rows;
+		await this.ready;
+		return this.rows;
+	}
+
+	getParent(row: Row): Row | undefined {
+		return this.parents.get(row.id);
+	}
+
+	getTreeItem(row: Row): vscode.TreeItem {
+		const { None, Collapsed, Expanded } = vscode.TreeItemCollapsibleState;
+		const item = new vscode.TreeItem("", row.rows.length ? Expanded : None);
+		item.id = row.id;
+		if (row.type === "group") {
+			item.label = row.name;
+			if (row.name === "Older") item.collapsibleState = Collapsed;
+		} else if (row.type === "project") {
+			item.label = row.project.name;
+			item.iconPath = new vscode.ThemeIcon("root-folder");
+			item.tooltip = row.project.folder;
+			item.contextValue = "project";
+		} else if (row.type === "job") {
+			const timer = row.job.kind === "timer";
+			item.label = row.job.title;
+			item.iconPath = new vscode.ThemeIcon(timer ? "watch" : "terminal");
+			item.description = row.job.until ? new Date(row.job.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ago(row.job.since);
+			item.contextValue = "job";
+			if (row.job.log) item.command = { command: "vscode.open", title: "Open its output", arguments: [vscode.Uri.file(row.job.log)] };
+		} else {
+			const { info } = row;
+			const words = [WORDS[info.state], this.differ && info.model?.model, info.asking === "bypass" && "bypass", ago(info.updated)];
+			if (info.state === "idle" && row.rows.length) item.collapsibleState = Collapsed;
+			item.label = this.title(info);
+			item.description = words.filter(Boolean).join(" · ");
+			item.tooltip = [this.title(info), info.folder, info.model?.model, `Last used ${new Date(info.updated).toLocaleString()}`].filter(Boolean).join("\n");
+			item.iconPath = this.icon(info);
+			item.contextValue = `session.${info.recorded ? "recorded" : info.state === "working" ? "working" : "rests"}`;
+			item.command = { command: "arbor.open", title: "Open", arguments: [row] };
+		}
+		return item;
+	}
+
+	dispose(): void {
+		this.leave();
+		clearInterval(this.clock);
+		clearTimeout(this.soon);
+		this.view.dispose();
+		this.changed.dispose();
+	}
+}
