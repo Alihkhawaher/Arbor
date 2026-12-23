@@ -184,7 +184,7 @@ export default {
 	},
 
 	script: {
-		about: "`arbor -p` in scripts: answers, exit codes, a pipe, JSON, --allow", needs: ["tools"], web: true,
+		about: "`arbor -p` in scripts: answers, exit codes, a pipe, going on, the list of sessions", web: true,
 		async run(w) {
 			await w.kill()
 			w.server.script("Say it in a script", { say: "Said in a script." })
@@ -193,6 +193,21 @@ export default {
 			w.server.script("From the pipe", { say: "Piped." })
 			const piped = await arbor(w, ["-p"], "From the pipe\nwith two lines\n")
 			w.check("A pipe is a message", piped.code === 0 && piped.out === "Piped." && w.server.requests.at(-1).said.includes("with two lines"), piped)
+			w.server.script("And on we go", { say: "On with the same." })
+			const on = await arbor(w, ["-p", "-c", "And on we go"])
+			w.check("-c goes on with the last session", on.out === "On with the same." && w.server.requests.at(-1).raw.includes("Piped."), on)
+			w.check("A wrong word ends with 2", (await arbor(w, ["--no-such-thing"])).code === 2)
+			w.server.key = "locked"
+			w.check("A failure ends with 1", (await arbor(w, ["-p", "Behind a lock"])).code === 1)
+			const sessions = JSON.parse((await arbor(w, ["sessions", "--json"])).out)
+			w.check("The sessions are listed", sessions.length === 3, sessions.length)
+		},
+	},
+
+	"script-asks": {
+		about: "`arbor -p` where something would ask: refused, or allowed by --allow; a line of JSON for each step", needs: ["tools"], web: true,
+		async run(w) {
+			await w.kill()
 			w.server.script("Test it", [{ calls: [run("npm test")] }, { say: "Tested or not." }])
 			const refused = await arbor(w, ["-p", "Test it"])
 			w.check("What would ask is refused, with 3", refused.code === 3 && refused.beside.includes("npm test"), refused)
@@ -200,14 +215,6 @@ export default {
 			const allowed = await arbor(w, ["-p", "Test it with a yes", "--allow", "npm test", "--json"])
 			const lines = allowed.out.split("\n").map((line) => JSON.parse(line))
 			w.check("--allow says yes, --json gives a line for each step", allowed.code === 0 && lines.at(-1).type === "end" && lines.some(({ item }) => item?.output?.includes("1 test passed")), allowed)
-			w.server.script("And on we go", { say: "On with the same." })
-			const on = await arbor(w, ["-p", "-c", "And on we go"])
-			w.check("-c goes on with the last session", on.out === "On with the same." && w.server.requests.at(-1).raw.includes("Test it with a yes"), on)
-			w.check("A wrong word ends with 2", (await arbor(w, ["--no-such-thing"])).code === 2)
-			w.server.key = "locked"
-			w.check("A failure ends with 1", (await arbor(w, ["-p", "Behind a lock"])).code === 1)
-			const sessions = JSON.parse((await arbor(w, ["sessions", "--json"])).out)
-			w.check("The sessions are listed", sessions.length === 5, sessions.length)
 		},
 	},
 
