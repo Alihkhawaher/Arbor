@@ -99,6 +99,19 @@ export function MessageBox(p: BoxProps) {
 		if (p.again) field.current?.focus();
 	}, [p.draft, p.again]);
 
+	useEffect(() => {
+		// What the user sent here from the editor comes after what is typed already.
+		const take = async () => {
+			const brought = await arbor.shell.brought();
+			if (!brought) return;
+			const { text, files } = latest.current;
+			change({ text: [text.trimEnd(), brought.text].filter(Boolean).join("\n\n"), files: [...new Set([...files, ...brought.files])] });
+			field.current?.focus();
+		};
+		void run(take());
+		return arbor.listen((event) => event.type === "changed" && event.what === "brought" && void run(take()));
+	}, [p.draft]);
+
 	const addFiles = (paths: string[]) => change({ files: [...new Set([...latest.current.files, ...paths])] });
 	const keep = async (files: Iterable<File>) => {
 		for (const file of files) {

@@ -1,435 +1,172 @@
-/** A whole program made up of data, for the page: a library that lends seeds, and nobody real. It keeps what is asked of it. */
-
-import type {
-	Backend, BrowserPage, Chat, Connector, Event, Item, KnownProvider, McpServer, Memo, ModelInfo, Place, Program, Project, Provider,
-	SessionInfo, Setting, SettingValue, Shell, ToolItem, Total, Usage,
+import {
+	type Answer, type Ask, applyChange, type Change, type Chat, type Event, type Item, type Message, type Program, type SessionInfo, type ToolItem, type Usage,
 } from "../api";
-import { applyChange, type Change } from "../api";
 import { madeUpSession } from "./host";
+import { MODEL, PROVIDER } from "./models";
 
-const NOW = Date.now();
-const MINUTE = 60_000;
-export const FOLDER = "/made-up/seed-library";
-const SMALL = { provider: "workshop", model: "birch-coder-30b" };
-
-const shelf = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300"><rect width="480" height="300" fill="#dfe9df"/><rect y="210" width="480" height="90" fill="#b98f62"/><rect y="204" width="480" height="10" fill="#8d6a45"/>${["#5b8f6a", "#c9793b", "#7a5aa6", "#d2b04a", "#4f86a6"]
-	.map((color, index) => {
-		const x = 60 + 90 * index;
-		return `<rect x="${x - 32}" y="112" width="64" height="94" rx="5" fill="#f7f3e8"/><rect x="${x - 32}" y="112" width="64" height="16" rx="5" fill="${color}"/><circle cx="${x}" cy="164" r="15" fill="${color}"/>`;
-	})
-	.join("")}</svg>`;
-export const PICTURE = `data:image/svg+xml,${encodeURIComponent(shelf)}`;
-
-export const EDIT = `--- a/src/due.ts
-+++ b/src/due.ts
-@@ -12,6 +12,7 @@
- /** The day a packet has to be back. */
- export function dueDate(from: Date, months: number): Date {
- 	const due = new Date(from);
--	due.setMonth(due.getMonth() + months);
-+	due.setMonth(due.getMonth() + months, 1);
-+	due.setDate(Math.min(from.getDate(), daysIn(due))); // 31 January ends in February
- 	return due;
- }
-`;
-const TEST = `--- /dev/null
-+++ b/test/due.test.ts
-@@ -0,0 +1,4 @@
-+test("a loan of a month ends in the next month", () => {
-+	expect(day(dueDate(new Date(2026, 0, 31), 1))).toBe("28 February")
-+	expect(day(dueDate(new Date(2028, 0, 31), 1))).toBe("29 February")
-+})
-`;
-const OUTPUT = ` ✓ test/loan.test.ts   (11)
- ✓ test/due.test.ts    (7)
-   ✓ a loan of a month ends in the next month
-   ✓ a leap year has its 29 February
-
- 18 passed in 0.9 s`;
-export const ANSWER = `Packets borrowed at the end of a month are now due **on the last day of the next one**. The cause was in \`src/due.ts:4\`: \`setMonth\` kept the 31 and ran over into March.
-
-| Borrowed | Due before | Due now |
-|---|---|---:|
-| 31 January 2026 | 3 March | 28 February |
-| 31 January 2028 | 2 March | 29 February |
-| 15 May 2026 | 15 June | 15 June |
-
-What I did:
-
-1. The month is added with the day set to the first, then the day comes back, but never beyond the month's last.
-2. Two tests in [the test file](test/due.test.ts) cover a normal year and a leap year.
-
-\`\`\`ts
-const daysIn = (date: Date) =>
-	new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate() // day 0: the last of the month before
-\`\`\`
-
-- [x] All 18 tests pass
-- [ ] Loans that are already running keep their old date
-
-> The reminder says "in one month" and not the day. It would be clearer with the date.
-
-`;
-const ARABIC = `الرسالة فيها 9 نصوص. سأنشئ الملف \`reminder.ar.html\` وأضيف \`dir="rtl"\` إلى أول عنصر.
-
-1. التاريخ يبقى بالأرقام نفسها: \`{{due}}\`
-2. اسم المكتبة لا يُترجم
-   - **Seed library** في كل الرسائل
-
-> The English text stays as it is.
-
-| النص | الترجمة |
-|---|---|
-| Your packet is due | حان موعد إعادة البذور |
-| One more month | شهر آخر |`;
-
-/** An item without its number and its time. */
-type Bare = Item extends infer T ? (T extends Item ? Omit<T, "id" | "at"> : never) : never;
-export const say = (text: string): Bare => ({ type: "text", text });
-export const ask = (text: string, files: string[] = []): Bare => ({ type: "message", from: { by: "user" }, text, files });
-export const tool = (kind: ToolItem["kind"], title: string, more: Partial<ToolItem> = {}): Bare => ({
-	type: "tool", tool: kind, kind, state: "done", title, detail: "", detailKind: "text", written: 0, ask: null, output: "", files: [], session: null, took: 100, cut: false, ...more,
-});
-export const command = (line: string, more: Partial<ToolItem> = {}) => tool("command", line, { detail: line, detailKind: "command", ...more });
-export const numbered = (items: Bare[], from = 1): Item[] => items.map((item, index) => ({ ...item, id: from + index, at: NOW - 5 * MINUTE + index * 1000 }) as Item);
-
-const BEGIN: Bare[] = [
-	ask("Packets borrowed on 31 January are due on 3 March. They should be due on 28 February. Find out why, fix it, and cover it with a test."),
-	{ type: "thinking", took: 6200, text: "31 January plus one month: setMonth keeps the 31, February has no 31, so the date runs over into March. The question is where the month is added, and whether anything relies on it." },
-	tool("read", "Read src/due.ts"), tool("read", "Read src/loan.ts"), tool("read", "Read test/due.test.ts"),
-	tool("read", "Search setMonth\\(", { output: "src/due.ts:4: due.setMonth(due.getMonth() + months);\nsrc/report.ts:31: start.setMonth(0, 1);", state: "done", kind: "web" }),
-	say("`setMonth` keeps the day, and February has no 31, so the date runs over into March. Only `src/due.ts` adds months, so the fix belongs there."),
-	tool("edit", "Edit src/due.ts", { detail: EDIT, detailKind: "diff" }),
-];
-const CHATS: Record<string, Bare[]> = {
-	late: [
-		...BEGIN,
-		command("npm test -- test/due.test.ts", { state: "waits", ask: { type: "approval", why: ["Runs a command"], again: "for `npm test` in this project" } }),
-	],
-	done: [...BEGIN, tool("edit", "Edit test/due.test.ts", { detail: TEST, detailKind: "diff" }), command("npm test", { output: OUTPUT, took: 2100 }), say(ANSWER)],
-	spring: [
-		ask("Get the reminder ready for spring: in Arabic too, with a picture of the shelf and a short sound for the app."),
-		tool("read", "Read src/reminders/templates/reminder.en.html"),
-		tool("web", "Open https://seeds.example.org/spring", { state: "failed", output: "The server did not answer within 30 s.", took: 30_000 }),
-		tool("media", "Made a picture: a shelf with five packets of seeds", { files: ["/made-up/assets/shelf.png"], took: 14_000 }),
-		tool("media", "Made a sound: a soft wooden knock, twice", { files: ["/made-up/assets/knock.wav"], took: 6000 }),
-		tool("session", "Start ترجمة رسالة التذكير", { session: "arabic" }),
-		command("npm run preview", { state: "running", output: "Building 3 of 12\n  reminder.en.html\n  reminder.ar.html\n", took: null }),
-		say("The picture and the sound are in `assets/`. While the translation is being made I look at the preview: the **date** is"),
-	],
-	winter: [
-		ask("Loans that run over the winter should be longer."),
-		tool("read", "Read src/loan.ts"),
-		say("A loan is one month, whatever the season. I can make the winter longer in two ways."),
-		tool("question", "Ask which loans", { state: "waits", ask: { type: "question", question: "Which loans should be longer?", options: ["Those that begin from November to January", "Those that end from December to February", "Both"] } }),
-	],
-	arabic: [
-		{ type: "message", from: { by: "session", session: "spring" }, text: "Translate `reminder.en.html` into Arabic. Keep the names of the fields.", files: [] },
-		ask("ترجم رسالة التذكير إلى العربية، واترك أسماء الحقول كما هي."),
-		tool("read", "Read src/reminders/templates/reminder.en.html"),
-		say(ARABIC),
-		ask("Good. Now send me the preview.\nرقم الهاتف 0155 555 02 يظهر معكوسًا"),
-	],
-	key: [
-		ask("Send the reminders through our mail server."),
-		tool("connector", "Ask for the mail server's password", { state: "waits", ask: { type: "secret", name: "mail/password", why: "The mail server wants a password for reminders@example.org." } }),
-	],
-};
-/** A chat of any length, its rows of very different heights, the same each time. */
-export function longChat(rows: number): Item[] {
-	return numbered(Array.from({ length: rows }, (_, index): Bare => {
-		const kind = (index * 7919) % 11;
-		if (index % 40 === 0) return ask(`Message ${index}. ${"What it should do next, in some words. ".repeat(kind % 4)}`);
-		if (kind < 5) return tool("web", `Open src/part-${index}/file.ts`);
-		if (kind < 8) return say(`Row ${index}. ${"A sentence that takes some room on the line. ".repeat(kind * 2)}`);
-		return kind === 8 ? tool("edit", `Edit src/part-${index}/due.ts`, { detail: EDIT, detailKind: "diff" }) : command(`npm test ${index}`, { output: "passed\n".repeat(kind) });
-	}));
+/** What a made-up turn can do in its session. Each call is a change of the chat, told to who listens. */
+export interface Play {
+	session: SessionInfo;
+	message: Message;
+	/** Text in pieces, a moment between them when `slow` is given. */
+	text(text: string, slow?: number): Promise<void>;
+	think(text: string, took: number): void;
+	note(text: string, level?: "info" | "error"): void;
+	/** A step that begins now; `set` changes it. */
+	tool(fields: Partial<ToolItem>): { item: ToolItem; set(fields: Partial<ToolItem>): void; more(output: string): void };
+	/** Waits for the user. */
+	ask(fields: Partial<ToolItem> & { ask: Ask }): Promise<Answer>;
+	/** A sub session with a turn of its own; done when that is over. */
+	sub(title: string, turn: Played): Promise<void>;
+	stopped: AbortSignal;
 }
+export type Played = (play: Play) => Promise<void>;
 
-const used = (fields: Partial<Usage> = {}): Usage => ({
-	model: SMALL, at: NOW, prompt: 66_000, cached: 62_700, written: 850, readSpeed: 1260, writeSpeed: 31.9, measured: false, firstPiece: 300, time: 27_000,
-	drafted: 0, draftsKept: 0, cost: null, ...fields,
-});
-const session = (id: string, title: string, minutes: number, fields: Partial<SessionInfo> = {}) =>
-	madeUpSession({ id, title, folder: FOLDER, project: "seeds", state: "idle", model: SMALL, created: NOW - 2 * minutes * MINUTE, updated: NOW - minutes * MINUTE, usage: used(), ...fields });
-
-const model = (id: string, context: number, fields: Partial<ModelInfo> = {}): ModelInfo => ({
-	id, name: id, context, maxOutput: 0, takes: [], tools: true, thinking: [], price: null, ...fields,
-});
-const LIGHTHOUSE = ["large", "large-thinking", "medium", "small", "small-fast", "coder", "vision", "mini"];
-const MODELS: Record<string, ModelInfo[]> = {
-	workshop: [model("birch-coder-30b", 200_000, { takes: ["image"] }), model("wren-8b", 32_000), model("heron-embed", 8000)],
-	harbour: LIGHTHOUSE.map((name, index) => model(`lighthouse-${name}`, [1e6, 1e6, 400_000, 200_000, 200_000, 128_000, 128_000, 32_000][index], { thinking: index < 2 ? ["off", "low", "high"] : [], takes: index % 3 ? [] : ["image"] })),
-};
-const KNOWN: KnownProvider[] = [
-	{ id: "custom", name: "Your own server", about: "llama.cpp, LM Studio, Ollama, any address", local: true, keyPage: "", fields: [
-		{ key: "url", label: "Address", help: "As the server shows it, with its port.", default: "http://127.0.0.1:8080/v1", required: true, secret: false, choices: [] },
-		{ key: "key", label: "Key", help: "", default: "", required: false, secret: true, choices: [] },
-	] },
-	{ id: "harbour", name: "Harbour gateway", about: "Many models with one key", local: false, keyPage: "https://harbour.example.org/keys", fields: [
-		{ key: "key", label: "Key", help: "", default: "", required: true, secret: true, choices: [] },
-		{ key: "region", label: "Region", help: "", default: "north", required: true, secret: false, choices: ["north", "south"] },
-	] },
-];
-const setting = (key: string, page: string, label: string, help: string, kind: Setting["kind"], usual: SettingValue): Setting => ({ key, page, label, help, kind, default: usual });
-const SETTINGS: Setting[] = [
-	setting("model.default", "Models", "Model for new sessions", "Each session can have another one.", { type: "model" }, ""),
-	setting("model.longestAnswer", "Models", "Longest answer", "0: as long as the model likes.", { type: "number", min: 0, max: 200_000, step: 1000, unit: "tokens" }, 0),
-	setting("asks.read", "Approvals", "Read files", "Look at files and folders, and search them.", { type: "switch" }, true),
-	setting("asks.edit", "Approvals", "Edit files", "Change files in the session's folder. Every change can be taken back.", { type: "switch" }, false),
-	setting("asks.web", "Approvals", "Open web pages", "Read a page or search the web.", { type: "switch" }, true),
-	setting("rules.own", "Rules", "Your rules", "Every session reads them first.", { type: "text", lines: true }, "Write dates as 31 January."),
-	setting("commands.shell", "Commands", "Shell", "What commands are typed into.", { type: "choice", choices: [{ value: "auto", label: "The best that is there" }, { value: "powershell", label: "PowerShell" }] }, "auto"),
-	setting("commands.never", "Commands", "Never run", "Commands that begin so are refused.", { type: "list" }, ["shutdown", "format"]),
-	setting("memory.on", "Memory", "Session memory", "Search in all earlier sessions.", { type: "switch" }, true),
-	setting("media.folder", "Media", "Folder for what is made", "Empty: beside the session's files.", { type: "folder" }, ""),
-];
-
-export interface MadeUpProgram extends Program {
-	/** All that was asked, as "backend.send", with what was given. */
-	calls: [call: string, ...given: unknown[]][];
+export interface MadeUpProgram extends Omit<Program, "shell"> {
 	list: SessionInfo[];
-	chats: Record<string, Item[]>;
-	/** Where the page begins, and whether it is in a browser. */
-	begins: Awaited<ReturnType<Shell["begin"]>>;
-	providersNow: Provider[];
-	values: Record<string, SettingValue>;
-	/** Fails the next call of this name, with these words. */
-	fails: Record<string, string>;
+	/** Every call that changes something, as [name, ...arguments]. */
+	calls: unknown[][];
 	tell(event: Event): void;
-	/** A change of a session's chat, for all who follow it. */
-	change(session: string, change: Change): void;
-	update(session: string, fields: Partial<SessionInfo>): void;
 }
 
-export function madeUpProgram(at: Place = { page: "chat", session: "late" }, where: "vscode" | "browser" = "vscode"): MadeUpProgram {
+const MADE_UP_USAGE: Usage = {
+	model: { provider: PROVIDER.id, model: MODEL.id }, at: 0, prompt: 1000, cached: 900, written: 50, readSpeed: 1000, writeSpeed: 50, measured: false,
+	firstPiece: 1, time: 2, drafted: 0, draftsKept: 0, cost: null,
+};
+
+/** A program whose sessions play the given turns, one for each message; for whoever shows sessions. It keeps nothing on the disk. */
+export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyof Program, "listen" | "shell">, object>> = {}): MadeUpProgram {
 	const hearers = new Set<(event: Event) => void>();
-	const open: Record<string, Chat> = {};
-	const allowed = [
-		{ key: "command:npm test", label: "`npm test`", folder: FOLDER }, { key: "mcp:tides/next", label: "`next` of the MCP server tides", folder: null },
-	];
-	const chatOf = (id: string): Chat => (open[id] ??= { session: id, rev: 0, items: made.chats[id] ?? [], more: false });
-	const info = (id: string) => {
-		const found = made.list.find((each) => each.id === id);
-		if (!found) throw new Error("This session is gone.");
+	const chats = new Map<string, Chat>();
+	const waiting = new Map<string, (answer: Answer) => void>();
+	const stoppers = new Map<string, AbortController>();
+	const providers = [PROVIDER];
+	let ids = 0;
+	const tell = (event: Event) => hearers.forEach((hear) => hear(structuredClone(event)));
+	const infoOf = (id: string) => {
+		const found = program.list.find((one) => one.id === id);
+		if (!found) throw new Error(`There is no session ${id}.`);
 		return found;
 	};
-	const next = (id: string) => (chatOf(id).items.at(-1)?.id ?? 0) + 1;
-	const projects: Project[] = [{ id: "seeds", name: "Seed library", folder: FOLDER }];
+	const set = (id: string, fields: Partial<SessionInfo>) => {
+		tell({ type: "session", info: Object.assign(infoOf(id), fields) });
+	};
+	const chatOf = (id: string) => {
+		if (!chats.has(id)) chats.set(id, { session: id, rev: 0, items: [], more: false });
+		return chats.get(id)!;
+	};
+	const change = (id: string, made: Change) => {
+		const chat = chatOf(id);
+		const rev = chat.rev + 1;
+		applyChange(chat, rev, structuredClone(made));
+		tell({ type: "chat", session: id, rev, change: made });
+	};
+	const add = <T extends Item>(id: string, item: T): T => {
+		change(id, { type: "add", item });
+		return item;
+	};
+	const next = () => ({ id: ++ids, at: Date.now() });
 
-	const backend: Backend = {
-		sessions: async () => made.list,
-		async create(fields) {
-			const parent = made.list.find((each) => each.id === fields.parent);
-			const created = session(`new-${made.list.length}`, fields.title ?? "New session", 0, { project: null, usage: null, ...(parent && { folder: parent.folder, project: parent.project }), ...fields, parent: fields.parent ?? null });
-			made.list.push(created);
-			made.tell({ type: "session", info: created });
-			return created;
-		},
-		change: async (id, change) => made.update(id, change),
-		async remove(id) {
-			made.list = made.list.filter((each) => each.id !== id);
-			made.tell({ type: "sessionGone", session: id });
-		},
-		open: async (id) => (info(id), { ...chatOf(id), more: chatOf(id).items.length > 10_000, items: chatOf(id).items.slice(-10_000) }),
-		close: async () => {},
-		async older(id, before) {
-			const all = chatOf(id).items.filter((item) => item.id < before);
-			return { items: all.slice(-200), more: all.length > 200 };
-		},
-		item: async (id, item) => ({ ...(chatOf(id).items.find((each) => each.id === item) as ToolItem), output: "All of it.\n".repeat(20), cut: false }),
-		async send(id, message) {
-			const { state, queued } = info(id);
-			if (state === "working") return made.update(id, { queued: [...queued, { id: `q${queued.length}`, text: message.text }] });
-			made.change(id, { type: "add", item: { type: "message", from: { by: "user" }, ...message, id: next(id), at: Date.now() } });
-			made.update(id, { state: "working", updated: Date.now() });
-		},
-		async unqueue(id, one) {
-			const { queued } = info(id);
-			made.update(id, { queued: queued.filter((each) => each.id !== one) });
-			return { text: queued.find((each) => each.id === one)?.text ?? "", files: [] };
-		},
-		carryOut: async (id) => (made.update(id, { mode: "act", state: "working" }), true),
-		stop: async (id) => made.update(id, { state: "idle" }),
-		stopJob: async (id, job) => made.update(id, { jobs: info(id).jobs.filter((each) => each.id !== job) }),
-		async answer(id, item, answer) {
-			const yes = answer.type !== "approval" || answer.yes;
-			made.change(id, { type: "set", id: item, fields: { state: yes ? "running" : "refused", ask: null } });
-			made.update(id, { state: "working" });
-		},
-		compact: async () => {},
-		async restore(id, item, what) {
-			if (what.chat) made.change(id, { type: "cut", from: item });
-		},
-		undoRestore: async () => {},
-		projects: async () => projects,
-		async saveProject(project) {
-			const saved = { ...project, id: project.id || `project-${projects.length}` };
-			const index = projects.findIndex((each) => each.id === saved.id);
-			index < 0 ? projects.push(saved) : (projects[index] = saved);
-			made.tell({ type: "changed", what: "projects" });
-			return saved;
-		},
-		async removeProject(id) {
-			projects.splice(projects.findIndex((each) => each.id === id), 1);
-			made.tell({ type: "changed", what: "projects" });
-		},
-		knownProviders: async () => KNOWN,
-		providers: async () => made.providersNow,
-		async saveProvider(provider, secrets) {
-			const saved = { ...provider, id: provider.id || "workshop", secrets: Object.keys(secrets) };
-			made.providersNow = [...made.providersNow.filter((each) => each.id !== saved.id), saved];
-			made.tell({ type: "changed", what: "providers" });
-			return saved;
-		},
-		async removeProvider(id) {
-			made.providersNow = made.providersNow.filter((each) => each.id !== id);
-			made.tell({ type: "changed", what: "providers" });
-		},
-		models: async (provider) => MODELS[provider] ?? [],
-		stats: async () => Array.from({ length: 24 }, (_, index) => used({ at: NOW - (24 - index) * MINUTE, prompt: 4000 + index * 2600, cached: index === 9 ? 0 : 3800 + index * 2500, writeSpeed: 34 - index / 8, time: 4000 + index * 900 })),
-		context: async () => ({ window: 200_000, compactAt: 180_000, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 37_100, media: 480, summary: 0 } }),
-		totals: async () => Array.from({ length: 20 }, (_, index): Total => ({
-			day: new Date(NOW - Math.floor(index / 2) * 24 * 60 * MINUTE).toISOString().slice(0, 10), model: index % 2 ? { provider: "harbour", model: "lighthouse-large" } : SMALL,
-			requests: 40 + ((index * 37) % 90), prompt: 900_000 + ((index * 7919) % 11) * 300_000, cached: 700_000 + ((index * 7919) % 11) * 250_000, written: 30_000 + index * 900, time: 900_000, cost: index % 2 ? 1.2 + index / 10 : null,
-		})),
-		settings: async () => ({ table: SETTINGS, values: Object.fromEntries(SETTINGS.map(({ key, default: usual }) => [key, made.values[key] ?? usual])) }),
-		async set(key, value) {
-			if (value === null) delete made.values[key];
-			else made.values[key] = value;
-			made.tell({ type: "changed", what: "settings" });
-		},
-		allowed: async () => allowed,
-		async forbid(key) {
-			allowed.splice(allowed.findIndex((each) => each.key === key), 1);
-			made.tell({ type: "changed", what: "settings" });
-		},
-		keepFile: async (name) => `/made-up/kept/${name}`,
-		templates: async () => [
-			{ id: "pc", title: "Check my computer", about: "Looks at it, shows a table, and fixes what you choose", recorded: false },
-			{ id: "example", title: "A shop with two faults", about: "Finds and mends them, with a browser and a sub session", recorded: true },
-		],
-		useTemplate: async (id, look) => backend.create({ title: id, folder: FOLDER }).then((created) => (made.update(created.id, { recorded: look }), info(created.id))),
+	async function play(session: SessionInfo, message: Message, turn: Played): Promise<void> {
+		const { id } = session;
+		const stopper = new AbortController();
+		stoppers.set(id, stopper);
+		const tool: Play["tool"] = (fields) => {
+			const item = add(id, {
+				...next(), type: "tool", tool: "run", kind: "command", state: "running", title: "", detail: "", detailKind: "text", written: 0, ask: null,
+				output: "", files: [], session: null, took: null, cut: false, ...fields,
+			});
+			return {
+				item,
+				set: (changed) => change(id, { type: "set", id: item.id, fields: changed }),
+				more: (text) => change(id, { type: "more", id: item.id, text }),
+			};
+		};
+		add(id, { ...next(), type: "message", from: { by: "user" }, ...message });
+		set(id, { state: "working" });
+		try {
+			await turn({
+				session, message, tool, stopped: stopper.signal,
+				async text(text, slow = 0) {
+					const item = add(id, { ...next(), type: "text", text: "" });
+					for (const piece of text.match(/[\s\S]{1,7}/g) ?? []) {
+						if (slow) await new Promise((done) => setTimeout(done, slow));
+						if (stopper.signal.aborted) return;
+						change(id, { type: "more", id: item.id, text: piece });
+					}
+				},
+				think: (text, took) => void add(id, { ...next(), type: "thinking", text, took }),
+				note: (text, level = "info") => void add(id, { ...next(), type: "note", level, text }),
+				async ask(fields) {
+					const { item, set: changed } = tool({ state: "waits", ...fields });
+					set(id, { state: "waitsForYou" });
+					const answer = await new Promise<Answer>((done) => waiting.set(`${id} ${item.id}`, done));
+					changed({ ask: null, state: answer.type === "approval" && !answer.yes ? "refused" : "done", took: 5 });
+					set(id, { state: "working" });
+					return answer;
+				},
+				async sub(title, its) {
+					const sub = madeUpSession({ id: `sub-${++ids}`, title, parent: id, folder: session.folder, state: "idle" });
+					program.list.push(sub);
+					await play(sub, { text: title, files: [] }, its);
+				},
+			});
+			set(id, { state: "idle", updated: Date.now() });
+		} catch (error) {
+			add(id, { ...next(), type: "note", level: "error", text: (error as Error).message });
+			set(id, { state: "failed", updated: Date.now() });
+		}
+	}
+
+	/** What the test gives, then what is here; anything else fails and says so. */
+	const service = (name: string, here: object = {}) =>
+		new Proxy({ ...here, ...more[name as keyof typeof more] } as Record<string, unknown>, {
+			get: (all, call) => (typeof call === "symbol" || call === "then" || call in all ? all[call as string] : async () => {
+				throw new Error(`The made-up program has no ${name}.${call}.`);
+			}),
+			has: () => true,
+		}) as never;
+	const noted = <Args extends unknown[], Result>(name: string, work: (...args: Args) => Result) => async (...args: Args) => {
+		program.calls.push([name, ...args]);
+		return work(...args);
 	};
-	const servers: McpServer[] = [
-		{ name: "tides", config: { command: "node", args: ["tides.mjs"], env: { PORT: "8123" } }, on: true, state: "ready", problem: "", tools: [
-			{ name: "next", about: "The next high tide at a place", reads: true, destroys: false, asks: false }, { name: "forget", about: "Forgets a place", reads: false, destroys: true, asks: true },
-			{ name: "note", about: "Writes a note to a place", reads: false, destroys: false, asks: true },
-		] },
-		{ name: "harbour-log", config: { url: "https://log.example.org/mcp" }, on: true, state: "signIn", problem: "", tools: [] },
-		{ name: "weather", config: { command: "weather-mcp" }, on: true, state: "failed", problem: "The program weather-mcp is not there.", tools: [] },
-		{ name: "old-maps", config: { command: "maps" }, on: false, state: "off", problem: "", tools: [] },
-	];
-	const secrets = [
-		{ name: "mail/password", label: "The library's mail server", changed: NOW - 90_000 * MINUTE, used: NOW - 40 * MINUTE },
-		{ name: "provider/harbour/key", label: "", changed: NOW - 9000 * MINUTE, used: NOW - 3 * MINUTE },
-	];
-	const memos: Memo[] = Array.from({ length: 90 }, (_, index) => ({
-		id: index, session: index % 3 ? "slow" : "late", title: index % 3 ? "Why the search is slow with umlauts" : "Loans end a day late", at: NOW - index * 50 * MINUTE, kind: (["user", "answer", "tool", "network"] as const)[index % 4],
-		text: ["Why does Rücken take 4 s and Rucksack 20 ms?", "The index has no letters with dots, so each search for one reads every row.", "npm run bench -- umlaut", "GET https://seeds.example.org/search?q=r%C3%BCcken 200, 4.1 s"][index % 4], cut: index % 4 === 1,
-	}));
-	const pages: BrowserPage[] = [{ id: "p1", session: "late", url: "http://localhost:5173/loans", title: "Loans", loading: false, back: true, forward: false }];
-	const connectors: Connector[] = [
-		{ name: "mail", about: "Sends the library's mail", folder: "/made-up/connectors/mail", on: true, missing: ["mail/password"], gaps: [], actions: [
-			{ name: "list", about: "What was sent lately", kind: "read", guard: "" }, { name: "send", about: "Sends one message", kind: "write", guard: "" }, { name: "empty", about: "Empties the bin", kind: "destructive", guard: "Only after `list` in the same session" },
-		] },
-		{ name: "shelves", about: "Which packet stands where", folder: "/made-up/connectors/shelves", on: false, missing: [], gaps: ["No action has an example"], actions: [] },
-	];
-	const parts = {
-		backend,
-		shell: {
-			begin: async () => made.begins,
-			shows: async () => {}, keep: async (state) => void (made.begins.kept = state), openPlace: async () => {}, openFile: async () => {}, openChange: async () => {}, openLink: async () => {},
-			pickFolder: async () => FOLDER, pickFiles: async () => ["/made-up/assets/shelf.png", "/made-up/notes.txt"],
-			fileUrl: async (path) => (path.endsWith(".png") ? PICTURE : "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="),
-		} satisfies Shell,
-		workspace: {
-			find: async (_folder, words) => ["src/due.ts", "src/loan.ts", "test/due.test.ts", "notes for spring.md"].filter((path) => path.includes(words)),
-			exist: async (_folder, paths) => paths.map((path) => (/^(src|test|assets)\/[\w/.]*\w\.\w+$/.test(path) ? `${FOLDER}/${path}` : null)),
-			skills: async () => [{ name: "release", about: "Makes a release" }, { name: "review", about: "Reads a change" }],
-			changes: async (id) => (["late", "done"].includes(id) ? [{ path: "src/due.ts", state: "changed", added: 2, removed: 1 }, { path: "test/due.test.ts", state: "new", added: 4, removed: 0 }] : []),
-			change: async () => ({ before: "one\ntwo\n", after: "one\nthree\n" }),
-		} as Program["workspace"],
-		mcp: {
-			list: async () => servers, log: async () => "Listening on 8123\n",
-			async save(name, config, was) {
-				const old = servers.findIndex((each) => each.name === (was ?? name));
-				servers.splice(old < 0 ? servers.length : old, 1, { name, config, on: true, state: "starting", problem: "", tools: [] });
-				made.tell({ type: "changed", what: "mcp" });
-			},
-			remove: async (name) => void servers.splice(servers.findIndex((each) => each.name === name), 1),
-			async setOn(name, on) {
-				Object.assign(servers.find((each) => each.name === name) ?? {}, { on, state: on ? "ready" : "off" });
-				made.tell({ type: "changed", what: "mcp" });
-			},
-			async setAsks(name, one, asks) {
-				Object.assign(servers.find((each) => each.name === name)?.tools.find((each) => each.name === one) ?? {}, { asks });
-				made.tell({ type: "changed", what: "mcp" });
-			},
-			restart: async () => {}, signIn: async () => {},
-		} as Program["mcp"],
-		vault: {
-			list: async () => secrets, reveal: async () => "made-up-secret",
-			set: async (name, _value, label) => (secrets.push({ name, label, changed: Date.now(), used: null as unknown as number }), made.tell({ type: "changed", what: "vault" })),
-			remove: async (name) => (secrets.splice(secrets.findIndex((each) => each.name === name), 1), made.tell({ type: "changed", what: "vault" })),
-			log: async (before) => (before ? [] : [{ at: NOW - 3 * MINUTE, name: "provider/harbour/key", did: "read", who: "Harbour gateway", session: null }, { at: NOW - 40 * MINUTE, name: "mail/password", did: "read", who: "connector mail", session: "late" }]),
-		} as Program["vault"],
-		connectors: { list: async () => connectors, setOn: async (name: string, on: boolean) => (Object.assign(connectors.find((each) => each.name === name) ?? {}, { on }), made.tell({ type: "changed", what: "connectors" })) },
-		memory: {
-			counts: async () => ({ sessions: 3012, entries: 108_300, bytes: 193e6, waiting: 0 }),
-			async search({ words, session: only }, from) {
-				const found = memos.filter((memo) => memo.text.toLowerCase().includes(words.toLowerCase()) && (!only || memo.session === only));
-				const start = Number(from ?? 0);
-				return { found: found.slice(start, start + 40), next: start + 40 < found.length ? String(start + 40) : null };
-			},
-			read: async (id) => ({ ...memos[id], cut: false, text: `${memos[id].text} And here is the rest of it.` }), forget: async () => {},
-		} as Program["memory"],
-		browser: {
-			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {},
-			frame: async (_id, after) => (after < 1 ? { version: 1, width: 640, height: 400, jpeg: "" } : null),
-		} as Program["browser"],
-	};
-	const made: MadeUpProgram = {
-		calls: [], fails: {}, values: { "model.default": "workshop/birch-coder-30b" },
-		chats: Object.fromEntries(Object.entries(CHATS).map(([id, items]) => [id, numbered(items)])),
-		list: [
-			session("late", "Loans end a day late", 1, { state: "waitsForYou" }), session("winter", "Longer loans in winter", 6, { state: "waitsForYou" }),
-			session("spring", "Get the reminder ready for spring", 2, { state: "working", asking: "bypass", jobs: [{ id: "j1", kind: "command", title: "npm run preview", since: NOW - 8000, until: null, log: "/made-up/preview.log" }, { id: "j2", kind: "timer", title: "Look whether the build is through", since: NOW, until: NOW + 4 * MINUTE, log: null }], queued: [{ id: "q1", text: "Also check the plain text version" }] }),
-			session("arabic", "ترجمة رسالة التذكير", 3, { state: "working", parent: "spring", origin: { by: "session", session: "spring" } }),
-			session("done", "Smaller pictures for the app", 4), session("slow", "Why the search is slow with umlauts", 125, { model: { provider: "harbour", model: "lighthouse-large" } }),
-			session("catalogue", "Read the old catalogue", 4000, { state: "failed" }), session("key", "Mail through our own server", 9000, { state: "waitsForYou", project: null, folder: "/made-up/mail" }),
-		],
-		begins: { where, version: "5.0.0", place: at, kept: null, folders: [FOLDER] },
-		providersNow: [
-			{ id: "workshop", name: "Workshop", known: "custom", values: { url: "http://127.0.0.1:8080/v1" }, secrets: [] },
-			{ id: "harbour", name: "Harbour gateway", known: "harbour", values: { region: "north" }, secrets: ["key"] },
-		],
-		listen: (hear) => (hearers.add(hear), () => void hearers.delete(hear)),
-		tell: (event) => hearers.forEach((hear) => hear(event)),
-		change(id, change) {
-			const chat = chatOf(id);
-			applyChange(chat, chat.rev + 1, change);
-			made.tell({ type: "chat", session: id, rev: chat.rev, change });
+
+	const program: MadeUpProgram = {
+		list: [], calls: [], tell,
+		listen(hear) {
+			hearers.add(hear);
+			return () => void hearers.delete(hear);
 		},
-		update(id, fields) {
-			const changed = { ...info(id), ...fields };
-			made.list = made.list.map((each) => (each.id === id ? changed : each));
-			made.tell({ type: "session", info: changed });
-		},
-		...(Object.fromEntries(Object.entries(parts).map(([of, service]) => [of, new Proxy(service, {
-			get: (target, call) => async (...given: unknown[]) => {
-				const name = `${of}.${String(call)}`;
-				made.calls.push([name, ...given]);
-				if (made.fails[name]) {
-					const words = made.fails[name];
-					delete made.fails[name];
-					throw new Error(words);
-				}
-				return (target as unknown as Record<string | symbol, (...given: unknown[]) => unknown>)[call](...given);
-			},
-		})])) as unknown as Omit<Program, "listen">),
+		backend: service("backend", {
+			sessions: async () => structuredClone(program.list),
+			create: noted("create", (made) => {
+				const info = madeUpSession({ title: "", ...(made as object), id: `made-${++ids}`, state: "idle", created: Date.now(), updated: Date.now() });
+				program.list.push(info);
+				tell({ type: "session", info });
+				return structuredClone(info);
+			}),
+			change: noted("change", (id: string, changed: object) => set(id, changed)),
+			open: async (id: string) => structuredClone(chatOf(id)),
+			close: async () => {},
+			item: async (id: string, item: number) => structuredClone(chatOf(id).items.find((one) => one.id === item)),
+			send: noted("send", (id: string, message: Message) => {
+				const turn = turns.shift();
+				if (!turn) throw new Error("The test gives no more turns.");
+				void play(infoOf(id), message, turn);
+			}),
+			carryOut: noted("carryOut", (id: string) => (set(id, { mode: "act" }), false)),
+			stop: noted("stop", (id: string) => stoppers.get(id)?.abort()),
+			answer: noted("answer", (id: string, item: number, answer: Answer) => {
+				waiting.get(`${id} ${item}`)?.(answer);
+				waiting.delete(`${id} ${item}`);
+			}),
+			context: async () => ({ window: 32_000, compactAt: 28_000, parts: { system: 3000, rules: 0, tools: 5000, user: 0, answers: 0, results: 0, media: 0, summary: 0 } }),
+			stats: async () => [MADE_UP_USAGE],
+			providers: async () => providers,
+			models: async () => [MODEL],
+		}),
+		workspace: service("workspace", { skills: async () => [], exist: async (_: string, paths: string[]) => paths.map(() => null), find: async () => [], changes: async () => [] }),
+		mcp: service("mcp"), vault: service("vault"), connectors: service("connectors"), memory: service("memory"), browser: service("browser"),
 	};
-	return made;
+	return program;
 }
-
-export const lastCall = (program: MadeUpProgram, call: string) => program.calls.findLast(([name]) => name === call)?.slice(1);

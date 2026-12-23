@@ -3,18 +3,18 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Browser, browserPath } from "./browser";
 import { openPage } from "./page";
 import type { Item } from "../api";
-import { ANSWER, lastCall, longChat, type MadeUpProgram, madeUpProgram, say } from "./program";
+import { ANSWER, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, say } from "./library";
 import { THEMES } from "./themes";
 
 const inPage = test.skipIf(!browserPath);
 
 describe("the page", () => {
 	let browser: Browser;
-	let made: MadeUpProgram;
+	let made: MadeUpLibrary;
 	/** The parts on their wall, or a session with this program behind it. */
 	const parts = (theme = "dark") => openPage(browser, null, theme, "testing/parts.tsx");
-	const open = async (session: string | null, set?: (program: MadeUpProgram) => void, theme = "dark") => {
-		made = madeUpProgram({ page: "chat", session });
+	const open = async (session: string | null, set?: (program: MadeUpLibrary) => void, theme = "dark") => {
+		made = madeUpLibrary({ page: "chat", session });
 		set?.(made);
 		await openPage(browser, made, theme);
 		await browser.rest();
@@ -27,7 +27,7 @@ describe("the page", () => {
 		if (!browserPath) return;
 		browser = await Browser.start();
 		await browser.size(900, 800);
-	}, 30_000);
+	}, 60_000);
 	afterAll(async () => {
 		await browser?.close();
 	}, 30_000);
@@ -138,8 +138,8 @@ describe("the page", () => {
 			expect(lastCall(made, "backend.answer")).toEqual(["late", 9, { type: "approval", yes, again, words: "" }]);
 			expect(await run("document.querySelector('.ask')")).toBeNull();
 		}
-		await openPage(browser, madeUpProgram({ page: "chat", session: "winter" }));
-		made = madeUpProgram();
+		await openPage(browser, madeUpLibrary({ page: "chat", session: "winter" }));
+		made = madeUpLibrary();
 		await openPage(browser, made);
 		await browser.until("document.querySelector('.ask')");
 		await browser.key("Enter");
@@ -256,6 +256,7 @@ describe("the page", () => {
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
 		await browser.rest();
 		await browser.click(".mine", "right");
+		await browser.until("document.querySelector('[role=menu]')");
 		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Change and send again').click()");
 		await browser.rest();
 		expect(lastCall(made, "backend.restore")).toEqual(["done", 1, { files: true, chat: true }]);
@@ -275,6 +276,31 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.send")?.[1]).toEqual({ text: "Count the packets", files: [] });
 		expect(await run("document.querySelector('.mine').textContent")).toBe("Count the packets");
 		expect(lastCall(made, "shell.shows")?.[0]).toMatchObject({ page: "chat", session: lastCall(made, "backend.send")?.[0] });
+	});
+
+	inPage("a sub session is made under its session, and begins as that one is", async () => {
+		await open("done");
+		made.begins.place = { page: "chat", session: null, under: { parent: "slow" } };
+		await openPage(browser, made);
+		await browser.rest();
+		expect(await run("document.querySelector('h1').textContent")).toBe("New sub session");
+		await type("Measure it first");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.create")?.[0]).toMatchObject({ parent: "slow", model: { provider: "harbour", model: "lighthouse-large" } });
+		expect(lastCall(made, "backend.create")?.[0]).toMatchObject({ project: "seeds" });
+	});
+
+	inPage("what the editor sends comes after what is typed", async () => {
+		await open("done", (program) => program.brought.push({ text: "`src/due.ts:4`", files: [] }));
+		const typed = () => run("document.querySelector('.composer textarea').value");
+		expect(await typed()).toBe("`src/due.ts:4`");
+		await type(" is wrong");
+		made.brought.push({ text: "Error: no such day", files: ["/made-up/notes.txt"] });
+		made.tell({ type: "changed", what: "brought" });
+		await browser.rest();
+		expect(await typed()).toBe("`src/due.ts:4` is wrong\n\nError: no such day");
+		expect(await run("document.querySelectorAll('.composer .file-chip').length")).toBe(1);
 	});
 
 	inPage("the first start: server, model and folder, then the message box", async () => {
@@ -335,7 +361,7 @@ describe("the page", () => {
 			return { row: row.getAttribute("aria-posinset"), text: row.textContent.slice(0, 30), at: Math.round(row.getBoundingClientRect().top - top) }; })()`);
 
 	/** A session of this many items that is being answered, and the next piece of its answer. */
-	const long = async (rows: number, set?: (program: MadeUpProgram) => void) => {
+	const long = async (rows: number, set?: (program: MadeUpLibrary) => void) => {
 		await open("done", (program) => {
 			set?.(program);
 			program.chats.done = longChat(rows);
@@ -397,7 +423,8 @@ describe("the page", () => {
 		});
 		const asked = () => made.calls.filter(([call]) => call === "backend.older").length;
 		await run(`${box}.scrollTop = 300`);
-		await browser.rest();
+		await browser.until("document.querySelector('.long-row').ariaPosInSet === '1'");
+		await wait(300);
 		const before = await first();
 		expect(asked()).toBe(0);
 		answer();

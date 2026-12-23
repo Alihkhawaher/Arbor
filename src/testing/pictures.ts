@@ -6,18 +6,18 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { type MadeUpProgram, madeUpProgram } from "./program";
+import { type MadeUpLibrary, madeUpLibrary } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
 interface Screen {
 	at?: Place;
-	set?: (made: MadeUpProgram) => void;
+	set?: (made: MadeUpLibrary) => void;
 	/** Done before the picture. */
-	then?: (browser: Browser, made: MadeUpProgram) => Promise<void>;
+	then?: (browser: Browser, made: MadeUpLibrary) => Promise<void>;
 }
 const chat = (session: string | null): Place => ({ page: "chat", session });
-const live = (made: MadeUpProgram, session: string) =>
+const live = (made: MadeUpLibrary, session: string) =>
 	made.tell({ type: "live", session, live: { phase: "writing", read: 0, toRead: 66_000, cached: 62_700, written: 850, speed: 31.9, time: 27_000 } });
 
 const SCREENS: Record<string, Screen> = {
@@ -62,7 +62,7 @@ async function work(): Promise<void> {
 		const { at, set, then } = SCREENS[screen];
 		const [width, height] = SIZES[size];
 		await browser.size(width, height, size === "big" ? 1.5 : 1);
-		const made = madeUpProgram(at);
+		const made = madeUpLibrary(at);
 		set?.(made);
 		await openPage(browser, at ? made : null, theme, at ? "page/start.ts" : "testing/parts.tsx");
 		await browser.rest();

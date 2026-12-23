@@ -1,7 +1,6 @@
 /** The page, the same in VS Code and in a browser. Whoever loads it calls `show` with the program behind it. */
 
-import "./look.css";
-import type { NewSession, Place, Program } from "../api";
+import type { Place, Program } from "../api";
 import { X } from "../view/icons";
 import { watchLook } from "./look";
 import { Button, IconButton } from "./parts/button";
@@ -16,7 +15,7 @@ import { type Child, createRoot, Guard } from "./view";
 function Screen({ at }: { at: Place }): Child {
 	switch (at.page) {
 		case "chat":
-			return at.session ? <SessionScreen key={at.session} id={at.session} /> : <NewSessionScreen under={(at as { under?: NewSession }).under ?? {}} />;
+			return at.session ? <SessionScreen key={at.session} id={at.session} /> : <NewSessionScreen under={at.under ?? {}} />;
 		default:
 			return null;
 	}

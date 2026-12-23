@@ -1,6 +1,6 @@
 /** The screen of one session. */
 
-import type { Message, MessageItem, Place, SessionChange, SessionInfo } from "../../api";
+import type { Message, MessageItem, SessionChange, SessionInfo } from "../../api";
 import { MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
@@ -139,7 +139,7 @@ export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Ch
 	const items: MenuItems = [
 		{ label: "Rename", keys: "F2", onPick: rename },
 		{ label: "Move to a project", onPick: () => setOpen("move") },
-		{ label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } } as Place) },
+		{ label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
 		{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
 		{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
 		"-",

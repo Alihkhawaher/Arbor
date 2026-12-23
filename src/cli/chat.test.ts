@@ -1,0 +1,191 @@
+import { resolve } from "node:path";
+import { afterEach, describe, expect, test } from "bun:test";
+import { madeUpProgram, MadeUpScreen, madeUpSession, type MadeUpProgram, type Played } from "../testing";
+import { main } from "./main";
+
+const WORK = resolve("/work");
+let stop: AbortController;
+let ended: Promise<number>;
+afterEach(async () => {
+	stop.abort();
+	await ended;
+});
+
+async function start(program: MadeUpProgram, args: string[] = [], screen = new MadeUpScreen()): Promise<MadeUpScreen> {
+	stop = new AbortController();
+	ended = main(["-C", WORK, ...args], async () => ({ program, close: async () => {} }), {
+		input: screen.input, output: screen, errors: screen, env: {}, signal: stop.signal, files: "", browser: null,
+	});
+	await screen.shows("Act · ").catch(() => screen.shows("Plan · "));
+	return screen;
+}
+const later = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const hello: Played = ({ text }) => text("Hello there.");
+const count = (text: string, part: string) => text.split(part).length - 1;
+
+describe("a session in the terminal", () => {
+	test("begins with the first message, streams, and leaves each line once", async () => {
+		const long = `${"many words that take more than a row ".repeat(8)}\n\nالسلام عليكم\n\n- a\n- b`;
+		const program = madeUpProgram([async ({ think, tool, text }) => {
+			think("hm", 3000);
+			await text(long, 1);
+			const step = tool({ title: "npm test" });
+			step.more("one\ntwo");
+			await later(60);
+			step.set({ state: "done", took: 1500 });
+			tool({ title: "Edit a.ts", state: "failed", output: "No such text.\nLook again." });
+			await text("**Done** now.");
+		}]);
+		const screen = await start(program);
+		await screen.shows("What is to be done?");
+		expect(program.list).toHaveLength(0);
+		screen.press("do it", "\r");
+		await screen.shows("two");
+		await screen.shows("Done now.");
+		await screen.shows("25% of 32.0k full");
+		const { text } = screen;
+		expect(count(text.replace(/\s+/g, " "), "many words that take more than a row")).toBe(8);
+		for (const once of ["› do it", "Thought for 3 s", "السلام عليكم", "- a", "· npm test  2 s", "× Edit a.ts", "  Look again.", "Done now.", "Act · Auto · small"]) expect(count(text, once)).toBe(1);
+		expect(text).not.toContain("**");
+		expect(program.calls.map(([name]) => name)).toEqual(["create", "send"]);
+		expect(program.calls[0][1]).toEqual({ folder: WORK });
+		screen.press("\x04");
+		expect(await ended).toBe(0);
+		expect(screen.raw).toBe(false);
+		expect(screen.text.endsWith(`arbor -r ${program.list[0].id} goes on with this session.`)).toBe(true);
+		expect(screen.text).not.toContain("Act · Auto");
+	});
+
+	test("goes on with the folder's last one, from its last messages on", async () => {
+		const program = madeUpProgram([hello]);
+		program.list.push(madeUpSession({ id: "old", folder: WORK, updated: 1, state: "idle" }), madeUpSession({ id: "new", folder: WORK, updated: 2, state: "idle" }), madeUpSession({ id: "else", folder: "/other", updated: 3, state: "idle" }));
+		const screen = await start(program, ["-c", "--plan"]);
+		await screen.shows("Plan · Auto");
+		screen.press("go on", "\r");
+		await screen.shows("Hello there.");
+		expect(program.calls).toEqual([["change", "new", { mode: "plan" }], ["send", "new", { text: "go on", files: [] }]]);
+	});
+
+	test("asks, and only a key pressed for it is the answer", async () => {
+		const answers: unknown[] = [];
+		const program = madeUpProgram([async ({ ask, text }) => {
+			const fields = { title: "rm -r out\u202Eside", detail: "rm -r out\u202Eside", detailKind: "command" as const };
+			answers.push(await ask({ ...fields, ask: { type: "approval", why: ["Deletes files"], again: "for `rm` in this session" } }));
+			answers.push(await ask({ title: "second", ask: { type: "approval", why: [], again: null } }));
+			answers.push(await ask({ title: "third", ask: { type: "approval", why: [], again: null } }));
+			await text("After all.");
+		}]);
+		const screen = await start(program);
+		screen.press("x", "\r");
+		await screen.shows("a don't ask again for `rm` in this session");
+		expect(screen.text).toContain("rm -r out<U+202E>side");
+		expect(screen.text).toContain("Deletes files");
+		screen.press("y", "\r");
+		await later(750);
+		expect(answers).toHaveLength(0);
+		// While something is being written the keys are the box's.
+		screen.press("wait", "y");
+		await screen.shows("then answer");
+		expect(answers).toHaveLength(0);
+		screen.press("\x15", "yes");
+		await later(30);
+		expect(answers).toHaveLength(0);
+		screen.press("\x15");
+		screen.press("ش");
+		await screen.shows(/♦ second/);
+		await later(750);
+		screen.press("a");
+		await later(30);
+		screen.press("r");
+		await screen.shows("Why not?");
+		await later(20);
+		screen.press("too much", "\r");
+		await screen.shows(/♦ third/);
+		await later(750);
+		screen.press("\x1b");
+		await screen.shows("After all.");
+		expect(answers).toEqual([
+			{ type: "approval", yes: true, again: true, words: "" },
+			{ type: "approval", yes: false, again: false, words: "too much" },
+			{ type: "approval", yes: false, again: false, words: "" },
+		]);
+	});
+
+	test("questions and secrets, also of a sub session; a secret is never on the screen", async () => {
+		const answers: unknown[] = [];
+		const program = madeUpProgram([async ({ ask, sub, text }) => {
+			answers.push(await ask({ title: "asks", ask: { type: "question", question: "Which one?", options: ["red", "green"] } }));
+			await sub("The helper", async (its) => void answers.push(await its.ask({ title: "asks", ask: { type: "secret", name: "site/key", why: "To sign in" } })));
+			await text("Good.");
+		}]);
+		const screen = await start(program, ["begin"]);
+		await screen.shows("2 green");
+		await later(720);
+		screen.press("2", "\r");
+		await screen.shows('(session "The helper")');
+		await later(720);
+		screen.press("hunter7", "\r");
+		await screen.shows("Good.");
+		expect(answers).toEqual([{ type: "question", text: "green" }, { type: "secret", value: "hunter7" }]);
+		expect(screen.written).not.toContain("hunter7");
+	});
+
+	test("Escape stops; Ctrl+C twice leaves", async () => {
+		const program = madeUpProgram([async ({ stopped, note }) => {
+			await new Promise((done) => stopped.addEventListener("abort", done));
+			note("Stopped.");
+		}]);
+		const screen = await start(program, ["wait"]);
+		await screen.shows("Esc stops");
+		screen.press("\x1b");
+		await screen.shows("Stopped.");
+		screen.press("\x03");
+		await screen.shows("once more");
+		screen.press("\x03");
+		expect(await ended).toBe(0);
+	});
+
+	test("commands: choosing, a wrong name, Bypass only until a new session", async () => {
+		const program = madeUpProgram([hello], { workspace: { skills: async () => [{ name: "deploy", about: "a skill" }] } });
+		const screen = await start(program);
+		screen.press("/nothing", "\r");
+		await screen.shows("There is no /nothing.");
+		screen.press("/model", "\r");
+		await screen.shows("Made up · 32.0k tokens");
+		screen.press("sma", "\r");
+		await screen.shows("Act · Auto · small");
+		screen.press("/bypass", "\r");
+		await screen.shows("Act · Bypass");
+		screen.press("/new", "\r");
+		await screen.shows("A new session");
+		await screen.shows("Act · Auto · small");
+		screen.press("/dep", "\t");
+		await screen.shows("› /deploy");
+		screen.press("now", "\r");
+		await screen.shows("Hello there.");
+		expect(program.calls).toEqual([
+			["create", { folder: WORK, asking: "auto", model: { provider: "made-up", model: "small" } }],
+			["send", program.list[0].id, { text: "/deploy now", files: [] }],
+		]);
+	});
+
+	test("a message that fails to go comes back into the box", async () => {
+		const screen = await start(madeUpProgram([]));
+		screen.press("precious words", "\r");
+		await screen.shows("× The test gives no more turns.");
+		await screen.shows(/› precious words$/);
+	});
+
+	test("a narrow, low terminal that changes its size leaves no rubbish", async () => {
+		const screen = new MadeUpScreen(30, 8);
+		await start(madeUpProgram([async ({ text }) => {
+			await text("one two three four five six seven eight nine ten ".repeat(6), 4);
+		}]), ["go"], screen);
+		await screen.shows("eight");
+		screen.columns = 44;
+		screen.emit("resize");
+		await screen.shows("25%");
+		expect(screen.text.replace(/\s+/g, " ")).toContain("one two three four five six seven eight nine ten ".repeat(6));
+		expect(count(screen.text, "Act · Auto")).toBe(1);
+	});
+});

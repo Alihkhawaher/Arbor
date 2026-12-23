@@ -36,6 +36,10 @@ export class Browser {
 		private readonly socket: WebSocket,
 		private readonly folder: string,
 	) {
+		socket.onclose = () => {
+			for (const { reject } of this.waiting.values()) reject(new Error("The browser is gone."));
+			this.waiting.clear();
+		};
 		socket.onmessage = ({ data }) => {
 			const { id, result, error, method, params } = JSON.parse(String(data));
 			if (id) {
@@ -52,7 +56,10 @@ export class Browser {
 		};
 	}
 
-	static async start(): Promise<Browser> {
+	/** On a computer that has much to do it sometimes doesn't come up; a second one does. */
+	static start = (): Promise<Browser> => Browser.begin().catch(() => Browser.begin());
+
+	private static async begin(): Promise<Browser> {
 		const folder = mkdtempSync(join(tmpdir(), "arbor-page-"));
 		const child = spawn(
 			browserPath as string,
@@ -67,9 +74,13 @@ export class Browser {
 			child.stderr?.on("data", (data) => {
 				text += data;
 				const found = /ws:\/\/[^\s]+/.exec(text);
-				found && resolve(found[0]);
+				if (!found) return;
+				clearTimeout(limit);
+				resolve(found[0]);
 			});
-			child.on("exit", () => reject(new Error(`The browser did not start: ${text}`)));
+			const failed = () => (child.kill(), reject(new Error(`The browser did not start: ${text}`)));
+			child.on("exit", failed);
+			const limit = setTimeout(failed, 20_000);
 		});
 		const list: any = await (await fetch(`http://${new URL(address).host}/json/list`)).json();
 		const socket = new WebSocket(list.find((each: any) => each.type === "page").webSocketDebuggerUrl);
@@ -120,7 +131,9 @@ export class Browser {
 
 	async until(condition: string, longest = 5000): Promise<void> {
 		for (const end = Date.now() + longest; Date.now() < end; await new Promise((resolve) => setTimeout(resolve, 20))) {
-			if (await this.run(`Boolean(${condition})`).catch(() => false)) {
+			// A question asked while the page changes to another one is sometimes never answered.
+			const late = new Promise((resolve) => setTimeout(resolve, 1000, false));
+			if (await Promise.race([this.run(`Boolean(${condition})`).catch(() => false), late])) {
 				return;
 			}
 		}
@@ -175,8 +188,15 @@ export class Browser {
 		await this.run("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))");
 	}
 
-	/** Until nothing on the page has changed for a tenth of a second: all that was asked for has come. */
+	/** Whether all that the page asked for has come. Whoever answers it sets this. */
+	settled = () => true;
+	/** Until everything asked for is there and nothing has changed for a tenth of a second. */
 	async rest(): Promise<void> {
+		do {
+			await this.quiet();
+		} while (!this.settled());
+	}
+	private async quiet(): Promise<void> {
 		// Scrolling and sizes are told with a frame, and without a window those come only when asked for.
 		await this.frame();
 		await this.frame();

@@ -1,4 +1,4 @@
-import type { Event, Host, Job, Message, NewSession, Origin, SessionInfo, SettingValue, ToolContext } from "../api";
+import type { Event, Host, Item, Job, Message, NewSession, Origin, SessionInfo, SettingValue, ToolContext } from "../api";
 import { tempFolder } from "./folder";
 import { MODEL, PROVIDER } from "./models";
 
@@ -15,6 +15,8 @@ export interface MadeUpHost extends Host {
 	settings: Record<string, SettingValue>;
 	vault: Map<string, string>;
 	list: SessionInfo[];
+	/** What `items` gives, by the session. */
+	chats: Record<string, Item[]>;
 	/** Lasting answers, as "session key". */
 	yes: Set<string>;
 	files: string[];
@@ -37,6 +39,7 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 		list: given.list ?? [madeUpSession()],
 		answers: given.answers ?? [],
 		vault,
+		chats: {},
 		yes: new Set(),
 		files: [],
 		sent: [],
@@ -55,6 +58,7 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 		},
 		sessions: () => host.list,
 		projects: () => [],
+		items: async (session) => structuredClone(host.chats[session] ?? []),
 		send: async (session, message, from) => void host.sent.push({ session, message, from }),
 		async start(session, message, from) {
 			host.started.push({ session, message, from });

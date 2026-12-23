@@ -12,7 +12,6 @@ import { MenuButton } from "../page/parts/menu";
 import { Group, List, Row, Tabs } from "../page/parts/row";
 import { Tips } from "../page/parts/tip";
 import { type Child, useState } from "../page/view";
-import "../page/look.css";
 
 const MODELS = [
 	...["birch-coder-30b", "wren-8b", "heron-embed"].map((name) => ({ value: name, label: name, group: "Workshop", end: "200k" })),

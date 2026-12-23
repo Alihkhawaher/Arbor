@@ -2,7 +2,7 @@
 
 One look for VS Code (from 300 px on) and the browser. The values are in `look.css`; this page says when to use what.
 See it: `bun src/testing/pictures.ts [part of a name]` draws every screen in every theme into `.tools/look/`: the real
-page, with the made-up program of `src/testing/program.ts` behind it.
+page, with the made-up program of `src/testing/library.ts` behind it.
 
 **The idea.** A turn is a trunk: a thin line with one mark for each step. An answer is plain text beside it, without a frame. A frame
 is only for what you type in, what waits for you, and what floats. Colour means something or it isn't there.

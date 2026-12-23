@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { importsOf, refusal } from "./check";
+import { hasReturns, importsOf, refusal } from "./check";
 
 test("imports are found in every form, and only they", () => {
 	const text = [
@@ -27,4 +27,10 @@ test("parts meet only in the contract", () => {
 	];
 	for (const [file, wanted] of allowed) expect(refusal(file, wanted), `${file} ${wanted}`).toBeNull();
 	for (const [file, wanted] of refused) expect(refusal(file, wanted), `${file} ${wanted}`).toBeTruthy();
+});
+
+test("files that go out as they are have LF alone, when they are texts", () => {
+	expect(hasReturns(Buffer.from("a\r\nb"))).toBe(true);
+	expect(hasReturns(Buffer.from("a\nb"))).toBe(false);
+	expect(hasReturns(Buffer.from([13, 10, 0, 1]))).toBe(false);
 });
