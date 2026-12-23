@@ -5,6 +5,8 @@ import {
 	initVcr,
 	resolveClineBuildEnv,
 } from "@cline/shared";
+import { runForkFirstRunCopy } from "@cline/shared/db";
+import { resolveHomeDir } from "@cline/shared/storage";
 import {
 	resolveAgentPluginPathsWithDiagnostics,
 	resolvePluginExecutionMode,
@@ -163,6 +165,8 @@ export function isAbortRejection(reason: unknown): boolean {
 async function main(): Promise<void> {
 	ensureLoopbackProxyBypass();
 	const options = parseArgs(process.argv.slice(2));
+	// Fork: Arbor's own folder, before anything reads or writes it.
+	await runForkFirstRunCopy({ homeDir: resolveHomeDir() });
 	process.chdir(options.cwd);
 
 	const endpoint = resolveHubEndpointOptions({

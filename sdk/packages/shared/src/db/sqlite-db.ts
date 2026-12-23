@@ -129,10 +129,14 @@ function wrapNodeDb(db: {
 	};
 }
 
-/** Fork: `readOnly` opens a file that exists without a way to change it, or fails. */
+/**
+ * Fork: `readOnly` opens a file that exists without a way to change it, or fails.
+ * `waitWhenBusy: false` reports a locked database at once instead of blocking the
+ * thread while it tries again.
+ */
 export function loadSqliteDb(
 	filePath: string,
-	options: { readOnly?: boolean } = {},
+	options: { readOnly?: boolean; waitWhenBusy?: boolean } = {},
 ): SqliteDb {
 	const readOnly = options.readOnly === true;
 	if (!readOnly) {
@@ -151,9 +155,17 @@ export function loadSqliteDb(
 				close?: () => void;
 			};
 		};
-		return wrapBunDb(
-			new Database(filePath, readOnly ? { readonly: true } : { create: true }),
+		const db = new Database(
+			filePath,
+			readOnly ? { readonly: true } : { create: true },
 		);
+		return options.waitWhenBusy === false
+			? {
+					prepare: (sql) => db.query(sql),
+					exec: (sql) => db.exec(sql),
+					close: () => db.close?.(),
+				}
+			: wrapBunDb(db);
 	}
 
 	// Suppress "ExperimentalWarning: SQLite is an experimental feature"
@@ -184,7 +196,10 @@ export function loadSqliteDb(
 				close?: () => void;
 			};
 		};
-		return wrapNodeDb(new DatabaseSync(filePath, { readOnly }));
+		const db = new DatabaseSync(filePath, { readOnly });
+		return options.waitWhenBusy === false
+			? (db as unknown as SqliteDb)
+			: wrapNodeDb(db);
 	} finally {
 		process.emitWarning = originalEmit;
 	}

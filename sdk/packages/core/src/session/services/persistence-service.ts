@@ -1,6 +1,8 @@
 import { dirname } from "node:path";
 import type * as LlmsProviders from "@cline/llms";
 import type { AgentResult, BasicLogger } from "@cline/shared";
+import { isFromForkCopy } from "@cline/shared/db";
+import { resolveClineDataDir } from "@cline/shared/storage";
 import { nanoid } from "nanoid";
 import type {
 	SubAgentEndContext,
@@ -620,8 +622,15 @@ export class UnifiedSessionPersistenceService {
 			await this.adapter.deleteSession(id, true);
 			await Promise.allSettled(
 				children.map(async (child) => {
-					await deleteCheckpointRefs(child.cwd, child.sessionId);
-					unlinkIfExists(child.messagesPath);
+					await deleteCheckpointRefs(
+						child.cwd,
+						child.sessionId,
+						isFromForkCopy(resolveClineDataDir(), child.startedAt),
+					);
+					// Fork: only files of Arbor's own (ownPath), here and below.
+					unlinkIfExists(
+						this.manifestStore.artifacts.ownPath(child.messagesPath),
+					);
 					await this.deleteSessionCompactionStateIfExists(child.sessionId);
 					unlinkIfExists(
 						this.manifestStore.artifacts.sessionManifestPath(
@@ -641,8 +650,16 @@ export class UnifiedSessionPersistenceService {
 			return { deleted: true };
 		}
 
-		await deleteCheckpointRefs(row.cwd, id);
-		unlinkIfExists(row.messagesPath);
+		await deleteCheckpointRefs(
+			row.cwd,
+			id,
+			isFromForkCopy(resolveClineDataDir(), row.startedAt), // Fork
+		);
+		const messagesPath = this.manifestStore.artifacts.ownPath(row.messagesPath);
+		const messagesDir = messagesPath
+			? this.manifestStore.artifacts.ownPath(dirname(messagesPath))
+			: undefined;
+		unlinkIfExists(messagesPath);
 		await this.deleteSessionCompactionStateIfExists(id);
 		unlinkIfExists(this.manifestStore.artifacts.sessionManifestPath(id, false));
 		if (row.isSubagent) {
@@ -651,11 +668,7 @@ export class UnifiedSessionPersistenceService {
 			const candidateDirs = new Set<string>([
 				this.manifestStore.artifacts.sessionArtifactsDir(id),
 			]);
-			for (const path of [row.messagesPath]) {
-				if (typeof path === "string" && path.trim().length > 0) {
-					candidateDirs.add(dirname(path));
-				}
-			}
+			if (messagesDir) candidateDirs.add(messagesDir);
 			for (const dir of candidateDirs) {
 				this.manifestStore.artifacts.removeDir(dir);
 			}

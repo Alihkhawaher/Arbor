@@ -21,7 +21,18 @@ const HUB_STARTUP_LOCK_MAX_AGE_MS = 30_000;
 const HUB_STARTUP_LOCK_WAIT_MS = 15_000;
 const HUB_STARTUP_LOCK_POLL_MS = 100;
 
+/**
+ * Fork: whose Hub it is. Cline's Hub speaks the same protocol but doesn't say
+ * this, so a Hub without it is never attached to, drained or stopped by Arbor.
+ */
+export const HUB_PRODUCT = "arbor";
+
+export function isOwnHub(record: { product?: string }): boolean {
+	return record.product === HUB_PRODUCT;
+}
+
 export interface HubServerDiscoveryRecord {
+	product?: string;
 	hubId: string;
 	protocolVersion: string;
 	minClientProtocolVersion?: string;
@@ -40,6 +51,7 @@ export interface HubServerDiscoveryRecord {
 }
 
 export type HubServerProbeRecord = {
+	product?: string;
 	protocolVersion: string;
 	minClientProtocolVersion?: string;
 	maxClientProtocolVersion?: string;
@@ -381,7 +393,13 @@ export async function readHubDiscovery(
 		) {
 			throw new Error(`Invalid Hub discovery record: ${discoveryPath}`);
 		}
+		// Fork: a record of Cline's Hub (a shared CLINE_HUB_DISCOVERY_PATH) is
+		// not ours to use.
+		if (!isOwnHub(parsed)) {
+			return undefined;
+		}
 		return {
+			product: HUB_PRODUCT,
 			hubId: parsed.hubId,
 			protocolVersion: parsed.protocolVersion,
 			minClientProtocolVersion:
@@ -430,9 +448,12 @@ export async function writeHubDiscovery(
 		let temporaryFile: Awaited<ReturnType<typeof open>> | undefined;
 		try {
 			temporaryFile = await open(temporaryPath, "wx", 0o600);
-			await temporaryFile.writeFile(`${JSON.stringify(record, null, 2)}\n`, {
-				encoding: "utf8",
-			});
+			await temporaryFile.writeFile(
+				`${JSON.stringify({ ...record, product: HUB_PRODUCT }, null, 2)}\n`,
+				{
+					encoding: "utf8",
+				},
+			);
 			await temporaryFile.sync();
 			await temporaryFile.close();
 			temporaryFile = undefined;
@@ -588,6 +609,7 @@ export async function probeHubServer(
 			return undefined;
 		}
 		return {
+			product: typeof parsed.product === "string" ? parsed.product : undefined,
 			protocolVersion: parsed.protocolVersion,
 			minClientProtocolVersion:
 				typeof parsed.minClientProtocolVersion === "string"

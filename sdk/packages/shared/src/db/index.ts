@@ -9,6 +9,21 @@ export {
 	SqliteConnectorStore,
 	withConnectorStore,
 } from "./connector-store";
+export {
+	describeForkCopyNotMade,
+	describeForkFirstRunCopy,
+	ForkFirstRunCopyError,
+	type ForkFirstRunCopyOptions,
+	type ForkFirstRunCopyPaused,
+	type ForkFirstRunCopyResult,
+	type ForkFirstRunCopySkipped,
+	isForkFirstRunCopyNeeded,
+	isFromForkCopy,
+	removeUnfinishedForkCopy,
+	runForkFirstRunCopy,
+	startForkWithoutCopy,
+	takeForkCopyMessage,
+} from "./fork-first-run-copy";
 export type {
 	SessionSchemaOptions,
 	SqliteDb,

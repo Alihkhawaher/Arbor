@@ -2,6 +2,7 @@ import { EmptyRequest, StringRequest } from "@shared/proto/cline/common"
 import { ShowMessageType } from "@shared/proto/host/window"
 import { HostProvider } from "@/hosts/host-provider"
 import { Logger } from "@/shared/services/Logger"
+import { resolveArborDir } from "@/shared/storage/arbor-dir"
 import { redactUrlForLog } from "./redact-url"
 
 /**
@@ -84,9 +85,7 @@ async function captureBrowserUrl(url: string): Promise<void> {
 	try {
 		const fs = await import("node:fs")
 		const path = await import("node:path")
-		const os = await import("node:os")
-		const clineDir = process.env.CLINE_DIR || path.join(os.homedir(), ".cline")
-		const dataDir = path.join(clineDir, "data")
+		const dataDir = path.join(resolveArborDir(), "data")
 		fs.mkdirSync(dataDir, { recursive: true })
 		const captureFile = path.join(dataDir, "debug-captured-urls.jsonl")
 		fs.appendFileSync(captureFile, JSON.stringify(entry) + "\n")

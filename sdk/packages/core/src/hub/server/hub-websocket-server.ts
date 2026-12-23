@@ -16,6 +16,7 @@ import {
 	clearHubDiscoveryIfOwned,
 	createHubAuthToken,
 	createHubServerUrl,
+	HUB_PRODUCT,
 	type HubServerDiscoveryRecord,
 	isManagedHubReusable,
 	probeHubServer,
@@ -27,11 +28,8 @@ import {
 	writeHubDiscovery,
 } from "../discovery";
 import { resolveDefaultHubPort } from "../discovery/defaults";
-import {
-	HubInstanceLock,
-	isHubLockHeldError,
-	resolveHubInstanceLockPath,
-} from "../discovery/instance-lock";
+import { acquireHubLocks } from "../discovery/fork-cline-hub-lock";
+import { isHubLockHeldError } from "../discovery/instance-lock";
 import { BrowserWebSocketHubAdapter } from "./browser-websocket";
 import { logHubMessage } from "./hub-server-logging";
 import type {
@@ -362,9 +360,8 @@ export async function startHubWebSocketServer(
 	// take it must connect to the running Hub or diagnose — never replace it.
 	// This removes kill-based build arbitration as the ownership mechanism:
 	// two live daemons for one owner are now structurally impossible.
-	const instanceLock = HubInstanceLock.acquire(
-		resolveHubInstanceLockPath(owner.discoveryPath),
-	);
+	// Fork: with Cline's lock too, for when both were given one folder.
+	const instanceLock = acquireHubLocks(owner);
 	if (!instanceLock.held) {
 		// SQLite is unavailable in this runtime, so singleton enforcement is
 		// off; the Hub still serves (the event log and run queue degrade the
@@ -392,6 +389,7 @@ export async function startHubWebSocketServer(
 	const cleanup = new Set<() => void>();
 	const startedAt = new Date().toISOString();
 	const versionPayload = {
+		product: HUB_PRODUCT,
 		protocolVersion: CURRENT_HUB_PROTOCOL_VERSION,
 		minClientProtocolVersion: MIN_CLIENT_HUB_PROTOCOL_VERSION,
 		maxClientProtocolVersion: MAX_CLIENT_HUB_PROTOCOL_VERSION,
@@ -498,6 +496,7 @@ export async function startHubWebSocketServer(
 		if ((req.url ?? "/") === "/health") {
 			const body = JSON.stringify({
 				ok: true,
+				product: versionPayload.product,
 				hubId,
 				protocolVersion: versionPayload.protocolVersion,
 				minClientProtocolVersion: versionPayload.minClientProtocolVersion,

@@ -32,11 +32,11 @@ function shieldRunningHubDiscovery() {
 	const dataDir =
 		process.env.CLINE_DATA_DIR?.trim() ||
 		path.join(
-			process.env.CLINE_DIR?.trim() || path.join(os.homedir(), ".cline"),
+			process.env.CLINE_DIR?.trim() || path.join(os.homedir(), ".arbor"),
 			"data",
 		);
 	const recordPath =
-		explicitPath || path.join(dataDir, "locks", "hub", "production.json");
+		explicitPath || path.join(dataDir, "locks", "hub", "arbor.json");
 	if (!fs.existsSync(recordPath)) {
 		return;
 	}

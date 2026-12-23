@@ -315,7 +315,9 @@ export class SessionManifestStore {
 	}
 
 	async deleteSessionCompactionState(sessionId: string): Promise<void> {
-		await rm(this.resolveCompactionPath(sessionId), { force: true });
+		// Fork: a saved path outside the sessions folder isn't ours to delete.
+		const path = this.artifacts.ownPath(this.resolveCompactionPath(sessionId));
+		if (path) await rm(path, { force: true });
 		this.updateCompactionPath(sessionId, undefined);
 	}
 

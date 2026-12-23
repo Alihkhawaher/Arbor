@@ -57,7 +57,7 @@ export function nestSubtasks<T extends { kind: string; taskId: string; children:
 	return roots.filter((node) => !nested.has(node))
 }
 
-/** Which task each sub task was started from, kept in Cline's data folder so it lasts. */
+/** Which task each sub task was started from, kept in Arbor's data folder so it lasts. */
 export class SubtaskLinks {
 	private links: Record<string, string> = {}
 	private readAtMs = -1

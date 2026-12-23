@@ -1,4 +1,8 @@
 export {
+	ARBOR_HOME_DIRECTORY_NAME,
+	CLINE_HOME_DIRECTORY_NAME,
+} from "./arbor-home";
+export {
 	FORK_SETTINGS_FILE_NAME,
 	FORK_SWITCHES,
 	FORK_SYSTEM_PROMPT_FILE_NAME,
@@ -57,6 +61,7 @@ export {
 	resolveGlobalRulesConfigPaths,
 	resolveGlobalSettingsPath,
 	resolveGlobalTaskSpecsDir,
+	resolveHomeDir,
 	resolveHooksConfigSearchPaths,
 	resolveMcpSettingsPath,
 	resolvePluginConfigSearchPaths,

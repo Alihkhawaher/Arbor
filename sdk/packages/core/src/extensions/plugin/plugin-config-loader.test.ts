@@ -339,7 +339,7 @@ describe("plugin-config-loader", () => {
 			process.env.HOME = home;
 			setHomeDir(home);
 			const workspacePlugins = join(workspace, ".cline", "plugins");
-			const userPlugins = join(home, ".cline", "plugins");
+			const userPlugins = join(home, ".arbor", "plugins");
 			const documentsPlugins = join(home, "Documents", "Cline", "Plugins");
 			await mkdir(workspacePlugins, { recursive: true });
 			await mkdir(userPlugins, { recursive: true });

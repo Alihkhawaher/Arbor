@@ -49,8 +49,8 @@ describe("root option help text", () => {
 
 		// Sanity-check the resolvers themselves so the assertions below can't
 		// silently drift along with a resolver regression.
-		expect(configDefault).toBe("~/.cline");
-		expect(dataDirDefault).toBe("~/.cline/data");
+		expect(configDefault).toBe("~/.arbor");
+		expect(dataDirDefault).toBe("~/.arbor/data");
 
 		expect(help).toContain(
 			`Configuration directory (default: ${configDefault})`,

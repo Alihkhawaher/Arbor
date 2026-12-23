@@ -1,5 +1,7 @@
+import { execFileSync } from "node:child_process";
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	renameSync,
@@ -8,7 +10,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteSessionStore } from "../../services/storage/sqlite-session-store";
 import { SessionSource } from "../../types/common";
@@ -872,6 +874,91 @@ describe("UnifiedSessionPersistenceService", () => {
 			expect(existsSync(join(sessionsDir, sessionId))).toBe(false);
 		},
 	);
+
+	// Fork: a copied chat has the same id in Cline, and so the same refs.
+	sqliteIt("leaves the checkpoints of a chat that Cline has too", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "delete-copied-"));
+		const project = mkdtempSync(join(tmpdir(), "delete-copied-project-"));
+		tempDirs.push(dataDir, project);
+		const git = (...args: string[]) =>
+			execFileSync("git", ["-C", project, ...args], { encoding: "utf8" });
+		git("init", "-q");
+		git(
+			...["-c", "user.name=t", "-c", "user.email=t@example.com"],
+			...["commit", "-q", "--allow-empty", "-m", "made up"],
+		);
+		vi.stubEnv("CLINE_DATA_DIR", dataDir);
+		try {
+			mkdirSync(join(dataDir, "arbor"));
+			writeFileSync(
+				join(dataDir, "arbor", "copied-from-cline.json"),
+				JSON.stringify({ copied: true, finishedAt: "2026-06-01T00:00:00Z" }),
+			);
+			const store = new SqliteSessionStore({ sessionsDir: dataDir });
+			stores.push(store);
+			const service = new CoreSessionService(store, {
+				sessionArtifactsDir: join(dataDir, "sessions"),
+			});
+			for (const [id, startedAt] of [
+				["copied", "2026-04-10T19:00:00.000Z"],
+				["own", "2026-07-10T19:00:00.000Z"],
+			] as const) {
+				await createRootSession(service, id, "made up");
+				store.run(
+					"UPDATE sessions SET cwd = ?, started_at = ? WHERE session_id = ?",
+					[project, startedAt, id],
+				);
+				git("update-ref", `refs/cline/checkpoints/${id}/1`, "HEAD");
+				expect(await service.deleteSession(id)).toEqual({ deleted: true });
+			}
+			expect(git("for-each-ref", "--format=%(refname)", "refs/cline")).toBe(
+				"refs/cline/checkpoints/copied/1\n",
+			);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	// Fork: a saved path can point into Cline's folder or come from another PC.
+	sqliteIt("never deletes a file outside its sessions folder", async () => {
+		const dbDir = mkdtempSync(join(tmpdir(), "delete-outside-db-"));
+		const sessionsDir = mkdtempSync(join(tmpdir(), "delete-outside-own-"));
+		const outside = mkdtempSync(join(tmpdir(), "delete-outside-other-"));
+		tempDirs.push(dbDir, sessionsDir, outside);
+		const store = new SqliteSessionStore({ sessionsDir: dbDir });
+		stores.push(store);
+		const service = new CoreSessionService(store, {
+			sessionArtifactsDir: sessionsDir,
+		});
+		for (const [id, path] of [
+			["outside", join(outside, "outside", "a.messages.json")],
+			["dotted", join(sessionsDir, "..", basename(outside), "b.json")],
+			// Its folder would be the one of all sessions.
+			["top", join(sessionsDir, "top.json")],
+		] as const) {
+			const artifacts = await createRootSession(service, id, "made up");
+			mkdirSync(dirname(path), { recursive: true });
+			writeFileSync(path, "{}");
+			const compaction = join(outside, `${id}.compaction.json`);
+			writeFileSync(compaction, "{}");
+			const manifest = JSON.parse(readFileSync(artifacts.manifestPath, "utf8"));
+			writeFileSync(
+				artifacts.manifestPath,
+				JSON.stringify({ ...manifest, compaction_path: compaction }),
+			);
+			store.run("UPDATE sessions SET messages_path = ? WHERE session_id = ?", [
+				path,
+				id,
+			]);
+			await createRootSession(service, `${id}-other`, "made up");
+
+			expect(await service.deleteSession(id)).toEqual({ deleted: true });
+			expect(existsSync(path)).toBe(id !== "top");
+			expect(existsSync(compaction)).toBe(true);
+			expect(existsSync(join(sessionsDir, id))).toBe(false);
+			expect(existsSync(join(sessionsDir, `${id}-other`))).toBe(true);
+		}
+	});
 
 	sqliteIt(
 		"deletes a session restored from its manifest when its index row is missing",

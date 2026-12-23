@@ -1,4 +1,4 @@
-// Fork: a small JSON file in Cline's data folder that Arbor keeps (projects, each session's model). Every window
+// Fork: a small JSON file in Arbor's data folder (projects, each session's model). Every window
 // reads it again when another one changed it, and a write never leaves half a file.
 import * as fs from "node:fs"
 import * as path from "node:path"
@@ -49,7 +49,7 @@ export class JsonFile<T extends object> {
 	}
 }
 
-/** Where Arbor's own files go: Cline's data folder, under arbor/. */
+/** Where the fork's own files go: Arbor's data folder, under arbor/. */
 export function arborFile(name: string): string {
 	return path.join(resolveClineDataDir(), "arbor", name)
 }

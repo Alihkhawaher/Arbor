@@ -10,7 +10,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 
 1. **Base.** The fork builds into its own `.vsix`: *Arbor*, id `arbor.arbor`, its own icon, and `arbor.*`
    commands and views, so it never clashes with the Marketplace Cline's. Behaviour is Cline 4.1.30's.
-   Both use `~/.cline/data` and the same Hub daemon, so run one at a time.
+   Its data is in `~/.arbor` and it has its own Hub, so both run side by side (see "Arbor's own folder").
 2. **Continue triggers.** A session carries on by itself when what it waits for is done:
    - a long command is left running instead of being killed (in `backgroundExec` mode Cline kills every command
      after 30 s), and its session gets a message when it ends, starting a new turn if the session is idle;
@@ -36,7 +36,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 - `session.resume` and `session.send_input` on the Hub.
 - Detached commands in core (`run.proceed_while_running`), with output in a file and an exit line when they end;
   VS Code terminal mode detaches after 300 s. Nothing tells the session when a detached command ends.
-- File-based schedules and event triggers (`~/.cline/cron/`, `CronService`): each run starts a new session.
+- File-based schedules and event triggers (`~/.arbor/cron/`, `CronService`): each run starts a new session.
 
 ## Status
 
@@ -51,8 +51,9 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 ## Fixes built in
 
 Every fix fix-cline-model's `.pyw` patches into the official Cline is in the fork's source, on by default. The
-fork reads the same settings file the `.pyw` writes, `<Cline data folder>/settings/fix-cline-patches.json`
-(`readForkSettings` in `@cline/shared/storage`), so the `.pyw`'s Model and System prompt tabs work for the fork too.
+fork reads a settings file of the same name and form as the one the `.pyw` writes, `~/.arbor/data/settings/fix-cline-patches.json`
+(`readForkSettings` in `@cline/shared/storage`). Since Arbor has its own folder, the `.pyw` writes Cline's file and not
+this one: its values are copied at the first start, later changes there don't reach Arbor.
 A fix is on unless the file says `false`; the file is read again when it changes. Tests that check Cline's own
 behaviour run with every fix off (`useForkSettings()` in `sdk/packages/core/src/fork-test-settings.ts`); each fix
 has its own `*.fork.test.ts`.
@@ -76,6 +77,93 @@ has its own `*.fork.test.ts`.
 
 Not yet: the fork's own settings page for these switches (the `.pyw` writes them for now). Subagents and
 agent teams are off when the file says nothing, in the `.pyw` and the fork alike.
+
+## Arbor's own folder
+
+Cline keeps everything in `~/.cline`. Arbor's folder is `~/.arbor` (data in `~/.arbor/data`). `CLINE_DIR`,
+`CLINE_DATA_DIR` and Cline's other variables still choose another place. Arbor never sets them itself: a `cline` that
+is run from Arbor would inherit them.
+
+**Where it is decided.** `ARBOR_HOME_DIRECTORY_NAME` (`shared/src/storage/arbor-home.ts`), used by `resolveClineDir()`
+in the SDK and CLI and by `resolveArborDir()` in the extension (`src/shared/storage/arbor-dir.ts`; Cline had the default
+written out in ten places there).
+
+**The first start** (`shared/src/db/fork-first-run-copy.ts`). When `~/.cline` is there and Arbor's folder has neither
+the marker (`data/arbor/copied-from-cline.json`) nor data of its own, its content is copied once, before anything reads
+or writes the new folder: at the top of `activate()`, before the CLI loads (`cli/src/utils/fork-first-run.ts`; not for
+`--help` and `--version`), and in the Hub daemon. With `CLINE_DIR` or `CLINE_DATA_DIR` set, or the CLI's `--config` or
+`--data-dir`, nothing is copied. Logs, caches and the like in `~/.arbor/data` don't count as data. If there is other
+data and no marker, nothing is copied and the user is told once how to copy after all.
+
+- *In VS Code* the copy runs in a process of its own (`dist/fork-first-run.js`, `sdk/fork-first-run-process.ts`), as
+  SQLite would stop every extension while it copies a large database. The notification shows the size and has a Cancel,
+  which removes what was copied. After a cancel or failure the user chooses: try again, or start empty.
+- *All or nothing:* the copy is made in `~/.arbor.copying/new`, written through to the drive (databases, settings,
+  keys) and renamed; the marker is written last. What a stopped copy left is deleted and made again. If `~/.arbor` is
+  there already, its content stays: folders are joined one level down (a skill of each), and what both have is Arbor's,
+  and reported.
+- *Two at once:* SQLite's exclusive lock on `~/.arbor.copying/lock.db`; the system frees it when its holder dies. Start
+  Empty needs the same lock. The lock file stays, also after a cancel, for as long as a copy is needed: a process that
+  waits for a deleted lock and one with a new lock would both copy. What a process left that ended just before cleaning
+  up is removed at the next start.
+- *Cline's folder is only read.* An open database is read with `VACUUM INTO` over a read-only connection. A WAL
+  database that no one has open is copied as files and opened in the copy, because even a reader leaves `-wal` and
+  `-shm` beside it.
+- *Links:* what is behind a link is copied, or Arbor would write into Cline's data through it (`~/.cline/data` on
+  another drive, say). A link stays a link only under `skills/` and `plugins/`, and in the user's own files under
+  `data/workspaces/chat/`. A link that goes round is left out and reported.
+- *What can't be read* is left out and reported (in the message, by number, and in the marker, by name), as is a
+  damaged database: unchanged, its schedules would run twice and its paths would lead into Cline's folder. When it is
+  in `data/db` or `data/settings`, or is `globalState.json`, `secrets.json` or the vault, there is no copy: except that
+  a damaged database never stops it, since trying again would not help.
+- *A full drive:* the space is checked first, and a failure removes the unfinished copy and says why.
+- *Saved paths* that begin with the old folder are changed, in JSON files and in the databases' path and `*_json`
+  columns (`messages_path`, for one), in each spelling: `~/.cline` itself, where it really is when it is a link, and
+  the same for a linked folder in `data`. A path that a database doesn't let us change (a UNIQUE column) stays, and is
+  reported. Chat texts and the files in the folder for chats without a project are not touched. Should one be missed:
+  deleting a chat only deletes files that are really inside Arbor's sessions folder (`SessionArtifacts.ownPath`).
+- *Checkpoints* are git refs in the user's project, `refs/cline/checkpoints/<chat id>/…`, and a copied chat has the id
+  it has in Cline. So deleting a chat that is older than the copy leaves its refs (`isFromForkCopy`); they stay in the
+  project until Cline's chat is deleted.
+- *The message* is told once, by the next window or command, whoever made the copy: a Hub, or a window that was closed
+  meanwhile (`takeForkCopyMessage`; the marker's `toldAt`). It also says when a Hub answers on Cline's port, 25463.
+  That is Cline's own or an earlier Arbor's, which has no idle exit, so it is never stopped from here.
+- *Cline's variables for one file or database* (`CLINE_CRON_DB_PATH`, `CLINE_DB_DATA_DIR`, …) count for both programs:
+  what they name is neither copied nor paused, and the message names the ones that are set. Pausing there would pause
+  Cline's.
+- *Not copied:* logs, caches, locks, the Hub's own files and queue, the search index of the chats (it is built again),
+  the state of running chat connectors, and `worktrees`, `kanban` and `remote`, which stay where they are, as do the
+  paths to them.
+- *Sign-ins* with a refresh token that changes at each use work in both until one program refreshes it; then the other
+  has to sign in again. There is no way to share or split one from outside, so the message and the README say it.
+
+**Nothing runs twice.** Schedules (database, and `enabled: false` in each file in `cron/`, since the Hub reads the
+files again), automatic tasks (mode `manual`; the marker keeps the old mode) and chat connectors are paused in the
+copy; queued runs are cancelled. Cline's can't be paused instead, as its folder is not to be changed, and a schedule
+that runs in the tool where it was made is no surprise. The message after the copy says how many were paused.
+
+**Rules, workflows, hooks and skills.** Two kinds, by who owns the folder:
+
+- *`Documents/Cline` (rules, workflows, hooks, MCP servers) and `~/.agents` stay shared.* They are the user's
+  documents; Arbor reads them live, so a rule that is edited counts in both, as before. A second `Documents/Arbor`
+  would start as a copy, and the two would drift apart without anyone noticing.
+- *`~/.cline/skills`, `rules`, `workflows`, `hooks`, `agents` and `plugins` are copied once* and are Arbor's from then
+  on. They sit in Cline's own folder, and both programs install, update and delete things there (the marketplace,
+  `plugin install`). Everything keeps working after the change; something added in Cline later has to be added in Arbor
+  too. For a skill that both should have, `~/.agents/skills` is the place.
+
+**The Hub** has its own port (25473, development 25476; Cline's are 25463 and 25466), discovery file
+(`locks/hub/arbor.json`), owner names and process marker (`--arbor-hub-daemon`, which `arbor doctor` looks for). Its
+health answer and discovery record say `product: "arbor"`. A Hub that doesn't say so is never used, drained or stopped;
+if it has the port, Arbor says what is in the way. If both are given one folder, two Hubs would run its schedules
+twice, so Arbor's also holds the lock Cline's takes there (`fork-cline-hub-lock.ts`): whichever is second doesn't
+start.
+
+**Not shared before either:** the vault's key (VS Code's secret storage, per extension; the copied vault opens with it),
+connectors' secrets, the *Continue later* timers and the browser pane's profile (VS Code's storage for Arbor).
+
+**Left as Cline's:** the folder on an SSH host (`remote-environments.ts`) that only Cline's desktop app uses, and
+`apps/examples`.
 
 ## Continue triggers: how they work
 
@@ -329,7 +417,7 @@ in Plan mode. Settings `arbor.connectors.*`. See the README.
 
 ## The vault
 
-`sdk/fork-vault.ts`, `sdk/fork-vault-tools.ts`, `hosts/vscode/fork-vault-host.ts`. `arbor/vault.db` in Cline's data folder
+`sdk/fork-vault.ts`, `sdk/fork-vault-tools.ts`, `hosts/vscode/fork-vault-host.ts`. `arbor/vault.db` in Arbor's data folder
 (Node's own SQLite): table `secrets` (name, kind, label, and the value sealed with AES-256-GCM: iv, tag, data; the
 name is the associated data, so a value moved to another name won't open) and `access_log` (read, add, change,
 remove, missing; who, session, reason; the newest 20,000). The key is 32 random bytes in VS Code's secret storage
@@ -361,7 +449,7 @@ makes the project *Arbor example*, and starts a session there whose message has 
 Opening or running it also adds two recorded tasks to the project (`example/tasks/recorded.json`,
 `sdk/fork-example-tasks.ts`): the shop fixed, and its reviewer sub task that messages back, to open before any model
 runs. They are written in the saved-task format History reads for tasks from before the SDK (`state/taskHistory.json`,
-`tasks/<id>/`), in Arbor's own storage, so Cline's shared data folder is not touched. They are added once: a deleted
+`tasks/<id>/`), in Arbor's own storage in VS Code. They are added once: a deleted
 pair comes back the next time the example opens (`fork/example-tasks.json` notes their ids).
 
 ## What a fresh install comes with, and what it doesn't

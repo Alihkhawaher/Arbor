@@ -33,6 +33,7 @@ import {
 	type HubServerDiscoveryRecord,
 	type HubServerProbeRecord,
 	isManagedHubReusable,
+	isOwnHub,
 	probeHubServer,
 	readHubDiscovery,
 	resolveClineDataDir,
@@ -44,6 +45,7 @@ import {
 	type HubEndpointOverrides,
 	resolveHubEndpointOptions,
 } from "../discovery/defaults";
+import { assertClineHubNotInFolder } from "../discovery/fork-cline-hub-lock";
 import {
 	resolveProductionHubOwnerContext,
 	resolveSharedHubOwnerContext,
@@ -74,7 +76,9 @@ const HUB_STARTUP_POLL_MS = 200;
 const HUB_RETIRE_TIMEOUT_MS = 3_000;
 const HUB_RETIRE_POLL_MS = 100;
 const HUB_SPAWN_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000];
-const COMPILED_BUN_HUB_DAEMON_ARG = "--cline-hub-daemon";
+// Fork: Arbor's own marker on every daemon it starts; `doctor` finds them by it
+// and so never stops Cline's ("--cline-hub-daemon").
+const COMPILED_BUN_HUB_DAEMON_ARG = "--arbor-hub-daemon";
 const HUB_RETIRE_ATTEMPT_LIMIT = 3;
 const HUB_RETIRE_ATTEMPT_WINDOW_MS = 60_000;
 
@@ -412,6 +416,7 @@ function resolveDaemonEntryArgs(
 	return [
 		...(useDevelopmentConditions ? ["--conditions=development"] : []),
 		daemonEntryPath,
+		COMPILED_BUN_HUB_DAEMON_ARG,
 	];
 }
 
@@ -661,7 +666,14 @@ async function ensureDetachedHubServerLocked(
 		}
 	}
 	const expected = await safeProbeHubServer(expectedUrl);
-	if (expected?.url) {
+	const canFallBack =
+		endpointOverrides.allowPortFallback === true || endpoint.port === 0;
+	if (expected?.url && !isOwnHub(expected) && !canFallBack) {
+		throw new Error(
+			`${expectedUrl} is in use by another program's Hub (Cline's, for example), so Arbor's Hub can't start there. Unset CLINE_HUB_PORT, or set it to a free port.`,
+		);
+	}
+	if (expected?.url && isOwnHub(expected)) {
 		const expectedForRetirement = withMatchingDiscoveryRetirementMetadata(
 			expected,
 			discovered ?? superseded,
@@ -716,10 +728,10 @@ async function ensureDetachedHubServerLocked(
 				});
 			}
 			const upgradeHint = retiredUnusableDiscovery
-				? " This can happen immediately after upgrading from a build that wrote an empty hub auth token; run 'cline doctor fix' to stop the old daemon and repair local hub discovery."
+				? " This can happen immediately after upgrading from a build that wrote an empty hub auth token; run 'arbor doctor fix' to stop the old daemon and repair local hub discovery."
 				: "";
 			throw new Error(
-				`A compatible Cline Hub is already running at ${expectedUrl}, but its discovery record is missing or unreadable and no usable auth token is available. Run 'cline doctor fix' to repair local hub discovery.${upgradeHint}`,
+				`A compatible Arbor Hub is already running at ${expectedUrl}, but its discovery record is missing or unreadable and no usable auth token is available. Run 'arbor doctor fix' to repair local hub discovery.${upgradeHint}`,
 			);
 		}
 		const expectedOutcome = await retireIncompatibleHub(
@@ -742,7 +754,7 @@ async function ensureDetachedHubServerLocked(
 			}
 			if (endpointOverrides.allowPortFallback !== true && endpoint.port !== 0) {
 				throw new Error(
-					`An older Cline Hub is running at ${expectedUrl} and is still serving active sessions, so it was not replaced, but no usable auth token is available to attach to it. Finish those sessions, or run 'cline doctor fix' to stop the hub.`,
+					`An older Arbor Hub is running at ${expectedUrl} and is still serving active sessions, so it was not replaced, but no usable auth token is available to attach to it. Finish those sessions, or run 'arbor doctor fix' to stop the hub.`,
 				);
 			}
 		}
@@ -752,7 +764,7 @@ async function ensureDetachedHubServerLocked(
 			endpoint.port !== 0
 		) {
 			throw new Error(
-				`An incompatible Cline Hub is already running at ${expectedUrl} and could not be retired automatically. Run 'cline doctor fix' to stop stale hub daemons before starting a new hub.`,
+				`An incompatible Arbor Hub is already running at ${expectedUrl} and could not be retired automatically. Run 'arbor doctor fix' to stop stale hub daemons before starting a new hub.`,
 			);
 		}
 	}
@@ -762,6 +774,7 @@ async function ensureDetachedHubServerLocked(
 		? { ...endpoint, port: 0 }
 		: endpoint;
 	await endpointOverrides.beforeSpawn?.();
+	assertClineHubNotInFolder(owner); // Fork
 	await spawnDetachedHubServerWithRetry(workspaceRoot, {
 		...spawnEndpoint,
 		manageConnectors: endpointOverrides.manageConnectors,
@@ -789,7 +802,11 @@ async function ensureDetachedHubServerLocked(
 			}
 		}
 		const nextExpected = await safeProbeHubServer(expectedUrl);
-		if (nextExpected?.url && !isReusableHubRecord(nextExpected)) {
+		if (
+			nextExpected?.url &&
+			isOwnHub(nextExpected) &&
+			!isReusableHubRecord(nextExpected)
+		) {
 			const expectedForRetirement = withMatchingDiscoveryRetirementMetadata(
 				nextExpected,
 				nextDiscovery ?? superseded,
@@ -817,7 +834,7 @@ async function ensureDetachedHubServerLocked(
 				endpoint.port !== 0
 			) {
 				throw new Error(
-					`An incompatible Cline Hub is still running at ${expectedUrl} and could not be retired automatically. Run 'cline doctor fix' to stop stale hub daemons before starting a new hub.`,
+					`An incompatible Arbor Hub is still running at ${expectedUrl} and could not be retired automatically. Run 'arbor doctor fix' to stop stale hub daemons before starting a new hub.`,
 				);
 			}
 		}
@@ -961,7 +978,7 @@ export async function upgradeManagedHub(
 	// automatic ensure path once it is idle at the next client startup.
 	if (!drained) {
 		throw new Error(
-			`The running Cline Hub at ${record.url} did not accept a drain request, so it was not replaced. It is replaced automatically once idle when a Cline client next starts, or run 'cline doctor fix' to stop it now.`,
+			`The running Arbor Hub at ${record.url} did not accept a drain request, so it was not replaced. It is replaced automatically once idle when an Arbor client next starts, or run 'arbor doctor fix' to stop it now.`,
 		);
 	}
 	// An aborted upgrade must hand the hub back: leaving it draining refuses
@@ -1026,7 +1043,7 @@ export async function upgradeManagedHub(
 	if (!(await retireDiscoveredHub(record, owner.discoveryPath))) {
 		await undrain();
 		throw new Error(
-			`The running Cline Hub at ${record.url} could not be stopped. Run 'cline doctor fix' to stop stale hub daemons, then try again.`,
+			`The running Arbor Hub at ${record.url} could not be stopped. Run 'arbor doctor fix' to stop stale hub daemons, then try again.`,
 		);
 	}
 	const ensured = await ensureDetachedHubServer(workspaceRoot);

@@ -169,7 +169,7 @@ function listMatchingProcesses(pattern: string): ProcessRecord[] {
 		return [];
 	}
 	// "--" stops pgrep's option parsing so patterns that start with dashes
-	// (e.g. the "--cline-hub-daemon" marker) are treated as patterns.
+	// (e.g. the "--arbor-hub-daemon" marker) are treated as patterns.
 	const result = spawnSync("pgrep", ["-fal", "--", pattern], {
 		encoding: "utf8",
 	});
@@ -224,7 +224,7 @@ function listStaleCliPids(): number[] {
 	const patterns = [
 		"/apps/cli/src/index.ts",
 		"/apps/cli/dist/index.js",
-		"/dist/cline",
+		"/dist/arbor",
 	];
 	const records = new Map<number, ProcessRecord>();
 	for (const pattern of patterns) {
@@ -242,9 +242,8 @@ function listStaleCliPids(): number[] {
 function listStaleHubPids(currentHubPids: number[]): number[] {
 	const current = new Set(currentHubPids.filter((pid) => pid > 0));
 	const patterns = [
-		"/sdk/packages/core/src/hub/daemon/entry.ts",
-		"/sdk/packages/core/dist/hub/daemon/entry.js",
-		"--cline-hub-daemon",
+		// Fork: only the marker Arbor puts on its daemons; Cline's are not ours.
+		"--arbor-hub-daemon",
 	];
 	const records = new Map<number, ProcessRecord>();
 	for (const pattern of patterns) {
@@ -262,16 +261,12 @@ function listStaleSidecarPids(): number[] {
 	const patterns = [
 		"/apps/examples/desktop-app/sidecar/index.ts",
 		"/apps/examples/desktop-app/dist/sidecar/index.js",
-		// The packaged desktop backend runs on the bundled Cline CLI.
-		"/bin/desktop-backend/index.js",
+		// Fork: Cline's packaged desktop app is not Arbor's to stop, so its
+		// backends (desktop-backend, code-sidecar) are not listed here.
 		// Keep the pre-example-reorg paths so `doctor --fix` can still clean up
 		// stale sidecars that were launched from older checkouts.
 		"/apps/code/sidecar/index.ts",
 		"/apps/code/dist/sidecar/index.js",
-		// Backend executable of earlier desktop releases.
-		"/src-tauri/bin/code-sidecar",
-		"/Resources/code-sidecar",
-		" code-sidecar",
 	];
 	const records = new Map<number, ProcessRecord>();
 	for (const pattern of patterns) {

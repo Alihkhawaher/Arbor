@@ -213,6 +213,14 @@ const extensionConfig = {
 	metafile: true,
 }
 
+// Fork: the first-run copy, which runs in a process of its own (src/sdk/fork-first-run-process.ts).
+const firstRunConfig = {
+	...baseConfig,
+	plugins: [aliasResolverPlugin, esbuildProblemMatcherPlugin],
+	entryPoints: ["src/sdk/fork-first-run-child.ts"],
+	outfile: `${destDir}/fork-first-run.js`,
+}
+
 // Standalone-specific configuration
 const standaloneConfig = {
 	...baseConfig,
@@ -250,7 +258,10 @@ async function main() {
 	const config = standalone ? standaloneConfig : e2eBuild ? e2eBuildConfig : extensionConfig
 	if (!e2eBuild) copyPluginRuntime()
 	// Fork: package.json's "main"; it loads the bundle from V8's compiled code.
-	if (config === extensionConfig) fs.copyFileSync("src/fork-start.cjs", path.join(destDir, "start.js"))
+	if (config === extensionConfig) {
+		fs.copyFileSync("src/fork-start.cjs", path.join(destDir, "start.js"))
+		await esbuild.build(firstRunConfig)
+	}
 	const extensionCtx = await esbuild.context(config)
 	if (watch) {
 		await extensionCtx.watch()

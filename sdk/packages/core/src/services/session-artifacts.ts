@@ -2,11 +2,12 @@ import {
 	existsSync,
 	mkdirSync,
 	readdirSync,
+	realpathSync,
 	rmdirSync,
 	rmSync,
 	unlinkSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import {
 	parseSubSessionId,
 	parseTeamTaskSubSessionId,
@@ -91,6 +92,25 @@ export class SessionArtifacts {
 			? this.ensureSessionArtifactsDir(sessionId)
 			: this.sessionArtifactsDir(sessionId);
 		return join(base, `${sessionId}.json`);
+	}
+
+	/**
+	 * Fork: a saved path, if it is really inside the sessions folder. A path that
+	 * was saved elsewhere (Cline's folder, another PC) must never be deleted.
+	 */
+	public ownPath(path: string | null | undefined): string | undefined {
+		if (!path?.trim()) return undefined;
+		try {
+			const inside = relative(
+				realpathSync(this.ensureSessionsDir()),
+				realpathSync(path),
+			);
+			return inside && !/^\.\.(?:[\\/]|$)/.test(inside) && !isAbsolute(inside)
+				? path
+				: undefined;
+		} catch {
+			return undefined; // Not there.
+		}
 	}
 
 	public removeSessionDirIfEmpty(sessionId: string): void {

@@ -46,7 +46,7 @@ export async function initialize(storageContext: StorageContext): Promise<Webvie
 		error: (message) => Logger.error(message),
 	})
 
-	// Initialize ClineEndpoint configuration (reads bundled and ~/.cline/endpoints.json if present)
+	// Initialize ClineEndpoint configuration (reads bundled and ~/.arbor/endpoints.json if present)
 	// This must be done before any other code that calls ClineEnv.config()
 	// Throws ClineConfigurationError if config file exists but is invalid
 	const { ClineEndpoint } = await import("./config")

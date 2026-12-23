@@ -1,3 +1,4 @@
+import { resolveArborDir } from "@shared/storage/arbor-dir"
 import os from "os"
 import * as path from "path"
 
@@ -13,12 +14,8 @@ export type SkillsScanDirectory = {
 	source: "project" | "global"
 }
 
-function getClineHomePath(): string {
-	return path.join(os.homedir(), ".cline")
-}
-
 function getClineSkillsDirectoryPath(): string {
-	return path.join(getClineHomePath(), "skills")
+	return path.join(resolveArborDir(), "skills")
 }
 
 function getAgentSkillsDirectoryPath(): string {
