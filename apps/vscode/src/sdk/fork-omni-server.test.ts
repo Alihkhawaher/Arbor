@@ -4,7 +4,7 @@ import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
 import * as LlmsModels from "@cline/llms"
-import type { AgentToolContext } from "@cline/shared"
+import type { AgentTool, AgentToolContext } from "@cline/shared"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { buildSessionConfig } from "./cline-session-factory"
 import { type FakeMediaServer, type FakeMediaServerOptions, startFakeMediaServer } from "./fork-media-fake-server.test-util"
@@ -238,6 +238,8 @@ describe("the Omni Server provider", () => {
 				getSettings: () => settings,
 				getWorkspaceRoot: async () => dir,
 			})
+		const draw = (tools: AgentTool[], input: object) =>
+			tools.find((tool) => tool.name === "generate_image")?.execute(input as never, context)
 		beforeEach(() => {
 			createProviderConfigStore().write(omni, { baseUrl: server.baseUrl, apiKey: "omni-key" })
 			mocks.tab.actModeApiModelId = CHAT
@@ -245,16 +247,29 @@ describe("the Omni Server provider", () => {
 
 		it("use its address and key, and the models its list names", async () => {
 			const tools = await toolsWith(NO_MEDIA_SETTINGS)
-			expect(tools.map((tool) => tool.name)).toEqual(["generate_image", "edit_image", "generate_speech"])
-			await tools[0].execute({ prompt: "A made-up hat" } as never, context)
+			expect(tools.map((tool) => tool.name)).toEqual([
+				"list_media_models",
+				"generate_image",
+				"edit_image",
+				"generate_speech",
+			])
+			await draw(tools, { prompt: "A made-up hat" })
 			const made = server.requests.find((request) => request.path === "/v1/images/generations")
 			expect(made).toMatchObject({ auth: "Bearer omni-key", json: { model: "gate/pictures" } })
+		})
+
+		it("use the model the agent names, before the server's own or one set by hand", async () => {
+			const tools = await toolsWith({ ...NO_MEDIA_SETTINGS, imageModel: "elsewhere-pictures" })
+			await draw(tools, { prompt: "A made-up hat", model: "gate/named-pictures" })
+			await draw(tools, { prompt: "A made-up hat" })
+			const asked = server.requests.filter((request) => request.path === "/v1/images/generations")
+			expect(asked.map((request) => request.json?.model)).toEqual(["gate/named-pictures", "gate/pictures"])
 		})
 
 		it("don't ask it for a model set by hand for another server", async () => {
 			const settings = { ...NO_MEDIA_SETTINGS, imageModel: "elsewhere-pictures", videoModel: "elsewhere-video" }
 			const tools = await toolsWith(settings)
-			await tools[0].execute({ prompt: "A made-up hat" } as never, context)
+			await draw(tools, { prompt: "A made-up hat" })
 			const made = server.requests.find((request) => request.path === "/v1/images/generations")
 			expect(made?.json?.model).toBe("gate/pictures")
 			// The page says which one is used instead.

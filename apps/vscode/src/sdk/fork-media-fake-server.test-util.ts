@@ -78,6 +78,8 @@ export interface FakeMediaServerOptions {
 	entries?: Record<string, Record<string, unknown>>
 	/** The API key it asks for; without it every answer is a 401. */
 	key?: string
+	/** A request that names this model is refused (400, param model) with this message. */
+	refuseModel?: Record<string, string>
 }
 
 export interface FakeMediaServer {
@@ -172,8 +174,11 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 				[`${kind}.partial_image`, { b64_json: png64, partial_image_index: 1 }],
 				[`${kind}.completed`, { b64_json: png64 }],
 			]
+			const refusal = options.refuseModel?.[String(seen.json?.model ?? seen.fields?.model)]
 			const videoId = url.pathname.match(/^\/v1\/videos\/([^/]+)/)?.[1]
-			if (route === "GET /v1/models") {
+			if (refusal) {
+				refuse(400, "model", refusal)
+			} else if (route === "GET /v1/models") {
 				const ids = [...new Set([...(options.models ?? ["made-up-chat"]), ...Object.keys(options.media ?? {})])]
 				json(200, {
 					object: "list",

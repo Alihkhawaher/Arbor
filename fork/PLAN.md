@@ -263,7 +263,7 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
 
 ## Making pictures, speech and videos
 
-- Five tools (`sdk/fork-media-generate-tools.ts`) on the media endpoints of a server with an OpenAI-style API
+- Six tools (`sdk/fork-media-generate-tools.ts`): `list_media_models`, and five on the media endpoints of a server with an OpenAI-style API
   (`sdk/fork-media-api.ts`, OpenAI's own shapes): `generate_image` (`POST /images/generations`), `edit_image`
   (`POST /images/edits`, multipart `image` or `image[]`, `mask`), `generate_speech` (`POST /audio/speech`),
   `transcribe_audio` (`POST /audio/transcriptions`, or `/audio/translations` with `translate`) and `generate_video`
@@ -279,6 +279,11 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
   model list to pick from; it reads and writes those VS Code settings (`getMediaModels`, `setMediaModel`).
 - Through a gateway that puts a prefix before the models' names it works the same: the listed name is sent as it is.
   `fork-media-gateway.test.ts` tries it, with a command that starts the gateway in `ARBOR_TEST_GATEWAY` (else skipped).
+- The agent chooses the model, as it does any tool's option: `list_media_models` gives each model's `media` object as
+  the server says it, read again on each call (what it can do, whether it is loaded, its seconds to load and run), and
+  every media tool takes a `model`. Without one the settings' model, else the server's `default`, does the job. What is
+  asked of a model by name goes to the server as it is; its error comes back unchanged, and no other model is tried.
+  The result names the model that ran (`X-Media-Model`).
 - A made file goes into `arbor.media.outputFolder` (`media`) in the session's folder, named after the prompt and the
   time, or where the model says (inside the session's folder only); never over a file that is there. The result names
   it on a line `Saved: <path> (<type>, <size>)`.

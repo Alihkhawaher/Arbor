@@ -94,6 +94,10 @@ export interface MediaCapabilities {
 	max_images?: number
 	max_input_chars?: number
 	edits?: boolean
+	/** Our server's own: the kind's model when a request names none; whether it is in memory; its measured times. */
+	default?: boolean
+	status?: { value?: string }
+	seconds?: { load?: number | null; run?: number | null }
 }
 
 export interface MediaModelInfo {
@@ -187,6 +191,8 @@ export function extensionFor(mediaType: string): string {
 
 export class MediaApi {
 	private readonly fetch: typeof fetch
+	/** The model that did the last job, when the server names it (`X-Media-Model`). */
+	usedModel?: string
 
 	constructor(
 		private readonly endpoint: MediaEndpoint,
@@ -663,6 +669,7 @@ export class MediaApi {
 			const text = await response.text().catch(() => "")
 			throw errorFromAnswer(response.status, text, response.headers.get("retry-after"))
 		}
+		this.usedModel = response.headers.get("x-media-model") || this.usedModel
 		return response
 	}
 }
