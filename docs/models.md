@@ -12,7 +12,7 @@ added as *Another server*.
 | `generateContent` | Google |
 | Amazon's frames | Messages in Bedrock's stream |
 
-- **An address** may be typed as people type it: `192.168.0.5:8080` is enough. A key goes into the vault.
+- **An address** may be typed as people type it: `localhost:8080` is enough. A key goes into the vault.
 - **The list of models** comes from the server. What it doesn't say (window, prices, whether it sees) is filled in from Arbor's own
   table of the big families, or stays unknown and shows as such.
 - **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Each is said in the server's words, and a
