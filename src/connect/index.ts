@@ -55,7 +55,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 	let host: Host | null = null;
 	const vault = new VaultStore(own, old, () => {
 		host?.tell({ type: "changed", what: "vault" });
-		if (host) media.renew(false); // It may be the key that was missing.
+		if (host) media.renew("vault");
 	});
 	const mcp = new Servers(own, vault, openLink, join(data, "data", "settings"));
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
@@ -69,7 +69,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 				for (const part of [mcp, connectors, media]) part.start(given);
 			},
 			ready: (session) => media.ready(session),
-			changed: (what) => media.renew(what === "providers"),
+			changed: (what) => media.renew(what),
 			tools: (session) => [...connectors.tools(), ...vaultTools(vault), ...media.tools(session), ...mcp.tools(session)],
 			prompt: async () => connectors.prompt(),
 			sessionGone: (session) => connectors.forget(session),

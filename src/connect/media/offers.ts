@@ -62,6 +62,8 @@ export class Offers {
 	private readonly resting = new Map<string, number>();
 	private readonly asking = new Map<string, Promise<void>>();
 	private readonly waited = new Set<string>(); // A turn has waited for these.
+	private readonly refused = new Set<string>(); // They answered, but not with a list.
+	private setting = "";
 	private readonly leaving = new AbortController();
 	private host: Host | null = null;
 
@@ -72,17 +74,29 @@ export class Offers {
 	/** Asks every server that could have some, so that the first chat has their tools. */
 	start(host: Host): void {
 		this.host = host;
-		this.renew(false);
+		this.setting = this.ofSettings();
+		for (const url of this.all()) this.look(url);
 	}
 
-	/** Providers, the settings or a key changed: asks at once, however the last try ended. `all`: also those that have answered. */
-	renew(all: boolean): void {
+	/**
+	 * Asks at once, however the last try ended, but only where the change may matter: some come often, and a server that is off
+	 * would hold up a turn after each.
+	 */
+	renew(what: "providers" | "settings" | "vault"): void {
 		if (!this.host) return;
-		for (const url of new Set([...this.host.providers().map((provider) => this.ofProvider(provider)), this.ofSettings()])) {
-			const isKnown = this.isKnown(url);
-			if (!isKnown) this.waited.delete(url);
-			this.look(url, all || !isKnown);
+		const now = this.ofSettings();
+		const urls = what === "providers" ? this.all()
+			: what === "vault" ? this.all().filter((url) => this.refused.has(url)) // It may be the key that was missing.
+			: now === this.setting ? [] : [now];
+		this.setting = now;
+		for (const url of urls) {
+			this.waited.delete(url);
+			this.look(url, true);
 		}
+	}
+
+	private all(): string[] {
+		return [...new Set([...this.host!.providers().map((provider) => this.ofProvider(provider)), this.ofSettings()])];
 	}
 
 	/**
@@ -146,12 +160,14 @@ export class Offers {
 		const { [url]: known } = this.kept.read() as Record<string, Known>;
 		if (!url || (!now && Date.now() < (this.resting.get(url) ?? (known?.at ?? 0) + FRESH))) return;
 		this.resting.set(url, Date.now() + REST); // Nobody else asks until then.
+		this.refused.delete(url);
 		const asking: Promise<void> = this.place(url).then(
 			(place) => this.read(new MediaServer(place, this.leaving.signal), url)
 		).then(() => {}, (error: unknown) => {
 			// Unless it was asked anew meanwhile, with another key.
-			if (this.asking.get(url) === asking && error instanceof Refused && error.status < 500)
-				this.resting.set(url, Date.now() + LONG_REST);
+			if (this.asking.get(url) !== asking || !(error instanceof Refused) || error.status >= 500) return;
+			this.resting.set(url, Date.now() + LONG_REST);
+			this.refused.add(url);
 		}).finally(() => {
 			if (this.asking.get(url) === asking) this.asking.delete(url);
 		});
