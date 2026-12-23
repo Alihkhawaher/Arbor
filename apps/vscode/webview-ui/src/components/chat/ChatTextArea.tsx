@@ -9,7 +9,6 @@ import { VSCodeButton } from "@vscode/webview-ui-toolkit/react"
 import { AtSignIcon, PlusIcon, TriangleAlertIcon } from "lucide-react"
 import type React from "react"
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
-import DynamicTextArea from "react-textarea-autosize"
 import styled from "styled-components"
 import ContextMenu from "@/components/chat/ContextMenu"
 import { CHAT_CONSTANTS } from "@/components/chat/chat-view/constants"
@@ -236,6 +235,26 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 
 		const [thumbnailsHeight, setThumbnailsHeight] = useState(0)
 		const [textAreaBaseHeight, setTextAreaBaseHeight] = useState<number | undefined>(undefined)
+		// Arbor: the page gives the field its height; here we only hear of it.
+		const onHeightChangeRef = useRef(onHeightChange)
+		onHeightChangeRef.current = onHeightChange
+		useLayoutEffect(() => {
+			const field = textAreaRef.current
+			if (!field || typeof ResizeObserver === "undefined") {
+				return
+			}
+			let last = 0
+			const observer = new ResizeObserver(() => {
+				const height = field.offsetHeight
+				if (height > 0 && height !== last) {
+					last = height
+					setTextAreaBaseHeight((base) => (base === undefined || height < base ? height : base))
+					onHeightChangeRef.current?.(height)
+				}
+			})
+			observer.observe(field)
+			return () => observer.disconnect()
+		}, [])
 		const [showContextMenu, setShowContextMenu] = useState(false)
 		const [cursorPosition, setCursorPosition] = useState(0)
 		const [searchQuery, setSearchQuery] = useState("")
@@ -1469,11 +1488,10 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							padding: `9px 28px ${9 + thumbnailsHeight}px 9px`,
 						}}
 					/>
-					<DynamicTextArea
+					{/* Arbor: the page itself lets the field grow with its text (field-sizing), from 3 lines to 10. */}
+					<textarea
 						autoFocus={true}
 						data-testid="chat-input"
-						maxRows={10}
-						minRows={3}
 						onBlur={handleBlur}
 						onChange={(e) => {
 							handleInputChange(e)
@@ -1482,12 +1500,6 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						onFocus={() => {
 							setIsTextAreaFocused(true)
 							onFocusChange?.(true) // Call prop on focus
-						}}
-						onHeightChange={(height) => {
-							if (textAreaBaseHeight === undefined || height < textAreaBaseHeight) {
-								setTextAreaBaseHeight(height)
-							}
-							onHeightChange?.(height)
 						}}
 						onKeyDown={handleKeyDown}
 						onKeyUp={handleKeyUp}
@@ -1507,6 +1519,9 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 						style={{
 							width: "100%",
 							boxSizing: "border-box",
+							fieldSizing: "content",
+							minHeight: `calc(3lh + ${18 + thumbnailsHeight}px)`,
+							maxHeight: `calc(10lh + ${18 + thumbnailsHeight}px)`,
 							backgroundColor: "transparent",
 							color: "var(--vscode-input-foreground)",
 							//border: "1px solid var(--vscode-input-border)",
@@ -1526,7 +1541,6 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							borderBottom: `${thumbnailsHeight}px solid transparent`,
 							borderColor: "transparent",
 							// borderRight: "54px solid transparent",
-							// borderLeft: "9px solid transparent", // NOTE: react-textarea-autosize doesn't calculate correct height when using borderLeft/borderRight so we need to use horizontal padding instead
 							// Instead of using boxShadow, we use a div with a border to better replicate the behavior when the textarea is focused
 							// boxShadow: "0px 0px 0px 1px var(--vscode-input-border)",
 							padding: "9px 28px 9px 9px",

@@ -1,0 +1,13 @@
+{
+	"name": "@arbor/view",
+	"version": "1.0.0",
+	"private": true,
+	"description": "Draws Arbor's screens: components with hooks, in the way React has them, written for what Arbor uses.",
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./jsx-runtime": "./src/jsx-runtime.ts",
+		"./dom": "./src/dom.ts",
+		"./client": "./src/client.ts"
+	}
+}

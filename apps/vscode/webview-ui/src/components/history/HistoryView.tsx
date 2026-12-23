@@ -493,6 +493,10 @@ const HistoryView = ({ onDone }: HistoryViewProps) => {
 					groupCounts={groupCounts}
 					itemContent={(index) => {
 						const item = groupedTasks[index]
+						// Arbor: when a search leaves fewer rows, the list asks once more for one that is gone.
+						if (!item) {
+							return null
+						}
 						return (
 							<HistoryViewItem
 								handleDeleteHistoryItem={handleDeleteHistoryItem}

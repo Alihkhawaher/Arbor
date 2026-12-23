@@ -2,7 +2,7 @@
 	"name": "arbor",
 	"displayName": "Arbor",
 	"description": "A coding agent with a session tree, subagents, session messaging and continue triggers. Based on Cline (Apache 2.0).",
-	"version": "4.1.3005",
+	"version": "4.1.3006",
 	"icon": "assets/icons/arbor.png",
 	"engines": {
 		"vscode": "^1.101.0"

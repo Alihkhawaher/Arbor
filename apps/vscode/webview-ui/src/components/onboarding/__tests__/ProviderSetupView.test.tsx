@@ -44,16 +44,10 @@ describe("ProviderSetupView", () => {
 
 		expect(screen.getByRole("heading", { name: "Welcome to Arbor" })).toBeInTheDocument()
 		expect(screen.getByText("Connect a model provider to get started.")).toBeInTheDocument()
-		expect(ApiOptions).toHaveBeenLastCalledWith(
-			expect.objectContaining({ isOnboarding: true, showModelOptions: true }),
-			expect.anything(),
-		)
+		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ isOnboarding: true, showModelOptions: true }))
 		expect(screen.queryByText(/Cline account|Sign in|Get Started for Free/)).not.toBeInTheDocument()
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
-		expect(ApiOptions).toHaveBeenLastCalledWith(
-			expect.objectContaining({ apiErrorMessage: "Choose a provider." }),
-			expect.anything(),
-		)
+		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ apiErrorMessage: "Choose a provider." }))
 		expect(StateServiceClient.setWelcomeViewCompleted).not.toHaveBeenCalled()
 	})
 
@@ -72,20 +66,14 @@ describe("ProviderSetupView", () => {
 	it("holds the validation error until Continue, then blocks missing configuration and invalid API keys", () => {
 		configure()
 		const { rerender } = render(<ProviderSetupView />)
-		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ apiErrorMessage: undefined }), expect.anything())
+		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ apiErrorMessage: undefined }))
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
-		expect(ApiOptions).toHaveBeenLastCalledWith(
-			expect.objectContaining({ apiErrorMessage: "Choose a provider." }),
-			expect.anything(),
-		)
+		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ apiErrorMessage: "Choose a provider." }))
 		expect(StateServiceClient.setWelcomeViewCompleted).not.toHaveBeenCalled()
 
 		configure({ planModeApiProvider: "anthropic", actModeApiProvider: "anthropic", apiKey: "" })
 		rerender(<ProviderSetupView />)
-		expect(ApiOptions).toHaveBeenLastCalledWith(
-			expect.objectContaining({ apiErrorMessage: expect.any(String) }),
-			expect.anything(),
-		)
+		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ apiErrorMessage: expect.any(String) }))
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
 		expect(StateServiceClient.setWelcomeViewCompleted).not.toHaveBeenCalled()
 	})
@@ -94,13 +82,10 @@ describe("ProviderSetupView", () => {
 		configure({ planModeApiProvider: "cline-pass" as any, actModeApiProvider: "anthropic", apiKey: "test-key" }, true)
 		render(<ProviderSetupView />)
 		fireEvent.click(screen.getByRole("button", { name: "Continue" }))
-		expect(ApiOptions).toHaveBeenLastCalledWith(
-			expect.objectContaining({ apiErrorMessage: "Plan: Choose a provider." }),
-			expect.anything(),
-		)
+		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ apiErrorMessage: "Plan: Choose a provider." }))
 		expect(StateServiceClient.setWelcomeViewCompleted).not.toHaveBeenCalled()
 		fireEvent.click(screen.getByRole("button", { name: "Plan Mode" }))
-		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ currentMode: "plan" }), expect.anything())
+		expect(ApiOptions).toHaveBeenLastCalledWith(expect.objectContaining({ currentMode: "plan" }))
 	})
 
 	it("completes setup without changing an existing external configuration", async () => {

@@ -624,16 +624,28 @@ The owner wants no dependencies: what Arbor uses is written here. Counted by `.t
 page is 250 files (33,000 lines of .tsx), the Hub page 60 (16,000), the command line program's screens 233 files (13,000). They
 use about 25 functions of React, and only 3 class components. So the components stay as they are, and what is under them goes:
 
-1. **Our own small runtime** with those 25 functions (elements, hooks, context, memo, refs, portals, error boundaries), first
-   for the chat page, under React's name for as long as a package still asks for React. The page's 613 tests must pass on it.
+1. **Our own small runtime** (done for the chat page, 2026-12-23): `sdk/packages/view`, about 2,600 lines: elements, hooks,
+   context, memo, refs, portals, error boundaries, events, fields. It has React's names for as long as a package still asks for
+   React (`vite.config.ts` of the page points them there; the types are still React's). All of the page's tests pass on it, and
+   `src/view.test.tsx` passes on both (`ARBOR_VIEW=react` runs a test or a build on React, to compare). A streaming reply takes
+   a third less work than on React, typing the same, and the page is 146 KB smaller.
 2. **The chat page's packages on top of React**, one at a time, each with tests: the VS Code toolkit (button, link, text field,
    checkbox, dropdown, radio, panels, ring), `styled-components` (23 files, to plain CSS), the eight Radix ones (`components/ui`),
    `react-virtuoso` (the chat's list: the delicate one, see "A long chat"), `react-markdown` and its chain, the icons
-   (72 of `lucide-react`), `react-textarea-autosize`, `fuse.js`, `fzf`, `clsx`, `class-variance-authority`, `tailwind-merge`.
+   (72 of `lucide-react`), `fuse.js`, `fzf`, `clsx`, `class-variance-authority`, `tailwind-merge`.
 3. **The Hub page's**: `@base-ui/react` (16 files), `cmdk`, `sonner`, `streamdown`, `use-stick-to-bottom`, `shiki`.
 4. **The command line program's**: `@opentui/react` and the dialogs (its screen is drawn by `@opentui/core`, a native program).
 
-After each step: the page's tests, the look compared with pictures from before, and the long-chat measure.
+After each step: the page's tests, and `node arbor/page-check/page-check.mjs <build> <build before>`: 31 screens and the speed of a
+long chat in a hidden browser, compared point by point (build with `bunx vite build --outDir <folder>` in `webview-ui`). The field
+for the message grows by itself now (`field-sizing`), so `react-textarea-autosize` is gone.
+
+### The Rust Arbor's reading lists (to take over)
+
+Its session sent word of them on 2026-12-23: a new group and marks in the lists, git's settings against programs in a project, and
+two faults to look for here too. One is here: `$(` or `pwsh -Command` 20,000 times over keeps the guard busy for minutes (2,000
+times for seconds): look at a word's name before reading on from it, and put an end to the length.
+The other: a file git ignores that appears between the question and the run is deleted without a copy; look again right before.
 
 ### To look at after the clean-up
 

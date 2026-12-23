@@ -26,6 +26,21 @@ const writePortToFile = (): Plugin => {
 	}
 }
 
+// Arbor: our own runtime under React's names. ARBOR_VIEW=react runs the page, or its tests, on React to compare.
+const view = resolve(__dirname, "../../../sdk/packages/view/src").replaceAll("\\", "/")
+const runtime =
+	process.env.ARBOR_VIEW === "react"
+		? [
+				{ find: /^react(?=\/|$)/, replacement: resolve(__dirname, "node_modules/react") },
+				{ find: /^react-dom(?=\/|$)/, replacement: resolve(__dirname, "node_modules/react-dom") },
+			]
+		: [
+				{ find: /^react\/jsx-(dev-)?runtime$/, replacement: `${view}/jsx-runtime.ts` },
+				{ find: /^react-dom\/client$/, replacement: `${view}/client.ts` },
+				{ find: /^react-dom(\/test-utils)?$/, replacement: `${view}/dom.ts` },
+				{ find: /^react$/, replacement: `${view}/index.ts` },
+			]
+
 const isDevBuild = process.argv.includes("--dev-build")
 
 // VS Code launch configurations load apps/vscode/.env for the extension host,
@@ -47,6 +62,18 @@ export default defineConfig({
 	],
 	test: {
 		environment: "jsdom",
+		// Packages that ask for React get the same runtime as the page.
+		server: {
+			deps: {
+				inline: [
+					/react/,
+					/radix/,
+					/styled-components/,
+					/use-(callback-ref|sidecar|composed-ref|latest|isomorphic)/,
+					/testing-library/,
+				],
+			},
+		},
 		globals: true,
 		setupFiles: ["./src/setupTests.ts"],
 		coverage: {
@@ -110,7 +137,7 @@ export default defineConfig({
 		host: "127.0.0.1",
 		port: 25463,
 		fs: {
-			allow: [resolve(__dirname), resolve(__dirname, "../src/shared")],
+			allow: [resolve(__dirname), view, resolve(__dirname, "../src/shared")],
 		},
 		hmr: {
 			host: "127.0.0.1",
@@ -130,20 +157,15 @@ export default defineConfig({
 		"process.env.CI": JSON.stringify(process.env.CI),
 	},
 	resolve: {
-		// Force a single React copy. In the bun workspace, sibling packages pull
-		// react@19 into the shared store; without deduping, transitive webview deps
-		// can resolve a second React instance, which bundles two copies and yields a
-		// null hook dispatcher at runtime ("Cannot read properties of null (reading
-		// 'useRef')"). Pin react/react-dom to webview-ui's own (React 18) copy.
-		dedupe: ["react", "react-dom"],
-		alias: {
-			react: resolve(__dirname, "node_modules/react"),
-			"react-dom": resolve(__dirname, "node_modules/react-dom"),
-			"@": resolve(__dirname, "./src"),
-			"@components": resolve(__dirname, "./src/components"),
-			"@context": resolve(__dirname, "./src/context"),
-			"@shared": resolve(__dirname, "../src/shared"),
-			"@utils": resolve(__dirname, "./src/utils"),
-		},
+		// In tests too a package's modules are taken, not its require() form, so that the names above hold in it.
+		mainFields: ["browser", "module", "jsnext:main", "jsnext"],
+		alias: [
+			...runtime,
+			{ find: /^@(?=\/)/, replacement: resolve(__dirname, "./src") },
+			{ find: "@components", replacement: resolve(__dirname, "./src/components") },
+			{ find: "@context", replacement: resolve(__dirname, "./src/context") },
+			{ find: "@shared", replacement: resolve(__dirname, "../src/shared") },
+			{ find: "@utils", replacement: resolve(__dirname, "./src/utils") },
+		],
 	},
 })

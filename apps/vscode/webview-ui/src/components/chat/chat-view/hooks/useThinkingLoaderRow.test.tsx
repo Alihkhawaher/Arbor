@@ -1,6 +1,5 @@
 import type { ClineMessage, TurnState } from "@shared/ExtensionMessage"
 import { act, renderHook } from "@testing-library/react"
-import { renderToString } from "react-dom/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
 	computeIsWaitingForResponse,
@@ -195,17 +194,16 @@ describe("useThinkingLoaderRow optimistic response handoff", () => {
 		return renderHook((inputs: ThinkingLoaderInputs) => useThinkingLoaderRow(inputs), { initialProps: initial })
 	}
 
-	function LoaderProbe({ inputs }: { inputs: ThinkingLoaderInputs }) {
-		return <span>{useThinkingLoaderRow(inputs) ? "visible" : "hidden"}</span>
-	}
-
 	it("shows in the initial render before passive effects run", () => {
 		const inputs = {
 			...inputsFor([say(1, "completion_result", false, "done")], { phase: "completed", seq: 5 }),
 			forceShow: true,
 		}
 
-		expect(renderToString(<LoaderProbe inputs={inputs} />)).toContain("visible")
+		// What the first drawing gave, whatever the effects changed after it.
+		const seen: boolean[] = []
+		renderHook(() => seen.push(useThinkingLoaderRow(inputs)))
+		expect(seen[0]).toBe(true)
 	})
 
 	it.each([
