@@ -6,7 +6,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Need, Tool, ToolContext, ToolResult } from "../api";
 import { NetError, nearby, request, type Reply } from "../net";
-import { count, neededText, oneLine, reason, schema } from "./args";
+import { count, neededText, oneLine, reason, schema, wholeOf } from "./args";
 import { officeText } from "./office";
 import { pageText } from "./page";
 import { pdfText } from "./pdf";
@@ -109,7 +109,7 @@ export const webTool: Tool = {
 	async check(args, { session, host }) {
 		const url = addressIn(args);
 		const isAsked = !host.allowed(session.id, keyOf(url)) && (await isNear(url));
-		return { title: `Get ${oneLine(url.href, 120)}`, inPlan: true, changes: [], needs: isAsked ? [asksFor(url)] : [] };
+		return { title: `Get ${oneLine(url.href, 120)}`, ...wholeOf(url.href, 120), inPlan: true, changes: [], needs: isAsked ? [asksFor(url)] : [] };
 	},
 	async run(args, context) {
 		const url = addressIn(args);

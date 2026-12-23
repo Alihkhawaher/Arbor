@@ -1,6 +1,6 @@
 /** The arguments of a call, as models write them: by other tools' names, a list where one thing is wanted, a number in quotes. */
 
-import type { Args, ToolContext } from "../api";
+import type { Args, Check, ToolContext } from "../api";
 
 /** What else a name is called by coding models and in chats of older versions. */
 export const ALSO: Record<string, string[]> = {
@@ -117,6 +117,10 @@ export function oneLine(text: string, most = 100): string {
 	const line = text.trim().replace(/\s+/g, " ");
 	return line.length > most ? `${line.slice(0, most - 1)}…` : line;
 }
+
+/** The detail of a call whose title has only a part of this text: the user says yes to all of it. */
+export const wholeOf = (text: string, most: number): Pick<Check, "detail" | "detailKind"> =>
+	(oneLine(text, most) === text ? {} : { detail: text, detailKind: "text" });
 
 export const count = (number: number, one: string, many = `${one}s`) =>
 	`${number.toLocaleString("en-US")} ${number === 1 ? one : many}`;
