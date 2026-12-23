@@ -64,3 +64,12 @@ the owner's answer and are not begun.
 2. Models, engine, tools, connect, extras side by side, each against the contract; the chat screen.
 3. The extension and the command line program around them; settings and the other screens.
 4. The whole program tried in VS Code, reviewed, then the old folders go, with Part 2 of `LICENSE`.
+
+## To mind while writing the tools
+
+- The guard's reading lists are shared with the Rust Arbor as data; take over its newest ones, not the lists in the old folders.
+- The old guard takes seconds on a command with thousands of repeats (`PLAN.md`): the new one's time must grow with the length only.
+- cmd takes a quoted `"cd"` for a name, not for its own command: in `cmd /c '"cd" src & del .env'` the delete happens in the folder
+  where it started. A test for it.
+- Look at a path again right before a delete runs, not only when it was asked.
+- Open, for the owner: whether the model's commands run in Git Bash where it is installed, else in PowerShell, as in the Rust Arbor.
