@@ -2,10 +2,10 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserInput, BrowserPage } from "../../api";
+import type { Hidden } from "../secrets";
 import { BUSY, type Connection, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
 import { BINDING, SCRIPT, WORLD } from "./scripts";
-import { Hidden } from "./secrets";
 
 /** How long a page may take to come, to answer a question, and to grow quiet after something was done. */
 const COMES = 30_000;
@@ -37,6 +37,8 @@ interface Picture { version: number; width: number; height: number; jpeg: string
 export interface Around {
 	changed(): void;
 	frame(page: string): void;
+	/** The passwords typed on any page: one can come back on another. */
+	hidden: Hidden;
 }
 
 export class Page {
@@ -54,7 +56,6 @@ export class Page {
 	accept = false;
 	/** Downloads that still run. */
 	loads = 0;
-	readonly hidden = new Hidden();
 	private width = 1_280;
 	private height = 800;
 	private scale = 1;
@@ -116,7 +117,7 @@ export class Page {
 		"Runtime.bindingCalled": ({ name, payload }) => {
 			if (name !== BINDING) return;
 			const [, what, text] = /^(\w+) (.*)$/s.exec(payload) ?? [];
-			if (what === "secret") return this.hidden.learn(text);
+			if (what === "secret") return this.around.hidden.learn(text);
 			this.title = text;
 			this.around.changed();
 		},

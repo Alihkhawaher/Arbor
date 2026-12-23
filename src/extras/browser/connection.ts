@@ -8,6 +8,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { endAll } from "../process";
 
 /** What DevTools answers and tells. Its many shapes are read where they are used. */
 // biome-ignore lint/suspicious/noExplicitAny: see above
@@ -140,7 +141,7 @@ export class Connection {
 	}
 
 	kill(): void {
-		this.process.kill("SIGKILL");
+		endAll(this.process);
 		this.end();
 	}
 

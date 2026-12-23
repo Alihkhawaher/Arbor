@@ -7,10 +7,10 @@ import { text } from "../args";
 import type { Line } from "../memory/store";
 import { clip } from "../memory/text";
 import { forSite, keyOf, placeOf } from "../place";
+import { type Hidden, isSecret } from "../secrets";
 import { address, type Tabs } from "./index";
 import type { About, Element, Page, Request } from "./page";
 import { buys } from "./scripts";
-import { isSecret } from "./secrets";
 
 const ACTIONS = ["click", "double_click", "right_click", "hover", "type", "press", "select", "check", "uncheck", "scroll", "back", "forward", "reload", "wait", "close"];
 /** These only look around. */
@@ -20,7 +20,12 @@ const READS = ["page", "screenshot", "full_screenshot", "console", "network", "r
 const SENDS = /\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|EventSource|submit|requestSubmit|click|dispatchEvent|open|axios|ajax|import)\b|\blocation\b|\.src\b/;
 
 const GIVES = "It gives the page's text, in it what can be used as [7] button \"Save\", and what went wrong since the last look: errors in the console, requests that failed or were answered 400 or more.";
-const SHOP = "The user sees the page live and can use it too.";
+const SEEN = "The user sees the page live and can use it too.";
+
+const sending = (name: string, what: string): Need => ({
+	why: `Sends something to ${name}: ${what}`, always: true, once: true,
+	again: { keys: [`browser.send:${name}`], label: `for what is sent to ${name} in this session`, until: "session" },
+});
 
 export class BrowserTools {
 	/** What a call was judged by: where the page was, and what it seemed to do. It is done only if that is still so. */
@@ -44,18 +49,13 @@ export class BrowserTools {
 	}
 
 	/** The questions for using a page. */
-	private async needs(key: string, page: Page, does: About["does"], what: string): Promise<Need[]> {
+	private async needs(key: string, page: Page, does: About["does"], what: string, elsewhere: Need[] = []): Promise<Need[]> {
 		const place = await placeOf(page.url);
 		this.judged.set(key, { page: page.id, place: place.name, does });
-		if (place.kind === "own" || place.kind === "file") return [];
-		const needs = [forSite(place, `Uses ${place.name} in your name`)];
+		if (place.kind === "own" || place.kind === "file") return elsewhere;
+		const needs = [...elsewhere, forSite(place, `Uses ${place.name} in your name`)];
 		if (does === "buys") needs.push({ why: `May buy or pay something on ${place.name}: ${what}`, always: true });
-		if (does === "sends") {
-			needs.push({
-				why: `Sends something to ${place.name}: ${what}`, always: true, once: true,
-				again: { keys: [`browser.send:${place.name}`], label: `for what is sent to ${place.name} in this session`, until: "session" },
-			});
-		}
+		if (does === "sends") needs.push(sending(place.name, what));
 		return needs;
 	}
 
@@ -76,7 +76,7 @@ export class BrowserTools {
 		const stopped = new Promise<never>((_, fail) => signal.addEventListener("abort", (stop = () => fail(new Error("Stopped."))), { once: true }));
 		try {
 			const result = await Promise.race([work(), stopped]);
-			return { ...result, text: page.hidden.clean(result.text) };
+			return { ...result, text: this.tabs.hidden.clean(result.text) };
 		} finally {
 			signal.removeEventListener("abort", stop);
 			page.accept = false;
@@ -90,7 +90,7 @@ export class BrowserTools {
 		const fresh = page.requests.filter(({ id, type, failed, status = 0 }) => id > from && (failed || status >= 400 || /^(Document|XHR|Fetch|EventSource|WebSocket)$/.test(type)));
 		this.remembered.set(page, page.requests.at(-1)?.id ?? from);
 		this.keep(session, fresh.map((request) => ({
-			item: null, at: request.at, kind: "network", text: page.hidden.clean([line(request), clip(request.body, 2_000)].filter(Boolean).join("\n")),
+			item: null, at: request.at, kind: "network", text: this.tabs.hidden.clean([line(request), clip(request.body, 2_000)].filter(Boolean).join("\n")),
 		})));
 	}
 
@@ -120,7 +120,7 @@ export class BrowserTools {
 	readonly tools: Tool[] = [
 		{
 			name: "browser_open", kind: "browser", mostChars: 24_000,
-			about: `Opens a web page in Arbor's browser, or an HTML file. ${SHOP} To see a page you are building, start its server in the background first. Only to read a public page, another tool for the web is quicker if you have one. ${GIVES}`,
+			about: `Opens a web page in Arbor's browser, or an HTML file. ${SEEN} To see a page you are building, start its server in the background first. Only to read a public page, another tool for the web is quicker if you have one. ${GIVES}`,
 			schema: {
 				type: "object", required: ["url"], additionalProperties: false,
 				properties: { url: { type: "string", description: "https://example.com, localhost:3000, or a file's path." } },
@@ -226,9 +226,13 @@ export class BrowserTools {
 				const script = this.script(args);
 				const page = this.page(context);
 				const does = buys(script) ? "buys" : SENDS.test(script) ? "sends" : "";
+				// From any page a script can send something to a server that it names.
+				const named = [...new Set(does ? script.match(/https?:\/\/[\w.:[\]-]+/g) : [])].filter((url) => URL.canParse(url));
+				const places = (await Promise.all(named.map(placeOf))).filter(({ kind, name }) => kind !== "own" && name !== new URL(page.url).host);
+				const elsewhere = places.map(({ name }) => sending(name, "the script below"));
 				return {
 					title: `Run a script on ${short(page.url)}`, detail: script, detailKind: "command", inPlan: "In Plan mode no script runs in a page.",
-					needs: await this.needs(this.note("run", args, context), page, does, "the script below"),
+					needs: await this.needs(this.note("run", args, context), page, does, "the script below", elsewhere),
 				};
 			},
 			run: async (args, context) => {
@@ -345,7 +349,7 @@ export class BrowserTools {
 		if (what === "request") {
 			const request = page.requests.find(({ id }) => String(id) === text(args, "id").replace("#", ""));
 			if (!request) throw new Error(`There is no request with this "id". browser_read with what "network" gives the numbers; the list begins anew with each browser_open.`);
-			return { ok: true, text: await details(page, request) };
+			return { ok: true, text: await details(page, request, this.tabs.hidden) };
 		}
 		if (!READS.includes(what)) throw new Error(`"what" is one of ${READS.join(", ")}.`);
 		const picture = await page.screenshot(what === "full_screenshot");
@@ -369,8 +373,8 @@ function line({ id, method, url, type, status, failed, took, size, cached }: Req
 	return [`#${id}`, method, result, type, ...more.filter(Boolean), url].join(" ");
 }
 
-async function details(page: Page, request: Request): Promise<string> {
-	const headers = (all: Record<string, string>) => Object.entries(all).map(([name, value]) => page.hidden.header(name, value));
+async function details(page: Page, request: Request, hidden: Hidden): Promise<string> {
+	const headers = (all: Record<string, string>) => Object.entries(all).map(([name, value]) => hidden.header(name, value));
 	const lines = [line(request), "", "Sent:", ...headers(request.sent)];
 	if (request.body) lines.push("", clip(request.body, 20_000));
 	if (!request.got) return lines.join("\n");

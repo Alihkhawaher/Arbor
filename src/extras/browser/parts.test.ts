@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { address } from "./index";
 import { press } from "./keys";
-import { Hidden, isSecret } from "./secrets";
+import { Hidden, isSecret } from "../secrets";
 
 test("addresses are read as a person means them", () => {
 	expect(address("localhost:3000")).toBe("http://localhost:3000/");

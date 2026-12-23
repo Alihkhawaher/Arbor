@@ -67,6 +67,7 @@ test("what is kept of a turn", () => {
 	expect(keep(step(2, { kind: "read", title: "Read .env", output: "There is no such file", state: "failed" }))?.text).toContain("no such file");
 	expect(keep(step(3, { kind: "memory", output: "an older hit" }))).toBeNull();
 	expect(keep(step(4, { detail: "npm test", output: `start${"x".repeat(9_000)}2 failed` }))?.text).toMatch(/^npm test\nstart[^]{500,1500}2 failed$/);
+	expect(keep(step(4, { output: "API_KEY=hush\nport=80" }))?.text).toBe("npm test\nAPI_KEY=(hidden)\nport=80");
 	expect(keep({ id: 5, at: 0, type: "thinking", text: "hidden", took: 1 })).toBeNull();
 	const from = (from: { by: "itself" } | { by: "session"; session: string }): Item => ({ id: 6, at: 0, type: "message", from, text: "Ready", files: [] });
 	expect(keep(from({ by: "session", session: "s-7" }))).toMatchObject({ kind: "message", text: "From session s-7:\nReady" });

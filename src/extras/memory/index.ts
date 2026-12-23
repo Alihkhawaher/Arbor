@@ -6,6 +6,7 @@
 import { setImmediate as rest } from "node:timers/promises";
 import type { Args, Host, Item, Memo, Memory, SessionInfo, Tool, ToolContext, ToolItem, ToolSource } from "../../api";
 import { date, number, text } from "../args";
+import { Hidden } from "../secrets";
 import { type Entry, isBroken, isBusy, type Known, type Line, Store } from "./store";
 import { clip, clipEnds, snippet, wordsOf } from "./text";
 
@@ -20,6 +21,7 @@ const STEP = 40;
 const AGAIN = 1_000;
 /** So long after the start, and then again and again, it looks for turns that it missed, in ms. */
 const MISSED = [10_000, 10 * 60_000];
+const plain = new Hidden();
 const KINDS: Memo["kind"][] = ["user", "message", "answer", "tool", "network"];
 
 /** What is kept of an item; null: nothing. Of files that were read only the name: they are on the disk, and may hold a secret. */
@@ -35,7 +37,8 @@ export function keep(item: Item): Line | null {
 	}
 	// The memory's own answers would be found again by every later search.
 	if (item.type !== "tool" || item.kind === "memory") return null;
-	return line("tool", describe(item));
+	// What a program printed may have keys in it.
+	return line("tool", plain.clean(describe(item)));
 }
 
 function describe({ title, detail, output, kind, state }: ToolItem): string {

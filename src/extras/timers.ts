@@ -13,6 +13,7 @@ import { NetError, request } from "../net";
 import { date, number, text } from "./args";
 import { clip } from "./memory/text";
 import { forSite, placeOf } from "./place";
+import { endAll } from "./process";
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -337,14 +338,10 @@ async function look(watch: Watch, signal?: AbortSignal): Promise<{ hash: string;
 /** All that a command says, and how it ended. After a minute it is ended, with all that it has started. */
 function run(command: string, cwd: string, signal?: AbortSignal): Promise<string> {
 	return new Promise((done, fail) => {
-		const windows = process.platform === "win32";
-		const child = spawn(command, { cwd, shell: true, windowsHide: true, detached: !windows, stdio: ["ignore", "pipe", "pipe"] });
+		const child = spawn(command, { cwd, shell: true, windowsHide: true, detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] });
 		let said = "";
 		for (const stream of [child.stdout, child.stderr]) stream.setEncoding("utf8").on("data", (piece) => (said = (said + piece).slice(-READ)));
-		const kill = () => {
-			if (windows) spawn("taskkill", ["/T", "/F", "/PID", `${child.pid}`], { windowsHide: true, stdio: "ignore" }).on("error", () => child.kill());
-			else if (child.pid) process.kill(-child.pid, "SIGKILL");
-		};
+		const kill = () => endAll(child);
 		const late = setTimeout(kill, COMMAND);
 		signal?.addEventListener("abort", kill, { once: true });
 		const end = () => {

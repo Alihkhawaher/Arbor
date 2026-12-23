@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { readdirSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -156,6 +156,22 @@ test("a command: asked each time, not in Plan mode, and its words go along", asy
 	writeFileSync(file, "");
 	await look();
 	expect(host.sent[0].message.text).toContain("It says:\nready");
+}, 30_000);
+
+test("a command that doesn't end is ended with all that it started", async () => {
+	const { set, context } = program();
+	const on = context();
+	const file = join(tempFolder(), "pid");
+	setTimeout(() => on.stop(), 1_500);
+	await expect(set({ note: "x", command: node(`require('fs').writeFileSync('${file.replaceAll("\\", "/")}', String(process.pid)); setInterval(() => {}, 1000)`) }, on)).rejects.toThrow("Stopped");
+	const pid = Number(readFileSync(file, "utf8"));
+	await until(() => {
+		try {
+			return !process.kill(pid, 0);
+		} catch {
+			return true;
+		}
+	});
 }, 30_000);
 
 test("an address: a server that comes up is a change, and the own network asks", async () => {

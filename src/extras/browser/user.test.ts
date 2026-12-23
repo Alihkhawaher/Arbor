@@ -28,6 +28,9 @@ inBrowser("the user and the browser", () => {
 		expect(await why("act", { action: "click", target: "Buy now" })).toEqual([uses, "May true never"]);
 		expect(await why("run", { script: "fetch('/more').then((r) => r.status)" })).toEqual([uses, "Sends true session"]);
 		expect(await why("run", { script: "document.title" })).toEqual([uses]);
+		await hand.use("open", { url: web.at("/more") });
+		await hand.use("run", { script: `fetch("${web.at("/more", "news.example")}").catch(() => 1); 2` });
+		expect(hand.needs.map(({ why }) => why)).toEqual([`Sends something to news.example:${web.port}: the script below`]);
 		expect(await why("act", { action: "scroll", text: "down" })).toEqual([]);
 	}, 40_000);
 

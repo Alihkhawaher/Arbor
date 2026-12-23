@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, Host } from "../../api";
 import { nearby } from "../../net";
+import { Hidden } from "../secrets";
 import { Connection, type Told } from "./connection";
 import { Page } from "./page";
 
@@ -31,9 +32,11 @@ export class Tabs {
 	/** In the order they were opened. */
 	readonly pages = new Map<string, Page>();
 	host: Host | null = null;
+	readonly hidden = new Hidden();
 	private connection: Promise<Connection> | null = null;
+	private closing: Promise<void> = Promise.resolve();
 	private opening: Promise<unknown> = Promise.resolve();
-	private expected: { owner: string | null; come(page: Page): void } | null = null;
+	private expected: { owner: string | null; come(page: Page): void; fail(error: Error): void } | null = null;
 	private readonly downloads = new Map<string, { page?: Page; name: string }>();
 	private counted = 0;
 	private idle: NodeJS.Timeout | undefined;
@@ -46,10 +49,12 @@ export class Tabs {
 	current = (session: string): Page | undefined => [...this.pages.values()].findLast((page) => page.owner === session);
 
 	private start(): Promise<Connection> {
-		this.connection ??= Connection.start(this.folder, this.more).then((browser) => {
+		if (this.connection) return this.connection;
+		// The one before has to be gone, as it has the profile.
+		const made = this.closing.then(() => Connection.start(this.folder, this.more)).then((browser) => {
 			browser.hear = (session, method, told) => this.hear(browser, session, method, told);
 			browser.ended = () => {
-				this.connection = null;
+				if (this.connection === made) this.connection = null;
 				for (const page of [...this.pages.values()]) this.lose(page);
 			};
 			// Nobody else has this profile, so what is left of its downloads is from an earlier time.
@@ -61,8 +66,8 @@ export class Tabs {
 			browser.tell("", "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
 			return browser;
 		});
-		this.connection.catch(() => (this.connection = null));
-		return this.connection;
+		made.catch(() => this.connection === made && (this.connection = null));
+		return (this.connection = made);
 	}
 
 	/** A new empty page. One after the other, so that it is clear which one comes. */
@@ -72,10 +77,10 @@ export class Tabs {
 		const made = this.opening.then(async () => {
 			const browser = await this.start();
 			clearTimeout(this.idle);
-			const come = new Promise<Page>((come) => (this.expected = { owner, come }));
+			const page = new Promise<Page>((come, fail) => (this.expected = { owner, come, fail }));
 			// In a window of its own: a page behind another one is drawn no more after it goes elsewhere.
-			await browser.call("", "Target.createTarget", { url: "about:blank", newWindow: true });
-			return come;
+			browser.call("", "Target.createTarget", { url: "about:blank", newWindow: true }).catch((error) => this.expected?.fail(error));
+			return page.finally(() => (this.expected = null));
 		});
 		this.opening = made.catch(() => {});
 		return made;
@@ -101,7 +106,7 @@ export class Tabs {
 		const all = [...this.pages.values()];
 		const opener = all.find((page) => page.target === openerId) ?? (this.expected ? undefined : all.sort((a, b) => b.used - a.used)[0]);
 		const owner = opener ? opener.owner : (this.expected?.owner ?? null);
-		const around = { changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }) };
+		const around = { hidden: this.hidden, changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }) };
 		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner);
 		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {
 			opener.news.push("The page tried to open one more window; it has too many already.");
@@ -111,7 +116,7 @@ export class Tabs {
 		if (opener) page.news.push(`The page opened this one in a new window. Close it with the action "close" to come back to ${opener.url}`);
 		else {
 			this.expected?.come(page);
-			this.expected = null;
+			this.expected = null; // The next one may be a window that a page opens.
 		}
 		this.changed();
 	}
@@ -170,8 +175,12 @@ export class Tabs {
 	}
 
 	async end(): Promise<void> {
+		for (const page of [...this.pages.values()]) this.lose(page);
 		clearTimeout(this.idle);
-		await this.connection?.then((browser) => browser.close(), () => {});
+		const { connection } = this;
+		this.connection = null;
+		if (connection) this.closing = connection.then((browser) => browser.close(), () => {});
+		await this.closing;
 	}
 
 	private page(id: string): Page {
