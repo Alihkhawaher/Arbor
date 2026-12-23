@@ -4,8 +4,8 @@
  */
 
 import { existsSync } from "node:fs";
-import { cp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { fits, type KnownProvider, type Provider } from "../api";
 import { list, object, oldSessions, readJson, text } from "./old";
 import type { Parts } from "./parts";
@@ -116,6 +116,10 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 			const to = join(data, "connectors");
 			if (existsSync(from) && from !== to) await cp(from, to, { recursive: true, force: false, errorOnExist: false });
 		});
+		// It has to be there before the browser is used, and can take a while: beside the sessions.
+		const browser = attempt("The browser's sign-ins", () =>
+			copyProfile(join(storage, "arbor-browser"), join(data, "extras", "browser", "profile")),
+		);
 		const chats = await oldSessions(old, storage);
 		const keep = (name: string, base64: string) => backend.keepFile(name, base64);
 		for (const chat of chats) {
@@ -129,6 +133,7 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 				sessions++;
 			});
 		}
+		await browser;
 		await writeFile(done, JSON.stringify({ at: Date.now(), sessions, problems }, null, "\t"));
 	} finally {
 		await rm(lock, { force: true });
@@ -139,6 +144,29 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 	const moved = [sessions && count(sessions, "session"), servers && count(servers, "provider")].filter(Boolean);
 	if (!moved.length && !missing) return "";
 	return `Arbor moved ${moved.join(" and ") || "nothing"} over from the version before. The old files are still there.${missing}`;
+}
+
+/** What a browser makes again by itself, and the marks of one that runs. */
+const LEFT_OUT = /^((Code |GPU|GrShader|Shader|Dawn\w*)?Cache|CacheStorage|lockfile|Singleton\w*|DevToolsActivePort)$/;
+
+/** The old browser pane's sign-ins. All of it or nothing: with half a profile a browser may not start. */
+async function copyProfile(from: string, to: string): Promise<void> {
+	if (!existsSync(from) || existsSync(to)) return;
+	for (const mark of ["lockfile", "SingletonLock"]) {
+		// A link that leads nowhere is one too.
+		const runs = await lstat(join(from, mark)).catch(() => null);
+		if (runs) throw new Error("the old browser is still open; sign in again in the new one");
+	}
+	const half = `${to}.half`;
+	try {
+		await rm(half, { recursive: true, force: true });
+		await mkdir(dirname(to), { recursive: true });
+		await cp(from, half, { recursive: true, filter: (file) => file === from || !LEFT_OUT.test(basename(file)) });
+		await rename(half, to);
+	} catch (error) {
+		await rm(half, { recursive: true, force: true }).catch(() => {});
+		throw error;
+	}
 }
 
 function providerOf(id: string, saved: Record<string, unknown>, known: readonly KnownProvider[]) {

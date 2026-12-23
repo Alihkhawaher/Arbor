@@ -144,9 +144,10 @@ export async function oldSessions(data: string, storage: string): Promise<OldSes
 			const agent = name.endsWith(".messages.json") ? name.slice(0, -".messages.json".length) : null;
 			if (agent === null) continue;
 			const file = join(folder, id, name);
+			const at = Math.round((await stat(file)).mtimeMs);
 			found.push({
 				id: agent === id ? id : `${id}__${agent}`,
-				at: (await stat(file)).mtimeMs,
+				at,
 				read: async (keep, provider) => {
 					const about = object(await readJson(join(folder, id, `${id}.json`)).catch(() => null));
 					const kept = object(await readJson(file));
@@ -156,7 +157,7 @@ export async function oldSessions(data: string, storage: string): Promise<OldSes
 					return past({
 						id: agent === id ? id : `${id}__${agent}`, parent: agent === id ? text(about.parent_session_id) : id,
 						messages, title, folder: text(about.cwd), provider: text(about.provider), model: text(about.model),
-						begun: Date.parse(text(about.started_at)),
+						begun: Date.parse(text(about.started_at)), used: at,
 					}, keep, provider);
 				},
 			});
@@ -165,33 +166,39 @@ export async function oldSessions(data: string, storage: string): Promise<OldSes
 	for (const task of list(await readJson(join(storage, "state", "taskHistory.json")).catch(() => null)).map(object)) {
 		const id = text(task.id);
 		if (!/^[\w-]+$/.test(id)) continue;
+		const at = number(task.ts);
 		found.push({
-			id, at: number(task.ts),
+			id, at,
 			read: async (keep, provider) => past({
 				id, parent: "", messages: list(await readJson(join(storage, "tasks", id, "api_conversation_history.json"))),
 				title: heading(text(task.task)), folder: text(task.cwdOnTaskInitialization),
-				provider: text(task.apiProvider), model: text(task.modelId), begun: Number.parseInt(id),
+				provider: text(task.apiProvider), model: text(task.modelId),
+				begun: /^\d{13}/.test(id) ? Number.parseInt(id) : 0, used: at,
 			}, keep, provider),
 		});
 	}
 	return found.sort((a, b) => b.at - a.at);
 }
 
-type Found = Record<"id" | "parent" | "title" | "folder" | "provider" | "model", string> & { messages: unknown[]; begun: number };
+/** `begun` may be unknown. The messages of the oldest form have no times: then `used` says when the session was used last. */
+type Found = Record<"id" | "parent" | "title" | "folder" | "provider" | "model", string> &
+	Record<"begun" | "used", number> & { messages: unknown[] };
 
 async function past(old: Found, keep: Keep, provider: (old: string) => string | null): Promise<PastSession> {
 	// What it ran on at its end counts, not what it began with.
 	const last = object(old.messages.map((message) => object(object(message).modelInfo)).findLast(({ id }) => text(id)));
 	const own = provider(text(last.provider) || old.provider);
 	const model = { provider: own ?? "", model: text(last.id) || old.model };
-	const messages = await conversation(old.messages, keep, model, old.begun || 0);
+	const messages = await conversation(old.messages, keep, model, old.begun || old.used);
+	const timed = old.messages.some((message) => number(object(message).ts));
 	const first = messages.find(({ message }) => message.role === "user")?.message;
-	const created = old.begun || messages[0]?.at || 0;
+	const created = old.begun || messages[0]?.at || old.used;
 	return {
 		info: {
 			id: old.id, folder: old.folder, recorded: false,
 			title: old.title || (first?.role === "user" ? heading(first.text) : ""),
-			created, updated: messages.at(-1)?.at || created, parent: old.parent || null, model: own && model.model ? model : null,
+			created, updated: (timed && messages.at(-1)?.at) || old.used || created,
+			parent: old.parent || null, model: own && model.model ? model : null,
 		},
 		messages,
 	};

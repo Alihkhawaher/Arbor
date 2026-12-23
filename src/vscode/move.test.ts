@@ -64,7 +64,8 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 		} },
 		"arbor/projects.json": {
 			projects: [
-				{ id: "bad" }, { id: "old2", name: "Lost", folder: "/gone" }, { id: "old1", name: "Shop", folder: "/shop", createdMs: 1 },
+				{ id: "bad" }, { id: "old2", name: "Lost", folder: "/gone" },
+				{ id: "old1", name: "Shop", folder: "/shop", createdMs: 1 },
 			],
 			members: { a: "old1", lost: "gone", ex: "old2" },
 		},
@@ -129,8 +130,10 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 	expect(infos.b).toMatchObject({ title: "First line", parent: "a", project: "old1", model: { model: "m-1" } });
 	expect(infos.a__agent_7).toMatchObject({ title: "Count the files", parent: "a", project: "old1" });
 	expect(infos.ex).toMatchObject(
-		{ title: "The example", folder: "/ex", project: null, recorded: true, model: { provider: "openai-compatible", model: "m-0" } },
+		{ title: "The example", folder: "/ex", project: null, recorded: true,
+			model: { provider: "openai-compatible", model: "m-0" } },
 	);
+	expect([infos.ex.created, infos.ex.updated]).toEqual([9, 9]);
 	const example = made.adopted.find(({ info }) => info.id === "ex")!;
 	expect(example.messages[0].message).toEqual({ role: "user", text: "The example", files: [] });
 
@@ -170,6 +173,52 @@ test("broken files stop nothing", async () => {
 	expect(it.made.adopted.map(({ info }) => info.title).sort()).toEqual(["First line", "Still here"]);
 	const { problems } = JSON.parse(readFileSync(join(it.data, "moved.json"), "utf8")) as { problems: string[] };
 	expect(problems.map((words) => words.split(":")[0]).sort()).toEqual(["Projects", "Providers", "Session bad", "The example"]);
+});
+
+test("the oldest chats have no times in them: their list says when they were begun and used", async () => {
+	const id = "1767000000000_ab1";
+	const it = old({ "sessions/x/x.messages.json": { messages: [{ role: "user", content: "Hello" }] } }, {
+		"state/taskHistory.json": [{ id, ts: 1767000099000, task: "Old" }],
+		[`tasks/${id}/api_conversation_history.json`]: [{ role: "user", content: "Old" }, { role: "assistant", content: "Yes" }],
+	});
+	await it.move();
+	const [x, oldest] = ["x", id].map((name) => it.made.adopted.find(({ info }) => info.id === name)!);
+	expect(oldest.info).toMatchObject({ created: 1767000000000, updated: 1767000099000 });
+	expect(oldest.messages[1].at).toBe(1767000000000);
+	expect(Date.now() - x.info.updated).toBeLessThan(60_000);
+	expect(Number.isInteger(x.info.updated)).toBe(true);
+});
+
+test("the browser's profile comes along whole or not at all", async () => {
+	const profile = {
+		"arbor-browser/Local State": "key", "arbor-browser/Default/Network/Cookies": "signed in",
+		"arbor-browser/Default/Cache/x": "big",
+		"arbor-browser/Default/Service Worker/CacheStorage/x": "big", "arbor-browser/Default/Service Worker/Database/x": "kept",
+		"arbor-browser/DevToolsActivePort": "1", "arbor-browser/GrShaderCache/x": "big",
+	};
+	const files = (data: string) => {
+		const folder = join(data, "extras/browser");
+		if (!existsSync(folder)) return [];
+		return readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile())
+			.map((one) => join(one.parentPath, one.name).slice(folder.length + 1).replaceAll("\\", "/")).sort();
+	};
+	const it = old({}, profile);
+	mkdirSync(join(it.data, "data"));
+	await it.move();
+	const wanted = ["Default/Network/Cookies", "Default/Service Worker/Database/x", "Local State"];
+	expect(files(it.data)).toEqual(wanted.map((file) => `profile/${file}`));
+
+	const problems = (data: string) => JSON.parse(readFileSync(join(data, "moved.json"), "utf8")).problems;
+	const used = old({ "arbor/x": "" }, profile);
+	write(used.data, { "extras/browser/profile/Local State": "new", "extras/browser/profile.half/x": "" });
+	await used.move();
+	expect(readFileSync(join(used.data, "extras/browser/profile/Local State"), "utf8")).toBe("new");
+	expect(problems(used.data)).toEqual([]);
+
+	const runs = old({ "arbor/x": "" }, { ...profile, "arbor-browser/lockfile": "" });
+	await runs.move();
+	expect(files(runs.data)).toEqual([]);
+	expect(problems(runs.data)[0]).toContain("still open");
 });
 
 test("nothing old, nothing said", async () => {
