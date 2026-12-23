@@ -1,0 +1,139 @@
+/**
+ * Puts the parts of Arbor together: the only place that does, so the extension and the command line are the same program. A part
+ * that can't be opened leaves a gap that says why; without the vault or the engine there is nothing to open.
+ */
+
+import type { Browser, Checkpoints, Engine, Host, Memory, Program, SessionInfo, ToolSource, Workspace } from "../api";
+import { type Given as ConnectGiven, openConnect } from "../connect";
+import { openEngine } from "../engine";
+import { openExtras } from "../extras";
+import { models } from "../models";
+import { openTools } from "./tools";
+
+export interface Given extends Omit<ConnectGiven, "files"> {
+	/** Where the files are that a part brings along, by the part's name. */
+	files(part: string): string;
+}
+
+export interface Arbor extends Omit<Program, "shell">, Pick<Engine, "adopt"> {
+	/** What couldn't be opened, a sentence for the user each. */
+	problems: string[];
+	/** Ends every turn, then the parts, the vault last. All is on the disk when it is done. */
+	close(): Promise<void>;
+}
+
+const PARTS = { models, openConnect, openTools, openExtras, openEngine };
+
+/** `parts` is for tests. */
+export async function openArbor({ data, files, openLink, old }: Given, parts = PARTS): Promise<Arbor> {
+	const problems: string[] = [];
+	const tryTo = <T>(name: string, open: () => T): T | string => {
+		try {
+			return open();
+		} catch (error) {
+			const problem = failed(name, error);
+			problems.push(problem);
+			return problem;
+		}
+	};
+	const need = async <T>(name: string, open: () => T | Promise<T>): Promise<T> => {
+		try {
+			return await open();
+		} catch (error) {
+			throw new Error(failed(name, error), { cause: error });
+		}
+	};
+
+	const connect = await need("The vault", () => parts.openConnect({ data, files: files("connect"), openLink, old }));
+	const tools = tryTo("What works on files", () => parts.openTools({ data, files: files("tools") }));
+	const extras = tryTo("The memory, the browser and the timers", () => parts.openExtras(data));
+
+	// A chat's tools begin with those that are always the same, so that a server's cache holds longest.
+	const sources = [
+		typeof tools !== "string" && guarded("What works on files", tools.source, problems),
+		typeof extras !== "string" && guarded("The memory, the browser or the timers", extras.source, problems),
+		// The others may still need a secret while they end, so the vault isn't the engine's to close.
+		{ ...guarded("The vault, the MCP servers or the connectors", connect.source, problems), stop: undefined },
+	].filter((source) => source !== false);
+	const endConnect = () => connect.source.stop?.().catch((error) => console.error(`A part of Arbor didn't end well: ${reason(error)}`));
+
+	let engine: Engine;
+	try {
+		engine = await need("The engine", () => parts.openEngine({
+			data, models: parts.models(), secrets: connect.secrets, sources, checkpoints: typeof tools === "string" ? noCheckpoints(tools) : tools.checkpoints,
+		}));
+	} catch (error) {
+		await Promise.allSettled(sources.map((source) => source.stop?.()));
+		await endConnect();
+		throw error;
+	}
+
+	let closed: Promise<void> | null = null;
+	return {
+		backend: engine.backend, listen: engine.listen, adopt: engine.adopt, problems,
+		vault: connect.vault, mcp: connect.mcp, connectors: connect.connectors,
+		workspace: typeof tools === "string" ? gap<Workspace>(tools) : tools.workspace,
+		memory: typeof extras === "string" ? gap<Memory>(extras) : extras.memory,
+		browser: typeof extras === "string" ? gap<Browser>(extras) : extras.browser,
+		close: () => (closed ??= engine.close().finally(endConnect)),
+	};
+}
+
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const failed = (name: string, error: unknown) => `${name} could not be opened: ${reason(error)}`;
+
+/** Stands in for what isn't there: every call fails with the reason. */
+const gap = <T extends object>(problem: string) =>
+	new Proxy({} as T, {
+		// Whoever waits for a promise that gives this looks for `then`.
+		get: (_, call) => (typeof call === "symbol" || call === "then" ? undefined : () => Promise.reject(new Error(problem))),
+	});
+
+/** A turn goes on without a copy of the files, and the chat says so. */
+const noCheckpoints = (problem: string): Checkpoints => ({
+	make: async () => `No checkpoint was made. ${problem}`,
+	restore: () => Promise.reject(new Error(problem)),
+	undo: () => Promise.reject(new Error(problem)),
+	forget: async () => {},
+});
+
+/** A part that fails later on takes neither the engine nor a turn along: it has no tools then, and the chat says why, once. */
+function guarded(name: string, source: ToolSource, problems: string[]): ToolSource {
+	let host: Host | null = null;
+	const said = new Set<string>();
+	const say = ({ id }: SessionInfo, error: unknown) => {
+		const text = `${name} can't be used: ${reason(error)}`;
+		if (!said.has(`${id} ${text}`)) host?.note(id, text);
+		said.add(`${id} ${text}`);
+	};
+	return {
+		settings: source.settings,
+		start(given) {
+			try {
+				source.start?.(given);
+				host = given;
+			} catch (error) {
+				problems.push(failed(name, error));
+			}
+		},
+		tools(session) {
+			try {
+				return host ? source.tools(session) : [];
+			} catch (error) {
+				say(session, error);
+				return [];
+			}
+		},
+		async prompt(session) {
+			try {
+				return (host && (await source.prompt?.(session))) || "";
+			} catch (error) {
+				say(session, error);
+				return "";
+			}
+		},
+		turnEnded: (session, items) => host && source.turnEnded?.(session, items),
+		sessionGone: (session) => host && source.sessionGone?.(session),
+		stop: async () => source.stop?.(),
+	};
+}

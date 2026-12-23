@@ -8,8 +8,8 @@ import { cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fits, type KnownProvider, type Provider } from "../api";
+import type { Arbor } from "../program";
 import { list, object, oldSessions, readJson, text } from "./old";
-import type { Parts } from "./parts";
 
 export interface Move {
 	/** Arbor's folder; the old Arbor's files are in `data` in it. */
@@ -18,7 +18,7 @@ export interface Move {
 	storage: string;
 	/** The old Arbor's settings in VS Code. */
 	setting(key: string): unknown;
-	parts: Pick<Parts, "backend" | "mcp" | "adopt">;
+	parts: Pick<Arbor, "backend" | "mcp" | "adopt">;
 }
 
 /** Providers that have another name now. One that isn't known here is moved as a server of the user's own, if it has an address. */

@@ -18,12 +18,13 @@ test("imports are found in every form, and only they", () => {
 test("parts meet only in the contract", () => {
 	const allowed: [string, string][] = [
 		["engine/loop.ts", "../api"], ["engine/deep/loop.ts", "../../api"], ["engine/deep/loop.ts", "../store"], ["models/openai.ts", "../net"],
-		["connect/mcp.ts", "node:child_process"], ["page/chat.tsx", "../view"], ["vscode/index.ts", "vscode"], ["cli/index.ts", "../engine"],
+		["connect/mcp.ts", "node:child_process"], ["page/chat.tsx", "../view"], ["vscode/index.ts", "vscode"], ["program/index.ts", "../engine"],
+		["cli/index.ts", "../program"], ["cli/main.ts", "../package.json"],
 		["build.ts", "bun"], ["page/deep/menu.tsx", "../../view/icons"],
 	];
 	const refused: [string, string][] = [
 		["engine/loop.ts", "../tools"], ["engine/loop.ts", "../api/chat"], ["api/chat.ts", "../engine"], ["page/chat.tsx", "../net"],
-		["page/chat.tsx", "node:fs"], ["tools/files.ts", "vscode"], ["tools/files.ts", "glob"], ["cli/index.ts", "../engine/loop"], ["cli/index.ts", "../testing"], ["engine/loop.ts", "../view/icons"],
+		["page/chat.tsx", "node:fs"], ["tools/files.ts", "vscode"], ["tools/files.ts", "glob"], ["program/index.ts", "../engine/loop"], ["cli/index.ts", "../engine"], ["program/index.ts", "../cli"], ["engine/loop.ts", "../program"], ["cli/index.ts", "../testing"], ["engine/loop.ts", "../view/icons"],
 	];
 	for (const [file, wanted] of allowed) expect(refusal(file, wanted), `${file} ${wanted}`).toBeNull();
 	for (const [file, wanted] of refused) expect(refusal(file, wanted), `${file} ${wanted}`).toBeTruthy();

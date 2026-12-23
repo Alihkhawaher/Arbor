@@ -58,8 +58,8 @@ test("the parts are told where the old vault, its key and their own files are", 
 	context.secrets = { get: async (name: string) => `the value of ${name}` };
 	activate(context as never, async (around) => ((given = around), madeUpProgram().program));
 	await until(() => given);
-	expect(given!.old.file).toBe(join(given!.data, "data", "arbor", "vault.db"));
-	expect(await given!.old.key()).toBe("the value of arbor.vault.key");
+	expect(given!.old!.file).toBe(join(given!.data, "data", "arbor", "vault.db"));
+	expect(await given!.old!.key()).toBe("the value of arbor.vault.key");
 	expect(given!.files("tools")).toBe(join(Uri.file("/extension").fsPath, "dist", "files", "tools"));
 });
 

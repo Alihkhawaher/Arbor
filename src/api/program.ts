@@ -127,6 +127,8 @@ export interface Vault {
 	set(name: string, value: string, label: string): Promise<void>;
 	remove(name: string): Promise<void>;
 	reveal(name: string): Promise<string>; // On the user's click; it stands in the log.
+	/** The file in which its key lies open, as this system keeps no keys: the page says so for as long as it is so. Null: the system has it. */
+	openKey(): Promise<string | null>;
 	log(before: number | null): Promise<{ at: number; name: string; did: string; who: string; session: string | null }[]>;
 }
 

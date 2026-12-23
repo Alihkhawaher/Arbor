@@ -4,16 +4,16 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import * as vscode from "vscode";
 import type { Message, Place, Project } from "../api";
+import { type Arbor, openArbor } from "../program";
 import { fixes, ofEditor, ofTerminal } from "./bring";
 import { moveOver } from "./move";
-import { openParts, type Parts } from "./parts";
 import type { Row } from "./rows";
 import { openLink, Tabs } from "./tabs";
 import { SessionTree } from "./tree";
 
-let parts: Promise<Parts> | undefined;
+let parts: Promise<Arbor> | undefined;
 
-export function activate(context: vscode.ExtensionContext, open = openParts): void {
+export function activate(context: vscode.ExtensionContext, open = openArbor): void {
 	const { extensionUri, secrets, subscriptions } = context;
 	const data = join(homedir(), ".arbor");
 	const old = { file: join(data, "data", "arbor", "vault.db"), key: async () => secrets.get("arbor.vault.key") };
@@ -41,6 +41,7 @@ export function activate(context: vscode.ExtensionContext, open = openParts): vo
 
 	void program
 		.then(async (parts) => {
+			for (const problem of parts.problems) void vscode.window.showWarningMessage(`Arbor: ${problem}`);
 			subscriptions.push({
 				dispose: parts.listen((event) => {
 					if (event.type === "session") tabs.redraw(event.info.id);
@@ -72,7 +73,7 @@ async function welcome({ globalState, extension }: vscode.ExtensionContext, tree
 }
 
 /** What `package.json` offers, by its name without "arbor.". A row comes from the view's menus; else the selected one counts. */
-function commands(program: Promise<Parts>, tree: SessionTree, tabs: Tabs) {
+function commands(program: Promise<Arbor>, tree: SessionTree, tabs: Tabs) {
 	const backend = async () => (await program).backend;
 	const page = (place: Place) => async () => tabs.open(place);
 	const chat = (session: string | null, under?: Extract<Place, { page: "chat" }>["under"]) =>

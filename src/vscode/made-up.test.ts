@@ -3,7 +3,7 @@
 import { mock } from "bun:test";
 import type { Backend, Event, KnownProvider, NewSession, Project, Provider, SessionInfo, ToPage } from "../api";
 import { madeUpSession, tempFolder } from "../testing";
-import type { Parts } from "./parts";
+import type { Arbor } from "../program";
 
 declare module "bun:test" {
 	export const mock: { module(name: string, make: () => unknown): void };
@@ -231,7 +231,7 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 		secrets: {} as Record<string, unknown>,
 		set: {} as Record<string, unknown>,
 		mcp: {} as Record<string, unknown>,
-		adopted: [] as Parameters<Parts["adopt"]>[0][],
+		adopted: [] as Parameters<Arbor["adopt"]>[0][],
 		files: [] as string[],
 		open: [] as string[],
 		called: [] as unknown[][],
@@ -285,7 +285,7 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 			(made.called.push(["useTemplate", id, look]), madeUpSession({ id: "example" })),
 	} as unknown as Backend;
 	const program = {
-		backend, listen: (hear: (event: Event) => void) => (hearing.add(hear), () => void hearing.delete(hear)),
+		backend, problems: [], listen: (hear: (event: Event) => void) => (hearing.add(hear), () => void hearing.delete(hear)),
 		workspace: { change: async (_: string, path: string) => ({ before: `before ${path}`, after: null }) },
 		mcp: {
 			list: async () => Object.keys(made.mcp).map((name) => ({ name })),
@@ -293,6 +293,6 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 		},
 		adopt: async (past: never) => void made.adopted.push(past),
 		close: async () => void (made.closed = true),
-	} as unknown as Parts;
+	} as unknown as Arbor;
 	return { made, hearing, program };
 }

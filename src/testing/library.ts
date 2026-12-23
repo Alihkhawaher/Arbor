@@ -371,7 +371,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			restart: async () => {}, signIn: async () => {},
 		} as Program["mcp"],
 		vault: {
-			list: async () => secrets, reveal: async () => "made-up-secret",
+			list: async () => secrets, openKey: async () => null, reveal: async () => "made-up-secret",
 			set: async (name, _value, label) => (secrets.push({ name, label, changed: Date.now(), used: null as unknown as number }), made.tell({ type: "changed", what: "vault" })),
 			remove: async (name) => (secrets.splice(secrets.findIndex((each) => each.name === name), 1), made.tell({ type: "changed", what: "vault" })),
 			log: async (before) => (before ? [] : [{ at: NOW - 3 * MINUTE, name: "provider/harbour/key", did: "read", who: "Harbour gateway", session: null }, { at: NOW - 40 * MINUTE, name: "mail/password", did: "read", who: "connector mail", session: "late" }]),
