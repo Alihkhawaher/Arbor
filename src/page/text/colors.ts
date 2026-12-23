@@ -20,11 +20,18 @@ interface Language {
 
 const C: [string, string][] = [["/*", "*/"]];
 const js = {
-	words: "as async await break case catch class const continue debugger default delete do else enum export extends false finally for from function get if implements import in instanceof interface let new null of private protected public readonly return satisfies set static super switch this throw true try type typeof undefined var void while with yield",
+	words: "async await break case catch class const continue debugger default delete do else enum export extends false finally for function if implements import in instanceof interface let new null private protected public readonly return static super switch this throw true try typeof undefined var void while with yield",
 	line: "//",
 	remark: C,
 	long: [["`", "`"]] as [string, string][],
 	quotes: "\"'",
+	also: [
+		["word", /\bfrom(?=\s*["'])/],
+		["word", /(?<=\bfor\s*(?:await\s*)?\(.*\s)of(?=\s)/],
+		["word", /(?<=[\w)\]}*"'`>]\s)(?:as|satisfies)(?=\s+[\w{(["'*`])/],
+		["word", /(?<=^\s*(?:export\s+|declare\s+)*|import\s+|[{,]\s*)type(?=\s+[\w{*$])/],
+		["word", /\b(?:get|set)(?=\s+[\w$#]+\s*\()/],
+	] as [Kind, RegExp][],
 };
 const c = {
 	words: "alignas auto bool break case catch char class const constexpr continue default define delete do double else enum explicit extern false final float for friend goto if ifdef ifndef include inline int long namespace new noexcept nullptr operator override private protected public return short signed sizeof static struct switch template this throw true try typedef typename union unsigned using virtual void volatile while NULL size_t",
@@ -34,12 +41,16 @@ const c = {
 	also: [["word", /^\s*#\s*\w+/]] as [Kind, RegExp][],
 };
 const java = {
-	words: "abstract as async await base bool boolean break by byte case catch char checked class const continue data decimal default delegate do double else enum event extends false final finally fixed float for foreach fun get global if implements import in init instanceof int interface internal is lock long namespace native new null object open operator out override package params permits private protected public readonly record ref return sealed set short static string struct super suspend switch synchronized this throw throws transient true try typealias using val var virtual void volatile when where while yield",
+	words: "abstract as async await base bool boolean break byte case catch char checked class const continue decimal default delegate do double else enum event extends false final finally fixed float for foreach fun global if implements import in instanceof int interface internal is lock long namespace native new null object operator out override package params permits private protected public readonly ref return sealed short static string struct super suspend switch synchronized this throw throws transient true try typealias using val var virtual void volatile when while yield",
 	line: "//",
 	remark: C,
 	long: [['"""', '"""']] as [string, string][],
 	quotes: "\"'",
-	also: [["name", /@\w+/]] as [Kind, RegExp][],
+	also: [
+		["name", /@\w+/],
+		["word", /\b(?:data|open|inner|record)(?=\s+(?:class|object|interface|struct|fun|[A-Z]\w*\s*[(<{]))/],
+		["word", /\b(?:get|set|init)(?=\s*(?:;|\{|=>|\(\)))|\bby(?=\s+(?:lazy|\w+\())/],
+	] as [Kind, RegExp][],
 };
 const LANGUAGES: Record<string, Language> = {
 	js,
@@ -47,11 +58,11 @@ const LANGUAGES: Record<string, Language> = {
 	java,
 	json: { words: "true false null", line: "//", remark: C, quotes: '"', also: [["name", /"(?:\\.|[^"\\])*"(?=\s*:)/]] },
 	python: {
-		words: "and as assert async await break case class continue def del elif else except False finally for from global if import in is lambda match None nonlocal not or pass raise return self True try while with yield",
+		words: "and as assert async await break class continue def del elif else except False finally for from global if import in is lambda None nonlocal not or pass raise return self True try while with yield",
 		line: "#",
 		long: [['"""', '"""'], ["'''", "'''"]],
 		quotes: "\"'",
-		also: [["name", /@[\w.]+/], ["string", /\b[rbfu]{1,2}(?=["'](?!["']{2}))/i]],
+		also: [["word", /^\s*(?:match|case)\b(?=.*:\s*(?:#.*)?$)/], ["name", /@[\w.]+/], ["string", /\b[rbfu]{1,2}(?=["'](?!["']{2}))/i]],
 	},
 	rust: {
 		words: "as async await bool break char const continue crate dyn else enum extern f32 f64 false fn for i8 i16 i32 i64 i128 if impl in isize let loop match mod move mut pub ref return self Self static str struct super trait true type u8 u16 u32 u64 u128 union unsafe use usize where while",
@@ -256,7 +267,9 @@ export function colorLine(language: string, line: string, going: Going): [Piece[
 			continue;
 		}
 		const [text] = found;
-		const plain = which === kinds.length && !words.has(anyCase ? text.toLowerCase() : text);
+		// After a dot it is a name, whatever it is called: `promise.catch`.
+		const own = line[at - 1] === "." && line[at - 2] !== ".";
+		const plain = which === kinds.length && (own || !words.has(anyCase ? text.toLowerCase() : text));
 		add(plain ? "" : kinds[which - 1], text);
 		at += text.length || 1;
 	}

@@ -1,0 +1,127 @@
+/** The model servers: which are set up, and the form for one. Its fields come from the table of known providers. */
+
+import type { KnownProvider, Provider } from "../../api";
+import { Plus, RefreshCw } from "../../view/icons";
+import { loadModels, useOffered } from "../models";
+import { Button, IconButton, Link } from "../parts/button";
+import { Choice } from "../parts/choice";
+import { Dialog } from "../parts/dialog";
+import { Field } from "../parts/field";
+import { Mark } from "../parts/mark";
+import { List, Row } from "../parts/row";
+import { arbor, run, useAsked } from "../program";
+import { many } from "../say";
+import { useId, useState } from "../view";
+
+/** The fields of one provider, filled in, tried and saved. `onSaved` gets it with how many models it has. */
+export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; label?: string; onSaved: (provider: Provider, models: number) => void }) {
+	const [id, setId] = useState(p.provider?.known ?? p.begin ?? p.known[0]?.id ?? "");
+	const known = p.known.find((each) => each.id === id);
+	const [name, setName] = useState(p.provider?.name ?? "");
+	const [values, setValues] = useState<Record<string, string>>({});
+	const [saved, setSaved] = useState(p.provider);
+	const [state, setState] = useState<{ busy: boolean; problem: string }>({ busy: false, problem: "" });
+	const own = useId();
+	if (!known) return null;
+	const kept = (key: string) => saved?.secrets.includes(key) ?? false;
+	const valueOf = ({ key, default: usual }: KnownProvider["fields"][number]) => values[key] ?? saved?.values[key] ?? usual;
+	const lacks = known.fields.find((field) => field.required && !valueOf(field).trim() && !(field.secret && kept(field.key)));
+	const save = async () => {
+		setState({ busy: true, problem: "" });
+		try {
+			const plain = known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()]);
+			const secrets = known.fields.filter(({ key, secret }) => secret && values[key] !== undefined).map(({ key }) => [key, values[key].trim()]);
+			const provider = await arbor.backend.saveProvider(
+				{ id: saved?.id ?? "", name: name.trim() || known.name, known: known.id, values: Object.fromEntries(plain), secrets: saved?.secrets ?? [] },
+				Object.fromEntries(secrets),
+			);
+			// It is kept, also when it doesn't answer: the next try changes this one.
+			setSaved(provider);
+			const models = await arbor.backend.models(provider.id, true);
+			setState({ busy: false, problem: models.length ? "" : "It answers, but has no models." });
+			if (models.length) p.onSaved(provider, models.length);
+		} catch (error) {
+			setState({ busy: false, problem: error instanceof Error ? error.message : String(error) });
+		}
+	};
+	return (
+		<form className="form" onSubmit={(event) => (event.preventDefault(), void save())}>
+			{!p.provider && p.known.length > 1 && (
+				<Choice
+					label="Provider" value={id} onChange={(next) => (setId(next), setValues({}), setSaved(undefined))}
+					options={p.known.map((each) => ({ value: each.id, label: each.name, detail: each.about, group: each.local ? "On your own computers" : "On the net" }))}
+				/>
+			)}
+			{known.fields.map((field) => (
+				<div key={`${id} ${field.key}`}>
+					<label htmlFor={`${own}-${field.key}`}>{field.label}</label>
+					{field.choices.length ? (
+						<Choice id={`${own}-${field.key}`} label={field.label} value={valueOf(field)} onChange={(value) => setValues({ ...values, [field.key]: value })} options={field.choices.map((value) => ({ value, label: value }))} />
+					) : (
+						<Field
+							id={`${own}-${field.key}`} value={field.secret ? (values[field.key] ?? "") : valueOf(field)} secret={field.secret} mono={field.key === "url"}
+							placeholder={field.secret && kept(field.key) ? "In the vault. Type a new one to change it" : field.required ? undefined : "Not needed"}
+							onChange={(value) => setValues({ ...values, [field.key]: value })}
+						/>
+					)}
+					{field.help && <p className="quiet">{field.help}</p>}
+					{field.key === "key" && known.keyPage && <p><Link onPress={() => void run(arbor.shell.openLink(known.keyPage))}>Get a key</Link></p>}
+				</div>
+			))}
+			{p.provider && <div><label htmlFor={`${own}-name`}>Name</label><Field id={`${own}-name`} value={name} onChange={setName} placeholder={known.name} /></div>}
+			{state.problem && <p className="field-wrong" role="alert">{state.problem}</p>}
+			<div className="buttons">
+				<Button kind="go" submit disabled={state.busy || Boolean(lacks)}>{state.busy ? "Asks the server" : (p.label ?? "Save")}</Button>
+			</div>
+		</form>
+	);
+}
+
+/** The part of the settings with all of them. */
+export function Providers() {
+	const [known] = useAsked(() => arbor.backend.knownProviders());
+	const offered = useOffered();
+	const [open, setOpen] = useState<Provider | "new" | null>(null);
+	const [removing, setRemoving] = useState<Provider | null>(null);
+	const close = () => setOpen(null);
+	return (
+		<section aria-label="Providers">
+			<div className="title-line">
+				<h2>Providers</h2>
+				<IconButton icon={<RefreshCw size={16} />} label="Ask all for their models again" onPress={() => void loadModels(true)} />
+				<Button icon={<Plus size={16} />} onPress={() => setOpen("new")}>Add one</Button>
+			</div>
+			<List label="Providers">
+				{offered?.map(({ provider, models, problem }) => (
+					<Row
+						key={provider.id} title={provider.name} lead={<Mark state={problem ? "failed" : "done"} />} onPress={() => setOpen(provider)}
+						detail={problem || provider.values.url || known?.find(({ id }) => id === provider.known)?.name} end={problem ? undefined : many(models.length, "model")}
+					/>
+				))}
+			</List>
+			{offered?.length === 0 && <p className="quiet">None yet: add the server your models run on.</p>}
+			{open && known && (
+				<Dialog
+					title={open === "new" ? "Add a provider" : open.name} onClose={close}
+					foot={<>
+						{open !== "new" && <Button kind="risky" onPress={() => (setRemoving(open), close())}>Remove</Button>}
+						<Button kind="plain" keys="Esc" onPress={close}>Close</Button>
+					</>}
+				>
+					<ProviderForm known={known} provider={open === "new" ? undefined : open} onSaved={close} />
+				</Dialog>
+			)}
+			{removing && (
+				<Dialog
+					title={`Remove “${removing.name}”?`} onClose={() => setRemoving(null)}
+					foot={<>
+						<Button kind="plain" keys="Esc" onPress={() => setRemoving(null)}>Cancel</Button>
+						<Button kind="risky" onPress={() => (setRemoving(null), void run(arbor.backend.removeProvider(removing.id)))}>Remove</Button>
+					</>}
+				>
+					<p className="quiet">Its key goes from the vault. Sessions that use it ask for another model.</p>
+				</Dialog>
+			)}
+		</section>
+	);
+}

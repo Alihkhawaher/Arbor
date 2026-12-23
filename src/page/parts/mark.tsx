@@ -1,6 +1,6 @@
 import { type Child, names } from "../view";
 
-/** `others`: it waits for sub tasks or an answer to its message, nothing for you to do. `fresh`: done since you looked. */
+/** `others`: it waits for sub sessions or an answer to its message, nothing for you to do. `fresh`: done since you looked. */
 export type MarkState = "done" | "working" | "waits" | "others" | "failed" | "fresh";
 
 const WORDS: Record<MarkState, string> = {

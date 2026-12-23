@@ -1,7 +1,8 @@
 # How Arbor looks
 
-One look for VS Code (side bar from 300 px, tab) and the browser. The values are in `look.css`; this page says when to use what.
-See it: `bun src/testing/pictures.ts [part of a name]` draws every screen in every theme into `.tools/look/`.
+One look for VS Code (from 300 px on) and the browser. The values are in `look.css`; this page says when to use what.
+See it: `bun src/testing/pictures.ts [part of a name]` draws every screen in every theme into `.tools/look/`: the real
+page, with the made-up program of `src/testing/program.ts` behind it.
 
 **The idea.** A turn is a trunk: a thin line with one mark for each step. An answer is plain text beside it, without a frame. A frame
 is only for what you type in, what waits for you, and what floats. Colour means something or it isn't there.
@@ -14,13 +15,15 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 | **Type** | `--head` for names, titles and numbers; `--read` for what is read; `--mono` for code, paths typed by hand, commands. 14/22 for messages, 13/18 for everything else, 12 for what stands beside. Titles 15 and 20. Bold (600) for what is chosen, a title, the main button. |
 | **Room** | Steps of 2 up to 8, then 12, 16, 20, 24. A line is 28 high, a button and a field 32. The column that is read is 736 wide at most. Below 520 px (`.narrow-aware`, a container and not the window) the margins shrink and key hints go. |
 | **Corners** | 6 for what is pressed or typed in, 8 for code and pictures, 10 for boxes and what floats, 12 for a dialog. |
-| **Marks** | Dot: done. Turning ring: works. Full diamond: waits for you. Empty diamond: waits for others. Cross: failed. Green dot: done since you looked. The same in the chat, the list and the settings, and never told by colour alone. |
+| **Marks** | Dot: done. Turning ring: works. Full diamond: waits for you. Empty diamond: waits for others. Cross: failed. Green dot: done since you looked. The same in a session, the list and the settings, and never told by colour alone. |
 | **Motion** | Only the ring turns; nothing slides or fades. It stands still for who asked for less motion. |
+| **Bypass** | The one thing that is dark on light, or light on dark: its half of Auto \| Bypass, with a line round the message box. It has no colour, as amber is taken and nothing has failed. |
 | **Icons** | 16 (14 in a line), drawn in lines, from `view/icons`. One without a word has a `label`: tip and screen reader in one. |
 
 ## Words
 
 - Simple and short: "Read 3 files", "Run this command?", "There is no such folder." No "please", no "successfully", no exclamation mark.
+- What one works in is a "session", and one it starts a "sub session": never chat, task or conversation.
 - A button says what happens: "Delete", not "OK". The way out is "Cancel" and changes nothing.
 - An empty place says what will be there and has the one button that begins it. A failure says what happened and what to do.
 - Numbers have their unit: `6 s`, `31.9 t/s`, `66k`.
@@ -40,6 +43,7 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 - **An `Ask`** hears no key in its first half second, so that what was being typed doesn't answer it.
 - **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until
   the reader scrolls up; nothing above moves what is being read.
+- **What is too wide** (code, changes, output) fades out at its right edge until one has scrolled there; code has a button to wrap it.
 - **`Text`** never makes HTML of a message. Links, files and pictures go through the functions given to it.
 
 ## The style sheet

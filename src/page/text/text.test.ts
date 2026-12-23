@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Block, parse, Reader } from "./blocks";
 import { Colored, colorLine, languageOf, type Piece } from "./colors";
-import { compare, count, fold } from "./compare";
+import { compare, count, fold, unified } from "./compare";
 import { directionOf, type Inline, parseInline, wordsOf } from "./inline";
 
 /** A short way to write down what was read. */
@@ -242,3 +242,28 @@ describe("before and after", () => {
 });
 
 test("the words of a line", () => expect(wordsOf(parseInline("a **b `c`** [d](e)"))).toBe("a b c d"));
+
+test("a word that is a keyword only in places has its colour only there", () => {
+	const words = (line: string, language = "ts") =>
+		colorLine(language, line, 0)[0].filter(([kind]) => kind === "word").map(([, text]) => text).join(" ");
+	expect(words('import { a as b, type C } from "./c";')).toBe("import as type from");
+	expect(words("export type From = { type: string; from: Date };")).toBe("export type");
+	expect(words("function due(from: Date, as: number, of = get(set)) {")).toBe("function");
+	expect(words("for (const each of list) (each as Row).type = from;")).toBe("for const of as");
+	expect(words("get size() { return this.from.catch(type); }")).toBe("get return this");
+	expect(words("match value:", "python")).toBe("match");
+	expect(words("case = match.group(1)", "python")).toBe("");
+	expect(words("public int Size { get; set; }", "cs")).toBe("public int get set");
+	expect(words("var data = record.open(by);", "java")).toBe("var");
+});
+
+test("a change in unified form", () => {
+	const diff = "--- a/src/due.ts\n+++ b/src/due.ts\n@@ -3,3 +3,4 @@ function\n a\n--- b\n+c\n+d\n e\n@@ -20 +21 @@\n-x\n+y\n\\ No newline at end of file\n--- /dev/null\n+++ b/new.ts\n@@ -0,0 +1 @@\n+one\n";
+	const [due, added] = unified(diff);
+	expect(due.path).toBe("src/due.ts");
+	expect(due.lines.map((line) => (line.kind === "hidden" ? "..." : `${line.kind[0]}${line.old},${line.now} ${line.text}`))).toEqual(
+		["s3,3 a", "r4,4 -- b", "a5,4 c", "a5,5 d", "s5,6 e", "...", "r20,21 x", "a21,21 y"],
+	);
+	expect([added.path, added.lines.length]).toEqual(["new.ts", 1]);
+	expect(unified("words only")).toEqual([]);
+});

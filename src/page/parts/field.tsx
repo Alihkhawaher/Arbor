@@ -126,7 +126,7 @@ export const Switch = (p: OnOff & { id?: string; label?: string }) => (
 
 /** One of two or three that are all in sight: Plan | Act. Arrows choose. */
 export function Segments<T extends string>(p: {
-	options: { value: T; label: string; tip?: string }[];
+	options: { value: T; label: string; icon?: Child; tip?: string }[];
 	value: T;
 	onChange: (value: T) => void;
 	label: string;
@@ -134,7 +134,7 @@ export function Segments<T extends string>(p: {
 	const arrows = useArrows("button", { across: true, pick: true });
 	return (
 		<div className="segments" role="radiogroup" aria-label={p.label} {...arrows}>
-			{p.options.map(({ value, label, tip }) => (
+			{p.options.map(({ value, label, icon, tip }) => (
 				<button
 					type="button"
 					role="radio"
@@ -143,6 +143,7 @@ export function Segments<T extends string>(p: {
 					data-tip={tip}
 					onClick={() => value !== p.value && p.onChange(value)}
 				>
+					{icon}
 					{label}
 				</button>
 			))}

@@ -1,0 +1,43 @@
+/** Numbers and times as the page says them. */
+
+/** 850, 1.2k, 66k, 1.2M */
+export function short(count: number): string {
+	const [value, unit] = count >= 999_500 ? [count / 1e6, "M"] : count >= 1000 ? [count / 1000, "k"] : [count, ""];
+	return `${unit && value < 9.95 ? value.toFixed(1).replace(/\.0$/, "") : Math.round(value)}${unit}`;
+}
+
+/** 0.1 s, 14 s, 1:10, 2:03:00 */
+export function lasted(ms: number): string {
+	const seconds = Math.round(ms / 1000);
+	if (seconds < 60) return `${ms < 9950 ? Math.max(0.1, ms / 1000).toFixed(1).replace(/\.0$/, "") : seconds} s`;
+	const two = (value: number) => String(value).padStart(2, "0");
+	const [hours, minutes] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60];
+	return hours ? `${hours}:${two(minutes)}:${two(seconds % 60)}` : `${minutes}:${two(seconds % 60)}`;
+}
+
+/** now, 4 min, 2 h, Mon, 12 Dec, 12 Dec 2025 */
+export function ago(at: number, now = Date.now()): string {
+	const minutes = Math.floor((now - at) / 60_000);
+	if (minutes < 1) return "now";
+	if (minutes < 60) return `${minutes} min`;
+	if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
+	const [day, today] = [new Date(at), new Date(now)];
+	if (minutes < 6 * 24 * 60) return day.toLocaleDateString("en-GB", { weekday: "short" });
+	const year = day.getFullYear() === today.getFullYear() ? undefined : "numeric";
+	return day.toLocaleDateString("en-GB", { day: "numeric", month: "short", year });
+}
+
+/** 1,260 t/s, 31.9 t/s */
+export const speed = (tokens: number): string => `${tokens < 100 ? tokens.toFixed(1) : Math.round(tokens).toLocaleString("en")} t/s`;
+
+/** 340 KB, 1.2 MB */
+export const size = (bytes: number): string =>
+	bytes < 1024 ** 2 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 ** 2).toFixed(bytes < 1e7 ? 1 : 0)} MB`;
+
+export const money = (dollars: number): string => `$${dollars.toFixed(dollars < 1 ? 3 : 2)}`;
+
+/** 1 file, 3 files */
+export const many = (count: number, one: string, more = `${one}s`): string => `${count.toLocaleString("en")} ${count === 1 ? one : more}`;
+
+/** The last part of a path. */
+export const nameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;

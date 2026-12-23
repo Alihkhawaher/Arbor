@@ -98,7 +98,7 @@ export function compare(before: string, after: string, from = 1): Line[] {
 	return lines;
 }
 
-export const count = (lines: Line[]): { added: number; removed: number } => ({
+export const count = (lines: (Line | Hidden)[]): { added: number; removed: number } => ({
 	added: lines.filter(({ kind }) => kind === "added").length,
 	removed: lines.filter(({ kind }) => kind === "removed").length,
 });
@@ -126,4 +126,34 @@ export function fold(lines: Line[], around = 3): (Line | Hidden)[] {
 		index = end - 1;
 	}
 	return list;
+}
+
+/** Reads a change in unified form, which may be cut off at its end: a list of lines for each file. */
+export function unified(diff: string): { path: string; lines: (Line | Hidden)[] }[] {
+	const files: { path: string; lines: (Line | Hidden)[] }[] = [];
+	const nameOf = (line: string) => line.slice(4).replace(/\t.*$/, "").replace(/^[ab]\//, "");
+	let [old, now, oldLeft, nowLeft] = [0, 0, 0, 0];
+	let path = "";
+	for (const line of diff.split(/\r?\n/)) {
+		const text = line.slice(1);
+		if (oldLeft + nowLeft > 0 && /^[ +-]|^$/.test(line)) {
+			const kind = line[0] === "+" ? "added" : line[0] === "-" ? "removed" : "same";
+			files.at(-1)?.lines.push({ kind, old, now, text });
+			if (kind !== "added") [old, oldLeft] = [old + 1, oldLeft - 1];
+			if (kind !== "removed") [now, nowLeft] = [now + 1, nowLeft - 1];
+			continue;
+		}
+		const place = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+		if (place) {
+			[old, oldLeft, now, nowLeft] = [place[1], place[2] ?? 1, place[3], place[4] ?? 1].map(Number);
+			if (!files.length || path) files.push({ path, lines: [] });
+			else files.at(-1)?.lines.push({ kind: "hidden", lines: [] });
+			path = "";
+		} else if (line.startsWith("--- ")) {
+			path = nameOf(line);
+		} else if (line.startsWith("+++ ") && nameOf(line) !== "/dev/null") {
+			path = nameOf(line);
+		}
+	}
+	return files;
 }

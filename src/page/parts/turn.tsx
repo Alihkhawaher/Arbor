@@ -1,4 +1,4 @@
-import { type Child, type Happening, names, useEffect, useRef, useState } from "../view";
+import { type Child, type Happening, names, useEffect, useRef } from "../view";
 import { ChevronRight } from "../../view/icons";
 import { Button } from "./button";
 import { Mark, type MarkState } from "./mark";
@@ -29,9 +29,10 @@ export interface StepProps {
 	what?: Child;
 	/** At the end of the line: how long, how many, how much changed. */
 	end?: Child;
-	/** Under the line. With `folds` it opens and closes. */
+	/** Under the line. With `onOpen` it opens and closes. */
 	children?: Child;
-	folds?: "open" | "closed";
+	open?: boolean;
+	onOpen?: (open: boolean) => void;
 	/** The trunk begins or ends here. */
 	first?: boolean;
 	last?: boolean;
@@ -39,8 +40,8 @@ export interface StepProps {
 
 /** A step of a turn: one mark on the trunk, one line of text, and under it what there is to see. Text has no mark. */
 export function Step(p: StepProps) {
-	const [open, setOpen] = useState(p.folds !== "closed");
-	const folds = Boolean(p.folds && p.children);
+	const open = p.open ?? true;
+	const folds = Boolean(p.onOpen);
 	const line = (
 		<>
 			<span className="verb">{p.verb}</span>
@@ -54,13 +55,13 @@ export function Step(p: StepProps) {
 			{p.state && <Mark state={p.state} />}
 			{p.verb &&
 				(folds ? (
-					<button type="button" className="step-line" aria-expanded={open} onClick={() => setOpen(!open)}>
+					<button type="button" className="step-line" aria-expanded={open} onClick={() => p.onOpen?.(!open)}>
 						{line}
 					</button>
 				) : (
 					<div className="step-line">{line}</div>
 				))}
-			{p.children && (!folds || open) && (p.verb ? <div className="step-inside">{p.children}</div> : p.children)}
+			{p.children && open && (p.verb ? <div className="step-inside">{p.children}</div> : p.children)}
 		</div>
 	);
 }

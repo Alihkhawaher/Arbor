@@ -1,7 +1,7 @@
 /** Drives the installed Edge or Chrome without a window, over its own protocol. For pictures and tests of the page. */
 
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -27,6 +27,7 @@ const KEYS: Record<string, number> = {
 export class Browser {
 	private count = 0;
 	private readonly waiting = new Map<number, Answer>();
+	private readonly hearers = new Map<string, (text: string) => void>();
 	/** What the page complained about. */
 	readonly complaints: string[] = [];
 
@@ -41,6 +42,8 @@ export class Browser {
 				const answer = this.waiting.get(id);
 				this.waiting.delete(id);
 				error ? answer?.reject(new Error(error.message)) : answer?.resolve(result);
+			} else if (method === "Runtime.bindingCalled") {
+				this.hearers.get(params.name)?.(params.payload);
 			} else if (method === "Runtime.exceptionThrown") {
 				this.complaints.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
 			} else if (method === "Runtime.consoleAPICalled" && params.type === "error") {
@@ -94,6 +97,12 @@ export class Browser {
 		return result.value;
 	}
 
+	/** Gives the page a function of this name, for a text that is heard here. */
+	async hear(name: string, hear: (text: string) => void): Promise<void> {
+		this.hearers.set(name, hear);
+		await this.send("Runtime.addBinding", { name });
+	}
+
 	async size(width: number, height: number, scale = 1): Promise<void> {
 		await this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false });
 	}
@@ -104,9 +113,9 @@ export class Browser {
 	}
 
 	/** Opens a page and waits until something is drawn in it. */
-	async open(address: string): Promise<void> {
+	async open(address: string, drawn: string): Promise<void> {
 		await this.send("Page.navigate", { url: address });
-		await this.until("document.readyState === 'complete' && document.querySelector('#root')?.childElementCount > 0");
+		await this.until(`document.readyState === "complete" && ${drawn}`);
 	}
 
 	async until(condition: string, longest = 5000): Promise<void> {
@@ -166,6 +175,21 @@ export class Browser {
 		await this.run("new Promise((done) => requestAnimationFrame(() => setTimeout(done)))");
 	}
 
+	/** Until nothing on the page has changed for a tenth of a second: all that was asked for has come. */
+	async rest(): Promise<void> {
+		// Scrolling and sizes are told with a frame, and without a window those come only when asked for.
+		await this.frame();
+		await this.frame();
+		await this.run(`new Promise((done) => {
+			let timer;
+			const watch = new MutationObserver(() => again());
+			const again = () => (clearTimeout(timer), timer = setTimeout(() => (watch.disconnect(), done()), 100));
+			watch.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+			setTimeout(() => (watch.disconnect(), done()), 1500);
+			again();
+		})`);
+	}
+
 	async picture(file: string): Promise<void> {
 		await this.frame();
 		const { data } = await this.send("Page.captureScreenshot", { format: "png" });
@@ -181,25 +205,4 @@ export class Browser {
 		// Its helpers let go of their files a little after it.
 		await rm(this.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 	}
-}
-
-/** The demo in one file, ready to open: nothing is fetched. */
-export async function buildDemo(folder: string): Promise<string> {
-	const demo = join(import.meta.dirname, "../page/demo");
-	const built = spawnSync(
-		process.execPath,
-		["build", join(demo, "main.tsx"), "--target=browser", "--define", 'process.env.NODE_ENV="production"'],
-		{ cwd: demo, encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 },
-	);
-	if (built.status) throw new Error(built.stderr);
-	const script = built.stdout.replace(/<\/script/g, "<\\/script");
-	const css = readFileSync(join(demo, "../look.css"), "utf8");
-	const own = readFileSync(join(demo, "demo.css"), "utf8");
-	mkdirSync(folder, { recursive: true });
-	const page = join(folder, "demo.html");
-	writeFileSync(
-		page,
-		`<!doctype html><html lang="en"><meta charset="utf-8"><title>Arbor</title><style>${css}\n${own}</style><body><div id="root"></div><script type="module">${script}</script></body></html>`,
-	);
-	return `file:///${page.replace(/\\/g, "/").replace(/^\//, "")}`;
 }

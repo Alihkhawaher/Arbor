@@ -1,9 +1,9 @@
-import { type Child, memo, useEffect, useRef, useState } from "../view";
-import { Check, Copy } from "../../view/icons";
+import { type Child, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../view";
+import { Check, Copy, CornerDownLeft } from "../../view/icons";
 import { IconButton } from "../parts/button";
 import { type Block, Reader } from "./blocks";
 import { Colored, languageOf, type Piece } from "./colors";
-import { compare, fold, type Hidden, type Line } from "./compare";
+import type { Hidden, Line } from "./compare";
 import type { Inline } from "./inline";
 
 /** What the text of a message leads to. Keep one object while it says the same: a new one draws all of the text again. */
@@ -204,14 +204,23 @@ const CodeLine = memo(({ pieces }: { pieces: Piece[] }) => <div>{colored(pieces)
 export function Code({ text, language }: { text: string; language: string }) {
 	const colors = useRef<Colored | null>(null);
 	colors.current ??= new Colored();
+	const box = useRef<HTMLPreElement | null>(null);
+	const [wraps, setWraps] = useState(false);
+	const [long, setLong] = useState(false);
+	useLayoutEffect(() => {
+		if (box.current && !wraps) setLong(box.current.scrollWidth > box.current.clientWidth);
+	}, [text, wraps]);
 	return (
 		<div className="code" dir="ltr">
-			<pre>
+			<pre ref={box} className={wraps ? "wraps" : undefined}>
 				{colors.current.read(text, language).map((pieces, key) => (
 					<CodeLine key={key} pieces={pieces} />
 				))}
 			</pre>
-			<CopyButton text={text} />
+			<div className="acts">
+				{(long || wraps) && <IconButton icon={<CornerDownLeft size={16} />} label="Wrap long lines" pressed={wraps} onPress={() => setWraps(!wraps)} />}
+				<CopyButton text={text} />
+			</div>
 		</div>
 	);
 }
@@ -220,35 +229,30 @@ export function Code({ text, language }: { text: string; language: string }) {
 const ENOUGH = 300;
 const SIGNS = { same: "  ", added: " +", removed: " −" };
 
-/** Before and after, in one column: what went is red with a minus, what came is green with a plus. */
-export const Change = memo(function Change(p: { before: string; after: string; path: string; from?: number }) {
+/** The old lines and the new ones are each a text of their own: a remark may begin in one and not in the other. */
+function colorsOf(all: (Line | Hidden)[], path: string): Map<Line, Piece[]> {
+	const lines = all.flatMap((each) => (each.kind === "hidden" ? each.lines : [each]));
+	const colors = new Map<Line, Piece[]>();
+	for (const gone of ["added", "removed"]) {
+		const own = lines.filter(({ kind }) => kind !== gone);
+		const pieces = new Colored().read(own.map(({ text }) => text).join("\n"), languageOf(path));
+		own.forEach((line, index) => colors.set(line, pieces[index]));
+	}
+	return colors;
+}
+
+/** What changed, in one column: what went is red with a minus, what came is green with a plus. */
+export const Change = memo(function Change({ path, lines }: { path: string; lines: (Line | Hidden)[] }) {
 	const [opened, setOpened] = useState<Hidden[]>([]);
 	const [all, setAll] = useState(false);
-	const kept = useRef<{ key: string; list: (Line | Hidden)[]; colors: Map<Line, Piece[]> } | null>(null);
-	const key = `${p.from}\n${p.path}\n${p.before}\0${p.after}`;
-	if (kept.current?.key !== key) {
-		const lines = compare(p.before, p.after, p.from);
-		const colors = new Map<Line, Piece[]>();
-		// The old lines and the new ones are each a text of their own: a remark may begin in one and not in the other.
-		for (const gone of ["added", "removed"]) {
-			const own = lines.filter(({ kind }) => kind !== gone);
-			const pieces = new Colored().read(own.map(({ text }) => text).join("\n"), languageOf(p.path));
-			own.forEach((line, index) => colors.set(line, pieces[index]));
-		}
-		kept.current = { key, list: fold(lines), colors };
-	}
-	const { list, colors } = kept.current;
-	const flat = list.flatMap((each) => (each.kind === "hidden" && opened.includes(each) ? each.lines : [each]));
+	const colors = useMemo(() => colorsOf(lines, path), [lines, path]);
+	const flat = lines.flatMap((each) => (each.kind === "hidden" && opened.includes(each) ? each.lines : [each]));
 	const shown = all ? flat : flat.slice(0, ENOUGH);
 	return (
 		<div className="change" dir="ltr">
 			<div>
 				{shown.map((each, index) =>
-					each.kind === "hidden" ? (
-						<button type="button" className="unfold" key={index} onClick={() => setOpened([...opened, each])}>
-							{each.lines.length} lines that are the same
-						</button>
-					) : (
+					each.kind !== "hidden" ? (
 						<div className={`line ${each.kind}`} key={index}>
 							<span>
 								{each.kind === "removed" ? each.old : each.now}
@@ -256,6 +260,12 @@ export const Change = memo(function Change(p: { before: string; after: string; p
 							</span>
 							<span>{colored(colors.get(each) ?? [["", each.text]])}</span>
 						</div>
+					) : each.lines.length ? (
+						<button type="button" className="unfold" key={index} onClick={() => setOpened([...opened, each])}>
+							{each.lines.length} lines that are the same
+						</button>
+					) : (
+						<div className="unfold" key={index}>…</div>
 					),
 				)}
 				{flat.length > shown.length && (

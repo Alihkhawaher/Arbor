@@ -22,8 +22,10 @@ export interface LongListProps<T> {
 	draw: (item: T) => Child;
 	/** The usual height of a row. */
 	guess?: number;
-	/** Begins at the end and stays there while the reader does: for a chat. */
+	/** Begins at the end and stays there while the reader does: for a session. */
 	follow?: boolean;
+	/** The reader comes near the beginning: there may be more before it. */
+	onStart?: () => void;
 	label: string;
 	role?: string;
 	className?: string;
@@ -133,6 +135,7 @@ export function LongList<T>(p: LongListProps<T>) {
 			again((count) => count + 1);
 		}
 		setAway(Boolean(p.follow) && !scroll.following);
+		if (p.items.length && wanted[0] === 0) p.onStart?.();
 	};
 	const observer = useRef<ResizeObserver | null>(null);
 	useLayoutEffect(() => {
