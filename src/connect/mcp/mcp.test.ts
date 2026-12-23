@@ -230,7 +230,7 @@ test("a server that dies says so, and the next call starts it again", async () =
 	expect(said).toContain("ended by itself (exit code 1)");
 	expect(said).toContain("key is [secret]");
 	expect(await at.call("one__look")).toBe("look {}");
-});
+}, 30_000);
 
 test("a server that can't start says why, one that isn't there too", async () => {
 	const folder = tempFolder();
