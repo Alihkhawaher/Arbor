@@ -18,6 +18,7 @@ import {
 	resolveApiKey,
 	resolveAzureProviderConfig,
 	resolveProviderFetch,
+	SHOW_MEDIA_INSTRUCTIONS,
 	updateHistoryItem,
 } from "./cline-session-factory"
 import { parseProviderId } from "./model-catalog/provider-id"
@@ -1729,7 +1730,8 @@ describe("buildSessionConfig", () => {
 		fs.mkdirSync(settingsDir, { recursive: true })
 		fs.writeFileSync(path.join(settingsDir, "fix-cline-system-prompt.md"), "My own prompt on {{PLATFORM_NAME}}.\n")
 		const own = await buildSessionConfig({ cwd: "/tmp/workspace", mode: "act", runtime: { platform: "linux" } as never })
-		expect(own.systemPrompt).toBe("My own prompt on linux.")
+		// Only how the chat shows a file the model made comes after it.
+		expect(own.systemPrompt).toBe(`My own prompt on linux.\n\n${SHOW_MEDIA_INSTRUCTIONS}`)
 	})
 
 	it("emits the shared mode-tag instructions in both act and plan system prompts", async () => {

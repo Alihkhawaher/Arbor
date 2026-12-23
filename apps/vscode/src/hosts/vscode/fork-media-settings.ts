@@ -35,11 +35,22 @@ export function readMediaGenerationSettings(): MediaGenerationSettings {
 		speechVoice: text("speechVoice") || "alloy",
 		transcriptionModel: text("transcriptionModel"),
 		videoModel: text("videoModel"),
+		autoModels: config.get<boolean>("autoModels", true),
 		outputFolder: text("outputFolder") || "media",
 		baseUrl: text("baseUrl"),
 		apiKey: apiKey(config),
 		ffmpegPath: text("ffmpegPath") || "ffmpeg",
 	}
+}
+
+/** Calls back when a setting that decides which media tools there are, or how they are offered, changes. */
+export function onMediaModelsChanged(changed: () => void): vscode.Disposable {
+	const keys = [...MEDIA_MODEL_KEYS, "autoModels", "baseUrl", "apiKeyVariable"]
+	return vscode.workspace.onDidChangeConfiguration((event) => {
+		if (keys.some((key) => event.affectsConfiguration(`${ExtensionRegistryInfo.prefix}.media.${key}`))) {
+			changed()
+		}
+	})
 }
 
 /** The models the settings page shows, by their key in `arbor.media`. */

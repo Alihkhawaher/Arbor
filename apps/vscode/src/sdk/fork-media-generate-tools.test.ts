@@ -13,6 +13,7 @@ import {
 	type MediaSessionConfig,
 	mediaEndpointFor,
 	nameFromPrompt,
+	serverMediaModels,
 	withStoredProviderSettings,
 } from "./fork-media-generate-tools"
 import { isToolAutoApproved } from "./sdk-tool-policies"
@@ -233,6 +234,40 @@ describe("media tools", () => {
 					},
 				},
 			})
+		})
+
+		it("needs no settings: each model that isn't set is the server's own, unless that is turned off", async () => {
+			await server.close()
+			server = await startFakeMediaServer({
+				media: {
+					"a-chat-model": {},
+					"their-picture": { endpoint: "/v1/images/generations", edits: false },
+					"their-edit": { endpoint: "images/edits" },
+					"their-video": { endpoint: "videos" },
+				},
+			})
+			settings = {
+				...settings,
+				imageModel: "",
+				imageEditModel: "",
+				speechModel: "",
+				transcriptionModel: "",
+				videoModel: "",
+			}
+			const tools = await toolsFor()
+			expect(names(tools)).toEqual(["generate_image", "edit_image", "generate_video"])
+			await run("generate_image", { prompt: "A hat" }, tools)
+			expect(asked()[0].json).toMatchObject({ model: "their-picture" })
+			expect(await serverMediaModels(session(), settings)).toEqual({
+				imageModel: "their-picture",
+				imageEditModel: "their-edit",
+				videoModel: "their-video",
+			})
+			settings = { ...settings, imageModel: "my-own" }
+			await run("generate_image", { prompt: "A hat" }, tools)
+			expect(asked()[1].json).toMatchObject({ model: "my-own" })
+			settings = { ...settings, imageModel: "", autoModels: false }
+			expect(names(await toolsFor())).toEqual([])
 		})
 
 		it("offers only the speech options it lists, and its formats and voices", async () => {

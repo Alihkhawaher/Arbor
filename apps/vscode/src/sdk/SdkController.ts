@@ -74,10 +74,10 @@ import { ClineAccountService } from "./account-service"
 import { AuthService, LogoutReason } from "./auth-service"
 import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertClineProviderAvailable } from "./cline-provider-gate"
-import { buildStartSessionInput, createHistoryItemFromSession } from "./cline-session-factory"
+import { buildStartSessionInput, createHistoryItemFromSession, resolveApiKey, resolveBaseUrl } from "./cline-session-factory"
 import { createBrowserTools } from "./fork-browser-tools"
 import { isExampleTask } from "./fork-example-tasks"
-import { createMediaGenerationTools, withStoredProviderSettings } from "./fork-media-generate-tools"
+import { createMediaGenerationTools, serverMediaModels, withStoredProviderSettings } from "./fork-media-generate-tools"
 import { createMediaTool } from "./fork-media-tool"
 import { memoryTools, observeMemoryEvent, recordBrowserRequests } from "./fork-memory"
 import { projects } from "./fork-projects"
@@ -2831,6 +2831,30 @@ export class Controller {
 		}
 	}
 
+	/** Fork: the media models the server of this tab's provider names, for the settings left empty. */
+	serverMediaModels() {
+		const config = this.stateManager.getApiConfiguration()
+		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
+		const { provider } = selectedModel(config, mode)
+		const session = provider
+			? { providerId: provider, baseUrl: resolveBaseUrl(provider, config), apiKey: resolveApiKey(provider, config) }
+			: {}
+		return serverMediaModels(
+			withStoredProviderSettings(
+				session,
+				provider ? getProviderSettingsManager().getProviderSettings(provider) : undefined,
+			),
+			readMediaGenerationSettings(),
+		)
+	}
+
+	/** Fork: the media models changed in the settings: every open session gets its tools again, once it is idle. */
+	mediaModelsChanged(): void {
+		for (const controller of new Set([this.main ?? this, ...this.openControllers()])) {
+			controller.sessionConfigChanges.handleMediaModelsChanged()
+		}
+	}
+
 	/** Fork: tasks were saved without a session running them (the example's recorded tasks): list them now. */
 	reloadSavedTasks(): void {
 		this.taskHistory.invalidateCache()
@@ -3533,11 +3557,46 @@ export class Controller {
 		await open(taskDirPath)
 	}
 
-	async deleteTaskFromState(id: string): Promise<HistoryItem[]> {
+	/**
+	 * Fork: stops a task that is deleted, wherever it works: in a tab, or parked in the background, where this chat's
+	 * own task goes when it is cleared. Else it works on with nothing to open and nowhere to save.
+	 */
+	private async stopDeletedTask(id: string): Promise<void> {
 		await (this.main ?? this).sessionRouter?.release(id, this)
+		for (const controller of new Set([this.main ?? this, ...this.openControllers()])) {
+			await controller.background.stop(id)
+		}
+	}
+
+	/** Fork: every tab keeps its own copy of the task list, and the Sessions view reads the main one: read them again. */
+	private forgetTaskLists(): void {
+		for (const controller of new Set([this.main ?? this, ...this.openControllers()])) {
+			controller.taskHistory.invalidateCache()
+		}
+	}
+
+	/** Fork: after "delete all", stops the tasks at work whose record is gone (favorites may have been kept). */
+	private async stopTasksWithoutRecord(): Promise<void> {
+		this.forgetTaskLists()
+		const main = this.main ?? this
+		for (const id of new Set([...main.liveTaskStatuses().keys(), ...this.allLiveTaskStatuses().keys()])) {
+			try {
+				if (!(await this.taskHistory.findHistoryItem(id))) {
+					await this.stopDeletedTask(id)
+				}
+			} catch (error) {
+				Logger.error(`[SdkController] Failed to stop the deleted task ${id}:`, error)
+			}
+		}
+		this.notifySessionsChanged()
+	}
+
+	async deleteTaskFromState(id: string): Promise<HistoryItem[]> {
+		await this.stopDeletedTask(id)
 		try {
 			return await this.taskHistory.deleteTaskFromState(id)
 		} finally {
+			this.forgetTaskLists()
 			this.notifySessionsChanged()
 		}
 	}
@@ -3574,6 +3633,7 @@ export class Controller {
 				const tasksDeleted = await this.taskHistory.deleteAllTaskHistory({
 					preserveFavorites: true,
 				})
+				await this.stopTasksWithoutRecord()
 				await this.postStateToWebview()
 				return DeleteAllTaskHistoryCount.create({ tasksDeleted })
 			}
@@ -3595,6 +3655,7 @@ export class Controller {
 		}
 
 		const tasksDeleted = await this.taskHistory.deleteAllTaskHistory()
+		await this.stopTasksWithoutRecord()
 		await this.postStateToWebview()
 		return DeleteAllTaskHistoryCount.create({ tasksDeleted })
 	}

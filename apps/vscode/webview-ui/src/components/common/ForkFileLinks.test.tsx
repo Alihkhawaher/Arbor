@@ -16,6 +16,7 @@ const files = new Set([
 ])
 const asked: string[] = []
 const opened: string[] = []
+const shownMedia: string[] = []
 vi.mock("@/services/grpc-client", () => ({
 	FileServiceClient: {
 		ifFileExistsRelativePath: async ({ value }: { value: string }) => {
@@ -26,6 +27,10 @@ vi.mock("@/services/grpc-client", () => ({
 			opened.push(value)
 			return {}
 		},
+		readMediaFile: async ({ value }: { value: string }) => {
+			shownMedia.push(value)
+			return { value: "data:image/png;base64,AAAA" }
+		},
 	},
 	StateServiceClient: {},
 }))
@@ -35,6 +40,26 @@ describe("file names in the chat", () => {
 	beforeEach(() => {
 		asked.length = 0
 		opened.length = 0
+	})
+
+	it("shows a picture on this computer inline, however its path is written; a web picture still asks", async () => {
+		URL.createObjectURL = vi.fn(() => "blob:made-up")
+		URL.revokeObjectURL = vi.fn()
+		shownMedia.length = 0
+		const paths = ["C:\\work\\photo.png", "C:\\work\\.out\\_1.png", "C:/work/a.jpg", "out/b.webp", "C:\\my folder\\c d.png"]
+		render(
+			<MarkdownBlock
+				markdown={[
+					...paths.map((path) => `![made](${path})`),
+					"![e](<C:\\my folder\\e.png>)",
+					"![f](file:///C:/work/f.png)",
+					"![w](https://example.com/w.png)",
+				].join("\n\n")}
+			/>,
+		)
+		await waitFor(() => expect(document.querySelectorAll('img[src="blob:made-up"]')).toHaveLength(7))
+		expect([...shownMedia].sort()).toEqual([...paths, "C:\\my folder\\e.png", "C:/work/f.png"].sort())
+		expect(screen.getByText(/External image blocked/)).toBeTruthy()
 	})
 
 	it("knows what may be a path", () => {

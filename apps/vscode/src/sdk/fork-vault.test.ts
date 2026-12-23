@@ -5,6 +5,7 @@ import * as os from "node:os"
 import * as path from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { Vault, VaultLockedError } from "./fork-vault"
+import { answerVaultPage, type VaultPageRequest } from "./fork-vault-page"
 import { createVaultTools, formatVaultList } from "./fork-vault-tools"
 
 describe("the vault", () => {
@@ -50,6 +51,57 @@ describe("the vault", () => {
 		const bytes = fs.readFileSync(path.join(dir, "vault.db"))
 		expect(bytes.includes(Buffer.from("made-up-weather-key-123"))).toBe(false)
 		expect(bytes.includes(Buffer.from("weather/api_key"))).toBe(true)
+	})
+
+	it("edits a secret: its kind and label, its value, its name; never over another", async () => {
+		const vault = make()
+		await vault.add("a/key", "made-up-one", { who: "user" }, { kind: "api_key", label: "A" })
+		await vault.put("b/key", "made-up-two", { who: "user" })
+		await expect(vault.add("a/key", "made-up-three", { who: "user" })).rejects.toThrow("already in the vault")
+		await expect(vault.edit("a/key", { name: "b/key" }, { who: "user" })).rejects.toThrow("already in the vault")
+		await vault.edit("a/key", { kind: "token", label: "A2" }, { who: "user" })
+		expect(await vault.edit("a/key", { name: "c/key" }, { who: "user" })).toBe("c/key")
+		expect(vault.has("a/key")).toBe(false)
+		expect(await vault.get("c/key", { who: "user" })).toBe("made-up-one")
+		expect(vault.list().find((e) => e.name === "c/key")).toMatchObject({ kind: "token", label: "A2" })
+		await vault.edit("c/key", { value: "made-up-four" }, { who: "user" })
+		expect(await vault.get("c/key", { who: "user" })).toBe("made-up-four")
+		expect(vault.log(1, "a/key")[0].reason).toBe("renamed to c/key")
+	})
+
+	it("its tab gets a value only on Show, logged; Copy doesn't pass through the page", async () => {
+		const vault = make()
+		let copied = ""
+		let sure = false
+		const ask = (request: VaultPageRequest) =>
+			answerVaultPage(request, {
+				vault: () => vault,
+				copy: async (text) => {
+					copied = text
+				},
+				confirmRemove: async () => sure,
+			})
+		const secret = "made-up-value-9"
+		const save = { type: "save", name: "x/key", kind: "token", label: "X", value: secret } as const
+		const quiet = [
+			await ask(save),
+			await ask({ type: "ready" }),
+			await ask({ ...save, original: "x/key", label: "X2", value: undefined }),
+			await ask({ type: "copy", name: "x/key" }),
+			await ask({ type: "log", name: "x/key" }),
+		]
+		expect(JSON.stringify(quiet)).not.toContain(secret)
+		expect(quiet.flat().some((reply) => reply.type === "error")).toBe(false)
+		expect(copied).toBe(secret)
+		expect(await ask({ type: "show", name: "x/key" })).toEqual([{ type: "value", name: "x/key", value: secret }])
+		expect(vault.log(1)[0]).toMatchObject({ action: "read", who: "user", reason: "shown in the vault's tab" })
+		expect(await ask(save)).toEqual([{ type: "error", text: '"x/key" is already in the vault.' }])
+		expect((await ask({ ...save, name: "y", kind: "nonsense" }))[0].type).toBe("error")
+		await ask({ type: "remove", name: "x/key" })
+		expect(vault.has("x/key")).toBe(true)
+		sure = true
+		await ask({ type: "remove", name: "x/key" })
+		expect(vault.has("x/key")).toBe(false)
 	})
 
 	it("lists names, kinds and uses, never values", async () => {

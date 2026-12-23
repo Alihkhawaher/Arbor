@@ -4,6 +4,7 @@
 import { StringRequest } from "@shared/proto/cline/common"
 import { SquareArrowOutUpRightIcon } from "lucide-react"
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
+import { ForkMediaFile } from "@/components/chat/ForkMediaRow"
 import { Button } from "@/components/ui/button"
 import { FileServiceClient } from "@/services/grpc-client"
 
@@ -52,6 +53,8 @@ interface MarkdownNode {
 	type: string
 	value?: string
 	url?: string
+	alt?: string
+	position?: { start?: { offset?: number }; end?: { offset?: number } }
 	children?: MarkdownNode[]
 	data?: { hName?: string; hProperties?: Record<string, string> }
 }
@@ -61,6 +64,56 @@ const fileNode = (path: string, children: MarkdownNode[]): MarkdownNode => ({
 	children,
 	data: { hName: "span", hProperties: { "data-file": path } },
 })
+
+const MEDIA_KINDS: Record<string, string> = {
+	png: "image",
+	jpg: "image",
+	jpeg: "image",
+	gif: "image",
+	webp: "image",
+	mp3: "audio",
+	wav: "audio",
+	ogg: "audio",
+	opus: "audio",
+	aac: "audio",
+	flac: "audio",
+	m4a: "audio",
+	mp4: "video",
+	webm: "video",
+	mov: "video",
+}
+const MEDIA_EXTENSIONS = Object.keys(MEDIA_KINDS).join("|")
+const SPACED_MEDIA = new RegExp(`(!\\[[^\\]\\n]*\\]\\()([^<>()"\\n]* [^<>()"\\n]*\\.(?:${MEDIA_EXTENSIONS}))\\)`, "gi")
+
+/** The type of a picture, sound or video the chat can show, by its extension. */
+export function mediaTypeOf(path: string): string | undefined {
+	const extension = path.match(/\.(\w+)$/)?.[1].toLowerCase() ?? ""
+	return MEDIA_KINDS[extension] && `${MEDIA_KINDS[extension]}/${extension}`
+}
+
+/** Markdown ends an address at a space: ![x](C:\\my folder\\x.png) needs <> around it. Not in a code block. */
+export function wrapSpacedMedia(markdown: string): string {
+	return /^\s*(```|~~~)/.test(markdown) ? markdown : markdown.replace(SPACED_MEDIA, "$1<$2>)")
+}
+
+/** An image's address as written: Markdown takes the \\ out of C:\\work\\.out\\x.png, as it stands before punctuation. */
+function writtenUrl(node: MarkdownNode, source: string): string {
+	const { start, end } = node.position ?? {}
+	const written = source.slice(start?.offset ?? 0, end?.offset ?? 0).match(/\]\((?:<([^>]*)>|([^\s)]*))/)
+	const url = written?.[1] ?? written?.[2]
+	return url?.includes("\\") ? url : (node.url ?? "")
+}
+
+/** ![x](file): a picture, sound or video on this computer is shown; another file is a link. Web pictures stay. */
+function imageNode(node: MarkdownNode, source: string): MarkdownNode {
+	const path = fileOfLink(writtenUrl(node, source))
+	if (!path) {
+		return node
+	}
+	return mediaTypeOf(path)
+		? { type: "forkMedia", children: [], data: { hName: "span", hProperties: { "data-media": path } } }
+		: fileNode(path, [{ type: "text", value: node.alt || path }])
+}
 
 /** Splits plain text into text and the words that may be files. */
 function splitText(value: string): MarkdownNode[] {
@@ -94,11 +147,14 @@ function splitText(value: string): MarkdownNode[] {
 
 /** Remark plugin: marks what may be a file. */
 export const remarkFileLinks = () => {
-	const mark = (parent: MarkdownNode) => {
+	const mark = (parent: MarkdownNode, source: string) => {
 		parent.children = parent.children?.flatMap((node) => {
 			if (node.type === "link") {
 				const path = fileOfLink(node.url ?? "")
 				return path ? [fileNode(path, node.children ?? [])] : [node]
+			}
+			if (node.type === "image") {
+				return [imageNode(node, source)]
 			}
 			if (node.type === "linkReference") {
 				return [node]
@@ -111,11 +167,11 @@ export const remarkFileLinks = () => {
 				const parts = splitText(node.value ?? "")
 				return parts.length > 0 ? parts : [node]
 			}
-			mark(node)
+			mark(node, source)
 			return [node]
 		})
 	}
-	return (tree: unknown) => mark(tree as MarkdownNode)
+	return (tree: unknown, file?: unknown) => mark(tree as MarkdownNode, String(file ?? ""))
 }
 
 const known = new Map<string, { at: number; exists: Promise<boolean> }>()
@@ -206,7 +262,14 @@ const FileName = ({ path, children }: { path: string; children?: ReactNode }) =>
 }
 
 /** A span of the Markdown: a name that may be a file, or any other. */
-export const SpanWithFileCheck = ({ node: _node, ...props }: ComponentProps<"span"> & { [key: string]: any }) => {
+const FileSpan = ({ node: _node, ...props }: ComponentProps<"span"> & { [key: string]: any }) => {
 	const path = props["data-file"]
 	return typeof path === "string" ? <FileName path={path}>{props.children}</FileName> : <span {...props} />
+}
+
+/** A span the remark plugin marked: a picture, sound or video to show, or a file to link. */
+export const SpanWithFileCheck = (props: ComponentProps<"span"> & { [key: string]: any }) => {
+	const media = props["data-media"]
+	const mediaType = typeof media === "string" ? mediaTypeOf(media) : undefined
+	return mediaType ? <ForkMediaFile file={{ path: media, mediaType, size: "" }} /> : <FileSpan {...props} />
 }

@@ -60,6 +60,16 @@ export class SdkSessionConfigChangeCoordinator {
 		})
 	}
 
+	/** Fork: the media tools follow their settings (fork-media-generate-tools.ts). */
+	handleMediaModelsChanged(): void {
+		this.requestRebuild({
+			reason: "mediaModels",
+			description: "media models",
+			disposeReason: "mediaModelsChange",
+			failureMessage: "Failed to reload the media tools. The change may not apply until the next task.",
+		})
+	}
+
 	private requestRebuild(details: RebuildDetails): void {
 		Logger.log(`[SdkController] Session configuration changed: ${details.description}`)
 

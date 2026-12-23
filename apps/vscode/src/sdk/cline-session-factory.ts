@@ -66,6 +66,11 @@ import type { SdkSessionHost } from "./session-host"
 // Types
 // ---------------------------------------------------------------------------
 
+/** Fork: the chat shows a picture, sound or video file named this way (webview: ForkFileLinks.tsx). */
+export const SHOW_MEDIA_INSTRUCTIONS = `# Showing pictures, sound and video
+
+When you make a picture, sound or video file with a command or script, show it to the user in your answer: ![what it is](<full path of the file>). The chat displays it there. Files from the media tools are shown already.`
+
 /** Configuration for creating a new session */
 export interface SessionConfigInput {
 	/** The user's prompt */
@@ -1071,6 +1076,9 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		Logger.warn("[SessionFactory] Failed to build system prompt, using minimal fallback:", error)
 		systemPrompt = "You are Arbor, a highly skilled software engineer. Help the user with their request." // Fork: Arbor
 	}
+
+	// Fork: how the chat shows what the model made; added here so it is there with the user's own prompt too.
+	systemPrompt = `${systemPrompt}\n\n${SHOW_MEDIA_INSTRUCTIONS}`
 
 	// Inject preferred language instructions when a non-default language is selected.
 	// Mirrors classic src/core/task/index.ts preferredLanguage handling.

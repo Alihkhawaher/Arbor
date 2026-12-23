@@ -19,6 +19,9 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
 - Toolchain: `bash fork/setup-toolchain.sh` once, then `source fork/env.sh` in every shell. It puts Bun 1.4.2,
   Node 24 and gitleaks in `.tools/` (ignored); the PC's own Node 23 has no prebuilt `better-sqlite3`, and Cline's
   pre-commit hook needs gitleaks.
+- Version: Cline's, with a two-digit build number at its end: `4.1.3001` is the first build on Cline 4.1.30, then
+  `4.1.3002`; the first on 4.1.31 is `4.1.3101`. Raise it (`apps/vscode/package.json` and `bun.lock`) for every build
+  that is installed or released.
 - Build the `.vsix`: `bash fork/build.sh` (about 5 minutes). Tests: see `AGENTS.md` (`bun run test:unit`).
   The extension's vitest runs only `src/sdk/**` and a few listed folders (`apps/vscode/vitest.config.ts`): put new
   tests there. After a change in `sdk/packages/*`, run `bun run build:sdk` before the extension's tsc or tests.

@@ -10,6 +10,7 @@ import { arborFile } from "@/sdk/fork-json-file"
 import { checkSecretName, SECRET_KINDS, type SecretKind, Vault, type VaultUse } from "@/sdk/fork-vault"
 import { createVaultTools } from "@/sdk/fork-vault-tools"
 import { Logger } from "@/shared/services/Logger"
+import { refreshVaultPanel, showVaultPanel } from "./fork-vault-panel"
 
 const KEY_NAME = "arbor.vault.key"
 let secretStorage: vscode.SecretStorage | undefined
@@ -18,6 +19,7 @@ let shared: Vault | undefined
 export function arborVault(): Vault {
 	shared ??= new Vault({
 		file: arborFile("vault.db"),
+		onChange: refreshVaultPanel,
 		key: async (create) => {
 			if (!secretStorage) {
 				return undefined
@@ -165,43 +167,6 @@ async function showLog(name?: string): Promise<void> {
 	await vscode.window.showTextDocument(doc, { preview: true })
 }
 
-async function manage(): Promise<void> {
-	const entries = arborVault().list()
-	if (entries.length === 0) {
-		const add = await vscode.window.showInformationMessage("Arbor's vault is empty.", "Add a secret")
-		if (add) {
-			await addSecret()
-		}
-		return
-	}
-	const picked = await vscode.window.showQuickPick(
-		entries.map((e) => ({
-			label: e.name,
-			description: `${e.kind}${e.label ? `, ${e.label}` : ""}`,
-			detail: `last used ${e.lastUsedMs ? new Date(e.lastUsedMs).toLocaleString() : "never"}, ${e.uses} use(s)`,
-		})),
-		{ title: "Arbor's vault", placeHolder: "Pick a secret" },
-	)
-	if (!picked) {
-		return
-	}
-	const choice = await vscode.window.showQuickPick(["Change its value", "Show its log", "Remove it"], { title: picked.label })
-	if (choice === "Change its value") {
-		await typeSecret(picked.label, { who: "user" }, {})
-	} else if (choice === "Show its log") {
-		await showLog(picked.label)
-	} else if (choice === "Remove it") {
-		const sure = await vscode.window.showWarningMessage(
-			`Remove "${picked.label}" from the vault? Connectors that use it will ask for it again. It can't be undone.`,
-			{ modal: true },
-			"Remove",
-		)
-		if (sure === "Remove") {
-			arborVault().remove(picked.label, { who: "user" })
-		}
-	}
-}
-
 export function registerVault(context: vscode.ExtensionContext): void {
 	secretStorage = context.secrets
 	const run = (work: () => Promise<void>) => async () => {
@@ -214,7 +179,10 @@ export function registerVault(context: vscode.ExtensionContext): void {
 	}
 	context.subscriptions.push(
 		vscode.commands.registerCommand(COMMANDS.add, run(addSecret)),
-		vscode.commands.registerCommand(COMMANDS.manage, run(manage)),
+		vscode.commands.registerCommand(
+			COMMANDS.manage,
+			run(async () => showVaultPanel(arborVault)),
+		),
 		vscode.commands.registerCommand(
 			COMMANDS.log,
 			run(() => showLog()),

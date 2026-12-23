@@ -76,6 +76,61 @@ describe("Sessions view (fork)", () => {
 	})
 })
 
+describe("deleting a task at work (fork)", () => {
+	const make = (parkedIn: Record<string, string[]>, saved: string[]) => {
+		const stopped: string[] = []
+		const reread: string[] = []
+		const controllers = Object.entries(parkedIn).map(([name, ids]) =>
+			Object.assign(Object.create(SdkController.prototype), {
+				sessionsChangedListeners: new Set(),
+				background: {
+					stop: async (id: string) => {
+						if (ids.includes(id)) {
+							stopped.push(`${name}:${id}`)
+						}
+						return ids.includes(id)
+					},
+				},
+				liveTaskStatuses: () => new Map(ids.map((id) => [id, "running"])),
+				taskHistory: {
+					deleteTaskFromState: async (id: string) => {
+						stopped.push(`deleted:${id}`)
+						return []
+					},
+					findHistoryItem: async (id: string) => (saved.includes(id) ? { id } : undefined),
+					invalidateCache: () => reread.push(name),
+				},
+			}),
+		)
+		const [main, ...tabs] = controllers
+		main.sessionRouter = { controllers: () => tabs, release: async () => {} }
+		for (const tab of tabs) {
+			tab.main = main
+		}
+		return { main, tabs, stopped, reread }
+	}
+
+	it("stops it first, also when its own chat just parked it, or another one did", async () => {
+		const { tabs, stopped } = make({ main: ["m"], one: ["a"], two: ["b"] }, [])
+		for (const id of ["a", "b", "m"]) {
+			await tabs[0].deleteTaskFromState(id)
+		}
+		expect(stopped).toEqual(["one:a", "deleted:a", "two:b", "deleted:b", "main:m", "deleted:m"])
+	})
+
+	it("leaves the lists of every tab, and the main one the Sessions view reads", async () => {
+		const { tabs, reread } = make({ main: [], one: ["a"], two: [] }, [])
+		await tabs[0].deleteTaskFromState("a")
+		expect(reread).toEqual(["main", "one", "two"])
+	})
+
+	it("after delete all, stops those without a record and leaves a kept favorite at work", async () => {
+		const { tabs, stopped } = make({ main: [], one: ["a"], two: ["kept"] }, ["kept"])
+		await tabs[0].stopTasksWithoutRecord()
+		expect(stopped).toEqual(["one:a"])
+	})
+})
+
 describe("SDK remote-config coordination", () => {
 	it("posts the current remote-config revision to the webview", async () => {
 		const controller = {

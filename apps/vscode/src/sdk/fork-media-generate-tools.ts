@@ -2,8 +2,8 @@
  * Fork: tools that make pictures, speech and videos, and turn speech into text, on the session's own server.
  *
  * They use the media endpoints of an OpenAI-style API (fork-media-api.ts): the session's own server when its provider
- * is OpenAI Compatible, otherwise the media server in the settings (`arbor.media.baseUrl`). Each tool is offered only
- * when its model is set (`arbor.media.imageModel` and so on). What they make is saved in the session's folder, under
+ * is OpenAI Compatible, otherwise the media server in the settings (`arbor.media.baseUrl`). Each tool is offered when
+ * its model is set (`arbor.media.imageModel` and so on) or the server's model list names one that does it. What they make is saved in the session's folder, under
  * `arbor.media.outputFolder` unless a path is given, and never over a file that is there. The result names the file
  * on a line `Saved: <path> (<type>, <size>)`, which the chat reads to show it (fork-media-display.ts).
  */
@@ -47,7 +47,7 @@ export const MEDIA_MODEL_KEYS = [
 export type MediaModelKey = (typeof MEDIA_MODEL_KEYS)[number]
 
 export interface MediaGenerationSettings {
-	/** Empty: the tool isn't offered. */
+	/** Empty: the server's own (see autoModels), else the tool isn't offered. */
 	imageModel: string
 	/** Empty: the image model. */
 	imageEditModel: string
@@ -55,6 +55,8 @@ export interface MediaGenerationSettings {
 	speechVoice: string
 	transcriptionModel: string
 	videoModel: string
+	/** Take a model that isn't set from the server's list, when it says what each does. Default: yes. */
+	autoModels?: boolean
 	/** Where made files go, relative to the session's folder. */
 	outputFolder: string
 	/** The media server for a session whose provider isn't OpenAI Compatible; empty: none. */
@@ -179,8 +181,63 @@ async function exists(file: string): Promise<boolean> {
 	}
 }
 
+/**
+ * The settings, with each model that isn't set taken from the server's list: the first whose `media.endpoint` is the
+ * one that tool calls. A server whose list doesn't say (OpenAI's own) changes nothing.
+ */
+export function withServerModels(
+	settings: MediaGenerationSettings,
+	caps: Map<string, MediaCapabilities>,
+): MediaGenerationSettings {
+	if (settings.autoModels === false) {
+		return settings
+	}
+	const endpointOf = (c: MediaCapabilities) => (typeof c.endpoint === "string" ? c.endpoint : "").replace(/^\/?(v1\/)?/, "")
+	const first = (test: (endpoint: string, c: MediaCapabilities) => boolean) =>
+		[...caps].find(([, c]) => test(endpointOf(c), c))?.[0] ?? ""
+	const imageModel = settings.imageModel || first((endpoint) => endpoint === "images/generations")
+	// The picture model changes pictures too, unless the server says it can't.
+	const imageCanEdit = !!imageModel && caps.get(imageModel)?.edits !== false
+	return {
+		...settings,
+		imageModel,
+		imageEditModel:
+			settings.imageEditModel ||
+			(imageCanEdit
+				? ""
+				: first((endpoint, c) => endpoint === "images/edits" || (endpoint.startsWith("images/") && c.edits === true))),
+		speechModel: settings.speechModel || first((endpoint) => endpoint === "audio/speech"),
+		transcriptionModel: settings.transcriptionModel || first((endpoint) => endpoint === "audio/transcriptions"),
+		videoModel: settings.videoModel || first((endpoint) => endpoint.startsWith("videos")),
+	}
+}
+
+/** The models the server's own list gives for the settings left empty, for the settings page. */
+export async function serverMediaModels(
+	session: MediaSessionConfig,
+	settings: MediaGenerationSettings,
+	fetchFn?: typeof fetch,
+): Promise<Partial<Record<MediaModelKey, string>>> {
+	const endpoint = settings.autoModels === false ? undefined : mediaEndpointFor(session, settings)
+	if (!endpoint) {
+		return {}
+	}
+	const caps = await mediaCapabilities(endpoint, fetchFn)
+	const used = withServerModels(settings, caps)
+	const voice = used.speechModel ? settingsVoice(settings.speechVoice, caps.get(used.speechModel)) : ""
+	const found: Partial<Record<MediaModelKey, string>> = {}
+	for (const key of ["imageModel", "imageEditModel", "speechModel", "transcriptionModel", "videoModel"] as const) {
+		if (!settings[key] && used[key]) found[key] = used[key]
+	}
+	if (voice) found.speechVoice = voice
+	return found
+}
+
 class MediaTools {
-	constructor(private readonly deps: MediaGenerationDeps) {}
+	constructor(
+		private readonly deps: MediaGenerationDeps,
+		private readonly caps: Map<string, MediaCapabilities>,
+	) {}
 
 	async folder(context: AgentToolContext): Promise<string> {
 		return this.deps.session.cwd || context.cwd || (await this.deps.getWorkspaceRoot())
@@ -280,7 +337,7 @@ class MediaTools {
 	}
 
 	model(key: "imageModel" | "imageEditModel" | "speechModel" | "transcriptionModel" | "videoModel"): string {
-		const settings = this.deps.getSettings()
+		const settings = withServerModels(this.deps.getSettings(), this.caps)
 		const model = settings[key] || (key === "imageEditModel" ? settings.imageModel : "")
 		if (!model) {
 			throw new Error(`No model is set for this (arbor.media.${key}).`)
@@ -436,16 +493,20 @@ function listed(names: string[] | undefined, what: string): string {
 	return names && names.length > 0 ? ` ${what}: ${names.slice(0, 40).join(", ")}.` : ""
 }
 
-/** The tools this session gets: none without a media server, and each only with its model set. */
+/** The tools this session gets: none without a media server, and each only with a model, set or the server's own. */
 export async function createMediaGenerationTools(deps: MediaGenerationDeps): Promise<AgentTool[]> {
-	const settings = deps.getSettings()
-	const endpoint = mediaEndpointFor(deps.session, settings)
+	const chosen = deps.getSettings()
+	const endpoint = mediaEndpointFor(deps.session, chosen)
 	if (!endpoint) {
 		return []
 	}
-	const anyModel = settings.imageModel || settings.speechModel || settings.transcriptionModel || settings.videoModel
-	const caps = anyModel ? await mediaCapabilities(endpoint, deps.fetch) : new Map<string, MediaCapabilities>()
-	const tools = new MediaTools(deps)
+	const anyModel = chosen.imageModel || chosen.speechModel || chosen.transcriptionModel || chosen.videoModel
+	const caps =
+		anyModel || chosen.autoModels !== false
+			? await mediaCapabilities(endpoint, deps.fetch)
+			: new Map<string, MediaCapabilities>()
+	const settings = withServerModels(chosen, caps)
+	const tools = new MediaTools(deps, caps)
 	const offered: AgentTool[] = []
 
 	if (settings.imageModel) {

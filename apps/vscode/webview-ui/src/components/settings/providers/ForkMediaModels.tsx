@@ -1,5 +1,5 @@
 // Fork: the models of the media tools (generate_image, edit_image, generate_speech, transcribe_audio, generate_video),
-// kept in VS Code's settings (arbor.media.*Model). A tool is offered to new sessions only when its model is set.
+// kept in VS Code's settings (arbor.media.*Model). A tool is offered when its model is set, or the server's list names one that does it.
 import { EmptyRequest, KeyValuePair } from "@shared/proto/cline/common"
 import { useEffect, useState } from "react"
 import { UiServiceClient } from "@/services/grpc-client"
@@ -25,11 +25,16 @@ const FIELDS: { key: string; label: string; hint: string; isModel: boolean }[] =
 
 export function ForkMediaModels({ availableModels }: { availableModels: string[] }) {
 	const [values, setValues] = useState<Record<string, string>>()
+	const [server, setServer] = useState<Record<string, string>>({})
 	const [saved, setSaved] = useState<string>()
 
 	useEffect(() => {
 		UiServiceClient.getMediaModels(EmptyRequest.create({}))
-			.then((answer) => setValues(JSON.parse(answer.value || "{}")))
+			.then((answer) => {
+				const { server: found, ...chosen } = JSON.parse(answer.value || "{}")
+				setServer(found ?? {})
+				setValues(chosen)
+			})
 			.catch((error) => console.error("Failed to read the media models:", error))
 	}, [])
 
@@ -46,9 +51,9 @@ export function ForkMediaModels({ availableModels }: { availableModels: string[]
 		<div className="mt-4" data-testid="fork-media-models">
 			<div className="font-medium mb-1">Media models</div>
 			<p className="text-xs mt-0 mb-2" style={{ color: "var(--vscode-descriptionForeground)" }}>
-				The models this server uses to make pictures, speech and videos, and to transcribe. A tool is offered to new
-				sessions only when its model is set. Pick from the server's list (load it with the button beside Model ID) or type
-				a name.
+				The models this server uses to make pictures, speech and videos, and to transcribe. Leave one empty to use the
+				server's own, if its model list says which model does this. To choose, pick from the server's list (load it with
+				the button beside Model ID) or type a name. Open sessions follow once they are idle.
 			</p>
 			<datalist id="fork-media-model-list">
 				{availableModels.map((model) => (
@@ -76,7 +81,13 @@ export function ForkMediaModels({ availableModels }: { availableModels: string[]
 							}
 						}}
 						placeholder={
-							field.key === "imageEditModel" ? "the picture model" : field.isModel ? "not offered" : "alloy"
+							server[field.key]
+								? `${server[field.key]} (picked from the server's list)`
+								: field.key === "imageEditModel"
+									? "the picture model"
+									: field.isModel
+										? "not offered: the server's list names none"
+										: "alloy"
 						}
 						style={{
 							background: "var(--vscode-input-background)",

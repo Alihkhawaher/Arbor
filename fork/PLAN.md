@@ -251,8 +251,10 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
   back as `b64_json` or a `url`.
 - The server: the session's own when its provider is OpenAI Compatible (its base URL, key and headers, given to
   `forkTools` by `vscode-session-host.ts`), otherwise `arbor.media.baseUrl` with its key variable. Each tool is
-  offered only when its model is set: `arbor.media.imageModel`, `imageEditModel` (empty: the picture model),
-  `speechModel` (and `speechVoice`), `transcriptionModel`, `videoModel`. They are read when a session starts.
+  offered when its model is set, or when the server's model list names one that does it (`media.endpoint`;
+  `withServerModels`, off with `arbor.media.autoModels`): `arbor.media.imageModel`, `imageEditModel` (empty: the picture model),
+  `speechModel` (and `speechVoice`), `transcriptionModel`, `videoModel`. A change reaches open
+  sessions once they are idle (`mediaModelsChanged`).
 - The settings page has a *Media models* section under OpenAI Compatible (`ForkMediaModels.tsx`), with the server's
   model list to pick from; it reads and writes those VS Code settings (`getMediaModels`, `setMediaModel`).
 - A made file goes into `arbor.media.outputFolder` (`media`) in the session's folder, named after the prompt and the
@@ -317,7 +319,9 @@ remove, missing; who, session, reason; the newest 20,000). The key is 32 random 
 only) and `vault_ask` (a password box), approved like reads. Connector secrets (`ConnectorSecrets`, with the action
 and session via `secretsFor`) live there: `connectors/<connector>/<name>` for a plain name, the name itself for one
 with a slash; ones in VS Code's secret storage from before are moved in when first used. Commands: `arbor.vault.add`,
-`arbor.vault.manage`, `arbor.vault.log`.
+`arbor.vault.manage`, `arbor.vault.log`. `arbor.vault.manage` (the key button) opens the vault's tab:
+`hosts/vscode/fork-vault-panel.ts` is the page, `sdk/fork-vault-page.ts` what it may ask for. The page gets a value
+only when the user presses Show (logged, hidden again after 30 seconds or when the tab is hidden).
 
 ## A session starts another
 

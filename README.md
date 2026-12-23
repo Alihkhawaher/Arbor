@@ -97,7 +97,7 @@ Ask your Claude session for a second opinion from a local model, or to split a j
 
 ## A browser beside the chat
 
-*Arbor: Open Browser* opens a real Chrome or Edge page in a pane. The model opens your page, clicks through it, finds what broke and checks its fix.
+The globe button (*Arbor: Open Browser*) opens a real Chrome or Edge page in a pane. The model opens your page, clicks through it, finds what broke and checks its fix.
 
 <p align="center">
   <img src="fork/screenshots/browser-pane.png" width="620" alt="The Arbor Browser pane beside the chat, showing a made-up shop the model is testing" />
@@ -157,7 +157,12 @@ API keys, tokens and passwords are kept encrypted, and every use is logged. The 
 - The vault is one SQLite file. Each secret is encrypted (AES-256-GCM) under a key in your computer's keychain, so the file alone opens nothing.
 - The model can list names (`vault_list`) and ask you to add a secret (`vault_ask`), which you type in a password box.
 - A name like `weather/api_key` is shared by every connector; a plain name belongs to one connector.
-- Commands: *Arbor: Add a Secret to the Vault*, *Arbor: Manage the Vault*, *Arbor: Show the Vault's Log*.
+- The key button above the Sessions list opens the vault in a tab: search, add, rename, change or remove secrets, and see who used each one. A value stays hidden until you press **Show**, and that is logged too.
+- Commands: *Arbor: Manage the Vault*, *Arbor: Add a Secret to the Vault*, *Arbor: Show the Vault's Log*.
+
+<p align="center">
+  <img src="fork/screenshots/vault.png" width="720" alt="The vault's tab: made-up secrets in a list, one open with its value hidden, and who used it" />
+</p>
 
 </details>
 
@@ -174,7 +179,7 @@ Point Arbor at an OpenAI Compatible server that can draw, speak or film, and the
 
 - The model can make or change a picture, turn text into speech, transcribe or translate sound, and make a video. It calls the server's `/images`, `/audio` and `/videos` endpoints with your provider's key.
 - Each file lands in the session's `media` folder.
-- Choose a model for each under *Media models* in the OpenAI Compatible settings. A tool is offered only once its model is set.
+- If the server's model list says what each model does, there is nothing to set up. Otherwise, or to choose another, set the models under *Media models* in the OpenAI Compatible settings.
 - The showcase above ran against a real server, with sound; its waits play 8× faster.
 
 <p align="center">
@@ -207,7 +212,7 @@ Point Arbor at an OpenAI Compatible server that can draw, speak or film, and the
 - **Web search** through [Exa](https://exa.ai/mcp), set up as an MCP server with no key, at a free rate limit. The model's searches go to Exa without asking first; turn the server off under *MCP Servers* if you don't want that.
 - **Choose a session's folder** above the message box; its hooks come along.
 - **Sessions that wake themselves up** when a long command, a sub agent or a timer finishes.
-- **Photos, videos and sound** in the chat, within the limits your model's server reports.
+- **Photos, videos and sound** in the chat, within the limits your model's server reports. One the model makes with a script shows in its answer too.
 - **Clickable file names** in answers, **Settings in their own tab**, and a refresh button for a server's model list.
 
 <details>

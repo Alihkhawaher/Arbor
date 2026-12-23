@@ -2,7 +2,7 @@
 	"name": "arbor",
 	"displayName": "Arbor",
 	"description": "A coding agent with a session tree, subagents, session messaging and continue triggers. Based on Cline (Apache 2.0).",
-	"version": "4.1.30",
+	"version": "4.1.3001",
 	"icon": "assets/icons/arbor.png",
 	"engines": {
 		"vscode": "^1.101.0"
@@ -407,8 +407,18 @@
 					"when": "view == arbor.sessionTree"
 				},
 				{
-					"command": "arbor.settingsButtonClicked",
+					"command": "arbor.openBrowser",
 					"group": "navigation@3",
+					"when": "view == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.vault.manage",
+					"group": "navigation@4",
+					"when": "view == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.settingsButtonClicked",
+					"group": "navigation@5",
 					"when": "view == arbor.sessionTree"
 				},
 				{
@@ -609,8 +619,13 @@
 					"when": "activeWebviewPanelId == 'arbor.chat'"
 				},
 				{
-					"command": "arbor.settingsButtonClicked",
+					"command": "arbor.openBrowser",
 					"group": "navigation@2",
+					"when": "activeWebviewPanelId == 'arbor.chat'"
+				},
+				{
+					"command": "arbor.settingsButtonClicked",
+					"group": "navigation@3",
 					"when": "activeWebviewPanelId == 'arbor.chat'"
 				},
 				{
@@ -626,6 +641,11 @@
 				{
 					"command": "arbor.accountButtonClicked",
 					"group": "1_pages@3",
+					"when": "activeWebviewPanelId == 'arbor.chat'"
+				},
+				{
+					"command": "arbor.vault.manage",
+					"group": "1_pages@4",
 					"when": "activeWebviewPanelId == 'arbor.chat'"
 				}
 			]
@@ -703,12 +723,19 @@
 					"order": 5,
 					"markdownDescription": "The ffmpeg program, which reads videos, sound and unusual photo formats."
 				},
+				"arbor.media.autoModels": {
+					"type": "boolean",
+					"default": true,
+					"scope": "machine",
+					"order": 9,
+					"markdownDescription": "Take each media model below that is empty from the server, when its model list says what each model does. Off: a media tool is offered only when its model is set."
+				},
 				"arbor.media.imageModel": {
 					"type": "string",
 					"default": "",
 					"scope": "machine",
 					"order": 10,
-					"markdownDescription": "Making pictures (`generate_image`, `/images/generations`): the model. The tools use the session's own server when its provider is OpenAI Compatible, otherwise the server above. Empty: not offered."
+					"markdownDescription": "Making pictures (`generate_image`, `/images/generations`): the model. The tools use the session's own server when its provider is OpenAI Compatible, otherwise the server above. Empty: the server's own, when its model list says which one does this; else not offered."
 				},
 				"arbor.media.imageEditModel": {
 					"type": "string",
@@ -722,7 +749,7 @@
 					"default": "",
 					"scope": "machine",
 					"order": 12,
-					"markdownDescription": "Making speech (`generate_speech`, `/audio/speech`): the model. Empty: not offered."
+					"markdownDescription": "Making speech (`generate_speech`, `/audio/speech`): the model. Empty: the server's own, when its model list says which one does this; else not offered."
 				},
 				"arbor.media.speechVoice": {
 					"type": "string",
@@ -736,14 +763,14 @@
 					"default": "",
 					"scope": "machine",
 					"order": 14,
-					"markdownDescription": "Transcripts and translations into English (`transcribe_audio`, `/audio/transcriptions`, `/audio/translations`): the model. Empty: not offered."
+					"markdownDescription": "Transcripts and translations into English (`transcribe_audio`, `/audio/transcriptions`, `/audio/translations`): the model. Empty: the server's own, when its model list says which one does this; else not offered."
 				},
 				"arbor.media.videoModel": {
 					"type": "string",
 					"default": "",
 					"scope": "machine",
 					"order": 15,
-					"markdownDescription": "Making videos (`generate_video`, `/videos`): the model. Empty: not offered."
+					"markdownDescription": "Making videos (`generate_video`, `/videos`): the model. Empty: the server's own, when its model list says which one does this; else not offered."
 				},
 				"arbor.media.outputFolder": {
 					"type": "string",

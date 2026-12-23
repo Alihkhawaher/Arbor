@@ -88,6 +88,8 @@ export interface VaultOptions {
 	file: string
 	/** The 32-byte key, from the keychain; made there the first time (create: true). */
 	key: (create: boolean) => Promise<Buffer | undefined>
+	/** Called after each use or change, so a page showing the vault can refresh. */
+	onChange?: () => void
 	now?: () => number
 }
 
@@ -184,6 +186,7 @@ export class Vault {
 				count - MAX_LOG_ROWS,
 			)
 		}
+		this.options.onChange?.()
 	}
 
 	/** Names and what they are for; never a value. */
@@ -252,6 +255,57 @@ export class Vault {
 			).run(key, kind, label, sealed.iv, sealed.tag, sealed.data, at, at)
 		}
 		this.record(key, existing ? "change" : "add", use)
+	}
+
+	/** Adds a new secret; one that is there already is never overwritten. Returns its name. */
+	async add(name: string, value: string, use: VaultUse, meta: { kind?: SecretKind; label?: string } = {}): Promise<string> {
+		const key = checkSecretName(name)
+		if (this.has(key)) {
+			throw new Error(`"${key}" is already in the vault.`)
+		}
+		await this.put(key, value, use, { kind: meta.kind, label: meta.label })
+		return key
+	}
+
+	/** Changes a secret's name, kind, label or value; what isn't given stays. Returns its name. */
+	async edit(
+		name: string,
+		change: { name?: string; kind?: SecretKind; label?: string; value?: string },
+		use: VaultUse,
+	): Promise<string> {
+		const from = checkSecretName(name)
+		const to = checkSecretName(change.name ?? from)
+		const key = await this.unlock()
+		const db = this.database()
+		const row = db.prepare("SELECT kind, label, iv, tag, data FROM secrets WHERE name = ?").get(from)
+		if (!row) {
+			throw new Error(`"${from}" is no longer in the vault.`)
+		}
+		if (to !== from && this.has(to)) {
+			throw new Error(`"${to}" is already in the vault.`)
+		}
+		let sealed = row as unknown as Sealed
+		if (change.value || to !== from) {
+			// The name is part of what is sealed, so a rename seals the value again.
+			sealed = seal(key, to, change.value || open(key, from, sealed))
+		}
+		db.prepare(
+			"UPDATE secrets SET name = ?, kind = ?, label = ?, iv = ?, tag = ?, data = ?, changed_ms = ? WHERE name = ?",
+		).run(
+			to,
+			change.kind ?? String(row.kind),
+			(change.label ?? String(row.label)).slice(0, 300),
+			sealed.iv,
+			sealed.tag,
+			sealed.data,
+			this.now(),
+			from,
+		)
+		if (to !== from) {
+			this.record(from, "change", { ...use, reason: `renamed to ${to}` })
+		}
+		this.record(to, "change", to === from ? use : { ...use, reason: `renamed from ${from}` })
+		return to
 	}
 
 	/** Takes a secret out of the vault (the user's choice; its log stays). */

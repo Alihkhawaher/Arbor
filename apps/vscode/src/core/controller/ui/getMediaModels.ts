@@ -2,7 +2,8 @@ import { EmptyRequest, String as ProtoString } from "@shared/proto/cline/common"
 import { readMediaModels } from "@/hosts/vscode/fork-media-settings"
 import { Controller } from ".."
 
-/** Fork: the media tools' models (arbor.media.*Model), for the settings page. */
-export async function getMediaModels(_controller: Controller, _request: EmptyRequest): Promise<ProtoString> {
-	return ProtoString.create({ value: JSON.stringify(readMediaModels()) })
+/** Fork: the media tools' models (arbor.media.*Model), and the server's own for those left empty, for the settings page. */
+export async function getMediaModels(controller: Controller, _request: EmptyRequest): Promise<ProtoString> {
+	const server = await controller.serverMediaModels().catch(() => ({}))
+	return ProtoString.create({ value: JSON.stringify({ ...readMediaModels(), server }) })
 }

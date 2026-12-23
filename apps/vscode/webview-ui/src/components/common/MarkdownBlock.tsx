@@ -12,7 +12,7 @@ import { useRowState } from "@/context/fork-row-state"
 import { cn } from "@/lib/utils"
 import { StateServiceClient } from "@/services/grpc-client"
 import { WithCopyButton } from "./CopyButton"
-import { InlineCodeWithFileCheck, remarkFileLinks, SpanWithFileCheck } from "./ForkFileLinks"
+import { InlineCodeWithFileCheck, remarkFileLinks, SpanWithFileCheck, wrapSpacedMedia } from "./ForkFileLinks"
 import UnsafeImage from "./UnsafeImage"
 
 function parseMarkdownIntoBlocks(markdown: string): string[] {
@@ -94,7 +94,7 @@ const MemoizedMarkdownBlock = memo(
 						}
 					},
 				]}>
-				{content}
+				{wrapSpacedMedia(content)}
 			</ReactMarkdown>
 		)
 	},
