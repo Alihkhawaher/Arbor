@@ -10,7 +10,6 @@ const cancelBackgroundCommand = vi.fn().mockResolvedValue(undefined)
 const cancelTask = vi.fn().mockResolvedValue(undefined)
 const clearTask = vi.fn().mockResolvedValue(undefined)
 const condense = vi.fn().mockResolvedValue(undefined)
-const trackIntent = vi.fn().mockResolvedValue(undefined)
 
 vi.mock("@/services/grpc-client", () => ({
 	TaskServiceClient: {
@@ -24,18 +23,12 @@ vi.mock("@/services/grpc-client", () => ({
 		condense: (req: unknown) => condense(req),
 		reportBug: vi.fn().mockResolvedValue(undefined),
 	},
-	UiServiceClient: {
-		trackIntent: (req: unknown) => trackIntent(req),
-	},
 }))
 
 // Proto request factories just echo their input so we can assert on it.
 vi.mock("@shared/proto/cline/task", () => ({
 	AskResponseRequest: { create: (x: unknown) => x },
 	NewTaskRequest: { create: (x: unknown) => x },
-}))
-vi.mock("@shared/proto/cline/ui", () => ({
-	IntentEvent: { create: (x: unknown) => x },
 }))
 vi.mock("@shared/proto/cline/common", () => ({
 	EmptyRequest: { create: (x: unknown) => x },
@@ -116,8 +109,6 @@ describe("useMessageHandlers — send routing", () => {
 		clearTask.mockResolvedValue(undefined)
 		condense.mockReset()
 		condense.mockResolvedValue(undefined)
-		trackIntent.mockReset()
-		trackIntent.mockResolvedValue(undefined)
 		mockTurnState = undefined
 	})
 
@@ -143,7 +134,6 @@ describe("useMessageHandlers — send routing", () => {
 		expect(condense).toHaveBeenCalledWith(expect.objectContaining({ value: "compact" }))
 		expect(newTask).not.toHaveBeenCalled()
 		expect(askResponse).not.toHaveBeenCalled()
-		expect(trackIntent).not.toHaveBeenCalled()
 	})
 
 	it("routes the /smol alias to the condense RPC as well", async () => {
@@ -157,7 +147,6 @@ describe("useMessageHandlers — send routing", () => {
 		expect(condense).toHaveBeenCalledTimes(1)
 		expect(newTask).not.toHaveBeenCalled()
 		expect(askResponse).not.toHaveBeenCalled()
-		expect(trackIntent).not.toHaveBeenCalled()
 	})
 
 	it("routes the /newtask alias to the condense RPC as well", async () => {
@@ -172,7 +161,6 @@ describe("useMessageHandlers — send routing", () => {
 		expect(condense).toHaveBeenCalledWith(expect.objectContaining({ value: "compact" }))
 		expect(newTask).not.toHaveBeenCalled()
 		expect(askResponse).not.toHaveBeenCalled()
-		expect(trackIntent).not.toHaveBeenCalled()
 	})
 
 	it("does not intercept /compact when there is no active task (starts a new task instead)", async () => {
@@ -185,17 +173,6 @@ describe("useMessageHandlers — send routing", () => {
 
 		expect(condense).not.toHaveBeenCalled()
 		expect(newTask).toHaveBeenCalledTimes(1)
-		expect(trackIntent).toHaveBeenCalledWith(
-			expect.objectContaining({
-				action: "prompt_submitted",
-				source: "chat_submit",
-				hasText: true,
-				hasImages: false,
-				hasFiles: false,
-				hasActiveTask: false,
-				textLength: "/compact".length,
-			}),
-		)
 	})
 
 	it("after a completed turn (no clineAsk), Enter continues the conversation via askResponse — NOT newTask", async () => {
@@ -210,17 +187,6 @@ describe("useMessageHandlers — send routing", () => {
 		expect(askResponse).toHaveBeenCalledTimes(1)
 		expect(askResponse).toHaveBeenCalledWith(
 			expect.objectContaining({ responseType: "messageResponse", text: "another question" }),
-		)
-		expect(trackIntent).toHaveBeenCalledWith(
-			expect.objectContaining({
-				action: "prompt_submitted",
-				source: "chat_submit",
-				hasText: true,
-				hasImages: false,
-				hasFiles: false,
-				hasActiveTask: true,
-				textLength: "another question".length,
-			}),
 		)
 	})
 
@@ -839,7 +805,7 @@ describe("useMessageHandlers — send routing", () => {
 		})
 	})
 
-	it("attributes a new-task transition to the chat", async () => {
+	it("starts a new task by clearing the current one", async () => {
 		mockTurnState = { phase: "completed", seq: 4 }
 		const { result } = renderHook(() => useMessageHandlers(completedConversation, makeChatState(completedConversation)))
 
@@ -848,7 +814,6 @@ describe("useMessageHandlers — send routing", () => {
 		})
 
 		expect(clearTask).toHaveBeenCalledTimes(1)
-		expect(trackIntent).toHaveBeenCalledWith(expect.objectContaining({ action: "new_task_clicked", source: "chat_new_task" }))
 	})
 
 	it("keeps a draft typed while a new task's RPC is still pending", async () => {
@@ -1004,17 +969,6 @@ describe("useMessageHandlers — send routing", () => {
 				partial: false,
 			}),
 		})
-		expect(trackIntent).toHaveBeenCalledWith(
-			expect.objectContaining({
-				action: "prompt_submitted",
-				source: "chat_submit",
-				hasText: true,
-				hasImages: false,
-				hasFiles: false,
-				hasActiveTask: false,
-				textLength: "brand new task".length,
-			}),
-		)
 	})
 
 	it("restores pending new-task UI state when the RPC fails", async () => {

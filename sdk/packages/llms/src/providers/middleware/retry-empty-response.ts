@@ -4,7 +4,7 @@
 //
 // Background: providers intermittently return a response that finishes
 // normally but carries no content at all. This was first observed on local
-// backends (Ollama especially), but production telemetry shows hosted
+// backends (Ollama especially), but production use shows hosted
 // backends (openrouter, cline, generic OpenAI-compatible endpoints) do the
 // same. In Cline's runtime an empty assistant turn is a hard failure ("Model
 // returned empty response"), so a single flaky generation kills the whole
@@ -35,7 +35,7 @@
 // The same buffer-until-proven window also covers a second transient
 // failure mode: the attempt's stream REJECTING with a network interruption
 // before the model produced anything (see `isTransientNetworkError`).
-// Production telemetry on the SDK arch shows these as the dominant
+// Production use of the SDK shows these as the dominant
 // network-class run killer — `terminated: SocketError: other side closed
 // (UND_ERR_SOCKET)`, `terminated: BodyTimeoutError`, `terminated: read
 // ECONNRESET`, `fetch failed: HeadersTimeoutError`. The AI SDK's own retry
@@ -62,7 +62,7 @@
 //   * Provider-reported in-band `error` parts accept the attempt and pass
 //     through — they are business errors, not transport failures.
 //   * A successfully retried failure never reaches `streamText`, so no
-//     `onError`/`captureSdkError`/`task.provider_api_error` fires for it;
+//     `onError` fires for it;
 //     an exhausted or non-retryable failure rejects the stream exactly as
 //     an unwrapped one does today, leaving the reporting path unchanged.
 

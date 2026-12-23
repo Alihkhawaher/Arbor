@@ -20,13 +20,12 @@ vi.mock("../../runtime/host/local-runtime-host", () => ({
 }));
 
 describe("hub runtime wiring", () => {
-	it("forwards observability into the internal LocalRuntimeHost", async () => {
+	it("forwards the logger into the internal LocalRuntimeHost", async () => {
 		localRuntimeHostMock.mockClear();
 		const { HubServerTransport } = (await import(".")) as unknown as {
 			HubServerTransport: new (options: unknown) => unknown;
 		};
 		const logger = { debug: vi.fn(), log: vi.fn(), error: vi.fn() };
-		const telemetry = { capture: vi.fn() };
 
 		new HubServerTransport({
 			runtimeHandlers: {
@@ -36,11 +35,10 @@ describe("hub runtime wiring", () => {
 				stopSession: vi.fn(),
 			},
 			logger,
-			telemetry,
 		});
 
 		expect(localRuntimeHostMock).toHaveBeenCalledWith(
-			expect.objectContaining({ logger, telemetry }),
+			expect.objectContaining({ logger }),
 		);
 	});
 

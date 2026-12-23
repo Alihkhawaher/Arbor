@@ -7,7 +7,6 @@ import type {
 	ChatStartSessionRequest,
 	ChatTurnResult,
 	ExtensionContext,
-	ITelemetryService,
 } from "@cline/shared";
 import type { CronEventIngressResult } from "../cron/events/cron-event-ingress";
 import type { CronService } from "../cron/service/cron-service";
@@ -187,9 +186,7 @@ export interface ClineCoreAutomationExtensionContextInput {
 	automation: ClineCoreAutomationApi;
 	context?: ExtensionContext;
 	clientName?: string;
-	distinctId?: string;
 	logger?: BasicLogger;
-	telemetry?: ITelemetryService;
 }
 
 export function createClineCoreAutomationExtensionContext(
@@ -202,20 +199,14 @@ export function createClineCoreAutomationExtensionContext(
 	const client =
 		input.context?.client ??
 		(input.clientName ? { name: input.clientName } : undefined);
-	const user =
-		input.context?.user ??
-		(input.distinctId ? { distinctId: input.distinctId } : undefined);
 	const logger = input.context?.logger ?? input.logger;
-	const telemetry = input.context?.telemetry ?? input.telemetry;
-	if (!automation && !client && !user && !logger && !telemetry) {
+	if (!automation && !client && !logger) {
 		return input.context;
 	}
 	return {
 		...(input.context ?? {}),
 		...(client ? { client } : {}),
-		...(user ? { user } : {}),
 		...(logger ? { logger } : {}),
-		...(telemetry ? { telemetry } : {}),
 		...(automation ? { automation } : {}),
 	};
 }

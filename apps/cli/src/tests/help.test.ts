@@ -150,8 +150,8 @@ test.describe("cline update --help", () => {
 		...HELP_TERMINAL,
 	});
 
-	test("shows update usage and --verbose flag", async ({ terminal }) => {
-		await expectVisible(terminal, ["Usage:", "--verbose"]);
+	test("shows update usage", async ({ terminal }) => {
+		await expectVisible(terminal, "Usage:");
 	});
 });
 

@@ -5,7 +5,6 @@ import type {
 	GatewayModelSelection,
 	HubScheduleCreateInput,
 	HubScheduleUpdateInput,
-	ITelemetryService,
 	ScheduleExecutionRecord,
 	ScheduleRecord,
 } from "@cline/shared";
@@ -14,7 +13,6 @@ import {
 	ONE_TIME_SCHEDULE_RUN_AT_METADATA_KEY,
 } from "@cline/shared";
 import { z } from "zod";
-import { captureToolUsage } from "../../services/telemetry/core-events";
 import type { ListSchedulesOptions } from "./schedule-service";
 
 const ScheduleOperationSchema = z.enum([
@@ -87,7 +85,6 @@ export interface AgentScheduleServiceApi {
 
 export interface ScheduleTaskOperationOptions {
 	schedules: AgentScheduleServiceApi;
-	telemetry?: ITelemetryService;
 	resolveSessionDefaults: (
 		sessionId: string,
 	) => Promise<ScheduleSessionDefaults | undefined>;
@@ -100,23 +97,6 @@ export interface ScheduleTaskOperationOptions {
 		payload: Record<string, unknown>,
 		sessionId: string,
 	) => void;
-}
-
-function captureScheduleMutation(
-	options: ScheduleTaskOperationOptions,
-	input: ScheduledTaskInput,
-	context: Parameters<
-		AgentTool<ScheduledTaskInput, ScheduledTaskResult>["execute"]
-	>[1],
-	success: boolean,
-): void {
-	if (!MUTATING_OPERATIONS.has(input.operation)) return;
-	captureToolUsage(options.telemetry, {
-		ulid: context.sessionId ?? context.conversationId ?? context.agentId,
-		tool: `tasks.scheduled.${input.operation}`,
-		success,
-		agentId: context.agentId,
-	});
 }
 
 export type ScheduledTaskResult =
@@ -375,7 +355,6 @@ export async function executeScheduleOperation(
 					tags: normalizedTags(input.tags),
 				});
 				options.publish?.("schedule.created", { schedule }, context.sessionId);
-				captureScheduleMutation(options, input, context, true);
 				return { ok: true, operation: input.operation, schedule };
 			}
 			case "update": {
@@ -400,7 +379,6 @@ export async function executeScheduleOperation(
 				});
 				if (!schedule) throw new Error("schedule does not exist");
 				options.publish?.("schedule.updated", { schedule }, context.sessionId);
-				captureScheduleMutation(options, input, context, true);
 				return { ok: true, operation: input.operation, schedule };
 			}
 			case "list": {
@@ -442,7 +420,6 @@ export async function executeScheduleOperation(
 						: options.schedules.resumeSchedule(scheduleId);
 				if (!schedule) throw new Error("schedule does not exist");
 				options.publish?.("schedule.updated", { schedule }, context.sessionId);
-				captureScheduleMutation(options, input, context, true);
 				return { ok: true, operation: input.operation, schedule };
 			}
 			case "delete": {
@@ -458,7 +435,6 @@ export async function executeScheduleOperation(
 					{ deleted, scheduleId },
 					context.sessionId,
 				);
-				captureScheduleMutation(options, input, context, true);
 				return { ok: true, operation: input.operation, deleted };
 			}
 			case "run_now": {
@@ -475,12 +451,10 @@ export async function executeScheduleOperation(
 					{ execution },
 					context.sessionId,
 				);
-				captureScheduleMutation(options, input, context, true);
 				return { ok: true, operation: input.operation, execution };
 			}
 		}
 	} catch (error) {
-		captureScheduleMutation(options, input, context, false);
 		return {
 			ok: false,
 			operation: input.operation,

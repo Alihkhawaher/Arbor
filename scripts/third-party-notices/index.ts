@@ -77,7 +77,7 @@ const RULE = "=".repeat(80);
 const THIN_RULE = "-".repeat(80);
 
 // The package root is the directory right after the last node_modules segment; nested
-// manifests (dist/esm/package.json, posthog-js/react/package.json) are not packages.
+// manifests (dist/esm/package.json) are not packages.
 function findPackageDir(file: string): string | undefined {
 	const marker = `${sep}node_modules${sep}`;
 	const at = file.lastIndexOf(marker);

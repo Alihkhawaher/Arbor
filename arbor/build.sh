@@ -7,10 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source arbor/env.sh
-# Never build with a telemetry key or collector from this shell: Cline's code puts them in the bundle, and the key's
-# address is Cline's.
-unset TELEMETRY_SERVICE_API_KEY ERROR_SERVICE_API_KEY ENABLE_ERROR_AUTOCAPTURE CLINE_ENVIRONMENT "${!OTEL_@}"
-# Vite and Bun read apps/vscode/.env* by themselves, after the line above.
+# Vite and Bun read apps/vscode/.env* by themselves.
 for file in .env* apps/vscode/.env* apps/vscode/webview-ui/.env*; do
   case "$file" in
     *'*' | *.env.example) ;;

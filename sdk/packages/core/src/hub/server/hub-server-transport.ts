@@ -12,7 +12,6 @@ import type {
 } from "@cline/shared";
 import {
 	CLINE_DEFAULT_MODEL_ID,
-	captureSdkError,
 	createSessionId,
 	HUB_CLIENT_TOOL_APPROVAL_CAPABILITY,
 } from "@cline/shared";
@@ -325,7 +324,6 @@ export class HubServerTransport implements NativeHubTransport {
 				sessionService: new CoreSessionService(new SqliteSessionStore()),
 				fetch: options.fetch,
 				logger: options.logger,
-				telemetry: options.telemetry,
 			});
 		this.sessionSearch = new SessionHistorySearchService(
 			this.sessionHost,
@@ -351,7 +349,6 @@ export class HubServerTransport implements NativeHubTransport {
 			suppressNextTerminalEventBySession:
 				this.suppressNextTerminalEventBySession,
 			activeRpcTurnCountBySession: this.activeRpcTurnCountBySession,
-			telemetry: options.telemetry,
 			sessionTools: this.sessionTools,
 			sessionExtensions: this.sessionExtensions,
 			sessionHost: this.sessionHost,
@@ -407,7 +404,6 @@ export class HubServerTransport implements NativeHubTransport {
 		this.taskCommands = new HubAgendaTaskCommandService(this.tasks);
 		this.schedules = new HubScheduleService({
 			...options.scheduleOptions,
-			telemetry: options.telemetry,
 			runtimeHandlers: options.runtimeHandlers,
 			eventPublisher: (eventType, payload) => {
 				const mapped =
@@ -435,7 +431,6 @@ export class HubServerTransport implements NativeHubTransport {
 				todo: AGENDA_TODO_TOOL_ENABLED
 					? {
 							manager: this.tasks,
-							telemetry: options.telemetry,
 							resolveSessionDefaults: async (sessionId) => {
 								const session = await this.sessionHost.getSession(sessionId);
 								if (!session) return undefined;
@@ -461,7 +456,6 @@ export class HubServerTransport implements NativeHubTransport {
 					: undefined,
 				scheduled: {
 					schedules: this.schedules,
-					telemetry: options.telemetry,
 					publish: (event, payload, sessionId) => {
 						this.publish(buildHubEvent(event, payload, sessionId));
 					},
@@ -494,23 +488,11 @@ export class HubServerTransport implements NativeHubTransport {
 			this.cronService = new CronService({
 				runtimeHandlers: options.runtimeHandlers,
 				...options.cronOptions,
-				telemetry: options.telemetry,
 			});
 		}
 		this.sessionHost.subscribe((event: CoreSessionEvent) => {
 			void projectSessionEvent(this.ctx, event).catch((error) => {
 				logHubBoundaryError("session event handling failed", error);
-				captureSdkError(this.options.telemetry, {
-					component: "core",
-					operation: "hub.session_event_project",
-					error,
-					severity: "error",
-					handled: true,
-					context: {
-						eventType: event.type,
-						sessionId: event.payload.sessionId,
-					},
-				});
 			});
 			if (event.type === "ended") {
 				void this.sessionSearch.refreshNow().catch((error) => {
@@ -821,80 +803,66 @@ export class HubServerTransport implements NativeHubTransport {
 		envelope: HubCommandEnvelope,
 		authority?: HubConnectionAuthority | null,
 	): Promise<HubReplyEnvelope> {
-		try {
-			if (envelope.command === "client.unregister" && authority !== undefined) {
-				if (!authority)
-					return errorReply(
-						envelope,
-						"client_not_registered",
-						"Register before unregistering a client",
-					);
-				if (envelope.clientId?.trim() !== authority.clientId)
-					return errorReply(
-						envelope,
-						"client_authority_mismatch",
-						"Command clientId does not belong to this connection",
-					);
-			}
-
-			if (
-				authority === null &&
-				(envelope.command.startsWith("providers.") ||
-					envelope.command.startsWith("mcp."))
-			) {
+		if (envelope.command === "client.unregister" && authority !== undefined) {
+			if (!authority)
 				return errorReply(
 					envelope,
 					"client_not_registered",
-					"Register before accessing machine settings",
+					"Register before unregistering a client",
 				);
-			}
-			if (
-				(envelope.command.startsWith("providers.") ||
-					envelope.command.startsWith("mcp.")) &&
-				authority !== undefined &&
-				authority?.tokenAuthenticated !== true
-			) {
+			if (envelope.clientId?.trim() !== authority.clientId)
 				return errorReply(
 					envelope,
-					"authentication_required",
-					"Machine management requires a token-authenticated Hub connection",
+					"client_authority_mismatch",
+					"Command clientId does not belong to this connection",
 				);
-			}
-
-			const clientId = envelope.clientId?.trim();
-			// Omitted authority is reserved for trusted in-process callers. A remote
-			// transport passes null until registration so caller-controlled envelope
-			// fields can never acquire daemon workspace authority implicitly.
-			const effectiveAuthority =
-				authority === undefined
-					? this.options.workspaceRoot?.trim() && clientId
-						? {
-								clientId,
-								workspaceContext: {
-									workspaceRoot: this.options.workspaceRoot,
-									cwd: this.options.workspaceRoot,
-								},
-							}
-						: undefined
-					: (authority ?? undefined);
-			const reply = await this.dispatchCommand(
-				envelope,
-				effectiveAuthority,
-				this.oauthOwner(authority, clientId),
-			);
-			this.captureFailedReply(envelope, reply);
-			return reply;
-		} catch (error) {
-			captureSdkError(this.options.telemetry, {
-				component: "core",
-				operation: "hub.command",
-				error,
-				severity: "error",
-				handled: false,
-				context: this.commandTelemetryContext(envelope),
-			});
-			throw error;
 		}
+
+		if (
+			authority === null &&
+			(envelope.command.startsWith("providers.") ||
+				envelope.command.startsWith("mcp."))
+		) {
+			return errorReply(
+				envelope,
+				"client_not_registered",
+				"Register before accessing machine settings",
+			);
+		}
+		if (
+			(envelope.command.startsWith("providers.") ||
+				envelope.command.startsWith("mcp.")) &&
+			authority !== undefined &&
+			authority?.tokenAuthenticated !== true
+		) {
+			return errorReply(
+				envelope,
+				"authentication_required",
+				"Machine management requires a token-authenticated Hub connection",
+			);
+		}
+
+		const clientId = envelope.clientId?.trim();
+		// Omitted authority is reserved for trusted in-process callers. A remote
+		// transport passes null until registration so caller-controlled envelope
+		// fields can never acquire daemon workspace authority implicitly.
+		const effectiveAuthority =
+			authority === undefined
+				? this.options.workspaceRoot?.trim() && clientId
+					? {
+							clientId,
+							workspaceContext: {
+								workspaceRoot: this.options.workspaceRoot,
+								cwd: this.options.workspaceRoot,
+							},
+						}
+					: undefined
+				: (authority ?? undefined);
+		return await this.dispatchCommand(
+			envelope,
+			effectiveAuthority,
+			this.oauthOwner(authority, clientId),
+		);
 	}
 
 	private async dispatchCommand(
@@ -1152,7 +1120,7 @@ export class HubServerTransport implements NativeHubTransport {
 			case "connector.start":
 			case "connector.stop":
 			case "connector.supervised":
-				return await handleConnectorCommand(this.ctx, envelope);
+				return await handleConnectorCommand(envelope);
 			case "settings.get":
 			case "settings.patch":
 				return {
@@ -1178,42 +1146,6 @@ export class HubServerTransport implements NativeHubTransport {
 				return reply;
 			}
 		}
-	}
-
-	private captureFailedReply(
-		envelope: HubCommandEnvelope,
-		reply: HubReplyEnvelope,
-	): void {
-		if (
-			reply.ok ||
-			!reply.error ||
-			!shouldCaptureHubReplyError(reply.error.code)
-		) {
-			return;
-		}
-		captureSdkError(this.options.telemetry, {
-			component: "core",
-			operation: "hub.command_reply",
-			error: new Error(reply.error.message),
-			severity: reply.error.code === "session_not_found" ? "warn" : "error",
-			handled: true,
-			context: {
-				...this.commandTelemetryContext(envelope),
-				errorCode: reply.error.code,
-			},
-		});
-	}
-
-	private commandTelemetryContext(envelope: HubCommandEnvelope) {
-		return {
-			command: envelope.command,
-			requestId: envelope.requestId,
-			clientId: envelope.clientId,
-			sessionId:
-				typeof envelope.payload?.sessionId === "string"
-					? envelope.payload.sessionId
-					: envelope.sessionId,
-		};
 	}
 
 	private async handleSettingsList(
@@ -1480,28 +1412,8 @@ export class HubServerTransport implements NativeHubTransport {
 						`listener threw while publishing ${event.event}`,
 						error,
 					);
-					captureSdkError(this.options.telemetry, {
-						component: "core",
-						operation: "hub.publish",
-						error,
-						severity: "warn",
-						handled: true,
-						context: {
-							event: event.event,
-							sessionId: event.sessionId,
-						},
-					});
 				}
 			}
 		}
 	}
-}
-
-function shouldCaptureHubReplyError(code: string): boolean {
-	return (
-		code === "session_not_found" ||
-		code === "session_messages_not_found" ||
-		code === "hub_command_timeout" ||
-		code.endsWith("_failed")
-	);
 }

@@ -1,5 +1,4 @@
 import {
-	captureProviderConfigured,
 	getLocalProviderModels,
 	getProviderConfigFields,
 	listLocalProviders,
@@ -19,7 +18,6 @@ import {
 	type ProviderLocalCli,
 } from "../../../utils/local-cli";
 import { getPersistedProviderApiKey } from "../../../utils/provider-auth";
-import { getCliTelemetryService } from "../../../utils/telemetry";
 import {
 	buildFeaturedModelEntries,
 	type ClineModelPickerEntry,
@@ -296,7 +294,6 @@ export function useOnboardingController(props: OnboardingControllerProps) {
 				setAuthUrl,
 				setError: setAuthError,
 				onComplete: transitionToModelPicker,
-				telemetry: getCliTelemetryService(),
 			});
 		},
 		[providerSettingsManager, resetAuth, transitionToModelPicker],
@@ -464,9 +461,6 @@ export function useOnboardingController(props: OnboardingControllerProps) {
 					: undefined,
 				sap: hasSapFields ? resolveProviderConfigSap(byoValues) : undefined,
 			});
-			// Emit a single `user.provider_configured` event mirroring the
-			// `{ provider }` payload shape used by the auth funnel after saving succeeds.
-			captureProviderConfigured(getCliTelemetryService(), activeProviderId);
 			transitionToModelPicker(activeProviderId);
 		} catch (error) {
 			setProviderSaveError(

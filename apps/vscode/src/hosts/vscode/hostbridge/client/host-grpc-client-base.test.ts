@@ -50,7 +50,7 @@ describe("createGrpcClient", () => {
 		it("returns a cancel function synchronously, not a Promise", () => {
 			// Regression test: the streaming client used to return the async IIFE's
 			// Promise. Callers storing it as an unsubscribe function then crashed
-			// with "... is not a function" (e.g. VscodeTelemetryPolicyService.dispose
+			// with "... is not a function" (e.g. a service's dispose
 			// when the webview moved between sidebars).
 			handleRequestMock.mockResolvedValue(() => {})
 			const client = createGrpcClient(testService) as any

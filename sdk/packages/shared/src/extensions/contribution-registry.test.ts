@@ -108,7 +108,7 @@ describe("ContributionRegistry automation event contributions", () => {
 			setupContext: {
 				session: { sessionId: "sess-1" },
 				client: { name: "cline-sdk", version: "1.0.0" },
-				user: { distinctId: "user-1" },
+				user: { accountId: "user-1" },
 				workspaceInfo: { rootPath: "/tmp/workspace" },
 				logger,
 			},

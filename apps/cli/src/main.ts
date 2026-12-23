@@ -13,10 +13,6 @@ import {
 	createProgram,
 } from "./commands/program";
 import {
-	autoUpdateOnStartup,
-	getPreferredKanbanInstaller,
-} from "./commands/update";
-import {
 	CLI_DEFAULT_CHECKPOINT_CONFIG,
 	CLI_DEFAULT_MAX_CONSECUTIVE_MISTAKES,
 } from "./runtime/defaults";
@@ -28,7 +24,6 @@ import {
 	buildCliCompactionConfig,
 	CLI_COMPACTION_MODE_EXPECTED_TEXT,
 } from "./utils/compaction-mode";
-import { refreshCliFeatureFlagsInBackground } from "./utils/feature-flags";
 import {
 	configureSandboxEnvironment,
 	normalizeAutoApproveArgs,
@@ -55,10 +50,6 @@ import {
 	resolveStartupToolAutoApprove,
 } from "./utils/startup-settings";
 import { rewriteTeamPrompt, TEAM_COMMAND_USAGE } from "./utils/team-command";
-import {
-	captureCliExtensionActivated,
-	getCliTelemetryService,
-} from "./utils/telemetry";
 import type { Config } from "./utils/types";
 
 export function stdinHasPipedInput(): boolean {
@@ -141,7 +132,6 @@ function writePromptArgError(args: string[]): void {
 export async function runCli(): Promise<void> {
 	registerClineClientIdentity("cline-cli");
 	installStreamErrorGuards();
-	autoUpdateOnStartup();
 
 	const cliArgs = process.argv.slice(2);
 	const isFullTTY =
@@ -160,17 +150,6 @@ export async function runCli(): Promise<void> {
 		setClineDir(configDir);
 	}
 	setHomeDir(homedir());
-
-	// Capture activation telemetry only after config/home directory selection
-	// has been applied, so the telemetry singleton's persisted distinct-id
-	// (and any other storage it touches) lands under the user-selected
-	// `--config <dir>` rather than the default home/config location.
-	// `cline hub ...` is plumbing other clients invoke (the desktop app on
-	// every launch, the SSH remote flow on every connect), not a user
-	// activation, so it must not count as one.
-	if (cliArgs[0] !== "hub") {
-		captureCliExtensionActivated();
-	}
 
 	const normalizedArgs = normalizeAutoApproveArgs(cliArgs);
 
@@ -663,18 +642,13 @@ export async function runCli(): Promise<void> {
 		{ hidden: true },
 	);
 
-	const updateCmd = program
+	program
 		.command("update")
-		.description("Check for updates and install if available")
-		.allowUnknownOption()
-		.allowExcessArguments()
-		.option("-v, --verbose", "Show verbose output")
-		.option("--config <dir>", "configuration directory")
+		.description("Show this version and where the newest one is")
 		.action(async () => {
-			const { checkForUpdates } = await import("./commands/update");
-			ctx.exitCode = await checkForUpdates({
-				verbose: updateCmd.opts().verbose === true,
-			});
+			const { showUpdateSource } = await import("./commands/update");
+			showUpdateSource();
+			ctx.exitCode = 0;
 		});
 
 	program
@@ -684,16 +658,6 @@ export async function runCli(): Promise<void> {
 			const { showVersion } = await import("./commands/help");
 			showVersion();
 			ctx.exitCode = 0;
-		});
-
-	program
-		.command("kanban")
-		.description("Run the kanban app")
-		.action(async () => {
-			const { launchKanban } = await import("./commands/kanban");
-			ctx.exitCode = await launchKanban({
-				preferredInstaller: getPreferredKanbanInstaller(),
-			});
 		});
 
 	try {
@@ -716,38 +680,18 @@ export async function runCli(): Promise<void> {
 	}
 
 	const rootOpts = program.opts<{
-		kanban?: boolean;
 		tui?: boolean;
 		update?: boolean;
-		verbose?: boolean;
 	}>();
 	if (rootOpts.update) {
-		if (rootOpts.kanban || rootOpts.tui || program.args.length > 0) {
+		if (rootOpts.tui || program.args.length > 0) {
 			writeErr("Use --update without a prompt or task flags.");
 			process.exitCode = 1;
 			return;
 		}
-		const { checkForUpdates } = await import("./commands/update");
-		process.exitCode = await checkForUpdates({
-			verbose: rootOpts.verbose === true,
-		});
-		return;
-	}
-	if (rootOpts.kanban) {
-		if (rootOpts.tui) {
-			writeErr("Use either --kanban or --tui, not both.");
-			process.exitCode = 1;
-			return;
-		}
-		if (program.args.length > 0) {
-			writeErr("Use --kanban without a prompt.");
-			process.exitCode = 1;
-			return;
-		}
-		const { launchKanban } = await import("./commands/kanban");
-		process.exitCode = await launchKanban({
-			preferredInstaller: getPreferredKanbanInstaller(),
-		});
+		const { showUpdateSource } = await import("./commands/update");
+		showUpdateSource();
+		process.exitCode = 0;
 		return;
 	}
 
@@ -973,7 +917,6 @@ export async function runCli(): Promise<void> {
 	};
 	registerDisposable(stopUserInstructionService);
 	try {
-		refreshCliFeatureFlagsInBackground();
 		const lastUsedProviderSettings =
 			providerSettingsManager.getLastUsedProviderSettings();
 		const provider = normalizeProviderId(
@@ -1123,7 +1066,6 @@ export async function runCli(): Promise<void> {
 			mode: effectiveMode,
 			logger: loggerAdapter.core,
 			loggerConfig: loggerAdapter.runtimeConfig,
-			telemetry: getCliTelemetryService(loggerAdapter.core),
 			defaultToolAutoApprove,
 			toolPolicies,
 			enableSpawnAgent: !isYoloMode,

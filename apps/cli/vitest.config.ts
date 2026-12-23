@@ -8,13 +8,6 @@ export default defineConfig({
 	resolve: {
 		alias: [
 			{
-				find: /^@cline\/core\/telemetry$/,
-				replacement: resolve(
-					rootDir,
-					"../../sdk/packages/core/src/services/telemetry/index.ts",
-				),
-			},
-			{
 				find: /^@cline\/core$/,
 				replacement: resolve(rootDir, "../../sdk/packages/core/src/index.ts"),
 			},

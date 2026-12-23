@@ -9,8 +9,6 @@ import {
 	estimateRequestInputTokens,
 	type GatewayModelHandleOptions,
 	IMAGE_UNSUPPORTED_PLACEHOLDER,
-	type ITelemetryService,
-	resetSdkErrorRateLimiterForTests,
 } from "@cline/shared";
 import { APICallError } from "ai";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -214,17 +212,6 @@ function mockSuccessfulStream(): void {
 	});
 }
 
-function createTelemetryMock(): {
-	telemetry: ITelemetryService;
-	capture: ReturnType<typeof vi.fn>;
-} {
-	const capture = vi.fn();
-	return {
-		capture,
-		telemetry: { capture } as unknown as ITelemetryService,
-	};
-}
-
 const baseMessages: AgentMessage[] = [
 	{
 		id: "user_1",
@@ -363,7 +350,6 @@ describe("sdk-gateway", () => {
 	});
 
 	beforeEach(() => {
-		resetSdkErrorRateLimiterForTests();
 		streamTextSpy.mockReset();
 		generateImageSpy.mockReset();
 		vercelGatewayFactorySpy.mockReset();
@@ -1539,7 +1525,6 @@ describe("sdk-gateway", () => {
 				error: `Image media exceeds the ${DEFAULT_MAX_IMAGE_ENCODED_BYTES} byte encoded limit`,
 				errorClass: "unknown",
 				errorRetryable: false,
-				errorReported: false,
 			},
 		]);
 	});
@@ -2378,7 +2363,6 @@ describe("sdk-gateway", () => {
 			error: "OpenAI image generation tool returned no supported image output",
 			errorClass: "unknown",
 			errorRetryable: false,
-			errorReported: false,
 		});
 	});
 
@@ -2598,11 +2582,10 @@ describe("sdk-gateway", () => {
 			error: "Invalid API key",
 			errorClass: "unknown",
 			errorRetryable: false,
-			errorReported: false,
 		});
 	});
 
-	it("reports a thrown socket reader error at the provider boundary", async () => {
+	it("logs and reports a thrown socket reader error", async () => {
 		const error = Object.assign(
 			new Error("The socket connection was closed unexpectedly"),
 			{
@@ -2615,10 +2598,8 @@ describe("sdk-gateway", () => {
 				throw error;
 			})(),
 		});
-		const { telemetry, capture } = createTelemetryMock();
 		const logger = { error: vi.fn(), log: vi.fn() };
 		const gateway = createGateway({
-			telemetry,
 			logger,
 			providerConfigs: [{ providerId: "openai-native", apiKey: "test" }],
 		});
@@ -2641,32 +2622,11 @@ describe("sdk-gateway", () => {
 			expect.any(String),
 			expect.objectContaining({ error, severity: "error" }),
 		);
-		expect(capture).toHaveBeenCalledWith({
-			event: "sdk.error",
-			properties: expect.objectContaining({
-				component: "llms",
-				operation: "provider.stream",
-				severity: "error",
-				runId: "run-test",
-				agentId: "agent-test",
-				sessionId: "session-test",
-				conversationId: "conversation-test",
-				modelRequestId: "request-test",
-				iteration: 3,
-				errorPhase: "stream_read",
-				error_code: "ConnectionClosed",
-				error_message: error.message,
-			}),
-		});
 		expect(events.at(-1)).toMatchObject({
 			type: "finish",
 			reason: "error",
 			error: error.message,
-			errorReported: true,
 		});
-		expect(
-			capture.mock.calls.filter(([call]) => call.event === "sdk.error"),
-		).toHaveLength(1);
 	});
 
 	it.each([
@@ -2686,10 +2646,8 @@ describe("sdk-gateway", () => {
 				};
 			},
 		);
-		const { telemetry, capture } = createTelemetryMock();
 		const logger = { error: vi.fn(), log: vi.fn() };
 		const gateway = createGateway({
-			telemetry,
 			logger,
 			providerConfigs: [{ providerId: "openai-native", apiKey: "test" }],
 		});
@@ -2701,20 +2659,7 @@ describe("sdk-gateway", () => {
 				signal: controller.signal,
 			}),
 		);
-		const errors = capture.mock.calls.filter(
-			([call]) => call.event === "sdk.error",
-		);
-		if (name === "TimeoutError") {
-			expect(errors).toHaveLength(1);
-			expect(errors[0]?.[0].properties).toMatchObject({
-				error_type: "TimeoutError",
-				errorPhase: "timeout",
-				severity: "error",
-			});
-		} else {
-			expect(errors).toHaveLength(0);
-			expect(logger.error).not.toHaveBeenCalled();
-		}
+		expect(logger.error).toHaveBeenCalledTimes(name === "TimeoutError" ? 1 : 0);
 	});
 
 	it("uses three SDK stream retries without allowing another whole-turn retry", async () => {
@@ -2749,7 +2694,7 @@ describe("sdk-gateway", () => {
 		});
 	});
 
-	it("records the extracted provider message for AI SDK stream errors", async () => {
+	it("finishes with the extracted provider message for AI SDK stream errors", async () => {
 		const rawError = Object.assign(new Error("Stream error occurred"), {
 			statusCode: 400,
 			responseBody: JSON.stringify({
@@ -2769,45 +2714,7 @@ describe("sdk-gateway", () => {
 				};
 			},
 		);
-		const { telemetry, capture } = createTelemetryMock();
 		const gateway = createGateway({
-			telemetry,
-			providerConfigs: [{ providerId: "openai-native", apiKey: "test" }],
-		});
-
-		await collect(
-			await gateway.stream({
-				providerId: "openai-native",
-				modelId: "gpt-5-mini",
-				messages: baseMessages,
-			}),
-		);
-
-		expect(capture).toHaveBeenCalledWith({
-			event: "sdk.error",
-			properties: expect.objectContaining({
-				operation: "provider.stream",
-				error_message: "prompt is too long",
-				error_status: 400,
-			}),
-		});
-	});
-
-	it("marks the finish event as reported so the agent loop skips the same failure", async () => {
-		const rawError = Object.assign(new Error("Upstream returned HTTP 429"), {
-			statusCode: 429,
-		});
-		streamTextSpy.mockImplementation(
-			(input: { onError?: (event: { error: unknown }) => void }) => {
-				input.onError?.({ error: rawError });
-				return {
-					fullStream: makeStreamParts([{ type: "error", error: rawError }]),
-				};
-			},
-		);
-		const { telemetry, capture } = createTelemetryMock();
-		const gateway = createGateway({
-			telemetry,
 			providerConfigs: [{ providerId: "openai-native", apiKey: "test" }],
 		});
 
@@ -2822,27 +2729,16 @@ describe("sdk-gateway", () => {
 		expect(events.at(-1)).toMatchObject({
 			type: "finish",
 			reason: "error",
-			error: "Upstream returned HTTP 429",
-			errorReported: true,
+			error: "prompt is too long",
 		});
-		const sdkErrors = capture.mock.calls.filter(
-			([call]) => (call as { event: string }).event === "sdk.error",
-		);
-		expect(sdkErrors).toHaveLength(1);
 	});
 
-	it("does not mark the finish event as reported when telemetry is unavailable", async () => {
-		const rawError = Object.assign(new Error("Upstream returned HTTP 429"), {
-			statusCode: 429,
+	it("finishes with the extracted cause when provider creation fails through a generic wrapper", async () => {
+		streamTextSpy.mockImplementation(() => {
+			throw new Error("No output generated. Check the stream for errors.", {
+				cause: new Error("Invalid API key"),
+			});
 		});
-		streamTextSpy.mockImplementation(
-			(input: { onError?: (event: { error: unknown }) => void }) => {
-				input.onError?.({ error: rawError });
-				return {
-					fullStream: makeStreamParts([{ type: "error", error: rawError }]),
-				};
-			},
-		);
 		const gateway = createGateway({
 			providerConfigs: [{ providerId: "openai-native", apiKey: "test" }],
 		});
@@ -2855,111 +2751,10 @@ describe("sdk-gateway", () => {
 			}),
 		);
 
-		const finish = events.at(-1) as { errorReported?: boolean };
-		expect(finish.errorReported).not.toBe(true);
-	});
-
-	it("rate-limits identical stream failures per process", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		const gateway = createGateway({
-			telemetry,
-			providerConfigs: [{ providerId: "openai-native", apiKey: "test" }],
-		});
-
-		for (let i = 0; i < 20; i++) {
-			const rawError = Object.assign(new Error("Upstream returned HTTP 429"), {
-				statusCode: 429,
-			});
-			streamTextSpy.mockImplementation(
-				(input: { onError?: (event: { error: unknown }) => void }) => {
-					input.onError?.({ error: rawError });
-					return {
-						fullStream: makeStreamParts([{ type: "error", error: rawError }]),
-					};
-				},
-			);
-			await collect(
-				await gateway.stream({
-					providerId: "openai-native",
-					modelId: "gpt-5-mini",
-					messages: baseMessages,
-				}),
-			);
-		}
-
-		const sdkErrors = capture.mock.calls.filter(
-			([call]) => (call as { event: string }).event === "sdk.error",
-		);
-		expect(sdkErrors).toHaveLength(5);
-	});
-
-	it("rate-limits stream failures that differ only by request ID", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		const gateway = createGateway({
-			telemetry,
-			providerConfigs: [{ providerId: "openai-native", apiKey: "test" }],
-		});
-
-		for (let i = 0; i < 20; i++) {
-			const rawError = new APICallError({
-				message: "Unauthorized",
-				url: "https://api.cline.bot/api/v1/chat/completions",
-				requestBodyValues: {},
-				statusCode: 401,
-				responseHeaders: { "x-request-id": `req_${"abcdefghijklmnopqrst"[i]}` },
-			});
-			streamTextSpy.mockImplementation(
-				(input: { onError?: (event: { error: unknown }) => void }) => {
-					input.onError?.({ error: rawError });
-					return {
-						fullStream: makeStreamParts([{ type: "error", error: rawError }]),
-					};
-				},
-			);
-			await collect(
-				await gateway.stream({
-					providerId: "openai-native",
-					modelId: "gpt-5-mini",
-					messages: baseMessages,
-				}),
-			);
-		}
-
-		const sdkErrors = capture.mock.calls.filter(
-			([call]) => (call as { event: string }).event === "sdk.error",
-		);
-		expect(sdkErrors).toHaveLength(5);
-		expect(sdkErrors[0]?.[0]).toMatchObject({
-			properties: { error_message: "Unauthorized", requestId: "req_a" },
-		});
-	});
-
-	it("records the extracted cause when provider creation fails through a generic wrapper", async () => {
-		streamTextSpy.mockImplementation(() => {
-			throw new Error("No output generated. Check the stream for errors.", {
-				cause: new Error("Invalid API key"),
-			});
-		});
-		const { telemetry, capture } = createTelemetryMock();
-		const gateway = createGateway({
-			telemetry,
-			providerConfigs: [{ providerId: "openai-native", apiKey: "test" }],
-		});
-
-		await collect(
-			await gateway.stream({
-				providerId: "openai-native",
-				modelId: "gpt-5-mini",
-				messages: baseMessages,
-			}),
-		);
-
-		expect(capture).toHaveBeenCalledWith({
-			event: "sdk.error",
-			properties: expect.objectContaining({
-				operation: "provider.create_or_stream",
-				error_message: "Invalid API key",
-			}),
+		expect(events.at(-1)).toMatchObject({
+			type: "finish",
+			reason: "error",
+			error: "Invalid API key",
 		});
 	});
 
@@ -3003,7 +2798,6 @@ describe("sdk-gateway", () => {
 				error: "Invalid API key",
 				errorClass: "unknown",
 				errorRetryable: false,
-				errorReported: false,
 			},
 		]);
 	});
@@ -3045,7 +2839,6 @@ describe("sdk-gateway", () => {
 			error: "prompt is too long: 213462 tokens > 200000 maximum",
 			errorClass: "context_window_exceeded",
 			errorRetryable: false,
-			errorReported: false,
 		});
 	});
 
@@ -3083,7 +2876,6 @@ describe("sdk-gateway", () => {
 			error: "Instructions are required",
 			errorClass: "unknown",
 			errorRetryable: false,
-			errorReported: false,
 		});
 	});
 

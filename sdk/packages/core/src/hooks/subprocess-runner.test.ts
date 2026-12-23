@@ -41,79 +41,6 @@ describe("runSubprocessEvent", () => {
 		expect(result?.timedOut).toBe(true);
 	});
 
-	it("reports a detached hook's runtime once it exits", async () => {
-		const observed: Array<{ durationMs: number; exited: boolean }> = [];
-		await runSubprocessEvent(
-			{},
-			{
-				command: [process.execPath, "-e", "setTimeout(() => {}, 20)"],
-				detached: true,
-				detachedObservationMs: 5_000,
-				onDetachedSettled: (event) => observed.push(event),
-			},
-		);
-		await vi.waitFor(() => expect(observed).toHaveLength(1), {
-			timeout: 5_000,
-		});
-		expect(observed[0].exited).toBe(true);
-	});
-
-	it("reports a censored observation for a hook still running at the window", async () => {
-		const observed: Array<{ durationMs: number; exited: boolean }> = [];
-		// The child never reads stdin, which is what fire-and-forget hooks
-		// typically do and what kept the observation window from arming on
-		// Windows. It outlives the window by a wide margin, then exits on its
-		// own so the test leaves no orphan.
-		await runSubprocessEvent(
-			{},
-			{
-				command: [process.execPath, "-e", "setTimeout(() => {}, 5_000)"],
-				detached: true,
-				detachedObservationMs: 100,
-				onDetachedSettled: (event) => observed.push(event),
-			},
-		);
-		// Without the censored observation, a hook like this contributes
-		// nothing and the sample covers only hooks that finish quickly.
-		await vi.waitFor(() => expect(observed).toHaveLength(1), {
-			timeout: 5_000,
-		});
-		expect(observed[0].exited).toBe(false);
-		// A censored sample reports the window, not a measured elapsed.
-		expect(observed[0].durationMs).toBe(100);
-
-		// One observation per hook: the window must not keep re-reporting a
-		// hook that is still running. (The exit path clearing the timer is
-		// covered by the exits-cleanly case above.)
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		expect(observed).toHaveLength(1);
-	});
-
-	it("censors a hook whose stdin write is still pending", async () => {
-		const observed: Array<{ durationMs: number; exited: boolean }> = [];
-		// A payload past the pipe buffer sent to a hook that never reads stdin
-		// leaves the write pending for the hook's whole life — the shape that
-		// made the observation window arm too late on Windows. (The call below
-		// only returns once that write settles; the run itself never awaits a
-		// detached hook, so this costs the agent nothing.)
-		await runSubprocessEvent(
-			{ payload: "x".repeat(512 * 1024) },
-			{
-				command: [process.execPath, "-e", "setTimeout(() => {}, 5_000)"],
-				detached: true,
-				detachedObservationMs: 100,
-				onDetachedSettled: (event) => observed.push(event),
-			},
-		);
-		await vi.waitFor(() => expect(observed).toHaveLength(1), {
-			timeout: 5_000,
-		});
-		// Censored at the window rather than reported as a clean exit, which
-		// is what the pre-fix ordering produced here.
-		expect(observed[0].exited).toBe(false);
-		expect(observed[0].durationMs).toBe(100);
-	});
-
 	it("settles after exit even when a spawned child keeps the stdio pipes open", async () => {
 		// The hook exits immediately, but its detached-and-inheriting child
 		// holds the stdout pipe open well past it — "close" alone would keep
@@ -163,23 +90,16 @@ describe("runSubprocessEvent", () => {
 		});
 	}, 15_000);
 
-	it("records nothing for a detached hook that fails to spawn", async () => {
-		const observed: Array<{ durationMs: number; exited: boolean }> = [];
+	it("rejects when a detached hook fails to spawn", async () => {
 		await expect(
 			runSubprocessEvent(
 				{},
 				{
 					command: [`${process.execPath}-missing-hook-binary`],
 					detached: true,
-					detachedObservationMs: 100,
-					onDetachedSettled: (event) => observed.push(event),
 				},
 			),
 		).rejects.toThrow(/Failed to execute hook command/);
-		// A hook that never started must not show up as one that ran past the
-		// window, which is what an observation timer left armed would report.
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		expect(observed).toHaveLength(0);
 	});
 });
 

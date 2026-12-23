@@ -1,7 +1,7 @@
-# Arbor (a Cline fork)
+# Arbor
 
-Arbor is a **public** fork of cline/cline, built from the `v4.1.30` tag. What it adds and how far it is: `arbor/PLAN.md`.
-Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests). Read both first.
+Arbor is a **public** project of its own, built on Cline 4.1.30. What it adds and how far it is: `arbor/PLAN.md`.
+How the code is laid out, built and tested: `AGENTS.md`. Read both first.
 
 ## Rules
 
@@ -47,5 +47,5 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   The Cline name and logo are not ours: the extension's name, icon and logos are Arbor's (`assets/icons/arbor*`,
   `webview-ui/src/assets/ArborLogo.tsx`). The chat's own wording still says "Cline" in places ("Cline wants to
   edit this file").
-- What needed Cline's own service (account, ClinePass, cloud sessions, Marketplace, remote config) is in
-  `arbor/archive`, which nothing builds, lints or tests. Don't import from it.
+- What needed Cline's own service (account, ClinePass, cloud sessions, Marketplace, remote config), Cline's usage tracking and
+  its working papers are removed (2026-12-23). Don't bring them back.

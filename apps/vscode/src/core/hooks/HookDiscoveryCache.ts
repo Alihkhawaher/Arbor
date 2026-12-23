@@ -1,5 +1,4 @@
 import { Logger } from "@/shared/services/Logger"
-import { telemetryService } from "../../services/telemetry"
 import { getAllHooksDirs } from "../storage/disk"
 import { HookFactory, Hooks } from "./hook-factory"
 
@@ -113,41 +112,14 @@ export class HookDiscoveryCache {
 		this.log(`Getting hooks for ${hookName}`)
 
 		const cached = this.cache.get(hookName)
-		const cacheHit = cached !== undefined
-
-		let scripts: string[]
-		let initiatedScan = false // Track if this caller initiated the scan
-
-		if (cacheHit) {
+		if (cached) {
 			this.log(`Cache hit for ${hookName}: ${cached.scriptPaths.length} scripts`)
-			scripts = cached.scriptPaths
-		} else {
-			this.log(`Cache miss for ${hookName}, scanning...`)
-
-			// Check if scan is already in progress
-			const existingPromise = this.scanningPromises.get(hookName)
-			if (existingPromise) {
-				// Another caller is already scanning, reuse their promise
-				this.log(`Reusing existing scan for ${hookName}`)
-				scripts = await existingPromise
-			} else {
-				// This caller initiates the scan
-				initiatedScan = true
-				scripts = await this.scan(hookName, hooksDirs)
-			}
+			return cached.scriptPaths
 		}
 
-		// Only report telemetry if:
-		// 1. It was a cache hit, OR
-		// 2. This caller initiated the scan (not reusing another caller's promise)
-		if (cacheHit || initiatedScan) {
-			telemetryService.safeCapture(
-				() => telemetryService.captureHookCacheAccess(hookName, cacheHit),
-				"HookDiscoveryCache.get",
-			)
-		}
-
-		return scripts
+		// A scan already in progress is reused.
+		this.log(`Cache miss for ${hookName}, scanning...`)
+		return this.scan(hookName, hooksDirs)
 	}
 
 	/**

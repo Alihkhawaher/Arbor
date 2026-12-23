@@ -70,7 +70,7 @@ export function createHubDaemonShutdownCoordinator(
 				exitCode: requestedExitCode,
 			});
 		} finally {
-			// Logging/telemetry hooks are best-effort. A hook failure must never
+			// Logging hooks are best-effort. A hook failure must never
 			// disarm the watchdog and strand the daemon in the forced state.
 			requestExit(requestedExitCode);
 		}

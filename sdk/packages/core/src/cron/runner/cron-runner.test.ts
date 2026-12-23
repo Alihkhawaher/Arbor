@@ -8,11 +8,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-	ChatStartSessionRequest,
-	CronOneOffSpec,
-	ITelemetryService,
-} from "@cline/shared";
+import type { ChatStartSessionRequest, CronOneOffSpec } from "@cline/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DefaultToolNames } from "../../extensions/tools/constants";
 import type {
@@ -225,7 +221,6 @@ describe("CronRunner", () => {
 	});
 
 	it("executes a queued one-off run end-to-end and writes a report", async () => {
-		const capture = vi.fn();
 		const { handlers, calls } = fakeHandlers();
 		const upserted = store.upsertSpec({
 			externalId: "cleanup",
@@ -251,7 +246,6 @@ describe("CronRunner", () => {
 			store,
 			materializer,
 			runtimeHandlers: handlers,
-			telemetry: { capture } as unknown as ITelemetryService,
 			workspaceRoot,
 			specs: { cronSpecsDir: cronDir },
 			pollIntervalMs: 10_000,
@@ -259,26 +253,6 @@ describe("CronRunner", () => {
 		await runner.tick();
 		await runner.dispose();
 
-		expect(capture.mock.calls.map(([event]) => event)).toEqual([
-			{
-				event: "schedule.run_started",
-				properties: {
-					triggerKind: "one_off",
-					attemptCount: 1,
-					startDelayMs: expect.any(Number),
-				},
-			},
-			{
-				event: "schedule.run_finished",
-				properties: {
-					triggerKind: "one_off",
-					attemptCount: 1,
-					startDelayMs: expect.any(Number),
-					durationMs: expect.any(Number),
-					outcome: "success",
-				},
-			},
-		]);
 		expect(calls.start).toBe(1);
 		expect(calls.send).toBe(1);
 		expect(calls.stop).toBe(1);
@@ -405,7 +379,6 @@ describe("CronRunner", () => {
 	});
 
 	it("marks runs failed when the runtime throws", async () => {
-		const capture = vi.fn();
 		const handlers: HubScheduleRuntimeHandlers = {
 			async startSession() {
 				throw new Error("no runtime");
@@ -439,7 +412,6 @@ describe("CronRunner", () => {
 			store,
 			materializer,
 			runtimeHandlers: handlers,
-			telemetry: { capture } as unknown as ITelemetryService,
 			workspaceRoot,
 			specs: { cronSpecsDir: cronDir },
 		});
@@ -449,16 +421,6 @@ describe("CronRunner", () => {
 		const run = requireValue(
 			store.listRuns({ specId: upserted.record.specId })[0],
 		);
-		expect(capture).toHaveBeenLastCalledWith({
-			event: "schedule.run_finished",
-			properties: {
-				triggerKind: "one_off",
-				attemptCount: 1,
-				startDelayMs: expect.any(Number),
-				durationMs: expect.any(Number),
-				outcome: "failed",
-			},
-		});
 		expect(run.status).toBe("failed");
 		expect(run.error).toMatch(/no runtime/);
 	});

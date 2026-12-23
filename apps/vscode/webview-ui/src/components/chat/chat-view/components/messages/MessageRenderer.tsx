@@ -97,7 +97,7 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 		return <ToolGroupRenderer allMessages={modifiedMessages} isLastGroup={isLastToolGroup} messages={messageOrGroup} />
 	}
 
-	// Arbor: a browser session from Cline's old browser tool (archived in arbor/archive/cline-browser), in an old saved chat.
+	// Arbor: a browser session from Cline's old browser tool, in an old saved chat.
 	if (Array.isArray(messageOrGroup)) {
 		return (
 			<div

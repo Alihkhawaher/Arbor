@@ -43,7 +43,6 @@ import { stringifyVsCodeLmModelSelector } from "@shared/vsCodeSelectorUtils"
 import { StateManager } from "@/core/storage/StateManager"
 import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
-import { getDistinctId } from "@/services/logging/distinctId"
 import { fetch, fetchWithoutIdleTimeouts } from "@/shared/net"
 import { isOldClineSignInToken } from "@/shared/utils/cline"
 import { type BedrockProviderConfig, buildBedrockProviderConfig } from "./bedrock-config"
@@ -893,7 +892,6 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 	const workspaceRoot = input.workspaceRoot?.trim() || cwd
 	const mode: Mode = input.mode ?? "act"
 	const sdkLogger = createSdkLogger()
-	const distinctId = getDistinctId()
 
 	let providerId: string | undefined
 	let modelId: string | undefined
@@ -1196,7 +1194,6 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		maxIterations: undefined,
 		logger: sdkLogger,
 		extensionContext: {
-			user: distinctId ? { distinctId } : undefined,
 			client,
 			workspace: {
 				rootPath: workspaceRoot,

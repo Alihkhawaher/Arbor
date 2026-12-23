@@ -8,29 +8,16 @@ const ARBOR_REPOSITORY = "https://github.com/Alihkhawaher/Arbor"
 
 interface AboutSectionProps {
 	version: string
-	extensionVariant?: "legacy" | "next"
 	renderSectionHeader: (tabId: string) => JSX.Element | null
 }
 
-const VARIANT_LABELS: Record<"legacy" | "next", string> = {
-	legacy: "Legacy",
-	next: "Next",
-}
-
-const AboutSection = ({ version, extensionVariant, renderSectionHeader }: AboutSectionProps) => {
+const AboutSection = ({ version, renderSectionHeader }: AboutSectionProps) => {
 	return (
 		<div>
 			{renderSectionHeader("about")}
 			<Section>
 				<div className="flex px-4 flex-col gap-2">
-					<h2 className="text-lg font-semibold">
-						Arbor v{version}
-						{extensionVariant && (
-							<span className="ml-2 text-sm font-normal text-description">
-								({VARIANT_LABELS[extensionVariant]})
-							</span>
-						)}
-					</h2>
+					<h2 className="text-lg font-semibold">Arbor v{version}</h2>
 					<p>
 						An AI coding agent for VS Code. It creates and edits files, explores large projects, uses the browser and
 						runs commands, after you grant permission.

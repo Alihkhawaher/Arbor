@@ -18,7 +18,6 @@ import type {
 import {
 	type AiSdkFormatterMessage,
 	type AiSdkFormatterPart,
-	captureSdkError,
 	createMediaBudgetState,
 	formatMessagesForAiSdk,
 	GeneratedMediaSchema,
@@ -618,11 +617,8 @@ function buildAiSdkRuntimeContext(
 					typeof value === "string" && value.trim().length > 0,
 			)
 		: undefined;
-	const distinctId =
-		typeof metadata.distinctId === "string" ? metadata.distinctId : undefined;
 
 	return {
-		...(distinctId ? { distinctId } : {}),
 		...(typeof metadata.sessionId === "string"
 			? { sessionId: metadata.sessionId }
 			: {}),
@@ -1283,7 +1279,7 @@ export function normalizeUsage(
 		// OpenAI's completion_tokens_details.reasoning_tokens), not additional
 		// to it. Strip them back out here so outputTokens reflects the actual
 		// non-reasoning output, with reasoningTokenCount tracked separately —
-		// otherwise every downstream consumer (session totals, telemetry,
+		// otherwise every downstream consumer (session totals,
 		// Harbor's n_output_tokens) double-books reasoning as both its own
 		// count and part of "output". Cost above is computed from the
 		// pre-subtraction outputTokens, since reasoning tokens are still
@@ -1385,13 +1381,6 @@ function extractGoogleThoughtMetadata(
  */
 interface CapturedStreamError {
 	error: unknown;
-	phase:
-		| "stream_callback"
-		| "stream_part"
-		| "stream_read"
-		| "result"
-		| "request_start"
-		| "timeout";
 	message: string;
 	errorClass: ProviderErrorClass;
 	/**
@@ -1404,27 +1393,23 @@ interface CapturedStreamError {
 	 * turn-level retry must not multiply those attempts.
 	 */
 	retryable: boolean;
-	/**
-	 * This layer already recorded `sdk.error` telemetry for the failure.
-	 * Forwarded as `errorReported` on the `finish` event so the agent loop
-	 * does not report the same failure a second time.
-	 */
-	reported?: boolean;
 	requestId?: string;
-	baseMessage: string;
 }
 
 function captureStreamError(
 	error: unknown,
-	phase: CapturedStreamError["phase"] = "stream_callback",
+	phase:
+		| "stream_callback"
+		| "stream_part"
+		| "stream_read"
+		| "result"
+		| "request_start"
+		| "timeout" = "stream_callback",
 ): CapturedStreamError {
 	const requestId = extractResponseRequestId(error);
-	const baseMessage = extractErrorMessage(error);
 	return {
 		error,
-		phase,
-		message: appendRequestId(baseMessage, requestId),
-		baseMessage,
+		message: appendRequestId(extractErrorMessage(error), requestId),
 		...(requestId ? { requestId } : {}),
 		errorClass: classifyProviderError(error),
 		// Error parts reaching the consumer have exhausted AI SDK stream recovery.
@@ -1443,7 +1428,7 @@ async function* emitAiSdkEvents(
 	pricingValue?: unknown,
 	capturedError?: { current: CapturedStreamError | undefined },
 	modelToolAdapters?: BuiltModelTools,
-	reportError?: (error: CapturedStreamError) => Promise<void>,
+	reportError?: (error: CapturedStreamError) => void,
 ): AsyncIterable<AgentModelEvent> {
 	const emittedToolCallIds = new Set<string>();
 	let finishReason: unknown;
@@ -1966,7 +1951,7 @@ async function* emitAiSdkEvents(
 		yield { type: "usage", usage, ...(speed ? { speed } : {}) };
 	}
 
-	if (streamError) await reportError?.(streamError);
+	if (streamError) reportError?.(streamError);
 
 	const finishRequestId = requestId ?? streamError?.requestId;
 	yield {
@@ -1976,7 +1961,6 @@ async function* emitAiSdkEvents(
 		error: streamError?.message,
 		errorClass: streamError?.errorClass,
 		errorRetryable: streamError?.retryable,
-		errorReported: streamError?.reported,
 	};
 }
 
@@ -2062,11 +2046,11 @@ async function createProviderModule(
  * middleware (empty responses + pre-content network interruptions).
  *
  * All-empty turns (no text, no reasoning, no tool call) are a cross-provider
- * phenomenon: production telemetry shows them on hosted backends (openrouter,
+ * phenomenon: production use shows them on hosted backends (openrouter,
  * cline, generic OpenAI-compatible endpoints), not just local Ollama. An
  * empty assistant turn is a hard failure in the agent runtime ("Model
  * returned empty response"), so a single transient flake kills the task.
- * The same telemetry shows mid-stream network deaths (UND_ERR_SOCKET,
+ * Production also shows mid-stream network deaths (UND_ERR_SOCKET,
  * body/headers timeouts, ECONNRESET) as the dominant network-class run
  * killer — the AI SDK's own retry covers only request initiation, so once a
  * stream has started nothing else retries. Retrying here — the one
@@ -2110,10 +2094,7 @@ function createAiSdkProvider(
 				current: undefined,
 			};
 			let reportedError: CapturedStreamError | undefined;
-			const reportError = async (
-				captured: CapturedStreamError,
-				operation = "provider.stream",
-			) => {
+			const reportError = (captured: CapturedStreamError) => {
 				if (reportedError === captured) return;
 				// Explicit user/steering cancellation is not a provider failure.
 				if (
@@ -2151,23 +2132,6 @@ function createAiSdkProvider(
 						severity: "error",
 					});
 				}
-				captured.reported = captureSdkError(context.telemetry, {
-					component: "llms",
-					operation,
-					error: captured.error,
-					errorMessage: captured.baseMessage,
-					severity: "error",
-					handled: true,
-					context: {
-						...correlation,
-						errorPhase: captured.phase,
-						errorTurnRetryable: captured.retryable,
-						providerId: request.providerId,
-						modelId: request.modelId,
-						providerKind: kind,
-						requestId: captured.requestId,
-					},
-				});
 			};
 			try {
 				const provider = await createProviderModule(
@@ -2346,11 +2310,11 @@ function createAiSdkProvider(
 						const captured = captureStreamError(streamError);
 						capturedError.current = captured;
 					},
-					onAbort: async ({ reason }) => {
+					onAbort: ({ reason }) => {
 						if (!isTimeoutReason(reason)) return;
 						const captured = captureStreamError(reason, "timeout");
 						capturedError.current = captured;
-						await reportError(captured);
+						reportError(captured);
 					},
 				}) as unknown as AiSdkStreamResult;
 
@@ -2375,14 +2339,13 @@ function createAiSdkProvider(
 				// NoOutputGeneratedError that the AI SDK throws when 0 steps are recorded.
 				const captured =
 					capturedError.current ?? captureStreamError(error, "request_start");
-				await reportError(captured, "provider.create_or_stream");
+				reportError(captured);
 				yield {
 					type: "finish",
 					reason: "error",
 					error: captured.message,
 					errorClass: captured.errorClass,
 					errorRetryable: captured.retryable,
-					errorReported: captured.reported,
 				};
 			}
 		},

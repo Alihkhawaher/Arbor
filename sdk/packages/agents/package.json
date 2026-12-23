@@ -1,9 +1,10 @@
 {
 	"name": "@cline/agents",
 	"version": "0.2.3",
+	"private": true,
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/cline/cline",
+		"url": "https://github.com/Alihkhawaher/Arbor",
 		"directory": "sdk/packages/agents"
 	},
 	"main": "dist/index.js",
@@ -20,16 +21,6 @@
 		}
 	},
 	"description": "Browser-safe agent runtime for the next-generation Cline SDK",
-	"files": [
-		"dist",
-		"!dist/bundle-inputs.json"
-	],
-	"keywords": [
-		"llm",
-		"agents",
-		"ai",
-		"tool-calling"
-	],
 	"license": "Apache-2.0",
 	"scripts": {
 		"build": "bun run bun.mts && bun tsc -p tsconfig.build.json",

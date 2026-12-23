@@ -1,15 +1,15 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, parse, resolve } from "node:path";
+import { basename, join, parse, resolve } from "node:path";
 import { emptyWorkspaceManifest, upsertWorkspaceInfo } from "@cline/shared";
 import simpleGit from "simple-git";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
 	createWorkspaceGitReader,
-	generateWorkspaceInfoWithDiagnostics,
 	hasCurrentSessionGitMetadata,
 	readGitWorkspaceState,
 	readSessionGitMetadata,
+	readWorkspaceInfoAndGitState,
 	withSessionGitMetadata,
 } from "./workspace-manifest";
 
@@ -187,36 +187,30 @@ describe("session git metadata", () => {
 	});
 });
 
-describe("generateWorkspaceInfoWithDiagnostics", () => {
-	test("non-git directory reports vcsType none with no error", async () => {
+describe("readWorkspaceInfoAndGitState", () => {
+	test("a directory without git gives only its path and hint", async () => {
 		const dir = await createTempDir();
-		const result = await generateWorkspaceInfoWithDiagnostics(dir);
-		expect(result.vcsType).toBe("none");
-		expect(result.error).toBeUndefined();
+		const { info, gitState } = await readWorkspaceInfoAndGitState(dir);
+		expect(info).toEqual({ rootPath: dir, hint: basename(dir) });
+		expect(gitState).toEqual({});
 	});
 
-	test("freshly initialized repo with no commits is not an init error", async () => {
+	test("a repo with no commits has no hash or branch", async () => {
 		const dir = await createTempDir();
 		await simpleGit({ baseDir: dir }).init();
-		const result = await generateWorkspaceInfoWithDiagnostics(dir);
-		expect(result.vcsType).toBe("git");
-		// `git rev-parse HEAD` fails on an empty repo — that is a normal
-		// repository state, not a workspace init error.
-		expect(result.error).toBeUndefined();
+		const result = await readWorkspaceInfoAndGitState(dir);
 		expect(result.info.latestGitCommitHash).toBeUndefined();
 		expect(result.info.latestGitBranchName).toBeUndefined();
 	});
 
-	test("repo with a commit reports hash and branch with no error", async () => {
+	test("a repo with a commit gives its hash and branch", async () => {
 		const dir = await createTempDir();
 		const git = simpleGit({ baseDir: dir });
 		await git.init();
 		await git.addConfig("user.email", "test@example.com");
 		await git.addConfig("user.name", "Test");
 		await git.commit("initial", ["--allow-empty"]);
-		const result = await generateWorkspaceInfoWithDiagnostics(dir);
-		expect(result.vcsType).toBe("git");
-		expect(result.error).toBeUndefined();
+		const result = await readWorkspaceInfoAndGitState(dir);
 		expect(result.info.latestGitCommitHash).toBeTruthy();
 		expect(result.info.latestGitBranchName).toBeTruthy();
 	});
@@ -231,8 +225,7 @@ describe("generateWorkspaceInfoWithDiagnostics", () => {
 		await git.addTag("v1");
 		await git.checkout(["--detach", "v1"]);
 		const branch = (await git.branch()).current;
-		const result = await generateWorkspaceInfoWithDiagnostics(dir);
-		expect(result.error).toBeUndefined();
+		const result = await readWorkspaceInfoAndGitState(dir);
 		expect(result.info.latestGitBranchName).toBe(branch);
 		await expect(readGitWorkspaceState(dir)).resolves.toEqual({ branch });
 		await expect(
@@ -245,7 +238,7 @@ describe("generateWorkspaceInfoWithDiagnostics", () => {
 		// rejects — the hint must be omitted, not empty, or upsertWorkspaceInfo
 		// throws for every session rooted there.
 		const root = parse(tmpdir()).root;
-		const { info } = await generateWorkspaceInfoWithDiagnostics(root);
+		const { info } = await readWorkspaceInfoAndGitState(root);
 		expect(info.rootPath).toBe(root);
 		expect(info.hint).toBeUndefined();
 		expect(() =>
@@ -253,11 +246,9 @@ describe("generateWorkspaceInfoWithDiagnostics", () => {
 		).not.toThrow();
 	});
 
-	test("nonexistent workspace path still reports an error", async () => {
-		const result = await generateWorkspaceInfoWithDiagnostics(
-			join(tmpdir(), "workspace-manifest-test-does-not-exist"),
-		);
-		expect(result.vcsType).toBe("none");
-		expect(result.error).toBeDefined();
+	test("a path that doesn't exist gives only its path and hint", async () => {
+		const rootPath = join(tmpdir(), "workspace-manifest-test-does-not-exist");
+		const { info } = await readWorkspaceInfoAndGitState(rootPath);
+		expect(info).toEqual({ rootPath, hint: basename(rootPath) });
 	});
 });

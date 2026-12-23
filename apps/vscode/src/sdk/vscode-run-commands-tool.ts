@@ -21,7 +21,6 @@ import {
 	truncateCommandOutput,
 } from "@cline/core"
 import type { AgentTool } from "@cline/shared"
-import { TerminalUserInterventionAction, telemetryService } from "@services/telemetry"
 import { ClineTempManager } from "@services/temp"
 import * as fs from "fs"
 import { StateManager } from "@/core/storage/StateManager"
@@ -34,7 +33,6 @@ import {
 } from "@/integrations/terminal/types"
 import { Logger } from "@/shared/services/Logger"
 import { getShellForProfile } from "@/utils/shell"
-import { describeBackgroundFailure } from "./background-failure"
 import type { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
 import type { VscodeTerminalExecutionMode } from "./vscode-terminal-execution-mode"
 
@@ -74,7 +72,7 @@ export interface VscodeRunCommandsToolOptions {
 	cwd: string
 	/** Lazy factory for the VscodeTerminalManager. Called once on first foreground use. */
 	getTerminalManager: () => VscodeTerminalManager
-	/** Timeout passed to the SDK shell tool wrapper and timeout telemetry. */
+	/** Timeout passed to the SDK shell tool wrapper. */
 	bashTimeoutMs?: number
 	/** Terminal execution mode captured when this session's tool set is built. */
 	vscodeTerminalExecutionMode?: VscodeTerminalExecutionMode
@@ -291,9 +289,6 @@ export async function executeForeground(
 			detachReason = reason
 			detachedLog = createDetachedCommandLog(terminalCommand, [], reportEnd)
 			reportDetached(detachedLog.path)
-			if (reason === "user") {
-				telemetryService.captureTerminalUserIntervention(TerminalUserInterventionAction.PROCESS_WHILE_RUNNING, "vscode")
-			}
 			resolvePreStartControl("detach")
 		} else if (state.phase === "started") {
 			applyDetach?.(reason)
@@ -443,12 +438,6 @@ export async function executeForeground(
 				detachedLog = createDetachedCommandLog(terminalCommand, outputLines, reportEnd)
 				reportDetached(detachedLog.path)
 				detachedLog.attach(process)
-				if (reason === "user") {
-					telemetryService.captureTerminalUserIntervention(
-						TerminalUserInterventionAction.PROCESS_WHILE_RUNNING,
-						"vscode",
-					)
-				}
 				// detach() flushes any partial line (reaching both bufferLine and
 				// the log) before resolving the awaited promise. After that the
 				// partial output is final: stop buffering so the remaining
@@ -639,22 +628,7 @@ function createVscodeShellExecutor(options: VscodeRunCommandsToolOptions, state:
 				})
 				Logger.log(`[VscodeRunCommands] Background executor using shell: ${shell}`)
 			}
-			// Record execution outcomes so background mode is comparable with
-			// foreground mode in the same task.terminal_execution event.
-			try {
-				const result = await bgExecutor(command, commandCwd || cwd, context)
-				telemetryService.captureTerminalExecution(true, "vscode", "child_process", {
-					exitCode: 0,
-					terminalExecutionMode: "backgroundExec",
-				})
-				return result
-			} catch (error) {
-				telemetryService.captureTerminalExecution(false, "vscode", "child_process", {
-					...describeBackgroundFailure(error),
-					terminalExecutionMode: "backgroundExec",
-				})
-				throw error
-			}
+			return bgExecutor(command, commandCwd || cwd, context)
 		}
 
 		// Foreground path — use VscodeTerminalManager

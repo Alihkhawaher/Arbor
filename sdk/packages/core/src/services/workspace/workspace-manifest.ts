@@ -1,6 +1,5 @@
 import { execFile } from "node:child_process";
 import { basename, resolve } from "node:path";
-import { performance } from "node:perf_hooks";
 import { promisify } from "node:util";
 import type { WorkspaceInfo } from "@cline/shared";
 import { processWorkspaceInfo } from "@cline/shared";
@@ -102,20 +101,10 @@ export function createWorkspaceGitReader(input: {
 	};
 }
 
-export interface WorkspaceInfoDiagnostics {
-	info: WorkspaceInfo;
-	vcsType: "git" | "none";
-	gitState: GitWorkspaceState;
-	error?: { errorType: string; message: string };
-}
-
 export interface BuiltWorkspaceMetadata {
 	workspaceInfo: WorkspaceInfo;
 	workspaceMetadata: string;
-	durationMs: number;
-	vcsType: "git" | "none";
 	gitState: GitWorkspaceState;
-	initError?: { errorType: string; message: string };
 }
 
 export interface GitWorkspaceState {
@@ -186,40 +175,16 @@ export function normalizeWorkspacePath(workspacePath: string): string {
 export async function generateWorkspaceInfo(
 	workspacePath: string,
 ): Promise<WorkspaceInfo> {
-	return (await generateWorkspaceInfoWithDiagnostics(workspacePath)).info;
+	return (await readWorkspaceInfoAndGitState(workspacePath)).info;
 }
 
 /**
- * Git failures that reflect a normal repository state — e.g. a freshly
- * initialized repo with no commits, where `git rev-parse HEAD` fails —
- * rather than a broken workspace. These must not be reported as
- * workspace init errors.
+ * What git doesn't give (no repository, no commit yet, no git) is left out:
+ * such a workspace keeps only its path and hint.
  */
-function isBenignGitError(error: unknown): boolean {
-	const message = error instanceof Error ? error.message : String(error);
-	// Deliberately excludes "bad revision": that can also indicate a corrupt
-	// .git/HEAD, which is a genuinely broken workspace worth reporting.
-	return /unknown revision|ambiguous argument|does not have any commits yet/i.test(
-		message,
-	);
-}
-
-function toWorkspaceInfoError(error: unknown): {
-	errorType: string;
-	message: string;
-} {
-	if (error instanceof Error) {
-		return {
-			errorType: error.name?.trim() || error.constructor.name || "Error",
-			message: error.message,
-		};
-	}
-	return { errorType: "Error", message: String(error) };
-}
-
-export async function generateWorkspaceInfoWithDiagnostics(
+export async function readWorkspaceInfoAndGitState(
 	workspacePath: string,
-): Promise<WorkspaceInfoDiagnostics> {
+): Promise<{ info: WorkspaceInfo; gitState: GitWorkspaceState }> {
 	const rootPath = normalizeWorkspacePath(workspacePath);
 	const info: WorkspaceInfo = {
 		rootPath,
@@ -228,13 +193,12 @@ export async function generateWorkspaceInfoWithDiagnostics(
 		hint: basename(rootPath) || undefined,
 	};
 	const gitState: GitWorkspaceState = {};
-	let firstError: { errorType: string; message: string } | undefined;
 
 	try {
 		const git = createWorkspaceGitReader({ cwd: rootPath });
 		const isRepo = await git.isInsideWorkTree();
 		if (!isRepo) {
-			return { info, vcsType: "none", gitState };
+			return { info, gitState };
 		}
 
 		try {
@@ -248,20 +212,14 @@ export async function generateWorkspaceInfoWithDiagnostics(
 				const url = selectPrimaryGitRemoteUrl(remotes);
 				if (url) gitState.url = url;
 			}
-		} catch (error) {
-			firstError ??= toWorkspaceInfoError(error);
-		}
+		} catch {}
 
 		try {
 			const latestGitCommitHash = await git.headSha();
 			if (latestGitCommitHash.length > 0) {
 				info.latestGitCommitHash = latestGitCommitHash;
 			}
-		} catch (error) {
-			if (!isBenignGitError(error)) {
-				firstError ??= toWorkspaceInfoError(error);
-			}
-		}
+		} catch {}
 
 		try {
 			const latestGitBranchName = await git.displayBranch();
@@ -269,22 +227,9 @@ export async function generateWorkspaceInfoWithDiagnostics(
 				info.latestGitBranchName = latestGitBranchName;
 				gitState.branch = latestGitBranchName;
 			}
-		} catch (error) {
-			if (!isBenignGitError(error)) {
-				firstError ??= toWorkspaceInfoError(error);
-			}
-		}
-
-		return { info, vcsType: "git", gitState, error: firstError };
-	} catch (error) {
-		// Non-git workspaces keep only path + hint.
-		return {
-			info,
-			vcsType: "none",
-			gitState,
-			error: toWorkspaceInfoError(error),
-		};
-	}
+		} catch {}
+	} catch {}
+	return { info, gitState };
 }
 
 /** Read the mutable git identity persisted with an active session. */
@@ -323,16 +268,11 @@ export async function buildWorkspaceMetadata(cwd: string): Promise<string> {
 export async function buildWorkspaceMetadataWithInfo(
 	cwd: string,
 ): Promise<BuiltWorkspaceMetadata> {
-	const startedAt = performance.now();
-	const diagnostics = await generateWorkspaceInfoWithDiagnostics(cwd);
-	const durationMs = performance.now() - startedAt;
-	const workspaceInfo = diagnostics.info;
+	const { info: workspaceInfo, gitState } =
+		await readWorkspaceInfoAndGitState(cwd);
 	return {
 		workspaceInfo,
 		workspaceMetadata: processWorkspaceInfo(workspaceInfo),
-		durationMs,
-		vcsType: diagnostics.vcsType,
-		gitState: diagnostics.gitState,
-		initError: diagnostics.error,
+		gitState,
 	};
 }

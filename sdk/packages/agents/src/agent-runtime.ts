@@ -26,38 +26,20 @@ import type {
 	AgentToolResult,
 	AgentUsage,
 	AgentRuntimeConfig as BaseAgentRuntimeConfig,
-	CaptureTaskLifecycleEventInput,
 	ModelSpeed,
 	ProviderErrorClass,
-	TelemetryProperties,
 	ToolApprovalResult,
 	ToolPolicy,
 } from "@cline/shared";
 import {
-	captureAgentUnexpectedReasoningTokens,
-	captureSdkError,
-	captureTaskLifecycleEvent,
 	estimateTokens,
 	mergeModelOptions,
 	normalizeJsonLikeStringsForSchema,
 	omitUndefinedValues,
-	TASK_CANCELLED_EVENT,
-	TASK_FIRST_CHUNK_RECEIVED_EVENT,
-	TASK_MAX_TOKENS_RECOVERY_EVENT,
-	TASK_PROVIDER_REQUEST_STARTED_EVENT,
-	TASK_PROVIDER_STREAM_FAILED_EVENT,
-	TASK_PROVIDER_STREAM_STARTED_EVENT,
 	TOOL_REJECTION_SUFFIX,
 	trimNonEmpty,
 } from "@cline/shared";
 import { nanoid } from "nanoid";
-
-/** A model request after turn preparation, ready to be issued (possibly more than once). */
-interface PreparedModelRequest {
-	request: AgentModelRequest;
-	/** When preparation began; anchors the provider-request lifecycle timings. */
-	startedAt: number;
-}
 
 const MAX_TOKENS_INCOMPLETE_TURN_MESSAGE =
 	"Model reached the maximum output token limit before completing the turn";
@@ -147,8 +129,8 @@ export type AgentEventListener = (event: AgentRuntimeEvent) => void;
 
 /**
  * Advanced form: caller supplies a pre-built `AgentModel`. Used by
- * `@cline/core`, which constructs models itself to share gateway/telemetry
- * wiring with the rest of the session runtime.
+ * `@cline/core`, which constructs models itself to share gateway wiring with
+ * the rest of the session runtime.
  */
 export interface AgentRuntimeConfigWithModel extends BaseAgentRuntimeConfig {
 	model: AgentModel;
@@ -201,7 +183,6 @@ function resolveRuntimeConfig(
 		config;
 	const gateway = createGateway({
 		providerConfigs: [{ providerId, apiKey, baseUrl, headers, options }],
-		telemetry: rest.telemetry,
 	});
 	const model = gateway.createAgentModel({ providerId, modelId });
 	// The prebuilt-model path preserves a caller-provided messageModelInfo;
@@ -494,10 +475,6 @@ function usageDelta(
 	};
 }
 
-function reasoningWasRequestedOff(request: AgentModelRequest): boolean {
-	return request.options?.thinking === false;
-}
-
 function textFromMessage(message: AgentMessage | undefined): string {
 	if (!message) {
 		return "";
@@ -588,23 +565,6 @@ export class AgentRuntime {
 		 * flattened `lastError` message instead.
 		 */
 		lastErrorRetryable: undefined as boolean | undefined,
-		/**
-		 * Whether the model layer already recorded `sdk.error` telemetry for
-		 * `lastError` (from `errorReported` on the stream's `finish` event).
-		 * Custom `AgentModel` implementations that do not record their own
-		 * telemetry leave this false, so their failures still get reported.
-		 */
-		lastErrorReported: false,
-		/**
-		 * Finish reason carried into the run-failed `sdk.error` event. Set
-		 * only at the throw sites where a finish reason IS the failure's
-		 * cause (empty turn, max-tokens, provider error) — never recorded
-		 * ambiently on finish events, so a failure elsewhere in the loop
-		 * (hooks, listeners, transport, setup) can never inherit a reason
-		 * from a request that did not cause it. Undefined means the
-		 * attribute is omitted, which is always safe; a wrong reason is not.
-		 */
-		lastFinishReason: undefined as AgentModelFinishReason | undefined,
 	};
 	/** One automatic overflow-recovery attempt per run. */
 	private overflowRecoveryAttempted = false;
@@ -615,17 +575,8 @@ export class AgentRuntime {
 	private initialization?: Promise<void>;
 	private abortController?: AbortController;
 	private modelSteerController?: AbortController;
-	private readonly telemetryProviderId?: string;
-	private readonly telemetryModelId?: string;
-	private modelRequestId?: string;
 
 	constructor(config: AgentRuntimeConfig) {
-		this.telemetryProviderId =
-			trimNonEmpty(config.messageModelInfo?.provider) ??
-			("providerId" in config ? trimNonEmpty(config.providerId) : undefined);
-		this.telemetryModelId =
-			trimNonEmpty(config.messageModelInfo?.id) ??
-			("modelId" in config ? trimNonEmpty(config.modelId) : undefined);
 		const resolved = resolveRuntimeConfig(config);
 		this.config = {
 			...resolved,
@@ -662,9 +613,6 @@ export class AgentRuntime {
 				? reason
 				: new AgentRuntimeAbortError(reason);
 		this.state.lastError = abortError.message;
-		this.captureTaskLifecycle(TASK_CANCELLED_EVENT, {
-			error: abortError,
-		});
 		this.abortController.abort(abortError);
 	}
 
@@ -696,7 +644,6 @@ export class AgentRuntime {
 		this.state.lastError = undefined;
 		this.state.lastErrorClass = undefined;
 		this.state.lastErrorRetryable = undefined;
-		this.state.lastErrorReported = false;
 		this.state.messages = cloneMessages(messages);
 		this.config = {
 			...this.config,
@@ -809,15 +756,12 @@ export class AgentRuntime {
 
 		this.abortController = new AbortController();
 		this.state.runId = createUID("run");
-		this.modelRequestId = undefined;
 		this.state.status = "running";
 		this.state.iteration = 0;
 		this.state.pendingToolCalls = [];
 		this.state.lastError = undefined;
 		this.state.lastErrorClass = undefined;
 		this.state.lastErrorRetryable = undefined;
-		this.state.lastErrorReported = false;
-		this.state.lastFinishReason = undefined;
 		this.state.usage = cloneUsage(DEFAULT_USAGE);
 		this.overflowRecoveryAttempted = false;
 		this.state.lastRequestInputTokens = 0;
@@ -881,14 +825,7 @@ export class AgentRuntime {
 					throw this.normalizeAbortError();
 				}
 				if (message.content.length === 0) {
-					// Attribution is set immediately before each throw: nothing can
-					// interleave between a synchronous set-and-throw and the
-					// run-level catch, so `sdk.error` can never pick up a reason
-					// from a failure it did not cause. Failures with no
-					// finish-reason cause (hooks, listeners, transport) leave the
-					// field unset and the attribute is omitted.
 					if (finishReason === "error") {
-						this.state.lastFinishReason = finishReason;
 						throw new Error(this.state.lastError ?? "Model stream failed");
 					}
 					// Provider-executed tool activity lives in message metadata, not
@@ -906,7 +843,6 @@ export class AgentRuntime {
 						finishReason !== "max-tokens" &&
 						finishReason !== "unknown"
 					) {
-						this.state.lastFinishReason = finishReason;
 						throw new Error(
 							finishReason === "content-filter"
 								? CONTENT_FILTER_EMPTY_TURN_MESSAGE
@@ -935,7 +871,6 @@ export class AgentRuntime {
 				// Recovery already continued once, or external tool activity made
 				// replay unsafe. Local calls are handled below with their results.
 				if (finishReason === "unknown" && toolCalls.length === 0) {
-					this.state.lastFinishReason = finishReason;
 					throw new Error("Model ended without a recognized finish reason");
 				}
 
@@ -949,12 +884,9 @@ export class AgentRuntime {
 						});
 						continue;
 					}
-					// Same set-and-throw attribution as the empty-content check.
-					this.state.lastFinishReason = finishReason;
 					throw new Error(MAX_TOKENS_INCOMPLETE_TURN_MESSAGE);
 				}
 				if (finishReason === "error" && toolCalls.length === 0) {
-					this.state.lastFinishReason = finishReason;
 					throw new Error(this.state.lastError ?? "Model stream failed");
 				}
 				// A turn that yields tool calls is progress: reset the cut-off streak.
@@ -1006,7 +938,6 @@ export class AgentRuntime {
 						),
 					)
 				) {
-					this.state.lastFinishReason = finishReason;
 					throw new Error(
 						"Model ended without a recognized finish reason or successful tool work",
 					);
@@ -1056,15 +987,9 @@ export class AgentRuntime {
 					: normalized.message === this.state.lastError
 						? this.state.lastErrorClass
 						: undefined;
-			// Same guard: the model layer's telemetry only covers this failure
-			// if the run failed on that exact recorded error.
-			const errorAlreadyReported =
-				normalized.message === this.state.lastError &&
-				this.state.lastErrorReported;
 			this.state.status = status;
 			this.state.lastError = normalized.message;
 			this.state.lastErrorClass = errorClass;
-			this.state.lastErrorReported = errorAlreadyReported;
 			const lastAssistantMessage = this.findLastAssistantMessage();
 			const result: AgentRunResult = {
 				agentId: this.state.agentId,
@@ -1344,7 +1269,6 @@ export class AgentRuntime {
 		this.state.lastError = undefined;
 		this.state.lastErrorClass = undefined;
 		this.state.lastErrorRetryable = undefined;
-		this.state.lastErrorReported = false;
 	}
 
 	/**
@@ -1492,10 +1416,6 @@ export class AgentRuntime {
 	 * compaction cannot help — nothing to remove, the retry truncated again, or
 	 * the turn was never eligible — the loop's own nudge-and-retry recovery
 	 * takes over, so this runs first and at most once per run.
-	 * Telemetry here is purely
-	 * observational — `started`, then `retried` with the retry's finish reason
-	 * when the attempt ran, or `failed` when it could not — so it never claims
-	 * anything about the run outcome and cannot contradict it.
 	 */
 	private async retryTruncatedTurnWithCompaction(first: {
 		message: AgentMessage;
@@ -1512,9 +1432,6 @@ export class AgentRuntime {
 			reason: "max_tokens_compaction",
 			iteration: this.state.iteration,
 		};
-		this.captureTaskLifecycle(TASK_MAX_TOKENS_RECOVERY_EVENT, {
-			phase: "started",
-		});
 		let retry: { message: AgentMessage; finishReason: AgentModelFinishReason };
 		try {
 			// Emitted inside the try so a throwing listener still funnels
@@ -1530,7 +1447,7 @@ export class AgentRuntime {
 			// request gets the same bounded retry policy as any other request, but
 			// re-issues the *same* prepared request — the transcript has not
 			// changed between a 429 and its retry, so recompacting would only repeat
-			// the compaction's notices, telemetry, and any summarizer call.
+			// the compaction's notices and any summarizer call.
 			const prepared = await this.prepareModelRequest({
 				overflowRecovery: true,
 			});
@@ -1541,10 +1458,6 @@ export class AgentRuntime {
 			if (error instanceof ContextWindowOverflowError) {
 				// Nothing to compact — keep the truncated turn so the loop
 				// surfaces the max-tokens error rather than an overflow error.
-				this.captureTaskLifecycle(TASK_MAX_TOKENS_RECOVERY_EVENT, {
-					phase: "failed",
-					eventType: "nothing_to_compact",
-				});
 				await this.emit({
 					type: "status-notice",
 					snapshot: this.snapshot(),
@@ -1553,28 +1466,11 @@ export class AgentRuntime {
 				});
 				return first;
 			}
-			// Close the recovery's telemetry before rethrowing so every started
-			// phase has a terminal phase; the thrown error itself is surfaced by
-			// the run's own failure path, so no notice here. The error rides along
-			// so `error_type` separates a deliberate stop (ControlledStopError,
-			// AgentRuntimeAbortError) from a genuine recovery failure without
-			// restating how the run loop classifies either.
-			this.captureTaskLifecycle(TASK_MAX_TOKENS_RECOVERY_EVENT, {
-				phase: "failed",
-				eventType: "recovery_threw",
-				error,
-			});
+			// The thrown error is surfaced by the run's own failure path, so no
+			// notice here.
 			await this.recordAssistantMessage(first.message, first.finishReason);
 			throw error;
 		}
-		// `retried` states only that the compaction and retry ran — it makes no
-		// claim about the run, which may still reject this turn. The retry's
-		// finish reason rides along as an observed fact; pair it with the run
-		// outcome to see what became of the turn.
-		this.captureTaskLifecycle(TASK_MAX_TOKENS_RECOVERY_EVENT, {
-			phase: "retried",
-			eventType: retry.finishReason,
-		});
 		// No replacement turn came back: keep the truncated one and surface what
 		// ended the retry, exactly as the loop would have for that finish.
 		if (retry.finishReason === "aborted") {
@@ -1652,9 +1548,9 @@ export class AgentRuntime {
 	/**
 	 * Issue an already-prepared request as a fresh attempt: turn preparation
 	 * (compaction, before-model hooks) is not re-run, but the attempt gets its
-	 * own steer controller and lifecycle timing.
+	 * own steer controller.
 	 */
-	private async issuePreparedRequest(prepared: PreparedModelRequest): Promise<{
+	private async issuePreparedRequest(prepared: AgentModelRequest): Promise<{
 		message: AgentMessage;
 		finishReason: AgentModelFinishReason;
 		interrupted?: boolean;
@@ -1662,10 +1558,7 @@ export class AgentRuntime {
 		const controller = new AbortController();
 		this.modelSteerController = controller;
 		try {
-			return await this.streamPreparedRequest(
-				{ ...prepared, startedAt: Date.now() },
-				controller,
-			);
+			return await this.streamPreparedRequest(prepared, controller);
 		} finally {
 			this.modelSteerController = undefined;
 		}
@@ -1674,9 +1567,8 @@ export class AgentRuntime {
 	/** A model request with turn preparation and before-model hooks applied. */
 	private async prepareModelRequest(options?: {
 		overflowRecovery?: boolean;
-	}): Promise<PreparedModelRequest> {
+	}): Promise<AgentModelRequest> {
 		const modelRequestMetadata = omitUndefinedValues({
-			distinctId: trimNonEmpty(this.config.distinctId),
 			clientName: trimNonEmpty(this.config.clientName),
 			clientVersion: trimNonEmpty(this.config.clientVersion),
 			clineCoreVersion: trimNonEmpty(this.config.clineCoreVersion),
@@ -1700,8 +1592,6 @@ export class AgentRuntime {
 				metadata: modelRequestMetadata,
 			}),
 		};
-
-		const startedAt = Date.now();
 
 		// Read queued input at every request boundary, including retries and
 		// continuations within the first iteration.
@@ -1751,7 +1641,7 @@ export class AgentRuntime {
 			...summarizeModelRequest(request),
 		});
 
-		return { request, startedAt };
+		return request;
 	}
 
 	private async generateAssistantMessageForRequest(
@@ -1774,7 +1664,7 @@ export class AgentRuntime {
 	 * after a transient provider error) without re-running turn preparation.
 	 */
 	private async streamPreparedRequest(
-		prepared: PreparedModelRequest,
+		prepared: AgentModelRequest,
 		steerController: AbortController,
 	): Promise<{
 		message: AgentMessage;
@@ -1782,39 +1672,24 @@ export class AgentRuntime {
 		interrupted?: boolean;
 	}> {
 		const usageBeforeModel = cloneUsage(this.state.usage);
-		const getTaskLifecycleDurationMs = () => Date.now() - prepared.startedAt;
-		let request = prepared.request;
-
 		this.throwIfAborted();
-		this.modelRequestId = createUID("model_request", 21);
-		request = {
-			...request,
-			options: mergeModelOptions(request.options, {
-				metadata: { modelRequestId: this.modelRequestId },
-			}),
-		};
-		this.captureTaskLifecycle(TASK_PROVIDER_REQUEST_STARTED_EVENT, {
-			durationMs: getTaskLifecycleDurationMs(),
-			phase: "provider_request_started",
-		});
 		// Steering cancels provider generation, while request preparation keeps
 		// the run-level signal so compaction and hooks can finish consistently.
-		request = {
-			...request,
+		const request: AgentModelRequest = {
+			...prepared,
+			options: mergeModelOptions(prepared.options, {
+				metadata: { modelRequestId: createUID("model_request", 21) },
+			}),
 			signal: AbortSignal.any([
 				steerController.signal,
 				...(this.abortController ? [this.abortController.signal] : []),
 			]),
 		};
-		const stream = this.openTaskLifecycleStream(
-			request,
-			getTaskLifecycleDurationMs,
-		);
+		const stream = this.openModelStream(request);
 
 		const content: AgentMessagePart[] = [];
 		const toolAssemblies = new Map<string, PendingToolAssembly>();
 		const modelToolActivities = new Map<string, AgentModelToolActivity>();
-		let lastToolCallDeltaAt = 0;
 		const invalidToolCalls: InvalidToolCall[] = [];
 		const sequence: Array<
 			{ type: "tool"; key: string } | { type: "part"; part: AgentMessagePart }
@@ -1953,17 +1828,6 @@ export class AgentRuntime {
 							event.inputText,
 						);
 					}
-					// Only a progress signal: at most once a second, since each event
-					// copies the whole conversation and a large file write streams
-					// thousands of argument chunks.
-					if (Date.now() - lastToolCallDeltaAt >= 1_000) {
-						lastToolCallDeltaAt = Date.now();
-						await this.emit({
-							type: "tool-call-delta",
-							snapshot: this.snapshot(),
-							iteration: this.state.iteration,
-						});
-					}
 					break;
 				}
 				case "tool-result": {
@@ -2037,7 +1901,6 @@ export class AgentRuntime {
 						// it.
 						this.state.lastErrorRetryable =
 							event.errorRetryable ?? isRetryableProviderError(event.error);
-						this.state.lastErrorReported = event.errorReported === true;
 					}
 					break;
 				}
@@ -2106,7 +1969,6 @@ export class AgentRuntime {
 		const metrics = usageDelta(usageBeforeModel, this.state.usage);
 		if (metrics) {
 			message.metrics = metrics;
-			this.captureUnexpectedReasoningTokens(request, metrics);
 		}
 		if (this.config.messageModelInfo) {
 			message.modelInfo = { ...this.config.messageModelInfo };
@@ -2124,139 +1986,19 @@ export class AgentRuntime {
 		return { message, finishReason, interrupted };
 	}
 
-	private async *openTaskLifecycleStream(
+	private async *openModelStream(
 		request: AgentModelRequest,
-		getTaskLifecycleDurationMs: () => number | undefined,
 	): AsyncIterable<AgentModelEvent> {
-		let stream: AsyncIterable<AgentModelEvent>;
-		let phase = "provider_request_started";
 		try {
-			stream = await this.config.model.stream(request);
+			const stream = await this.config.model.stream(request);
 			this.throwIfAborted();
-			phase = "provider_stream_started";
-			this.captureTaskLifecycle(TASK_PROVIDER_STREAM_STARTED_EVENT, {
-				durationMs: getTaskLifecycleDurationMs(),
-				phase,
-			});
+			yield* stream;
 		} catch (error) {
+			// Only this request was cancelled (steering), not the run.
 			if (request.signal?.aborted && !this.abortController?.signal.aborted)
 				return;
-			if (!request.signal?.aborted && !this.isAbortError(error)) {
-				this.captureTaskLifecycleFailure(
-					error,
-					phase,
-					getTaskLifecycleDurationMs(),
-				);
-			}
 			throw error;
 		}
-
-		let receivedFirstChunk = false;
-		try {
-			for await (const event of stream) {
-				if (!receivedFirstChunk) {
-					receivedFirstChunk = true;
-					phase = "first_chunk_received";
-					this.captureTaskLifecycle(TASK_FIRST_CHUNK_RECEIVED_EVENT, {
-						durationMs: getTaskLifecycleDurationMs(),
-						phase,
-						eventType: event.type,
-					});
-				}
-				yield event;
-			}
-		} catch (error) {
-			if (request.signal?.aborted && !this.abortController?.signal.aborted)
-				return;
-			if (!request.signal?.aborted && !this.isAbortError(error)) {
-				this.captureTaskLifecycleFailure(
-					error,
-					phase,
-					getTaskLifecycleDurationMs(),
-				);
-			}
-			throw error;
-		}
-	}
-
-	private captureTaskLifecycleFailure(
-		error: unknown,
-		phase: string,
-		durationMs: number | undefined,
-	): void {
-		this.captureTaskLifecycle(TASK_PROVIDER_STREAM_FAILED_EVENT, {
-			durationMs,
-			error,
-			errorClass: classifyProviderError(error),
-			phase,
-		});
-	}
-
-	private captureTaskLifecycle(
-		event: string,
-		input: Partial<Omit<CaptureTaskLifecycleEventInput, "event">> = {},
-	): void {
-		const sessionId = trimNonEmpty(this.config.sessionId);
-		captureTaskLifecycleEvent(this.config.telemetry, {
-			event,
-			modelRequestId: this.modelRequestId,
-			sessionId,
-			ulid: sessionId,
-			agentId: this.state.agentId,
-			conversationId: trimNonEmpty(this.config.conversationId),
-			runId: this.state.runId,
-			iteration: this.state.iteration > 0 ? this.state.iteration : undefined,
-			providerId: this.getTelemetryProviderId(),
-			modelId: this.getTelemetryModelId(),
-			...input,
-		});
-	}
-
-	private getTelemetryProviderId(): string | undefined {
-		return (
-			trimNonEmpty(this.config.messageModelInfo?.provider) ??
-			this.telemetryProviderId
-		);
-	}
-
-	private getTelemetryModelId(): string | undefined {
-		return (
-			trimNonEmpty(this.config.messageModelInfo?.id) ?? this.telemetryModelId
-		);
-	}
-
-	private isAbortError(error: unknown): boolean {
-		return (
-			error instanceof AgentRuntimeAbortError ||
-			this.abortController?.signal.aborted === true
-		);
-	}
-
-	private captureUnexpectedReasoningTokens(
-		request: AgentModelRequest,
-		metrics: NonNullable<AgentMessage["metrics"]>,
-	): void {
-		if (
-			!reasoningWasRequestedOff(request) ||
-			(metrics.reasoningTokenCount ?? 0) <= 0
-		) {
-			return;
-		}
-		const reasoningTokenCount = metrics.reasoningTokenCount;
-		if (reasoningTokenCount === undefined) {
-			return;
-		}
-
-		captureAgentUnexpectedReasoningTokens(this.config.telemetry, {
-			sessionId: this.config.sessionId,
-			agentId: this.state.agentId,
-			runId: this.state.runId,
-			iteration: this.state.iteration,
-			providerId: this.config.messageModelInfo?.provider,
-			modelId: this.config.messageModelInfo?.id,
-			requestedThinking: false,
-			reasoningTokenCount,
-		});
 	}
 
 	private async prepareTurnForModelRequest(
@@ -2785,61 +2527,9 @@ export class AgentRuntime {
 					...metadata,
 					error: event.error,
 				});
-				// Failures the model layer already recorded at its own error
-				// boundary (`provider.stream`, carried across the stream's
-				// string-flattening boundary as `finish.errorReported`) must not
-				// be re-reported here — that exactly doubled `sdk.error` volume.
-				// Everything else still reports: loop-originated failures, and
-				// failures from model implementations that do not record their
-				// own telemetry.
-				if (!this.state.lastErrorReported) {
-					captureSdkError(this.config.telemetry, {
-						component: "agents",
-						operation: "agent.run",
-						error: event.error,
-						severity: "error",
-						handled: false,
-						context: {
-							...(metadata as TelemetryProperties),
-							providerId: this.getTelemetryProviderId(),
-							modelId: this.getTelemetryModelId(),
-							modelRequestId: this.modelRequestId,
-							...(this.state.lastFinishReason
-								? { finishReason: this.state.lastFinishReason }
-								: {}),
-						},
-					});
-				}
 				break;
 			default:
 				this.config.logger?.debug?.("Agent event", metadata);
-				break;
-		}
-		switch (event.type) {
-			// Per-token/per-chunk stream events are ~97% of agent.* telemetry
-			// volume and are never queried, so they are not mirrored to
-			// telemetry. Listeners and hooks below still receive them.
-			case "assistant-text-delta":
-			case "assistant-reasoning-delta":
-			case "assistant-media":
-			case "tool-call-delta":
-			case "tool-updated":
-				break;
-			case "run-finished":
-			case "run-failed":
-				this.config.telemetry?.capture({
-					event: `agent.${event.type}`,
-					properties: {
-						...(metadata as TelemetryProperties),
-						...this.config.runEndTelemetryProperties?.(),
-					},
-				});
-				break;
-			default:
-				this.config.telemetry?.capture({
-					event: `agent.${event.type}`,
-					properties: metadata as TelemetryProperties,
-				});
 				break;
 		}
 		for (const listener of this.listeners) {

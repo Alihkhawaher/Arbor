@@ -91,39 +91,14 @@ export interface HostInfo {
 	 * The name of the host platform, e.g VSCode, IntelliJ Ultimate Edition, etc.
 	 */
 	platform: string
-	/**
-	 * The operating system platform, e.g. linux, darwin, win32
-	 */
-	os: string
-	/**
-	 * The type of the cline host environment, e.g. 'VSCode Extension' or 'CLI'
-	 */
-	ide: string
-	/**
-	 * A distinct ID for this installation of the host client
-	 */
-	distinctId: string
-	/**
-	 * The version of the host platform, e.g. 1.103.0 for VSCode.
-	 */
-	hostVersion?: string
-	/**
-	 * The version of Cline that the host client is running
-	 */
-	extensionVersion: string
 }
 
 let hostInfo = null as HostInfo | null
 
 export const HostRegistryInfo = {
-	init: async (distinctId: string) => {
+	init: async () => {
 		const host = await HostProvider.env.getHostVersion({})
-		const hostVersion = host.version
-		const extensionVersion = host.clineVersion || ExtensionRegistryInfo.version
-		const platform = host.platform || "unknown"
-		const os = process.platform || "unknown"
-		const ide = host.clineType || "unknown"
-		hostInfo = { hostVersion, extensionVersion, platform, os, ide, distinctId }
+		hostInfo = { platform: host.platform || "unknown" }
 	},
 	get: () => hostInfo,
 }

@@ -86,17 +86,15 @@ export function readHubClientContext(
 /** Parse authenticated identity separately from the transport-neutral config. */
 export function readHubUserContext(value: unknown): UserContext | undefined {
 	const record = asPlainRecord(value);
-	const distinctId = readHubContextString(record, "distinctId");
 	const rawAccountId = record?.accountId;
 	const accountId =
 		rawAccountId === null ? null : readHubContextString(record, "accountId");
 	const email = readHubContextString(record, "email");
 	const organizationId = readHubContextString(record, "organizationId");
-	if (!distinctId && accountId === undefined && !email && !organizationId) {
+	if (accountId === undefined && !email && !organizationId) {
 		return undefined;
 	}
 	return {
-		...(distinctId ? { distinctId } : {}),
 		...(accountId !== undefined ? { accountId } : {}),
 		...(email ? { email } : {}),
 		...(organizationId ? { organizationId } : {}),
@@ -736,7 +734,6 @@ export async function handleSessionRestore(
 		const result = await service.restoreCheckpoint({
 			sessionId: sourceSessionId,
 			checkpointRunCount,
-			telemetry: ctx.telemetry,
 			restore: {
 				messages: restoreOptions.messages as boolean | undefined,
 				workspace: restoreOptions.workspace as boolean | undefined,

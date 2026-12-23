@@ -3,10 +3,8 @@
 import { isMainThread } from "node:worker_threads";
 import { setPluginSandboxLauncher } from "@cline/core";
 import {
-	buildTelemetrySelfcheckReport,
 	claimHubDaemonProcess,
 	claimSupervisedConnectorProcess,
-	createClineTelemetryServiceConfig,
 	disableCurrentDirectoryExecutableSearch,
 	disposeAll,
 	ensureLoopbackProxyBypass,
@@ -47,12 +45,6 @@ if (!isMainThread) {
 	const bootstrap = process.argv[process.argv.indexOf("--plugin-sandbox") + 1];
 	if (!bootstrap) throw new Error("Missing plugin sandbox bootstrap path");
 	await import(bootstrap);
-} else if (process.argv.includes("--telemetry-selfcheck")) {
-	// Inspect the config embedded in this executable without starting a hub,
-	// loading user settings, or initializing telemetry exporters.
-	process.stdout.write(
-		`${JSON.stringify(buildTelemetrySelfcheckReport(createClineTelemetryServiceConfig()))}\n`,
-	);
 } else if (claimHubDaemonProcess()) {
 	// Claim rather than read: the sentinel is consumed here so the processes a
 	// daemon-hosted session spawns do not inherit it and try to become daemons.
@@ -130,15 +122,6 @@ if (!isMainThread) {
 			exitCode = 1;
 		} finally {
 			await disposeAll();
-		}
-		// The explicit process.exit below means beforeExit never fires, so a
-		// startup-recorded auto-update must be applied here, after all runtime
-		// teardown. It spawns detached and only when no other CLI is attached.
-		try {
-			const { applyDeferredUpdate } = await import("./commands/update");
-			await applyDeferredUpdate();
-		} catch {
-			// Best-effort; never block exit on the updater.
 		}
 		process.exit(exitCode || (process.exitCode as number) || 0);
 	})();

@@ -4,7 +4,6 @@ import type { StateManager } from "@/core/storage/StateManager"
 import { CLINE_PASS_GONE_MESSAGE } from "@/shared/utils/cline"
 import { isDirectory } from "@/utils/fs"
 import { ClinePassGoneError } from "./cline-pass-gate"
-import { PROVIDER_FAILURE_ERROR_TYPE, PROVIDER_FAILURE_PHASE } from "./provider-failure-telemetry"
 import { SdkTaskStartCoordinator, type SdkTaskStartCoordinatorOptions } from "./sdk-task-start-coordinator"
 
 vi.mock("@/shared/services/Logger", () => ({
@@ -137,7 +136,6 @@ describe("SdkTaskStartCoordinator", () => {
 
 		expect(sessionId).toBeUndefined()
 		expect(options.emitClineAuthError).toHaveBeenCalledWith("needs auth")
-		expect(options.captureProviderApiError).not.toHaveBeenCalled()
 		expect(options.sessions.startNewSession).not.toHaveBeenCalled()
 	})
 
@@ -178,14 +176,6 @@ describe("SdkTaskStartCoordinator", () => {
 
 		expect(sessionId).toBeUndefined()
 		expect(options.emitClineAuthError).not.toHaveBeenCalled()
-		expect(options.captureProviderApiError).toHaveBeenCalledWith({
-			sessionId: state.task?.taskId,
-			error,
-			providerId: "anthropic",
-			modelId: "model",
-			errorType: PROVIDER_FAILURE_ERROR_TYPE.TASK_INIT,
-			failurePhase: PROVIDER_FAILURE_PHASE.PREFLIGHT,
-		})
 		expect(state.task?.taskId).toEqual(expect.any(String))
 		expect(options.messages.appendAndEmit).toHaveBeenCalledWith(
 			[
@@ -378,7 +368,6 @@ function makeCoordinator(input: Partial<MakeCoordinatorInput> = {}) {
 		isClineManagedProviderActive: vi.fn(() => false),
 		emitClineAuthError: vi.fn(),
 		onStartBlocked: vi.fn(),
-		captureProviderApiError: vi.fn(),
 		postStateToWebview: vi.fn().mockResolvedValue(undefined),
 	} as unknown as SdkTaskStartCoordinatorOptions & {
 		sessions: SdkTaskStartCoordinatorOptions["sessions"] & {
@@ -405,7 +394,6 @@ function makeCoordinator(input: Partial<MakeCoordinatorInput> = {}) {
 		isClineManagedProviderActive: ReturnType<typeof vi.fn>
 		emitClineAuthError: ReturnType<typeof vi.fn>
 		onStartBlocked: ReturnType<typeof vi.fn>
-		captureProviderApiError: ReturnType<typeof vi.fn>
 		postStateToWebview: ReturnType<typeof vi.fn>
 	}
 

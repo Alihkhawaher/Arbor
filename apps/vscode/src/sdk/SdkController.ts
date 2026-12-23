@@ -19,7 +19,6 @@ import {
 	readSessionCheckpointHistory,
 	resolveDefaultMcpSettingsPath,
 	type SessionHistoryRecord,
-	setTelemetryOptOutGlobally,
 	type UserInstructionConfigService,
 } from "@cline/core"
 import { type AgentToolContext, formatDisplayUserInput } from "@cline/shared"
@@ -32,7 +31,6 @@ import type { HistoryItem } from "@shared/HistoryItem"
 import { DeleteAllTaskHistoryCount, type GetTaskHistoryRequest, TaskHistoryArray, TaskResponse } from "@shared/proto/cline/task"
 import type { Settings } from "@shared/storage/state-keys"
 import type { Mode } from "@shared/storage/types"
-import type { TelemetrySetting } from "@shared/TelemetrySetting"
 import type { ClineCheckpointRestore } from "@shared/WebviewMessage"
 import { refreshOpenAiModels } from "@/core/controller/models/refreshOpenAiModels"
 import { HookDiscoveryCache } from "@/core/hooks/HookDiscoveryCache"
@@ -50,12 +48,9 @@ import { createArborVaultTools } from "@/hosts/vscode/vault-host"
 import { ExtensionRegistryInfo } from "@/registry"
 import { OcaAuthService } from "@/services/auth/oca/OcaAuthService"
 import { LogoutReason } from "@/services/auth/types"
-import { BannerService } from "@/services/banner/BannerService"
 import { UrlContentFetcher } from "@/services/browser/UrlContentFetcher"
 import { ClineError } from "@/services/error/ClineError"
-import { featureFlagsService } from "@/services/feature-flags"
 import { McpHub } from "@/services/mcp/McpHub"
-import { telemetryService } from "@/services/telemetry"
 import type { ClineExtensionContext } from "@/shared/cline"
 import { toLegacyApiProvider } from "@/shared/model-catalog/provider-helpers"
 import { OpenAiModelsRequest } from "@/shared/proto/cline/models"
@@ -86,12 +81,6 @@ import type { Disposable, ProviderCatalog, ProviderConfigChange, ProviderConfigS
 import { parseProviderId } from "./model-catalog/provider-id"
 import { createProviderConfigStore } from "./model-catalog/store"
 import { projects } from "./projects"
-import {
-	PROVIDER_FAILURE_ERROR_TYPE,
-	PROVIDER_FAILURE_PHASE,
-	type ProviderFailureTelemetry,
-	ProviderFailureTelemetryTurnGate,
-} from "./provider-failure-telemetry"
 import { getProviderSettingsManager } from "./provider-migration"
 import { offerRestoreUndo } from "./restore-undo"
 import { type BackgroundSession, SdkBackgroundSessions } from "./sdk-background-sessions"
@@ -133,7 +122,6 @@ import { SdkTaskControlCoordinator } from "./sdk-task-control-coordinator"
 import { SdkTaskHistory, sessionHistoryRecordToHistoryItem } from "./sdk-task-history"
 import { prepareTaskResumeStartInput } from "./sdk-task-resume"
 import { SdkTaskStartCoordinator } from "./sdk-task-start-coordinator"
-import { createVscodeSdkTelemetryHandle, type VscodeSdkTelemetryHandle } from "./sdk-telemetry"
 import { isCallAutoApproved } from "./sdk-tool-policies"
 import {
 	extractSdkUserText,
@@ -150,7 +138,6 @@ import { StatePostDebouncer } from "./state-post-debouncer"
 import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./subtasks"
 import { arborSettingsFiles, taskAsking } from "./task-asking"
 import { createTaskProxy, type TaskProxy } from "./task-proxy"
-import { syncTelemetrySettingFromSharedGlobalSettings } from "./telemetry-settings-sync"
 import { TurnStateTracker } from "./turn-state-tracker"
 import { createWorkspaceFileReadExecutor } from "./vscode-file-read-executor"
 import { VscodeSessionHost } from "./vscode-session-host"
@@ -298,8 +285,6 @@ export class Controller {
 	private compaction: SdkCompactionCoordinator
 	private sessionEvents: SdkSessionEventCoordinator
 	private sessionHistory: SdkSessionHistoryLoader
-	private readonly sdkTelemetry: VscodeSdkTelemetryHandle
-	private readonly providerFailureTelemetryTurnGate = new ProviderFailureTelemetryTurnGate()
 	private readonly providerConfigStore: ProviderConfigStore
 	private readonly providerCatalog: ProviderCatalog
 	private readonly providerConfigStoreSubscription: Disposable
@@ -467,8 +452,6 @@ export class Controller {
 					() => this.tabView?.kind !== "settings",
 				)
 			: StateManager.get()
-		syncTelemetrySettingFromSharedGlobalSettings(this.stateManager)
-		this.sdkTelemetry = main?.sdkTelemetry ?? createVscodeSdkTelemetryHandle()
 		this.statePostDebouncer = new StatePostDebouncer({
 			debounceMs: Controller.STATE_POST_DEBOUNCE_MS,
 			flush: () => this.streamingStatePosts.track(() => this.flushStateToWebview()),
@@ -494,7 +477,6 @@ export class Controller {
 					return settingsDir
 				},
 				ExtensionRegistryInfo.version,
-				telemetryService,
 			)
 		knowMcpServers(() => this.mcpHub.getServers())
 
@@ -609,7 +591,6 @@ export class Controller {
 		this.sessions = new SdkSessionLifecycle({
 			mcpHub: this.mcpHub,
 			stateManager: this.stateManager,
-			telemetry: this.sdkTelemetry.telemetry,
 			// Arbor: background sessions. A parked task's approval or question waits for the user; its edits
 			// open nothing in the editor.
 			requestToolApproval: (request) => {
@@ -716,9 +697,6 @@ export class Controller {
 				}
 				return this._terminalManager
 			},
-			onSendStart: () => {
-				this.beginProviderFailureTelemetryTurn()
-			},
 			// this.mode is assigned later in this constructor; the closure only
 			// runs at send time, long after construction completes.
 			consumeModeSwitchNotice: (sessionId) => this.mode.consumeModeSwitchNotice(sessionId),
@@ -740,22 +718,8 @@ export class Controller {
 					isClineManagedProvider(providerId) && errorMessage.toLowerCase().includes("missing api key")
 
 				if (isClineAuthError) {
-					this.captureProviderFailure({
-						sessionId,
-						error,
-						providerId,
-						errorType: PROVIDER_FAILURE_ERROR_TYPE.AUTH,
-						failurePhase: PROVIDER_FAILURE_PHASE.PREFLIGHT,
-					})
 					this.emitClineAuthError()
 				} else {
-					this.captureProviderFailure({
-						sessionId,
-						error,
-						providerId,
-						errorType: PROVIDER_FAILURE_ERROR_TYPE.SEND_ERROR,
-						failurePhase: PROVIDER_FAILURE_PHASE.STREAMING,
-					})
 					this.messages.emitSessionEvents(
 						[
 							{
@@ -777,7 +741,6 @@ export class Controller {
 			mcpHub: this.mcpHub,
 			sessions: this.sessions,
 			legacyExtensionStorageDir: this.context.globalStorageUri.fsPath,
-			telemetry: telemetryService,
 			// History rendering mints ids from the shared authority so regenerated history ids
 			// never overlap live-session ids.
 			getMinter: () => this.messageTranslatorState.getMinter(),
@@ -793,7 +756,7 @@ export class Controller {
 			loadInitialMessages: async (sdkHost, sessionId) =>
 				(await this.sessionHistory.loadInitialMessages(sdkHost, sessionId)) ?? [],
 			buildStartSessionInput,
-			emitClineAuthError: () => this.emitClineAuthErrorWithTelemetry(),
+			emitClineAuthError: () => this.emitClineAuthError(),
 			resetMessageTranslator: () => this.resetMessageTranslatorAndFence(),
 			postStateToWebview: () => this.postStateToWebview(),
 			getTurnPhase: () => this.turnStateTracker.currentPhase,
@@ -860,7 +823,7 @@ export class Controller {
 			buildStartSessionInput,
 			resolveContextMentions: (text) => this.resolveContextMentions(text),
 			isClineManagedProviderActive: () => this.isClineManagedProviderActive(),
-			emitClineAuthError: () => this.emitClineAuthErrorWithTelemetry(),
+			emitClineAuthError: () => this.emitClineAuthError(),
 			resetMessageTranslator: () => this.resetMessageTranslatorAndFence(),
 			postStateToWebview: () => this.postStateToWebview(),
 			onResumeFailed: () => {
@@ -955,7 +918,7 @@ export class Controller {
 			loadInitialMessages: (reader, taskId) => this.sessionHistory.loadInitialMessages(reader, taskId),
 			resolveContextMentions: (text) => this.resolveContextMentions(text),
 			isClineManagedProviderActive: () => this.isClineManagedProviderActive(),
-			emitClineAuthError: (task) => this.emitClineAuthErrorWithTelemetry(task),
+			emitClineAuthError: (task) => this.emitClineAuthError(task),
 			onStartBlocked: (task, input) => {
 				// Only the start that still owns the view may settle its phase.
 				if (this.task !== task) {
@@ -966,7 +929,6 @@ export class Controller {
 				this.pendingStartRetry = { task, prompt: input.prompt, images: input.images, hasConversation: false }
 				this.turnStateTracker.set("error")
 			},
-			captureProviderApiError: (event) => this.captureProviderFailure(event),
 			postStateToWebview: () => this.postStateToWebview(),
 		})
 		this.compaction = new SdkCompactionCoordinator({
@@ -993,8 +955,6 @@ export class Controller {
 			postStreamingState: () => this.streamingStatePosts.request(),
 			setTurnPhase: (phase, anchorTs) => this.turnStateTracker.set(phase, anchorTs),
 			getTurnPhase: () => this.turnStateTracker.currentPhase,
-			captureProviderApiError: (event) => this.captureProviderFailure(event),
-			beginProviderFailureTelemetryTurn: () => this.beginProviderFailureTelemetryTurn(),
 		})
 		// Subscribe to MCP tool list changes so we can restart the SDK session
 		// when servers are added/removed/reconnected. The SDK's DefaultSessionBuilder
@@ -1015,20 +975,10 @@ export class Controller {
 		// Register the bridge as a session event listener
 		this.onSessionEvent(this.grpcBridge.createListener())
 
-		// Arbor: a tab per session. Feature flags and timers are the main controller's.
+		// Arbor: a tab per session. Timers are the main controller's.
 		if (main) {
 			return
 		}
-
-		try {
-			BannerService.initialize(this)
-		} catch {
-			// No host information yet: no banners.
-		}
-		void featureFlagsService
-			.poll(null)
-			.then(() => this.postStateToWebview())
-			.catch((err) => Logger.error("[SdkController] Initial feature flag refresh failed:", err))
 
 		// Arbor: timers set before a reload; ones that came due meanwhile fire in a few seconds.
 		this.continueTimers.start()
@@ -1256,7 +1206,6 @@ export class Controller {
 		this.messages.dispose()
 		if (!this.main) {
 			this.mcpHub?.dispose?.()
-			await this.sdkTelemetry.dispose()
 		}
 		Logger.log("[SdkController] Disposed")
 	}
@@ -1507,60 +1456,11 @@ export class Controller {
 		return modelId && modelId !== "unknown" ? modelId : undefined
 	}
 
-	private beginProviderFailureTelemetryTurn(): void {
-		this.providerFailureTelemetryTurnGate.beginTurn()
-	}
-
 	/**
 	 * Whether Cline's own service is the provider for the current mode.
 	 */
 	private isClineManagedProviderActive(): boolean {
 		return isClineManagedProvider(this.getActiveProviderId())
-	}
-
-	private captureProviderFailure(event: ProviderFailureTelemetry): void {
-		const ulid = event.sessionId ?? this.task?.taskId ?? this.sessions.getActiveSession()?.sessionId
-		if (!ulid) {
-			return
-		}
-		if (
-			event.failurePhase === PROVIDER_FAILURE_PHASE.STREAMING &&
-			!this.providerFailureTelemetryTurnGate.shouldCaptureStreamingFailure()
-		) {
-			return
-		}
-
-		const provider = event.providerId ?? this.getSessionProviderId(event.sessionId) ?? "unknown"
-		const model = event.modelId ?? this.getSessionModelId(event.sessionId) ?? this.getTaskModelId() ?? "unknown"
-		const clineError = ClineError.transform(event.error, model, provider)
-
-		telemetryService.captureProviderApiError({
-			ulid,
-			model,
-			provider,
-			errorMessage: clineError.message || String(event.error),
-			errorStatus: clineError.status,
-			requestId: clineError.requestId,
-			errorType: event.errorType,
-			failurePhase: event.failurePhase,
-			// Every event here is a failure the user actually saw: transient
-			// errors are retried inside the provider layer before any event
-			// reaches this adapter, and recoverable in-run notices are filtered
-			// out upstream. The legacy extension applies the same
-			// surfaced-failures-only rule at its emission sites, so the A/B
-			// cohorts compare directly with no query-side filtering.
-		})
-	}
-
-	private emitClineAuthErrorWithTelemetry(task?: string, sessionId?: string): void {
-		this.emitClineAuthError(task)
-		this.captureProviderFailure({
-			sessionId: sessionId ?? this.task?.taskId,
-			error: CLINE_API_KEY_NEEDED_MESSAGE,
-			providerId: this.getActiveProviderId(),
-			errorType: PROVIDER_FAILURE_ERROR_TYPE.AUTH,
-			failurePhase: PROVIDER_FAILURE_PHASE.PREFLIGHT,
-		})
 	}
 
 	/**
@@ -1929,7 +1829,7 @@ export class Controller {
 			const config = await this.sessionConfigBuilder.build({ cwd, mode, prompt: historyTitle })
 			assertNotClinePass(config.providerId)
 			if (isClineManagedProvider(config.providerId) && !config.apiKey) {
-				this.emitClineAuthErrorWithTelemetry(editedText)
+				this.emitClineAuthError(editedText)
 				return
 			}
 
@@ -2059,7 +1959,7 @@ export class Controller {
 		const historyTitle = checkpointRunCount === 1 ? restoredText : firstUserMessage?.text || restoredText
 		const config = restoreMessages ? await this.sessionConfigBuilder.build({ cwd, mode, prompt: historyTitle }) : undefined
 		if (config && isClineManagedProvider(config.providerId) && !config.apiKey) {
-			this.emitClineAuthErrorWithTelemetry(restoredText)
+			this.emitClineAuthError(restoredText)
 			return
 		}
 
@@ -2870,15 +2770,6 @@ export class Controller {
 		return this.mode.togglePlanActMode(modeToSwitchTo, chatContent)
 	}
 
-	// ---- Telemetry ----
-
-	async updateTelemetrySetting(telemetrySetting: TelemetrySetting): Promise<void> {
-		setTelemetryOptOutGlobally(telemetrySetting === "disabled")
-		// Mirror to StateManager for existing VS Code services during the transition.
-		this.stateManager.setGlobalState("telemetrySetting", telemetrySetting)
-		await this.postStateToWebview()
-	}
-
 	// ---- Auth callbacks ----
 
 	async handleOcaSignOut(): Promise<void> {
@@ -3247,7 +3138,6 @@ export class Controller {
 			const snapshotTask = this.task
 			const snapshotSession = this.sessions.getActiveSession()
 			const snapshotEpoch = this.messageTranslatorState.getMinter().epoch
-			syncTelemetrySettingFromSharedGlobalSettings(this.stateManager)
 			const { getStateToPostToWebview: buildBaseState } = await import("@core/controller/state/getStateToPostToWebview")
 			const state = await buildBaseState({
 				task: snapshotTask,

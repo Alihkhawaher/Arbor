@@ -6,7 +6,6 @@ import type {
 	HubEventEnvelope,
 	HubReplyEnvelope,
 	SessionRecord as HubSessionRecord,
-	ITelemetryService,
 	JsonValue,
 	SessionParticipant,
 } from "@cline/shared";
@@ -84,7 +83,6 @@ export interface HubTransportContext {
 	 * the projector is their only failure reporter.
 	 */
 	readonly activeRpcTurnCountBySession: Map<string, number>;
-	readonly telemetry?: ITelemetryService;
 	/** Hub-owned tools injected into every local session runtime. */
 	readonly sessionTools?: readonly AgentTool[];
 	/** Hub-owned extensions injected into every local session runtime. */

@@ -429,11 +429,9 @@ describe("BrowserWebSocketHubAdapter", () => {
 			subscribe: vi.fn(),
 		};
 		const socket = createSocket();
-		new BrowserWebSocketHubAdapter(
-			transport,
-			undefined,
-			"/server-workspace",
-		).attach(socket);
+		new BrowserWebSocketHubAdapter(transport, "/server-workspace").attach(
+			socket,
+		);
 
 		socket.emitMessage(
 			JSON.stringify({
@@ -515,11 +513,9 @@ describe("BrowserWebSocketHubAdapter", () => {
 			subscribe: vi.fn(),
 		};
 		const socket = createSocket();
-		new BrowserWebSocketHubAdapter(
-			transport,
-			undefined,
-			"/server-workspace",
-		).attach(socket);
+		new BrowserWebSocketHubAdapter(transport, "/server-workspace").attach(
+			socket,
+		);
 
 		socket.emitMessage(
 			JSON.stringify({
@@ -569,11 +565,10 @@ describe("BrowserWebSocketHubAdapter", () => {
 			subscribe: vi.fn(),
 		};
 		const socket = createSocket();
-		new BrowserWebSocketHubAdapter(
-			transport,
-			undefined,
-			"/daemon-workspace",
-		).attach(socket, { tokenAuthenticated: true });
+		new BrowserWebSocketHubAdapter(transport, "/daemon-workspace").attach(
+			socket,
+			{ tokenAuthenticated: true },
+		);
 
 		for (const [requestId, command] of [
 			["register", "client.register"],
@@ -633,11 +628,9 @@ describe("BrowserWebSocketHubAdapter", () => {
 			subscribe: vi.fn(),
 		};
 		const socket = createSocket();
-		new BrowserWebSocketHubAdapter(
-			transport,
-			undefined,
-			"/server-workspace",
-		).attach(socket);
+		new BrowserWebSocketHubAdapter(transport, "/server-workspace").attach(
+			socket,
+		);
 
 		socket.emitMessage(
 			JSON.stringify({

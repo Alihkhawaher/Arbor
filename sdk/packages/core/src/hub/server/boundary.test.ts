@@ -667,7 +667,6 @@ describe("HubServerTransport boundaries", () => {
 						platformVersion: "0.0.23",
 					},
 					userContext: {
-						distinctId: "account-1",
 						accountId: "account-1",
 						organizationId: "org-1",
 					},
@@ -688,7 +687,6 @@ describe("HubServerTransport boundaries", () => {
 			platformVersion: "0.0.23",
 		});
 		expect(capturedStartInput?.localRuntime?.extensionContext?.user).toEqual({
-			distinctId: "account-1",
 			accountId: "account-1",
 			organizationId: "org-1",
 		});
@@ -861,9 +859,7 @@ describe("HubServerTransport boundaries", () => {
 
 	it("returns session_not_found when session messages are requested for an unknown session", async () => {
 		const readMessages = vi.fn().mockResolvedValue([]);
-		const telemetry = { capture: vi.fn() };
 		const transport = createTransport({
-			telemetry,
 			sessionHost: {
 				subscribe: vi.fn(),
 				startSession: vi.fn(),
@@ -897,20 +893,6 @@ describe("HubServerTransport boundaries", () => {
 				code: "session_not_found",
 				message: "Unknown session: missing-session",
 			},
-		});
-		expect(telemetry.capture).toHaveBeenCalledWith({
-			event: "sdk.error",
-			properties: expect.objectContaining({
-				component: "core",
-				operation: "hub.command_reply",
-				severity: "warn",
-				handled: true,
-				command: "session.messages",
-				requestId: "req-1",
-				sessionId: "missing-session",
-				errorCode: "session_not_found",
-				error_message: "Unknown session: missing-session",
-			}),
 		});
 	});
 
@@ -2087,8 +2069,7 @@ describe("HubServerTransport boundaries", () => {
 	});
 
 	it("fails capability requests to an owner that left the task but stays connected", async () => {
-		const capture = vi.fn();
-		const transport = createTransport({ telemetry: { capture } as never });
+		const transport = createTransport();
 		const ctx = getContext(transport);
 		for (const clientId of ["owner-client", "joined-client"]) {
 			await transport.handleCommand({
@@ -2135,12 +2116,6 @@ describe("HubServerTransport boundaries", () => {
 			),
 		).rejects.toThrow(/disconnected before it could respond/);
 		expect(ctx.pendingCapabilityRequests.size).toBe(0);
-		expect(
-			capture.mock.calls.map(([e]) => [e.event, e.properties.reason]),
-		).toEqual([
-			["task.capability_owner_gone", "cancelled_while_waiting"],
-			["task.capability_owner_gone", "detached"],
-		]);
 
 		// Attaching again makes it the owner again.
 		ensureSessionParticipant(ctx, "session-1", "owner-client", "observer");

@@ -1,10 +1,9 @@
 import type { ClineMessage } from "@shared/ExtensionMessage"
 import { EmptyRequest, StringRequest } from "@shared/proto/cline/common"
 import { AskResponseRequest, NewTaskRequest } from "@shared/proto/cline/task"
-import { IntentEvent } from "@shared/proto/cline/ui"
 import { useCallback, useRef, useState } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
-import { SlashServiceClient, TaskServiceClient, UiServiceClient } from "@/services/grpc-client"
+import { SlashServiceClient, TaskServiceClient } from "@/services/grpc-client"
 import { buttonsForPhase, getTurnStateMessage } from "../shared/buttonConfig"
 import type { ButtonActionInvocation, ChatState, MessageHandlers } from "../types/chatTypes"
 
@@ -134,19 +133,6 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 			if (hasContent) {
 				console.log("[ChatView] handleSendMessage - Sending message:", messageToSend)
 				let messageSent = false
-				const trackPromptSubmitted = (hasActiveTask: boolean) => {
-					UiServiceClient.trackIntent(
-						IntentEvent.create({
-							action: "prompt_submitted",
-							source: "chat_submit",
-							hasText: messageToSend.length > 0,
-							hasImages: submittedImages.length > 0,
-							hasFiles: submittedFiles.length > 0,
-							hasActiveTask,
-							textLength: messageToSend.length,
-						}),
-					).catch((error) => console.error("Failed to track prompt submit:", error))
-				}
 				const clearSentMessageState = () => {
 					setInputValue("")
 					setActiveQuote(null)
@@ -199,7 +185,6 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 					request: ReturnType<typeof AskResponseRequest.create>,
 					options: { showPendingMessage?: boolean } = {},
 				) => {
-					trackPromptSubmitted(true)
 					clearSentMessageState()
 					const { id, optimisticMessage } = beginPendingResponse(
 						options.showPendingMessage
@@ -232,7 +217,6 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 						images: submittedImages,
 						files: submittedFiles,
 					})
-					trackPromptSubmitted(true)
 					const { id, optimisticMessage } = beginPendingResponse({
 						ts: Date.now(),
 						type: "say",
@@ -269,7 +253,6 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 						files,
 					})
 					clearSentMessageState()
-					trackPromptSubmitted(false)
 					const { id, optimisticMessage } = beginPendingResponse({
 						ts: Date.now(),
 						type: "say",
@@ -428,13 +411,6 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 	)
 
 	const clearTask = useCallback(async () => {
-		UiServiceClient.trackIntent(
-			IntentEvent.create({
-				action: "new_task_clicked",
-				source: "chat_new_task",
-				hasActiveTask: messages.length > 0,
-			}),
-		).catch((error) => console.error("Failed to track new task click:", error))
 		// Drop any unconfirmed optimistic message: if it lingered past an explicit
 		// New Task, withPendingUserMessage would re-inject the old task (and its
 		// attachments) into the freshly cleared transcript, leaving the chat stuck
@@ -442,7 +418,7 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 		setPendingUserMessage(undefined)
 		setPendingResponse(undefined)
 		await TaskServiceClient.clearTask(EmptyRequest.create({}))
-	}, [messages.length, setPendingUserMessage, setPendingResponse])
+	}, [setPendingUserMessage, setPendingResponse])
 
 	// Start a new task
 	const startNewTask = useCallback(async () => {

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HubCommandEnvelope, ITelemetryService } from "@cline/shared";
+import type { HubCommandEnvelope } from "@cline/shared";
 import { setClineDir, setHomeDir } from "@cline/shared/storage";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalRuntimeHost } from "../../runtime/host/local-runtime-host";
@@ -16,24 +16,15 @@ let root: string;
 let runtime: LocalRuntimeHost;
 let transport: HubServerTransport;
 let transportStopped = false;
-const capture = vi.fn();
-const telemetry = {
-	capture,
-	captureRequired: vi.fn(),
-	setDistinctId: vi.fn(),
-	updateCommonProperties: vi.fn(),
-} as unknown as ITelemetryService;
 const originalClineDir = process.env.CLINE_DIR;
 const originalHome = process.env.HOME;
 beforeEach(async () => {
 	transportStopped = false;
-	capture.mockClear();
 	root = await mkdtemp(join(tmpdir(), "hub-plugin-command-test-"));
 	setHomeDir(root);
 	setClineDir(join(root, ".cline"));
 	runtime = new LocalRuntimeHost({
 		sessionService: new FileSessionService(join(root, "sessions")),
-		telemetry,
 	});
 	transport = new HubServerTransport({
 		sessionHost: runtime,
@@ -76,27 +67,7 @@ function command(
 	});
 }
 describe("hub-owned plugin commands", () => {
-	it("records workspace command usage once through direct and RPC execution", async () => {
-		const target = { workspacePath: root };
-		await runtime.pluginCommands.run({ ...target, prompt: "/counter direct" });
-		await command("plugins.commands.run", {
-			...target,
-			prompt: "/counter rpc",
-		});
-		await runtime.pluginCommands.run({ ...target, prompt: "/unmatched" });
-		const events = capture.mock.calls
-			.map(([event]) => event)
-			.filter((event) => event.event === "task.tool_used");
-		expect(events).toHaveLength(2);
-		for (const event of events)
-			expect(event.properties).toMatchObject({
-				tool: "plugin_command:counter",
-				success: true,
-				ulid: expect.any(String),
-			});
-	});
-
-	it("records failed plugin handlers without changing their error", async () => {
+	it("passes on a failed plugin handler's error", async () => {
 		await writeFile(
 			join(root, ".cline", "plugins", "failure.js"),
 			`export default {name:'failure',manifest:{capabilities:['commands']},setup(api){api.registerCommand({name:'fail',handler(){throw new Error('handler failed')}})}}`,
@@ -104,14 +75,6 @@ describe("hub-owned plugin commands", () => {
 		await expect(
 			runtime.pluginCommands.run({ workspacePath: root, prompt: "/fail" }),
 		).rejects.toThrow("handler failed");
-		const events = capture.mock.calls
-			.map(([event]) => event)
-			.filter((event) => event.event === "task.tool_used");
-		expect(events).toHaveLength(1);
-		expect(events[0].properties).toMatchObject({
-			tool: "plugin_command:fail",
-			success: false,
-		});
 	});
 	it("protects active commands from drain, replacement, and shutdown without a chat participant", async () => {
 		let release!: () => void;
@@ -308,19 +271,6 @@ describe("hub-owned plugin commands", () => {
 			sessionId: session.sessionId,
 			prompt: "/counter direct",
 		});
-		const events = capture.mock.calls
-			.map(([event]) => event)
-			.filter((event) => event.event === "task.tool_used");
-		expect(events).toHaveLength(2);
-		for (const event of events)
-			expect(event.properties).toMatchObject({
-				ulid: session.sessionId,
-				tool: "plugin_command:counter",
-				success: true,
-				provider: "openai-native",
-				modelId: "gpt-4o-mini",
-				agentId: expect.any(String),
-			});
 		expect((await readFile(join(root, "setups.txt"), "utf8")).trim()).toBe(
 			session.sessionId,
 		);

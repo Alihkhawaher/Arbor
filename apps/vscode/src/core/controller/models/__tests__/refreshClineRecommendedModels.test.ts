@@ -1,6 +1,5 @@
 import * as sdkCore from "@cline/core"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ClineEnv } from "@/config"
 import { refreshClineRecommendedModels, resetClineRecommendedModelsCacheForTests } from "../refreshClineRecommendedModels"
 
 // The HTTP fetch + normalization + offline fallback lives in the SDK
@@ -12,11 +11,6 @@ import { refreshClineRecommendedModels, resetClineRecommendedModelsCacheForTests
 describe("refreshClineRecommendedModels", () => {
 	beforeEach(() => {
 		resetClineRecommendedModelsCacheForTests()
-		// ClineEnv is not initialized in the unit-test environment; the wrapper
-		// passes its apiBaseUrl to the SDK, so provide a stable stub.
-		vi.spyOn(ClineEnv, "config").mockReturnValue({ apiBaseUrl: "https://api.cline-test.bot" } as ReturnType<
-			typeof ClineEnv.config
-		>)
 	})
 
 	afterEach(() => {

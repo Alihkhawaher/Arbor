@@ -221,7 +221,6 @@ describe("cli e2e", () => {
 	it("emits the same config JSON for either flag placement without a TTY", () => {
 		const env = createIsolatedEnv({
 			CLINE_NO_AUTO_UPDATE: "1",
-			CLINE_TELEMETRY_DISABLED: "1",
 		});
 		const options = { env, cwd: env.HOME, stdin: "" };
 		const local = runCli(["config", "--json"], options);

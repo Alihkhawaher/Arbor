@@ -836,14 +836,9 @@ export async function runInteractive(
 			prepareTerminalForPostTuiOutput();
 		}
 		writeln(
-			"The shared Cline Hub was updated by another Cline installation. Updating this CLI…",
+			"Arbor's Hub was updated by a newer Arbor; this one is too old for it.",
 		);
-		const { checkForUpdates } = await import("../commands/update");
-		const exitCode = await checkForUpdates({ includeKanban: false });
-		writeln(
-			exitCode === 0
-				? "Start cline again to reconnect to the updated Hub."
-				: "Update did not complete. Run 'arbor update' manually, then start arbor again.",
-		);
+		const { showUpdateSource } = await import("../commands/update");
+		showUpdateSource();
 	}
 }

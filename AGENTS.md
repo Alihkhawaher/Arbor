@@ -1,26 +1,41 @@
-This is the **Cline** monorepo. Toolchain is **Bun 1.4.2** (package manager + task runner) with **Node >=22** as the runtime. Do not use npm/yarn/pnpm.
+# Working on Arbor
 
-Don't add `.changeset/` files or other per-PR changelog entries; changesets aren't used here. Release notes are written into the relevant `CHANGELOG.md` at release time.
+Arbor's code: a VS Code extension (`apps/vscode`), a command line program (`apps/cli`), its Hub page
+(`apps/cline-hub`) and the parts they share (`sdk/packages`). Rules, build and tests of the project: `CLAUDE.md`. What was
+added and why: `arbor/PLAN.md`.
 
-## Cloud Agent Instructions
+## Tools
 
-### Cline CLI
-- Run from source: `bun run cli` (interactive: `bun run cli -i`; one-shot: append a prompt). This resolves to `apps/cli` and **auto-spawns the `@cline/cline-hub` daemon** — you do not start the hub separately.
-- Inspect local health with `bun run cli doctor`; `bun run cli version` prints the version.
-- An actual agent turn requires an **LLM provider credential**. With no credentials the default `cline` provider fails fast with an `Unauthorized` error and the interactive TUI shows a provider sign-in screen. Configure via `cline auth` or provider env vars (e.g. `ANTHROPIC_API_KEY`, `CLINE_API_KEY`, `OPENROUTER_API_KEY`); see `apps/cli/README.md`.
+- **Bun 1.4.2** installs packages, runs scripts and tests, never npm, yarn or pnpm. One `bun.lock` at the root.
+- **Node 22 or later** is what the extension runs on (`dist/extension.js`, CommonJS). `node:` imports, `platform: "node"` and
+  `ELECTRON_RUN_AS_NODE` are right as they are.
 
-### Build / Lint / test
-- SDK packages (`@cline/shared|llms|agents|core|sdk`) resolve each other through compiled `dist/` (their `exports` point only at `dist/`, with no `development` source condition). You **must** run `bun run build:sdk` after changing SDK dependencies/source before running the CLI or SDK tests, otherwise imports fail with missing `@cline/*` / missing `dist/` errors. Running processes do **not** hot-reload SDK source changes — rebuild and restart.\
-- Known cloud-env test artifact: `@cline/core` test `src/services/workspace/workspace-manifest.test.ts > readGitWorkspaceState > prefers origin and returns the current branch` fails because cloud VMs configure git `insteadOf` rules that rewrite GitHub remotes to `https://x-access-token:...@github.com/...`. This is an environment artifact, not a code bug.
-- Some `@cline/cli` e2e assertions (`bun -F @cline/cli test:e2e`) may fail on exact tool-listing string formats; treat as pre-existing test drift, not an environment problem.
+## Building
 
-### GUI display
-- A virtual X display is live at **`DISPLAY=:1`** (the same desktop used for screenshots). GUI apps (VS Code) launched with `DISPLAY=:1` render there and can be screenshotted — no need to start your own `xvfb`. Prefer starting long-running GUI/dev processes in a `tmux` session (see the tmux guidance) so they survive.
+- The packages in `sdk/packages` find each other through their built `dist/`: run `bun run build:sdk` after changing one, before
+  running the command line program, its tests or the extension's.
+- After a change in `apps/vscode/proto/*.proto`: `bun run protos` in `apps/vscode`. It writes `src/generated` and
+  `src/shared/proto`; don't edit those.
+- Parts: `bun run build:webview`, then `bun esbuild.mjs`, in `apps/vscode`. The package itself: `bash arbor/build.sh`.
+- The command line program: `bun run cli` runs it from source; `bun script/build.ts --single` in `apps/cli` makes the program.
 
-### VS Code extension (`apps/vscode`, package `arbor`)
-Toolchain is pre-installed and persisted in the VM: generated gRPC/proto code, the built webview (`webview-ui/build`), the esbuild bundle (`dist/extension.js`), VS Code itself (`/usr/bin/code`), and the GUI system libraries its tests need.
-- **Codegen prerequisite:** `bun run protos` (from `apps/vscode`) regenerates `src/generated/*` and the webview grpc client. The `dev`, `build:webview`, and `check-types` scripts already run it, so proto changes are picked up by those commands; run it manually only if you edit `.proto` files without a full build.
-- **Build:** `bun run build:webview` (webview UI, ~15s) then `bun esbuild.mjs` (extension bundle). `bun run package` does the full production build.
-- **Run it (dev host):** `DISPLAY=:1 code --no-sandbox --user-data-dir=/tmp/vscode-userdata --extensionDevelopmentPath=/workspace/apps/vscode <some-folder>`, then click the Cline icon in the Activity Bar to open the webview. (`--no-sandbox` is required in this container.)
-- **Test:** `bun run test:unit` (bun-based, ~984 tests, no VS Code host needed). `bun run test:integration` (`@vscode/test-electron`, downloads a VS Code build, runs under the GUI libs) and `bun run test:e2e` (Playwright) exercise a real extension host — heavier, and the GUI libs for them are already installed.
-- One-time deps (already installed, listed here in case they must be recreated): VS Code test GUI libs per `CONTRIBUTING.md` (`libnss3`, `libatk*`, `libgbm1`, `xvfb`, etc.).
+## Tests
+
+A test's import says what runs it: `vitest`, `bun:test` (one process for each file: `bun scripts/run-bun-unit-tests.ts`), or
+`mocha` (needs a VS Code: `bun run test:integration`). `bun run test:e2e` opens VS Code windows.
+
+## In the extension's code
+
+- **Network:** never the global `fetch` or a bare `axios`: use `fetch` or `getAxiosSettings()` from `@/shared/net`, also for a
+  client library, or a proxy is passed by. Tests replace it with `mockFetchForTesting`. The page (`webview-ui`) uses the
+  browser's own `fetch`.
+- **Settings and state:** through `StateManager`, never VS Code's `context.globalState` or `context.secrets`. A new key goes into
+  `src/shared/storage/state-keys.ts`. The files are in `~/.arbor/data`, and the command line program reads them too.
+- **A new call from the page to the extension:** the rpc in `proto/cline/<area>.proto`, `bun run protos`, the handler in
+  `src/core/controller/<area>/<rpc>.ts`, then `<Area>ServiceClient.<rpc>` in the page. Fields that are gone stay `reserved`.
+
+## In the engine's code (`sdk/packages`)
+
+How it fits together: `sdk/ARCHITECTURE.md`. A provider's odd option goes into the table `PROVIDER_OPTION_RULES`
+(`llms/src/providers/routing`) as a named rule, what a model can do into `providers/model-facts.ts` or its catalog data; no
+guessing from a model's name without a test for the names it must not match.

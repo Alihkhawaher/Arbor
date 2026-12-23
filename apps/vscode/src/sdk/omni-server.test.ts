@@ -41,7 +41,6 @@ vi.mock("@/core/storage/StateManager", () => {
 	}
 	return { StateManager: { get: () => manager } }
 })
-vi.mock("@/services/logging/distinctId", () => ({ getDistinctId: () => "made-up" }))
 vi.mock("./provider-migration", () => ({ getProviderSettingsManager: () => mocks.settings }))
 // The engine's own reading of the list, not the stub's.
 vi.mock("@cline/core", async (importOriginal) => {

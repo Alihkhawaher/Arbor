@@ -15,9 +15,6 @@
 				"../sdk/packages/core/src/*",
 				"../sdk/packages/core/src/*/index.ts"
 			],
-			"@cline/core/telemetry": [
-				"../sdk/packages/core/src/services/telemetry/index.ts"
-			],
 			"@cline/llms": ["../sdk/packages/llms/src/index.ts"],
 			"@cline/shared": ["../sdk/packages/shared/src/index.ts"],
 			"@cline/shared/storage": ["../sdk/packages/shared/src/storage/index.ts"],

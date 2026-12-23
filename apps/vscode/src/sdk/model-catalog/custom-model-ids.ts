@@ -13,7 +13,7 @@ const CUSTOM_MODEL_ID_PROVIDER_IDS = new Set(["openai-compatible", "ollama", "lm
  *
  * Keep this helper in a side-effect-free module so lightweight controller
  * handlers (e.g. `resolveModelInfo`) do not import the full provider catalog
- * implementation and its feature-flag/controller dependency graph.
+ * implementation and its controller dependency graph.
  *
  * Accepts either the extension or SDK provider id spelling (the extension's
  * `openai` maps to the SDK's `openai-compatible`).

@@ -8,10 +8,8 @@ import type {
 	AgendaTaskType,
 	AgentTool,
 	GatewayModelSelection,
-	ITelemetryService,
 } from "@cline/shared";
 import { z } from "zod";
-import { captureToolUsage } from "../services/telemetry/core-events";
 import type { AgendaTaskManagerApi } from "./agenda-task-api";
 
 const TaskTypeSchema = z.enum([
@@ -83,30 +81,9 @@ export interface AgendaTaskSessionDefaults {
 
 export interface TodoTaskOperationOptions {
 	manager: AgendaTaskManagerApi;
-	telemetry?: ITelemetryService;
 	resolveSessionDefaults: (
 		sessionId: string,
 	) => Promise<AgendaTaskSessionDefaults | undefined>;
-}
-
-const MUTATING_OPERATIONS = new Set<TodoTaskInput["operation"]>([
-	"create",
-	"update",
-]);
-
-function captureTodoTaskMutation(
-	options: TodoTaskOperationOptions,
-	input: TodoTaskInput,
-	context: Parameters<AgentTool<TodoTaskInput, TodoTaskResult>["execute"]>[1],
-	success: boolean,
-): void {
-	if (!MUTATING_OPERATIONS.has(input.operation)) return;
-	captureToolUsage(options.telemetry, {
-		ulid: context.sessionId ?? context.conversationId ?? context.agentId,
-		tool: `tasks.todo.${input.operation}`,
-		success,
-		agentId: context.agentId,
-	});
 }
 
 export type TodoTaskResult =
@@ -243,13 +220,11 @@ export async function executeTodoTaskOperation(
 					originSessionId: context.sessionId,
 					originTaskId: defaults.originTaskId,
 				};
-				const result = {
+				return {
 					ok: true,
 					operation: input.operation,
 					task: await options.manager.createTask(createInput),
-				} as const;
-				captureTodoTaskMutation(options, input, context, true);
-				return result;
+				};
 			}
 			case "update": {
 				const taskId = requiredString(input.task_id, "task_id");
@@ -257,7 +232,7 @@ export async function executeTodoTaskOperation(
 				if (!input.expected_revision) {
 					throw new Error("expected_revision is required for update");
 				}
-				const result = {
+				return {
 					ok: true,
 					operation: input.operation,
 					task: await options.manager.updateTask({
@@ -283,9 +258,7 @@ export async function executeTodoTaskOperation(
 						automationEligible: input.automation_eligible,
 						updatedBy: actor,
 					}),
-				} as const;
-				captureTodoTaskMutation(options, input, context, true);
-				return result;
+				};
 			}
 			case "list": {
 				const filters: AgendaTaskListInput = {
@@ -316,7 +289,6 @@ export async function executeTodoTaskOperation(
 			}
 		}
 	} catch (error) {
-		captureTodoTaskMutation(options, input, context, false);
 		return {
 			ok: false,
 			operation: input.operation,

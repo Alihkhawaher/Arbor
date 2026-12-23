@@ -5,15 +5,8 @@
  * It is only intended for CLI use, not browser environments.
  */
 
-import { decodeJwtPayload, type ITelemetryService } from "@cline/shared";
+import { decodeJwtPayload } from "@cline/shared";
 import { nanoid } from "nanoid";
-import {
-	captureAuthFailed,
-	captureAuthLoggedOut,
-	captureAuthRefreshSoftFailure,
-	captureAuthStarted,
-	captureAuthSucceeded,
-} from "../services/telemetry/core-events";
 import { startLocalOAuthServer } from "./server";
 import type { OAuthCredentials, OAuthPrompt } from "./types";
 import {
@@ -297,9 +290,7 @@ export async function loginOpenAICodex(options: {
 	onProgress?: (message: string) => void;
 	onManualCodeInput?: () => Promise<string>;
 	originator?: string;
-	telemetry?: ITelemetryService;
 }): Promise<OAuthCredentials> {
-	captureAuthStarted(options.telemetry, "openai-codex");
 	const callbackConfig = resolveCallbackServerConfig();
 	const { verifier, state, url } = await createAuthorizationFlow(
 		options.originator,
@@ -319,11 +310,9 @@ export async function loginOpenAICodex(options: {
 	// entry as a fallback, fail fast with an actionable error instead of
 	// opening a browser flow that silently dead-ends.
 	if (!server.callbackUrl && !options.onManualCodeInput) {
-		const error = new Error(
+		throw new Error(
 			`Port ${callbackConfig.port} is already in use, so the OpenAI sign-in callback cannot be received. Close the application using that port (for example another Codex or Cline sign-in) and try again.`,
 		);
-		captureAuthFailed(options.telemetry, "openai-codex", error.message);
-		throw error;
 	}
 
 	options.onAuth({
@@ -374,16 +363,7 @@ export async function loginOpenAICodex(options: {
 			throw new Error("Token exchange failed");
 		}
 
-		const credentials = toCodexCredentials(tokenResult);
-		captureAuthSucceeded(options.telemetry, "openai-codex");
-		return credentials;
-	} catch (error) {
-		captureAuthFailed(
-			options.telemetry,
-			"openai-codex",
-			error instanceof Error ? error.message : String(error),
-		);
-		throw error;
+		return toCodexCredentials(tokenResult);
 	} finally {
 		server.close();
 	}
@@ -409,7 +389,7 @@ export async function refreshOpenAICodexToken(
 
 export async function getValidOpenAICodexCredentials(
 	currentCredentials: OAuthCredentials | null,
-	options?: RefreshTokenResolution & { telemetry?: ITelemetryService },
+	options?: RefreshTokenResolution,
 ): Promise<OAuthCredentials | null> {
 	if (!currentCredentials) {
 		return null;
@@ -436,36 +416,14 @@ export async function getValidOpenAICodexCredentials(
 		);
 		return refreshed;
 	} catch (error) {
-		const failureDetails = {
-			status:
-				error instanceof OpenAICodexOAuthTokenError ? error.status : undefined,
-			errorCode:
-				error instanceof OpenAICodexOAuthTokenError
-					? error.errorCode
-					: undefined,
-			errorName: error instanceof Error ? error.name : undefined,
-		};
 		if (
 			error instanceof OpenAICodexOAuthTokenError &&
 			error.isLikelyInvalidGrant()
 		) {
-			captureAuthLoggedOut(
-				options?.telemetry,
-				"openai-codex",
-				"invalid_grant",
-				{
-					status: error.status,
-					errorCode: error.errorCode,
-				},
-			);
 			return null;
 		}
 		const tokenExpired =
 			currentCredentials.expires - Date.now() <= retryableTokenGraceMs;
-		captureAuthRefreshSoftFailure(options?.telemetry, "openai-codex", {
-			...failureDetails,
-			tokenExpired,
-		});
 		if (!tokenExpired) {
 			return currentCredentials;
 		}

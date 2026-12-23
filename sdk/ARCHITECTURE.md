@@ -102,7 +102,6 @@ Owns stateful orchestration:
 - default host tool assembly
 - plugin discovery/loading
 - default context compaction policy
-- telemetry integration
 - hub server and scheduled-runtime services under `src/hub/`
 - hub discovery, the detached hub daemon, and the `@cline/core/hub/daemon-entry` subpath
 - host-side hub client adapters (`NodeHubClient`, `HubSessionClient`, `HubUIClient`, `connectToHub`) exported from `@cline/core/hub`
@@ -137,30 +136,14 @@ Design rules:
 6. `@cline/agents` runs the loop using `@cline/llms` handlers.
 7. `@cline/core` persists state, artifacts, and metadata.
 
-Completion telemetry is anchored to the assistant's explicit completion
-declaration, not session shutdown. After each agent turn, the local
-runtime inspects `AgentResult.toolCalls` and emits `task.completed` the
-moment a successful `submit_and_exit` (the SDK analog of original
-Cline's `attempt_completion`) is observed. A single teardown choke
-point (`emitTaskCompletedOnTeardown(...)`) retains a fallback emission
-for sessions whose final turn finished cleanly without an explicit
-completion-tool observation (non-interactive runs not using the yolo
-preset, or hosts that disable `submit_and_exit`). It is invoked from
-every session exit path — both `shutdownSession(...)` and
-`releaseSessionRuntime(...)` — so the emission never depends on which
-teardown branch a stop routes through. Each session emits at most one
-`task.completed`. See `DOC.md` for the event payload and `source`
-field.
-
 ### Hub-Backed Runtime
 
 The hub health endpoint includes its `hubId`. Restart callers compare this instance identity while waiting for shutdown, so a replacement started by reconnecting clients at the same address counts as retirement of the original hub. Desktop local activity is recorded only at its local hub observer subscription.
 
 1. Host constructs a `RuntimeHost` through `@cline/core`.
 2. `@cline/core` selects `HubRuntimeHost` or `RemoteRuntimeHost` through `packages/core/src/runtime/host.ts`.
-3. When no compatible local hub is already discovered, `@cline/core` can spawn a detached hub daemon and reconnect through discovery. The spawner waits up to 15s for the daemon to publish a usable discovery record (cold starts of the compiled binary on Windows regularly need more than the previous 8s). If the daemon still fails to come up, the runtime host's `No compatible hub runtime is available` error carries the underlying reason, and the daemon reports its own startup failure to telemetry (`hub.daemon.startup`) before exiting.
+3. When no compatible local hub is already discovered, `@cline/core` can spawn a detached hub daemon and reconnect through discovery. The spawner waits up to 15s for the daemon to publish a usable discovery record (cold starts of the compiled binary on Windows regularly need more than the previous 8s). If the daemon still fails to come up, the runtime host's `No compatible hub runtime is available` error carries the underlying reason, and the daemon writes its own startup failure to its log before exiting.
 4. Hosts attach and detach from shared sessions without stopping the authority runtime, so another client can keep streaming or resume the same session later.
-   One daemon serves every Cline client on the machine, and a hub-hosted session's telemetry carries only its own client (`clientName`/`clientVersion`), so the daemon also records *whose build started it*. The spawner stamps `CLINE_HUB_LAUNCHER_CLIENT`, `CLINE_HUB_LAUNCHER_VERSION`, and `CLINE_HUB_LAUNCHER_TRANSPORT` on the daemon environment (`withHubLauncherIdentity` in `@cline/shared`), defaulting to the spawning process's `ClineClientIdentity` and `local`. An embedding host that starts the hub through the CLI (the desktop app running `cline-cli hub ensure`) stamps itself first, and a stamp already present is kept as a whole, so the CLI that performs the spawn never records its own name or fills in its version next to the host's name. SSH remote hubs are stamped by the client over the `env` prefix of the remote `hub ensure` command with `transport=ssh`. The daemon claims the stamp out of its environment at startup (`claimHubLauncherIdentity`, same hazard as the daemon sentinel: hosted sessions spawn processes that inherit the environment, and a hub one of them starts must record itself) and publishes it with its build id and executable name as OTel resource attributes: `cline.hub.launcher.client`, `cline.hub.launcher.version`, `cline.hub.launcher.transport`, `cline.hub.build_id`, `cline.hub.runtime`. Collectors surface these as `resourceAttributes.*`, so a desktop session hosted by a CLI-started hub is attributable to that CLI build.
 5. The hub-hosted runtime executes the agent loop using `@cline/agents` and `@cline/llms`.
 6. `@cline/core` hub services broker sessions, events, approvals, schedules, and client-owned runtime capabilities such as session-local tool executors.
 7. Hub event forwarding preserves structured streaming lifecycle boundaries: text/reasoning deltas, final text/reasoning completion, tool start/update/finish, and agent done events are translated across the hub transport so host UIs can reliably close loading/streaming state. `run.started` is emitted only after the target session is resolved and carries the originating command's `requestId` and `clientId`, allowing multi-client hosts to correlate delivery acknowledgments.
@@ -203,8 +186,7 @@ If the owning client unregisters or detaches, its pending requests are
 cancelled. Later requests to a detached client fail immediately; requests to a
 disconnected client wait a few seconds for it to reconnect under the same id
 (riding out a brief socket drop) and then fail instead of waiting forever, so
-the run ends with an error telling the user to reopen the task
-(`task.capability_owner_gone` records each case).
+the run ends with an error telling the user to reopen the task.
 
 Command progress follows the same runtime event boundary as other agent output.
 Shell executors emit structured stdout/stderr chunks through
@@ -443,7 +425,6 @@ Design implication:
 - hooks
 - extensions
 - user instruction watcher
-- telemetry
 
 Design implication:
 
@@ -486,14 +467,12 @@ Design implication:
   with two explicit buckets: `usage` for the root/lead agent and
   `aggregateUsage` for root plus teammates/subagents. Local execution tracks
   root usage and teammate usage as separate buckets, then derives aggregate
-  totals from those buckets while telemetry remains scoped to the primary
-  lead/root agent.
+  totals from those buckets.
 - Usage events report non-reasoning `outputTokens` and a separate optional
   `reasoningTokenCount` delta. `RuntimeEventAdapter` derives both deltas from
   cumulative runtime usage; the hub's `usage.updated.delta` payload preserves
-  them when `HubRuntimeHost` reconstructs the event. `task.tokens` telemetry
-  likewise reports reasoning separately from `tokensOut`. Provider billing
-  still includes reasoning tokens at the output rate.
+  them when `HubRuntimeHost` reconstructs the event. Provider
+  billing still includes reasoning tokens at the output rate.
 
 ### 4. Settings Mutation Boundary
 
@@ -526,8 +505,7 @@ Cross-package logging uses a small injected interface exported from `@cline/shar
 
 Naming clarity:
 
-- **`CliLoggerAdapter` (CLI)** — a **host bundle**: holds the raw `pino` logger (for file paths, rotation, and CLI-only concerns) and exposes `.core: BasicLogger` for anything that consumes the SDK contract. It is not an `ITelemetryAdapter`.
-- **`TelemetryLoggerSink` (`@cline/core`)** — an **`ITelemetryAdapter`** that mirrors telemetry events and metrics into a `BasicLogger`. It is a telemetry sink, not a host logging implementation.
+- **`CliLoggerAdapter` (CLI)** — a **host bundle**: holds the raw `pino` logger (for file paths, rotation, and CLI-only concerns) and exposes `.core: BasicLogger` for anything that consumes the SDK contract.
 
 The agent and other call sites route former `info` / `warn` semantics through `log` (warnings include `severity: "warn"` in metadata). Errors prefer `error` when implemented; otherwise `log` with `severity: "error"` is used as a fallback.
 
@@ -538,16 +516,16 @@ Design implication:
 
 ### 6.1 Model request correlation
 
-Each issued agent model request gets a `modelRequestId`, shared by request-start
-and stream lifecycle events and provider error logs. Transport retries within
+Each issued agent model request gets a `modelRequestId`, which provider error
+logs carry. Transport retries within
 one AI SDK call share that ID; a new agent request gets a new ID, even within
 the same run and iteration. Provider errors also include run, agent, session,
 and conversation IDs when available.
 
-Terminal stream failures notify application error reporting. Native timeout
-aborts are failures; explicit caller cancellation does not emit a provider
-`sdk.error`. AI SDK stream recovery permits three retries per model step. Recovered attempts do not produce terminal `sdk.error` reports or
-mark the operation as failed. Exhausted stream recovery disables the agent's
+Terminal stream failures are logged as errors. Native timeout aborts are
+failures; explicit caller cancellation is not. AI SDK stream recovery permits
+three retries per model step. Recovered attempts are not logged as errors and
+do not mark the operation as failed. Exhausted stream recovery disables the agent's
 whole-turn retry so the two retry budgets do not multiply. Previously streamed
 text and reasoning follow AI SDK's append semantics and may repeat on recovery.
 
@@ -795,10 +773,7 @@ their workers. Reload, eviction, and disposal wait for running handlers. Clients
 re-list to stay current (for example when a slash menu opens or the active
 session changes); there is no catalog push event.
 
-The shared command executor records `task.tool_used` once per matched handler,
-including failures, for both direct runtime and Hub calls. Telemetry failures
-cannot replace a command's result or original error. Hub status and replacement
-checks count active command requests even without a chat participant; draining
+Hub status and replacement checks count active command requests even without a chat participant; draining
 refuses new catalog and command requests. CLI and desktop fallbacks treat a
 failed catalog read as "not a plugin command" so skills and workflows still
 work, while errors from a listed plugin's handler remain visible.
@@ -832,10 +807,6 @@ Do not move these concerns into `@cline/agents`:
 - provider settings storage
 - RPC lifecycle
 - host-specific approvals
-
-Diagnostics derived from a run (for example run stall telemetry, see `DOC.md`)
-belong in a `core` observer of runtime events. `agents` only emits the events and
-merges host-supplied properties through `runEndTelemetryProperties`.
 
 ### Keep `core` Generic
 
@@ -1035,10 +1006,7 @@ orchestrator used by core and hub layers.
    locally active claims before polling expired work after system sleep. Startup
    installs polling without waiting for the initial batch to finish. It also
    renews the run claim while execution is active, writes a markdown report
-   per run, and transactionally updates status. Optional scheduler telemetry records
-   run start/finish, trigger kind, attempt count, start delay, duration, and outcome
-   through the normal telemetry service. It excludes prompts, paths, and raw errors;
-   capture failures do not interrupt execution. File specs can constrain
+   per run, and transactionally updates status. File specs can constrain
    tool availability, config extension loading (`rules`, `skills`,
    `plugins`), trigger source, and a notes directory that is injected into
    the system prompt. The automation runtime adapters explicitly persist
@@ -1162,9 +1130,7 @@ from agent state (including model requests and compaction); the conversation
 store retains their transcript positions when replacing agent snapshots.
 
 Display-only failures are recorded once after automatic authentication retries
-settle; recovered attempts do not emit a terminal error. The
-`session.error_recorded` telemetry event reports session ID, provider, model, and
-whether the terminal failure returned or threw, without error/transcript text.
+settle; recovered attempts do not emit a terminal error.
 Desktop reconciliation retains the full live failed turn until a saved terminal
 error reaches its user-run count and is not a previously displayed error ID.
 
@@ -1225,7 +1191,7 @@ MCP OAuth ownership is keyed by the transport-captured connection authority, ind
 
 Core's `ux_verifier` is a specialization of the existing host-provided spawn tool,
 registered when tools and spawning are enabled. It shares child configuration,
-hooks, cancellation, telemetry and lifecycle observers with generic delegation;
+hooks, cancellation and lifecycle observers with generic delegation;
 it does not introduce another child runtime. Spawn-tool opt-outs also disable the
 specialization. It runs sequentially to avoid racing a shared browser.
 The verifier declares its spawn executor and its upstream policy dependencies.

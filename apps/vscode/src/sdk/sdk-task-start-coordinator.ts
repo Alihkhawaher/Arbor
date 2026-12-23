@@ -8,7 +8,6 @@ import { Logger } from "@/shared/services/Logger"
 import { isClineManagedProvider } from "@/shared/utils/cline"
 import { isDirectory } from "@/utils/fs"
 import { ClinePassGoneError, isClinePass, taskErrorText } from "./cline-pass-gate"
-import { PROVIDER_FAILURE_ERROR_TYPE, PROVIDER_FAILURE_PHASE, type ProviderFailureTelemetry } from "./provider-failure-telemetry"
 import type { SdkMessageCoordinator } from "./sdk-message-coordinator"
 import type { SdkSessionConfigBuilder } from "./sdk-session-config-builder"
 import type { SdkSessionLifecycle } from "./sdk-session-lifecycle"
@@ -52,7 +51,6 @@ export interface SdkTaskStartCoordinatorOptions {
 	emitClineAuthError: (task?: string) => void
 	/** A start was refused before any session existed (ClinePass, which is gone). */
 	onStartBlocked: (task: TaskProxy, input: { prompt: string; images?: string[]; files?: string[] }) => void
-	captureProviderApiError?: (event: ProviderFailureTelemetry) => void
 	postStateToWebview: () => Promise<void>
 }
 
@@ -68,8 +66,6 @@ export class SdkTaskStartCoordinator {
 	): Promise<string | undefined> {
 		Logger.log(`[SdkController] initTask called: "${prompt?.substring(0, 50)}"`)
 		let taskSessionId: string | undefined
-		let providerId: string | undefined
-		let modelId: string | undefined
 		try {
 			await this.options.clearTask()
 
@@ -88,8 +84,6 @@ export class SdkTaskStartCoordinator {
 					cwd,
 					mode,
 				})
-				providerId = config.providerId
-				modelId = config.modelId
 
 				Logger.log(
 					`[SdkController] Session config: provider=${config.providerId}, model=${config.modelId}, hasApiKey=${!!config.apiKey}`,
@@ -113,8 +107,6 @@ export class SdkTaskStartCoordinator {
 					Logger.warn(
 						`[SdkController] ${config.providerId} provider selected but it has no API key — emitting auth error`,
 					)
-					// No task/session id exists yet, so this preflight auth UI path is
-					// intentionally not recorded as task-joinable provider error telemetry.
 					this.options.emitClineAuthError(prompt)
 					return undefined
 				}
@@ -174,14 +166,6 @@ export class SdkTaskStartCoordinator {
 				return taskSessionId
 			})
 		} catch (error) {
-			this.options.captureProviderApiError?.({
-				sessionId: taskSessionId,
-				error,
-				providerId,
-				modelId,
-				errorType: PROVIDER_FAILURE_ERROR_TYPE.TASK_INIT,
-				failurePhase: PROVIDER_FAILURE_PHASE.PREFLIGHT,
-			})
 			this.handleInitError(error, taskSessionId)
 			await this.options.postStateToWebview().catch((postError) => {
 				Logger.error("[SdkController] Failed to post state after init error:", postError)

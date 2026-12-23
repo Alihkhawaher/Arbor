@@ -11,9 +11,7 @@ import {
 	listSessionHistoryFromBackend,
 	resolveSessionBackend,
 } from "@cline/core";
-import { getCliFeatureFlagsService } from "../utils/feature-flags";
 import { resolveWorkspaceRoot } from "../utils/helpers";
-import { getCliTelemetryService } from "../utils/telemetry";
 import type { ConversationHistory } from "./export";
 
 function toSessionRecordLike(
@@ -37,11 +35,6 @@ export async function createCliCore(options?: {
 	const cwd = options?.cwd?.trim() || process.cwd();
 	const workspaceRoot =
 		options?.workspaceRoot?.trim() || resolveWorkspaceRoot(cwd);
-	const telemetry = getCliTelemetryService(options?.logger);
-	const featureFlags = getCliFeatureFlagsService({
-		logger: options?.logger,
-		telemetry,
-	});
 	const core = await ClineCore.create({
 		...(explicitBackendMode ? { backendMode: explicitBackendMode } : {}),
 		...(options?.forceLocalBackend !== true
@@ -55,14 +48,8 @@ export async function createCliCore(options?: {
 				}
 			: {}),
 		capabilities: options?.capabilities,
-		telemetry,
-		featureFlags,
 		logger: options?.logger,
 		toolPolicies: options?.toolPolicies,
-	});
-	// Refresh cached flags without putting PostHog on the CLI startup path.
-	void core.featureFlags.poll().catch((error) => {
-		options?.logger?.error?.("Error polling CLI feature flags", { error });
 	});
 	options?.logger?.log("CLI core runtime routing selected", {
 		backendMode: explicitBackendMode ?? "env-managed",
@@ -98,9 +85,7 @@ export async function listSessions(
 	limit = 50,
 	options?: { workspaceRoot?: string; hydrate?: boolean },
 ): Promise<SessionHistoryRecord[]> {
-	const backend = await resolveSessionBackend({
-		telemetry: getCliTelemetryService(),
-	});
+	const backend = await resolveSessionBackend({});
 	return await listSessionHistoryFromBackend(backend, {
 		limit,
 		includeManifestFallback: true,

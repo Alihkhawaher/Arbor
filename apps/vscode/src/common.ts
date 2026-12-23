@@ -11,15 +11,8 @@ import { StateManager } from "./core/storage/StateManager"
 import { ExtensionRegistryInfo } from "./registry"
 import { registerVsCodeLmHandler } from "./sdk/vscode-lm/register-vscode-lm"
 import { registerClineClientIdentity } from "./services/ClineClientIdentity"
-import { ErrorService } from "./services/error"
-import { featureFlagsService } from "./services/feature-flags"
-import { getDistinctId } from "./services/logging/distinctId"
-import { telemetryService } from "./services/telemetry"
-import { PostHogClientProvider } from "./services/telemetry/providers/posthog/PostHogClientProvider"
 import { ClineTempManager } from "./services/temp"
 import { ShowMessageType } from "./shared/proto/host/window"
-import { syncWorker } from "./shared/services/worker/sync"
-import { getBlobStoreSettingsFromEnv } from "./shared/services/worker/worker"
 import { getLatestAnnouncementId } from "./utils/announcements"
 import { arePathsEqual } from "./utils/path"
 
@@ -28,7 +21,6 @@ import { arePathsEqual } from "./utils/path"
  *
  * @param context
  * @returns The webview provider
- * @throws ClineConfigurationError if endpoints.json exists but is invalid
  */
 export async function initialize(storageContext: StorageContext): Promise<WebviewProvider> {
 	// Configure the shared Logging class to use HostProvider's output channels and debug logger
@@ -45,12 +37,6 @@ export async function initialize(storageContext: StorageContext): Promise<Webvie
 		log: (message) => Logger.log(message),
 		error: (message) => Logger.error(message),
 	})
-
-	// Initialize ClineEndpoint configuration (reads bundled and ~/.arbor/endpoints.json if present)
-	// This must be done before any other code that calls ClineEnv.config()
-	// Throws ClineConfigurationError if config file exists but is invalid
-	const { ClineEndpoint } = await import("./config")
-	await ClineEndpoint.initialize(HostProvider.get().extensionFsPath)
 
 	try {
 		await StateManager.initialize(storageContext)
@@ -69,13 +55,6 @@ export async function initialize(storageContext: StorageContext): Promise<Webvie
 	// Must run before any handler is built (standalone utilities or task loop).
 	registerVsCodeLmHandler()
 
-	// =============== External services ===============
-	await ErrorService.initialize()
-	// Initialize PostHog client provider (skip in self-hosted mode)
-	if (!ClineEndpoint.isSelfHosted()) {
-		PostHogClientProvider.getInstance()
-	}
-
 	// =============== Webview services ===============
 	const webview = HostProvider.get().createWebviewProvider()
 
@@ -85,12 +64,9 @@ export async function initialize(storageContext: StorageContext): Promise<Webvie
 	// Check if this workspace was opened from worktree quick launch
 	await checkWorktreeAutoOpen(stateManager)
 
-	// =============== Background sync and cleanup tasks ===============
-	syncWorker().init({ ...getBlobStoreSettingsFromEnv(), userDistinctId: getDistinctId() })
+	// =============== Background cleanup ===============
 	// Clean up old temp files in background (non-blocking) and start periodic cleanup every 24 hours
 	ClineTempManager.startPeriodicCleanup()
-
-	telemetryService.captureExtensionActivated()
 
 	return webview
 }
@@ -166,15 +142,10 @@ async function checkWorktreeAutoOpen(stateManager: StateManager): Promise<void> 
  */
 export async function tearDown(): Promise<void> {
 	try {
-		PostHogClientProvider.getInstance().dispose()
-		telemetryService.dispose()
-		ErrorService.get().dispose()
-		featureFlagsService.dispose()
 		// Dispose all webview instances
 		// Arbor: a tab per session. The sessions first: they use what the main controller holds.
 		await WebviewProvider.disposeTabs?.()
 		await WebviewProvider.disposeAllInstances()
-		syncWorker().dispose()
 
 		// Kill any running hook processes to prevent zombies
 		await HookProcessRegistry.terminateAll()

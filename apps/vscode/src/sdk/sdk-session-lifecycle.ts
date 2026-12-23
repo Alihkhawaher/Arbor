@@ -1,4 +1,4 @@
-import type { CoreSessionEvent, ITelemetryService, RestoreInput, RestoreResult, StartSessionResult } from "@cline/core"
+import type { CoreSessionEvent, RestoreInput, RestoreResult, StartSessionResult } from "@cline/core"
 import { type AgentTool, formatModeSwitchNotice, type ModeSwitchNotice } from "@cline/shared"
 import type { Mode } from "@shared/storage/types"
 import { StateManager } from "@/core/storage/StateManager"
@@ -34,9 +34,6 @@ export interface SdkSessionLifecycleOptions {
 	getTerminalManager?: () => VscodeTerminalManager
 	/** Registry of in-flight foreground executions for "Proceed While Running". */
 	foregroundCommands?: SdkForegroundCommandCoordinator
-	/** Shared SDK telemetry service owned by SdkController. */
-	telemetry?: ITelemetryService
-	onSendStart?: (sessionId: string) => void
 	onSendComplete: (sessionId: string) => Promise<void> | void
 	onSendError: (error: unknown, sessionId: string) => Promise<void> | void
 	/**
@@ -497,7 +494,6 @@ export class SdkSessionLifecycle {
 				getTerminalManager: this.options.getTerminalManager,
 				foregroundCommands: this.options.foregroundCommands,
 				arborTools: this.options.arborTools,
-				telemetry: this.options.telemetry,
 			})
 				.then((sdkHost) => {
 					this.ensureSharedHostSubscription(sdkHost)
@@ -545,7 +541,6 @@ export class SdkSessionLifecycle {
 		// stripModeNotices.
 		const notice = this.options.consumeModeSwitchNotice?.(sessionId)
 		const noticedPrompt = notice ? `${formatModeSwitchNotice(notice.from, notice.to)}\n${prompt}` : prompt
-		this.options.onSendStart?.(sessionId)
 		const send = sdkHost.send({
 			sessionId,
 			prompt: noticedPrompt,

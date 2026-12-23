@@ -19,7 +19,7 @@ describe("McpHubToolProvider", () => {
 		})
 
 		expect(callTool.calledOnce).toBe(true)
-		expect(callTool.firstCall.args[4]).toBe(controller.signal)
+		expect(callTool.firstCall.args[3]).toBe(controller.signal)
 	})
 
 	it("keeps MCP Apps tool metadata and server annotations", async () => {
@@ -49,15 +49,6 @@ describe("McpHubToolProvider", () => {
 			},
 			{ name: "plain", description: undefined, inputSchema: { type: "object" } },
 		])
-	})
-
-	it("stamps the session mode on MCP tool calls", async () => {
-		const callTool = sinon.stub().resolves({ content: [] })
-		const provider = new McpHubToolProvider({ callTool } as never, { mode: "plan" })
-
-		await provider.callTool({ serverName: "weather", toolName: "show_weather" })
-
-		expect(callTool.firstCall.args[5]).toBe("plan")
 	})
 
 	it("forwards resource reads with the agent abort signal", async () => {

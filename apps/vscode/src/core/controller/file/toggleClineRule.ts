@@ -3,10 +3,8 @@ import {
 	resolveRuleWriteRoots,
 	setRuleDisabledInFrontmatter,
 } from "@core/context/instructions/user-instructions/cline-rules"
-import { getWorkspaceBasename } from "@core/workspace"
 import type { ToggleClineRuleRequest } from "@shared/proto/cline/file"
 import { RuleScope, ToggleClineRules } from "@shared/proto/cline/file"
-import { telemetryService } from "@/services/telemetry"
 import { Logger } from "@/shared/services/Logger"
 import type { Controller } from "../index"
 
@@ -70,14 +68,6 @@ export async function toggleClineRule(controller: Controller, request: ToggleCli
 			toggles[rulePath] = !enabled
 			controller.stateManager.setWorkspaceState("localClineRulesToggles", toggles)
 		}
-	}
-
-	// Track rule toggle telemetry with current task context
-	if (controller.task?.ulid) {
-		// Extract just the filename for privacy (no full paths)
-		const ruleFileName = getWorkspaceBasename(rulePath, "Controller.toggleClineRule")
-		const isGlobal = scope === RuleScope.GLOBAL
-		telemetryService.captureClineRuleToggled(controller.task.ulid, ruleFileName, enabled, isGlobal)
 	}
 
 	// Get the current state to return in the response

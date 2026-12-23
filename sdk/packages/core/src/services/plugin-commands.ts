@@ -5,7 +5,6 @@ import {
 	type AgentTool,
 	type BasicLogger,
 	createContributionRegistry,
-	type ITelemetryService,
 	type Message,
 } from "@cline/shared";
 import {
@@ -48,7 +47,6 @@ export class PluginCommandManager {
 	constructor(
 		private readonly options: {
 			logger?: BasicLogger;
-			telemetry?: ITelemetryService;
 			load?: typeof resolveAndLoadAgentPlugins;
 		} = {},
 	) {}
@@ -61,9 +59,7 @@ export class PluginCommandManager {
 		input: PluginCommandTarget & { prompt: string },
 	): Promise<PluginCommandResult | undefined> {
 		return this.withEntry(input, (entry) =>
-			executePluginCommand(entry.commands, input.prompt, {
-				telemetry: this.options.telemetry,
-			}),
+			executePluginCommand(entry.commands, input.prompt),
 		);
 	}
 

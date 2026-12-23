@@ -12,7 +12,6 @@ const mockExtensionState = vi.hoisted(() => ({
 		useAutoCondense: false,
 		compactionStrategy: "basic",
 		subagentsEnabled: false,
-		worktreesEnabled: { user: true, featureFlag: true },
 		backgroundEditEnabled: false,
 	},
 }))

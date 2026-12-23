@@ -54,7 +54,6 @@ function createCliEnv(
 			"providers.json",
 		),
 		CLINE_HOOKS_LOG_PATH: path.join(dataDir, "logs", "hooks.jsonl"),
-		CLINE_TELEMETRY_DISABLED: "1",
 		CLINE_NO_AUTO_UPDATE: "1",
 		// The parent vitest process sets CI/VITEST; clear them so the spawned
 		// CLI renders as a real interactive terminal.

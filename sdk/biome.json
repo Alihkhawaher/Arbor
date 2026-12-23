@@ -65,7 +65,6 @@
 									"!@cline/agents/node",
 									"!@cline/agents/browser",
 									"!@cline/core/hub",
-									"!@cline/core/telemetry",
 									"!@cline/core/rpc",
 									"!@cline/shared/browser",
 									"!@cline/shared/node",

@@ -1,13 +1,7 @@
 import type {
 	AgentExtensionCommand,
 	AgentExtensionCommandResult,
-	ITelemetryService,
 } from "@cline/shared";
-import { createSessionId } from "@cline/shared";
-import {
-	captureToolUsage,
-	type TelemetryAgentIdentityProperties,
-} from "./telemetry/core-events";
 
 export interface PluginSlashCommand {
 	name: string;
@@ -75,13 +69,6 @@ export function listPluginCommands(
 export async function executePluginCommand(
 	commands: readonly AgentExtensionCommand[],
 	prompt: string,
-	context: {
-		telemetry?: ITelemetryService;
-		sessionId?: string;
-		modelId?: string;
-		provider?: string;
-		agentIdentity?: TelemetryAgentIdentityProperties;
-	} = {},
 ): Promise<PluginCommandResult | undefined> {
 	const parsed = parsePluginCommand(prompt);
 	if (!parsed) return undefined;
@@ -91,25 +78,5 @@ export async function executePluginCommand(
 			command.handler,
 	);
 	if (!command?.handler) return undefined;
-	let success = false;
-	try {
-		const result = normalizePluginCommandResult(
-			await command.handler(parsed.input),
-		);
-		success = true;
-		return result;
-	} finally {
-		try {
-			captureToolUsage(context.telemetry, {
-				ulid: context.sessionId ?? createSessionId(),
-				tool: `plugin_command:${parsed.name}`,
-				modelId: context.modelId,
-				provider: context.provider,
-				success,
-				...context.agentIdentity,
-			});
-		} catch {
-			// Telemetry must never replace a completed action's result or original error.
-		}
-	}
+	return normalizePluginCommandResult(await command.handler(parsed.input));
 }

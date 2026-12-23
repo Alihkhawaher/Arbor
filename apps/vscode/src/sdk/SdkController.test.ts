@@ -5,10 +5,6 @@ import { Controller as SdkController } from "./SdkController"
 import { createTaskProxy, type TaskProxy } from "./task-proxy"
 import { resolveWorkspaceManagerPaths } from "./workspace-root"
 
-vi.mock("@/services/telemetry", () => ({
-	telemetryService: {},
-}))
-
 const { buildBaseStateMock } = vi.hoisted(() => ({
 	buildBaseStateMock: vi.fn(async () => ({ taskHistory: [] })),
 }))
@@ -549,7 +545,7 @@ describe("ClinePass in saved settings", () => {
 	})
 
 	it("blocks edit-and-regenerate before the API key check", async () => {
-		const emitClineAuthErrorWithTelemetry = vi.fn()
+		const emitClineAuthError = vi.fn()
 		const readMessages = vi.fn().mockResolvedValue([{ role: "user", content: "old prompt" }])
 		const controller = {
 			sessions: {
@@ -567,13 +563,13 @@ describe("ClinePass in saved settings", () => {
 			stateManager: { getGlobalSettingsKey: () => "act" },
 			// No API key: the ClinePass notice comes first, not the request for a Cline API key.
 			sessionConfigBuilder: { build: async () => ({ providerId: "cline-pass", modelId: "m", apiKey: "" }) },
-			emitClineAuthErrorWithTelemetry,
+			emitClineAuthError,
 		}
 
 		const error = await SdkController.prototype["performEditMessageAndRegenerate"]
 			.call(controller as never, { messageTs: 1, text: "new prompt" })
 			.catch((e: unknown) => e)
 		expect(error).toBeInstanceOf(ClinePassGoneError)
-		expect(emitClineAuthErrorWithTelemetry).not.toHaveBeenCalled()
+		expect(emitClineAuthError).not.toHaveBeenCalled()
 	})
 })

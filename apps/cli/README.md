@@ -1,70 +1,65 @@
-# Cline CLI
+# Arbor's command line
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/7123f9d1-afeb-48d5-93fa-e750dec0ebba" width="70%" />
-</p>
-
-Run Cline in your terminal. Interactive chat for paired sessions, or fully headless for CI/CD and scripting. The CLI shares its agent core with the [Cline VS Code extension](https://marketplace.visualstudio.com/items?itemName=saoudrizwan.claude-dev), JetBrains plugin, and SDK, so plan/act modes, MCP servers, checkpoints, rules, skills, and provider configuration all behave the same across surfaces.
+Run Arbor in your terminal: an interactive chat, or one prompt for scripts and automatic runs. It shares its engine, its settings and its folder (`~/.arbor`) with the VS Code extension. It is built on Cline's CLI 3.0.77.
 
 ## Install
 
-```sh
-npm install -g cline
-```
-
-For nightly builds:
+For Windows x64, download the `.exe` from the [latest release](https://github.com/Alihkhawaher/Arbor/releases/latest) and call it `arbor.exe`. Elsewhere, build it from this repository:
 
 ```sh
-npm install -g cline@nightly
+bash arbor/setup-toolchain.sh
+source arbor/env.sh
+bun install && bun run build:sdk
+cd apps/cli && bun script/build.ts --single
 ```
 
-Platform binaries are published for macOS, Linux, and Windows on `arm64` and `x64`. The `cline` package resolves the correct binary for your platform via optional dependencies, so no Node, Bun, or Zig runtime is required at install time.
+It lands in `apps/cli/dist/cli-<platform>/bin`. It is not on npm: `npm i -g cline` installs Cline's own.
 
 ## Quick start
 
 Run interactively:
 
 ```sh
-cline
+arbor
 ```
 
 Run a single prompt:
 
 ```sh
-cline "Audit this package and propose fixes"
+arbor "Audit this package and propose fixes"
 ```
 
 Pipe input:
 
 ```sh
-cat file.txt | cline "Summarize this"
+cat file.txt | arbor "Summarize this"
 ```
 
-See `cline --help` for the full flag reference.
+See `arbor --help` for the full flag reference.
 
 ## Use any provider
 
 Cline supports the same providers as the VS Code extension. You can use your ChatGPT Subscription through `openai-codex`, or bring an API key from Cline, Anthropic, OpenAI, Google Gemini, OpenRouter, AWS Bedrock, GCP Vertex, Cerebras, Groq, and any OpenAI-compatible endpoint.
 
 ```sh
-cline auth                              # interactive setup
-cline auth openai-codex                 # ChatGPT sign-in
-cline auth --provider anthropic --apikey sk-... --modelid claude-sonnet-4-6
+arbor auth                              # interactive setup
+arbor auth openai-codex                 # ChatGPT sign-in
+arbor auth --provider anthropic --apikey sk-... --modelid claude-sonnet-4-6
 ```
 
-`cline auth` without a provider opens the interactive setup: sign in with a ChatGPT Subscription, use a local model, or bring your own provider.
+`arbor auth` without a provider opens the interactive setup: sign in with a ChatGPT Subscription, use a local model, or bring your own provider.
 
-OAuth-supported providers (`openai-codex`, `oca`) do not auto-launch a browser on normal startup. Authenticate explicitly first with `cline auth <provider>`. For non-interactive runs, if an OAuth provider is selected and no saved credentials are available, `cline` fails fast with an authentication message instead of launching a hidden browser flow.
+OAuth-supported providers (`openai-codex`, `oca`) do not auto-launch a browser on normal startup. Authenticate explicitly first with `arbor auth <provider>`. For non-interactive runs, if an OAuth provider is selected and no saved credentials are available, `arbor` fails fast with an authentication message instead of launching a hidden browser flow.
 
 ## Modes
 
 Cline CLI runs in a few different shapes depending on what you need:
 
-- Interactive TUI: `cline` or `cline -i` opens a full terminal UI with plan/act toggle, slash commands, file mentions, and live tool approvals
-- One-shot: `cline "your prompt"` runs a single turn in yolo mode and exits. Pass `--auto-approve false` to run in act mode with approval prompts, or `--act`/`--plan` to pick a mode
-- JSON: `cline --json "..."` streams NDJSON events for piping into other tools
-- Yolo: `cline --yolo "..."` skips approval prompts and exits when the turn finishes. This is the default for one-shot and piped runs
-- Zen: `cline --zen "..."` fires the task to the background hub daemon and exits immediately (see below)
+- Interactive TUI: `arbor` or `arbor -i` opens a full terminal UI with plan/act toggle, slash commands, file mentions, and live tool approvals
+- One-shot: `arbor "your prompt"` runs a single turn in yolo mode and exits. Pass `--auto-approve false` to run in act mode with approval prompts, or `--act`/`--plan` to pick a mode
+- JSON: `arbor --json "..."` streams NDJSON events for piping into other tools
+- Yolo: `arbor --yolo "..."` skips approval prompts and exits when the turn finishes. This is the default for one-shot and piped runs
+- Zen: `arbor --zen "..."` fires the task to the background hub daemon and exits immediately (see below)
 
 ## Headless mode for CI/CD
 
@@ -72,13 +67,13 @@ Run Cline with zero interaction for scripting and automation. Pipe input, get JS
 
 ```sh
 # One-shot prompt, auto-approve all tools
-cline --yolo "Run tests and fix any failures"
+arbor --yolo "Run tests and fix any failures"
 
 # Pipe a diff in for review
-git diff origin/main | cline "Review these changes for issues"
+git diff origin/main | arbor "Review these changes for issues"
 
 # NDJSON output for downstream tooling
-cline --json "List all TODO comments" | jq -r 'select(.type == "agent_event" and .event.text) | .event.text'
+arbor --json "List all TODO comments" | jq -r 'select(.type == "agent_event" and .event.text) | .event.text'
 ```
 
 ## Features
@@ -97,51 +92,51 @@ cline --json "List all TODO comments" | jq -r 'select(.type == "agent_event" and
 
 ```sh
 # Start Cline CLI without a prompt to enter interactive mode
-cline
+arbor
 
 # Single prompt (one-shot) - runs in yolo mode: no spawn or teams
-cline "Audit this package and propose fixes"
+arbor "Audit this package and propose fixes"
 
 # One-shot in act mode - keeps the full tool set, spawn, and teams
-cline --act "Audit this package and propose fixes"
+arbor --act "Audit this package and propose fixes"
 
 # Interactive mode with a starting prompt
-cline -i "Let's work on this together. First, analyze the current state."
+arbor -i "Let's work on this together. First, analyze the current state."
 
 # With a custom system prompt
-cline -i -s "You are a pirate" "Tell me about the sea"
+arbor -i -s "You are a pirate" "Tell me about the sea"
 
 # Require approval before each tool call
-cline --auto-approve false "Inspect and modify this repository"
+arbor --auto-approve false "Inspect and modify this repository"
 
 # Explicit yolo: enables submit_and_exit and disables spawn/team tools by default
-cline --yolo --retries 5 "Refactor this package"
+arbor --yolo --retries 5 "Refactor this package"
 
 # Override consecutive internal mistake (retry) limit (default: 3)
-cline --retries 5 "Fix failing tests"
+arbor --retries 5 "Fix failing tests"
 
 # A /team prompt stays in act mode, so the team tools are available
-cline "/team Plan and implement user authentication with tests"
+arbor "/team Plan and implement user authentication with tests"
 
 # Team workflow with persistent name (teams need act mode in one-shot runs)
-cline --act --team-name my-team "Plan, implement, and verify release checklist"
-cline --act --team-name my-team "Continue yesterday's team workflow"
+arbor --act --team-name my-team "Plan, implement, and verify release checklist"
+arbor --act --team-name my-team "Continue yesterday's team workflow"
 
 # Show verbose run stats (elapsed time, tokens, estimated cost when available)
-cline -v "Explain quantum computing"
+arbor -v "Explain quantum computing"
 
 # Use a specific provider, model, and access token for a single prompt
-cline -P openrouter -m google/gemini-3-pro -k sk-... "Set up a storybook"
+arbor -P openrouter -m google/gemini-3-pro -k sk-... "Set up a storybook"
 
 # Use a different model with the last used provider
-cline -m anthropic/claude-opus-4-6 "Explain string theory"
+arbor -m anthropic/claude-opus-4-6 "Explain string theory"
 
 # Stream structured NDJSON output
-cline --json "Summarize this repository"
+arbor --json "Summarize this repository"
 
 # Quick provider setup
-cline auth --provider anthropic --apikey sk-... --modelid claude-sonnet-4-6
-cline auth --provider openai-native --apikey sk-... --modelid gpt-5 --baseurl https://api.example.com/v1
+arbor auth --provider anthropic --apikey sk-... --modelid claude-sonnet-4-6
+arbor auth --provider openai-native --apikey sk-... --modelid gpt-5 --baseurl https://api.example.com/v1
 ```
 
 ### MCP servers
@@ -149,21 +144,21 @@ cline auth --provider openai-native --apikey sk-... --modelid gpt-5 --baseurl ht
 Manage MCP servers with the interactive wizard:
 
 ```sh
-cline mcp
-cline config mcp
+arbor mcp
+arbor config mcp
 ```
 
-Open the add-server wizard with the name, transport, and command or URL already filled in with `cline mcp install` (`cline mcp add` also works). Stdio servers use everything after `--` as the command and arguments:
+Open the add-server wizard with the name, transport, and command or URL already filled in with `arbor mcp install` (`arbor mcp add` also works). Stdio servers use everything after `--` as the command and arguments:
 
 ```sh
-cline mcp install fs -- npx -y @modelcontextprotocol/server-filesystem /tmp
+arbor mcp install fs -- npx -y @modelcontextprotocol/server-filesystem /tmp
 ```
 
 Remote HTTP and SSE servers take a name, transport, and URL. The wizard still asks for auth details before saving:
 
 ```sh
-cline mcp install ctx7 --transport http https://mcp.context7.com/mcp
-cline mcp install events --transport sse https://example.com/sse
+arbor mcp install ctx7 --transport http https://mcp.context7.com/mcp
+arbor mcp install events --transport sse https://example.com/sse
 ```
 
 Because this command opens the wizard, it requires a TTY.
@@ -174,29 +169,29 @@ Bridge a chat surface into RPC-backed Cline sessions. Each conversation thread m
 
 ```sh
 # Telegram (polling mode)
-cline connect telegram -k 123456:ABCDEF...
+arbor connect telegram -k 123456:ABCDEF...
 
 # Slack (webhook mode)
-cline connect slack --bot-token $SLACK_BOT_TOKEN --signing-secret $SLACK_SIGNING_SECRET --base-url https://your-domain.com
+arbor connect slack --bot-token $SLACK_BOT_TOKEN --signing-secret $SLACK_SIGNING_SECRET --base-url https://your-domain.com
 
 # Slack (socket mode)
-cline connect slack --bot-token $SLACK_BOT_TOKEN --app-token $SLACK_APP_TOKEN
+arbor connect slack --bot-token $SLACK_BOT_TOKEN --app-token $SLACK_APP_TOKEN
 
 # Google Chat (webhook mode)
-cline connect gchat --base-url https://your-domain.com
+arbor connect gchat --base-url https://your-domain.com
 
 # WhatsApp (webhook mode)
-cline connect whatsapp --base-url https://your-domain.com
+arbor connect whatsapp --base-url https://your-domain.com
 
 # Linear (webhook mode)
-cline connect linear --api-key $LINEAR_API_KEY --base-url https://your-domain.com
+arbor connect linear --api-key $LINEAR_API_KEY --base-url https://your-domain.com
 
 # Stop connector bridges and delete their sessions
-cline connect --stop
-cline connect --stop telegram
+arbor connect --stop
+arbor connect --stop telegram
 ```
 
-In chat surfaces, connector slash commands include `/help`, `/start`, `/new`, `/clear`, `/whereami`, `/tools`, `/yolo`, `/cwd <path>`, `/schedule`, `/abort`, and `/exit`. Run `cline connect <adapter> --help` to see the full flag list for any adapter.
+In chat surfaces, connector slash commands include `/help`, `/start`, `/new`, `/clear`, `/whereami`, `/tools`, `/yolo`, `/cwd <path>`, `/schedule`, `/abort`, and `/exit`. Run `arbor connect <adapter> --help` to see the full flag list for any adapter.
 
 ### Schedules
 
@@ -207,19 +202,19 @@ provider and model. If only `--provider` is given, the schedule uses that
 provider's saved model.
 
 ```sh
-cline schedule create "Daily code review" \
+arbor schedule create "Daily code review" \
   --cron "0 9 * * MON-FRI" \
   --prompt "Review PRs opened yesterday and summarize issues." \
   --workspace /path/to/repo \
   --timeout 3600 \
   --tags automation,review
 
-cline schedule list
-cline schedule get <schedule-id>
-cline schedule trigger <schedule-id>
-cline schedule history <schedule-id> --limit 20
-cline schedule export <schedule-id> > daily-review.yaml
-cline schedule import ./daily-review.yaml
+arbor schedule list
+arbor schedule get <schedule-id>
+arbor schedule trigger <schedule-id>
+arbor schedule history <schedule-id> --limit 20
+arbor schedule export <schedule-id> > daily-review.yaml
+arbor schedule import ./daily-review.yaml
 ```
 
 Schedules can route results back to chat surfaces with `--delivery-adapter`, `--delivery-bot`, and `--delivery-thread`.
@@ -229,7 +224,7 @@ Schedules can route results back to chat surfaces with `--delivery-adapter`, `--
 | Flag | Description |
 |------|-------------|
 | `-s, --system <prompt>` | Override the system prompt |
-| `-P, --provider <id>` | Provider id (default: `cline`) |
+| `-P, --provider <id>` | Provider id (default: `arbor`) |
 | `-m, --model <id>` | Model id (default: `anthropic/claude-sonnet-5.5`) |
 | `-k, --key <api-key>` | API key for this run, also saved as the provider's key |
 | `-p, --plan` | Run in plan mode (default is act mode in the TUI and yolo mode for one-shot runs) |
@@ -245,7 +240,6 @@ Schedules can route results back to chat surfaces with `--delivery-adapter`, `--
 | `--json` | Output NDJSON instead of styled text |
 | `--data-dir <path>` | Use isolated local state at `<path>` instead of `~/.arbor/data` (enables sandbox mode automatically) |
 | `--auto-approve [true\|false]` | Set tool auto-approval for all tools. `false` also keeps one-shot runs in act mode instead of yolo |
-| `--kanban` | Run the external `kanban` app |
 | `-y, --yolo` | Skip tool approval prompts, enable `submit_and_exit`, and disable spawn/team tools by default |
 | `-z, --zen` | Dispatch the task to the background hub and exit the CLI immediately |
 | `--team-name <name>` | Override the runtime team state name. Ignored in yolo mode, so pass `--act` with it on one-shot runs |
@@ -257,21 +251,20 @@ Schedules can route results back to chat surfaces with `--delivery-adapter`, `--
 
 ## Top-level commands
 
-- `cline config` - Open the interactive config view
-- `cline history|h [options]` - List session history or manage saved sessions
-- `cline local` - Download, load, and switch to models that run on this machine with Ollama or LM Studio
-- `cline version` - Show CLI version
-- `cline update [options]` - Check for CLI and kanban updates
-- `cline auth <provider>` - Authenticate or seed provider credentials
-- `cline connect <adapter>` - Run a chat connector bridge (`telegram`, `gchat`, `whatsapp`)
-- `cline connect --stop [adapter]` - Stop connector bridge processes and their sessions
-- `cline schedule <command>` - Create and manage scheduled runs
-- `cline doctor` - Inspect local CLI health and stale processes
-- `cline doctor fix` - Kill stale local RPC listeners and old CLI processes
-- `cline doctor log` - Open the CLI runtime log file (`CLINE_LOG_PATH` when set)
-- `cline hook` - Handle a hook payload from stdin
-- `cline hub` - Manage the local hub daemon
-- `cline kanban` - Run the external `kanban` app, installing it first when needed
+- `arbor config` - Open the interactive config view
+- `arbor history|h [options]` - List session history or manage saved sessions
+- `arbor local` - Download, load, and switch to models that run on this machine with Ollama or LM Studio
+- `arbor version` - Show CLI version
+- `arbor update` - Show this version and where the newest one is
+- `arbor auth <provider>` - Authenticate or seed provider credentials
+- `arbor connect <adapter>` - Run a chat connector bridge (`telegram`, `gchat`, `whatsapp`)
+- `arbor connect --stop [adapter]` - Stop connector bridge processes and their sessions
+- `arbor schedule <command>` - Create and manage scheduled runs
+- `arbor doctor` - Inspect local CLI health and stale processes
+- `arbor doctor fix` - Kill stale local RPC listeners and old CLI processes
+- `arbor doctor log` - Open the CLI runtime log file (`CLINE_LOG_PATH` when set)
+- `arbor hook` - Handle a hook payload from stdin
+- `arbor hub` - Manage the local hub daemon
 
 Compiled CLI binaries embed the plugin bootstrap, SDK modules, and dashboard
 assets. They can start the Hub, load SDK plugins, and serve the dashboard without
@@ -281,27 +274,27 @@ flag, not a user command.
 
 ## Hub dashboard
 
-Run `cline hub` to list hub subcommands. To start the browser dashboard:
+Run `arbor hub` to list hub subcommands. To start the browser dashboard:
 
 ```sh
-cline hub dashboard
+arbor hub dashboard
 ```
 
 The dashboard opens in your default browser and stays running until you press Ctrl+C. Use `--no-open` to print the URL without opening a browser, or `--port` to change the dashboard's HTTP/WebSocket port (default: `8787`):
 
 ```sh
-cline hub dashboard --port 9090 --no-open
-cline hub dashboard --help
+arbor hub dashboard --port 9090 --no-open
+arbor hub dashboard --help
 ```
 
-Dashboard options also include `--cwd`, `--config`, `--data-dir`, `--host`, `--public-url`, and `--room-secret`. For LAN or tunnel access, see the [Cline Hub configuration and security guidance](../cline-hub/README.md). The old `cline dashboard` invocation remains a hidden compatibility alias; use `cline hub dashboard` in new scripts.
+Dashboard options also include `--cwd`, `--config`, `--data-dir`, `--host`, `--public-url`, and `--room-secret`. For LAN or tunnel access, see the [Cline Hub configuration and security guidance](../cline-hub/README.md). The old `arbor dashboard` invocation remains a hidden compatibility alias; use `arbor hub dashboard` in new scripts.
 
 ## Zen mode
 
 `--zen` (alias `-z`) runs a task in the background hub daemon and exits the CLI immediately. It is intended for long-running tasks you want to fire off and walk away from.
 
 ```sh
-cline --zen "Refactor the authentication module and add unit tests"
+arbor --zen "Refactor the authentication module and add unit tests"
 ```
 
 Behavior:
@@ -309,15 +302,15 @@ Behavior:
 - The CLI starts (or reuses) the local hub daemon, submits the task, then exits. It does not stream output or stay attached to the session.
 - Because there is no human in the loop once the CLI exits, zen sessions run with full tool auto-approval (same semantics as `--yolo`). `spawn`/`team` tools are disabled by default for safety, consistent with yolo-mode defaults.
 - If the Cline menubar app is running, it subscribes to hub `ui.notify` events and will surface a system notification when the task completes.
-- If the menubar app is not running, there is no live UI for the task. Use `cline history` later to find the session and inspect the result.
+- If the menubar app is not running, there is no live UI for the task. Use `arbor history` later to find the session and inspect the result.
 - `--zen` is incompatible with `--data-dir` (the implicit sandbox requires a local backend that exits with the CLI) and with `--tui` (there is no terminal UI to render into).
 
 ## Tool approval
 
-Tool calls are auto-approved by default, and one-shot runs (`cline "..."` or piped stdin) use yolo mode. Use `--auto-approve false` to run in act mode and require review before tool execution.
+Tool calls are auto-approved by default, and one-shot runs (`arbor "..."` or piped stdin) use yolo mode. Use `--auto-approve false` to run in act mode and require review before tool execution.
 
 ```sh
-cline --auto-approve false "Inspect and modify this repository"
+arbor --auto-approve false "Inspect and modify this repository"
 ```
 
 When approval is required, the CLI prompts in TTY mode:
@@ -357,24 +350,6 @@ Desktop-integrated approval mode is also supported via env wiring (`CLINE_TOOL_A
 - `CLINE_DEBUG` - Set to `1`/`true` to print wrapper diagnostics (e.g. the CA bundle summary)
 
 `--key` takes precedence over environment variables.
-
-## Certificate trust
-
-The CLI automatically trusts your operating system's certificate store, so it
-works behind corporate TLS-inspecting proxies and with self-signed/internal
-endpoints without any setup. On launch the `cline` wrapper harvests the OS trust
-anchors and writes them to `~/.arbor/cli-node-extra-ca-certs.pem`, then points
-the runtime's `NODE_EXTRA_CA_CERTS` at that bundle. The file is regenerated when
-it changes and is safe to delete (it is rebuilt on the next run).
-
-If you set `NODE_EXTRA_CA_CERTS` yourself, your certificates are **merged** into
-that bundle alongside the system store rather than replacing it. Run with
-`CLINE_DEBUG=1` to see how many OS and user CAs were loaded and where the bundle
-was written.
-
-## Contributing
-
-See [DEVELOPMENT.md](./DEVELOPMENT.md) for local development setup, monorepo structure, and TUI architecture. See [DISTRIBUTION.md](./DISTRIBUTION.md) for how the CLI is packaged and distributed.
 
 ## License
 

@@ -12,7 +12,6 @@ import type {
 	AgentModel,
 	BasicLogger,
 	GatewayModelDefinition,
-	ITelemetryService,
 	MediaBudgetOptions,
 	ModelInfo,
 } from "@cline/shared";
@@ -215,7 +214,6 @@ export function resolveConnectionProviderConfig(
 export function createAgentModelFromConfig(
 	config: AgentConfig,
 	logger: BasicLogger | undefined,
-	telemetry?: ITelemetryService,
 	/** Arbor: the media limits the model's server reported. */
 	mediaBudget?: MediaBudgetOptions,
 ): AgentModel {
@@ -275,8 +273,6 @@ export function createAgentModelFromConfig(
 			},
 		],
 		logger,
-		telemetry:
-			telemetry ?? config.telemetry ?? config.extensionContext?.telemetry,
 	});
 
 	// The gateway starts with builtin providers only. Custom providers (Add

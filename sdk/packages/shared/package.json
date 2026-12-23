@@ -1,10 +1,11 @@
 {
 	"name": "@cline/shared",
 	"version": "0.2.3",
+	"private": true,
 	"description": "Shared utilities, types, and schemas for Cline packages",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/cline/cline",
+		"url": "https://github.com/Alihkhawaher/Arbor",
 		"directory": "sdk/packages/shared"
 	},
 	"type": "module",
@@ -42,10 +43,6 @@
 			"import": "./dist/automation/index.js"
 		}
 	},
-	"files": [
-		"dist",
-		"!dist/bundle-inputs.json"
-	],
 	"license": "Apache-2.0",
 	"scripts": {
 		"build": "BUILD_MODE=package bun bun.mts",

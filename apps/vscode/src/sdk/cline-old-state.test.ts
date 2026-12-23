@@ -15,10 +15,6 @@ import { Controller as SdkController } from "./SdkController"
 import { SdkTaskStartCoordinator, type SdkTaskStartCoordinatorOptions } from "./sdk-task-start-coordinator"
 import type { TaskProxy } from "./task-proxy"
 
-vi.mock("@/services/telemetry", () => ({
-	telemetryService: new Proxy({}, { get: () => vi.fn() }),
-}))
-
 // The editor's side: only asked for its name and the open folders.
 vi.mock("@/hosts/host-provider", () => ({
 	HostProvider: {
@@ -89,7 +85,6 @@ function makeTaskStart(stateManager: StateManager) {
 		messages,
 		postStateToWebview: vi.fn(async () => {}),
 		getActiveProviderId: () => stateManager.getApiConfiguration().actModeApiProvider,
-		captureProviderFailure: vi.fn(),
 		emitClineAuthError: SdkController.prototype["emitClineAuthError"],
 	}
 	const startNewSession = vi.fn(async (input: { config: { sessionId?: string } }) => ({
@@ -124,10 +119,8 @@ function makeTaskStart(stateManager: StateManager) {
 		loadInitialMessages: vi.fn(),
 		resolveContextMentions: async (text: string) => text,
 		isClineManagedProviderActive: () => stateManager.getApiConfiguration().actModeApiProvider === "cline",
-		emitClineAuthError: (task?: string) =>
-			SdkController.prototype["emitClineAuthErrorWithTelemetry"].call(controller as never, task),
+		emitClineAuthError: (task?: string) => SdkController.prototype["emitClineAuthError"].call(controller as never, task),
 		onStartBlocked: vi.fn(),
-		captureProviderApiError: vi.fn(),
 		postStateToWebview: controller.postStateToWebview,
 	} as unknown as SdkTaskStartCoordinatorOptions)
 

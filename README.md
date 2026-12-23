@@ -111,7 +111,6 @@ The globe button (*Arbor: Open Browser*) opens a real Chrome or Edge page in a p
 - **Errors:** each answer ends with the console errors and failed requests since the model last looked.
 - **Yours too:** click, type or go to an address in the pane at any time; the model sees what you did.
 - The tools follow the *Use the browser* auto-approve switch. The browser has its own profile, apart from yours.
-- Cline's old browser tool is archived in [`arbor/archive/cline-browser`](arbor/archive/cline-browser).
 
 </details>
 
@@ -256,6 +255,6 @@ Arbor is not made by the Cline team. It installs next to Cline under its own nam
 - **Still shared:** your global rules, workflows and hooks in `Documents/Cline`, skills in `~/.agents`, and what a project keeps in `.cline/` and `.clinerules`.
 - **To choose another folder,** set the environment variable `CLINE_DIR` before you start VS Code or the CLI. Nothing is copied then. Don't give Arbor and Cline the same folder: only one of their Hubs can run there at a time. Variables for a single file or database (`CLINE_CRON_DB_PATH`, `CLINE_DB_DATA_DIR` and the like) count for both programs: what they point to stays shared, and nothing in it is paused.
 
-Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md). Cline's desktop app and JetBrains plugin are not part of Arbor, and neither is what needs Cline's own service: the account, ClinePass, cloud tasks and the Marketplace. They are archived in [`arbor/archive`](arbor/archive). Cline's models work with a Cline API key, for as long as Cline offers them.
+Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md). Cline's desktop app and JetBrains plugin are not part of Arbor, and neither is what needs Cline's own service: the account, ClinePass, cloud tasks and the Marketplace. Cline's models work with a Cline API key, for as long as Cline offers them.
 
 **License.** Use Arbor freely, at work too, and read, change and share its code. What you may not do is use Arbor's own part to offer a product that competes with it, even a free one: that part has the [PolyForm Shield License 1.0.0](LICENSE). Cline's part stays under the [Apache License 2.0](LICENSE), © 2026 Cline Bot Inc. Versions up to 4.1.3002 were published under Apache 2.0 as a whole and stay so.

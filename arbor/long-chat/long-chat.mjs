@@ -124,7 +124,6 @@ write(path.join(data, "globalState.json"), {
 	planModeOpenAiModelId: "made-up",
 	actModeOpenAiModelId: "made-up",
 	mode: "act",
-	telemetrySetting: "disabled",
 	autoApprovalSettings: {
 		version: 2,
 		enabled: true,

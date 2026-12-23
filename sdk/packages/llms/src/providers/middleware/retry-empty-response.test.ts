@@ -378,8 +378,7 @@ describe("createRetryEmptyResponseMiddleware", () => {
 // ---------------------------------------------------------------------------
 // Mid-stream network interruptions. The error shapes mirror what Node's
 // fetch (undici) actually rejects with when a live response body dies — the
-// exact signatures surfaced by task.provider_api_error telemetry on the SDK
-// arch: `terminated: SocketError: other side closed (UND_ERR_SOCKET)`,
+// exact signatures seen in production: `terminated: SocketError: other side closed (UND_ERR_SOCKET)`,
 // `terminated: BodyTimeoutError`, `terminated: read ECONNRESET`,
 // `fetch failed: HeadersTimeoutError`.
 

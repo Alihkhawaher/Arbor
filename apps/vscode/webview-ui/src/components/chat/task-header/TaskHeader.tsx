@@ -7,7 +7,6 @@ import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useNormalizedApiConfiguration } from "@/hooks/useNormalizedApiConfiguration"
 import { useProviderUsageCostDisplay } from "@/hooks/useProviderUsageCostDisplay"
 import { cn } from "@/lib/utils"
-import { getEnvironmentColor } from "@/utils/environmentColors"
 import CopyTaskButton from "./buttons/CopyTaskButton"
 import DeleteTaskButton from "./buttons/DeleteTaskButton"
 import NewTaskButton from "./buttons/NewTaskButton"
@@ -55,7 +54,6 @@ const TaskHeader: React.FC<TaskHeaderProps> = ({
 		mode,
 		expandTaskHeader: isTaskExpanded,
 		setExpandTaskHeader: setIsTaskExpanded,
-		environment,
 		workspaceRoots,
 		platform,
 	} = useExtensionState()
@@ -120,8 +118,6 @@ const TaskHeader: React.FC<TaskHeaderProps> = ({
 	// Event handlers
 	const toggleTaskExpanded = useCallback(() => setIsTaskExpanded(!isTaskExpanded), [setIsTaskExpanded, isTaskExpanded])
 
-	const environmentBorderColor = getEnvironmentColor(environment, "border")
-
 	return (
 		<div className="py-2 px-4 flex flex-col gap-2">
 			{/* Task Header */}
@@ -134,7 +130,7 @@ const TaskHeader: React.FC<TaskHeaderProps> = ({
 					},
 				)}
 				style={{
-					borderColor: environmentBorderColor,
+					borderColor: "var(--vscode-editorGroup-border)",
 				}}>
 				{/* Task Title */}
 				<div

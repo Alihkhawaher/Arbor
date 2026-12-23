@@ -9,10 +9,7 @@ import {
 	type ProviderCapability,
 	type ProviderClient,
 	type ProviderProtocol,
-	readGlobalSettings,
 	saveLocalProviderSettings,
-	setAutoUpdateEnabledGlobally,
-	setTelemetryOptOutGlobally,
 } from "@cline/core";
 import {
 	connectorChannelsPayload,
@@ -126,23 +123,6 @@ export async function handleDesktopCommand(
 			provider: providerId,
 			accessToken: saved.auth?.accessToken ?? saved.apiKey ?? "",
 		};
-	}
-	if (command === "get_global_settings") {
-		return readGlobalSettings();
-	}
-	if (command === "set_telemetry_opt_out") {
-		if (typeof args?.telemetry_opt_out !== "boolean") {
-			throw new Error("telemetry_opt_out must be a boolean");
-		}
-		setTelemetryOptOutGlobally(args.telemetry_opt_out);
-		return readGlobalSettings();
-	}
-	if (command === "set_auto_update_enabled") {
-		if (typeof args?.auto_update_enabled !== "boolean") {
-			throw new Error("auto_update_enabled must be a boolean");
-		}
-		setAutoUpdateEnabledGlobally(args.auto_update_enabled);
-		return readGlobalSettings();
 	}
 	if (command === "list_connector_channels") {
 		return connectorChannelsPayload();

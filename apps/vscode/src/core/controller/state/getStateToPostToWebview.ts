@@ -7,12 +7,7 @@
 import { isModelToolEnabledGlobally, readCompactionStrategyGlobally } from "@cline/core"
 import { getHooksEnabledSafe } from "@core/hooks/hooks-utils"
 import type { ExtensionState, Platform } from "@shared/ExtensionMessage"
-import { ClineEnv } from "@/config"
 import { ExtensionRegistryInfo, HostRegistryInfo } from "@/registry"
-import { BannerService } from "@/services/banner/BannerService"
-import { featureFlagsService } from "@/services/feature-flags"
-import { getDistinctId } from "@/services/logging/distinctId"
-import { getExtensionVariant } from "@/services/telemetry/rollout-metadata"
 import { getLatestAnnouncementId } from "@/utils/announcements"
 
 /**
@@ -44,7 +39,6 @@ export async function getStateToPostToWebview(controller: {
 	const webSearchEnabled = isModelToolEnabledGlobally("web_search")
 	const subagentsEnabled = stateManager.getGlobalSettingsKey("subagentsEnabled")
 	const mcpDisplayMode = stateManager.getGlobalStateKey("mcpDisplayMode")
-	const telemetrySetting = stateManager.getGlobalSettingsKey("telemetrySetting")
 	const planActSeparateModelsSetting = stateManager.getGlobalSettingsKey("planActSeparateModelsSetting")
 	const enableCheckpointsSetting = stateManager.getGlobalSettingsKey("enableCheckpointsSetting")
 	const globalClineRulesToggles = stateManager.getGlobalStateKey("globalClineRulesToggles")
@@ -86,14 +80,9 @@ export async function getStateToPostToWebview(controller: {
 	const latestAnnouncementId = getLatestAnnouncementId()
 	const shouldShowAnnouncement = lastShownAnnouncementId !== latestAnnouncementId
 	const platform = process.platform as Platform
-	const distinctId = getDistinctId()
 	const version = ExtensionRegistryInfo.version
-	const clineConfig = ClineEnv.config()
-	const environment = clineConfig.environment
 	const hostPlatform = HostRegistryInfo.get()?.platform
 	const hostName = hostPlatform && hostPlatform !== "unknown" ? hostPlatform : undefined
-	const banners = BannerService.get().getActiveBanners() ?? []
-	const welcomeBanners = BannerService.get().getWelcomeBanners() ?? []
 
 	// Check OpenAI Codex authentication status
 	let openAiCodexIsAuthenticated = false
@@ -106,7 +95,6 @@ export async function getStateToPostToWebview(controller: {
 
 	return {
 		version,
-		extensionVariant: getExtensionVariant(),
 		apiConfiguration,
 		currentTaskItem,
 		clineMessages,
@@ -120,13 +108,10 @@ export async function getStateToPostToWebview(controller: {
 		webSearchEnabled,
 		subagentsEnabled,
 		mcpDisplayMode,
-		telemetrySetting,
 		planActSeparateModelsSetting,
 		enableCheckpointsSetting: enableCheckpointsSetting ?? true,
 		platform,
-		environment,
 		hostName,
-		distinctId,
 		globalClineRulesToggles: globalClineRulesToggles || {},
 		localClineRulesToggles: localClineRulesToggles || {},
 		localWindsurfRulesToggles: localWindsurfRulesToggles || {},
@@ -152,14 +137,6 @@ export async function getStateToPostToWebview(controller: {
 		workspaceRoots: controller.workspaceManager?.getRoots?.() ?? [],
 		primaryRootIndex: controller.workspaceManager?.getPrimaryIndex?.() ?? 0,
 		isMultiRootWorkspace: (controller.workspaceManager?.getRoots?.()?.length ?? 0) > 1,
-		multiRootSetting: {
-			user: stateManager.getGlobalStateKey("multiRootEnabled"),
-			featureFlag: true,
-		},
-		worktreesEnabled: {
-			user: stateManager.getGlobalSettingsKey("worktreesEnabled"),
-			featureFlag: featureFlagsService.getWorktreesEnabled(),
-		},
 		hooksEnabled: getHooksEnabledSafe(stateManager.getGlobalSettingsKey("hooksEnabled")),
 		lastDismissedInfoBannerVersion,
 		lastDismissedModelBannerVersion,
@@ -167,8 +144,6 @@ export async function getStateToPostToWebview(controller: {
 		dismissedBanners,
 		backgroundEditEnabled: stateManager.getGlobalSettingsKey("backgroundEditEnabled"),
 		showFeatureTips,
-		banners,
-		welcomeBanners,
 		openAiCodexIsAuthenticated,
 	} as ExtensionState
 }

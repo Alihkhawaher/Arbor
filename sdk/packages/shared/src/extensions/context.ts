@@ -1,5 +1,4 @@
 import type { BasicLogger } from "../logging/logger";
-import type { ITelemetryService } from "../services/telemetry";
 import type { WorkspaceInfo } from "../session/workspace";
 import type {
 	AgentExtensionAutomationContext,
@@ -39,8 +38,6 @@ export interface ClientContext {
  * Identity of the authenticated user.
  */
 export interface UserContext {
-	/** PostHog / analytics distinct ID (an account or anonymous machine ID). */
-	distinctId?: string;
 	/** Authenticated Cline account ID, or null when explicitly signed out. */
 	accountId?: string | null;
 	email?: string;
@@ -81,8 +78,8 @@ export interface WorkspaceContext extends WorkspaceInfo {
  * Ambient runtime context carried alongside ProviderConfig.
  *
  * Captures who is calling (user + client), where they are (workspace),
- * and which services to use for logging and telemetry. None of these
- * belong in the LLM provider credential config.
+ * and which logger to use. None of these belong in the LLM provider
+ * credential config.
  */
 export interface ExtensionContext {
 	user?: UserContext;
@@ -96,5 +93,4 @@ export interface ExtensionContext {
 	 */
 	automation?: AgentExtensionAutomationContext;
 	logger?: BasicLogger;
-	telemetry?: ITelemetryService;
 }

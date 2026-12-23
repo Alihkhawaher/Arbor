@@ -21,8 +21,6 @@ service StateService {
   rpc updateSettings(UpdateSettingsRequest) returns (Empty);
   rpc updateSettingsCli(UpdateSettingsRequestCli) returns (Empty);
   rpc updateTaskSettings(UpdateTaskSettingsRequest) returns (Empty);
-  rpc updateTelemetrySetting(TelemetrySettingRequest) returns (Empty);
-  rpc captureOnboardingProgress(OnboardingProgressRequest) returns (Empty);
   rpc setWelcomeViewCompleted(BooleanRequest) returns (Empty);
   rpc trustWorkspace(StringRequest) returns (Empty);
   // Arbor: "auto" or "bypass" for this tab's task.
@@ -31,7 +29,6 @@ service StateService {
   rpc updateModelBannerVersion(Int64Request) returns (Empty);
   rpc updateCliBannerVersion(Int64Request) returns (Empty);
   rpc dismissBanner(StringRequest) returns (Empty);
-  rpc trackBannerEvent(TrackBannerEventRequest) returns (Empty);
   rpc installClineCli(EmptyRequest) returns (Empty);
   rpc checkCliInstallation(EmptyRequest) returns (Boolean);
   rpc getProcessInfo(EmptyRequest) returns (ProcessInfo);
@@ -109,6 +106,8 @@ message Secrets {
 // in src/shared/storage/state-keys.ts and use the scripts/generate-state-proto.mjs
 // script to regenerate this list.
 message Settings {
+  reserved 133, 158 to 171, 189; // was telemetry_setting and open_telemetry_* (removed: Arbor has no usage tracking)
+  reserved 172; // was worktrees_enabled (removed; nothing showed it)
   reserved 150; // was custom_prompt (removed - compact prompt setting no longer supported)
   reserved "custom_prompt";
   reserved 139; // was max_consecutive_mistakes (removed; the SDK owns the mistake limit)
@@ -247,7 +246,6 @@ message Settings {
   optional string global_workflow_toggles = 130;
   optional string global_skills_toggles = 131;
   optional BrowserSettings browser_settings = 132;
-  optional string telemetry_setting = 133;
   optional bool plan_act_separate_models_setting = 134;
   optional bool enable_checkpoints_setting = 135;
   optional int32 shell_integration_timeout = 136;
@@ -258,28 +256,12 @@ message Settings {
   optional bool hooks_enabled = 152;
   optional bool subagents_enabled = 153;
   optional bool background_edit_enabled = 155;
-  optional bool open_telemetry_enabled = 158;
-  optional string open_telemetry_metrics_exporter = 159;
-  optional string open_telemetry_logs_exporter = 160;
-  optional string open_telemetry_otlp_protocol = 161;
-  optional string open_telemetry_otlp_endpoint = 162;
-  optional string open_telemetry_otlp_metrics_protocol = 163;
-  optional string open_telemetry_otlp_metrics_endpoint = 164;
-  optional string open_telemetry_otlp_logs_protocol = 165;
-  optional string open_telemetry_otlp_logs_endpoint = 166;
-  optional int32 open_telemetry_metric_export_interval = 167;
-  optional bool open_telemetry_otlp_insecure = 168;
-  optional int32 open_telemetry_log_batch_size = 169;
-  optional int32 open_telemetry_log_batch_timeout = 170;
-  optional int32 open_telemetry_log_max_queue_size = 171;
-  optional bool worktrees_enabled = 172;
   map<string, string> open_ai_headers = 177;
   optional string plan_mode_cline_model_id = 178;
   optional OpenRouterModelInfo plan_mode_cline_model_info = 179;
   optional string act_mode_cline_model_id = 180;
   optional OpenRouterModelInfo act_mode_cline_model_info = 181;
   optional bool show_feature_tips = 182;
-  optional string open_telemetry_traces_exporter = 189;
 }
 
 message State {
@@ -345,19 +327,8 @@ message AutoApprovalSettingsRequest {
   bool enable_notifications = 4;
 }
 
-enum TelemetrySettingEnum {
-  UNSET = 0;
-  ENABLED = 1;
-  DISABLED = 2;
-}
-
-message TelemetrySettingRequest {
-  Metadata metadata = 1;
-  TelemetrySettingEnum setting = 2;
-}
-
 // Arbor: BrowserSettings and Viewport were in browser.proto, which Arbor archived with Cline's old browser
-// tool (arbor/archive/cline-browser). The settings and their state keys stay, so the messages live here now.
+// tool. The settings and their state keys stay, so the messages live here now.
 message Viewport {
   int32 width = 1;
   int32 height = 2;
@@ -386,7 +357,7 @@ message UpdateSettingsRequestCli {
   Metadata metadata = 1;
   optional Settings settings = 2;
   optional Secrets secrets = 3;
-  optional string environment = 4;
+  reserved 4; // was environment (Cline's servers)
 }
 
 message UpdateTaskSettingsRequest {
@@ -397,6 +368,7 @@ message UpdateTaskSettingsRequest {
 
 // Message for updating settings
 message UpdateSettingsRequest {
+  reserved 3; // was telemetry_setting (removed: Arbor has no usage tracking)
   reserved 15; // was openai_reasoning_effort (moved to mode-scoped reasoning effort)
   reserved 23; // was dictation_settings (dictation removed)
   reserved 32, 34, 35, 41;
@@ -408,7 +380,6 @@ message UpdateSettingsRequest {
 
   Metadata metadata = 1;
   optional ModelsApiConfiguration api_configuration = 2;
-  optional string telemetry_setting = 3;
   optional bool plan_act_separate_models_setting = 4;
   optional bool enable_checkpoints_setting = 5;
   optional int32 shell_integration_timeout = 8;
@@ -430,12 +401,12 @@ message UpdateSettingsRequest {
   reserved 28; // was max_consecutive_mistakes (removed; the SDK owns the mistake limit)
   optional bool subagents_enabled = 29;
   optional int32 subagent_terminal_output_line_limit = 30;
-  optional string cline_env = 31;
+  reserved 31; // was cline_env (Cline's servers)
   reserved 33; // was onboarding_models (removed; there is a service for recommended models)
   reserved "onboarding_models";
   optional bool background_edit_enabled = 36;
   optional string oca_reasoning_effort = 37;
-  optional bool worktrees_enabled = 40;
+  reserved 40; // was worktrees_enabled (removed; nothing showed it)
   optional bool show_feature_tips = 42;
   optional string compaction_strategy = 44;
   optional bool web_search_enabled = 45;
@@ -453,21 +424,4 @@ message ProcessInfo {
   int32 process_id = 1;
   optional string version = 2;
   optional int64 uptime_ms = 3;
-}
-
-message OnboardingProgressRequest {
-  int32 step = 1;
-  optional string action = 2;
-  optional bool completed = 3;
-  optional string model_selected = 4;
-  optional string page = 5;
-  optional string page_variant = 6;
-  optional string user_type = 7;
-  optional int32 destination_step = 8;
-  optional string destination_page = 9;
-}
-
-message TrackBannerEventRequest {
-  string banner_id = 1;
-  string event_type = 2;
 }

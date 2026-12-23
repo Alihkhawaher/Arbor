@@ -1,5 +1,4 @@
 import { FALLBACK_CLINE_RECOMMENDED_MODELS, fetchClineRecommendedModels } from "@cline/core"
-import { ClineEnv } from "@/config"
 import { fetch } from "@/shared/net"
 
 interface ClineRecommendedModelData {
@@ -56,11 +55,8 @@ function isFallbackRecommendedModels(data: ClineRecommendedModelsData): boolean 
 async function fetchAndCacheClineRecommendedModels(): Promise<ClineRecommendedModelsData> {
 	// Delegate the actual HTTP fetch + response normalization + offline fallback
 	// to the SDK so the CLI and the extension share one implementation.
-	// We pass the proxy-aware fetch (per .clinerules/network.md) and the
-	// extension's configured API base URL. On failure the SDK returns its own
-	// fallback list.
+	// We pass the proxy-aware fetch. On failure the SDK returns its own fallback list.
 	const result = await fetchClineRecommendedModels({
-		baseUrl: ClineEnv.config().apiBaseUrl,
 		fetchImpl: fetch,
 	})
 

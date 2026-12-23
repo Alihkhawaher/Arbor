@@ -226,19 +226,6 @@ describe("SdkSessionLifecycle", () => {
 		expect(lifecycle.getActiveSession()).toBeUndefined()
 	})
 
-	it("passes shared telemetry to the VSCode session host", async () => {
-		const telemetry = { capture: vi.fn() }
-		const sdkHost = makeSdkHost({ startResult: { sessionId: "session-123" } })
-		mockCreateSessionHost.mockResolvedValueOnce(sdkHost)
-		// biome-ignore lint/suspicious/noExplicitAny: focused fake for lifecycle unit test
-		const lifecycle = makeLifecycle({ telemetry: telemetry as any })
-
-		// biome-ignore lint/suspicious/noExplicitAny: focused fake for lifecycle unit test
-		await lifecycle.startNewSession({} as any)
-
-		expect(mockCreateSessionHost).toHaveBeenCalledWith(expect.objectContaining({ telemetry }))
-	})
-
 	it("marks the active session idle after a non-queued send completes", async () => {
 		const onSendComplete = vi.fn()
 		const sdkHost = makeSdkHost({ send: vi.fn().mockResolvedValue(undefined) })
@@ -365,23 +352,6 @@ describe("SdkSessionLifecycle", () => {
 		lifecycle.setRunning(false)
 
 		expect(onDidBecomeIdle).toHaveBeenCalledOnce()
-	})
-
-	it("calls the send-start hook before sending to the SDK host", async () => {
-		const onSendStart = vi.fn()
-		const send = vi.fn().mockResolvedValue(undefined)
-		const sdkHost = makeSdkHost({ send })
-		mockCreateSessionHost.mockResolvedValueOnce(sdkHost)
-		const lifecycle = makeLifecycle({ onSendStart })
-		// biome-ignore lint/suspicious/noExplicitAny: focused fake for lifecycle unit test
-		await lifecycle.startNewSession({} as any)
-
-		// biome-ignore lint/suspicious/noExplicitAny: focused fake for lifecycle unit test
-		lifecycle.fireAndForgetSend(sdkHost as any, "session-123", "hello")
-		await vi.waitFor(() => expect(send).toHaveBeenCalled())
-
-		expect(onSendStart).toHaveBeenCalledWith("session-123")
-		expect(onSendStart.mock.invocationCallOrder[0]).toBeLessThan(send.mock.invocationCallOrder[0])
 	})
 
 	it("leaves the active session running when a message is queued", async () => {

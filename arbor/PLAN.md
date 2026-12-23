@@ -27,7 +27,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
    a switch there keeps a setting here, but its default is on. This comes before steps 3 and 4: until it is
    done, moving from the patched official Cline to Arbor loses the fixes.
 
-## What Cline 4.1.30 already has (see `sdk/ARCHITECTURE.md`, `sdk/DOC.md`)
+## What Cline 4.1.30 already has (see `sdk/ARCHITECTURE.md`)
 
 - Child sessions: subagent and team-task sessions are stored with their root (`session.list { rootOnly }`); the
   desktop app (Cline's) draws subagent trees from them.
@@ -406,8 +406,7 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
   keeps the session's own requests, since `browser_open` clears the live log.
 - Chat rows: `browser` and `memory` (`sdk/tool-display.ts`, `ToolRow.tsx`); a cookie's value never
   shows.
-- Cline's old `browser_action` code (no longer offered in 4.x) is in `arbor/archive/cline-browser`, not built;
-  `UrlContentFetcher` and the browser settings stay.
+- Cline's old `browser_action` code (no longer offered in 4.x) is gone; `UrlContentFetcher` and the browser settings stay.
 - Tests: `browser.test.ts` on a made-up shop (skipped without a browser installed); the VS Code try-out
   (`.tools/browser-tryout.mjs`, not in the repo) covers the pane, the rows, the memory's traffic and the connectors.
 
@@ -506,8 +505,7 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
   to the MCP settings: not when a server of that name or at that address is there, and not again after the user
   removes it (`fork/default-mcp.json` in Arbor's storage notes it). At activation Cline's MCP hub may have the
   settings file open, and Windows then refuses to replace it for a moment: the write is tried again.
-- **Arbor's own walkthrough only.** Cline's (`ClineWalkthrough`) is archived in `arbor/archive/cline-walkthrough`; the
-  *Open Walkthrough* command and the home screen's button open *Try Arbor's example*.
+- **Arbor's own walkthrough only.** Cline's (`ClineWalkthrough`) is gone; the *Open Walkthrough* command and the home screen's button open *Try Arbor's example*.
 - **"You are Arbor"** opens the built-in system prompts (`prompt/system/act.ts`, `yolo.ts`, the fallback in
   `cline-session-factory.ts`). A prompt of the user's own (`fix-cline-system-prompt.md`) replaces them and keeps its
   own wording.
@@ -521,23 +519,27 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
   packages, and the branches for it in `src` and the webview. The host bridge (`HostProvider`, `proto/host`) stays, as
   the VS Code host is built on it; it has only the calls VS Code answers. `bun run protos` still writes its descriptor
   to `dist-standalone/proto`.
-- **What else from Cline doesn't fit Arbor**: Fable's review, `arbor/cline-leftovers.md` (2026-12-23).
 - **Unused parts of Cline's repository removed** (2026-12-23: lean code, and no more Cline releases are expected):
   `docs/`, `assets/`, `evals/`, the example apps and SDK examples, `apps/vscode-rollout`, Storybook, the Marketplace
-  publishing files, the Windows signing action, some release workflows and skills, and `@cline/ui`. Its used parts
+  publishing files, the Windows signing action, the release workflows and scripts, `@cline/ui`, and Cline's working papers:
+  agent rules and skills (`.agents`, `.clinerules`, `.cline`, `.claude`, `.codex`), change logs and guides. Its used parts
   moved: `GeneratedMediaContent` into `apps/vscode/webview-ui/src/components/chat/` (a copy in
   `apps/cline-hub/src/webview/src/components/`), the Markdown and Mermaid files into `apps/cline-hub/src/webview/src/lib/markdown/`.
 
+- **No link installs hooks, and no chat is uploaded** (2026-12-23). Cline had a link for one of its company customers
+  (`vscode://…/lg-task`) that wrote hooks sending each tool call to an address in the link; a sync of chats to a company's
+  cloud storage, switched on by environment variables; and a file (`endpoints.json`) that moved it to other servers of Cline's
+  and kept it from starting when it was wrong. All three are removed. The other link, `/task?prompt=…`, starts a task with the
+  text in it, after VS Code has asked whether Arbor may open it.
 - **Nothing that needs Cline's own service.** The account, ClinePass, cloud sessions, the Marketplace and the
-  organizations' remote config are archived in `arbor/archive/cline-*`, each with a README that says what it was and
-  what stayed. The provider `cline` works with an API key, like any other. Settings of an earlier version are not
+  organizations' remote config are gone (2026-12-23; first archived, then removed on the owner's word). The provider `cline` works with an API key, like any other. Settings of an earlier version are not
   changed: a saved `cline-pass`, or a sign-in to Cline, is kept but not used, and the provider page or the task says
   what to do instead (`sdk/cline-pass-gate.ts`, `shared/utils/cline.ts`, the webview's `utils/retiredProvider.ts`).
 - **The first page is the provider set-up** (`ProviderSetupView`). An open task is shown before it (`App.tsx`), so the
   example's recorded tasks can be read before a model is set up.
 - **No links to Cline's docs, wiki or Discord**; the text says what the link did. The About page keeps "Based on Cline".
-- **No telemetry**: `arbor/build.sh` clears the keys and stops when an env file could bring one in; without a key
-  nothing is sent, and the warning about VS Code's telemetry setting isn't shown.
+- **No usage tracking**: Cline's (PostHog, OpenTelemetry, feature flags from a server) is removed with its packages, calls and
+  setting (2026-12-23). Nothing about the user is counted or sent.
 - **"Delete all"** stops each task before its record goes, and closes a tab that only shows one (`deleteTasks` in
   `SdkController.ts`).
 
@@ -590,6 +592,24 @@ is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/
   Arbor runs actions in a sealed page instead. Left so for now: guards and kinds are against mistakes (the owner: an AI that
   "wants to do some harms ... will not use it through the connector anyway").
 
+### The history in one commit (after the clean-up is built and tested)
+
+- First a full copy of the history on the owner's PC, checked by cloning from it. The local `upstream` refs stay.
+- The releases, their files and their addresses stay: pages link to them. A tag is never deleted, as its release would turn
+  into a draft. It moves to a commit without parents that has exactly the files of that version, so the source of each
+  release still fits its files.
+- `LICENSE` keeps Cline's license, its copyright line and the note that files were changed. It must not send the reader to
+  `git diff v4.1.30`, which the new history can't answer; Cline's own repository has that version.
+- The force push, and removing the old `main` (Cline's), are the owner's word.
+
+### To look at after the clean-up
+
+Findings of a review of the designs the Rust Arbor also took from Cline; each to be checked here before it is changed: how
+much a compaction keeps word for word (20,000 tokens at most), `apply_patch` offered to models it doesn't suit, search hits as
+`path:line: text`, the 6,000 character cap of `editor`, `fetch_web_content` asking for a prompt nobody answers, several commands
+of one call run at the same time (`install` and `test` race). And the built-in system prompt, which is still Cline's text with
+additions.
+
 ### Settled, not built yet (for 4.1.3005)
 
 The owner (2026-12-23): "the goal is to remove the friction, the models now are smart and the user of this app should be a
@@ -618,6 +638,7 @@ leaves this PC; a net under a step is better than a question before it. The same
   sentence that names what to use instead. The 53 lines become tests, and the harmless ones that are refused today
   (`rustc -V`, `tsc -v`, `go build ./...`) have to pass. One reader for plan mode, for Auto and for what may be lost.
   The list of programs and options, and the lines, come as data shared with the Rust Arbor: a change is made in both.
+  Its first version is there (`tools/reading`, 2026-12-23; take it from its `main`, not from an older commit): the rules, 160 programs, 1207 lines with their answers.
 - **A connector's secrets** (`vault-host.ts`, `connectors-runner.ts`; found by the Rust Arbor's review, 2026-12-23). Today a
   connector that names `connectors/<another>/<name>` gets that one's secret and can write over it, and a plain name falls back
   to any secret of the vault with that name. To do: refuse names of other connectors and of Arbor's own secrets, let `set` write

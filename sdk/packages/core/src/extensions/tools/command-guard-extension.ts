@@ -25,10 +25,8 @@ import type {
 	AgentBeforeToolResult,
 	AgentExtension,
 	AgentTool,
-	ITelemetryService,
 } from "@cline/shared";
 import { getDefaultShell } from "@cline/shared";
-import { capturePlanModeCommandBlocked } from "../../services/telemetry/core-events";
 import {
 	findFileEditingCommand,
 	formatPlanModeBlockedCommandError,
@@ -100,13 +98,7 @@ function isAllowedInPlanMode(tool: AgentTool): boolean {
 export const PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME =
 	"core.plan-mode-command-guard";
 
-export interface PlanModeCommandGuardOptions {
-	telemetry?: ITelemetryService;
-}
-
-export function createPlanModeCommandGuardExtension(
-	options: PlanModeCommandGuardOptions = {},
-): AgentExtension {
+export function createPlanModeCommandGuardExtension(): AgentExtension {
 	const beforeTool = (
 		context: AgentBeforeToolContext,
 	): AgentBeforeToolResult | undefined => {
@@ -137,17 +129,6 @@ export function createPlanModeCommandGuardExtension(
 			const changes = findFileEditingCommand(command);
 			const blocked = changes ?? findUnknownCommand(command, shell);
 			if (blocked) {
-				capturePlanModeCommandBlocked(options.telemetry, {
-					tool_name: "run_commands",
-					// An unknown command is the user's own words.
-					blocked_construct: changes ?? "unknown command",
-					command_count: commands.length,
-					agent_id: context.snapshot.agentId,
-					conversation_id: context.snapshot.conversationId,
-					run_id: context.snapshot.runId,
-					iteration: context.snapshot.iteration,
-					tool_call_id: context.toolCall.toolCallId,
-				});
 				return {
 					skip: true,
 					reason: formatPlanModeBlockedCommandError(blocked, !changes),

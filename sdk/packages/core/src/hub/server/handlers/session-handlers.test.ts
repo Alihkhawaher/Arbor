@@ -10,7 +10,7 @@ import {
 const tool = (name: string) => ({ name });
 
 describe("readHubClientContext", () => {
-	it("accepts the serializable client identity used for telemetry", () => {
+	it("accepts the serializable client identity", () => {
 		expect(
 			readHubClientContext({
 				name: " cline-desktop ",
@@ -34,16 +34,14 @@ describe("readHubClientContext", () => {
 });
 
 describe("readHubUserContext", () => {
-	it("accepts the serializable authenticated identity used for telemetry", () => {
+	it("accepts the serializable authenticated identity", () => {
 		expect(
 			readHubUserContext({
-				distinctId: " account-1 ",
 				accountId: " account-1 ",
 				email: " dev@example.com ",
 				organizationId: " org-1 ",
 			}),
 		).toEqual({
-			distinctId: "account-1",
 			accountId: "account-1",
 			email: "dev@example.com",
 			organizationId: "org-1",
@@ -51,13 +49,13 @@ describe("readHubUserContext", () => {
 	});
 
 	it("rejects an empty user context", () => {
-		expect(readHubUserContext({ distinctId: " " })).toBeUndefined();
+		expect(readHubUserContext({ email: " " })).toBeUndefined();
 	});
 
 	it("preserves an explicit signed-out account state", () => {
-		expect(
-			readHubUserContext({ distinctId: "machine-1", accountId: null }),
-		).toEqual({ distinctId: "machine-1", accountId: null });
+		expect(readHubUserContext({ accountId: null })).toEqual({
+			accountId: null,
+		});
 	});
 });
 

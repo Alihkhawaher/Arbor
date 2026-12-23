@@ -35,7 +35,6 @@ const AppContent = () => {
 		hideSettings,
 		hideHistory,
 		hideWorktrees,
-		hideAnnouncement,
 		currentTaskItem,
 		settingsTab,
 	} = useExtensionState()
@@ -88,12 +87,7 @@ const AppContent = () => {
 			{showMcp && <McpView initialTab={mcpTab} onDone={closeMcpView} />}
 			{showWorktrees && <WorktreesView onDone={hideWorktrees} />}
 			{/* Do not conditionally load ChatView, it's expensive and there's state we don't want to lose (user input, disableInput, askResponse promise, etc.) */}
-			<ChatView
-				hideAnnouncement={hideAnnouncement}
-				isHidden={showSettings || showHistory || showMcp || showWorktrees}
-				showAnnouncement={showAnnouncement}
-				showHistoryView={navigateToHistory}
-			/>
+			<ChatView isHidden={showSettings || showHistory || showMcp || showWorktrees} showHistoryView={navigateToHistory} />
 		</div>
 	)
 }

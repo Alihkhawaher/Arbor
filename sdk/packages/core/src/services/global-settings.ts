@@ -58,7 +58,6 @@ export type GlobalPlanActMode = z.infer<typeof GlobalPlanActModeSchema>;
 
 export const GlobalSettingsSchema = z
 	.object({
-		telemetryOptOut: z.boolean().default(false).catch(false),
 		autoUpdateEnabled: z.boolean().default(true).catch(true),
 		compactionStrategy: GlobalCompactionStrategySchema.optional(),
 		compactionEnabled: z.boolean().optional().catch(undefined),
@@ -73,7 +72,6 @@ export const GlobalSettingsSchema = z
 	.strip()
 	.transform((settings) => {
 		const normalized: {
-			telemetryOptOut: boolean;
 			autoUpdateEnabled: boolean;
 			compactionStrategy?: GlobalCompactionStrategy;
 			compactionEnabled?: boolean;
@@ -86,7 +84,6 @@ export const GlobalSettingsSchema = z
 			disabledAgentPlugins?: string[];
 		} = {
 			autoUpdateEnabled: settings.autoUpdateEnabled,
-			telemetryOptOut: settings.telemetryOptOut,
 		};
 		if (settings.compactionStrategy) {
 			normalized.compactionStrategy = settings.compactionStrategy;
@@ -219,25 +216,6 @@ export function writeGlobalSettings(
 	const normalized = GlobalSettingsSchema.parse(settings);
 	writeFileSync(filePath, `${JSON.stringify(normalized, null, 2)}\n`, "utf8");
 	invalidateSettingsCache();
-}
-
-/** The saved setting, or `DO_NOT_TRACK` / `CLINE_TELEMETRY_DISABLED` in the environment. */
-export function isTelemetryOptedOutGlobally(): boolean {
-	const disabledByEnv = [
-		process.env.DO_NOT_TRACK,
-		process.env.CLINE_TELEMETRY_DISABLED,
-	].some((raw) => {
-		const value = raw?.trim().toLowerCase();
-		return !!value && value !== "0" && value !== "false";
-	});
-	return disabledByEnv || readGlobalSettings().telemetryOptOut;
-}
-
-export function setTelemetryOptOutGlobally(telemetryOptOut: boolean): void {
-	writeGlobalSettings({
-		...readGlobalSettings(),
-		telemetryOptOut,
-	});
 }
 
 export function isAutoUpdateEnabledGlobally(): boolean {

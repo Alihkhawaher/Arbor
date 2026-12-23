@@ -1,14 +1,8 @@
-import * as os from "node:os";
-import type { RuntimeEnv } from "@cline/shared";
 import { displayName, version } from "../../package.json";
 
-export function getCliBuildInfo(): RuntimeEnv {
+export function getCliBuildInfo() {
 	return {
 		name: displayName,
 		version,
-		platform: "terminal",
-		platform_version: process.version,
-		os_type: os.platform(),
-		os_version: os.version(),
 	};
 }

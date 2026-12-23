@@ -1,5 +1,5 @@
 import type { Mode } from "@shared/storage/types"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import ArborLogo from "@/assets/ArborLogo"
 import { Button } from "@/components/ui/button"
 import { useExtensionState } from "@/context/ExtensionStateContext"
@@ -28,15 +28,6 @@ const ProviderSetupView = () => {
 		})
 		.find(Boolean)
 
-	useEffect(() => {
-		StateServiceClient.captureOnboardingProgress({
-			step: 0,
-			action: "page_viewed",
-			page: "byok_provider_config",
-			userType: "byok",
-		}).catch(console.error)
-	}, [])
-
 	const handleSubmit = async () => {
 		setShowErrors(true)
 		if (validationError || isSubmitting) {
@@ -48,13 +39,6 @@ const ProviderSetupView = () => {
 			await StateServiceClient.setWelcomeViewCompleted({ value: true })
 			setShowWelcome(false)
 			hideSettings()
-			StateServiceClient.captureOnboardingProgress({
-				step: 0,
-				action: "completed",
-				page: "byok_provider_config",
-				userType: "byok",
-				completed: true,
-			}).catch(console.error)
 		} catch (error) {
 			console.error("Failed to complete onboarding:", error)
 			setSubmitError("Could not save setup. Please try again.")

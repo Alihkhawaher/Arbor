@@ -15,8 +15,9 @@ Arbor is built on Cline 4.1.30. It has two parts, each with its own license:
 
 2. CLINE'S PART: Apache License 2.0 (its text is part 2 below)
 
-   Every file that is in Cline 4.1.30, also where Arbor changed or moved it, and Cline's code in arbor/archive.
-   Copyright 2026 Cline Bot Inc. Arbor changed many of these files in 2026; `git diff v4.1.30` shows which and how.
+   Every file that is in Cline 4.1.30, also where Arbor changed or moved it.
+   Copyright 2026 Cline Bot Inc. Arbor changed many of these files in 2026; comparing them with Cline's repository at
+   that tag shows which and how.
 
 3. WORK OF OTHERS keeps its own license, as named beside it or in the third-party notices.
 

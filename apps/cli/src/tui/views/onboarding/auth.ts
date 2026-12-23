@@ -1,5 +1,4 @@
 import {
-	type ITelemetryService,
 	isOAuthProvider,
 	loginLocalProvider,
 	type ProviderSettingsManager,
@@ -23,28 +22,22 @@ export function runOAuthAuthFlow(input: {
 	setAuthUrl: (url: string) => void;
 	setError: (error: string) => void;
 	onComplete: (providerId: OnboardingOAuthProviderId) => void;
-	telemetry?: ITelemetryService;
 }): void {
 	const existing = input.providerSettingsManager.getProviderSettings(
 		input.providerId,
 	);
 
-	loginLocalProvider(
-		input.providerId,
-		existing,
-		(url: string) => {
-			input.setAuthUrl(url);
-			input.setStatus("Waiting for sign-in...");
-			try {
-				void open(url, { wait: false }).catch(() => {
-					input.setStatus("Could not open browser. Visit the URL below.");
-				});
-			} catch {
+	loginLocalProvider(input.providerId, existing, (url: string) => {
+		input.setAuthUrl(url);
+		input.setStatus("Waiting for sign-in...");
+		try {
+			void open(url, { wait: false }).catch(() => {
 				input.setStatus("Could not open browser. Visit the URL below.");
-			}
-		},
-		input.telemetry,
-	)
+			});
+		} catch {
+			input.setStatus("Could not open browser. Visit the URL below.");
+		}
+	})
 		.then((credentials) => {
 			if (input.isAborted()) return;
 			saveLocalProviderOAuthCredentials(

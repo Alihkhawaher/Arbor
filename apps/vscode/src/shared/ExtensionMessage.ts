@@ -2,18 +2,14 @@
 
 import type { GeneratedMedia } from "@cline/shared"
 import { WorkspaceRoot } from "@shared/multi-root/types"
-import type { Environment } from "../config"
 import { AutoApprovalSettings } from "./AutoApprovalSettings"
 import { ApiConfiguration } from "./api"
 import { BrowserSettings } from "./BrowserSettings"
-import { ClineFeatureSetting } from "./ClineFeatureSetting"
-import { BannerCardData } from "./cline/banner"
 import { ClineRulesToggles } from "./cline-rules"
 import { HistoryItem } from "./HistoryItem"
 import { McpDisplayMode } from "./McpDisplayMode"
 import { ClineMessageModelInfo } from "./messages"
 import { Mode } from "./storage/types"
-import { TelemetrySetting } from "./TelemetrySetting"
 import type { Asking } from "./task-asking"
 // webview will hold state
 export interface ExtensionMessage {
@@ -94,12 +90,10 @@ export interface ExtensionState {
 	planActSeparateModelsSetting: boolean
 	enableCheckpointsSetting?: boolean
 	platform: Platform
-	environment?: Environment
 	/** The editor Cline runs in, as the host reports it ("Visual Studio Code", "Cursor", "PyCharm Professional"). */
 	hostName?: string
 	shouldShowAnnouncement: boolean
 	taskHistory: HistoryItem[]
-	telemetrySetting: TelemetrySetting
 	shellIntegrationTimeout: number
 	terminalReuseEnabled?: boolean
 	defaultTerminalProfile?: string
@@ -113,12 +107,6 @@ export interface ExtensionState {
 	foregroundCommandRunning?: boolean
 	lastCompletedCommandTs?: number
 	version: string
-	/**
-	 * Which rollout bundle this build is ("legacy" or "next"). Only present for
-	 * bundles built by the combined rollout workflow; undefined for ordinary builds.
-	 */
-	extensionVariant?: "legacy" | "next"
-	distinctId: string
 	globalClineRulesToggles: ClineRulesToggles
 	localClineRulesToggles: ClineRulesToggles
 	localWorkflowToggles: ClineRulesToggles
@@ -131,7 +119,6 @@ export interface ExtensionState {
 	compactionStrategy?: string
 	webSearchEnabled?: boolean
 	subagentsEnabled?: boolean
-	worktreesEnabled?: ClineFeatureSetting
 	favoritedModelIds: string[]
 	/** Arbor: the title of the task this tab's next task is a sub task of. */
 	subtaskOf?: string
@@ -153,7 +140,6 @@ export interface ExtensionState {
 	workspaceRoots: WorkspaceRoot[]
 	primaryRootIndex: number
 	isMultiRootWorkspace: boolean
-	multiRootSetting: ClineFeatureSetting
 	lastDismissedInfoBannerVersion: number
 	lastDismissedModelBannerVersion: number
 	lastDismissedCliBannerVersion: number
@@ -163,8 +149,6 @@ export interface ExtensionState {
 	localSkillsToggles?: Record<string, boolean>
 	backgroundEditEnabled?: boolean
 	showFeatureTips?: boolean
-	banners?: BannerCardData[]
-	welcomeBanners?: BannerCardData[]
 	openAiCodexIsAuthenticated?: boolean
 }
 

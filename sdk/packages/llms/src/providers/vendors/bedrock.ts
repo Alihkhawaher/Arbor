@@ -44,7 +44,7 @@ const NON_BEDROCK_API_KEY_ENV = new Set([
 const BEDROCK_GEO_PROFILE_PREFIX_PATTERN =
 	/^(?:us|us-gov|eu|apac|jp|au|in|ca|sa|global)\./;
 
-// Documented fallback-heuristic exception (see packages/llms/AGENTS.md):
+// Documented fallback-heuristic exception:
 // a maintained, intentionally narrow id-pattern list of foundation-model
 // families that have no on-demand throughput on Bedrock. A match only makes
 // the model eligible for profile routing without the cross-region setting;

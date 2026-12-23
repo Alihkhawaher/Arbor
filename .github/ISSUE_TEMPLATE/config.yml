@@ -1,9 +1,6 @@
-# Arbor: its own links; Cline's feature requests and Discord are not Arbor's.
 blank_issues_enabled: true
 contact_links:
     - name: 🔐 Security vulnerability
       url: https://github.com/Alihkhawaher/Arbor/security/advisories/new
       about: Report it privately to Arbor, not in a public issue
-    - name: Cline
-      url: https://github.com/cline/cline
-      about: Arbor is a fork of Cline. A bug that Cline has without Arbor belongs there
+

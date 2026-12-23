@@ -6,7 +6,7 @@
 	"version": "0.2.0",
 	"configurations": [
 		{
-			"name": "Run Extension (production)",
+			"name": "Run Extension",
 			"type": "extensionHost",
 			"request": "launch",
 			"args": [
@@ -26,58 +26,7 @@
 			"envFile": "${workspaceFolder}/apps/vscode/.env",
 			"env": {
 				"IS_DEV": "true",
-				"DEV_WORKSPACE_FOLDER": "${workspaceFolder}/apps/vscode",
-				"CLINE_ENVIRONMENT": "production"
-			}
-		},
-		{
-			"name": "Run Extension (staging)",
-			"type": "extensionHost",
-			"request": "launch",
-			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}/apps/vscode",
-				"--disable-workspace-trust",
-				"--disable-extension",
-				"saoudrizwan.claude-dev", // Avoid conflicts with installed Cline
-				"--disable-extension",
-				"saoudrizwan.cline-nightly", // Avoid conflicts with installed Cline Nightly
-				"${workspaceFolder}/apps/vscode"
-			],
-			"outFiles": [
-				"${workspaceFolder}/apps/vscode/dist/**/*.js"
-			],
-			"preLaunchTask": "${defaultBuildTask}",
-			"envFile": "${workspaceFolder}/apps/vscode/.env",
-			"env": {
-				"IS_DEV": "true",
-				"DEV_WORKSPACE_FOLDER": "${workspaceFolder}/apps/vscode",
-				"CLINE_ENVIRONMENT": "staging",
-				"CLINE_DIR": "${userHome}/.cline_staging"
-			}
-		},
-		{
-			"name": "Run Extension (local)",
-			"type": "extensionHost",
-			"request": "launch",
-			"args": [
-				"--extensionDevelopmentPath=${workspaceFolder}/apps/vscode",
-				"--disable-workspace-trust",
-				"--disable-extension",
-				"saoudrizwan.claude-dev", // Avoid conflicts with installed Cline
-				"--disable-extension",
-				"saoudrizwan.cline-nightly", // Avoid conflicts with installed Cline Nightly
-				"${workspaceFolder}/apps/vscode"
-			],
-			"outFiles": [
-				"${workspaceFolder}/apps/vscode/dist/**/*.js"
-			],
-			"preLaunchTask": "${defaultBuildTask}",
-			"envFile": "${workspaceFolder}/apps/vscode/.env",
-			"env": {
-				"IS_DEV": "true",
-				"DEV_WORKSPACE_FOLDER": "${workspaceFolder}/apps/vscode",
-				"CLINE_ENVIRONMENT": "local",
-				"CLINE_DIR": "${userHome}/.cline_local"
+				"DEV_WORKSPACE_FOLDER": "${workspaceFolder}/apps/vscode"
 			}
 		},
 		{
@@ -106,8 +55,7 @@
 			"env": {
 				"IS_DEV": "true",
 				"TEMP_PROFILE": "true",
-				"DEV_WORKSPACE_FOLDER": "${workspaceFolder}/apps/vscode",
-				"CLINE_ENVIRONMENT": "production"
+				"DEV_WORKSPACE_FOLDER": "${workspaceFolder}/apps/vscode"
 			}
 		},
 		{
@@ -141,8 +89,7 @@
 			"env": {
 				"TS_NODE_PROJECT": "./tsconfig.unit-test.json",
 				"NODE_ENV": "test",
-				"IS_DEV": "true",
-				"CLINE_ENVIRONMENT": "local"
+				"IS_DEV": "true"
 			},
 			"console": "integratedTerminal",
 			"internalConsoleOptions": "openOnSessionStart"
@@ -151,12 +98,12 @@
 			"name": "Launch Bun CLI (Prompt)",
 			"type": "bun",
 			"request": "launch",
-			"cwd": "${workspaceFolder}/sdk/apps/cli",
+			"cwd": "${workspaceFolder}/apps/cli",
 			"runtime": "bun",
 			"runtimeArgs": [
 				"--conditions=development"
 			],
-			"program": "${workspaceFolder}/sdk/apps/cli/src/index.ts",
+			"program": "${workspaceFolder}/apps/cli/src/index.ts",
 			"args": [
 				"${input:cliPrompt}"
 			],
@@ -171,12 +118,12 @@
 			"name": "Launch RPC Server",
 			"type": "bun",
 			"request": "launch",
-			"cwd": "${workspaceFolder}/sdk/apps/cli",
+			"cwd": "${workspaceFolder}/apps/cli",
 			"runtime": "bun",
 			"runtimeArgs": [
 				"--conditions=development"
 			],
-			"program": "${workspaceFolder}/sdk/apps/cli/src/index.ts",
+			"program": "${workspaceFolder}/apps/cli/src/index.ts",
 			"args": [
 				"rpc",
 				"start"

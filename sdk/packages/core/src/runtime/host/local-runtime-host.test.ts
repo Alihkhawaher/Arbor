@@ -28,8 +28,6 @@ import {
 import simpleGit from "simple-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeamEvent } from "../../extensions/tools/team";
-import { CORE_TELEMETRY_EVENTS } from "../../services/telemetry/core-events";
-import { TelemetryService } from "../../services/telemetry/TelemetryService";
 import {
 	createSessionCompactionState,
 	type SessionCompactionState,
@@ -41,8 +39,6 @@ import { SessionSource } from "../../types/common";
 import type { CoreSessionConfig } from "../../types/config";
 import { LocalRuntimeHost as RuntimeHostUnderTest } from "./local-runtime-host";
 import { type StartSessionInput, splitCoreSessionConfig } from "./runtime-host";
-
-const distinctId = "test-machine-id";
 
 function createResult(overrides: Partial<AgentResult> = {}): AgentResult {
 	return {
@@ -212,7 +208,6 @@ describe("LocalRuntimeHost", () => {
 		writeFileSync(join(detachedLogDirectory, "output.log"), "stale output");
 		writeFileSync(join(detachedLogDirectory, "completed-at"), "0");
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: new FileSessionService(join(isolatedHomeDir, "sessions")),
 		});
 
@@ -222,19 +217,6 @@ describe("LocalRuntimeHost", () => {
 			await manager.dispose();
 			rmSync(detachedLogDirectory, { recursive: true, force: true });
 		}
-	});
-
-	it("preserves a caller-owned telemetry identity when no distinct id is supplied", async () => {
-		const setDistinctId = vi.fn();
-		const manager = new RuntimeHostUnderTest({
-			sessionService: new FileSessionService(
-				join(isolatedHomeDir, "sessions-identity"),
-			),
-			telemetry: { setDistinctId } as never,
-		});
-
-		expect(setDistinctId).not.toHaveBeenCalled();
-		await manager.dispose();
 	});
 
 	it.each([
@@ -262,7 +244,6 @@ describe("LocalRuntimeHost", () => {
 		};
 		const sessionsDir = join(isolatedHomeDir, "sessions");
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: new FileSessionService(sessionsDir),
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -344,10 +325,7 @@ describe("LocalRuntimeHost", () => {
 			canStartRun: vi.fn().mockReturnValue(true),
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
-		const telemetry = { capture: vi.fn(), setDistinctId: vi.fn() };
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
-			telemetry: telemetry as never,
 			sessionService: new FileSessionService(
 				join(isolatedHomeDir, "sessions-mcp-apps"),
 			),
@@ -396,28 +374,6 @@ describe("LocalRuntimeHost", () => {
 					toolName: "refresh_view",
 				}),
 			).rejects.toThrow("server failed");
-			expect(
-				telemetry.capture.mock.calls
-					.map(([event]) => event)
-					.filter(
-						({ event }) => event === CORE_TELEMETRY_EVENTS.TASK.TOOL_USED,
-					),
-			).toEqual([
-				{
-					event: CORE_TELEMETRY_EVENTS.TASK.TOOL_USED,
-					properties: expect.objectContaining({
-						ulid: "with-apps",
-						tool: "weather__refresh_view",
-						success: true,
-						// The session config omits a mode, which runs as act.
-						mode: "act",
-					}),
-				},
-				{
-					event: CORE_TELEMETRY_EVENTS.TASK.TOOL_USED,
-					properties: expect.objectContaining({ success: false }),
-				},
-			]);
 			expect(mcpApps.resolveTool).toHaveBeenCalledWith("weather__show_weather");
 			expect(mcpApps.readResource).toHaveBeenCalledWith({
 				serverName: "weather",
@@ -498,7 +454,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -549,7 +504,6 @@ describe("LocalRuntimeHost", () => {
 			listSessions: vi.fn().mockResolvedValue([]),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 		});
 
@@ -558,181 +512,6 @@ describe("LocalRuntimeHost", () => {
 		expect(sessionService.listSessions).toHaveBeenCalledWith(25, {
 			rootOnly: true,
 		});
-	});
-
-	it("emits session lifecycle telemetry when configured", async () => {
-		const sessionId = "sess-telemetry";
-		const manifest = createManifest(sessionId);
-		const adapter = {
-			name: "test",
-			emit: vi.fn(),
-			emitRequired: vi.fn(),
-			recordCounter: vi.fn(),
-			recordHistogram: vi.fn(),
-			recordGauge: vi.fn(),
-			isEnabled: vi.fn(() => true),
-			flush: vi.fn().mockResolvedValue(undefined),
-			dispose: vi.fn().mockResolvedValue(undefined),
-		};
-		const telemetry = new TelemetryService({
-			adapters: [adapter],
-			distinctId: distinctId,
-		});
-		const sessionService = {
-			ensureSessionsDir: vi.fn().mockReturnValue("/tmp/sessions"),
-			createRootSessionWithArtifacts: vi.fn().mockResolvedValue({
-				manifestPath: "/tmp/manifest.json",
-				messagesPath: "/tmp/messages.json",
-				manifest,
-			}),
-			persistSessionMessages: vi.fn(),
-			updateSessionStatus: vi.fn().mockResolvedValue({
-				updated: true,
-				endedAt: "2026-01-01T00:00:05.000Z",
-			}),
-			writeSessionManifest: vi.fn(),
-			listSessions: vi.fn().mockResolvedValue([]),
-			deleteSession: vi.fn().mockResolvedValue({ deleted: true }),
-		};
-		const runtimeBuilder = {
-			build: vi.fn().mockReturnValue({
-				tools: [],
-				teamRuntime: {
-					getTeamId: vi.fn().mockReturnValue("team_test-team"),
-					getTeamName: vi.fn().mockReturnValue("test-team"),
-				},
-				teamRestoredFromPersistence: false,
-				shutdown: vi.fn(),
-			}),
-		};
-		const agent = {
-			run: vi.fn().mockResolvedValue(createResult()),
-			continue: vi.fn().mockResolvedValue(createResult()),
-			getMessages: vi.fn().mockReturnValue([]),
-			getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-			getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-			abort: vi.fn(),
-			subscribeEvents: vi.fn().mockReturnValue(() => {}),
-			canStartRun: vi.fn().mockReturnValue(true),
-			shutdown: vi.fn().mockResolvedValue(undefined),
-		};
-		const manager = new RuntimeHostUnderTest({
-			distinctId,
-			sessionService: sessionService as never,
-			runtimeBuilder: runtimeBuilder as never,
-			createAgent: () => agent as never,
-			telemetry,
-		});
-
-		await manager.startSession(
-			normalizeStartInput({
-				config: createConfig({ telemetry, sessionId }),
-				prompt: "hello",
-			}),
-		);
-
-		// `session.started` is emitted from `ClineCore.start` (see
-		// `ClineCore.test.ts`), not from `LocalRuntimeHost`, so that the
-		// signal fires for every backend. We assert that it is NOT emitted
-		// here and only transport-scoped events remain.
-		expect(adapter.emit).not.toHaveBeenCalledWith(
-			"session.started",
-			expect.anything(),
-		);
-		expect(adapter.emit).toHaveBeenCalledWith(
-			"task.agent_created",
-			expect.objectContaining({
-				ulid: sessionId,
-				agentId: "agent-root-1",
-				agentKind: "team_lead",
-				conversationId: "conv-root-1",
-				teamRole: "lead",
-				distinct_id: distinctId,
-			}),
-		);
-		expect(adapter.emit).toHaveBeenCalledWith(
-			"task.agent_team_created",
-			expect.objectContaining({
-				ulid: sessionId,
-				leadAgentId: "agent-root-1",
-				restoredFromPersistence: false,
-				distinct_id: distinctId,
-			}),
-		);
-	});
-
-	it("labels prompts sent during a queued run but not the queued replay", async () => {
-		const sessionId = "sess-queued-input";
-		const capture = vi.fn();
-		const telemetry = { capture, captureRequired: vi.fn() } as never;
-		let busy = false;
-		const agent = {
-			run: vi.fn().mockResolvedValue(createResult()),
-			continue: vi.fn().mockResolvedValue(createResult()),
-			getMessages: vi.fn().mockReturnValue([]),
-			getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-			getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-			abort: vi.fn(),
-			subscribeEvents: vi.fn().mockReturnValue(() => {}),
-			canStartRun: vi.fn(() => !busy),
-			shutdown: vi.fn().mockResolvedValue(undefined),
-		};
-		const manager = new RuntimeHostUnderTest({
-			distinctId,
-			sessionService: {
-				ensureSessionsDir: vi.fn().mockReturnValue("/tmp/sessions"),
-				createRootSessionWithArtifacts: vi.fn().mockResolvedValue({
-					manifestPath: "/tmp/manifest.json",
-					messagesPath: "/tmp/messages.json",
-					manifest: createManifest(sessionId),
-				}),
-				persistSessionMessages: vi.fn(),
-				updateSessionStatus: vi.fn().mockResolvedValue({ updated: true }),
-				writeSessionManifest: vi.fn(),
-				listSessions: vi.fn().mockResolvedValue([]),
-				deleteSession: vi.fn().mockResolvedValue({ deleted: true }),
-			} as never,
-			runtimeBuilder: {
-				build: vi.fn().mockReturnValue({ tools: [], shutdown: vi.fn() }),
-			} as never,
-			createAgent: () => agent as never,
-		});
-		await manager.startSession(
-			normalizeStartInput({
-				config: createConfig({ telemetry, sessionId }),
-				interactive: true,
-			}),
-		);
-		const session = (
-			manager as unknown as {
-				sessions: Map<
-					string,
-					{ drainingPendingPrompts: boolean; replayingQueuedPrompt?: boolean }
-				>;
-			}
-		).sessions.get(sessionId);
-		if (!session) throw new Error("session not started");
-		const inputSent = () =>
-			capture.mock.calls
-				.map(([e]) => e)
-				.filter((e) => e.event === "session.input_sent")
-				.map((e) => e.properties);
-
-		// The drain replays a queued prompt: only that input is unlabelled.
-		session.drainingPendingPrompts = true;
-		session.replayingQueuedPrompt = true;
-		await manager.runTurn({ sessionId, prompt: "continue" });
-		// The user reacts while that queued run is busy, and again just as
-		// it goes idle: both are fresh input and stay labelled.
-		busy = true;
-		await manager.runTurn({ sessionId, prompt: "are you stuck?" });
-		busy = false;
-		await manager.runTurn({ sessionId, prompt: "hello?" });
-
-		const [replay, whileBusy, whileIdle] = inputSent();
-		expect(replay).not.toHaveProperty("bumpKind");
-		expect(whileBusy).toMatchObject({ agentBusy: true, bumpKind: "probe" });
-		expect(whileIdle).toHaveProperty("bumpKind");
 	});
 
 	it("resolves OAuth credentials before creating the agent", async () => {
@@ -772,7 +551,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent,
@@ -835,7 +613,6 @@ describe("LocalRuntimeHost", () => {
 		};
 		const createAgent = vi.fn(() => agent as never);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent,
@@ -916,7 +693,6 @@ describe("LocalRuntimeHost", () => {
 		};
 		const createAgent = vi.fn(() => agent as never);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent,
@@ -989,41 +765,14 @@ describe("LocalRuntimeHost", () => {
 		expect(session.config.thinkingBudgetTokens).toBeUndefined();
 	});
 
-	it("captures active session lookup misses as handled telemetry", async () => {
-		const adapter = {
-			name: "test",
-			emit: vi.fn(),
-			emitRequired: vi.fn(),
-			recordCounter: vi.fn(),
-			recordHistogram: vi.fn(),
-			recordGauge: vi.fn(),
-			isEnabled: vi.fn(() => true),
-			flush: vi.fn().mockResolvedValue(undefined),
-			dispose: vi.fn().mockResolvedValue(undefined),
-		};
-		const telemetry = new TelemetryService({ adapters: [adapter] });
+	it("refuses a turn for a session that isn't running", async () => {
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: {} as never,
-			telemetry,
 		});
 
 		await expect(
 			manager.runTurn({ sessionId: "missing-session", prompt: "hi" }),
 		).rejects.toThrow("session not found: missing-session");
-
-		expect(adapter.emit).toHaveBeenCalledWith(
-			"sdk.error",
-			expect.objectContaining({
-				component: "core",
-				operation: "session.active_lookup",
-				severity: "warn",
-				handled: true,
-				sessionId: "missing-session",
-				activeSessionCount: 0,
-				error_message: "session not found: missing-session",
-			}),
-		);
 	});
 
 	it("passes app runtime capabilities into the local execution path", async () => {
@@ -1053,7 +802,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: {
 				ensureSessionsDir: vi.fn().mockReturnValue("/tmp/sessions"),
 				createRootSessionWithArtifacts: vi.fn().mockResolvedValue({
@@ -1143,7 +891,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: {
 				ensureSessionsDir: vi.fn().mockReturnValue("/tmp/sessions"),
 				createRootSessionWithArtifacts: vi.fn().mockResolvedValue({
@@ -1220,7 +967,6 @@ describe("LocalRuntimeHost", () => {
 		const sessionId = "sess-plugin-automation-setup";
 		const ingestEvent = vi.fn().mockResolvedValue(undefined);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: {
 				ensureSessionsDir: vi.fn().mockReturnValue("/tmp/sessions"),
 				listSessions: vi.fn().mockResolvedValue([]),
@@ -1272,7 +1018,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: {
 				ensureSessionsDir: vi.fn().mockReturnValue("/tmp/sessions"),
 				createRootSessionWithArtifacts: vi.fn().mockResolvedValue({
@@ -1349,7 +1094,6 @@ describe("LocalRuntimeHost", () => {
 			build: vi.fn().mockReturnValue({
 				tools: [],
 				teamRuntime: undefined,
-				teamRestoredFromPersistence: false,
 				shutdown: vi.fn(),
 			}),
 		};
@@ -1365,7 +1109,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -1420,7 +1163,6 @@ describe("LocalRuntimeHost", () => {
 			build: vi.fn().mockReturnValue({
 				tools: [],
 				teamRuntime: undefined,
-				teamRestoredFromPersistence: false,
 				shutdown: vi.fn(),
 			}),
 		};
@@ -1440,7 +1182,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -1514,7 +1255,6 @@ describe("LocalRuntimeHost", () => {
 			build: vi.fn().mockReturnValue({
 				tools: [],
 				teamRuntime: undefined,
-				teamRestoredFromPersistence: false,
 				shutdown: vi.fn(),
 			}),
 		};
@@ -1530,7 +1270,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -1580,7 +1319,6 @@ describe("LocalRuntimeHost", () => {
 			build: vi.fn().mockReturnValue({
 				tools: [],
 				teamRuntime: undefined,
-				teamRestoredFromPersistence: false,
 				shutdown: vi.fn(),
 			}),
 		};
@@ -1596,7 +1334,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -1637,7 +1374,6 @@ describe("LocalRuntimeHost", () => {
 			readSessionManifest: vi.fn().mockReturnValue(manifest),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 		});
 
@@ -1691,7 +1427,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -1753,7 +1488,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -1831,7 +1565,6 @@ describe("LocalRuntimeHost", () => {
 					getTeamId: vi.fn().mockReturnValue("team_persisted-team"),
 					getTeamName: vi.fn().mockReturnValue("persisted-team"),
 				},
-				teamRestoredFromPersistence: true,
 				shutdown: vi.fn(),
 			}),
 		};
@@ -1847,7 +1580,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -1917,7 +1649,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({ tools: [], shutdown: vi.fn() }),
@@ -2034,7 +1765,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -2152,7 +1882,6 @@ describe("LocalRuntimeHost", () => {
 			  }
 			| undefined;
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: (config) => {
@@ -2237,7 +1966,6 @@ describe("LocalRuntimeHost", () => {
 			return createResult();
 		});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -2323,7 +2051,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -2462,7 +2189,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -2590,7 +2316,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: (config) =>
@@ -2710,7 +2435,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: (config) =>
@@ -2887,7 +2611,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -3006,7 +2729,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -3080,7 +2802,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -3140,7 +2861,6 @@ describe("LocalRuntimeHost", () => {
 				shutdown: vi.fn(),
 			}),
 		};
-		const telemetry = new TelemetryService();
 		let agentConfig: AgentConfig | undefined;
 		const agent = {
 			run: vi.fn().mockResolvedValue(createResult()),
@@ -3157,10 +2877,8 @@ describe("LocalRuntimeHost", () => {
 			messages: [],
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
-			telemetry,
 			createAgent: (config) => {
 				agentConfig = config;
 				return agent as never;
@@ -3188,17 +2906,6 @@ describe("LocalRuntimeHost", () => {
 			agentConfig?.consumePendingUserMessage?.(),
 		);
 		expect(consumed).toBe('<user_input mode="plan">steer this</user_input>');
-		// The agent receives a session-scoped view over the host telemetry.
-		const capture = vi.spyOn(telemetry, "capture");
-		agentConfig?.telemetry?.capture({
-			event: CORE_TELEMETRY_EVENTS.TASK.PROVIDER_API_ERROR,
-			properties: {},
-		});
-		expect(capture).toHaveBeenCalledWith(
-			expect.objectContaining({
-				event: CORE_TELEMETRY_EVENTS.TASK.PROVIDER_API_ERROR,
-			}),
-		);
 	});
 
 	it("preserves pending prompts through an interactive abort and drains them in order", async () => {
@@ -3271,7 +2978,6 @@ describe("LocalRuntimeHost", () => {
 		});
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -3429,7 +3135,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -3539,7 +3244,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -3643,7 +3347,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -3742,7 +3445,6 @@ describe("LocalRuntimeHost", () => {
 		];
 		const createAgent = vi.fn(() => agents[createAgent.mock.calls.length - 1]);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: createAgent as never,
@@ -3844,7 +3546,6 @@ describe("LocalRuntimeHost", () => {
 			canStartRun: vi.fn(() => !activeRun),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -3961,7 +3662,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -4061,7 +3761,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -4138,7 +3837,6 @@ describe("LocalRuntimeHost", () => {
 			shutdown: vi.fn().mockResolvedValue(undefined),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -4215,7 +3913,6 @@ describe("LocalRuntimeHost", () => {
 			join(isolatedHomeDir, "sessions"),
 		);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService,
 			runtimeBuilder: {
 				build: () => ({ tools: [], shutdown: () => {} }),
@@ -4351,7 +4048,6 @@ describe("LocalRuntimeHost", () => {
 			rejectRun?.(new Error("user cancelled before first response"));
 		});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -4492,7 +4188,6 @@ describe("LocalRuntimeHost", () => {
 			canStartRun: vi.fn(() => !activeRun),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () => agent as never,
@@ -4631,7 +4326,6 @@ describe("LocalRuntimeHost", () => {
 			deleteSession: vi.fn().mockResolvedValue({ deleted: true }),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -4706,7 +4400,6 @@ describe("LocalRuntimeHost", () => {
 			{ role: "assistant", content: [{ type: "text", text: "partial" }] },
 		];
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -4778,7 +4471,6 @@ describe("LocalRuntimeHost", () => {
 			{ role: "user", content: [{ type: "text", text: "hello" }] },
 		];
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -4854,7 +4546,6 @@ describe("LocalRuntimeHost", () => {
 			.fn()
 			.mockResolvedValue(createResult({ text: "second" }));
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -4955,7 +4646,6 @@ describe("LocalRuntimeHost", () => {
 			messages: [],
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () => agent as never,
@@ -5032,7 +4722,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -5171,7 +4860,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -5348,7 +5036,6 @@ describe("LocalRuntimeHost", () => {
 			deleteSession: vi.fn().mockResolvedValue({ deleted: true }),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({
@@ -5462,7 +5149,6 @@ describe("LocalRuntimeHost", () => {
 			});
 		});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -5562,7 +5248,6 @@ describe("LocalRuntimeHost", () => {
 			.fn()
 			.mockResolvedValue(createResult({ text: "next" }));
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -5672,7 +5357,6 @@ describe("LocalRuntimeHost", () => {
 			build: vi.fn().mockReturnValue({ tools: [], shutdown: vi.fn() }),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -5766,7 +5450,6 @@ describe("LocalRuntimeHost", () => {
 			.fn()
 			.mockResolvedValue(createResult({ text: "next" }));
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -5865,7 +5548,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		};
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -5956,7 +5638,6 @@ describe("LocalRuntimeHost", () => {
 
 	it("returns undefined accumulated usage for unknown sessions", async () => {
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: {
 				ensureSessionsDir: vi.fn().mockReturnValue("/tmp/sessions"),
 				listSessions: vi.fn().mockResolvedValue([]),
@@ -6014,7 +5695,6 @@ describe("LocalRuntimeHost", () => {
 		const run = vi.fn().mockRejectedValue(new Error("run failed"));
 		const agentShutdown = vi.fn().mockResolvedValue(undefined);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -6081,7 +5761,6 @@ describe("LocalRuntimeHost", () => {
 		};
 		const run = vi.fn().mockRejectedValue(new Error("run failed"));
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -6138,7 +5817,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({
@@ -6196,7 +5874,6 @@ describe("LocalRuntimeHost", () => {
 		};
 		const agentShutdown = vi.fn().mockResolvedValue(undefined);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -6261,7 +5938,6 @@ describe("LocalRuntimeHost", () => {
 		const run = vi.fn().mockResolvedValue(createResult({ text: "ok" }));
 		const updateConnection = vi.fn();
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			oauthTokenManager: {
@@ -6346,7 +6022,6 @@ describe("LocalRuntimeHost", () => {
 			messages: [],
 		});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({
@@ -6425,7 +6100,6 @@ describe("LocalRuntimeHost", () => {
 			messages: [],
 		});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({
@@ -6490,7 +6164,6 @@ describe("LocalRuntimeHost", () => {
 		});
 		const compact = vi.fn();
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({
@@ -6571,7 +6244,6 @@ describe("LocalRuntimeHost", () => {
 			messages: initialMessages,
 		});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({
@@ -6666,7 +6338,6 @@ describe("LocalRuntimeHost", () => {
 			messages: initialMessages,
 		});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({
@@ -6816,7 +6487,6 @@ describe("LocalRuntimeHost", () => {
 					})),
 			);
 			const manager = new RuntimeHostUnderTest({
-				distinctId,
 				sessionService: sessionService as never,
 				runtimeBuilder: {
 					build: vi.fn().mockReturnValue({ tools: [], shutdown: vi.fn() }),
@@ -7038,7 +6708,6 @@ describe("LocalRuntimeHost", () => {
 				),
 			});
 			const manager = new RuntimeHostUnderTest({
-				distinctId,
 				sessionService: sessionService as never,
 				runtimeBuilder: {
 					build: vi.fn().mockReturnValue({
@@ -7177,7 +6846,6 @@ describe("LocalRuntimeHost", () => {
 			messages: storeMessages,
 		});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder: {
 				build: vi.fn().mockReturnValue({
@@ -7302,7 +6970,6 @@ describe("LocalRuntimeHost", () => {
 				persistSessionCompactionState: vi.fn(),
 			};
 			const manager = new RuntimeHostUnderTest({
-				distinctId,
 				sessionService: sessionService as never,
 			});
 
@@ -7346,7 +7013,6 @@ describe("LocalRuntimeHost", () => {
 			};
 			const run = vi.fn().mockResolvedValue(createResult({ text: "ok" }));
 			const manager = new RuntimeHostUnderTest({
-				distinctId,
 				sessionService: sessionService as never,
 				runtimeBuilder: {
 					build: vi.fn().mockReturnValue({
@@ -7460,7 +7126,6 @@ describe("LocalRuntimeHost", () => {
 				refreshed: true,
 			});
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			oauthTokenManager: {
@@ -7620,7 +7285,6 @@ describe("LocalRuntimeHost", () => {
 			}),
 		);
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -7716,7 +7380,6 @@ describe("LocalRuntimeHost", () => {
 			{ role: "assistant", content: [{ type: "text", text: "partial work" }] },
 		];
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -7802,7 +7465,6 @@ describe("LocalRuntimeHost", () => {
 		};
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId,
 			sessionService: sessionService as never,
 			runtimeBuilder,
 			createAgent: () =>
@@ -7881,629 +7543,6 @@ describe("LocalRuntimeHost", () => {
 		);
 	});
 
-	describe("task.completed telemetry anchoring", () => {
-		function createTaskCompletedAdapter() {
-			return {
-				name: "task-completed-test",
-				emit: vi.fn(),
-				emitRequired: vi.fn(),
-				recordCounter: vi.fn(),
-				recordHistogram: vi.fn(),
-				recordGauge: vi.fn(),
-				isEnabled: vi.fn(() => true),
-				flush: vi.fn().mockResolvedValue(undefined),
-				dispose: vi.fn().mockResolvedValue(undefined),
-			};
-		}
-
-		function createSubmitAndExitToolCall(): NonNullable<
-			AgentResult["toolCalls"]
-		>[number] {
-			return {
-				id: "call-submit-1",
-				name: "submit_and_exit",
-				input: { result: "done" },
-				output: { ok: true },
-				durationMs: 1,
-				startedAt: new Date("2026-01-01T00:00:00.500Z"),
-				endedAt: new Date("2026-01-01T00:00:00.600Z"),
-			};
-		}
-
-		function createMockSessionService(manifest: SessionManifest) {
-			return {
-				ensureSessionsDir: vi.fn().mockReturnValue("/tmp/sessions"),
-				createRootSessionWithArtifacts: vi.fn().mockResolvedValue({
-					manifestPath: "/tmp/manifest.json",
-					messagesPath: "/tmp/messages.json",
-					manifest,
-				}),
-				persistSessionMessages: vi.fn(),
-				updateSessionStatus: vi.fn().mockResolvedValue({
-					updated: true,
-					endedAt: "2026-01-01T00:00:05.000Z",
-				}),
-				writeSessionManifest: vi.fn(),
-				listSessions: vi.fn().mockResolvedValue([]),
-				deleteSession: vi.fn().mockResolvedValue({ deleted: true }),
-			};
-		}
-
-		function countTaskCompletedEmissions(
-			adapter: ReturnType<typeof createTaskCompletedAdapter>,
-		): Array<Record<string, unknown>> {
-			return adapter.emit.mock.calls
-				.filter(([event]) => event === "task.completed")
-				.map(([, payload]) => payload as Record<string, unknown>);
-		}
-
-		function getActiveSession(
-			manager: RuntimeHostUnderTest,
-			sessionId: string,
-		): { status: string } {
-			const sessions = (
-				manager as unknown as { sessions: Map<string, { status: string }> }
-			).sessions;
-			const session = sessions.get(sessionId);
-			if (!session) throw new Error("session was not registered");
-			return session;
-		}
-
-		it("emits task.completed once with source=submit_and_exit when the assistant calls the completion tool in a non-interactive run", async () => {
-			const sessionId = "sess-task-completed-submit-non-interactive";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const agent = {
-				run: vi.fn().mockResolvedValue(
-					createResult({
-						toolCalls: [createSubmitAndExitToolCall()],
-					}),
-				),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "do a thing then submit_and_exit",
-					interactive: false,
-				}),
-			);
-
-			const emissions = countTaskCompletedEmissions(adapter);
-			expect(emissions).toHaveLength(1);
-			expect(emissions[0]).toMatchObject({
-				ulid: sessionId,
-				source: "submit_and_exit",
-				provider: "mock-provider",
-				model: "mock-model",
-			});
-		});
-
-		it("falls back to source=shutdown when a non-interactive run completes without submit_and_exit", async () => {
-			const sessionId = "sess-task-completed-shutdown-fallback";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const agent = {
-				// No `submit_and_exit` in toolCalls — represents a non-interactive
-				// run that finished cleanly without invoking the completion tool.
-				run: vi.fn().mockResolvedValue(createResult({ toolCalls: [] })),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "just finish",
-					interactive: false,
-				}),
-			);
-
-			const emissions = countTaskCompletedEmissions(adapter);
-			expect(emissions).toHaveLength(1);
-			expect(emissions[0]).toMatchObject({
-				ulid: sessionId,
-				source: "shutdown",
-			});
-		});
-
-		it("emits task.completed exactly once when an interactive turn invokes submit_and_exit and is later cancelled", async () => {
-			const sessionId = "sess-task-completed-interactive-then-cancel";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const agent = {
-				run: vi.fn().mockResolvedValue(
-					createResult({
-						toolCalls: [createSubmitAndExitToolCall()],
-					}),
-				),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "complete and remain attached",
-					interactive: true,
-				}),
-			);
-
-			// Simulate the user later closing the interactive session via stop.
-			await manager.stopSession(sessionId);
-
-			const emissions = countTaskCompletedEmissions(adapter);
-			expect(emissions).toHaveLength(1);
-			expect(emissions[0]).toMatchObject({
-				ulid: sessionId,
-				source: "submit_and_exit",
-			});
-		});
-
-		it("does not emit a duplicate task.completed when shutdownSession runs after a successful submit_and_exit observation", async () => {
-			const sessionId = "sess-task-completed-no-double-fire";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			// Non-interactive: executeAgentTurn → finalizeSingleRun → shutdownSession,
-			// all in the same `startSession(...)` call. We must see exactly one emission.
-			const agent = {
-				run: vi.fn().mockResolvedValue(
-					createResult({
-						toolCalls: [createSubmitAndExitToolCall()],
-					}),
-				),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "do then submit_and_exit",
-					interactive: false,
-				}),
-			);
-
-			const emissions = countTaskCompletedEmissions(adapter);
-			expect(emissions).toHaveLength(1);
-			expect(emissions[0]).toMatchObject({ source: "submit_and_exit" });
-		});
-
-		it("ignores failed submit_and_exit tool calls so the shutdown fallback still fires", async () => {
-			const sessionId = "sess-task-completed-failed-submit";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const failedSubmitCall: NonNullable<AgentResult["toolCalls"]>[number] = {
-				...createSubmitAndExitToolCall(),
-				error: "missing required field",
-			};
-			const agent = {
-				run: vi.fn().mockResolvedValue(
-					createResult({
-						toolCalls: [failedSubmitCall],
-					}),
-				),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "attempt submit but fail",
-					interactive: false,
-				}),
-			);
-
-			const emissions = countTaskCompletedEmissions(adapter);
-			expect(emissions).toHaveLength(1);
-			expect(emissions[0]).toMatchObject({ source: "shutdown" });
-		});
-
-		it("emits task.completed exactly once when a stopped interactive session takes the release path after a clean final turn", async () => {
-			const sessionId = "sess-task-completed-release-path";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const agent = {
-				// Clean final turn without submit_and_exit — records
-				// lastInteractiveTurnFinishReason === "completed".
-				run: vi.fn().mockResolvedValue(createResult({ toolCalls: [] })),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "finish the task cleanly",
-					interactive: true,
-				}),
-			);
-
-			// Truthful status reporting can leave a resident interactive session
-			// with a terminal reported status (e.g. adopted from a resumed
-			// manifest), which routes stopSession through releaseSessionRuntime
-			// instead of shutdownSession.
-			getActiveSession(manager, sessionId).status = "completed";
-			const statusWritesBeforeStop =
-				sessionService.updateSessionStatus.mock.calls.length;
-			await manager.stopSession(sessionId);
-			// The release branch never writes a session status — this proves the
-			// stop really took the path that used to drop the emission.
-			expect(sessionService.updateSessionStatus.mock.calls.length).toBe(
-				statusWritesBeforeStop,
-			);
-
-			const emissions = countTaskCompletedEmissions(adapter);
-			expect(emissions).toHaveLength(1);
-			expect(emissions[0]).toMatchObject({
-				ulid: sessionId,
-				source: "shutdown",
-				provider: "mock-provider",
-				model: "mock-model",
-			});
-		});
-
-		it("emits nothing when a released interactive session's final turn aborted", async () => {
-			const sessionId = "sess-task-completed-release-aborted";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const agent = {
-				run: vi
-					.fn()
-					.mockResolvedValue(
-						createResult({ finishReason: "aborted", toolCalls: [] }),
-					),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "turn that gets aborted",
-					interactive: true,
-				}),
-			);
-
-			getActiveSession(manager, sessionId).status = "cancelled";
-			await manager.stopSession(sessionId);
-
-			expect(countTaskCompletedEmissions(adapter)).toHaveLength(0);
-		});
-
-		it("emits nothing when a session's final turn errors after an earlier clean turn", async () => {
-			const sessionId = "sess-task-completed-late-error";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const agent = {
-				// First turn completes cleanly, second turn throws — the errored
-				// turn is the session's final turn, so no task.completed may be
-				// emitted from the stale "completed" of the first turn.
-				run: vi.fn().mockResolvedValue(createResult({ toolCalls: [] })),
-				continue: vi.fn().mockRejectedValue(new Error("provider exploded")),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "first turn finishes cleanly",
-					interactive: true,
-				}),
-			);
-			await expect(
-				manager.runTurn({ sessionId, prompt: "second turn blows up" }),
-			).rejects.toThrow("provider exploded");
-
-			expect(countTaskCompletedEmissions(adapter)).toHaveLength(0);
-		});
-
-		it("does not double-fire from the release path after submit_and_exit already emitted", async () => {
-			const sessionId = "sess-task-completed-release-no-double-fire";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const agent = {
-				run: vi.fn().mockResolvedValue(
-					createResult({
-						toolCalls: [createSubmitAndExitToolCall()],
-					}),
-				),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "complete via submit_and_exit",
-					interactive: true,
-				}),
-			);
-
-			getActiveSession(manager, sessionId).status = "completed";
-			await manager.stopSession(sessionId);
-
-			const emissions = countTaskCompletedEmissions(adapter);
-			expect(emissions).toHaveLength(1);
-			expect(emissions[0]).toMatchObject({
-				ulid: sessionId,
-				source: "submit_and_exit",
-			});
-		});
-
-		it("emits task.completed exactly once when dispose() releases a cleanly finished interactive session", async () => {
-			const sessionId = "sess-task-completed-dispose-release";
-			const manifest = createManifest(sessionId);
-			const adapter = createTaskCompletedAdapter();
-			const telemetry = new TelemetryService({
-				adapters: [adapter],
-				distinctId,
-			});
-			const sessionService = createMockSessionService(manifest);
-			const runtimeBuilder = {
-				build: vi.fn().mockReturnValue({
-					tools: [],
-					shutdown: vi.fn(),
-				}),
-			};
-			const agent = {
-				run: vi.fn().mockResolvedValue(createResult({ toolCalls: [] })),
-				continue: vi.fn(),
-				getMessages: vi.fn().mockReturnValue([]),
-				getAgentId: vi.fn().mockReturnValue("agent-root-1"),
-				getConversationId: vi.fn().mockReturnValue("conv-root-1"),
-				abort: vi.fn(),
-				subscribeEvents: vi.fn().mockReturnValue(() => {}),
-				canStartRun: vi.fn().mockReturnValue(true),
-				shutdown: vi.fn().mockResolvedValue(undefined),
-			};
-			const manager = new RuntimeHostUnderTest({
-				distinctId,
-				sessionService: sessionService as never,
-				runtimeBuilder: runtimeBuilder as never,
-				createAgent: () => agent as never,
-				telemetry,
-			});
-
-			await manager.startSession(
-				normalizeStartInput({
-					config: createConfig({ telemetry, sessionId }),
-					prompt: "finish then get disposed",
-					interactive: true,
-				}),
-			);
-
-			getActiveSession(manager, sessionId).status = "completed";
-			await manager.dispose("hub_restart");
-
-			const emissions = countTaskCompletedEmissions(adapter);
-			expect(emissions).toHaveLength(1);
-			expect(emissions[0]).toMatchObject({
-				ulid: sessionId,
-				source: "shutdown",
-			});
-		});
-	});
-
 	describe("LocalRuntimeHost releasing a session mid-run", () => {
 		it("aborts and drains the run before shutting the sandbox down", async () => {
 			// A hub restart disposes its sessions. Tearing one down while a run is in
@@ -8543,7 +7582,6 @@ describe("LocalRuntimeHost", () => {
 					.mockReturnValue({ tools: [], shutdown: runtimeShutdown }),
 			};
 			const manager = new RuntimeHostUnderTest({
-				distinctId,
 				sessionService: new FileSessionService(
 					join(isolatedHomeDir, "sessions"),
 				),

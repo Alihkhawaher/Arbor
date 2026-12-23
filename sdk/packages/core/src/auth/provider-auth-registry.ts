@@ -1,4 +1,4 @@
-import { decodeJwtPayload, type ITelemetryService } from "@cline/shared";
+import { decodeJwtPayload } from "@cline/shared";
 import type { ProviderSettingsManager } from "../services/storage/provider-settings-manager";
 import type { ProviderSettings } from "../types/provider-settings";
 import { getValidOpenAICodexCredentials, loginOpenAICodex } from "./codex";
@@ -10,14 +10,12 @@ export type ProviderOAuthCredentials = OAuthCredentials;
 export interface ProviderAuthLoginInput {
 	settings?: ProviderSettings;
 	callbacks: OAuthLoginCallbacks;
-	telemetry?: ITelemetryService;
 }
 
 export interface ProviderAuthRefreshInput {
 	settings: ProviderSettings;
 	credentials: ProviderOAuthCredentials;
 	forceRefresh?: boolean;
-	telemetry?: ITelemetryService;
 }
 
 export interface ProviderAuthSaveCredentialsInput {
@@ -166,27 +164,26 @@ function createOAuthHandler(input: {
 const providerAuthHandlers = [
 	createOAuthHandler({
 		providerId: "oca",
-		login: ({ settings, callbacks, telemetry }) =>
-			loginOcaOAuth({ mode: settings?.oca?.mode, callbacks, telemetry }),
-		refresh: ({ settings, credentials, forceRefresh, telemetry }) =>
+		login: ({ settings, callbacks }) =>
+			loginOcaOAuth({ mode: settings?.oca?.mode, callbacks }),
+		refresh: ({ settings, credentials, forceRefresh }) =>
 			getValidOcaCredentials(
 				credentials,
-				{ forceRefresh, telemetry },
-				{ mode: settings.oca?.mode, telemetry },
+				{ forceRefresh },
+				{ mode: settings.oca?.mode },
 			),
 	}),
 	createOAuthHandler({
 		providerId: "openai-codex",
-		login: ({ callbacks, telemetry }) =>
+		login: ({ callbacks }) =>
 			loginOpenAICodex({
 				onAuth: callbacks.onAuth,
 				onPrompt: callbacks.onPrompt,
 				onProgress: callbacks.onProgress,
 				onManualCodeInput: callbacks.onManualCodeInput,
-				telemetry,
 			}),
-		refresh: ({ credentials, forceRefresh, telemetry }) =>
-			getValidOpenAICodexCredentials(credentials, { forceRefresh, telemetry }),
+		refresh: ({ credentials, forceRefresh }) =>
+			getValidOpenAICodexCredentials(credentials, { forceRefresh }),
 	}),
 ] as const satisfies readonly ProviderAuthHandler[];
 
@@ -219,7 +216,6 @@ export async function loginAndSaveProviderOAuthCredentials(
 	providerId: string,
 	input: {
 		callbacks: OAuthLoginCallbacks;
-		telemetry?: ITelemetryService;
 		/** Make this the last-used provider (default true). */
 		setLastUsed?: boolean;
 	},
@@ -232,7 +228,6 @@ export async function loginAndSaveProviderOAuthCredentials(
 	const credentials = await handler.login({
 		settings: existing,
 		callbacks: input.callbacks,
-		telemetry: input.telemetry,
 	});
 	return handler.saveCredentials({
 		manager,

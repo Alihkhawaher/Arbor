@@ -34,7 +34,6 @@ const mocks = vi.hoisted(() => {
 	}
 
 	return {
-		getDistinctId: vi.fn(() => "test-distinct-id"),
 		getProviderSettingsManager: vi.fn(() => providerSettingsManager),
 		providerSettingsManager,
 		stateManager: {
@@ -60,10 +59,6 @@ vi.mock("@/core/storage/StateManager", () => ({
 	StateManager: {
 		get: () => mocks.stateManager,
 	},
-}))
-
-vi.mock("@/services/logging/distinctId", () => ({
-	getDistinctId: mocks.getDistinctId,
 }))
 
 vi.mock("./provider-migration", () => ({

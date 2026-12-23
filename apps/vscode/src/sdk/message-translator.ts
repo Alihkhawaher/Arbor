@@ -2101,8 +2101,7 @@ function translateAgentEvent(event: AgentEvent, state: MessageTranslatorState): 
 			// plan→act toggle's auto-continue on a presented plan. The turn's
 			// outcome is decided by how it actually ends (done/error), so keep
 			// these out of the chat: any tool failure involved is already shown
-			// inline on its tool row, and provider-failure telemetry already
-			// ignores recoverable events for the same reason.
+			// inline on its tool row.
 			if (event.recoverable) {
 				Logger.warn(`[MessageTranslator] Recoverable agent error (run continues): ${event.error?.message ?? event.error}`)
 				break

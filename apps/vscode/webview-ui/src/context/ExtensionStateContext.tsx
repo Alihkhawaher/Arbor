@@ -17,7 +17,6 @@ import {
 	requestyDefaultModelId,
 	requestyDefaultModelInfo,
 } from "../../../src/shared/api"
-import { Environment } from "../../../src/shared/config-types"
 import type { McpServer, McpViewTab } from "../../../src/shared/mcp"
 import {
 	createReplicaState,
@@ -128,7 +127,6 @@ export interface ExtensionStateContextType extends ExtensionState {
 	hideSettings: () => void
 	hideHistory: () => void
 	hideWorktrees: () => void
-	hideAnnouncement: () => void
 	closeMcpView: () => void
 
 	// Event callbacks
@@ -167,7 +165,6 @@ export const ExtensionStateContextProvider: React.FC<{
 	}, [])
 	const hideHistory = useCallback(() => setShowHistory(false), [setShowHistory])
 	const hideWorktrees = useCallback(() => setShowWorktrees(false), [setShowWorktrees])
-	const hideAnnouncement = useCallback(() => setShowAnnouncement(false), [setShowAnnouncement])
 
 	// Navigation functions
 	const navigateToMcp = useCallback(
@@ -256,9 +253,6 @@ export const ExtensionStateContextProvider: React.FC<{
 		preferredLanguage: "English",
 		mode: "act",
 		platform: DEFAULT_PLATFORM,
-		environment: Environment.production,
-		telemetrySetting: "unset",
-		distinctId: "",
 		planActSeparateModelsSetting: true,
 		enableCheckpointsSetting: true,
 		mcpDisplayMode: DEFAULT_MCP_DISPLAY_MODE,
@@ -280,7 +274,6 @@ export const ExtensionStateContextProvider: React.FC<{
 		compactionStrategy: "basic",
 		webSearchEnabled: false,
 		subagentsEnabled: false,
-		worktreesEnabled: { user: true, featureFlag: false },
 		favoritedModelIds: [],
 		lastDismissedInfoBannerVersion: 0,
 		lastDismissedModelBannerVersion: 0,
@@ -297,7 +290,6 @@ export const ExtensionStateContextProvider: React.FC<{
 		workspaceRoots: [],
 		primaryRootIndex: 0,
 		isMultiRootWorkspace: false,
-		multiRootSetting: { user: false, featureFlag: false },
 		hooksEnabled: false,
 	})
 	const [expandTaskHeader, setExpandTaskHeader] = useState(true)
@@ -781,7 +773,6 @@ export const ExtensionStateContextProvider: React.FC<{
 		hideSettings,
 		hideHistory,
 		hideWorktrees,
-		hideAnnouncement,
 		setShowAnnouncement,
 		setShowWelcome,
 		startProviderModelsRequest,

@@ -9,7 +9,6 @@ import {
 
 type PackageManifest = {
 	dependencies?: Record<string, string>;
-	peerDependencies?: Record<string, string>;
 };
 
 const packageJson = (await Bun.file(
@@ -24,13 +23,7 @@ const runtimeBuildId = resolveSdkRuntimeBuildId(
 // bundled entrypoint and installed again from package.json.
 const external = [
 	"@cline/core/hub/daemon-entry",
-	// Preserve the optional provider boundary; bundling it hoists posthog-node
-	// into every runtime entrypoint even when the local import is dynamic.
-	"@cline/core/services/feature-flags/posthog",
-	...Object.keys({
-		...(packageJson.dependencies ?? {}),
-		...(packageJson.peerDependencies ?? {}),
-	}),
+	...Object.keys(packageJson.dependencies ?? {}),
 ];
 
 const sourcemap = Bun.env.CLINE_SOURCEMAPS === "1" ? "linked" : "none";
@@ -68,16 +61,6 @@ const builds: Parameters<typeof Bun.build>[0][] = [
 	{
 		entrypoints: ["./src/hub/daemon/entry.ts"],
 		outdir: "./dist/hub/daemon",
-		...buildConfig,
-	},
-	{
-		entrypoints: ["./src/services/telemetry/index.ts"],
-		outdir: "./dist/services/telemetry",
-		...buildConfig,
-	},
-	{
-		entrypoints: ["./src/services/feature-flags/posthog.ts"],
-		outdir: "./dist/services/feature-flags",
 		...buildConfig,
 	},
 ];

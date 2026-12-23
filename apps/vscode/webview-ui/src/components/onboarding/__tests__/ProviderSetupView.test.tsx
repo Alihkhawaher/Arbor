@@ -13,11 +13,10 @@ vi.mock("@/components/settings/ApiOptions", () => ({
 vi.mock("@/components/mcp/configuration/McpConfigurationView", () => ({
 	TabButton: ({ children, onClick }: any) => <button onClick={onClick}>{children}</button>,
 }))
-// Only these two calls are mocked, so any settings write during setup would throw.
+// Only this call is mocked, so any settings write during setup would throw.
 vi.mock("@/services/grpc-client", () => ({
 	StateServiceClient: {
 		setWelcomeViewCompleted: vi.fn(),
-		captureOnboardingProgress: vi.fn(),
 	},
 }))
 
@@ -36,7 +35,6 @@ const configure = (apiConfiguration?: Partial<ApiConfiguration>, separate = fals
 beforeEach(() => {
 	vi.clearAllMocks()
 	vi.mocked(StateServiceClient.setWelcomeViewCompleted).mockResolvedValue({})
-	vi.mocked(StateServiceClient.captureOnboardingProgress).mockResolvedValue({})
 })
 
 describe("ProviderSetupView", () => {

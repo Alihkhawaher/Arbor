@@ -108,7 +108,6 @@ export function clineEnv(
 		...(realProvidersFile
 			? { CLINE_PROVIDER_SETTINGS_PATH: realProvidersFile }
 			: {}),
-		CLINE_TELEMETRY_DISABLED: "1",
 		HOME: path.join(isolatedClinePath, "home"),
 		CLINE_DIR: isolatedClinePath,
 		CLINE_DATA_DIR: dataDir,

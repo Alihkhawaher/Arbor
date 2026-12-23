@@ -9,13 +9,6 @@ import { StorageContext } from "@/shared/storage"
  */
 let _distinctId = ""
 
-/*
- * Deterministic identifier for the device, resolved once at initialization.
- * Unlike the distinct ID, this is never replaced by the Cline User ID on auth,
- * so every session on this device reports the same value.
- */
-let _deviceId = ""
-
 /**
  * Some environments don't return a value for the machine ID. For these situations we generated
  * a unique ID and store it locally.
@@ -32,16 +25,14 @@ export async function initializeDistinctId(storage: StorageContext, uuid: () => 
 	}
 	if (!distinctId) {
 		// Fallback to generating a unique ID and keeping in global storage.
-		Logger.warn("No machine ID found for telemetry, generating UUID")
-		// Add a prefix to the UUID so we can see in the telemetry how many clients are don't have a machine ID.
+		Logger.warn("No machine ID found, generating UUID")
 		distinctId = `cl-${uuid()}`
 		storage.globalState.update(_GENERATED_MACHINE_ID_KEY, distinctId)
 	}
 
-	_deviceId = distinctId
 	setDistinctId(distinctId)
 
-	await HostRegistryInfo.init(distinctId)
+	await HostRegistryInfo.init()
 
 	Logger.log("[DistinctId] initialized:", distinctId)
 }
@@ -62,8 +53,7 @@ async function getMachineId(): Promise<string | undefined> {
 }
 
 /*
- * Set the distinct ID for logging and telemetry.
- * This is updated to Cline User ID when authenticated.
+ * Set the distinct ID.
  */
 export function setDistinctId(newId: string) {
 	if (_distinctId && _distinctId !== newId) {
@@ -73,23 +63,12 @@ export function setDistinctId(newId: string) {
 }
 
 /*
- * Unique identifier for the current user
- * If authenticated, this will be the Cline User ID.
- * Else, this will be the machine ID, or the anonymous ID as a fallback.
+ * Unique identifier for the current installation: the machine ID, or the generated ID as a fallback.
+ * Hook scripts get it as userId, and the user's own blob storage keeps this PC's tasks under it.
  */
 export function getDistinctId() {
 	if (!_distinctId) {
 		Logger.debug("[DistinctId] Not initialized. Call initializeDistinctId() first.")
 	}
 	return _distinctId
-}
-
-/*
- * Deterministic identifier for the device (machine ID, or the stored generated
- * ID as a fallback). Attached to all telemetry events as `device_id` so events
- * can be tied to a device regardless of auth status. Empty string until
- * initializeDistinctId() has run.
- */
-export function getDeviceId() {
-	return _deviceId
 }

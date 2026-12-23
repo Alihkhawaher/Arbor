@@ -12,7 +12,6 @@ import { createStorageContext } from "@/shared/storage/storage-context"
 import type { Controller } from "./SdkController"
 
 vi.mock("@/services/logging/distinctId", () => ({ initializeDistinctId: async () => {} }))
-vi.mock("@/services/telemetry", () => ({ telemetryService: { captureGrpcResponseSize: vi.fn() } }))
 
 /** A tab's page: what its controller's streams were sent. */
 async function openPage(name: string) {

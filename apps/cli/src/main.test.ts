@@ -56,9 +56,6 @@ const llmMocks = vi.hoisted(() => ({
 const promptMocks = vi.hoisted(() => ({
 	resolveSystemPrompt: vi.fn(async () => "system prompt"),
 }));
-const kanbanMocks = vi.hoisted(() => ({
-	launchKanban: vi.fn(),
-}));
 const dashboardMocks = vi.hoisted(() => ({
 	runDashboardCommand: vi.fn(),
 }));
@@ -71,9 +68,7 @@ const connectMocks = vi.hoisted(() => ({
 	runStopConnector: vi.fn(async () => 0),
 }));
 const updateMocks = vi.hoisted(() => ({
-	autoUpdateOnStartup: vi.fn(),
-	checkForUpdates: vi.fn(async () => 0),
-	getPreferredKanbanInstaller: vi.fn(() => undefined),
+	showUpdateSource: vi.fn(),
 }));
 const runtimeMocks = vi.hoisted(() => ({
 	runAgent: vi.fn(async () => {
@@ -115,16 +110,6 @@ const hubRuntimeMocks = vi.hoisted(() => ({
 		url: "ws://127.0.0.1:25463",
 		authToken: "test-token",
 	})),
-}));
-const telemetryMocks = vi.hoisted(() => ({
-	captureCliExtensionActivated: vi.fn(),
-	identifyTelemetryAccount: vi.fn(),
-	getCliTelemetryService: vi.fn(),
-	disposeCliTelemetryService: vi.fn(async () => {}),
-}));
-const featureFlagMocks = vi.hoisted(() => ({
-	getBooleanFlagEnabled: vi.fn(() => false),
-	refreshCliFeatureFlagsInBackground: vi.fn(),
 }));
 
 function forcePromptModeInput() {
@@ -192,24 +177,15 @@ vi.mock("@cline/core", async () => {
 	};
 });
 vi.mock("./utils/provider-auth", () => authMocks);
-vi.mock("./utils/feature-flags", () => ({
-	getCliFeatureFlagsService: () => ({
-		getBooleanFlagEnabled: featureFlagMocks.getBooleanFlagEnabled,
-	}),
-	refreshCliFeatureFlagsInBackground:
-		featureFlagMocks.refreshCliFeatureFlagsInBackground,
-}));
 vi.mock("./runtime/prompt", () => ({
 	resolveSystemPrompt: promptMocks.resolveSystemPrompt,
 }));
-vi.mock("./commands/kanban", () => kanbanMocks);
 vi.mock("./commands/dashboard", () => dashboardMocks);
 vi.mock("./commands/connect", () => connectMocks);
 vi.mock("./commands/update", () => updateMocks);
 vi.mock("./commands/history", () => historyMocks);
 vi.mock("./logging/adapter", () => loggingMocks);
 vi.mock("./utils/hub-runtime", () => hubRuntimeMocks);
-vi.mock("./utils/telemetry", () => telemetryMocks);
 vi.mock("./utils/worktree", () => worktreeMocks);
 vi.mock("./utils/workspace-trust", () => trustMocks);
 vi.mock("./wizards/connect", () => {
@@ -296,11 +272,6 @@ describe("runCli lightweight command dispatch", () => {
 		providerSettingsMocks.getProviderSettings.mockReset();
 		providerSettingsMocks.getProviderSettings.mockReturnValue(undefined);
 		providerSettingsMocks.saveProviderSettings.mockReset();
-		featureFlagMocks.getBooleanFlagEnabled.mockReset();
-		featureFlagMocks.getBooleanFlagEnabled.mockReturnValue(false);
-		featureFlagMocks.refreshCliFeatureFlagsInBackground.mockReset();
-		kanbanMocks.launchKanban.mockReset();
-		kanbanMocks.launchKanban.mockResolvedValue(0);
 		dashboardMocks.runDashboardCommand.mockReset();
 		dashboardMocks.runDashboardCommand.mockResolvedValue(0);
 		connectMocks.formatAdapterList.mockReset();
@@ -313,16 +284,7 @@ describe("runCli lightweight command dispatch", () => {
 		connectMocks.runStopAllConnectors.mockResolvedValue(0);
 		connectMocks.runStopConnector.mockReset();
 		connectMocks.runStopConnector.mockResolvedValue(0);
-		updateMocks.autoUpdateOnStartup.mockReset();
-		updateMocks.checkForUpdates.mockReset();
-		updateMocks.checkForUpdates.mockResolvedValue(0);
-		updateMocks.getPreferredKanbanInstaller.mockReset();
-		updateMocks.getPreferredKanbanInstaller.mockReturnValue(undefined);
-		telemetryMocks.captureCliExtensionActivated.mockReset();
-		telemetryMocks.identifyTelemetryAccount.mockReset();
-		telemetryMocks.getCliTelemetryService.mockReset();
-		telemetryMocks.disposeCliTelemetryService.mockReset();
-		telemetryMocks.disposeCliTelemetryService.mockResolvedValue(undefined);
+		updateMocks.showUpdateSource.mockReset();
 		// CI: fd 0 is often a pipe with no EOF. If routing ever falls through to agent bootstrap,
 		// `main` can block forever in `for await (process.stdin)` (see `!process.stdin.isTTY && …`).
 		// Mark stdin as a TTY so that path is skipped in unit tests (real piped-input behavior is
@@ -387,29 +349,6 @@ describe("runCli lightweight command dispatch", () => {
 		expect(mockState.runAgentImports).toBe(0);
 		expect(mockState.runInteractiveImports).toBe(0);
 	}, 30_000);
-
-	it("does not capture an activation event for hub commands", async () => {
-		// The desktop app and the SSH remote flow run `cline hub ensure` on
-		// every launch/connect; those must not count as CLI activations.
-		process.argv = ["bun", "src/index.ts", "hub", "dashboard", "--no-open"];
-
-		const { runCli } = await import("./main");
-		await runCli();
-
-		expect(dashboardMocks.runDashboardCommand).toHaveBeenCalledTimes(1);
-		expect(telemetryMocks.captureCliExtensionActivated).not.toHaveBeenCalled();
-	});
-
-	it("captures an activation event for regular commands", async () => {
-		process.argv = ["bun", "src/index.ts", "history", "--json"];
-
-		const { runCli } = await import("./main");
-		await runCli();
-
-		expect(telemetryMocks.captureCliExtensionActivated).toHaveBeenCalledTimes(
-			1,
-		);
-	});
 
 	it.each([
 		"connect",
@@ -544,45 +483,13 @@ describe("runCli lightweight command dispatch", () => {
 		mockState.runAgentImports = 0;
 		mockState.runInteractiveImports = 0;
 
-		process.argv = ["bun", "src/index.ts", "--update", "--verbose"];
+		process.argv = ["bun", "src/index.ts", "--update"];
 
 		const { runCli } = await import("./main");
 
 		await expect(runCli()).resolves.toBeUndefined();
 		expect(process.exitCode).toBe(0);
-		expect(updateMocks.checkForUpdates).toHaveBeenCalledWith({
-			verbose: true,
-		});
-		expect(mockState.runAgentImports).toBe(0);
-		expect(mockState.runInteractiveImports).toBe(0);
-	});
-
-	it("does not load runtime modules for root kanban flag", async () => {
-		mockState.runAgentImports = 0;
-		mockState.runInteractiveImports = 0;
-
-		process.argv = ["bun", "src/index.ts", "--kanban"];
-
-		const { runCli } = await import("./main");
-
-		await expect(runCli()).resolves.toBeUndefined();
-		expect(process.exitCode).toBe(0);
-		expect(kanbanMocks.launchKanban).toHaveBeenCalledTimes(1);
-		expect(mockState.runAgentImports).toBe(0);
-		expect(mockState.runInteractiveImports).toBe(0);
-	});
-
-	it("rejects root kanban with a prompt", async () => {
-		mockState.runAgentImports = 0;
-		mockState.runInteractiveImports = 0;
-
-		process.argv = ["bun", "src/index.ts", "--kanban", "hello"];
-
-		const { runCli } = await import("./main");
-
-		await expect(runCli()).resolves.toBeUndefined();
-		expect(process.exitCode).toBe(1);
-		expect(kanbanMocks.launchKanban).not.toHaveBeenCalled();
+		expect(updateMocks.showUpdateSource).toHaveBeenCalledTimes(1);
 		expect(mockState.runAgentImports).toBe(0);
 		expect(mockState.runInteractiveImports).toBe(0);
 	});
@@ -1254,18 +1161,6 @@ describe("runCli lightweight command dispatch", () => {
 		);
 	});
 
-	it("runs kanban before loading runtime modules", async () => {
-		process.argv = ["bun", "src/index.ts", "kanban"];
-
-		const { runCli } = await import("./main");
-
-		await expect(runCli()).resolves.toBeUndefined();
-		expect(kanbanMocks.launchKanban).toHaveBeenCalledTimes(1);
-		expect(mockState.runAgentImports).toBe(0);
-		expect(mockState.runInteractiveImports).toBe(0);
-		expect(process.exitCode).toBe(0);
-	});
-
 	it.each([
 		["hub", "dashboard"],
 		["dashboard"],
@@ -1331,29 +1226,6 @@ describe("runCli lightweight command dispatch", () => {
 		expect(process.exitCode).toBe(1);
 		expect(mockState.runAgentImports).toBe(0);
 		expect(mockState.runInteractiveImports).toBe(0);
-	});
-
-	it("prints an install hint when kanban is missing", async () => {
-		const stderrWrite = vi
-			.spyOn(process.stderr, "write")
-			.mockImplementation(() => true);
-		kanbanMocks.launchKanban.mockImplementation(async () => {
-			process.stderr.write(
-				'kanban is not installed. Install it with "npm i -g kanban"\n',
-			);
-			return 1;
-		});
-		process.argv = ["bun", "src/index.ts", "kanban"];
-
-		const { runCli } = await import("./main");
-
-		await expect(runCli()).resolves.toBeUndefined();
-		expect(stderrWrite).toHaveBeenCalledWith(
-			expect.stringContaining(
-				'kanban is not installed. Install it with "npm i -g kanban"',
-			),
-		);
-		expect(process.exitCode).toBe(1);
 	});
 
 	it("skips hub prewarm for yolo runs", async () => {

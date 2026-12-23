@@ -354,7 +354,6 @@ describe("LocalRuntimeHost e2e", () => {
 		const agentShutdown = vi.fn().mockResolvedValue(undefined);
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId: `test-${nanoid(5)}`,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () =>
@@ -526,7 +525,6 @@ describe("LocalRuntimeHost e2e", () => {
 		);
 
 		const manager = new RuntimeHostUnderTest({
-			distinctId: `test-${nanoid(5)}`,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent: () =>
@@ -733,7 +731,6 @@ describe("LocalRuntimeHost e2e", () => {
 		);
 
 		const firstHost = new RuntimeHostUnderTest({
-			distinctId: `test-${nanoid(5)}`,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent,
@@ -760,7 +757,6 @@ describe("LocalRuntimeHost e2e", () => {
 		// The daemon dies here: no dispose, no graceful shutdown. Everything the
 		// replacement host knows has to come off disk.
 		const secondHost = new RuntimeHostUnderTest({
-			distinctId: `test-${nanoid(5)}`,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent,
@@ -792,7 +788,6 @@ describe("LocalRuntimeHost e2e", () => {
 		// ...and that replacement dies too, before the user sends anything. The
 		// seed has to already be on disk or the conversation is gone for good.
 		const thirdHost = new RuntimeHostUnderTest({
-			distinctId: `test-${nanoid(5)}`,
 			sessionService: sessionService as never,
 			runtimeBuilder: runtimeBuilder as never,
 			createAgent,

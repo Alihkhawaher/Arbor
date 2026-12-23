@@ -16,7 +16,7 @@ type McpViewProps = {
 }
 
 const McpConfigurationView = ({ onDone, initialTab }: McpViewProps) => {
-	const { setMcpServers, environment } = useExtensionState()
+	const { setMcpServers } = useExtensionState()
 	const [activeTab, setActiveTab] = useState<McpViewTab>(initialTab || "configure")
 
 	const handleTabChange = (tab: McpViewTab) => {
@@ -47,7 +47,7 @@ const McpConfigurationView = ({ onDone, initialTab }: McpViewProps) => {
 				display: "flex",
 				flexDirection: "column",
 			}}>
-			<ViewHeader environment={environment} onDone={onDone} title="MCP Servers" />
+			<ViewHeader onDone={onDone} title="MCP Servers" />
 
 			<div style={{ flex: 1, overflow: "auto" }}>
 				{/* Tabs container */}

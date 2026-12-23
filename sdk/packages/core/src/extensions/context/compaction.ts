@@ -1,13 +1,6 @@
 import { estimateRequestInputTokens } from "@cline/shared";
 import { resolveConnectionProviderConfig } from "../../services/llms/handler-factory";
 import {
-	captureCompactionBudgetEmergency,
-	captureCompactionExecuted,
-	captureCompactionSkipped,
-	recordCompactionCancelled,
-	type TelemetryCompactionStrategy,
-} from "../../services/telemetry/core-events";
-import {
 	createSessionCompactionState,
 	projectSessionCompactionState,
 	type SessionCompactionState,
@@ -312,16 +305,6 @@ function countUserAssistantPairs(
 /**
  * Build the `prepareTurn` callback used by the agent runtime to compact the
  * transcript before each model request.
- *
- * Telemetry: emits `task.compaction_executed` on a successful compaction and
- * `task.compaction_skipped` when the configured strategy returns `undefined`.
- * Telemetry is keyed by `config.sessionId` (falling back to the per-turn
- * `conversationId`) and tagged with `provider` / `modelId`.
- *
- * Known gap: compactions performed via plugin `registerMessageBuilder()` or
- * via the `beforeModel` runtime hook bypass this wrapper entirely, so they
- * do not emit compaction telemetry. If we want coverage there too, the
- * plugin/hook pipelines must be instrumented separately.
  */
 export function createContextCompactionPrepareTurn(
 	config: Pick<
@@ -334,7 +317,6 @@ export function createContextCompactionPrepareTurn(
 		| "headers"
 		| "compaction"
 		| "logger"
-		| "telemetry"
 		| "sessionId"
 	>,
 	options: ContextCompactionPrepareTurnOptions = {},
@@ -355,9 +337,7 @@ export function createContextCompactionPrepareTurn(
 	const strategy = userCompaction?.strategy ?? "agentic";
 	const runBuiltinStrategy = BUILTIN_COMPACTION_STRATEGIES[strategy];
 	const mode = options.mode ?? "auto";
-	const telemetryStrategy: TelemetryCompactionStrategy = userCompaction?.compact
-		? "custom"
-		: strategy;
+	const configuredStrategy = userCompaction?.compact ? "custom" : strategy;
 	// Arbor: the compaction settings, each Cline's own when unset; a ratio typed as a percent (90) is read as 0.9,
 	// and each is kept to 0.1..0.98.
 	const triggerRatio =
@@ -563,7 +543,6 @@ export function createContextCompactionPrepareTurn(
 		});
 
 		const beforeMessageCount = context.messages.length;
-		const startedAt = Date.now();
 
 		let summaryDeclined = false;
 		const builtinOptions = {
@@ -582,137 +561,111 @@ export function createContextCompactionPrepareTurn(
 			estimateMessageTokens,
 			logger: config.logger,
 		};
-		let executedStrategy = telemetryStrategy;
+		let executedStrategy: typeof configuredStrategy = configuredStrategy;
 		let result: CoreCompactionResult | undefined;
-		const recordCancellation = () => {
-			recordCompactionCancelled(config.telemetry, {
-				mode: effectiveMode,
-				strategy: executedStrategy,
-			});
-		};
-		context.abortSignal.addEventListener("abort", recordCancellation, {
-			once: true,
-		});
-		try {
-			if (effectiveMode === "overflow_recovery") {
-				// The provider already rejected the request, so recovery must end
-				// deterministically: the agentic strategy's own summarizer call could
-				// overflow the same window (its input budgeting trusts the same
-				// estimator that just undercounted). A custom compactor gets first
-				// shot — it sees mode "overflow_recovery" and owns its transcript
-				// invariants — but its result is held to the same bar basic
-				// compaction aims for: strictly smaller than the input (the runtime
-				// refuses to retry with a request that is not smaller) AND within
-				// the recovery token target. A marginal shrink would spend the
-				// run's single retry on a request that still cannot fit. On throw,
-				// decline, or an insufficient result, basic compaction runs so
-				// recovery never depends on another successful LLM request.
-				if (userCompaction?.compact) {
-					try {
-						result = await userCompaction.compact(compactionContext);
-					} catch (error) {
-						if (isCompactionCancellation(error, context.abortSignal)) {
-							throw error;
-						}
-						config.logger?.log(
-							"Custom compaction failed during overflow recovery; falling back to basic compaction",
-							{
-								severity: "warn",
-								...describeCompactionError(error),
-							},
-						);
-						result = undefined;
-					}
-					if (result?.messages) {
-						const customMessageTokens = result.messages.reduce(
-							(total: number, message) =>
-								total + estimateMessageTokens(message),
-							0,
-						);
-						// The full acceptance bar, covering every degenerate size: a
-						// non-empty transcript (an empty one erases the request being
-						// retried), strictly smaller than the input (the runtime
-						// refuses a retry that is not smaller), and within the
-						// recovery token target (a marginal shrink spends the run's
-						// single retry on a request that still cannot fit). Both size
-						// comparisons use the token estimator rather than serialized
-						// length so they are expressed in the same unit as the target.
-						const acceptable =
-							result.messages.length > 0 &&
-							customMessageTokens < messageInputTokens &&
-							customMessageTokens <= messageTargetTokens;
-						if (!acceptable) {
-							config.logger?.log(
-								"Custom compaction did not produce an acceptable overflow-recovery transcript; falling back to basic compaction",
-								{
-									severity: "warn",
-									customMessageCount: result.messages.length,
-									customMessageTokens,
-									messageTargetTokens,
-								},
-							);
-							result = undefined;
-						}
-					}
-				}
-				if (!result?.messages) {
-					executedStrategy = "basic";
-					result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
-				}
-			} else if (userCompaction?.compact) {
-				result = await userCompaction.compact(compactionContext);
-			} else {
+		if (effectiveMode === "overflow_recovery") {
+			// The provider already rejected the request, so recovery must end
+			// deterministically: the agentic strategy's own summarizer call could
+			// overflow the same window (its input budgeting trusts the same
+			// estimator that just undercounted). A custom compactor gets first
+			// shot — it sees mode "overflow_recovery" and owns its transcript
+			// invariants — but its result is held to the same bar basic
+			// compaction aims for: strictly smaller than the input (the runtime
+			// refuses to retry with a request that is not smaller) AND within
+			// the recovery token target. A marginal shrink would spend the
+			// run's single retry on a request that still cannot fit. On throw,
+			// decline, or an insufficient result, basic compaction runs so
+			// recovery never depends on another successful LLM request.
+			if (userCompaction?.compact) {
 				try {
-					result = await runBuiltinStrategy(builtinOptions);
+					result = await userCompaction.compact(compactionContext);
 				} catch (error) {
-					if (
-						strategy !== "agentic" ||
-						isCompactionCancellation(error, context.abortSignal)
-					) {
+					if (isCompactionCancellation(error, context.abortSignal)) {
 						throw error;
 					}
 					config.logger?.log(
-						"Agentic compaction failed; falling back to basic compaction",
+						"Custom compaction failed during overflow recovery; falling back to basic compaction",
 						{
 							severity: "warn",
 							...describeCompactionError(error),
 						},
 					);
-					executedStrategy = "basic";
-					result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
+					result = undefined;
 				}
-				// Arbor: a declined agentic compaction (no summary text, a cut-off summary, no budget for one) falls
-				// back to basic as a thrown error does. Cline skipped, and paid for the same attempt every turn.
-				// (Agentic finding nothing old enough to fold is not a decline: basic would find nothing either.)
-				if (
-					!result?.messages &&
-					summaryDeclined &&
-					executedStrategy !== "basic" &&
-					!options.noBasicFallback
-				) {
-					config.logger?.log(
-						"Agentic compaction declined; falling back to basic compaction",
-						{ severity: "warn" },
+				if (result?.messages) {
+					const customMessageTokens = result.messages.reduce(
+						(total: number, message) => total + estimateMessageTokens(message),
+						0,
 					);
-					executedStrategy = "basic";
-					result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
+					// The full acceptance bar, covering every degenerate size: a
+					// non-empty transcript (an empty one erases the request being
+					// retried), strictly smaller than the input (the runtime
+					// refuses a retry that is not smaller), and within the
+					// recovery token target (a marginal shrink spends the run's
+					// single retry on a request that still cannot fit). Both size
+					// comparisons use the token estimator rather than serialized
+					// length so they are expressed in the same unit as the target.
+					const acceptable =
+						result.messages.length > 0 &&
+						customMessageTokens < messageInputTokens &&
+						customMessageTokens <= messageTargetTokens;
+					if (!acceptable) {
+						config.logger?.log(
+							"Custom compaction did not produce an acceptable overflow-recovery transcript; falling back to basic compaction",
+							{
+								severity: "warn",
+								customMessageCount: result.messages.length,
+								customMessageTokens,
+								messageTargetTokens,
+							},
+						);
+						result = undefined;
+					}
 				}
 			}
-		} finally {
-			context.abortSignal.removeEventListener("abort", recordCancellation);
+			if (!result?.messages) {
+				executedStrategy = "basic";
+				result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
+			}
+		} else if (userCompaction?.compact) {
+			result = await userCompaction.compact(compactionContext);
+		} else {
+			try {
+				result = await runBuiltinStrategy(builtinOptions);
+			} catch (error) {
+				if (
+					strategy !== "agentic" ||
+					isCompactionCancellation(error, context.abortSignal)
+				) {
+					throw error;
+				}
+				config.logger?.log(
+					"Agentic compaction failed; falling back to basic compaction",
+					{
+						severity: "warn",
+						...describeCompactionError(error),
+					},
+				);
+				executedStrategy = "basic";
+				result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
+			}
+			// Arbor: a declined agentic compaction (no summary text, a cut-off summary, no budget for one) falls
+			// back to basic as a thrown error does. Cline skipped, and paid for the same attempt every turn.
+			// (Agentic finding nothing old enough to fold is not a decline: basic would find nothing either.)
+			if (
+				!result?.messages &&
+				summaryDeclined &&
+				executedStrategy !== "basic" &&
+				!options.noBasicFallback
+			) {
+				config.logger?.log(
+					"Agentic compaction declined; falling back to basic compaction",
+					{ severity: "warn" },
+				);
+				executedStrategy = "basic";
+				result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
+			}
 		}
-
-		const durationMs = Date.now() - startedAt;
-		// Telemetry identity: surface the agent/conversation passed into the
-		// prepareTurn so multi-agent runs can attribute compactions correctly.
-		// `sessionId` is the host-owned session id (ulid). We fall back to the
-		// conversation id when no sessionId is supplied (e.g. ad-hoc callers).
-		const telemetryUlid = config.sessionId ?? context.conversationId;
-		const telemetryIdentity = {
-			agentId: context.agentId,
-			conversationId: context.conversationId,
-			parentAgentId: context.parentAgentId ?? undefined,
-		};
 
 		if (result?.messages) {
 			const afterMessageTokens = result.messages.reduce(
@@ -760,47 +713,15 @@ export function createContextCompactionPrepareTurn(
 				maxInputTokens,
 				// Arbor: which strategy ran, and whether basic stood in for the one set.
 				strategy: executedStrategy,
-				...(executedStrategy !== telemetryStrategy &&
+				...(executedStrategy !== configuredStrategy &&
 				effectiveMode !== "overflow_recovery"
 					? { fallback: true }
 					: {}),
-			});
-			captureCompactionExecuted(config.telemetry, {
-				ulid: telemetryUlid,
-				strategy: executedStrategy,
-				mode: effectiveMode,
-				messagesBefore: beforeMessageCount,
-				messagesAfter: result.messages.length,
-				messagesRemoved: beforeMessageCount - result.messages.length,
-				tokensBefore: requestInputTokens,
-				tokensAfter: afterRequestTokens,
-				tokensSaved: requestInputTokens - afterRequestTokens,
-				triggerTokens: requestTriggerTokens,
-				maxInputTokens,
-				thresholdRatio: triggerRatio,
-				durationMs,
-				// Matches the field name used by other TASK telemetry helpers
-				// (e.g. captureTaskCompleted, captureToolUsage).
-				provider: config.providerId,
-				modelId: config.modelId,
-				...telemetryIdentity,
 			});
 			if (
 				result.budget &&
 				(result.budget.actionCount > 0 || result.budget.warningCount > 0)
 			) {
-				captureCompactionBudgetEmergency(config.telemetry, {
-					ulid: telemetryUlid,
-					strategy: executedStrategy,
-					mode: effectiveMode,
-					policyIntent: result.budget.policyIntent,
-					actionCount: result.budget.actionCount,
-					warningCount: result.budget.warningCount,
-					liveTailHandling: result.budget.liveTailHandling,
-					provider: config.providerId,
-					modelId: config.modelId,
-					...telemetryIdentity,
-				});
 				context.emitStatusNotice?.("compaction-budget-adjusted", {
 					kind: "compaction_budget_emergency",
 					reason: "compaction_budget_emergency",
@@ -821,20 +742,6 @@ export function createContextCompactionPrepareTurn(
 				skipReason: describeCompactionSkip(
 					context.messages.length < 2 ? "too_short" : "nothing_to_fold",
 				),
-			});
-			captureCompactionSkipped(config.telemetry, {
-				ulid: telemetryUlid,
-				strategy: executedStrategy,
-				mode: effectiveMode,
-				reason: "no_result",
-				tokensBefore: requestInputTokens,
-				triggerTokens: requestTriggerTokens,
-				maxInputTokens,
-				thresholdRatio: triggerRatio,
-				durationMs,
-				provider: config.providerId,
-				modelId: config.modelId,
-				...telemetryIdentity,
 			});
 		}
 

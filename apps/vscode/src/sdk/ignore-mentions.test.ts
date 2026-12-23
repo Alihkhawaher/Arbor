@@ -7,7 +7,6 @@ import { afterEach, expect, it, vi } from "vitest"
 vi.mock("@/hosts/vscode/terminal/get-latest-output", () => ({ getLatestTerminalOutput: vi.fn() }))
 vi.mock("@services/browser/UrlContentFetcher", () => ({ UrlContentFetcher: class {} }))
 vi.mock("@integrations/misc/open-file", () => ({ openFile: vi.fn() }))
-vi.mock("@services/telemetry", () => ({ telemetryService: { captureMentionUsed: vi.fn(), captureMentionFailed: vi.fn() } }))
 
 import { parseMentions } from "@/core/mentions"
 

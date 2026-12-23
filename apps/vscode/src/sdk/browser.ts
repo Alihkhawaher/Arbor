@@ -3,7 +3,7 @@
  * (browser-tools.ts) and the user sees and uses in a pane beside the chat (hosts/vscode/browser-panel.ts).
  * Both act on the same page, so either can take over. It keeps what a developer needs to see: the page's text and the
  * things on it that can be used, the console, uncaught errors, and every network request with its timing, headers and
- * bodies. It replaces Cline's old browser tool (archived in arbor/archive/cline-browser).
+ * bodies. It replaces Cline's old browser tool.
  *
  * Nothing here imports vscode, so it runs in tests against a made-up page.
  */

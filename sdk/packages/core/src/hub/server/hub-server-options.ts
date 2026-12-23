@@ -1,4 +1,4 @@
-import type { BasicLogger, ITelemetryService } from "@cline/shared";
+import type { BasicLogger } from "@cline/shared";
 import type { CronServiceOptions } from "../../cron/service/cron-service";
 import type {
 	HubScheduleRuntimeHandlers,
@@ -51,11 +51,6 @@ export interface HubWebSocketServerOptions {
 	 */
 	fetch?: typeof fetch;
 	/**
-	 * Telemetry forwarded to the internally-constructed `LocalRuntimeHost`.
-	 * Ignored when `sessionHost` is supplied.
-	 */
-	telemetry?: ITelemetryService;
-	/**
 	 * Structured logger forwarded to the internally-constructed local runtime.
 	 * Ignored when `sessionHost` is supplied.
 	 */
@@ -83,7 +78,7 @@ export interface HubWebSocketServer {
 	authToken: string;
 	/**
 	 * Starts the memoized two-phase close. Runtime/session teardown is exposed
-	 * separately so daemon telemetry can remain available until it completes,
+	 * separately so a caller can wait for it alone,
 	 * even when the listener close is stalled by the runtime.
 	 */
 	beginClose(): HubWebSocketServerClose;

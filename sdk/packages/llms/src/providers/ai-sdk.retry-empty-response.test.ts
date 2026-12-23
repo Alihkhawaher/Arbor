@@ -23,7 +23,7 @@ import {
  * for every AI SDK vendor via the central wrap in `createAiSdkProvider`
  * (`withEmptyResponseRetry`), not just Ollama.
  *
- * Production telemetry (2026-08-02→03) showed `Model returned empty response`
+ * Production use (2026-08-02→03) showed `Model returned empty response`
  * hard failures on openrouter, cline, and generic OpenAI-compatible
  * endpoints — 46 tasks / 120 events in 24h on the SDK extension. These tests
  * drive the real adapter + real `ai` package with fake wire responses (SSE

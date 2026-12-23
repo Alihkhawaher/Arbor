@@ -582,7 +582,6 @@ export class PluginRegistry {
 				client: setup?.client,
 				user: setup?.user,
 				logger: setup?.logger,
-				telemetryAvailable: Boolean(setup?.telemetry),
 			});
 		} catch (error) {
 			// The worker failed before reporting back: it timed out, crashed, or

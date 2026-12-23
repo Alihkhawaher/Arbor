@@ -13,14 +13,6 @@ import type {
 	ToolPolicy,
 } from "./llms/tools";
 import type { BasicLogger } from "./logging/logger";
-import type {
-	ITelemetryService,
-	TelemetryProperties,
-} from "./services/telemetry";
-
-// =============================================================================
-// Lightweight telemetry surface used by AgentRuntime
-// =============================================================================
 
 // =============================================================================
 // Message parts
@@ -324,8 +316,8 @@ export type AgentModelFinishReason =
 /**
  * Coarse classification of a provider error, derived from the raw provider
  * error object before it is flattened into a display string. Shared by the
- * runtime's recovery policy and telemetry (`error_class`). Extend with new
- * classes (rate_limit, billing, ...) as consumers need them.
+ * runtime's recovery policy and hosts. Extend with new classes (rate_limit,
+ * billing, ...) as consumers need them.
  *
  * `auth`: the provider rejected the request's credentials (HTTP 401/403) —
  * hosts should point the user at their API key configuration.
@@ -385,15 +377,6 @@ export type AgentModelEvent =
 			 * this). When absent, the agent loop classifies from the message.
 			 */
 			errorRetryable?: boolean;
-			/**
-			 * The model layer already recorded `sdk.error` telemetry for this
-			 * failure at its own error boundary. `error` is a flattened string,
-			 * so this bit carries reporting ownership across the boundary: the
-			 * agent loop skips re-reporting when it is set, and still reports
-			 * failures from model implementations that do not record their own
-			 * telemetry.
-			 */
-			errorReported?: boolean;
 	  };
 
 export interface AgentModel {
@@ -566,11 +549,6 @@ export interface AgentRuntimePlugin {
 // =============================================================================
 
 export interface AgentRuntimeConfig {
-	/**
-	 * Stable end-user distinct ID used for provider and observability metadata.
-	 * This is intentionally separate from the host-owned session id.
-	 */
-	distinctId?: string;
 	/** Calling client surface, for example `cline-vscode` or `cline-sdk`. */
 	clientName?: string;
 	/** Calling client version, such as the VS Code extension version. */
@@ -590,7 +568,7 @@ export interface AgentRuntimeConfig {
 	/**
 	 * Agent conversation/transcript identifier.
 	 *
-	 * Used by the stateless agent loop, tools, hooks, telemetry, and model
+	 * Used by the stateless agent loop, tools, hooks, and model
 	 * history correlation. This id follows the current conversation store and
 	 * should not be used as the hub/session routing key.
 	 */
@@ -608,13 +586,6 @@ export interface AgentRuntimeConfig {
 	hooks?: Partial<AgentRuntimeHooks>;
 	plugins?: readonly AgentRuntimePlugin[];
 	logger?: BasicLogger;
-	telemetry?: ITelemetryService;
-	/**
-	 * Extra properties for the `agent.run-finished` / `agent.run-failed`
-	 * telemetry mirror, read once when the run ends. Lets the host attach
-	 * diagnostics it derives from runtime events without the loop owning them.
-	 */
-	runEndTelemetryProperties?: () => TelemetryProperties;
 	initialMessages?: readonly AgentMessage[];
 	maxIterations?: number;
 	completionPolicy?: {
@@ -696,16 +667,6 @@ export type AgentRuntimeEvent =
 			iteration: number;
 			message: AgentMessage;
 			finishReason: AgentModelFinishReason;
-	  }
-	| {
-			/**
-			 * Progress while the model streams a tool call's arguments. Carries
-			 * no arguments: consumers use it only to tell a slow stream from a
-			 * silent one.
-			 */
-			type: "tool-call-delta";
-			snapshot: AgentRuntimeStateSnapshot;
-			iteration: number;
 	  }
 	| {
 			type: "tool-started";

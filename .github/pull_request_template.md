@@ -1,5 +1,3 @@
-<!-- Arbor: its own template. Pull requests go to the `fork` branch. Changes that belong in Cline go to cline/cline. -->
-
 ### Related Issue
 
 <!-- The issue this fixes, if there is one: #123 -->

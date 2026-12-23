@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/context/ExtensionStateContext", () => ({
 	useExtensionState: () => ({
 		setMcpServers: mocks.setMcpServers,
-		environment: "production",
 	}),
 }))
 

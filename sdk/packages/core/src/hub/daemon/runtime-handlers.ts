@@ -3,7 +3,6 @@ import type {
 	ChatRunTurnRequest,
 	ChatStartSessionRequest,
 	ChatTurnResult,
-	ITelemetryService,
 } from "@cline/shared";
 import type {
 	HubScheduleRuntimeHandlers,
@@ -68,7 +67,6 @@ export interface CreateLocalHubScheduleRuntimeHandlersOptions
 	 * scheduled session executed inside this hub process.
 	 */
 	fetch?: typeof fetch;
-	telemetry?: ITelemetryService;
 }
 
 export function createLocalHubScheduleRuntimeHandlers(
@@ -83,7 +81,6 @@ export function createLocalHubScheduleRuntimeHandlers(
 			},
 		},
 		fetch: options.fetch,
-		telemetry: options.telemetry,
 	});
 
 	return {

@@ -2046,10 +2046,8 @@ describe("createContextCompactionPrepareTurn", () => {
 	it.each([
 		"auto",
 		"manual",
-	] as const)("counts an active %s compaction cancellation once", async (mode) => {
+	] as const)("rejects with the abort error when an active %s compaction is cancelled", async (mode) => {
 		const controller = new AbortController();
-		const recordCounter = vi.fn();
-		const capture = vi.fn();
 		const error = new Error("user stopped compaction");
 		createHandlerMock.mockReturnValue({
 			createMessage: vi.fn(() => {
@@ -2068,9 +2066,6 @@ describe("createContextCompactionPrepareTurn", () => {
 				providerId: "anthropic",
 				modelId: "mock-model",
 				compaction: { enabled: true, preserveRecentTokens: 1 },
-				telemetry: { recordCounter, capture } as unknown as Parameters<
-					typeof createContextCompactionPrepareTurn
-				>[0]["telemetry"],
 			},
 			{ mode },
 		);
@@ -2092,26 +2087,14 @@ describe("createContextCompactionPrepareTurn", () => {
 				},
 			}),
 		).rejects.toBe(error);
-		expect(recordCounter).toHaveBeenCalledExactlyOnceWith(
-			"cline.compaction.cancelled.total",
-			1,
-			{ mode, strategy: "agentic" },
-			"Compaction attempts cancelled via their abort signal",
-		);
-		expect(capture).not.toHaveBeenCalled();
 	});
 
 	it.each([
 		"success",
 		"failure",
 		"pre-aborted",
-		"telemetry-error",
-	] as const)("does not miscount or interfere with compaction: %s", async (outcome) => {
+	] as const)("returns or throws what a custom compaction does: %s", async (outcome) => {
 		const controller = new AbortController();
-		const recordCounter = vi.fn(() => {
-			if (outcome === "telemetry-error")
-				throw new Error("telemetry unavailable");
-		});
 		const error = new Error("compaction failed");
 		if (outcome === "pre-aborted") controller.abort();
 		const messages: LlmsProviders.Message[] = [
@@ -2124,14 +2107,10 @@ describe("createContextCompactionPrepareTurn", () => {
 				compaction: {
 					enabled: true,
 					compact: async () => {
-						if (outcome === "telemetry-error") controller.abort();
 						if (outcome !== "success") throw error;
 						return { messages };
 					},
 				},
-				telemetry: { recordCounter, capture: vi.fn() } as unknown as Parameters<
-					typeof createContextCompactionPrepareTurn
-				>[0]["telemetry"],
 			},
 			{ mode: "manual" },
 		);
@@ -2150,11 +2129,6 @@ describe("createContextCompactionPrepareTurn", () => {
 		if (outcome === "success")
 			await expect(pending).resolves.toEqual({ messages });
 		else await expect(pending).rejects.toBe(error);
-		// Stopping a later turn must not count a compaction that already ended.
-		controller.abort();
-		expect(recordCounter).toHaveBeenCalledTimes(
-			outcome === "telemetry-error" ? 1 : 0,
-		);
 	});
 
 	it("does not fall back to basic compaction when agentic compaction is cancelled", async () => {
@@ -4420,262 +4394,12 @@ describe("createContextCompactionPrepareTurn", () => {
 		expect(result).toBeUndefined();
 	});
 
-	// ------------------------------------------------------------------
-	// Telemetry coverage — task.compaction_executed / task.compaction_skipped
-	// ------------------------------------------------------------------
-
-	it("emits task.compaction_executed telemetry after a successful basic compaction", async () => {
-		const captureCalls: Array<{
-			event: string;
-			properties?: Record<string, unknown>;
-		}> = [];
-		const telemetry = {
-			capture: (call: {
-				event: string;
-				properties?: Record<string, unknown>;
-			}) => captureCalls.push(call),
-			captureRequired: () => {},
-			setDistinctId: () => {},
-			updateCommonProperties: () => {},
-			identify: () => {},
-		} as unknown as Parameters<
-			typeof createContextCompactionPrepareTurn
-		>[0]["telemetry"];
-
-		const prepareTurn = createContextCompactionPrepareTurn({
-			providerId: "anthropic",
-			modelId: "mock-model",
-			providerConfig: {
-				providerId: "anthropic",
-				modelId: "mock-model",
-			} as LlmsProviders.ProviderConfig,
-			compaction: {
-				enabled: true,
-				strategy: "basic",
-			},
-			telemetry,
-			sessionId: "ulid-test-1",
-		});
-
-		const filler = "x".repeat(200);
-		const messages: LlmsProviders.Message[] = [
-			{ role: "user", content: "Original task" },
-			{ role: "assistant", content: `Old answer ${filler}` },
-			{ role: "user", content: `Older user followup ${filler}` },
-			{ role: "assistant", content: `Older assistant ${filler}` },
-			{ role: "user", content: "Latest user question" },
-		];
-
-		const result = await prepareTurn?.({
-			agentId: "agent-1",
-			conversationId: "conv-1",
-			parentAgentId: null,
-			iteration: 1,
-			abortSignal: new AbortController().signal,
-			systemPrompt: "",
-			tools: [],
-			messages,
-			apiMessages: messages,
-			model: {
-				id: "mock-model",
-				provider: "anthropic",
-				info: { id: "mock-model", maxInputTokens: 100 },
-			},
-		});
-
-		expect(result?.messages).toBeDefined();
-		const executed = captureCalls.find(
-			(call) => call.event === "task.compaction_executed",
-		);
-		expect(executed).toBeDefined();
-		const props = executed?.properties as Record<string, unknown>;
-		expect(props.strategy).toBe("basic");
-		expect(props.mode).toBe("auto");
-		expect(props.ulid).toBe("ulid-test-1");
-		expect(props.provider).toBe("anthropic");
-		expect(props.modelId).toBe("mock-model");
-		expect(props.agentId).toBe("agent-1");
-		expect(props.conversationId).toBe("conv-1");
-		expect(typeof props.durationMs).toBe("number");
-		expect(typeof props.tokensBefore).toBe("number");
-		expect(typeof props.tokensAfter).toBe("number");
-		expect(props.messagesBefore).toBe(messages.length);
-		expect(typeof props.messagesAfter).toBe("number");
-		expect(props.tokensSaved).toBe(
-			(props.tokensBefore as number) - (props.tokensAfter as number),
-		);
-	});
-
-	it("marks strategy as 'custom' when a user-supplied compact callback is used", async () => {
-		const captureCalls: Array<{
-			event: string;
-			properties?: Record<string, unknown>;
-		}> = [];
-		const telemetry = {
-			capture: (call: {
-				event: string;
-				properties?: Record<string, unknown>;
-			}) => captureCalls.push(call),
-			captureRequired: () => {},
-			setDistinctId: () => {},
-			updateCommonProperties: () => {},
-			identify: () => {},
-		} as unknown as Parameters<
-			typeof createContextCompactionPrepareTurn
-		>[0]["telemetry"];
-
-		const customCompact = vi.fn(async () => ({
-			messages: [
-				{ role: "user", content: "trimmed" },
-			] as LlmsProviders.Message[],
-		}));
-
-		const prepareTurn = createContextCompactionPrepareTurn({
-			providerId: "anthropic",
-			modelId: "mock-model",
-			providerConfig: {
-				providerId: "anthropic",
-				modelId: "mock-model",
-			} as LlmsProviders.ProviderConfig,
-			compaction: {
-				enabled: true,
-				strategy: "basic", // ignored when `compact` is provided
-				compact: customCompact,
-			},
-			telemetry,
-		});
-
-		const messages: LlmsProviders.Message[] = [
-			{ role: "user", content: "Original task" },
-			{ role: "assistant", content: "x".repeat(500) },
-			{ role: "user", content: "Latest" },
-		];
-
-		await prepareTurn?.({
-			agentId: "agent-1",
-			conversationId: "conv-1",
-			parentAgentId: null,
-			iteration: 2,
-			abortSignal: new AbortController().signal,
-			systemPrompt: "",
-			tools: [],
-			messages,
-			apiMessages: messages,
-			model: {
-				id: "mock-model",
-				provider: "anthropic",
-				info: { id: "mock-model", maxInputTokens: 100 },
-			},
-		});
-
-		expect(customCompact).toHaveBeenCalledTimes(1);
-		const executed = captureCalls.find(
-			(call) => call.event === "task.compaction_executed",
-		);
-		expect(executed).toBeDefined();
-		expect((executed?.properties as Record<string, unknown>).strategy).toBe(
-			"custom",
-		);
-	});
-
-	it("reports executed compaction telemetry in full-request token units", async () => {
-		const captureCalls: Array<{
-			event: string;
-			properties?: Record<string, unknown>;
-		}> = [];
-		const telemetry = {
-			capture: (call: {
-				event: string;
-				properties?: Record<string, unknown>;
-			}) => captureCalls.push(call),
-			captureRequired: () => {},
-			setDistinctId: () => {},
-			updateCommonProperties: () => {},
-			identify: () => {},
-		} as unknown as Parameters<
-			typeof createContextCompactionPrepareTurn
-		>[0]["telemetry"];
-
-		const compact = vi.fn(async () => ({
-			messages: [{ role: "user" as const, content: "trimmed" }],
-		}));
-		const prepareTurn = createContextCompactionPrepareTurn({
-			providerId: "anthropic",
-			modelId: "mock-model",
-			providerConfig: {
-				providerId: "anthropic",
-				modelId: "mock-model",
-			} as LlmsProviders.ProviderConfig,
-			compaction: {
-				enabled: true,
-				strategy: "basic",
-				compact,
-			},
-			telemetry,
-		});
-		const messages: LlmsProviders.Message[] = [
-			{ role: "user", content: "Original task" },
-			{ role: "assistant", content: "short answer" },
-			{ role: "user", content: "Latest" },
-		];
-		const apiMessages: LlmsProviders.Message[] = [
-			...messages,
-			{ role: "assistant", content: "provider-only payload ".repeat(1_000) },
-		];
-
-		await prepareTurn?.({
-			agentId: "agent-1",
-			conversationId: "conv-1",
-			parentAgentId: null,
-			iteration: 3,
-			abortSignal: new AbortController().signal,
-			systemPrompt: "",
-			tools: [],
-			messages,
-			apiMessages,
-			model: {
-				id: "mock-model",
-				provider: "anthropic",
-				info: { id: "mock-model", maxInputTokens: 100 },
-			},
-		});
-
-		expect(compact).toHaveBeenCalledTimes(1);
-		const executed = captureCalls.find(
-			(call) => call.event === "task.compaction_executed",
-		);
-		const props = executed?.properties as Record<string, unknown>;
-		expect(props.tokensBefore as number).toBeGreaterThanOrEqual(
-			props.triggerTokens as number,
-		);
-		expect(props.tokensSaved).toBe(
-			(props.tokensBefore as number) - (props.tokensAfter as number),
-		);
-		expect(props.tokensSaved as number).toBeGreaterThanOrEqual(0);
-	});
-
-	it("emits task.compaction_skipped when the strategy returns undefined", async () => {
+	it("sends a skipped notice when the strategy returns undefined", async () => {
 		const emitStatusNotice = vi.fn();
-		const captureCalls: Array<{
-			event: string;
-			properties?: Record<string, unknown>;
-		}> = [];
-		const telemetry = {
-			capture: (call: {
-				event: string;
-				properties?: Record<string, unknown>;
-			}) => captureCalls.push(call),
-			captureRequired: () => {},
-			setDistinctId: () => {},
-			updateCommonProperties: () => {},
-			identify: () => {},
-		} as unknown as Parameters<
-			typeof createContextCompactionPrepareTurn
-		>[0]["telemetry"];
 
 		// Force the trigger to fire (small budget vs large transcript) but
 		// supply a `compact` callback that intentionally returns undefined
-		// so the wrapper records a skip.
+		// so the wrapper reports a skip.
 		const prepareTurn = createContextCompactionPrepareTurn({
 			providerId: "anthropic",
 			modelId: "mock-model",
@@ -4688,7 +4412,6 @@ describe("createContextCompactionPrepareTurn", () => {
 				strategy: "basic",
 				compact: async () => undefined,
 			},
-			telemetry,
 			sessionId: "ulid-test-skip",
 		});
 
@@ -4700,21 +4423,6 @@ describe("createContextCompactionPrepareTurn", () => {
 		const apiMessages: LlmsProviders.Message[] = [
 			{ role: "user", content: "api-shaped ".repeat(500) },
 		];
-		const estimateMessageTokens = createTokenEstimator();
-		const sessionInputTokens = messages.reduce(
-			(total, message) => total + estimateMessageTokens(message),
-			0,
-		);
-		const apiInputTokens = apiMessages.reduce(
-			(total, message) => total + estimateMessageTokens(message),
-			0,
-		);
-		const requestInputTokens = estimateRequestInputTokens({
-			systemPrompt: "",
-			messages: apiMessages,
-			tools: [],
-		});
-		expect(apiInputTokens).not.toBe(sessionInputTokens);
 
 		const result = await prepareTurn?.({
 			agentId: "agent-1",
@@ -4735,97 +4443,12 @@ describe("createContextCompactionPrepareTurn", () => {
 		});
 
 		expect(result).toBeUndefined();
-		const skipped = captureCalls.find(
-			(call) => call.event === "task.compaction_skipped",
-		);
-		expect(skipped).toBeDefined();
-		const props = skipped?.properties as Record<string, unknown>;
-		expect(props.strategy).toBe("custom");
-		expect(props.mode).toBe("auto");
-		expect(props.reason).toBe("no_result");
 		expect(emitStatusNotice).toHaveBeenLastCalledWith(
 			"auto-compaction-skipped",
 			expect.objectContaining({
 				kind: "auto_compaction",
 				phase: "skipped",
 			}),
-		);
-		expect(props.ulid).toBe("ulid-test-skip");
-		expect(props.tokensBefore).toBe(requestInputTokens);
-		expect(typeof props.durationMs).toBe("number");
-		expect(
-			captureCalls.find((call) => call.event === "task.compaction_executed"),
-		).toBeUndefined();
-	});
-
-	it("tags telemetry mode as 'manual' when prepareTurn is run with mode: manual", async () => {
-		const captureCalls: Array<{
-			event: string;
-			properties?: Record<string, unknown>;
-		}> = [];
-		const telemetry = {
-			capture: (call: {
-				event: string;
-				properties?: Record<string, unknown>;
-			}) => captureCalls.push(call),
-			captureRequired: () => {},
-			setDistinctId: () => {},
-			updateCommonProperties: () => {},
-			identify: () => {},
-		} as unknown as Parameters<
-			typeof createContextCompactionPrepareTurn
-		>[0]["telemetry"];
-
-		const prepareTurn = createContextCompactionPrepareTurn(
-			{
-				providerId: "anthropic",
-				modelId: "mock-model",
-				providerConfig: {
-					providerId: "anthropic",
-					modelId: "mock-model",
-				} as LlmsProviders.ProviderConfig,
-				compaction: {
-					enabled: true,
-					strategy: "basic",
-				},
-				telemetry,
-			},
-			{ mode: "manual" },
-		);
-
-		const messages: LlmsProviders.Message[] = [
-			{ role: "user", content: "Original task" },
-			{ role: "assistant", content: "x".repeat(500) },
-			{ role: "user", content: "Older followup" },
-			{ role: "assistant", content: "x".repeat(500) },
-			{ role: "user", content: "Latest" },
-		];
-
-		await prepareTurn?.({
-			agentId: "agent-1",
-			conversationId: "conv-1",
-			parentAgentId: null,
-			iteration: 4,
-			abortSignal: new AbortController().signal,
-			systemPrompt: "",
-			tools: [],
-			messages,
-			apiMessages: messages,
-			model: {
-				id: "mock-model",
-				provider: "anthropic",
-				info: { id: "mock-model", maxInputTokens: 100_000 },
-			},
-		});
-
-		const compactionEvent = captureCalls.find(
-			(call) =>
-				call.event === "task.compaction_executed" ||
-				call.event === "task.compaction_skipped",
-		);
-		expect(compactionEvent).toBeDefined();
-		expect((compactionEvent?.properties as Record<string, unknown>).mode).toBe(
-			"manual",
 		);
 	});
 

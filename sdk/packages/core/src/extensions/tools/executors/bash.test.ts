@@ -1263,7 +1263,7 @@ describe("CommandSpawnError", () => {
 
 	it("tells a vanished working directory apart from a missing shell", async () => {
 		// spawn reports ENOENT with the same message in both cases; the class
-		// checks the directory so telemetry does not count one as the other.
+		// checks the directory so one is not taken for the other.
 		const gone = join(tmpdir(), `cline-gone-${process.pid}-${Date.now()}`);
 		const executor = createShellExecutor();
 		let error: unknown;

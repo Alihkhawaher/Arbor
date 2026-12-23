@@ -320,7 +320,6 @@ export interface ResolveAndLoadAgentPluginsOptions
 	user?: PluginSetupContext["user"];
 	automation?: PluginSetupContext["automation"];
 	logger?: PluginSetupContext["logger"];
-	telemetry?: PluginSetupContext["telemetry"];
 	/**
 	 * Per-session plugin selection (`"*"` default plus per-plugin overrides).
 	 * Worker mode only; the subprocess sandbox loads every discovered plugin.
@@ -385,7 +384,6 @@ export async function resolveAndLoadAgentPlugins(
 				workspaceInfo: options.workspaceInfo,
 				automation: options.automation,
 				logger: options.logger,
-				telemetry: options.telemetry,
 			},
 		});
 		return {
@@ -418,7 +416,6 @@ export async function resolveAndLoadAgentPlugins(
 		hookTimeoutMs: options.hookTimeoutMs,
 		contributionTimeoutMs: options.contributionTimeoutMs,
 		onEvent: options.onEvent,
-		telemetryAvailable: Boolean(options.telemetry),
 		providerId: options.providerId,
 		modelId: options.modelId,
 		cwd: options.cwd,

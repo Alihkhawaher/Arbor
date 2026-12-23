@@ -1,6 +1,5 @@
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { State } from "@shared/proto/cline/state"
-import { telemetryService } from "@/services/telemetry"
 import { ExtensionState } from "@/shared/ExtensionMessage"
 import { encodeStatePost, MessageDeltaTracker } from "@/shared/message-delta"
 import { Logger } from "@/shared/services/Logger"
@@ -52,8 +51,6 @@ export async function subscribeToState(
 	// Arbor: whole the first time; later posts to this page carry only what changed.
 	const initialStateJson = encodeStatePost(initialState, trackerFor(responseStream))
 
-	recordStateSizeTelemetry(Buffer.byteLength(initialStateJson, "utf8"))
-
 	try {
 		await responseStream(
 			{
@@ -92,7 +89,6 @@ export async function sendStateUpdate(state: ExtensionState, controller?: Contro
 			Logger.error("Error serializing state update:", error)
 			continue
 		}
-		recordStateSizeTelemetry(Buffer.byteLength(stateJson, "utf8"))
 		responseStream(
 			{
 				stateJson,
@@ -103,8 +99,4 @@ export async function sendStateUpdate(state: ExtensionState, controller?: Contro
 			activeStateSubscriptions.delete(responseStream)
 		})
 	}
-}
-
-function recordStateSizeTelemetry(sizeBytes: number): void {
-	telemetryService.captureGrpcResponseSize(sizeBytes, "cline.StateService", "subscribeToState")
 }

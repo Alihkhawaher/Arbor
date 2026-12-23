@@ -5,7 +5,6 @@ import type {
 	AgentTool,
 	BasicLogger,
 	HookErrorMode,
-	ITelemetryService,
 	ToolApprovalRequest,
 	ToolApprovalResult,
 } from "@cline/shared";
@@ -52,17 +51,8 @@ export interface DelegatedAgentRuntimeConfig
 	hooks?: AgentHooks;
 	extensions?: AgentExtension[];
 	logger?: BasicLogger;
-	telemetry?: ITelemetryService;
 	workspaceMetadata?: string;
-	/**
-	 * Stable end-user identity inherited from the parent session so
-	 * delegated-agent telemetry groups with the user.
-	 */
-	distinctId?: string;
-	/**
-	 * Root core session id inherited from the parent session so
-	 * delegated-agent telemetry groups with it.
-	 */
+	/** Root core session id inherited from the parent session. */
 	sessionId?: string;
 	/** Arbor: the session's compaction settings, so subagents and teammates compact as the lead does. */
 	compaction?: CoreCompactionConfig;
@@ -145,13 +135,11 @@ export function buildDelegatedAgentConfig(
 			connection.providerConfig as CoreSessionConfig["providerConfig"],
 		compaction: runtimeConfig.compaction,
 		logger: runtimeConfig.logger,
-		telemetry: runtimeConfig.telemetry,
 		sessionId: runtimeConfig.sessionId,
 	});
 	return {
 		...connection,
 		...(prepareTurn ? { prepareTurn } : {}),
-		distinctId: runtimeConfig.distinctId,
 		sessionId: runtimeConfig.sessionId,
 		systemPrompt,
 		tools: options.tools,

@@ -302,7 +302,7 @@ export class SessionImportService {
 		// The top-level `source` stays the client surface (desktop); the
 		// history origin records that this session was initiated by an import
 		// and which agent it came from, so the messages file `origin` and
-		// downstream telemetry can separate imported transcripts from Cline's
+		// readers can separate imported transcripts from Cline's
 		// own — the same shape scheduled runs use (`automation`/`hub-schedule`).
 		const baseMetadata: Record<string, unknown> =
 			withSessionHistoryOriginMetadata(

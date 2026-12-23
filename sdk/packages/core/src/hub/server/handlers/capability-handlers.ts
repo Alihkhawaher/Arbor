@@ -4,7 +4,6 @@ import type {
 	HubReplyEnvelope,
 } from "@cline/shared";
 import { createSessionId } from "@cline/shared";
-import { captureCapabilityOwnerGone } from "../../../services/telemetry/core-events";
 import { logHubMessage } from "../hub-server-logging";
 import { errorReply, type HubTransportContext, okReply } from "./context";
 
@@ -73,11 +72,6 @@ export async function requestCapability(
 			error: `target_client_${reason}`,
 			durationMs: Math.round(performance.now() - startedAt),
 		});
-		captureCapabilityOwnerGone(ctx.telemetry, {
-			sessionId,
-			capabilityName,
-			reason,
-		});
 		return new Error(CAPABILITY_OWNER_GONE_MESSAGE);
 	};
 	// Unregistering or detaching cancels the owner's pending requests, but a
@@ -119,13 +113,6 @@ export async function requestCapability(
 					durationMs: Math.round(performance.now() - startedAt),
 				});
 				if (!result.ok) {
-					if (result.error === CAPABILITY_OWNER_GONE_MESSAGE) {
-						captureCapabilityOwnerGone(ctx.telemetry, {
-							sessionId,
-							capabilityName,
-							reason: "cancelled_while_waiting",
-						});
-					}
 					reject(
 						new Error(
 							result.error ||

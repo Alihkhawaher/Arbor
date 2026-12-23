@@ -1,5 +1,5 @@
 import { createMcpTools, type McpResourceReadResult, type McpToolAnnotations } from "@cline/core"
-import type { AgentMode, AgentTool, AgentToolContext } from "@cline/shared"
+import type { AgentTool, AgentToolContext } from "@cline/shared"
 import type { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import type { McpHub } from "@/services/mcp/McpHub"
 import { resolveMcpServerTimeoutMs } from "@/services/mcp/timeout"
@@ -19,16 +19,8 @@ interface McpToolDescriptor {
 	_meta?: Record<string, unknown>
 }
 
-export interface McpHubToolProviderOptions {
-	/** Session mode the tools are built for; stamped on tool-call telemetry. */
-	mode?: AgentMode
-}
-
 export class McpHubToolProvider {
-	constructor(
-		private readonly mcpHub: McpHub,
-		private readonly options: McpHubToolProviderOptions = {},
-	) {}
+	constructor(private readonly mcpHub: McpHub) {}
 
 	async listTools(serverName: string): Promise<readonly McpToolDescriptor[]> {
 		const servers = this.mcpHub.getServers()
@@ -56,15 +48,7 @@ export class McpHubToolProvider {
 		arguments?: Record<string, unknown>
 		context?: AgentToolContext
 	}): Promise<unknown> {
-		const ulid = `sdk-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
-		return this.mcpHub.callTool(
-			request.serverName,
-			request.toolName,
-			request.arguments ?? {},
-			ulid,
-			request.context?.signal,
-			this.options.mode,
-		)
+		return this.mcpHub.callTool(request.serverName, request.toolName, request.arguments ?? {}, request.context?.signal)
 	}
 
 	async readResource(request: { serverName: string; uri: string; context?: AgentToolContext }): Promise<McpResourceReadResult> {
@@ -74,8 +58,6 @@ export class McpHubToolProvider {
 
 export interface VscodeExtraToolsOptions {
 	cwd?: string
-	/** Session mode the tools are built for; a mode switch rebuilds the session. */
-	mode?: AgentMode
 	/**
 	 * Lazy factory for the VscodeTerminalManager.
 	 * When provided, the custom `run_commands` tool replaces the SDK's
@@ -89,7 +71,7 @@ export interface VscodeExtraToolsOptions {
 }
 
 export async function createVscodeExtraTools(mcpHub: McpHub, options: VscodeExtraToolsOptions): Promise<AgentTool[]> {
-	const provider = new McpHubToolProvider(mcpHub, { mode: options.mode })
+	const provider = new McpHubToolProvider(mcpHub)
 	const mcpTools = await Promise.all(
 		mcpHub.getServers().map(async (server) => {
 			try {

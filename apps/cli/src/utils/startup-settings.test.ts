@@ -9,7 +9,6 @@ import {
 function makeSettings(overrides: Partial<GlobalSettings> = {}): GlobalSettings {
 	return {
 		autoUpdateEnabled: true,
-		telemetryOptOut: false,
 		...overrides,
 	};
 }

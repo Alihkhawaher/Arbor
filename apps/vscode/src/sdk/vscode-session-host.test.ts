@@ -1,4 +1,4 @@
-import { type ClineCoreStartInput, type ITelemetryService, toClineCoreStartInput } from "@cline/core"
+import { type ClineCoreStartInput, toClineCoreStartInput } from "@cline/core"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockClineCoreCreate = vi.hoisted(() => vi.fn())
@@ -9,7 +9,6 @@ vi.mock("@cline/core", async () => {
 	const actual = await vi.importActual<typeof import("@cline/core")>("@cline/core")
 	return { ...actual, ClineCore: { create: mockClineCoreCreate } }
 })
-vi.mock("@/services/logging/distinctId", () => ({ getDistinctId: () => "distinct-id" }))
 vi.mock("@/core/storage/StateManager", () => ({
 	StateManager: { get: () => ({ getGlobalStateKey: () => undefined }) },
 }))
@@ -35,25 +34,7 @@ const startInput: ClineCoreStartInput = {
 	},
 }
 
-function makeTelemetry(): ITelemetryService {
-	return {
-		setDistinctId() {},
-		setMetadata() {},
-		updateMetadata() {},
-		setCommonProperties() {},
-		updateCommonProperties() {},
-		isEnabled: () => true,
-		capture() {},
-		captureRequired() {},
-		recordCounter() {},
-		recordHistogram() {},
-		recordGauge() {},
-		flush: async () => {},
-		dispose: async () => {},
-	}
-}
-
-describe("VscodeSessionHost telemetry wiring", () => {
+describe("VscodeSessionHost", () => {
 	beforeEach(() => {
 		vi.restoreAllMocks()
 		mockInnerStart.mockReset().mockResolvedValue({ sessionId: "core-task" })
@@ -65,22 +46,11 @@ describe("VscodeSessionHost telemetry wiring", () => {
 		mockCreateVscodeExtraTools.mockReset().mockResolvedValue([])
 	})
 
-	it("passes shared telemetry to Core and injects it into session config", async () => {
-		const telemetry = makeTelemetry()
-		const host = await VscodeSessionHost.create({ mcpHub: {} as never, telemetry })
+	it("starts sessions as VS Code's", async () => {
+		const host = await VscodeSessionHost.create({ mcpHub: {} as never })
 		await host.start(startInput)
-		expect(mockClineCoreCreate).toHaveBeenCalledWith(expect.objectContaining({ telemetry }))
 		expect(mockClineCoreCreate.mock.calls[0][0].prepare).toBeUndefined()
-		expect(mockInnerStart.mock.calls[0][0]).toMatchObject({ source: "vscode", config: { telemetry } })
-		await host.dispose()
-	})
-
-	it("keeps the session config's own telemetry over the shared one", async () => {
-		const telemetry = makeTelemetry()
-		const ownTelemetry = makeTelemetry()
-		const host = await VscodeSessionHost.create({ mcpHub: {} as never, telemetry })
-		await host.start({ ...startInput, config: { ...startInput.config, telemetry: ownTelemetry } })
-		expect(mockInnerStart.mock.calls[0][0].config.telemetry).toBe(ownTelemetry)
+		expect(mockInnerStart.mock.calls[0][0]).toMatchObject({ source: "vscode" })
 		await host.dispose()
 	})
 
@@ -89,7 +59,6 @@ describe("VscodeSessionHost telemetry wiring", () => {
 		{ method: "restore", requestedId: undefined },
 		{ method: "start", requestedId: " existing-task " },
 	])("preserves session ID intent ($method, $requestedId)", async ({ method, requestedId }) => {
-		const telemetry = makeTelemetry()
 		const actualId = requestedId?.trim() ?? "core-generated-task"
 		const input: ClineCoreStartInput = {
 			initialMessages: [{ id: "previous", role: "user", content: [{ type: "text", text: "previous turn" }] }],
@@ -118,7 +87,7 @@ describe("VscodeSessionHost telemetry wiring", () => {
 			stop: async () => {},
 			dispose: async () => {},
 		})
-		const host = await VscodeSessionHost.create({ mcpHub: {} as never, telemetry })
+		const host = await VscodeSessionHost.create({ mcpHub: {} as never })
 		if (method === "start") await host.start(input)
 		else await host.restore({ sessionId: "source", checkpointRunCount: 1, start: input })
 		expect(preparedConfig).toBeDefined()
@@ -163,7 +132,7 @@ describe("VscodeSessionHost telemetry wiring", () => {
 
 	it("normalizes local-runtime hooks before preparation without losing them", async () => {
 		const afterModel = vi.fn()
-		const host = await VscodeSessionHost.create({ mcpHub: {} as never, telemetry: makeTelemetry() })
+		const host = await VscodeSessionHost.create({ mcpHub: {} as never })
 		const input = { ...startInput, localRuntime: { hooks: { afterModel } } }
 		await host.start(input)
 		expect(input.config.hooks).toBeUndefined()

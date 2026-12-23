@@ -9,11 +9,8 @@ import {
 } from "vitest";
 
 const createCore = vi.fn();
-const getCliTelemetryService = vi.fn(() => undefined);
 const resolveSessionBackend = vi.fn();
 const listSessionHistoryFromBackend = vi.fn();
-const featureFlagsPoll = vi.fn(async () => {});
-const featureFlagsDispose = vi.fn(async () => {});
 
 vi.mock("@cline/core", async () => {
 	const actual =
@@ -27,10 +24,6 @@ vi.mock("@cline/core", async () => {
 		listSessionHistoryFromBackend,
 	};
 });
-
-vi.mock("../utils/telemetry", () => ({
-	getCliTelemetryService,
-}));
 
 describe("createCliCore", () => {
 	let sessionModule: typeof import("./session");
@@ -51,10 +44,6 @@ describe("createCliCore", () => {
 		listSessionHistoryFromBackend.mockReset();
 		createCore.mockResolvedValue({
 			runtimeAddress: "127.0.0.1:25463",
-			featureFlags: {
-				poll: featureFlagsPoll,
-				dispose: featureFlagsDispose,
-			},
 			start: vi.fn(),
 			send: vi.fn(),
 			getAccumulatedUsage: vi.fn(),
@@ -74,8 +63,6 @@ describe("createCliCore", () => {
 		delete process.env.CLINE_RPC_ADDRESS;
 		delete process.env.CLINE_SESSION_BACKEND_MODE;
 		delete process.env.CLINE_VCR;
-		featureFlagsPoll.mockClear();
-		featureFlagsDispose.mockClear();
 	});
 
 	afterEach(() => {
@@ -115,44 +102,6 @@ describe("createCliCore", () => {
 			expect.not.objectContaining({
 				backendMode: expect.anything(),
 			}),
-		);
-		expect(featureFlagsPoll).toHaveBeenCalledTimes(1);
-	});
-
-	it("returns the core while the feature flag refresh is still pending", async () => {
-		let resolvePoll!: () => void;
-		featureFlagsPoll.mockReturnValueOnce(
-			new Promise<void>((resolve) => {
-				resolvePoll = resolve;
-			}),
-		);
-		const pendingCore = sessionModule.createCliCore();
-		try {
-			const core = await Promise.race([
-				pendingCore,
-				new Promise<null>((resolve) => setImmediate(() => resolve(null))),
-			]);
-			expect(core).not.toBeNull();
-			expect(featureFlagsPoll).toHaveBeenCalledTimes(1);
-		} finally {
-			resolvePoll();
-			await pendingCore;
-		}
-	});
-
-	it("logs a failed background feature flag refresh without failing startup", async () => {
-		const error = new Error("offline");
-		featureFlagsPoll.mockRejectedValueOnce(error);
-		const logger = { debug: vi.fn(), log: vi.fn(), error: vi.fn() };
-
-		await expect(
-			sessionModule.createCliCore({ logger }),
-		).resolves.toBeDefined();
-		expect(logger.error).toHaveBeenCalledWith(
-			"Error polling CLI feature flags",
-			{
-				error,
-			},
 		);
 	});
 
@@ -278,9 +227,7 @@ describe("createCliCore", () => {
 			workspaceRoot: "/tmp/workspace",
 		});
 
-		expect(resolveSessionBackend).toHaveBeenCalledWith({
-			telemetry: undefined,
-		});
+		expect(resolveSessionBackend).toHaveBeenCalledWith({});
 		expect(listSessionHistoryFromBackend).toHaveBeenCalledWith(
 			{ kind: "backend" },
 			{

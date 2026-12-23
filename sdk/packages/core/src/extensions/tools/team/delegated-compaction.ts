@@ -38,7 +38,6 @@ export function createDelegatedCompactionPrepareTurn(
 		| "baseUrl"
 		| "headers"
 		| "logger"
-		| "telemetry"
 		| "sessionId"
 	> & { compaction?: CoreCompactionConfig },
 ): ContextPipelinePrepareTurn | undefined {

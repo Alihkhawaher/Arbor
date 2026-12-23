@@ -13,7 +13,6 @@ import {
 	setActiveConnectorSupervisor,
 } from "../../../services/connectors/connector-supervisor";
 import { __test__, handleConnectorCommand } from "./connector-handlers";
-import type { HubTransportContext } from "./context";
 
 describe("connector hub handlers", () => {
 	const previousDataDir = process.env.CLINE_DATA_DIR;
@@ -31,25 +30,6 @@ describe("connector hub handlers", () => {
 		tempRoots.push(root);
 		process.env.CLINE_DATA_DIR = root;
 		return root;
-	}
-
-	function createHubContext(
-		telemetry = { capture: vi.fn() },
-	): HubTransportContext {
-		return {
-			sessionSearch: { removeSession: vi.fn() } as never,
-			clients: new Map(),
-			sessionState: new Map(),
-			pendingApprovals: new Map(),
-			pendingCapabilityRequests: new Map(),
-			suppressNextTerminalEventBySession: new Map(),
-			activeRpcTurnCountBySession: new Map(),
-			telemetry: telemetry as never,
-			sessionHost: {} as never,
-			publish: vi.fn(),
-			buildEvent: vi.fn() as never,
-			requestCapability: vi.fn() as never,
-		};
 	}
 
 	function connectorCommand(
@@ -328,56 +308,29 @@ describe("connector hub handlers", () => {
 		});
 	});
 
-	it("emits telemetry for state-mutating connector command outcomes", async () => {
+	it("answers whether a connector command worked", async () => {
 		useTempDataDir();
-		const telemetry = { capture: vi.fn() };
-		const ctx = createHubContext(telemetry);
 
-		await handleConnectorCommand(
-			ctx,
-			connectorCommand("connector.configure", {
-				channel: "telegram",
-				values: { "-k": "123456:fake-token" },
-			}),
-		);
-		await handleConnectorCommand(
-			ctx,
-			connectorCommand("connector.delete_config", { channel: "telegram" }),
-		);
-		await handleConnectorCommand(
-			ctx,
-			connectorCommand("connector.configure", {
-				channel: "telegram",
-				values: {},
-			}),
-		);
-		await handleConnectorCommand(ctx, connectorCommand("connector.channels"));
+		const replies = [
+			await handleConnectorCommand(
+				connectorCommand("connector.configure", {
+					channel: "telegram",
+					values: { "-k": "123456:fake-token" },
+				}),
+			),
+			await handleConnectorCommand(
+				connectorCommand("connector.delete_config", { channel: "telegram" }),
+			),
+			await handleConnectorCommand(
+				connectorCommand("connector.configure", {
+					channel: "telegram",
+					values: {},
+				}),
+			),
+			await handleConnectorCommand(connectorCommand("connector.channels")),
+		];
 
-		expect(telemetry.capture).toHaveBeenCalledTimes(3);
-		expect(telemetry.capture).toHaveBeenNthCalledWith(1, {
-			event: "task.tool_used",
-			properties: {
-				ulid: "req-connector.configure",
-				tool: "connector.configure",
-				success: true,
-			},
-		});
-		expect(telemetry.capture).toHaveBeenNthCalledWith(2, {
-			event: "task.tool_used",
-			properties: {
-				ulid: "req-connector.delete_config",
-				tool: "connector.delete_config",
-				success: true,
-			},
-		});
-		expect(telemetry.capture).toHaveBeenNthCalledWith(3, {
-			event: "task.tool_used",
-			properties: {
-				ulid: "req-connector.configure",
-				tool: "connector.configure",
-				success: false,
-			},
-		});
+		expect(replies.map((reply) => reply.ok)).toEqual([true, true, false, true]);
 	});
 });
 
@@ -386,23 +339,6 @@ describe("supervised connector hub commands", () => {
 		setActiveConnectorSupervisor(undefined);
 		vi.clearAllMocks();
 	});
-
-	function createHubContext(): HubTransportContext {
-		return {
-			sessionSearch: { removeSession: vi.fn() } as never,
-			clients: new Map(),
-			sessionState: new Map(),
-			pendingApprovals: new Map(),
-			pendingCapabilityRequests: new Map(),
-			suppressNextTerminalEventBySession: new Map(),
-			activeRpcTurnCountBySession: new Map(),
-			telemetry: { capture: vi.fn() } as never,
-			sessionHost: {} as never,
-			publish: vi.fn(),
-			buildEvent: vi.fn() as never,
-			requestCapability: vi.fn() as never,
-		};
-	}
 
 	function connectorCommand(
 		command: HubCommandEnvelope["command"],
@@ -455,7 +391,6 @@ describe("supervised connector hub commands", () => {
 		const { started } = useSupervisor();
 
 		const reply = await handleConnectorCommand(
-			createHubContext(),
 			connectorCommand("connector.start", {
 				channel: "slack",
 				instanceId: "cline-slack",
@@ -478,7 +413,6 @@ describe("supervised connector hub commands", () => {
 		const { started } = useSupervisor();
 
 		await handleConnectorCommand(
-			createHubContext(),
 			connectorCommand("connector.start", {
 				channel: "slack",
 				instanceId: "cline-slack",
@@ -494,7 +428,6 @@ describe("supervised connector hub commands", () => {
 		const { stopped } = useSupervisor();
 
 		const reply = await handleConnectorCommand(
-			createHubContext(),
 			connectorCommand("connector.stop", {
 				channel: "slack",
 				instanceId: "cline-slack",
@@ -511,7 +444,6 @@ describe("supervised connector hub commands", () => {
 		const { stopped } = useSupervisor();
 
 		await handleConnectorCommand(
-			createHubContext(),
 			connectorCommand("connector.stop", {
 				channel: "slack",
 				instanceId: "cline-slack",
@@ -528,7 +460,6 @@ describe("supervised connector hub commands", () => {
 		useSupervisor();
 
 		const reply = await handleConnectorCommand(
-			createHubContext(),
 			connectorCommand("connector.supervised"),
 		);
 
@@ -550,7 +481,6 @@ describe("supervised connector hub commands", () => {
 		useSupervisor();
 
 		const reply = await handleConnectorCommand(
-			createHubContext(),
 			connectorCommand("connector.start", { channel: "slack" }),
 		);
 
@@ -560,7 +490,6 @@ describe("supervised connector hub commands", () => {
 
 	it("reports clearly when the hub has no supervisor", async () => {
 		const reply = await handleConnectorCommand(
-			createHubContext(),
 			connectorCommand("connector.start", {
 				channel: "slack",
 				instanceId: "cline-slack",

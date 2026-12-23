@@ -1,5 +1,4 @@
 import { setTimeout as setTimeoutPromise } from "node:timers/promises"
-import type { AgentMode } from "@cline/shared"
 import { sendMcpServersUpdate } from "@core/controller/mcp/subscribeToMcpServers"
 import { getMcpSettingsFilePath as getMcpSettingsFilePathHelper } from "@core/storage/disk"
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js"
@@ -42,7 +41,6 @@ import { fetch } from "@/shared/net"
 import { ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
 import { expandEnvironmentVariables } from "@/utils/envExpansion"
-import type { TelemetryService } from "../telemetry/TelemetryService"
 import { McpOAuthManager } from "./McpOAuthManager"
 import { StreamableHttpReconnectHandler } from "./StreamableHttpReconnectHandler"
 import { McpSettingsSchema, McpTimeoutSecondsSchema, ServerConfigSchema } from "./schemas"
@@ -79,7 +77,6 @@ export class McpHub {
 	getMcpServersPath: () => Promise<string>
 	private getSettingsDirectoryPath: () => Promise<string>
 	private clientVersion: string
-	private telemetryService: TelemetryService
 	private mcpOAuthManager: McpOAuthManager
 
 	private settingsWatcher?: FSWatcher
@@ -157,12 +154,10 @@ export class McpHub {
 		getMcpServersPath: () => Promise<string>,
 		getSettingsDirectoryPath: () => Promise<string>,
 		clientVersion: string,
-		telemetryService: TelemetryService,
 	) {
 		this.getMcpServersPath = getMcpServersPath
 		this.getSettingsDirectoryPath = getSettingsDirectoryPath
 		this.clientVersion = clientVersion
-		this.telemetryService = telemetryService
 		this.mcpOAuthManager = new McpOAuthManager(() => this.getMcpSettingsFilePath())
 		this.watchMcpSettingsFile()
 		this.initializeMcpServers()
@@ -1597,9 +1592,7 @@ export class McpHub {
 		serverName: string,
 		toolName: string,
 		toolArguments: Record<string, unknown> | undefined,
-		ulid: string,
 		signal?: AbortSignal,
-		mode?: AgentMode,
 	): Promise<McpToolCallResponse> {
 		const connection = this.connections.find((conn) => conn.server.name === serverName)
 		if (!connection) {
@@ -1624,19 +1617,6 @@ export class McpHub {
 		// effect on the next request.
 		const timeout = resolveMcpServerTimeoutMs(connection.server.config) // sdk expects ms
 
-		const mark = (status: "started" | "success" | "error", errorMessage?: string) =>
-			this.telemetryService.captureMcpToolCall(
-				ulid,
-				serverName,
-				toolName,
-				status,
-				errorMessage,
-				toolArguments ? Object.keys(toolArguments) : undefined,
-				undefined,
-				mode,
-			)
-		mark("started")
-
 		try {
 			const result = await connection.client.request(
 				{
@@ -1653,14 +1633,11 @@ export class McpHub {
 				},
 			)
 
-			mark("success")
-
 			return {
 				...result,
 				content: result.content ?? [],
 			}
 		} catch (error) {
-			mark("error", error instanceof Error ? error.message : String(error))
 			throw augmentMcpTimeoutError(error, serverName, timeout)
 		}
 	}

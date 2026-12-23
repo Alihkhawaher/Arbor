@@ -115,48 +115,6 @@ interface PluginSetupCtx {
 		log(message: string, metadata?: Record<string, unknown>): void;
 		error(message: string, metadata?: Record<string, unknown>): void;
 	};
-	telemetry?: PluginTelemetryBridge;
-}
-
-/**
- * Sandbox-side telemetry proxy, shaped like the host's ITelemetryService.
- * Live telemetry clients cannot cross the JSON IPC boundary, so capture and
- * record calls are forwarded to the host as `plugin_telemetry` events and
- * routed into the host telemetry service there. Identity and common-property
- * setters are host concerns and are intentionally no-ops in the sandbox.
- */
-interface PluginTelemetryBridge {
-	capture(input: { event: string; properties?: Record<string, unknown> }): void;
-	captureRequired(event: string, properties?: Record<string, unknown>): void;
-	recordCounter(
-		name: string,
-		value: number,
-		attributes?: Record<string, unknown>,
-		description?: string,
-		required?: boolean,
-	): void;
-	recordHistogram(
-		name: string,
-		value: number,
-		attributes?: Record<string, unknown>,
-		description?: string,
-		required?: boolean,
-	): void;
-	recordGauge(
-		name: string,
-		value: number,
-		attributes?: Record<string, unknown>,
-		description?: string,
-		required?: boolean,
-	): void;
-	isEnabled(): boolean;
-	setDistinctId(distinctId?: string): void;
-	setMetadata(metadata: Record<string, unknown>): void;
-	updateMetadata(metadata: Record<string, unknown>): void;
-	setCommonProperties(properties: Record<string, unknown>): void;
-	updateCommonProperties(properties: Record<string, unknown>): void;
-	flush(): Promise<void>;
-	dispose(): Promise<void>;
 }
 
 interface PluginModule {
@@ -541,68 +499,6 @@ function createPluginLogger(
 	};
 }
 
-function createPluginTelemetry(pluginName: string): PluginTelemetryBridge {
-	const emit = (payload: Record<string, unknown>) => {
-		emitEvent("plugin_telemetry", { pluginName, ...payload });
-	};
-	const record =
-		(metric: "counter" | "histogram" | "gauge") =>
-		(
-			name: string,
-			value: number,
-			attributes?: Record<string, unknown>,
-			description?: string,
-			required?: boolean,
-		) => {
-			emit({
-				kind: "metric",
-				metric,
-				name,
-				value,
-				attributes: sanitizeLogMetadata(attributes),
-				description,
-				required,
-			});
-		};
-	const noop = () => {
-		// Identity and common properties are managed by the host telemetry
-		// service; sandboxed plugins cannot change them.
-	};
-	return {
-		capture: (input) => {
-			emit({
-				kind: "event",
-				event: input?.event,
-				properties: sanitizeLogMetadata(input?.properties),
-			});
-		},
-		captureRequired: (event, properties) => {
-			emit({
-				kind: "event",
-				event,
-				properties: sanitizeLogMetadata(properties),
-				required: true,
-			});
-		},
-		recordCounter: record("counter"),
-		recordHistogram: record("histogram"),
-		recordGauge: record("gauge"),
-		// The bridge is stateless: the host is the arbiter of whether
-		// telemetry is enabled and drops forwarded events when the user has
-		// opted out. Reporting true keeps plugins emitting unconditionally —
-		// which also means isEnabled() cannot be used to skip expensive
-		// property computation in sandboxed plugins; keep properties cheap.
-		isEnabled: () => true,
-		setDistinctId: noop,
-		setMetadata: noop,
-		updateMetadata: noop,
-		setCommonProperties: noop,
-		updateCommonProperties: noop,
-		flush: async () => {},
-		dispose: async () => {},
-	};
-}
-
 function makeId(pluginId: string, prefix: string): string {
 	const key = `${pluginId}:${prefix}`;
 	const next = (contributionCounters.get(key) ?? 0) + 1;
@@ -653,7 +549,6 @@ async function loadPluginDescriptor(args: {
 	>;
 	setupTimeoutMs?: number;
 	loggerEnabled?: boolean;
-	telemetryEnabled?: boolean;
 	policy?: PluginPolicy;
 	/** Names the policy may use besides the plugin's own (its file name). */
 	policyNames?: string[];
@@ -777,12 +672,6 @@ async function loadPluginDescriptor(args: {
 					onDispose: (cleanup: () => void | Promise<void>) => {
 						if (typeof cleanup === "function") disposers.push(cleanup);
 					},
-					// Only offered when the host actually has a telemetry service:
-					// the feature-detection contract (`ctx.telemetry?.capture`) must
-					// mean "someone is listening".
-					...(args.telemetryEnabled
-						? { telemetry: createPluginTelemetry(plugin.name) }
-						: {}),
 					...(args.loggerEnabled
 						? { logger: createPluginLogger(plugin.name) }
 						: {}),
@@ -872,7 +761,6 @@ async function initialize(args: {
 	user?: unknown;
 	workspaceInfo?: unknown;
 	loggerEnabled?: boolean;
-	telemetryEnabled?: boolean;
 	setupTimeoutMs?: number;
 	policy?: PluginPolicy;
 	policyNames?: Record<string, string[]>;
@@ -939,7 +827,6 @@ async function initialize(args: {
 				policy: args.policy,
 				policyNames: args.policyNames?.[pluginPath],
 				loggerEnabled: args.loggerEnabled,
-				telemetryEnabled: args.telemetryEnabled,
 			});
 		}),
 	);

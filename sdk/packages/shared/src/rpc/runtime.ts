@@ -143,7 +143,6 @@ export interface EnterpriseSyncResponse {
 	hasCachedBundle: boolean;
 	appliedConfigVersion?: string;
 	roles: string[];
-	hasTelemetryOverrides: boolean;
 	rulesCount: number;
 	workflowsCount: number;
 	skillsCount: number;

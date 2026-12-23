@@ -3,14 +3,12 @@ import type {
 	BasicLogger,
 	ChatRunTurnRequest,
 	ChatStartSessionRequest,
-	ITelemetryService,
 } from "@cline/shared";
 import { buildClineSystemPrompt } from "@cline/shared";
 import { nowIso } from "@cline/shared/db";
 import type { ResolveCronSpecsDirOptions } from "@cline/shared/storage";
 import { DefaultToolNames } from "../../extensions/tools/constants";
 import { mergeRulesForSystemPrompt } from "../../runtime/safety/rules";
-import { captureScheduleRun } from "../../services/telemetry/core-events";
 import { buildWorkspaceMetadata } from "../../services/workspace/workspace-manifest";
 import { writeCronRunReport } from "../reports/cron-report-writer";
 import type { HubScheduleRuntimeHandlers } from "../service/schedule-service";
@@ -185,7 +183,6 @@ export interface CronRunnerOptions {
 	/** Cron spec source/report location. Defaults to global `~/.cline/cron`. */
 	specs?: ResolveCronSpecsDirOptions;
 	logger?: BasicLogger;
-	telemetry?: ITelemetryService;
 	pollIntervalMs?: number;
 	claimLeaseSeconds?: number;
 	globalMaxConcurrency?: number;
@@ -358,18 +355,6 @@ export class CronRunner {
 		let sessionCleaned = false;
 		let releaseLeaseHeartbeat: (() => void) | undefined;
 		const startMs = Date.now();
-		const runMetrics = {
-			triggerKind: run.triggerKind,
-			attemptCount: run.attemptCount,
-			startDelayMs: Math.max(
-				0,
-				startMs - new Date(run.scheduledFor ?? run.createdAt).getTime(),
-			),
-		};
-		captureScheduleRun(this.options.telemetry, {
-			...runMetrics,
-			phase: "started",
-		});
 		const deadlineAt =
 			spec.timeoutSeconds && spec.timeoutSeconds > 0
 				? startMs + spec.timeoutSeconds * 1000
@@ -453,12 +438,6 @@ export class CronRunner {
 				claimToken: claim.claimToken,
 			});
 			if (!completed) {
-				captureScheduleRun(this.options.telemetry, {
-					...runMetrics,
-					phase: "finished",
-					outcome: "superseded",
-					durationMs: Math.max(0, endMs - startMs),
-				});
 				return;
 			}
 			if (run.triggerKind === "one_off")
@@ -477,12 +456,6 @@ export class CronRunner {
 				},
 			});
 			if (reportPath) this.store.attachReportPathToRun(run.runId, reportPath);
-			captureScheduleRun(this.options.telemetry, {
-				...runMetrics,
-				phase: "finished",
-				outcome: "success",
-				durationMs: Math.max(0, endMs - startMs),
-			});
 			this.publishScheduleExecutionEvent(
 				"schedule.execution.completed",
 				spec,
@@ -510,12 +483,6 @@ export class CronRunner {
 				claimToken: claim.claimToken,
 			});
 			if (!completed) {
-				captureScheduleRun(this.options.telemetry, {
-					...runMetrics,
-					phase: "finished",
-					outcome: "superseded",
-					durationMs: Math.max(0, endMs - startMs),
-				});
 				return;
 			}
 			if (run.triggerKind === "one_off")
@@ -535,17 +502,6 @@ export class CronRunner {
 				},
 			});
 			if (reportPath) this.store.attachReportPathToRun(run.runId, reportPath);
-			captureScheduleRun(this.options.telemetry, {
-				...runMetrics,
-				phase: "finished",
-				outcome:
-					status === "cancelled"
-						? "cancelled"
-						: isTimeout
-							? "timeout"
-							: "failed",
-				durationMs: Math.max(0, endMs - startMs),
-			});
 			this.publishScheduleExecutionEvent(
 				"schedule.execution.failed",
 				spec,

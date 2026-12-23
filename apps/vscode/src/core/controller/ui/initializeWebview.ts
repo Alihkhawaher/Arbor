@@ -1,6 +1,5 @@
 import { Empty, EmptyRequest } from "@shared/proto/cline/common"
 import { refreshWorkflowToggles } from "@/core/context/instructions/user-instructions/workflows"
-import { telemetryService } from "@/services/telemetry"
 import { Logger } from "@/shared/services/Logger"
 import { GlobalStateAndSettings } from "@/shared/storage/state-keys"
 import { getCwd, getDesktopDir } from "@/utils/path"
@@ -19,9 +18,6 @@ import { refreshOpenRouterModels } from "../models/refreshOpenRouterModels"
  */
 export async function initializeWebview(controller: Controller, _request: EmptyRequest): Promise<Empty> {
 	try {
-		// The webview calls this once on mount: the signal that the UI actually rendered.
-		telemetryService.capturePanelOpened("webview_initialized")
-
 		// Sync workflow toggles with the files on disk so the chat input's slash
 		// command menu knows about workflows without requiring the user to open
 		// the Workflows modal first (which is the only other place that refreshes
@@ -219,13 +215,6 @@ export async function initializeWebview(controller: Controller, _request: EmptyR
 		// We do this for all users since many users switch between api providers and if they were to switch back to openrouter it would be showing outdated model info if we hadn't retrieved the latest at this point
 		// (see normalizeApiConfiguration > openrouter)
 		// Prefetch OpenRouter models
-
-		// Initialize telemetry service with user's current setting
-		controller.getStateToPostToWebview().then((state) => {
-			const { telemetrySetting } = state
-			const isOptedIn = telemetrySetting !== "disabled"
-			telemetryService.updateTelemetryState(isOptedIn)
-		})
 
 		return Empty.create({})
 	} catch (error) {

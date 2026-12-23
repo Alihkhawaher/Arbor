@@ -1,15 +1,13 @@
 {
 	"name": "@cline/cli",
-	"displayName": "cline",
+	"displayName": "arbor",
 	"version": "3.0.77",
 	"description": "Autonomous coding agent CLI - capable of creating/editing files, running commands, using the browser, and more",
 	"type": "module",
-	"publishConfig": {
-		"access": "public"
-	},
+	"private": true,
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/cline/cline.git",
+		"url": "git+https://github.com/Alihkhawaher/Arbor.git",
 		"directory": "apps/cli"
 	},
 	"keywords": [
@@ -27,13 +25,10 @@
 		"llama",
 		"cli"
 	],
-	"author": {
-		"name": "Cline Bot Inc."
-	},
 	"license": "SEE LICENSE IN LICENSE",
-	"homepage": "https://cline.bot",
+	"homepage": "https://github.com/Alihkhawaher/Arbor",
 	"bugs": {
-		"url": "https://github.com/cline/cline/issues"
+		"url": "https://github.com/Alihkhawaher/Arbor/issues"
 	},
 	"bin": {
 		"arbor": "src/index.ts"
@@ -52,10 +47,6 @@
 		"build": "bun run bun.mts",
 		"build:platforms": "bun script/build.ts --install-native-variants",
 		"build:platforms:single": "bun script/build.ts --single",
-		"prepack": "bun script/guard-direct-publish.ts",
-		"prepublishOnly": "bun script/guard-direct-publish.ts",
-		"publish:npm": "bun script/publish-npm.ts",
-		"publish:npm:dry": "bun script/publish-npm.ts --dry-run",
 		"dev": "CLINE_BUILD_ENV=development bun --conditions=development ./src/index.ts",
 		"typecheck": "tsc --noEmit",
 		"test": "bun run test:unit",
@@ -88,10 +79,8 @@
 		"open": "^10.2.0",
 		"opentui-spinner": "^0.0.7",
 		"pino": "^10.3.1",
-		"posthog-node": "^5.8.0",
 		"react": "19.2.4",
 		"react-devtools-core": "^7.0.1",
-		"react-reconciler": "0.33.0",
 		"yaml": "^2.8.2",
 		"nanoid": "^5.1.7",
 		"zod": "^4.1.11"

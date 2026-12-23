@@ -14,7 +14,7 @@ import { McpHub } from "../McpHub"
  * These tests exercise the real `McpHub.callTool` method by building a
  * partially-initialized `McpHub` instance (bypassing the constructor's
  * filesystem side-effects) and injecting only the state `callTool`
- * actually touches: `connections` and `telemetryService`.
+ * actually touches: `connections`.
  */
 
 /** Minimal mock for MCP Client.request() */
@@ -25,13 +25,6 @@ function createMockClient(responseOverride?: any) {
 				content: [{ type: "text", text: "success" }],
 			},
 		),
-	}
-}
-
-/** Minimal mock for TelemetryService */
-function createMockTelemetryService() {
-	return {
-		captureMcpToolCall: sinon.stub(),
 	}
 }
 
@@ -49,7 +42,6 @@ function createMcpHub(
 ) {
 	const client = options.client ?? createMockClient()
 	const serverName = options.serverName ?? "test-server"
-	const telemetryService = createMockTelemetryService()
 
 	const connection = {
 		server: {
@@ -63,10 +55,9 @@ function createMcpHub(
 	}
 
 	const hub = Object.create(McpHub.prototype) as McpHub
-	;(hub as any).telemetryService = telemetryService
 	;(hub as any).connections = [connection]
 
-	return { hub, client, telemetryService, connection }
+	return { hub, client, connection }
 }
 
 describe("McpHub.callTool", () => {
@@ -86,7 +77,7 @@ describe("McpHub.callTool", () => {
 		it("should pass empty object {} when toolArguments is undefined", async () => {
 			const { hub, client } = createMcpHub()
 
-			await hub.callTool("test-server", "list_pages", undefined, "ulid-001")
+			await hub.callTool("test-server", "list_pages", undefined)
 
 			client.request.calledOnce.should.be.true()
 			const requestArgs = client.request.firstCall.args[0]
@@ -97,7 +88,7 @@ describe("McpHub.callTool", () => {
 			const { hub, client } = createMcpHub()
 			const args = { url: "https://example.com", verbose: true }
 
-			await hub.callTool("test-server", "navigate_page", args, "ulid-002")
+			await hub.callTool("test-server", "navigate_page", args)
 
 			client.request.calledOnce.should.be.true()
 			const requestArgs = client.request.firstCall.args[0]
@@ -107,7 +98,7 @@ describe("McpHub.callTool", () => {
 		it("should pass empty object {} when toolArguments is explicitly passed as undefined", async () => {
 			const { hub, client } = createMcpHub()
 
-			await hub.callTool("test-server", "take_screenshot", undefined, "ulid-003")
+			await hub.callTool("test-server", "take_screenshot", undefined)
 
 			const requestArgs = client.request.firstCall.args[0]
 			requestArgs.params.arguments.should.deepEqual({})
@@ -120,7 +111,7 @@ describe("McpHub.callTool", () => {
 			const { hub, client } = createMcpHub()
 			const args = { enabled: false, count: 0, name: "" }
 
-			await hub.callTool("test-server", "configure", args, "ulid-004")
+			await hub.callTool("test-server", "configure", args)
 
 			const requestArgs = client.request.firstCall.args[0]
 			requestArgs.params.arguments.should.deepEqual({ enabled: false, count: 0, name: "" })
@@ -129,7 +120,7 @@ describe("McpHub.callTool", () => {
 		it("should pass an already-empty object through unchanged", async () => {
 			const { hub, client } = createMcpHub()
 
-			await hub.callTool("test-server", "list_pages", {}, "ulid-005")
+			await hub.callTool("test-server", "list_pages", {})
 
 			const requestArgs = client.request.firstCall.args[0]
 			requestArgs.params.arguments.should.deepEqual({})
@@ -142,7 +133,7 @@ describe("McpHub.callTool", () => {
 		it("should always include method 'tools/call' in the request", async () => {
 			const { hub, client } = createMcpHub()
 
-			await hub.callTool("test-server", "any_tool", undefined, "ulid-006")
+			await hub.callTool("test-server", "any_tool", undefined)
 
 			const requestArgs = client.request.firstCall.args[0]
 			requestArgs.method.should.equal("tools/call")
@@ -151,7 +142,7 @@ describe("McpHub.callTool", () => {
 		it("should set the tool name in params.name", async () => {
 			const { hub, client } = createMcpHub()
 
-			await hub.callTool("test-server", "list_pages", undefined, "ulid-007")
+			await hub.callTool("test-server", "list_pages", undefined)
 
 			const requestArgs = client.request.firstCall.args[0]
 			requestArgs.params.name.should.equal("list_pages")
@@ -160,7 +151,7 @@ describe("McpHub.callTool", () => {
 		it("should pass timeout in request options", async () => {
 			const { hub, client } = createMcpHub()
 
-			await hub.callTool("test-server", "slow_tool", { query: "test" }, "ulid-008")
+			await hub.callTool("test-server", "slow_tool", { query: "test" })
 
 			const requestOptions = client.request.firstCall.args[2]
 			requestOptions.should.have.property("timeout")
@@ -172,7 +163,7 @@ describe("McpHub.callTool", () => {
 			const { hub, client } = createMcpHub()
 			const controller = new AbortController()
 
-			await hub.callTool("test-server", "slow_tool", undefined, "ulid-signal", controller.signal)
+			await hub.callTool("test-server", "slow_tool", undefined, controller.signal)
 
 			client.request.firstCall.args[2].signal.should.equal(controller.signal)
 		})
@@ -186,7 +177,7 @@ describe("McpHub.callTool", () => {
 				config: JSON.stringify({ type: "stdio", command: "test", timeout: 120 }),
 			})
 
-			await hub.callTool("test-server", "slow_tool", undefined, "ulid-t01")
+			await hub.callTool("test-server", "slow_tool", undefined)
 
 			const requestOptions = client.request.firstCall.args[2]
 			requestOptions.timeout.should.equal(120_000)
@@ -197,7 +188,7 @@ describe("McpHub.callTool", () => {
 				config: JSON.stringify({ type: "stdio", command: "test", timeout: 60000 }),
 			})
 
-			await hub.callTool("test-server", "slow_tool", undefined, "ulid-t02")
+			await hub.callTool("test-server", "slow_tool", undefined)
 
 			const requestOptions = client.request.firstCall.args[2]
 			requestOptions.timeout.should.equal(3_600_000)
@@ -206,7 +197,7 @@ describe("McpHub.callTool", () => {
 		it("should fall back to the default when the config is malformed", async () => {
 			const { hub, client } = createMcpHub({ config: "not-json" })
 
-			await hub.callTool("test-server", "slow_tool", undefined, "ulid-t03")
+			await hub.callTool("test-server", "slow_tool", undefined)
 
 			const requestOptions = client.request.firstCall.args[2]
 			requestOptions.timeout.should.equal(60_000)
@@ -273,7 +264,7 @@ describe("McpHub.callTool", () => {
 
 			let thrown: any
 			try {
-				await hub.callTool("test-server", "slow_tool", undefined, "ulid-t04")
+				await hub.callTool("test-server", "slow_tool", undefined)
 			} catch (error) {
 				thrown = error
 			}
@@ -293,7 +284,7 @@ describe("McpHub.callTool", () => {
 
 			let threw = false
 			try {
-				await hub.callTool("nonexistent-server", "some_tool", undefined, "ulid-009")
+				await hub.callTool("nonexistent-server", "some_tool", undefined)
 			} catch (error: any) {
 				threw = true
 				error.message.should.containEql("No connection found for server: nonexistent-server")
@@ -306,7 +297,7 @@ describe("McpHub.callTool", () => {
 
 			let threw = false
 			try {
-				await hub.callTool("test-server", "some_tool", undefined, "ulid-010")
+				await hub.callTool("test-server", "some_tool", undefined)
 			} catch (error: any) {
 				threw = true
 				error.message.should.containEql("disabled")
@@ -325,7 +316,7 @@ describe("McpHub.callTool", () => {
 
 			let threw = false
 			try {
-				await hub.callTool("test-server", "some_tool", undefined, "ulid-018")
+				await hub.callTool("test-server", "some_tool", undefined)
 			} catch (error: any) {
 				threw = true
 				error.message.should.containEql('Server "test-server" is not connected')
@@ -334,74 +325,19 @@ describe("McpHub.callTool", () => {
 			threw.should.be.true()
 		})
 
-		it("should capture error telemetry when client.request fails", async () => {
+		it("should reject when client.request fails", async () => {
 			const client = createMockClient()
 			client.request.rejects(new Error("Network timeout"))
-			const { hub, telemetryService } = createMcpHub({ client })
+			const { hub } = createMcpHub({ client })
 
 			let threw = false
 			try {
-				await hub.callTool("test-server", "failing_tool", { key: "value" }, "ulid-011")
+				await hub.callTool("test-server", "failing_tool", { key: "value" })
 			} catch {
 				threw = true
 			}
 
 			threw.should.be.true()
-			telemetryService.captureMcpToolCall.calledTwice.should.be.true()
-
-			// First call: "started"
-			const startedCall = telemetryService.captureMcpToolCall.firstCall.args
-			startedCall[3].should.equal("started")
-
-			// Second call: "error"
-			const errorCall = telemetryService.captureMcpToolCall.secondCall.args
-			errorCall[3].should.equal("error")
-			errorCall[4].should.equal("Network timeout")
-		})
-	})
-
-	// ── Telemetry ───────────────────────────────────────────────────────
-
-	describe("telemetry", () => {
-		it("should capture 'started' telemetry before request and 'success' after", async () => {
-			const { hub, telemetryService } = createMcpHub()
-
-			await hub.callTool("test-server", "list_pages", undefined, "ulid-012")
-
-			telemetryService.captureMcpToolCall.calledTwice.should.be.true()
-			telemetryService.captureMcpToolCall.firstCall.args[3].should.equal("started")
-			telemetryService.captureMcpToolCall.secondCall.args[3].should.equal("success")
-		})
-
-		it("should report undefined for argument keys when toolArguments is undefined", async () => {
-			const { hub, telemetryService } = createMcpHub()
-
-			await hub.callTool("test-server", "list_pages", undefined, "ulid-013")
-
-			// Both started and success should report undefined argument keys
-			const startedArgKeys = telemetryService.captureMcpToolCall.firstCall.args[5]
-			should(startedArgKeys).be.undefined()
-
-			const successArgKeys = telemetryService.captureMcpToolCall.secondCall.args[5]
-			should(successArgKeys).be.undefined()
-		})
-
-		it("should stamp the session mode on started and success events", async () => {
-			const { hub, telemetryService } = createMcpHub()
-
-			await hub.callTool("test-server", "list_pages", undefined, "ulid-015", undefined, "plan")
-
-			telemetryService.captureMcpToolCall.firstCall.args[7].should.equal("plan")
-			telemetryService.captureMcpToolCall.secondCall.args[7].should.equal("plan")
-		})
-
-		it("should report argument keys when toolArguments is provided", async () => {
-			const { hub, telemetryService } = createMcpHub()
-
-			await hub.callTool("test-server", "navigate", { url: "https://x.com", timeout: 5000 }, "ulid-014")
-
-			const startedArgKeys = telemetryService.captureMcpToolCall.firstCall.args[5]
-			startedArgKeys.should.deepEqual(["url", "timeout"])
 		})
 	})
 
@@ -414,7 +350,7 @@ describe("McpHub.callTool", () => {
 			})
 			const { hub } = createMcpHub({ client })
 
-			const result = await hub.callTool("test-server", "list_pages", undefined, "ulid-015")
+			const result = await hub.callTool("test-server", "list_pages", undefined)
 
 			result.content.should.be.an.Array()
 			result.content.should.have.length(1)
@@ -425,7 +361,7 @@ describe("McpHub.callTool", () => {
 			const client = createMockClient({ content: undefined })
 			const { hub } = createMcpHub({ client })
 
-			const result = await hub.callTool("test-server", "list_pages", undefined, "ulid-016")
+			const result = await hub.callTool("test-server", "list_pages", undefined)
 
 			result.content.should.be.an.Array()
 			result.content.should.have.length(0)

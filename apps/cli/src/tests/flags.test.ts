@@ -32,8 +32,7 @@ test.describe("root flag descriptions", () => {
 			"the level last chosen with /model, or the provider default",
 			"consecutive mistakes",
 			"Output messages as JSON",
-			"Check for updates and install if available",
-			"Run the kanban app",
+			"Show this version and where the newest one is",
 		]);
 	});
 
@@ -92,20 +91,5 @@ test.describe("config flag descriptions", () => {
 
 	test("config --config flag description", async ({ terminal }) => {
 		await expectVisible(terminal, "configuration directory");
-	});
-});
-
-// ===========================================================================
-// Update subcommand flag descriptions
-// ===========================================================================
-test.describe("update flag descriptions", () => {
-	test.use({
-		program: { file: CLINE_BIN, args: ["update", "--help"] },
-		env: clineEnv("default"),
-		...HELP_TERMINAL,
-	});
-
-	test("update --verbose flag description", async ({ terminal }) => {
-		await expectVisible(terminal, "verbose output");
 	});
 });

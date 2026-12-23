@@ -449,8 +449,7 @@ export interface ProviderCatalog {
 	listProviders(): Promise<ReadonlyArray<ProviderListing>>
 
 	/**
-	 * Clear cached provider listings so the next list request re-applies
-	 * feature-flag-gated provider visibility.
+	 * Clear cached provider listings so the next list request reads them again.
 	 */
 	invalidateProviderListings(): void
 

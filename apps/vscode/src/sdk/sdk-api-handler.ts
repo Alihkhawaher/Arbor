@@ -139,7 +139,7 @@ export function buildSdkProviderConfig(
 		baseUrl,
 		...(headers ? { headers } : {}),
 		...(vertexProviderConfig ?? {}),
-		// Proxy-aware fetch (see .clinerules/network.md); local model servers get
+		// Proxy-aware fetch; local model servers get
 		// the variant without undici's idle timeouts.
 		fetch: resolveProviderFetch(sdkProviderId, baseUrl),
 		// Bedrock needs its region + structured AWS auth options forwarded to the

@@ -61,15 +61,9 @@ import { EDIT_PREVIEW_URI_SCHEME, editPreviewContentProvider, VscodeEditPreview 
 import { VscodeWebviewProvider } from "./hosts/vscode/VscodeWebviewProvider"
 import { exportVSCodeStorageToSharedFiles } from "./hosts/vscode/vscode-to-file-migration"
 import { ExtensionRegistryInfo } from "./registry"
-import { telemetryService } from "./services/telemetry"
-import type { RolloutBundleActivation } from "./services/telemetry/rollout-metadata"
-import { LG_TASK_URI_PATH, SharedUriHandler, TASK_URI_PATH } from "./services/uri/SharedUriHandler"
+import { SharedUriHandler, TASK_URI_PATH } from "./services/uri/SharedUriHandler"
 import { ShowMessageType } from "./shared/proto/host/window"
 import { fileExistsAtPath } from "./utils/fs"
-
-export async function reportRolloutActivation(input: RolloutBundleActivation): Promise<void> {
-	await telemetryService.captureRolloutBundleActivated(input)
-}
 
 // This method is called when the VS Code extension is activated.
 // NOTE: This is VS Code specific - services that should be registered
@@ -161,12 +155,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	// NOTE: Commands must be added to the internal registry before registering them with VSCode
 	const { commands } = ExtensionRegistryInfo
 
-	context.subscriptions.push(
-		vscode.commands.registerCommand(commands.PlusButton, async () => {
-			telemetryService.captureNewTaskClicked("activity_bar_plus", !!chatTabs.current()?.controller.task)
-			chatTabs.openNew()
-		}),
-	)
+	context.subscriptions.push(vscode.commands.registerCommand(commands.PlusButton, () => chatTabs.openNew()))
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.McpButton, () =>
 			chatTabs.openPage("subscribeToMcpButtonClicked", sendMcpButtonClickedEvent),
@@ -217,7 +206,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	const handleUri = async (uri: vscode.Uri) => {
 		const url = decodeURIComponent(uri.toString())
 		const uriPath = getUriPath(url)
-		const isTaskUri = uriPath === TASK_URI_PATH || uriPath === LG_TASK_URI_PATH
+		const isTaskUri = uriPath === TASK_URI_PATH
 
 		if (isTaskUri) {
 			await openClineSidebarForTaskUri()
@@ -420,7 +409,6 @@ export async function activate(context: vscode.ExtensionContext) {
 
 			// Send show webview event with preserveEditorFocus flag
 			sendShowWebviewEvent(preserveEditorFocus, webview.controller)
-			telemetryService.captureButtonClick("command_focusChatInput", webview.controller?.task?.ulid)
 		}),
 	)
 
@@ -529,7 +517,6 @@ ${ctx.cellJson || "{}"}
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.Walkthrough, async () => {
 			await vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#ArborExample`) // Arbor: its walkthrough
-			telemetryService.captureButtonClick("command_openWalkthrough")
 		}),
 	)
 

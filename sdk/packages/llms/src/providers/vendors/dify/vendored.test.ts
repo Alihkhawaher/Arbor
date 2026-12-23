@@ -42,7 +42,6 @@ describe("vendored Dify provider", () => {
 		expect(readFileSync(join(here, "LICENSE"), "utf8")).toContain(
 			"Copyright (c) 2024 Oscar Jiang",
 		);
-		expect(llmsManifest.files).toContain("src/providers/vendors/dify/LICENSE");
 		for (const file of sources.filter((name) => name !== "index.ts")) {
 			expect(readFileSync(join(here, file), "utf8")).toMatch(
 				/^\/\*![\s\S]*dify-ai-provider v1\.1\.1[\s\S]*MIT/,

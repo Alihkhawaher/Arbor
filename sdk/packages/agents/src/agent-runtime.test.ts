@@ -6,26 +6,10 @@ import type {
 	AgentRuntimeEvent,
 	AgentRuntimePlugin,
 	AgentTool,
-	ITelemetryService,
 } from "@cline/shared";
-import {
-	AGENT_UNEXPECTED_REASONING_TOKENS_EVENT,
-	resetSdkErrorRateLimiterForTests,
-	SDK_ERROR_TELEMETRY_EVENT,
-	TASK_CANCELLED_EVENT,
-	TASK_FIRST_CHUNK_RECEIVED_EVENT,
-	TASK_MAX_TOKENS_RECOVERY_EVENT,
-	TASK_PROVIDER_REQUEST_STARTED_EVENT,
-	TASK_PROVIDER_STREAM_FAILED_EVENT,
-	TASK_PROVIDER_STREAM_STARTED_EVENT,
-	TOOL_REJECTION_SUFFIX,
-} from "@cline/shared";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { TOOL_REJECTION_SUFFIX } from "@cline/shared";
+import { describe, expect, it, vi } from "vitest";
 import { AgentRuntime } from "./index";
-
-beforeEach(() => {
-	resetSdkErrorRateLimiterForTests();
-});
 
 class ScriptedModel implements AgentModel {
 	public readonly requests: AgentModelRequest[] = [];
@@ -67,31 +51,6 @@ const createEchoTool = (): AgentTool<{ text: string }, { echoed: string }> => ({
 	},
 });
 
-function createTelemetryMock(): {
-	telemetry: ITelemetryService;
-	capture: ReturnType<typeof vi.fn>;
-} {
-	const capture = vi.fn();
-	return {
-		capture,
-		telemetry: {
-			capture,
-			captureRequired: vi.fn(),
-			setDistinctId: vi.fn(),
-			setMetadata: vi.fn(),
-			updateMetadata: vi.fn(),
-			setCommonProperties: vi.fn(),
-			updateCommonProperties: vi.fn(),
-			isEnabled: () => true,
-			recordCounter: vi.fn(),
-			recordHistogram: vi.fn(),
-			recordGauge: vi.fn(),
-			flush: vi.fn(async () => undefined),
-			dispose: vi.fn(async () => undefined),
-		} as unknown as ITelemetryService,
-	};
-}
-
 describe("AgentRuntime", () => {
 	it("completes a simple turn without tools", async () => {
 		const model = new ScriptedModel([
@@ -120,7 +79,6 @@ describe("AgentRuntime", () => {
 		let pending: string | undefined;
 		const tool = createEchoTool();
 		const execute = vi.spyOn(tool, "execute");
-		const { telemetry, capture } = createTelemetryMock();
 		const model = new ScriptedModel([
 			async function* (request) {
 				if (content !== "empty") {
@@ -169,7 +127,6 @@ describe("AgentRuntime", () => {
 		const runtime = new AgentRuntime({
 			model,
 			tools: [tool],
-			telemetry,
 			consumePendingUserMessage: () => {
 				const message = pending;
 				pending = undefined;
@@ -196,13 +153,6 @@ describe("AgentRuntime", () => {
 		expect(model.requests).toHaveLength(2);
 		expect(model.requests[0]?.signal?.aborted).toBe(true);
 		expect(execute).not.toHaveBeenCalled();
-		expect(
-			capture.mock.calls.some(
-				([event]) =>
-					event === TASK_PROVIDER_STREAM_FAILED_EVENT ||
-					event === TASK_CANCELLED_EVENT,
-			),
-		).toBe(false);
 	});
 
 	it("passes the surfaced request ID to afterModel without carrying it into the next call", async () => {
@@ -876,9 +826,8 @@ describe("AgentRuntime", () => {
 			async (context: { overflowRecovery?: boolean }) =>
 				context.overflowRecovery ? { messages: compactedMessages } : undefined,
 		);
-		const { capture, telemetry } = createTelemetryMock();
 		const statusNotices: Array<{ message: string; metadata?: unknown }> = [];
-		const runtime = new AgentRuntime({ model, prepareTurn, telemetry });
+		const runtime = new AgentRuntime({ model, prepareTurn });
 		runtime.subscribe((event) => {
 			if (event.type === "status-notice") {
 				statusNotices.push({
@@ -910,17 +859,7 @@ describe("AgentRuntime", () => {
 				}),
 			}),
 		);
-		const recoveryEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event === TASK_MAX_TOKENS_RECOVERY_EVENT);
-		expect(recoveryEvents.map((input) => input.properties?.phase)).toEqual([
-			"started",
-			"retried",
-		]);
 		// Observational only: the finish reason rides along, the loop judges.
-		expect(recoveryEvents[1]?.properties).toEqual(
-			expect.objectContaining({ eventType: "stop" }),
-		);
 	});
 
 	it("hands a re-truncated compacted retry to the nudge recovery", async () => {
@@ -947,8 +886,7 @@ describe("AgentRuntime", () => {
 			async (context: { overflowRecovery?: boolean }) =>
 				context.overflowRecovery ? { messages: compactedMessages } : undefined,
 		);
-		const { capture, telemetry } = createTelemetryMock();
-		const runtime = new AgentRuntime({ model, prepareTurn, telemetry });
+		const runtime = new AgentRuntime({ model, prepareTurn });
 		const noticeKinds: string[] = [];
 		runtime.subscribe((event) => {
 			if (
@@ -981,16 +919,6 @@ describe("AgentRuntime", () => {
 					),
 			),
 		).toBe(true);
-		const recoveryEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event === TASK_MAX_TOKENS_RECOVERY_EVENT);
-		expect(recoveryEvents.map((input) => input.properties?.phase)).toEqual([
-			"started",
-			"retried",
-		]);
-		expect(recoveryEvents[1]?.properties).toEqual(
-			expect.objectContaining({ eventType: "max-tokens" }),
-		);
 	});
 
 	it("hands off to the nudge recovery when compaction has nothing to remove", async () => {
@@ -1008,8 +936,7 @@ describe("AgentRuntime", () => {
 		// prepareTurn never shrinks the transcript, so the forced compaction is
 		// rejected: the truncated turn is kept and the loop's nudge takes over.
 		const prepareTurn = vi.fn(async () => undefined);
-		const { capture, telemetry } = createTelemetryMock();
-		const runtime = new AgentRuntime({ model, prepareTurn, telemetry });
+		const runtime = new AgentRuntime({ model, prepareTurn });
 		const noticeKinds: string[] = [];
 		runtime.subscribe((event) => {
 			if (
@@ -1039,19 +966,9 @@ describe("AgentRuntime", () => {
 					m.content.some((c) => c.type === "text" && c.text === "truncated..."),
 			),
 		).toBe(true);
-		const recoveryEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event === TASK_MAX_TOKENS_RECOVERY_EVENT);
-		expect(recoveryEvents.map((input) => input.properties?.phase)).toEqual([
-			"started",
-			"failed",
-		]);
-		expect(recoveryEvents[1]?.properties).toEqual(
-			expect.objectContaining({ eventType: "nothing_to_compact" }),
-		);
 	});
 
-	it("closes recovery telemetry as failed when the compacted retry throws", async () => {
+	it("fails the run when the compacted retry throws", async () => {
 		const model = new ScriptedModel([
 			() => [
 				{ type: "text-delta", text: "truncated..." },
@@ -1066,29 +983,12 @@ describe("AgentRuntime", () => {
 				return undefined;
 			},
 		);
-		const { capture, telemetry } = createTelemetryMock();
-		const runtime = new AgentRuntime({ model, prepareTurn, telemetry });
+		const runtime = new AgentRuntime({ model, prepareTurn });
 
 		const result = await runtime.run("Hi");
 
 		expect(result.status).toBe("failed");
 		expect(result.error?.message).toBe("prepareTurn exploded");
-		const recoveryEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event === TASK_MAX_TOKENS_RECOVERY_EVENT);
-		expect(recoveryEvents.map((input) => input.properties?.phase)).toEqual([
-			"started",
-			"failed",
-		]);
-		expect(recoveryEvents[1]?.properties).toEqual(
-			expect.objectContaining({
-				eventType: "recovery_threw",
-				// error_type distinguishes a genuine failure from a deliberate
-				// stop (ControlledStopError / AgentRuntimeAbortError).
-				error_type: "Error",
-				error_message: "prepareTurn exploded",
-			}),
-		);
 		// The truncated answer is not lost when recovery itself fails.
 		expect(result.messages.at(-1)).toMatchObject({
 			role: "assistant",
@@ -1130,8 +1030,7 @@ describe("AgentRuntime", () => {
 			async (context: { overflowRecovery?: boolean }) =>
 				context.overflowRecovery ? { messages: compactedMessages } : undefined,
 		);
-		const { capture, telemetry } = createTelemetryMock();
-		const runtime = new AgentRuntime({ model, prepareTurn, telemetry });
+		const runtime = new AgentRuntime({ model, prepareTurn });
 		const noticeKinds: string[] = [];
 		runtime.subscribe((event) => {
 			if (
@@ -1159,10 +1058,6 @@ describe("AgentRuntime", () => {
 				(m.metadata?.modelToolActivities?.length ?? 0) > 0,
 		);
 		expect(truncated?.metadata?.modelToolActivities).toHaveLength(1);
-		const recoveryEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event === TASK_MAX_TOKENS_RECOVERY_EVENT);
-		expect(recoveryEvents).toHaveLength(0);
 	});
 
 	it("keeps the truncated turn when the compacted retry is aborted", async () => {
@@ -3276,64 +3171,7 @@ describe("AgentRuntime", () => {
 		});
 	});
 
-	it("captures telemetry when disabled reasoning still reports reasoning tokens", async () => {
-		const telemetry = {
-			capture: vi.fn(),
-			captureRequired: vi.fn(),
-			setDistinctId: vi.fn(),
-			setMetadata: vi.fn(),
-			updateMetadata: vi.fn(),
-			setCommonProperties: vi.fn(),
-			updateCommonProperties: vi.fn(),
-			isEnabled: () => true,
-			recordCounter: vi.fn(),
-			recordHistogram: vi.fn(),
-			recordGauge: vi.fn(),
-			flush: vi.fn(async () => undefined),
-			dispose: vi.fn(async () => undefined),
-		} as unknown as ITelemetryService;
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "usage",
-					usage: {
-						inputTokens: 12,
-						outputTokens: 7,
-						reasoningTokenCount: 5,
-					},
-				},
-				{ type: "text-delta", text: "hello" },
-				{ type: "finish", reason: "stop" },
-			],
-		]);
-		const runtime = new AgentRuntime({
-			model,
-			modelOptions: { thinking: false },
-			messageModelInfo: {
-				id: "z-ai/glm-4.7",
-				provider: "openrouter",
-			},
-			telemetry,
-		});
-
-		await runtime.run("Hi");
-
-		expect(telemetry.capture).toHaveBeenCalledWith(
-			expect.objectContaining({
-				event: AGENT_UNEXPECTED_REASONING_TOKENS_EVENT,
-				properties: expect.objectContaining({
-					providerId: "openrouter",
-					modelId: "z-ai/glm-4.7",
-					requestedThinking: false,
-					reasoningTokenCount: 5,
-					iteration: 1,
-				}),
-			}),
-		);
-	});
-
-	it("correlates model request starts with issued requests and assigns new IDs per request", async () => {
-		const { capture, telemetry } = createTelemetryMock();
+	it("gives each model request a new ID", async () => {
 		const model = new ScriptedModel(
 			[0, 1].map(() => () => [
 				{ type: "text-delta", text: "hello" } as AgentModelEvent,
@@ -3342,170 +3180,19 @@ describe("AgentRuntime", () => {
 		);
 		const runtime = new AgentRuntime({
 			model,
-			telemetry,
 			sessionId: "session-test",
 		});
 		await runtime.run("first");
 		await runtime.continue("second");
-		const starts = capture.mock.calls
-			.map(([call]) => call)
-			.filter((call) => call.event === TASK_PROVIDER_REQUEST_STARTED_EVENT);
-		expect(starts).toHaveLength(2);
 		const ids = model.requests.map(
 			(request) =>
 				(request.options?.metadata as Record<string, unknown>).modelRequestId,
 		);
 		expect(ids.every((id) => typeof id === "string")).toBe(true);
 		expect(new Set(ids).size).toBe(2);
-		expect(starts.map((event) => event.properties.modelRequestId)).toEqual(ids);
-		for (const event of capture.mock.calls
-			.map(([call]) => call)
-			.filter((call) =>
-				[
-					TASK_PROVIDER_STREAM_STARTED_EVENT,
-					TASK_FIRST_CHUNK_RECEIVED_EVENT,
-				].includes(call.event),
-			)) {
-			expect(ids).toContain(event.properties.modelRequestId);
-		}
 	});
 
-	it("reports tool-argument streaming as progress and merges host run-end properties", async () => {
-		const { capture, telemetry } = createTelemetryMock();
-		const tool = createEchoTool();
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "tool-call-delta",
-					toolCallId: "call-1",
-					toolName: "echo",
-					inputText: '{"text":',
-				},
-				{ type: "tool-call-delta", toolCallId: "call-1", inputText: '"hi"}' },
-				{ type: "finish", reason: "tool-calls" },
-			],
-			() => [
-				{ type: "text-delta", text: "done" },
-				{ type: "finish", reason: "stop" },
-			],
-		]);
-		const runtime = new AgentRuntime({
-			model,
-			tools: [tool],
-			telemetry,
-			runEndTelemetryProperties: () => ({ maxIdleMs: 42 }),
-		});
-		const eventTypes: string[] = [];
-		runtime.subscribe((event) => eventTypes.push(event.type));
-
-		await runtime.run("Hi");
-
-		// Two chunks within a second report progress once.
-		expect(
-			eventTypes.filter((type) => type === "tool-call-delta"),
-		).toHaveLength(1);
-		const events = capture.mock.calls.map(([input]) => input);
-		expect(
-			events.some((input) => input.event === "agent.tool-call-delta"),
-		).toBe(false);
-		expect(
-			events.find((input) => input.event === "agent.run-finished")?.properties,
-		).toEqual(expect.objectContaining({ maxIdleMs: 42, status: "completed" }));
-	});
-
-	it("captures task lifecycle telemetry around a successful model stream", async () => {
-		const { capture, telemetry } = createTelemetryMock();
-		const model = new ScriptedModel([
-			() => [
-				{ type: "text-delta", text: "hello" },
-				{ type: "finish", reason: "stop" },
-			],
-		]);
-		const runtime = new AgentRuntime({
-			model,
-			agentId: "agent-1",
-			conversationId: "conversation-1",
-			sessionId: "session-1",
-			messageModelInfo: {
-				id: "anthropic/claude-sonnet-4.6",
-				provider: "openrouter",
-			},
-			telemetry,
-		});
-
-		const result = await runtime.run("Hi");
-
-		expect(result.status).toBe("completed");
-		const taskEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event.startsWith("task."));
-		expect(taskEvents.map((input) => input.event)).toEqual([
-			TASK_PROVIDER_REQUEST_STARTED_EVENT,
-			TASK_PROVIDER_STREAM_STARTED_EVENT,
-			TASK_FIRST_CHUNK_RECEIVED_EVENT,
-		]);
-		expect(taskEvents[0]).toEqual(
-			expect.objectContaining({
-				event: TASK_PROVIDER_REQUEST_STARTED_EVENT,
-				properties: expect.objectContaining({
-					agentId: "agent-1",
-					conversationId: "conversation-1",
-					sessionId: "session-1",
-					ulid: "session-1",
-					iteration: 1,
-					provider: "openrouter",
-					providerId: "openrouter",
-					model: "anthropic/claude-sonnet-4.6",
-					modelId: "anthropic/claude-sonnet-4.6",
-					phase: "provider_request_started",
-				}),
-			}),
-		);
-		expect(taskEvents[2]?.properties).toEqual(
-			expect.objectContaining({
-				eventType: "text-delta",
-				phase: "first_chunk_received",
-			}),
-		);
-	});
-
-	it("captures task lifecycle telemetry when the provider stream fails", async () => {
-		const { capture, telemetry } = createTelemetryMock();
-		const model = new ScriptedModel([]);
-		const runtime = new AgentRuntime({
-			model,
-			agentId: "agent-1",
-			sessionId: "session-1",
-			messageModelInfo: {
-				id: "deepseek/deepseek-v4-flash",
-				provider: "cline",
-			},
-			telemetry,
-		});
-
-		const result = await runtime.run("Hi");
-
-		expect(result.status).toBe("failed");
-		const taskEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event.startsWith("task."));
-		expect(taskEvents.map((input) => input.event)).toEqual([
-			TASK_PROVIDER_REQUEST_STARTED_EVENT,
-			TASK_PROVIDER_STREAM_FAILED_EVENT,
-		]);
-		expect(taskEvents[1]?.properties).toEqual(
-			expect.objectContaining({
-				error_message: "No scripted model step available",
-				error_type: "Error",
-				phase: "provider_request_started",
-				provider: "cline",
-				model: "deepseek/deepseek-v4-flash",
-			}),
-		);
-	});
-
-	it("captures task cancellation without reporting provider failure", async () => {
-		const { capture, telemetry } = createTelemetryMock();
+	it("aborts a run whose stream is open", async () => {
 		let resolveStreamStarted: (() => void) | undefined;
 		const streamStarted = new Promise<void>((resolve) => {
 			resolveStreamStarted = resolve;
@@ -3530,7 +3217,6 @@ describe("AgentRuntime", () => {
 				id: "deepseek/deepseek-v4-pro",
 				provider: "cline",
 			},
-			telemetry,
 		});
 
 		const run = runtime.run("Hi");
@@ -3539,24 +3225,9 @@ describe("AgentRuntime", () => {
 		const result = await run;
 
 		expect(result.status).toBe("aborted");
-		const taskEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event.startsWith("task."));
-		expect(taskEvents.map((input) => input.event)).toEqual([
-			TASK_PROVIDER_REQUEST_STARTED_EVENT,
-			TASK_PROVIDER_STREAM_STARTED_EVENT,
-			TASK_CANCELLED_EVENT,
-		]);
-		expect(taskEvents[2]?.properties).toEqual(
-			expect.objectContaining({
-				error_message: "user cancelled",
-				error_type: "AgentRuntimeAbortError",
-			}),
-		);
 	});
 
-	it("does not report provider failure when cancelled before stream opens", async () => {
-		const { capture, telemetry } = createTelemetryMock();
+	it("aborts a run cancelled before the stream opens", async () => {
 		let resolveStreamCalled: (() => void) | undefined;
 		const streamCalled = new Promise<void>((resolve) => {
 			resolveStreamCalled = resolve;
@@ -3580,7 +3251,6 @@ describe("AgentRuntime", () => {
 				id: "deepseek/deepseek-v4-pro",
 				provider: "cline",
 			},
-			telemetry,
 		});
 
 		const run = runtime.run("Hi");
@@ -3589,17 +3259,9 @@ describe("AgentRuntime", () => {
 		const result = await run;
 
 		expect(result.status).toBe("aborted");
-		const taskEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event.startsWith("task."));
-		expect(taskEvents.map((input) => input.event)).toEqual([
-			TASK_PROVIDER_REQUEST_STARTED_EVENT,
-			TASK_CANCELLED_EVENT,
-		]);
 	});
 
-	it("does not emit provider request telemetry when cancelled during beforeModel hooks", async () => {
-		const { capture, telemetry } = createTelemetryMock();
+	it("sends no request when cancelled during beforeModel hooks", async () => {
 		let resolveHookStarted: (() => void) | undefined;
 		const hookStarted = new Promise<void>((resolve) => {
 			resolveHookStarted = resolve;
@@ -3617,7 +3279,6 @@ describe("AgentRuntime", () => {
 		const runtime = new AgentRuntime({
 			model,
 			sessionId: "session-1",
-			telemetry,
 			hooks: {
 				beforeModel: async () => {
 					resolveHookStarted?.();
@@ -3634,12 +3295,6 @@ describe("AgentRuntime", () => {
 
 		expect(result.status).toBe("aborted");
 		expect(model.requests).toHaveLength(0);
-		const taskEvents = capture.mock.calls
-			.map(([input]) => input)
-			.filter((input) => input.event.startsWith("task."));
-		expect(taskEvents.map((input) => input.event)).toEqual([
-			TASK_CANCELLED_EVENT,
-		]);
 	});
 
 	it("stops a run from beforeModel hooks and returns an aborted result", async () => {
@@ -3757,7 +3412,7 @@ describe("AgentRuntime", () => {
 			},
 		});
 
-		await runtime.run("capture metadata");
+		await runtime.run("read metadata");
 
 		expect(model.requests).toHaveLength(1);
 		expect(model.requests[0]?.options?.metadata).toMatchObject({
@@ -3775,7 +3430,6 @@ describe("AgentRuntime", () => {
 					| Record<string, unknown>
 					| undefined;
 				expect(metadata).toMatchObject({
-					distinctId: "user-runtime",
 					sessionId: "session-runtime",
 					agentId: "agent-runtime",
 					conversationId: "conversation-runtime",
@@ -3789,14 +3443,13 @@ describe("AgentRuntime", () => {
 			},
 		]);
 		const runtime = new AgentRuntime({
-			distinctId: "user-runtime",
 			sessionId: "session-runtime",
 			agentId: "agent-runtime",
 			conversationId: "conversation-runtime",
 			model,
 		});
 
-		await runtime.run("capture metadata");
+		await runtime.run("read metadata");
 
 		expect(model.requests).toHaveLength(1);
 	});
@@ -3825,7 +3478,7 @@ describe("AgentRuntime", () => {
 			model,
 		});
 
-		await runtime.run("capture metadata");
+		await runtime.run("read metadata");
 
 		expect(model.requests).toHaveLength(1);
 	});
@@ -4564,22 +4217,7 @@ describe("AgentRuntime", () => {
 		expect(toolMessages[1]?.content[0]).toMatchObject({ toolName: "fast" });
 	});
 
-	it("captures events, logger calls, telemetry, and failed tool runs", async () => {
-		const telemetry = {
-			capture: vi.fn(),
-			captureRequired: vi.fn(),
-			setDistinctId: vi.fn(),
-			setMetadata: vi.fn(),
-			updateMetadata: vi.fn(),
-			setCommonProperties: vi.fn(),
-			updateCommonProperties: vi.fn(),
-			isEnabled: () => true,
-			recordCounter: vi.fn(),
-			recordHistogram: vi.fn(),
-			recordGauge: vi.fn(),
-			flush: vi.fn(async () => undefined),
-			dispose: vi.fn(async () => undefined),
-		} as unknown as ITelemetryService;
+	it("emits events, logs and fails the run after a failed tool and model", async () => {
 		const logger = {
 			debug: vi.fn(),
 			log: vi.fn(),
@@ -4601,7 +4239,6 @@ describe("AgentRuntime", () => {
 		const runtime = new AgentRuntime({
 			model,
 			logger,
-			telemetry,
 			tools: [
 				{
 					name: "boom",
@@ -4630,79 +4267,6 @@ describe("AgentRuntime", () => {
 			}),
 		);
 		expect(logger.error).toHaveBeenCalled();
-		expect(telemetry.capture).toHaveBeenCalled();
-	});
-
-	it("does not mirror per-token stream deltas into telemetry.capture", async () => {
-		const { capture, telemetry } = createTelemetryMock();
-		const model = new ScriptedModel([
-			() => [
-				{ type: "reasoning-delta", text: "thinking" },
-				{ type: "reasoning-delta", text: " harder" },
-				{ type: "text-delta", text: "calling tool" },
-				{
-					type: "tool-call-delta",
-					toolCallId: "stream_call",
-					toolName: "streamer",
-					inputText: "{}",
-				},
-				{ type: "finish", reason: "tool-calls" },
-			],
-			() => [
-				{ type: "text-delta", text: "done" },
-				{ type: "finish", reason: "stop" },
-			],
-		]);
-		const observed: string[] = [];
-		const runtime = new AgentRuntime({
-			model,
-			telemetry,
-			tools: [
-				{
-					name: "streamer",
-					description: "streams progress updates",
-					inputSchema: { type: "object" },
-					async execute(_input, context) {
-						context.emitUpdate?.({ progress: 1 });
-						context.emitUpdate?.({ progress: 2 });
-						return { done: true };
-					},
-				},
-			],
-		});
-		runtime.subscribe((event) => {
-			observed.push(event.type);
-		});
-
-		const result = await runtime.run("Stream");
-
-		expect(result.status).toBe("completed");
-		// The runtime event stream itself is untouched: listeners still see
-		// every delta/chunk event.
-		expect(observed).toContain("assistant-reasoning-delta");
-		expect(observed).toContain("assistant-text-delta");
-		expect(observed).toContain("tool-updated");
-
-		const agentEvents = capture.mock.calls
-			.map(([payload]) => payload?.event as string)
-			.filter((name) => name?.startsWith("agent."));
-		// Per-token/per-chunk events must not reach telemetry.
-		expect(agentEvents).not.toContain("agent.assistant-reasoning-delta");
-		expect(agentEvents).not.toContain("agent.assistant-text-delta");
-		expect(agentEvents).not.toContain("agent.tool-updated");
-		// Lifecycle and per-message events still do.
-		for (const expected of [
-			"agent.run-started",
-			"agent.message-added",
-			"agent.turn-started",
-			"agent.assistant-message",
-			"agent.tool-started",
-			"agent.tool-finished",
-			"agent.turn-finished",
-			"agent.run-finished",
-		]) {
-			expect(agentEvents).toContain(expected);
-		}
 	});
 
 	it("propagates agent identity including role through snapshots and plugin setup", async () => {
@@ -4786,100 +4350,7 @@ describe("AgentRuntime", () => {
 	});
 });
 
-describe("AgentRuntime sdk.error reporting", () => {
-	function sdkErrorEvents(capture: ReturnType<typeof vi.fn>) {
-		return capture.mock.calls
-			.map(([call]) => call as { event: string; properties?: unknown })
-			.filter((call) => call.event === SDK_ERROR_TELEMETRY_EVENT);
-	}
-
-	it("does not re-report a failure the model layer marked as reported", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "finish",
-					reason: "error",
-					error: "Upstream returned HTTP 429",
-					errorReported: true,
-				},
-			],
-		]);
-		const runtime = new AgentRuntime({ model, telemetry });
-
-		const result = await runtime.run("Hi");
-
-		expect(result.status).toBe("failed");
-		expect(sdkErrorEvents(capture)).toHaveLength(0);
-		// The structured lifecycle event still records the failure.
-		expect(capture).toHaveBeenCalledWith(
-			expect.objectContaining({ event: "agent.run-failed" }),
-		);
-	});
-
-	it("reports exactly one sdk.error for custom models that do not record their own telemetry", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		// A custom `AgentModel` flattens its failure into the finish event and
-		// never calls `captureSdkError`; without `errorReported` the run loop
-		// must own the report.
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "finish",
-					reason: "error",
-					error: "backend unavailable",
-				},
-			],
-		]);
-		const runtime = new AgentRuntime({
-			model,
-			telemetry,
-			messageModelInfo: { id: "claude-fable-5", provider: "anthropic" },
-		});
-
-		const result = await runtime.run("Hi");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		expect(events[0]?.properties).toMatchObject({
-			component: "agents",
-			operation: "agent.run",
-			handled: false,
-			error_message: "backend unavailable",
-			// Model attribution must survive into the event so the warehouse
-			// can answer "which models are hitting this" (dbt coalesces
-			// providerId/modelId into inference_provider/inference_model).
-			providerId: "anthropic",
-			modelId: "claude-fable-5",
-		});
-	});
-
-	it("still reports failures that originate in the run loop itself", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		// An empty response is a loop-originated failure no model layer saw.
-		const model = new ScriptedModel([
-			() => [{ type: "finish", reason: "stop" }],
-		]);
-		const runtime = new AgentRuntime({ model, telemetry });
-
-		const result = await runtime.run("Hi");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		expect(events[0]?.properties).toMatchObject({
-			component: "agents",
-			operation: "agent.run",
-			handled: false,
-			error_message: "Model returned empty response",
-			// Several unrelated upstream causes reach the user through this
-			// one message; without the finish reason on the event they are
-			// indistinguishable in the warehouse.
-			finishReason: "stop",
-		});
-	});
-
+describe("AgentRuntime failed turns", () => {
 	it("tells the user a filtered turn will not succeed on retry", async () => {
 		const model = new ScriptedModel([
 			() => [{ type: "finish", reason: "content-filter" }],
@@ -4891,254 +4362,5 @@ describe("AgentRuntime sdk.error reporting", () => {
 		expect(result.status).toBe("failed");
 		expect(result.error?.message).toContain("blocked by a content filter");
 		expect(result.error?.message).not.toBe("Model returned empty response");
-	});
-
-	it("does not attribute a failed turn to the previous turn's finish reason", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		// Turn 1 finishes normally with "tool-calls"; turn 2 dies in the
-		// gateway before the stream reports any finish reason. Carrying turn
-		// 1's reason onto turn 2's failure would put a confident, wrong cause
-		// on the event — worse than reporting none at all.
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "tool-call-delta",
-					toolCallId: "call_1",
-					toolName: "echo",
-					inputText: '{"text":"hi"}',
-				},
-				{ type: "finish", reason: "tool-calls" },
-			],
-			() => {
-				throw new Error("gateway exploded");
-			},
-		]);
-		const runtime = new AgentRuntime({
-			model,
-			telemetry,
-			tools: [createEchoTool()],
-		});
-
-		const result = await runtime.run("Start");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		expect(events[0]?.properties).not.toHaveProperty(
-			"finishReason",
-			"tool-calls",
-		);
-	});
-
-	it("does not attribute a turn that fails during setup to the previous turn", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		// Same stale-attribution hazard, but the second turn dies before the
-		// stream is ever opened. The reset has to precede the fallible setup
-		// (pending input, prepareTurn, beforeModel hooks, stream open), not
-		// just the stream loop.
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "tool-call-delta",
-					toolCallId: "call_1",
-					toolName: "echo",
-					inputText: '{"text":"hi"}',
-				},
-				{ type: "finish", reason: "tool-calls" },
-			],
-			() => [{ type: "finish", reason: "stop" }],
-		]);
-		let turns = 0;
-		const runtime = new AgentRuntime({
-			model,
-			telemetry,
-			tools: [createEchoTool()],
-			hooks: {
-				beforeModel: async () => {
-					turns += 1;
-					if (turns > 1) {
-						throw new Error("beforeModel exploded");
-					}
-					return undefined;
-				},
-			},
-		});
-
-		const result = await runtime.run("Start");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		expect(events[0]?.properties).not.toHaveProperty(
-			"finishReason",
-			"tool-calls",
-		);
-	});
-
-	it("does not attribute a turn that fails on turn-started to the previous turn", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		// The earliest failure a turn can have: `emit` does not isolate
-		// listener/onEvent errors, so a throw while handling `turn-started`
-		// fails the run before any of the turn's own work begins. The reset
-		// has to sit at the turn boundary to cover even this.
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "tool-call-delta",
-					toolCallId: "call_1",
-					toolName: "echo",
-					inputText: '{"text":"hi"}',
-				},
-				{ type: "finish", reason: "tool-calls" },
-			],
-			() => [{ type: "finish", reason: "stop" }],
-		]);
-		let starts = 0;
-		const runtime = new AgentRuntime({
-			model,
-			telemetry,
-			tools: [createEchoTool()],
-			hooks: {
-				onEvent: async (event) => {
-					if (event.type !== "turn-started") {
-						return;
-					}
-					starts += 1;
-					if (starts > 1) {
-						throw new Error("listener exploded");
-					}
-				},
-			},
-		});
-
-		const result = await runtime.run("Start");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		expect(events[0]?.properties).not.toHaveProperty(
-			"finishReason",
-			"tool-calls",
-		);
-	});
-
-	it("does not attribute a failed recovery attempt to the overflow attempt", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		// Overflow recovery runs a second attempt inside a single turn, so the
-		// turn-boundary reset alone cannot cover it. The first attempt finishes
-		// with "error" (the overflow); the recovery attempt then dies in
-		// prepareTurn, before it can report a reason of its own.
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "finish",
-					reason: "error",
-					error: "prompt is too long: 213462 tokens > 200000 maximum",
-					errorClass: "context_window_exceeded",
-				},
-			],
-		]);
-		const prepareTurn = vi.fn(
-			async (context: { overflowRecovery?: boolean }) => {
-				if (context.overflowRecovery) {
-					throw new Error("compaction exploded");
-				}
-				return undefined;
-			},
-		);
-		const runtime = new AgentRuntime({ model, telemetry, prepareTurn });
-
-		const result = await runtime.run("Start");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		// The overflow is still reported — via error_class, which is where it
-		// belongs — but it must not masquerade as this failure's finish reason.
-		expect(events[0]?.properties).not.toHaveProperty("finishReason", "error");
-	});
-
-	it("does not attribute a recovery-notice listener failure to the overflow attempt", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		// The overflow attempt finishes with "error"; a listener then throws
-		// while handling the recovery status notice, before the retry attempt
-		// exists. The failure is the listener's, not the superseded attempt's.
-		const model = new ScriptedModel([
-			() => [
-				{
-					type: "finish",
-					reason: "error",
-					error: "prompt is too long: 213462 tokens > 200000 maximum",
-					errorClass: "context_window_exceeded",
-				},
-			],
-		]);
-		const prepareTurn = vi.fn(async () => undefined);
-		const runtime = new AgentRuntime({
-			model,
-			telemetry,
-			prepareTurn,
-			hooks: {
-				onEvent: async (event) => {
-					if (event.type === "status-notice") {
-						throw new Error("notice listener exploded");
-					}
-				},
-			},
-		});
-
-		const result = await runtime.run("Start");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		expect(events[0]?.properties).not.toHaveProperty("finishReason", "error");
-	});
-
-	it("does not attribute an afterModel hook failure to the completed turn", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		// The model turn completes normally with "stop"; the afterModel hook
-		// then throws. The turn's own finish reason is not the cause of this
-		// failure and must not be reported as one.
-		const model = new ScriptedModel([
-			() => [
-				{ type: "text-delta", text: "done" },
-				{ type: "finish", reason: "stop" },
-			],
-		]);
-		const runtime = new AgentRuntime({
-			model,
-			telemetry,
-			hooks: {
-				afterModel: async () => {
-					throw new Error("afterModel exploded");
-				},
-			},
-		});
-
-		const result = await runtime.run("Start");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		expect(events[0]?.properties).not.toHaveProperty("finishReason", "stop");
-	});
-
-	it("attributes a filtered empty turn to content-filter rather than stop", async () => {
-		const { telemetry, capture } = createTelemetryMock();
-		const model = new ScriptedModel([
-			() => [{ type: "finish", reason: "content-filter" }],
-		]);
-		const runtime = new AgentRuntime({ model, telemetry });
-
-		const result = await runtime.run("Hi");
-
-		expect(result.status).toBe("failed");
-		const events = sdkErrorEvents(capture);
-		expect(events).toHaveLength(1);
-		expect(events[0]?.properties).toMatchObject({
-			operation: "agent.run",
-			finishReason: "content-filter",
-		});
 	});
 });

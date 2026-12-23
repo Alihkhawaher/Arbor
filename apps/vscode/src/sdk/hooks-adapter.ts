@@ -156,7 +156,7 @@ export function buildAgentHooks(
 				const taskId = taskIdFromSnapshot(ctx.snapshot)
 				const toolName = ctx.toolCall.toolName
 				const factory = createFactory()
-				const runner = await factory.create("PreToolUse", taskId, toolName)
+				const runner = await factory.create("PreToolUse")
 				if (runner.isNoOp) {
 					return undefined
 				}
@@ -208,7 +208,7 @@ export function buildAgentHooks(
 				const taskId = taskIdFromSnapshot(ctx.snapshot)
 				const toolName = ctx.toolCall.toolName
 				const factory = createFactory()
-				const runner = await factory.create("PostToolUse", taskId, toolName)
+				const runner = await factory.create("PostToolUse")
 				if (runner.isNoOp) {
 					return undefined
 				}
@@ -271,7 +271,7 @@ export function buildAgentHooks(
 
 				const taskId = taskIdFromSnapshot(ctx.snapshot)
 				const factory = createFactory()
-				const runner = await factory.create(hookName, taskId)
+				const runner = await factory.create(hookName)
 				if (runner.isNoOp) {
 					return
 				}
@@ -331,7 +331,7 @@ async function runTaskStart(
 
 		const taskId = taskIdFromSnapshot(ctx.snapshot)
 		const factory = createFactory()
-		const runner = await factory.create("TaskStart", taskId)
+		const runner = await factory.create("TaskStart")
 		if (runner.isNoOp) {
 			return undefined
 		}
@@ -380,7 +380,7 @@ async function runUserPromptSubmit(
 
 		const taskId = taskIdFromSnapshot(ctx.snapshot)
 		const factory = createFactory()
-		const runner = await factory.create("UserPromptSubmit", taskId)
+		const runner = await factory.create("UserPromptSubmit")
 		if (runner.isNoOp) {
 			return undefined
 		}

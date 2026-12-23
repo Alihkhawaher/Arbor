@@ -4,10 +4,8 @@ import type {
 	HubEventEnvelope,
 	HubReplyEnvelope,
 	HubTransportFrame,
-	ITelemetryService,
 } from "@cline/shared";
 import {
-	captureSdkError,
 	HUB_COMMAND_SLOW_LOG_MS,
 	resolveHubCommandTimeoutMs,
 	safeJsonParse,
@@ -117,7 +115,6 @@ export class BrowserWebSocketHubAdapter {
 	private readonly historyTransfers = new HistoryTransferPool();
 	constructor(
 		private readonly transport: HubCommandTransport,
-		private readonly telemetry?: ITelemetryService,
 		private readonly workspaceRoot?: string,
 	) {}
 
@@ -294,19 +291,6 @@ export class BrowserWebSocketHubAdapter {
 												timeoutTimer = setTimeout(() => {
 													timedOut = true;
 													historyAbort?.abort();
-													captureSdkError(this.telemetry, {
-														component: "core",
-														operation: "hub.command_timeout",
-														error: new Error(
-															`Hub command ${frame.envelope.command} did not complete within ${timeoutMs}ms.`,
-														),
-														severity: "error",
-														handled: true,
-														context: {
-															...context,
-															timeoutMs,
-														},
-													});
 													resolve(
 														commandErrorReply(
 															frame,
@@ -497,14 +481,6 @@ export class BrowserWebSocketHubAdapter {
 				logHubMessage("error", "command.error", {
 					...commandLogContext(parsed),
 					error,
-				});
-				captureSdkError(this.telemetry, {
-					component: "core",
-					operation: "hub.websocket_command",
-					error,
-					severity: "error",
-					handled: true,
-					context: commandLogContext(parsed),
 				});
 				sendFrame({
 					kind: "reply",

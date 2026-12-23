@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import type { AgentHooks, BasicLogger, ITelemetryService } from "@cline/shared";
+import type { AgentHooks, BasicLogger } from "@cline/shared";
 import { resolveClineDataDir } from "@cline/shared/storage";
 import { countUserRunMessages } from "../session/user-run-messages";
 import {
@@ -125,13 +125,6 @@ type CreateCheckpointHooksOptions = {
 		sessionId: string;
 		runCount: number;
 	}) => Promise<CheckpointEntry | undefined> | CheckpointEntry | undefined;
-	/**
-	 * Emits one `checkpoint.snapshot` event per built-in snapshot attempt so
-	 * snapshot cost and degradations (HEAD fallbacks, skipped turns) are
-	 * observable in the field, not only in local logs. Properties carry
-	 * outcome and duration — never file paths or contents.
-	 */
-	telemetry?: Pick<ITelemetryService, "capture">;
 	/** Arbor: something the user should know about their checkpoints; not repeated while it stays the same. */
 	onProblem?: (problem: CheckpointProblem) => void;
 	/** Arbor: new files larger than this are left out. */
@@ -701,25 +694,6 @@ export function createCheckpointHooks(
 		}
 
 		const startedAt = Date.now();
-		// One event per built-in snapshot attempt. Outcomes: "stash" (full
-		// snapshot), "head_clean" (clean worktree, HEAD entry is the normal
-		// result), "head_fallback" (degraded to HEAD after a failure), and
-		// "skipped" (no checkpoint written this turn). Durations only — never
-		// file paths or contents.
-		const captureSnapshot = (
-			outcome: "stash" | "head_clean" | "head_fallback" | "skipped",
-		): void => {
-			options.telemetry?.capture({
-				event: "checkpoint.snapshot",
-				properties: {
-					sessionId: options.sessionId,
-					runCount,
-					outcome,
-					durationMs: Date.now() - startedAt,
-				},
-			});
-		};
-
 		const createHeadCheckpoint = async (
 			warnPrefix: string,
 		): Promise<CheckpointEntry | undefined> => {
@@ -747,7 +721,6 @@ export function createCheckpointHooks(
 		// Arbor: the run is recorded as failed. Taking HEAD for it, as before,
 		// made a restore throw away the edits that weren't committed.
 		const fail = (reason: string): CheckpointEntry => {
-			captureSnapshot("skipped");
 			report(describeNoCheckpoint(reason));
 			return { ref: "", createdAt: Date.now(), runCount, failed: true };
 		};
@@ -787,7 +760,6 @@ export function createCheckpointHooks(
 			if (!fallback) {
 				return fail("git couldn't read the current commit");
 			}
-			captureSnapshot(leftOut?.allNew ? "head_fallback" : "head_clean");
 			report(problem);
 			return leftOut ? { ...fallback, leftOut } : fallback;
 		}
@@ -809,7 +781,6 @@ export function createCheckpointHooks(
 			return fail(errorText(error));
 		}
 
-		captureSnapshot("stash");
 		report(problem);
 		return {
 			ref,

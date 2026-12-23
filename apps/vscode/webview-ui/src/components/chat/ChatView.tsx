@@ -36,20 +36,16 @@ import { BypassNotice } from "./TaskAsking"
 
 interface ChatViewProps {
 	isHidden: boolean
-	showAnnouncement: boolean
-	hideAnnouncement: () => void
 	showHistoryView: () => void
 }
 
 // Use constants from the imported module
 const MAX_IMAGES_AND_FILES_PER_MESSAGE = CHAT_CONSTANTS.MAX_IMAGES_AND_FILES_PER_MESSAGE
 
-const ChatView = ({ isHidden, showAnnouncement, hideAnnouncement, showHistoryView }: ChatViewProps) => {
+const ChatView = ({ isHidden, showHistoryView }: ChatViewProps) => {
 	const {
-		version,
 		clineMessages: messages,
 		taskHistory,
-		telemetrySetting,
 		mode,
 		hooksEnabled,
 		checkpointRestoreInput,
@@ -386,15 +382,7 @@ const ChatView = ({ isHidden, showAnnouncement, hideAnnouncement, showHistoryVie
 						task={task}
 					/>
 				) : (
-					<WelcomeSection
-						hideAnnouncement={hideAnnouncement}
-						isVisible={!isHidden}
-						showAnnouncement={showAnnouncement}
-						showHistoryView={showHistoryView}
-						taskHistory={taskHistory}
-						telemetrySetting={telemetrySetting}
-						version={version}
-					/>
+					<WelcomeSection showHistoryView={showHistoryView} taskHistory={taskHistory} />
 				)}
 				{task && (
 					<MessagesArea

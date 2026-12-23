@@ -15,7 +15,6 @@ import {
 	type CoreSessionEvent,
 	type EditorExecutor,
 	type HookEventPayload,
-	type ITelemetryService,
 	type PendingPromptMutationResult,
 	type PendingPromptsDeleteInput,
 	type PendingPromptsListInput,
@@ -43,7 +42,6 @@ import {
 import { isWorkspaceTrusted } from "@cline/shared/storage"
 import { StateManager } from "@/core/storage/StateManager"
 import type { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
-import { getDistinctId } from "@/services/logging/distinctId"
 import type { McpHub } from "@/services/mcp/McpHub"
 import { Logger } from "@/shared/services/Logger"
 import type { MediaSessionConfig } from "./media-generate-tools"
@@ -82,8 +80,6 @@ export interface VscodeSessionHostOptions {
 	readFileExecutor?: ToolExecutors["readFile"]
 	/** Per-tool approval policies derived from the user's auto-approval settings. */
 	toolPolicies?: Record<string, ToolPolicy>
-	/** Shared SDK telemetry service owned by SdkController. */
-	telemetry?: ITelemetryService
 	/**
 	 * Lazy factory for the VscodeTerminalManager.
 	 * When provided, the SDK's built-in `run_commands` is suppressed and replaced
@@ -148,14 +144,12 @@ export class VscodeSessionHost implements SdkSessionHost {
 			}
 			const extraTools = await createVscodeExtraTools(options.mcpHub, {
 				cwd: input.config.cwd,
-				mode: input.config.mode,
 				getTerminalManager: options.getTerminalManager,
 				vscodeTerminalExecutionMode: StateManager.get().getGlobalStateKey("vscodeTerminalExecutionMode"),
 				foregroundCommands: options.foregroundCommands,
 			})
 			const config: ClineCoreStartInput["config"] = {
 				...input.config,
-				telemetry: input.config.telemetry ?? options.telemetry,
 				extraTools: [
 					...(input.config.extraTools ?? []),
 					...extraTools,
@@ -189,8 +183,6 @@ export class VscodeSessionHost implements SdkSessionHost {
 				toolExecutors: Object.keys(toolExecutors).length > 0 ? toolExecutors : undefined,
 			},
 			toolPolicies: options.toolPolicies,
-			telemetry: options.telemetry,
-			distinctId: getDistinctId() || undefined,
 		})
 
 		Logger.log("[VscodeSessionHost] Initialized with ClineCore + VSCode extra tools")

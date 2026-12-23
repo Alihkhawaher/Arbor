@@ -75,16 +75,6 @@ export {
 	normalizePluginManifest,
 } from "./extensions/contribution-registry";
 export { PLUGIN_FILE_EXTENSIONS } from "./extensions/plugin";
-export {
-	FEATURE_FLAGS,
-	FeatureFlag,
-	FeatureFlagDefaultValue,
-	type FeatureFlagPayload,
-	type FeatureFlagsAndPayloads,
-	type FeatureFlagsContext,
-	type FeatureFlagsSettings,
-	type IFeatureFlagsProvider,
-} from "./feature-flags";
 export type { HookControl } from "./hooks/contracts";
 export type {
 	AgentAbortHookPayload,
@@ -424,47 +414,6 @@ export {
 	getClineEnvironmentConfig,
 	resolveClineEnvironment,
 } from "./runtime/cline-environment";
-export type {
-	CaptureAgentUnexpectedReasoningTokensInput,
-	CaptureSdkErrorInput,
-	CaptureTaskLifecycleEventInput,
-	ITelemetryService,
-	OpenTelemetryClientConfig,
-	SdkTelemetryErrorComponent,
-	SdkTelemetryErrorSeverity,
-	TelemetryArray,
-	TelemetryMetadata,
-	TelemetryObject,
-	TelemetryPrimitive,
-	TelemetryProperties,
-	TelemetryValue,
-} from "./services/telemetry";
-export {
-	AGENT_UNEXPECTED_REASONING_TOKENS_EVENT,
-	buildSdkErrorProperties,
-	captureAgentUnexpectedReasoningTokens,
-	captureSdkError,
-	captureTaskLifecycleEvent,
-	normalizeSdkError,
-	resetSdkErrorRateLimiterForTests,
-	SDK_ERROR_TELEMETRY_EVENT,
-	TASK_CANCELLED_EVENT,
-	TASK_FIRST_CHUNK_RECEIVED_EVENT,
-	TASK_MAX_TOKENS_RECOVERY_EVENT,
-	TASK_PROVIDER_REQUEST_STARTED_EVENT,
-	TASK_PROVIDER_STREAM_FAILED_EVENT,
-	TASK_PROVIDER_STREAM_STARTED_EVENT,
-} from "./services/telemetry";
-export type { ClineTelemetryServiceConfig } from "./services/telemetry-config";
-export {
-	createClineTelemetryServiceConfig,
-	createClineTelemetryServiceMetadata,
-} from "./services/telemetry-config";
-export type {
-	TelemetrySelfcheckConfig,
-	TelemetrySelfcheckReport,
-} from "./services/telemetry-selfcheck";
-export { buildTelemetrySelfcheckReport } from "./services/telemetry-selfcheck";
 export type {
 	HookSessionContext,
 	HookSessionContextLookup,

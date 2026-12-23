@@ -2,11 +2,8 @@ import { Empty } from "@shared/proto/cline/common"
 import { PlanActMode, UpdateSettingsRequestCli } from "@shared/proto/cline/state"
 import { convertProtoToApiProvider } from "@shared/proto-conversions/models/api-configuration-conversion"
 import type { Settings } from "@shared/storage/state-keys"
-import { TelemetrySetting } from "@shared/TelemetrySetting"
-import { ClineEnv } from "@/config"
 import { Logger } from "@/shared/services/Logger"
 import { Mode } from "@/shared/storage/types"
-import { telemetryService } from "../../../services/telemetry"
 import { Controller } from ".."
 import { createTaskApiModelShim, resolveActiveModelIdFromApiConfiguration } from "../models/taskApiModel"
 import { normalizeOpenaiReasoningEffort } from "./reasoningEffort"
@@ -22,10 +19,6 @@ export async function updateSettingsCli(controller: Controller, request: UpdateS
 		return mode === PlanActMode.PLAN ? "plan" : "act"
 	}
 
-	if (request.environment !== undefined) {
-		ClineEnv.setEnvironment(request.environment)
-	}
-
 	if (request.settings) {
 		// Extract all special case fields that need dedicated handlers
 		// These should NOT be included in the batch update
@@ -37,10 +30,8 @@ export async function updateSettingsCli(controller: Controller, request: UpdateS
 			mode,
 			planModeApiProvider,
 			actModeApiProvider,
-			// Fields requiring special logic (telemetry, merging, etc.)
-			telemetrySetting,
+			// Fields requiring special logic (merging, etc.)
 			useAutoCondense,
-			worktreesEnabled,
 			subagentsEnabled,
 			browserSettings,
 			defaultTerminalProfile,
@@ -108,37 +99,14 @@ export async function updateSettingsCli(controller: Controller, request: UpdateS
 			controller.task.api = createTaskApiModelShim(modelId)
 		}
 
-		// Update telemetry setting
-		if (telemetrySetting) {
-			await controller.updateTelemetrySetting(telemetrySetting as TelemetrySetting)
-		}
-
-		// Update auto-condense setting (requires telemetry)
+		// Update auto-condense setting
 		if (useAutoCondense !== undefined) {
-			if (controller.task) {
-				telemetryService.captureAutoCondenseToggle(
-					controller.task.ulid,
-					useAutoCondense,
-					controller.task.api.getModel().id,
-				)
-			}
 			controller.stateManager.setGlobalState("useAutoCondense", useAutoCondense)
 		}
 
-		// Update worktrees setting
-		if (worktreesEnabled !== undefined) {
-			controller.stateManager.setGlobalState("worktreesEnabled", worktreesEnabled)
-		}
-
-		// Update subagents setting (requires telemetry on state change)
+		// Update subagents setting
 		if (subagentsEnabled !== undefined) {
-			const wasEnabled = controller.stateManager.getGlobalSettingsKey("subagentsEnabled") ?? false
-			const isEnabled = !!subagentsEnabled
-			controller.stateManager.setGlobalState("subagentsEnabled", isEnabled)
-
-			if (wasEnabled !== isEnabled) {
-				telemetryService.captureSubagentToggle(isEnabled)
-			}
+			controller.stateManager.setGlobalState("subagentsEnabled", !!subagentsEnabled)
 		}
 
 		// Update browser settings (requires careful merging to avoid protobuf defaults)

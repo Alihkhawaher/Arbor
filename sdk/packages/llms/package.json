@@ -1,10 +1,11 @@
 {
 	"name": "@cline/llms",
 	"version": "0.2.3",
+	"private": true,
 	"description": "Config-driven SDK for selecting, extending, and instantiating LLM providers and models",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/cline/cline",
+		"url": "https://github.com/Alihkhawaher/Arbor",
 		"directory": "sdk/packages/llms"
 	},
 	"main": "./dist/index.js",
@@ -26,11 +27,6 @@
 			"types": "./dist/index.browser.d.ts"
 		}
 	},
-	"files": [
-		"dist",
-		"!dist/bundle-inputs.json",
-		"src/providers/vendors/dify/LICENSE"
-	],
 	"license": "Apache-2.0",
 	"scripts": {
 		"build": "bun run bun.mts && bun tsc -p tsconfig.build.json",
