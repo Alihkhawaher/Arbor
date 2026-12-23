@@ -1,4 +1,5 @@
 import { describe, expect, it, mock } from "bun:test"
+import { clineProviderCapabilities } from "@/shared/cline-provider-stage"
 import { FeatureFlag } from "@/shared/services/feature-flags/feature-flags"
 import type { FeatureFlagsAndPayloads, FeatureFlagsSettings, IFeatureFlagsProvider } from "./providers/IFeatureFlagsProvider"
 
@@ -58,7 +59,27 @@ describe("FeatureFlagsService", () => {
 			featureFlagPayloads: { [FeatureFlag.CLINE_PROVIDER_STAGE]: { title: "Retired" } },
 		})
 		await poll
-		expect(service.getClineProviderStage()).toBeUndefined()
+		// Fork: Arbor's own stage, without the payload's copy.
+		expect(service.getClineProviderStage()).toEqual({ stage: "warning" })
+	})
+
+	it("Fork: is at the warning stage when no flag gives one", async () => {
+		const { FeatureFlagsService } = await import("./FeatureFlagsService")
+		const provider = new DeferredFeatureFlagsProvider()
+		const service = new FeatureFlagsService(provider)
+		expect(service.getClineProviderStage()).toEqual({ stage: "warning" })
+
+		// The no-op provider of a build without a PostHog key answers with nothing.
+		const poll = service.poll(null)
+		provider.pending[0].resolve({})
+		await poll
+		expect(service.getClineProviderStage()).toEqual({ stage: "warning" })
+		expect(clineProviderCapabilities(service.getClineProviderStage())).toMatchObject({
+			canSignUp: false,
+			canPurchase: false,
+			showNotice: true,
+			canUseClineProvider: true,
+		})
 	})
 
 	it("keeps the last good stage when a later fetch fails", async () => {

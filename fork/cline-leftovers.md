@@ -46,12 +46,14 @@ Where: `vscode/src/common.ts:115-118`.
 What: on a first run or a new version: "Welcome to Cline v4.1.30" / "Cline has been updated to v4.1.30".
 Why: it is Arbor that was installed. The version is also Cline's, not Arbor's release number (`arbor-vX.Y.Z-N`).
 Fix: say "Arbor", in place. Size small, merge cost low.
+**Done 2026-12-23:** "Arbor" in both messages.
 
 **B2. Editor code actions name Cline.**
 Where: `vscode/src/extension.ts:325-354`.
 What: "Add to Cline", "Explain with Cline", "Improve with Cline", "Fix with Cline" in the lightbulb menu.
 Why: the same commands are "Add to Arbor" and so on in `package.json`. The two now disagree.
 Fix: four strings in place. Size small, merge cost low.
+**Done 2026-12-23:** the four titles say "Arbor", as in `package.json`.
 
 **B3. Other host strings the user sees.**
 Where: terminal name "Cline" (`vscode/src/hosts/vscode/terminal/VscodeTerminalRegistry.ts:28`,
@@ -65,6 +67,7 @@ Cline and try again" (`vscode/src/sdk/sdk-compaction-coordinator.ts:44`); the to
 Why: these are window chrome and VS Code's own dialogs, not the chat's wording.
 Fix: one constant for the product name in a fork file would be cleanest, but that touches each site. Changing the
 strings in place is smaller. Size small, merge cost low (about ten one-line edits).
+**Done 2026-12-23:** all the strings above, in place; review comments have Arbor's icon instead of Cline's avatar.
 
 **B4. MCP servers see the client as "Cline".**
 Where: `vscode/src/services/mcp/McpHub.ts:471`, `vscode/src/services/mcp/McpOAuthManager.ts:114,254`.
@@ -72,6 +75,7 @@ What: the MCP client name, and the OAuth client name a server's consent page sho
 Why: the user approves access for an app they did not install. A server that lists clients shows Cline.
 Fix: "Arbor" in three places. A server that allow-lists clients by name could refuse; none known. Size small,
 merge cost low.
+**Done 2026-12-23:** "Arbor" in the three places. A server signed in to before keeps the client it registered then.
 
 **B5. The About page is Cline's.**
 Where: `webview/components/settings/sections/AboutSection.tsx:25-63`; tab tooltip "About Cline"
@@ -81,6 +85,7 @@ requests, docs and site.
 Why: a bug in Arbor would be reported to Cline, whose repository is in maintenance mode (`SECURITY.md:5`).
 Fix: rewrite the section body: Arbor, its repository and issues, "based on Cline 4.1.30" with one link, keep
 Third-Party Notices. Size small, merge cost low (one small file, rarely changed upstream).
+**Done 2026-12-23:** the page is Arbor's. "Based on Cline" has no version number, so it can't go stale.
 
 **B6. The "What's New" dialog is Cline's, and has nothing of Arbor's to show.**
 Where: `webview/components/common/WhatsNewModal.tsx:46,60-121`; opened from
@@ -112,6 +117,7 @@ Why: `fork/PLAN.md` says *Reply to a selection* replaced the quote button (`Sele
 `QuoteButton` is still rendered in the code (`ChatRow.tsx:900,1123`, `CompletionOutputRow.tsx:79`). Whether both
 show on a selection was not run.
 Fix: reword that tip; add tips for sessions, the browser pane and memory. Size small, merge cost low.
+**Done 2026-12-23:** the tip names the *Reply* button; new tips for sessions, the browser pane and memory.
 
 **B9. Small ones.**
 - `webview/components/welcome/SuggestedTasks.tsx:17`: "Quick [Wins] with Cline".
@@ -123,6 +129,7 @@ Fix: reword that tip; add tips for sessions, the browser pane and memory. Size s
   `VSCodeExtension/1.0; +https://cline.bot`.
 - `vscode/package.json:29`: keyword `cline` (harmless while Arbor is not on the Marketplace).
 Fix: in place when the file is touched anyway. Size small, merge cost low.
+**Done 2026-12-23:** all but the keyword, left on purpose.
 
 ### 2.2 Onboarding and account
 
@@ -144,6 +151,7 @@ first step sends the user to Settings, so a new user gets two different first pa
 Fix: Cline already has the other page: `ProviderSetupView`, used when sign-up is off. Setting the provider stage
 (O2) switches to it with no edit here. Its line "Already have a Cline account?" (`ProviderSetupView.tsx:104`) can
 stay, as the sign-in is kept on purpose. Size small, merge cost low.
+**Done 2026-12-23:** with O2, a fresh install opens on `ProviderSetupView`.
 
 **O2. `canSignUp` is always true, so Cline's retirement switch never works.** (Summary 2.)
 Where: `vscode/src/core/controller/state/getStateToPostToWebview.ts:117` reads the stage from
@@ -163,6 +171,7 @@ cloud tasks at any stage). `"paused"` hides sign-up, promos and purchase and kee
 2027. After that date `"removed"` would hide the provider and refuse its tasks; decide then, as the sign-in is kept
 on purpose today. The promo also needs `environment` in the page's state; it is there
 (`getStateToPostToWebview.ts:98,136`). Size small, merge cost low.
+**Done 2026-12-23:** the getter answers "warning" when no flag gives a stage. Later decision: "removed" after January 15, 2027.
 
 **O3. The Account button is Cline's account page.**
 Where: `vscode/package.json:193-196,475,677` ("Account" in the Sessions view and chat title menus);
@@ -230,6 +239,7 @@ HTTP fetch with tags stripped (`executors/web-fetch.ts:55-80`): no JavaScript, n
 Fix: decide which one is the default reader. Cheapest: keep `fetch_web_content` (no outside service) and have the
 browser tools' description say when to prefer the pane; or turn it off in the VS Code host when the Exa server is
 present. Either is a description or a flag in fork files. Size small, merge cost low.
+**Done 2026-12-23:** `fetch_web_content` says what it can't read, `browser_open` when a fetch tool is quicker. Exa stays as it is.
 
 **P2. The `skills` tool against "skills offered, not loaded".**
 Where: `sdk/packages/core/src/extensions/tools/definitions.ts:790` (tool), `presets.ts:32` (on by default).
@@ -239,6 +249,7 @@ invoking this tool."
 Why: Arbor's line is that skills are offered, not loaded. A "blocking requirement" to load one reads the other way.
 How Arbor lists skills to the model was not read, so this is a question, not a finding: does that wording still fit?
 Fix: if not, soften the two sentences in place. Size small, merge cost low.
+**Done 2026-12-23:** a matching skill is loaded before the work it is for; the "blocking requirement" is gone.
 
 **P3. The system prompt itself is thin and mostly neutral.**
 Where: `sdk/packages/shared/src/prompt/system/act.ts:2-37`.
@@ -248,6 +259,7 @@ Arbor. The fallback prompt also says "You are Cline" (`vscode/src/sdk/cline-sess
 subagent prompts (`sdk/packages/core/src/extensions/tools/team/subagent-prompts.ts`) and the cron runner
 (`sdk/packages/core/src/cron/runner/cron-runner.ts`).
 Fix: when the opening line is changed, change these with it. Size small, merge cost low.
+**Done:** "You are Arbor" was in already (2026-12-23); the cron runner's "Cline Cron" is now "Arbor Cron".
 
 **P4. Old tool names kept only for old chats.**
 Where: `browser_action` is still known to the display code (`vscode/src/sdk/fork-tool-display.ts:11`); `web_search`

@@ -6,21 +6,22 @@ interface FeatureTipItem {
 	text: string
 }
 
+// Fork: Arbor's name, its Reply button, and tips for what it adds.
 const FEATURE_TIPS: FeatureTipItem[] = [
 	{
-		text: "Add a .clinerules file to your project root to give Cline project-specific instructions.",
+		text: "Add a .clinerules file to your project root to give Arbor project-specific instructions.",
 	},
 	{
-		text: "Switch to Plan Mode to discuss and plan an approach before Cline takes action.",
+		text: "Switch to Plan Mode to discuss and plan an approach before Arbor takes action.",
 	},
 	{
 		text: "Use @ in the chat input to add files, folders, or URLs as context for your task.",
 	},
 	{
-		text: "Set up MCP Servers to give Cline access to external tools and APIs.",
+		text: "Set up MCP Servers to give Arbor access to external tools and APIs.",
 	},
 	{
-		text: "Cline creates checkpoints after changes — you can always restore to a previous state.",
+		text: "Arbor creates checkpoints after changes — you can always restore to a previous state.",
 	},
 	{
 		text: "Use /compact to condense long conversations and free up context window space.",
@@ -29,10 +30,19 @@ const FEATURE_TIPS: FeatureTipItem[] = [
 		text: "Enable auto-approve for read-only tools like file reads to speed up exploration.",
 	},
 	{
-		text: "Use the quote button to select text from Cline's response and reference it in your reply.",
+		text: "Select any text in the chat and press Reply to quote it in your next message.",
 	},
 	{
-		text: "You can drag and drop images into the chat to share screenshots with Cline.",
+		text: "You can drag and drop images into the chat to share screenshots with Arbor.",
+	},
+	{
+		text: "Ask Arbor to start another session for a side task, on the provider and model you choose.",
+	},
+	{
+		text: "Ask Arbor to open your app in the browser pane. You both see and use the same live page.",
+	},
+	{
+		text: "Ask about earlier work: Arbor can search the memory of your past sessions.",
 	},
 	{
 		text: 'You can disable these tips in Settings → Features → "Feature Tips".',
