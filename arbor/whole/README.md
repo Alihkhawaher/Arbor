@@ -12,6 +12,8 @@ node arbor/whole/whole.mjs --bare          # the parts without `src/cli` and wit
 node arbor/whole/vscode.mjs <new.vsix> [--old <old.vsix>]   # opens windows: only when nobody works at the computer
 ```
 
+With `--hold <file>` nothing new is begun while that file exists; a scenario that has begun goes on to its end.
+
 A scenario that needs a part that isn't there yet is left out and says so. Pictures and `results.json` are in `.tools/whole/`, and so is what
 each scenario left behind, in `run/<name>` (home and project), until it runs again. The exit code is 1 when anything failed.
 

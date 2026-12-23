@@ -1,6 +1,6 @@
 /**
  * The whole program tried as a user has it, with a made-up model server and a made-up home: `arbor/whole/README.md`.
- * node arbor/whole/whole.mjs [names of scenarios...] [--bare] [--side 4] [--source folder] [--list]
+ * node arbor/whole/whole.mjs [names of scenarios...] [--bare] [--side 4] [--source folder] [--hold file] [--list]
  */
 
 import { execFileSync } from "node:child_process"
@@ -20,7 +20,7 @@ const SCENARIOS = { ...chat, ...around, ...hard, ...hooks, ...moved }
 const LONGEST = 240_000
 const { values: options, positionals: names } = parseArgs({
 	allowPositionals: true,
-	options: { bare: { type: "boolean" }, list: { type: "boolean" }, side: { type: "string", default: "4" }, source: { type: "string", default: resolve(import.meta.dirname, "../../src") } },
+	options: { bare: { type: "boolean" }, list: { type: "boolean" }, hold: { type: "string" }, side: { type: "string", default: "4" }, source: { type: "string", default: resolve(import.meta.dirname, "../../src") } },
 })
 const unknown = names.filter((name) => !SCENARIOS[name])
 if (unknown.length || options.list) {
@@ -29,8 +29,14 @@ if (unknown.length || options.list) {
 	process.exit(unknown.length ? 2 : 0)
 }
 
-/** Others work on this computer too. */
+/** Others work on this computer too. While the file `--hold` names is there, nothing new is begun. */
 setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
+const held = () => !!options.hold && existsSync(options.hold)
+async function quiet() {
+	if (held()) console.log("Waits: the computer is needed for something else")
+	while (held()) await wait(5000)
+}
+await quiet()
 mkdirSync(OUT, { recursive: true })
 const begun = Date.now()
 const built = await build(resolve(options.source), options.bare)
@@ -45,6 +51,7 @@ async function play(name) {
 	const missing = [...(scenario.needs ?? []), "engine", "models"].filter((part) => !built.parts.includes(part) && !(part.endsWith(".ts") && existsSync(join(built.source, part))))
 	const why = missing.length ? `src/${missing[0]} isn't there yet` : (scenario.page || scenario.web) && !edge ? "it needs the page" : ""
 	if (why) return void results.push({ name, why })
+	await quiet()
 	const from = Date.now()
 	const world = new World(name, built, { edge, server: scenario.server })
 	const { checks } = world
