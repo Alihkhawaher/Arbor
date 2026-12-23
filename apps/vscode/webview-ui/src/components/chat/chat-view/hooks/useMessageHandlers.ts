@@ -442,45 +442,39 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 		],
 	)
 
-	const clearTask = useCallback(
-		async (source: "chat_new_task" | "navbar") => {
-			UiServiceClient.trackIntent(
-				IntentEvent.create({
-					action: "new_task_clicked",
-					source,
-					hasActiveTask: messages.length > 0,
-				}),
-			).catch((error) => console.error("Failed to track new task click:", error))
-			// Drop any unconfirmed optimistic message: if it lingered past an explicit
-			// New Task, withPendingUserMessage would re-inject the old task (and its
-			// attachments) into the freshly cleared transcript, leaving the chat stuck
-			// on the previous task (#12924).
-			setPendingUserMessage(undefined)
-			setPendingResponse(undefined)
-			await TaskServiceClient.clearTask(EmptyRequest.create({}))
-		},
-		[messages.length, setPendingUserMessage, setPendingResponse],
-	)
+	const clearTask = useCallback(async () => {
+		UiServiceClient.trackIntent(
+			IntentEvent.create({
+				action: "new_task_clicked",
+				source: "chat_new_task",
+				hasActiveTask: messages.length > 0,
+			}),
+		).catch((error) => console.error("Failed to track new task click:", error))
+		// Drop any unconfirmed optimistic message: if it lingered past an explicit
+		// New Task, withPendingUserMessage would re-inject the old task (and its
+		// attachments) into the freshly cleared transcript, leaving the chat stuck
+		// on the previous task (#12924).
+		setPendingUserMessage(undefined)
+		setPendingResponse(undefined)
+		await TaskServiceClient.clearTask(EmptyRequest.create({}))
+	}, [messages.length, setPendingUserMessage, setPendingResponse])
 
 	// Start a new task
-	const startNewTask = useCallback(
-		async (source: "chat_new_task" | "navbar" = "chat_new_task") => {
-			if (!claimErrorRecovery()) {
-				return false
-			}
-			// Quotes refer to rows in the task being closed. Keep independent draft
-			// text and attachments, but do not carry stale task context forward.
-			setActiveQuote(null)
-			try {
-				await clearTask(source)
-			} catch (error) {
-				releaseErrorRecoveryClaim()
-				throw error
-			}
-			return true
-		},
-		[claimErrorRecovery, clearTask, releaseErrorRecoveryClaim, setActiveQuote],
-	)
+	const startNewTask = useCallback(async () => {
+		if (!claimErrorRecovery()) {
+			return false
+		}
+		// Quotes refer to rows in the task being closed. Keep independent draft
+		// text and attachments, but do not carry stale task context forward.
+		setActiveQuote(null)
+		try {
+			await clearTask()
+		} catch (error) {
+			releaseErrorRecoveryClaim()
+			throw error
+		}
+		return true
+	}, [claimErrorRecovery, clearTask, releaseErrorRecoveryClaim, setActiveQuote])
 
 	// Execute button action based on type
 	const executeButtonAction = useCallback(

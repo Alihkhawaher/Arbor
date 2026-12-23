@@ -6,7 +6,7 @@ registers a language model chat provider (a `vendor`) with VS Code. GitHub
 Copilot is the most common such vendor, but the implementation is
 vendor-agnostic — it selects models via `vscode.lm.selectChatModels` and has no
 Copilot-specific logic. VS Code only — the `vscode.lm` API does not exist on
-other hosts (e.g. JetBrains), so the provider is gated on the API being present.
+other hosts (e.g. VS Code derivatives without it), so the provider is gated on the API being present.
 
 ## Files
 

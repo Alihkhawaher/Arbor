@@ -8,7 +8,7 @@ import type { SdkSessionLifecycle } from "./sdk-session-lifecycle"
 import type { SdkSessionRebuildScheduler, SessionRebuildContext, SessionRebuildReason } from "./sdk-session-rebuild-scheduler"
 import type { SdkSessionHost } from "./session-host"
 import type { VscodeSessionHost } from "./vscode-session-host"
-import { getEffectiveTerminalExecutionMode, type VscodeTerminalExecutionMode } from "./vscode-terminal-execution-mode"
+import type { VscodeTerminalExecutionMode } from "./vscode-terminal-execution-mode"
 
 type StartInput = Parameters<VscodeSessionHost["start"]>[0]
 type InitialMessages = StartInput["initialMessages"]
@@ -89,9 +89,7 @@ export class SdkSessionConfigChangeCoordinator {
 		}
 
 		const { sdkHost: oldManager, sessionId: oldSessionId } = activeSession
-		const terminalMode = getEffectiveTerminalExecutionMode(
-			this.options.stateManager.getGlobalStateKey("vscodeTerminalExecutionMode"),
-		)
+		const terminalMode = this.options.stateManager.getGlobalStateKey("vscodeTerminalExecutionMode")
 		Logger.log(`[SdkController] Restarting session ${oldSessionId} for ${details.description}; terminal mode ${terminalMode}`)
 
 		this.options.messages.emitSessionEvents([], {

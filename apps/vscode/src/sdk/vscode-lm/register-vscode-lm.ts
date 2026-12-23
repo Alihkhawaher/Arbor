@@ -7,9 +7,8 @@
 // the agent runtime resolves "vscode-lm" through the same registry, so both the
 // main task loop and standalone utility calls use the VS Code LM API.
 //
-// The `vscode.lm` API only exists in VS Code and derivatives. On other hosts
-// (e.g. JetBrains, which runs the shared activation path through a `vscode`
-// shim) it is absent, so registration is gated on the API being present.
+// A VS Code derivative may lack the `vscode.lm` API, so registration is gated on
+// the API being present.
 
 import { type ModelCollection, registerHandler, registerProvider } from "@cline/llms"
 import * as vscode from "vscode"
@@ -54,7 +53,7 @@ export const VSCODE_LM_PROVIDER_COLLECTION: ModelCollection = {
 
 /**
  * Whether the host exposes the VS Code Language Model API. False on hosts
- * without `vscode.lm` (e.g. JetBrains / standalone), where the provider must not
+ * without `vscode.lm` (some VS Code derivatives), where the provider must not
  * be registered or surfaced.
  */
 export function isVsCodeLmApiAvailable(): boolean {

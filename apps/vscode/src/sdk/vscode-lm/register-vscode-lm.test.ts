@@ -25,7 +25,7 @@ describe("registerVsCodeLmHandler gating", () => {
 		delete lm.selectChatModels
 	})
 
-	it("does not register when the vscode.lm API is unavailable (e.g. JetBrains)", async () => {
+	it("does not register when the vscode.lm API is unavailable", async () => {
 		const { registerVsCodeLmHandler, isVsCodeLmApiAvailable } = await import("./register-vscode-lm")
 		expect(isVsCodeLmApiAvailable()).toBe(false)
 		registerVsCodeLmHandler()

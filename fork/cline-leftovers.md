@@ -376,6 +376,8 @@ one Cline customer).
 Why: unused by `fork/build.sh`, but not shipped. `lg-cns-integration` is bundled into `extension.js`.
 Fix: leave. Size none.
 **Removed 2026-12-23:** `apps/examples`, `apps/vscode-rollout` and `evals/`.
+**Done 2026-12-23, in part:** `vscode/standalone` and `vscode/testing-platform` are gone, with the host they were for
+(`fork/PLAN.md`, "No JetBrains host").
 
 ### 2.7 Other
 

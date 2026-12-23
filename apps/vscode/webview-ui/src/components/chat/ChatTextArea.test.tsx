@@ -24,10 +24,6 @@ vi.mock("@/context/ExtensionStateContext", () => ({
 	}),
 }))
 
-vi.mock("@/context/PlatformContext", () => ({
-	usePlatform: () => ({ togglePlanActKeys: "Meta+Shift+a" }),
-}))
-
 vi.mock("@/hooks/useNormalizedApiConfiguration", () => ({
 	useNormalizedApiConfiguration: () => ({
 		selectedProvider: mocks.selectedProvider,

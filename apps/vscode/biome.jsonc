@@ -133,7 +133,6 @@
 			"!!**/webview-ui/build",
 			"!!**/generated",
 			"!!**/proto",
-			"!!**/tests/specs",
 			"!!assets/icons/*.svg"
 		]
 	},
@@ -168,7 +167,6 @@
 				"!!**/esbuild.*",
 				"!!**/*.mts",
 				"!!**/webview-ui/**",
-				"!!**/standalone/**",
 				"!!**/cli/**",
 				"!!**/e2e/**",
 				"!!**/test/**",
@@ -178,8 +176,7 @@
 				"!!**/*.mjs",
 				"!!**/*.js",
 				"!!**/scripts/**",
-				"!!**/*.tsx",
-				"!!**/testing-platform/**"
+				"!!**/*.tsx"
 			]
 		},
 		{

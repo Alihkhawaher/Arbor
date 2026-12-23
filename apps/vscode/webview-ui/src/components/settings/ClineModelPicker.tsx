@@ -1,7 +1,7 @@
 import { openAiModelInfoSafeDefaults } from "@shared/api"
 import { CLINE_RECOMMENDED_MODELS_FALLBACK } from "@shared/cline/recommended-models"
 import { EmptyRequest, StringRequest } from "@shared/proto/cline/common"
-import { type ClineRecommendedModel, ClineRecommendedModelsResponse } from "@shared/proto/cline/models"
+import type { ClineRecommendedModel, ClineRecommendedModelsResponse } from "@shared/proto/cline/models"
 import { fromProtobufModelInfo } from "@shared/proto-conversions/models/typeConversion"
 import type { Mode } from "@shared/storage/types"
 import { isClaudeOpusAdaptiveThinkingModel } from "@shared/utils/reasoning-support"
@@ -177,11 +177,9 @@ const ClineModelPicker: React.FC<ClineModelPickerProps> = ({
 
 	const refreshClineRecommendedModels = useCallback(async (): Promise<boolean> => {
 		try {
-			const response = await ModelsServiceClient.makeUnaryRequest(
+			const response = await ModelsServiceClient.makeUnaryRequest<EmptyRequest, ClineRecommendedModelsResponse>(
 				"refreshClineRecommendedModelsRpc",
 				EmptyRequest.create({}),
-				EmptyRequest.toJSON,
-				ClineRecommendedModelsResponse.fromJSON,
 			)
 			const recommended = (response.recommended ?? [])
 				.map((model) => toFeaturedModelCardEntry(model, "RECOMMENDED"))

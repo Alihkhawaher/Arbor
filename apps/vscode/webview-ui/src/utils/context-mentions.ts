@@ -1,6 +1,5 @@
 import { mentionRegex } from "@shared/context-mentions"
 import { Fzf } from "fzf"
-import { PLATFORM_CONFIG } from "@/config/platform.config"
 
 export interface SearchResult {
 	path: string
@@ -98,17 +97,14 @@ export interface ContextMenuQueryItem {
 }
 
 function getContextMenuEntries(): ContextMenuOptionType[] {
-	const entries = [
+	return [
 		ContextMenuOptionType.URL,
 		ContextMenuOptionType.Problems,
+		ContextMenuOptionType.Terminal,
 		ContextMenuOptionType.Git,
 		ContextMenuOptionType.Folder,
 		ContextMenuOptionType.File,
 	]
-	if (PLATFORM_CONFIG.supportsTerminalMentions) {
-		entries.splice(2, 0, ContextMenuOptionType.Terminal)
-	}
-	return entries
 }
 
 export function getContextMenuOptionIndex(option: ContextMenuOptionType) {

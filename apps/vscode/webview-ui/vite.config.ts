@@ -37,15 +37,6 @@ for (const [key, value] of Object.entries(parentEnv)) {
 	process.env[key] ??= value
 }
 
-// Valid platforms, these should the keys in platform-configs.json
-const VALID_PLATFORMS = ["vscode", "standalone"]
-const platform = process.env.PLATFORM || "vscode" // Default to vscode
-
-if (!VALID_PLATFORMS.includes(platform)) {
-	throw new Error(`Invalid PLATFORM "${platform}". Must be one of: ${VALID_PLATFORMS.join(", ")}`)
-}
-console.log("Building webview for", platform)
-
 export default defineConfig({
 	base: "./",
 	plugins: [
@@ -89,10 +80,7 @@ export default defineConfig({
 	},
 	build: {
 		outDir: "build",
-		// VS Code 1.101 embeds Chromium 134 through Electron 35.5.1, but the same
-		// webview is shipped by the JetBrains plugin, whose IntelliJ Platform 2025.1
-		// minimum runs JBR/JCEF on Chromium 122. Keep the shared bundle at the older
-		// host's floor unless both products raise their minimum runtime.
+		// The oldest VS Code we support, 1.101, embeds Chromium 134 (Electron 35.5.1).
 		target: "chrome122",
 		reportCompressedSize: false,
 		// Only minify in production build
@@ -136,7 +124,6 @@ export default defineConfig({
 		},
 	},
 	define: {
-		__PLATFORM__: JSON.stringify(platform),
 		__NODE_PLATFORM__: JSON.stringify(process.platform),
 		"process.env.CLINE_ENVIRONMENT": JSON.stringify(process.env.CLINE_ENVIRONMENT ?? "production"),
 		"process.env.IS_DEV": JSON.stringify(process.env.IS_DEV),

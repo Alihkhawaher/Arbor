@@ -38,6 +38,3 @@ export const BASE_SLASH_COMMANDS: SlashCommand[] = [
 		cliCompatible: true,
 	},
 ]
-
-// VS Code-only slash commands
-export const VSCODE_ONLY_COMMANDS: SlashCommand[] = []

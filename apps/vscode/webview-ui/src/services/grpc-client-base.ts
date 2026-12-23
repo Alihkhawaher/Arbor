@@ -1,12 +1,6 @@
-/** biome-ignore-all lint/complexity/noThisInStatic: In static methods, this refers to the constructor (the subclass that invoked the method) when we want to refer to the subclass serviceName.
- *
- * NOTE: This file imports PLATFORM_CONFIG directly rather than using the PlatformProvider
- * because it contains static utility methods that are called from various contexts,
- * including non-React code. The configuration is compile-time constant, so direct
- * import is safe and ensures the methods work consistently regardless of React context.
- */
+/** biome-ignore-all lint/complexity/noThisInStatic: In static methods, this refers to the constructor (the subclass that invoked the method) when we want to refer to the subclass serviceName. */
 import { v4 as uuidv4 } from "uuid"
-import { PLATFORM_CONFIG } from "../config/platform.config"
+import { postMessage } from "../config/vscode-api"
 
 export interface Callbacks<TResponse> {
 	onResponse: (response: TResponse) => void
@@ -17,12 +11,7 @@ export interface Callbacks<TResponse> {
 export abstract class ProtoBusClient {
 	static serviceName: string
 
-	static async makeUnaryRequest<TRequest, TResponse>(
-		methodName: string,
-		request: TRequest,
-		encodeRequest: (_: TRequest) => unknown,
-		decodeResponse: (_: { [key: string]: any }) => TResponse,
-	): Promise<TResponse> {
+	static async makeUnaryRequest<TRequest, TResponse>(methodName: string, request: TRequest): Promise<TResponse> {
 		return new Promise((resolve, reject) => {
 			const requestId = uuidv4()
 
@@ -33,7 +22,7 @@ export abstract class ProtoBusClient {
 					// Remove listener once we get our response
 					window.removeEventListener("message", handleResponse)
 					if (message.grpc_response.message) {
-						const response = PLATFORM_CONFIG.decodeMessage(message.grpc_response.message, decodeResponse)
+						const response = message.grpc_response.message
 						resolve(response)
 					} else if (message.grpc_response.error) {
 						reject(new Error(message.grpc_response.error))
@@ -44,12 +33,12 @@ export abstract class ProtoBusClient {
 			}
 
 			window.addEventListener("message", handleResponse)
-			PLATFORM_CONFIG.postMessage({
+			postMessage({
 				type: "grpc_request",
 				grpc_request: {
 					service: this.serviceName,
 					method: methodName,
-					message: PLATFORM_CONFIG.encodeMessage(request, encodeRequest),
+					message: request,
 					request_id: requestId,
 					is_streaming: false,
 				},
@@ -60,8 +49,6 @@ export abstract class ProtoBusClient {
 	static makeStreamingRequest<TRequest, TResponse>(
 		methodName: string,
 		request: TRequest,
-		encodeRequest: (_: TRequest) => unknown,
-		decodeResponse: (_: { [key: string]: any }) => TResponse,
 		callbacks: Callbacks<TResponse>,
 	): () => void {
 		const requestId = uuidv4()
@@ -71,7 +58,7 @@ export abstract class ProtoBusClient {
 			if (message.type === "grpc_response" && message.grpc_response?.request_id === requestId) {
 				if (message.grpc_response.message) {
 					// Process streaming message
-					const response = PLATFORM_CONFIG.decodeMessage(message.grpc_response.message, decodeResponse)
+					const response = message.grpc_response.message
 					callbacks.onResponse(response)
 				} else if (message.grpc_response.error) {
 					// Handle error
@@ -93,12 +80,12 @@ export abstract class ProtoBusClient {
 			}
 		}
 		window.addEventListener("message", handleResponse)
-		PLATFORM_CONFIG.postMessage({
+		postMessage({
 			type: "grpc_request",
 			grpc_request: {
 				service: this.serviceName,
 				method: methodName,
-				message: PLATFORM_CONFIG.encodeMessage(request, encodeRequest),
+				message: request,
 				request_id: requestId,
 				is_streaming: true,
 			},
@@ -106,7 +93,7 @@ export abstract class ProtoBusClient {
 		// Return a function to cancel the stream
 		return () => {
 			window.removeEventListener("message", handleResponse)
-			PLATFORM_CONFIG.postMessage({
+			postMessage({
 				type: "grpc_request_cancel",
 				grpc_request_cancel: {
 					request_id: requestId,

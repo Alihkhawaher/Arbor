@@ -4,12 +4,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, expect, it, vi } from "vitest"
 
-// The tests' stand-in for @cline/core has no loadIgnoreRules: this is the real one.
-vi.mock("@cline/core", async () => {
-	return {
-		loadIgnoreRules: (await import("../../../../sdk/packages/core/src/services/workspace/ignore-rules")).loadIgnoreRules,
-	}
-})
 vi.mock("@/hosts/vscode/terminal/get-latest-output", () => ({ getLatestTerminalOutput: vi.fn() }))
 vi.mock("@services/browser/UrlContentFetcher", () => ({ UrlContentFetcher: class {} }))
 vi.mock("@integrations/misc/open-file", () => ({ openFile: vi.fn() }))

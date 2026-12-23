@@ -1,9 +1,9 @@
 import type { IncomingMessage, Server, ServerResponse } from "node:http"
 import http from "node:http"
 import type { AddressInfo } from "node:net"
+import { HostProvider } from "@/hosts/host-provider"
 import { SharedUriHandler } from "@/services/uri/SharedUriHandler"
 import { Logger } from "@/shared/services/Logger"
-import { HostProvider } from "../host-provider"
 
 const SERVER_TIMEOUT = 10 * 60 * 1000 // 10 minutes
 
@@ -40,7 +40,7 @@ export class AuthHandler {
 		this.enabled = enabled
 	}
 
-	public async getCallbackUrl(path = "", preferredPort?: number): Promise<string> {
+	public async getCallbackUrl(path = ""): Promise<string> {
 		if (!this.enabled) {
 			throw Error("AuthHandler was not enabled")
 		}
@@ -51,8 +51,7 @@ export class AuthHandler {
 				await this.serverCreationPromise
 			} else {
 				// Start server creation and track the promise
-				// Pass preferred port so we try to bind it first (preserves OAuth client registrations)
-				this.serverCreationPromise = this.createServer(preferredPort)
+				this.serverCreationPromise = this.createServer()
 				await this.serverCreationPromise
 			}
 		} else {
@@ -62,16 +61,13 @@ export class AuthHandler {
 		return `http://127.0.0.1:${this.port}${path}`
 	}
 
-	private async createServer(preferredPort?: number): Promise<void> {
+	private async createServer(): Promise<void> {
 		return new Promise(async (resolve, reject) => {
 			try {
 				const server = http.createServer(this.handleRequest.bind(this))
 
-				// Build the port list: try preferred port first (if provided), then the normal range
-				const portsToTry = preferredPort ? [preferredPort, ...PORTS.filter((p) => p !== preferredPort)] : PORTS
-
 				// Try to bind on a port from the list
-				for (const port of portsToTry) {
+				for (const port of PORTS) {
 					try {
 						await this.tryListenOnPort(server, port)
 
@@ -168,14 +164,13 @@ export class AuthHandler {
 			// Use SharedUriHandler directly - it handles all validation and processing
 			const success = await SharedUriHandler.handleUri(fullUrl)
 
-			// Try to get redirect URI, but don't fail if not implemented (CLI/JetBrains)
+			// Without a redirect URI the page only says that the sign-in is done
 			let redirectUri: string | undefined
 			try {
 				redirectUri = (await HostProvider.env.getIdeRedirectUri({})).value
 				Logger.log("AuthHandler: Got redirect URI:", redirectUri)
 			} catch (error) {
-				// CLI or JetBrains mode - redirect not available
-				Logger.log("AuthHandler: No redirect URI available (CLI/JetBrains mode)")
+				Logger.log("AuthHandler: No redirect URI available", error)
 				redirectUri = undefined
 			}
 
@@ -222,8 +217,6 @@ export class AuthHandler {
 
 function createAuthSucceededHtml(redirectUri?: string): string {
 	const redirect = redirectUri ? `<script>setTimeout(() => { window.location.href = '${redirectUri}'; }, 1000);</script>` : ""
-	// Use "terminal" for CLI (no redirect), "IDE" for VSCode/JetBrains (with redirect)
-	const platform = redirectUri ? "IDE" : "terminal"
 
 	const html = `<!DOCTYPE html>
 <html lang="en">
@@ -323,8 +316,8 @@ function createAuthSucceededHtml(redirectUri?: string): string {
     <div class="container">
         <div class="checkmark"></div>
         <h1>Authentication Successful</h1>
-        <p>Your authentication token has been securely sent back to your ${platform}. You can now return to your development environment to continue working.</p>
-        <div class="countdown">Feel free to close this window and continue in your ${platform}</div>
+        <p>Your authentication token has been securely sent back to your IDE. You can now return to your development environment to continue working.</p>
+        <div class="countdown">Feel free to close this window and continue in your IDE</div>
     </div>
 </body>
 </html>`

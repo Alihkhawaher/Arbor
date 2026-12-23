@@ -488,6 +488,12 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
 - **A readme in the `.vsix`**: Cline keeps `apps/vscode/README.md` empty and swaps in its Marketplace text when it
   publishes. `fork/build.sh` writes the repository's README there instead (`fork/vsix-readme.mjs`:
   links and pictures point at GitHub, an SVG becomes its PNG, as vsce refuses SVGs) and puts the empty file back.
+- **No JetBrains host** (2026-12-23): Cline's JetBrains plugin ran the extension in a Node process of its own
+  ("standalone", "cline-core"), over gRPC. Arbor has no such plugin, so that host is removed: `src/standalone`,
+  `src/hosts/external`, the SQLite lock, the testing platform and its recorder of gRPC calls, their scripts and npm
+  packages, and the branches for it in `src` and the webview. The host bridge (`HostProvider`, `proto/host`) stays, as
+  the VS Code host is built on it; it has only the calls VS Code answers. `bun run protos` still writes its descriptor
+  to `dist-standalone/proto`.
 - **What else from Cline doesn't fit Arbor**: Fable's review, `fork/cline-leftovers.md` (2026-12-23).
 - **Unused parts of Cline's repository removed** (2026-12-23: lean code, and no more Cline releases are expected):
   `docs/`, `assets/`, `evals/`, the example apps and SDK examples, `apps/vscode-rollout`, Storybook, the Marketplace

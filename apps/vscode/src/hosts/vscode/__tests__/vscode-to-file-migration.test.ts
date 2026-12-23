@@ -816,17 +816,6 @@ describe("createStorageContext", () => {
 		ctx1.workspaceStoragePath.should.not.equal(ctx2.workspaceStoragePath)
 	})
 
-	it("should use explicit workspaceStorageDir when provided", () => {
-		const explicitDir = path.join(tempDir, "explicit-ws")
-		const ctx = createStorageContext({
-			clineDir: tempDir,
-			workspacePath: "/ignored",
-			workspaceStorageDir: explicitDir,
-		})
-
-		ctx.workspaceStoragePath.should.equal(explicitDir)
-	})
-
 	it("should store and retrieve values correctly", () => {
 		const ctx = createStorageContext({ clineDir: tempDir, workspacePath: "/test" })
 

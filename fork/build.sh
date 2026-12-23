@@ -20,7 +20,6 @@ done
 bun install
 bun run build:sdk
 cd apps/vscode
-[ -d bin ] || bun run download-ripgrep
 version=$(node -p "require('./package.json').version")
 # Arbor's own readme for the Details page; the repository's apps/vscode/README.md (empty) comes back after.
 trap 'git -C ../.. checkout -- apps/vscode/README.md' EXIT

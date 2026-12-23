@@ -11,7 +11,6 @@ import { Logger } from "@/shared/services/Logger"
 import { Mode } from "@/shared/storage/types"
 import { version as extensionVersion } from "../../../package.json"
 import { getDeviceId, setDistinctId } from "../logging/distinctId"
-import { type CoreSpawnTelemetryMetadata, getCoreSpawnTelemetryMetadata } from "./core-spawn-metadata"
 import type { ITelemetryProvider, TelemetryProperties } from "./providers/ITelemetryProvider"
 import {
 	getRolloutErrorProperties,
@@ -32,7 +31,7 @@ type TelemetryCategory = "checkpoints" | "browser" | "subagents" | "skills" | "h
 /**
  * Terminal type for telemetry differentiation
  */
-export type TerminalType = "vscode" | "standalone"
+export type TerminalType = "vscode"
 
 /**
  * VSCode-specific output capture methods.
@@ -57,16 +56,6 @@ export type VscodeOutputMethod = "shell_integration" | "markerless_heuristic" | 
  * - "no_data": no output ever arrived and the full quiet time elapsed.
  */
 export type MarkerlessCompletionCause = "prompt_quiet" | "max_quiet_time" | "no_data"
-
-/**
- * Standalone-specific output capture methods
- */
-export type StandaloneOutputMethod = "child_process" | "child_process_error"
-
-/**
- * Combined type for terminal output methods
- */
-export type TerminalOutputMethod = VscodeOutputMethod | StandaloneOutputMethod
 
 /**
  * Enum for terminal output failure reasons
@@ -102,27 +91,18 @@ export enum TerminalHangStage {
 export type PanelOpenedSource = "sidebar_resolved" | "sidebar_visible" | "webview_initialized"
 
 export type TelemetryMetadata = {
-	/**
-	 * The extension or cline-core version. JetBrains and CLI have different
-	 * versioning than the VSCode Extension, but on those platforms this will be the _cline-core version_
-	 * which uses the same as the versioning as the VSCode extension.
-	 */
+	/** The extension's version. */
 	extension_version: string
 	/**
-	 * The type of cline distribution, e.g VSCode Extension, JetBrains Plugin or CLI. This
-	 * is different than the `platform` because there are many variants of VSCode and JetBrains but they
-	 * all use the same extension or plugin.
+	 * The type of cline distribution, e.g VSCode Extension or CLI. This is different than the
+	 * `platform` because there are many variants of VSCode but they all use the same extension.
 	 */
 	cline_type: string
 	/**
-	 * The version of the host-side Cline distribution package: the JetBrains plugin version
-	 * (e.g. 1.1.61) on JetBrains, the extension version on VSCode (where it matches
-	 * `extension_version`). Absent when the host does not report one (e.g. CLI).
+	 * The version of the host-side Cline distribution package: the extension version on VSCode
+	 * (where it matches `extension_version`). Absent when the host does not report one.
 	 */
 	host_plugin_version?: string
-	// Spawn-time facts from an out-of-process host; see core-spawn-metadata.ts.
-	core_spawn_ordinal?: CoreSpawnTelemetryMetadata["core_spawn_ordinal"]
-	core_spawn_reason?: CoreSpawnTelemetryMetadata["core_spawn_reason"]
 	/** The name of the host IDE or environment e.g. VSCode, Cursor, IntelliJ Professional Edition, etc. */
 	platform: string
 	/** The version of the host environment */
@@ -323,8 +303,7 @@ export class TelemetryService {
 			// Tracks when a button is clicked
 			BUTTON_CLICKED: "ui.button_clicked",
 			// Tracks when the Cline panel becomes visible; `source` (PanelOpenedSource) says
-			// which hook fired. On JetBrains "webview_initialized" also fires on every webview
-			// reload, e.g. after a core restart, so a crash-restart loop emits one per restart.
+			// which hook fired.
 			PANEL_OPENED: "ui.panel_opened",
 			// Tracks when the user explicitly starts a new task flow
 			NEW_TASK_CLICKED: "ui.new_task_clicked",
@@ -361,7 +340,6 @@ export class TelemetryService {
 			// `remoteName` is normalized by the host bridge to `undefined` for local workspaces.
 			is_remote_workspace: !!hostVersion.remoteName,
 			is_dev: process.env.IS_DEV,
-			...getCoreSpawnTelemetryMetadata(),
 			...getRolloutTelemetryMetadata(),
 		}
 		return new TelemetryService(providers, metadata)
@@ -1152,46 +1130,6 @@ export class TelemetryService {
 			terminalClosed?: boolean
 			errorCode?: string
 		},
-	): void
-	/**
-	 * Records terminal command execution outcomes for standalone terminal
-	 * @param success Whether the command output was successfully captured
-	 * @param terminalType The type of terminal ("standalone")
-	 * @param method The standalone-specific method used to capture output
-	 * @param details Optional dimensions: exitCode — the process exit code (useful for
-	 * diagnosing failure types: 1=error, 127=not found, 126=permission denied)
-	 */
-	public captureTerminalExecution(
-		success: boolean,
-		terminalType: "standalone",
-		method: StandaloneOutputMethod,
-		details?: { exitCode?: number | null },
-	): void
-	/** Background execution is shared by VS Code and standalone hosts. */
-	public captureTerminalExecution(
-		success: boolean,
-		terminalType: TerminalType,
-		method: "child_process",
-		details?: {
-			exitCode?: number | null
-			terminalExecutionMode?: "backgroundExec"
-			errorCode?: string
-		},
-	): void
-	/**
-	 * Implementation of captureTerminalExecution
-	 */
-	public captureTerminalExecution(
-		success: boolean,
-		terminalType: TerminalType,
-		method: TerminalOutputMethod,
-		details?: {
-			exitCode?: number | null
-			terminalExecutionMode?: "vscodeTerminal" | "backgroundExec"
-			markerlessCause?: MarkerlessCompletionCause
-			terminalClosed?: boolean
-			errorCode?: string
-		},
 	): void {
 		const { exitCode, terminalExecutionMode, markerlessCause, terminalClosed, errorCode } = details ?? {}
 		this.capture({
@@ -1464,10 +1402,6 @@ export class TelemetryService {
 	 * @param searchType Type of search (file, folder, or all)
 	 * @param isEmpty Whether the search returned no results
 	 * @param fsContext Optional filesystem info, emitted as `fs_class` and `fs_type`.
-	 * @param searchSource Which backend served the search: `host_index` (e.g.
-	 *   JetBrains FilenameIndex) or `ripgrep` (default everywhere). Emitted as
-	 *   the `search_source` property so we can tell, for a given fs_class, how
-	 *   often the host index actually picks up the load.
 	 */
 	public captureMentionSearchResults(
 		query: string,
@@ -1475,7 +1409,6 @@ export class TelemetryService {
 		searchType: "file" | "folder" | "all",
 		isEmpty: boolean,
 		fsContext?: { fsClass?: "local" | "network" | "unknown"; fsType?: string },
-		searchSource?: "host_index" | "ripgrep",
 	) {
 		this.capture({
 			event: TelemetryService.EVENTS.TASK.MENTION_SEARCH_RESULTS,
@@ -1486,7 +1419,6 @@ export class TelemetryService {
 				isEmpty,
 				...(fsContext?.fsClass ? { fs_class: fsContext.fsClass } : {}),
 				...(fsContext?.fsType ? { fs_type: fsContext.fsType } : {}),
-				...(searchSource ? { search_source: searchSource } : {}),
 				timestamp: new Date().toISOString(),
 			},
 		})
