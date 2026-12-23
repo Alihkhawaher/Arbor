@@ -1,0 +1,282 @@
+/**
+ * The package in the installed VS Code, with a profile, extensions, home and project of its own: what VS Code adds to the page.
+ * It opens windows, so only when nobody works at the computer: node arbor/whole/vscode.mjs <new.vsix> [--old <vsix of 4.1.30xx>]
+ * With `--old` the Arbor before this one runs first and leaves its data, which the new one has to move over.
+ */
+
+import { execFileSync, spawn } from "node:child_process"
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { dirname, join, resolve } from "node:path"
+import { parseArgs } from "node:util"
+import { edit } from "./calls.mjs"
+import { PageHand, WORDS } from "./hand.mjs"
+import { Devtools, Page, until, wait } from "./page.mjs"
+import { build, OUT, World } from "./world.mjs"
+
+const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, code: { type: "string", default: "C:/Program Files/Microsoft VS Code" } } })
+if (!vsix) throw new Error("Which package? node arbor/whole/vscode.mjs <file.vsix>")
+
+/** Arbor's page in a tab: a frame in a frame of VS Code's window, which has the mouse and the keys. */
+class TabPage extends Page {
+	contexts = new Map()
+
+	heard(method, params) {
+		if (method === "Runtime.executionContextCreated") this.contexts.set(params.context.auxData.frameId, params.context.id)
+		if (method === "Runtime.executionContextsCleared") this.contexts.clear()
+		super.heard(method, params)
+	}
+	async run(expression) {
+		const { frameTree: { childFrames = [] } } = await this.send("Page.getFrameTree")
+		const contextId = this.contexts.get(childFrames[0]?.frame.id)
+		if (!contextId) throw new Error("The tab's page isn't there yet.")
+		const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, contextId, awaitPromise: true, returnByValue: true })
+		if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+		return result.value
+	}
+	async shift({ x, y }) {
+		const corner = await this.window.run(`(() => { const at = document.querySelector('iframe[name="${this.id}"]').getBoundingClientRect(); return { x: at.left, y: at.top } })()`)
+		return { x: x + corner.x, y: y + corner.y }
+	}
+	input(what, params) {
+		return this.window.input(what, params)
+	}
+	send(method, params) {
+		return method === "Input.insertText" || method === "Page.captureScreenshot" ? this.window.send(method, params) : super.send(method, params)
+	}
+}
+
+class Code {
+	constructor(world) {
+		this.world = world
+		this.profile = join(world.folder, "vscode")
+		this.extensions = join(world.folder, "extensions")
+		mkdirSync(join(this.profile, "User"), { recursive: true })
+		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
+			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
+			"window.dialogStyle": "custom", "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all",
+		}))
+		this.place = [`--user-data-dir=${this.profile}`, `--extensions-dir=${this.extensions}`]
+	}
+
+	install(file) {
+		const said = execFileSync("cmd.exe", ["/c", join(options.code, "bin/code.cmd"), "--install-extension", resolve(file), "--force", ...this.place], { env: this.world.env(), encoding: "utf8", windowsHide: true })
+		if (!/successfully installed/.test(said)) throw new Error(said)
+	}
+
+	/** Without folders it opens what was open. */
+	async start(...folders) {
+		const quiet = ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter", "--remote-debugging-port=0"]
+		const begun = Date.now()
+		this.child = spawn(join(options.code, "Code.exe"), [...this.place, ...quiet, ...folders], { env: this.world.env(), stdio: "ignore" })
+		this.devtools = await until("VS Code's debugging port", () => Devtools.of(this.profile, 1000).catch(() => null), 60_000)
+		this.window = await this.windowOf()
+		return Date.now() - begun
+	}
+
+	async windowOf(not = []) {
+		const target = await until("a window of VS Code", async () => (await this.devtools.send("Target.getTargets")).targetInfos
+			.find(({ type, url, targetId }) => type === "page" && url.includes("workbench") && !not.includes(targetId)), 60_000)
+		const window = await this.devtools.attach(target.targetId)
+		await until("its side bar's icons", () => window.run("Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
+		return window
+	}
+
+	async command(title, window = this.window) {
+		await window.key("F1")
+		await until("the command palette", () => window.run("Boolean(document.querySelector('.quick-input-widget input')?.checkVisibility())"))
+		await window.send("Input.insertText", { text: title })
+		await until(`the command "${title}"`, () => window.run(`[...document.querySelectorAll(".quick-input-list .monaco-list-row")].some((row) => row.ariaLabel?.includes(${JSON.stringify(title)}))`))
+		await window.key("Enter")
+	}
+
+	/** Types into VS Code's own box. */
+	async enter(text, window = this.window) {
+		await until("a box to type in", () => window.run("Boolean(document.querySelector('.quick-input-widget input, .monaco-inputbox input')?.checkVisibility())"))
+		await window.key("Control+a")
+		await window.send("Input.insertText", { text })
+		await window.key("Enter")
+	}
+
+	/** Arbor's page in the tab that is in front. */
+	async tab(window = this.window) {
+		const id = await until("a tab with a page", () => window.run(`[...document.querySelectorAll("iframe.webview.ready")].find((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50)?.name`), 20_000)
+		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)))
+		const { sessionId } = await this.devtools.send("Target.attachToTarget", { targetId: target.targetId, flatten: true })
+		const page = Object.assign(new TabPage(this.devtools, sessionId, target.targetId), { window, id })
+		await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")])
+		await page.loaded()
+		return page
+	}
+
+	/** A user at this tab, who knows nothing but what stands on the page. */
+	async user(window) {
+		const user = new PageHand(this.world)
+		user.page = await this.tab(window)
+		return user
+	}
+
+	rows(window = this.window) {
+		return window.run(`[...document.querySelectorAll(".sidebar [role=treeitem]")].map((row) => row.ariaLabel + " | " + row.textContent)`)
+	}
+	tabs(window = this.window) {
+		return window.run(`[...document.querySelectorAll(".tabs-container [role=tab]")].map((tab) => tab.ariaLabel)`)
+	}
+
+	async quit() {
+		const gone = new Promise((done) => this.child.once("exit", done))
+		this.devtools.send("Browser.close").catch(() => {})
+		await Promise.race([gone, wait(15_000)])
+		this.end()
+	}
+
+	/** Ends what is left of it, found by its profile's folder and by nothing else. */
+	end() {
+		const script = `Get-CimInstance Win32_Process -Filter "Name = 'Code.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${this.profile}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
+		execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { windowsHide: true })
+	}
+}
+
+mkdirSync(OUT, { recursive: true })
+const built = await build(resolve(import.meta.dirname, "../../src"))
+const w = await new World("vscode", built).make({ start: false })
+const code = new Code(w)
+let number = 0
+const step = async (name, work) => {
+	const begun = Date.now()
+	await Promise.resolve().then(work).then((note) => w.check(name, true, note), (error) => w.check(name, false, error.message))
+	const { ok, detail } = w.checks.at(-1)
+	console.log(`${ok ? "✓" : "✗"} ${name} (${((Date.now() - begun) / 1000).toFixed(1)} s)${detail ? `\n    ${detail}` : ""}`)
+	await code.window?.picture(join(OUT, "pictures", `vscode-${String(++number).padStart(2, "0")}.png`)).catch(() => {})
+}
+const must = (ok, what) => { if (!ok) throw new Error(typeof what === "string" ? what : JSON.stringify(what)) }
+
+/** The Arbor before this one, set up as its own files say, does a small task. What it writes is what the new one finds. */
+async function oldArbor() {
+	const data = join(w.data, "data")
+	const put = (file, value) => {
+		mkdirSync(dirname(join(data, file)), { recursive: true })
+		writeFileSync(join(data, file), JSON.stringify(value))
+	}
+	const made = { id: "birch-small", name: "birch-small", contextWindow: 200_000, maxInputTokens: 190_000, maxTokens: 8000, capabilities: ["tools", "streaming"] }
+	put("globalState.json", {
+		welcomeViewCompleted: true, isNewUser: false, mode: "act", planModeApiProvider: "openai", actModeApiProvider: "openai", openAiBaseUrl: w.server.url,
+		planModeOpenAiModelId: "birch-small", actModeOpenAiModelId: "birch-small",
+	})
+	put("secrets.json", { openAiApiKey: "made-up-key-0004" })
+	put("settings/models.json", { version: 1, providers: { "openai-compatible": { provider: { name: "Made up", baseUrl: w.server.url, defaultModelId: "birch-small" }, models: { "birch-small": made } } } })
+	put("settings/trusted-workspaces.json", { trustedWorkspaces: [w.project] })
+	code.install(options.old)
+	await code.start(w.project)
+	await code.window.click('.activitybar a[aria-label*="Arbor"]')
+	await code.window.click('.sidebar .action-label[aria-label^="New Session"]', undefined, { most: 60_000 })
+	const page = await code.tab()
+	w.server.script("Something from before", { say: "An answer from before." })
+	await page.click('[data-testid="chat-input"]', undefined, { most: 30_000 })
+	await code.window.send("Input.insertText", { text: "Something from before" })
+	await page.click('[data-testid="send-button"]')
+	await page.sees("An answer from before.", 30_000)
+	await wait(3000)
+	await code.quit()
+}
+
+try {
+	if (options.old) await step("The old Arbor does a task and leaves its data", oldArbor)
+	await step("The package is installed", () => code.install(vsix))
+	if (!options.old) {
+		await w.start()
+		w.provider = await w.addProvider()
+		await w.kill()
+	}
+	await step("VS Code starts with it, and Arbor's icon is there", async () => {
+		await code.start(w.project)
+		await code.window.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
+		if (options.old) await until("the session from before", async () => (await code.rows()).some((row) => row.includes("Something from before")), 60_000)
+	})
+	let user
+	await step("A new session has a tab, takes a message, and its tab and row take its name", async () => {
+		await code.command("Arbor: New Session")
+		user = await code.user()
+		w.server.script("Change the greeting", [{ calls: [edit("src/greet.js", "Hello", "Hallo")] }, { say: "It says Hallo now." }])
+		await user.page.fill(WORDS.message, "Change the greeting")
+		await user.page.key("Enter")
+		await until("the row that waits", async () => (await code.rows()).some((row) => row.includes("Change the greeting")))
+		must((await code.tabs()).some((tab) => tab.includes("Change the greeting")), await code.tabs())
+	})
+	await step("Its icon says that one waits, until it is answered on the page", async () => {
+		const badge = () => code.window.run(`document.querySelector('.activitybar a[aria-label*="Arbor"]').closest(".action-item").querySelector(".badge-content")?.textContent`)
+		await until("the 1 on the icon", async () => (await badge()) === "1")
+		await wait(600)
+		await user.page.click("button", WORDS.allow)
+		await user.page.sees("It says Hallo now.")
+		await until("no number on the icon", async () => !(await badge()))
+		must(w.read("src/greet.js").includes("Hallo"), "the file")
+	})
+	await step("Before and after, side by side in VS Code", async () => {
+		await user.page.click("button", /greet\.js/)
+		await until("the two sides", () => code.window.run("Boolean(document.querySelector('.monaco-diff-editor')?.checkVisibility())"))
+	})
+	await step("Selected text goes from the editor into the message", async () => {
+		await code.window.click(".monaco-diff-editor .modified .view-lines")
+		await code.window.key("Control+a")
+		await code.command("Arbor: Add to Message")
+		const page = await code.tab()
+		await until("the text in the message box", () => page.run(`[...document.querySelectorAll("textarea")].some((one) => one.value.includes("greet"))`))
+	})
+	await step("A working session goes on without its tab, and another is beside it", async () => {
+		await code.command("Arbor: New Session")
+		const second = await code.user()
+		w.server.script("Work without a tab", { say: "Done without anybody looking.", hold: "say" })
+		await second.page.fill(WORDS.message, "Work without a tab")
+		await second.page.key("Enter")
+		await until("the held answer", () => w.server.holding())
+		await code.command("View: Close Editor")
+		w.server.release()
+		await wait(1000)
+		must(w.server.requests.at(-1).answered, "its request was broken off")
+		await code.window.click(".sidebar [role=treeitem]", "Work without a tab")
+		await (await code.tab()).sees("Done without anybody looking.")
+	})
+	await step("Renamed in the tree", async () => {
+		await code.window.click(".sidebar [role=treeitem]", "Work without a tab")
+		await code.window.key("F2")
+		await code.enter("Another name")
+		await until("the new name", async () => (await code.rows()).some((row) => row.includes("Another name")) && (await code.tabs()).some((tab) => tab.includes("Another name")))
+	})
+	await step("After a restart the tabs come back with what was not sent", async () => {
+		const page = await code.tab()
+		await page.fill(WORDS.message, "Not sent yet")
+		await wait(1000)
+		const before = await code.tabs()
+		await code.quit()
+		await code.start()
+		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
+		const again = await code.tab()
+		await again.sees("Done without anybody looking.")
+		must(await again.run(`[...document.querySelectorAll("textarea")].some((one) => one.value === "Not sent yet")`), "the message is gone")
+	})
+	await step("A second window sees the same sessions, and one works in one window only", async () => {
+		const other = join(w.folder, "other")
+		mkdirSync(other, { recursive: true })
+		const first = code.window
+		spawn(join(options.code, "Code.exe"), [...code.place, "--new-window", other], { env: w.env(), stdio: "ignore" })
+		const second = await code.windowOf([first.targetId])
+		await second.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
+		await until("the sessions in it", async () => (await code.rows(second)).some((row) => row.includes("Another name")), 20_000)
+		await second.picture(join(OUT, "pictures/vscode-second-window.png"))
+	})
+	await step("Nothing went wrong unseen", async () => {
+		must(!w.server.complaints.length && !w.server.breaks.length, [w.server.complaints, w.server.breaks])
+		const said = await code.window.run(`[...document.querySelectorAll(".notification-list-item-message")].map((one) => one.textContent).join(" | ")`)
+		must(!/arbor/i.test(said) || options.old, said)
+		const logs = join(code.profile, "logs")
+		const wrong = readdirSync(logs, { recursive: true }).filter((file) => file.endsWith(".log")).flatMap((file) => readFileSync(join(logs, file), "utf8").split("\n"))
+			.filter((line) => /\[error\].*arbor\.arbor|arbor\.arbor failed/i.test(line))
+		must(!wrong.length, wrong.join("\n"))
+	})
+} finally {
+	await code.quit().catch(() => code.end())
+	await w.end()
+	const good = w.checks.filter(({ ok }) => ok).length
+	console.log(`\n${good} of ${w.checks.length} passed. Pictures: .tools/whole/pictures`)
+	process.exit(good === w.checks.length ? 0 : 1)
+}

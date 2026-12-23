@@ -127,7 +127,7 @@ const LOOK = `(() => {
 	window.arborName = nameOf;
 })()`
 
-const KEYS = { Enter: 13, Tab: 9, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34, Backspace: 8 }
+const KEYS = { F1: 112, F2: 113, Enter: 13, Tab: 9, Escape: 27, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageUp: 33, PageDown: 34, Backspace: 8 }
 const code = (value) => (value instanceof RegExp ? String(value) : JSON.stringify(value))
 
 export class Page {
