@@ -6,7 +6,7 @@
 
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { lstat, rm } from "node:fs/promises";
+import { lstat, mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fits, type KnownProvider, type Provider } from "../api";
@@ -16,8 +16,10 @@ import { list, object, oldSessions, text } from "./old";
 import { goneFolders, oldRules } from "./rules";
 
 export interface Move {
-	/** Arbor's folder; the old Arbor's files are in `data` in it. */
+	/** Arbor's folder. */
 	data: string;
+	/** The folder above the old Arbor's `data`: Arbor's own or Cline's. It is only read. None: there was no old Arbor. */
+	old?: string;
 	/** VS Code's folder for the extension, where the old Arbor had its connectors and oldest chats. */
 	storage: string;
 	/** The old Arbor's settings in VS Code, as the user set them. */
@@ -42,7 +44,8 @@ export interface Moved {
 	busy: boolean;
 }
 
-interface Kept { finished: boolean; did: string[]; failed: Rest[]; left: Rest[]; pictures: Record<string, string> }
+/** `from`: the old folder, as it was found at the first try. By now there may be another one. */
+interface Kept { from?: string; finished: boolean; did: string[]; failed: Rest[]; left: Rest[]; pictures: Record<string, string> }
 
 /** Providers that have another name now. One that isn't known here is moved as a server of the user's own, if it has an address. */
 const NAMES: Record<string, string> = {
@@ -75,11 +78,13 @@ export async function moveOver(move: Move): Promise<Moved> {
 		const kept = object(await readJson(file)) as Partial<Kept>;
 		return { finished: false, did: [], failed: [], left: [], pictures: {}, ...kept };
 	};
-	if (!existsSync(join(move.data, "data")) || (await read()).finished) return NOTHING;
+	const { finished, from } = await read();
+	if (finished || !(from ?? move.old)) return NOTHING;
+	await mkdir(move.data, { recursive: true });
 	const moved = await alone(move.data, async () => {
 		// Another window may have been at it just now.
 		const kept = await read();
-		return kept.finished ? NOTHING : new Round(move, kept, file).run();
+		return kept.finished ? NOTHING : new Round(move, kept, kept.from ?? move.old!, file).run();
 	});
 	return moved ?? { ...NOTHING, busy: true };
 }
@@ -97,8 +102,10 @@ class Round {
 	private readonly providers = new Map<string, string>();
 	private readonly members = new Map<string, string>();
 
-	constructor(private readonly move: Move, private readonly kept: Kept, private readonly file: string) {
-		this.old = join(move.data, "data");
+	constructor(
+		private readonly move: Move, private readonly kept: Kept, private readonly from: string, private readonly file: string,
+	) {
+		this.old = join(from, "data");
 		this.did = new Set(kept.did);
 	}
 
@@ -111,6 +118,7 @@ class Round {
 		await this.group("The projects", () => this.moveProjects(), true);
 		await this.group("The settings", () => this.moveSettings());
 		await this.group("Your rules for every project", () => this.moveRules());
+		await this.group("The skills", () => this.moveSkills());
 		await this.group("The MCP servers", () => this.moveServers());
 		await this.group("The connectors", () => this.moveConnectors());
 		await this.group("The timers", () => this.nameTimers());
@@ -128,7 +136,7 @@ class Round {
 	private save(end: boolean): Promise<void> {
 		const { pictures, left } = this.kept;
 		return writeWhole(this.file, {
-			finished: end && !this.failed.length, did: [...this.did], failed: end ? this.failed : this.kept.failed,
+			from: this.from, finished: end && !this.failed.length, did: [...this.did], failed: end ? this.failed : this.kept.failed,
 			left: [...left, ...this.left], pictures,
 		} satisfies Kept);
 	}
@@ -245,11 +253,11 @@ class Round {
 
 	/** The rules for every project were files. Here they are one text. */
 	private async moveRules(): Promise<void> {
-		const { data, documents, parts: { backend } } = this.move;
+		const { documents, parts: { backend } } = this.move;
 		if (this.did.has("rules own") && this.did.has("rules gone")) return;
 		const folders = await documents();
 		await this.once("rules", "own", "The rules for every project", async () => {
-			const { rules, from, left } = await oldRules(folders, data);
+			const { rules, from, left } = await oldRules(folders, this.from);
 			if (rules.length) {
 				const { table, values } = await backend.settings();
 				if (!table.some(({ key }) => key === "rules.own")) throw new Error("Their part of Arbor isn't there.");
@@ -265,7 +273,7 @@ class Round {
 			return false;
 		});
 		await this.once("rules", "gone", "The names of the workflows and hooks", async () => {
-			this.left.push(...(await goneFolders(folders, data)));
+			this.left.push(...(await goneFolders(folders, this.from)));
 			return false;
 		});
 	}
@@ -293,21 +301,28 @@ class Round {
 	private async moveConnectors(): Promise<void> {
 		const { data, storage, setting } = this.move;
 		const own = text(setting("connectors.folder")).trim().replace(/^~(?=[\\/]|$)/, homedir());
-		const bring = async (kind: string, from: string, to: string, what: string) => {
-			for (const entry of await entries(from)) {
-				// The first comes with Arbor; the user's own folder may be a git repository.
-				if (kind === "connector" && ["quick-checks", ".git"].includes(entry.name)) continue;
-				await this.once(kind, entry.name, `${what} ${entry.name}`, async () => {
-					if (existsSync(join(to, entry.name))) return false;
-					await copyWhole(join(from, entry.name), join(to, entry.name), join(data, "moved.half", "connector"));
-					return kind === "connector" && existsSync(join(to, entry.name, "connector.json"));
-				});
-			}
-		};
 		const kept = join(storage, "fork", "connectors-data");
-		await bring("connector's data", kept, join(data, "connect", "connectors-data"), "The data of the connector");
+		await this.bring("connector's data", kept, join(data, "connect", "connectors-data"), "The data of the connector");
 		const from = own ? resolve(own) : join(storage, "fork", "connectors");
-		await bring("connector", from, join(data, "connectors"), "The connector");
+		await this.bring("connector", from, join(data, "connectors"), "The connector", "connector.json");
+	}
+
+	private async moveSkills(): Promise<void> {
+		const [from, to] = [join(this.from, "skills"), join(this.move.data, "skills")];
+		if (resolve(from) !== resolve(to)) await this.bring("skill", from, to, "The skill", "SKILL.md");
+	}
+
+	/** Everything in a folder, one by one. What is here already stays. One counts for the user when it has the file `mark`. */
+	private async bring(kind: string, from: string, to: string, what: string, mark = ""): Promise<void> {
+		for (const { name } of await entries(from)) {
+			// The first comes with Arbor; a folder of the user's own may be a git repository.
+			if ((kind === "connector" && name === "quick-checks") || name === ".git") continue;
+			await this.once(kind, name, `${what} ${name}`, async () => {
+				if (existsSync(join(to, name))) return false;
+				await copyWhole(join(from, name), join(to, name), join(this.move.data, "moved.half", "one"));
+				return mark !== "" && existsSync(join(to, name, mark));
+			});
+		}
 	}
 
 	/** The old browser pane's sign-ins. */

@@ -27,10 +27,12 @@ function old(files: Files, stored: Files = {}, settings: Files = {}) {
 	write(storage, stored);
 	const { made, program } = madeUpProgram();
 	const folders = [documents];
+	/** The folder above the old data. */
+	const from: { old?: string } = { old: data };
 	return {
-		data, storage, documents, folders, made, program,
+		data, storage, documents, folders, from, made, program,
 		move: (parts: Parameters<typeof moveOver>[0]["parts"] = program) =>
-			moveOver({ data, storage, setting: (key) => settings[key], documents: async () => folders, parts }),
+			moveOver({ data, ...from, storage, setting: (key) => settings[key], documents: async () => folders, parts }),
 	};
 }
 
@@ -192,6 +194,37 @@ test("the real program takes it all: every kind of provider, with what the old A
 	}
 });
 
+test("the real program finds servers, sessions and the vault's file in Cline's folder, and leaves nothing there", async () => {
+	const it = old({});
+	const cline = tempFolder();
+	it.from.old = cline;
+	write(join(cline, "data"), {
+		"settings/providers.json": PROVIDERS, ...session("a", [user("Hello"), says("Hi")]),
+		"settings/cline_mcp_settings.json": { mcpServers: { exa: { command: "none", disabled: true, env: { KEY: "k9" } } } },
+	});
+	// The old vault and memory as Cline or an old Arbor holds them open, with what was written last still beside them.
+	mkdirSync(join(cline, "data/arbor"), { recursive: true });
+	const { DatabaseSync } = await import("node:sqlite");
+	const open = ["vault.db", "memory.db"].map((name) => new DatabaseSync(join(cline, "data/arbor", name)));
+	for (const db of open) db.exec("PRAGMA journal_mode = WAL; CREATE TABLE made_up (x); INSERT INTO made_up VALUES (1)");
+	const names = () => readdirSync(cline, { recursive: true }).map(String).sort();
+	const before = names();
+	write(it.data, { "connect/vault-key.json": { in: "file", key: Buffer.alloc(32, 7).toString("base64") } });
+	const files = (part: string) => join(import.meta.dirname, "..", part, "files");
+	const given = { folder: cline, vaultKey: async () => "07".repeat(32) };
+	const arbor = await openArbor({ data: it.data, files, openLink: async () => {}, old: given });
+	try {
+		expect((await it.move(arbor)).failed).toEqual([]);
+		expect((await arbor.mcp.list()).map(({ name, on }) => [name, on])).toEqual([["exa", false]]);
+		expect(readFileSync(join(it.data, "connect/mcp.json"), "utf8")).not.toContain("k9");
+		expect((await arbor.backend.sessions()).map(({ id }) => id)).toEqual(["a"]);
+	} finally {
+		await arbor.close();
+		expect(names()).toEqual(before);
+		for (const db of open) db.close();
+	}
+});
+
 test("what the user has here already is left alone", async () => {
 	const it = old({
 		"settings/providers.json": PROVIDERS,
@@ -285,8 +318,10 @@ test("the browser's profile comes along whole or not at all", async () => {
 test("nothing old, nothing said", async () => {
 	const it = old({});
 	expect((await it.move()).news).toBe(false);
-	mkdirSync(join(it.data, "data"));
-	expect((await it.move()).news).toBe(false);
+	const none = old({}, { "fork/connectors/mine/connector.json": "{}" });
+	none.from.old = undefined;
+	expect((await none.move()).news).toBe(false);
+	expect(readdirSync(none.data)).toEqual([]);
 });
 
 test("of two windows at once one moves; one that broke off is done again", async () => {
@@ -403,7 +438,7 @@ test("a connector is there whole or not at all, also when a crash cuts the copyi
 	const all = Object.fromEntries([...Array(300).keys()].map((at) => [`fork/connectors/mine/${at}.json`, "whole"]));
 	const it = old({ "arbor/x": "" }, { "fork/connectors/mine/connector.json": "{}", ...all });
 	// This is how far an earlier one came.
-	write(it.data, { "moved.half/connector/0.json": "wh" });
+	write(it.data, { "moved.half/one/0.json": "wh" });
 	const to = join(it.data, "connectors/mine");
 	const seen = new Set<number>();
 	let going = true;
@@ -526,6 +561,41 @@ test("rules the user has here already stay, and those that can't be read yet are
 	rmSync(join(it.data, "data/globalState.json"), { recursive: true });
 	await it.move();
 	expect(it.made.set["rules.own"]).toBe("# a\n\nOld.");
+});
+
+test("all of it comes from Cline's folder when the old Arbor had none of its own, and that one is only read", async () => {
+	const it = old({}, {}, {});
+	const cline = tempFolder();
+	it.from.old = cline;
+	write(cline, {
+		"data/settings/providers.json": PROVIDERS, "rules/a.md": "First.", "workflows/build.md": "x", "hooks/PreToolUse": "x",
+		"data/settings/cline_mcp_settings.json": { mcpServers: { files: { command: "x" } } },
+		"skills/dates/SKILL.md": "Dates.", "skills/dates/more/months.md": "x",
+		"skills/mine/SKILL.md": "Old.", "skills/note.txt": "x",
+	});
+	write(join(cline, "data"), session("a", [user("Hello"), says("Hi")]));
+	write(it.data, { "skills/mine/SKILL.md": "New." });
+	const before = hash(cline);
+	it.program.adopt = async () => {
+		throw new Error("Not now.");
+	};
+	const { moved, left } = await it.move();
+	expect(moved).toEqual(["4 providers", "1 rule", "1 skill", "1 MCP server"]);
+	expect(left.map(({ what }) => what)).toContain("the workflows");
+	expect(it.made.set["rules.own"]).toBe("# a\n\nFirst.");
+	const skill = (name: string) => readFileSync(join(it.data, "skills", name), "utf8");
+	expect([skill("dates/SKILL.md"), skill("dates/more/months.md"), skill("mine/SKILL.md")]).toEqual(["Dates.", "x", "New."]);
+
+	// Now a folder comes into being that would have counted before. The user deleted a skill.
+	it.from.old = it.data;
+	write(join(it.data, "data"), session("other", [user("Hello")]));
+	rmSync(join(it.data, "skills/dates"), { recursive: true });
+	it.program.adopt = async (past) => void it.made.adopted.push(past);
+	await it.move();
+	expect(it.made.adopted.map(({ info }) => info.id)).toEqual(["a"]);
+	expect(existsSync(join(it.data, "skills/dates"))).toBe(false);
+	expect(hash(cline)).toEqual(before);
+	expect(readdirSync(cline).sort()).toEqual(["data", "hooks", "rules", "skills", "workflows"]);
 });
 
 test("timers and settings without a place are named once", async () => {
