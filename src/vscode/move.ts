@@ -34,7 +34,7 @@ export interface Moved {
 	moved: string[];
 	/** Tried again at the next start. */
 	failed: Rest[];
-	/** This Arbor has no place for it. Told once. */
+	/** It stays behind, as this Arbor has no place for it or another form. Told once. */
 	left: Rest[];
 	/** The user doesn't know it yet. */
 	news: boolean;

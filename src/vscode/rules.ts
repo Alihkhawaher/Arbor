@@ -1,4 +1,4 @@
-/** What the old Arbor had in folders for every project: rules, which are one text here, and workflows and hooks, which are gone. */
+/** What the old Arbor had in folders for every project: rules, which are one text here, and workflows and hooks, which stay. */
 
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -46,13 +46,17 @@ export async function oldRules(documents: string[], data: string): Promise<{ rul
 	return { rules: [...rules.values()], from, left };
 }
 
+const INSTEAD = {
+	workflows: "In Arbor a skill does the same now.", hooks: "Arbor has hooks of another form now: see the guide on hooks.",
+};
+
 export async function goneFolders(documents: string[], data: string): Promise<Rest[]> {
 	const left: Rest[] = [];
-	for (const kind of ["workflows", "hooks"]) {
+	for (const kind of ["workflows", "hooks"] as const) {
 		for (const folder of places(documents, data, kind)) {
 			const names = await filesIn(folder);
 			if (!names.length) continue;
-			left.push({ what: `the ${kind}`, why: `This Arbor has none. They are in ${folder}: ${names.join(", ")}.` });
+			left.push({ what: `the ${kind}`, why: `${INSTEAD[kind]} The old ones are in ${folder}: ${names.join(", ")}.` });
 		}
 	}
 	return left;

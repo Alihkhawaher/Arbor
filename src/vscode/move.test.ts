@@ -437,11 +437,15 @@ test("workflows and hooks are named with their folder", async () => {
 	const it = old({ "arbor/x": "" });
 	write(it.documents, { "Cline/Workflows/release.md": "x", "Cline/Hooks/PreToolUse": "x", "Cline/Rules/x.png": "" });
 	write(it.data, { "workflows/build.md": "x" });
-	const why = (folder: string, name: string) => `This Arbor has none. They are in ${folder}: ${name}.`;
+	const skill = (folder: string, name: string) => `In Arbor a skill does the same now. The old ones are in ${folder}: ${name}.`;
 	expect((await it.move()).left).toEqual([
-		{ what: "the workflows", why: why(join(it.data, "workflows"), "build.md") },
-		{ what: "the workflows", why: why(join(it.documents, "Cline", "Workflows"), "release.md") },
-		{ what: "the hooks", why: why(join(it.documents, "Cline", "Hooks"), "PreToolUse") },
+		{ what: "the workflows", why: skill(join(it.data, "workflows"), "build.md") },
+		{ what: "the workflows", why: skill(join(it.documents, "Cline", "Workflows"), "release.md") },
+		{
+			what: "the hooks",
+			why: "Arbor has hooks of another form now: see the guide on hooks. "
+				+ `The old ones are in ${join(it.documents, "Cline", "Hooks")}: PreToolUse.`,
+		},
 	]);
 });
 
