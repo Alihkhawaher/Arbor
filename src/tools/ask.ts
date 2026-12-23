@@ -26,7 +26,7 @@ export const askTool: Tool = {
 	},
 };
 
-export interface Skill { name: string; about: string; folder: string }
+export interface Skill { name: string; about: string; folder: string; hides?: boolean } // `hides`: a project's skill of the same name.
 
 /** The lines between the two `---` at the top of a file: `name: text`, also over several lines. */
 export function heading(text: string): Record<string, string> {
@@ -46,20 +46,25 @@ export function heading(text: string): Record<string, string> {
 const FOLDERS = [".arbor/skills", ".agents/skills", ".claude/skills"];
 
 export class Skills {
-	/** `own`: the folders of the user's and of Arbor's own. `off`: the names of those that the user turned off. */
+	/** `own`: the folder of the user's, then that of Arbor's own. `off`: the names of those that the user turned off. */
 	constructor(private readonly own: string[], private readonly off: () => string[] = () => []) {}
 
-	/** The nearest first: a project's skill goes before the user's of the same name, and that before Arbor's own. */
+	/** The user's go before a project's of the same name, as anybody may have written those, and both before Arbor's own. */
 	all(folder: string): Skill[] {
 		const ofProject = projectFolders(folder).reverse().flatMap((at) => FOLDERS.map((name) => join(at, name)));
 		const found = new Map<string, Skill>();
-		for (const place of [...ofProject, ...this.own]) {
+		const [users, ...ofArbor] = this.own;
+		const trusted = new Set<Skill>();
+		for (const place of [...(users ? [users] : []), ...ofProject, ...ofArbor]) {
 			for (const entry of existsSync(place) ? readdirSync(place).sort() : []) {
 				const file = join(place, entry, "SKILL.md");
 				if (!existsSync(file)) continue;
 				const { name = entry, description = "" } = heading(readFileSync(file, "utf8"));
-				if (!found.has(name.toLowerCase())) found.set(name.toLowerCase(),
-					{ name, about: oneLine(description, 400), folder: realpathSync(join(place, entry)) });
+				const first = found.get(name.toLowerCase());
+				const skill = { name, about: oneLine(description, 400), folder: realpathSync(join(place, entry)) };
+				if (!first) found.set(name.toLowerCase(), skill);
+				else if (trusted.has(first) && ofProject.includes(place)) first.hides = true;
+				if (place === users) trusted.add(skill);
 			}
 		}
 		for (const name of this.off()) found.delete(name.trim().toLowerCase());
@@ -70,7 +75,7 @@ export class Skills {
 		const all = this.all(folder);
 		if (!all.length) return "";
 		const about = "Skills are guides for certain work. When one fits the task, read it with the tool skill before you begin:";
-		return [about, ...all.map(({ name, about }) => `- ${name}: ${about}`)].join("\n");
+		return [about, ...all.map(({ name, about, hides }) => `- ${name}${hides ? " (the user's, not the project's)" : ""}: ${about}`)].join("\n");
 	}
 
 	readonly tool: Tool = {

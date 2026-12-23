@@ -9,6 +9,8 @@ import { isFolder } from "./steps";
 export type Where = Pick<ToolContext, "session" | "host">;
 
 const inGit = (path: string) => /(?:^|[\\/])\.git(?:[\\/]|$)/i.test(path);
+/** What Arbor starts by itself, or the folder it is in. */
+const ofHooks = (path: string) => /[\\/]\.arbor(?:[\\/]hooks\.json)?[\\/]?$/i.test(path);
 /** Where VS Code and its kin keep what they start. */
 const ofEditor = (path: string) => /[\\/](?:Code(?: - Insiders)?|VSCodium|Cursor|Windsurf)[\\/]User(?:[\\/]|$)/.test(path);
 /** In Arbor's folder, but like any project: what is there starts nothing by itself. */
@@ -65,6 +67,7 @@ export function asksToEdit(where: Where, path: string): Need {
 	if (isArbors(where, real)) return { why: `Changes one of Arbor's own files, which decide what is allowed: ${path}`,
 		always: true };
 	if (inGit(path) || inGit(real)) return { why: `Changes a file of git's own, which can start programs: ${name}`, always: true };
+	if (ofHooks(path) || ofHooks(real)) return { why: `Changes the hooks that Arbor runs by itself: ${name}`, always: true };
 	if (ofEditor(real)) return { why: `Changes the editor's own settings, which can start programs: ${path}`, always: true };
 	if (isInside(folder, real)) return { why: "Changes files",
 		again: { keys: ["edit"], label: "for changes to files in this folder, until this session ends", until: "session" } };
@@ -75,7 +78,7 @@ export function asksToEdit(where: Where, path: string): Need {
 
 /** What may start a program or say what is allowed: a command that writes there asks always. */
 export const isGuarded = (where: Where, path: string) => !isFar(path)
-	&& [path, realPath(path)].some((one) => isArbors(where, one) || inGit(one) || ofEditor(one));
+	&& [path, realPath(path)].some((one) => isArbors(where, one) || inGit(one) || ofHooks(one) || ofEditor(one));
 
 /** Temporary files, but for a project that somebody keeps there. */
 export function isTemporary({ session }: Where, path: string): boolean {

@@ -21,8 +21,6 @@ const OTHERS = /^(?:ARBOR_|ELECTRON_|VSCODE_|CHROME_CRASHPAD|GIT_(?:DIR|WORK_TRE
 
 const KEPT = 1_000_000; // Characters in memory. What is longer goes to the log.
 const SHOWN = 20_000; // Of the start and of the end, when it is longer.
-/** A program that something left running holds its output open, and it is over all the same. */
-const LINGERS = 500;
 
 /** What a progress bar left on its line. */
 function lastOf(line: string): string {
@@ -81,6 +79,8 @@ export const startedAs = (child: ChildProcess, shell: ShellProgram, since: numbe
 export class Run {
 	/** So many characters nobody reads, and they would fill the disk: the command is stopped. */
 	static most = 500_000_000;
+	/** So many ms after the shell's end and the last output it is over, also when something that it left running holds its output open. */
+	static lingers = 500;
 	/** What went wrong with its output, as a sentence. */
 	trouble = "";
 	code: number | null = null; // Of its end; null as well when it was stopped.
@@ -133,8 +133,8 @@ export class Run {
 		child.on("exit", (code) => {
 			this.ended = Date.now();
 			this.code = this.stopped ? null : code;
-			const look = () => (Date.now() - last >= LINGERS ? finish() : void setTimeout(look, LINGERS / 2));
-			setTimeout(look, LINGERS);
+			const look = () => (Date.now() - last >= Run.lingers ? finish() : void setTimeout(look, Run.lingers / 2));
+			setTimeout(look, Run.lingers);
 		});
 	}
 
