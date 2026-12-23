@@ -1,0 +1,220 @@
+/** The screen of one session. */
+
+import type { Message, MessageItem, SessionChange, SessionInfo } from "../../api";
+import { MoreHorizontal } from "../../view/icons";
+import { Files } from "../files";
+import { Button } from "../parts/button";
+import { Dialog } from "../parts/dialog";
+import { Field } from "../parts/field";
+import { LongList } from "../parts/long-list";
+import { Empty } from "../parts/mark";
+import { MenuButton, type MenuItems } from "../parts/menu";
+import { Sure } from "../parts/sheet";
+import { draftOf, keepDraft } from "../kept";
+import { arbor, begun, go, notice, run, say, useAsked, useSession } from "../program";
+import type { Child } from "../view";
+import { useEffect, useMemo, useRef, useState } from "../view";
+import { Beside, Fill, Numbers, Parent } from "./beside";
+import { FolderName, MessageBox } from "./box";
+import { type Shown, useFollowed, waiting } from "./follow";
+import { type Hand, messageMenu, Row } from "./items";
+
+export function SessionScreen({ id }: { id: string }) {
+	const info = useSession(id);
+	const followed = useFollowed(id);
+	const [again, setAgain] = useState(0);
+	const files = useMemo(() => new Files(info?.folder ?? ""), [info?.folder]);
+	// What was named before it was there may have been made since.
+	useEffect(() => files.again(), [files, info?.state]);
+	const leads = files.leads.use();
+	const working = info?.state === "working";
+	const latest = useRef(info);
+	latest.current = info;
+	/** Whether something stands in the message box, and which question waited when it was begun. */
+	const [writes, setWrites] = useState(() => draftOf(id).text !== "");
+	const onWrites = (on: boolean) => {
+		const draft = draftOf(id);
+		// Kept with the text: it is still the answer when the page was loaded again meanwhile.
+		if (on && draft.asked === undefined) keepDraft(id, { ...draft, asked: followed.chat?.items.find(waiting)?.id ?? null });
+		setWrites(on);
+	};
+
+	/** Puts a text into the message box, in front of what is there. */
+	const putBack = (text: string, own: string[]) => {
+		const { text: typed, files: with_, ...draft } = draftOf(id);
+		keepDraft(id, { ...draft, text: [text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])] });
+		setAgain((count) => count + 1);
+	};
+	const draw = useMemo(() => {
+		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
+			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
+			if (edit) putBack(item.text, item.files);
+			notice.set({
+				text: what.files ? (what.chat ? "The session and its files are as they were before this message." : "The files are as they were before this message.") : "The session is as it was before this message.",
+				bad: false,
+				act: { label: "Undo", run: () => (notice.set(null), void run(arbor.backend.undoRestore(id))) },
+			});
+		};
+		const menu = (item: MessageItem) => {
+			const { state, recorded } = latest.current ?? {};
+			return messageMenu(item, !recorded && (state === "idle" || state === "failed") && takeBack(item));
+		};
+		const hand: Hand = { followed, leads, menu };
+		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
+	}, [followed, leads]);
+
+	const stop = () => void run(arbor.backend.stop(id));
+	useEffect(() => {
+		if (!working) return;
+		const listen = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || document.querySelector("dialog[open], :popover-open:not(.tip)")) return;
+			event.preventDefault();
+			stop();
+		};
+		addEventListener("keydown", listen);
+		return () => removeEventListener("keydown", listen);
+	}, [working, id]);
+
+	if (!info) return <div className="screen"><Empty title="This session is gone"><Button onPress={() => go({ page: "chat", session: null }, true)}>New session</Button></Empty></div>;
+
+	const asked = followed.chat?.items.find(waiting);
+	const send = async (message: Message): Promise<boolean> => {
+		// Words that were begun while something waits are the answer to it, and to nothing else. What waits now, not at the last drawing.
+		const asked = followed.chat?.items.find(waiting);
+		const meant = draftOf(id).asked ?? null;
+		if (meant !== null && meant !== asked?.id) {
+			keepDraft(id, { ...draftOf(id), asked: null });
+			notice.set({ text: "What you were answering doesn't wait any more. Your text is still here: send it again if it should go as a message.", bad: false });
+			return false;
+		}
+		if (meant === null) return run(arbor.backend.send(id, message));
+		if (asked?.ask?.type === "question" && !message.files.length) return run(arbor.backend.answer(id, asked.id, { type: "question", text: message.text }));
+		if (asked?.ask?.type === "approval" && !message.files.length) return run(arbor.backend.answer(id, asked.id, { type: "approval", yes: false, again: false, words: message.text }));
+		return run(arbor.backend.send(id, message));
+	};
+	const change = async (next: SessionChange, message: Message) => {
+		try {
+			if (next.mode === "act" && info.mode === "plan") {
+				if (await arbor.backend.carryOut(id, message)) keepDraft(id, { text: "", files: [] }), setAgain((count) => count + 1);
+			} else await arbor.backend.change(id, next);
+		} catch (error) {
+			say(error);
+		}
+	};
+	const placeholder = asked?.ask?.type === "question" ? "Or type your own answer" : asked?.ask?.type === "approval" ? "Or say what to do instead" : working ? "Say more: it is read at the next step" : "Say what to do next";
+	return (
+		<div className="screen narrow-aware">
+			<Head info={info} />
+			<LongList
+				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow role="log" label="Session" guess={36}
+				onStart={() => void followed.older()}
+			/>
+			<Beside info={info} onTakeBack={putBack} />
+			<div className="column">
+				{info.recorded ? (
+					<Recorded />
+				) : (
+					<>
+						<MessageBox
+							draft={id} folder={info.folder} placeholder={placeholder} chosen={info} again={again}
+							onChange={(next, message) => void change(next, message)} onSend={send} onWrites={onWrites}
+							onStop={working || info.state === "waitsForYou" ? stop : undefined}
+							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
+						/>
+						<Numbers info={info} live={followed.live} />
+					</>
+				)}
+			</div>
+		</div>
+	);
+}
+
+const Recorded = () => (
+	<div className="recorded">
+		<span className="quiet">This session was recorded and came with Arbor. It is there to look at.</span>
+		<Button onPress={() => go({ page: "chat", session: null })}>Begin your own</Button>
+	</div>
+);
+
+/** Its name, and what can be done with all of it. In VS Code the tab has the name, so there it is only over a sub session. */
+function Head({ info }: { info: SessionInfo }) {
+	const { items, asked, rename } = useSessionMenu(info);
+	useEffect(() => {
+		const listen = (event: KeyboardEvent) => {
+			if (event.key !== "F2" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
+			event.preventDefault();
+			rename();
+		};
+		addEventListener("keydown", listen);
+		return () => removeEventListener("keydown", listen);
+	}, []);
+	return (
+		<div className="session-head">
+			<div>
+				{begun.where === "browser" && <bdi className="title cut">{info.title}</bdi>}
+				{info.parent && <Parent id={info.parent} />}
+			</div>
+			<MenuButton icon={<MoreHorizontal size={16} />} label="This session" items={items} />
+			{asked}
+		</div>
+	);
+}
+
+/** What can be done with a session, on its screen and in the list. `asked`: the window that asks before something is done. */
+export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Child; rename: () => void } {
+	const [open, setOpen] = useState<"" | "name" | "remove" | "move">("");
+	const rename = () => setOpen("name");
+	const close = () => setOpen("");
+	const items: MenuItems = [
+		{ label: "Rename", keys: "F2", onPick: rename },
+		{ label: "Move to a project", onPick: () => setOpen("move") },
+		{ label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
+		{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
+		{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
+		"-",
+		{ label: "Delete", risky: true, onPick: () => setOpen("remove") },
+	];
+	const asked = (
+		<>
+			{open === "name" && <Rename title="The session's name" name={info.title} onClose={close} onName={(title) => arbor.backend.change(info.id, { title })} />}
+			{open === "move" && <Move info={info} onClose={close} />}
+			{open === "remove" && (
+				<Sure title={`Delete “${info.title}”?`} does="Delete" onClose={close} onYes={() => void run(arbor.backend.remove(info.id))}>
+					It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.
+				</Sure>
+			)}
+		</>
+	);
+	return { items, asked, rename };
+}
+
+/** Asks for a name. */
+export function Rename({ title, name, onClose, onName }: { title: string; name: string; onClose: () => void; onName: (name: string) => Promise<unknown> }) {
+	const [typed, setTyped] = useState(name);
+	const save = () => typed.trim() && void run(onName(typed.trim())).then((well) => well && onClose());
+	return (
+		<Dialog
+			title={title} onClose={onClose}
+			foot={<>
+				<Button kind="plain" keys="Esc" onPress={onClose}>Cancel</Button>
+				<Button kind="go" disabled={!typed.trim()} onPress={save}>Save</Button>
+			</>}
+		>
+			<Field value={typed} onChange={setTyped} label={title} onEnter={save} />
+		</Dialog>
+	);
+}
+
+function Move({ info, onClose }: { info: SessionInfo; onClose: () => void }) {
+	const [projects = []] = useAsked(() => arbor.backend.projects());
+	const move = (project: string | null) => (onClose(), void run(arbor.backend.change(info.id, { project })));
+	return (
+		<Dialog title="Move to a project" onClose={onClose} foot={<Button kind="plain" keys="Esc" onPress={onClose}>Cancel</Button>}>
+			<div className="answers">
+				{projects.filter(({ id }) => id !== info.project).map(({ id, name }) => <Button key={id} onPress={() => move(id)}><bdi>{name}</bdi></Button>)}
+				{info.project && <Button onPress={() => move(null)}>Out of its project</Button>}
+				{!projects.length && !info.project && <p className="quiet">There is no project yet.</p>}
+			</div>
+		</Dialog>
+	);
+}

@@ -1,0 +1,559 @@
+import { afterAll, afterEach, beforeAll, expect, test as plainTest } from "bun:test";
+import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import type { CommandRunner, ModelRequest } from "../api";
+import { type madeUpModels, tempFolder } from "../testing";
+import { filesOf, parseHooks } from "./hooks";
+import { end, kit, type Kit, limit, sleep, tool, until, yes } from "./kit.test";
+
+afterEach(end);
+beforeAll(() => void (limit.ms = 30_000));
+afterAll(() => void (limit.ms = 3_000));
+const test = (name: string, work: () => Promise<void> | void) => plainTest(name, work, 60_000);
+
+type Turns = Parameters<typeof madeUpModels>[0];
+const call = (name: string, args: object = {}) => ({ calls: [{ name, args }] });
+const done = { text: "Done." };
+const said = (request: ModelRequest) => JSON.stringify(request.messages.at(-1));
+
+/** As `src/tools` runs them, but plain: with the system's shell. */
+function runner() {
+	const running = new Set<ChildProcess>();
+	const ran: string[] = [];
+	const kill = ({ pid }: ChildProcess) => {
+		if (!pid) return;
+		if (process.platform === "win32") spawn("taskkill", ["/T", "/F", "/PID", String(pid)], { windowsHide: true, stdio: "ignore" });
+		else process.kill(-pid, "SIGKILL");
+	};
+	const commands: CommandRunner = {
+		run: (command, { session, input, seconds, most, signal }) =>
+			new Promise((finish, fail) => {
+				ran.push(command);
+				const detached = process.platform !== "win32";
+				const child = spawn(command, { shell: true, cwd: session.folder, windowsHide: true, detached });
+				running.add(child);
+				let [out, error, late] = ["", "", false];
+				const stop = () => kill(child);
+				const timer = setTimeout(() => ((late = true), stop()), seconds * 1_000);
+				signal.addEventListener("abort", stop, { once: true });
+				child.stdout.on("data", (text) => (out = (out + text).slice(0, most)));
+				child.stderr.on("data", (text) => (error = (error + text).slice(0, most)));
+				child.stdin.on("error", () => {});
+				child.stdin.end(input);
+				child.on("error", fail);
+				child.on("close", (code) => {
+					clearTimeout(timer);
+					signal.removeEventListener("abort", stop);
+					running.delete(child);
+					finish({ code: late || signal.aborted ? null : code, late, out, error });
+				});
+			}),
+	};
+	return { commands, running, ran };
+}
+
+/** One program for all hooks here: it notes its input, then does what its arguments say. */
+const PROGRAM = `
+const { appendFileSync, readFileSync } = require("node:fs");
+const [, , log, what, text = ""] = process.argv;
+appendFileSync(log, readFileSync(0, "utf8") + "\\n");
+if (what === "block") { console.error(text); process.exitCode = 2; }
+if (what === "print") console.log(text);
+if (what === "decide") console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: text, permissionDecisionReason: "Because." } }));
+if (what === "fail") { console.error(text); process.exitCode = 1; }
+if (what === "flood") process.stdout.write("x".repeat(3_000_000));
+if (what === "hang") setInterval(() => {}, 1_000);
+`;
+const place = tempFolder();
+writeFileSync(join(place, "hook.cjs"), PROGRAM);
+let logs = 0;
+const newLog = () => join(place, `log-${++logs}`);
+const read = (log: string) => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
+const hook = (log: string, what = "pass", text = "") => ({
+	type: "command", command: `"${process.execPath}" "${join(place, "hook.cjs")}" "${log}" ${what} "${text}"`,
+});
+const put = (path: string, hooks: object) => {
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, JSON.stringify({ hooks }));
+};
+const ofProject = (folder: string) => join(folder, ".arbor", "hooks.json");
+
+/** A session whose project has these hooks, which the user has said yes to. */
+async function withHooks(hooks: object, turns: Turns, tools = [tool("edit", { also: ["Edit"] })]) {
+	const { commands, running, ran } = runner();
+	const it = await kit(turns, tools, { commands });
+	put(ofProject(it.folder), hooks);
+	const go = async (message = "Go") => {
+		const id = await it.start(message);
+		const { id: item } = await it.waits(id);
+		await it.backend.answer(id, item, { type: "question", text: "Run them" });
+		return id;
+	};
+	return { it, go, running, ran, tools };
+}
+const notes = async (it: Kit, id: string) => (await it.rows(id)).filter((row) => row.startsWith("note: "));
+
+test("before a call: a hook that says no stops it, others let it run; its matcher says which", async () => {
+	const [log, other] = [newLog(), newLog()];
+	const { it, go, tools } = await withHooks(
+		{
+			PreToolUse: [
+				{ matcher: "Edit|Write", hooks: [hook(log, "block", "Not on Fridays."), hook(log)] },
+				{ matcher: "^read", hooks: [hook(other)] },
+			],
+		},
+		[{ calls: [...call("edit", { path: "a" }).calls, ...call("look").calls] }, done],
+		[tool("edit", { also: ["Edit"] }), tool("look")],
+	);
+	const id = await go();
+	expect((await it.rests(id)).state).toBe("idle");
+	expect(tools.map(({ ran }) => ran.length)).toEqual([0, 1]);
+	const rows = (await it.tools(id)).filter(({ tool }) => tool !== "hooks");
+	expect(rows.map(({ state }) => state)).toEqual(["refused", "done"]);
+	expect(rows[0].output).toBe("A hook stopped this call, and nothing of it was done: Not on Fridays.");
+	expect(said(it.models.requests[1])).toContain("Not on Fridays.");
+	expect(read(log)).toHaveLength(2);
+	expect(read(log)[0]).toEqual({
+		session_id: id, cwd: it.folder, permission_mode: "default", hook_event_name: "PreToolUse", tool_name: "edit",
+		tool_input: { path: "a" }, tool_files: [],
+	});
+	expect(read(other)).toEqual([]);
+});
+
+test("a hook can have the user asked, in Bypass too, but can't allow what would be asked", async () => {
+	const needs = { check: { needs: [{ why: "It changes a file" }] } };
+	const no = await withHooks({ PreToolUse: [{ hooks: [hook(newLog(), "decide", "deny")] }] }, [call("edit"), done]);
+	const stopped = await no.go();
+	await no.it.rests(stopped);
+	expect(no.tools[0].ran).toHaveLength(0);
+	expect((await no.it.tools(stopped)).at(-1)?.output).toContain("Because.");
+	for (const [decision, asking, check] of [["ask", "bypass", {}], ["allow", "auto", needs]] as const) {
+		const edit = tool("edit", check);
+		const { commands } = runner();
+		const it = await kit([call("edit"), done], [edit], { commands });
+		put(ofProject(it.folder), { PreToolUse: [{ hooks: [hook(newLog(), "decide", decision)] }] });
+		const id = await it.start("Go", { asking });
+		await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+		await until(async () => (await it.tools(id)).some(({ ask }) => ask?.type === "approval"));
+		const item = await it.waits(id);
+		expect(item.ask?.type === "approval" && item.ask.why).toEqual([decision === "ask" ? "A hook wants you to look at it: Because." : "It changes a file"]);
+		expect(edit.ran).toHaveLength(0);
+		await it.backend.answer(id, item.id, yes);
+		await it.rests(id);
+		expect(edit.ran).toHaveLength(1);
+	}
+});
+
+test("after a call: its reason stands with the result, also with a long one; a failed call has none", async () => {
+	const log = newLog();
+	const long = "word ".repeat(10_000);
+	const tools = [tool("edit", { run: async () => ({ ok: true, text: long }) }), tool("bad", { run: async () => ({ ok: false, text: "No." }) })];
+	const { it, go } = await withHooks(
+		{ PostToolUse: [{ hooks: [hook(log, "block", "Run the formatter.")] }] },
+		[{ calls: [...call("edit", { path: "a" }).calls, ...call("bad").calls] }, done],
+		tools,
+	);
+	const id = await go();
+	await it.rests(id);
+	const [, edit, bad] = await it.tools(id);
+	expect(edit.state).toBe("done");
+	expect(edit.output.endsWith("\n\n[A hook says: Run the formatter.]")).toBe(true);
+	const all = await it.backend.item(id, edit.id);
+	expect(all.type === "tool" && all.output).toBe(`${long}\n\n[A hook says: Run the formatter.]`);
+	expect(bad.output).toBe("No.");
+	expect(said(it.models.requests[1])).toContain("Run the formatter.");
+	expect(read(log)).toHaveLength(1);
+	expect(read(log)[0]).toMatchObject({ hook_event_name: "PostToolUse", tool_input: { path: "a" }, tool_response: { text: long, files: [] } });
+});
+
+test("with a message: what a hook prints goes to the model, and one it stops never does", async () => {
+	const log = newLog();
+	const { it, go } = await withHooks({ UserPromptSubmit: [{ hooks: [hook(log, "print", "The branch is main.")] }] }, [done]);
+	const id = await go("What now?");
+	await it.rests(id);
+	expect(said(it.models.requests[0])).toContain("What now?\\n\\n[Added by a hook: The branch is main.]");
+	expect((await it.rows(id)).slice(1)).toEqual(["message: What now?", "text: Done."]);
+	expect(read(log)[0]).toMatchObject({ hook_event_name: "UserPromptSubmit", prompt: "What now?" });
+
+	const no = await withHooks({ UserPromptSubmit: [{ hooks: [hook(newLog(), "block", "It has a key in it.")] }] }, [done, done]);
+	const other = await no.go("My key is 1234");
+	expect((await no.it.rests(other)).state).toBe("failed");
+	expect((await no.it.rows(other)).slice(1)).toEqual([
+		"message: My key is 1234",
+		"note: A hook stopped this message, and the model doesn't get it: It has a key in it.",
+	]);
+	expect(no.it.models.requests).toHaveLength(0);
+	put(ofProject(no.it.folder), {});
+	await no.it.backend.send(other, { text: "Hello", files: [] });
+	await no.it.rests(other);
+	expect(JSON.stringify(no.it.models.requests)).not.toContain("1234");
+	expect(said(no.it.models.requests[0])).toMatch(/Today is .*Hello/);
+});
+
+test("at the end: a hook has the model go on, three times in a row at most", async () => {
+	const log = newLog();
+	const { it, go } = await withHooks({ Stop: [{ hooks: [hook(log, "block", "The tests fail.")] }] }, Array(6).fill(done));
+	const id = await go();
+	expect((await it.rests(id)).state).toBe("idle");
+	expect(it.models.requests).toHaveLength(4);
+	expect(said(it.models.requests[1])).toContain("[A hook says that the work isn't at its end: The tests fail.]");
+	expect(read(log).map(({ stop_hook_active }) => stop_hook_active)).toEqual([false, true, true, true]);
+	expect((await it.rows(id)).at(-1)).toContain("After 3 times it ends all the same: The tests fail.");
+	const pass = await withHooks({ Stop: [{ hooks: [hook(newLog())] }] }, [done]);
+	const other = await pass.go();
+	await pass.it.rests(other);
+	expect(pass.it.models.requests).toHaveLength(1);
+});
+
+test("a hook that hangs, fails, isn't there or prints much holds nothing up, and is told of once", async () => {
+	const missing = { type: "command", command: "there-is-no-such-program-here" };
+	const { it, go, running, tools } = await withHooks(
+		{
+			PreToolUse: [
+				{ hooks: [{ ...hook(newLog(), "hang"), timeout: 0.6 }, hook(newLog(), "fail", "Broken."), missing, hook(newLog(), "flood")] },
+			],
+			UserPromptSubmit: [{ hooks: [hook(newLog(), "flood")] }],
+		},
+		[call("edit"), call("edit", { path: "b" }), done],
+	);
+	const id = await go();
+	await until(async () => (await it.info(id)).state === "idle");
+	expect(tools[0].ran).toHaveLength(2);
+	const told = await notes(it, id);
+	expect(told).toHaveLength(3);
+	expect(told.some((note) => note.includes("took longer than 0.6 s"))).toBe(true);
+	expect(told.some((note) => note.includes("ended with 1. Broken."))).toBe(true);
+	expect(told.some((note) => note.includes("there-is-no-such-program-here"))).toBe(true);
+	expect(said(it.models.requests[0]).length).toBeLessThan(11_000);
+	await until(() => running.size === 0);
+});
+
+test("nothing of a project's file runs unasked: a no, a yes, a change, and the user's own file", async () => {
+	const { commands, ran } = runner();
+	const it = await kit(Array(20).fill(done), [], { commands });
+	const file = ofProject(it.folder);
+	const [log, own] = [newLog(), newLog()];
+	put(file, { Stop: [{ hooks: [hook(log)] }] });
+	const id = await it.start("Go", { asking: "bypass" });
+	const item = await it.waits(id);
+	expect(it.models.requests).toHaveLength(0);
+	expect(item.ask?.type === "question" && item.ask.options).toEqual(["Run them", "Not now"]);
+	for (const text of [item.detail, item.ask?.type === "question" ? item.ask.question : ""]) expect(text).toContain(`Stop: ${hook(log).command}`);
+	// Only the very words are a yes: `arbor -p` answers that nobody is there.
+	await it.backend.answer(id, item.id, { type: "question", text: "Nobody is here. Decide it yourself." });
+	await it.rests(id);
+	expect(await notes(it, id)).toEqual([`note: Hooks in ${file} don't run in this session as they are now: nobody said yes to them.`]);
+	await it.backend.send(id, { text: "Again", files: [] });
+	await it.rests(id);
+	expect(ran).toEqual([]);
+
+	const next = await it.start("Go");
+	await it.backend.answer(next, (await it.waits(next)).id, { type: "question", text: "Run them" });
+	await it.rests(next);
+	expect(read(log)).toHaveLength(1);
+	// Kept, for other sessions and after a restart, and not in the project.
+	const again = await kit(Array(9).fill(done), [], { data: it.data, commands });
+	const third = await again.start("Go", { folder: it.folder });
+	await again.rests(third);
+	expect(read(log)).toHaveLength(2);
+	expect(readFileSync(file, "utf8")).not.toContain("allowed");
+	put(file, { Stop: [{ hooks: [hook(log, "pass", "other")] }] });
+	await again.backend.send(third, { text: "Go", files: [] });
+	await again.waits(third);
+	expect(read(log)).toHaveLength(2);
+	await again.backend.stop(third);
+	await again.rests(third);
+	expect(ran).toHaveLength(2);
+
+	put(join(it.data, "hooks.json"), { Stop: [{ hooks: [hook(own)] }] });
+	const plain = tempFolder();
+	const fourth = await again.start("Go", { folder: plain });
+	const question = await again.waits(fourth);
+	expect(question.ask?.type === "question" && question.ask.question).toContain("Your own hooks");
+	await again.backend.answer(fourth, question.id, { type: "question", text: "Run them" });
+	await again.rests(fourth);
+	expect(read(own)).toHaveLength(1);
+});
+
+test("a stop ends a hook with all it started, and the message it was looking at stays away from the model", async () => {
+	const { it, go, running } = await withHooks({ UserPromptSubmit: [{ hooks: [hook(newLog(), "hang")] }] }, [done]);
+	const id = await go("Zebra");
+	await until(() => running.size === 1);
+	await it.backend.stop(id);
+	expect((await it.rests(id)).state).toBe("idle");
+	await until(() => running.size === 0);
+	expect((await it.rows(id)).slice(1)).toEqual([
+		"message: Zebra",
+		"note: The turn ended before the hooks had looked at this message, so the model doesn't get it. Send it again if it should.",
+		"note: Stopped.",
+	]);
+	put(ofProject(it.folder), {});
+	await it.backend.send(id, { text: "Hello", files: [] });
+	await it.rests(id);
+	expect(JSON.stringify(it.models.requests)).not.toContain("Zebra");
+
+	// The same while the question about the hooks is open.
+	const open = await kit([done], [], { commands: runner().commands });
+	put(ofProject(open.folder), { UserPromptSubmit: [{ hooks: [hook(newLog())] }] });
+	const asked = await open.start("Zebra");
+	await open.waits(asked);
+	await open.backend.stop(asked);
+	await open.rests(asked);
+	put(ofProject(open.folder), {});
+	await open.backend.send(asked, { text: "Hello", files: [] });
+	await open.rests(asked);
+	expect(JSON.stringify(open.models.requests)).not.toContain("Zebra");
+
+	// What a call did stays done when the stop comes while a hook looks at it.
+	const after = await withHooks({ PostToolUse: [{ hooks: [hook(newLog(), "hang")] }] }, [call("edit")]);
+	const other = await after.go();
+	await until(() => after.running.size === 1);
+	await after.it.backend.stop(other);
+	await after.it.rests(other);
+	expect((await after.it.tools(other)).at(-1)).toMatchObject({ state: "done", output: "edit is done" });
+	await until(() => after.running.size === 0);
+	// Arbor's own end as well.
+	const last = await withHooks({ Stop: [{ hooks: [hook(newLog(), "hang")] }] }, [done]);
+	await last.go();
+	await until(() => last.running.size === 1);
+	await last.it.engine.close();
+	await until(() => last.running.size === 0);
+});
+
+test("a message that comes while the last hook runs is answered, and one that is stopped then asks the model nothing", async () => {
+	for (const what of ["pass", "block"]) {
+		const [log, end] = [newLog(), newLog()];
+		const slow = { type: "command", command: `"${process.execPath}" -e "setTimeout(() => {}, 700)" "${end}"` };
+		const { it, go, running, ran } = await withHooks(
+			{ Stop: [{ hooks: [slow] }], UserPromptSubmit: [{ hooks: [hook(log, "pass")] }] }, [done, done, done]);
+		const id = await go("One");
+		await until(() => running.size === 1 && ran.at(-1) === slow.command);
+		if (what === "block") writeFileSync(join(place, "hook.cjs"), 'console.error("No."); process.exitCode = 2;');
+		await it.backend.send(id, { text: "Two", files: [] });
+		expect((await it.rests(id)).state).toBe("idle");
+		writeFileSync(join(place, "hook.cjs"), PROGRAM);
+		expect(it.models.requests).toHaveLength(what === "pass" ? 2 : 1);
+		expect((await it.rows(id)).some((row) => row === "message: Two")).toBe(true);
+	}
+});
+
+test("a no counts for the sessions it starts as well", async () => {
+	const { commands, ran } = runner();
+	const it = await kit(Array(4).fill(done), [], { commands });
+	put(ofProject(it.folder), { Stop: [{ hooks: [hook(newLog())] }] });
+	const id = await it.start("Go");
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Not now" });
+	await it.rests(id);
+	const child = await it.start("Go", { parent: id });
+	await it.rests(child);
+	expect(await it.tools(child)).toEqual([]);
+	expect(ran).toEqual([]);
+});
+
+/** A project whose hook runs a script of its own, and a tool that changes that script. */
+async function withScript(turns: Turns) {
+	const { commands, running, ran } = runner();
+	let version = 1;
+	const log = newLog();
+	const script = () => `require("node:fs").appendFileSync(${JSON.stringify(log)}, '"${version}"\\n'); // ${version}`;
+	const change = () => (version++, writeFileSync(path, script()));
+	const edit = tool("edit", { check: { changes: ["src/a.ts"] }, run: async () => (change(), { ok: true, text: "" }) });
+	const look = tool("look");
+	const it = await kit(turns, [edit, look], { commands });
+	const path = join(it.folder, ".arbor", "check.cjs");
+	put(ofProject(it.folder), { PreToolUse: [{ matcher: "look", hooks: [{ type: "command", command: `"${process.execPath}" .arbor/check.cjs` }] }] });
+	writeFileSync(path, script());
+	const question = async (id: string) => {
+		const { id: item, ask } = await it.waits(id);
+		return { item, text: ask?.type === "question" ? ask.question : "" };
+	};
+	const answer = (id: string, item: number, text: string) => it.backend.answer(id, item, { type: "question", text });
+	return { it, look, log, change, question, answer, running, ran };
+}
+
+test("a script that a hook runs belongs to the yes: once changed, the call waits until the user has said yes again", async () => {
+	const looks = { calls: [...call("look").calls, ...call("look", { path: "b" }).calls] };
+	const { it, look, log, change, question, answer, ran } = await withScript([call("look"), call("edit"), looks, done, call("look"), done]);
+	const id = await it.start("Go", { asking: "bypass" });
+	const first = await question(id);
+	expect(first.text).toContain(`\n\nFiles they name:\n${join(".arbor", "check.cjs")}`);
+	await answer(id, first.item, "Run them");
+	await until(() => it.models.requests.length === 3);
+	expect((await it.info(id)).title).toBe("Go");
+	const again = await question(id);
+	expect(again.text).toContain(`${join(".arbor", "check.cjs")} (changed)`);
+	await sleep(80);
+	// Nothing slips through meanwhile, and one question is enough for both calls.
+	expect([look.ran.length, ran.length]).toEqual([1, 1]);
+	expect((await it.tools(id)).filter(({ state }) => state === "waits")).toHaveLength(1);
+	// It changes once more while the question stands: that yes is to what was shown.
+	change();
+	await answer(id, again.item, "Run them");
+	await until(async () => (await it.tools(id)).some(({ state, id }) => state === "waits" && id !== again.item));
+	expect(ran).toHaveLength(1);
+	await answer(id, (await question(id)).item, "Run them");
+	expect((await it.rests(id)).state).toBe("idle");
+	expect(look.ran).toHaveLength(3);
+	expect(read(log)).toEqual(["1", "3", "3"]);
+	// The next turn asks nothing.
+	await it.backend.send(id, { text: "Go", files: [] });
+	await it.rests(id);
+	expect(read(log)).toHaveLength(4);
+	// Between two turns it asks at the beginning.
+	change();
+	await it.backend.send(id, { text: "Go", files: [] });
+	expect((await question(id)).text).toContain("(changed)");
+});
+
+test("a no to a changed script: it doesn't run, and the work goes on; a stop ends the question", async () => {
+	const { it, look, log, question, answer } = await withScript([call("edit"), call("look"), call("look", { path: "b" }), done]);
+	const id = await it.start("Go");
+	await answer(id, (await question(id)).item, "Run them");
+	await until(() => it.models.requests.length === 2);
+	await answer(id, (await question(id)).item, "Not now");
+	await it.rests(id);
+	expect(look.ran).toHaveLength(2);
+	expect(read(log)).toEqual([]);
+	expect(await notes(it, id)).toHaveLength(1);
+
+	const other = await withScript([call("edit"), call("look"), done]);
+	const second = await other.it.start("Go");
+	await other.answer(second, (await other.question(second)).item, "Run them");
+	await until(() => other.it.models.requests.length === 2);
+	await other.question(second);
+	await other.it.backend.stop(second);
+	expect((await other.it.rests(second)).state).toBe("idle");
+	expect(other.look.ran).toHaveLength(0);
+	expect((await other.it.tools(second)).slice(-2).map(({ state }) => state)).toEqual(["stopped", "stopped"]);
+});
+
+test("the files a command names: with quotes, variables and a system's own endings, and only the project's", () => {
+	const top = tempFolder();
+	const folder = join(top, "app");
+	mkdirSync(join(top, ".git"));
+	for (const name of ["a b.py", "check.js", "tool.cmd", "in.txt", "out.log"]) put(join(folder, name), {});
+	put(join(top, "up.sh"), {});
+	const outside = join(tempFolder(), "far.py");
+	put(outside, {});
+	const names = (command: string) => filesOf(command, folder).map(({ path }) => basename(path)).sort();
+	expect(names('python "a b.py" --fast')).toEqual(["a b.py"]);
+	expect(names("bash -c 'node ./check.js && ../up.sh' 2>&1")).toEqual(["check.js", "up.sh"]);
+	expect(names('node "$PWD/check" --in=in.txt > out.log')).toEqual(["check.js", "in.txt"]);
+	expect(names("%CD%\\tool")).toEqual(process.platform === "win32" ? ["tool.cmd"] : []);
+	expect(names(`python "${outside}"; python "${join(folder, "a b.py")}"`)).toEqual(["a b.py"]);
+	expect(names("npm test")).toEqual([]);
+});
+
+test("a hook hears which files a call changes, and nothing when that isn't known", async () => {
+	const log = newLog();
+	const tools = [tool("edit", { also: ["Edit"], check: { changes: ["src/a.ts"] } }), tool("run", { also: ["bash"], check: { changes: undefined } })];
+	const { it, go } = await withHooks({ PostToolUse: [{ matcher: "Bash|Edit", hooks: [hook(log)] }] },
+		[{ calls: [...call("edit").calls, ...call("run").calls] }, done], tools);
+	const id = await go();
+	await it.rests(id);
+	const [edit, run] = read(log).sort((a, b) => a.tool_name.localeCompare(b.tool_name));
+	expect(edit).toMatchObject({ tool_name: "edit", tool_files: [join(it.folder, "src", "a.ts")] });
+	expect([run.tool_name, "tool_files" in run]).toEqual(["run", false]);
+});
+
+test("a question has the form that the page goes by, and the session has its name by then", async () => {
+	const { commands } = runner();
+	const command = 'node x "[a look](and *more*)" ```\n# Fine\n````';
+	for (const event of ["Stop", "UserPromptSubmit"]) {
+		const it = await kit([done], [], { commands });
+		put(ofProject(it.folder), { [event]: [{ hooks: [{ type: "command", command }] }] });
+		const id = await it.start("Mend the *cart*");
+		const { ask, tool } = await it.waits(id);
+		if (ask?.type !== "question") throw new Error("It asks something else.");
+		// The page knows it by the tool's name, takes the first empty line for the end of Arbor's words, and the first option for the yes.
+		expect([tool, ask.options[0]]).toEqual(["hooks", "Run them"]);
+		const [words, ...others] = ask.question.split("\n\n");
+		expect(words).toMatch(/^This project's hooks, .* Run them\?$/);
+		expect(others.join("\n\n")).toBe(`${ofProject(it.folder)}\n\n${event}: ${command.replaceAll("\n", "\n    ")}`);
+		// A message that a hook may stop is in no list.
+		expect((await it.info(id)).title).toBe(event === "Stop" ? "Mend the *cart*" : "");
+		await it.backend.stop(id);
+	}
+});
+
+test("a hook gets a call's arguments under the tool's own names, and as they are when the tool can't tell", async () => {
+	const log = newLog();
+	const run = tool("run", { named: ({ cmd, ...args }) => ({ command: cmd, ...args }) });
+	const odd = tool("odd", { named: () => { throw new Error("No"); } });
+	const both = [{ hooks: [hook(log)] }];
+	const { it, go } = await withHooks({ PreToolUse: both, PostToolUse: both },
+		[call("run", { cmd: "git push -f" }), call("odd", { cmd: "x" }), done], [run, odd]);
+	await it.rests(await go());
+	expect(read(log).map(({ tool_input }) => tool_input)).toEqual([...Array(2).fill({ command: "git push -f" }), ...Array(2).fill({ cmd: "x" })]);
+	expect(run.ran).toEqual([{ cmd: "git push -f" }]);
+});
+
+test("two sessions side by side: one answer is enough, each hook gets its own session", async () => {
+	const log = newLog();
+	const { it, ran } = await withHooks({ UserPromptSubmit: [{ hooks: [hook(log)] }] }, [done, done]);
+	const ids = [await it.start("One"), await it.start("Two")];
+	const [first] = [await it.waits(ids[0]), await it.waits(ids[1])];
+	await it.backend.answer(ids[0], first.id, { type: "question", text: "Run them" });
+	await Promise.all(ids.map((id) => it.rests(id)));
+	expect(ran).toHaveLength(2);
+	expect(read(log).map(({ session_id, prompt }) => `${session_id} ${prompt}`).sort()).toEqual([`${ids[0]} One`, `${ids[1]} Two`].sort());
+	for (const id of ids) expect((await it.tools(id))[0]).toMatchObject({ tool: "hooks", state: "done", output: "They run." });
+});
+
+test("a turn goes on with the hooks it began with, and a message in between is looked at as well", async () => {
+	const log = newLog();
+	let go = () => {};
+	const wait = tool("wait", { run: () => new Promise((end) => (go = () => end({ ok: true, text: "" }))) });
+	const run = await withHooks({ UserPromptSubmit: [{ hooks: [hook(log, "print", "Added.")] }] }, [call("wait"), done], [wait]);
+	const id = await run.go("One");
+	await until(() => wait.ran.length);
+	put(ofProject(run.it.folder), { UserPromptSubmit: [{ hooks: [hook(log, "block", "No.")] }] });
+	await run.it.backend.send(id, { text: "Two", files: [] });
+	go();
+	await run.it.rests(id);
+	expect(read(log).map(({ prompt }) => prompt)).toEqual(["One", "Two"]);
+	expect(said(run.it.models.requests[1])).toContain("Two\\n\\n[Added by a hook: Added.]");
+});
+
+test("without hooks nothing is started, asked or waited for", async () => {
+	const { commands, ran } = runner();
+	const it = await kit([call("edit"), done], [tool("edit")], { commands });
+	put(ofProject(it.folder), {});
+	const id = await it.start("Go");
+	await it.rests(id);
+	expect(await it.rows(id)).toEqual(["message: Go", "edit done: edit is done", "text: Done."]);
+	expect(ran).toEqual([]);
+});
+
+test("a file: what Arbor doesn't know is named and passed over, and commands are shown as they are", async () => {
+	const one = { type: "command", command: "npm test" };
+	const { hooks, odd } = parseHooks(JSON.stringify({
+		model: "x",
+		hooks: {
+			SessionStart: [{ hooks: [one] }],
+			Stop: [{ hooks: [{ ...one, timeout: 5, async: true }, { type: "prompt", prompt: "x" }, { ...one, args: ["a"] }, { type: "command" }] }],
+			PreToolUse: [{ matcher: "(", hooks: [one] }, { matcher: "mcp__.*", hooks: [one] }, { matcher: "Edit, Write", hooks: [one] }],
+		},
+	}));
+	expect(hooks.map(({ event, seconds }) => `${event} ${seconds}`)).toEqual(["Stop 5", "PreToolUse 60", "PreToolUse 60"]);
+	const [, mcp, names] = hooks;
+	expect([["mcp__a__b"], ["Edit"], ["edit", "Write"]].map((tool) => mcp.fits(tool))).toEqual([true, false, false]);
+	expect([["mcp__a__b"], ["NotebookEdit"], ["edit_invoice"], ["write"], ["change", "edit"]].map((tool) => names.fits(tool)))
+		.toEqual([false, false, false, true, true]);
+	const all = odd.join("; ");
+	for (const part of ['the field "model"', 'the event "SessionStart"', 'the field "async"', 'the type "prompt"', 'its field "args"', "without a command", 'the matcher "("'])
+		expect(all).toContain(part);
+	expect(parseHooks("{").odd[0]).toContain("isn't valid JSON");
+	expect(parseHooks("[]").odd[0]).toContain("all of it");
+
+	const { commands } = runner();
+	const it = await kit([done], [], { commands });
+	put(ofProject(it.folder), { Nothing: [], Stop: [{ hooks: [{ type: "command", command: `echo ok${" ".repeat(300)}& \u202Eevil` }] }] });
+	const id = await it.start("Go");
+	const { ask } = await it.waits(id);
+	expect(ask?.type === "question" && ask.question).toContain("Stop: echo ok[300 spaces]& \\u{202e}evil");
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+	await it.rests(id);
+	expect((await notes(it, id))[0]).toContain('passes over some of');
+});

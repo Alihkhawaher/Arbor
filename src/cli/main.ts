@@ -26,7 +26,7 @@ export interface Around {
 	browser?: ((url: string) => Promise<void>) | null;
 }
 
-export async function main(args: string[], open: () => Promise<Arbor>, around: Around): Promise<number> {
+export async function main(args: string[], open: (once: boolean) => Promise<Arbor>, around: Around): Promise<number> {
 	const { output, errors, env, input } = around;
 	useColours(!!output.isTTY && !env.NO_COLOR && env.TERM !== "dumb");
 	const say = (text: string) => void output.write(`${text}\n`);
@@ -42,8 +42,9 @@ export async function main(args: string[], open: () => Promise<Arbor>, around: A
 		const talks = options.command === "chat" || (options.command === "providers" && options.words[0] === "add");
 		if (talks && (!input.isTTY || !output.isTTY || env.TERM === "dumb")) throw new WrongUse(`This needs a terminal. For scripts: arbor -p "..."`);
 		const piped = options.command === "script" ? await readPiped(around, options) : "";
-		arbor = await open();
+		arbor = await open(options.command !== "chat" && options.command !== "web");
 		const { program } = arbor;
+		for (const problem of arbor.problems ?? []) errors.write(`${problem}\n`);
 		if (options.command === "sessions") return say(await sessions(program, options.json)), EXIT.good;
 		if (options.command === "providers" && !talks) return say(await providers(program, options.json)), EXIT.good;
 		if (options.command === "script") {

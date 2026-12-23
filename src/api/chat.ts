@@ -44,7 +44,7 @@ export type DetailKind = "text" | "command" | "diff";
 
 /** What a call waits for. It is answered with `Backend.answer`. */
 export type Ask =
-	/** `why`: one line for each reason (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. */
+	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. */
 	| { type: "approval"; why: string[]; again: string | null }
 	| { type: "question"; question: string; options: string[] } // The user can always type an answer, also where there are options.
 	/** A password box. What is typed goes to the vault under this name: no chat, model or tool ever has it. */

@@ -127,7 +127,11 @@ export interface Vault {
 	set(name: string, value: string, label: string): Promise<void>;
 	remove(name: string): Promise<void>;
 	reveal(name: string): Promise<string>; // On the user's click; it stands in the log.
+	/** The file in which its key lies open, as this system keeps no keys: the page says so for as long as it is so. Null: the system has it. */
+	openKey(): Promise<string | null>;
 	log(before: number | null): Promise<{ at: number; name: string; did: string; who: string; session: string | null }[]>;
+	/** The file in which its key lies open, as this system keeps no keys: the page says so for as long as it is so. Null: the system has it. */
+	openKey(): Promise<string | null>;
 }
 
 export interface Connector {
@@ -155,6 +159,10 @@ export interface Memory {
 	search(about: { words: string; session?: string; project?: string }, from: string | null): Promise<{ found: Memo[]; next: string | null }>;
 	read(id: number): Promise<Memo>;
 	forget(session: string): Promise<void>;
+	/** What the older Arbor's memory has of sessions that are gone. Null: nothing that isn't here, or the memory is off. `taking`: it is being brought over now. */
+	old(): Promise<{ sessions: number; entries: number; taking: boolean } | null>;
+	/** Brings that over, at the user's word only; it ends when all is here. The old file is only read. Asked again meanwhile, it is the same work. */
+	takeOld(): Promise<void>;
 }
 
 /** A page of the browser: one for each session that uses it, and the user's own. */
@@ -180,6 +188,12 @@ export interface Browser {
 	size(id: string, width: number, height: number, scale: number): Promise<void>; // The size it is shown in.
 	/** The newest picture when it is newer than `after`, else null: a slow page skips pictures. `jpeg` is base64. */
 	frame(id: string, after: number): Promise<{ version: number; width: number; height: number; jpeg: string } | null>;
+}
+
+/** What an Arbor before version 5 left. It is only read. */
+export interface OldArbor {
+	folder: string; // The one above its `data`. It may be Arbor's own folder or another one.
+	vaultKey?(): Promise<string | undefined>; // Only VS Code can read it.
 }
 
 /** What `src/engine` gives to whoever puts the program together (`src/vscode`, `src/cli`). */

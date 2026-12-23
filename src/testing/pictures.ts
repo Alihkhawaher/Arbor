@@ -1,0 +1,113 @@
+/**
+ * Pictures of the real page with a made-up program behind it, drawn by the installed Edge or Chrome without a window.
+ * bun src/testing/pictures.ts [part of a picture's name], into .tools/look/.
+ */
+import { join } from "node:path";
+import type { Place } from "../api";
+import { Browser } from "./browser";
+import { LOOK, openPage } from "./page";
+import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, numbered, tool } from "./library";
+
+const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
+type Size = keyof typeof SIZES;
+interface Screen {
+	at?: Place;
+	set?: (made: MadeUpLibrary) => void;
+	/** Done before the picture. */
+	then?: (browser: Browser, made: MadeUpLibrary) => Promise<void>;
+}
+const chat = (session: string | null): Place => ({ page: "chat", session });
+const live = (made: MadeUpLibrary, session: string) =>
+	made.tell({ type: "live", session, live: { phase: "writing", read: 0, toRead: 66_000, cached: 62_700, written: 850, speed: 31.9, time: 27_000 } });
+
+const SCREENS: Record<string, Screen> = {
+	approval: { at: chat("late") },
+	long: { at: chat("late"), set: (made) => void (made.chats.late = numbered([command("x", { state: "waits", detail: `npm test${"\n".repeat(30)}rm notes\u202etxt.md`, ask: { type: "approval", why: ["Runs a command"], again: "for `npm test` in this project" } })])) },
+	edit: { at: chat("late"), set: (made) => void (made.chats.late = numbered([tool("edit", "Edit src/due.ts", { state: "waits", detail: EDIT.repeat(4), detailKind: "diff", ask: { type: "approval", why: ["Changes a file"], again: null } })])) },
+	opened: {
+		at: chat("late"), set: (made) => void (made.chats.late = numbered([command("x", { state: "waits", detail: `npm test${Array.from({ length: 14 }, (_, line) => ` \\\n  --file test/part-${line + 1}.ts`).join("")}`, ask: { type: "approval", why: ["Runs a command"], again: "for `npm test` in this project" } })])),
+		then: async (browser) => (await new Promise((done) => setTimeout(done, 600)), await browser.key("Enter")),
+	},
+	gone: { at: chat("late"), set: (made) => void (made.chats.late = numbered([command("rm drafts/*", { state: "waits", ask: { type: "approval", why: [GONE], again: null } })])) },
+	hooks: {
+		at: chat("late"), set: (made) => void (made.chats.late = numbered([tool("question", "Hooks in /made-up/seed-library/.arbor/hooks.json", {
+			tool: "hooks", state: "waits", ask: { type: "question", options: ["Run them", "Not now"], question: `This project's hooks, or files they run, are new to you or were changed: commands that Arbor runs by itself from now on, without a question. They are in /made-up/seed-library/.arbor/hooks.json. Run them?\n\nPreToolUse (edit|write): node scripts/look.mjs --only *.ts\nPostToolUse (edit): npx prettier --write src/**/*.ts\nStop: npm test\n\nA yes is to these commands and to these files as they are now, but not to what they load: scripts/look.mjs.` },
+		})])),
+	},
+	busy: { at: chat("spring"), then: async (_browser, made) => live(made, "spring") },
+	beside: { at: chat("spring"), then: (browser) => browser.click(".beside button[aria-expanded]") },
+	question: { at: chat("winter") },
+	secret: { at: chat("key") },
+	answer: { at: chat("done") },
+	arabic: { at: chat("arabic") },
+	recorded: { at: chat("done"), set: (made) => made.update("done", { recorded: true }) },
+	failed: { at: chat("late"), then: (_browser, made) => Promise.resolve(made.fails).then((fails) => void (fails["backend.answer"] = "The server at 127.0.0.1:8080 doesn't answer. Is it running?")).then(() => _browser.click(".ask .button.go")) },
+	new: { at: chat(null) },
+	loads: {
+		at: { page: "settings", at: "Models" }, set: (made) => void ((made.providersNow = []), (made.loads = 1e9)),
+		then: async (browser) => {
+			await browser.run("[...document.querySelectorAll('.settings button')].find((each) => each.textContent.trim() === 'Add one').click()");
+			await browser.until("document.querySelector('dialog button[type=submit]')");
+			await browser.click("dialog button[type=submit]");
+			await browser.until("document.querySelector('dialog [role=status]')");
+		},
+	},
+	first: { at: chat(null), set: (made) => void ((made.providersNow = []), (made.values = {}), (made.begins.folders = [])) },
+	second: { at: chat(null), set: (made) => void (made.values = {}) },
+	menu: { at: chat("winter"), then: (browser) => browser.click(".mine", "right") },
+	model: { at: chat("done"), then: (browser) => browser.click(".choice[role=combobox]") },
+	fill: { at: chat("done"), then: (browser) => browser.click(".fill") },
+	mention: { at: chat("done"), then: async (browser) => (await browser.click(".composer textarea"), await browser.type("Look at @"), await browser.until("document.querySelector('.float [role=option]')")) },
+	files: { at: chat("done"), then: async (browser) => (await browser.click("[aria-label^='Add files']"), await browser.until("document.querySelector('.composer .file-chip img')"), await browser.click(".composer textarea"), await browser.type("Use this picture for the app\nand the notes")) },
+	models: { at: { page: "settings", at: "Models" } },
+	approvals: { at: { page: "settings", at: "asks.edit" } },
+	rules: { at: { page: "settings", at: "Rules" }, then: async (browser) => (await browser.click("[aria-label='Find a setting']"), await browser.type("a")) },
+	mcp: { at: { page: "settings", at: "MCP servers" }, then: (browser) => browser.click(".settings .scrolls .row > button") },
+	server: { at: { page: "settings", at: "MCP servers" }, then: async (browser) => (await browser.click(".settings .title-line .button"), await browser.until("document.querySelector('dialog textarea')"), await browser.type("node \"my tides.mjs\" --all")) },
+	provider: { at: { page: "settings", at: "Models" }, then: (browser) => browser.click(".settings .scrolls .row > button") },
+	list: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
+	sessions: { at: { page: "sessions" }, set: (made) => void (made.begins.where = "browser") },
+	totals: { at: { page: "stats", session: null }, then: (browser) => browser.hover(".plot > div:nth-last-child(3)").then(() => browser.until("document.querySelector('.tip')")) },
+	stats: { at: { page: "stats", session: "late" } },
+	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key" }) },
+	memory: { at: { page: "memory" }, then: async (browser) => (await browser.type("umlaut"), await browser.until("document.querySelector('mark')")) },
+	old: { at: { page: "memory" }, set: (made) => void (made.memory = { ...made.memory, old: async () => ({ sessions: 214, entries: 48_300, taking: false }) }) },
+	connectors: { at: { page: "connectors" }, then: (browser) => browser.click(".row > button") },
+	page: { at: { page: "browser", id: "p1" } },
+	browser: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
+	parts: {},
+};
+
+const only = process.argv[2] ?? "";
+const wanted: [screen: string, theme: string, size: Size][] = [];
+for (const screen of Object.keys(SCREENS)) {
+	for (const theme of ["code-light", "code-dark", "contrast"]) wanted.push([screen, theme, "wide"], [screen, theme, "narrow"]);
+	wanted.push([screen, "light", "big"], [screen, "dark", "big"]);
+}
+for (const theme of ["contrast-light", "solarized", "purple"]) wanted.push(["approval", theme, "wide"], ["busy", theme, "wide"]);
+const nameOf = (screen: string, theme: string, size: Size) => `${screen}-${size}-${theme}`;
+const list = wanted.filter((each) => nameOf(...each).includes(only));
+let count = 0;
+
+/** Takes one after the other until none is left; two do so side by side. */
+async function work(): Promise<void> {
+	const browser = await Browser.start();
+	await browser.prefer({ "prefers-reduced-motion": "reduce" });
+	while (count < list.length) {
+		const [screen, theme, size] = list[count++];
+		const { at, set, then } = SCREENS[screen];
+		const [width, height] = SIZES[size];
+		await browser.size(width, height, size === "big" ? 1.5 : 1);
+		const made = madeUpLibrary(at);
+		set?.(made);
+		await openPage(browser, at ? made : null, theme, at ? "page/start.ts" : "testing/parts.tsx");
+		await browser.rest();
+		await then?.(browser, made);
+		await browser.rest();
+		await browser.picture(join(LOOK, `${nameOf(screen, theme, size)}.png`));
+		if (browser.complaints.length) console.log(nameOf(screen, theme, size), browser.complaints.splice(0).join("\n"));
+	}
+	await browser.close();
+}
+await Promise.all([work(), work()]);
+console.log(`${list.length} pictures in ${LOOK}`);

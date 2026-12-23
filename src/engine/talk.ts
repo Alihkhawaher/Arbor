@@ -1,0 +1,159 @@
+/** One session while this program runs: the items that change right now, what waits, and what the user allowed. */
+
+import {
+	type Answer,
+	applyChange,
+	type Asking,
+	type Ask,
+	type Change,
+	type Chat,
+	type Event,
+	findItem,
+	type Item,
+	type Job,
+	type Message,
+	type Origin,
+	type ToolItem,
+} from "../api";
+import type { Turn } from "./turn";
+
+/** A streamed piece waits so long for the next ones, in ms. */
+const GATHER = 30;
+
+export interface Queued {
+	id: string; message: Message; from: Origin;
+	foreign: boolean; // Words from elsewhere led to it.
+	lead: string; // For the model alone, before the message.
+}
+
+export class Talk {
+	/** The items that aren't in the log yet, or not for good. `rev` counts every change of the chat. */
+	readonly live: Chat;
+	turn: Turn | null = null;
+	readonly queue: Queued[] = [];
+	readonly jobs = new Map<string, { job: Job; stop: () => void }>();
+	asking: Asking = "auto";
+	/** Lasting answers until the session ends, and those of a foreign turn, until the user's next message. */
+	readonly yes = new Set<string>();
+	readonly foreignYes = new Set<string>();
+	foreign = false;
+	failed = false;
+	/** The session that started this one waits for its report. */
+	owes = false;
+	/** The server's tokens for one of ours. */
+	scale = 1;
+	/** Tools the user was told about: they came after this chat began. */
+	readonly told = new Set<string>();
+	/** What the user was told about hooks, and the files they said no to. */
+	readonly toldOfHooks = new Set<string>();
+	/** Files are written back, or the session is taken away: nothing may begin. */
+	held = false;
+	readonly #waiting = new Map<number, (answer: Answer) => void>();
+	#more: { id: number; text: string } | null = null;
+	#timer: NodeJS.Timeout | null = null;
+
+	constructor(readonly id: string, private readonly tell: (event: Event) => void) {
+		this.live = { session: id, rev: 0, items: [], more: false };
+	}
+
+	// ---- Items
+
+	#say(change: Change) {
+		applyChange(this.live, this.live.rev + 1, change);
+		this.tell({ type: "chat", session: this.id, rev: this.live.rev, change });
+	}
+
+	change(change: Change) {
+		this.flush();
+		this.#say(change);
+	}
+
+	isLive(id: number): boolean {
+		return findItem(this.live.items, id) >= 0;
+	}
+
+	/** An item that is in the log already. A call is on the page before its result, also when a crash was between them. */
+	show(item: Item) {
+		this.flush();
+		if (item.type === "tool" || this.isLive(item.id)) {
+			const { id, type, ...fields } = item;
+			this.#say({ type: "set", id, fields });
+			this.settled(id);
+			return;
+		}
+		this.#say({ type: "add", item });
+		this.settled(item.id);
+	}
+
+	/** From here on the log has it. */
+	settled(id: number) {
+		const at = findItem(this.live.items, id);
+		if (at >= 0) this.live.items.splice(at, 1);
+	}
+
+	/** More of an item's text or output; gathered, as a quick model gives hundreds of pieces a second. */
+	more(id: number, text: string) {
+		if (!text) return;
+		if (this.#more && this.#more.id !== id) this.flush();
+		if (this.#more) this.#more.text += text;
+		else this.#more = { id, text };
+		this.#timer ??= setTimeout(() => this.flush(), GATHER);
+	}
+
+	flush() {
+		if (this.#timer) clearTimeout(this.#timer);
+		this.#timer = null;
+		const more = this.#more;
+		this.#more = null;
+		if (more) this.#say({ type: "more", ...more });
+	}
+
+	item(id: number): Item | null {
+		this.flush();
+		return this.live.items[findItem(this.live.items, id)] ?? null;
+	}
+
+	/** The chat is another one now: whoever shows it finds a change missing and opens it again. */
+	anew() {
+		this.flush();
+		this.live.rev++;
+		this.#say({ type: "more", id: 0, text: "" });
+	}
+
+	// ---- What waits for the user
+
+	get waits(): boolean {
+		return this.#waiting.size > 0;
+	}
+
+	/** Shows the question on the call's row and waits. Null: stopped, or `again` was called, to look once more whether it must ask. */
+	wait(id: number, ask: Ask, signal: AbortSignal): Promise<Answer | null> {
+		const before = (this.item(id) as ToolItem | null)?.state ?? "running";
+		return new Promise((done) => {
+			const end = (answer: Answer | null) => {
+				signal.removeEventListener("abort", stop);
+				this.#waiting.delete(id);
+				this.#again.delete(id);
+				this.change({ type: "set", id, fields: { ask: null, state: before } });
+				done(answer);
+			};
+			const stop = () => end(null);
+			if (signal.aborted) return done(null);
+			signal.addEventListener("abort", stop, { once: true });
+			this.#waiting.set(id, end);
+			if (ask.type === "approval") this.#again.set(id, stop);
+			this.change({ type: "set", id, fields: { ask, state: "waits" } });
+		});
+	}
+	readonly #again = new Map<number, () => void>();
+
+	/** The user allowed something: what waits for a yes looks again. */
+	again() {
+		for (const look of [...this.#again.values()]) look();
+	}
+
+	answer(id: number, answer: Answer) {
+		const item = this.item(id);
+		if (item?.type === "tool" && item.ask?.type === answer.type) this.#waiting.get(id)?.(answer);
+	}
+}

@@ -1,0 +1,215 @@
+/**
+ * What runs inside of a page, in a world of its own: the page's code neither sees it nor can change what it finds. These are texts,
+ * not functions, so that no tool that packs the program changes them.
+ */
+
+/** What the script in a page tells by itself: its new title, and each password that is typed, so that this is shown nowhere. */
+export const BINDING = "arborTells";
+export const WORLD = "arbor";
+
+/** Words on buttons. What they do can't be known; these are the ones that mostly send something, or cost money. */
+const SENDS = String.raw`\b(send|submit|post|publish|reply|comment|share|upload|apply|register|sign up|subscribe|invite|confirm|transfer|book|delete|remove)\b|إرسال|ارسال|أرسل|ارسل|نشر|انشر|تأكيد|تاكيد|حذف|احذف|تسجيل|اشترك|مشاركة|حجز|احجز`;
+const BUYS = String.raw`\b(buy|pay|purchase|check ?out|donate|(place|complete|confirm)( my| your| the)? order|order now)\b|شراء|اشتر|ادفع|الدفع|دفع|تبرع|(إتمام|اتمام|تأكيد|تاكيد) الطلب|اطلب الآن`;
+export const buys = (script: string) => new RegExp(BUYS, "i").test(script);
+
+/** `arbor` in that world: `read` gives the text with marks, `find` an element, `about` what using it would do. */
+export const SCRIPT = String.raw`(() => {
+	if (globalThis.arbor) return;
+	const USABLE = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=textbox],[role=combobox],[onclick],[contenteditable=""],[contenteditable=true]';
+	const MOST_MARKS = 2000, MOST_TEXT = 200000;
+	const SENDS = new RegExp(${JSON.stringify(SENDS)}, "i"), BUYS = new RegExp(${JSON.stringify(BUYS)}, "i");
+	const SEARCH = /search|filter|find|query|^q$|بحث/i;
+	let marks = new Map();
+	const squeeze = (text) => (text || "").replace(/\s+/g, " ").trim();
+	const cut = (text, most) => (text.length > most ? text.slice(0, most) + "…" : text);
+	const secret = (el) => el.type === "password" || /cc-|password|one-time-code/.test(el.autocomplete || "")
+		|| /passw|passcode|secret|token|cvc|cvv|card.?num/i.test((el.name || "") + " " + (el.id || ""));
+	const isButton = (el) => el.tagName === "BUTTON" || (el.tagName === "INPUT" && /^(submit|button|reset|image)$/.test(el.type));
+
+	function names(el) {
+		const by = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean).map((id) => el.getRootNode().getElementById?.(id)?.innerText);
+		const shown = el.tagName === "SELECT" || el.isContentEditable ? "" : el.innerText;
+		const picture = el.querySelector?.("img[alt],svg title");
+		return [el.getAttribute("aria-label"), by.join(" "), ...[...(el.labels || [])].map((label) => label.innerText), shown, isButton(el) ? el.value : "",
+			el.getAttribute("placeholder"), el.getAttribute("title"), el.getAttribute("alt"), picture?.getAttribute("alt") || picture?.textContent, el.getAttribute("name")]
+			.map(squeeze).filter(Boolean);
+	}
+
+	function describe(el, name) {
+		const tag = el.tagName, type = el.type;
+		const role = el.getAttribute("role") || (tag === "A" ? "link" : isButton(el) ? "button" : tag === "SELECT" ? "list" : tag === "TEXTAREA" || el.isContentEditable ? "textbox"
+			: tag === "INPUT" ? (/^(checkbox|radio|file)$/.test(type) ? type : "textbox") : tag === "SUMMARY" ? "summary" : "item");
+		let line = role + ' "' + name + '"';
+		if (tag === "A") line += " -> " + cut(el.getAttribute("href"), 200);
+		if (type === "checkbox" || type === "radio") line += el.checked ? " checked" : " unchecked";
+		else if (tag === "SELECT") {
+			line += ' value="' + squeeze(el.selectedOptions[0]?.text) + '" of: ' + cut([...el.options].slice(0, 30).map((option) => squeeze(option.text)).join(", "), 400);
+		} else if ((tag === "INPUT" && !isButton(el)) || tag === "TEXTAREA") {
+			if (tag === "INPUT" && type !== "text") line += " type=" + type;
+			line += secret(el) ? (el.value ? " filled in" : " empty") : ' value="' + cut(squeeze(el.value), 100) + '"';
+		} else if (el.isContentEditable) line += ' value="' + cut(squeeze(el.innerText), 100) + '"';
+		for (const state of ["checked", "selected", "expanded", "pressed"]) {
+			const value = el.getAttribute("aria-" + state);
+			if (value) line += " " + state + "=" + value;
+		}
+		return el.disabled || el.getAttribute("aria-disabled") === "true" ? line + " disabled" : line;
+	}
+
+	/** The text as a person reads it, line by line, and in it what can be used, as [7] button "Save". */
+	function read(first) {
+		marks = new Map();
+		const lines = [];
+		let line = "", size = 0, left = 0;
+		const flush = () => {
+			const text = squeeze(line).replace(/( \|)+$/, "");
+			line = "";
+			if (text && text !== "-" && size < MOST_TEXT) size += lines.push(text) && text.length;
+		};
+		const walk = (node, pre) => {
+			if (node.nodeType === 3) {
+				if (!pre) return void (line += node.data);
+				node.data.split("\n").forEach((part, n) => { if (n) flush(); line += part; });
+				return;
+			}
+			if (node.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD)$/i.test(node.tagName)) return;
+			const style = getComputedStyle(node), bare = style.display === "contents";
+			if (!bare && !node.checkVisibility({ visibilityProperty: true })) return;
+			const block = !bare && !/^inline|^table-cell|^ruby/.test(style.display), tag = node.tagName;
+			if (block || tag === "BR") flush();
+			if (/^H[1-6]$/.test(tag)) line += "#".repeat(Number(tag[1])) + " ";
+			if (tag === "LI") line += "- ";
+			if (tag === "IMG" && node.alt) line += " (picture: " + cut(squeeze(node.alt), 200) + ") ";
+			let inside = tag !== "SVG" && tag !== "svg";
+			if (node.matches(USABLE)) {
+				if (marks.size >= MOST_MARKS) left++;
+				else {
+					const number = first + marks.size + 1, own = names(node), whole = squeeze(node.innerText);
+					marks.set(number, node);
+					const field = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
+					inside = !field && !node.isContentEditable && (whole.length > 120 || node.querySelector(USABLE) !== null);
+					line += " [" + number + "] " + describe(node, inside && own[0] === whole ? "" : cut(own[0] || "", 120)) + " ";
+				}
+			}
+			if (inside) {
+				const slotted = tag === "SLOT" ? node.assignedNodes() : [];
+				for (const child of slotted.length ? slotted : (node.shadowRoot || node).childNodes) walk(child, /^(pre|break-spaces)/.test(style.whiteSpace));
+			}
+			if (tag === "TD" || tag === "TH") line += " | ";
+			if (block) flush();
+		};
+		if (!document.documentElement) return { title: "", url: location.href, text: "", marks: 0, top: 0, height: 0, view: 0 };
+		if (document.body) walk(document.body, false);
+		flush();
+		if (left) lines.push("(" + left + " more things that can be used have no number: name them by their text or a CSS selector)");
+		if (size >= MOST_TEXT) lines.push("(the page goes on)");
+		const root = document.scrollingElement || document.documentElement;
+		return { title: document.title, url: location.href, text: lines.join("\n"), marks: marks.size, top: Math.round(root.scrollTop), height: root.scrollHeight, view: innerHeight };
+	}
+
+	function* every(root) {
+		for (const el of root.querySelectorAll("*")) {
+			yield el;
+			if (el.shadowRoot) yield* every(el.shadowRoot);
+		}
+	}
+
+	/** By the number of the last reading, a CSS selector, or the text a person sees on it or beside it. */
+	function find(target) {
+		const number = /^\[?(\d+)\]?$/.exec(target);
+		if (number) {
+			const el = marks.get(Number(number[1]));
+			return el?.isConnected ? el : null;
+		}
+		const all = [...every(document)];
+		try { const el = all.find((el) => el.matches(target)); if (el) return el; } catch {}
+		const wanted = squeeze(target).toLowerCase();
+		const seen = all.filter((el) => el.matches(USABLE + ",label,option,[role],[tabindex]") && el.checkVisibility());
+		const has = (test) => seen.find((el) => names(el).some((name) => test(name.toLowerCase())));
+		const plain = () => {
+			const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+			while (texts.nextNode()) {
+				const { data, parentElement } = texts.currentNode;
+				if (squeeze(data).toLowerCase().includes(wanted) && parentElement.checkVisibility()) return parentElement;
+			}
+			return null;
+		};
+		return has((name) => name === wanted) || has((name) => name.includes(wanted)) || plain();
+	}
+
+	/** What a click on it, or Enter in it, would do. Without an element: the one that has the focus. */
+	function about(el, enter) {
+		el ??= document.activeElement;
+		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+		if (!el || el === document.body || el.tagName === "IFRAME") return null;
+		el = el.closest("a[href],button,input,select,textarea,summary,label,[role]") || el;
+		if (el.tagName === "LABEL" && el.control) el = el.control;
+		const name = names(el)[0] || el.tagName.toLowerCase(), form = el.form || el.closest("form"), link = el.matches("a[href]");
+		const field = !isButton(el) && el.matches("input,textarea,select,[contenteditable],[role=textbox],[role=combobox]");
+		const searching = SEARCH.test([el.type, el.getAttribute("role"), el.name, el.id, el.placeholder, name].join(" ")) || form?.matches("[role=search],[method=get i]")
+			|| (form && [...form.elements].some((other) => other.type === "search" || other.name === "q"));
+		let does = "";
+		// A link's words are judged like a button's. One of a kind of its own that lets nobody look inside may be a field.
+		if (enter && !field && el.tagName.includes("-") && !el.shadowRoot) does = "sends";
+		else if (enter && field) does = searching || el.type === "checkbox" ? "" : "sends";
+		else if (!field) {
+			const submits = el.matches("[data-method]:not([data-method=get i]),[data-turbo-method]:not([data-turbo-method=get i])") || form && isButton(el) && /^(submit|image)$/.test(el.type) && !searching;
+			does = BUYS.test(name) ? "buys" : submits || SENDS.test(name) ? "sends" : "";
+		}
+		if (does && form && !link && BUYS.test([...form.querySelectorAll("button,input[type=submit]")].map((button) => names(button)[0]).join("\n"))) does = "buys";
+		return { name: cut(name, 80), does, secret: secret(el) };
+	}
+
+	/** What lies over the middle of an element, so that a click wouldn't reach it. */
+	function over(el) {
+		const { left, top: above, width, height } = el.getClientRects()[0] ?? el.getBoundingClientRect();
+		const x = left + width / 2, y = above + height / 2;
+		let top = document.elementFromPoint(x, y);
+		while (top?.shadowRoot?.elementFromPoint(x, y) && top.shadowRoot.elementFromPoint(x, y) !== top) top = top.shadowRoot.elementFromPoint(x, y);
+		for (let up = top; up; up = up.parentNode || up.host) if (up === el || (el.labels && [...el.labels].includes(up))) return "";
+		if (!top || top.contains(el) || top.tagName === "IFRAME") return "";
+		return cut(names(top)[0] || top.tagName.toLowerCase(), 80);
+	}
+
+	const tellOf = (el) => el.dispatchEvent(new Event("input", { bubbles: true, composed: true })) && el.dispatchEvent(new Event("change", { bubbles: true }));
+
+	/** Makes a field ready for typing: its content is selected. Fields that aren't typed into, such as a date, get their value here: true. */
+	function fill(el, text) {
+		if (el.tagName === "LABEL" && el.control) el = el.control;
+		const typed = el.isContentEditable || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(checkbox|radio|file|submit|button|reset|image)$/.test(el.type));
+		if (!typed) throw new Error("Nothing can be typed there: it is no field.");
+		if (el.disabled || el.readOnly) throw new Error("The field can't be changed now: it is disabled or only for reading.");
+		el.focus();
+		if (/^(date|time|datetime-local|month|week|color|range)$/.test(el.type)) {
+			el.value = text;
+			if (el.value !== text && el.type !== "range") throw new Error('A field of the type "' + el.type + '" doesn\'t take "' + text + '". Write a date as 2026-12-31, a time as 18:05.');
+			tellOf(el);
+			return true;
+		}
+		if (el.select) el.select();
+		else getSelection().selectAllChildren(el);
+		return false;
+	}
+
+	function choose(el, wanted) {
+		if (el.tagName === "LABEL" && el.control) el = el.control;
+		if (el.tagName !== "SELECT") throw new Error("This is no list with options: click it, then click the option.");
+		const option = [...el.options].find((option) => option.value === wanted || squeeze(option.text) === squeeze(wanted));
+		if (!option) throw new Error("It has no such option. It has: " + cut([...el.options].map((option) => squeeze(option.text)).join(", "), 500));
+		el.value = option.value;
+		tellOf(el);
+	}
+
+	const checked = (el) => (el.control ?? el).checked ?? el.getAttribute("aria-checked") === "true";
+	const has = (text) => squeeze(document.body?.innerText).toLowerCase().includes(squeeze(text).toLowerCase());
+
+	globalThis.arbor = { read, find, about, over, fill, choose, checked, has };
+	addEventListener("input", (event) => {
+		const el = event.composedPath()[0];
+		if (el?.type === "password" && el.value) globalThis.${BINDING}?.("secret " + el.value);
+	}, true);
+	if (top !== self) return;
+	let title;
+	const look = () => title !== document.title && globalThis.${BINDING}?.("title " + (title = document.title));
+	new MutationObserver(look).observe(document, { subtree: true, childList: true, characterData: true });
+	look();
+})()`;
