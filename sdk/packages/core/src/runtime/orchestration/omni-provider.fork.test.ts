@@ -3,6 +3,9 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type AgentConfig, createTool } from "@cline/shared";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveConnectionProviderConfig } from "../../services/llms/handler-factory";
+import { toProviderConfig } from "../../services/llms/provider-settings";
+import { readOmniModels } from "../../services/providers/fork-omni-models";
 import { SessionRuntime } from "./session-runtime-orchestrator";
 
 const MODEL = "gate/made-up-chat";
@@ -119,5 +122,44 @@ describe("a session on an Omni Server", () => {
 		const { result } = await run({ apiKey: "" });
 		expect(result.text).toBe("It is blue.");
 		expect(chats()[0]?.auth ?? "").not.toMatch(/Bearer \S/);
+	});
+
+	for (const end of ["", "/"]) {
+		it(`takes an address without /v1${end ? ", with a slash at its end" : ""}, for the list and the chat`, async () => {
+			const typed = `${new URL(baseUrl).origin}${end}`;
+			expect(Object.keys(await readOmniModels({ baseUrl: typed }))).toEqual([
+				MODEL,
+			]);
+			// As the CLI's session has it: from the saved settings alone.
+			const saved = toProviderConfig({
+				provider: "omni",
+				model: MODEL,
+				baseUrl: typed,
+			});
+			const fromSettings = await run({
+				baseUrl: undefined,
+				providerConfig: saved as never,
+			});
+			expect(fromSettings.result.text).toBe("It is blue.");
+			const given = await run({ baseUrl: typed });
+			expect(given.result.text).toBe("It is blue.");
+			expect(new Set(requests.map((r) => r.path))).toEqual(
+				new Set(["/v1/models", "/v1/chat/completions"]),
+			);
+		});
+	}
+
+	it("leaves an address with a path, and another provider's, as they are", () => {
+		const addressOf = (providerId: string, baseUrl: string) =>
+			resolveConnectionProviderConfig({ providerId, modelId: MODEL, baseUrl })
+				.baseUrl;
+		for (const own of [
+			"http://one:1/v1",
+			"http://one:1/api/",
+			"http://one:1/a/b",
+		]) {
+			expect(addressOf("omni", own)).toBe(own);
+		}
+		expect(addressOf("openai-compatible", "http://one:1")).toBe("http://one:1");
 	});
 });

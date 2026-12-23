@@ -10,6 +10,7 @@
 
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
+import { connectionBaseUrl } from "@cline/core"
 import { type AgentTool, type AgentToolContext, createTool } from "@cline/shared"
 import {
 	extensionFor,
@@ -123,7 +124,11 @@ export function mediaEndpointFor(
 	settings: Pick<MediaGenerationSettings, "baseUrl" | "apiKey">,
 ): MediaEndpoint | undefined {
 	if (session.providerId && OPENAI_COMPATIBLE.has(session.providerId) && session.baseUrl?.trim()) {
-		return { baseUrl: session.baseUrl.trim(), apiKey: session.apiKey, headers: session.headers }
+		return {
+			baseUrl: connectionBaseUrl(session.providerId, session.baseUrl.trim()),
+			apiKey: session.apiKey,
+			headers: session.headers,
+		}
 	}
 	if (settings.baseUrl.trim()) {
 		return { baseUrl: settings.baseUrl.trim(), apiKey: settings.apiKey }

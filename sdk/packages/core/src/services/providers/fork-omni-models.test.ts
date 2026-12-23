@@ -10,7 +10,7 @@ import {
 	resolveProviderConfig,
 } from "../llms/provider-defaults";
 import {
-	omniBaseUrl,
+	connectionBaseUrl,
 	parseOmniModels,
 	readOmniModels,
 } from "./fork-omni-models";
@@ -123,7 +123,18 @@ describe("readOmniModels", () => {
 		});
 		expect(Object.keys(models)).toHaveLength(3);
 		expect(server.asked[0]?.headers["x-made-up"]).toBe("yes");
-		expect(omniBaseUrl("http://one:1/api/")).toBe("http://one:1/api");
+	});
+
+	it("adds /v1 only to an Omni Server's address without a path", () => {
+		const of = (baseUrl?: string) => connectionBaseUrl("omni", baseUrl);
+		expect(of("http://one:1")).toBe("http://one:1/v1");
+		expect(of(" http://one:1/ ")).toBe("http://one:1/v1");
+		expect(of("http://one:1/api/")).toBe("http://one:1/api/");
+		expect(of("not an address")).toBe("not an address");
+		expect(of(undefined)).toBeUndefined();
+		expect(connectionBaseUrl("openai-compatible", "http://one:1")).toBe(
+			"http://one:1",
+		);
 	});
 
 	it("says plainly what is wrong, and never shows the key", async () => {

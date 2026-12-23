@@ -1177,6 +1177,7 @@ export type {
 } from "./services/llms/runtime-types";
 // Fork: the Omni Server's model list.
 export {
+	connectionBaseUrl,
 	OMNI_PROVIDER_ID,
 	readOmniModels,
 } from "./services/providers/fork-omni-models";

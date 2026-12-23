@@ -12,6 +12,7 @@ import {
 	createMediaGenerationTools,
 	forgetMediaCapabilities,
 	type MediaGenerationSettings,
+	mediaEndpointFor,
 	serverMediaModels,
 	withStoredProviderSettings,
 } from "./fork-media-generate-tools"
@@ -223,6 +224,53 @@ describe("the Omni Server provider", () => {
 			expect(store.readSelection(omni, "act")?.modelId).toBe("gate/plain")
 			mocks.tab = first
 			expect(store.readSelection(omni, "act")?.modelId).toBe(CHAT)
+		})
+	})
+
+	describe("its address without /v1", () => {
+		const context = { agentId: "a", iteration: 1 } as AgentToolContext
+		for (const end of ["", "/"]) {
+			it(`works for the list, the chat and the media${end ? ", with a slash at its end" : ""}`, async () => {
+				const typed = `${new URL(server.baseUrl).origin}${end}`
+				const store = createProviderConfigStore()
+				store.write(omni, { baseUrl: typed, apiKey: "omni-key" })
+				mocks.tab.actModeApiModelId = CHAT
+				expect(listed(await createProviderCatalog(store).resolveModels(omni))).toEqual([CHAT, "gate/plain"])
+
+				const { providerId, baseUrl, apiKey, providerConfig } = await buildSessionConfig({ cwd: dir })
+				expect([baseUrl, providerConfig?.baseUrl]).toEqual([server.baseUrl, server.baseUrl])
+				// The made-up server has no chat; the path it was asked for is what counts.
+				const chat = LlmsModels.createHandler({ ...providerConfig, providerId, modelId: CHAT, apiKey } as never)
+				await (async () => {
+					for await (const _ of chat.createMessage("", [{ role: "user", content: "Hi" }])) {
+					}
+				})().catch(() => {})
+
+				const stored = { baseUrl: typed, apiKey: "omni-key" }
+				// The session's own address, one as it was typed, and the saved settings' alone.
+				for (const from of [baseUrl, typed, undefined]) {
+					const tools = await createMediaGenerationTools({
+						session: withStoredProviderSettings({ providerId, baseUrl: from, cwd: dir }, stored),
+						getSettings: () => NO_MEDIA_SETTINGS,
+						getWorkspaceRoot: async () => dir,
+					})
+					const draw = tools.find((tool) => tool.name === "generate_image")
+					await draw?.execute({ prompt: "A made-up hat", model: "gate/pictures" } as never, context)
+				}
+				const paths = server.requests.map((request) => request.path)
+				expect(new Set(paths)).toEqual(new Set(["/v1/models", "/v1/chat/completions", "/v1/images/generations"]))
+				expect(paths.filter((path) => path === "/v1/images/generations")).toHaveLength(3)
+			})
+		}
+
+		it("is left as it is when it has a path of its own", async () => {
+			mocks.tab.actModeApiModelId = CHAT
+			createProviderConfigStore().write(omni, { baseUrl: "http://127.0.0.1:9/gate/api" })
+			expect((await buildSessionConfig({ cwd: dir })).baseUrl).toBe("http://127.0.0.1:9/gate/api")
+			const at = (providerId: string, baseUrl: string) =>
+				mediaEndpointFor({ providerId, baseUrl, cwd: dir }, NO_MEDIA_SETTINGS)?.baseUrl
+			expect(at("omni", "http://127.0.0.1:9/gate/api")).toBe("http://127.0.0.1:9/gate/api")
+			expect(at("openai-compatible", "http://127.0.0.1:9")).toBe("http://127.0.0.1:9")
 		})
 	})
 

@@ -90,13 +90,22 @@ export function parseOmniModels(list: unknown): Record<string, ModelInfo> {
 	return models;
 }
 
-/** The address with its `/v1`, for one given without a path (`http://localhost:8080`). */
-export function omniBaseUrl(baseUrl: string): string {
-	const trimmed = baseUrl.trim().replace(/\/+$/, "");
+/**
+ * The address to call: an Omni Server's gets its `/v1` when it was given without a path (`http://localhost:8080`). One
+ * with a path of its own, and any other provider's, stays as it is. The list, the chat and the media tools all use this.
+ */
+export function connectionBaseUrl<T extends string | undefined>(
+	providerId: string | undefined,
+	baseUrl: T,
+): T | string {
+	if (providerId !== OMNI_PROVIDER_ID || !baseUrl) return baseUrl;
 	try {
-		return new URL(trimmed).pathname === "/" ? `${trimmed}/v1` : trimmed;
+		const url = new URL(baseUrl.trim());
+		if (url.pathname !== "/") return baseUrl;
+		url.pathname = "/v1";
+		return url.toString();
 	} catch {
-		return trimmed;
+		return baseUrl;
 	}
 }
 
@@ -122,7 +131,10 @@ export async function readOmniModels(
 	server: OmniServer,
 	options: { timeoutMs?: number } = {},
 ): Promise<Record<string, ModelInfo>> {
-	const baseUrl = server.baseUrl?.trim() ? omniBaseUrl(server.baseUrl) : "";
+	const baseUrl = connectionBaseUrl(
+		OMNI_PROVIDER_ID,
+		server.baseUrl?.trim(),
+	)?.replace(/\/+$/, "");
 	if (!baseUrl) {
 		throw new Error("The server's address isn't set.");
 	}

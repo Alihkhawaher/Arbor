@@ -16,6 +16,7 @@ import type {
 	MediaBudgetOptions,
 	ModelInfo,
 } from "@cline/shared";
+import { connectionBaseUrl } from "../providers/fork-omni-models";
 import { createAgentModelFromApiHandler } from "./apihandler-agent-model-adapter";
 import type { ProviderConfig } from "./provider-settings";
 
@@ -202,7 +203,11 @@ export function resolveConnectionProviderConfig(
 		providerId: config.providerId,
 		modelId: config.modelId,
 		apiKey: config.apiKey ?? base?.apiKey,
-		baseUrl: config.baseUrl ?? base?.baseUrl,
+		// Fork: an Omni Server's address may be given without its /v1.
+		baseUrl: connectionBaseUrl(
+			config.providerId,
+			config.baseUrl ?? base?.baseUrl,
+		),
 		headers: config.headers ?? base?.headers,
 	};
 }
