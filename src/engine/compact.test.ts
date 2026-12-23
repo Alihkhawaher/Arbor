@@ -1,0 +1,123 @@
+import { expect, test } from "bun:test";
+import { ModelError, type ModelRequest } from "../api";
+import { kit, type Kit, tool, until } from "./kit.test";
+
+const read = () => tool("read", { mostChars: 12_000, run: async ({ path }) => ({ ok: true, text: `${path}: ${"some text of the file ".repeat(500)}` }) });
+const isSummary = ({ messages }: ModelRequest) => {
+	const last = messages.at(-1);
+	return last?.role === "user" && last.text.includes("## Good to know");
+};
+/** Reads file after file, writes a summary when it is asked for one, and ends after so many files. */
+const reader = (files: number, summary = "SUMMARY: the goal is to read.") => {
+	let n = 0;
+	return (request: ModelRequest) => {
+		const usage = { prompt: Math.ceil(Buffer.byteLength(JSON.stringify([request.system, request.tools, request.messages])) / 3) };
+		if (isSummary(request)) return { text: summary, usage };
+		return n < files ? { calls: [{ name: "read", args: { path: `f${n++}` } }], usage } : { text: "I read them all.", usage };
+	};
+};
+const compacted = async (it: Kit, id: string) => (await it.backend.open(id)).items.filter(({ type }) => type === "compacted");
+const sound = ({ messages }: ModelRequest) => {
+	// Every call has its results right behind it, and none is without its call.
+	messages.forEach((message, n) => {
+		const next = messages[n + 1];
+		if (message.role === "model" && message.answer.calls.length) {
+			expect(next?.role === "results" && next.results.map(({ id }) => id)).toEqual(message.answer.calls.map(({ id }) => id));
+		}
+		if (message.role === "results") expect(messages[n - 1]?.role).toBe("model");
+		expect(next?.role === message.role).toBe(false);
+	});
+	expect(messages[0].role).toBe("user");
+};
+
+test("near the window's end the older part becomes a summary, and the work goes on", async () => {
+	const it = await kit(Array(40).fill(reader(20)), [read()]);
+	const id = await it.start("Read them all. Never change a file.");
+	expect((await it.rests(id)).state).toBe("idle");
+	const shorter = await compacted(it, id);
+	expect(shorter.length).toBeGreaterThan(1);
+	for (const item of shorter) expect(item.type === "compacted" && item.after < item.before / 2).toBe(true);
+	const { requests } = it.models;
+	for (const request of requests) {
+		sound(request);
+		expect(Buffer.byteLength(JSON.stringify(request.messages)) / 3).toBeLessThan(32_000);
+	}
+	const last = requests.at(-1) as ModelRequest;
+	const [first] = last.messages;
+	expect(first.role === "user" && first.text).toMatch(/SUMMARY: the goal[\s\S]*Read them all\. Never change a file\./);
+	// The first question for a summary has the whole of the request before it in the server's cache.
+	const at = requests.findIndex(isSummary);
+	const [before, asked] = [requests[at - 1], requests[at]].map(({ messages }) => messages.map((one) => JSON.stringify(one)));
+	expect(asked.slice(0, before.length)).toEqual(before);
+	// The page keeps it all.
+	expect((await it.tools(id)).length).toBe(20);
+	expect((await it.rows(id)).at(0)).toBe("message: Read them all. Never change a file.");
+});
+
+test("a chat that is too long for the server is made shorter and asked again", async () => {
+	let refused = false;
+	const turn = reader(6);
+	const it = await kit(Array(20).fill((request: ModelRequest) => {
+		if (!refused && request.messages.length > 9 && !isSummary(request)) {
+			refused = true;
+			return { fail: new ModelError("tooLong", "The prompt is too long.") };
+		}
+		return turn(request);
+	}), [read()], { context: 0 });
+	const id = await it.start("Go");
+	expect((await it.rests(id)).state).toBe("idle");
+	expect(await compacted(it, id)).toHaveLength(1);
+	expect((await it.rows(id)).at(-1)).toBe("text: I read them all.");
+	it.models.requests.forEach(sound);
+});
+
+test("one message that is too long alone ends in plain words", async () => {
+	const it = await kit(Array(5).fill({ fail: new ModelError("tooLong", "The prompt is too long.") }));
+	const id = await it.start("Go");
+	expect((await it.rests(id)).state).toBe("failed");
+	expect((await it.rows(id)).at(-1)).toContain("Even without its older part this chat is too long");
+});
+
+test("asked for by the user, at rest and while it works", async () => {
+	const it = await kit(Array(20).fill(reader(5)), [read()]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	await it.backend.compact(id);
+	await until(async () => (await compacted(it, id)).length === 1);
+	await it.rests(id);
+	const count = it.models.requests.length;
+	expect(isSummary(it.models.requests[count - 1])).toBe(true);
+	await it.backend.send(id, { text: "And now?", files: [] });
+	await it.rests(id);
+	expect(JSON.stringify(it.models.requests[count].messages[0])).toContain("SUMMARY");
+	sound(it.models.requests[count]);
+	const small = await kit([{ text: "a" }]);
+	const other = await small.start("Hi");
+	await small.rests(other);
+	await small.backend.compact(other);
+	await until(async () => (await small.rows(other)).length === 3);
+	expect((await small.rows(other))[2]).toBe("note: There is nothing older yet to make shorter.");
+});
+
+test("when no model can write the summary, it is taken from the chat", async () => {
+	const turn = reader(12);
+	const it = await kit(Array(40).fill((request: ModelRequest) => (isSummary(request) ? { fail: new ModelError("tooLong", "Too long.") } : turn(request))), [read()]);
+	const id = await it.start("Go");
+	expect((await it.rests(id)).state).toBe("idle");
+	const [item] = await compacted(it, id);
+	expect(item.type === "compacted" && item.summary).toContain("could not write a summary");
+	it.models.requests.forEach(sound);
+});
+
+test("a stop while the summary is written leaves the chat as it was", async () => {
+	const turn = reader(5);
+	const it = await kit(Array(20).fill((request: ModelRequest) => (isSummary(request) ? { text: "S", wait: new Promise(() => {}) } : turn(request))), [read()]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const before = await it.rows(id);
+	await it.backend.compact(id);
+	await until(() => it.models.requests.some(isSummary));
+	await it.backend.stop(id);
+	await it.rests(id);
+	expect(await it.rows(id)).toEqual([...before, "note: Stopped."]);
+});

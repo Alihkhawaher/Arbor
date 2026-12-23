@@ -21,6 +21,11 @@ export const until = async (what: () => unknown, ms = 3_000) => {
 };
 export const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+export const fails = async (work: Promise<unknown>, words: string) => {
+	const message = await work.then(() => "It worked.", (error: Error) => error.message);
+	expect(message).toContain(words);
+};
+
 /** A tool that does nothing unless it is told what. */
 export function tool(name: string, fields: Partial<Omit<Tool, "check">> & { check?: Partial<Check> | Tool["check"] } = {}): Tool & { ran: Record<string, unknown>[] } {
 	const ran: Record<string, unknown>[] = [];
