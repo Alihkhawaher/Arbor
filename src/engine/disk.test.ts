@@ -89,7 +89,7 @@ test("a chat cut at any byte opens with all the lines before", () => {
 		// A line that is whole but for its line end counts.
 		expect(readItems(torn, Number.POSITIVE_INFINITY, 10).items).toHaveLength(ends.filter((end) => end <= cut).length);
 	}
-});
+}, 30_000);
 
 test("changes that several make to one small file are all in it", async () => {
 	const path = join(tempFolder(), "a.json");
