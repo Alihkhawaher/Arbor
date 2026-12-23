@@ -5,15 +5,7 @@
  * (`mockFetchForTesting`). It is VS Code's own global fetch, so VS Code's proxy settings and the
  * certificates it takes from the operating system apply.
  *
- * If you use Axios, **do** call `getAxiosSettings()` and spread into your Axios configuration:
- *
- * ```typescript
- * import { getAxiosSettings } from '@/shared/net'
- * await axios.get(url, {
- *   headers: { 'X-FOO': 'BAR' },
- *   ...getAxiosSettings()
- * })
- * ```
+ * For an answer in JSON, `requestJson` throws an `HttpError` when the server refuses or can't be reached.
  *
  * **Do** remember to pass our `fetch` into your API clients:
  *
@@ -142,32 +134,36 @@ export function mockFetchForTesting<T>(theFetch: FetchFunction, callback: () => 
 	}
 }
 
-/**
- * Returns axios configuration for fetch adapter mode with our configured fetch.
- * This ensures axios uses our platform-specific fetch implementation with
- * proper proxy configuration.
- *
- * @returns Configuration object with fetch adapter and configured fetch
- *
- * @example
- * ```typescript
- * const response = await axios.get(url, {
- *   headers: { Authorization: 'Bearer token' },
- *   timeout: 5000,
- *   ...getAxiosSettings()
- * })
- * ```
- */
-export function getAxiosSettings(): {
-	adapter?: any
-	fetch?: typeof globalThis.fetch
-	maxBodyLength?: number
-	maxContentLength?: number
-} {
-	return {
-		adapter: "fetch" as any,
-		fetch, // Use our configured fetch
-		maxBodyLength: Number.POSITIVE_INFINITY,
-		maxContentLength: Number.POSITIVE_INFINITY,
+/** Arbor: a request that failed. Without a `response` the server could not be reached. */
+export class HttpError extends Error {
+	constructor(
+		message: string,
+		readonly response?: { status: number; statusText: string; data: any },
+		options?: ErrorOptions,
+	) {
+		super(message, options)
+		this.name = "HttpError"
 	}
+}
+
+/** Arbor: sends a request and reads its answer as JSON (as text when it is none). */
+export async function requestJson(url: string, init?: RequestInit): Promise<any> {
+	let response: Response
+	try {
+		response = await fetch(url, init)
+	} catch (error) {
+		throw new HttpError(error instanceof Error ? error.message : String(error), undefined, { cause: error })
+	}
+	const text = await response.text()
+	let data: any = text
+	try {
+		data = JSON.parse(text)
+	} catch {
+		// Not JSON.
+	}
+	if (!response.ok) {
+		const { status, statusText } = response
+		throw new HttpError(`Request failed with status code ${status}`, { status, statusText, data })
+	}
+	return data
 }

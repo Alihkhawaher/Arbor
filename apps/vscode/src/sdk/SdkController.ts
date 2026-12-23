@@ -6,6 +6,7 @@
 // the webview's gRPC streams.
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
+import { pathToFileURL } from "node:url"
 import {
 	type CheckpointEntry,
 	type CompareCheckpointResult,
@@ -58,6 +59,7 @@ import { ShowMessageRequest, ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
 import type { Asking } from "@/shared/task-asking"
 import { CLINE_API_KEY_NEEDED_MESSAGE, isClineManagedProvider } from "@/shared/utils/cline"
+import { openExternal } from "@/utils/env"
 import { isDirectory } from "@/utils/fs"
 import { arePathsEqual, getDesktopDir } from "@/utils/path"
 import { AuthService } from "./auth-service"
@@ -2942,8 +2944,7 @@ export class Controller {
 
 		await fs.access(taskDirPath)
 		Logger.log(`[EXPORT] Opening task directory: ${taskDirPath}`)
-		const open = (await import("open")).default
-		await open(taskDirPath)
+		await openExternal(pathToFileURL(taskDirPath).href)
 	}
 
 	/**

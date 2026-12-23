@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { machineId } from "node-machine-id"
 import { HostRegistryInfo } from "@/registry"
 import { Logger } from "@/shared/services/Logger"
 import { StorageContext } from "@/shared/storage"
+import { machineId } from "./machine-id"
 
 /*
  * Unique identifier for the current installation.
@@ -37,17 +37,11 @@ export async function initializeDistinctId(storage: StorageContext, uuid: () => 
 	Logger.log("[DistinctId] initialized:", distinctId)
 }
 
-/*
- * Get machine ID using node-machine-id package
- */
 async function getMachineId(): Promise<string | undefined> {
 	try {
-		// Get the machine ID using node-machine-id package
-		// This provides a deterministic ID across different operating systems
-		const id = await machineId()
-		return id
+		return await machineId()
 	} catch (error) {
-		Logger.log("[DistinctId] Failed to get machine ID from node-machine-id", error)
+		Logger.log("[DistinctId] Failed to get the machine ID", error)
 		return undefined
 	}
 }
@@ -64,7 +58,7 @@ export function setDistinctId(newId: string) {
 
 /*
  * Unique identifier for the current installation: the machine ID, or the generated ID as a fallback.
- * Hook scripts get it as userId, and the user's own blob storage keeps this PC's tasks under it.
+ * Hook scripts get it as userId.
  */
 export function getDistinctId() {
 	if (!_distinctId) {

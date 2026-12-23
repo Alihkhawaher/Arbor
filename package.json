@@ -8,7 +8,7 @@
         "apps/cline-hub/src/webview"
     ],
     "scripts": {
-        "prepare": "husky",
+        "prepare": "git config core.hooksPath .husky || true",
         "build": "bun run clean && bun install && bun run build:sdk && bun -F @cline/cli build",
         "build:sdk": "bun --production -F './sdk/packages/*' build && bun sdk/packages/core/build-plugin-runtime.mts",
         "build:apps": "bun -F './apps/**' --production build",
@@ -27,16 +27,6 @@
         "fix": "bun biome check --write --unsafe --diagnostic-level=error sdk/ apps/cli/ apps/cline-hub/",
         "check": "bun biome check --diagnostic-level=error sdk/ apps/cli/ apps/cline-hub/ && bun run build:sdk && bun run -F @cline/cli build && bun -F @cline/cline-hub build:webview && bun --parallel -F './sdk/packages/**' -F @cline/cli -F @cline/cline-hub typecheck"
     },
-    "lint-staged": {
-        "sdk/**": [
-            "sh -c 'bun run types'",
-            "bun biome check --no-errors-on-unmatched --files-ignore-unknown=true"
-        ],
-        "apps/{cli,cline-hub}/**": [
-            "sh -c 'bun run types'",
-            "bun biome check --no-errors-on-unmatched --files-ignore-unknown=true"
-        ]
-    },
     "module": "index.ts",
     "type": "module",
     "engines": {
@@ -47,8 +37,6 @@
         "@biomejs/biome": "2.4.5",
         "@types/bun": "^1.4.2",
         "@types/node": "^25.3.5",
-        "husky": "^9.1.7",
-        "lint-staged": "^16.3.2",
         "vitest": "^4.0.18"
     },
     "peerDependencies": {
@@ -56,14 +44,12 @@
         "typescript": "^5.9.3"
     },
     "overrides": {
-        "axios": "1.20.0",
         "fast-uri": ">=3.1.4",
         "undici": ">=7.30.1 <8",
         "@opentui/core": "0.4.3",
         "@opentui/react": "0.4.3",
         "tar-fs": ">=3.1.1",
         "tar": "^7.5.2",
-        "js-yaml": ">=4.3.2 <5",
         "serialize-javascript": ">=7.0.3",
         "protobufjs": "7.6.5",
         "mermaid": "11.16.1",
@@ -73,7 +59,15 @@
         "@sap-cloud-sdk/openapi": "4.9.1",
         "@sap-cloud-sdk/resilience": "4.9.1",
         "@sap-cloud-sdk/util": "4.9.1",
-        "unzipper": "^0.12.5"
+        "@openai/codex": "file:./arbor/nothing",
+        "@anthropic-ai/claude-agent-sdk-linux-x64": "file:./arbor/nothing",
+        "@anthropic-ai/claude-agent-sdk-linux-arm64": "file:./arbor/nothing",
+        "@anthropic-ai/claude-agent-sdk-linux-x64-musl": "file:./arbor/nothing",
+        "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": "file:./arbor/nothing",
+        "@anthropic-ai/claude-agent-sdk-darwin-x64": "file:./arbor/nothing",
+        "@anthropic-ai/claude-agent-sdk-darwin-arm64": "file:./arbor/nothing",
+        "@anthropic-ai/claude-agent-sdk-win32-x64": "file:./arbor/nothing",
+        "@anthropic-ai/claude-agent-sdk-win32-arm64": "file:./arbor/nothing"
     },
     "trustedDependencies": [
         "grpc-tools"

@@ -13,7 +13,7 @@
  */
 
 import * as fs from "node:fs/promises"
-import { Project, SyntaxKind } from "ts-morph"
+import ts from "typescript"
 
 const STATE_KEYS_PATH = "src/shared/storage/state-keys.ts"
 const STATE_PROTO_PATH = "proto/cline/state.proto"
@@ -110,105 +110,72 @@ function inferProtoType(typeText, fieldName) {
 	return "string"
 }
 
+/** Arbor: the value a top-level `const` is given, without its `as const` or `satisfies`. */
+function initializerOf(sourceFile, variableName) {
+	for (const statement of sourceFile.statements) {
+		const declaration =
+			ts.isVariableStatement(statement) &&
+			statement.declarationList.declarations.find((one) => one.name.getText(sourceFile) === variableName)
+		if (declaration) {
+			let value = declaration.initializer
+			while (value && (ts.isAsExpression(value) || ts.isSatisfiesExpression(value))) {
+				value = value.expression
+			}
+			return value
+		}
+	}
+	throw new Error(`Could not find ${variableName} declaration`)
+}
+
 /**
  * Parse the SECRETS_KEYS array from state-keys.ts
  */
 function parseSecretsKeys(sourceFile) {
-	const secretsDecl = sourceFile.getVariableDeclaration("SECRETS_KEYS")
-	if (!secretsDecl) {
-		throw new Error("Could not find SECRETS_KEYS declaration")
+	const list = initializerOf(sourceFile, "SECRETS_KEYS")
+	if (!list || !ts.isArrayLiteralExpression(list)) {
+		throw new Error("SECRETS_KEYS is not an array literal")
 	}
-
-	let initializer = secretsDecl.getInitializer()
-	if (!initializer) {
-		throw new Error("SECRETS_KEYS has no initializer")
-	}
-
-	// Handle 'as const' expression
-	if (initializer.getKind() === SyntaxKind.AsExpression) {
-		initializer = initializer.getExpression()
-	}
-
-	if (initializer.getKind() !== SyntaxKind.ArrayLiteralExpression) {
-		throw new Error(`SECRETS_KEYS is not an array literal (got ${SyntaxKind[initializer.getKind()]})`)
-	}
-
-	const keys = []
-	for (const element of initializer.getElements()) {
-		const text = element.getText()
-		// Remove quotes and handle special prefixes
-		const key = text.replace(/^['"]|['"]$/g, "")
-		// Skip prefixed keys like "cline:clineAccountId"
-		if (!key.includes(":")) {
-			keys.push(key)
-		}
-	}
-
-	return keys
+	return (
+		list.elements
+			.map((element) => element.getText(sourceFile).replace(/^['"]|['"]$/g, ""))
+			// Skip prefixed keys like "cline:clineAccountId"
+			.filter((key) => !key.includes(":"))
+	)
 }
 
 /**
  * Parse field definitions from an object literal in state-keys.ts
  */
 function parseFieldDefinitions(sourceFile, variableName) {
-	const decl = sourceFile.getVariableDeclaration(variableName)
-	if (!decl) {
-		throw new Error(`Could not find ${variableName} declaration`)
-	}
-
-	const initializer = decl.getInitializer()
-	if (!initializer) {
-		throw new Error(`${variableName} has no initializer`)
-	}
-
-	// Handle 'satisfies' expression
-	let objectLiteral = initializer
-	if (initializer.getKind() === SyntaxKind.SatisfiesExpression) {
-		objectLiteral = initializer.getExpression()
-	}
-
-	if (objectLiteral.getKind() !== SyntaxKind.ObjectLiteralExpression) {
+	const definitions = initializerOf(sourceFile, variableName)
+	if (!definitions || !ts.isObjectLiteralExpression(definitions)) {
 		throw new Error(`${variableName} is not an object literal`)
 	}
 
 	const fields = []
-	for (const prop of objectLiteral.getProperties()) {
-		if (prop.getKind() !== SyntaxKind.PropertyAssignment) {
+	for (const property of definitions.properties) {
+		if (!ts.isPropertyAssignment(property) || !ts.isObjectLiteralExpression(property.initializer)) {
 			continue
 		}
+		const name = property.name.getText(sourceFile)
 
-		const name = prop.getName()
-		const propInit = prop.getInitializer()
-
-		if (!propInit || propInit.getKind() !== SyntaxKind.ObjectLiteralExpression) {
-			continue
-		}
-
-		// Get the 'default' property to infer the type
-		const defaultProp = propInit.getProperty("default")
-		if (!defaultProp) {
+		// The 'default' property gives the type
+		const defaultValue = property.initializer.properties.find(
+			(one) => one.name?.getText(sourceFile) === "default",
+		)?.initializer
+		if (!defaultValue) {
 			continue
 		}
 
 		let typeText = "string"
-		const defaultInit = defaultProp.getInitializer()
-		if (defaultInit) {
-			// Check for 'as' expression to get the type
-			if (defaultInit.getKind() === SyntaxKind.AsExpression) {
-				const typeNode = defaultInit.getTypeNode()
-				if (typeNode) {
-					typeText = typeNode.getText()
-				}
-			} else {
-				// Infer from literal
-				const text = defaultInit.getText()
-				if (text === "true" || text === "false") {
-					typeText = "boolean"
-				} else if (/^\d+$/.test(text)) {
-					typeText = "number"
-				} else if (/^\d+\.\d+$/.test(text)) {
-					typeText = "number"
-				}
+		if (ts.isAsExpression(defaultValue)) {
+			typeText = defaultValue.type.getText(sourceFile)
+		} else {
+			const text = defaultValue.getText(sourceFile)
+			if (text === "true" || text === "false") {
+				typeText = "boolean"
+			} else if (/^\d+(\.\d+)?$/.test(text)) {
+				typeText = "number"
 			}
 		}
 
@@ -483,10 +450,12 @@ async function main() {
 	console.log("Generating proto definitions from TypeScript source...")
 
 	// Parse TypeScript source
-	const project = new Project({
-		tsConfigFilePath: "tsconfig.json",
-	})
-	const sourceFile = project.addSourceFileAtPath(STATE_KEYS_PATH)
+	const sourceFile = ts.createSourceFile(
+		STATE_KEYS_PATH,
+		await fs.readFile(STATE_KEYS_PATH, "utf-8"),
+		ts.ScriptTarget.Latest,
+		true,
+	)
 
 	// Parse definitions
 	const secretsKeys = parseSecretsKeys(sourceFile)

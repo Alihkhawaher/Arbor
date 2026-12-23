@@ -426,7 +426,7 @@ export async function createSapAiCoreProviderModule(
 			: {}),
 		requestConfig: {
 			headers: { "ai-client-type": "Cline" },
-			// Standard cline axios settings mirroring `getAxiosSettings()`
+			// The SAP package's own axios, over our fetch.
 			adapter: "fetch",
 			...(config.fetch ? { fetch: config.fetch } : {}),
 			maxBodyLength: Number.POSITIVE_INFINITY,

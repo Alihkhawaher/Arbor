@@ -128,4 +128,14 @@ describe("findRunCommandsLoss", () => {
 		expect(of({ cmd: "ls" })).toBeUndefined();
 		expect(of(undefined)).toBeUndefined();
 	});
+
+	it("answers at once when shells stand in each other many times", () => {
+		const started = performance.now();
+		for (const shell of ["pwsh -Command ", "cmd /c ", "bash -c "]) {
+			loss(`${shell.repeat(30)}ls`);
+		}
+		expect(performance.now() - started).toBeLessThan(2_000);
+		// Deeper than it looks, it asks.
+		expect(loss(`${"pwsh -Command ".repeat(30)}ls`)).toBe("pwsh");
+	});
 });

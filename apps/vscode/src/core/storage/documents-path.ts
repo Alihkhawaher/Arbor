@@ -1,12 +1,12 @@
-import { execa } from "@packages/execa"
 import os from "os"
 import * as path from "path"
 import { Logger } from "@/shared/services/Logger"
+import { runFile } from "@/utils/run-file"
 
 export async function getDocumentsPath(): Promise<string> {
 	if (process.platform === "win32") {
 		try {
-			const { stdout: docsPath } = await execa("powershell", [
+			const { stdout: docsPath } = await runFile("powershell", [
 				"-NoProfile", // Ignore user's PowerShell profile(s)
 				"-Command",
 				"[System.Environment]::GetFolderPath([System.Environment+SpecialFolder]::MyDocuments)",
@@ -21,10 +21,10 @@ export async function getDocumentsPath(): Promise<string> {
 	} else if (process.platform === "linux") {
 		try {
 			// First check if xdg-user-dir exists
-			await execa("which", ["xdg-user-dir"])
+			await runFile("which", ["xdg-user-dir"])
 
 			// If it exists, try to get XDG documents path
-			const { stdout } = await execa("xdg-user-dir", ["DOCUMENTS"])
+			const { stdout } = await runFile("xdg-user-dir", ["DOCUMENTS"])
 			const trimmedPath = stdout.trim()
 			if (trimmedPath) {
 				return trimmedPath

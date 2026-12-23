@@ -32,11 +32,10 @@ import {
 } from "@shared/mcp"
 import { convertMcpServersToProtoMcpServers } from "@shared/proto-conversions/mcp/mcp-server-conversion"
 import chokidar, { type FSWatcher } from "chokidar"
-import deepEqual from "fast-deep-equal"
 import * as fs from "fs/promises"
-import ReconnectingEventSource from "reconnecting-eventsource"
 import { z } from "zod"
 import { HostProvider } from "@/hosts/host-provider"
+import { deepEqual } from "@/shared/deep-equal"
 import { fetch } from "@/shared/net"
 import { ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
@@ -463,8 +462,8 @@ export class McpHub {
 							headers: expandedConfig.headers,
 						},
 					}
-					const reconnectingEventSourceOptions = {
-						max_retry_time: 5000,
+					// Arbor: the MCP SDK brings its own EventSource, which reconnects by itself.
+					const eventSourceInit = {
 						withCredentials: !!expandedConfig.headers?.["Authorization"],
 						// IMPORTANT: Custom fetch function is required for SSE with OAuth
 						// When we provide eventSourceInit, we override the SDK's default fetch
@@ -485,11 +484,9 @@ export class McpHub {
 								}
 							: undefined,
 					}
-					// Use ReconnectingEventSource for auto-reconnection on connection drops
-					global.EventSource = ReconnectingEventSource
 					transport = new SSEClientTransport(new URL(expandedConfig.url), {
 						...sseOptions,
-						eventSourceInit: reconnectingEventSourceOptions,
+						eventSourceInit,
 					})
 
 					transport.onerror = async (error) => {
@@ -508,9 +505,6 @@ export class McpHub {
 					break
 				}
 				case "streamableHttp": {
-					// Use ReconnectingEventSource for auto-reconnection on connection drops
-					global.EventSource = ReconnectingEventSource
-
 					// Custom fetch wrapper that treats 404 as 405 for GET requests.
 					// The MCP SDK sends a GET request to check for SSE stream support.
 					// Per MCP spec, servers should return 405 if they don't support SSE,

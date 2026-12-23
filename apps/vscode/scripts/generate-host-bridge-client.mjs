@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 
-import chalk from "chalk"
 import * as path from "path"
 import { writeFileWithMkdirs } from "./file-utils.mjs"
-import { getFqn, loadServicesFromProtoDescriptor } from "./proto-utils.mjs"
+import { getFqn, loadServicesFromProtos } from "./proto-utils.mjs"
 
 // Contains the interface definitions for the host bridge clients.
 const TYPES_FILE = path.resolve("src/generated/hosts/host-bridge-client-types.ts")
@@ -14,7 +13,7 @@ const VSCODE_CLIENT_FILE = path.resolve("src/generated/hosts/vscode/hostbridge-g
  * Main function to generate the host bridge client
  */
 export async function main() {
-	const { hostServices } = await loadServicesFromProtoDescriptor()
+	const { hostServices } = await loadServicesFromProtos()
 
 	await generateTypesFile(hostServices)
 	await generateVscodeClientFile(hostServices)
@@ -51,8 +50,8 @@ function generateClientInterfaceType(serviceName, serviceDefinition) {
 	// Get the methods from the service definition
 	const methods = Object.entries(serviceDefinition.service)
 		.map(([methodName, methodDef]) => {
-			const requestType = getFqn(methodDef.requestType.type.name)
-			const responseType = getFqn(methodDef.responseType.type.name)
+			const requestType = getFqn(methodDef.requestType)
+			const responseType = getFqn(methodDef.responseType)
 
 			if (!methodDef.responseStream) {
 				// Generate unary method signature.
@@ -139,7 +138,7 @@ ${methods}`
 // Only run main if this script is executed directly
 if (import.meta.url === `file://${process.argv[1]}`) {
 	main().catch((error) => {
-		console.error(chalk.red("Error:"), error)
+		console.error("Error:", error)
 		process.exit(1)
 	})
 }

@@ -1,8 +1,7 @@
 import { decodeJwtPayload } from "@cline/shared"
 import { OcaAuthState, OcaUserInfo } from "@shared/proto/cline/oca_account"
-import axios from "axios"
 import { Controller } from "@/core/controller"
-import { getAxiosSettings } from "@/shared/net"
+import { HttpError, requestJson } from "@/shared/net"
 import { Logger } from "@/shared/services/Logger"
 import type { OcaConfig } from "../utils/types"
 import { generateCodeVerifier, generateRandomString, pkceChallengeFromVerifier } from "../utils/utils"
@@ -107,19 +106,16 @@ export class OcaAuthProvider {
 			if (!idcs_url || !client_id) {
 				throw new Error("IDCS URL or Client ID are not configured")
 			}
-			const discovery = await axios.get(`${idcs_url}/.well-known/openid-configuration`, getAxiosSettings())
-			const tokenEndpoint = discovery.data.token_endpoint
+			const discovery = await requestJson(`${idcs_url}/.well-known/openid-configuration`)
+			const tokenEndpoint = discovery.token_endpoint
 			const params: any = {
 				grant_type: "refresh_token",
 				refresh_token: userRefreshToken,
 				client_id,
 			}
-			const tokenResponse = await axios.post(tokenEndpoint, new URLSearchParams(params), {
-				headers: { "Content-Type": "application/x-www-form-urlencoded" },
-				...getAxiosSettings(),
-			})
-			const accessToken = tokenResponse.data.access_token
-			const refreshToken = tokenResponse.data.refresh_token
+			const tokens = await requestJson(tokenEndpoint, { method: "POST", body: new URLSearchParams(params) })
+			const accessToken = tokens.access_token
+			const refreshToken = tokens.refresh_token
 			if (refreshToken) {
 				controller.stateManager.setSecret("ocaRefreshToken", refreshToken)
 				controller.stateManager.setSecret("ocaApiKey", accessToken)
@@ -130,11 +126,11 @@ export class OcaAuthProvider {
 			const userInfo: OcaUserInfo = await this.getUserAccountInfo(accessToken)
 			return { user: userInfo, apiKey: accessToken }
 		} catch (err: unknown) {
-			const isAxios = (axios as any)?.isAxiosError?.(err)
-			const status = isAxios ? (err as any).response?.status : undefined
-			const data: any = isAxios ? (err as any).response?.data : undefined
-			const code = data?.error || (isAxios ? (err as any).code : undefined)
-			const desc = data?.error_description || (isAxios ? (err as any).message : undefined)
+			const failure = err instanceof HttpError ? err : undefined
+			const status = failure?.response?.status
+			const data = failure?.response?.data
+			const code = data?.error
+			const desc = data?.error_description || failure?.message
 			const invalidGrant = (status === 400 && code === "invalid_grant") || status === 401
 
 			Logger.error("OCA refresh failed", { status, code, desc })
@@ -188,8 +184,8 @@ export class OcaAuthProvider {
 			}
 			const { code_verifier, nonce, redirect_uri } = entry
 			OcaAuthProvider.pkceStateMap.delete(state)
-			const discovery = await axios.get(`${idcs_url}/.well-known/openid-configuration`, getAxiosSettings())
-			const tokenEndpoint = discovery.data.token_endpoint
+			const discovery = await requestJson(`${idcs_url}/.well-known/openid-configuration`)
+			const tokenEndpoint = discovery.token_endpoint
 			const params: any = {
 				grant_type: "authorization_code",
 				code,
@@ -197,12 +193,9 @@ export class OcaAuthProvider {
 				client_id,
 				code_verifier,
 			}
-			const tokenResponse = await axios.post(tokenEndpoint, new URLSearchParams(params), {
-				headers: { "Content-Type": "application/x-www-form-urlencoded" },
-				...getAxiosSettings(),
-			})
+			const tokens = await requestJson(tokenEndpoint, { method: "POST", body: new URLSearchParams(params) })
 			// Step 1: Nonce validation
-			const idToken = tokenResponse.data.id_token
+			const idToken = tokens.id_token
 			if (idToken) {
 				const decoded: any = this.decodeJwt(idToken)
 				if (decoded.nonce !== nonce) {
@@ -213,8 +206,8 @@ export class OcaAuthProvider {
 			}
 
 			// Step 2: Get access_token (this is what you'll use for APIs)
-			const accessToken = tokenResponse.data.access_token
-			const refreshToken = tokenResponse.data.refresh_token
+			const accessToken = tokens.access_token
+			const refreshToken = tokens.refresh_token
 			if (refreshToken) {
 				controller.stateManager.setSecret("ocaRefreshToken", refreshToken)
 				controller.stateManager.setSecret("ocaApiKey", accessToken)

@@ -1,31 +1,43 @@
 import {
 	closeSync,
 	existsSync,
+	fstatSync,
 	mkdirSync,
 	openSync,
 	statSync,
 	truncateSync,
+	writeSync,
 } from "node:fs";
 import { dirname } from "node:path";
 import type { BasicLogger, RuntimeLoggerConfig } from "@cline/core";
 import { registerDisposable } from "@cline/shared";
-import pino, {
-	type DestinationStream,
-	type LevelWithSilent,
-	type Logger as PinoLogger,
-} from "pino";
 import { getCliBuildInfo } from "../utils/common";
 import { resolveCliLogPath } from "./log-path";
 
-const loggerCache = new Map<
-	string,
-	{ logger: PinoLogger; destination?: DestinationStream }
->();
+// Arbor: a log line is one JSON object, written at once: { level, time, name, ...fields, msg }. The levels' numbers are
+// those the package pino gave them, so its readers still work.
+const LOG_LEVELS = {
+	trace: 10,
+	debug: 20,
+	info: 30,
+	warn: 40,
+	error: 50,
+	fatal: 60,
+	silent: Number.POSITIVE_INFINITY,
+} as const;
+type LogLevel = keyof typeof LOG_LEVELS;
+
+/** Where log lines go: the log file, or the error output when it can't be written. */
+interface LogOutput {
+	write(line: string): void;
+	close(): void;
+}
+
+const outputs = new Map<string, LogOutput>();
 const cleanupTimersByDestination = new Map<string, NodeJS.Timeout>();
 const LOG_CLEANUP_INTERVAL_MS = 2 * 24 * 60 * 60 * 1000;
 
 export interface CliLoggerAdapter {
-	readonly pino: PinoLogger;
 	readonly core: BasicLogger;
 	readonly runtimeConfig: RuntimeLoggerConfig;
 	child(bindings: Record<string, unknown>): CliLoggerAdapter;
@@ -37,22 +49,11 @@ interface CreateCliLoggerAdapterInput {
 	runtimeConfig?: RuntimeLoggerConfig;
 }
 
-const LOG_LEVELS: ReadonlySet<LevelWithSilent> = new Set([
-	"trace",
-	"debug",
-	"info",
-	"warn",
-	"error",
-	"fatal",
-	"silent",
-]);
-
-function normalizeLogLevel(value: string | undefined): LevelWithSilent {
-	const candidate = value?.trim().toLowerCase() as LevelWithSilent | undefined;
-	if (!candidate || !LOG_LEVELS.has(candidate)) {
-		return "info";
-	}
-	return candidate;
+function normalizeLogLevel(value: string | undefined): LogLevel {
+	const candidate = value?.trim().toLowerCase() ?? "";
+	return Object.hasOwn(LOG_LEVELS, candidate)
+		? (candidate as LogLevel)
+		: "info";
 }
 
 function normalizeRuntimeConfig(input: {
@@ -81,89 +82,48 @@ function normalizeRuntimeConfig(input: {
 	};
 }
 
-function getOrCreatePinoLogger(
-	config: Required<RuntimeLoggerConfig>,
-	runtime: "cli" | "rpc-runtime",
-): PinoLogger {
-	if (!config.enabled) {
-		return pino({
-			name: config.name,
-			level: "silent",
-			enabled: false,
-			timestamp: pino.stdTimeFunctions.isoTime,
-		});
-	}
-	const key = `${runtime}|${config.enabled}|${config.level}|${config.destination}|${config.name}`;
-	const cached = loggerCache.get(key);
+function getOrCreateOutput(destination: string): LogOutput {
+	const cached = outputs.get(destination);
 	if (cached) {
-		return cached.logger;
+		return cached;
 	}
-
-	if (loggerCache.size === 0) {
+	if (outputs.size === 0) {
 		registerDisposable(shutdownCliLoggerAdapters);
 	}
-
-	const destination = createWritableDestination(config.destination, runtime);
-	if (destination) {
-		cleanupStaleLogFile(config.destination);
-		startLogCleanupTimer(config.destination);
-	}
-	const created = pino(
-		{
-			name: config.name,
-			level: config.level,
-			timestamp: pino.stdTimeFunctions.isoTime,
-			enabled: config.enabled,
+	const output = openLogFile(destination) ?? {
+		write: (line) => {
+			process.stderr.write(line);
 		},
-		destination ?? createFallbackDestination(runtime),
-	);
-	loggerCache.set(key, { logger: created, destination });
-	return created;
+		close: () => {},
+	};
+	outputs.set(destination, output);
+	return output;
 }
 
-function createWritableDestination(
-	destinationPath: string,
-	_runtime: "cli" | "rpc-runtime",
-): DestinationStream | undefined {
+function openLogFile(destination: string): LogOutput | undefined {
 	try {
-		mkdirSync(dirname(destinationPath), { recursive: true });
-		const fd = openSync(destinationPath, "a");
-		closeSync(fd);
-		const dest = pino.destination({
-			dest: destinationPath,
-			mkdir: true,
-			sync: true,
-		});
-		// SonicBoom registers its own process 'exit' handler that calls
-		// flushSync().  When the process exits before the async stream is
-		// ready (e.g. --help, --version) that handler throws
-		// "sonic boom is not ready yet".  Wrap flushSync so it silently
-		// no-ops instead of throwing.
-		const origFlushSync = dest.flushSync.bind(dest);
-		dest.flushSync = () => {
-			try {
-				origFlushSync();
-			} catch {
-				// Best-effort: stream not ready or already closed.
-			}
+		mkdirSync(dirname(destination), { recursive: true });
+		const file = openSync(destination, "a");
+		// Windows opens a folder too.
+		if (fstatSync(file).isDirectory()) {
+			closeSync(file);
+			return undefined;
+		}
+		cleanupStaleLogFile(destination);
+		startLogCleanupTimer(destination);
+		return {
+			write: (line) => {
+				try {
+					writeSync(file, line);
+				} catch {
+					// A full disk must not stop the program that logs.
+				}
+			},
+			close: () => closeSync(file),
 		};
-		return dest;
 	} catch {
 		return undefined;
 	}
-}
-
-function createFallbackDestination(
-	runtime: "cli" | "rpc-runtime",
-): DestinationStream {
-	if (runtime === "cli") {
-		return {
-			write: (msg) => {
-				process.stderr.write(msg);
-			},
-		};
-	}
-	return pino.destination({ dest: 2, sync: false });
 }
 
 function cleanupStaleLogFile(destination: string): void {
@@ -203,73 +163,72 @@ function stopLogCleanupTimers(): void {
 	cleanupTimersByDestination.clear();
 }
 
-function toPinoFields(
-	metadata?: Record<string, unknown>,
-): Record<string, unknown> | undefined {
-	if (!metadata) {
-		return undefined;
+function describeError(error: unknown): unknown {
+	if (!(error instanceof Error)) {
+		return error;
 	}
-	const { error, ...rest } = metadata;
-	if (error === undefined) {
-		return Object.keys(rest).length > 0 ? rest : undefined;
-	}
-	const fields: Record<string, unknown> = { ...rest, err: error };
-	return fields;
-}
-
-function createCoreLogger(logger: PinoLogger): BasicLogger {
 	return {
-		debug: (message, metadata) => {
-			const fields = toPinoFields(metadata);
-			if (fields) {
-				logger.debug(fields, message);
-				return;
-			}
-			logger.debug(message);
-		},
-		log: (message, metadata) => {
-			const severity = metadata?.severity;
-			const rest =
-				metadata === undefined
-					? undefined
-					: (() => {
-							const { severity: _ignored, ...r } = metadata;
-							return Object.keys(r).length > 0 ? r : undefined;
-						})();
-			const fields = toPinoFields(rest);
-			const levelFn =
-				severity === "warn"
-					? logger.warn
-					: severity === "error"
-						? logger.error
-						: logger.info;
-			if (fields) {
-				levelFn.call(logger, fields, message);
-				return;
-			}
-			levelFn.call(logger, message);
-		},
-		error: (message, metadata) => {
-			const fields = toPinoFields(metadata);
-			if (fields) {
-				logger.error(fields, message);
-				return;
-			}
-			logger.error(message);
-		},
+		...error,
+		type: error.name,
+		message: error.message,
+		stack: error.stack,
+		...(error.cause === undefined ? {} : { cause: describeError(error.cause) }),
 	};
 }
 
-function createAdapterFromPino(
-	logger: PinoLogger,
+function toLogLine(
+	level: LogLevel,
+	name: string,
+	message: string,
+	{ error, ...fields }: Record<string, unknown>,
+): string {
+	const line = {
+		level: LOG_LEVELS[level],
+		time: new Date().toISOString(),
+		name,
+		...fields,
+		...(error === undefined ? {} : { err: describeError(error) }),
+		msg: message,
+	};
+	try {
+		return `${JSON.stringify(line)}\n`;
+	} catch {
+		// Something in it points back to itself, or JSON has no form for it.
+		const { level, time, name, msg } = line;
+		return `${JSON.stringify({ level, time, name, msg })}\n`;
+	}
+}
+
+function createAdapter(
 	runtimeConfig: Required<RuntimeLoggerConfig>,
+	bindings: Record<string, unknown>,
 ): CliLoggerAdapter {
+	const { enabled, destination, name } = runtimeConfig;
+	const lowest = LOG_LEVELS[normalizeLogLevel(runtimeConfig.level)];
+	const log = (
+		level: LogLevel,
+		message: string,
+		fields: Record<string, unknown> = {},
+	) => {
+		if (enabled && LOG_LEVELS[level] >= lowest) {
+			getOrCreateOutput(destination).write(
+				toLogLine(level, name, message, { ...bindings, ...fields }),
+			);
+		}
+	};
 	return {
-		pino: logger,
-		core: createCoreLogger(logger),
+		core: {
+			debug: (message, metadata) => log("debug", message, metadata),
+			log: (message, { severity, ...fields } = {}) =>
+				log(
+					severity === "warn" || severity === "error" ? severity : "info",
+					message,
+					fields,
+				),
+			error: (message, metadata) => log("error", message, metadata),
+		},
 		runtimeConfig,
-		child: (bindings) =>
-			createAdapterFromPino(logger.child(bindings), runtimeConfig),
+		child: (more) => createAdapter(runtimeConfig, { ...bindings, ...more }),
 	};
 }
 
@@ -280,72 +239,23 @@ export function createCliLoggerAdapter(
 		runtime: input.runtime,
 		runtimeConfig: input.runtimeConfig,
 	});
-	const baseLogger = getOrCreatePinoLogger(runtimeConfig, input.runtime);
-	const logger = baseLogger.child({
+	if (runtimeConfig.enabled) {
+		getOrCreateOutput(runtimeConfig.destination);
+	}
+	return createAdapter(runtimeConfig, {
 		...runtimeConfig.bindings,
 		...(input.component ? { component: input.component } : {}),
 	});
-	return createAdapterFromPino(logger, runtimeConfig);
-}
-
-function isIgnorableLoggerShutdownError(error: unknown): boolean {
-	const message = error instanceof Error ? error.message : String(error);
-	return (
-		message.includes("sonic boom is not ready yet") ||
-		message.includes("SonicBoom destroyed")
-	);
-}
-
-function flushLoggerEntry(entry: {
-	logger: PinoLogger;
-	destination?: DestinationStream;
-}): void {
-	try {
-		const syncFlusher = entry.destination as DestinationStream & {
-			flushSync?: () => void;
-		};
-		if (syncFlusher && typeof syncFlusher.flushSync === "function") {
-			syncFlusher.flushSync();
-			return;
-		}
-		if (typeof entry.logger.flush === "function") {
-			entry.logger.flush();
-		}
-	} catch (error) {
-		if (!isIgnorableLoggerShutdownError(error)) {
-			throw error;
-		}
-	}
-}
-
-export function flushCliLoggerAdapters(): void {
-	for (const entry of loggerCache.values()) {
-		try {
-			flushLoggerEntry(entry);
-		} catch {
-			// no-op: shutdown flush is best-effort.
-		}
-	}
 }
 
 export function shutdownCliLoggerAdapters(): void {
-	for (const entry of loggerCache.values()) {
+	for (const output of outputs.values()) {
 		try {
-			flushLoggerEntry(entry);
+			output.close();
 		} catch {
-			// no-op: shutdown flush is best-effort.
-		}
-		try {
-			const closableDestination = entry.destination as DestinationStream & {
-				end?: () => void;
-			};
-			closableDestination.end?.();
-		} catch (error) {
-			if (!isIgnorableLoggerShutdownError(error)) {
-				// no-op: shutdown close is best-effort.
-			}
+			// no-op: shutdown close is best-effort.
 		}
 	}
-	loggerCache.clear();
+	outputs.clear();
 	stopLogCleanupTimers();
 }

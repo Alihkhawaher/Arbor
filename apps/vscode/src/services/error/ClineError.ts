@@ -1,6 +1,6 @@
 import { isClineFreeModelLimitMessage, isClineModelNotFoundMessage } from "@cline/llms"
-import { serializeError } from "serialize-error"
 import { CLINE_API_KEY_NEEDED_MESSAGE } from "../../shared/utils/cline"
+import { plainError } from "./plain-error"
 
 export enum ClineErrorType {
 	Auth = "auth",
@@ -96,7 +96,7 @@ export class ClineError extends Error {
 		public readonly modelId?: string,
 		public readonly providerId?: string,
 	) {
-		const error = serializeError(raw)
+		const error = plainError(raw)
 
 		const message = error.message || error?.response?.message || String(error) || error?.cause?.means
 		super(message)

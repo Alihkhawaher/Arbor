@@ -11,7 +11,6 @@ const require = createRequire(import.meta.url)
 
 const production = process.argv.includes("--production") || process.env["IS_DEBUG_BUILD"] === "false"
 const watch = process.argv.includes("--watch")
-const e2eBuild = process.argv.includes("--e2e-build")
 const destDir = "dist"
 
 /**
@@ -27,7 +26,6 @@ const aliasResolverPlugin = {
 			"@services": path.resolve(__dirname, "src/services"),
 			"@shared": path.resolve(__dirname, "src/shared"),
 			"@utils": path.resolve(__dirname, "src/utils"),
-			"@packages": path.resolve(__dirname, "src/packages"),
 		}
 
 		// For each alias entry, create a resolver
@@ -142,17 +140,13 @@ const thirdPartyNoticesPlugin = {
 	},
 }
 
-// unzipper (bundled through exceljs) requires this lazily inside Open.s3_v3(), which nothing here calls;
-// exceljs only uses unzipper.Parse. The package is not installed, so leave the require unresolved.
-const unbundledOptionalDeps = ["@aws-sdk/client-s3"]
-
 // Extension-specific configuration
 const extensionConfig = {
 	...baseConfig,
 	plugins: [aliasResolverPlugin, thirdPartyNoticesPlugin, esbuildProblemMatcherPlugin],
 	entryPoints: ["src/extension.ts"],
 	outfile: `${destDir}/extension.js`,
-	external: ["vscode", ...unbundledOptionalDeps],
+	external: ["vscode"],
 	metafile: true,
 }
 
@@ -164,36 +158,12 @@ const firstRunConfig = {
 	outfile: `${destDir}/first-run.js`,
 }
 
-// E2E build script configuration
-const e2eBuildConfig = {
-	...baseConfig,
-	entryPoints: ["src/test/e2e/utils/build.ts"],
-	outfile: `${destDir}/e2e-build.mjs`,
-	external: ["@vscode/test-electron", "execa"],
-	sourcemap: false,
-	plugins: [aliasResolverPlugin, esbuildProblemMatcherPlugin],
-}
-
-/** Copy core's complete plugin runtime; its own package.json provides ESM scope. */
-function copyPluginRuntime() {
-	const source = path.resolve(__dirname, "../../sdk/packages/core/dist/plugin-runtime")
-	if (!fs.existsSync(path.join(source, "plugin-sandbox-bootstrap.js"))) {
-		throw new Error(`[esbuild] ${source} not found; run bun run build:sdk first`)
-	}
-	const destination = path.join(destDir, "plugin-runtime")
-	fs.rmSync(destination, { recursive: true, force: true })
-	fs.cpSync(source, destination, { recursive: true })
-}
-
 async function main() {
-	const config = e2eBuild ? e2eBuildConfig : extensionConfig
-	if (!e2eBuild) copyPluginRuntime()
+	copyPluginRuntime()
 	// Arbor: package.json's "main"; it loads the bundle from V8's compiled code.
-	if (config === extensionConfig) {
-		fs.copyFileSync("src/start.cjs", path.join(destDir, "start.js"))
-		await esbuild.build(firstRunConfig)
-	}
-	const extensionCtx = await esbuild.context(config)
+	fs.copyFileSync("src/start.cjs", path.join(destDir, "start.js"))
+	await esbuild.build(firstRunConfig)
+	const extensionCtx = await esbuild.context(extensionConfig)
 	if (watch) {
 		await extensionCtx.watch()
 	} else {

@@ -1,4 +1,5 @@
 import { COMMAND_OUTPUT_STRING } from "@shared/combineCommandSequences"
+import { deepEqual } from "@shared/deep-equal"
 import {
 	ClineApiReqInfo,
 	ClineAskQuestion,
@@ -10,7 +11,6 @@ import {
 } from "@shared/ExtensionMessage"
 import { BooleanRequest, StringRequest } from "@shared/proto/cline/common"
 import { Mode } from "@shared/storage/types"
-import deepEqual from "fast-deep-equal"
 import {
 	BellIcon,
 	ChevronDownIcon,

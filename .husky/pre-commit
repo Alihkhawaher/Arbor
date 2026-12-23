@@ -1,3 +1,4 @@
+#!/bin/sh
 if ! command -v gitleaks >/dev/null 2>&1; then
 	echo "gitleaks is required for the pre-commit secret scan."
 	echo "Install it with: brew install gitleaks"
@@ -7,5 +8,10 @@ fi
 
 gitleaks git --pre-commit --redact --staged --verbose || exit 1
 
-cd apps/vscode && bunx lint-staged
+cd apps/vscode || exit 1
+if git diff --cached --name-only --relative | grep -qx src/shared/storage/state-keys.ts; then
+	node scripts/generate-state-proto.mjs && git add proto/cline/state.proto || exit 1
+fi
+# The formatting of what is committed. To correct it: the same line with --write, then git add.
+exec node ../../node_modules/@biomejs/biome/bin/biome check --staged --config-path ./biome.jsonc --no-errors-on-unmatched --files-ignore-unknown=true --diagnostic-level=error
 

@@ -3,19 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { refreshOpenAiModels } from "../refreshOpenAiModels"
 
 const mocks = vi.hoisted(() => ({
-	axiosGet: vi.fn(),
+	requestJson: vi.fn(),
 	readProviderConfig: vi.fn(),
 }))
 
-vi.mock("axios", () => ({
-	default: {
-		get: mocks.axiosGet,
-		isAxiosError: vi.fn(() => false),
-	},
-}))
-
 vi.mock("@/shared/net", () => ({
-	getAxiosSettings: () => ({}),
+	requestJson: mocks.requestJson,
 }))
 
 vi.mock("@/shared/services/Logger", () => ({
@@ -36,10 +29,8 @@ function makeController() {
 describe("refreshOpenAiModels", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-		mocks.axiosGet.mockResolvedValue({
-			data: {
-				data: [{ id: "model-alpha" }, { id: "model-beta" }, { id: "model-alpha" }],
-			},
+		mocks.requestJson.mockResolvedValue({
+			data: [{ id: "model-alpha" }, { id: "model-beta" }, { id: "model-alpha" }],
 		})
 	})
 
@@ -53,7 +44,7 @@ describe("refreshOpenAiModels", () => {
 		const response = await refreshOpenAiModels(makeController(), OpenAiModelsRequest.create({ providerId: "openai" }))
 
 		expect(response.values).toEqual(["model-alpha", "model-beta"])
-		expect(mocks.axiosGet).toHaveBeenCalledWith(
+		expect(mocks.requestJson).toHaveBeenCalledWith(
 			"http://localhost:1234/v1/models",
 			expect.objectContaining({
 				headers: {
@@ -72,7 +63,7 @@ describe("refreshOpenAiModels", () => {
 
 		await refreshOpenAiModels(makeController(), OpenAiModelsRequest.create({ providerId: "openai" }))
 
-		expect(mocks.axiosGet).toHaveBeenCalledWith("http://localhost:1234/v1/models", expect.anything())
+		expect(mocks.requestJson).toHaveBeenCalledWith("http://localhost:1234/v1/models", expect.anything())
 	})
 
 	it("returns an empty list when no base URL is configured", async () => {
@@ -81,12 +72,12 @@ describe("refreshOpenAiModels", () => {
 		const response = await refreshOpenAiModels(makeController(), OpenAiModelsRequest.create({ providerId: "openai" }))
 
 		expect(response.values).toEqual([])
-		expect(mocks.axiosGet).not.toHaveBeenCalled()
+		expect(mocks.requestJson).not.toHaveBeenCalled()
 	})
 
 	it("returns an empty list when the request fails", async () => {
 		mocks.readProviderConfig.mockReturnValue({ baseUrl: "http://localhost:1234/v1" })
-		mocks.axiosGet.mockRejectedValue(new Error("boom"))
+		mocks.requestJson.mockRejectedValue(new Error("boom"))
 
 		const response = await refreshOpenAiModels(makeController(), OpenAiModelsRequest.create({ providerId: "openai" }))
 

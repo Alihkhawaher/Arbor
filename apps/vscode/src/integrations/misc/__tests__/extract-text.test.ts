@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test"
 import path from "node:path"
 import { extractTextFromFile } from "../extract-text"
+import { extractDocxText } from "../office-text"
 
 // sample-workbook.xlsx is a real workbook with two visible sheets and one hidden sheet. It covers plain
 // strings and numbers, date cells, formulas with and without a cached result, rich text, a hyperlink, an
@@ -33,5 +34,21 @@ describe("extractTextFromFile (.xlsx)", () => {
 
 		expect(text).not.toContain("Secret")
 		expect(text).not.toContain("should not appear")
+	})
+})
+
+// sample-document.docx has marked-up text, a tab, a line break, tracked changes, a table and a text box, which Word
+// writes twice (once for older versions).
+describe("extractTextFromFile (.docx)", () => {
+	it("extracts the text as it reads, without what was deleted", async () => {
+		const document = path.join(import.meta.dir, "fixtures", "sample-document.docx")
+
+		expect(await extractTextFromFile(document)).toBe(
+			["Café & <tea>\t two \nlines", "Kept, added", "A1", "B1", "Beside", "In a box", ""].join("\n\n"),
+		)
+	})
+
+	it("says so when the file is no zip file", () => {
+		expect(() => extractDocxText(Buffer.from("not a document"))).toThrow("not a zip file")
 	})
 })

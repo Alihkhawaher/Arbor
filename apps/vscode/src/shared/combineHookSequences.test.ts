@@ -1,7 +1,7 @@
 import { describe, it } from "mocha"
-import type { ClineMessage } from "./ExtensionMessage"
-import "should"
+import should from "should"
 import { combineHookSequences } from "./combineHookSequences"
+import type { ClineMessage } from "./ExtensionMessage"
 
 describe("combineHookSequences", () => {
 	it("keeps partial tool messages when no newer tool message with same timestamp exists", () => {

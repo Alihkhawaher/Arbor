@@ -1,5 +1,4 @@
-import axios from "axios"
-import { getAxiosSettings } from "@/shared/net"
+import { requestJson } from "@/shared/net"
 import { SapAiCoreModelDeployment, SapAiCoreModelsRequest, SapAiCoreModelsResponse } from "@/shared/proto/cline/models"
 import { Logger } from "@/shared/services/Logger"
 import { Controller } from ".."
@@ -33,11 +32,7 @@ async function getToken(clientId: string, clientSecret: string, tokenUrl: string
 	})
 
 	const url = tokenUrl.replace(/\/+$/, "") + "/oauth/token"
-	const response = await axios.post(url, payload, {
-		headers: { "Content-Type": "application/x-www-form-urlencoded" },
-		...getAxiosSettings(),
-	})
-	const token = response.data as Token
+	const token: Token = await requestJson(url, { method: "POST", body: payload })
 	token.expires_at = Date.now() + token.expires_in * 1000
 	return token
 }
@@ -68,8 +63,7 @@ async function fetchAiCoreDeploymentsAndOrchestration(
 	const url = `${baseUrl}/v2/lm/deployments?$top=10000&$skip=0`
 
 	try {
-		const response = await axios.get(url, { headers, ...getAxiosSettings() })
-		const allDeployments = response.data.resources
+		const { resources: allDeployments } = await requestJson(url, { headers })
 
 		// Filter running deployments
 		const runningDeployments = allDeployments.filter((deployment: any) => deployment.targetStatus === "RUNNING")

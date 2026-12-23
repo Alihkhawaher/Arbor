@@ -1,9 +1,9 @@
 import fs from "fs/promises"
-import sizeOf from "image-size"
 import * as path from "path"
 import { HostProvider } from "@/hosts/host-provider"
 import { ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
+import { imageSize } from "./image-size"
 
 /**
  * Supports processing of images and other file types
@@ -40,10 +40,8 @@ export async function selectFiles(imagesAllowed: boolean): Promise<{ images: str
 			try {
 				// Read the file into a buffer first
 				buffer = await fs.readFile(filePath)
-				// Convert Node.js Buffer to Uint8Array
-				const uint8Array = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
-				const dimensions = sizeOf(uint8Array) // Get dimensions from Uint8Array
-				if (dimensions.width! > 7680 || dimensions.height! > 7680) {
+				const dimensions = imageSize(buffer)
+				if (dimensions.width > 7680 || dimensions.height > 7680) {
 					Logger.warn(`Image dimensions exceed 7500px, skipping: ${filePath}`)
 					HostProvider.window.showMessage({
 						type: ShowMessageType.ERROR,

@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util"
 import { parseRuleConfigFromMarkdown, parseSkillConfigFromMarkdown } from "@cline/core"
 import { stripUtf8Bom } from "@cline/shared"
-import * as yaml from "js-yaml"
 import { isMap, isScalar, parseDocument } from "yaml"
 
 export type FrontmatterParseResult = {
@@ -61,7 +60,13 @@ export function parseYamlFrontmatter(markdown: string): FrontmatterParseResult {
 
 	const [, yamlContent, body] = match
 	try {
-		const data = (yaml.load(yamlContent, { schema: yaml.JSON_SCHEMA }) as Record<string, unknown>) || {}
+		const document = parseDocument(yamlContent)
+		// A tag it doesn't know (`!!js/function`) is only a warning to `yaml`; here it is refused.
+		const problem = document.errors[0] ?? document.warnings[0]
+		if (problem) {
+			throw problem
+		}
+		const data = (document.toJS() as Record<string, unknown>) || {}
 		return { data, body, hadFrontmatter: true }
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error)

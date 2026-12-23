@@ -1,7 +1,7 @@
-import { after, describe, it } from "mocha"
 import { readFile } from "fs/promises"
+import { after, describe, it } from "mocha"
 import path from "path"
-import "should"
+import should from "should"
 import * as vscode from "vscode"
 
 const packagePath = path.join(__dirname, "..", "..", "package.json")

@@ -4,7 +4,7 @@
 // streamed piece of text re-rendered every row on screen and every Markdown block in them. `useRowState()` gives
 // the same state less the chat and the post counters, and a new value only when something else in it changed; its functions keep
 // one identity and call the newest. A row that needs the chat reads it itself (`useExtensionState()`).
-import deepEqual from "fast-deep-equal"
+import { deepEqual } from "@shared/deep-equal"
 import type React from "react"
 import { createContext, useContext, useRef } from "react"
 import { type ExtensionStateContextType, useExtensionState } from "./ExtensionStateContext"

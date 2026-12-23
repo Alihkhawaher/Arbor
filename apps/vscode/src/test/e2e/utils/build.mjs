@@ -4,8 +4,8 @@
  * The tests launch VS Code through Playwright's Electron support, so they need
  * no Playwright browser.
  */
+import { execSync } from "node:child_process"
 import { downloadAndUnzipVSCode, SilentReporter } from "@vscode/test-electron"
-import { execa } from "execa"
 
 const TIMEOUT_MINUTE = 5
 const INSTALL_TIMEOUT_MS = TIMEOUT_MINUTE * 60 * 1000
@@ -19,9 +19,7 @@ async function installVSCode() {
 async function installFfmpeg() {
 	console.log("Installing Playwright ffmpeg...")
 	try {
-		await execa("npm", ["exec", "playwright", "install", "ffmpeg"], {
-			stdio: "inherit",
-		})
+		execSync("npm exec playwright install ffmpeg", { stdio: "inherit" })
 		console.log("Playwright ffmpeg installation completed successfully")
 	} catch (error) {
 		throw new Error(`Failed to install Playwright ffmpeg: ${error}`)

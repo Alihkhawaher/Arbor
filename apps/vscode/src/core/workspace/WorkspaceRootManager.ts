@@ -4,8 +4,8 @@
  */
 
 import { VcsType, WorkspaceRoot } from "@shared/multi-root/types"
-import { execa } from "execa"
 import * as path from "path"
+import { runFile } from "@/utils/run-file"
 import { getGitRemoteUrls, getLatestGitCommitHash } from "../../utils/git"
 
 export interface WorkspaceContext {
@@ -69,7 +69,7 @@ export class WorkspaceRootManager {
 	private static async detectVcs(dirPath: string): Promise<VcsType> {
 		try {
 			// Check for Git
-			await execa("git", ["rev-parse", "--git-dir"], { cwd: dirPath })
+			await runFile("git", ["rev-parse", "--git-dir"], { cwd: dirPath })
 			return VcsType.Git
 		} catch {
 			// Not a git repo
@@ -77,7 +77,7 @@ export class WorkspaceRootManager {
 
 		try {
 			// Check for Mercurial
-			await execa("hg", ["root"], { cwd: dirPath })
+			await runFile("hg", ["root"], { cwd: dirPath })
 			return VcsType.Mercurial
 		} catch {
 			// Not a mercurial repo

@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, describe, it, mock } from "bun:test"
 import { expect } from "chai"
-import * as actualNodeMachineId from "node-machine-id"
 import * as sinon from "sinon"
 import { HostProvider } from "@/hosts/host-provider"
 
-// bun loads real ESM, so sinon cannot stub the `node-machine-id` namespace
+// bun loads real ESM, so sinon cannot stub the module's namespace
 // export ("ES Modules cannot be stubbed"). Inject a module-level sinon stub for
 // `machineId` via mock.module so the full sinon stub API keeps working.
 const machineIdStub: sinon.SinonStub = sinon.stub()
-mock.module("node-machine-id", () => ({ ...actualNodeMachineId, machineId: machineIdStub }))
+mock.module("@/services/logging/machine-id", () => ({ machineId: machineIdStub }))
 
 import { _GENERATED_MACHINE_ID_KEY, getDistinctId, initializeDistinctId, setDistinctId } from "@/services/logging/distinctId"
 import { StorageContext } from "@/shared/storage"
@@ -64,7 +63,7 @@ describe("distinctId", () => {
 		// Mock extension storage
 		mockStorage = { globalState: mockGlobalState } as unknown as StorageContext
 
-		// Reset the module-level node-machine-id stub
+		// Reset the module-level the machine id stub
 		machineIdStub.reset()
 
 		// Reset the distinctId module state
@@ -92,8 +91,8 @@ describe("distinctId", () => {
 		expect(mockGlobalState.update.notCalled).to.be.true
 	})
 
-	it("should use the machine ID from node-machine-id", async () => {
-		// Mock node-machine-id to return a machine ID
+	it("should use the machine ID from the machine id", async () => {
+		// Mock the machine id to return a machine ID
 		machineIdStub.resolves(MOCK_MACHINE_ID)
 
 		await initializeDistinctId(mockStorage, mockUuidGenerator)
@@ -105,7 +104,7 @@ describe("distinctId", () => {
 
 	it("distinct ID should be stable", async () => {
 		mockGlobalState.get.withArgs(_GENERATED_MACHINE_ID_KEY).returns(undefined)
-		// Mock node-machine-id to return a machine ID
+		// Mock the machine id to return a machine ID
 		machineIdStub.resolves(MOCK_MACHINE_ID)
 
 		await initializeDistinctId(mockStorage, mockUuidGenerator)
@@ -117,9 +116,9 @@ describe("distinctId", () => {
 		expect(mockGlobalState.update.notCalled).to.be.true
 	})
 
-	it("should generate and store UUID if node-machine-id returns empty string", async () => {
+	it("should generate and store UUID if the machine id returns empty string", async () => {
 		mockGlobalState.get.withArgs(_GENERATED_MACHINE_ID_KEY).returns(undefined)
-		// Mock node-machine-id to return empty string
+		// Mock the machine id to return empty string
 		machineIdStub.resolves("")
 
 		await initializeDistinctId(mockStorage, mockUuidGenerator)
@@ -129,9 +128,9 @@ describe("distinctId", () => {
 		expect(mockGlobalState.update.calledWith(_GENERATED_MACHINE_ID_KEY, GENERATED_MACHINE_ID)).to.be.true
 	})
 
-	it("should handle node-machine-id errors gracefully", async () => {
+	it("should handle the machine id errors gracefully", async () => {
 		mockGlobalState.get.withArgs(_GENERATED_MACHINE_ID_KEY).returns(undefined)
-		// Mock node-machine-id to throw an error
+		// Mock the machine id to throw an error
 		machineIdStub.rejects(new Error("Failed to get machine ID"))
 
 		await initializeDistinctId(mockStorage, mockUuidGenerator)

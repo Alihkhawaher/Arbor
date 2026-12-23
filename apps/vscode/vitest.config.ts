@@ -78,7 +78,6 @@ export default defineConfig({
 			{ find: "@shared/proto", replacement: path.resolve(__dirname, "src/shared/proto") },
 			{ find: "@shared", replacement: path.resolve(__dirname, "src/shared") },
 			{ find: "@utils", replacement: path.resolve(__dirname, "src/utils") },
-			{ find: "@packages", replacement: path.resolve(__dirname, "src/packages") },
 		],
 	},
 })

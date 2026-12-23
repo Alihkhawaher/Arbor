@@ -1,5 +1,5 @@
 import type { BasicLogger } from "@cline/core";
-import { createCliLoggerAdapter, flushCliLoggerAdapters } from "./adapter";
+import { createCliLoggerAdapter } from "./adapter";
 
 export function logCliError(
 	logger: BasicLogger | undefined,
@@ -23,7 +23,6 @@ export function logCliProcessError(kind: string, error: unknown): void {
 			component: "process",
 		});
 		logCliError(logger.core, "CLI process error", { kind, error });
-		flushCliLoggerAdapters();
 	} catch {
 		// Process-level logging is best-effort; stderr still gets the error.
 	}

@@ -1,7 +1,6 @@
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { OpenRouterCompatibleModelInfo, OpenRouterModelInfo } from "@shared/proto/cline/models"
-import axios from "axios"
-import { getAxiosSettings } from "@/shared/net"
+import { requestJson } from "@/shared/net"
 import { Logger } from "@/shared/services/Logger"
 import { Controller } from ".."
 
@@ -13,14 +12,14 @@ import { Controller } from ".."
  */
 export async function getAihubmixModels(_controller: Controller, _request: EmptyRequest): Promise<OpenRouterCompatibleModelInfo> {
 	try {
-		const response = await axios.get("https://aihubmix.com/call/mdl_info_platform?tag=coding", getAxiosSettings())
+		const answer = await requestJson("https://aihubmix.com/call/mdl_info_platform?tag=coding")
 
-		if (!response.data?.success || !Array.isArray(response.data?.data)) {
-			Logger.error("Invalid response from AIhubmix API:", response.data)
+		if (!answer?.success || !Array.isArray(answer?.data)) {
+			Logger.error("Invalid response from AIhubmix API:", answer)
 			return OpenRouterCompatibleModelInfo.create({ models: {} })
 		}
 		// 原始数据为数组，不能直接复用为 map；需构造独立的 modelsMap
-		const modelsArray = response.data.data as any[]
+		const modelsArray = answer.data as any[]
 		const modelsMap: Record<string, OpenRouterModelInfo> = {}
 
 		for (const modelData of modelsArray) {

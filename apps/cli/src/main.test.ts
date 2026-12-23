@@ -103,7 +103,6 @@ const loggingMocks = vi.hoisted(() => ({
 		},
 		runtimeConfig: undefined,
 	})),
-	flushCliLoggerAdapters: vi.fn(),
 }));
 const hubRuntimeMocks = vi.hoisted(() => ({
 	ensureCliHubServer: vi.fn(async () => ({

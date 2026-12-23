@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 
-import chalk from "chalk"
 import { execFileSync, execSync } from "child_process"
 import fsSync from "fs"
 import * as fs from "fs/promises"
-import { globby } from "globby"
 import { createRequire } from "module"
 import os from "os"
 import * as path from "path"
+import { styleText } from "util"
 import { rmrf } from "./file-utils.mjs"
 import { main as generateHostBridgeClient } from "./generate-host-bridge-client.mjs"
 import { main as generateProtoBusSetup } from "./generate-protobus-setup.mjs"
+import { listProtoFiles } from "./proto-utils.mjs"
 
 const require = createRequire(import.meta.url)
 const isWindows = process.platform === "win32"
@@ -45,11 +45,12 @@ function resolveNodePreGypCli() {
 }
 
 function ensureProtocBinary() {
-	console.warn(chalk.yellow(`protoc not found at ${GRPC_TOOLS_PROTOC}; downloading the grpc-tools prebuilt binary...`))
+	console.warn(styleText("yellow", `protoc not found at ${GRPC_TOOLS_PROTOC}; downloading the grpc-tools prebuilt binary...`))
 	const nodePreGypCli = resolveNodePreGypCli()
 	if (!nodePreGypCli) {
 		console.error(
-			chalk.red(
+			styleText(
+				"red",
 				`Could not resolve the node-pre-gyp CLI from ${GRPC_TOOLS_DIR}. Run \`bun install\`, then retry \`bun run protos\`.`,
 			),
 		)
@@ -60,14 +61,14 @@ function ensureProtocBinary() {
 		// protoc for the current platform/arch into grpc-tools/bin.
 		execFileSync(process.execPath, [nodePreGypCli, "install"], { cwd: GRPC_TOOLS_DIR, stdio: "inherit" })
 	} catch (error) {
-		console.error(chalk.red(`Failed to download protoc via node-pre-gyp: ${error?.message ?? error}`))
+		console.error(styleText("red", `Failed to download protoc via node-pre-gyp: ${error?.message ?? error}`))
 		process.exit(1)
 	}
 	if (!fsSync.existsSync(GRPC_TOOLS_PROTOC)) {
-		console.error(chalk.red(`protoc still not found at ${GRPC_TOOLS_PROTOC} after node-pre-gyp install.`))
+		console.error(styleText("red", `protoc still not found at ${GRPC_TOOLS_PROTOC} after node-pre-gyp install.`))
 		process.exit(1)
 	}
-	console.log(chalk.green("✓ protoc binary installed."))
+	console.log(styleText("green", "✓ protoc binary installed."))
 }
 
 if (!fsSync.existsSync(PROTOC)) {
@@ -78,7 +79,6 @@ if (!fsSync.existsSync(PROTOC)) {
 
 const PROTO_DIR = path.resolve("proto")
 const TS_OUT_DIR = path.resolve("src/shared/proto")
-const DESCRIPTOR_OUT_DIR = path.resolve("dist-standalone/proto")
 
 // protoc invokes the ts-proto plugin as a child process, so it needs a path it can
 // directly execute. On POSIX the package's JS bin (with its shebang) works. On
@@ -107,6 +107,7 @@ const TS_PROTO_OPTIONS = [
 	"outputServices=generic-definitions", // output generic ServiceDefinitions
 	"outputIndex=true", // output an index file for each package which exports all protos in the package.
 	"useOptionals=none", // scalar and message fields are required unless they are marked as optional.
+	"outputEncodeMethods=false", // Arbor: messages travel as plain objects and JSON, never as bytes.
 	"useDate=false", // Timestamp fields will not be automatically converted to Date.
 ]
 
@@ -117,40 +118,21 @@ async function main() {
 	await generateHostBridgeClient()
 }
 async function compileProtos() {
-	console.log(chalk.bold.blue("Compiling Protocol Buffers..."))
+	console.log(styleText(["bold", "blue"], "Compiling Protocol Buffers..."))
 
 	// Check for Apple Silicon compatibility before proceeding
 	checkAppleSiliconCompatibility()
 
-	// Create output directories if they don't exist
-	for (const dir of [TS_OUT_DIR, DESCRIPTOR_OUT_DIR]) {
-		await fs.mkdir(dir, { recursive: true })
-	}
+	await fs.mkdir(TS_OUT_DIR, { recursive: true })
 
 	// Process all proto files
-	const protoFiles = await globby("**/*.proto", { cwd: PROTO_DIR, realpath: true })
-	console.log(chalk.cyan(`Processing ${protoFiles.length} proto files from`), PROTO_DIR)
+	const protoFiles = await listProtoFiles()
+	console.log(styleText("cyan", `Processing ${protoFiles.length} proto files from`), PROTO_DIR)
 
 	tsProtoc(TS_OUT_DIR, protoFiles, TS_PROTO_OPTIONS)
 
-	const descriptorFile = path.join(DESCRIPTOR_OUT_DIR, "descriptor_set.pb")
-	const descriptorProtocArgs = [
-		`--proto_path=${PROTO_DIR}`,
-		`--descriptor_set_out=${descriptorFile}`,
-		"--include_imports",
-		...protoFiles,
-	]
-	try {
-		log_verbose(chalk.cyan("Generating descriptor set..."))
-		log_verbose(`${PROTOC} ${descriptorProtocArgs.join(" ")}`)
-		execFileSync(PROTOC, descriptorProtocArgs, { stdio: "inherit" })
-	} catch (error) {
-		console.error(chalk.red("Error generating descriptor set for proto file:"), error)
-		process.exit(1)
-	}
-
-	log_verbose(chalk.green("Protocol Buffer code generation completed successfully."))
-	log_verbose(chalk.green(`TypeScript files generated in: ${TS_OUT_DIR}`))
+	log_verbose(styleText("green", "Protocol Buffer code generation completed successfully."))
+	log_verbose(styleText("green", `TypeScript files generated in: ${TS_OUT_DIR}`))
 }
 
 function tsProtoc(outDir, protoFiles, protoOptions) {
@@ -162,18 +144,18 @@ function tsProtoc(outDir, protoFiles, protoOptions) {
 		...protoFiles,
 	]
 	try {
-		log_verbose(chalk.cyan(`Generating TypeScript code in ${outDir} for:\n${protoFiles.join("\n")}...`))
+		log_verbose(styleText("cyan", `Generating TypeScript code in ${outDir} for:\n${protoFiles.join("\n")}...`))
 		log_verbose(`${PROTOC} ${args.join(" ")}`)
 		execFileSync(PROTOC, args, { stdio: "inherit" })
 	} catch (error) {
-		console.error(chalk.red("Error generating TypeScript for proto files:"), error)
+		console.error(styleText("red", "Error generating TypeScript for proto files:"), error)
 		process.exit(1)
 	}
 }
 
 async function cleanup() {
 	// Clean up existing generated files
-	log_verbose(chalk.cyan("Cleaning up existing generated TypeScript files..."))
+	log_verbose(styleText("cyan", "Cleaning up existing generated TypeScript files..."))
 	await rmrf(TS_OUT_DIR)
 	await rmrf("src/generated")
 
@@ -238,17 +220,20 @@ function checkAppleSiliconCompatibility() {
 			const rosettaCheck = execSync('/usr/bin/pgrep oahd || echo "NOT_INSTALLED"').toString().trim()
 
 			if (rosettaCheck === "NOT_INSTALLED") {
-				console.log(chalk.yellow("Detected Apple Silicon (ARM64) architecture."))
+				console.log(styleText("yellow", "Detected Apple Silicon (ARM64) architecture."))
 				console.log(
-					chalk.red("Rosetta 2 is NOT installed. The npm version of protoc is not compatible with Apple Silicon."),
+					styleText(
+						"red",
+						"Rosetta 2 is NOT installed. The npm version of protoc is not compatible with Apple Silicon.",
+					),
 				)
-				console.log(chalk.cyan("Please install Rosetta 2 using the following command:"))
-				console.log(chalk.cyan("  softwareupdate --install-rosetta --agree-to-license"))
-				console.log(chalk.red("Aborting build process."))
+				console.log(styleText("cyan", "Please install Rosetta 2 using the following command:"))
+				console.log(styleText("cyan", "  softwareupdate --install-rosetta --agree-to-license"))
+				console.log(styleText("red", "Aborting build process."))
 				process.exit(1)
 			}
 		} catch (_error) {
-			console.log(chalk.yellow("Could not determine Rosetta installation status. Proceeding anyway."))
+			console.log(styleText("yellow", "Could not determine Rosetta installation status. Proceeding anyway."))
 		}
 	}
 }
@@ -261,6 +246,6 @@ function log_verbose(s) {
 
 // Run the main function
 main().catch((error) => {
-	console.error(chalk.red("Error:"), error)
+	console.error(styleText("red", "Error:"), error)
 	process.exit(1)
 })

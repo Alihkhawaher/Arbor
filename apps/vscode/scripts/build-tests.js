@@ -86,9 +86,9 @@ function collectNonMochaTestFiles(dir, acc) {
 	return acc
 }
 const nonMochaOwnedTests = collectNonMochaTestFiles(path.join(projectRoot, "src"), [])
-// tsconfig.test.json is JSONC (contains comments); parse with json5 (a project dep).
-const JSON5 = require("json5")
-const baseTestConfig = JSON5.parse(fs.readFileSync(path.join(projectRoot, "tsconfig.test.json"), "utf-8"))
+// tsconfig.test.json has comments, which TypeScript itself reads.
+const ts = require("typescript")
+const { config: baseTestConfig } = ts.readConfigFile(path.join(projectRoot, "tsconfig.test.json"), ts.sys.readFile)
 baseTestConfig.exclude = [...(baseTestConfig.exclude ?? []), ...nonMochaOwnedTests]
 const generatedConfigPath = path.join(projectRoot, "tsconfig.test.generated.json")
 fs.writeFileSync(generatedConfigPath, JSON.stringify(baseTestConfig, null, "\t"))

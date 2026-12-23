@@ -7,14 +7,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import pino from "pino";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getCliBuildInfo } from "../utils/common";
-import {
-	createCliLoggerAdapter,
-	flushCliLoggerAdapters,
-	shutdownCliLoggerAdapters,
-} from "./adapter";
+import { createCliLoggerAdapter, shutdownCliLoggerAdapters } from "./adapter";
 import { logCliProcessError } from "./errors";
 
 const envKeys = [
@@ -200,7 +195,6 @@ describe("createCliLoggerAdapter", () => {
 		delete process.env.CLINE_LOG_NAME;
 		delete process.env.CLINE_LOG_ENABLED;
 
-		const destinationSpy = vi.spyOn(pino, "destination");
 		const stderrWriteSpy = vi
 			.spyOn(process.stderr, "write")
 			.mockImplementation(() => true);
@@ -208,9 +202,6 @@ describe("createCliLoggerAdapter", () => {
 			const adapter = createCliLoggerAdapter({ runtime: "cli" });
 			adapter.core.log("fallback process stderr");
 
-			expect(destinationSpy).not.toHaveBeenCalledWith(
-				expect.objectContaining({ dest: 2 }),
-			);
 			expect(stderrWriteSpy).toHaveBeenCalledWith(
 				expect.stringContaining("fallback process stderr"),
 			);
@@ -220,33 +211,9 @@ describe("createCliLoggerAdapter", () => {
 		}
 	});
 
-	it("uses sync pino destination for cli runtime", () => {
+	it("writes a line at once, with its fields and error", () => {
 		const snapshot = withEnvSnapshot();
-		const dataDir = mkdtempSync(join(tmpdir(), `${commandName}-log-test-`));
-		process.env.CLINE_DATA_DIR = dataDir;
-		delete process.env.CLINE_LOG_PATH;
-		delete process.env.CLINE_LOG_LEVEL;
-		delete process.env.CLINE_LOG_NAME;
-		delete process.env.CLINE_LOG_ENABLED;
-
-		const destinationSpy = vi.spyOn(pino, "destination");
-		try {
-			createCliLoggerAdapter({ runtime: "cli" });
-			expect(destinationSpy).toHaveBeenCalledWith(
-				expect.objectContaining({
-					sync: true,
-				}),
-			);
-		} finally {
-			restoreEnv(snapshot);
-		}
-	});
-
-	it("flushes immediate-shutdown logs without sonic-boom readiness errors", () => {
-		const snapshot = withEnvSnapshot();
-		const dataDir = mkdtempSync(
-			join(tmpdir(), `${commandName}-shutdown-test-`),
-		);
+		const dataDir = mkdtempSync(join(tmpdir(), `${commandName}-line-test-`));
 		process.env.CLINE_DATA_DIR = dataDir;
 		delete process.env.CLINE_LOG_PATH;
 		delete process.env.CLINE_LOG_LEVEL;
@@ -256,39 +223,35 @@ describe("createCliLoggerAdapter", () => {
 		try {
 			const adapter = createCliLoggerAdapter({
 				runtime: "cli",
-				component: "shutdown-test",
-			});
-			expect(() => {
-				adapter.core.log("immediate shutdown");
-				flushCliLoggerAdapters();
-			}).not.toThrowError(/sonic boom is not ready yet/);
+				component: "line-test",
+			}).child({ turn: 2 });
+			adapter.core.debug("below the level");
+			adapter.core.log("careful", { severity: "warn", sessionId: "s1" });
+			const circular: Record<string, unknown> = {};
+			circular.self = circular;
+			adapter.core.log("points to itself", { circular });
+			adapter.core.error?.("failed", { error: new Error("boom") });
 
-			const logPath = join(dataDir, "logs", `${commandName}.log`);
-			expect(readFileSync(logPath, "utf8")).toContain("immediate shutdown");
-		} finally {
-			restoreEnv(snapshot);
-		}
-	});
-
-	it("keeps normal logging behavior with explicit flush", () => {
-		const snapshot = withEnvSnapshot();
-		const dataDir = mkdtempSync(join(tmpdir(), `${commandName}-flush-test-`));
-		process.env.CLINE_DATA_DIR = dataDir;
-		delete process.env.CLINE_LOG_PATH;
-		delete process.env.CLINE_LOG_LEVEL;
-		delete process.env.CLINE_LOG_NAME;
-		delete process.env.CLINE_LOG_ENABLED;
-
-		try {
-			const adapter = createCliLoggerAdapter({
-				runtime: "cli",
-				component: "flush-test",
-			});
-			adapter.core.log("normal logging");
-			expect(() => flushCliLoggerAdapters()).not.toThrow();
-
-			const logPath = join(dataDir, "logs", `${commandName}.log`);
-			expect(readFileSync(logPath, "utf8")).toContain("normal logging");
+			const lines = readFileSync(
+				join(dataDir, "logs", `${commandName}.log`),
+				"utf8",
+			)
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line));
+			expect(lines).toMatchObject([
+				{
+					level: 40,
+					name: `${commandName}.cli`,
+					component: "line-test",
+					turn: 2,
+					sessionId: "s1",
+					msg: "careful",
+				},
+				{ level: 30, msg: "points to itself" },
+				{ level: 50, msg: "failed", err: { type: "Error", message: "boom" } },
+			]);
+			expect(lines[0]).not.toHaveProperty("severity");
 		} finally {
 			restoreEnv(snapshot);
 		}

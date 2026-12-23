@@ -444,7 +444,6 @@ export {
 	parseRuntimeConfigExtensions,
 	RUNTIME_CONFIG_EXTENSION_KINDS,
 } from "./session/runtime-config";
-export type { RuntimeEnv } from "./session/runtime-env";
 export * from "./session/workspace";
 export {
 	CLINE_CHAT_WORKSPACE_DIRECTORY_NAME,

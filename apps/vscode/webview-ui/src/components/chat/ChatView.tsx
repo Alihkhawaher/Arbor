@@ -116,7 +116,7 @@ const ChatView = ({ isHidden, showHistoryView }: ChatViewProps) => {
 	}, [checkpointRestoreInput, setInputValue, setSelectedImages, setSelectedFiles, textAreaRef])
 
 	useEffect(() => {
-		const handleCopy = async (e: ClipboardEvent) => {
+		const handleCopy = (e: ClipboardEvent) => {
 			const targetElement = e.target as HTMLElement | null
 			// If the copy event originated from an input or textarea,
 			// let the default browser behavior handle it.
@@ -179,7 +179,7 @@ const ChatView = ({ isHidden, showHistoryView }: ChatViewProps) => {
 						const div = document.createElement("div")
 						div.appendChild(clonedSelection)
 						const selectedHtml = div.innerHTML
-						textToCopy = await convertHtmlToMarkdown(selectedHtml)
+						textToCopy = convertHtmlToMarkdown(selectedHtml)
 					}
 
 					if (textToCopy !== null) {

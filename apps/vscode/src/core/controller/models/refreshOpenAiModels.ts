@@ -1,9 +1,7 @@
 import { StringArray } from "@shared/proto/cline/common"
 import { OpenAiModelsRequest } from "@shared/proto/cline/models"
-import type { AxiosRequestConfig } from "axios"
-import axios from "axios"
 import { parseProviderId } from "@/sdk/model-catalog/provider-id"
-import { getAxiosSettings } from "@/shared/net"
+import { requestJson } from "@/shared/net"
 import { Logger } from "@/shared/services/Logger"
 import { Controller } from ".."
 
@@ -30,7 +28,7 @@ export async function refreshOpenAiModels(controller: Controller, request: OpenA
 			return StringArray.create({ values: [] })
 		}
 
-		const config: AxiosRequestConfig = {
+		const answer = await requestJson(`${baseUrl}/models`, {
 			headers: {
 				// Arbor: a gateway or proxy must not answer with an old list.
 				"Cache-Control": "no-cache",
@@ -38,10 +36,8 @@ export async function refreshOpenAiModels(controller: Controller, request: OpenA
 				...(providerConfig.headers ?? {}),
 				...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
 			},
-		}
-
-		const response = await axios.get(`${baseUrl}/models`, { ...config, ...getAxiosSettings() })
-		const modelsArray = response.data?.data?.map((model: any) => model.id) || []
+		})
+		const modelsArray = answer?.data?.map((model: any) => model.id) || []
 		const models = [...new Set<string>(modelsArray)]
 
 		return StringArray.create({ values: models })

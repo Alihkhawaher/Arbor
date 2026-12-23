@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it } from "bun:test"
-import "should"
 import fs from "fs/promises"
 import path from "path"
+import should from "should"
 import sinon from "sinon"
 import { setDistinctId } from "@/services/logging/distinctId"
 import { stubWorkspacePaths } from "../../../test/host-provider-test-utils"

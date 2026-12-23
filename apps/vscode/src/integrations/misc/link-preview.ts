@@ -1,6 +1,4 @@
-import axios from "axios"
-import ogs from "open-graph-scraper"
-import { fetch, getAxiosSettings } from "@/shared/net"
+import { fetch } from "@/shared/net"
 import { Logger } from "@/shared/services/Logger"
 
 export interface OpenGraphData {
@@ -12,6 +10,70 @@ export interface OpenGraphData {
 	type?: string
 }
 
+const USER_AGENT = "Mozilla/5.0 (compatible; VSCodeExtension/1.0; +https://github.com/Alihkhawaher/Arbor)"
+
+/** A page's title and description are at its start; the rest of a long one is not waited for. */
+const MAX_PAGE_BYTES = 1024 * 1024
+
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }
+
+function unescapeHtml(text: string): string {
+	return text.replace(/&(?:#x([\da-f]{1,6})|#(\d{1,7})|(\w+));/gi, (all, hex, decimal, name) => {
+		if (name) {
+			return NAMED[name.toLowerCase()] ?? all
+		}
+		const code = hex ? Number.parseInt(hex, 16) : Number.parseInt(decimal, 10)
+		return code <= 0x10ffff ? String.fromCodePoint(code) : all
+	})
+}
+
+/** The page's `<meta>` values by their name or property, in small letters; the first of each. And its `<title>`. */
+export function readPageMeta(html: string): Map<string, string> {
+	const found = new Map<string, string>()
+	const page = html.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, "")
+	for (const [, attributes] of page.matchAll(/<meta\b((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi)) {
+		const values: Record<string, string> = {}
+		for (const [, name, double, single, bare] of attributes.matchAll(
+			/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g,
+		)) {
+			values[name.toLowerCase()] = unescapeHtml(double ?? single ?? bare).trim()
+		}
+		const name = (values.property || values.name)?.toLowerCase()
+		if (name && values.content && !found.has(name)) {
+			found.set(name, values.content)
+		}
+	}
+	const title = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(page)?.[1]
+	if (title) {
+		found.set("title", unescapeHtml(title).replace(/\s+/g, " ").trim())
+	}
+	return found
+}
+
+async function readStart(response: Response): Promise<string> {
+	const reader = response.body?.getReader()
+	const parts: Uint8Array[] = []
+	let size = 0
+	while (reader && size < MAX_PAGE_BYTES) {
+		const { done, value } = await reader.read()
+		if (done) {
+			break
+		}
+		parts.push(value)
+		size += value.length
+	}
+	await reader?.cancel().catch(() => {})
+	const bytes = Buffer.concat(parts)
+	const charset =
+		/charset\s*=\s*"?([\w-]+)/i.exec(response.headers.get("content-type") ?? "")?.[1] ??
+		/<meta\b[^>]*charset\s*=\s*["']?([\w-]+)/i.exec(bytes.toString("latin1", 0, 4096))?.[1]
+	try {
+		return new TextDecoder(charset ?? "utf-8").decode(bytes)
+	} catch {
+		return bytes.toString("utf8")
+	}
+}
+
 /**
  * Fetches Open Graph metadata from a URL
  * @param url The URL to fetch metadata from
@@ -19,69 +81,40 @@ export interface OpenGraphData {
  */
 export async function fetchOpenGraphData(url: string): Promise<OpenGraphData> {
 	try {
-		const options = {
-			url: url,
-			timeout: 5000,
-			headers: {
-				"user-agent": "Mozilla/5.0 (compatible; VSCodeExtension/1.0; +https://github.com/Alihkhawaher/Arbor)",
-			},
-			onlyGetOpenGraphInfo: false, // Get all metadata, not just Open Graph
-			fetchOptions: {
-				redirect: "follow", // Follow redirects
-			} as any,
-			fetch, // Use configured fetch with proxy support
+		const response = await fetch(url, {
+			headers: { "user-agent": USER_AGENT, accept: "text/html" },
+			redirect: "follow",
+			signal: AbortSignal.timeout(5000),
+		})
+		if (!response.ok || !/html/i.test(response.headers.get("content-type") ?? "text/html")) {
+			throw new Error(`no page there (${response.status})`)
 		}
+		const meta = readPageMeta(await readStart(response))
+		const first = (...names: string[]) => names.map((name) => meta.get(name)).find(Boolean)
 
-		const { result } = await ogs(options)
-
-		// Use type assertion to avoid TypeScript errors
-		const data = result as any
-
-		// Handle image URLs
-		let imageUrl = data.ogImage?.[0]?.url || data.twitterImage?.[0]?.url
-
-		// If the image URL is relative, make it absolute
-		if (imageUrl && (imageUrl.startsWith("/") || imageUrl.startsWith("./"))) {
+		let image = first("og:image", "og:image:url", "og:image:secure_url", "twitter:image", "twitter:image:src")
+		if (image) {
 			try {
-				// Extract the base URL and make the relative URL absolute
-				const urlObj = new URL(url)
-				const baseUrl = `${urlObj.protocol}//${urlObj.hostname}`
-				imageUrl = new URL(imageUrl, baseUrl).href
+				image = new URL(image, response.url || url).href
 			} catch (error) {
-				Logger.error(`Error converting relative URL to absolute: ${imageUrl}`, error)
+				Logger.error(`Error converting relative URL to absolute: ${image}`, error)
 			}
 		}
 
+		const { hostname } = new URL(url)
 		return {
-			title: data.ogTitle || data.twitterTitle || data.dcTitle || data.title || new URL(url).hostname,
+			title: first("og:title", "twitter:title", "dc.title", "title") ?? hostname,
 			description:
-				data.ogDescription ||
-				data.twitterDescription ||
-				data.dcDescription ||
-				data.description ||
-				"No description available",
-			image: imageUrl,
-			url: data.ogUrl || url,
-			siteName: data.ogSiteName || new URL(url).hostname,
-			type: data.ogType,
+				first("og:description", "twitter:description", "dc.description", "description") ?? "No description available",
+			image,
+			url: first("og:url") ?? url,
+			siteName: first("og:site_name") ?? hostname,
+			type: first("og:type"),
 		}
 	} catch (_error) {
 		// Return basic information based on the URL
-		try {
-			const urlObj = new URL(url)
-			return {
-				title: urlObj.hostname,
-				description: url,
-				url: url,
-				siteName: urlObj.hostname,
-			}
-		} catch {
-			return {
-				title: url,
-				description: url,
-				url: url,
-			}
-		}
+		const name = URL.canParse(url) ? new URL(url).hostname : url
+		return { title: name, description: url, url, ...(URL.canParse(url) ? { siteName: name } : {}) }
 	}
 }
 
@@ -92,16 +125,15 @@ export async function fetchOpenGraphData(url: string): Promise<OpenGraphData> {
  */
 export async function detectImageUrl(url: string): Promise<boolean> {
 	try {
-		const response = await axios.head(url, {
-			headers: {
-				"User-Agent": "Mozilla/5.0 (compatible; VSCodeExtension/1.0; +https://github.com/Alihkhawaher/Arbor)",
-			},
-			timeout: 3000,
-			...getAxiosSettings(),
+		const response = await fetch(url, {
+			method: "HEAD",
+			headers: { "User-Agent": USER_AGENT },
+			signal: AbortSignal.timeout(3000),
 		})
-
-		const contentType = response.headers["content-type"]
-		return !!contentType && typeof contentType === "string" && contentType.startsWith("image/")
+		if (!response.ok) {
+			throw new Error(`status ${response.status}`)
+		}
+		return response.headers.get("content-type")?.startsWith("image/") ?? false
 	} catch (_error) {
 		// If we can't determine, fall back to checking the file extension
 		return /\.(jpg|jpeg|png|gif|webp|bmp|svg|tiff|tif|avif)$/i.test(url)

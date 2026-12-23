@@ -10,10 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { version as cliVersion } from "../../package.json";
-import {
-	flushCliLoggerAdapters,
-	shutdownCliLoggerAdapters,
-} from "../logging/adapter";
+import { shutdownCliLoggerAdapters } from "../logging/adapter";
 import { logSpawnedProcess } from "../logging/process";
 import { getCliBuildInfo } from "../utils/common";
 
@@ -583,7 +580,6 @@ describe("doctor recent spawned processes", () => {
 			command: ["cline", "connect", "slack"],
 			childPid: 4242,
 		});
-		flushCliLoggerAdapters();
 
 		const output: string[] = [];
 		await runDoctorCommand(

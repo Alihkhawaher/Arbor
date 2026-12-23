@@ -3,7 +3,7 @@
 import path from "path"
 import { fileURLToPath } from "url"
 import { writeFileWithMkdirs } from "./file-utils.mjs"
-import { getFqn, loadServicesFromProtoDescriptor } from "./proto-utils.mjs"
+import { getFqn, loadServicesFromProtos } from "./proto-utils.mjs"
 
 const WEBVIEW_CLIENTS_FILE = path.resolve("webview-ui/src/services/grpc-client.ts")
 const VSCODE_SERVICES_FILE = path.resolve("src/generated/hosts/vscode/protobus-services.ts")
@@ -12,7 +12,7 @@ const VSCODE_SERVICE_TYPES_FILE = path.resolve("src/generated/hosts/vscode/proto
 const SCRIPT_NAME = path.relative(process.cwd(), fileURLToPath(import.meta.url))
 
 export async function main() {
-	const { protobusServices } = await loadServicesFromProtoDescriptor()
+	const { protobusServices } = await loadServicesFromProtos()
 	await generateWebviewProtobusClients(protobusServices)
 	await generateVscodeServiceTypes(protobusServices)
 	await generateVscodeProtobusServers(protobusServices)
@@ -29,8 +29,8 @@ async function generateWebviewProtobusClients(protobusServices) {
 	for (const [serviceName, def] of Object.entries(protobusServices)) {
 		const rpcs = []
 		for (const [rpcName, rpc] of Object.entries(def.service)) {
-			const requestType = getFqn(rpc.requestType.type.name)
-			const responseType = getFqn(rpc.responseType.type.name)
+			const requestType = getFqn(rpc.requestType)
+			const responseType = getFqn(rpc.responseType)
 
 			if (rpc.requestStream) {
 				throw new Error("Request streaming is not supported")
@@ -74,8 +74,8 @@ async function generateVscodeServiceTypes(protobusServices) {
 		servers.push(`// ${domain} Service Handler Types`)
 		servers.push(`export type ${serviceName}Handlers = {`)
 		for (const [rpcName, rpc] of Object.entries(def.service)) {
-			const requestType = getFqn(rpc.requestType.type.name)
-			const responseType = getFqn(rpc.responseType.type.name)
+			const requestType = getFqn(rpc.requestType)
+			const responseType = getFqn(rpc.responseType)
 			if (rpc.requestStream) {
 				throw new Error("Request streaming is not supported")
 			}
@@ -150,7 +150,7 @@ function getDirName(serviceName) {
 // Only run main if this script is executed directly
 if (import.meta.url === `file://${process.argv[1]}`) {
 	main().catch((error) => {
-		console.error(chalk.red("Error:"), error)
+		console.error("Error:", error)
 		process.exit(1)
 	})
 }

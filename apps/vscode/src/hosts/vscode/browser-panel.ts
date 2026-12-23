@@ -7,8 +7,8 @@ import * as path from "node:path"
 import * as vscode from "vscode"
 import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
-import { ArborBrowser, type BrowserInput, findInstalledBrowser } from "@/sdk/browser"
-import { ensureChromiumExists } from "@/services/browser/utils"
+import { ArborBrowser, type BrowserInput } from "@/sdk/browser"
+import { ensureBrowser } from "@/services/browser/utils"
 import { Logger } from "@/shared/services/Logger"
 
 let shared: ArborBrowser | undefined
@@ -18,8 +18,7 @@ let panel: vscode.WebviewPanel | undefined
 export function arborBrowser(): ArborBrowser {
 	shared ??= new ArborBrowser({
 		profileDir: path.join(HostProvider.get().globalStorageFsPath, "arbor-browser"),
-		// Chrome or Edge as installed; without either, the Chromium Cline already knew how to fetch.
-		executablePath: async () => findInstalledBrowser() ?? (await ensureChromiumExists()).executablePath,
+		executablePath: ensureBrowser,
 	})
 	return shared
 }

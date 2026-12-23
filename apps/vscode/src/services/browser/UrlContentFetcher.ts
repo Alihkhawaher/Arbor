@@ -1,8 +1,7 @@
-import * as cheerio from "cheerio"
-import { Browser, Page } from "puppeteer-core"
+import { Browser, launch, Page } from "puppeteer-core"
 import TurndownService from "turndown"
 import { StateManager } from "@/core/storage/StateManager"
-import { ensureChromiumExists } from "./utils"
+import { ensureBrowser } from "./utils"
 
 export class UrlContentFetcher {
 	private browser?: Browser
@@ -12,17 +11,17 @@ export class UrlContentFetcher {
 		if (this.browser) {
 			return
 		}
-		const stats = await ensureChromiumExists()
+		const executablePath = await ensureBrowser()
 		// Read browser settings from globalState for custom args only
 		const browserSettings = StateManager.get().getGlobalSettingsKey("browserSettings")
 		const customArgsStr = browserSettings.customArgs || ""
 		const customArgs = customArgsStr.trim() ? customArgsStr.split(/\s+/) : []
-		this.browser = await stats.puppeteer.launch({
+		this.browser = await launch({
 			args: [
 				"--user-agent=Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
 				...customArgs, // Append user-provided custom arguments
 			],
-			executablePath: stats.executablePath,
+			executablePath,
 		})
 		// (latest version of puppeteer does not add headless to user agent)
 		this.page = await this.browser?.newPage()
@@ -48,15 +47,15 @@ export class UrlContentFetcher {
 			timeout: 10_000,
 			waitUntil: ["domcontentloaded", "networkidle2"],
 		})
-		const content = await this.page.content()
-
-		// use cheerio to parse and clean up the HTML
-		const $ = cheerio.load(content)
-		$("script, style, nav, footer, header").remove()
+		// Arbor: the page itself leaves out what is no content. A string, so the bundler can't change it.
+		const html = await this.page.evaluate(`(() => {
+			for (const element of document.querySelectorAll("script, style, nav, footer, header")) element.remove()
+			return document.documentElement.outerHTML
+		})()`)
 
 		// convert cleaned HTML to markdown
 		const turndownService = new TurndownService()
-		const markdown = turndownService.turndown($.html())
+		const markdown = turndownService.turndown(String(html))
 
 		return markdown
 	}

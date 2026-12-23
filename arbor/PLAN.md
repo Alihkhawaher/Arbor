@@ -391,8 +391,8 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
 
 ## The browser pane
 
-- `sdk/browser.ts`: one Chrome or Edge page (`findInstalledBrowser`, else the Chromium that `@url` mentions
-  download), driven by puppeteer-core, with its own profile in Arbor's storage (`arbor-browser`). It keeps the
+- `sdk/browser.ts`: one Chrome or Edge page (`ensureBrowser`: the installed one, else a Chrome
+  downloaded once, which `@url` mentions use too), driven by puppeteer-core, with its own profile in Arbor's storage (`arbor-browser`). It keeps the
   console (500), every request (500; headers, post data and the body on demand) and what the model was already told,
   so each answer ends with only the new problems (console errors and warnings, uncaught errors, failed requests,
   statuses of 400 and up; not `favicon.ico`).
@@ -510,15 +510,13 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
   `cline-session-factory.ts`). A prompt of the user's own (`fix-cline-system-prompt.md`) replaces them and keeps its
   own wording.
 - **Subagents and agent teams off** (see *Fixes built in*).
-- **A readme in the `.vsix`**: Cline keeps `apps/vscode/README.md` empty and swaps in its Marketplace text when it
-  publishes. `arbor/build.sh` writes the repository's README there instead (`arbor/vsix-readme.mjs`:
-  links and pictures point at GitHub, an SVG becomes its PNG, as vsce refuses SVGs) and puts the empty file back.
+- **A readme in the `.vsix`**: the repository's README, with links and pictures that point at GitHub
+  (`arbor/vsix-readme.mjs`; an SVG becomes its PNG, as VS Code shows no SVGs there).
 - **No JetBrains host** (2026-12-23): Cline's JetBrains plugin ran the extension in a Node process of its own
   ("standalone", "cline-core"), over gRPC. Arbor has no such plugin, so that host is removed: `src/standalone`,
   `src/hosts/external`, the SQLite lock, the testing platform and its recorder of gRPC calls, their scripts and npm
   packages, and the branches for it in `src` and the webview. The host bridge (`HostProvider`, `proto/host`) stays, as
-  the VS Code host is built on it; it has only the calls VS Code answers. `bun run protos` still writes its descriptor
-  to `dist-standalone/proto`.
+  the VS Code host is built on it; it has only the calls VS Code answers.
 - **Unused parts of Cline's repository removed** (2026-12-23: lean code, and no more Cline releases are expected):
   `docs/`, `assets/`, `evals/`, the example apps and SDK examples, `apps/vscode-rollout`, Storybook, the Marketplace
   publishing files, the Windows signing action, the release workflows and scripts, `@cline/ui`, and Cline's working papers:
@@ -602,6 +600,24 @@ is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/
   `git diff v4.1.30`, which the new history can't answer; Cline's own repository has that version.
 - The force push, and removing the old `main` (Cline's), are the owner's word.
 
+### Few packages (2026-12-23)
+
+The owner wants few packages and our own code where it is small. Replaced in the extension: `exceljs` and `mammoth` by
+`integrations/misc/office-text.ts` (reads the zip and its XML), `image-size`, `open-graph-scraper` and `cheerio`
+(`link-preview.ts`; `@url` mentions clean the page in the browser), `axios` (`requestJson` in `shared/net.ts`), `execa`
+(`utils/run-file.ts`), `node-machine-id` (same id as before), `serialize-error`, `fast-deep-equal`, `js-yaml` (`yaml` does it),
+`reconnecting-eventsource` (did nothing: the MCP SDK brings its own), `puppeteer-chromium-resolver`; in the page the
+`rehype`/`remark` chain that copied text as Markdown (`turndown`, which was there already). In the command line program
+`pino`. In the Hub page `shadcn` (its few styles are in `shadcn.css`), `motion` and ESLint (Biome does it). Both pages build
+without the React plugin of Vite, which makes JSX by itself (a changed component reloads the page while developing).
+For building: `vsce` (`arbor/pack-vsix.mjs`, which packs only what it names), `buf`, `ts-morph`, the `@grpc` packages
+(`scripts/proto-utils.mjs` reads the .proto files), `husky` and `lint-staged` (Git's own `core.hooksPath`). Two terminal
+test suites of Cline's that never ran here (`tui-test`, `tuistory`) are gone.
+
+The programs of Codex and Claude Code (700 MB) are replaced by an empty package (`arbor/nothing`, `overrides` in the root
+`package.json`): they never were in the `.vsix`, and both providers use the one the user has installed. In all, 1,829 packages (3.2 GB on disk) became
+about 1,260 (0.9 GB).
+
 ### To look at after the clean-up
 
 Findings of a review of the designs the Rust Arbor also took from Cline; each to be checked here before it is changed: how
@@ -610,7 +626,7 @@ much a compaction keeps word for word (20,000 tokens at most), `apply_patch` off
 of one call run at the same time (`install` and `test` race). And the built-in system prompt, which is still Cline's text with
 additions.
 
-### Settled, not built yet (for 4.1.3005)
+### Settled, not built yet
 
 The owner (2026-12-23): "the goal is to remove the friction, the models now are smart and the user of this app should be a
 power user. too much question and the user will disable all security". So Bypass asks only about what has no copy and what
@@ -725,8 +741,8 @@ needs a real VS Code or a model; take an entry out once it is checked.
 
 **Known failures of the CLI's tests on Windows,** in code that is Cline's as it was, so not worth chasing: `bin-wrapper`, `kanban`
 and `plugin` (they start scripts Windows can't run), `update`, `connectors/base`, `runtime/prompt` and `utils/events` (they expect
-`/` in paths), `utils/open` (`xdg-open`), one of `adapters/slack` (deletes a folder still in use). `logging/adapter` hangs, so
-run the files one at a time, each with a time limit; `session/session` needs `--hookTimeout=90000`. On a busy PC the tests of SAP
+`/` in paths), `utils/open` (`xdg-open`), one of `adapters/slack` (deletes a folder still in use). Run the
+files one at a time, each with a time limit; `session/session` needs `--hookTimeout=90000`. On a busy PC the tests of SAP
 AI Core, `checkpoint-healing` and the abort in `bash.test.ts` run out of time.
 
 - **Packages taken out of the page** (HeroUI, react-use, react-remark, debounce, pretty-bytes, uuid): the chat keeps

@@ -2,7 +2,6 @@
 
 import { writeFileSync } from "node:fs"
 import tailwindcss from "@tailwindcss/vite"
-import react from "@vitejs/plugin-react-swc"
 import { resolve } from "path"
 import { defineConfig, loadEnv, type Plugin, ViteDevServer } from "vite"
 import { recordBundleInputs } from "../../../scripts/third-party-notices/vite"
@@ -38,9 +37,9 @@ for (const [key, value] of Object.entries(parentEnv)) {
 }
 
 export default defineConfig({
+	esbuild: { jsx: "automatic" },
 	base: "./",
 	plugins: [
-		react(),
 		tailwindcss(),
 		writePortToFile(),
 		// The extension build lists the webview's third-party code in its notices from this file.

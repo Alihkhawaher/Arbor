@@ -1,6 +1,5 @@
 import { StringRequest } from "@shared/proto/cline/common"
 import { ApiFormat, OcaCompatibleModelInfo, OcaModelInfo } from "@shared/proto/cline/models"
-import axios from "axios"
 import { HostProvider } from "@/hosts/host-provider"
 import { OcaAuthService } from "@/services/auth/oca/OcaAuthService"
 import {
@@ -11,7 +10,7 @@ import {
 	RESPONSES_API,
 } from "@/services/auth/oca/utils/constants"
 import { createOcaHeaders } from "@/services/auth/oca/utils/utils"
-import { getAxiosSettings } from "@/shared/net"
+import { HttpError, requestJson } from "@/shared/net"
 import { ShowMessageType } from "@/shared/proto/index.host"
 import { Logger } from "@/shared/services/Logger"
 import { GlobalStateAndSettings } from "@/shared/storage/state-keys"
@@ -47,8 +46,8 @@ export async function refreshOcaModels(controller: Controller, request: StringRe
 	const headers = await createOcaHeaders(ocaAccessToken, "models-refresh")
 	try {
 		Logger.log(`Making refresh oca model request with customer opc-request-id: ${headers["opc-request-id"]}`)
-		const response = await axios.get(modelsUrl, { headers, ...getAxiosSettings() })
-		const responseModels = response.data?.data
+		const answer = await requestJson(modelsUrl, { headers })
+		const responseModels = answer?.data
 		if (Array.isArray(responseModels)) {
 			if (responseModels.length === 0) {
 				HostProvider.window.showMessage({
@@ -186,10 +185,10 @@ export async function refreshOcaModels(controller: Controller, request: StringRe
 		}
 	} catch (err) {
 		let userMsg: string
-		if (err.response) {
+		if (err instanceof HttpError && err.response) {
 			// The request was made and the server responded with a status code that falls out of the range of 2xx
 			userMsg = `Did you set up your OCA access (possibly through entitlements)? OCA service returned ${err.response.status} ${err.response.statusText}.`
-		} else if (err.request) {
+		} else if (err instanceof HttpError) {
 			// The request was made but no response was received
 			userMsg = `Unable to access the OCA backend. Is your endpoint and proxy configured properly? Please see the troubleshooting guide.`
 		} else {

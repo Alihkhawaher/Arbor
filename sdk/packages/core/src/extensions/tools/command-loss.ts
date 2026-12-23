@@ -66,7 +66,8 @@ export function findRunCommandsLoss(
 	readings: readonly Reading[] = COMMAND_READINGS,
 ): string | undefined {
 	for (const command of commandsOf(input)) {
-		const found = deletes(command) ?? overwrites(command, folder, readings, 0);
+		const found =
+			deletes(command) ?? overwrites(command, folder, readings, 0, new Set());
 		if (found) {
 			return found;
 		}
@@ -174,19 +175,28 @@ function lostInGit(found: string[]): string | undefined {
 	return undefined;
 }
 
-/** `folder`: undefined after a `cd` that leads nobody knows where. */
+/** `folder`: undefined after a `cd` that leads nobody knows where. `seen`: the code already found harmless. */
 function overwrites(
 	command: Command,
 	folder: string | undefined,
 	readings: readonly Reading[],
 	depth: number,
+	seen: Set<string>,
 ): string | undefined {
 	for (const reading of readings) {
 		let here = folder;
-		const within = (code: string) =>
-			depth < MAX_CODE_DEPTH
-				? overwrites(code, here, readings, depth + 1)
-				: undefined;
+		const within = (code: string) => {
+			if (depth >= MAX_CODE_DEPTH) {
+				return code.trim().split(/\s+/)[0] || undefined;
+			}
+			// Each reading finds mostly the same code: looked at each time, a few dozen shells in each other take hours.
+			const look = JSON.stringify([depth, here, code]);
+			if (seen.has(look)) {
+				return undefined;
+			}
+			seen.add(look);
+			return overwrites(code, here, readings, depth + 1, seen);
+		};
 		const { parts, inner } = commandParts(command, reading);
 		for (const part of parts) {
 			const replaced = part.into.find(

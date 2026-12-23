@@ -10,6 +10,9 @@ added and why: `arbor/PLAN.md`.
 - **Node 22 or later** is what the extension runs on (`dist/extension.js`, CommonJS). `node:` imports, `platform: "node"` and
   `ELECTRON_RUN_AS_NODE` are right as they are.
 
+- **Few packages.** Before adding one: can Node, the browser or thirty lines of our own do it? A new package needs a reason in
+  the commit's text. What stands in for removed ones: `arbor/PLAN.md`, "Few packages".
+
 ## Building
 
 - The packages in `sdk/packages` find each other through their built `dist/`: run `bun run build:sdk` after changing one, before
@@ -26,7 +29,7 @@ A test's import says what runs it: `vitest`, `bun:test` (one process for each fi
 
 ## In the extension's code
 
-- **Network:** never the global `fetch` or a bare `axios`: use `fetch` or `getAxiosSettings()` from `@/shared/net`, also for a
+- **Network:** never the global `fetch`: use `fetch` or `requestJson` from `@/shared/net`, also for a
   client library, or a proxy is passed by. Tests replace it with `mockFetchForTesting`. The page (`webview-ui`) uses the
   browser's own `fetch`.
 - **Settings and state:** through `StateManager`, never VS Code's `context.globalState` or `context.secrets`. A new key goes into
