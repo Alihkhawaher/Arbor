@@ -139,20 +139,23 @@ export const SCRIPT = String.raw`(() => {
 	/** What a click on it, or Enter in it, would do. Without an element: the one that has the focus. */
 	function about(el, enter) {
 		el ??= document.activeElement;
+		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
 		if (!el || el === document.body || el.tagName === "IFRAME") return null;
 		el = el.closest("a[href],button,input,select,textarea,summary,label,[role]") || el;
 		if (el.tagName === "LABEL" && el.control) el = el.control;
-		const name = names(el)[0] || el.tagName.toLowerCase(), form = el.form || el.closest("form"), leads = el.matches("a[href]:not([href^='#']):not([href^='javascript']):not([role=button])");
+		const name = names(el)[0] || el.tagName.toLowerCase(), form = el.form || el.closest("form"), link = el.matches("a[href]");
 		const field = !isButton(el) && el.matches("input,textarea,select,[contenteditable],[role=textbox],[role=combobox]");
 		const searching = SEARCH.test([el.type, el.getAttribute("role"), el.name, el.id, el.placeholder, name].join(" ")) || form?.matches("[role=search],[method=get i]")
 			|| (form && [...form.elements].some((other) => other.type === "search" || other.name === "q"));
 		let does = "";
-		if (enter && field) does = searching || el.type === "checkbox" ? "" : "sends";
-		else if (!field && !leads) {
-			const submits = form && isButton(el) && /^(submit|image)$/.test(el.type) && !searching;
+		// A link's words are judged like a button's. One of a kind of its own that lets nobody look inside may be a field.
+		if (enter && !field && el.tagName.includes("-") && !el.shadowRoot) does = "sends";
+		else if (enter && field) does = searching || el.type === "checkbox" ? "" : "sends";
+		else if (!field) {
+			const submits = el.matches("[data-method]:not([data-method=get i]),[data-turbo-method]:not([data-turbo-method=get i])") || form && isButton(el) && /^(submit|image)$/.test(el.type) && !searching;
 			does = BUYS.test(name) ? "buys" : submits || SENDS.test(name) ? "sends" : "";
 		}
-		if (does && form && BUYS.test([...form.querySelectorAll("button,input[type=submit]")].map((button) => names(button)[0]).join("\n"))) does = "buys";
+		if (does && form && !link && BUYS.test([...form.querySelectorAll("button,input[type=submit]")].map((button) => names(button)[0]).join("\n"))) does = "buys";
 		return { name: cut(name, 80), does, secret: secret(el) };
 	}
 
