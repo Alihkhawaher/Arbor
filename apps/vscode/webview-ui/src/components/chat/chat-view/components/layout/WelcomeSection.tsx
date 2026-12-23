@@ -53,8 +53,13 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
 	taskHistory,
 	shouldShowQuickWins,
 }) => {
-	const { lastDismissedInfoBannerVersion, lastDismissedCliBannerVersion, lastDismissedModelBannerVersion, dismissedBanners } =
-		useExtensionState()
+	const {
+		lastDismissedInfoBannerVersion,
+		lastDismissedCliBannerVersion,
+		lastDismissedModelBannerVersion,
+		dismissedBanners,
+		worktreesEnabled,
+	} = useExtensionState()
 
 	// Track if we've shown the "What's New" modal this session
 	const [hasShownWhatsNewModal, setHasShownWhatsNewModal] = useState(false)
@@ -64,9 +69,14 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
 	const [showCreateWorktreeModal, setShowCreateWorktreeModal] = useState(false)
 	const [isGitRepo, setIsGitRepo] = useState<boolean | null>(null)
 	const [currentWorktree, setCurrentWorktree] = useState<Worktree | null>(null)
+	const usesWorktrees = !!worktreesEnabled?.featureFlag && !!worktreesEnabled?.user
 
 	// Check if we're in a git repo and get current worktree info on mount
 	useEffect(() => {
+		// Fork: only when the button below can show; Cline's flag for it is never on in Arbor.
+		if (!usesWorktrees) {
+			return
+		}
 		WorktreeServiceClient.listWorktrees(EmptyRequest.create({}))
 			.then((result) => {
 				const canUseWorktrees = result.isGitRepo && !result.isMultiRoot && !result.isSubfolder
@@ -77,7 +87,7 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
 				}
 			})
 			.catch(() => setIsGitRepo(false))
-	}, [])
+	}, [usesWorktrees])
 
 	const { clineUser } = useClineAuth()
 	const {
@@ -85,7 +95,6 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
 		navigateToSettings,
 		navigateToSettingsModelPicker,
 		navigateToWorktrees,
-		worktreesEnabled,
 		banners,
 		welcomeBanners,
 		cloudSessionsEnabled,
@@ -358,7 +367,7 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
 						{cloudSessionsEnabled && <RunningCloudTasks />}
 						{!shouldShowQuickWins && taskHistory.length > 0 && <HistoryPreview showHistoryView={showHistoryView} />}
 						{/* Quick launch worktree button */}
-						{isGitRepo && worktreesEnabled?.featureFlag && worktreesEnabled?.user && (
+						{isGitRepo && usesWorktrees && (
 							<div className="flex flex-col items-center gap-3 mt-2 mb-4 px-5">
 								{/* TODO: Re-enable once worktree creation is stable
 								<Tooltip>

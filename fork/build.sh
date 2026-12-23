@@ -7,6 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source fork/env.sh
+# Never build with a telemetry key or collector from this shell: Cline's code puts them in the bundle, and the key's
+# address is Cline's.
+unset TELEMETRY_SERVICE_API_KEY ERROR_SERVICE_API_KEY ENABLE_ERROR_AUTOCAPTURE "${!OTEL_@}"
 bun install
 bun run build:sdk
 cd apps/vscode
