@@ -25,7 +25,7 @@ each scenario left behind, in `run/<name>` (home and project), until it runs aga
 | `page.mjs` | The installed Edge or Chrome without a window, by its debugging port |
 | `calls.mjs` | Calls as a model writes them: the tools' names and arguments, only here |
 | `scenarios/` | What is tried: `chat` in and between sessions, `around` them, what is `hard`, `hooks`, and an old Arbor's data `moved` over, from its own folder and from Cline's |
-| `vscode.mjs` | What VS Code adds: tabs, the tree, a restart, two windows, and with `--moved` a made-up old Arbor's data, or with `--old <old.vsix>` what a real one leaves. Its windows have a profile, extensions and a home of their own, which is looked at before Arbor is started |
+| `vscode.mjs` | What VS Code adds: tabs, the tree, a restart, two windows, and with `--moved` a made-up old Arbor's data, or with `--old <old.vsix>` what a real one leaves; `--over <old.vsix>` is installed before. Its windows have a profile, extensions and a home of their own, which is looked at before Arbor is started |
 
 After every scenario it is looked at: the server had nothing to refuse, the cache held, no secret is in a request or a file, the page
 complained about nothing, no program was left running.

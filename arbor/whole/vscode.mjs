@@ -1,14 +1,15 @@
 /**
  * The package in the installed VS Code, with a profile, extensions, home and project of its own: what VS Code adds to the page.
- * It opens windows, so only when nobody works at the computer: node arbor/whole/vscode.mjs <new.vsix> [--moved | --old <vsix>] [--hold file]
+ * It opens windows, so only when nobody works at the computer: node arbor/whole/vscode.mjs <new.vsix> [--moved | --old <vsix>] [--over <vsix>] [--hold file]
  * With `--moved` a made-up old Arbor's data is in `.cline` of the home, with its vault's key where VS Code keeps such. With `--old` the
  * Arbor before this one really runs first; `--folder .cline` when it is one that had its data there (up to 4.1.3001).
+ * `--over`: this package is installed before, without being started, and the new one is installed over it.
  */
 
 import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { constants, setPriority } from "node:os"
-import { dirname, join, resolve } from "node:path"
+import { constants, setPriority, userInfo } from "node:os"
+import { dirname, join, relative, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { edit } from "./calls.mjs"
 import { PageHand, WORDS } from "./hand.mjs"
@@ -16,7 +17,7 @@ import { Devtools, Page, until, wait } from "./page.mjs"
 import { home } from "./scenarios/moved.mjs"
 import { build, OUT, World } from "./world.mjs"
 
-const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, folder: { type: "string", default: ".arbor" }, moved: { type: "boolean" }, hold: { type: "string" }, code: { type: "string", default: "C:/Program Files/Microsoft VS Code" } } })
+const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, folder: { type: "string", default: ".arbor" }, moved: { type: "boolean" }, over: { type: "string" }, hold: { type: "string" }, code: { type: "string", default: "C:/Program Files/Microsoft VS Code" } } })
 if (!vsix) throw new Error("Which package? node arbor/whole/vscode.mjs <file.vsix>")
 setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 while (options.hold && existsSync(options.hold)) await wait(5000)
@@ -64,11 +65,30 @@ class Code {
 		this.place = [`--user-data-dir=${this.profile}`, `--extensions-dir=${this.extensions}`]
 	}
 
-	install(file) {
+	/** Every place it works in is in this try-out's own folder, and none is one of the user's. */
+	apart() {
+		const { folder, home, data, project, env } = { ...this.world, env: this.world.env() }
+		const places = [this.profile, this.extensions, this.storage, home, data, project, join(home, ".cline"), env.USERPROFILE, env.HOME, env.APPDATA, env.LOCALAPPDATA, env.TEMP]
+		const inside = (place, one) => `${resolve(place)}\\`.toLowerCase().startsWith(`${resolve(one)}\\`.toLowerCase())
+		const theirs = [".arbor", ".cline", ".vscode", "AppData"].map((name) => join(userInfo().homedir, name))
+		for (const place of places) must(inside(place, folder) && inside(folder, OUT) && !theirs.some((one) => inside(place, one)), place)
+		must(!Object.keys(env).some((name) => /^(ARBOR|CLINE|VSCODE)/i.test(name)), "the environment names something of the user's")
+		return `All in ${relative(process.cwd(), folder)}`
+	}
+
+	/** VS Code's own command line. It opens no window. */
+	ask(...words) {
 		// cmd.exe takes the outer quotes away, and what is in them as it stands.
-		const line = [join(options.code, "bin/code.cmd"), "--install-extension", resolve(file), "--force", ...this.place].map((word) => `"${word}"`).join(" ")
-		const said = execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", windowsHide: true, windowsVerbatimArguments: true })
-		if (!/successfully installed/.test(said)) throw new Error(said)
+		const line = [join(options.code, "bin/code.cmd"), ...words, ...this.place].map((word) => `"${word}"`).join(" ")
+		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", windowsHide: true, windowsVerbatimArguments: true })
+	}
+	install(file) {
+		const { version } = /-(?<version>\d+\.\d+\.\d+)\.vsix$/.exec(file)?.groups ?? {}
+		const said = this.ask("--install-extension", resolve(file), "--force")
+		must(/successfully installed/.test(said), said)
+		const all = this.ask("--list-extensions", "--show-versions").split(/\s+/).filter((line) => /^arbor\./i.test(line))
+		must(all.length === 1 && (!version || all[0] === `arbor.arbor@${version}`), all)
+		return all[0]
 	}
 
 	/**
@@ -178,9 +198,9 @@ const code = new Code(w)
 let number = 0
 const step = async (name, work) => {
 	const begun = Date.now()
-	await Promise.resolve().then(work).then((note) => w.check(name, true, note), (error) => w.check(name, false, error.message))
-	const { ok, detail } = w.checks.at(-1)
-	console.log(`${ok ? "✓" : "✗"} ${name} (${((Date.now() - begun) / 1000).toFixed(1)} s)${detail ? `\n    ${detail}` : ""}`)
+	await Promise.resolve().then(work).then((note) => (w.check(name, true), w.checks.at(-1).note = note), (error) => w.check(name, false, error.message))
+	const { ok, detail, note } = w.checks.at(-1)
+	console.log(`${ok ? "✓" : "✗"} ${name} (${((Date.now() - begun) / 1000).toFixed(1)} s)${detail || typeof note === "string" ? `\n    ${detail || note}` : ""}`)
 	await code.window?.picture(join(OUT, "pictures", `vscode-${String(++number).padStart(2, "0")}.png`)).catch(() => {})
 }
 /** What an old Arbor left, and `same`, which checks that it is what it was. */
@@ -216,9 +236,14 @@ async function oldArbor() {
 }
 
 try {
+	await step("None of its places is one of the user's", () => code.apart())
+	if (!w.checks.at(-1).ok) throw new Error("Nothing is started without that.")
 	await step("VS Code gives an extension the made-up home, and keeps its secrets", () => code.standIn(old?.key.toString("hex")))
 	if (!w.checks.at(-1).ok) throw new Error("Nothing of Arbor's is started without that.")
 	if (options.old) await step("The old Arbor does a task and leaves its data", oldArbor)
+	if (options.over) await step("The Arbor before this one is installed", () => code.install(options.over))
+	// Its first start was called off: it left nothing but a log.
+	if (old) mkdirSync(join(w.data, "data/logs"), { recursive: true }), writeFileSync(join(w.data, "data/logs/arbor.log"), "Begun, and ended.\n")
 	await step("The package is installed", () => code.install(vsix))
 	if (!options.old && !old) {
 		await w.start()
@@ -293,6 +318,14 @@ try {
 		await code.enter("Another name")
 		await until("the new name", async () => (await code.rows()).some((row) => row.includes("Another name")) && (await code.tabs()).some((tab) => tab.includes("Another name")))
 	})
+	await step("After the window is loaded again its tabs are there", async () => {
+		const before = await code.tabs()
+		await code.window.run("window.arborOld = true")
+		await code.command("Developer: Reload Window")
+		await until("the window loaded again", () => code.window.run("!window.arborOld && Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
+		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
+		await (await code.tab()).sees("Done without anybody looking.")
+	})
 	await step("After a restart the tabs come back with what was not sent", async () => {
 		const page = await code.tab()
 		await page.fill(WORDS.message, "Not sent yet")
@@ -323,8 +356,12 @@ try {
 		must(!/arbor/i.test(said) || options.old || old, said)
 		const logs = join(code.profile, "logs")
 		const wrong = readdirSync(logs, { recursive: true }).filter((file) => file.endsWith(".log")).flatMap((file) => readFileSync(join(logs, file), "utf8").split("\n"))
-			.filter((line) => /\[error\].*arbor\.arbor|arbor\.arbor failed/i.test(line))
+			.filter((line) => /\[error\].*arbor|arbor\.arbor failed/i.test(line))
 		must(!wrong.length, wrong.join("\n"))
+		const hosts = readdirSync(logs, { recursive: true }).filter((file) => /exthost\d*\.log$/.test(file))
+		const others = hosts.flatMap((file) => readFileSync(join(logs, file), "utf8").split("\n")).filter((line) => /\[error\]/i.test(line))
+		must(hosts.length && !others.length, `${hosts.length} logs of the extension host: ${others.join("\n")}`)
+		return `${hosts.length} logs of the extension host without an error`
 	})
 } finally {
 	await code.quit().catch(() => code.end())
