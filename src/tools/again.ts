@@ -1,0 +1,165 @@
+/**
+ * What "don't ask again" is for after a command: the program and verb of each part (`npm test`). There is none where the words
+ * don't tell what runs: code in quotes, a program that starts another, a file that is written, a folder outside the project.
+ */
+
+import { isInside, pathOf, realPath, shown, slashes } from "./files";
+import { readWords, type Known } from "./reading";
+import { asksToRead, type Where } from "./places";
+import { filesOf, isFolder, type Step } from "./steps";
+import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, set, SHELLS, lists } from "./words";
+import WORDS from "./words.json";
+
+const { PLAIN, BUILDERS, FOLDERS, HARMLESS, MODULES, RUNS } = lists;
+
+/** Variables that change which program runs, or what it loads. */
+const STEERS = /^(?:PATH|PATHEXT|LD_|DYLD_|GIT_|NODE_OPTIONS|NODE_PATH|PYTHON|PERL|RUBY|BASH_ENV|ENV|IFS|PROMPT_COMMAND|EDITOR|VISUAL|PAGER|COMSPEC|SHELL|npm_config_)/i;
+
+const verbs = new Map(Object.entries(WORDS.VERBS)
+	.flatMap(([names, [none, longer]]) => names.split(" ").map((name) => [name, { none: set(none), longer: set(longer) }])));
+
+const isWord = (word = "") => /^[\p{L}\p{N}][\p{L}\p{N}\-_:]*$/u.test(word);
+const isPython = (name: string) => /^python[\d.]*$/.test(name);
+const startsOthers = (word: string) => [LAUNCHERS, SHELLS, LANGUAGES].some((names) => names.has(programName(word)));
+/** `s/a/b/e`, or `e program`, or `w file` in the code of sed. */
+const SED_RUNS = /(?:^|[;{}\s\d$/])s(\W)(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)[^\\]|\\.)*\1[gpiImM\d]*[ew]|(?:^|[;{}\d$/])\s*[ew](?:\s|$)/;
+const INSTALLED = /^(?:\/(?:usr\/(?:local\/)?)?s?bin\/[^/]+|[a-z]:[\\/](?:windows|program files(?: \(x86\))?)[\\/].*)$/i;
+
+/** What the strict reader knows of this part; null when it doesn't know it. */
+function knownOf({ command, before, pieces, first, shell, at }: Step, { session }: Where): Known | null {
+	const writes = command.writes.some(({ name }) => !NOWHERE.test(name.text));
+	if (before.length || !first || writes || command.calls.length || at.length !== 1
+		|| [first, ...pieces].some((piece) => piece.open)) return null;
+	try {
+		return readWords([first, ...pieces].map(({ text, quoted }) => ({ text, quoted })), shell, session.folder, at[0]);
+	} catch {
+		return null;
+	}
+}
+
+/** Whether this part is known to only read, and only what may be read without a question. */
+export function onlyReads(step: Step, where: Where): boolean {
+	const known = knownOf(step, where);
+	return known?.does === "reads" && [...known.paths, step.at[0]].every((path) => asksToRead(where, path) === null);
+}
+
+/** A file or folder of the project by its name in it; null when it is elsewhere, or only the shell knows. */
+function inside(name: string, { at }: Step, { session }: Where): string | null {
+	if (!name || at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
+	const path = pathOf(at[0], name);
+	const isThere = isInside(session.folder, path) && isInside(realPath(session.folder), realPath(path));
+	return isThere ? slashes(shown(session.folder, path)) : null;
+}
+
+/** The names of all parts that don't only read; null when one of them can't have one. */
+export function namesOf(steps: Step[], where: Where): string[] | null {
+	const names = new Set<string>();
+	for (const step of steps) {
+		const some = named(step, where);
+		if (!some) return null;
+		for (const name of some) names.add(name);
+	}
+	return [...names];
+}
+
+function named(step: Step, where: Where): string[] | null {
+	const { name, first, args, pieces, command, before } = step;
+	if (command.writes.some(({ name }) => !NOWHERE.test(name.text)) || command.calls.length) return null;
+	// An expression, or a variable that is set.
+	if (!first || command.value) return before.some((word) => STEERS.test(word.text)) ? null : [];
+	if (first.open || before.some(({ text }) => /^(?:sudo|doas|xargs)$/.test(programName(text))
+		|| /^(?:-S|--split-string|-C|--chdir)/.test(text) || STEERS.test(text))) return null;
+	if (GOES.has(name) || /^pop(?:d|-location)$/.test(name)) {
+		const to = pieces.findLast((piece) => !/^-|^\/d$/i.test(piece.text));
+		const there = to ? filesOf(to, step) : [];
+		return there?.every((path) => isFolder(path) && isInside(realPath(where.session.folder), realPath(path))) && step.at.length
+			? [] : null;
+	}
+	const isOpen = pieces.some((piece) => piece.open);
+	if (step.inner) return isOpen ? null : []; // Its code was read as parts of its own.
+	if (onlyReads(step, where)) return [];
+	const starts = knownOf(step, where)?.starts;
+	if (starts) return [starts];
+	const ofProject = /[\\/]/.test(first.text) && !(INSTALLED.test(first.text) && !first.text.includes(".."));
+	const path = ofProject ? inside(first.text, step, where) : null;
+	const label = ofProject ? `./${path}` : name;
+	const fed = command.fed || command.texts.length > 0;
+	const leadsOut = args.some((arg, at) => {
+		const [flag, value = args[at + 1] ?? ""] = arg.split("=");
+		return FOLDERS.has(flag) && inside(value, step, where) === null;
+	});
+	if (!/^[\p{L}\p{N}][\p{L}\p{N}_\-.+]*$/u.test(name) || (ofProject && path === null)
+		|| (fed && name !== "git" && !PLAIN.has(name)) || leadsOut || runsCode(name, args)) return null;
+	// An option may be in it; not in a text of more words, as a message is one.
+	const unclear = pieces.some((piece) => piece.open && !piece.text.includes(" "));
+	if (BUILDERS.has(name)) return unclear ? null : targets(label, args);
+	if (ofProject) return [label]; // Its arguments are its own, as those of `python tools/make.py` are.
+	const one = isPython(name) || LANGUAGES.has(name) && !verbs.has(name) ? ofLanguage(name, args, step, where)
+		: byWords(name, args, unclear || (name === "sed" && isOpen), step, where);
+	return one === null ? null : [one];
+}
+
+function byWords(name: string, args: string[], unclear: boolean, step: Step, where: Where): string | null {
+	const known = verbs.get(name);
+	if (!known && startsOthers(name)) return null;
+	if (PLAIN.has(name)) return name === "sed" && (unclear || args.some((arg) => SED_RUNS.test(arg))) ? null : name;
+	if (unclear) return null;
+	if (!known) return withAllWords(name, args);
+	let at = 0;
+	while (/^[-+]/.test(args[at] ?? "")) {
+		if (FOLDERS.has(args[at])) at += 2;
+		else if (HARMLESS.has(args[at]) || args[at].startsWith("+") || FOLDERS.has(args[at].split("=")[0])) at++;
+		else return null;
+	}
+	const [verb, ...rest] = args.slice(at);
+	if (verb === undefined) return name;
+	// `yarn tsx a.ts` runs a program of that name.
+	if (!isWord(verb) || known.none.has(verb) || (/^(?:npm|pnpm|yarn|bun)$/.test(name) && startsOthers(verb))) return null;
+	const whole = `${name} ${verb}`;
+	if (!known.longer.has(verb)) return whole;
+	if (verb === "run" && /^(?:go|deno)$/.test(name)) return ofLanguage(whole, rest, step, where);
+	if (rest.every((arg) => arg.startsWith("-"))) return whole;
+	const what = rest.find((arg) => !HARMLESS.has(arg)) ?? "";
+	return !known.none.has(what) && what.split(".").every(isWord) ? `${whole} ${what}` : null;
+}
+
+/** `python tools/make.py`, `node build.js`, `python -m build`; not code in the command. */
+function ofLanguage(name: string, args: string[], step: Step, where: Where): string | null {
+	const flags = set("-u -B -O -A --allow-all --allow-read --watch --no-warnings -race");
+	const at = args.findIndex((arg) => !flags.has(arg));
+	const [what = "", module = "", verb = ""] = at < 0 ? [] : args.slice(at);
+	if (what === "-m" && (isPython(name) || name === "py")) {
+		if (!module || module.startsWith("-") || MODULES.has(module)) return null;
+		return module !== "pip" ? `${name} -m ${module}` : isWord(verb) ? `${name} -m pip ${verb}` : null;
+	}
+	// `go run example.com/x`.
+	if (!what || what.startsWith("-") || (name === "go run" && !/^\.|\.go$/.test(what))) return null;
+	const file = inside(what, step, where);
+	return file && `${name} ${file}`;
+}
+
+/** Of a program nobody here knows, all words before its first option, file or text. */
+function withAllWords(name: string, args: string[]): string | null {
+	const count = args.findIndex((arg) => !isWord(arg));
+	const own = count < 0 ? args : args.slice(0, count);
+	const next = args[own.length] ?? "";
+	// `x --yes deploy`: the verb may come after an option.
+	const isHidden = /^[-/]/.test(next) && (!own.length || args.slice(own.length).some(isWord));
+	return isHidden || next.includes(" ") || args.some(startsOthers) ? null : [name, ...own].join(" ");
+}
+
+/** `make clean install`: each target by itself. */
+function targets(name: string, args: string[]): string[] | null {
+	const flags = set("-k -s -B -q -i --silent --quiet --no-daemon --stacktrace --offline -DskipTests");
+	const wanted = args.filter((arg) => !flags.has(arg) && !/^(?:-j)?\d*$/.test(arg));
+	if (!wanted.every((arg) => arg.split(".").every((part) => isWord(part.replace(/^:+/, ""))))) return null;
+	return wanted.length ? wanted.map((arg) => `${name} ${arg}`) : [name];
+}
+
+function runsCode(name: string, args: string[]): boolean {
+	const own = (WORDS.RUNS_OF as Record<string, string>)[name === "git" ? `git ${ofGit(args)[0]}` : name] ?? "";
+	return has(args, own) || args.some((arg) => {
+		const [flag] = arg.split("=");
+		return flag.length > 4 && [...RUNS].some((whole) => whole.startsWith(flag));
+	});
+}
