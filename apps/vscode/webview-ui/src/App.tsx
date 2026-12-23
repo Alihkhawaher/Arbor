@@ -84,7 +84,8 @@ const AppContent = () => {
 		return null
 	}
 
-	if (showWelcome) {
+	// Fork: an open task can be read before a model is set up, such as the example's recorded ones.
+	if (showWelcome && !currentTaskItem) {
 		return canSignUp ? <OnboardingView /> : <ProviderSetupView />
 	}
 

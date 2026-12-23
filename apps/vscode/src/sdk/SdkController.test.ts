@@ -77,7 +77,8 @@ describe("Sessions view (fork)", () => {
 })
 
 describe("deleting a task at work (fork)", () => {
-	const make = (parkedIn: Record<string, string[]>, saved: string[]) => {
+	const make = (parkedIn: Record<string, string[]>, going: string[] = [], shows: Record<string, string> = {}) => {
+		const released: string[] = []
 		const stopped: string[] = []
 		const reread: string[] = []
 		const controllers = Object.entries(parkedIn).map(([name, ids]) =>
@@ -92,26 +93,31 @@ describe("deleting a task at work (fork)", () => {
 					},
 				},
 				liveTaskStatuses: () => new Map(ids.map((id) => [id, "running"])),
+				task: shows[name] ? { taskId: shows[name] } : undefined,
 				taskHistory: {
+					idsToDelete: async () => going,
+					deleteAllTaskHistory: async () => {
+						stopped.push("deleted all")
+						return going.length
+					},
 					deleteTaskFromState: async (id: string) => {
 						stopped.push(`deleted:${id}`)
 						return []
 					},
-					findHistoryItem: async (id: string) => (saved.includes(id) ? { id } : undefined),
 					invalidateCache: () => reread.push(name),
 				},
 			}),
 		)
 		const [main, ...tabs] = controllers
-		main.sessionRouter = { controllers: () => tabs, release: async () => {} }
+		main.sessionRouter = { controllers: () => tabs, release: async (id: string) => released.push(id) }
 		for (const tab of tabs) {
 			tab.main = main
 		}
-		return { main, tabs, stopped, reread }
+		return { main, tabs, stopped, reread, released }
 	}
 
 	it("stops it first, also when its own chat just parked it, or another one did", async () => {
-		const { tabs, stopped } = make({ main: ["m"], one: ["a"], two: ["b"] }, [])
+		const { tabs, stopped } = make({ main: ["m"], one: ["a"], two: ["b"] })
 		for (const id of ["a", "b", "m"]) {
 			await tabs[0].deleteTaskFromState(id)
 		}
@@ -119,15 +125,39 @@ describe("deleting a task at work (fork)", () => {
 	})
 
 	it("leaves the lists of every tab, and the main one the Sessions view reads", async () => {
-		const { tabs, reread } = make({ main: [], one: ["a"], two: [] }, [])
+		const { tabs, reread } = make({ main: [], one: ["a"], two: [] })
 		await tabs[0].deleteTaskFromState("a")
 		expect(reread).toEqual(["main", "one", "two"])
 	})
 
-	it("after delete all, stops those without a record and leaves a kept favorite at work", async () => {
-		const { tabs, stopped } = make({ main: [], one: ["a"], two: ["kept"] }, ["kept"])
-		await tabs[0].stopTasksWithoutRecord()
-		expect(stopped).toEqual(["one:a"])
+	it("delete all stops each task before its record goes, closes a tab that only shows one, and keeps the rest", async () => {
+		const { tabs, stopped, reread, released } = make(
+			{ main: [], one: ["a"], two: ["kept"], three: [] },
+			["a", "read", "elsewhere"],
+			{ three: "read" },
+		)
+		expect(await tabs[0].deleteTasks({ preserveFavorites: true })).toBe(3)
+		expect(stopped).toEqual(["one:a", "deleted all"])
+		expect(released).toEqual(["a", "read"])
+		expect(reread).toEqual(["main", "one", "two", "three"])
+	})
+
+	it("a background session gets changed media tools when it is shown again, once", async () => {
+		const rebuilt: string[] = []
+		const session = { sessionId: "parked" }
+		const controller = Object.assign(Object.create(SdkController.prototype), {
+			sessionsChangedListeners: new Set(),
+			staleMediaTools: new Set(),
+			background: { list: () => [{ session }] },
+			sessions: { adoptSession: async () => {} },
+			sessionConfigChanges: { handleMediaModelsChanged: () => rebuilt.push("x") },
+		})
+		controller.sessionRouter = { controllers: () => [] }
+		controller.mediaModelsChanged()
+		expect(rebuilt).toHaveLength(1)
+		await controller.adoptParkedSession({ session, waiting: [] })
+		await controller.adoptParkedSession({ session, waiting: [] })
+		expect(rebuilt).toHaveLength(2)
 	})
 })
 

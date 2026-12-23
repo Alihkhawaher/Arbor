@@ -14,7 +14,7 @@ the user sees the picture, or a player for the sound or video, in the chat.
 A tool is there when the server's model list names a model that does it, or the user has set one (Settings, OpenAI
 Compatible, "Media models"; the `arbor.media.*` settings). If the user asks for something whose tool you don't have,
 the server named no model for it (or was off when this session started): say which model to set (`imageModel`,
-`speechModel`, `transcriptionModel` or `videoModel`). The tool is there from the user's next message. Don't reach the server another way (curl,
+`speechModel`, `transcriptionModel` or `videoModel`). Once this session is idle it gets the tool, so it is there from the user's next message. After a server that was off is started, a new session is needed. Don't reach the server another way (curl,
 scripts): the tools carry the address, the key and the headers.
 
 | Tool | Makes | Needs |

@@ -13,7 +13,7 @@ export async function executeCommandInTerminal(
 	try {
 		// Create terminal with fixed options
 		const terminalOptions: vscode.TerminalOptions = {
-			name: "Cline",
+			name: "Arbor", // Fork
 			iconPath: new vscode.ThemeIcon("list-tree"),
 			env: {
 				CLINE_ACTIVE: "true",

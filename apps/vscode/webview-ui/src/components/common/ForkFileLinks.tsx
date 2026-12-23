@@ -91,15 +91,30 @@ export function mediaTypeOf(path: string): string | undefined {
 	return MEDIA_KINDS[extension] && `${MEDIA_KINDS[extension]}/${extension}`
 }
 
-/** Markdown ends an address at a space: ![x](C:\\my folder\\x.png) needs <> around it. Not in a code block. */
+/** `code`, and a fenced block, also one that is still being written. */
+const CODE = /((?<!`)(`{3,})(?!`)[\s\S]*?(?:(?<!`)\2(?!`)|$)|(?<!`)(`{1,2})(?!`)[\s\S]*?(?<!`)\3(?!`)|~~~[\s\S]*?(?:~~~|$))/g
+
+/** Markdown ends an address at a space: ![x](C:\\my folder\\x.png) needs <> around it. Code stays as written. */
 export function wrapSpacedMedia(markdown: string): string {
-	return /^\s*(```|~~~)/.test(markdown) ? markdown : markdown.replace(SPACED_MEDIA, "$1<$2>)")
+	if (!markdown.includes("](")) {
+		return markdown
+	}
+	let from = 0
+	let out = ""
+	const wrap = (text: string) => text.replace(SPACED_MEDIA, "$1<$2>)")
+	for (const code of markdown.matchAll(CODE)) {
+		out += wrap(markdown.slice(from, code.index)) + code[0]
+		from = code.index + code[0].length
+	}
+	return out + wrap(markdown.slice(from))
 }
 
 /** An image's address as written: Markdown takes the \\ out of C:\\work\\.out\\x.png, as it stands before punctuation. */
 function writtenUrl(node: MarkdownNode, source: string): string {
 	const { start, end } = node.position ?? {}
-	const written = source.slice(start?.offset ?? 0, end?.offset ?? 0).match(/\]\((?:<([^>]*)>|([^\s)]*))/)
+	const written = source
+		.slice(start?.offset ?? 0, end?.offset ?? 0)
+		.match(/\]\((?:<([^>]*)>|(\S*?))(?:\s+(?:"[^"]*"|'[^']*'))?\s*\)$/)
 	const url = written?.[1] ?? written?.[2]
 	return url?.includes("\\") ? url : (node.url ?? "")
 }

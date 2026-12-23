@@ -130,14 +130,18 @@ function wrapNodeDb(db: {
 }
 
 /**
- * Fork: options for the first-run copy. `waitWhenBusy: false` reports a locked
- * database at once instead of blocking the thread while it tries again.
+ * Fork: `readOnly` opens a file that exists without a way to change it, or fails.
+ * `waitWhenBusy: false` reports a locked database at once instead of blocking the
+ * thread while it tries again.
  */
 export function loadSqliteDb(
 	filePath: string,
 	options: { readOnly?: boolean; waitWhenBusy?: boolean } = {},
 ): SqliteDb {
-	mkdirSync(dirname(filePath), { recursive: true });
+	const readOnly = options.readOnly === true;
+	if (!readOnly) {
+		mkdirSync(dirname(filePath), { recursive: true });
+	}
 	const require = createRequire(import.meta.url);
 
 	if (typeof (globalThis as { Bun?: unknown }).Bun !== "undefined") {
@@ -153,7 +157,7 @@ export function loadSqliteDb(
 		};
 		const db = new Database(
 			filePath,
-			options.readOnly ? { readonly: true } : { create: true },
+			readOnly ? { readonly: true } : { create: true },
 		);
 		return options.waitWhenBusy === false
 			? {
@@ -192,10 +196,7 @@ export function loadSqliteDb(
 				close?: () => void;
 			};
 		};
-		const db = new DatabaseSync(
-			filePath,
-			options.readOnly ? { readOnly: true } : {},
-		);
+		const db = new DatabaseSync(filePath, { readOnly });
 		return options.waitWhenBusy === false
 			? (db as unknown as SqliteDb)
 			: wrapNodeDb(db);

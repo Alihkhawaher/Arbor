@@ -112,9 +112,10 @@ async function showVersionUpdateAnnouncement(stateManager: StateManager) {
 
 			if (lastShownAnnouncementId !== latestAnnouncementId) {
 				// Show notification when there's a new announcement (major/minor updates or fresh installs)
+				// Fork: Arbor's name.
 				const message = previousVersion
-					? `Cline has been updated to v${currentVersion}`
-					: `Welcome to Cline v${currentVersion}`
+					? `Arbor has been updated to v${currentVersion}`
+					: `Welcome to Arbor v${currentVersion}`
 				HostProvider.window.showMessage({
 					type: ShowMessageType.INFORMATION,
 					message,

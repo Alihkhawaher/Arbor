@@ -117,7 +117,8 @@ export class VsCodeLmHandler implements ApiHandler {
 
 		try {
 			const requestOptions: vscode.LanguageModelChatRequestOptions = {
-				justification: `Cline would like to use '${client.name}' from '${client.vendor}', Click 'Allow' to proceed.`,
+				// Fork: Arbor's name.
+				justification: `Arbor would like to use '${client.name}' from '${client.vendor}', Click 'Allow' to proceed.`,
 			}
 
 			// Native tool calling: the VS Code LM API (finalized in VS Code 1.95)

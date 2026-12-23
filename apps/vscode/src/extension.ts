@@ -21,6 +21,7 @@ import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
 import { registerExample } from "./hosts/vscode/fork-example"
 import { setUpArborFolder } from "./hosts/vscode/fork-first-run-host"
 import { onMediaModelsChanged } from "./hosts/vscode/fork-media-settings"
+import { registerSessionMemory } from "./hosts/vscode/fork-memory-host"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import { registerVault } from "./hosts/vscode/fork-vault-host"
 import { ensureDefaultMcpServers } from "./sdk/fork-default-mcp"
@@ -201,6 +202,8 @@ export async function activate(context: vscode.ExtensionContext) {
 	registerSessionTree(context, webview.controller, chatTabs)
 	// Fork: the browser pane beside the chat, for the model and the user.
 	registerBrowserPanel(context)
+	// Fork: the session memory's tab.
+	registerSessionMemory(context, (taskId) => webview.controller.openTask(taskId))
 	// Fork: open sessions follow the media models chosen in the settings.
 	context.subscriptions.push(onMediaModelsChanged(() => webview.controller.mediaModelsChanged()))
 	// Fork: the example project, and its walkthrough on a fresh install.
@@ -333,37 +336,38 @@ export async function activate(context: vscode.ExtensionContext) {
 					// diagnostics themselves via getContextForCommand.
 					const actions: vscode.CodeAction[] = []
 
+					// Fork: Arbor's name in the four titles, as in package.json.
 					// Add to Cline (Always available)
-					const addAction = new vscode.CodeAction("Add to Cline", vscode.CodeActionKind.QuickFix)
+					const addAction = new vscode.CodeAction("Add to Arbor", vscode.CodeActionKind.QuickFix)
 					addAction.command = {
 						command: commands.AddToChat,
-						title: "Add to Cline",
+						title: "Add to Arbor",
 					}
 					actions.push(addAction)
 
 					// Explain with Cline (Always available)
-					const explainAction = new vscode.CodeAction("Explain with Cline", vscode.CodeActionKind.RefactorExtract) // Using a refactor kind
+					const explainAction = new vscode.CodeAction("Explain with Arbor", vscode.CodeActionKind.RefactorExtract) // Using a refactor kind
 					explainAction.command = {
 						command: commands.ExplainCode,
-						title: "Explain with Cline",
+						title: "Explain with Arbor",
 					}
 					actions.push(explainAction)
 
 					// Improve with Cline (Always available)
-					const improveAction = new vscode.CodeAction("Improve with Cline", vscode.CodeActionKind.RefactorRewrite) // Using a refactor kind
+					const improveAction = new vscode.CodeAction("Improve with Arbor", vscode.CodeActionKind.RefactorRewrite) // Using a refactor kind
 					improveAction.command = {
 						command: commands.ImproveCode,
-						title: "Improve with Cline",
+						title: "Improve with Arbor",
 					}
 					actions.push(improveAction)
 
 					// Fix with Cline (Only if diagnostics exist)
 					if (context.diagnostics.length > 0) {
-						const fixAction = new vscode.CodeAction("Fix with Cline", vscode.CodeActionKind.QuickFix)
+						const fixAction = new vscode.CodeAction("Fix with Arbor", vscode.CodeActionKind.QuickFix)
 						fixAction.isPreferred = true
 						fixAction.command = {
 							command: commands.FixWithCline,
-							title: "Fix with Cline",
+							title: "Fix with Arbor",
 						}
 						actions.push(fixAction)
 					}

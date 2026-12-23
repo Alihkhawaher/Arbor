@@ -312,6 +312,8 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
   sessions once they are idle (`mediaModelsChanged`).
 - The settings page has a *Media models* section under OpenAI Compatible (`ForkMediaModels.tsx`), with the server's
   model list to pick from; it reads and writes those VS Code settings (`getMediaModels`, `setMediaModel`).
+- Through a gateway that puts a prefix before the models' names it works the same: the listed name is sent as it is.
+  `fork-media-gateway.test.ts` tries it, with a command that starts the gateway in `ARBOR_TEST_GATEWAY` (else skipped).
 - A made file goes into `arbor.media.outputFolder` (`media`) in the session's folder, named after the prompt and the
   time, or where the model says (inside the session's folder only); never over a file that is there. The result names
   it on a line `Saved: <path> (<type>, <size>)`.
@@ -356,6 +358,16 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
 `sdk/fork-memory*.ts`: every turn of every session in `arbor/memory.db` (Node's own SQLite, an FTS5 trigram index),
 filled from the saved sessions in the background and as each turn ends. Tools `memory_search` and `memory_read`,
 approved like reads. Settings `arbor.memory.*`. See the README.
+
+To look at it: `arbor.memory.open` (the book button above the Sessions list and on a chat tab) and the *Session
+Memory* part of the Features page (`ForkSessionMemory.tsx`, over `getSessionMemory` and `openSessionMemory` in
+`ui.proto`) open one tab, with the search box in focus. `hosts/vscode/fork-memory-panel.ts` is the page,
+`sdk/fork-memory-page.ts` what it may ask for, `hosts/vscode/fork-memory-host.ts` joins them to VS Code. Every answer
+opens the file read-only (`MemoryStore.openToRead`, over `loadSqliteDb`'s `readOnly` in `sdk/packages/shared`) and
+closes it again: no schema is made, upgraded or repaired, and writers never wait for it. Lists come in pages of 40 or
+60 from a cursor; entries show 1,200 characters until asked for whole. Measured on a made-up memory of 3,000 sessions,
+108,300 entries and 193 MB: the session list 25 ms, a search 4 to 350 ms (a word that most entries hold is slowest).
+Tests: `fork-memory-page.test.ts`, `ForkSessionMemory.test.tsx`, `sqlite-db.fork.test.ts`.
 
 ## Connectors
 
@@ -419,6 +431,15 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
   publishes. `fork/build.sh` writes the repository's README there instead (`fork/vsix-readme.mjs`:
   links and pictures point at GitHub, an SVG becomes its PNG, as vsce refuses SVGs) and puts the empty file back.
 - **What else from Cline doesn't fit Arbor**: Fable's review, `fork/cline-leftovers.md` (2026-12-23).
+
+- **Cline's own service** is shown as ending (`ARBOR_CLINE_PROVIDER_STAGE`, "warning", in `FeatureFlagsService.ts` and the
+  command line's `cline-provider-stage.ts`): the first page is the provider set-up, with no sign-up and no ClinePass;
+  who has a Cline account can still sign in. An open task is shown before that page (`App.tsx`), so the example's
+  recorded tasks can be read before a model is set up.
+- **No telemetry**: `fork/build.sh` clears the keys and stops when an env file could bring one in; without a key
+  nothing is sent, and the warning about VS Code's telemetry setting isn't shown.
+- **"Delete all"** stops each task before its record goes, and closes a tab that only shows one (`deleteTasks` in
+  `SdkController.ts`).
 
 ## Checkpoints
 

@@ -13,7 +13,9 @@ import { clip, type MemoryKind, type MemoryLine } from "./fork-memory-extract"
 const SCHEMA_VERSION = 1
 /** Searches look at this many candidate rows at most, newest first. */
 const MAX_SCANNED = 50_000
+/** Rows a search reads at a time: more each time, as every read looks the words up again. */
 const PAGE = 400
+const MAX_PAGE = 6_400
 const SNIPPET = 220
 /** The newest browser requests kept; older ones are dropped. */
 export const MAX_NETWORK_ROWS = 20_000
@@ -53,6 +55,16 @@ export interface SearchInput {
 	limit?: number
 	/** Leave this session out (the one searching). */
 	excludeSession?: string
+	/** Exactly this project, or this folder for sessions without one (as places() names them). */
+	place?: string
+	/** Go on from an earlier result's `next`. */
+	after?: MemoryCursor
+}
+
+/** Where a page of a list ended. */
+export interface MemoryCursor {
+	at: number
+	id: number
 }
 
 export interface SearchHit {
@@ -71,6 +83,8 @@ export interface SearchResult {
 	more: boolean
 	/** Candidates were cut at MAX_SCANNED: narrow the search to see older ones. */
 	truncated: boolean
+	/** Where to go on from, when there is more or the search was cut. */
+	next?: MemoryCursor
 }
 
 export interface MemoryEntry {
@@ -83,6 +97,26 @@ export interface MemoryEntry {
 	project: string
 	text: string
 }
+
+/** One remembered session, for the memory's tab. */
+export interface SessionRow {
+	sessionId: string
+	/** The task it belongs to; its own id unless it is a subagent's or teammate's. */
+	rootId: string
+	title: string
+	folder: string
+	project: string
+	startedMs: number
+	/** Its newest entry. */
+	lastMs: number
+	entries: number
+}
+
+/** What a reader of the memory can call: nothing that changes it. */
+export type MemoryReader = Pick<
+	MemoryStore,
+	"stats" | "search" | "read" | "around" | "rootOf" | "places" | "sessions" | "session" | "entriesOf" | "close"
+>
 
 const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS files (
@@ -203,11 +237,45 @@ export function networkLine(entry: BrowserRequestEntry): string {
 	return parts.join(" ")
 }
 
+/** A session's project, or its folder when it has none. */
+const PLACE = "coalesce(nullif(s.project, ''), s.folder)"
+
+const SESSION_ROWS = `SELECT s.session_id, s.root_id, s.title, s.folder, s.project, s.started_ms,
+	coalesce((SELECT max(e.at) FROM entries e WHERE e.session_id = s.session_id), s.started_ms) AS last_ms
+	FROM sessions s`
+
 export class MemoryStore {
 	private readonly db: SqliteDb
 
-	constructor(readonly file: string) {
-		this.db = MemoryStore.open(file)
+	constructor(
+		readonly file: string,
+		readOnlyDb?: SqliteDb,
+	) {
+		this.db = readOnlyDb ?? MemoryStore.open(file)
+	}
+
+	/**
+	 * The memory opened only to look at it, beside the sessions that use it: nothing is created, upgraded, repaired or
+	 * written, and a session's writes don't wait for it. undefined when there is no memory yet, or it is another
+	 * version's (the next session builds it again).
+	 */
+	static openToRead(file: string): MemoryReader | undefined {
+		if (!fs.existsSync(file)) {
+			return undefined
+		}
+		const db = loadSqliteDb(file, { readOnly: true })
+		try {
+			db.exec("PRAGMA busy_timeout = 1000")
+			const version = Number(db.prepare("PRAGMA user_version").get()?.user_version ?? 0)
+			if (version === SCHEMA_VERSION) {
+				return new MemoryStore(file, db)
+			}
+		} catch (error) {
+			db.close?.()
+			throw error
+		}
+		db.close?.()
+		return undefined
 	}
 
 	private static open(file: string): SqliteDb {
@@ -462,20 +530,25 @@ export class MemoryStore {
 			where.push("e.session_id <> ? AND coalesce(s.root_id, '') <> ?")
 			params.push(input.excludeSession, input.excludeSession)
 		}
+		if (input.place) {
+			where.push(`${PLACE} = ?`)
+			params.push(input.place)
+		}
 		const sql = `SELECT e.id, e.session_id, e.kind, e.at, e.text,
 				coalesce(s.title, '') AS title, coalesce(s.folder, '') AS folder, coalesce(s.project, '') AS project
 			FROM entries e LEFT JOIN sessions s ON s.session_id = e.session_id
 			WHERE ${where.join(" AND ")} AND (e.at < ? OR (e.at = ? AND e.id < ?))
-			ORDER BY e.at DESC, e.id DESC LIMIT ${PAGE}`
+			ORDER BY e.at DESC, e.id DESC LIMIT ?`
 		const statement = this.db.prepare(sql)
 		const hits: SearchHit[] = []
-		let cursorAt = Number.MAX_SAFE_INTEGER
-		let cursorId = Number.MAX_SAFE_INTEGER
+		let cursorAt = input.after?.at ?? Number.MAX_SAFE_INTEGER
+		let cursorId = input.after?.id ?? Number.MAX_SAFE_INTEGER
+		let page = PAGE
 		let scanned = 0
 		let more = false
 		let truncated = false
 		for (;;) {
-			const rows = statement.all(...params, cursorAt, cursorAt, cursorId)
+			const rows = statement.all(...params, cursorAt, cursorAt, cursorId, page)
 			for (const row of rows) {
 				const text = String(row.text)
 				const low = text.toLowerCase()
@@ -497,18 +570,94 @@ export class MemoryStore {
 				}
 			}
 			scanned += rows.length
-			if (more || rows.length < PAGE) {
-				break
-			}
-			if (scanned >= MAX_SCANNED) {
-				truncated = true
+			if (more || rows.length < page) {
 				break
 			}
 			const last = rows[rows.length - 1]
 			cursorAt = Number(last.at)
 			cursorId = Number(last.id)
+			page = Math.min(page * 4, MAX_PAGE)
+			if (scanned >= MAX_SCANNED) {
+				truncated = true
+				break
+			}
 		}
-		return { hits, more, truncated }
+		const oldest = hits[hits.length - 1]
+		const next = truncated ? { at: cursorAt, id: cursorId } : more ? { at: oldest.at, id: oldest.id } : undefined
+		return { hits, more, truncated, next }
+	}
+
+	/** The projects of the remembered sessions, and the folders of those without one, most sessions first. */
+	places(): Array<{ place: string; sessions: number }> {
+		return this.db
+			.prepare(
+				`SELECT ${PLACE} AS place, count(*) AS n FROM sessions s WHERE ${PLACE} <> '' GROUP BY 1 ORDER BY n DESC, place`,
+			)
+			.all()
+			.map((row) => ({ place: String(row.place), sessions: Number(row.n) }))
+	}
+
+	/** Remembered sessions, the one with the newest entry first; `after` is the last row of the page before. */
+	sessions(input: { place?: string; after?: { lastMs: number; sessionId: string }; limit: number }): SessionRow[] {
+		const where: string[] = []
+		const params: unknown[] = []
+		if (input.place) {
+			where.push(`${PLACE} = ?`)
+			params.push(input.place)
+		}
+		const inPlace = where.length > 0 ? `WHERE ${where.join(" AND ")}` : ""
+		const from = input.after ? "WHERE last_ms < ? OR (last_ms = ? AND session_id < ?)" : ""
+		if (input.after) {
+			params.push(input.after.lastMs, input.after.lastMs, input.after.sessionId)
+		}
+		return this.db
+			.prepare(`SELECT * FROM (${SESSION_ROWS} ${inPlace}) ${from} ORDER BY last_ms DESC, session_id DESC LIMIT ?`)
+			.all(...params, input.limit)
+			.map((row) => this.toSessionRow(row))
+	}
+
+	/** One remembered session, or undefined. */
+	session(sessionId: string): SessionRow | undefined {
+		const row = this.db.prepare(`${SESSION_ROWS} WHERE s.session_id = ?`).get(sessionId)
+		return row ? this.toSessionRow(row) : undefined
+	}
+
+	private toSessionRow(row: Record<string, unknown>): SessionRow {
+		const sessionId = String(row.session_id)
+		const count = this.db.prepare("SELECT count(*) AS n FROM entries WHERE session_id = ?").get(sessionId)
+		return {
+			sessionId,
+			rootId: String(row.root_id),
+			title: String(row.title),
+			folder: String(row.folder),
+			project: String(row.project),
+			startedMs: Number(row.started_ms),
+			lastMs: Number(row.last_ms),
+			entries: Number(count?.n ?? 0),
+		}
+	}
+
+	/** A session's entries from its start, after the entry with the id `after`. */
+	entriesOf(sessionId: string, input: { kind?: MemoryKind; after?: number; limit: number }): MemoryEntry[] {
+		const where = ["e.session_id = ?"]
+		const params: unknown[] = [sessionId]
+		if (input.kind) {
+			where.push("e.kind = ?")
+			params.push(input.kind)
+		}
+		if (input.after) {
+			where.push("(e.at, e.seq, e.id) > (SELECT a.at, a.seq, a.id FROM entries a WHERE a.id = ?)")
+			params.push(input.after)
+		}
+		return this.db
+			.prepare(
+				`SELECT e.id, e.session_id, e.kind, e.at, e.text, coalesce(s.title, '') AS title,
+					coalesce(s.folder, '') AS folder, coalesce(s.project, '') AS project
+				FROM entries e LEFT JOIN sessions s ON s.session_id = e.session_id
+				WHERE ${where.join(" AND ")} ORDER BY e.at, e.seq, e.id LIMIT ?`,
+			)
+			.all(...params, input.limit)
+			.map((r) => this.toEntry(r))
 	}
 
 	/** One entry whole, or undefined. */

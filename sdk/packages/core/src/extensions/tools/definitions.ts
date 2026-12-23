@@ -577,6 +577,8 @@ export function createWebFetchTool(
 		name: "fetch_web_content",
 		description:
 			"Fetch content from URLs and analyze them using the provided prompts. " +
+			// Fork: what it cannot read, so the model picks another tool for those pages.
+			"It is a plain HTTP fetch: no JavaScript runs and no sign-in is used. " +
 			"Use for retrieving documentation, API references, or any web content. " +
 			"Each request includes a URL and a prompt describing what information to extract. Fetch independent URLs together in one call, and call this tool in the same response as other independent tool calls.",
 		inputSchema: zodToJsonSchema(FetchWebContentInputSchema),
@@ -777,14 +779,15 @@ export function createSkillsTool(
 ): AgentTool<SkillsInput, string> {
 	const timeoutMs = config.skillsTimeoutMs ?? 15000;
 
+	// Fork: a matching skill is loaded before the work it is for, not before any other response.
 	const baseDescription =
 		"Execute a skill within the main conversation. " +
 		"When users ask you to perform tasks, check if any available skills match. " +
 		"When users reference a slash command, invoke it with this tool. " +
 		'Input: `skill` (required) and optional `args`. Example: `skill: "pdf"`, `skill: "commit", args: "-m \\"Fix bug\\""`, `skill: "review-pr", args: "123"`, `skill: "ms-office-suite:pdf"`. ' +
-		"When a skill matches the user's request, invoking this tool is a blocking requirement before any other response. " +
+		"When a skill's description matches the task, load it with this tool before you start that part of the work; skip the ones that do not fit. " +
 		"Resolve paths referenced by the loaded skill relative to its <skill-root>. " +
-		"Never mention a skill without invoking this tool.";
+		"Do not say you are using a skill you have not loaded.";
 
 	const tool = createTool<SkillsInput, string>({
 		name: "skills",

@@ -8,6 +8,7 @@ import { useExtensionState } from "@/context/ExtensionStateContext"
 import Section from "../Section"
 import { featureSettingControlId, featureSettingElementId } from "../settingsTargets"
 import { updateSetting } from "../utils/settingsHandlers"
+import { ForkSessionMemory } from "./ForkSessionMemory"
 
 // Reusable checkbox component for feature settings
 interface FeatureCheckboxProps {
@@ -44,7 +45,7 @@ const agentFeatures: FeatureToggle[] = [
 		id: "subagents",
 		label: "Subagents",
 		description:
-			"Let Cline hand a side task to a helper agent that uses the same model and reports back. From the next new task.",
+			"Let Arbor hand a side task to a helper agent that uses the same model and reports back. From the next new task.",
 		stateKey: "subagentsEnabled",
 		settingKey: "subagentsEnabled",
 	},
@@ -54,7 +55,7 @@ const editorFeatures: FeatureToggle[] = [
 	{
 		id: "show-feature-tips",
 		label: "Feature Tips",
-		description: "Show rotating tips during the thinking phase to help you discover Cline features.",
+		description: "Show rotating tips during the thinking phase to help you discover Arbor features.",
 		stateKey: "showFeatureTips",
 		settingKey: "showFeatureTips",
 	},
@@ -75,7 +76,7 @@ const editorFeatures: FeatureToggle[] = [
 	{
 		id: "worktrees",
 		label: "Worktrees",
-		description: "Enables git worktree management for running parallel Cline tasks.",
+		description: "Enables git worktree management for running parallel Arbor tasks.",
 		stateKey: "worktreesEnabled",
 		settingKey: "worktreesEnabled",
 	},
@@ -258,6 +259,9 @@ const FeatureSettingsSection = ({ renderSectionHeader }: FeatureSettingsSectionP
 						</div>
 					</div>
 				</div>
+
+				{/* Fork */}
+				<ForkSessionMemory />
 
 				{/* Advanced */}
 				<div>

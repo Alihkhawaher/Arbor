@@ -224,7 +224,9 @@ export async function serverMediaModels(
 	}
 	const caps = await mediaCapabilities(endpoint, fetchFn)
 	const used = withServerModels(settings, caps)
-	const voice = used.speechModel ? settingsVoice(settings.speechVoice, caps.get(used.speechModel)) : ""
+	const speech = caps.get(used.speechModel)
+	// Only a voice the server names itself; the page already says what an empty field means.
+	const voice = speech?.default_voice || speech?.voices?.length ? settingsVoice(settings.speechVoice, speech) : ""
 	const found: Partial<Record<MediaModelKey, string>> = {}
 	for (const key of ["imageModel", "imageEditModel", "speechModel", "transcriptionModel", "videoModel"] as const) {
 		if (!settings[key] && used[key]) found[key] = used[key]

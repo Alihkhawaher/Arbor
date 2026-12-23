@@ -1,8 +1,9 @@
-blank_issues_enabled: false
+# Fork: Arbor's own links; Cline's feature requests and Discord are not Arbor's.
+blank_issues_enabled: true
 contact_links:
-    - name: ✨ Feature Request
-      url: https://github.com/cline/cline/discussions/categories/feature-requests?discussions_q=is%3Aopen+category%3A%22Feature+Requests%22+sort%3Atop
-      about: Share and vote on feature requests for Cline
-    - name: 👋 Cline Discord
-      url: https://discord.gg/cline
-      about: Join our Discord community for discussions and support
+    - name: 🔐 Security vulnerability
+      url: https://github.com/Alihkhawaher/Arbor/security/advisories/new
+      about: Report it privately to Arbor, not in a public issue
+    - name: Cline
+      url: https://github.com/cline/cline
+      about: Arbor is a fork of Cline. A bug that Cline has without Arbor belongs there
