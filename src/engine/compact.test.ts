@@ -137,3 +137,29 @@ test("a stop while the summary is written leaves the chat as it was", async () =
 	await it.rests(id);
 	expect(await it.rows(id)).toEqual([...before, "note: Stopped."]);
 });
+
+test("a summary that is cut is asked for once more, shorter; cut again, it says so and more of the chat stays", async () => {
+	const run = async (cuts: number) => {
+		let asked = 0;
+		const turn = reader(20);
+		const answer = (request: ModelRequest) => {
+			if (!isSummary(request)) return turn(request);
+			return ++asked <= cuts ? { text: `CUT ${asked}`, end: "length" as const } : { text: "WHOLE" };
+		};
+		const it = await kit(Array(60).fill(answer), [read()]);
+		const id = await it.start("Go");
+		expect((await it.rests(id)).state).toBe("idle");
+		it.models.requests.forEach(sound);
+		const [item] = await compacted(it, id);
+		const requests = it.models.requests.filter(isSummary);
+		const next = it.models.requests[it.models.requests.indexOf(requests[cuts ? 1 : 0]) + 1];
+		return { summary: item.type === "compacted" ? item.summary : "", requests, kept: next.messages.length };
+	};
+	const [whole, once, twice] = [await run(0), await run(1), await run(2)];
+	expect(whole.summary).toBe("WHOLE");
+	expect(once.summary).toBe("WHOLE");
+	expect(JSON.stringify(once.requests[1].messages.at(-1))).toContain("Make it half as long");
+	expect(JSON.stringify(once.requests[0].messages.at(-1))).not.toContain("Make it half as long");
+	expect(twice.summary).toMatch(/^CUT 2\n\n\[This text was cut off here\./);
+	expect(twice.kept).toBeGreaterThan(once.kept);
+});

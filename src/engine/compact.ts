@@ -89,6 +89,13 @@ What is begun and how far it is, what failed and why, and the very next step.
 ## Good to know
 What took time to find out: names, paths, commands, numbers, errors with their causes, decisions with their reasons, and ways that don't work. Copy exact things exactly.]`;
 
+const SHORTER = `
+
+[You wrote this text once already, and it was cut off before its end. Make it half as long, with the headings "Goal" and "Open" first.]`;
+const WAS_CUT = `
+
+[This text was cut off here. Its end is missing, and with it perhaps what is still open: go by the newest messages below, and look at the files themselves.]`;
+
 export class Compactor {
 	/** The chat's length when it was last tried: without more in it, it would find nothing more. */
 	#tried = 0;
@@ -106,8 +113,9 @@ export class Compactor {
 		const window = why === "tooLong" ? Math.min(context || before, before) : context || before;
 		const limit = Math.min(limitOf(turn, window), why === "asked" ? before : window);
 		const room = Math.min(MOST_KEPT, limit / 4, why === "asked" ? before / 4 : limit) / talk.scale;
-		const from = cutAt(chat, room);
-		const gone = chat.entries.filter((entry) => idOf(entry) < from && entry.t !== "note");
+		const older = (than: number) => chat.entries.filter((entry) => idOf(entry) < than && entry.t !== "note");
+		let from = cutAt(chat, room);
+		let gone = older(from);
 		this.#tried = chat.next;
 		// A summary of a few words would be longer than they are.
 		if (!gone.length || (why === "full" && sum(gone) * talk.scale < limit / 10)) {
@@ -115,9 +123,13 @@ export class Compactor {
 			return false;
 		}
 		const left = window * 0.98 - before - sizeOf(ASK);
-		const summary =
-			(await this.#ask(gone, Math.min(LONGEST_SUMMARY, limit / 4), why === "tooLong" ? 0 : left, window)) ??
-			plainSummary(chat, gone);
+		const made = await this.#ask(gone, Math.min(LONGEST_SUMMARY, limit / 4), why === "tooLong" ? 0 : left, window);
+		const summary = made ? made.text + (made.cut ? WAS_CUT : "") : plainSummary(chat, gone);
+		if (made?.cut) {
+			// What is open may be missing in it: more of the newest part stays, if anything older is left then.
+			const earlier = cutAt(chat, room * 2);
+			if (older(earlier).length) [from, gone] = [earlier, older(earlier)];
+		}
 		const said = [
 			...(chat.compacted?.said ?? []),
 			...gone.flatMap((entry) => (isSaid(entry) ? [shorten(entry.text, MOST_SAID_ONCE)] : [])),
@@ -151,8 +163,8 @@ export class Compactor {
 		return true;
 	}
 
-	/** Null when no model could write it. */
-	async #ask(gone: Entry[], longest: number, left: number, window: number): Promise<string | null> {
+	/** Null when no model could write it. `cut`: the shorter one, too, was longer than allowed and has no end. */
+	async #ask(gone: Entry[], longest: number, left: number, window: number): Promise<{ text: string; cut: boolean } | null> {
 		const { turn } = this;
 		const { chat, talk } = turn;
 		// First all of it, which the server's cache still has; then what of it a smaller window can hold.
@@ -160,9 +172,16 @@ export class Compactor {
 		const part = () => chat.messages(within(gone, (window * 0.6) / talk.scale - headSize(chat)));
 		for (const all of fits ? [true, false] : [false]) {
 			try {
-				const most = Math.round(all ? Math.min(longest, left) : longest);
-				const answer = await turn.request(asking(all ? chat.messages() : part()), most, () => {}, () => {});
-				if (answer.text.trim() && answer.end !== "refused") return answer.text.trim();
+				const room = all ? left : window * 0.35;
+				const ask = (words: string, most: number) => {
+					const make = () => asking(all ? chat.messages() : part(), words);
+					return turn.request(make, Math.round(Math.min(most, room)), () => {}, () => {});
+				};
+				let answer = await ask(ASK, longest);
+				// Thinking counts in that length too, so the shorter one gets more room where there is some.
+				if (answer.end === "length") answer = await ask(ASK + SHORTER, longest * 2);
+				const text = answer.text.trim();
+				if (text && answer.end !== "refused") return { text, cut: answer.end === "length" };
 			} catch (error) {
 				turn.check();
 				if (!(error instanceof ModelError) || error.kind !== "tooLong") throw error;
@@ -172,10 +191,10 @@ export class Compactor {
 	}
 }
 
-function asking(messages: ModelMessage[]): ModelMessage[] {
+function asking(messages: ModelMessage[], words: string): ModelMessage[] {
 	const last = messages.at(-1);
-	if (last?.role === "user") last.text += `\n\n${ASK}`;
-	else messages.push({ role: "user", text: ASK, files: [] });
+	if (last?.role === "user") last.text += `\n\n${words}`;
+	else messages.push({ role: "user", text: words, files: [] });
 	return messages;
 }
 

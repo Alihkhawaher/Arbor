@@ -47,6 +47,7 @@ export type Entry =
 	| { t: "session"; info: object } // The first line: what the list knew of it then, in case the list is lost.
 	| MessageEntry | AnswerEntry | ResultEntry | NoteEntry | CompactedEntry
 	| ({ t: "head"; id: number } & Head)
+	| { t: "left"; id: number; files: string[] } // Media that a provider refused: the model gets a line in their place.
 	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
 	| { t: "back"; to: number | null; files: boolean } // Taken back to before this item; null: only the files.
 	| { t: "forth" }; // Takes the `back` before it back.
@@ -108,6 +109,7 @@ export class Log extends LogFile {
 	compacted: CompactedEntry | null = null;
 	entries: Entry[] = [];
 	head: Head | null = null;
+	readonly leftOut = new Set<string>();
 
 	constructor(path: string) {
 		super(path);
@@ -117,6 +119,7 @@ export class Log extends LogFile {
 			if (entry.t === "compacted") this.compacted ??= entry;
 			else if (entry.t === "head") this.head ??= entry;
 			else if (entry.t === "bare") bare = true;
+			else if (entry.t === "left") for (const file of entry.files) this.leftOut.add(file);
 			else {
 				if (bare && entry.t === "answer") entry.answer.sealed = null;
 				this.entries.push(entry);
@@ -129,6 +132,7 @@ export class Log extends LogFile {
 	override add(entry: Entry) {
 		super.add(entry);
 		if (entry.t === "head") this.head = entry;
+		else if (entry.t === "left") for (const file of entry.files) this.leftOut.add(file);
 		else if (entry.t === "compacted") {
 			this.compacted = entry;
 			this.entries = this.entries.filter((old) => idOf(old) >= entry.from);
@@ -170,6 +174,15 @@ export class Log extends LogFile {
 		return [...(this.compacted?.given ?? []), ...files];
 	}
 
+	#sendable(media: string[]): string[] {
+		return media.filter((file) => !this.leftOut.has(file));
+	}
+
+	#withoutLeft(text: string, media: string[]): string {
+		const lines = media.filter((file) => this.leftOut.has(file)).map((file) => `[Left out, as the provider refused it: ${file}]`);
+		return [text, ...lines].join("\n");
+	}
+
 	/** The conversation as the model gets it. Neighbouring messages are one: many servers want the roles to take turns. */
 	messages(entries = this.entries): ModelMessage[] {
 		const out: ModelMessage[] = [];
@@ -184,7 +197,7 @@ export class Log extends LogFile {
 		for (const entry of entries) if (entry.t === "result") results.set(entry.call, entry);
 		if (this.compacted) say(this.compacted.text, []);
 		for (const entry of entries) {
-			if (entry.t === "message") say(entry.sent, entry.media);
+			if (entry.t === "message") say(this.#withoutLeft(entry.sent, entry.media), this.#sendable(entry.media));
 			if (entry.t !== "answer") continue;
 			const { answer } = entry;
 			// Stopped before it said anything: no message.
@@ -199,8 +212,8 @@ export class Log extends LogFile {
 						id,
 						name,
 						ok: result?.state === "done",
-						text: result?.text ?? INTERRUPTED,
-						files: result?.media ?? [],
+						text: result ? this.#withoutLeft(result.text, result.media) : INTERRUPTED,
+						files: this.#sendable(result?.media ?? []),
 					};
 				}),
 			});

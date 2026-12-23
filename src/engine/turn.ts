@@ -18,7 +18,7 @@ import {
 	type ToolSpec,
 	type Usage,
 } from "../api";
-import { readArgs } from "./args";
+import { CUT, isObject, readArgs } from "./args";
 import { Calls } from "./calls";
 import { chatSize, Compactor, isFull } from "./compact";
 import { newId, reason } from "./disk";
@@ -40,6 +40,7 @@ const LIVE_EVERY = 200;
 const WRITTEN_EVERY = 100;
 /** Bigger ones go to no model. */
 const LARGEST_MEDIA = 50 << 20;
+const ABOUT_MEDIA = /\b(image|picture|photo|pixel|media|audio|video|pdf|document|attachment)/i;
 const MEDIA = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|ogg|flac|mp4|webm|mov|pdf)$/i;
 
 /** Settles as `work` does, or at once when it is stopped. */
@@ -192,12 +193,13 @@ export class Turn {
 				await this.#compactor.run("asked");
 			} else if (isFull(this, await this.model())) await this.#compactor.run("full");
 			const answer = await this.#answer();
-			if (answer.calls.length) {
+			if (answer.end === "refused") {
+				this.calls.close("Nothing was done: the answer was refused before its end.");
+				throw new Error("The model, or its provider's filter, declined to answer.");
+			} else if (answer.calls.length) {
 				[cut, empty] = [0, 0];
 				await this.calls.run(answer);
 				this.check();
-			} else if (answer.end === "refused") {
-				throw new Error("The model, or its provider's filter, declined to answer.");
 			} else if (answer.end === "length") {
 				if (++cut > MOST_CUT) throw new Error("The answer reached the longest that is allowed again and again.");
 				this.nudge(GO_ON);
@@ -366,7 +368,7 @@ export class Turn {
 		this.#notes = [];
 		try {
 			const estimate = chatSize(this.chat);
-			const answer = await this.request(this.chat.messages(), null, (piece) => writer.take(piece), () => writer.drop());
+			const answer = await this.request(() => this.chat.messages(), null, (piece) => writer.take(piece), () => writer.drop());
 			this.measure(answer.usage, estimate);
 			writer.finish(answer);
 			return answer;
@@ -378,9 +380,9 @@ export class Turn {
 		}
 	}
 
-	/** Sends it, again where that may help. `drop`: what came until now is void. */
+	/** Sends what `make` gives, again where that may help. `drop`: what came until now is void. */
 	async request(
-		messages: ModelMessage[],
+		make: () => ModelMessage[],
 		maxOutput: number | null,
 		take: (piece: Piece) => void,
 		drop: () => void,
@@ -398,6 +400,7 @@ export class Turn {
 				this.#server = { of: ref.provider, server: await core.servers.server(ref.provider) };
 			this.#window = model.context;
 			const { thinking } = this.info();
+			const messages = make();
 			const longest = Number(core.setting("models.longestAnswer")) || null;
 			const request = {
 				model, system: head.system, tools: head.tools, messages, session: talk.id, maxOutput: maxOutput ?? longest,
@@ -429,6 +432,10 @@ export class Turn {
 					drop();
 					continue;
 				}
+				if (error.kind === "refused" && ABOUT_MEDIA.test(error.message) && this.#leaveOut(error.message)) {
+					drop();
+					continue;
+				}
 				const wait = waitFor(error, tries);
 				if (wait === null) {
 					if (retry !== null) this.#retried(retry, `It was tried ${tries + 1} times.`);
@@ -446,6 +453,26 @@ export class Turn {
 				core.tell({ type: "live", session: talk.id, live: null });
 			}
 		}
+	}
+
+	/**
+	 * A picture that is refused would make every later request fail as well. First those go that no answer has covered yet, then
+	 * all. The page keeps them. False when there is none.
+	 */
+	#leaveOut(why: string): boolean {
+		const { chat } = this;
+		const media = (from: number) => {
+			const all = chat.entries.slice(from).flatMap((entry) => (entry.t === "message" || entry.t === "result" ? entry.media : []));
+			return [...new Set(all)].filter((file) => !chat.leftOut.has(file));
+		};
+		// The results of an answer stand behind it.
+		const newest = media(chat.entries.findLastIndex((entry) => entry.t === "answer") + 1);
+		const files = newest.length ? newest : media(0);
+		if (!files.length) return false;
+		chat.add({ t: "left", id: chat.next, files });
+		const [what, them] = files.length === 1 ? ["a picture or file", "it"] : [`${files.length} pictures or files`, "them"];
+		this.note(`The provider refused ${what} of this chat, so the model doesn't get ${them}: ${why}`);
+		return true;
 	}
 
 	#retried(id: number, text: string) {
@@ -548,6 +575,7 @@ class Writer {
 				turn.talk.change({ type: "set", id: this.#ids[type], fields: { text: answer[type] } });
 			}
 		}
+		const last = answer.calls.at(-1);
 		const taken = new Set(
 			turn.chat.entries.flatMap((entry) => (entry.t === "answer" ? entry.answer.calls.map(({ id }) => id) : [])),
 		);
@@ -557,7 +585,9 @@ class Writer {
 			// Some servers number the calls of each answer anew: a result would go to the wrong one.
 			if (!call.id || taken.has(call.id)) call.id = `call-${newId()}`;
 			taken.add(call.id);
-			call.args = this.#sound(call.id, call.args);
+			// Cut at the longest length: what is there may look whole and mean something else.
+			const cut = answer.end === "length" && call === last && !isObject(call.args);
+			call.args = this.#sound(call.id, call.args, cut);
 		}
 		if (this.#first() === null && !this.#ids.calls.length) return;
 		this.#log({ t: "answer", at: this.#began || Date.now(), answer, ids: this.#ids, took: this.#took });
@@ -621,23 +651,16 @@ class Writer {
 			cut: true,
 		});
 	}
+
 	/** The arguments as they go back to the model: many servers fail on what is no JSON object. */
-	#sound(id: string, args: string): string {
+	#sound(id: string, args: string, cut: boolean): string {
 		try {
+			if (cut) throw new Error(CUT);
 			const read = readArgs(args);
 			return isObject(args) ? args : JSON.stringify(read);
 		} catch (error) {
 			this.turn.calls.broken.set(id, reason(error));
 			return "{}";
 		}
-	}
-}
-
-function isObject(json: string): boolean {
-	try {
-		const value = JSON.parse(json);
-		return value !== null && typeof value === "object" && !Array.isArray(value);
-	} catch {
-		return false;
 	}
 }
