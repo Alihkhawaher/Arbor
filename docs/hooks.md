@@ -69,6 +69,10 @@ before the hook runs, also in the middle of a turn. It can't see further than th
 
 - What a script loads, such as another module or a package, may change without a question.
 - So may a file outside of the project, such as a script beside your own `~/.arbor/hooks.json`.
+- A script that the command doesn't name by its path isn't seen: what `npm test` runs, or `check.py` in `cd tools && python check.py`.
+
+The question names the files that it covers. Don't name a file in the command that changes all the time, such as the hook's own log, or
+Arbor asks each time. Writing to one with `> file` is fine.
 
 So look at the scripts of a project that isn't yours before you say yes.
 
