@@ -5,6 +5,7 @@ import {
 	DATE_WHERE,
 	PLAN_MODE_INSTRUCTIONS_MANUAL_SWITCH,
 	PLAN_RULES_WHEN,
+	WORK_RULES,
 } from "./cline";
 import {
 	formatUserInputBlock,
@@ -20,7 +21,7 @@ const VS_CODE = {
 	planModeSwitchTool: false,
 };
 
-describe("buildClineSystemPrompt, fork stablePrompt", () => {
+describe("buildClineSystemPrompt, stablePrompt", () => {
 	it("builds the same prompt in plan and act mode", () => {
 		const act = buildClineSystemPrompt({
 			...VS_CODE,
@@ -57,7 +58,7 @@ describe("buildClineSystemPrompt, fork stablePrompt", () => {
 	});
 });
 
-describe("buildClineSystemPrompt, fork customTemplate", () => {
+describe("buildClineSystemPrompt, customTemplate", () => {
 	it("uses the user's prompt with the placeholders filled in", () => {
 		const prompt = buildClineSystemPrompt({
 			...VS_CODE,
@@ -87,7 +88,34 @@ describe("buildClineSystemPrompt, fork customTemplate", () => {
 	});
 });
 
-describe("formatUserInputBlock, fork date", () => {
+describe("WORK_RULES", () => {
+	it("is once in every mode and in the user's own prompt, before the user's rules", () => {
+		for (const options of [
+			{ mode: "act" as const },
+			{ mode: "plan" as const },
+			{ mode: "yolo" as const },
+			{ mode: "act" as const, customTemplate: "Mine.\n{{CLINE_RULES}}" },
+		]) {
+			const prompt = buildClineSystemPrompt({
+				...VS_CODE,
+				...options,
+				rules: "my rule",
+			});
+			expect(prompt.split(WORK_RULES)).toHaveLength(2);
+			expect(prompt.indexOf(WORK_RULES)).toBeLessThan(
+				prompt.indexOf("my rule"),
+			);
+		}
+	});
+
+	it("covers scripts, files and testing", () => {
+		expect(WORK_RULES).toContain("No throwaway scripts");
+		expect(WORK_RULES).toContain("Nothing new at the project's root");
+		expect(WORK_RULES).toContain("Always test and verify");
+	});
+});
+
+describe("formatUserInputBlock, date", () => {
 	it("adds the date, and the mode is still read back", () => {
 		const block = formatUserInputBlock("hi", "plan", "2026-12-20");
 		expect(block).toBe(

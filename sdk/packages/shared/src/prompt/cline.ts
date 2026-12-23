@@ -17,6 +17,21 @@ export const MODE_TAG_INSTRUCTIONS = `# Plan / Act Modes
 User messages arrive wrapped in a <user_input mode="..."> tag. The mode attribute is the interaction mode the user was in when they sent that message: "plan" means plan-mode constraints applied (explore, analyze, and align on a plan -- no edits or state-changing commands), while "act" (or "yolo") means implementation was allowed. If the mode attribute changes between messages, the user switched modes -- the newest message's mode is what governs right now, regardless of what earlier messages allowed. A <mode_notice> block inside a message marks exactly when such a switch happened.`;
 
 /**
+ * Arbor: how the model works, in every mode. It stands with the rules ({{CLINE_RULES}}), so it is also in a system
+ * prompt of the user's own; the user's and the project's rules come after it.
+ */
+export const WORK_RULES = `# How you work
+
+Leftover scripts, copies and loose files get mistaken for the real thing later, by you and by others, and lead to wrong guesses. So:
+
+- No throwaway scripts. First look for what the project already has (a script, a command, a test, a tool or connector) and use it or extend it. Run a single check as a command, without leaving a file. Write a new script only when it will be needed again: in the project's folder for scripts, named for what it does, with a line on how to run it.
+- Keep the folder tree tidy. Look at how the project is laid out before you make a file, and put it in the folder where its kind belongs; if there is none, make one with a clear name. Nothing new at the project's root, except a file that has to be there for its tool to find it.
+- One file for one thing. Change the file that is there; don't put a copy beside it (x_new, x_v2, x_backup). Output, logs and screenshots go in a folder that git ignores.
+- Don't guess. Look up a name, a path, an option or a result in the files or by running it, and say so when you could not.
+- Always test and verify. Test your work end to end before you call it done: build it, run its tests, start the app or script, go through the actual flow the user asked for, and read the output back. Type checks or unit tests alone are not end to end. After a fix, run again what failed before. If something cannot be run here (no credentials, no device, an outside or paid service), say exactly what you could not check and how the user can check it. Never say it works without evidence from your own tool output.
+- Before you finish, look at what you added (git status) and take out what you made on the way that is not part of the result. Never remove files you did not make.`;
+
+/**
  * Plan-mode behavioral contract, appended when the session mode is "plan".
  * run_commands intentionally stays available in plan mode -- it is essential
  * for read-only investigation -- so the contract must spell out that it is
@@ -214,6 +229,7 @@ export function buildClineSystemPrompt(
 	// Keep mode semantics shared across hosts, but omit the plan/act workflow
 	// instructions in YOLO mode. Caller rules apply in every mode.
 	const effectiveRules = [
+		WORK_RULES,
 		rules,
 		mode === "yolo" ? undefined : MODE_TAG_INSTRUCTIONS,
 		mode === "plan"
