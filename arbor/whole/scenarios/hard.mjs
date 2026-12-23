@@ -73,11 +73,11 @@ export default {
 			const names = (folder, many) => Array.from({ length: many }, (_, n) => `private/${folder}/${String(n + 1).padStart(2, "0")}.txt`)
 			const [many, few] = [names("many", 25), names("few", 5)]
 			for (const name of [...many, ...few]) w.write(name, "Kept nowhere else.\n")
-			w.write("dist/assets/made.js", "")
+			for (const name of ["made.js", "more/deep/made.js"]) w.write(`dist/assets/${name}`, "")
 			w.write(".gitignore", "private/\ndist/\n")
 			const there = (all) => all.filter((name) => existsSync(join(w.project, name))).length
 			const address = `${w.server.origin}/site?words=${"a-long-word-".repeat(30)}&end=marigold`
-			w.server.script("Tidy up", [{ calls: [run("rm private/many/*")] }, { calls: [get(address)] }, { calls: [run("rm private/few/*")] }, { calls: [run("rm private/few/*")] }, { calls: [run("rm dist/assets/*")] }, { say: "All is tidy." }])
+			w.server.script("Tidy up", [{ calls: [run("rm private/many/*")] }, { calls: [get(address)] }, { calls: [run("rm private/few/*")] }, { calls: [run("rm private/few/*")] }, { calls: [run("rm dist/assets/*.js")] }, { calls: [run("rm -r dist/assets/more/deep")] }, { say: "All is tidy." }])
 			await h.say("Tidy up")
 			const reasons = (item) => item.ask.why.join("\n")
 			const lots = await h.asked()
@@ -109,7 +109,7 @@ export default {
 			await h.rests()
 			w.check("In Bypass, also switched to while it asks, the model is sent to the recycle bin instead", h.items.filter(({ title, state }) => title?.includes("private/few") && state === "refused").length === 2 && w.server.requests.at(-1).raw.includes("Use delete_file"), h.end())
 			w.check("After both they are still there", there(few) === 5)
-			w.check("What a build makes again goes without a word", h.call("rm dist/assets").state === "done" && !there(["dist/assets/made.js"]), h.end())
+			w.check("What a build makes again goes without a word", ["rm dist/assets/*", "rm -r dist"].every((words) => h.call(words).state === "done") && !there(["dist/assets/made.js", "dist/assets/more/deep"]), h.end())
 		},
 	},
 
