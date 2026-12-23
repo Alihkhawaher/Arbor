@@ -43,25 +43,48 @@ describe.skipIf(!url)("media tools on a live server", () => {
 		console.log(`${name} (${((Date.now() - started) / 1000).toFixed(1)} s): ${answer}`)
 		return answer
 	}
+	/** As the agent would: a model the list says can do the job, a loaded one first, else the quickest to load. */
+	const choose = async (kind: string, does: (says: Record<string, any>) => boolean = () => true) => {
+		const models = (await run("list_media_models", {}))
+			.split("\n")
+			.map((line) => line.match(/^(\S+): (\{.*\})$/))
+			.flatMap((found) => (found ? [{ id: found[1], says: JSON.parse(found[2]) }] : []))
+			.filter(({ says }) => String(says.endpoint).includes(kind) && does(says))
+		const wait = (says: Record<string, any>) => (says.status?.value === "loaded" ? 0 : (says.seconds?.load ?? 1_000))
+		models.sort((a, b) => wait(a.says) - wait(b.says))
+		if (!models[0]) throw new Error(`the server's list has no model for ${kind}`)
+		return models[0].id
+	}
 	const saved = (output: string) => {
 		const [file] = mediaFilesFromOutput(output)
 		expect(fs.statSync(file.path).size).toBeGreaterThan(500)
 		return file.path
 	}
 
+	it("gives the server's error when no model is named", async () => {
+		const said = await run("generate_image", { prompt: "A red paper kite" }).catch((error: Error) => error.message)
+		console.log("no model named:", said)
+		expect(said).toContain("model")
+		expect(said).not.toContain("Saved:")
+	}, 700_000)
 	it("makes a picture", async () => {
-		picture = saved(await run("generate_image", { prompt: "A red paper kite over a quiet lake, morning light" }))
+		const model = await choose("images/generations")
+		picture = saved(await run("generate_image", { model, prompt: "A red paper kite over a quiet lake, morning light" }))
 	}, 700_000)
 	it("changes it", async () => {
-		saved(await run("edit_image", { prompt: "Make the kite blue", images: [picture] }))
+		const model = await choose("images/", (says) => says.edits !== false)
+		saved(await run("edit_image", { model, prompt: "Make the kite blue", images: [picture] }))
 	}, 700_000)
 	it("makes speech", async () => {
-		sound = saved(await run("generate_speech", { text: SENTENCE }))
+		const model = await choose("audio/speech")
+		sound = saved(await run("generate_speech", { model, text: SENTENCE }))
 	}, 700_000)
 	it("transcribes it", async () => {
-		expect((await run("transcribe_audio", { path: sound })).toLowerCase()).toMatch(/kites?\b.*\blake/s)
+		const model = await choose("audio/transcriptions")
+		expect((await run("transcribe_audio", { model, path: sound })).toLowerCase()).toMatch(/kites?\b.*\blake/s)
 	}, 700_000)
 	it("makes a video", async () => {
-		saved(await run("generate_video", { prompt: "A red paper kite drifts over a quiet lake", seconds: 2 }))
+		const model = await choose("videos")
+		saved(await run("generate_video", { model, prompt: "A red paper kite drifts over a quiet lake", seconds: 2 }))
 	}, 2_200_000)
 })

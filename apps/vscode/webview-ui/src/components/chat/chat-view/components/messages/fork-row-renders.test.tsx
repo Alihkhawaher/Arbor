@@ -2,7 +2,7 @@
 import type { ClineMessage } from "@shared/ExtensionMessage"
 import { render } from "@testing-library/react"
 import type React from "react"
-import { describe, expect, it, vi } from "vitest"
+import { afterAll, describe, expect, it, vi } from "vitest"
 import { ExtensionStateContext, type ExtensionStateContextType } from "@/context/ExtensionStateContext"
 import { RowStateProvider } from "@/context/fork-row-state"
 import type { MessageHandlers } from "../../types/chatTypes"
@@ -65,6 +65,9 @@ function Chat({ messages, inputValue }: { messages: ClineMessage[]; inputValue: 
 		</ExtensionStateContext.Provider>
 	)
 }
+
+// react-use's useSize sets its size a moment after a row is drawn: let that end before the page is gone.
+afterAll(() => new Promise((resolve) => setTimeout(resolve, 200)))
 
 describe("chat rows while a reply streams", () => {
 	it("draw only the last row again", () => {

@@ -629,14 +629,14 @@ describe("OpenAICompatibleProvider", () => {
 		expect(mocks.setMediaModel).toHaveBeenCalledTimes(1)
 	})
 
-	it("shows the model picked from the server's list for a field left empty (fork)", async () => {
+	it("says the agent chooses from the server's list for a field left empty (fork)", async () => {
 		mocks.getMediaModels.mockResolvedValue({
 			value: JSON.stringify({ imageModel: "", videoModel: "", server: { imageModel: "their-picture" } }),
 		})
 		render(<OpenAICompatibleProvider currentMode="act" providerId="openai" showModelOptions={false} />)
 		const pictures = (await screen.findByLabelText("Pictures")) as HTMLInputElement
 		expect(pictures.value).toBe("")
-		expect(pictures.placeholder).toBe("their-picture (picked from the server's list)")
+		expect(pictures.placeholder).toBe("the agent chooses from the server's list")
 		expect((screen.getByLabelText("Videos") as HTMLInputElement).placeholder).toContain("not offered")
 	})
 

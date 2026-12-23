@@ -27,6 +27,8 @@ export const EDIT_IMAGE_TOOL = "edit_image"
 export const GENERATE_SPEECH_TOOL = "generate_speech"
 export const TRANSCRIBE_AUDIO_TOOL = "transcribe_audio"
 export const GENERATE_VIDEO_TOOL = "generate_video"
+export const LIST_MEDIA_MODELS_TOOL = "list_media_models"
+
 export const MEDIA_GENERATION_TOOLS = [
 	GENERATE_IMAGE_TOOL,
 	EDIT_IMAGE_TOOL,
@@ -45,9 +47,11 @@ export const MEDIA_MODEL_KEYS = [
 	"videoModel",
 ] as const
 export type MediaModelKey = (typeof MEDIA_MODEL_KEYS)[number]
+/** Those that name a model. */
+export type MediaModelName = Exclude<MediaModelKey, "speechVoice">
 
 export interface MediaGenerationSettings {
-	/** Empty: the server's own (see autoModels), else the tool isn't offered. */
+	/** Empty: the agent chooses from the server's list (see autoModels); with none there, the tool isn't offered. */
 	imageModel: string
 	/** Empty: the image model. */
 	imageEditModel: string
@@ -55,7 +59,7 @@ export interface MediaGenerationSettings {
 	speechVoice: string
 	transcriptionModel: string
 	videoModel: string
-	/** Take a model that isn't set from the server's list, when it says what each does. Default: yes. */
+	/** Offer a tool with no model set when the server's list has models that do it. Default: yes. */
 	autoModels?: boolean
 	/** Where made files go, relative to the session's folder. */
 	outputFolder: string
@@ -181,57 +185,43 @@ async function exists(file: string): Promise<boolean> {
 	}
 }
 
-/**
- * The settings, with each model that isn't set taken from the server's list: the first whose `media.endpoint` is the
- * one that tool calls. A server whose list doesn't say (OpenAI's own) changes nothing.
- */
-export function withServerModels(
-	settings: MediaGenerationSettings,
-	caps: Map<string, MediaCapabilities>,
-): MediaGenerationSettings {
-	if (settings.autoModels === false) {
-		return settings
-	}
-	const endpointOf = (c: MediaCapabilities) => (typeof c.endpoint === "string" ? c.endpoint : "").replace(/^\/?(v1\/)?/, "")
-	const first = (test: (endpoint: string, c: MediaCapabilities) => boolean) =>
-		[...caps].find(([, c]) => test(endpointOf(c), c))?.[0] ?? ""
-	const imageModel = settings.imageModel || first((endpoint) => endpoint === "images/generations")
-	// The picture model changes pictures too, unless the server says it can't.
-	const imageCanEdit = !!imageModel && caps.get(imageModel)?.edits !== false
-	return {
-		...settings,
-		imageModel,
-		imageEditModel:
-			settings.imageEditModel ||
-			(imageCanEdit
-				? ""
-				: first((endpoint, c) => endpoint === "images/edits" || (endpoint.startsWith("images/") && c.edits === true))),
-		speechModel: settings.speechModel || first((endpoint) => endpoint === "audio/speech"),
-		transcriptionModel: settings.transcriptionModel || first((endpoint) => endpoint === "audio/transcriptions"),
-		videoModel: settings.videoModel || first((endpoint) => endpoint.startsWith("videos")),
-	}
+const endpointOf = (c: MediaCapabilities) => (typeof c.endpoint === "string" ? c.endpoint : "").replace(/^\/?(v1\/)?/, "")
+
+/** Which models of the server's list do each kind of job, by their `media.endpoint`. */
+const DOES: Record<MediaModelName, (endpoint: string, c: MediaCapabilities) => boolean> = {
+	imageModel: (endpoint) => endpoint === "images/generations",
+	// A picture model changes pictures too, unless the server says it can't.
+	imageEditModel: (endpoint, c) => endpoint === "images/edits" || (endpoint.startsWith("images/") && c.edits !== false),
+	speechModel: (endpoint) => endpoint === "audio/speech",
+	transcriptionModel: (endpoint) => endpoint === "audio/transcriptions",
+	videoModel: (endpoint) => endpoint.startsWith("videos"),
 }
 
-/** The models the server's own list gives for the settings left empty, for the settings page. */
+/** The model the user set for a job; none is taken from the server's list, as the agent chooses there. */
+function setByUser(settings: MediaGenerationSettings, key: MediaModelName): string {
+	return settings[key] || (key === "imageEditModel" ? settings.imageModel : "")
+}
+
+function modelsFor(caps: Map<string, MediaCapabilities>, key: MediaModelName, usual = ""): [string, MediaCapabilities][] {
+	return [...caps].filter(([id, c]) => id === usual || DOES[key](endpointOf(c), c))
+}
+
+/** The jobs with no model set that the server's list has a model for, for the settings page: there the agent chooses. */
 export async function serverMediaModels(
 	session: MediaSessionConfig,
 	settings: MediaGenerationSettings,
 	fetchFn?: typeof fetch,
-): Promise<Partial<Record<MediaModelKey, string>>> {
+): Promise<Partial<Record<MediaModelName, string>>> {
 	const endpoint = settings.autoModels === false ? undefined : mediaEndpointFor(session, settings)
 	if (!endpoint) {
 		return {}
 	}
 	const caps = await mediaCapabilities(endpoint, fetchFn)
-	const used = withServerModels(settings, caps)
-	const speech = caps.get(used.speechModel)
-	// Only a voice the server names itself; the page already says what an empty field means.
-	const voice = speech?.default_voice || speech?.voices?.length ? settingsVoice(settings.speechVoice, speech) : ""
-	const found: Partial<Record<MediaModelKey, string>> = {}
-	for (const key of ["imageModel", "imageEditModel", "speechModel", "transcriptionModel", "videoModel"] as const) {
-		if (!settings[key] && used[key]) found[key] = used[key]
+	const found: Partial<Record<MediaModelName, string>> = {}
+	for (const key of Object.keys(DOES) as MediaModelName[]) {
+		const ids = setByUser(settings, key) ? [] : modelsFor(caps, key).map(([id]) => id)
+		if (ids.length > 0) found[key] = ids.join(", ")
 	}
-	if (voice) found.speechVoice = voice
 	return found
 }
 
@@ -338,17 +328,37 @@ class MediaTools {
 		})
 	}
 
-	model(key: "imageModel" | "imageEditModel" | "speechModel" | "transcriptionModel" | "videoModel"): string {
-		const settings = withServerModels(this.deps.getSettings(), this.caps)
-		const model = settings[key] || (key === "imageEditModel" ? settings.imageModel : "")
-		if (!model) {
-			throw new Error(`No model is set for this (arbor.media.${key}).`)
+	/**
+	 * The model for a call: the one the agent named, else the one the user set, else none: the server answers with the
+	 * models that can do it. What the agent asks goes to the server as it is, unless the user's own model is known not
+	 * to take it, so the server's error says what a model can't do.
+	 */
+	choose(key: MediaModelName, named: string | undefined) {
+		const usual = named?.trim() ? "" : setByUser(this.deps.getSettings(), key)
+		const model = named?.trim() || usual || undefined
+		const caps = model ? this.caps.get(model) : undefined
+		return {
+			model,
+			caps,
+			asIs: !usual,
+			options: (given: unknown, offered: string[], covered: string[]) =>
+				pickOptions(given, usual ? otherOptions(caps, covered) : offered),
 		}
-		return model
+	}
+}
+
+/** The agent's choice of model, for every media tool: needed unless the user set one. */
+function modelField(usual: string) {
+	return {
+		type: "string",
+		description: usual
+			? `The model to use, by its id from list_media_models. Optional: without it ${usual}, which the user set, does the job.`
+			: "The model to use, by its id from list_media_models. Needed: the server doesn't choose one. One that is loaded saves the time to load.",
 	}
 }
 
 interface ImageInput {
+	model?: string
 	prompt: string
 	path?: string
 	size?: string
@@ -359,6 +369,7 @@ interface ImageInput {
 }
 
 interface EditInput {
+	model?: string
 	prompt: string
 	images: string[] | string
 	mask?: string
@@ -369,6 +380,7 @@ interface EditInput {
 }
 
 interface SpeechInput {
+	model?: string
 	text: string
 	voice?: string
 	format?: string
@@ -381,6 +393,7 @@ interface SpeechInput {
 }
 
 interface TranscribeInput {
+	model?: string
 	path: string
 	language?: string
 	prompt?: string
@@ -388,6 +401,7 @@ interface TranscribeInput {
 }
 
 interface VideoInput {
+	model?: string
 	prompt: string
 	seconds?: number
 	size?: string
@@ -406,7 +420,13 @@ function count(n: number | undefined, max = MAX_PICTURES): number {
 	return Math.min(max, Math.max(1, Math.round(Number(n) || 1)))
 }
 
+/** The number as the agent gave it: the model it named answers for its own limit. */
+function asked(n: number | undefined): number | undefined {
+	return Number.isFinite(Number(n)) && Number(n) > 0 ? Math.round(Number(n)) : undefined
+}
+
 const CAPABILITY_TIMEOUT_MS = 3_000
+const LIST_TIMEOUT_MS = 20_000
 /** The largest preview sent to the chat with a progress note. */
 const MAX_PREVIEW_BYTES = 2 * 1024 * 1024
 const CAPABILITY_KEEP_MS = 5 * 60_000
@@ -495,7 +515,7 @@ function listed(names: string[] | undefined, what: string): string {
 	return names && names.length > 0 ? ` ${what}: ${names.slice(0, 40).join(", ")}.` : ""
 }
 
-/** The tools this session gets: none without a media server, and each only with a model, set or the server's own. */
+/** The tools this session gets: none without a media server, and each only with a model, set or in the server's list. */
 export async function createMediaGenerationTools(deps: MediaGenerationDeps): Promise<AgentTool[]> {
 	const chosen = deps.getSettings()
 	const endpoint = mediaEndpointFor(deps.session, chosen)
@@ -507,13 +527,21 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 		anyModel || chosen.autoModels !== false
 			? await mediaCapabilities(endpoint, deps.fetch)
 			: new Map<string, MediaCapabilities>()
-	const settings = withServerModels(chosen, caps)
+	/** A tool is offered when the user set its model, or the server's list has one that does it. */
+	const offers = (key: MediaModelName) =>
+		!!setByUser(chosen, key) || (chosen.autoModels !== false && modelsFor(caps, key).length > 0)
 	const tools = new MediaTools(deps, caps)
 	const offered: AgentTool[] = []
+	/** What any model of a tool's kind takes, as the agent chooses among them. */
+	const optionsOf = (key: MediaModelName, covered: string[]) => [
+		...new Set(modelsFor(caps, key, setByUser(chosen, key)).flatMap(([, c]) => otherOptions(c, covered))),
+	]
 
-	if (settings.imageModel) {
-		const imageCaps = caps.get(settings.imageModel)
-		const imageOptions = otherOptions(imageCaps, ["size", "quality", "background", "n"])
+	if (offers("imageModel")) {
+		const usual = setByUser(chosen, "imageModel")
+		const imageCaps = caps.get(usual)
+		const covered = ["size", "quality", "background", "n"]
+		const imageOptions = optionsOf("imageModel", covered)
 		const maxImages = Math.min(MAX_PICTURES, imageCaps?.max_n || MAX_PICTURES)
 		offered.push(
 			createTool<ImageInput, string>({
@@ -524,6 +552,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 					type: "object",
 					properties: {
 						prompt: { type: "string", description: "What the picture shows, in detail." },
+						model: modelField(usual),
 						path: pathField,
 						size: {
 							type: "string",
@@ -534,34 +563,42 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						n: { type: "number", description: `How many pictures, 1 to ${maxImages}. Default 1.` },
 						...optionsField(imageOptions),
 					},
-					required: ["prompt"],
+					required: usual ? ["prompt"] : ["prompt", "model"],
 					additionalProperties: false,
 				},
 				timeoutMs: REQUEST_TIMEOUT_MS,
 				execute: async (input, context) => {
-					const files = await tools.api(context).generateImages({
-						model: tools.model("imageModel"),
+					const use = tools.choose("imageModel", input.model)
+					const api = tools.api(context)
+					const files = await api.generateImages({
+						model: use.model,
 						prompt: input.prompt,
-						n: count(input.n, maxImages),
+						n: use.asIs ? asked(input.n) : count(input.n, maxImages),
 						size: input.size,
 						quality: input.quality,
 						background: input.background,
-						extras: pickOptions(
-							input.options,
-							otherOptions(caps.get(tools.model("imageModel")), ["size", "quality", "background", "n"]),
-						),
+						extras: use.options(input.options, imageOptions, covered),
 					})
 					const saved = await tools.save(files, context, input.path, input.prompt, "image")
-					return tools.report(files.length > 1 ? `Made ${files.length} pictures` : "Made the picture", saved, files)
+					return tools.report(
+						files.length > 1 ? `Made ${files.length} pictures` : "Made the picture",
+						saved,
+						files,
+						ranOn(api, use.model),
+					)
 				},
 			}) as AgentTool,
 		)
 	}
 
-	const editModel = settings.imageEditModel || settings.imageModel
-	const editCaps = editModel ? caps.get(editModel) : undefined
-	if (editModel && editCaps?.edits !== false) {
-		const editOptions = otherOptions(editCaps, ["size", "n", "mask"])
+	if (
+		offers("imageEditModel") &&
+		(modelsFor(caps, "imageEditModel").length > 0 || caps.get(setByUser(chosen, "imageEditModel"))?.edits !== false)
+	) {
+		const usual = setByUser(chosen, "imageEditModel")
+		const editCaps = caps.get(usual)
+		const covered = ["size", "n", "mask"]
+		const editOptions = optionsOf("imageEditModel", covered)
 		const maxEdits = Math.min(MAX_PICTURES, editCaps?.max_n || MAX_PICTURES)
 		offered.push(
 			createTool<EditInput, string>({
@@ -572,6 +609,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 					type: "object",
 					properties: {
 						prompt: { type: "string", description: "What to change, or the picture to make from these." },
+						model: modelField(usual),
 						images: {
 							type: "array",
 							items: { type: "string" },
@@ -586,7 +624,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						n: { type: "number", description: `How many pictures, 1 to ${maxEdits}. Default 1.` },
 						...optionsField(editOptions),
 					},
-					required: ["prompt", "images"],
+					required: usual ? ["prompt", "images"] : ["prompt", "images", "model"],
 					additionalProperties: false,
 				},
 				timeoutMs: REQUEST_TIMEOUT_MS,
@@ -597,36 +635,40 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 					}
 					const images = await Promise.all(given.map((file) => tools.readInput(file, context, ["image"])))
 					const mask = input.mask ? await tools.readInput(input.mask, context, ["image"]) : undefined
-					const files = await tools.api(context).editImages({
-						model: tools.model("imageEditModel"),
+					const use = tools.choose("imageEditModel", input.model)
+					const api = tools.api(context)
+					const files = await api.editImages({
+						model: use.model,
 						prompt: input.prompt,
 						images,
 						mask,
-						n: count(input.n, maxEdits),
+						n: use.asIs ? asked(input.n) : count(input.n, maxEdits),
 						size: input.size,
-						extras: pickOptions(
-							input.options,
-							otherOptions(caps.get(tools.model("imageEditModel")), ["size", "n", "mask"]),
-						),
+						extras: use.options(input.options, editOptions, covered),
 					})
 					const saved = await tools.save(files, context, input.path, input.prompt, "edited")
-					return tools.report("Made the changed picture", saved, files)
+					return tools.report("Made the changed picture", saved, files, ranOn(api, use.model))
 				},
 			}) as AgentTool,
 		)
 	}
 
-	if (settings.speechModel) {
-		const speechCaps = caps.get(settings.speechModel)
-		const formats = speechCaps?.response_formats?.length ? speechCaps.response_formats : ["mp3", "wav", "opus", "aac", "flac"]
-		const defaultFormat = speechFormat(undefined, speechCaps)
-		const defaultVoice = settingsVoice(settings.speechVoice, speechCaps)
+	if (offers("speechModel")) {
+		const usual = setByUser(chosen, "speechModel")
+		const speechCaps = caps.get(usual)
 		const named = ["speed", "instructions", "language", "dialect"]
 		// The speech model may be changed in the settings during the session, and the tool can't change then: it
 		// offers what any of the server's speech models takes, and each call sends only what the model in use takes.
-		const speechModels = [...caps.entries()].filter(([id, c]) => c.endpoint === "audio/speech" || id === settings.speechModel)
+		const speechModels = modelsFor(caps, "speechModel", usual)
+		const described = speechModels.length > 0
 		const takers = (name: string) => speechModels.filter(([, c]) => (c.extra_params ?? []).includes(name)).map(([id]) => id)
-		const offers = (name: string) => advertised(speechCaps, name) || takers(name).length > 0
+		const takes = (name: string) => !described || takers(name).length > 0
+		const listedFormats = [...new Set(speechModels.flatMap(([, c]) => c.response_formats ?? []))]
+		const formats = listedFormats.length > 0 ? listedFormats : ["mp3", "wav", "opus", "aac", "flac"]
+		// Without the user's own model the default is the chosen model's.
+		const own = !!usual || !described
+		const defaultFormat = own ? speechFormat(undefined, speechCaps) : "one the model writes"
+		const defaultVoice = own ? settingsVoice(chosen.speechVoice, speechCaps) : "the model's own"
 		// Words that steer the model away from an option make it refuse what the user asked (seen with the Gulf dialect):
 		// the descriptions say what the models take, and the server's 400 names the right values if the model in use
 		// lacks one.
@@ -640,7 +682,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 		const voiceList =
 			voicesByModel.size > 1
 				? ` Voices: ${[...voicesByModel].map(([voices, ids]) => `${voices} (${ids.join(", ")})`).join("; ")}.`
-				: listed(speechCaps?.voices, "Voices")
+				: listed(speechModels.find(([, c]) => c.voices?.length)?.[1].voices, "Voices")
 		const speechOptions = [
 			...new Set(speechModels.flatMap(([, c]) => otherOptions(c, [...named, "voice", "response_format"]))),
 		]
@@ -652,7 +694,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 				description:
 					"Turn text into speech, with the speech model, and save it as a sound file in the working folder. The user can play it in the chat." +
 					(speechModels.length > 1
-						? " The speech model is chosen in Arbor's settings and may change during the session, so send the voice, language or dialect the user asks for; if the model in use lacks it, the answer says what it has."
+						? " Send the voice, language or dialect the user asks for, with a model that has it; if the model lacks it, the answer says what it has."
 						: ""),
 				inputSchema: {
 					type: "object",
@@ -661,13 +703,14 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 							type: "string",
 							description: `What is to be said.${speechCaps?.max_input_chars ? ` At most ${speechCaps.max_input_chars} characters.` : ""}`,
 						},
+						model: modelField(usual),
 						voice: {
 							type: "string",
 							description: `The voice. Default ${defaultVoice}.${voiceList}`,
 						},
 						format: { type: "string", enum: formats, description: `Default ${defaultFormat}.` },
-						...(offers("speed") ? { speed: { type: "number", description: `0.25 to 4. Default 1.` } } : {}),
-						...(offers("instructions")
+						...(takes("speed") ? { speed: { type: "number", description: `0.25 to 4. Default 1.` } } : {}),
+						...(takes("instructions")
 							? {
 									instructions: {
 										type: "string",
@@ -675,7 +718,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 									},
 								}
 							: {}),
-						...(speechCaps && offers("language")
+						...(described && takes("language")
 							? {
 									language: {
 										type: "string",
@@ -683,7 +726,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 									},
 								}
 							: {}),
-						...(speechCaps && offers("dialect")
+						...(described && takes("dialect")
 							? {
 									dialect: {
 										type: "string",
@@ -694,36 +737,40 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						...optionsField(speechOptions),
 						path: pathField,
 					},
-					required: ["text"],
+					required: usual ? ["text"] : ["text", "model"],
 					additionalProperties: false,
 				},
 				timeoutMs: REQUEST_TIMEOUT_MS,
 				execute: async (input, context) => {
 					// The settings may have changed since the session started: the model, voice and formats are read now.
-					const model = tools.model("speechModel")
-					const now = caps.get(model)
+					const use = tools.choose("speechModel", input.model)
+					const now = use.caps
+					// A server that lists what a model can do refuses the rest with a reason: better than dropping it unsaid.
+					const takes = (name: string) => use.asIs || Array.isArray(now?.can) || advertised(now, name)
 					const extras: MediaExtras = {
-						...pickOptions(input.options, otherOptions(now, [...named, "voice", "response_format"])),
+						...use.options(input.options, speechOptions, [...named, "voice", "response_format"]),
 					}
-					if (input.language?.trim() && now && advertised(now, "language")) extras.language = input.language.trim()
-					if (input.dialect?.trim() && now && advertised(now, "dialect")) extras.dialect = input.dialect.trim()
-					const file = await tools.api(context).speech({
-						model,
+					if (input.language?.trim() && (now || use.asIs) && takes("language")) extras.language = input.language.trim()
+					if (input.dialect?.trim() && (now || use.asIs) && takes("dialect")) extras.dialect = input.dialect.trim()
+					const api = tools.api(context)
+					const file = await api.speech({
+						model: use.model,
 						input: input.text,
 						voice: input.voice?.trim() || settingsVoice(deps.getSettings().speechVoice, now),
-						format: speechFormat(input.format, now),
-						speed: advertised(now, "speed") ? input.speed : undefined,
-						instructions: advertised(now, "instructions") ? input.instructions : undefined,
+						format: (use.asIs && input.format) || speechFormat(input.format, now),
+						speed: takes("speed") ? input.speed : undefined,
+						instructions: takes("instructions") ? input.instructions : undefined,
 						extras,
 					})
 					const saved = await tools.save([file], context, input.path, input.text, "speech")
-					return tools.report("Made the speech", saved, [file])
+					return tools.report("Made the speech", saved, [file], ranOn(api, use.model))
 				},
 			}) as AgentTool,
 		)
 	}
 
-	if (settings.transcriptionModel) {
+	if (offers("transcriptionModel")) {
+		const usual = setByUser(chosen, "transcriptionModel")
 		offered.push(
 			createTool<TranscribeInput, string>({
 				name: TRANSCRIBE_AUDIO_TOOL,
@@ -733,6 +780,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 					type: "object",
 					properties: {
 						path: { type: "string", description: "The sound or video file (mp3, wav, m4a, ogg, flac, webm, mp4)." },
+						model: modelField(usual),
 						language: { type: "string", description: "The language spoken, as ISO 639-1 (en, ar, ...). Optional." },
 						prompt: { type: "string", description: "Words or names to expect, to help it spell them. Optional." },
 						save_to: {
@@ -740,14 +788,16 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 							description: "Save the text here too, relative to the session's folder. Optional.",
 						},
 					},
-					required: ["path"],
+					required: usual ? ["path"] : ["path", "model"],
 					additionalProperties: false,
 				},
 				timeoutMs: REQUEST_TIMEOUT_MS,
 				execute: async (input, context) => {
 					const file = await tools.readInput(input.path, context, ["audio", "video"])
-					const text = await tools.api(context).transcribe({
-						model: tools.model("transcriptionModel"),
+					const { model } = tools.choose("transcriptionModel", input.model)
+					const api = tools.api(context)
+					const text = await api.transcribe({
+						model,
 						file,
 						language: input.language,
 						prompt: input.prompt,
@@ -763,16 +813,19 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						await fs.writeFile(target, text, { flag: "wx" })
 						note = `\nThe text is saved in ${target}.`
 					}
-					return `Transcript of ${file.name}:\n${text || "(nothing is said)"}${note}`
+					return `Transcript of ${file.name} with ${api.usedModel ?? model}:\n${text || "(nothing is said)"}${note}`
 				},
 			}) as AgentTool,
 		)
 	}
 
-	if (settings.videoModel) {
-		const videoCaps = caps.get(settings.videoModel)
-		const videoOptions = otherOptions(videoCaps, ["seconds", "size", "input_reference", "image"])
-		const startPicture = videoCaps?.input_reference !== false
+	if (offers("videoModel")) {
+		const usual = setByUser(chosen, "videoModel")
+		const videoCaps = caps.get(usual)
+		const covered = ["seconds", "size", "input_reference", "image"]
+		const videoOptions = optionsOf("videoModel", covered)
+		const videoModels = modelsFor(caps, "videoModel", usual)
+		const startPicture = videoModels.length === 0 || videoModels.some(([, c]) => c.input_reference !== false)
 		const length = videoCaps?.max_seconds ? ` At most ${videoCaps.max_seconds}.` : ""
 		offered.push(
 			createTool<VideoInput, string>({
@@ -783,6 +836,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 					type: "object",
 					properties: {
 						prompt: { type: "string", description: "What happens in the video, in detail." },
+						model: modelField(usual),
 						seconds: { type: "number", description: `How long, for example 4, 8 or 12.${length} Optional.` },
 						size: {
 							type: "string",
@@ -799,33 +853,55 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						...optionsField(videoOptions),
 						path: pathField,
 					},
-					required: ["prompt"],
+					required: usual ? ["prompt"] : ["prompt", "model"],
 					additionalProperties: false,
 				},
 				timeoutMs: VIDEO_TIMEOUT_MS,
 				execute: async (input, context) => {
-					const image =
-						input.image && caps.get(tools.model("videoModel"))?.input_reference !== false
-							? await tools.readInput(input.image, context, ["image"])
-							: undefined
-					const file = await tools.api(context).generateVideo({
-						model: tools.model("videoModel"),
+					const use = tools.choose("videoModel", input.model)
+					const image = input.image ? await tools.readInput(input.image, context, ["image"]) : undefined
+					const api = tools.api(context)
+					const file = await api.generateVideo({
+						model: use.model,
 						prompt: input.prompt,
 						seconds: input.seconds,
 						size: input.size,
 						image,
-						extras: pickOptions(
-							input.options,
-							otherOptions(caps.get(tools.model("videoModel")), ["seconds", "size", "input_reference", "image"]),
-						),
+						extras: use.options(input.options, videoOptions, covered),
 					})
 					const playable = await playableVideo(file, deps.getSettings().ffmpegPath ?? "ffmpeg", context.signal)
 					const saved = await tools.save([playable.file], context, input.path, input.prompt, "video")
-					return tools.report("Made the video", saved, [playable.file], playable.note)
+					const notes = [ranOn(api, use.model), playable.note].filter(Boolean).join("\n")
+					return tools.report("Made the video", saved, [playable.file], notes)
 				},
 			}) as AgentTool,
 		)
 	}
 
-	return offered
+	return offered.length > 0 ? [listMediaModelsTool(endpoint, deps.fetch), ...offered] : []
+}
+
+function ranOn(api: MediaApi, asked: string | undefined): string {
+	return `Model: ${api.usedModel ?? asked ?? "the server's"}`
+}
+
+/** The server's media models as it describes them itself, read again on each call: what is loaded changes. */
+function listMediaModelsTool(endpoint: MediaEndpoint, fetchFn?: typeof fetch): AgentTool {
+	return createTool<Record<string, never>, string>({
+		name: LIST_MEDIA_MODELS_TOOL,
+		description:
+			"List the models the media server has now for pictures, speech, transcripts and video, with what the server says of each: what it can do and is good for, its languages or voices, whether it is loaded, and its seconds to load and to run. Look here before you choose a `model` for a media tool: take one that can do the job; when several can, weigh how good each is for it against the time, as one that isn't loaded must load first.",
+		inputSchema: { type: "object", properties: {}, additionalProperties: false },
+		timeoutMs: LIST_TIMEOUT_MS,
+		execute: async (_input, context) => {
+			const timeout = AbortSignal.timeout(LIST_TIMEOUT_MS)
+			const signal = context.signal ? AbortSignal.any([context.signal, timeout]) : timeout
+			const models = await new MediaApi(endpoint, { fetch: fetchFn, signal }).models()
+			const media = models.filter((model) => model.media)
+			if (media.length === 0) {
+				return `The server doesn't say what its models do. Its models: ${models.map((model) => model.id).join(", ") || "none"}`
+			}
+			return media.map((model) => `${model.id}: ${JSON.stringify(model.media)}`).join("\n")
+		},
+	}) as AgentTool
 }

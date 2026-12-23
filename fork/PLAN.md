@@ -202,7 +202,7 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
   reload (`useKeepTaskId.ts`). The *main* controller has no page; it owns what all share: MCP servers, providers,
   sign-in, timers. A page's events go only to it (the optional `controller` of the `subscribeTo*` senders). Mode
   and auto-approve belong to a tab (`StateManager.forTab`); provider and model are shared. Edits that are approved
-  by themselves open no file, and a diff that needs approval opens beside the chat (`fork-chat-column.ts`).
+  by themselves open no file, and a diff that needs approval opens beside the chat, or behind the file the user is in (`fork-chat-column.ts`).
 - **The *Sessions* view** (`hosts/vscode/fork-session-tree.ts`, built by `buildSessionTree` and
   `groupSessionTree` in `sdk-session-tree.ts`), the whole of the Arbor side bar: *Waiting for you*, *Working*,
   then by last use; under each task its subagents, teammates and team (nested by `parentSessionId`), commands
@@ -319,7 +319,7 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
 
 ## Making pictures, speech and videos
 
-- Five tools (`sdk/fork-media-generate-tools.ts`) on the media endpoints of a server with an OpenAI-style API
+- Six tools (`sdk/fork-media-generate-tools.ts`): `list_media_models`, and five on the media endpoints of a server with an OpenAI-style API
   (`sdk/fork-media-api.ts`, OpenAI's own shapes): `generate_image` (`POST /images/generations`), `edit_image`
   (`POST /images/edits`, multipart `image` or `image[]`, `mask`), `generate_speech` (`POST /audio/speech`),
   `transcribe_audio` (`POST /audio/transcriptions`, or `/audio/translations` with `translate`) and `generate_video`
@@ -327,14 +327,20 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
   back as `b64_json` or a `url`.
 - The server: the session's own when its provider is OpenAI Compatible (its base URL, key and headers, given to
   `forkTools` by `vscode-session-host.ts`), otherwise `arbor.media.baseUrl` with its key variable. Each tool is
-  offered when its model is set, or when the server's model list names one that does it (`media.endpoint`;
-  `withServerModels`, off with `arbor.media.autoModels`): `arbor.media.imageModel`, `imageEditModel` (empty: the picture model),
+  offered when its model is set, or when the server's model list has models that do it (`media.endpoint`;
+  off with `arbor.media.autoModels`): `arbor.media.imageModel`, `imageEditModel` (empty: the picture model),
   `speechModel` (and `speechVoice`), `transcriptionModel`, `videoModel`. A change reaches open
   sessions once they are idle (`mediaModelsChanged`).
 - The settings page has a *Media models* section under OpenAI Compatible (`ForkMediaModels.tsx`), with the server's
   model list to pick from; it reads and writes those VS Code settings (`getMediaModels`, `setMediaModel`).
 - Through a gateway that puts a prefix before the models' names it works the same: the listed name is sent as it is.
   `fork-media-gateway.test.ts` tries it, with a command that starts the gateway in `ARBOR_TEST_GATEWAY` (else skipped).
+- The agent chooses the model, as it does any tool's option: `list_media_models` gives each model's `media` object as
+  the server says it, read again on each call (what it can do, whether it is loaded, its seconds to load and run), and
+  every media tool takes a `model`. Without one the model the user set does the job; with none set, none is sent and the
+  server answers with the models that can. Arbor never takes one from the list itself, and tries no other. What the
+  agent asks goes to the server as it is, and its error comes back unchanged.
+  The result names the model that ran (`X-Media-Model`).
 - A made file goes into `arbor.media.outputFolder` (`media`) in the session's folder, named after the prompt and the
   time, or where the model says (inside the session's folder only); never over a file that is there. The result names
   it on a line `Saved: <path> (<type>, <size>)`.
@@ -380,7 +386,7 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
 filled from the saved sessions in the background and as each turn ends. Tools `memory_search` and `memory_read`,
 approved like reads. Settings `arbor.memory.*`. See the README.
 
-To look at it: `arbor.memory.open` (the book button above the Sessions list and on a chat tab) and the *Session
+To look at it: `arbor.memory.open` (the bookshelf button above the Sessions list and on a chat tab) and the *Session
 Memory* part of the Features page (`ForkSessionMemory.tsx`, over `getSessionMemory` and `openSessionMemory` in
 `ui.proto`) open one tab, with the search box in focus. `hosts/vscode/fork-memory-panel.ts` is the page,
 `sdk/fork-memory-page.ts` what it may ask for, `hosts/vscode/fork-memory-host.ts` joins them to VS Code. Every answer

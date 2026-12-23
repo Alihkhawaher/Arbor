@@ -102,6 +102,15 @@ export class RelativePattern {
 export class TabInputWebview {
 	constructor(public viewType: string) {}
 }
+export class TabInputText {
+	constructor(public uri: Uri) {}
+}
+export class TabInputTextDiff {
+	constructor(
+		public original: Uri,
+		public modified: Uri,
+	) {}
+}
 export class MarkdownString {
 	constructor(public value = "") {}
 }
@@ -143,6 +152,8 @@ export default {
 	RelativePattern,
 	MarkdownString,
 	TabInputWebview,
+	TabInputText,
+	TabInputTextDiff,
 	ViewColumn,
 	ExtensionKind,
 	ExtensionMode,

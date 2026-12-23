@@ -2833,7 +2833,7 @@ export class Controller {
 		}
 	}
 
-	/** Fork: the media models the server of this tab's provider names, for the settings left empty. */
+	/** Fork: the media models the server of this tab's provider has for the settings left empty; the agent chooses there. */
 	async serverMediaModels() {
 		const config = this.stateManager.getApiConfiguration()
 		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"

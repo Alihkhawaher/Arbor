@@ -24,7 +24,20 @@ scripts): the tools carry the address, the key and the headers.
 | `generate_speech` | a sound file of text read aloud | `text` |
 | `transcribe_audio` | the text of what is said in a sound or video file | `path` |
 | `generate_video` | a short video, often with sound | `prompt` |
+| `list_media_models` | the list of the server's media models | nothing |
 | `read_media` | lets you see a picture or video, or hear a recording | `path` |
+
+## Choosing the model
+
+You choose the model for each job; the server doesn't. Call `list_media_models` and give the id that fits as `model`.
+Only when the user set a model for that kind (the tool says so) may you leave it out; name another when the job needs
+one.
+
+- Take a model that can do the job, by what the server says of it (`can`, `good_for`, `languages`, `voices`).
+- `status` says whether it is loaded, and `seconds` how long it takes to load and to run. When the loaded one is good
+  enough, it is the quicker choice; change the model when another does the job clearly better, or for many files.
+- What a model can't do, the server refuses with a clear message. Choose again from the list; don't drop what the
+  user asked for.
 
 ## Doing it well
 
@@ -36,7 +49,7 @@ scripts): the tools carry the address, the key and the headers.
 - **Speech.** The tool lists the formats and voices this server has; leave `format` and `voice` out for the
   defaults. `language` (a tag such as ar-SA) and `dialect` are there only when the model takes them. A speech
   model speaks its own language: text in another language (Arabic read by an English model, say) comes out wrong,
-  so tell the user to set a speech model for that language rather than trying.
+  so choose a speech model for that language, and tell the user when the server has none.
 - **Writing down speech.** `transcribe_audio` takes sound or video files, and writes in the language spoken.
   `language` (en, ar, ...) helps; `save_to` also saves the text as a file. To get it in another language,
   translate the transcript yourself.

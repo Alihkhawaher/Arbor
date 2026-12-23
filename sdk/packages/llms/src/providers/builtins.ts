@@ -741,7 +741,7 @@ const cline = createClineLikeSpec({
 	id: "cline",
 	family: "cline",
 	name: "Cline Usage-Billing",
-	popular: 1,
+	popular: 90, // Fork: Cline's own service comes after the other popular ones.
 	modelsFactory: buildClineModels,
 	// A new user has no credits yet, so the offline default is the first free
 	// model. Core's resolveClineDefaultModelId prefers the live feed's first free.
@@ -761,7 +761,7 @@ const clinePass = createClineLikeSpec({
 	id: CLINE_PASS_PROVIDER_ID,
 	family: "cline",
 	name: "ClinePass",
-	popular: 2,
+	popular: 91, // Fork: as above.
 	description: "Cline API endpoint with ClinePass models",
 	modelsProviderId: CLINE_PASS_PROVIDER_ID,
 	defaultModelId: firstGeneratedModelId(CLINE_PASS_PROVIDER_ID),

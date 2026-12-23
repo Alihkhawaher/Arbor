@@ -14,6 +14,7 @@ const TITLES: Record<string, { ask: string; done: string }> = {
 	send_to_session: { ask: "Cline wants to message a session:", done: "Cline messaged a session:" },
 	list_sessions: { ask: "Cline wants to list the sessions", done: "Cline listed the sessions" },
 	list_models: { ask: "Cline wants to list the providers and models:", done: "Cline listed the providers and models:" },
+	list_media_models: { ask: "Cline wants to list the media models:", done: "Cline listed the media models:" },
 	continue_later: { ask: "Cline wants to set a timer to carry on:", done: "Cline set a timer to carry on:" },
 	vault_list: { ask: "Cline wants to list the secrets in the vault:", done: "Cline listed the secrets in the vault:" },
 	vault_ask: { ask: "Cline asks you to put a secret in the vault:", done: "Cline asked you to put a secret in the vault:" },

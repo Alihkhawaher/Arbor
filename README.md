@@ -124,7 +124,7 @@ Say "like we did last week", and the model looks it up instead of asking you to 
 
 - Every turn of every session (what you said, the tool steps, the answer) goes into a local SQLite file, `~/.arbor/data/arbor/memory.db`. Past sessions are read in the background.
 - `memory_search` finds words in all of it, in any language, and can filter by project, days, kind or session. `memory_read` opens one line whole, with the lines around it. Both only read, and are approved like file reads.
-- Search it yourself: the book button above the Sessions list and on every chat tab (*Arbor: Search Session Memory*) opens it in a tab. Type to find what was said or done, with the session and date of each hit; or pick a session by date and project. Read any entry in full, and open the session it came from. The tab only looks.
+- Search it yourself: the bookshelf button above the Sessions list and on every chat tab (*Arbor: Search Session Memory*) opens it in a tab. Type to find what was said or done, with the session and date of each hit; or pick a session by date and project. Read any entry in full, and open the session it came from. The tab only looks.
 - *Settings > Features > Session Memory* says whether it is on, how much it holds and its size, and opens the same tab.
 - Tool results are clipped. The contents of files read whole, reasoning and pictures are never kept.
 - The memory is a copy of your sessions. If you delete the file it is rebuilt, except for the browser requests in it.
@@ -180,6 +180,7 @@ Point Arbor at an OpenAI Compatible server that can draw, speak or film, and the
 <summary>More</summary>
 
 - The model can make or change a picture, turn text into speech, transcribe or translate sound, and make a video. It calls the server's `/images`, `/audio` and `/videos` endpoints with your provider's key.
+- The AI picks the model for each job: it lists the server's, sees what each does and which is loaded, and names one. A model you set yourself does the job when it names none.
 - Each file lands in the session's `media` folder.
 - If the server's model list says what each model does, there is nothing to set up. Otherwise, or to choose another, set the models under *Media models* in the OpenAI Compatible settings.
 - The showcase above ran against a real server, with sound; its waits play 8× faster.
