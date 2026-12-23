@@ -215,6 +215,12 @@ test("a folder in a repository, and what git doesn't hold", async () => {
 	const without = (...names: string[]) => p.points.without(p.session, names.map(p.at));
 	expect(await without("sub/a.txt", "sub/k.log", "sub/dist", "sub/dist/x.js", "sub")).toEqual([null, "git ignores it", null, null,
 		"git ignores sub/k.log"]);
+	// Two folders deep in one that git ignores, `ls-files --directory` ends with an error of its own.
+	for (const name of ["sub/dist/assets/more/x.js", "sub/private/many/more/1.txt"]) p.write(name, "");
+	p.write(".gitignore", "*.log\ndist/\nprivate/\n");
+	expect(await without("sub/dist/assets/more/x.js", "sub/dist/assets/more", "sub/dist/assets/none/x.js")).toEqual([null, null, null]);
+	expect(await without("sub/private/many/more/1.txt", "sub/private/many/more", "sub/private")).toEqual(["git ignores it",
+		"git ignores sub/private/many/more/1.txt", "git ignores it"]);
 	expect(await p.points.without(p.session, [outside])).toEqual(["it is outside the project"]);
 	expect(await p.points.now(p.session, [p.top], never)).toContain("git's tree");
 });
