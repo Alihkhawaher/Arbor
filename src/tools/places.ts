@@ -80,8 +80,10 @@ export function asksToEdit(where: Where, path: string): Need {
 export const isGuarded = (where: Where, path: string) => !isFar(path)
 	&& [path, realPath(path)].some((one) => isArbors(where, one) || inGit(one) || ofHooks(one) || ofEditor(one));
 
-/** Temporary files, but for a project that somebody keeps there. */
+export const isTemporaryFolder = (path: string) => realPath(path) === realPath(tmpdir());
+/** Temporary files, but for a project that somebody keeps there, and for all of them at once. */
 export function isTemporary({ session }: Where, path: string): boolean {
 	const real = realPath(path);
-	return isInside(realPath(tmpdir()), real) && !isInside(realPath(session.folder), real);
+	const folder = realPath(session.folder);
+	return isInside(realPath(tmpdir()), real) && !isTemporaryFolder(real) && !isInside(folder, real) && !isInside(real, folder);
 }

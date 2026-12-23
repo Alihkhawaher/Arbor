@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { command, EDIT, type MadeUpLibrary, madeUpLibrary, numbered, tool } from "./library";
+import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, numbered, tool } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
@@ -28,6 +28,7 @@ const SCREENS: Record<string, Screen> = {
 		at: chat("late"), set: (made) => void (made.chats.late = numbered([command("x", { state: "waits", detail: `npm test${Array.from({ length: 14 }, (_, line) => ` \\\n  --file test/part-${line + 1}.ts`).join("")}`, ask: { type: "approval", why: ["Runs a command"], again: "for `npm test` in this project" } })])),
 		then: async (browser) => (await new Promise((done) => setTimeout(done, 600)), await browser.key("Enter")),
 	},
+	gone: { at: chat("late"), set: (made) => void (made.chats.late = numbered([command("rm drafts/*", { state: "waits", ask: { type: "approval", why: [GONE], again: null } })])) },
 	hooks: {
 		at: chat("late"), set: (made) => void (made.chats.late = numbered([tool("question", "Hooks in /made-up/seed-library/.arbor/hooks.json", {
 			tool: "hooks", state: "waits", ask: { type: "question", options: ["Run them", "Not now"], question: `This project's hooks, or files they run, are new to you or were changed: commands that Arbor runs by itself from now on, without a question. They are in /made-up/seed-library/.arbor/hooks.json. Run them?\n\nPreToolUse (edit|write): node scripts/look.mjs --only *.ts\nPostToolUse (edit): npx prettier --write src/**/*.ts\nStop: npm test\n\nA yes is to these commands and to these files as they are now, but not to what they load: scripts/look.mjs.` },
@@ -42,6 +43,15 @@ const SCREENS: Record<string, Screen> = {
 	recorded: { at: chat("done"), set: (made) => made.update("done", { recorded: true }) },
 	failed: { at: chat("late"), then: (_browser, made) => Promise.resolve(made.fails).then((fails) => void (fails["backend.answer"] = "The server at 127.0.0.1:8080 doesn't answer. Is it running?")).then(() => _browser.click(".ask .button.go")) },
 	new: { at: chat(null) },
+	loads: {
+		at: { page: "settings", at: "Models" }, set: (made) => void ((made.providersNow = []), (made.loads = 1e9)),
+		then: async (browser) => {
+			await browser.run("[...document.querySelectorAll('.settings button')].find((each) => each.textContent.trim() === 'Add one').click()");
+			await browser.until("document.querySelector('dialog button[type=submit]')");
+			await browser.click("dialog button[type=submit]");
+			await browser.until("document.querySelector('dialog [role=status]')");
+		},
+	},
 	first: { at: chat(null), set: (made) => void ((made.providersNow = []), (made.values = {}), (made.begins.folders = [])) },
 	second: { at: chat(null), set: (made) => void (made.values = {}) },
 	menu: { at: chat("winter"), then: (browser) => browser.click(".mine", "right") },

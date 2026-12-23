@@ -4,7 +4,7 @@ import type {
 	Backend, BrowserPage, Chat, Connector, Event, Item, KnownProvider, McpServer, Memo, Message, ModelInfo, Place, Program, Project, Provider,
 	SessionInfo, Setting, SettingValue, Shell, ToolItem, Total, Usage,
 } from "../api";
-import { applyChange, type Change } from "../api";
+import { applyChange, type Change, ModelError } from "../api";
 import { madeUpSession } from "./host";
 
 const NOW = Date.now();
@@ -19,6 +19,9 @@ const shelf = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300"><re
 	})
 	.join("")}</svg>`;
 export const PICTURE = `data:image/svg+xml,${encodeURIComponent(shelf)}`;
+
+/** A reason with the files that would be gone for good, as the tools give it. */
+export const GONE = `\`rm drafts/*\`: this would be gone for good: drafts/01.md, drafts/02.md, drafts/03.md and 22 more (git ignores it)\n\n${Array.from({ length: 20 }, (_, at) => `drafts/${String(at + 1).padStart(2, "0")}.md,`).join("\n")}\nand 5 more`;
 
 export const EDIT = `--- a/src/due.ts
 +++ b/src/due.ts
@@ -202,6 +205,8 @@ export interface MadeUpLibrary extends Program {
 	brought: Message[];
 	/** Fails the next call of this name, with these words. */
 	fails: Record<string, string>;
+	/** So many times a server is asked before it has loaded its model. */
+	loads: number;
 	tell(event: Event): void;
 	/** A change of a session's chat, for all who follow it. */
 	change(session: string, change: Change): void;
@@ -292,7 +297,10 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			made.providersNow = made.providersNow.filter((each) => each.id !== id);
 			made.tell({ type: "changed", what: "providers" });
 		},
-		models: async (provider) => MODELS[provider] ?? [],
+		async models(provider) {
+			if (made.loads-- > 0) throw new ModelError("busy", "The server can't answer right now (503): Loading model", 0, false, true);
+			return MODELS[provider] ?? [];
+		},
 		stats: async () => Array.from({ length: 24 }, (_, index) => used({ at: NOW - (24 - index) * MINUTE, prompt: 4000 + index * 2600, cached: index === 9 ? 0 : 3800 + index * 2500, writeSpeed: 34 - index / 8, time: 4000 + index * 900 })),
 		context: async () => ({ window: 200_000, compactAt: 180_000, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 37_100, media: 480, summary: 0 } }),
 		totals: async () => Array.from({ length: 20 }, (_, index): Total => ({
@@ -397,7 +405,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		} as Program["browser"],
 	};
 	const made: MadeUpLibrary = {
-		calls: [], brought: [], fails: {}, values: { "models.default": "workshop/birch-coder-30b" },
+		calls: [], brought: [], fails: {}, loads: 0, values: { "models.default": "workshop/birch-coder-30b" },
 		chats: Object.fromEntries(Object.entries(CHATS).map(([id, items]) => [id, numbered(items)])),
 		list: [
 			session("late", "Loans end a day late", 1, { state: "waitsForYou" }), session("winter", "Longer loans in winter", 6, { state: "waitsForYou" }),

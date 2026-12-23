@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
 import { openPage, pageFolder } from "./page";
-import type { BrowserInput, Item, Place } from "../api";
-import { ANSWER, command, EDIT, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
+import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
+import { ANSWER, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
 import { THEMES } from "./themes";
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
@@ -258,6 +258,25 @@ describe("the page", () => {
 		await wait(550);
 		await browser.key("Escape");
 		expect(lastCall(made, "backend.answer")?.[2]).toMatchObject({ yes: false });
+	});
+
+	inPage("the files that would be gone stand one in a line under the reason, and are folded and opened like the rest", async () => {
+		const ask = { type: "approval" as const, why: ["Runs a command", GONE], again: null };
+		const buttons = () => run("[...document.querySelectorAll('.more-lines')].map((each) => each.textContent)");
+		for (const [detail, folded] of [["rm drafts/*", ["11 more lines"]], [`rm drafts/*${"\necho".repeat(14)}`, ["5 more lines", "11 more lines"]]] as const) {
+			await open("late", (program) => void (program.chats.late = numbered([command("x", { ...WAITS, detail, ask })])));
+			await wait(550);
+			expect(await run("[...document.querySelectorAll('.ask .why')].map((each) => each.textContent)")).toEqual(["Runs a command", GONE.split("\n\n")[0].replaceAll("`", "")]);
+			expect(await buttons()).toEqual([...folded]);
+			// One press opens all of it.
+			await browser.key("Enter");
+			await browser.rest();
+			expect([answers(), await buttons()]).toEqual([[], []]);
+			expect(await run("[...document.querySelectorAll('.ask .long')].at(-1).clientHeight")).toBe(21 * 20);
+			await wait(550);
+			await browser.key("Enter");
+			expect(answers()).toEqual([1]);
+		}
 	});
 
 	inPage("only Enter and Ctrl+Enter allow, and once: not with Shift or Alt, nor while Enter is held on the button", async () => {
@@ -717,16 +736,99 @@ describe("the page", () => {
 	});
 
 	inPage("a provider that doesn't answer is kept, says why, and is not made twice", async () => {
-		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.fails["backend.models"] = "Nobody answers at this address.")));
+		let away = true;
+		await openAt({ page: "settings", at: "Models" }, (program) => {
+			const { models } = program.backend;
+			program.providersNow = [];
+			program.backend = { ...program.backend, models: async (id, fresh) => {
+				if (away) throw new Error("Nobody answers at this address.");
+				return models(id, fresh);
+			} };
+		});
 		await browser.click(".settings .title-line .button");
 		await browser.until("document.querySelector('dialog button[type=submit]')");
 		await browser.click("dialog button[type=submit]");
 		await browser.rest();
 		expect(await run("document.querySelector('dialog [role=alert]').textContent")).toBe("Nobody answers at this address.");
+		expect(await run("document.querySelector('dialog button[type=submit]').textContent")).toBe("Try again");
+		away = false;
 		await browser.click("dialog button[type=submit]");
 		await browser.rest();
 		expect(await run("document.querySelector('dialog')")).toBeNull();
 		expect(made.calls.filter(([call]) => call === "backend.saveProvider").map(([, provider]) => (provider as { id: string }).id)).toEqual(["", "workshop"]);
+	});
+
+	const LOADS = "The server is there and still loads its model";
+	const asked = () => made.calls.filter(([call]) => call === "backend.models").length;
+
+	inPage("a server that still loads its model is no failure: the form waits for it and goes on by itself", async () => {
+		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.loads = 3)));
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		expect(await run("document.querySelector('dialog [role=status]').textContent")).toContain(LOADS);
+		expect(await run("document.querySelector('dialog .mark.working') !== null && document.querySelector('dialog [role=alert]') === null")).toBe(true);
+		expect(await run("document.querySelector('.settings [aria-label=Providers] .mark.working') !== null")).toBe(true);
+		await browser.until("!document.querySelector('dialog')", 12_000);
+		expect(await run("document.querySelector('.settings [aria-label=Providers]').textContent")).toContain("3 models");
+		// Once for the form and the list together, two seconds apart.
+		expect(asked()).toBeLessThan(7);
+		expect(made.calls.filter(([call]) => call === "backend.saveProvider").length).toBe(1);
+	}, 30_000);
+
+	inPage("the form of a server that loads can be closed: its row and the choice of a model say it, and fill in by themselves", async () => {
+		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.values = {}), (program.loads = 3)));
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('dialog')");
+		const row = () => run<string>("document.querySelector('.settings [aria-label=Providers]').textContent");
+		expect(await row()).toContain(LOADS);
+		await browser.click(".settings .choice[aria-label^='Model']");
+		expect(await run("document.querySelector('.float').textContent")).toContain(LOADS.slice(1));
+		await browser.until("document.querySelector('.float')?.textContent.includes('wren-8b')", 12_000);
+		expect(await row()).toContain("3 models");
+		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
+	}, 30_000);
+
+	inPage("a provider that is saved elsewhere is asked anew, and what the question before still brings is dropped", async () => {
+		const answers: ((models: ModelInfo[] | Error) => void)[] = [];
+		made = madeUpLibrary({ page: "settings", at: "Models" });
+		const all = await made.backend.models("workshop", true);
+		const [one, two] = [all.slice(0, 1), all.slice(0, 2)];
+		made.providersNow = made.providersNow.filter(({ id }) => id === "workshop");
+		made.backend = { ...made.backend, models: () => new Promise((done, fail) => answers.push((models) => (models instanceof Error ? fail(models) : done(models)))) };
+		// Not `openAt`: that waits until nothing is asked any more.
+		await openPage(browser, made);
+		const until = async (count: number) => {
+			for (const end = Date.now() + 5000; answers.length < count && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20));
+			expect(answers.length).toBe(count);
+		};
+		const row = async () => (await browser.frame(), run<string>("document.querySelector('.settings [aria-label=Providers]').textContent"));
+		const saved = () => made.tell({ type: "changed", what: "providers" });
+		await until(1);
+		saved();
+		await until(2);
+		answers[1](two);
+		await browser.until("document.querySelector('.settings [aria-label=Providers]').textContent.includes('2 models')");
+		answers[0](one);
+		await new Promise((done) => setTimeout(done, 100));
+		expect(await row()).toContain("2 models");
+		// The same while it is asked every two seconds.
+		saved();
+		await until(3);
+		answers[2](new ModelError("busy", "Loading model", 0, false, true));
+		await browser.until(`document.querySelector('.settings [aria-label=Providers]').textContent.includes(${JSON.stringify(LOADS)})`);
+		saved();
+		await until(4);
+		answers[3](one);
+		await browser.until("document.querySelector('.settings [aria-label=Providers]').textContent.includes('1 model')");
+		await new Promise((done) => setTimeout(done, 2300));
+		expect(answers.length).toBe(4);
+		expect(await row()).toContain("1 model");
 	});
 
 	inPage("an MCP server is added by pasting what its page gives, and a tool stops asking", async () => {

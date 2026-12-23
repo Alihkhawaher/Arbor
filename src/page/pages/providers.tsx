@@ -3,7 +3,7 @@
 import type { KnownProvider, Provider } from "../../api";
 import { Plus, RefreshCw } from "../../view/icons";
 import { formOf, useKept } from "../kept";
-import { loadModels, useOffered } from "../models";
+import { askModels, LOADS, loadModels, useOffered } from "../models";
 import { Button, IconButton, Link } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Dialog } from "../parts/dialog";
@@ -13,10 +13,10 @@ import { List, Row } from "../parts/row";
 import { Sure } from "../parts/sheet";
 import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
-import { useId, useState } from "../view";
+import { useEffect, useId, useRef, useState } from "../view";
 
-/** The fields of one provider, filled in, tried and saved. `onSaved` gets it with how many models it has. */
-export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; label?: string; onSaved: (provider: Provider, models: number) => void }) {
+/** The fields of one provider, filled in, tried and saved. `first`: there was none before. `onSaved`: it has models, too. */
+export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; first?: boolean; onSaved: () => void }) {
 	const [typed] = useState(() => formOf<{ id: string; name: string; values: Record<string, string> }>(`provider ${p.provider?.id ?? ""}`));
 	const [id, setId] = useState(p.provider?.known ?? typed?.id ?? p.begin ?? p.known[0]?.id ?? "");
 	const known = p.known.find((each) => each.id === id);
@@ -26,7 +26,10 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 	const isOpen = (key: string) => known?.fields.some((field) => field.key === key && !field.secret);
 	useKept(`provider ${saved?.id ?? ""}`, { id, name, values: Object.fromEntries(Object.entries(values).filter(([key]) => isOpen(key))) });
 	const [state, setState] = useState<{ busy: boolean; problem: string }>({ busy: false, problem: "" });
+	const loads = useOffered()?.some((each) => each.loads && (p.first || each.provider.id === saved?.id)) ?? false;
 	const own = useId();
+	const gone = useRef(false);
+	useEffect(() => () => void (gone.current = true), []);
 	if (!known) return null;
 	const kept = (key: string) => saved?.secrets.includes(key) ?? false;
 	const valueOf = ({ key, default: usual }: KnownProvider["fields"][number]) => values[key] ?? saved?.values[key] ?? usual;
@@ -42,9 +45,9 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 			);
 			// It is kept, also when it doesn't answer: the next try changes this one.
 			setSaved(provider);
-			const models = await arbor.backend.models(provider.id, true);
+			const models = await askModels(provider.id, true);
 			setState({ busy: false, problem: models.length ? "" : "It answers, but has no models." });
-			if (models.length) p.onSaved(provider, models.length);
+			if (models.length && !gone.current) p.onSaved();
 		} catch (error) {
 			setState({ busy: false, problem: error instanceof Error ? error.message : String(error) });
 		}
@@ -75,8 +78,9 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 			))}
 			{p.provider && <div><label htmlFor={`${own}-name`}>Name</label><Field id={`${own}-name`} value={name} onChange={setName} placeholder={known.name} /></div>}
 			{state.problem && <p className="field-wrong" role="alert">{state.problem}</p>}
+			{loads && <p className="with-mark" role="status"><Mark state="working" />{LOADS}. {p.first ? "It goes on by itself." : "You can close this: it goes on by itself."}</p>}
 			<div className="buttons">
-				<Button kind="go" submit disabled={state.busy || Boolean(lacks)}>{state.busy ? "Asks the server" : (p.label ?? "Save")}</Button>
+				<Button kind="go" submit disabled={state.busy || Boolean(lacks)}>{state.busy ? (loads ? "Waits for the model" : "Asks the server") : state.problem ? "Try again" : p.first ? "Connect" : "Save"}</Button>
 			</div>
 		</form>
 	);
@@ -97,10 +101,10 @@ export function Providers() {
 				<Button icon={<Plus size={16} />} onPress={() => setOpen("new")}>Add one</Button>
 			</div>
 			<List label="Providers">
-				{offered?.map(({ provider, models, problem }) => (
+				{offered?.map(({ provider, models, problem, loads }) => (
 					<Row
-						key={provider.id} title={provider.name} lead={<Mark state={problem ? "failed" : "done"} />} onPress={() => setOpen(provider)}
-						detail={problem || provider.values.url || known?.find(({ id, name }) => id === provider.known && name !== provider.name)?.name} end={problem ? undefined : many(models.length, "model")}
+						key={provider.id} title={provider.name} lead={<Mark state={problem ? "failed" : loads ? "working" : "done"} />} onPress={() => setOpen(provider)}
+						detail={problem || (loads && LOADS) || provider.values.url || known?.find(({ id, name }) => id === provider.known && name !== provider.name)?.name} end={problem || loads ? undefined : many(models.length, "model")}
 					/>
 				))}
 			</List>

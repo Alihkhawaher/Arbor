@@ -4,6 +4,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
+import type { Args } from "../api";
+import { ALSO } from "./args";
 import { askTool, heading, Skills } from "./ask";
 import { openTools } from "./index";
 import { pageText } from "./page";
@@ -71,6 +73,10 @@ test("web_fetch", async () => {
 	for (const near of ["localhost:3000", "http://[::1]/", "192.168.1.1", "http://0x7f.1/"]) expect((await needs(near))[0].why,
 		near).toContain("this computer or its network");
 	expect(await needs("https://93.184.215.14/a")).toEqual([]);
+	// What is sent out may stand at the end of a long address.
+	const long = `https://93.184.215.14/a?${"b=1&".repeat(200)}key=secret`;
+	expect(await webTool.check({ url: long }, context)).toMatchObject({ detail: long, detailKind: "text" });
+	expect((await webTool.check({ url: "https://93.184.215.14/a" }, context)).detail).toBeUndefined();
 	context.host.yes.add(`one ${(await needs(top))[0].again?.keys[0]}`);
 	expect(await needs(top)).toEqual([]);
 	for (const url of ["ftp://a.example", "", "https://a:b@a.example/"]) expect(webTool.check({ url }, context) as Promise<unknown>,
@@ -156,3 +162,50 @@ test("skills, and all tools together", async () => {
 	source.sessionGone?.("one");
 	await source.stop?.();
 });
+
+test("a hook sees what a tool will do, by whatever name the model says it", async () => {
+	const [folder, data] = [tempFolder(), tempFolder()];
+	writeFileSync(join(folder, "a.txt"), "one\n");
+	const session = madeUpSession({ folder });
+	const host = madeUpHost({ data, list: [session], settings: { "skills.off": [], "commands.shell": "auto", "commands.timeout": 60, "checkpoints.on": false } });
+	const { source } = openTools({ data, files: tempFolder() });
+	source.start?.(host);
+	const context = madeUpContext({ folder }, host);
+	const own: Record<string, unknown> = { file_path: "a.txt", old_string: "one", new_string: "two", content: "three", command: "echo x", pattern: "o",
+		path: ".", glob: "*.txt", offset: 1, limit: 2, url: "https://example.com/a", skill: "x", question: "Which?", options: ["a", "b"], replace_all: true, run_in_background: true };
+	const tools = source.tools(session);
+	const read = tools.find(({ name }) => name === "read_file");
+	await read?.run({ file_path: "a.txt" }, context); // So that it may be written over.
+	for (const tool of tools) {
+		const names = Object.keys((tool.schema as { properties: object }).properties);
+		const plain: Args = Object.fromEntries(names.map((name) => [name, own[name]]));
+		expect(Object.values(plain), tool.name).not.toContain(undefined);
+		const wanted = JSON.stringify(await tool.check(plain, context));
+		const same = async (args: Args) => {
+			const named = tool.named?.(args) as Args;
+			expect(Object.fromEntries(names.map((name) => [name, named[name]])), `${tool.name} ${JSON.stringify(args)}`).toEqual(plain);
+			// The tool takes both for the same. The recycle bin takes half a second to ask, and its tool finds its file as the others do.
+			if (tool.name !== "delete_file") expect(JSON.stringify(await tool.check(args, context))).toBe(wanted);
+		};
+		await same(plain);
+		for (const name of names) {
+			const { [name]: value, ...rest } = plain;
+			if (Array.isArray(value)) {
+				await same({ ...rest, [name]: JSON.stringify(value) });
+				continue;
+			}
+			// What is another argument of this tool means that one.
+			for (const also of [name.toUpperCase(), ...(ALSO[name] ?? []).filter((also) => !names.includes(also))]) {
+				await same({ ...rest, [also]: value });
+				await same({ ...rest, [also]: [String(value)] });
+				await same({ ...rest, [also]: JSON.stringify([String(value)]) });
+				await same({ ...rest, all: [{ [also]: value }] });
+			}
+		}
+		// What it refuses goes through as it is.
+		for (const wrong of [{}, { command: ["a", "b"], file_path: { a: 1 }, limit: "x", path: null, more: 1 }]) expect(tool.named?.(wrong)).toEqual(wrong);
+	}
+	// One wrong argument doesn't hide the others.
+	expect(read?.named?.({ path: "a.txt", limit: "x" })).toEqual({ path: "a.txt", file_path: "a.txt", limit: "x" });
+	await source.stop?.();
+}, 60_000);

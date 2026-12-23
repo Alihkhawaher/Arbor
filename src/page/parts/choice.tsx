@@ -32,6 +32,8 @@ interface ChoiceProps<T> {
 	id?: string;
 	/** Beside the choice's own keys, those that open it from elsewhere. */
 	tip?: string;
+	/** Under the list: what isn't there yet. */
+	notes?: string[];
 }
 
 /** From here on a search field stands over the list. */
@@ -94,7 +96,7 @@ export function Choice<T>(p: ChoiceProps<T>) {
 
 type OptionsProps<T> = ChoiceProps<T> & { id: string; at: Element; onClose: () => void; onLeave: () => void };
 
-function Options<T>({ options, value, label, id, at, onChange, onClose, onLeave }: OptionsProps<T>) {
+function Options<T>({ options, notes = [], value, label, id, at, onChange, onClose, onLeave }: OptionsProps<T>) {
 	const [typed, setTyped] = useState("");
 	const [on, setOn] = useState(() => Math.max(0, options.findIndex((option) => option.value === value)));
 	const box = useRef<HTMLDivElement | null>(null);
@@ -182,8 +184,9 @@ function Options<T>({ options, value, label, id, at, onChange, onClose, onLeave 
 						];
 					})}
 				</div>
-				{found.length === 0 && <div className="head">Nothing found</div>}
+				{found.length === 0 && (typed || !notes.length) && <div className="head">Nothing found</div>}
 				{found.length > drawn.length && <div className="head">{found.length - drawn.length} more: type to find them</div>}
+				{notes.map((note) => <div className="head" role="status" key={note}>{note}</div>)}
 			</div>
 		</Float>
 	);

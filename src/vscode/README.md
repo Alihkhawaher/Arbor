@@ -1,18 +1,18 @@
 # Arbor
 
-A coding agent for VS Code that runs many sessions side by side, each in a tab of its own, with a model of its own.
+**The place where you manage your agents.**
 
-- **Sessions and projects.** The side bar lists them all, says which one waits for you, and keeps sub sessions under the
-  session that started them. A session goes on when you close its tab.
-- **Any model.** Your own server (llama.cpp, LM Studio, Ollama, vLLM), or Claude, OpenAI, Gemini, OpenRouter and others.
+Arbor is a management interface for agents. Each one is a session with a folder, a model and limits of its own, and you see
+them all in one place: who works on what, who is stuck, and who waits for you.
+
+- **By project.** The side bar lists the sessions of each project. What waits for you comes to the top, and Arbor's icon counts
+  it. Close a tab and its session goes on.
+- **A model for each.** Your own server, or a provider on the internet.
+- **Limits.** You say how much a session asks before it does something.
 - **Sessions that start sessions.** One hands work to another, on another model if you like, and hears back.
-- **A browser** that the model uses and you can watch and take over.
-- **A memory** of every session that you and the model can search.
-- **Connectors** to services and devices, which the model writes and tests itself.
-- **A vault** for keys and passwords. The model can use them and never sees them.
 
 Select text in the editor, or files in the explorer, and choose *Add to Message* to hand them to a session.
 
-Everything is kept on your computer, in the folder `.arbor` of your home folder. Nothing about you is counted or sent.
+Everything is kept on your computer, in the folder `.arbor` of your home folder. There is no account and no tracking.
 
 New here? Run *Arbor: Look at the Example* from the command palette.

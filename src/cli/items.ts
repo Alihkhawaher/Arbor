@@ -32,8 +32,9 @@ export function toolSpans(item: ToolItem, now = 0): Span[] {
 	return [mark, ["", ` ${honest(item.title).replace(/\s+/g, " ").trim() || item.tool}`], ["quiet", after && `  ${after}`]];
 }
 
-const block = (text: string, width: number, style: Style = "") =>
-	text.split("\n").flatMap((line) => wrap([[style, line]], Math.max(10, width - 5))).map((row) => `  ${paintAll(row)}`);
+/** Each line by itself. `hang`: how much further in the rest of a line begins that takes more than a row. */
+export const block = (text: string, width: number, style: Style = "", hang = 0) =>
+	text.split("\n").flatMap((line) => wrap([[style, line]], Math.max(10, width - 5), hang)).map((row) => `  ${paintAll(row)}`);
 
 /** The lines of an item that is over; the model's text goes its own way (`Prose`). */
 export function linesOf(item: Item, width: number, sessions: ReadonlyMap<string, SessionInfo>): string[] {

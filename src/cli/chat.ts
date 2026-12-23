@@ -4,7 +4,7 @@ import type { Answer, Item, Message, NewSession, Place, SessionChange, SessionIn
 import { Box } from "./box";
 import { commandOf, completions } from "./commands";
 import { type Core, Flow, Following, type Waiting, messageOf, rests } from "./follow";
-import { count, detailLines, linesOf, MARKS, seconds, toolSpans } from "./items";
+import { block, count, detailLines, linesOf, MARKS, seconds, toolSpans } from "./items";
 import type { Key } from "./keys";
 import { choose, fit, type Live, type Terminal, type View } from "./terminal";
 import { honest, oneLine, paint, paintAll, Prose, type Span, wrap } from "./text";
@@ -203,13 +203,14 @@ export class ChatScreen implements View {
 		if (ask.type === "approval") {
 			print([...toolSpans(what.item), ["quiet", of]]);
 			this.terminal.print(...detailLines(what.item, width, Math.max(8, this.terminal.height - 12)));
-			for (const why of ask.why) print([["wait", `  ${honest(why)}`]]);
+			// It may name files, one in a line: the rest of a long name must not look like another one.
+			for (const why of ask.why) this.terminal.print(...block(honest(why), width, "wait", 2));
 		} else if (ask.type === "question") {
 			print([["wait", `${MARKS.waits} `], ["strong", oneLine(ask.question)], ["quiet", of]]);
 			ask.options.forEach((option, at) => print([["good", `  ${at + 1} `], ["", oneLine(option)]], 4));
 		} else {
 			print([["wait", `${MARKS.waits} `], ["strong", `A secret for the vault: ${honest(ask.name)}`], ["quiet", of]]);
-			print([["", `  ${honest(ask.why)}`]]);
+			this.terminal.print(...block(honest(ask.why), width, "", 2));
 		}
 		this.terminal.title(`${MARKS.waits} ${this.info?.title ?? "Arbor"}`);
 		this.terminal.bell();

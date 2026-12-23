@@ -6,11 +6,11 @@
 import { basename, join } from "node:path";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
-import { oneLine } from "./args";
+import { count, oneLine } from "./args";
 import { entryAt, isFar, isInside, pathOf, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
-import { asksToEdit, isGuarded, isTemporary, type Where } from "./places";
+import { asksToEdit, isGuarded, isTemporary, isTemporaryFolder, type Where } from "./places";
 import { branchesOf, defaultBranch, known, remoteOf } from "./push";
 import { filesOf, isFolder, type Step } from "./steps";
 import * as words from "./words";
@@ -46,6 +46,8 @@ const isThere = (path: string) => isFar(path) || entryAt(path) !== undefined;
 const NONE = () => false;
 const isFilled = (folder: string) => isFolder(folder) && readdirSync(folder).length > 0;
 
+const MOST_NAMED = 20;
+
 export const shownStep = ({ name, args }: Step) => oneLine([name, ...args].join(" "), 80);
 
 export async function lossesOf(steps: Step[], text: string, where: Where, copies: Copies): Promise<Losses> {
@@ -54,7 +56,12 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 	const add = (why: string, plain = false) =>
 		result.needs.push({ why, always: true, ...(plain
 			? { instead: "Use delete_file: it moves files to the recycle bin, where they can be got back." } : {}) });
-	for (const [at, step] of steps.entries()) for (const loss of await lossesIn(step, steps[at - 1], text, where)) found.push([step, loss]);
+	let added = ""; // What `git add` before it in the line makes git know, a `reset` after it takes away: -f also what it ignores.
+	for (const [at, step] of steps.entries()) {
+		for (const loss of await lossesIn(step, steps[at - 1], text, where, added)) found.push([step, loss]);
+		const [sub, args] = step.name === "git" ? words.ofGit(step.args) : ["", []];
+		if (/^(?:add|stage)$/.test(sub)) added = added === "--ignored" || hasLetter(args, "f") || args.includes("--force") ? "--ignored" : "-uall";
+	}
 	for (const [step, loss] of found) {
 		const what = `\`${shownStep(step) || oneLine(step.command.writes.map(({ name }) => `> ${name.text}`).join(" "), 80)}\``;
 		if (loss === "final") add(`${what} can't be called back`);
@@ -77,13 +84,15 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 			const why = await copies.without(where.session, files);
 			// Checkpoints are built on what is in there.
 			for (const [at, path] of files.entries()) if (!isFar(path) && existsSync(join(path, ".git"))) why[at] = "a git repository is in it";
-			const gone = files.filter((_, at) => why[at] !== null);
+			const gone = files.filter((_, at) => why[at] !== null).sort();
 			result.copy.push(...files.filter((_, at) => why[at] === null));
 			if (!gone.length) continue;
-			const shownFiles = gone.slice(0, 3).map((path) => shown(where.session.folder, path)).join(", ")
-				+ (gone.length > 3 ? ` and ${gone.length - 3} more` : "");
-			add(`${what}: this would be gone for good: ${shownFiles} (${[...new Set(why.filter(Boolean))].slice(0, 3).join("; ")})`,
-				loss.plain);
+			const names = gone.slice(0, MOST_NAMED).map((path) => shown(where.session.folder, path).replace(/[\r\n]+/g, " "));
+			const rest = (most: number) => (gone.length > most ? [`and ${count(gone.length - most, "more", "more")}`] : []);
+			const first = `${names.slice(0, 3).join(", ")}${rest(3).map((more) => ` ${more}`).join("")}`;
+			// The user has to see what the yes is for. With commas, as a screen may make one line of them.
+			const all = gone.length > 3 ? `\n\n${[...names, ...rest(MOST_NAMED)].join(",\n")}` : "";
+			add(`${what}: this would be gone for good: ${first} (${[...new Set(why.filter(Boolean))].slice(0, 3).join("; ")})${all}`, loss.plain);
 		}
 	}
 	return result;
@@ -91,7 +100,7 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 
 type Files = (names: (Piece | string)[], plain?: boolean, only?: (path: string) => boolean) => void;
 
-async function lossesIn(step: Step, last: Step | undefined, text: string, where: Where): Promise<Loss[]> {
+async function lossesIn(step: Step, last: Step | undefined, text: string, where: Where, added: string): Promise<Loss[]> {
 	const losses: Loss[] = [];
 	const files: Files = (names, plain, only = isThere) => {
 		if (names.some((name) => words.DEVICE.test(typeof name === "string" ? name : name.text))) losses.push("final");
@@ -124,7 +133,7 @@ async function lossesIn(step: Step, last: Step | undefined, text: string, where:
 		const named = step.pieces.filter((piece) => !piece.text.startsWith("-"));
 		if (!named.length || step.given) losses.push({ unseen: SHELL_ONLY });
 		else files(named);
-	} else if (name === "git") losses.push(...(await ofGit(step)));
+	} else if (name === "git") losses.push(...(await ofGit(step, added)));
 	else losses.push(...ofProgram(step, text, files), ...unpacked(step));
 	return losses;
 }
@@ -143,6 +152,12 @@ function ofProgram(step: Step, text: string, files: Files): Loss[] {
 		const to = args.findLast((arg) => !arg.startsWith("-")) ?? "";
 		if (/^[^/\\]{2,}:/.test(to)) return [{ unseen: "it is on another computer" }];
 		files([to]);
+	} else if (name === "rsync" && !hasLetter(args, "n") && !has(args, "--dry-run --ignore-existing")) {
+		const named = step.pieces.filter(({ text }) => !text.startsWith("-"));
+		const goal = named.length > 1 && !/^[^/\\]{2,}:/.test(named.at(-1)?.text ?? "") ? filesOf(named.pop() as Piece, step) : [];
+		if (!goal) return [{ unseen: SHELL_ONLY }];
+		if (goal.some(isFolder)) return copied(step, named, goal, files, isThere, (text) => text.endsWith("/"));
+		files(goal.map((path) => ({ text: path, open: false, quoted: true })), false, isFile);
 	}
 	if (/^(?:ssh|docker|podman|docker-compose|kubectl)$/.test(name)) {
 		const runs = name === "ssh" || args.includes("exec");
@@ -173,6 +188,10 @@ function written(step: Step, files: Files): Loss[] {
 	if (/^(?:iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(name)) files(after((arg) => /^-outf/i.test(arg)), false, isFile);
 	if (Object.hasOwn(out, name)) files(after(out[name])
 		.filter((file) => !NOWHERE.test(typeof file === "string" ? file : file.text)), false, isFile);
+	// `curl -LO https://example.com/a.txt`. A name that only the shell knows is most often a new one: here, and of archives.
+	if (name === "curl" && args.some((arg) => /^(?:-[fgijklnpqsvLNRSZ#]*O|--remote-name(?:-all)?$)/.test(arg))) files(args
+		.filter((arg) => !arg.startsWith("-") && /[^/]\/[^/]/.test(arg)).map((arg) => arg.replace(/[?#].*$/, "").split("/").at(-1) as string)
+		.filter((name) => name && !/[$`]/.test(name)), false, isFile);
 	if (/^(?:new-item|ni)$/.test(name)) files(pieces.filter((piece) => !piece.text.startsWith("-")), false,
 		args.some((arg) => /^-fo/i.test(arg)) ? isFile : NONE);
 	// What is moved away is lost where it starts something.
@@ -237,7 +256,11 @@ function deleted(step: Step): Loss[] {
 	if (named.some(({ text }) => /^(?:hklm|hkcu|registry)::?/i.test(text))) return [{ unseen: "no checkpoint holds that" }];
 	const real = named.filter(({ text }) => !/^(?:env|variable|function|alias):/i.test(text));
 	if (named.length && !real.length) return [];
-	const all = real.map((name) => filesOf(name, step));
+	// All that is in the temporary folder is as much as the folder.
+	const all = real.map((name) => {
+		const folder = /(?:^|[\\/])\*(?:\.\*)?$/.test(name.text) ? filesOf({ ...name, text: name.text.replace(/[\\/]?\*(?:\.\*)?$/, "") || "." }, step) : null;
+		return folder?.some(isTemporaryFolder) ? folder : filesOf(name, step);
+	});
 	if (!all.length || step.given || all.includes(null)) return [{ unseen: SHELL_ONLY, plain: true }];
 	const files = all.flatMap((some) => some ?? []).filter(isThere);
 	return files.length ? [{ files, plain: true }] : [];
@@ -255,6 +278,10 @@ function unpacked(step: Step): Loss[] {
 	if (/^(?:tar|bsdtar)$/.test(name)) {
 		const unpacks = args.some((arg, at) => (at === 0 && /^-?[a-zA-Z]*x/.test(arg)) || /^-[a-zA-Z]*x/.test(arg)
 			|| arg === "--extract");
+		if (!unpacks && args.some((arg, at) => /^-[a-zA-Z]*c|^--create$/.test(arg) || (at === 0 && /^[a-zA-Z]*c/.test(arg)))) {
+			const at = args.findIndex((arg, at) => /^-[a-zA-Z]*f$/.test(arg) || (at === 0 && /^[a-zA-Z]*f/.test(arg)));
+			return archive(step, at < 0 ? value("--file") : pieces[at + 1]);
+		}
 		if (!unpacks || has(args, "-k --keep-old-files --skip-old-files --to-stdout -O")) return [];
 		const at = args.lastIndexOf("-C");
 		return into(step, at >= 0 ? pieces[at + 1] : value("--directory"));
@@ -264,11 +291,19 @@ function unpacked(step: Step): Loss[] {
 	// It makes a folder by the archive's name, which may be there.
 	if (name === "expand-archive" && args.some((arg) => /^-fo/i.test(arg))) return into(step,
 		value("-destinationpath", "-destination") ?? plain[1] ?? ".");
+	if (name === "compress-archive" && args.some((arg) => /^-fo/i.test(arg))) return archive(step,
+		value("-destinationpath", "-destination") ?? plain[1]);
 	if (name === "robocopy" && !args.some((arg) => /^\/l$/i.test(arg))) return plain[1] ? into(step, plain[1]) : [];
 	if (name === "xcopy" && args.some((arg) => /^\/y$/i.test(arg)) && !args.some((arg) => /^\/l$/i.test(arg))) return plain[1]
 		? into(step, plain[1]) : [];
 	return [];
 }
+
+/** An archive that is made takes the place of one with its name. */
+const archive = (step: Step, to: Piece | string | undefined): Loss[] => {
+	const there = (to === undefined ? null : filesOf(to, step))?.filter(isFile);
+	return there?.length ? [{ files: there }] : [];
+};
 
 function into(step: Step, to: Piece | string | undefined): Loss[] {
 	const found = to === undefined ? step.at : filesOf(to, step);
@@ -318,7 +353,7 @@ export function foldersOfGit({ args, at }: Pick<Step, "args" | "at">): string[] 
 	return at;
 }
 
-async function ofGit(step: Step): Promise<Loss[]> {
+async function ofGit(step: Step, added: string): Promise<Loss[]> {
 	const [sub, args] = words.ofGit(step.args);
 	const folders = foldersOfGit(step);
 	const at = folders.length === 1 ? folders[0] : null; // One folder it surely runs in.
@@ -330,6 +365,8 @@ async function ofGit(step: Step): Promise<Loss[]> {
 	const deletes = letter("d") || any("--delete");
 	const history: Loss[] = [{ unseen: HISTORY }];
 	const unclear: Loss[] = [{ unseen: "it isn't known what git would throw away" }];
+	const ofOthers: Loss[] = [{ unseen: "no checkpoint holds the files of a submodule" }];
+	const open = async (names: string[] = []) => some(await here((at) => changed(at, names, added)));
 	const some = (files: string[] | null): Loss[] => (files ? (files.length ? [{ files }] : []) : unclear);
 	// Else git names the commit itself.
 	const undo = (all: string[] | null): Loss[] => (all ? [{ undo: all }] : letter("q") || any("--quiet") ? history : []);
@@ -337,17 +374,18 @@ async function ofGit(step: Step): Promise<Loss[]> {
 		case "clean": return letter("n") || any("--dry-run") ? [] : some(await here((at) => cleaned(at, args)));
 		// What is only taken out of the next commit stays in the file.
 		case "restore": return (any("--staged") || letter("S")) && !(any("--worktree") || letter("W")) ? []
-			: some(await here((at) => changed(at, named)));
-		case "reset": return any("--hard --merge") ? some(await here((at) => changed(at, []))) : [];
-		case "checkout-index": return some(await here((at) => changed(at, [])));
+			: open(named);
+		case "reset": return !any("--hard --merge") ? [] : any("--recurse-submodules") ? ofOthers : open();
+		case "merge": case "cherry-pick": case "am": case "revert": return any("--abort --skip") ? open() : [];
+		case "checkout-index": return open();
 		case "checkout": case "switch": {
-			if (isForced || any("--discard-changes")) return some(await here((at) => changed(at, [])));
+			if (isForced || any("--discard-changes")) return any("--recurse-submodules") ? ofOthers : open();
 			if (sub === "switch" || any("-b -B --orphan")) return [];
 			const ofFiles = named.length > 1 || any("-- --ours --theirs") || args.some((arg) => arg.startsWith("--pathspec-from-file")) ||
 				(named.length === 1 && (filesOf(named[0], { ...step, at: folders })?.some(isThere) ?? true));
-			return ofFiles ? some(await here((at) => changed(at, named))) : [];
+			return ofFiles ? open(named) : [];
 		}
-		case "rm": return isForced && !any("--cached") ? some(await here((at) => changed(at, named))) : [];
+		case "rm": return isForced && !any("--cached") ? open(named) : [];
 		case "worktree": return named[0] === "remove" && isForced
 			? some(folders.map((folder) => pathOf(folder, named[1] ?? ".")).filter(isThere)) : [];
 		case "stash": {
@@ -370,21 +408,25 @@ async function ofGit(step: Step): Promise<Loss[]> {
 			return leased ? [{ undo: leased }] : ["final"];
 		}
 		// `git rebase -x 'rm a'`.
-		case "rebase": case "submodule": case "bisect": return args.some((arg) => words.DELETE_CALL.test(arg))
+		case "submodule": return /^(?:update|deinit)$/.test(named[0] ?? "") && isForced ? ofOthers : []; // What `foreach` runs follows.
+		case "rebase": case "bisect": return sub === "rebase" && any("--abort --skip") ? open() : args.some((arg) => words.DELETE_CALL.test(arg))
 			? [{ unseen: "it deletes in code" }] : [];
 		default: return [];
 	}
 }
 
-/** The files with changes that no commit has, under these names; without names, or with some that git spells its own way, all. */
-async function changed(at: string, names: string[]): Promise<string[] | null> {
+/** The files with changes that no commit has, under these names; without names, or with some that git spells its own way, all.
+ * `more`: also those that git doesn't know, or even ignores. */
+async function changed(at: string, names: string[], more: string): Promise<string[] | null> {
 	const top = await ask(at, "rev-parse", "--show-toplevel");
-	const answer = await ask(at, "status", "--porcelain=v1", "-z", "-uno", "--no-renames");
+	const answer = await ask(at, "status", "--porcelain=v1", "-z", "--no-renames", more ? "-uall" : "-uno",
+		...(more === "--ignored" ? [more] : []));
 	if (top === null || answer === null) return null;
 	const isOpen = names.some((name) => /[$%*?[:~]/.test(name));
 	const within = names.map((name) => pathOf(at, name));
 	const files = answer.split("\0").filter(Boolean).map((line) => pathOf(top.trim(), line.slice(3)));
-	return files.filter((path) => (isOpen || !names.length || within.some((name) => isInside(name, path))) && isFile(path));
+	return files.filter((path) => (isOpen || !names.length || within.some((name) => isInside(name, path)))
+		&& (more ? isThere : isFile)(path));
 }
 
 /** What `git clean` says it would remove. */

@@ -109,8 +109,13 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		try {
 			if (!existsSync(index)) {
 				// The user's own knows the time of every file, so that only what is new has to be read.
-				if (existsSync(repository.index)) copyFileSync(repository.index, index);
-				else await this.run(repository, ["read-tree", "HEAD"]); // Without a commit it stays empty.
+				if (existsSync(repository.index)) {
+					copyFileSync(repository.index, index);
+					// Files that the user told git not to look at: `assume-unchanged` has a small letter, `skip-worktree` an S.
+					const marked = names(await this.need(repository, ["ls-files", "-v", "-z"])).filter((line) => /^[a-zS]/.test(line)).map((line) => line.slice(2));
+					for (const mark of marked.length ? ["--no-assume-unchanged", "--no-skip-worktree"] : [])
+						await this.need(repository, ["update-index", mark, "-z", "--stdin"], marked.join("\0"));
+				} else await this.run(repository, ["read-tree", "HEAD"]); // Without a commit it stays empty.
 			}
 			const exact = exactly(repository);
 			const list = async (...what: string[]) =>
@@ -190,9 +195,14 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		return this.alone(session.id, async () => {
 			const repository = await this.repository(session);
 			if (!repository) throw new Error("there is no git repository here");
-			const { tree, left } = await this.take(session, repository, signal);
 			const wanted = paths.map((path) => slashes(relative(repository.top, realPath(path))));
-			const missing = left.filter((name) => wanted.some((one) => !one || name === one || name.startsWith(`${one}/`)));
+			const under = wanted.length ? ["--", ...new Set(wanted.map((one) => one || "."))] : [];
+			// What was added with -f is in the user's index only, and git ignores it.
+			const also = names(await this.need({ ...repository, env: {} }, ["ls-files", "-z", ...under]));
+			const { tree, left } = await this.take(session, repository, signal, also);
+			const open = names(await this.need(exactly(repository), ["ls-files", "-z", "--modified", "--others", "--exclude-standard", ...under]));
+			const missing = [...new Set([...left, ...open])].filter((name) => !name.endsWith("/") && existsSync(join(repository.top, name))
+				&& wanted.some((one) => !one || name === one || name.startsWith(`${one}/`)));
 			if (missing.length) throw new Error(`${missing.slice(0, 3).join(", ")}${missing.length > 3 ? ` and ${count(missing.length - 3, "other")}` : ""} can't be read, or there is too much that is new for one checkpoint`);
 			return `The files as they were before it are in git's tree ${tree}, with GIT_ALTERNATE_OBJECT_DIRECTORIES=${slashes(repository.env.GIT_OBJECT_DIRECTORY)}: git restore --source=<tree> -- <file>`;
 		});
