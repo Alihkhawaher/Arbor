@@ -7,9 +7,9 @@
 - **Nothing is changed before the user has said yes to it**, by its code. Then one change at a time, each as its own command.
 - **Never:** turn off or weaken a protection (Defender, firewall, updates, BitLocker, User Account Control), delete or move the user's files, uninstall a program, end a program or service you weren't told to, "clean" the registry, install drivers or tools from anywhere but Windows, winget or the maker's own site, or restart the PC. For these, say what you would do, and the user does it.
 - **An administrator is needed** where the table says so. Windows then shows its own question, which only the user can answer; say so before you run the command. If they say no there, go on with the next one.
-- Commands below work in Git Bash and in PowerShell as they stand. `winget` accepts the licence of what it installs: name it with the question.
+- Commands below work in Git Bash and in PowerShell as they stand. `explorer.exe` opens the page and still ends with code 1: that is no fault. `winget` accepts the licence of what it installs: name it with the question.
 - A new program or variable reaches only programs started afterwards. Say at the end what to start again.
-- What `look.ps1` found is about this PC. Send it nowhere, and put it into no web search; search only for a general question, such as a fault's code.
+- What `look.ps1` found is about this PC. Outside this session send it nowhere, and put it into no web search; search only for a general question, such as a fault's code.
 
 ## Speed
 
@@ -26,7 +26,7 @@
 
 | Code | When it is worth something | What to do | Undo |
 |---|---|---|---|
-| D1 | little room on a drive, above all on Windows' own | show what takes the room, by folders, only looking; Windows' own clean-up: `explorer.exe ms-settings:storagesense`. The user deletes | |
+| D1 | little room on a drive, above all on Windows' own | show what takes the room, only looking and one folder at a time: the user's own first (Downloads, AppData), never a scan of the whole drive in one go. Windows' own clean-up: `explorer.exe ms-settings:storagesense`. The user deletes | |
 | D2 | anything but Healthy | **say it first and plainly: copy what matters to another drive now**, then replace the drive. No repair tools before the copy | |
 | D3 | many GB of temporary files | the same clean-up page; never by a command of yours | |
 
@@ -45,7 +45,7 @@
 
 Only what the user needs: ask what they work with before you offer Python, Node.js or GitHub's program.
 
-`INSTALL` below is `winget install --exact --source winget --silent --accept-package-agreements --accept-source-agreements --id`
+Where it says `INSTALL` below, write out `winget install --exact --source winget --silent --accept-package-agreements --accept-source-agreements --id`
 
 | Code | What it is for | What to do | Administrator | Undo |
 |---|---|---|---|---|
@@ -53,8 +53,8 @@ Only what the user needs: ask what they work with before you offer Python, Node.
 | C3 | files deeper than 260 characters | `git config --global core.longpaths true` | no | `git config --global --unset core.longpaths` |
 | C4 | commits need a name and an email | ask for both; `git config --global user.name "..."`, `git config --global user.email "..."` | no | the same with `--unset` |
 | C5 | the same as C3 for every program | `powershell -NoProfile -Command 'Start-Process reg.exe -Verb RunAs -Wait -ArgumentList add,HKLM\SYSTEM\CurrentControlSet\Control\FileSystem,/v,LongPathsEnabled,/t,REG_DWORD,/d,1,/f'` | yes | the same with `/d,0` |
-| C6 | Python; the Store's placeholder only opens the Store | `INSTALL Python.Python.3.13` | no | `winget uninstall --id Python.Python.3.13` |
-| C7 | Python prints every language, Arabic too | `setx PYTHONUTF8 1`; an old script that reads a file in Windows' own encoding may need a change | no | `reg delete HKCU\Environment -v PYTHONUTF8 -f` |
+| C6 | Python; the Store's placeholder only opens the Store | `INSTALL Python.Python.3.14` | no | `winget uninstall --id Python.Python.3.14` |
+| C7 | Python prints every language, Arabic too | `setx PYTHONUTF8 1`; an old script that reads a file in Windows' own encoding may need a change | no | `reg delete 'HKCU\Environment' -v PYTHONUTF8 -f` |
 | C8 | JavaScript | `INSTALL OpenJS.NodeJS.LTS` | Windows asks | `winget uninstall --id OpenJS.NodeJS.LTS` |
 | C9 | GitHub from the command line; the user signs in with `gh auth login` in their own terminal | `INSTALL GitHub.cli` | Windows asks | `winget uninstall --id GitHub.cli` |
 | C10 | everything above is installed with it | "App Installer" in the Microsoft Store | no | |

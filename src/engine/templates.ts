@@ -1,6 +1,6 @@
 /** Tasks that come with Arbor: each has a folder of its own in the data folder, and the message that begins it. */
 
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { PastSession, Project, SessionInfo } from "../api";
 import { adopt } from "./backend";
@@ -33,7 +33,7 @@ const TEMPLATES: Template[] = [
 		platform: "win32",
 		prompt: pcPrompt,
 		files: { "GUIDE.md": pcGuide, "look.ps1": pcLook },
-		about: "Finds what slows this PC down, what isn't healthy and what is missing for coding, and fixes what you approve.",
+		about: "Finds what slows this PC down, what isn't healthy and what is missing for coding, and fixes what you approve. What it finds goes to the model you use, and to its provider.",
 	},
 	{
 		id: "check-my-linux",
@@ -41,7 +41,7 @@ const TEMPLATES: Template[] = [
 		project: HEALTH,
 		prompt: linuxPrompt,
 		files: { "GUIDE.md": linuxGuide, "look.sh": linuxLook },
-		about: "Finds what slows a Linux server or WSL down, what isn't healthy or safe and what is missing for coding, and fixes what you approve.",
+		about: "Finds what slows a Linux server or WSL down, what isn't healthy or safe and what is missing for coding, and fixes what you approve. What it finds goes to the model you use, and to its provider.",
 	},
 ];
 
@@ -60,10 +60,11 @@ export async function useTemplate(core: Core, id: string, look: boolean): Promis
 		for (const past of pasts) adopt(core, past);
 		return core.info(pasts[0].info.id);
 	}
-	if (!core.servers.usual()) throw new Error("No model is set up yet. Add a provider in the settings first.");
+	const model = await core.servers.find();
+	if (!model) throw new Error("No model is set up yet. Add a provider in the settings first.");
 	makeFolder(core, template, folder);
 	const { id: session } = core.create(
-		{ folder, project: projectOf(core, template).id, title: template.title, asking: "auto" },
+		{ folder, project: projectOf(core, template).id, title: template.title, model, asking: "auto" },
 		{ by: "user" },
 	);
 	core.send(session, { text: template.prompt.trim(), files: [] }, { by: "user" });
@@ -71,14 +72,17 @@ export async function useTemplate(core: Core, id: string, look: boolean): Promis
 }
 
 /** Its files as they came. What an earlier run left is kept aside. */
-function makeFolder(core: Core, { files }: Template, folder: string) {
+function makeFolder(core: Core, { id, files }: Template, folder: string) {
 	const { data } = core.store;
 	if (isFolder(folder)) {
 		if (untouched(folder, files)) return;
 		if (core.sessions().some((session) => session.folder === folder && !["idle", "failed"].includes(session.state))) {
 			throw new Error("A session still works on this task. Stop it first, or wait for its end.");
 		}
-		putAside(folder, join(data, "tasks-earlier"), newId());
+		// Only the last one: with every run another copy would lie there.
+		const earlier = join(data, "tasks-earlier");
+		rmSync(join(earlier, id), { recursive: true, force: true });
+		putAside(folder, earlier, id);
 	}
 	const making = join(data, "tasks", `.${newId()}`);
 	for (const [name, text] of Object.entries(files)) {

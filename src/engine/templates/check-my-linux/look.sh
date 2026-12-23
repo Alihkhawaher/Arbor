@@ -1,8 +1,10 @@
 #!/bin/sh
 # Looks at this Linux and prints a table. Changes nothing, sends nothing, needs no root. Plain sh, for any distribution.
+user_locale=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
 LC_ALL=C; export LC_ALL
 began=$(date +%s)
-user_locale=${LANG:-}
+# Where the programs of the administrator are, which other users often don't have in their path.
+PATH=$PATH:/usr/local/sbin:/usr/sbin:/sbin
 
 row() { printf '%-4s %-4s %-28s %s\n' "$1" "$2" "$3" "$4"; }
 part() { printf '\n== %s\n' "$1"; }
@@ -19,6 +21,9 @@ look() {
 [ -r /etc/os-release ] && . /etc/os-release
 wsl=
 grep -qi microsoft /proc/version 2>/dev/null && wsl=yes
+# In a container the kernel and the clock are another machine's.
+own=yes
+[ -n "$wsl" ] || [ -e /.dockerenv ] || [ -e /run/.containerenv ] || [ -e /run/systemd/container ] && own=
 
 part System
 row info L1 'Linux' "${PRETTY_NAME:-$(uname -s)}, kernel $(uname -r), $(uname -m)${wsl:+, in WSL}"
@@ -30,13 +35,13 @@ row info L3 'Since the last start' "$((${up:-0} / 86400)) days"
 again=
 [ -e /var/run/reboot-required ] && again='yes, for an update'
 newest=$(ls -1t /lib/modules 2>/dev/null | head -n 1)
-[ -z "$again" ] && [ -z "$wsl" ] && [ -d /lib/modules ] && [ ! -d "/lib/modules/$(uname -r)" ] && again="yes, its kernel was replaced by $newest"
+[ -z "$again" ] && [ -n "$own" ] && [ -n "$newest" ] && [ ! -d "/lib/modules/$(uname -r)" ] && again="yes, its kernel was replaced by $newest"
 row "$(judge -z "$again")" L4 'Waits for a restart' "${again:-no}"
 if have systemctl && [ -d /run/systemd/system ]; then
     failed=$(brief systemctl --failed --no-legend --plain | awk '{print $1}' | tr '\n' ' ')
     row "$(judge -z "$failed")" L5 'Services that failed' "${failed:-none}"
 fi
-if have timedatectl; then
+if [ -n "$own" ] && have timedatectl; then
     clock=$(brief timedatectl show -p NTPSynchronized --value)
     [ -n "$clock" ] && row "$(judge "$clock" = yes)" L6 'Clock set by the network' "$clock"
 fi
@@ -66,9 +71,9 @@ killed=$(brief journalctl -k --since '-30 days' --no-pager -q | grep -c 'Out of 
 [ "${killed:-0}" -gt 0 ] && row LOOK S8 'Ended for lack of memory' "$killed programs in 30 days"
 
 part Drives
-df -P 2>/dev/null | awk 'NR > 1 && ($6 == "/" || $1 ~ /^\/dev\// && $1 !~ /loop/ || $1 ~ /:|\/.*\//) && $6 !~ /^\/(snap|mnt\/[a-z]$|usr\/lib\/|run|init|etc\/)/ {
+brief df -P | awk 'NR > 1 && ($6 == "/" || $1 ~ /^\/dev\// && $1 !~ /loop/ || $1 ~ /:|\/.*\//) && $6 !~ /^\/(snap|mnt\/[a-z]$|usr\/lib\/|run|init|etc\/)/ {
     used = $5 + 0; printf "%-4s %-4s %-28s %.1f GB free of %.1f GB\n", (used < 85 || $4 > 20971520 ? "ok" : "LOOK"), "D1", "Room on " $6, $4/1048576, $2/1048576 }'
-df -Pi 2>/dev/null | awk 'NR > 1 && $1 !~ /loop/ && $5 + 0 > 85 { printf "%-4s %-4s %-28s %s of its files used\n", "LOOK", "D2", "Files on " $6, $5 }'
+brief df -Pi | awk 'NR > 1 && $1 !~ /loop/ && $5 + 0 > 85 { printf "%-4s %-4s %-28s %s of its files used\n", "LOOK", "D2", "Files on " $6, $5 }'
 if [ -d /var/log/journal ]; then
     row info D3 'System log' "$(brief journalctl --disk-usage | grep -o '[0-9.]*[KMG]' | head -n 1)"
 fi
@@ -96,7 +101,7 @@ elif have pacman; then
 fi
 if [ -z "$wsl" ]; then
     wall=
-    have ufw && grep -q '^ENABLED=yes' /etc/ufw/ufw.conf 2>/dev/null && wall=ufw
+    grep -q '^ENABLED=yes' /etc/ufw/ufw.conf 2>/dev/null && wall=ufw
     [ -z "$wall" ] && have firewall-cmd && [ "$(brief firewall-cmd --state)" = running ] && wall=firewalld
     [ -z "$wall" ] && have systemctl && [ "$(brief systemctl is-active nftables)" = active ] && wall=nftables
     row "$(judge -n "$wall")" U3 'Firewall' "${wall:-none seen; the provider may have its own}"
@@ -106,11 +111,20 @@ if have ss; then
     row info U4 'Ports open to others' "${open:-none}"
 fi
 if [ -r /etc/ssh/sshd_config ]; then
-    said=$(cat /etc/ssh/sshd_config.d/*.conf /etc/ssh/sshd_config 2>/dev/null)
+    # The first word on a thing counts, and the folder's come first where the file names the folder.
+    more=; shut=
+    grep -qi '^[[:space:]]*include' /etc/ssh/sshd_config && more=/etc/ssh/sshd_config.d
+    for file in ${more:+"$more"/*.conf}; do [ -e "$file" ] && [ ! -r "$file" ] && shut=yes; done
+    said=$(cat ${more:+"$more"/*.conf} /etc/ssh/sshd_config 2>/dev/null)
     key() { printf '%s\n' "$said" | awk -v name="$1" 'tolower($1) == name { print tolower($2); exit }'; }
     words=$(key passwordauthentication); root=$(key permitrootlogin)
-    row "$(judge "$words" = no)" U5 'ssh with a password' "${words:-not set, so yes}"
-    row "$(judge "$root" != yes)" U6 'ssh as root' "${root:-not set, so only with a key}"
+    if [ -n "$shut" ]; then
+        row info U5 'ssh with a password' 'only root may read it: sshd -T says it'
+        row info U6 'ssh as root' 'only root may read it: sshd -T says it'
+    else
+        row "$(judge "$words" = no)" U5 'ssh with a password' "${words:-not set, so yes}"
+        row "$(judge "$root" != yes)" U6 'ssh as root' "${root:-not set, so only with a key}"
+    fi
 fi
 
 part Coding
@@ -143,7 +157,7 @@ if have docker; then
 fi
 utf=no
 case "$user_locale" in *[Uu][Tt][Ff]*8*) utf=yes ;; esac
-row "$(judge "$utf" = yes)" C14 'Text in UTF-8' "LANG=${user_locale:-not set}"
+row "$(judge "$utf" = yes)" C14 'Text in UTF-8' "${user_locale:-not set}"
 watches=$(conf /proc/sys/fs/inotify/max_user_watches)
 [ -n "$watches" ] && row "$(judge "$watches" -ge 200000)" C15 'Files that can be watched' "$watches"
 files=$(ulimit -n)

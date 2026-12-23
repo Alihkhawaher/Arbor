@@ -5,6 +5,8 @@ param([switch]$Faults)
 $ErrorActionPreference = 'SilentlyContinue'
 $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+# Else dates are the Hijri calendar's on a PC set to Saudi Arabia.
+[Threading.Thread]::CurrentThread.CurrentCulture = [Globalization.CultureInfo]::InvariantCulture
 $began = Get-Date
 
 if ($Faults) {
@@ -38,7 +40,7 @@ $build = [int]$windows.BuildNumber
 
 Part 'Speed'
 $busy = (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime
-Row 'S1' 'Processor in use' ($busy -lt 50) "$busy % just now, $env:NUMBER_OF_PROCESSORS threads"
+Row 'S1' 'Processor in use' $(if ($null -ne $busy) { $busy -lt 50 }) "$(if ($null -ne $busy) { "$busy % just now" } else { 'not known' }), $env:NUMBER_OF_PROCESSORS threads"
 $all = $windows.TotalVisibleMemorySize * 1KB; $free = $windows.FreePhysicalMemory * 1KB
 Row 'S2' 'Memory' ($free / $all -gt 0.15) "$(GB $free) free of $(GB $all)"
 $most = Get-Process | Group-Object ProcessName | ForEach-Object {
@@ -73,32 +75,42 @@ foreach ($disk in Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3') {
 }
 foreach ($disk in Get-PhysicalDisk) { Row 'D2' 'Health' ($disk.HealthStatus -in 'Healthy', 0) "$($disk.FriendlyName): $($disk.HealthStatus), $($disk.MediaType)" }
 $sum = 0; $files = 0; $until = (Get-Date).AddSeconds(4); $cut = ''
-foreach ($file in (New-Object IO.DirectoryInfo $env:TEMP).EnumerateDirectories()) {
+$left = New-Object Collections.Queue; $left.Enqueue((New-Object IO.DirectoryInfo $env:TEMP))
+while ($left.Count) {
     if ((Get-Date) -gt $until) { $cut = 'more than '; break }
-    Get-ChildItem -LiteralPath $file.FullName -Recurse -File -Force | ForEach-Object { $sum += $_.Length; $files++ }
+    foreach ($one in $left.Dequeue().EnumerateFileSystemInfos()) {
+        if ($one -is [IO.FileInfo]) { $sum += $one.Length; $files++ }
+        elseif (-not ($one.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $left.Enqueue($one) }
+    }
 }
 Row 'D3' 'Temporary files' ($sum -lt 10GB) "$cut$(GB $sum) in $files files"
 
 Part 'Windows'
 $name = "$($windows.Caption) $(Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'DisplayVersion'), build $build"
-Row 'W1' 'Version' $(if ($build -ge 22000) { $null } else { $false }) $name
+# Servers and the editions for ten years have ends of their own.
+$long = $windows.ProductType -ne 1 -or (Reg 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' 'EditionID') -like '*EnterpriseS*'
+Row 'W1' 'Version' $(if ($build -ge 22000 -or $long) { $null } else { $false }) $name
 $last = (Get-HotFix | Where-Object InstalledOn | Sort-Object InstalledOn | Select-Object -Last 1).InstalledOn
-Row 'W2' 'Last update' ($last -gt (Get-Date).AddDays(-60)) $(if ($last) { $last.ToString('yyyy-MM-dd') } else { 'not known' })
+Row 'W2' 'Last update' $(if ($last) { $last -gt (Get-Date).AddDays(-60) }) $(if ($last) { $last.ToString('yyyy-MM-dd') } else { 'not known' })
 $guard = Get-MpComputerStatus
-$others = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct | ForEach-Object displayName | Select-Object -Unique) -join ', '
-$safe = if ($guard.RealTimeProtectionEnabled) { $guard.AntivirusSignatureAge -le 7 } elseif ($others -and $others -ne 'Windows Defender') { $null } else { $false }
+$known = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct)
+$others = @($known | ForEach-Object displayName | Select-Object -Unique) -join ', '
+# Of productState: 0x1000 is on, 0x10 an old list.
+$on = @($known | Where-Object { $_.displayName -ne 'Windows Defender' -and $_.productState -band 0x1000 })
+$safe = if ($guard.RealTimeProtectionEnabled) { $guard.AntivirusSignatureAge -le 7 } elseif ($on) { -not ($on | Where-Object { $_.productState -band 0x10 }) } elseif ($long) { $null } else { $false }
 Row 'W3' 'Protection against viruses' $safe "$others; Defender on: $([bool]$guard.RealTimeProtectionEnabled), its list $($guard.AntivirusSignatureAge) days old"
 $broken = @(Get-CimInstance Win32_PnPEntity -Filter 'ConfigManagerErrorCode<>0 AND ConfigManagerErrorCode<>22 AND ConfigManagerErrorCode<>45')
 Row 'W4' 'Devices with a fault' ($broken.Count -eq 0) $(if ($broken) { ($broken | Select-Object -First 4 | ForEach-Object { "$($_.Name) (code $($_.ConfigManagerErrorCode))" }) -join ', ' } else { 'none' })
 $since = (Get-Date).AddDays(-30)
-$faults = foreach ($one in @('disk', 7, 'bad blocks'), @('disk', 153, 'drive asked again'), @('Microsoft-Windows-WHEA-Logger', 0, 'hardware errors'),
+# Not $faults: that is the switch above, which makes a yes or no of it.
+$found = foreach ($one in @('disk', 7, 'bad blocks'), @('disk', 153, 'drive asked again'), @('Microsoft-Windows-WHEA-Logger', 0, 'hardware errors'),
     @('Microsoft-Windows-WER-SystemErrorReporting', 1001, 'blue screens'), @('Microsoft-Windows-Kernel-Power', 41, 'ended without a shutdown')) {
     $which = @{ LogName = 'System'; ProviderName = $one[0]; StartTime = $since }
     if ($one[1]) { $which.Id = $one[1] } else { $which.Level = 1, 2, 3 }
     $count = @(Get-WinEvent -FilterHashtable $which -MaxEvents 500).Count
     if ($count) { "$($one[2]): $count" }
 }
-Row 'W5' 'Faults in 30 days' (-not $faults) $(if ($faults) { $faults -join ', ' } else { 'none' })
+Row 'W5' 'Faults in 30 days' (-not $found) $(if ($found) { $found -join ', ' } else { 'none' })
 foreach ($card in Get-CimInstance Win32_VideoController | Where-Object PNPDeviceID -like 'PCI*') {
     Row 'W6' 'Graphics' $null "$($card.Name), driver $($card.DriverVersion) of $($card.DriverDate.ToString('yyyy-MM-dd'))$(if ($card.CurrentRefreshRate) { ", screen at $($card.CurrentRefreshRate) Hz" })"
 }
