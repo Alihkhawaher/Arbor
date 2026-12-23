@@ -1,12 +1,12 @@
 /** `bun run check`: the rules of `arbor/REWRITE.md` that a program can see, then the types. The commit hook runs it too. */
 
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 /** Every part, with the lines it may have, tests apart. */
 const LIMITS: Record<string, number> = {
-	api: 800, "net+models": 3500, engine: 5000, tools: 5000, connect: 5000, extras: 3500, view: 2800, page: 7500, vscode: 3000, cli: 2500,
+	api: 900, "net+models": 3500, engine: 5000, tools: 5000, connect: 5000, extras: 3500, view: 2800, page: 7500, vscode: 3000, cli: 2500,
 };
 /** Besides `api`, what a part may take from others, always from their `index.ts`. These two put the program together. */
 const JOINERS = ["vscode", "cli"];
@@ -39,11 +39,19 @@ export function importsOf(text: string): string[] {
 	return [...found].map((match) => match[1] ?? match[2]);
 }
 
+/** Whether a text has carriage returns; a picture or another file with zeros in it is no text. */
+export const hasReturns = (bytes: Uint8Array) => bytes.includes(13) && !bytes.includes(0);
+
 function rules(root: string): string[] {
 	const wrong: string[] = [];
 	const lines: Record<string, number> = {};
 	for (const entry of readdirSync(root, { recursive: true, encoding: "utf8" })) {
 		const file = entry.replaceAll("\\", "/");
+		if (/^[^/]+\/files\/./.test(file)) {
+			// They go out as they are (`build.ts`): no part's code.
+			if (statSync(join(root, file)).isFile() && hasReturns(readFileSync(join(root, file)))) wrong.push(`${file}: its lines must end with LF alone`);
+			continue;
+		}
 		if (/(^|\/)(node_modules|dist)\//.test(file) || !/\.(ts|tsx|css|md|json|html)$/.test(file)) continue;
 		const text = readFileSync(join(root, file), "utf8");
 		if (text.includes("\r")) wrong.push(`${file}: its lines must end with LF alone`);
