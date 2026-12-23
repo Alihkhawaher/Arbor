@@ -63,8 +63,10 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 			web: { type: "streamableHttp", url: "https://example.com/mcp" },
 		} },
 		"arbor/projects.json": {
-			projects: [{ id: "old1", name: "Shop", folder: "/shop", createdMs: 1 }, { id: "bad" }],
-			members: { a: "old1", lost: "gone" },
+			projects: [
+				{ id: "bad" }, { id: "old2", name: "Lost", folder: "/gone" }, { id: "old1", name: "Shop", folder: "/shop", createdMs: 1 },
+			],
+			members: { a: "old1", lost: "gone", ex: "old2" },
 		},
 		"arbor/subtasks.json": { b: "a" },
 		...session("a", [user("Hello"), says("Hi", 5)], { metadata: { title: "Greeting" } }),
@@ -91,11 +93,12 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 	const words = await it.move();
 	const list = join(it.data, "moved.json");
 	expect(words).toBe(
-		"Arbor moved 4 sessions over from the version before. The old files are still there. " +
-			`2 things could not be moved; ${list} names them.`,
+		"Arbor moved 4 sessions and 4 providers over from the version before. The old files are still there. " +
+			`3 things could not be moved; ${list} names them.`,
 	);
 	expect(JSON.parse(readFileSync(list, "utf8")).problems).toEqual([
 		"Provider bedrock: its own headers are not sent any more", "Provider strange: this Arbor doesn't know it",
+		"Project Lost: There is no folder /gone.",
 	]);
 	expect(existsSync(join(it.data, "moving"))).toBe(false);
 	expect(readFileSync(join(it.data, "connectors/mine/connector.json"), "utf8")).toBe("{}");
@@ -111,8 +114,8 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 	});
 	expect(JSON.stringify(made.providers)).not.toMatch(/k\d/);
 	expect(made.providers[1].values).toEqual({ region: "eu-1" });
-	expect(made.set).toEqual({ "model.default": "openai-compatible/m-2" });
-	expect(made.projects).toEqual([{ id: "p1", name: "Shop", folder: "/shop" }]);
+	expect(made.set).toEqual({ "models.default": "openai-compatible/m-2" });
+	expect(made.projects).toEqual([{ id: "old1", name: "Shop", folder: "/shop" }]);
 	expect(made.mcp).toEqual({
 		files: { config: { type: "stdio", command: "npx", args: ["x"] }, on: false, quiet: ["read"] },
 		web: { config: { type: "streamableHttp", url: "https://example.com/mcp" }, on: true, quiet: [] },
@@ -121,12 +124,12 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 	const model = { provider: "openai-compatible", model: "m-2" };
 	expect(infos.a).toEqual({
 		id: "a", title: "Greeting", folder: "/work", recorded: false, created: Date.parse("2026-01-02T03:04:05Z"), updated: 5,
-		parent: null, project: "p1", model,
+		parent: null, project: "old1", model,
 	});
-	expect(infos.b).toMatchObject({ title: "First line", parent: "a", project: "p1", model: { model: "m-1" } });
-	expect(infos.a__agent_7).toMatchObject({ title: "Count the files", parent: "a", project: "p1" });
+	expect(infos.b).toMatchObject({ title: "First line", parent: "a", project: "old1", model: { model: "m-1" } });
+	expect(infos.a__agent_7).toMatchObject({ title: "Count the files", parent: "a", project: "old1" });
 	expect(infos.ex).toMatchObject(
-		{ title: "The example", folder: "/ex", recorded: true, model: { provider: "openai-compatible", model: "m-0" } },
+		{ title: "The example", folder: "/ex", project: null, recorded: true, model: { provider: "openai-compatible", model: "m-0" } },
 	);
 	const example = made.adopted.find(({ info }) => info.id === "ex")!;
 	expect(example.messages[0].message).toEqual({ role: "user", text: "The example", files: [] });
@@ -143,12 +146,12 @@ test("what the user has here already is left alone", async () => {
 		"settings/cline_mcp_settings.json": { mcpServers: { files: { command: "old" } } }, ...session("a", [user("Hello")]),
 	});
 	it.made.providers.push({ id: "anthropic", name: "Mine", known: "anthropic", values: {}, secrets: ["key"] });
-	it.made.projects.push({ id: "p9", name: "Shop", folder: "/shop" });
+	it.made.projects.push({ id: "x", name: "My shop", folder: "/other" });
 	it.made.mcp.files = { config: "mine", on: true, quiet: [] };
 	await it.move();
 	expect(it.made.secrets.anthropic).toBeUndefined();
-	expect(it.made.projects).toHaveLength(1);
-	expect(it.made.adopted[0].info.project).toBe("p9");
+	expect(it.made.projects).toEqual([{ id: "x", name: "My shop", folder: "/other" }]);
+	expect(it.made.adopted[0].info.project).toBe("x");
 	expect(it.made.mcp.files.config).toBe("mine");
 });
 
@@ -214,15 +217,16 @@ test("answers keep their thinking, their calls and their numbers", async () => {
 	} } });
 });
 
-test("results of one answer that came in several messages stand together, and a missing one is made up", async () => {
+test("results of one answer stand together, however many messages they came in; one is missing, one comes twice", async () => {
 	const { all, results } = await talk(
 		{ role: "assistant", content: [call("1"), call("2"), call("3"), call("4")] },
 		result("2", "two"), result("1", [{ query: "ls", result: "one", success: true }]),
-		result("4", "no", { is_error: true }), user("On"),
+		result("4", "no", { is_error: true }), result("2", "again"), user("On"),
+		{ role: "assistant", content: [call("5")] },
 	);
-	expect(all.map(({ message }) => message.role)).toEqual(["model", "results", "user"]);
+	expect(all.map(({ message }) => message.role)).toEqual(["model", "results", "user", "model"]);
 	expect(results.map(({ id, text, ok }) => [id, text, ok])).toEqual(
-		[["1", "one", true], ["2", "two", true], ["3", "No result was kept.", false], ["4", "no", false]],
+		[["2", "two", true], ["1", "one", true], ["4", "no", false]],
 	);
 });
 

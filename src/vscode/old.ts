@@ -74,9 +74,10 @@ async function picture(block: Json, keep: Keep): Promise<string | null> {
 	return kind && text(source.data) ? keep(`picture.${kind}`, text(source.data)) : null;
 }
 
-/** One conversation. Every call gets a result, as a model's server refuses a conversation where one is missing. */
+/** One conversation. The results of an answer's calls stand together, however many messages they came in; one may be missing. */
 export async function conversation(messages: unknown[], keep: Keep, model: ModelRef, begun = 0): Promise<PastSession["messages"]> {
 	const all: PastSession["messages"] = [];
+	let calls: ModelAnswer["calls"] = [];
 	let results: Results["results"] = [];
 	let at = begun;
 	for (const old of messages.map(object)) {
@@ -85,26 +86,28 @@ export async function conversation(messages: unknown[], keep: Keep, model: Model
 		const blocks = typeof old.content === "string" ? [{ type: "text", text: old.content }] : list(old.content).map(object);
 		const words = (type: string) => blocks.filter((block) => block.type === type).map((block) => text((block as Json)[type]));
 		if (old.role === "assistant") {
-			const calls = blocks.map(object).filter(({ type, id, name }) => type === "tool_use" && text(id) && text(name));
+			calls = blocks.map(object)
+				.filter(({ type, id, name }) => type === "tool_use" && text(id) && text(name))
+				.map(({ id, name, input }) => ({ id: text(id), name: text(name), args: JSON.stringify(input ?? {}) }));
+			results = [];
 			const answer: ModelAnswer = {
 				text: words("text").join("\n\n"), thinking: words("thinking").join("\n\n"), sealed: null,
-				end: calls.length ? "calls" : "done",
-				calls: calls.map(({ id, name, input }) => ({ id: text(id), name: text(name), args: JSON.stringify(input ?? {}) })),
+				end: calls.length ? "calls" : "done", calls,
 				usage: usageOf(object(old.metrics), model, at),
 			};
 			if (!answer.text && !answer.thinking && !calls.length) continue;
 			all.push({ at, message: { role: "model", answer } });
-			results = answer.calls.map(({ id, name }) => ({ id, name, ok: false, text: "No result was kept.", files: [] }));
-			if (calls.length) all.push({ at, message: { role: "results", results } });
 		} else if (old.role === "user") {
 			const files: string[] = [];
 			for (const block of blocks.map(object)) {
 				if (block.type === "tool_result") {
-					const place = results.find(({ id }) => id === block.tool_use_id);
-					if (!place) continue;
+					const call = calls.find(({ id }) => id === block.tool_use_id);
+					if (!call || results.some(({ id }) => id === call.id)) continue;
 					const found: string[] = [];
 					const result = await resultOf(block.content, keep, found);
-					Object.assign(place, { text: result.text, ok: result.ok && block.is_error !== true, files: found });
+					if (!results.length) all.push({ at, message: { role: "results", results } });
+					const ok = result.ok && block.is_error !== true;
+					results.push({ id: call.id, name: call.name, text: result.text, ok, files: found });
 				} else if (block.type === "image") {
 					const path = await picture(block, keep);
 					if (path) files.push(path);

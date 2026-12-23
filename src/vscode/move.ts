@@ -76,24 +76,22 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 			}
 			const last = text(saved.lastUsedProvider);
 			const model = text(object(object(object(saved.providers)[last]).settings).model);
-			if (providers.has(last) && model) await set("model.default", `${providers.get(last)}/${model}`);
+			if (providers.has(last) && model) await set("models.default", `${providers.get(last)}/${model}`);
 		});
 		await attempt("Settings", async () => {
 			for (const [before, now] of SETTINGS) await set(now, setting(before));
 		});
 		await attempt("Projects", async () => {
 			const kept = object(await readJson(join(old, "arbor", "projects.json")));
-			const there = await backend.projects();
-			const now = new Map<string, string>();
+			const there = new Set((await backend.projects()).map(({ id }) => id));
 			for (const project of list(kept.projects).map(object)) {
-				const [name, folder] = [text(project.name), text(project.folder)];
-				if (!name || !folder) continue;
-				const same = there.find((one) => one.name === name && one.folder === folder);
-				now.set(text(project.id), (same ?? (await backend.saveProject({ id: "", name, folder }))).id);
+				const [id, name, folder] = [text(project.id), text(project.name), text(project.folder)];
+				if (!id || !folder || there.has(id)) continue;
+				// Its folder may be gone: then its sessions come without it.
+				await attempt(`Project ${name}`, async () => there.add((await backend.saveProject({ id, name, folder })).id));
 			}
-			for (const [session, project] of Object.entries(object(kept.members))) {
-				const id = now.get(text(project));
-				if (id) members.set(session, id);
+			for (const [session, id] of Object.entries(object(kept.members)).filter(([, id]) => there.has(text(id)))) {
+				members.set(session, text(id));
 			}
 		});
 		await attempt("Sub sessions", async () => (parents = object(await readJson(join(old, "arbor", "subtasks.json")))));
@@ -137,8 +135,9 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 	}
 	const count = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
 	const missing = problems.length ? ` ${count(problems.length, "thing")} could not be moved; ${done} names them.` : "";
-	if (!sessions && !providers.size && !missing) return "";
-	return `Arbor moved ${count(sessions, "session")} over from the version before. The old files are still there.${missing}`;
+	const moved = [sessions && count(sessions, "session"), providers.size && count(providers.size, "provider")].filter(Boolean);
+	if (!moved.length && !missing) return "";
+	return `Arbor moved ${moved.join(" and ") || "nothing"} over from the version before. The old files are still there.${missing}`;
 }
 
 function providerOf(id: string, saved: Record<string, unknown>, known: readonly KnownProvider[]) {

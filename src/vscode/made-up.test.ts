@@ -259,6 +259,7 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 		stop: async (id: string) => void made.called.push(["stop", id]),
 		stopJob: async (...args: unknown[]) => void made.called.push(["stopJob", ...args]),
 		saveProject: async (project: Project) => {
+			if (project.folder.includes("gone")) throw new Error(`There is no folder ${project.folder}.`);
 			const saved = { ...project, id: project.id || `p${made.projects.length + 1}` };
 			made.projects = [...made.projects.filter(({ id }) => id !== saved.id), saved];
 			made.tell({ type: "changed", what: "projects" });
@@ -274,8 +275,8 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 			return provider;
 		},
 		settings: async () => ({
-			table: [{ key: "model.default", page: "", label: "", help: "", kind: { type: "model" }, default: "" }],
-			values: { "model.default": "" },
+			table: [{ key: "models.default", page: "", label: "", help: "", kind: { type: "model" }, default: "" }],
+			values: { "models.default": "" },
 		}),
 		set: async (key: string, value: unknown) => void (made.set[key] = value),
 		keepFile: async (name: string) => (made.files.push(name), `/kept/${made.files.length}-${name}`),
