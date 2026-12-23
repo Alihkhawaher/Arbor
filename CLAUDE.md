@@ -26,6 +26,8 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   The extension's vitest runs only `src/sdk/**` and a few listed folders (`apps/vscode/vitest.config.ts`): put new
   tests there. After a change in `sdk/packages/*`, run `bun run build:sdk` before the extension's tsc or tests.
   The build leaves generated files in `apps/vscode/proto`: `git checkout -- apps/vscode/proto`.
+- Real VS Code try-outs open windows that interrupt the owner: do them once, when all the work is finished and
+  merged, not after each change. The same for full test suites: while working, only the tests a change touches.
 - The extension is *Arbor*, id `arbor.arbor`. Its commands, views and context keys are `arbor.*` (`package.json`;
   the code takes the prefix from the package name, `src/registry.ts`, as Cline's Nightly does), so they never
   clash with the Marketplace Cline's. Its data is in `~/.arbor` and it has its own Hub, so both run side by side
