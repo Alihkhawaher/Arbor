@@ -430,7 +430,7 @@ describe("built-in provider metadata", () => {
 		await expect(getProvider("cline")).resolves.toMatchObject({
 			name: "Cline Usage-Billing",
 			capabilities: expect.arrayContaining(["popular"]),
-			metadata: { popularRank: 1 },
+			metadata: { popularRank: 90 }, // Fork: after the others; it was 1.
 		});
 		await expect(getProvider("zai")).resolves.not.toMatchObject({
 			capabilities: expect.arrayContaining(["popular"]),
