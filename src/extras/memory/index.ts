@@ -18,7 +18,9 @@ const MOST = 20_000;
 const STEP = 40;
 /** After a failure it waits so long, in ms. */
 const AGAIN = 1_000;
-const KINDS: Memo["kind"][] = ["user", "answer", "tool", "network"];
+/** So long after the start, and then again and again, it looks for turns that it missed, in ms. */
+const MISSED = [10_000, 10 * 60_000];
+const KINDS: Memo["kind"][] = ["user", "message", "answer", "tool", "network"];
 
 /** What is kept of an item; null: nothing. Of files that were read only the name: they are on the disk, and may hold a secret. */
 export function keep(item: Item): Line | null {
@@ -27,9 +29,9 @@ export function keep(item: Item): Line | null {
 	if (item.type === "message") {
 		const { from } = item;
 		const words = [item.text, ...item.files].join("\n");
-		if (from.by === "user") return line("user", words);
+		if (from.by === "user" || !words.trim()) return line("user", words);
 		const who = from.by === "session" ? `session ${from.session}` : from.by === "itself" ? "its own timer or command" : from.name;
-		return words.trim() ? line("tool", `Message from ${who}:\n${words}`) : null;
+		return line("message", `From ${who}:\n${words}`);
 	}
 	// The memory's own answers would be found again by every later search.
 	if (item.type !== "tool" || item.kind === "memory") return null;
@@ -48,6 +50,7 @@ export class SessionMemory {
 	private host: Host | null = null;
 	private readonly queue: { session: Known; lines: Line[] }[] = [];
 	private writing: Promise<void> | null = null;
+	private missed: NodeJS.Timeout | undefined;
 	private ended = false;
 
 	constructor(private readonly folder: string) {}
@@ -80,12 +83,44 @@ export class SessionMemory {
 
 	private on = () => this.host?.setting("memory.on") === true;
 
-	/** Puts lines on the list. */
-	add(session: SessionInfo, lines: Line[]): void {
-		if (!this.on() || !lines.length || this.ended) return;
-		const { id, title, folder, project, updated } = session;
-		this.queue.push({ session: { id, title, folder, project: project ?? "", updated }, lines });
+	/** Puts lines on the list. `updated`: with them the session is here until then; 0: that isn't said. */
+	add(session: SessionInfo, lines: Line[], updated = 0): void {
+		if (!this.on() || this.ended || (!lines.length && !updated)) return;
+		const { id, title, folder, project } = session;
+		this.put({ id, title, folder, project: project ?? "", updated }, lines);
+	}
+
+	private put(session: Known, lines: Line[]): void {
+		this.queue.push({ session, lines });
 		this.writing ??= this.write().finally(() => (this.writing = null));
+	}
+
+	private turn(session: SessionInfo, items: Item[]): void {
+		// What is said while it is switched off doesn't get in later either.
+		if (!this.on()) return this.put({ id: session.id, title: "", folder: "", project: "", updated: Date.now() }, []);
+		this.add(session, items.map(keep).filter((line) => line !== null), session.updated);
+	}
+
+	/** Reads the chats that say more than what is here: after a crash, a broken file, or when they came from an older Arbor. */
+	private async complete(): Promise<void> {
+		const { host } = this;
+		if (!host || !this.on()) return;
+		await this.writing;
+		const known = await this.with((store) => store.known());
+		const rests = host.sessions().filter(({ state, recorded }) => !recorded && state !== "working" && state !== "waitsForYou");
+		for (const session of rests.sort((a, b) => b.updated - a.updated)) {
+			const until = known.get(session.id) ?? 0;
+			if (session.updated <= until) continue;
+			const items = await host.items(session.id).catch(() => null);
+			if (this.ended) return;
+			if (items) this.turn(session, items.filter(({ at }) => at > until));
+			// One after the other: a chat can be long.
+			await this.writing;
+		}
+	}
+
+	private look(after: number): void {
+		this.missed = setTimeout(() => void this.complete().catch(() => {}).finally(() => !this.ended && this.look(MISSED[1])), after).unref();
 	}
 
 	private async write(): Promise<void> {
@@ -93,7 +128,8 @@ export class SessionMemory {
 		while (this.queue.length) {
 			const { session, lines } = this.queue[0];
 			try {
-				await this.with((store) => store.add(session, lines.slice(0, STEP)));
+				const updated = lines.length > STEP ? 0 : session.updated;
+				await this.with((store) => store.add({ ...session, updated }, lines.slice(0, STEP)));
 				lines.splice(0, STEP);
 				if (!lines.length) this.queue.shift();
 				await rest();
@@ -142,11 +178,15 @@ export class SessionMemory {
 			help: "Keeps what is said and done in every session on this computer, so that you and the model can search it later.",
 			kind: { type: "switch" }, default: true,
 		}],
-		start: (host) => void (this.host = host),
+		start: (host) => {
+			this.host = host;
+			this.look(MISSED[0]);
+		},
 		tools: () => (this.on() ? [this.searchTool, this.readTool] : []),
-		turnEnded: (session, items) => this.add(session, items.map(keep).filter((line) => line !== null)),
+		turnEnded: (session, items) => this.turn(session, items),
 		stop: async () => {
 			this.ended = true;
+			clearTimeout(this.missed);
 			// Two seconds are enough for a whole list; the program's end doesn't wait for a file that stays locked.
 			await Promise.race([this.writing, new Promise((done) => setTimeout(done, 2_000).unref())]);
 			await this.store?.then((store) => store.close(), () => {});
@@ -155,12 +195,12 @@ export class SessionMemory {
 
 	private readonly searchTool: Tool = {
 		name: "memory_search", kind: "memory", mostChars: 20_000,
-		about: "Searches the user's earlier sessions: what they wrote, answers, tool steps, requests of the browser. Use it before you ask the user to repeat something, and when they speak of earlier work, a decision or a name you don't know. An entry is found when it has all the words, also as parts of longer ones, in any language. The newest come first; memory_read gives one whole.",
+		about: "Searches the user's earlier sessions: what they wrote, messages from other sessions and timers, answers, tool steps, requests of the browser. Use it before you ask the user to repeat something, and when they speak of earlier work, a decision or a name you don't know. An entry is found when it has all the words, also as parts of longer ones, in any language. The newest come first; memory_read gives one whole.",
 		schema: {
 			type: "object", required: ["words"], additionalProperties: false,
 			properties: {
 				words: { type: "string", description: "One to three telling words find more than a sentence." },
-				kind: { type: "string", enum: KINDS, description: "Only what the user wrote, only answers, only tool steps, or only requests of the browser." },
+				kind: { type: "string", enum: KINDS, description: "user: what the user wrote; message: from other sessions, timers or outside; tool: tool steps; network: requests of the browser." },
 				project: { type: "string", description: "Only sessions whose project or folder has this in its name." },
 				days: { type: "number", description: "Only the last so many days." },
 				session: { type: "string", description: "Only the session with this id. Your own is left out unless you name it." },
@@ -219,5 +259,5 @@ export class SessionMemory {
 	};
 }
 
-const WHAT: Record<Memo["kind"], string> = { user: "the user wrote", answer: "answer", tool: "tool step", network: "request of the browser" };
+const WHAT: Record<Memo["kind"], string> = { user: "the user wrote", message: "a message", answer: "answer", tool: "tool step", network: "request of the browser" };
 const head = (memo: Memo) => `#${memo.id} ${date(memo.at)}, ${WHAT[memo.kind]} in "${clip(memo.title, 80)}" (${memo.session})`;

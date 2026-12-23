@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Item, SessionInfo, ToolItem } from "../../api";
+import type { Item, SessionInfo, State, ToolItem } from "../../api";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../../testing";
 import { keep, SessionMemory } from "./index";
 import { letGo } from "../testing.test";
@@ -15,7 +15,6 @@ afterEach(async () => {
 	for (const memory of open.splice(0)) await memory.source.stop?.();
 	await letGo();
 });
-
 
 const DAY = 86_400_000;
 const NOON = Date.UTC(2026, 5, 1, 12);
@@ -31,7 +30,7 @@ function start(folder = tempFolder(), list: SessionInfo[] = [madeUpSession(), ma
 	open.push(memory);
 	const host = madeUpHost({ data: folder, list, settings: { "memory.on": true } });
 	memory.source.start?.(host);
-	const tell = (session: string, ...items: Item[]) => memory.source.turnEnded?.(list.find(({ id }) => id === session) as SessionInfo, items);
+	const tell = (session: string, ...items: Item[]) => memory.source.turnEnded?.([...host.list, ...list].find(({ id }) => id === session) as SessionInfo, items);
 	const written = async () => {
 		while ((await memory.memory.counts()).waiting) await sleep(5);
 	};
@@ -70,8 +69,8 @@ test("what is kept of a turn", () => {
 	expect(keep(step(4, { detail: "npm test", output: `start${"x".repeat(9_000)}2 failed` }))?.text).toMatch(/^npm test\nstart[^]{500,1500}2 failed$/);
 	expect(keep({ id: 5, at: 0, type: "thinking", text: "hidden", took: 1 })).toBeNull();
 	const from = (from: { by: "itself" } | { by: "session"; session: string }): Item => ({ id: 6, at: 0, type: "message", from, text: "Ready", files: [] });
-	expect(keep(from({ by: "session", session: "s-7" }))).toMatchObject({ kind: "tool", text: "Message from session s-7:\nReady" });
-	expect(keep(from({ by: "itself" }))?.kind).toBe("tool");
+	expect(keep(from({ by: "session", session: "s-7" }))).toMatchObject({ kind: "message", text: "From session s-7:\nReady" });
+	expect(keep(from({ by: "itself" }))?.kind).toBe("message");
 });
 
 for (const index of [true, false]) {
@@ -197,6 +196,44 @@ test("the end of the program waits for what is not written yet, and a new start 
 	expect((await start(folder).memory.memory.counts()).entries).toBe(500);
 });
 
+test("a turn that was missed is read from the chat; what was forgotten or said while it was off stays away", async () => {
+	const { memory, host, tell, written, find } = start();
+	const session = (updated: number, state: State = "idle") => void (host.list = [madeUpSession({ id: "one", title: "One", folder: "C:/x", updated, state })]);
+	const complete = async () => {
+		await memory["complete"]();
+		await written();
+	};
+	session(NOON);
+	tell("one", said(1, "wool one"), answer(2, "wool two"));
+	await written();
+	host.chats.one = [said(1, "wool one"), answer(2, "wool two"), said(3, "wool three", NOON + 5_000), answer(4, "wool four", NOON + 6_000)];
+	await complete();
+	expect((await find("wool")).length).toBe(2);
+	session(NOON + 5_000, "working");
+	await complete();
+	expect((await find("wool")).length).toBe(2);
+	session(NOON + 5_000);
+	await complete();
+	expect(await find("wool")).toEqual(["wool four", "wool three", "wool two", "wool one"]);
+	// A request of the browser says nothing of the turn it belongs to.
+	const later = NOON + DAY;
+	session(later);
+	memory.add(host.list[0], [{ item: null, at: later, kind: "network", text: "GET 200" }]);
+	host.chats.one.push(answer(5, "wool five", later));
+	await complete();
+	expect((await find("wool")).length).toBe(5);
+
+	await memory.memory.forget("one");
+	await complete();
+	expect(await find("wool")).toEqual([]);
+	host.settings["memory.on"] = false;
+	tell("one", answer(6, "wool six"));
+	await written();
+	host.settings["memory.on"] = true;
+	await complete();
+	expect(await find("wool")).toEqual([]);
+});
+
 test("two programs write to one file at the same time", async () => {
 	const one = start();
 	const two = start(one.folder);
@@ -260,6 +297,12 @@ test("a broken file is put aside, and what can be read of it stays", async () =>
 	expect(existsSync(file)).toBe(true);
 	expect(await again.find("blue")).toEqual(["blue"]);
 	expect(await again.find("after")).toEqual(["after the fault"]);
+	// The chats have what the broken file had no more.
+	again.host.list = [madeUpSession({ id: "one", folder: "C:/x", state: "idle", updated: NOON })];
+	again.host.chats.one = Array.from({ length: 3_000 }, (_, n) => answer(n, `line ${n} wool`));
+	await again.memory["complete"]();
+	await again.written();
+	expect((await again.memory.memory.counts()).entries).toBe(3_002);
 });
 
 test("a file that is no database is put aside too, and only one of them is kept", async () => {

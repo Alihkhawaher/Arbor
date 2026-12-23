@@ -20,7 +20,7 @@ import { setImmediate as rest } from "node:timers/promises";
 import type { Memo } from "../../api";
 import { fold } from "./text";
 
-const KINDS: Memo["kind"][] = ["user", "answer", "tool", "network"];
+const KINDS: Memo["kind"][] = ["user", "answer", "tool", "network", "message"];
 const NETWORK = KINDS.indexOf("network");
 /** The browser's requests that are kept, the newest. */
 const MOST_NETWORK = 20_000;
@@ -123,7 +123,10 @@ export class Store {
 			try {
 				old = new DatabaseSync(broken, { readOnly: true });
 				const get = <T>(sql: string) => old?.prepare(sql).iterate() as Iterable<T>;
-				if (order === "ASC") for (const known of get<Known>("SELECT * FROM sessions")) store.write(() => store.know(known));
+				if (order === "ASC") for (const known of get<Known>("SELECT * FROM sessions")) {
+					// Some of it may be lost, so its chat is read again; not of one that was forgotten.
+					store.write(() => store.know({ ...known, updated: known.folder ? 0 : known.updated }));
+				}
 				let rows: (Omit<Entry, "kind" | "at"> & { item: number | null; kind: number })[] = [];
 				const keep = () => store.write(() => rows.forEach((row) => store.put(row.session, { ...row, at: 0, kind: KINDS[row.kind] }, row.id)));
 				try {
@@ -172,8 +175,10 @@ export class Store {
 		return this.db.prepare("SELECT 1 FROM entries WHERE id = ?").get(id) !== undefined;
 	}
 
+	/** Without a folder only the time counts, and that never goes back. */
 	private know({ id, title, folder, project, updated }: Known): void {
-		this.run("INSERT OR REPLACE INTO sessions VALUES (?, ?, ?, ?, ?)", id, title, folder, project, updated);
+		const names = folder ? "title = excluded.title, folder = excluded.folder, project = excluded.project, " : "";
+		this.run(`INSERT INTO sessions VALUES (?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET ${names}updated = max(updated, excluded.updated)`, id, title, folder, project, updated);
 	}
 
 	/** `id`: the number it had in another file. */
@@ -234,11 +239,11 @@ export class Store {
 	forget(session: string): void {
 		this.write(() => {
 			for (const { id } of this.db.prepare("SELECT id FROM entries WHERE session = ?").all(session) as { id: number }[]) this.drop(id);
-			this.run("UPDATE sessions SET title = '', folder = '', project = '' WHERE id = ?", session);
+			this.run("INSERT OR REPLACE INTO sessions VALUES (?, '', '', '', ?)", session, Date.now());
 		});
 	}
 
-	/** When each session had its last message, as far as it is here. */
+	/** Until when each session is here. */
 	known(): Map<string, number> {
 		const all = this.db.prepare("SELECT id, updated FROM sessions").all() as { id: string; updated: number }[];
 		return new Map(all.map(({ id, updated }) => [id, updated]));
