@@ -414,6 +414,8 @@ export interface ClineApiReqInfo {
 	cacheWrites?: number
 	cacheReads?: number
 	cost?: number
+	/** Tokens a second, of what was new to the model and of its answer; measured here if the server didn't say. */
+	speed?: { read?: number; write?: number; measured?: boolean }
 	cancelReason?: ClineApiReqCancelReason
 	streamingFailedMessage?: string
 }

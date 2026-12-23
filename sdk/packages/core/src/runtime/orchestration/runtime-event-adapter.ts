@@ -62,6 +62,7 @@ import type {
 	AgentToolResultPart,
 	AgentUsage,
 	LegacyAgentUsage,
+	ModelSpeed,
 } from "@cline/shared";
 
 // =============================================================================
@@ -245,7 +246,7 @@ export class RuntimeEventAdapter {
 			case "tool-finished":
 				return this.translateToolFinished(event);
 			case "usage-updated":
-				return this.translateUsage(event.usage);
+				return this.translateUsage(event.usage, event.speed);
 			case "status-notice":
 				return [
 					{
@@ -357,7 +358,7 @@ export class RuntimeEventAdapter {
 		];
 	}
 
-	private translateUsage(next: AgentUsage): AgentEvent[] {
+	private translateUsage(next: AgentUsage, speed?: ModelSpeed): AgentEvent[] {
 		const deltaInput = next.inputTokens - this.lastUsage.inputTokens;
 		const deltaOutput = next.outputTokens - this.lastUsage.outputTokens;
 		const deltaCacheRead =
@@ -390,6 +391,7 @@ export class RuntimeEventAdapter {
 				cost: deltaCost === 0 ? undefined : deltaCost,
 				reasoningTokenCount:
 					deltaReasoning === 0 ? undefined : Math.max(0, deltaReasoning),
+				...(speed ? { speed } : {}),
 				totalInputTokens: next.inputTokens,
 				totalOutputTokens: next.outputTokens,
 				totalCacheReadTokens:

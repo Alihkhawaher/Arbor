@@ -26,6 +26,7 @@ interface TaskHeaderProps {
 	cacheReads?: number
 	totalCost: number
 	lastApiReqTotalTokens?: number
+	lastSpeed?: string
 	compactDisabled: boolean
 	compactTask: () => Promise<boolean>
 	onClose: () => void
@@ -42,6 +43,7 @@ const TaskHeader: React.FC<TaskHeaderProps> = ({
 	cacheReads,
 	totalCost,
 	lastApiReqTotalTokens,
+	lastSpeed,
 	compactDisabled,
 	compactTask,
 	onClose,
@@ -227,6 +229,7 @@ const TaskHeader: React.FC<TaskHeaderProps> = ({
 							compactTask={compactTask}
 							contextWindow={selectedModelInfo?.contextWindow}
 							lastApiReqTotalTokens={lastApiReqTotalTokens}
+							lastSpeed={lastSpeed}
 							onSendMessage={onSendMessage}
 							tokensIn={tokensIn}
 							tokensOut={tokensOut}

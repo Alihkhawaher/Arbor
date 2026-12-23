@@ -50,6 +50,7 @@ export {
 	updateMcpSettingsFileSync,
 } from "./config-loader";
 export { InMemoryMcpManager } from "./manager";
+export { defaultMcpToolNameTransform } from "./name-transform";
 export type {
 	AuthorizeMcpServerOAuthOptions,
 	AuthorizeMcpServerOAuthResult,
@@ -79,7 +80,6 @@ export type {
 } from "./session-apps";
 export { createMcpAppsRuntime } from "./session-apps";
 export { augmentMcpTimeoutError } from "./timeout";
-export { defaultMcpToolNameTransform } from "./name-transform";
 export { createMcpTools } from "./tools";
 export type {
 	CreateMcpToolsOptions,

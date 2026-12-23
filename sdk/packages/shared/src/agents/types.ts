@@ -14,6 +14,7 @@ import { z } from "zod";
 import type {
 	AgentRuntimeHooks,
 	AgentTool,
+	ModelSpeed,
 	ProviderErrorClass,
 } from "../agent";
 import type { ExtensionContext } from "../extensions/context";
@@ -169,6 +170,9 @@ export interface AgentUsageEvent extends AgentEventMetadata {
 	cost?: number;
 	/** Reasoning/thinking tokens for this turn, already excluded from outputTokens */
 	reasoningTokenCount?: number;
+
+	/** How fast this turn was read and written */
+	speed?: ModelSpeed;
 
 	/** Accumulated totals */
 	totalInputTokens: number;

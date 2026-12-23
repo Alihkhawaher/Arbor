@@ -1,4 +1,4 @@
-import { ClineMessage } from "./ExtensionMessage"
+import type { ClineApiReqInfo, ClineMessage } from "./ExtensionMessage"
 
 interface ApiMetrics {
 	totalTokensIn: number
@@ -130,4 +130,28 @@ export function getLastApiReqTotalTokens(messages: ClineMessage[]): number {
 		}
 	}
 	return 0
+}
+
+/** How fast the last answer was read and written, for example "read 556 t/s, wrote 34 t/s". */
+export function getLastSpeed(messages: ClineMessage[]): string | undefined {
+	for (let i = messages.length - 1; i >= 0; i--) {
+		const { type, say, text } = messages[i]
+		if (type !== "say" || say !== "api_req_started" || !text) {
+			continue
+		}
+		try {
+			const info: ClineApiReqInfo = JSON.parse(text)
+			// A request that is still running has no cost yet; the one before it is the last answer.
+			if (info.cost === undefined) {
+				continue
+			}
+			const { read, write, measured } = info.speed ?? {}
+			const show = (tps: number) => `${measured ? "about " : ""}${tps < 10 ? tps.toFixed(1) : Math.round(tps)} t/s`
+			const parts = [read && `read ${show(read)}`, write && `wrote ${show(write)}`].filter(Boolean)
+			return parts.length ? parts.join(", ") : undefined
+		} catch {
+			// Not JSON: look further back.
+		}
+	}
+	return undefined
 }

@@ -279,9 +279,9 @@ export {
 	createMcpAppsClientCapabilities,
 	createMcpAppsRuntime,
 	createMcpTools,
-	defaultMcpToolNameTransform,
 	DEFAULT_MCP_CONNECT_TIMEOUT_MS,
 	type DefaultMcpServerClientFactoryOptions,
+	defaultMcpToolNameTransform,
 	getMcpAppToolMeta,
 	getMcpServerOAuthState,
 	getMcpServerOAuthStatus,
@@ -825,7 +825,10 @@ export {
 	createRestoredCheckpointMetadata,
 	findCheckpointForRun,
 	readSessionCheckpointHistory,
+	readWorktreeRestoreUndo,
 	trimMessagesBeforeUserRun,
+	undoWorktreeRestore,
+	type WorktreeRestoreUndo,
 } from "./session/checkpoint-restore";
 export {
 	projectSessionMessagesForDisplay,

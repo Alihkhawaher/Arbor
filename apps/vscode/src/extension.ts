@@ -23,6 +23,7 @@ import { registerSessionMemory } from "./hosts/vscode/fork-memory-host"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import { registerVault } from "./hosts/vscode/fork-vault-host"
 import { ensureDefaultMcpServers } from "./sdk/fork-default-mcp"
+import { undoLastRestore } from "./sdk/restore-undo"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
 import path from "node:path"
 import type { ExtensionContext } from "vscode"
@@ -173,6 +174,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		// Fork: Settings open in their own tab.
 		vscode.commands.registerCommand(commands.SettingsButton, () => chatTabs.openSettings()),
 	)
+	context.subscriptions.push(vscode.commands.registerCommand(commands.UndoRestore, () => undoLastRestore()))
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.HistoryButton, () =>
 			chatTabs.openPage("subscribeToHistoryButtonClicked", sendHistoryButtonClickedEvent),

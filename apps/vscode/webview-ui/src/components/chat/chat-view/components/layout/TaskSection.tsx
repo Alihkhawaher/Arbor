@@ -13,6 +13,7 @@ interface TaskSectionProps {
 		totalCost: number
 	}
 	lastApiReqTotalTokens?: number
+	lastSpeed?: string
 	selectedModelInfo: {
 		supportsPromptCache: boolean
 		supportsImages: boolean
@@ -28,6 +29,7 @@ export const TaskSection: React.FC<TaskSectionProps> = ({
 	task,
 	apiMetrics,
 	lastApiReqTotalTokens,
+	lastSpeed,
 	selectedModelInfo,
 	messageHandlers,
 }) => {
@@ -39,6 +41,7 @@ export const TaskSection: React.FC<TaskSectionProps> = ({
 			compactTask={messageHandlers.compactTask}
 			doesModelSupportPromptCache={selectedModelInfo.supportsPromptCache}
 			lastApiReqTotalTokens={lastApiReqTotalTokens}
+			lastSpeed={lastSpeed}
 			onClose={messageHandlers.handleTaskCloseButtonClick}
 			onSendMessage={messageHandlers.handleSendMessage}
 			task={task}

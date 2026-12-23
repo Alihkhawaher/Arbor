@@ -12,6 +12,7 @@ import { readMediaBudget } from "../fork-media-budget";
 import { ensureFetch, resolveApiKey } from "../http";
 import { createSplitToolImagesMiddleware } from "../middleware/split-tool-images";
 import { isOpenAIReasoningEraModelId } from "../model-facts";
+import { timingsExtractor } from "../speed";
 import type { ProviderFactoryResult } from "./types";
 
 type FetchInput = Parameters<typeof fetch>[0];
@@ -249,6 +250,7 @@ export async function createOpenAICompatibleProviderModule(
 		...(providerFetch ? { fetch: providerFetch } : {}),
 		includeUsage: true,
 		transformRequestBody: withMaxCompletionTokensForReasoningModels,
+		metadataExtractor: timingsExtractor,
 	} as never);
 	const useOpenRouterImageTransport =
 		context.provider.metadata?.imageTransport === "openrouter" &&

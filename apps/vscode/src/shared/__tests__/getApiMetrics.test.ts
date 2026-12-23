@@ -1,7 +1,7 @@
 import { describe, it } from "bun:test"
 import { strict as assert } from "node:assert"
 import type { ClineMessage } from "../ExtensionMessage"
-import { getApiMetrics, getLastApiReqTotalTokens } from "../getApiMetrics"
+import { getApiMetrics, getLastApiReqTotalTokens, getLastSpeed } from "../getApiMetrics"
 
 describe("getApiMetrics", () => {
 	it("includes subagent_usage in aggregate totals", () => {
@@ -251,5 +251,29 @@ describe("getLastApiReqTotalTokens", () => {
 
 		const total = getLastApiReqTotalTokens(messages)
 		assert.equal(total, 32_000)
+	})
+})
+
+describe("getLastSpeed", () => {
+	const request = (info: object, ts = 1): ClineMessage => ({
+		ts,
+		type: "say",
+		say: "api_req_started",
+		text: JSON.stringify(info),
+	})
+
+	it("shows the last answer's speed while the next request runs", () => {
+		const answered = request({ cost: 0, speed: { read: 555.5, write: 33.5 } })
+		assert.equal(getLastSpeed([answered, request({}, 2)]), "read 556 t/s, wrote 34 t/s")
+	})
+
+	it("says when it was measured here, and what is missing", () => {
+		assert.equal(getLastSpeed([request({ cost: 0.1, speed: { write: 4.25, measured: true } })]), "wrote about 4.3 t/s")
+	})
+
+	it("shows none when the last answer had none", () => {
+		const before = request({ cost: 0, speed: { read: 500, write: 30 } })
+		assert.equal(getLastSpeed([before, request({ cost: 0 }, 2)]), undefined)
+		assert.equal(getLastSpeed([]), undefined)
 	})
 })

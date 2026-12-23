@@ -391,7 +391,7 @@ describe("findFileEditingCommand — code in quotes, and PowerShell", () => {
 		"py -3 -c \"from pathlib import Path; Path('a').write_text('x')\"",
 		"python - <<'EOF'\nwith open('a', 'wb') as f:\n    f.write(b'x')\nEOF",
 		"node -e \"require('fs').writeFileSync('a','x')\"",
-		"ruby -e 'File.write(\"a\", \"x\")'",
+		'ruby -e \'File.write("a", "x")\'',
 		"perl -e 'open(F, \">a\"); print F 1'",
 		"awk '{ print $1 > \"out.txt\" }' a",
 		"dir C:\\temp\\; Remove-Item x",

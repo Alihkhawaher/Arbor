@@ -34,7 +34,18 @@ describe("readCommand", () => {
 	});
 
 	it("ends with the text, whatever is left open", () => {
-		for (const text of ['"', "'", '"`', '"$(', "\\", "@'\n", ">", "a `", '"\\', "<<"]) {
+		for (const text of [
+			'"',
+			"'",
+			'"`',
+			'"$(',
+			"\\",
+			"@'\n",
+			">",
+			"a `",
+			'"\\',
+			"<<",
+		]) {
 			readCommand(text, "posix");
 			readCommand(text, "powershell");
 		}

@@ -10,6 +10,7 @@ import type {
 	SessionRecord as HubSessionRecord,
 	ITelemetryService,
 	JsonValue,
+	ModelSpeed,
 	SessionPluginIssue,
 	ToolApprovalRequest,
 } from "@cline/shared";
@@ -524,6 +525,9 @@ function usageEventFromPayload(
 		cacheWriteTokens: usageMetric(delta, "cacheWriteTokens"),
 		cost: finiteNumber(delta?.totalCost),
 		reasoningTokenCount: finiteNumber(delta?.reasoningTokenCount),
+		...(payload?.speed && typeof payload.speed === "object"
+			? { speed: payload.speed as ModelSpeed }
+			: {}),
 		totalInputTokens: usageMetric(totals, "inputTokens"),
 		totalOutputTokens: usageMetric(totals, "outputTokens"),
 		totalCacheReadTokens: usageMetric(totals, "cacheReadTokens"),

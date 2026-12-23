@@ -37,9 +37,7 @@ const DELETE_CALL =
 const COPIES = words("cp mv copy move cpi mi copy-item move-item");
 /** Those that replace what is in a file. */
 const WRITES = words("tee tee-object set-content out-file");
-const CHANGES_FOLDER = words(
-	"cd chdir pushd sl set-location push-location",
-);
+const CHANGES_FOLDER = words("cd chdir pushd sl set-location push-location");
 
 /** The words by which a run_commands call may lose something, for a session that works in `folder`. */
 export function findRunCommandsLoss(

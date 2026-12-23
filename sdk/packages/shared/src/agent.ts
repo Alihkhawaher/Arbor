@@ -122,6 +122,14 @@ export interface AgentUsage extends AgentTokenUsage {
 	totalCost?: number;
 }
 
+/** How fast a model read what was new to it and wrote its answer, in tokens a second. */
+export interface ModelSpeed {
+	read?: number;
+	write?: number;
+	/** Measured here, the way over the network included: the server didn't say. */
+	measured?: boolean;
+}
+
 export interface AgentMessage {
 	id: string;
 	role: AgentMessageRole;
@@ -358,6 +366,7 @@ export type AgentModelEvent =
 	| {
 			type: "usage";
 			usage: Partial<AgentUsage>;
+			speed?: ModelSpeed;
 	  }
 	| {
 			type: "finish";
@@ -720,6 +729,8 @@ export type AgentRuntimeEvent =
 			type: "usage-updated";
 			snapshot: AgentRuntimeStateSnapshot;
 			usage: AgentUsage;
+			/** Of the answer that was just counted. */
+			speed?: ModelSpeed;
 	  }
 	| {
 			type: "turn-finished";

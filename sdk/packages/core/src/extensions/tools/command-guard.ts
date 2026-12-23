@@ -388,9 +388,7 @@ function checkTokens(tokens: readonly string[]): string | undefined {
 		);
 		return writesFile ? "`curl -o` (writes a file)" : undefined;
 	}
-	if (
-		["invoke-webrequest", "iwr", "invoke-restmethod", "irm"].includes(name)
-	) {
+	if (["invoke-webrequest", "iwr", "invoke-restmethod", "irm"].includes(name)) {
 		return args.some((arg) => /^-outf/i.test(arg))
 			? `\`${name} -OutFile\` (writes a file)`
 			: undefined;
@@ -490,8 +488,11 @@ function checkWords(
 				return `output redirection (\`> ${target}\`)`;
 			}
 			// `$x = New-Item a`
-			const isAssigned = /^\$/.test(part.words[0] ?? "") && part.words[1] === "=";
-			const blocked = checkTokens(isAssigned ? part.words.slice(2) : part.words);
+			const isAssigned =
+				/^\$/.test(part.words[0] ?? "") && part.words[1] === "=";
+			const blocked = checkTokens(
+				isAssigned ? part.words.slice(2) : part.words,
+			);
 			if (blocked) {
 				return blocked;
 			}
@@ -511,7 +512,9 @@ function checkWords(
 				} else {
 					const call =
 						raw.match(CODE_WRITES) ??
-						(/awk$|^perl$/.test(code.program) ? raw.match(PRINTS_TO_FILE) : null);
+						(/awk$|^perl$/.test(code.program)
+							? raw.match(PRINTS_TO_FILE)
+							: null);
 					found = call
 						? `\`${code.program}\` with \`${call[0].trim().replace(/\($/, "")}\``
 						: undefined;
@@ -563,9 +566,7 @@ export function findFileEditingCommand(
 	readings: readonly Reading[] = COMMAND_READINGS,
 	depth = 0,
 ): string | undefined {
-	return (
-		checkUnquotedText(command) ?? checkWords(command, readings, depth)
-	);
+	return checkUnquotedText(command) ?? checkWords(command, readings, depth);
 }
 
 function checkUnquotedText(

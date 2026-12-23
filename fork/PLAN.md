@@ -526,6 +526,29 @@ recorded instead: a restore then throws away edits that weren't committed, and n
 - Thousands of line-ending warnings, or no git name and e-mail, no longer fail it.
 - A session in a subfolder: a restore no longer deletes new files elsewhere in the repository.
 
+**Undoing a restore.** After a restore of the chat or the files a message offers *Undo*, once; later it is the command
+*Arbor: Undo Last Restore* (this window's last one). The files as they were are the git ref `refs/cline/restore-undo` of
+the project, the newest only. It refuses while the session works, after a commit, or after another restore of the same
+folder. What was changed since the restore takes the ref's place, so it isn't lost either. The chat before the restore
+is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/checkpoint-restore.ts`).
+
+## What asks, and what plan mode refuses
+
+- **A command that may lose files always asks**, also when commands are approved: deletes, `git reset --hard` and the
+  like, writing or copying over a file that is there (core's `command-loss.ts`, `command-words.ts`).
+- **Plan mode** refuses every tool that isn't known to only read. An MCP tool goes by its server's `readOnlyHint`.
+  Commands are looked through inside quotes too (`bash -c`, `python -c`) and as PowerShell on Windows. A session started
+  from a plan plans too.
+- **MCP tools** can be ticked one by one while *Use MCP servers* is off: a ticked one runs without asking.
+- Known limit: the tools of sub agents don't ask; plan mode does hold for them.
+
+## Reading and writing speed
+
+Under the context bar of the opened task header: "Last answer: read 556 t/s, wrote 34 t/s". The numbers are the server's own
+(`timings`, as llama.cpp sends them), else measured, then with "about": new prompt tokens until the first piece of the
+answer, its tokens after that. An answer under 0.2 seconds or 20 tokens shows none, nor does a chat opened from the
+history (`llms/src/providers/speed.ts`).
+
 ## Files kept from the agent (.arborignore)
 
 Cline read `.clineignore` until its move to the SDK; in 4.1.30 nothing did. Arbor has it again, under its own name:
@@ -594,3 +617,8 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
   following a growing last row; menus close on a click beside them (MCP servers, rules, auto-approve); code blocks and
   command output are coloured; model descriptions and their "See more"; sizes in the history ("1.34 MB").
 - **Slow machine tests:** `mcp/client.test.ts`, `bash.powershell.test.ts`, `bash.test.ts` once on a quiet PC.
+- **Undo of a restore:** files and chat, by the button and by the command; an edited message sent with its files
+  restored; refused while working and after a commit.
+- **Asking and plan mode:** a delete asks with commands approved; plan mode refuses an unmarked MCP tool, `python -c`
+  that writes, an edit; the ticks per MCP tool, with a server whose name has a space.
+- **Speed:** a llama.cpp server's own numbers, and a measured one.

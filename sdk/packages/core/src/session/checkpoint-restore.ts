@@ -35,6 +35,17 @@ export interface WorktreeRestoreTransaction {
 	rollback(): Promise<void>;
 }
 
+/** How the files were before the last restore in a repository: a stash commit, or its HEAD when nothing was changed. */
+const UNDO_REF = "refs/cline/restore-undo";
+
+/** What takes a restore of the files back, as {@link readWorktreeRestoreUndo} found it right after the restore. */
+export interface WorktreeRestoreUndo {
+	cwd: string;
+	head: string;
+	snapshot: string;
+	leftOut?: CheckpointLeftOut;
+}
+
 async function resolveOptionalGitRef(
 	cwd: string,
 	ref: string,
@@ -156,13 +167,18 @@ export async function beginWorktreeRestoreTransaction(
 		async commit() {
 			if (completed) return;
 			completed = true;
-			if (!hasSnapshot) return;
 			// A cleanup failure must not turn a successfully started replacement
 			// session into a reported failure. The private ref is harmless and
 			// keeps the recovery object reachable if deletion ever fails.
-			await execFile("git", ["-C", cwd, "update-ref", "-d", privateRef], {
-				windowsHide: true,
-			}).catch(() => undefined);
+			const updateRef = (...args: string[]) =>
+				execFile("git", ["-C", cwd, "update-ref", ...args], {
+					windowsHide: true,
+				});
+			try {
+				// The files as they were stay reachable, so the restore can be undone.
+				await updateRef(UNDO_REF, hasSnapshot ? capturedRef : originalHead);
+				if (hasSnapshot) await updateRef("-d", privateRef);
+			} catch {}
 		},
 		async rollback() {
 			if (completed) return;
@@ -185,6 +201,52 @@ export async function beginWorktreeRestoreTransaction(
 			completed = true;
 		},
 	};
+}
+
+/** Call it right after a restore; `leftOut` is the restored checkpoint's. */
+export async function readWorktreeRestoreUndo(
+	cwd: string,
+	leftOut?: CheckpointLeftOut,
+): Promise<WorktreeRestoreUndo | undefined> {
+	const snapshot = await resolveOptionalGitRef(cwd, UNDO_REF);
+	const head = await resolveOptionalGitRef(cwd, "HEAD");
+	return snapshot && head
+		? { cwd, head, snapshot, ...(leftOut ? { leftOut } : {}) }
+		: undefined;
+}
+
+/**
+ * Puts the files back as they were before a restore. What was changed since is kept the same way, so nothing is lost:
+ * it is what the next undo would bring back.
+ */
+export async function undoWorktreeRestore(
+	undo: WorktreeRestoreUndo,
+): Promise<void> {
+	const { cwd, head, snapshot, leftOut } = undo;
+	if ((await resolveOptionalGitRef(cwd, UNDO_REF)) !== snapshot) {
+		throw new Error(
+			"The files of this folder were restored again since, so that restore can't be undone any more.",
+		);
+	}
+	if ((await resolveOptionalGitRef(cwd, "HEAD")) !== head) {
+		throw new Error(
+			`The restore can't be undone: the branch has moved since (it was on ${head.slice(0, 12)}). The files as they were are in the commit ${snapshot.slice(0, 12)}.`,
+		);
+	}
+	const transaction = await beginWorktreeRestoreTransaction(cwd, { leftOut });
+	try {
+		if (snapshot !== head) {
+			await execFile(
+				"git",
+				["-C", cwd, "stash", "apply", "--index", snapshot],
+				{ windowsHide: true },
+			);
+		}
+	} catch (error) {
+		await transaction.rollback();
+		throw error;
+	}
+	await transaction.commit();
 }
 
 /**

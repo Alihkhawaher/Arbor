@@ -78,6 +78,7 @@ import {
 	type AiSdkProviderOptionsTarget,
 	composeAiSdkProviderOptions,
 } from "./routing/provider-options";
+import { SpeedMeter } from "./speed";
 import type {
 	AiSdkStreamPart,
 	AiSdkStreamResult,
@@ -1461,6 +1462,7 @@ async function* emitAiSdkEvents(
 	const projectedModelToolResults = new Map<string, ProjectedModelToolResult>();
 	const pendingProjectedModelToolOutputs = new Map<string, unknown>();
 	const projectedModelToolErrors = new Map<string, string>();
+	const meter = new SpeedMeter();
 	// Tool calls the provider executed inside this inference request (e.g. the
 	// Claude Code CLI's own tools). They surface as observational activity and
 	// must never enter AgentRuntime's local execution/approval loop. Result and
@@ -1471,6 +1473,7 @@ async function* emitAiSdkEvents(
 	try {
 		if (stream.fullStream) {
 			for await (const part of stream.fullStream) {
+				meter.see(part);
 				if (part.type === "start-step") {
 					requestId = undefined;
 					continue;
@@ -1953,10 +1956,14 @@ async function* emitAiSdkEvents(
 	}
 
 	if (usageToEmit) {
-		yield {
-			type: "usage",
-			usage: normalizeUsage(usageToEmit, metadataToUse, pricingValue, request),
-		};
+		const usage = normalizeUsage(
+			usageToEmit,
+			metadataToUse,
+			pricingValue,
+			request,
+		);
+		const speed = meter.speed(usage);
+		yield { type: "usage", usage, ...(speed ? { speed } : {}) };
 	}
 
 	if (streamError) await reportError?.(streamError);

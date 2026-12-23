@@ -19,8 +19,10 @@ import {
 	beginWorktreeRestoreTransaction,
 	createCheckpointRestorePlan,
 	createRestoredCheckpointMetadata,
+	readWorktreeRestoreUndo,
 	trimMessagesBeforeUserRun,
 	trimMessagesToCheckpoint,
+	undoWorktreeRestore,
 } from "./checkpoint-restore";
 
 function git(cwd: string, args: string[]): string {
@@ -339,6 +341,66 @@ describe("applyCheckpointToWorktree", () => {
 				"refs/cline/restore-transactions",
 			]),
 		).toBe("");
+	});
+
+	it("puts the files back as they were before a restore", async () => {
+		const read = (name: string) => readFileSync(join(dir, name), "utf8");
+		writeFileSync(join(dir, "tracked.txt"), "at the checkpoint\n", "utf8");
+		const checkpoint = await snapshotCurrentWorktree(dir);
+		writeFileSync(join(dir, "tracked.txt"), "work after it\n", "utf8");
+		writeFileSync(join(dir, "new.txt"), "a new file\n", "utf8");
+		const stashListBefore = git(dir, ["stash", "list"]);
+
+		const transaction = await beginWorktreeRestoreTransaction(dir, checkpoint);
+		await applyCheckpointToWorktree(dir, checkpoint);
+		await transaction.commit();
+		const undo = await readWorktreeRestoreUndo(dir, checkpoint.leftOut);
+		expect(read("tracked.txt")).toBe("at the checkpoint\n");
+		expect(existsSync(join(dir, "new.txt"))).toBe(false);
+		writeFileSync(join(dir, "since.txt"), "made since\n", "utf8");
+
+		if (!undo) throw new Error("no undo");
+		await undoWorktreeRestore(undo);
+		expect(read("tracked.txt")).toBe("work after it\n");
+		expect(read("new.txt")).toBe("a new file\n");
+		expect(existsSync(join(dir, "since.txt"))).toBe(false);
+		expect(git(dir, ["stash", "list"])).toBe(stashListBefore);
+
+		// Once: a second time would take back something else.
+		await expect(undoWorktreeRestore(undo)).rejects.toThrow(/restored again/);
+		const redo = await readWorktreeRestoreUndo(dir);
+		if (!redo) throw new Error("no redo");
+		await undoWorktreeRestore(redo);
+		expect(read("since.txt")).toBe("made since\n");
+	});
+
+	it("undoes a restore of a folder that had no changes", async () => {
+		writeFileSync(join(dir, "tracked.txt"), "at the checkpoint\n", "utf8");
+		const checkpoint = await snapshotCurrentWorktree(dir);
+		git(dir, ["checkout", "--", "tracked.txt"]);
+
+		const transaction = await beginWorktreeRestoreTransaction(dir, checkpoint);
+		await applyCheckpointToWorktree(dir, checkpoint);
+		await transaction.commit();
+		const undo = await readWorktreeRestoreUndo(dir);
+		if (!undo) throw new Error("no undo");
+		await undoWorktreeRestore(undo);
+
+		expect(readFileSync(join(dir, "tracked.txt"), "utf8")).toBe("base\n");
+	});
+
+	it("leaves the files alone when the branch has moved since the restore", async () => {
+		const transaction = await beginWorktreeRestoreTransaction(dir);
+		await transaction.commit();
+		const undo = await readWorktreeRestoreUndo(dir);
+		if (!undo) throw new Error("no undo");
+		writeFileSync(join(dir, "tracked.txt"), "committed since\n", "utf8");
+		git(dir, ["commit", "-am", "since"]);
+
+		await expect(undoWorktreeRestore(undo)).rejects.toThrow(/has moved since/);
+		expect(readFileSync(join(dir, "tracked.txt"), "utf8")).toBe(
+			"committed since\n",
+		);
 	});
 
 	it("discards the recovery snapshot after a committed restore", async () => {

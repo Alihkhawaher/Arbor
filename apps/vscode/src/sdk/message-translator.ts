@@ -2017,6 +2017,7 @@ function translateAgentEvent(event: AgentEvent, state: MessageTranslatorState): 
 				cacheWrites: usageEvent.cacheWrites,
 				cacheReads: usageEvent.cacheReads,
 				cost: usageEvent.totalCost,
+				...(event.speed ? { speed: event.speed } : {}),
 			}
 			messages.push({
 				ts: state.nextTs(),

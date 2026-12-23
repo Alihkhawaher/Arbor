@@ -340,6 +340,7 @@ async function projectAgentEvent(
 						reasoningTokenCount: agentEvent.reasoningTokenCount,
 						totalCost: agentEvent.cost ?? 0,
 					},
+					speed: agentEvent.speed,
 					totals: {
 						inputTokens: agentEvent.totalInputTokens,
 						outputTokens: agentEvent.totalOutputTokens,

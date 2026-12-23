@@ -27,6 +27,7 @@ import type {
 	AgentUsage,
 	AgentRuntimeConfig as BaseAgentRuntimeConfig,
 	CaptureTaskLifecycleEventInput,
+	ModelSpeed,
 	ProviderErrorClass,
 	TelemetryProperties,
 	ToolApprovalResult,
@@ -2016,7 +2017,7 @@ export class AgentRuntime {
 							(event.usage.cacheReadTokens ?? 0) +
 							(event.usage.cacheWriteTokens ?? 0);
 					}
-					await this.updateUsage(event.usage);
+					await this.updateUsage(event.usage, event.speed);
 					break;
 				}
 				case "finish": {
@@ -2360,7 +2361,10 @@ export class AgentRuntime {
 		return message;
 	}
 
-	private async updateUsage(usage: Partial<AgentUsage>): Promise<void> {
+	private async updateUsage(
+		usage: Partial<AgentUsage>,
+		speed?: ModelSpeed,
+	): Promise<void> {
 		this.state.usage = {
 			inputTokens: this.state.usage.inputTokens + (usage.inputTokens ?? 0),
 			outputTokens: this.state.usage.outputTokens + (usage.outputTokens ?? 0),
@@ -2377,6 +2381,7 @@ export class AgentRuntime {
 			type: "usage-updated",
 			snapshot: this.snapshot(),
 			usage: cloneUsage(this.state.usage),
+			...(speed ? { speed } : {}),
 		});
 	}
 

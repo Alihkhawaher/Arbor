@@ -279,6 +279,11 @@
 				"icon": "$(output)"
 			},
 			{
+				"command": "arbor.undoRestore",
+				"title": "Undo Last Restore",
+				"category": "Arbor"
+			},
+			{
 				"command": "arbor.openBrowser",
 				"title": "Open Browser",
 				"category": "Arbor",

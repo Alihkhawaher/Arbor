@@ -18,6 +18,7 @@ interface ContextWindowInfoProps {
 interface ContextWindowProgressProps extends ContextWindowInfoProps {
 	useAutoCondense: boolean
 	lastApiReqTotalTokens?: number
+	lastSpeed?: string
 	contextWindow?: number
 	compactDisabled: boolean
 	compactTask: () => Promise<boolean>
@@ -61,6 +62,7 @@ const ContextWindow: React.FC<ContextWindowProgressProps> = ({
 	compactDisabled,
 	compactTask,
 	lastApiReqTotalTokens = 0,
+	lastSpeed,
 	onSendMessage,
 	useAutoCondense,
 	tokensIn,
@@ -185,6 +187,11 @@ const ContextWindow: React.FC<ContextWindowProgressProps> = ({
 				</div>
 				<CompactTaskButton disabled={compactDisabled} onClick={handleCompactClick} />
 			</div>
+			{lastSpeed && (
+				<div className="text-xs text-description" title="Tokens a second in the last answer">
+					Last answer: {lastSpeed}
+				</div>
+			)}
 			{confirmationNeeded && <ConfirmationDialog onCancel={handleCancel} onConfirm={handleConfirm} />}
 		</div>
 	)

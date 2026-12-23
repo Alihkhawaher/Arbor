@@ -699,6 +699,17 @@ describe("RuntimeEventAdapter — usage rolling totals", () => {
 		});
 	});
 
+	it("hands on how fast the answer was", () => {
+		const speed = { read: 555.5, write: 33.5 };
+		const out = adapter.translate({
+			type: "usage-updated",
+			snapshot: makeSnapshot(),
+			usage: makeUsage({ inputTokens: 100, outputTokens: 40 }),
+			speed,
+		});
+		expect(out[0]).toMatchObject({ type: "usage", speed });
+	});
+
 	it("second usage-updated: delta = (next - prior), totals are accumulated", () => {
 		adapter.translate({
 			type: "usage-updated",

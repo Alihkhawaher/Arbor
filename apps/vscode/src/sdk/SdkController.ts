@@ -7,6 +7,7 @@
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
 import {
+	type CheckpointEntry,
 	type CompareCheckpointResult,
 	type CoreSessionEvent,
 	createRestoredCheckpointMetadata,
@@ -93,6 +94,7 @@ import {
 	ProviderFailureTelemetryTurnGate,
 } from "./provider-failure-telemetry"
 import { getProviderSettingsManager } from "./provider-migration"
+import { offerRestoreUndo } from "./restore-undo"
 import { type BackgroundSession, SdkBackgroundSessions } from "./sdk-background-sessions"
 import {
 	findVisibleCheckpointUserMessageByRun,
@@ -1906,7 +1908,7 @@ export class Controller {
 				if (!canRestoreWorkspace || checkpointRunCount === undefined) {
 					throw new Error("Workspace restore is only available for messages that started an agent run")
 				}
-				await sessionHost.restore({
+				const restored = await sessionHost.restore({
 					sessionId: sourceSessionId,
 					checkpointRunCount,
 					cwd,
@@ -1916,6 +1918,7 @@ export class Controller {
 						omitCheckpointMessageFromSession: true,
 					},
 				})
+				void this.offerUndoOf({ cwd, checkpoint: restored.checkpoint }, currentTask.taskId)
 			}
 
 			// The edit supersedes the old session — settle any pending tool
@@ -2041,6 +2044,7 @@ export class Controller {
 
 		if (!restoreMessages) {
 			await this.postStateToWebview()
+			void this.offerUndoOf({ cwd, checkpoint: restored?.checkpoint })
 			return
 		}
 
@@ -2075,6 +2079,27 @@ export class Controller {
 			sessionId: restored.sessionId,
 		}
 		await this.postStateToWebview()
+		void this.offerUndoOf(restoreWorkspace ? { cwd, checkpoint: restored.checkpoint } : undefined, currentTask.taskId)
+	}
+
+	/** Offers to take a restore back: its files, and the task that showed the chat before it. */
+	private async offerUndoOf(
+		files: { cwd: string; checkpoint?: Pick<CheckpointEntry, "leftOut"> } | undefined,
+		taskBefore?: string,
+	): Promise<void> {
+		try {
+			await offerRestoreUndo({
+				files: files && { cwd: files.cwd, leftOut: files.checkpoint?.leftOut },
+				openChatBefore: taskBefore
+					? async () => {
+							await this.showTaskWithId(taskBefore)
+						}
+					: undefined,
+				isWorking: () => this.sessions.getActiveSession()?.isRunning === true,
+			})
+		} catch (error) {
+			Logger.error("[SdkController] Failed to offer the undo of a restore:", error)
+		}
 	}
 
 	/**
