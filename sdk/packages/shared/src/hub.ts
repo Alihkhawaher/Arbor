@@ -1041,6 +1041,7 @@ export interface HubClientToolExecutorContribution
 export interface HubClientToolContribution extends HubClientContributionBase {
 	successContext?: string;
 	policyDependencies?: readonly string[];
+	onlyReads?: boolean;
 	executionMode?: AgentTool["executionMode"];
 	kind: "tool";
 	name: string;

@@ -13,6 +13,8 @@ export interface StartSessionResult {
 	sessionId: string
 }
 
+export { defaultMcpToolNameTransform } from "../../../../sdk/packages/core/src/extensions/mcp/name-transform"
+export { findRunCommandsLoss } from "../../../../sdk/packages/core/src/extensions/tools/command-loss"
 export {
 	MAX_COMMAND_OUTPUT_CHARS,
 	truncateCommandOutput,

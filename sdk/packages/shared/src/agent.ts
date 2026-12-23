@@ -213,6 +213,8 @@ export interface AgentTool<TInput = unknown, TOutput = unknown>
 	/** Delegated tool names whose disable/approval restrictions also apply.
 	 * Wrappers include the delegate's own dependencies as well as its name. */
 	policyDependencies?: readonly string[];
+	/** It changes nothing, so plan mode may use it: there, a tool without this mark is refused. */
+	onlyReads?: boolean;
 	/**
 	 * Model-only context appended after successful tool results and after-tool
 	 * hooks. Hidden from client transcripts via displayRole: "system".

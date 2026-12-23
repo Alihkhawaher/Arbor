@@ -292,6 +292,7 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		folder?: string
 		projectId?: string
 		selection?: Partial<Settings>
+		mode?: Settings["mode"]
 		title?: string
 		show?: boolean
 	}): Promise<string> {
@@ -304,6 +305,9 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		}
 		if (request.selection) {
 			controller.stateManager.setModelSelection(request.selection)
+		}
+		if (request.mode) {
+			controller.stateManager.setTabMode(request.mode)
 		}
 		const taskId = await controller.initTask(request.prompt)
 		if (!taskId) {

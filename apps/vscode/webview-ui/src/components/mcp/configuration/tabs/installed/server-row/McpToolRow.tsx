@@ -10,12 +10,6 @@ type McpToolRowProps = {
 	serverName?: string
 }
 
-// Per-tool MCP auto-approve checkboxes are hidden for now: the SDK approval
-// path (shared with the CLI and desktop app) is all-or-nothing via the global
-// "Use MCP servers" toggle, so they would be no-ops. Flip this back on if the
-// SDK ever gains per-tool approval granularity.
-export const SHOW_MCP_PER_TOOL_AUTO_APPROVE = false
-
 /**
  * Shows the server's own read-only claim next to the tool name. Only a declared
  * hint is shown: an undeclared tool gets no badge, since absence of a hint is
@@ -82,7 +76,8 @@ const McpToolRow = ({ tool, serverName }: McpToolRowProps) => {
 					</span>
 					<ToolHintBadge tool={tool} />
 				</div>
-				{SHOW_MCP_PER_TOOL_AUTO_APPROVE && serverName && autoApprovalSettings.actions.useMcp && (
+				{/* The ticks count while "Use MCP servers" isn't approved as a whole. */}
+				{serverName && !autoApprovalSettings.actions.useMcp && (
 					<VSCodeCheckbox
 						checked={tool.autoApprove ?? false}
 						data-tool={tool.name}

@@ -126,7 +126,26 @@ describe("plan-mode command-guard extension", () => {
 		expect(result?.reason).toContain("`git checkout`");
 	});
 
-	it("ignores other tools", async () => {
+	it("refuses a tool that isn't known to change nothing", async () => {
+		const extension = createPlanModeCommandGuardExtension();
+		const result = await runBeforeTool(
+			extension,
+			makeContext("notes__add", { text: "x" }),
+		);
+
+		expect(result?.skip).toBe(true);
+		expect(result?.reason).toContain("notes__add may change things");
+	});
+
+	it("lets a tool that is marked as only reading pass", async () => {
+		const extension = createPlanModeCommandGuardExtension();
+		const context = makeContext("notes__list", {});
+		context.tool.onlyReads = true;
+
+		expect(await runBeforeTool(extension, context)).toBeUndefined();
+	});
+
+	it("ignores the tools that only read", async () => {
 		const extension = createPlanModeCommandGuardExtension();
 		const result = await runBeforeTool(
 			extension,

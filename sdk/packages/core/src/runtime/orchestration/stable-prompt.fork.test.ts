@@ -109,10 +109,13 @@ describe("stablePrompt on (the fork's default)", () => {
 describe("stablePrompt off: Cline's behaviour", () => {
 	useForkSettings(FORK_ALL_OFF);
 
-	it("leaves the editor out of plan mode, and lets the guard pass it", async () => {
+	it("leaves the editor out of plan mode, and the guard refuses it all the same", async () => {
 		expect(await toolNames("plan")).not.toContain("editor");
 		const guard = createPlanModeCommandGuardExtension();
-		expect(await guard.hooks?.beforeTool?.(editCall("editor"))).toBeUndefined();
+		expect(await guard.hooks?.beforeTool?.(editCall("editor"))).toEqual({
+			skip: true,
+			reason: EDIT_IN_PLAN_MODE,
+		});
 	});
 
 	it("has no date on the message, and strips the tag before sending", () => {

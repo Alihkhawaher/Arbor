@@ -28,6 +28,7 @@ export async function createMcpTools(
 
 		return createTool({
 			name: agentToolName,
+			onlyReads: descriptor.annotations?.readOnlyHint === true,
 			resultPolicy: "cache-oversized",
 			description: defaultMcpDescription(options.serverName, descriptor),
 			inputSchema: descriptor.inputSchema,

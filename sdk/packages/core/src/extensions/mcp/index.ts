@@ -79,6 +79,7 @@ export type {
 } from "./session-apps";
 export { createMcpAppsRuntime } from "./session-apps";
 export { augmentMcpTimeoutError } from "./timeout";
+export { defaultMcpToolNameTransform } from "./name-transform";
 export { createMcpTools } from "./tools";
 export type {
 	CreateMcpToolsOptions,

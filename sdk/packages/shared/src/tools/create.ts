@@ -81,6 +81,7 @@ function normalizeToolInputSchema(
 export function createTool<TInput, TOutput>(config: {
 	name: string;
 	policyDependencies?: AgentTool["policyDependencies"];
+	onlyReads?: boolean;
 	resultPolicy?: AgentTool["resultPolicy"];
 	description: string;
 	inputSchema: Record<string, unknown>;
@@ -95,6 +96,7 @@ export function createTool<TInput, TOutput>(config: {
 export function createTool<TSchema extends z.ZodTypeAny, TOutput>(config: {
 	name: string;
 	policyDependencies?: AgentTool["policyDependencies"];
+	onlyReads?: boolean;
 	resultPolicy?: AgentTool["resultPolicy"];
 	description: string;
 	inputSchema: TSchema;
@@ -112,6 +114,7 @@ export function createTool<TSchema extends z.ZodTypeAny, TOutput>(config: {
 export function createTool<TInput, TOutput>(config: {
 	name: string;
 	policyDependencies?: AgentTool["policyDependencies"];
+	onlyReads?: boolean;
 	resultPolicy?: AgentTool["resultPolicy"];
 	description: string;
 	inputSchema: Record<string, unknown> | z.ZodTypeAny;
@@ -132,6 +135,7 @@ export function createTool<TInput, TOutput>(config: {
 	return {
 		name: config.name,
 		policyDependencies: config.policyDependencies,
+		...(config.onlyReads ? { onlyReads: true } : {}),
 		resultPolicy: config.resultPolicy,
 		description: config.description,
 		inputSchema,

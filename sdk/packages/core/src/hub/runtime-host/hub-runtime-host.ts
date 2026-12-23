@@ -291,6 +291,7 @@ function buildClientContributionRegistration(
 				inputSchema: toJsonRecord(tool.inputSchema) ?? {},
 				successContext: tool.successContext,
 				policyDependencies: tool.policyDependencies,
+				...(tool.onlyReads ? { onlyReads: true } : {}),
 				executionMode: tool.executionMode,
 				...(tool.lifecycle
 					? {

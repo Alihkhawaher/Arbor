@@ -150,6 +150,7 @@ function parseToolContribution(
 		description,
 		inputSchema,
 		...(policyDependencies === undefined ? {} : { policyDependencies }),
+		...(record.onlyReads === true ? { onlyReads: true } : {}),
 		...(executionMode === undefined ? {} : { executionMode }),
 		...(typeof record.successContext === "string"
 			? { successContext: record.successContext }
@@ -503,6 +504,7 @@ function createToolProxies(
 		lifecycle: contribution.lifecycle as AgentTool["lifecycle"],
 		successContext: contribution.successContext,
 		policyDependencies: contribution.policyDependencies,
+		...(contribution.onlyReads ? { onlyReads: true } : {}),
 		executionMode: contribution.executionMode,
 		async execute(input, context) {
 			const response = await requestCapability(

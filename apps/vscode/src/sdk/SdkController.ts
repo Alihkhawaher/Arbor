@@ -133,7 +133,7 @@ import { SdkTaskHistory, sessionHistoryRecordToHistoryItem } from "./sdk-task-hi
 import { prepareTaskResumeStartInput } from "./sdk-task-resume"
 import { SdkTaskStartCoordinator } from "./sdk-task-start-coordinator"
 import { createVscodeSdkTelemetryHandle, type VscodeSdkTelemetryHandle } from "./sdk-telemetry"
-import { isToolAutoApproved } from "./sdk-tool-policies"
+import { isCallAutoApproved } from "./sdk-tool-policies"
 import {
 	extractSdkUserText,
 	findSdkUserMessageIndexByOrdinal,
@@ -235,6 +235,7 @@ export interface SessionRouter {
 		folder?: string
 		projectId?: string
 		selection?: Partial<Settings>
+		mode?: Settings["mode"]
 		title?: string
 		show?: boolean
 	}): Promise<string>
@@ -543,7 +544,13 @@ export class Controller {
 			},
 			shouldAutoApproveTool: (request) => {
 				const autoApprovalSettings = this.stateManager.getGlobalSettingsKey("autoApprovalSettings")
-				return autoApprovalSettings ? isToolAutoApproved(request.toolName, autoApprovalSettings) : false
+				return (
+					!!autoApprovalSettings &&
+					isCallAutoApproved(request, autoApprovalSettings, {
+						folder: this.lastKnownWorkspaceRoot ?? "",
+						mcpHub: this.mcpHub,
+					})
+				)
 			},
 			getCwd: () => this.lastKnownWorkspaceRoot,
 		})
@@ -2592,6 +2599,8 @@ export class Controller {
 			folder: request.folder ?? callerTab?.chosenFolder ?? caller?.cwd,
 			projectId: projects().projectOf(request.callerId)?.id,
 			selection: request.selection,
+			// A plan stays a plan: else starting a session would be a way round it.
+			mode: (callerTab ?? this).stateManager.getGlobalSettingsKey("mode"),
 			title: request.title,
 			show: request.show,
 		})

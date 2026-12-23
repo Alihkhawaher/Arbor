@@ -1,3 +1,4 @@
+import { defaultMcpToolNameTransform, findRunCommandsLoss } from "@cline/core"
 import type { AutoApprovalSettings } from "@shared/AutoApprovalSettings"
 import type { McpHub } from "@/services/mcp/McpHub"
 
@@ -41,8 +42,7 @@ export function buildToolPolicies(
 	if (mcpHub) {
 		for (const server of mcpHub.getServers()) {
 			for (const tool of server.tools ?? []) {
-				const sdkName = `${server.name}__${tool.name}`
-				policies[sdkName] = { autoApprove: false }
+				policies[mcpToolName(server.name, tool.name)] = { autoApprove: false }
 			}
 		}
 	}
@@ -71,11 +71,35 @@ export function isToolAutoApproved(toolName: string, settings: AutoApprovalSetti
 	}
 
 	if (isMcpToolName(toolName)) {
-		// One global toggle governs all MCP tools; there is no per-tool opt-in.
 		return !!settings.actions.useMcp
 	}
 
 	return false
+}
+
+/** The name the SDK gives an MCP tool: a server's name may have characters a model's tool name can't. */
+function mcpToolName(serverName: string, toolName: string): string {
+	return defaultMcpToolNameTransform({ serverName, toolName })
+}
+
+/**
+ * Whether a call runs without a question. Beyond the switches: a command that may lose files always asks, and an MCP
+ * tool the user ticked runs also when the others ask.
+ */
+export function isCallAutoApproved(
+	call: { toolName: string; input: unknown },
+	settings: AutoApprovalSettings,
+	context: { folder: string; mcpHub?: Pick<McpHub, "getServers"> },
+): boolean {
+	if (isMcpToolName(call.toolName) && !settings.actions.useMcp) {
+		return (context.mcpHub?.getServers() ?? []).some((server) =>
+			server.tools?.some((tool) => tool.autoApprove && mcpToolName(server.name, tool.name) === call.toolName),
+		)
+	}
+	return (
+		isToolAutoApproved(call.toolName, settings) &&
+		!(call.toolName === "run_commands" && findRunCommandsLoss(call.input, context.folder))
+	)
 }
 
 function isReadTool(toolName: string): boolean {

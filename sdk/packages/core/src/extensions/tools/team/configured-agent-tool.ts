@@ -149,6 +149,8 @@ export function createConfiguredAgentTools(
 		({ toolName, config }) => {
 			const tool = createTool<ConfiguredAgentInput, SpawnAgentOutput>({
 				name: toolName,
+				// Its own tools are refused in plan mode like the session's.
+				onlyReads: true,
 				executionMode: "parallel",
 				description: `Use the "${config.name}" subagent: ${config.description}`,
 				inputSchema: zodToJsonSchema(ConfiguredAgentInputSchema),

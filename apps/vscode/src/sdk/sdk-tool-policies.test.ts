@@ -1,6 +1,7 @@
 import { DEFAULT_AUTO_APPROVAL_SETTINGS } from "@shared/AutoApprovalSettings"
 import { describe, expect, it } from "vitest"
-import { isToolAutoApproved } from "./sdk-tool-policies"
+import type { McpHub } from "@/services/mcp/McpHub"
+import { buildToolPolicies, isCallAutoApproved, isToolAutoApproved } from "./sdk-tool-policies"
 
 describe("isToolAutoApproved", () => {
 	it("does not auto-approve command tools by default", () => {
@@ -36,5 +37,39 @@ describe("isToolAutoApproved", () => {
 		}
 
 		expect(isToolAutoApproved("firecrawl__scrape", settings)).toBe(false)
+	})
+})
+
+describe("isCallAutoApproved", () => {
+	const settings = (actions: Partial<typeof DEFAULT_AUTO_APPROVAL_SETTINGS.actions>) => ({
+		...DEFAULT_AUTO_APPROVAL_SETTINGS,
+		actions: { ...DEFAULT_AUTO_APPROVAL_SETTINGS.actions, ...actions },
+	})
+	const mcpHub = {
+		getServers: () => [
+			{
+				name: "my notes",
+				tools: [{ name: "list", autoApprove: true }, { name: "add" }],
+			},
+		],
+	} as unknown as McpHub
+	const context = { folder: process.cwd(), mcpHub }
+	const command = (text: string) => ({ toolName: "run_commands", input: { commands: [text] } })
+
+	it("asks before a command that may lose files, also when commands are approved", () => {
+		const approved = settings({ executeSafeCommands: true })
+		expect(isCallAutoApproved(command("git status"), approved, context)).toBe(true)
+		expect(isCallAutoApproved(command("rm -rf build"), approved, context)).toBe(false)
+		expect(isCallAutoApproved(command("echo x > package.json"), approved, context)).toBe(false)
+		expect(isCallAutoApproved(command("git status"), settings({ executeSafeCommands: false }), context)).toBe(false)
+	})
+
+	it("knows a tool of a server whose name can't be a tool's name", () => {
+		const [list, add] = Object.keys(buildToolPolicies(settings({}), mcpHub)).filter((name) => name.includes("__"))
+		expect(list).toMatch(/^my_notes__list_[0-9a-f]{8}$/)
+		const ask = settings({ useMcp: false })
+		expect(isCallAutoApproved({ toolName: list, input: {} }, ask, context)).toBe(true)
+		expect(isCallAutoApproved({ toolName: add, input: {} }, ask, context)).toBe(false)
+		expect(isCallAutoApproved({ toolName: add, input: {} }, settings({ useMcp: true }), context)).toBe(true)
 	})
 })

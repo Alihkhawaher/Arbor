@@ -9,6 +9,10 @@
  * extension's terminal-backed tool — without threading a flag through each
  * layer.
  *
+ * Every other tool is refused unless it is known to change nothing: by its
+ * name here, or by its own mark (`onlyReads`; for an MCP tool, its server's
+ * `readOnlyHint`). So a tool nobody thought of is refused, not let through.
+ *
  * Because `beforeTool` hooks run before tool policies and user approval,
  * a blocked call is rejected up front: the user is never asked to approve a
  * command that would only fail, and the model receives the plan-mode error
@@ -19,9 +23,9 @@ import type {
 	AgentBeforeToolContext,
 	AgentBeforeToolResult,
 	AgentExtension,
+	AgentTool,
 	ITelemetryService,
 } from "@cline/shared";
-import { isForkSwitchOn } from "@cline/shared/storage";
 import { capturePlanModeCommandBlocked } from "../../services/telemetry/core-events";
 import {
 	findFileEditingCommand,
@@ -30,21 +34,64 @@ import {
 import { DefaultToolNames } from "./constants";
 import { normalizeRunCommandsInput } from "./helpers";
 
-/** Fork (stablePrompt): the tool result of an edit in plan mode. */
+/** The tool result of an edit in plan mode. */
 export const EDIT_IN_PLAN_MODE =
 	"Not done: file edits are blocked in plan mode. You are in PLAN MODE: explore, analyze and present a plan; the change happens after the user switches to act mode.";
 
-/**
- * Fork: the VS Code extension's tools that make a file on a media server, and connectors_act (a connector action that
- * changes something); plan mode refuses them like edits.
- */
-const FORK_MEDIA_MAKING_TOOLS = new Set([
+/** Edits, tools that make a file on a media server, and connector actions that change something. */
+const EDITS = new Set<string>([
+	DefaultToolNames.EDITOR,
+	DefaultToolNames.APPLY_PATCH,
 	"generate_image",
 	"edit_image",
 	"generate_speech",
 	"generate_video",
 	"connectors_act",
 ]);
+
+/** The tools that change nothing, or only work through tools that are checked themselves. */
+const PLAN_MODE_TOOLS = new Set<string>([
+	DefaultToolNames.READ_FILES,
+	DefaultToolNames.SEARCH_CODEBASE,
+	DefaultToolNames.FETCH_WEB_CONTENT,
+	DefaultToolNames.SKILLS,
+	DefaultToolNames.ASK,
+	DefaultToolNames.SUBMIT_AND_EXIT,
+	"web_search",
+	"switch_to_act_mode",
+	// Sub agents: their tools go through this guard too.
+	"spawn_agent",
+	"ux_verifier",
+	"report_ux_verification",
+	// The VS Code extension's.
+	"read_media",
+	"transcribe_audio",
+	"list_media_models",
+	"memory_search",
+	"memory_read",
+	"connectors_find",
+	"connectors_guide",
+	"connectors_describe",
+	"connectors_status",
+	"connectors_read",
+	"vault_list",
+	"vault_ask",
+	"browser_open",
+	"browser_read",
+	"list_models",
+	"list_sessions",
+	"start_session",
+	"send_to_session",
+	"continue_later",
+]);
+
+function isAllowedInPlanMode(tool: AgentTool): boolean {
+	return (
+		tool.onlyReads === true ||
+		PLAN_MODE_TOOLS.has(tool.name) ||
+		tool.name.startsWith("team_")
+	);
+}
 
 export const PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME =
 	"core.plan-mode-command-guard";
@@ -59,17 +106,17 @@ export function createPlanModeCommandGuardExtension(
 	const beforeTool = (
 		context: AgentBeforeToolContext,
 	): AgentBeforeToolResult | undefined => {
-		// Fork (stablePrompt): plan mode has the editor too (the same tools as act mode), so an edit is refused here.
-		if (
-			(context.tool.name === DefaultToolNames.EDITOR ||
-				context.tool.name === DefaultToolNames.APPLY_PATCH ||
-				FORK_MEDIA_MAKING_TOOLS.has(context.tool.name)) &&
-			isForkSwitchOn("stablePrompt")
-		) {
+		// Plan mode may have the same tools as act mode (stablePrompt), so an edit is refused here.
+		if (EDITS.has(context.tool.name)) {
 			return { skip: true, reason: EDIT_IN_PLAN_MODE };
 		}
 		if (context.tool.name !== DefaultToolNames.RUN_COMMANDS) {
-			return undefined;
+			return isAllowedInPlanMode(context.tool)
+				? undefined
+				: {
+						skip: true,
+						reason: `Not done: ${context.tool.name} may change things, so it can't run in plan mode. Put it in your plan instead; it can run after the user switches to act mode.`,
+					};
 		}
 
 		let commands: ReturnType<typeof normalizeRunCommandsInput>;

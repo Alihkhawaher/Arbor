@@ -11,12 +11,22 @@
  * preprocessed (quoted text, heredoc bodies, escapes, and comments are masked
  * so they cannot false-positive), split on shell separators, and the leading
  * command word of each part is compared against the lists below; output
- * redirection to files is also rejected. It will not catch every possible
- * mutation (e.g. `python -c "open(..., 'w')"` or commands hidden inside a
- * quoted `bash -c` string) — it exists to stop the common ways models edit
+ * redirection to files is also rejected. Code in quotes for another shell or a
+ * language (`bash -c "…"`, `python -c "…"`) is looked through too. It will not
+ * catch every possible mutation — it exists to stop the common ways models edit
  * files from the shell, and entries are easy to add.
  */
 
+import {
+	handedOn,
+	isPython,
+	isShell,
+	programName,
+	type Reading,
+	readCommand,
+	splitHeredocs,
+	unwrapped,
+} from "./command-words";
 import type { StructuredCommandInput } from "./schemas";
 
 /** Commands that create, modify, or delete files. */
@@ -71,6 +81,16 @@ const BLOCKED_COMMANDS = new Set([
 	"rni",
 	"ac",
 	"clc",
+	// Cmdlets that write files or settings
+	"tee-object",
+	"expand-archive",
+	"compress-archive",
+	"export-csv",
+	"export-clixml",
+	"set-itemproperty",
+	"new-itemproperty",
+	"remove-itemproperty",
+	"clear-recyclebin",
 ]);
 
 /** Subcommands that mutate state, keyed by the command they belong to. */
@@ -185,42 +205,6 @@ const READ_ONLY_GIT_FORMS: Record<string, Set<string>> = {
 	submodule: new Set(["status", "summary"]),
 };
 
-/** Prefix commands to skip over to reach the command that actually runs. */
-const WRAPPERS = new Set([
-	"sudo",
-	"doas",
-	"env",
-	"command",
-	"builtin",
-	"nohup",
-	"time",
-	"nice",
-	"stdbuf",
-	"timeout",
-	"xargs",
-]);
-
-/** Shell reserved words that can precede the command word. */
-const RESERVED_WORDS = new Set([
-	"if",
-	"then",
-	"else",
-	"elif",
-	"fi",
-	"while",
-	"until",
-	"do",
-	"done",
-	"for",
-	"case",
-	"esac",
-	"!",
-	"{",
-	"}",
-]);
-
-const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/;
-
 /**
  * Redirect targets that never persist data to a file. Temp locations are
  * also allowed: the run_commands description tells models to capture
@@ -228,9 +212,9 @@ const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*\+?=/;
  * `..` segments are rejected so a temp prefix cannot smuggle a path back
  * into the workspace (`/tmp/../home/user/project/x`).
  */
-function isAllowedRedirectTarget(rawTarget: string): boolean {
+export function isAllowedRedirectTarget(rawTarget: string): boolean {
 	const target = rawTarget.replace(/["']/g, "");
-	if (/^(\/dev\/(null|stdout|stderr|tty)|nul:?)$/i.test(target)) {
+	if (/^(\/dev\/(null|stdout|stderr|tty)|nul:?|\$null)$/i.test(target)) {
 		return true;
 	}
 	if (target.includes("..")) {
@@ -245,12 +229,6 @@ function isAllowedRedirectTarget(rawTarget: string): boolean {
 		/^%te?mp%/i.test(target) ||
 		/^\$env:te?mp/i.test(target)
 	);
-}
-
-/** Basename, lowercased, quotes and a trailing .exe stripped. */
-function normalizeCommandName(word: string): string {
-	const base = word.replace(/["']/g, "").split(/[/\\]/).pop() ?? word;
-	return base.toLowerCase().replace(/\.exe$/, "");
 }
 
 /**
@@ -298,36 +276,12 @@ function maskNonCommandText(command: string): string {
 }
 
 /** Check one command's tokens (command word + args) against the blacklist. */
-function checkTokens(tokens: string[]): string | undefined {
-	let index = 0;
-	while (
-		index < tokens.length &&
-		(ENV_ASSIGNMENT.test(tokens[index]) || RESERVED_WORDS.has(tokens[index]))
-	) {
-		index += 1;
-	}
-	// Skip wrappers (sudo, env, xargs, timeout 30, ...) and their options.
-	while (
-		index < tokens.length &&
-		WRAPPERS.has(normalizeCommandName(tokens[index]))
-	) {
-		index += 1;
-		while (
-			index < tokens.length &&
-			(tokens[index].startsWith("-") ||
-				tokens[index] === "{}" ||
-				ENV_ASSIGNMENT.test(tokens[index]) ||
-				/^\d+[smhd]?$/.test(tokens[index]))
-		) {
-			index += 1;
-		}
-	}
-	if (index >= tokens.length) {
+function checkTokens(tokens: readonly string[]): string | undefined {
+	const [first, ...args] = unwrapped(tokens);
+	if (first === undefined) {
 		return undefined;
 	}
-
-	const name = normalizeCommandName(tokens[index]);
-	const args = tokens.slice(index + 1);
+	const name = programName(first);
 
 	// `| tee /tmp/log` is the documented way to capture output; only file
 	// arguments outside tmp are a mutation.
@@ -377,7 +331,7 @@ function checkTokens(tokens: string[]): string | undefined {
 	}
 
 	// `python -m pip install ...` is pip.
-	if (/^python[\d.]*$/.test(name)) {
+	if (isPython(name)) {
 		const moduleIndex = args.indexOf("-m");
 		const module =
 			moduleIndex === -1 ? undefined : args[moduleIndex + 1]?.toLowerCase();
@@ -434,6 +388,13 @@ function checkTokens(tokens: string[]): string | undefined {
 		);
 		return writesFile ? "`curl -o` (writes a file)" : undefined;
 	}
+	if (
+		["invoke-webrequest", "iwr", "invoke-restmethod", "irm"].includes(name)
+	) {
+		return args.some((arg) => /^-outf/i.test(arg))
+			? `\`${name} -OutFile\` (writes a file)`
+			: undefined;
+	}
 	if (name === "wget") {
 		const readOnly = args.some(
 			(arg, argIndex) =>
@@ -471,12 +432,143 @@ function checkTokens(tokens: string[]): string | undefined {
 	return undefined;
 }
 
+// What writes, deletes or starts programs in Python, JavaScript, Ruby, Perl, PHP and awk.
+const CODE_WRITES = new RegExp(
+	[
+		/\bopen\s*\((?:[^()\n;]|\([^()\n]*\))*?,\s*(?:mode\s*=\s*)?\\?["'](?:[wax][bt+]*|r[bt]*\+[bt]?)\\?["']/,
+		/\.open\s*\(\s*(?:mode\s*=\s*)?\\?["'](?:[wax][bt+]*|r[bt]*\+[bt]?)\\?["']/,
+		/\bopen\b[^;\n]*?["']\s*\+?>/,
+		/\b(?:write_(?:text|bytes)|(?:write|append|copy)File(?:Sync)?|createWriteStream|(?:write|append|truncate|chmod)Sync)\b/,
+		/\.(?:rename|renames|unlink|rmdir|removedirs|rmtree|mkdir|mkdirs|makedirs|mkdtemp|touch|truncate|symlink|symlink_to|hardlink_to|chmod|rm|cp|extractall)(?:Sync)?\s*\(/,
+		/\bos\.(?:remove|replace|system|popen|startfile|exec\w*|spawn\w*)\s*\(/,
+		/\bshutil\.(?:copy\w*|move|make_archive|unpack_archive|chown)\s*\(/,
+		/\b(?:subprocess|child_process|FileUtils|shell_exec|file_put_contents|fwrite|execSync|spawnSync)\b/,
+		/\bDeno\.(?:write|remove|run|Command|mkdir|rename|copy|create|truncate|open)\w*/,
+		/\bBun\.(?:write|spawn|\$)\w*/,
+		/\bFile\.(?:write|delete|rename)\b/,
+		/\bIO\.popen\b/,
+		/\b(?:system|unlink)\s*\(/,
+	]
+		.map((pattern) => pattern.source)
+		.join("|"),
+);
+/** awk's and Perl's `print $1 > "file"`. */
+const PRINTS_TO_FILE = /\bprintf?\b[^;}\n]*>\s*\\?["(]/;
+/** .NET calls from PowerShell. */
+const DOT_NET_FILE_CALL =
+	/\[(?:system\.)?io\.\w+\]::(?:write|append|delete|move|copy|create|replace|set)\w*/i;
+
+/** Code within code within code: nobody writes that to be understood. */
+export const MAX_CODE_DEPTH = 5;
+
+/** The shells a command may be written for: on Windows it is read as each of them would. */
+export const COMMAND_READINGS: readonly Reading[] =
+	process.platform === "win32" ? ["posix", "powershell"] : ["posix"];
+
+/** What {@link checkTokens} finds in a command read word by word, and in the code it hands on. */
+function checkWords(
+	command: string | StructuredCommandInput,
+	readings: readonly Reading[],
+	depth: number,
+): string | undefined {
+	const raw =
+		typeof command === "string"
+			? command
+			: [command.command, ...(command.args ?? [])].join(" ");
+	const checkShellCode = (code: string) =>
+		depth >= MAX_CODE_DEPTH
+			? "code within code"
+			: findFileEditingCommand(code, readings, depth + 1);
+
+	for (const reading of readings) {
+		const { parts, inner } = commandParts(command, reading);
+		for (const part of parts) {
+			const target = [...part.into, ...part.addsTo].find(
+				(file) => !isAllowedRedirectTarget(file),
+			);
+			if (target !== undefined) {
+				return `output redirection (\`> ${target}\`)`;
+			}
+			// `$x = New-Item a`
+			const isAssigned = /^\$/.test(part.words[0] ?? "") && part.words[1] === "=";
+			const blocked = checkTokens(isAssigned ? part.words.slice(2) : part.words);
+			if (blocked) {
+				return blocked;
+			}
+			const call =
+				reading === "powershell"
+					? part.words.join(" ").match(DOT_NET_FILE_CALL)
+					: undefined;
+			if (call) {
+				return `\`${call[0]}\``;
+			}
+			for (const code of handedOn(part)) {
+				let found: string | undefined;
+				if (code.kind === "shell") {
+					found = checkShellCode(code.code);
+				} else if (code.kind === "unseen") {
+					found = code.how;
+				} else {
+					const call =
+						raw.match(CODE_WRITES) ??
+						(/awk$|^perl$/.test(code.program) ? raw.match(PRINTS_TO_FILE) : null);
+					found = call
+						? `\`${code.program}\` with \`${call[0].trim().replace(/\($/, "")}\``
+						: undefined;
+				}
+				if (found) {
+					return found;
+				}
+			}
+		}
+		for (const code of inner) {
+			const found = checkShellCode(code);
+			if (found) {
+				return found;
+			}
+		}
+	}
+	return undefined;
+}
+
+/** The parts of a command, and the code in it that isn't a word of theirs (`"$(…)"`, the text `bash <<EOF` is given). */
+export function commandParts(
+	command: string | StructuredCommandInput,
+	reading: Reading,
+): ReturnType<typeof readCommand> {
+	if (typeof command !== "string") {
+		// Structured argv is executed without shell parsing.
+		const words = [command.command, ...(command.args ?? [])];
+		return {
+			parts: [{ words, into: [], addsTo: [], piped: false }],
+			inner: [],
+		};
+	}
+	const { command: text, texts } = splitHeredocs(command);
+	// Arithmetic expansion ($((3 > 2))) holds comparisons, not redirections.
+	const { parts, inner } = readCommand(
+		text.replace(/\$\(\([\s\S]*?\)\)/g, "_"),
+		reading,
+	);
+	return { parts, inner: parts.some(isShell) ? [...inner, ...texts] : inner };
+}
+
 /**
  * Inspect a run_commands entry and return a short description of the first
  * file-modifying construct found, or undefined when the command looks
  * read-only.
  */
 export function findFileEditingCommand(
+	command: string | StructuredCommandInput,
+	readings: readonly Reading[] = COMMAND_READINGS,
+	depth = 0,
+): string | undefined {
+	return (
+		checkUnquotedText(command) ?? checkWords(command, readings, depth)
+	);
+}
+
+function checkUnquotedText(
 	command: string | StructuredCommandInput,
 ): string | undefined {
 	if (typeof command !== "string") {

@@ -147,6 +147,9 @@ export class StateManager {
 	/** Fork: gives the tab the provider and model a session was saved with. */
 	setModelSelection(_selection: Partial<Settings>): void {}
 
+	/** The mode of one tab, without making it the one new tabs start with. Only a tab has one of its own. */
+	setTabMode(_mode: Settings["mode"]): void {}
+
 	/**
 	 * Fork: a tab per session. The same settings, for one tab: the keys in TAB_SETTINGS and a task's own
 	 * settings are the tab's, so turning auto-approve on in one tab doesn't turn it on in another. So are the
@@ -212,6 +215,9 @@ export class StateManager {
 				return {}
 			}
 			return Object.fromEntries(Object.entries(own).filter(([key]) => isModelSelectionKey(key))) as Partial<Settings>
+		}
+		tab.setTabMode = (mode) => {
+			own.mode = mode
 		}
 		tab.setModelSelection = (selection) => {
 			for (const key of Object.keys(own)) {
