@@ -92,8 +92,8 @@ export interface MediaGenerationDeps {
 const OMNI = "omni"
 /** The providers whose own server makes the media. */
 const OPENAI_COMPATIBLE = new Set(["openai", "openai-compatible", OMNI])
-const REQUEST_TIMEOUT_MS = 11 * 60_000
-const VIDEO_TIMEOUT_MS = 35 * 60_000
+/** More than the server is given (media-api.ts), so its error comes first. */
+const REQUEST_TIMEOUT_MS = 35 * 60_000
 const MAX_INPUT_BYTES = 200 * 1024 * 1024
 const MAX_PICTURES = 4
 
@@ -865,7 +865,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 					required: usual ? ["prompt"] : ["prompt", "model"],
 					additionalProperties: false,
 				},
-				timeoutMs: VIDEO_TIMEOUT_MS,
+				timeoutMs: REQUEST_TIMEOUT_MS,
 				execute: async (input, context) => {
 					const use = tools.choose("videoModel", input.model)
 					const image = input.image ? await tools.readInput(input.image, context, ["image"]) : undefined

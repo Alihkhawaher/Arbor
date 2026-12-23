@@ -58,7 +58,8 @@ const PARTIAL_IMAGES = 2
 /** The fields that ask for a stream: a server that refuses one of them gets the plain request again. */
 const STREAM_PARAMS = new Set(["stream", "partial_images", "stream_format"])
 
-const REQUEST_TIMEOUT_MS = 10 * 60_000
+/** Long: a careful picture model on the user's own card can take more than ten minutes. */
+const REQUEST_TIMEOUT_MS = 30 * 60_000
 const DEFAULT_POLL_MS = 5_000
 const DEFAULT_MAX_WAIT_MS = 30 * 60_000
 const DELETE_TIMEOUT_MS = 10_000
@@ -650,8 +651,12 @@ export class MediaApi {
 	}
 
 	private async request(url: string, init: RequestInit, withKey: boolean): Promise<Response> {
-		const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-		const signal = this.options.signal ? AbortSignal.any([this.options.signal, timeout]) : timeout
+		// Holds for the answer's body too, so the words are given here and not where the answer is read.
+		const timeout = new AbortController()
+		const minutes = REQUEST_TIMEOUT_MS / 60_000
+		const late = `The media server wasn't done after ${minutes} minutes, so the request was given up. A quicker model or a smaller size may do.`
+		setTimeout(() => timeout.abort(new MediaApiError(late)), REQUEST_TIMEOUT_MS).unref?.()
+		const signal = this.options.signal ? AbortSignal.any([this.options.signal, timeout.signal]) : timeout.signal
 		let response: Response
 		try {
 			response = await this.fetch(url, {
@@ -664,7 +669,7 @@ export class MediaApi {
 				signal,
 			})
 		} catch (error) {
-			if (this.options.signal?.aborted) {
+			if (this.options.signal?.aborted || error instanceof MediaApiError) {
 				throw error
 			}
 			const cause = (error as { cause?: { code?: string } }).cause?.code

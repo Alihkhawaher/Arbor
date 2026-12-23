@@ -1,6 +1,8 @@
 // The media tools against a real server, with a made-up task. Runs only with ARBOR_LIVE_MEDIA_URL (its /v1
 // address; ARBOR_LIVE_MEDIA_KEY if it wants a key). What it makes stays in the folder ARBOR_LIVE_MEDIA_OUT. It loads the
 // server's media models, so it can take many minutes: never run it against someone's server without asking.
+// For a single test (`-t "changes it"`): ARBOR_LIVE_MEDIA_PICTURE and _SOUND, files to use in place of the ones made
+// before it, and _MODEL, the model to use.
 import * as fs from "node:fs"
 import * as path from "node:path"
 import type { AgentTool, AgentToolContext } from "@cline/shared"
@@ -25,8 +27,8 @@ const settings: MediaGenerationSettings = {
 describe.skipIf(!url)("media tools on a live server", () => {
 	const session = { providerId: "openai", baseUrl: url, apiKey: process.env.ARBOR_LIVE_MEDIA_KEY, cwd: out }
 	let tools: AgentTool[]
-	let picture = ""
-	let sound = ""
+	let picture = process.env.ARBOR_LIVE_MEDIA_PICTURE ?? ""
+	let sound = process.env.ARBOR_LIVE_MEDIA_SOUND ?? ""
 
 	beforeAll(async () => {
 		fs.mkdirSync(out, { recursive: true })
@@ -50,6 +52,8 @@ describe.skipIf(!url)("media tools on a live server", () => {
 			.map((line) => line.match(/^(\S+): (\{.*\})$/))
 			.flatMap((found) => (found ? [{ id: found[1], says: JSON.parse(found[2]) }] : []))
 			.filter(({ says }) => String(says.endpoint).includes(kind) && does(says))
+		const named = models.find(({ id }) => id === process.env.ARBOR_LIVE_MEDIA_MODEL)
+		if (named) return named.id
 		const wait = (says: Record<string, any>) => (says.status?.value === "loaded" ? 0 : (says.seconds?.load ?? 1_000))
 		models.sort((a, b) => wait(a.says) - wait(b.says))
 		if (!models[0]) throw new Error(`the server's list has no model for ${kind}`)
@@ -66,23 +70,23 @@ describe.skipIf(!url)("media tools on a live server", () => {
 		console.log("no model named:", said)
 		expect(said).toContain("model")
 		expect(said).not.toContain("Saved:")
-	}, 700_000)
+	}, 2_200_000)
 	it("makes a picture", async () => {
 		const model = await choose("images/generations")
 		picture = saved(await run("generate_image", { model, prompt: "A red paper kite over a quiet lake, morning light" }))
-	}, 700_000)
+	}, 2_200_000)
 	it("changes it", async () => {
 		const model = await choose("images/", (says) => says.edits !== false)
 		saved(await run("edit_image", { model, prompt: "Make the kite blue", images: [picture] }))
-	}, 700_000)
+	}, 2_200_000)
 	it("makes speech", async () => {
 		const model = await choose("audio/speech")
 		sound = saved(await run("generate_speech", { model, text: SENTENCE }))
-	}, 700_000)
+	}, 2_200_000)
 	it("transcribes it", async () => {
 		const model = await choose("audio/transcriptions")
 		expect((await run("transcribe_audio", { model, path: sound })).toLowerCase()).toMatch(/kites?\b.*\blake/s)
-	}, 700_000)
+	}, 2_200_000)
 	it("makes a video", async () => {
 		const model = await choose("videos")
 		saved(await run("generate_video", { model, prompt: "A red paper kite drifts over a quiet lake", seconds: 2 }))
