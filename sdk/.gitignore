@@ -21,8 +21,6 @@ CLAUDE.local.md
 coverage
 coverage-unit
 .nyc_output
-# But don't ignore the coverage scripts in .github/scripts/
-!.github/scripts/coverage/
 
 *evals.env
 .env
@@ -46,17 +44,10 @@ test-results
 
 *.tsbuildinfo
 
-# Smoke test results (generated)
-evals/smoke-tests/results/
-
 .tui-test
 secrets.json
 tui-traces
 tests/**/cache
-
-# Backup created by scripts/marketplace-readme.mjs while publishing.
-# Should never be committed: only exists if a publish aborts mid-swap.
-.README.github.bak
 
 
 # SDK Session files / User data
