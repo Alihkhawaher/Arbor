@@ -379,13 +379,18 @@ test("quick-checks comes with Arbor, tested, and stays away once it was taken aw
 	for (let turn = 0; turn < 300 && !host.told.length; turn++) await new Promise((done) => setTimeout(done, 50));
 	const [brought] = await connectors.list();
 	expect(brought).toMatchObject({ name: "quick-checks", on: true, gaps: [], missing: [] });
-	expect(brought.actions.map(({ name, kind }) => `${name} ${kind}`)).toEqual(["time_now read", "http_status read"]);
-	const read = connectors.tools().find(({ name }) => name === "connectors_read");
 	expect(
-		(
-			await read?.run({ name: "quick-checks", action: "time_now", args: { timezone: "Asia/Tokyo" } }, madeUpContext({}, host))
-		)?.text
-	).toContain("Asia/Tokyo");
+		brought.actions.map(({ name, kind }) => `${name} ${kind}`)
+	).toEqual(["time_now read", "http_status read", "webhook_try write"]);
+	const call = async (tool: string, action: string, args: object) => {
+		const found = connectors.tools().find(({ name }) => name === tool);
+		return (await found?.run({ name: "quick-checks", action, args }, madeUpContext({}, host)))?.text;
+	};
+	expect(await call("connectors_read", "time_now", { timezone: "Asia/Tokyo" })).toContain("Asia/Tokyo");
+	await call("connectors_guide", "webhook_try", {});
+	const held = await call("connectors_act", "webhook_try", { url: "http://127.0.0.1:9/", body: {} });
+	expect(held).toContain("held back by its guard");
+	expect(held).toContain("http_status");
 	rmSync(join(data, "connectors", "quick-checks"), { recursive: true });
 	host.told = [];
 	const later = open();

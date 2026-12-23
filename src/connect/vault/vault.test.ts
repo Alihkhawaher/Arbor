@@ -61,13 +61,15 @@ test("the log says who read what, once for a while, and no value", async () => {
 	await store.get("weather/key", "the connector weather", "s2");
 	await store.get("not/there", "the connector weather", "s1");
 	expect(await screen.reveal("weather/key")).toBe(SECRET);
-	const log = await screen.log(null);
+	const all = await screen.log(null);
+	expect(all.at(-1)?.who).toContain("this system keeps no keys"); // The key is in a file here, and the user can see that.
+	const log = all.slice(0, -1);
 	expect(log.map(({ name, did, who, session }) => [name, did, who, session])).toEqual([
 		["weather/key", "shown", "you", null], ["not/there", "missing", "the connector weather", "s1"],
 		["weather/key", "read", "the connector weather", "s2"], ["weather/key", "read", "the connector weather", "s1"],
 		["weather/key", "added", "you", null],
 	]);
-	expect((await screen.log(log[2].at)).map(({ did }) => did)).toEqual(["read", "added"]);
+	expect((await screen.log(log[2].at)).map(({ did }) => did)).toEqual(["read", "added", "added"]);
 	const [row] = await screen.list();
 	expect(row).toMatchObject({ name: "weather/key", label: "For the weather" });
 	expect(row.used).toBeGreaterThan(0);
@@ -83,7 +85,7 @@ test("a wrong name is refused without being repeated", async () => {
 	expect(error).toContain("A name in the vault has");
 	expect(error).not.toContain(SECRET);
 	expect(await store.get(wrong, "a test")).toBeNull();
-	expect(await store.log(null)).toEqual([]);
+	expect(await store.log(null)).toHaveLength(1);
 });
 
 test("a key that is gone, wrong or not whole changes nothing, and the right one brings all back", async () => {

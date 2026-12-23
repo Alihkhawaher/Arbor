@@ -1,4 +1,4 @@
-# How to build a connector
+# How to use and build connectors
 
 A connector is a folder of small actions that Arbor runs for you: a service, a device, a calculation that is needed again. You write
 it with your normal file tools, for every project and every session after this one.
@@ -6,9 +6,21 @@ it with your normal file tools, for every project and every session after this o
 **All connectors are in** `{{folder}}`, never in the project you work on. What belongs to one project comes in as an argument
 or a setting.
 
-## When
+## Use one
 
-1. Look first with `connectors_find`. Use what is there.
+1. `connectors_find` with a few words of what you need; without words it lists every connector.
+2. `connectors_guide` with its name before you change anything through it, and with an action's name for that one's arguments.
+3. `connectors_read` for an action that only looks, `connectors_act` for one that changes something. When the user says no, nothing was
+   done: say so, and don't try another way.
+4. When a guard holds an action back, do the steps that it names and read what they give. Never get around it with a command, a script or
+   a change of the connector: tell the user its reason.
+5. When it fails, read the error and the guide before you call it again. What was wrong in the connector itself, put right there.
+
+`vault_list` shows which secrets are there, by name only; `vault_ask` has the user type one in. Never ask for one in the chat.
+
+## When to build
+
+1. Look first with `connectors_find`. Use what is there. `quick-checks` comes with Arbor and is a small example of a whole one.
 2. Add an action to the connector that fits before you make a new one. A new connector is for a new service or subject.
 3. Do it in the same turn: write the action with its guide and its test, run `connectors_test`, then call it.
 

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Secrets, Vault } from "../../api";
-import { vaultKey } from "./key";
+import { isOpen, vaultKey } from "./key";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
 export interface OldVault { file: string; key(): Promise<string | undefined> }
@@ -163,13 +163,18 @@ export class VaultStore implements Secrets {
 		mkdirSync(this.folder, { recursive: true, mode: 0o700 });
 		const db = new DatabaseSync(join(this.folder, "vault.db"));
 		try {
-			db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;CREATE TABLE IF NOT EXISTS "
-				+ "meta (name TEXT PRIMARY KEY, value BLOB);CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, label TEXT "
-				+ "NOT NULL, sealed BLOB NOT NULL, changed INTEGER NOT NULL, used INTEGER);CREATE TABLE IF NOT EXISTS log (id "
-				+ "INTEGER PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL, did TEXT NOT NULL, who TEXT NOT NULL, session "
-				+ "TEXT);CREATE INDEX IF NOT EXISTS log_at ON log (at);");
+			db.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;
+				CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value BLOB);
+				CREATE TABLE IF NOT EXISTS secrets
+					(name TEXT PRIMARY KEY, label TEXT NOT NULL, sealed BLOB NOT NULL, changed INTEGER NOT NULL, used INTEGER);
+				CREATE TABLE IF NOT EXISTS log
+					(id INTEGER PRIMARY KEY, at INTEGER NOT NULL, name TEXT NOT NULL,
+					did TEXT NOT NULL, who TEXT NOT NULL, session TEXT);
+				CREATE INDEX IF NOT EXISTS log_at ON log (at);`);
 			const check = () => db.prepare("SELECT value FROM meta WHERE name = 'check'").get() as Row | undefined;
-			const key = await this.keyOf(join(this.folder, "vault-key.json"), !check());
+			const isNew = !check();
+			const file = join(this.folder, "vault-key.json");
+			const key = await this.keyOf(file, isNew);
 			db.prepare("INSERT OR IGNORE INTO meta VALUES ('check', ?)").run(seal(key, "check", CHECK));
 			try {
 				open(key, "check", check()?.value as Uint8Array);
@@ -178,6 +183,8 @@ export class VaultStore implements Secrets {
 					"The vault's key is not the one its secrets were kept with. Nothing was changed: put the right key back."
 				);
 			}
+			if (isNew && isOpen(file))
+				this.write(db, "", "added", `Arbor: this system keeps no keys, so the vault's is in ${file}`, null);
 			await this.copyOld(db, key, DatabaseSync);
 			return { db, key };
 		} catch (error) {

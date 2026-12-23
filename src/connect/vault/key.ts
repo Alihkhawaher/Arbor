@@ -73,6 +73,9 @@ function read(file: string): Place | null {
 	}
 }
 
+/** Whether the key itself lies in the file, as the system had no place for it. */
+export const isOpen = (file: string) => read(file)?.in === "file";
+
 /** Two programs may begin at the same time: the first one's file counts, and it is whole from its first moment. */
 function writeOnce(file: string, place: Place): void {
 	const own = `${file}.${process.pid}-${randomBytes(3).toString("hex")}`;

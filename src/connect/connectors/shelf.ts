@@ -43,7 +43,7 @@ export class Shelf {
 	async bring(name: string, signal: AbortSignal): Promise<void> {
 		const to = join(this.folder, name);
 		if (existsSync(to) || name in this.kept.read()) return;
-		cpSync(join(this.home.files, name), to, { recursive: true });
+		cpSync(join(this.home.files, "connectors", name), to, { recursive: true });
 		await this.test(name, signal);
 	}
 
