@@ -2,6 +2,7 @@
 
 import { mock } from "bun:test";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import type { Backend, Event, KnownProvider, NewSession, Project, Provider, SessionInfo, ToPage } from "../api";
 import { madeUpSession, tempFolder } from "../testing";
 import type { Arbor } from "../program";
@@ -14,6 +15,9 @@ declare module "bun:test" {
 export const home = tempFolder();
 process.env.HOME = process.env.USERPROFILE = home;
 if (homedir() !== home) throw new Error("The tests would run in the real home folder.");
+/** The system would give the user's own, whatever the home folder is. */
+export const documents = join(home, "Documents");
+mock.module("./documents", () => ({ documentsFolder: async () => documents }));
 
 type Hear = (value: never) => unknown;
 class Emitter {
@@ -297,8 +301,9 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 			table: [
 				{ key: "models.default", page: "", label: "", help: "", kind: { type: "model" }, default: "" },
 				{ key: "media.ffmpeg", page: "", label: "", help: "", kind: { type: "text", lines: false }, default: "" },
+				{ key: "rules.own", page: "", label: "", help: "", kind: { type: "text", lines: true }, default: "" },
 			],
-			values: { "models.default": "", "media.ffmpeg": "", ...made.set },
+			values: { "models.default": "", "media.ffmpeg": "", "rules.own": "", ...made.set },
 		}),
 		set: async (key: string, value: unknown) => void (made.set[key] = value),
 		keepFile: async (name: string) => (made.files.push(name), `/kept/${made.files.length}-${name}`),

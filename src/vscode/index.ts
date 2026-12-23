@@ -6,6 +6,7 @@ import * as vscode from "vscode";
 import type { Message, Place, Project } from "../api";
 import { type Arbor, openArbor } from "../program";
 import { fixes, ofEditor, ofTerminal } from "./bring";
+import { documentsFolder } from "./documents";
 import { moveOver } from "./move";
 import type { Row } from "./rows";
 import { openLink, Tabs } from "./tabs";
@@ -53,7 +54,8 @@ export function activate(context: vscode.ExtensionContext, open = openArbor): vo
 			for (const id of tree.sessions.keys()) tabs.redraw(id);
 			// The user's own only: a folder that is opened brings settings too.
 			const setting = (key: string) => vscode.workspace.getConfiguration("arbor").inspect(key)?.globalValue;
-			const move = () => moveOver({ data, storage: context.globalStorageUri.fsPath, setting, parts });
+			const storage = context.globalStorageUri.fsPath;
+			const move = () => moveOver({ data, storage, setting, documents: documentsFolder, parts });
 			void tell(move)
 				.catch((error) => vscode.window.showErrorMessage(`Arbor could not move your old data over: ${words(error)}`))
 				.then(() => welcome(context, tree));

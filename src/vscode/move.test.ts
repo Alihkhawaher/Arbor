@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tempFolder } from "../testing";
-import { madeUpProgram, pause } from "./made-up.test";
+import { home, madeUpProgram, pause } from "./made-up.test";
 import { moveOver } from "./move";
 import { replace } from "./moving";
 import { conversation } from "./old";
@@ -21,12 +21,13 @@ const hash = (folder: string) =>
 		.map((file) => [file, statSync(file).mtimeMs, readFileSync(file, "utf8")]);
 
 function old(files: Files, stored: Files = {}, settings: Files = {}) {
-	const [data, storage] = [tempFolder(), tempFolder()];
+	const [data, storage, documents] = [tempFolder(), tempFolder(), tempFolder()];
 	write(join(data, "data"), files);
 	write(storage, stored);
 	const { made, program } = madeUpProgram();
 	return {
-		data, storage, made, program, move: () => moveOver({ data, storage, setting: (key) => settings[key], parts: program }),
+		data, storage, documents, made, program,
+		move: () => moveOver({ data, storage, setting: (key) => settings[key], documents: async () => documents, parts: program }),
 	};
 }
 
@@ -387,6 +388,58 @@ test("a setting of a part that could not be opened waits for it", async () => {
 	it.program.backend.settings = settings;
 	await it.move();
 	expect(it.made.set).toEqual({ "media.ffmpeg": "/bin/ffmpeg" });
+});
+
+test("the rules for every project become one text; those that were off, workflows and hooks are named", async () => {
+	const it = old({ "arbor/x": "" });
+	const { data, documents, made } = it;
+	write(join(documents, "Cline"), {
+		"Rules/b.txt": "Second.\n", "Rules/a.md": "\nFirst.\r\nMore.", "Rules/off.md": "Never.", "Rules/on.md": "Third.",
+		"Rules/empty.md": " ", "Rules/picture.png": "x", "Rules/more/deep.md": "Below.",
+		"Workflows/release.md": "x", "Hooks/PreToolUse": "x",
+	});
+	write(data, {
+		"rules/own.md": "Last.", "workflows/build.md": "x",
+		"data/globalState.json": {
+			globalClineRulesToggles: {
+				[join(documents, "Cline/Rules/off.md")]: false, [join(documents, "Cline/Rules/on.md")]: true,
+			},
+		},
+	});
+	write(home, { ".agents/AGENTS.md": "Shared." });
+	const { moved, failed, left } = await it.move();
+	rmSync(join(home, ".agents"), { recursive: true });
+	expect(made.set["rules.own"]).toBe(
+		"# a\n\nFirst.\r\nMore.\n\n# b\n\nSecond.\n\n# deep\n\nBelow.\n\n# on\n\nThird.\n\n# own\n\nLast.",
+	);
+	expect([moved, failed]).toEqual([["5 rules"], []]);
+	expect(left.map(({ what }) => what)).toEqual(
+		['the rule "off"', "the rules in .agents", "the workflows", "the workflows", "the hooks"],
+	);
+	expect(left[4].why).toBe(`This Arbor has none. They are in ${join(documents, "Cline", "Hooks")}: PreToolUse.`);
+	expect(readFileSync(join(documents, "Cline/Rules/off.md"), "utf8")).toBe("Never.");
+
+	// What the user takes out of them stays out.
+	made.set["rules.own"] = "";
+	expect((await it.move()).left).toEqual([]);
+	expect(made.set["rules.own"]).toBe("");
+});
+
+test("rules the user has here already stay, and those that can't be read yet are tried again", async () => {
+	const mine = old({ "arbor/x": "" });
+	write(mine.documents, { "Cline/Rules/a.md": "Old." });
+	mine.made.set["rules.own"] = "Mine.";
+	expect((await mine.move()).left.map(({ what }) => what)).toEqual(["the old rules for every project"]);
+	expect(mine.made.set["rules.own"]).toBe("Mine.");
+
+	// A folder in place of the file can't be read. Then nobody knows which rules were off.
+	const it = old({ "globalState.json/x": "" });
+	write(it.documents, { "Cline/Rules/a.md": "Old." });
+	expect((await it.move()).failed.map(({ what }) => what)).toEqual(["The rules for every project"]);
+	expect(it.made.set).toEqual({});
+	rmSync(join(it.data, "data/globalState.json"), { recursive: true });
+	await it.move();
+	expect(it.made.set["rules.own"]).toBe("# a\n\nOld.");
 });
 
 test("timers and settings without a place are named once", async () => {
