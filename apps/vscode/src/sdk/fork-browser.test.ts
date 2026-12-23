@@ -68,7 +68,7 @@ describe("normalizeUrl", () => {
 
 describe.skipIf(!browserPath)("Arbor's browser", () => {
 	const browser = new ForkBrowser()
-	afterAll(() => browser.close())
+	afterAll(() => browser.close(), 60_000)
 
 	it("opens a page and reads its text and the things on it", async () => {
 		const { status, reading } = await browser.open(base)

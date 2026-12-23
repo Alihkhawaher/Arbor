@@ -21,6 +21,9 @@ interface Seen {
 	body: string
 }
 
+/** Each test encodes a few videos: seconds, or many times that on a busy PC. */
+const SLOW = 120_000
+
 describe("read_media", () => {
 	let dir: string
 	let server: http.Server
@@ -81,7 +84,7 @@ describe("read_media", () => {
 			})
 		})
 		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-	})
+	}, SLOW)
 
 	afterAll(async () => {
 		await new Promise((resolve) => server.close(resolve))
@@ -159,7 +162,7 @@ describe("read_media", () => {
 		expect(smaller(long).width).toBeLessThan(long.width)
 	})
 
-	describe.skipIf(!hasFfmpeg)("with ffmpeg", () => {
+	describe.skipIf(!hasFfmpeg)("with ffmpeg", { timeout: SLOW }, () => {
 		it("shows a video as pictures in order, with its sound as text", async () => {
 			const result = await read({ path: "with sound.mp4", pictures: 4 })
 			const pictures = picturesOf(result)

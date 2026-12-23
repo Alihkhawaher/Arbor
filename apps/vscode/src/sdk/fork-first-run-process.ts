@@ -1,6 +1,11 @@
 import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
-import { type ForkFirstRunCopyResult, removeUnfinishedForkCopy, runForkFirstRunCopy } from "@cline/shared/db"
+import {
+	type ForkFirstRunCopyResult,
+	isForkFirstRunCopyNeeded,
+	removeUnfinishedForkCopy,
+	runForkFirstRunCopy,
+} from "@cline/shared/db"
 
 export type FirstRunMessage =
 	| { type: "started" }
@@ -52,12 +57,11 @@ export async function copyInOwnProcess(script: string, request: CopyRequest): Pr
 	})
 	if (last?.type === "result") return last.result
 	if (last?.type === "error") throw new Error(last.message)
-	if (signal.aborted) {
-		await removeUnfinishedForkCopy(homeDir)
-		throw new Error("The copy was cancelled. Nothing was changed.")
-	}
 	// No process of our own here (a policy forbids it, say): then in this one.
-	if (!started) return await runForkFirstRunCopy({ homeDir, onProgress })
+	if (!started && !signal.aborted) return await runForkFirstRunCopy({ homeDir, onProgress })
 	await removeUnfinishedForkCopy(homeDir)
+	// It ended just after its last step, or another window made the copy.
+	if (!isForkFirstRunCopyNeeded(homeDir)) return { status: "copied-elsewhere" }
+	if (signal.aborted) throw new Error("The copy was cancelled. Nothing in Cline's folder was changed.")
 	throw new Error(`The copy stopped before it was complete: ${ended}. ${errors}`.trim())
 }

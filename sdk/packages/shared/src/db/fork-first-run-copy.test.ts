@@ -1,18 +1,20 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-	describeForkCopyNotMade,
 	describeForkFirstRunCopy,
 	ForkFirstRunCopyError,
 	isForkFirstRunCopyNeeded,
-	noteForkCopyNotMade,
+	isFromForkCopy,
 	removeUnfinishedForkCopy,
 	runForkFirstRunCopy,
 	startForkWithoutCopy,
+	takeForkCopyMessage,
 } from "./fork-first-run-copy";
 import { ensureSessionSchema, loadSqliteDb, type SqliteDb } from "./sqlite-db";
 
@@ -73,6 +75,9 @@ async function copy() {
 	if (result.status !== "copied") throw new Error(result.status);
 	return result;
 }
+
+/** What the user is told; no Hub of this PC gets into it. */
+const told = (clineHubPort = 1) => takeForkCopyMessage(home, { clineHubPort });
 
 /** Calls a function of the built package in a process of its own; returns the status. */
 async function runBuilt(runtime: string, name: string): Promise<string> {
@@ -302,14 +307,22 @@ describe("first-run copy", () => {
 		write(cline, "data/globalState.json", { theirs: true });
 		const result = await runForkFirstRunCopy({ homeDir: home });
 		expect(result).toEqual({ status: "has-own-data", from: cline, to: arbor });
-		expect(describeForkCopyNotMade({ from: cline, to: arbor })).toContain(
-			"nothing was copied",
-		);
+		expect(await told()).toContain("nothing was copied");
+		expect(await told()).toBeUndefined();
 		expect(read("data/globalState.json")).toContain("mine");
-		await noteForkCopyNotMade(home);
 		expect(await runForkFirstRunCopy({ homeDir: home })).toEqual({
 			status: "not-needed",
 		});
+	});
+
+	it("cleans up what a process left that ended just before it did", async () => {
+		write(cline, "data/globalState.json", {});
+		await copy();
+		write(`${arbor}.copying`, "replaced/logs/old.log", "x");
+		write(`${arbor}.copying`, "new/skills/tidy/SKILL.md", "x");
+		await runForkFirstRunCopy({ homeDir: home });
+		expect(fs.existsSync(`${arbor}.copying`)).toBe(false);
+		expect(read("data/globalState.json")).toBe("{}");
 	});
 
 	it("works when ~/.arbor is a link to another place", async () => {
@@ -462,7 +475,8 @@ describe("what is copied", () => {
 		write(home, "elsewhere/precious.txt", "x");
 		link(join(home, "elsewhere"), `${arbor}.copying/new/skills/outside`);
 		expect(await runBuilt(runtime, "removeUnfinishedForkCopy")).toBe("done");
-		expect(fs.existsSync(`${arbor}.copying`)).toBe(false);
+		// The lock stays while a copy is needed: another process may wait for it.
+		expect(fs.readdirSync(`${arbor}.copying`)).toEqual(["lock.db"]);
 		expect(fs.existsSync(join(home, "elsewhere/precious.txt"))).toBe(true);
 
 		// The same for one that a copy finds when it starts, with data behind a link.
@@ -690,6 +704,77 @@ describe("saved paths in files", () => {
 		const outer = JSON.parse(read("data/settings/a.json"));
 		expect(JSON.parse(outer.inner)).toEqual({ file: join(arbor, "data", "x") });
 	});
+
+	it.each([
+		["", "the folder"],
+		["data", "its data folder"],
+	])("changes real paths in databases when ~/.cline/%s is a link", async (path) => {
+		insertSessions("one", "two");
+		closeAll();
+		const real = join(home, "elsewhere", "Daten-ä");
+		fs.mkdirSync(join(real, ".."));
+		fs.renameSync(join(cline, path), real);
+		link(real, join(cline, path));
+		const inReal = (...parts: string[]) =>
+			join(real, ...(path ? [] : ["data"]), ...parts);
+		const db = loadSqliteDb(inReal("db", "sessions.db"));
+		db.prepare(
+			"UPDATE sessions SET messages_path = ?, metadata_json = ? WHERE session_id = 'two'",
+		).run(
+			inReal("sessions", "two", "two.messages.json"),
+			JSON.stringify({ file: inReal("x") }),
+		);
+		db.close?.();
+		await copy();
+		const rows = query(
+			"data/db/sessions.db",
+			"SELECT session_id AS id, messages_path, metadata_json FROM sessions ORDER BY id",
+		);
+		expect(rows.map((row) => row.messages_path)).toEqual(
+			["one", "two"].map((id) =>
+				join(arbor, "data", "sessions", id, `${id}.messages.json`),
+			),
+		);
+		expect(JSON.parse(String(rows[1]?.metadata_json)).file).toBe(
+			join(arbor, "data", "x"),
+		);
+	});
+
+	it("changes them in a table without row numbers", async () => {
+		const old = join(cline, "data", "x");
+		const db = database("data/db/other.db");
+		db.exec(
+			"CREATE TABLE places (name TEXT PRIMARY KEY, root_path TEXT COLLATE NOCASE) WITHOUT ROWID;",
+		);
+		const insert = db.prepare("INSERT INTO places VALUES (?, ?)");
+		insert.run("a", old);
+		insert.run("b", old);
+		insert.run("c", "/work");
+		closeAll();
+		await copy();
+		expect(
+			query("data/db/other.db", "SELECT root_path AS p FROM places").map(
+				(row) => row.p,
+			),
+		).toEqual([join(arbor, "data", "x"), join(arbor, "data", "x"), "/work"]);
+	});
+
+	it("reports a path that the database doesn't let it change", async () => {
+		const db = database("data/db/other.db");
+		db.exec("CREATE TABLE places (root_path TEXT UNIQUE);");
+		const insert = db.prepare("INSERT INTO places VALUES (?)");
+		insert.run(join(cline, "x"));
+		insert.run(join(arbor, "x"));
+		closeAll();
+		const result = await copy();
+		expect(result.skipped).toEqual([
+			{
+				path: join("data", "db", "other.db"),
+				reason: expect.stringContaining("places.root_path"),
+			},
+		]);
+		expect(fs.existsSync(join(arbor, "data/db/other.db"))).toBe(true);
+	});
 });
 
 describe("schedules, automatic tasks and chat connectors", () => {
@@ -788,5 +873,70 @@ describe("when it can't be made", () => {
 		expect(isForkFirstRunCopyNeeded(home)).toBe(false);
 		expect(fs.existsSync(`${arbor}.copying`)).toBe(false);
 		expect(fs.existsSync(join(arbor, "data/globalState.json"))).toBe(false);
+	});
+});
+
+describe("what the user is told", () => {
+	beforeEach(() => {
+		write(cline, "data/globalState.json", {});
+		write(cline, "cron/a.cron.md", "---\nschedule: x\n---\nHello\n");
+	});
+
+	it("is told once, whoever made the copy", async () => {
+		// As the Hub does: it copies and tells nobody.
+		await copy();
+		const message = await told();
+		expect(message).toContain("1 schedule");
+		expect(message).toContain("arbor schedule resume");
+		expect(message).toContain("only while Cline's Hub runs");
+		expect(message).not.toContain("earlier Arbor");
+		expect(await told()).toBeUndefined();
+		// The rest of the marker stays.
+		expect(isFromForkCopy(join(arbor, "data"), "2020-01-01T00:00:00Z")).toBe(
+			true,
+		);
+	});
+
+	it.each([
+		["Cline's", {}, true],
+		["Arbor's own", { product: "arbor" }, false],
+	])("says how to stop a Hub that runs: %s", async (_name, answer, isTold) => {
+		const server = createServer((request, response) => {
+			response.end(
+				request.url === "/health"
+					? JSON.stringify({ ok: true, hubId: "hub_1", ...answer })
+					: "",
+			);
+		});
+		await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+		const { port } = server.address() as AddressInfo;
+		try {
+			write(cline, "data/locks/hub/production.json", { port, pid: 4321 });
+			await copy();
+			const message = await told();
+			for (const part of ["cline hub stop", "process 4321", String(port)]) {
+				expect(message?.includes(part)).toBe(isTold);
+			}
+		} finally {
+			server.close();
+		}
+	});
+
+	it("names the variables that still give both the same file", async () => {
+		vi.stubEnv("CLINE_CRON_DB_PATH", join(home, "cron.db"));
+		await copy();
+		expect(await told()).toContain("CLINE_CRON_DB_PATH");
+	});
+
+	it("knows which chats came with the copy", async () => {
+		const data = join(arbor, "data");
+		const [before, after] = ["2020-01-01T00:00:00Z", "2100-01-01T00:00:00Z"];
+		expect(isFromForkCopy(data, before)).toBe(false);
+		await copy();
+		expect(isFromForkCopy(data, before)).toBe(true);
+		expect(isFromForkCopy(data, "?")).toBe(true);
+		expect(isFromForkCopy(data, after)).toBe(false);
+		fs.writeFileSync(join(data, "arbor/copied-from-cline.json"), "{");
+		expect(isFromForkCopy(data, after)).toBe(true);
 	});
 });

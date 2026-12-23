@@ -566,6 +566,8 @@ async function combineSnapshot(
 export async function deleteCheckpointRefs(
 	cwd: string | null | undefined,
 	sessionId: string,
+	/** Fork: of a chat that Cline has too, with the same refs. */
+	keepRefs = false,
 ): Promise<void> {
 	if (!cwd) return;
 	// The scratch dir (persistent untracked index) is keyed by cwd + session
@@ -575,6 +577,7 @@ export async function deleteCheckpointRefs(
 		recursive: true,
 		force: true,
 	}).catch(() => undefined);
+	if (keepRefs) return;
 	const prefix = `refs/cline/checkpoints/${sessionId}/`;
 	try {
 		const { stdout } = await runGit(cwd, [

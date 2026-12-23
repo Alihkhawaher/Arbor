@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
 	existsSync,
 	mkdirSync,
@@ -873,6 +874,50 @@ describe("UnifiedSessionPersistenceService", () => {
 			expect(existsSync(join(sessionsDir, sessionId))).toBe(false);
 		},
 	);
+
+	// Fork: a copied chat has the same id in Cline, and so the same refs.
+	sqliteIt("leaves the checkpoints of a chat that Cline has too", async () => {
+		const dataDir = mkdtempSync(join(tmpdir(), "delete-copied-"));
+		const project = mkdtempSync(join(tmpdir(), "delete-copied-project-"));
+		tempDirs.push(dataDir, project);
+		const git = (...args: string[]) =>
+			execFileSync("git", ["-C", project, ...args], { encoding: "utf8" });
+		git("init", "-q");
+		git(
+			...["-c", "user.name=t", "-c", "user.email=t@example.com"],
+			...["commit", "-q", "--allow-empty", "-m", "made up"],
+		);
+		vi.stubEnv("CLINE_DATA_DIR", dataDir);
+		try {
+			mkdirSync(join(dataDir, "arbor"));
+			writeFileSync(
+				join(dataDir, "arbor", "copied-from-cline.json"),
+				JSON.stringify({ copied: true, finishedAt: "2026-06-01T00:00:00Z" }),
+			);
+			const store = new SqliteSessionStore({ sessionsDir: dataDir });
+			stores.push(store);
+			const service = new CoreSessionService(store, {
+				sessionArtifactsDir: join(dataDir, "sessions"),
+			});
+			for (const [id, startedAt] of [
+				["copied", "2026-04-10T19:00:00.000Z"],
+				["own", "2026-07-10T19:00:00.000Z"],
+			] as const) {
+				await createRootSession(service, id, "made up");
+				store.run(
+					"UPDATE sessions SET cwd = ?, started_at = ? WHERE session_id = ?",
+					[project, startedAt, id],
+				);
+				git("update-ref", `refs/cline/checkpoints/${id}/1`, "HEAD");
+				expect(await service.deleteSession(id)).toEqual({ deleted: true });
+			}
+			expect(git("for-each-ref", "--format=%(refname)", "refs/cline")).toBe(
+				"refs/cline/checkpoints/copied/1\n",
+			);
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
 
 	// Fork: a saved path can point into Cline's folder or come from another PC.
 	sqliteIt("never deletes a file outside its sessions folder", async () => {

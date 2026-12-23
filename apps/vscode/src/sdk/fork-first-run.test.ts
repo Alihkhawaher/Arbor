@@ -1,6 +1,7 @@
 import * as fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { runForkFirstRunCopy } from "@cline/shared/db"
 import { build } from "esbuild"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { getSkillsDirectoriesForScan } from "@/core/storage/skill-directories"
@@ -88,10 +89,23 @@ describe("first start", () => {
 			},
 		}
 		await expect(copyClineFolderOnFirstRun([home], cancelling)).rejects.toThrow("cancelled")
-		expect(fs.readdirSync(home)).toEqual([".cline"])
+		// The lock stays while a copy is needed; Start Empty or the next copy removes it.
+		expect(fs.readdirSync(home)).toEqual([".arbor.copying", ".cline"])
+		expect(fs.readdirSync(inHome(".arbor.copying"))).toEqual(["lock.db"])
 		expect(fs.readdirSync(inHome(".cline", "data"))).toEqual(before)
 		await copyClineFolderOnFirstRun([home], ui)
 		expect(fs.existsSync(inHome(".arbor", "data", "39.bin"))).toBe(true)
+	})
+
+	it("counts as made when the cancel comes after the last step", async () => {
+		const late: FirstRunUi = { ...ui, progress: (_title, work) => work(() => {}, AbortSignal.abort()) }
+		await copyWith([home], late, async (request) => {
+			await runForkFirstRunCopy({ homeDir: home })
+			return await copyInOwnProcess(script, request)
+		})
+		expect(asked).toEqual([])
+		expect(told[0]).toContain("which was not changed")
+		expect(fs.readdirSync(home)).toEqual([".arbor", ".cline"])
 	})
 
 	it("copies in this process when no other can be started", async () => {

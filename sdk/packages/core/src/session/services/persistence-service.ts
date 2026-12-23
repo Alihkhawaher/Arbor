@@ -1,6 +1,8 @@
 import { dirname } from "node:path";
 import type * as LlmsProviders from "@cline/llms";
 import type { AgentResult, BasicLogger } from "@cline/shared";
+import { isFromForkCopy } from "@cline/shared/db";
+import { resolveClineDataDir } from "@cline/shared/storage";
 import { nanoid } from "nanoid";
 import type {
 	SubAgentEndContext,
@@ -620,7 +622,11 @@ export class UnifiedSessionPersistenceService {
 			await this.adapter.deleteSession(id, true);
 			await Promise.allSettled(
 				children.map(async (child) => {
-					await deleteCheckpointRefs(child.cwd, child.sessionId);
+					await deleteCheckpointRefs(
+						child.cwd,
+						child.sessionId,
+						isFromForkCopy(resolveClineDataDir(), child.startedAt),
+					);
 					// Fork: only files of Arbor's own (ownPath), here and below.
 					unlinkIfExists(
 						this.manifestStore.artifacts.ownPath(child.messagesPath),
@@ -644,7 +650,11 @@ export class UnifiedSessionPersistenceService {
 			return { deleted: true };
 		}
 
-		await deleteCheckpointRefs(row.cwd, id);
+		await deleteCheckpointRefs(
+			row.cwd,
+			id,
+			isFromForkCopy(resolveClineDataDir(), row.startedAt), // Fork
+		);
 		const messagesPath = this.manifestStore.artifacts.ownPath(row.messagesPath);
 		const messagesDir = messagesPath
 			? this.manifestStore.artifacts.ownPath(dirname(messagesPath))

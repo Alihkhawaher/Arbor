@@ -103,7 +103,9 @@ data and no marker, nothing is copied and the user is told once how to copy afte
   there already, its content stays: folders are joined one level down (a skill of each), and what both have is Arbor's,
   and reported.
 - *Two at once:* SQLite's exclusive lock on `~/.arbor.copying/lock.db`; the system frees it when its holder dies. Start
-  Empty needs the same lock.
+  Empty needs the same lock. The lock file stays, also after a cancel, for as long as a copy is needed: a process that
+  waits for a deleted lock and one with a new lock would both copy. What a process left that ended just before cleaning
+  up is removed at the next start.
 - *Cline's folder is only read.* An open database is read with `VACUUM INTO` over a read-only connection. A WAL
   database that no one has open is copied as files and opened in the copy, because even a reader leaves `-wal` and
   `-shm` beside it.
@@ -116,9 +118,19 @@ data and no marker, nothing is copied and the user is told once how to copy afte
   a damaged database never stops it, since trying again would not help.
 - *A full drive:* the space is checked first, and a failure removes the unfinished copy and says why.
 - *Saved paths* that begin with the old folder are changed, in JSON files and in the databases' path and `*_json`
-  columns (`messages_path`, for one). Chat texts and the files in the folder for chats without a project are not
-  touched. Should one be missed: deleting a chat only deletes files that are really inside Arbor's sessions folder
-  (`SessionArtifacts.ownPath`).
+  columns (`messages_path`, for one), in each spelling: `~/.cline` itself, where it really is when it is a link, and
+  the same for a linked folder in `data`. A path that a database doesn't let us change (a UNIQUE column) stays, and is
+  reported. Chat texts and the files in the folder for chats without a project are not touched. Should one be missed:
+  deleting a chat only deletes files that are really inside Arbor's sessions folder (`SessionArtifacts.ownPath`).
+- *Checkpoints* are git refs in the user's project, `refs/cline/checkpoints/<chat id>/…`, and a copied chat has the id
+  it has in Cline. So deleting a chat that is older than the copy leaves its refs (`isFromForkCopy`); they stay in the
+  project until Cline's chat is deleted.
+- *The message* is told once, by the next window or command, whoever made the copy: a Hub, or a window that was closed
+  meanwhile (`takeForkCopyMessage`; the marker's `toldAt`). It also says when a Hub answers on Cline's port, 25463.
+  That is Cline's own or an earlier Arbor's, which has no idle exit, so it is never stopped from here.
+- *Cline's variables for one file or database* (`CLINE_CRON_DB_PATH`, `CLINE_DB_DATA_DIR`, …) count for both programs:
+  what they name is neither copied nor paused, and the message names the ones that are set. Pausing there would pause
+  Cline's.
 - *Not copied:* logs, caches, locks, the Hub's own files and queue, the search index of the chats (it is built again),
   the state of running chat connectors, and `worktrees`, `kanban` and `remote`, which stay where they are, as do the
   paths to them.

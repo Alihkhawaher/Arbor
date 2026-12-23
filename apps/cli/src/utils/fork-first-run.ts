@@ -1,10 +1,5 @@
 import { homedir } from "node:os";
-import {
-	describeForkCopyNotMade,
-	describeForkFirstRunCopy,
-	noteForkCopyNotMade,
-	runForkFirstRunCopy,
-} from "@cline/shared/db";
+import { runForkFirstRunCopy, takeForkCopyMessage } from "@cline/shared/db";
 
 /**
  * Arbor has its own folder, ~/.arbor. The first start copies what is in Cline's
@@ -28,17 +23,13 @@ export async function setUpArborFolder(args: readonly string[]): Promise<void> {
 	}
 	try {
 		// On stderr: stdout may be read by a program.
-		const result = await runForkFirstRunCopy({
+		await runForkFirstRunCopy({
 			homeDir: homedir(),
 			onStart: ({ from, to }) =>
 				process.stderr.write(`First start: copying ${from} to ${to} ...\n`),
 		});
-		if (result.status === "copied") {
-			process.stderr.write(`${describeForkFirstRunCopy(result)}\n`);
-		} else if (result.status === "has-own-data") {
-			process.stderr.write(`${describeForkCopyNotMade(result)}\n`);
-			await noteForkCopyNotMade(homedir());
-		}
+		const message = await takeForkCopyMessage(homedir());
+		if (message) process.stderr.write(`${message}\n`);
 	} catch (error) {
 		process.stderr.write(
 			`${error instanceof Error ? error.message : String(error)}\nRun arbor again to try once more, or set CLINE_DIR to another folder to start without the copy.\n`,

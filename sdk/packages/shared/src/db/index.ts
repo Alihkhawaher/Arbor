@@ -18,10 +18,11 @@ export {
 	type ForkFirstRunCopyResult,
 	type ForkFirstRunCopySkipped,
 	isForkFirstRunCopyNeeded,
-	noteForkCopyNotMade,
+	isFromForkCopy,
 	removeUnfinishedForkCopy,
 	runForkFirstRunCopy,
 	startForkWithoutCopy,
+	takeForkCopyMessage,
 } from "./fork-first-run-copy";
 export type {
 	SessionSchemaOptions,

@@ -1,11 +1,9 @@
 import {
-	describeForkCopyNotMade,
-	describeForkFirstRunCopy,
 	type ForkFirstRunCopyResult,
 	isForkFirstRunCopyNeeded,
-	noteForkCopyNotMade,
 	runForkFirstRunCopy,
 	startForkWithoutCopy,
+	takeForkCopyMessage,
 } from "@cline/shared/db"
 import type { CopyRequest } from "./fork-first-run-process"
 
@@ -39,32 +37,25 @@ export async function copyClineFolderOnFirstRun(
 	for (const home of new Set(homes)) {
 		while (isForkFirstRunCopyNeeded(home)) {
 			try {
-				const result = await ui.progress(
-					"Arbor: copying your settings, keys and chats from Cline's folder",
-					(report, signal) =>
-						copy({
-							homeDir: home,
-							signal,
-							onProgress: ({ copiedBytes, totalBytes }) =>
-								report(
-									totalBytes ? (100 * copiedBytes) / totalBytes : 100,
-									`${formatSize(copiedBytes)} of ${formatSize(totalBytes)}`,
-								),
-						}),
+				await ui.progress("Arbor: copying your settings, keys and chats from Cline's folder", (report, signal) =>
+					copy({
+						homeDir: home,
+						signal,
+						onProgress: ({ copiedBytes, totalBytes }) =>
+							report(
+								totalBytes ? (100 * copiedBytes) / totalBytes : 100,
+								`${formatSize(copiedBytes)} of ${formatSize(totalBytes)}`,
+							),
+					}),
 				)
-				if (result.status === "copied") {
-					ui.tell(describeForkFirstRunCopy(result))
-				}
 			} catch (error) {
 				await askAfterFailure(home, error, ui)
 			}
 		}
-		// Makes no copy here; it says when Arbor's folder has data that isn't from one.
-		const state = await runForkFirstRunCopy({ homeDir: home })
-		if (state.status === "has-own-data") {
-			ui.tell(describeForkCopyNotMade(state))
-			await noteForkCopyNotMade(home)
-		}
+		// Makes no copy here: it removes what a process that was stopped left.
+		await runForkFirstRunCopy({ homeDir: home })
+		const message = await takeForkCopyMessage(home)
+		if (message) ui.tell(message)
 	}
 }
 
