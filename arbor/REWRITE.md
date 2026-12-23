@@ -74,3 +74,12 @@ the owner's answer and are not begun.
 - A command is looked at whole: a `--force` far behind its `git push` counts. One of more than 4,000 words always asks.
 - Look at a path again right before a delete runs, not only when it was asked.
 - Open, for the owner: whether the model's commands run in Git Bash where it is installed, else in PowerShell, as in the Rust Arbor.
+
+## Added on the way
+
+- **Task templates that ship with Arbor** (the owner, 2026-12-23, through the Rust Arbor's session): "Check my PC" for Windows and "Check my Linux" (over
+  ssh, or WSL). Each is a small folder with a guide (what a finding means, the fix, its undo, what is never done), a script that only looks, and
+  a first message. The agent looks, shows a table, asks which to fix, fixes one at a time and looks again. They start in Auto, never in Bypass. The
+  files are the same in both Arbors and are taken over unchanged; `look.sh` keeps its LF in the package.
+- **"This PC"**: a quick look at each start, quiet when all is well, and a page for it. After the templates.
+- Opening the list of approvals must not move the chat away from its end (the old page does).
