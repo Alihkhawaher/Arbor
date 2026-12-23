@@ -31,6 +31,7 @@ function compactOptions(
 export function usesOpenAICompatibleClient(config: ProviderConfig): boolean {
 	return (
 		config.providerId === "openai-compatible" ||
+		config.providerId === "omni" || // Fork
 		config.clientType === "openai-compatible"
 	);
 }

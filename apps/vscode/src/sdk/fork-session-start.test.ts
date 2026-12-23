@@ -59,6 +59,25 @@ describe("start_session", () => {
 		expect(started[1].selection).toMatchObject({ actModeApiProvider: "openai", actModeOpenAiModelId: "made-up-local" })
 	})
 
+	it("starts a session on an Omni Server beside one on OpenAI Compatible", async () => {
+		const { startSession, listModels, started } = tools({
+			providers: () => [
+				{ id: "openai-compatible", name: "OpenAI Compatible", model: "gate/made-up" },
+				{ id: "omni", name: "Omni Server", model: "made-up-chat", local: true },
+			],
+		})
+		await startSession.execute({ message: "x", provider: "omni" } as never, context())
+		expect(started[0].selection).toEqual({
+			actModeApiProvider: "omni",
+			planModeApiProvider: "omni",
+			actModeApiModelId: "made-up-chat",
+			planModeApiModelId: "made-up-chat",
+		})
+		expect(String(await listModels.execute({} as never, context()))).toContain(
+			"- omni (Omni Server, on this computer or network): saved model made-up-chat",
+		)
+	})
+
 	it("refuses a provider that isn't set up, and lists those that are", async () => {
 		const { startSession } = tools()
 		await expect(startSession.execute({ message: "x", provider: "made-up-cloud" } as never, context())).rejects.toThrow(

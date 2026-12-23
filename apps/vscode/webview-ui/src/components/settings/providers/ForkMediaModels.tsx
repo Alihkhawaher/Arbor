@@ -23,22 +23,31 @@ const FIELDS: { key: string; label: string; hint: string; isModel: boolean }[] =
 	{ key: "videoModel", label: "Videos", hint: "/videos (generate_video)", isModel: true },
 ]
 
-export function ForkMediaModels({ availableModels }: { availableModels: string[] }) {
+/** reload: another number reads them again (the server's address or its list changed). */
+export function ForkMediaModels({ availableModels, reload = 0 }: { availableModels: string[]; reload?: number }) {
 	const [values, setValues] = useState<Record<string, string>>()
 	const [server, setServer] = useState<Record<string, string>>({})
 	const [auto, setAuto] = useState(true)
+	const [listed, setListed] = useState<string[]>([])
 	const [saved, setSaved] = useState<string>()
 
+	// biome-ignore lint/correctness/useExhaustiveDependencies: reload asks again
 	useEffect(() => {
+		let current = true
 		UiServiceClient.getMediaModels(EmptyRequest.create({}))
 			.then((answer) => {
-				const { server: found, auto: picks, ...chosen } = JSON.parse(answer.value || "{}")
+				if (!current) return
+				const { server: found, listed: ids, auto: picks, ...chosen } = JSON.parse(answer.value || "{}")
+				setListed(ids ?? [])
 				setAuto(picks !== false)
 				setServer(found ?? {})
 				setValues(chosen)
 			})
 			.catch((error) => console.error("Failed to read the media models:", error))
-	}, [])
+		return () => {
+			current = false
+		}
+	}, [reload])
 
 	const save = (key: string, value: string) => {
 		UiServiceClient.setMediaModel(KeyValuePair.create({ key, value: value.trim() }))
@@ -55,10 +64,10 @@ export function ForkMediaModels({ availableModels }: { availableModels: string[]
 			<p className="text-xs mt-0 mb-2" style={{ color: "var(--vscode-descriptionForeground)" }}>
 				The models this server uses to make pictures, speech and videos, and to transcribe. Leave one empty to use the
 				server's own, if its model list says which model does this. To choose, pick from the server's list (load it with
-				the button beside Model ID) or type a name. Open sessions follow once they are idle.
+				the refresh button above) or type a name. Open sessions follow once they are idle.
 			</p>
 			<datalist id="fork-media-model-list">
-				{availableModels.map((model) => (
+				{[...new Set([...listed, ...availableModels])].map((model) => (
 					<option key={model} value={model} />
 				))}
 			</datalist>
@@ -69,6 +78,10 @@ export function ForkMediaModels({ availableModels }: { availableModels: string[]
 						<span className="text-xs" style={{ color: "var(--vscode-descriptionForeground)" }}>
 							{field.hint}
 							{saved === field.key ? " · saved" : ""}
+							{/* The settings are shared by all providers: a model set for another server. */}
+							{field.isModel && values[field.key] && server[field.key] && server[field.key] !== values[field.key]
+								? ` · not on this server, which uses ${server[field.key]}`
+								: ""}
 						</span>
 					</span>
 					<input

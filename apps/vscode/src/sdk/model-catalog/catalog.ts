@@ -217,7 +217,8 @@ async function resolveSdkModels(
 		{
 			...DEFAULT_MODEL_CATALOG_CONFIG,
 			loadLatestOnInit: !isPrivateCatalog,
-			failOnError: isPrivateCatalog && hasCredentials,
+			// Fork: an Omni Server's key is optional; its page says what went wrong without one too.
+			failOnError: isPrivateCatalog && (hasCredentials || sdkProviderId === "omni"),
 		},
 		toSdkProviderConfig(config, selection),
 	)

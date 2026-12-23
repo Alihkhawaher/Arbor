@@ -483,8 +483,12 @@ function resolveSelection(selection: ModelSelection, baseModelInfoHint?: BaseMod
 	}
 }
 
-export function resolveRuntimeModelSelection(providerId: ProviderId, modelId: string): ResolvedModelSelection {
-	return resolveSelection({ providerId, modelId })
+export function resolveRuntimeModelSelection(
+	providerId: ProviderId,
+	modelId: string,
+	listed?: ModelInfo, // Fork: what the server's list says of it now
+): ResolvedModelSelection {
+	return resolveSelection({ providerId, modelId }, listed ? { modelInfo: listed, source: "catalog" } : undefined)
 }
 
 function readSelectionFromProviderSettings(providerId: ProviderId): ResolvedModelSelection | undefined {
@@ -922,6 +926,11 @@ function readSelectionFromState(providerId: ProviderId, mode: Mode): ResolvedMod
 
 	if (typeof modelId !== "string" || modelId.length === 0) {
 		return rememberedSelection ?? providerSettingsSelection
+	}
+
+	// Fork: an Omni Server's models are in no catalog; each tab keeps the one it chose.
+	if (provider === "omni") {
+		return rememberedSelection?.modelId === modelId ? rememberedSelection : resolveSelection({ providerId, modelId })
 	}
 
 	if (!isKnownModelIdForProvider(providerId, modelId)) {

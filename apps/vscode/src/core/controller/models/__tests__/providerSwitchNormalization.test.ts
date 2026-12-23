@@ -63,6 +63,25 @@ describe("normalizeProviderSwitchModel", () => {
 		expect(normalized.actModeApiModelId).toBe("deepseek-v4-pro")
 	})
 
+	it("Fork: leaves an Omni Server without a model rather than with the previous provider's", () => {
+		const providerId = parseProviderId("omni")
+		const store = makeStore({ providerId })
+		const change = () =>
+			normalizeProviderSwitchModel(
+				store,
+				{ actModeApiProvider: "anthropic", actModeApiModelId: "claude-sonnet-4-5-20250929" },
+				{ actModeApiProvider: "omni", actModeApiModelId: undefined },
+			)
+		expect(change().actModeApiModelId).toBe("")
+
+		vi.mocked(store.readSelection).mockReturnValue({
+			providerId,
+			modelId: "gate/made-up",
+			modelInfo: { supportsPromptCache: false },
+		})
+		expect(change().actModeApiModelId).toBe("gate/made-up")
+	})
+
 	it("keeps an already valid DeepSeek model id", () => {
 		const providerId = parseProviderId("deepseek")
 		const store = makeStore({ providerId })

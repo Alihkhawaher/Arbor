@@ -2,7 +2,7 @@
  * Fork: tools that make pictures, speech and videos, and turn speech into text, on the session's own server.
  *
  * They use the media endpoints of an OpenAI-style API (fork-media-api.ts): the session's own server when its provider
- * is OpenAI Compatible, otherwise the media server in the settings (`arbor.media.baseUrl`). Each tool is offered when
+ * is OpenAI Compatible or Omni Server, otherwise the media server in the settings (`arbor.media.baseUrl`). Each tool is offered when
  * its model is set (`arbor.media.imageModel` and so on) or the server's model list names one that does it. What they make is saved in the session's folder, under
  * `arbor.media.outputFolder` unless a path is given, and never over a file that is there. The result names the file
  * on a line `Saved: <path> (<type>, <size>)`, which the chat reads to show it (fork-media-display.ts).
@@ -59,7 +59,7 @@ export interface MediaGenerationSettings {
 	autoModels?: boolean
 	/** Where made files go, relative to the session's folder. */
 	outputFolder: string
-	/** The media server for a session whose provider isn't OpenAI Compatible; empty: none. */
+	/** The media server for a session whose provider isn't OpenAI Compatible or Omni Server; empty: none. */
 	baseUrl: string
 	apiKey?: string
 	/** To turn a video the chat can't play (an AVI, or an MP4 with AAC sound) into one it can (H.264 and MP3). Default ffmpeg. */
@@ -84,7 +84,9 @@ export interface MediaGenerationDeps {
 	videoPollMs?: number
 }
 
-const OPENAI_COMPATIBLE = new Set(["openai", "openai-compatible"])
+const OMNI = "omni"
+/** The providers whose own server makes the media. */
+const OPENAI_COMPATIBLE = new Set(["openai", "openai-compatible", OMNI])
 const REQUEST_TIMEOUT_MS = 11 * 60_000
 const VIDEO_TIMEOUT_MS = 35 * 60_000
 const MAX_INPUT_BYTES = 200 * 1024 * 1024
@@ -184,13 +186,40 @@ async function exists(file: string): Promise<boolean> {
 /**
  * The settings, with each model that isn't set taken from the server's list: the first whose `media.endpoint` is the
  * one that tool calls. A server whose list doesn't say (OpenAI's own) changes nothing.
+ *
+ * The settings are shared by all providers, so a model set by hand may be another server's. On an Omni Server (its id
+ * is given) one that its list doesn't name gives way to the server's own for that job.
  */
 export function withServerModels(
 	settings: MediaGenerationSettings,
 	caps: Map<string, MediaCapabilities>,
+	providerId?: string,
 ): MediaGenerationSettings {
 	if (settings.autoModels === false) {
 		return settings
+	}
+	if (providerId === OMNI) {
+		const here = (model: string) => (caps.has(model) ? model : "")
+		const own = withServerModels(
+			{
+				...settings,
+				imageModel: here(settings.imageModel),
+				imageEditModel: here(settings.imageEditModel),
+				speechModel: here(settings.speechModel),
+				transcriptionModel: here(settings.transcriptionModel),
+				videoModel: here(settings.videoModel),
+			},
+			caps,
+		)
+		return {
+			...own,
+			imageModel: own.imageModel || settings.imageModel,
+			// Empty there means the picture model, the server's own.
+			imageEditModel: own.imageEditModel || (own.imageModel ? "" : settings.imageEditModel),
+			speechModel: own.speechModel || settings.speechModel,
+			transcriptionModel: own.transcriptionModel || settings.transcriptionModel,
+			videoModel: own.videoModel || settings.videoModel,
+		}
 	}
 	const endpointOf = (c: MediaCapabilities) => (typeof c.endpoint === "string" ? c.endpoint : "").replace(/^\/?(v1\/)?/, "")
 	const first = (test: (endpoint: string, c: MediaCapabilities) => boolean) =>
@@ -212,6 +241,16 @@ export function withServerModels(
 	}
 }
 
+/** The media models a session's server lists, for the settings page to choose from. */
+export async function listedMediaModels(
+	session: MediaSessionConfig,
+	settings: MediaGenerationSettings,
+	fetchFn?: typeof fetch,
+): Promise<string[]> {
+	const endpoint = mediaEndpointFor(session, settings)
+	return endpoint ? [...(await mediaCapabilities(endpoint, fetchFn)).keys()] : []
+}
+
 /** The models the server's own list gives for the settings left empty, for the settings page. */
 export async function serverMediaModels(
 	session: MediaSessionConfig,
@@ -223,13 +262,13 @@ export async function serverMediaModels(
 		return {}
 	}
 	const caps = await mediaCapabilities(endpoint, fetchFn)
-	const used = withServerModels(settings, caps)
+	const used = withServerModels(settings, caps, session.providerId)
 	const speech = caps.get(used.speechModel)
 	// Only a voice the server names itself; the page already says what an empty field means.
 	const voice = speech?.default_voice || speech?.voices?.length ? settingsVoice(settings.speechVoice, speech) : ""
 	const found: Partial<Record<MediaModelKey, string>> = {}
 	for (const key of ["imageModel", "imageEditModel", "speechModel", "transcriptionModel", "videoModel"] as const) {
-		if (!settings[key] && used[key]) found[key] = used[key]
+		if (used[key] && used[key] !== settings[key]) found[key] = used[key]
 	}
 	if (voice) found.speechVoice = voice
 	return found
@@ -320,7 +359,9 @@ class MediaTools {
 	api(context: AgentToolContext): MediaApi {
 		const endpoint = mediaEndpointFor(this.deps.session, this.deps.getSettings())
 		if (!endpoint) {
-			throw new Error("No media server: this session's provider isn't OpenAI Compatible and arbor.media.baseUrl is empty.")
+			throw new Error(
+				"No media server: this session's provider isn't OpenAI Compatible or Omni Server, and arbor.media.baseUrl is empty.",
+			)
 		}
 		return new MediaApi(endpoint, {
 			fetch: this.deps.fetch,
@@ -339,7 +380,7 @@ class MediaTools {
 	}
 
 	model(key: "imageModel" | "imageEditModel" | "speechModel" | "transcriptionModel" | "videoModel"): string {
-		const settings = withServerModels(this.deps.getSettings(), this.caps)
+		const settings = withServerModels(this.deps.getSettings(), this.caps, this.deps.session.providerId)
 		const model = settings[key] || (key === "imageEditModel" ? settings.imageModel : "")
 		if (!model) {
 			throw new Error(`No model is set for this (arbor.media.${key}).`)
@@ -433,7 +474,7 @@ export function mediaCapabilities(endpoint: MediaEndpoint, fetchFn?: typeof fetc
 	return models
 }
 
-/** For tests. */
+/** The lists are asked for again: the settings page of an Omni Server, and tests. */
 export function forgetMediaCapabilities(): void {
 	capabilityCache.clear()
 }
@@ -507,7 +548,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 		anyModel || chosen.autoModels !== false
 			? await mediaCapabilities(endpoint, deps.fetch)
 			: new Map<string, MediaCapabilities>()
-	const settings = withServerModels(chosen, caps)
+	const settings = withServerModels(chosen, caps, deps.session.providerId)
 	const tools = new MediaTools(deps, caps)
 	const offered: AgentTool[] = []
 

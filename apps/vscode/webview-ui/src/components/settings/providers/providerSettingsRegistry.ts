@@ -23,6 +23,7 @@ const CUSTOM_PROVIDER_SETTINGS_IDS = new Set([
 	"moonshot",
 	"oca",
 	"ollama",
+	"omni", // Fork
 	"openai",
 	"openai-codex",
 	"openai-native",

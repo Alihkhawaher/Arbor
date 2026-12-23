@@ -74,6 +74,10 @@ export interface FakeMediaServerOptions {
 	/** Any other path (chat, for a try-out); undefined: 404. */
 	other?: (request: http.IncomingMessage, body: Buffer, response: http.ServerResponse) => boolean
 	models?: string[]
+	/** More fields of a model's entry in GET /models (context_length, architecture, media_limits...). */
+	entries?: Record<string, Record<string, unknown>>
+	/** The API key it asks for; without it every answer is a 401. */
+	key?: string
 }
 
 export interface FakeMediaServer {
@@ -125,6 +129,10 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 				return
 			}
 			requests.push(seen)
+			if (options.key && seen.auth !== `Bearer ${options.key}`) {
+				json(401, { error: { message: "made-up refusal" } })
+				return
+			}
 			const route = `${seen.method} ${url.pathname}`
 			const picture = () =>
 				json(200, {
@@ -172,6 +180,7 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 					data: ids.map((id) => ({
 						id,
 						object: "model",
+						...options.entries?.[id],
 						...(options.media?.[id] ? { media: options.media[id] } : {}),
 					})),
 				})

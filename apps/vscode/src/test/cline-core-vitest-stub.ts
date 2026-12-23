@@ -69,7 +69,13 @@ export {
 	RunCommandExecutionController,
 	type RunningCommandRegistration,
 } from "../../../../sdk/packages/core/src/extensions/tools/executors/run-command-execution-controller"
-export { isPrivateModelCatalogProvider } from "../../../../sdk/packages/core/src/services/llms/provider-defaults"
+export {
+	isPrivateModelCatalogProvider,
+	// Fork: the real one, for the Omni Server's list (fork-omni-server.test.ts).
+	resolveProviderConfig as resolveProviderConfigFromSource,
+} from "../../../../sdk/packages/core/src/services/llms/provider-defaults"
+// Fork: the Omni Server's model list.
+export { OMNI_PROVIDER_ID, readOmniModels } from "../../../../sdk/packages/core/src/services/providers/fork-omni-models"
 // Real implementation re-exported from the sdk source (same pattern as the
 // apply-patch executors below) so store writes are reflected in the live
 // @cline/llms registry exactly as in production. Tests that touch it must

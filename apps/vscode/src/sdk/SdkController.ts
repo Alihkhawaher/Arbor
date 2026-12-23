@@ -77,11 +77,17 @@ import { assertClineProviderAvailable } from "./cline-provider-gate"
 import { buildStartSessionInput, createHistoryItemFromSession, resolveApiKey, resolveBaseUrl } from "./cline-session-factory"
 import { createBrowserTools } from "./fork-browser-tools"
 import { isExampleTask } from "./fork-example-tasks"
-import { createMediaGenerationTools, serverMediaModels, withStoredProviderSettings } from "./fork-media-generate-tools"
+import {
+	createMediaGenerationTools,
+	forgetMediaCapabilities,
+	listedMediaModels,
+	serverMediaModels,
+	withStoredProviderSettings,
+} from "./fork-media-generate-tools"
 import { createMediaTool } from "./fork-media-tool"
 import { memoryTools, observeMemoryEvent, recordBrowserRequests } from "./fork-memory"
 import { projects } from "./fork-projects"
-import { providerLook, selectedModel, sessionModels } from "./fork-session-models"
+import { isLocalAddress, providerLook, selectedModel, sessionModels } from "./fork-session-models"
 import { createSessionStartTools, type ProviderSetUp, type StartSessionRequest } from "./fork-session-start"
 import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./fork-subtasks"
 import { searchFolders } from "./fork-working-folder"
@@ -2833,7 +2839,7 @@ export class Controller {
 		}
 	}
 
-	/** Fork: the media models the server of this tab's provider names, for the settings left empty. */
+	/** Fork: the media models the server of this tab's provider lists, and those it gives for the settings left empty. */
 	async serverMediaModels() {
 		const config = this.stateManager.getApiConfiguration()
 		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
@@ -2841,13 +2847,15 @@ export class Controller {
 		const session = provider
 			? { providerId: provider, baseUrl: resolveBaseUrl(provider, config), apiKey: resolveApiKey(provider, config) }
 			: {}
-		return serverMediaModels(
-			withStoredProviderSettings(
-				session,
-				provider ? getProviderSettingsManager().getProviderSettings(provider) : undefined,
-			),
-			readMediaGenerationSettings(),
+		const own = withStoredProviderSettings(
+			session,
+			provider ? getProviderSettingsManager().getProviderSettings(provider) : undefined,
 		)
+		if (provider === "omni") {
+			forgetMediaCapabilities() // its page asks again when the list is loaded again
+		}
+		const settings = readMediaGenerationSettings()
+		return { server: await serverMediaModels(own, settings), listed: await listedMediaModels(own, settings) }
 	}
 
 	/** Fork: the media models changed in the settings: every open session gets its tools again, once it is idle. */
@@ -3077,7 +3085,11 @@ export class Controller {
 		return Object.entries(saved).flatMap(([id, entry]) => {
 			const settings = entry?.settings ?? {}
 			const look = providerLook(id, { openAiBaseUrl: settings.baseUrl as string | undefined })
-			const local = look.family === "local" || id === "ollama" || id === "lmstudio"
+			const local =
+				look.family === "local" ||
+				id === "ollama" ||
+				id === "lmstudio" ||
+				(id === "omni" && isLocalAddress((settings.baseUrl as string | undefined) || "http://localhost"))
 			if (!settings.apiKey && !settings.auth && !settings.baseUrl && !local) {
 				return []
 			}

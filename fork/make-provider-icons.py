@@ -20,6 +20,8 @@ ICONS = {
     # A four-point star.
     "gemini": ("#3B78E7", '<path d="M8 3.2C8.4 6 10 7.6 12.8 8 10 8.4 8.4 10 8 12.8 7.6 10 6 8.4 3.2 8 6 7.6 7.6 6 8 3.2Z" fill="#fff"/>'),
     "cline": ("#C99A06", LETTER.format(size=8.5, text="C")),
+    # Four tiles: a server that does chat, pictures, speech and video.
+    "omni": ("#0E8FA3", '<g fill="#fff"><rect x="4.2" y="4.2" width="3.3" height="3.3" rx=".8"/><rect x="8.5" y="4.2" width="3.3" height="3.3" rx=".8"/><rect x="4.2" y="8.5" width="3.3" height="3.3" rx=".8"/><rect x="8.5" y="8.5" width="3.3" height="3.3" rx=".8"/></g>'),
     # A cloud: any other provider on the internet.
     "cloud": ("#6B7280", '<path d="M5.2 11.6a2.2 2.2 0 0 1-.3-4.4 3.1 3.1 0 0 1 6-.5 2.5 2.5 0 0 1 .4 4.9Z" fill="#fff"/>'),
 }
