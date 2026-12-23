@@ -1,0 +1,220 @@
+/** The browser: its pages, whose they are, and what a screen asks of them. It starts with the first page and ends with the last. */
+
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { basename, extname, isAbsolute, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { Browser, Host } from "../../api";
+import { nearby } from "../../net";
+import { Hidden } from "../secrets";
+import { Connection, type Told } from "./connection";
+import { Page } from "./page";
+
+/** Pages of sessions at the same time; the one that was used longest ago is closed for a new one. A page takes some 100 MB. */
+const PAGES = 16;
+/** Windows that a session's page may open by itself. */
+const WINDOWS = 8;
+const DOWNLOAD = 100 * 1024 * 1024;
+/** A browser without a page ends so many ms later. */
+const IDLE = 30_000;
+
+/** What someone typed, as an address: "localhost:3000", "example.com", a file. */
+export function address(given: string, folder = ""): string {
+	const text = given.trim();
+	const file = isAbsolute(text) ? text : folder && text && existsSync(resolve(folder, text)) ? resolve(folder, text) : "";
+	const scheme = /^([a-z][a-z\d+.-]*):(?!\d)/i.exec(text)?.[1].toLowerCase();
+	if (!file && scheme && !["http", "https", "file"].includes(scheme) && text !== "about:blank") throw new Error(`Only pages (http, https) and files can be opened, not "${scheme}:".`);
+	const full = file ? pathToFileURL(file).href : scheme ? text : `${nearby(`http://${text}`) ? "http" : "https"}://${text}`;
+	if (!text || !URL.canParse(full)) throw new Error(`"${given}" is no address. Give one as https://example.com, localhost:3000, or a file's path.`);
+	return new URL(full).href;
+}
+
+export class Tabs {
+	/** In the order they were opened. */
+	readonly pages = new Map<string, Page>();
+	host: Host | null = null;
+	readonly hidden = new Hidden();
+	private connection: Promise<Connection> | null = null;
+	private closing: Promise<void> = Promise.resolve();
+	private opening: Promise<unknown> = Promise.resolve();
+	private expected: { owner: string | null; come(page: Page): void; fail(error: Error): void } | null = null;
+	private readonly downloads = new Map<string, { page?: Page; name: string }>();
+	private counted = 0;
+	private idle: NodeJS.Timeout | undefined;
+	private telling: NodeJS.Timeout | undefined;
+
+	/** `more`: switches for the browser, for tests. */
+	constructor(private readonly folder: string, private readonly more: string[] = []) {}
+
+	/** The page a session works on: the last one that was opened for it or by it. */
+	current = (session: string): Page | undefined => [...this.pages.values()].findLast((page) => page.owner === session);
+
+	private start(): Promise<Connection> {
+		if (this.connection) return this.connection;
+		// The one before has to be gone, as it has the profile.
+		const made = this.closing.then(() => Connection.start(this.folder, this.more)).then((browser) => {
+			browser.hear = (session, method, told) => this.hear(browser, session, method, told);
+			browser.ended = () => {
+				if (this.connection === made) this.connection = null;
+				for (const page of [...this.pages.values()]) this.lose(page);
+			};
+			// Nobody else has this profile, so what is left here is of downloads that broke off. Whole ones go to a folder that is never emptied.
+			const loading = `${browser.profile}-loading`;
+			rmSync(loading, { recursive: true, force: true });
+			mkdirSync(loading);
+			browser.tell("", "Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: loading, eventsEnabled: true });
+			browser.tell("", "Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] });
+			browser.tell("", "Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "page" }] });
+			return browser;
+		});
+		made.catch(() => this.connection === made && (this.connection = null));
+		return (this.connection = made);
+	}
+
+	/** A new empty page. One after the other, so that it is clear which one comes. */
+	async create(owner: string | null): Promise<Page> {
+		const others = [...this.pages.values()].filter((page) => page.owner !== null);
+		if (owner !== null && others.length >= PAGES) others.sort((a, b) => a.used - b.used)[0].close();
+		const made = this.opening.then(async () => {
+			for (let tries = 1; ; tries++) {
+				const browser = await this.start();
+				clearTimeout(this.idle);
+				const come = new Promise<Page>((come, fail) => (this.expected = { owner, come, fail }));
+				// In a window of its own: a page behind another one is drawn no more after it goes elsewhere.
+				browser.call("", "Target.createTarget", { url: "about:blank", newWindow: true }).catch((error) => this.expected?.fail(error));
+				const page = await come.finally(() => (this.expected = null));
+				// On a busy computer one in a hundred or so never comes to life: it takes an address and shows nothing, for good.
+				if ((await page.lives()) || tries === 3) return page;
+				page.close();
+			}
+		});
+		this.opening = made.catch(() => {});
+		return made;
+	}
+
+	private hear(browser: Connection, session: string, method: string, told: Told): void {
+		if (session) {
+			for (const page of this.pages.values()) if (page.has(session)) return page.hear(session, method, told);
+			return;
+		}
+		if (method === "Target.attachedToTarget") this.attach(browser, told.sessionId, told.targetInfo);
+		else if (method === "Target.detachedFromTarget") {
+			for (const page of this.pages.values()) if (page.main === told.sessionId) this.lose(page);
+		} else if (method === "Target.targetInfoChanged") {
+			const { targetId, url } = told.targetInfo;
+			// The browser's own pages, such as its settings, are nobody's business.
+			if (/^(edge|chrome|devtools|chrome-extension|extension):/.test(url)) [...this.pages.values()].find((page) => page.target === targetId)?.close();
+		} else if (method === "Browser.downloadWillBegin") this.download(browser, told);
+		else if (method === "Browser.downloadProgress") this.downloaded(browser, told);
+	}
+
+	private attach(browser: Connection, session: string, { targetId, openerId }: { targetId: string; openerId?: string }): void {
+		const all = [...this.pages.values()];
+		const opener = all.find((page) => page.target === openerId) ?? (this.expected ? undefined : all.sort((a, b) => b.used - a.used)[0]);
+		const owner = opener ? opener.owner : (this.expected?.owner ?? null);
+		const around = { hidden: this.hidden, changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }) };
+		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, opener?.whose());
+		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {
+			opener.news.push("The page tried to open one more window; it has too many already.");
+			return page.close();
+		}
+		this.pages.set(page.id, page);
+		if (opener) page.news.push(`The page opened this one in a new window. Close it with the action "close" to come back to ${opener.url}`);
+		else {
+			this.expected?.come(page);
+			this.expected = null; // The next one may be a window that a page opens.
+		}
+		this.changed();
+	}
+
+	private lose(page: Page): void {
+		page.gone = true;
+		if (!this.pages.delete(page.id)) return;
+		this.changed();
+		if (this.pages.size) return;
+		clearTimeout(this.idle);
+		this.idle = setTimeout(() => void this.end(), IDLE).unref();
+	}
+
+	/** Tells the screens, at most every 50 ms. */
+	private changed(): void {
+		this.telling ??= setTimeout(() => {
+			this.telling = undefined;
+			this.host?.tell({ type: "changed", what: "browser" });
+		}, 50).unref();
+	}
+
+	private download(browser: Connection, { guid, frameId, suggestedFilename, url }: Told): void {
+		const page = [...this.pages.values()].find((page) => page.hasFrame(frameId));
+		this.downloads.set(guid, { page, name: suggestedFilename });
+		if (!page) return void browser.tell("", "Browser.cancelDownload", { guid });
+		page.loads++;
+		page.news.push(`A download began: ${suggestedFilename} from ${url}`);
+	}
+
+	private downloaded(browser: Connection, { guid, state, receivedBytes, totalBytes }: Told): void {
+		const download = this.downloads.get(guid);
+		if (!download) return;
+		const { page, name } = download;
+		const big = Math.max(receivedBytes, totalBytes) > DOWNLOAD;
+		if (state === "inProgress") return void (big && browser.tell("", "Browser.cancelDownload", { guid }));
+		this.downloads.delete(guid);
+		if (!page) return;
+		page.loads--;
+		if (state !== "completed") return void page.news.push(big ? `${name} is larger than 100 MB and wasn't downloaded.` : `The download of ${name} broke off.`);
+		// Only letters that no system reads as something else, and never over another file.
+		const plain = basename(name).replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^[. ]+|[. ]+$/g, "").slice(-120) || "download";
+		const folder = join(this.folder, "downloads");
+		const end = extname(plain);
+		let path = join(folder, plain);
+		for (let n = 2; existsSync(path); n++) path = join(folder, `${basename(plain, end)} (${n})${end}`);
+		try {
+			mkdirSync(folder, { recursive: true });
+			renameSync(join(`${browser.profile}-loading`, guid), path);
+			page.news.push(`Downloaded: ${path} (${receivedBytes} bytes)`);
+		} catch (error) {
+			page.news.push(`The download of ${name} couldn't be kept: ${(error as Error).message}`);
+		}
+	}
+
+	forget(session: string): void {
+		for (const page of this.pages.values()) if (page.owner === session) page.close();
+	}
+
+	async end(): Promise<void> {
+		for (const page of [...this.pages.values()]) this.lose(page);
+		clearTimeout(this.idle);
+		const { connection } = this;
+		this.connection = null;
+		if (connection) this.closing = connection.then((browser) => browser.close(), () => {});
+		await this.closing;
+	}
+
+	private page(id: string): Page {
+		const page = this.pages.get(id);
+		if (!page) throw new Error("This page is no longer open.");
+		return page;
+	}
+
+	/** For the screens. What the user opens is shown at once, and why it fails says the browser's own page. */
+	readonly browser: Browser = {
+		pages: async () => [...this.pages.values()].map((page) => page.info),
+		open: async (url) => {
+			const to = address(url);
+			const page = await this.create(null);
+			page.url = to;
+			page.go(to).catch(() => {});
+			return page.info;
+		},
+		close: async (id) => this.pages.get(id)?.close(),
+		go: async (id, to) => {
+			const page = this.page(id);
+			page.used = Date.now();
+			if (typeof to === "object") void page.go(address(to.url)).catch(() => {});
+			else if (to === "reload" || to === "stop") await page[to]();
+			else await page.history(to === "back" ? -1 : 1);
+		},
+		input: async (id, input) => this.page(id).input(input),
+		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
+		frame: async (id, after) => this.page(id).frame(after),
+	};
+}

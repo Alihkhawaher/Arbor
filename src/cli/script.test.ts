@@ -8,14 +8,15 @@ async function run(program: MadeUpProgram, args: string[], { piped = "", env = {
 	let out = "";
 	let beside = "";
 	let closed = 0;
-	const ended = main(args, async () => ({ program, close: async () => void closed++ }), {
+	let ends: boolean | null = null; // Whether the program was told that it ends after this.
+	const ended = main(args, async (once) => ((ends = once), { program, close: async () => void closed++ }), {
 		input, output: { write: (text: string) => ((out += text), true) } as never, errors: { write: (text) => (beside += text) }, env, signal: stop.signal, files: "",
 	});
 	if (piped !== null) {
 		if (piped) input.emit("data", piped);
 		input.emit("end");
 	}
-	return { code: await ended, out, beside, closed };
+	return { code: await ended, out, beside, closed, ends };
 }
 
 const asks: Played = async ({ ask, text }) => {
@@ -30,12 +31,12 @@ describe("arbor -p", () => {
 			tool({ title: "Read a.ts", state: "done" });
 			await text("It is **fine**.");
 		}]);
-		const { code, out, beside, closed } = await run(program, ["-p", "look", "-C", "/work"], { piped: "from the pipe\n" });
+		const { code, out, beside, closed, ends } = await run(program, ["-p", "look", "-C", "/work"], { piped: "from the pipe\n" });
 		expect(out).toBe("It is **fine**.\n");
 		expect(beside).toContain("· Read a.ts\n");
 		expect(beside).toContain("arbor -r made-");
 		expect(program.calls[1][2]).toEqual({ text: "look\n\nfrom the pipe", files: [] });
-		expect([code, closed]).toEqual([0, 1]);
+		expect([code, closed, ends]).toEqual([0, 1, true]);
 	});
 
 	test("JSON lines: the session, each item once when it is over, the end", async () => {
@@ -98,6 +99,30 @@ describe("arbor -p", () => {
 		expect((await run(madeUpProgram([]), ["-p"])).code).toBe(2);
 		expect((await run(madeUpProgram([]), ["go"])).beside).toContain("needs a terminal");
 		expect((await run(madeUpProgram([]), ["-p", "go", "-r", "none"])).code).toBe(1);
+	});
+
+	test("a session whose message never got in doesn't stay, but one that was there before does", async () => {
+		const none = madeUpProgram([], { backend: { create: async () => {
+			const info = madeUpSession({ id: "empty", model: null });
+			none.list.push(info);
+			return info;
+		} } });
+		const { code, beside } = await run(none, ["-p", "go"]);
+		expect(code).toBe(1);
+		expect(beside).toContain("No model is set up yet");
+		expect(none.list).toEqual([]);
+
+		const closed = madeUpProgram([], { backend: { open: async () => {
+			throw new Error("The disk is full.");
+		} } });
+		expect((await run(closed, ["-p", "go"])).code).toBe(1);
+		expect(closed.list).toEqual([]);
+
+		const unsent = madeUpProgram([]); // Without a turn it takes no message.
+		unsent.list.push(madeUpSession({ id: "before" }));
+		expect((await run(unsent, ["-p", "go"])).code).toBe(1);
+		expect((await run(unsent, ["-p", "go", "-r", "before"])).code).toBe(1);
+		expect(unsent.list.map(({ id }) => id)).toEqual(["before"]);
 	});
 
 	test("an open pipe that never says anything holds up nothing", async () => {

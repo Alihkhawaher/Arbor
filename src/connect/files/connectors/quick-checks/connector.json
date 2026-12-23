@@ -1,0 +1,5 @@
+{
+	"title": "Quick checks",
+	"summary": "The time now in any time zone, whether a web address answers, and trying out a webhook with a body of JSON.",
+	"kinds": { "time_now": "read", "http_status": "read", "webhook_try": "write" }
+}

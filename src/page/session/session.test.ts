@@ -1,0 +1,70 @@
+import { expect, test } from "bun:test";
+import type { Item } from "../../api";
+import { ago, lasted, many, money, nameOf, short, size, speed } from "../say";
+import { nameOfRef, refOf } from "../models";
+import { pathOf, wantedAt } from "./box";
+import { rowsOf, type Shown } from "./follow";
+
+const tool = (id: number, fields: object = {}): Item => ({
+	type: "tool", id, at: 0, tool: "read", kind: "read", state: "done", title: "Read a.ts", detail: "", detailKind: "text", written: 0, ask: null,
+	output: "", files: [], session: null, took: 10, cut: false, ...fields,
+});
+const text = (id: number): Item => ({ type: "text", id, at: 0, text: "Words" });
+const message = (id: number): Item => ({ type: "message", id, at: 0, from: { by: "user" }, text: "Do it", files: [] });
+const rows = (items: Item[], working = false, before = new Map<string, Shown>()) => rowsOf(items, working, before);
+
+test("finished reads in a row are one row; the trunk goes from the first step to the last", () => {
+	const items = [message(1), tool(2), tool(3), tool(4, { state: "failed" }), tool(5), text(6), message(7), text(8)];
+	const found = rows(items).map(({ key, items, first, last }) => `${key}x${items.length}${first ? " first" : ""}${last ? " last" : ""}`);
+	expect(found).toEqual(["1x1", "2x2 first", "4x1", "5x1", "6x1 last", "7x1", "8x1 first last"]);
+	// While it works, more is to come: the trunk goes on.
+	expect(rows(items, true).at(-1)).toMatchObject({ last: false, grows: true });
+});
+
+test("a row that says the same stays the same object", () => {
+	const items = [message(1), tool(2), tool(3), text(4)];
+	const first = rows(items);
+	const known = new Map(first.map((row) => [row.key, row]));
+	const next = rows([...items.slice(0, 3), { ...text(4), text: "More" } as Item], false, known);
+	expect(next.map((row, index) => row === first[index])).toEqual([true, true, false]);
+});
+
+test("older reads that join a row at its beginning leave it the same row", () => {
+	const known = new Map(rows([tool(5), tool(6), text(7)]).map((row) => [row.key, row]));
+	expect(rows([text(2), tool(3), tool(4), tool(5), tool(6), text(7)], false, known).map(({ key, items }) => `${key}x${items.length}`)).toEqual(["2x1", "5x4", "7x1"]);
+});
+
+test("only the oldest open question has the keys, and none while something is written", () => {
+	const ask = { state: "waits", ask: { type: "approval", why: [], again: null } };
+	expect(rows([tool(1, ask), tool(2, ask)]).map(({ asks }) => asks)).toEqual([true, false]);
+	expect(rowsOf([tool(1, ask)], false, new Map(), false)[0].asks).toBe(false);
+});
+
+test("what is written before the caret asks for a file or a skill", () => {
+	expect(wantedAt("look at @src/du", 15)).toEqual({ sign: "@", words: "src/du", from: 8 });
+	expect(wantedAt("@", 1)).toEqual({ sign: "@", words: "", from: 0 });
+	expect(wantedAt("/rel", 4)).toEqual({ sign: "/", words: "rel", from: 0 });
+	for (const [words, caret] of [["me@example.org", 14], ["a /rel", 6], ["/src/a", 6], ["@a b", 4], ["look @src", 4]] as const) expect(wantedAt(words, caret)).toBeNull();
+});
+
+test("a dropped file's address is its path", () => {
+	expect(pathOf("file:///C:/made%20up/a.png")).toBe("C:/made up/a.png");
+	expect(pathOf("file:///home/made-up/a.png")).toBe("/home/made-up/a.png");
+});
+
+test("a model's name keeps the slashes that are its own", () => {
+	const ref = { provider: "harbour", model: "lighthouse/large" };
+	expect(refOf(nameOfRef(ref))).toEqual(ref);
+	expect([refOf(""), refOf("large"), nameOfRef(null)]).toEqual([null, null, ""]);
+});
+
+test("numbers and times are short", () => {
+	expect([850, 1200, 9960, 66_000, 999_600, 1.25e6, 2e8].map(short)).toEqual(["850", "1.2k", "10k", "66k", "1M", "1.3M", "200M"]);
+	expect([20, 900, 9960, 14_000, 59_600, 70_000, 7_380_000].map(lasted)).toEqual(["0.1 s", "0.9 s", "10 s", "14 s", "1:00", "1:10", "2:03:00"]);
+	expect([1260.4, 31.94].map(speed)).toEqual(["1,260 t/s", "31.9 t/s"]);
+	expect([size(300), size(1.3e6), size(5e8), money(0.0123), money(12.5), many(1, "file"), many(1200, "file")]).toEqual(["1 KB", "1.2 MB", "477 MB", "$0.012", "$12.50", "1 file", "1,200 files"]);
+	const now = new Date(2026, 5, 17, 12).getTime();
+	const back = (hours: number) => ago(now - hours * 3_600_000, now);
+	expect([back(0), back(0.1), back(5), back(48), back(400), back(9000)]).toEqual(["now", "6 min", "5 h", "Mon", "31 May", "7 Jun 2025"]);
+	expect([nameOf("C:\\a\\b\\"), nameOf("/a/b.ts"), nameOf("b")]).toEqual(["b", "b.ts", "b"]);
+});

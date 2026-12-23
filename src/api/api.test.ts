@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, type Item, OUTPUT_KEPT, type Port,
+	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, honest, type Item, ModelError, OUTPUT_KEPT, type Port,
 	type Program, serve, type Setting, type ToPage, type ToProgram,
 } from "./index";
 
@@ -117,6 +117,17 @@ test("questions get their own answers, and a failure its words", async () => {
 	await expect(failed).rejects.toThrow("No session a.");
 });
 
+test("a page is told of a server that still loads its model, and of no other failure's kind", async () => {
+	const { program } = pair({
+		models: async (id: string) => {
+			throw new ModelError("busy", `${id} can't answer right now.`, 0, false, id === "loads");
+		},
+	});
+	const failed = (id: string) => program.backend.models(id, true).catch((error) => error);
+	expect(await failed("loads")).toMatchObject({ name: "ModelError", kind: "busy", loads: true, message: "loads can't answer right now." });
+	expect(await failed("full")).not.toBeInstanceOf(ModelError);
+});
+
 test("a page reaches the services' methods and nothing else", async () => {
 	const { program, page } = pair({ sessions: async () => [] });
 	const reach = (of: string, call: string) => (program as unknown as Record<string, Record<string, () => Promise<unknown>>>)[of][call]();
@@ -186,6 +197,12 @@ test("a lost connection fails what waits, and what is asked later", async () => 
 	lost();
 	await expect(waits).rejects.toThrow("lost");
 	await expect(program.backend.sessions()).rejects.toThrow("lost");
+});
+
+test("letters that nobody sees, or that turn others around, are shown by number; the tab and the line's end stay", () => {
+	expect(honest("rm x\u202etxt.\u200b\x1b[2K\u{e0041}\ta\r\nb\rc \u0628")).toBe("rm x<U+202E>txt.<U+200B><U+001B>[2K<U+E0041>\ta\r\nb<U+000D>c \u0628");
+	// A variation selector, a Hangul filler, a joiner that joins nothing; and an emoji, whose selector belongs to it.
+	expect(honest("a\ufe0fb\u3164c\u034fd \u2764\ufe0f")).toBe("a<U+FE0F>b<U+3164>c<U+034F>d \u2764\ufe0f");
 });
 
 test("a service can go through a promise", async () => {

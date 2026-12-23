@@ -1,0 +1,86 @@
+import { type Happening, useLayoutEffect, useRef } from "../view";
+
+/** Where a key leads in a row or a column of `count` things. -1: this key leads nowhere. */
+export function nextIndex(key: string, at: number, count: number, across = false, page = 10): number {
+	if (count === 0) {
+		return -1;
+	}
+	switch (key) {
+		case across ? "ArrowRight" : "ArrowDown":
+			return (at + 1) % count;
+		case across ? "ArrowLeft" : "ArrowUp":
+			return at <= 0 ? count - 1 : at - 1;
+		case "Home":
+			return 0;
+		case "End":
+			return count - 1;
+		case "PageDown":
+			return across ? -1 : Math.min(count - 1, at + page);
+		case "PageUp":
+			return across ? -1 : Math.max(0, at - page);
+		default:
+			return -1;
+	}
+}
+
+/** The next thing after `at` whose words begin with this letter; -1 for none. */
+export function byLetter(key: string, at: number, words: string[]): number {
+	if (key.length !== 1 || key === " ") {
+		return -1;
+	}
+	const letter = key.toLowerCase();
+	for (let step = 1; step <= words.length; step++) {
+		const index = (at + step) % words.length;
+		if (words[index].trim().toLowerCase().startsWith(letter)) {
+			return index;
+		}
+	}
+	return -1;
+}
+
+export const held = (event: Happening<KeyboardEvent>): boolean => event.ctrlKey || event.metaKey || event.altKey;
+
+/**
+ * Several things that count as one for the Tab key; arrows go from one to the next. Tab comes back to where one was, else
+ * to the chosen one. `pick`: going there presses it, too.
+ */
+export function useArrows(which: string, { across = false, pick = false, letters = false } = {}) {
+	const box = useRef<HTMLDivElement | null>(null);
+	const last = useRef<Element | null>(null);
+	const all = () => [...(box.current?.querySelectorAll<HTMLElement>(which) ?? [])];
+	const settle = () => {
+		const list = all();
+		const chosen = '[aria-checked="true"],[aria-selected="true"],[aria-current="true"]';
+		const stop =
+			(!pick && list.find((each) => each === last.current)) || list.find((each) => each.matches(chosen)) || list[0];
+		for (const each of list) {
+			each.tabIndex = each === stop ? 0 : -1;
+		}
+	};
+	useLayoutEffect(settle);
+	return {
+		ref: box,
+		onFocus: (event: Happening<FocusEvent>) => {
+			last.current = event.target.closest(which);
+			settle();
+		},
+		onKeyDown: (event: Happening<KeyboardEvent>) => {
+			const list = all();
+			const at = list.indexOf(event.target.closest(which));
+			if (at < 0 || held(event)) {
+				return;
+			}
+			let to = nextIndex(event.key, at, list.length, across);
+			if (to < 0 && letters) {
+				to = byLetter(event.key, at, list.map((each) => each.textContent ?? ""));
+			}
+			if (to >= 0) {
+				event.preventDefault();
+				list[to].focus();
+				if (pick) {
+					list[to].click();
+				}
+			}
+		},
+	};
+}

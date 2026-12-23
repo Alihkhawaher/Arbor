@@ -126,10 +126,11 @@ export type FailKind =
 
 /**
  * `message` is for the user, in plain words, with what the server said; never with a key. `wait`: how long the server says to
- * wait, in ms, 0 when it doesn't. `begun`: pieces were given already.
+ * wait, in ms, 0 when it doesn't. `begun`: pieces were given already. `loads`: a "busy" one that is there and still loads its
+ * model: nothing is wrong, and asking again in 2 seconds is right. A page gets it over the channel, too.
  */
 export class ModelError extends Error {
-	constructor(readonly kind: FailKind, message: string, readonly wait = 0, readonly begun = false) {
+	constructor(readonly kind: FailKind, message: string, readonly wait = 0, readonly begun = false, readonly loads = false) {
 		super(message);
 		this.name = "ModelError";
 	}

@@ -145,6 +145,10 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 				tell({ type: "session", info });
 				return structuredClone(info);
 			}),
+			remove: noted("remove", (id: string) => {
+				program.list.splice(program.list.indexOf(infoOf(id)), 1);
+				tell({ type: "sessionGone", session: id });
+			}),
 			change: noted("change", (id: string, changed: object) => set(id, changed)),
 			open: async (id: string) => structuredClone(chatOf(id)),
 			close: async () => {},

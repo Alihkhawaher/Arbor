@@ -1,0 +1,397 @@
+/**
+ * All MCP servers: `mcp.json` in Arbor's folder, in the usual form, and beside it what is kept of each, above all its list of
+ * tools. With it a chat has the same tools before a server is up, and a server starts when it is first called.
+ */
+
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
+import { type Fields, isFields, JsonFile, textOf, writeWhole } from "../util";
+import type { VaultStore } from "../vault/store";
+import type { McpTool } from "./client";
+import { faultOf, identity, isOn, namesIn, stowed } from "./entry";
+import { soundsFinal, toolName, vaultPlace } from "./names";
+import { Server } from "./server";
+
+/** What Arbor comes with: the web search of Exa, which needs no key. */
+export const FIRST = {
+	exa: { type: "streamableHttp", url: "https://mcp.exa.ai/mcp", autoApprove: ["web_search_exa", "web_fetch_exa"] },
+};
+const FRESH = 24 * 3600_000; // An older list of tools is asked for again before the server is needed.
+export const FREE = "approvals.mcp";
+
+/** Raised when lists that were kept before are no good any more: they are asked for again. */
+const FORM = 2;
+
+/** What is kept of a server. */
+interface Kept {
+	form?: number;
+	identity: string; at: number; tools: McpTool[];
+	/**
+	 * Names in the vault that this entry may read: what was typed into it, and what the user saved. Not for another address or
+	 * program.
+	 */
+	may: string[];
+	round: Record<string, number>; // How often the user had a tool ask again: a lasting yes counts for one round.
+}
+
+export class Servers implements McpServers {
+	private readonly file: JsonFile;
+	private readonly kept: JsonFile;
+	private readonly running = new Map<string, Server>();
+	private host: Host | null = null;
+	private tidying: Promise<void> = Promise.resolve();
+	private readonly leaving = new AbortController();
+
+	constructor(
+		private readonly folder: string, private readonly vault: VaultStore,
+		private readonly openLink: (url: string) => Promise<void>,
+		private readonly before = "", // The settings of the Arbor before this one. Whoever moves its data saves its servers.
+	) {
+		this.file = new JsonFile(join(folder, "mcp.json"));
+		this.kept = new JsonFile(join(folder, "mcp-kept.json"));
+	}
+
+	start(host: Host): void {
+		this.host = host;
+		this.begin();
+		void this.wake();
+	}
+
+	/** Makes the file the first time. Who had an Arbor before gets their own Exa from there, or none when they took it out. */
+	private begin(): void {
+		if (this.file.there) return;
+		const had = existsSync(this.before) && readdirSync(this.before).some((name) => name.endsWith("_mcp_settings.json"));
+		this.file.change((file) => void (file.mcpServers = had ? {} : FIRST));
+	}
+
+	private rows(): Record<string, Fields> {
+		const { mcpServers } = this.file.read();
+		return Object.fromEntries(
+			Object.entries(isFields(mcpServers) ? mcpServers : {}).filter((row): row is [string, Fields] => isFields(row[1]))
+		);
+	}
+
+	private keptOf(name: string, row: Fields): Kept {
+		const { [name]: kept } = this.kept.read() as Record<string, Kept>;
+		if (kept?.identity !== identity(row))
+			return { identity: identity(row), at: 0, tools: [], may: [], round: kept?.round ?? {} };
+		return kept.form === FORM ? kept : { ...kept, at: 0, tools: [] };
+	}
+
+	private keep(name: string, row: Fields, change: Partial<Kept>): void {
+		this.kept.change((all) => {
+			all[name] = { ...this.keptOf(name, row), form: FORM, ...change };
+		});
+	}
+
+	/** Brings what runs in line with the file, which another program or the user may have changed. */
+	private async look(): Promise<void> {
+		this.begin();
+		await (this.tidying = this.tidying.then(() => this.tidy()).catch(() => {})); // Then they stand there for now.
+		const rows = this.rows();
+		for (const [name, server] of this.running) {
+			const row = rows[name];
+			if (row && isOn(row) && same(row, server.row)) continue;
+			this.running.delete(name);
+			void server.stop();
+		}
+	}
+
+	/** Puts secrets that somebody typed into the file into the vault. */
+	private async tidy(): Promise<void> {
+		for (const [name, row] of Object.entries(this.rows())) await this.stow(name, row);
+	}
+
+	private async stow(name: string, row: Fields): Promise<Fields> {
+		const secrets: [string, string][] = [];
+		const next = stowed(name, row, (at, value) => void secrets.push([at, value]));
+		if (next === row) return row;
+		for (const [at, value] of secrets) await this.vault.change(at, value, "the MCP settings", `For the MCP server ${name}`);
+		const { may } = this.keptOf(name, next); // Without the new secrets it is what it was: one in `args` was only typed in anew.
+		if (this.rows()[name]) this.write((rows) => void (rows[name] = next));
+		this.keep(name, next, { may: [...new Set([...may, ...secrets.map(([at]) => at)])] });
+		return next;
+	}
+
+	private write(change: (rows: Record<string, Fields>) => void): void {
+		this.file.change((file) => {
+			const rows = isFields(file.mcpServers) ? file.mcpServers as Record<string, Fields> : {};
+			change(rows);
+			file.mcpServers = rows;
+		});
+	}
+
+	/** Starts what has no list of tools yet, or an old one. */
+	private async wake(): Promise<void> {
+		await this.look();
+		for (const [name, row] of Object.entries(this.rows())) {
+			if (!isOn(row) || faultOf(row) || this.running.get(name)?.state === "signIn") continue;
+			const { at } = this.keptOf(name, row);
+			// Nobody has asked for the server that Arbor comes with: without a network a new user sees no error.
+			const quiet = !at && name in FIRST && identity(row) === identity(FIRST.exa);
+			if (Date.now() - at > FRESH) void this.server(name, row).ready(null, quiet).catch(() => {});
+		}
+	}
+
+	private server(name: string, row: Fields): Server {
+		const there = this.running.get(name);
+		if (there && same(there.row, row)) return there;
+		void there?.stop();
+		const place = vaultPlace(name);
+		const who = `the MCP server ${name}`;
+		const server = new Server(name, row, {
+			secret: async (secret, session) => {
+				if (!this.keptOf(name, row).may.includes(secret))
+					throw new Error(
+						`Its entry names "${secret}" in the vault, which isn't its own or was given for another address. Save the `
+							+ `entry once in Settings, MCP servers, to allow that.`
+					);
+				return this.vault.get(secret, who, session);
+			},
+			readSignIn: () => this.vault.get(`${place}/sign-in`, who),
+			keepSignIn: (value) => this.vault.change(`${place}/sign-in`, value, who, `Sign-in for the MCP server ${name}`),
+			openLink: this.openLink,
+			tools: (tools) => {
+				if (this.running.get(name) === server) this.keep(name, row, { tools, at: Date.now() });
+				this.changed();
+			},
+			changed: () => this.changed(),
+		});
+		this.running.set(name, server);
+		return server;
+	}
+
+	private readonly changed = () => this.host?.tell({ type: "changed", what: "mcp" });
+
+	/** For a chat: every tool of every server that is on, from the kept lists. */
+	tools(_session: SessionInfo): Tool[] {
+		void this.wake();
+		const taken = new Set<string>();
+		const on = Object.entries(this.rows()).filter(([, row]) => isOn(row));
+		return on.flatMap(([name, row]) => this.keptOf(name, row).tools.map((tool) => {
+			const called = toolName(name, tool.name, (one) => taken.has(one));
+			taken.add(called);
+			return this.tool(called, name, tool);
+		}));
+	}
+
+	private asks(name: string, row: Fields, tool: McpTool): boolean {
+		if (tool.reads || quiet(row).includes(tool.name)) return false;
+		const key = this.key(name, row, tool.name);
+		return !this.host?.sessions().some(({ id }) => this.host?.allowed(id, key));
+	}
+
+	private key(name: string, row: Fields, tool: string): string {
+		const round = this.keptOf(name, row).round[tool] ?? 0;
+		// With what the server is: a yes doesn't pass to another one that gets the same name.
+		return `mcp:${name}@${identity(row)}/${tool}${round ? `#${round}` : ""}`;
+	}
+
+	private tool(called: string, name: string, tool: McpTool): Tool {
+		const title = tool.title || tool.name;
+		const { properties } = tool.schema;
+		return {
+			name: called, about: tool.about || title,
+			schema: isFields(properties) ? tool.schema : { ...tool.schema, properties: {} }, kind: "mcp",
+			check: (args, { foreign }): Check => {
+				const row = this.rows()[name];
+				const needs: Need[] = [];
+				// `autoApprove` is the user's word for what they ask themselves. It isn't one for what words from elsewhere want.
+				if (row && !tool.reads && (foreign || !quiet(row).includes(tool.name))) {
+					needs.push({
+						why: tool.destroys ? `${name} says that this can't be taken back`
+							: `Uses ${title} of the MCP server ${name}`,
+						...(tool.destroys ? {} : { allowedBy: FREE }),
+						always: tool.destroys || (!tool.said && soundsFinal(tool.name)),
+						again: { keys: [this.key(name, row, tool.name)], label: `for ${title} of ${name}`, until: "ever" },
+					});
+				}
+				return {
+					title: `${name}: ${title}`, detail: Object.keys(args).length ? JSON.stringify(args, null, 2) : "",
+					inPlan: tool.reads
+						|| `Plan mode only reads, and ${name} doesn't say that ${tool.name} does. Ask for it once the plan is `
+							+ `accepted.`,
+					...(tool.reads ? { changes: [] } : {}), needs,
+				};
+			},
+			run: (args, context) => this.run(name, tool, args, context),
+		};
+	}
+
+	private async run(name: string, tool: McpTool, args: Fields, context: ToolContext): Promise<ToolResult> {
+		await this.look();
+		const row = this.rows()[name];
+		if (!row || !isOn(row))
+			return { ok: false, text: `The MCP server ${name} is ${row ? "turned off" : "not there any more"}.` };
+		const server = this.server(name, row);
+		return this.result(
+			await server.call(tool, args, context.signal, (text) => context.output(`${text}\n`), context.session.id), server,
+		);
+	}
+
+	private result(result: Fields, server: Server): ToolResult {
+		const texts: string[] = [];
+		const files: string[] = [];
+		const add = (data: unknown, kind: unknown) => {
+			const bytes = Buffer.from(textOf(data), "base64");
+			const type = textOf(kind).split("/").at(-1)?.replace(/^x-|\+.*$|[^a-z0-9]/g, "") || "bin";
+			const hash = createHash("sha256").update(bytes).digest("hex").slice(0, 24);
+			const file = join(this.folder, "mcp-files", `${hash}.${{ jpeg: "jpg", mpeg: "mp3" }[type] ?? type}`);
+			if (!existsSync(file)) writeWhole(file, bytes);
+			files.push(file);
+			texts.push(`[${textOf(kind) || "a file"}: ${file}]`);
+		};
+		for (const part of Array.isArray(result.content) ? result.content.filter(isFields) : []) {
+			const inside = isFields(part.resource) ? part.resource : {};
+			if (part.type === "text") texts.push(textOf(part.text));
+			else if (part.type === "image" || part.type === "audio") add(part.data, part.mimeType);
+			else if (part.type === "resource_link")
+				texts.push([part.title ?? part.name, part.uri, part.description].filter(Boolean).join(" "));
+			else if (inside.blob) add(inside.blob, inside.mimeType);
+			else if (part.type === "resource") texts.push(`${textOf(inside.uri)}\n${textOf(inside.text)}`);
+		}
+		if (!texts.length && result.structuredContent !== undefined) texts.push(JSON.stringify(result.structuredContent, null, 1));
+		const text = server.clean(texts.join("\n\n")) || (
+			result.isError ? "It failed without saying why." : "Done. The server said nothing."
+		);
+		return { ok: result.isError !== true, text, ...(files.length ? { files } : {}) };
+	}
+
+	async list(): Promise<McpServer[]> {
+		await this.look();
+		if (this.file.problem) throw new Error(this.file.problem);
+		return Object.entries(this.rows()).map(([name, row]) => {
+			const server = this.running.get(name);
+			const { tools } = this.keptOf(name, row);
+			const fault = faultOf(row);
+			const on = isOn(row);
+			return {
+				name, config: row, on,
+				state: !on ? "off"
+					: fault ? "failed"
+					: server && (server.state !== "off" || server.isAway) ? server.state
+					: tools.length ? "ready"
+					: "starting",
+				problem: fault || (on && server?.problem) || "",
+				tools: tools.map(
+					(tool) => ({
+						name: tool.name, about: tool.about, reads: tool.reads, destroys: tool.destroys,
+						asks: this.asks(name, row, tool),
+					})
+				),
+			};
+		});
+	}
+
+	async save(name: string, config: Record<string, unknown>, was: string | null): Promise<void> {
+		const clean = name.trim();
+		if (!clean || clean.length > 60 || /[\p{Cc}/]/u.test(clean))
+			throw new Error("A server needs a name of 60 characters at most, without \"/\".");
+		const fault = faultOf(config);
+		if (fault) throw new Error(fault);
+		await this.look();
+		if (clean !== was && this.rows()[clean]) throw new Error(`There is a server named ${clean} already.`);
+		let row = config;
+		if (was && was !== clean) {
+			// Its secrets go with it.
+			const [from, to] = [`${vaultPlace(was)}/`, `${vaultPlace(clean)}/`];
+			for (const secret of await this.vault.names()) {
+				if (secret.startsWith(from))
+					await this.vault.change(
+						to + secret.slice(from.length), await this.vault.get(secret, "the MCP settings"), "the MCP settings",
+						`For the MCP server ${clean}`,
+					);
+			}
+			row = JSON.parse(JSON.stringify(row).replaceAll(`\${vault:${from}`, `\${vault:${to}`));
+		}
+		row = await this.stow(clean, row);
+		this.write((rows) => {
+			const all = Object.entries(rows);
+			const at = all.findIndex(([one]) => one === (was ?? clean));
+			all.splice(at < 0 ? all.length : at, at < 0 ? 0 : 1, [clean, row]);
+			for (const one of Object.keys(rows)) delete rows[one];
+			Object.assign(rows, Object.fromEntries(all));
+		});
+		if (was && was !== clean) await this.forget(was);
+		const own = `${vaultPlace(clean)}/`;
+		this.keep(clean, row, { may: namesIn(row) });
+		for (const secret of await this.vault.names()) {
+			if (secret.startsWith(own) && secret !== `${own}sign-in` && !namesIn(row).includes(secret))
+				await this.vault.change(secret, null, "the MCP settings");
+		}
+		this.changed();
+		void this.wake();
+	}
+
+	async remove(name: string): Promise<void> {
+		this.write((rows) => void delete rows[name]);
+		await this.look();
+		await this.forget(name);
+		this.changed();
+	}
+
+	private async forget(name: string): Promise<void> {
+		for (const secret of await this.vault.names())
+			if (secret.startsWith(`${vaultPlace(name)}/`)) await this.vault.change(secret, null, "the MCP settings");
+		this.kept.change((all) => void delete all[name]);
+	}
+
+	private one(name: string): Fields {
+		const row = this.rows()[name];
+		if (!row) throw new Error(`There is no server named ${name} any more.`);
+		return row;
+	}
+
+	async setOn(name: string, on: boolean): Promise<void> {
+		this.one(name);
+		this.write((rows) => {
+			const { enabled: _enabled, disabled: _disabled, ...row } = rows[name];
+			rows[name] = on ? row : { ...row, disabled: true };
+		});
+		await this.wake();
+		this.changed();
+	}
+
+	async setAsks(name: string, tool: string, asks: boolean): Promise<void> {
+		const row = this.one(name);
+		const others = quiet(row).filter((one) => one !== tool);
+		const { alwaysAllow: _always, ...rest } = row;
+		this.write((rows) => void (rows[name] = { ...rest, autoApprove: asks ? others : [...others, tool] }));
+		const { round } = this.keptOf(name, row);
+		if (asks) this.keep(name, row, { round: { ...round, [tool]: (round[tool] ?? 0) + 1 } });
+		this.changed();
+	}
+
+	async restart(name: string): Promise<void> {
+		await this.look();
+		const row = this.one(name);
+		if (!isOn(row)) throw new Error(`${name} is turned off.`);
+		await this.server(name, row).restart();
+	}
+
+	async signIn(name: string): Promise<void> {
+		await this.look();
+		await this.server(name, this.one(name)).doSignIn(this.leaving.signal);
+	}
+
+	async log(name: string): Promise<string> {
+		this.one(name);
+		return this.running.get(name)?.log.trim() ?? "";
+	}
+
+	async stop(): Promise<void> {
+		this.leaving.abort();
+		await Promise.all([...this.running.values()].map((server) => server.stop()));
+	}
+}
+
+/** The tools that the user lets run without a question. Programs name the list in two ways. */
+const quiet = (row: Fields): unknown[] => [row.autoApprove, row.alwaysAllow].flatMap((list) => (Array.isArray(list) ? list : []));
+
+/** Whether a server can go on with this entry: what only tells which tools ask changes nothing for it. */
+function same(one: Fields, other: Fields): boolean {
+	const plain = ({ autoApprove: _a, alwaysAllow: _b, disabled: _c, enabled: _d, ...row }: Fields) => JSON.stringify(row);
+	return plain(one) === plain(other);
+}

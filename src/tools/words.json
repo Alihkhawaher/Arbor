@@ -1,0 +1,83 @@
+{
+	"lists": {
+		"SHELLS": "bash sh zsh dash ksh ash cmd powershell pwsh",
+		"LANGUAGES": "python python3 py node nodejs ruby perl php deno bun",
+		"RUNNERS": "npx bunx pnpx uvx dlx exec source . ssh nix nix-shell xargs parallel watch watchexec entr nodemon concurrently script strace gdb lldb screen tmux runas psexec gsudo sudo doas su invoke-command icm start-job sajb start-threadjob invoke-item ii add-type new-object invoke-wmimethod invoke-cimmethod wmic rundll32 mshta cscript wscript regsvr32 msiexec reg schtasks at crontab osascript forfiles hyperfine corepack awk gawk nawk mawk find fd tsx ts-node wsl fish eval iex invoke-expression start-process saps start",
+		"RESERVED": "if then else elif fi case esac for select while until do done in function time { } ! [[ ]] coproc call",
+		"DELETERS": "rm rmdir unlink del erase rd ri remove-item rimraf trash",
+		"EMPTIERS": "clear-content clc truncate shred clear-item",
+		"FORGETS": "remove-variable remove-module remove-job remove-alias remove-event remove-typedata remove-psdrive",
+		"COPIES": "cp copy copy-item cpi mv move move-item mi install ln mklink",
+		"WRITES": "set-content sc add-content ac out-file tee-object tee export-csv epcsv export-clixml",
+		"GOES": "cd chdir sl set-location pushd push-location",
+		"LAUNCHERS": "sftp psql mysql mariadb sqlite3 duckdb mongosh mongo redis-cli sqlcmd invoke-sqlcmd curl wget iwr irm invoke-webrequest invoke-restmethod alias doskey set-alias new-alias sal nal set setx export declare local setlocal set-variable sv new-variable nv vim vi nvim ed ex emacs",
+		"LOSING": "reset clean restore checkout drop prune destroy publish unpublish push deploy delete dd mkfs format diskpart diskutil wipefs sgdisk parted blkdiscard initialize-disk clear-disk -delete --delete --force -encodedcommand -enc -ec",
+		"DATABASES": "psql mysql mariadb sqlite3 duckdb sqlcmd invoke-sqlcmd mongosh mongo redis-cli clickhouse clickhouse-client",
+		"EMPTIES": "dropdb flushall flushdb db:drop db:reset migrate:fresh migrate:reset",
+		"VALUED": "--prefix --workspace -w -C --dir --cwd --filter -F --manifest-path -p --package --registry -R --repo -f --file -n --namespace --context --profile --region",
+		"VERCEL_LOOKS": "dev build link pull login logout whoami ls list env logs log inspect domains dns certs teams switch project projects init help secrets integration git bisect curl telemetry rm remove",
+		"PLAIN": "rm rmdir unlink del erase rd ri remove-item rimraf truncate clear-content clc touch mkdir md cp copy mv move ren rename ln mklink chmod chown chgrp patch tar zip unzip gzip gunzip 7z 7za robocopy xcopy rsync sed tee dos2unix unix2dos rustfmt gofmt black isort prettier eslint stylelint tsc vite pytest jest vitest cmake ctest msbuild gcc g++ clang clang-format cl javac ffmpeg ffprobe magick pandoc set-content sc add-content ac new-item ni copy-item cpi move-item mi rename-item rni out-file tee-object expand-archive compress-archive export-csv epcsv export-clixml echo printf write-output write-host sleep start-sleep true false exit wait set-strictmode",
+		"BUILDERS": "make gmake nmake mvn mvnw gradle gradlew ninja",
+		"FOLDERS": "-C --prefix --dir --cwd --manifest-path --git-dir --work-tree --directory --project --chdir -chdir",
+		"HARMLESS": "--no-pager -P -s --silent -q --quiet --verbose --offline --locked --frozen --if-present",
+		"MODULES": "timeit cProfile profile pdb trace runpy code coverage doctest",
+		"TO": "--context --project --namespace -n --site --env -e --app -a --stage --profile --config --target --prod --stack --stack-name --region",
+		"RUNS": "--to-command --checkpoint-action --use-compress-program --upload-pack --receive-pack --exec --config --rsh --eval --script-shell --node-options --init-script --require --import --loader --plugin --rulesdir --unzip-command"
+	},
+	"LEADS": {
+		"npx bunx pnpx uvx corepack dotenv cross-env shx": "",
+		"npm pnpm yarn bun": "exec x dlx",
+		"uv poetry pipx pipenv pdm hatch": "run",
+		"bundle bundler mise": "exec x",
+		"python python3 py": "-m"
+	},
+	"OTHER_NAMES": {
+		"@changesets/cli": "changeset",
+		"@railway/cli": "railway",
+		"aws-cdk": "cdk",
+		"firebase-tools": "firebase",
+		"netlify-cli": "netlify"
+	},
+	"RUNS_OF": {
+		"git rebase": "-x",
+		"git clone": "-u -c",
+		"tar": "-I -F",
+		"rsync": "-e",
+		"zip": "-TT",
+		"cmake": "-P -E",
+		"sed": "-f --file",
+		"pytest": "-p -c"
+	},
+	"VERBS": {
+		"git": ["config difftool mergetool daemon instaweb send-email foreach run", "stash remote worktree submodule notes lfs bisect sparse-checkout reflog"],
+		"npm pnpm yarn bun": ["exec x dlx create init config set repl workspace workspaces", "run run-script pkg cache npm"],
+		"pip pip3 pipx gem composer": ["run exec runpip config", "run-script"],
+		"uv": ["run x", "pip tool"],
+		"cargo winget choco scoop brew apt apt-get dnf yum apk snap": ["", ""],
+		"go": ["tool generate", "mod work run"],
+		"dotnet": ["exec script fsi", "tool nuget sln ef"],
+		"deno": ["eval repl x", "run task"],
+		"docker podman": ["run exec create", "compose container image volume network system buildx builder context"],
+		"docker-compose": ["run exec", ""],
+		"kubectl": ["exec run debug attach cp proxy config", "rollout create"],
+		"gh": ["api alias extension extensions ext codespace cs", "pr issue repo release run workflow gist label project secret variable cache ruleset auth"],
+		"rustup": ["run", "target toolchain component override self"]
+	},
+	"STARTERS": {
+		"builtin": ["", 0],
+		"command": ["", 0],
+		"exec": ["-a", 0],
+		"time": ["", 0],
+		"nohup": ["", 0],
+		"setsid": ["", 0],
+		"winpty": ["", 0],
+		"env": ["-u --unset -C --chdir", 0],
+		"nice": ["-n --adjustment", 0],
+		"ionice": ["-c --class -n --classdata", 0],
+		"stdbuf": ["-i --input -o --output -e --error", 0],
+		"timeout": ["-k --kill-after -s --signal", 1],
+		"doas": ["-C -u", 0],
+		"xargs": ["-a --arg-file -d --delimiter -E -I -L -n --max-args -P --max-procs -s --max-chars --process-slot-var", 0],
+		"sudo": ["-C --close-from -D --chdir -g --group -h --host -p --prompt -R --chroot -T --command-timeout -U --other-user -u --user", 0]
+	}
+}

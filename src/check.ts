@@ -6,10 +6,10 @@ import { join } from "node:path";
 
 /** Every part, with the lines it may have, tests apart. */
 const LIMITS: Record<string, number> = {
-	api: 900, "net+models": 3500, engine: 5000, tools: 5000, connect: 5000, extras: 3500, view: 2800, page: 7500, vscode: 3000, cli: 2500,
+	api: 900, "net+models": 3500, engine: 5300, tools: 5800, connect: 5000, extras: 3500, view: 2800, page: 7500, vscode: 3000, cli: 2500, program: 200,
 };
-/** Besides `api`, what a part may take from others, always from their `index.ts`. These two put the program together. */
-const JOINERS = ["vscode", "cli"];
+/** Besides `api`, what a part may take from others, always from their `index.ts`. `program` puts them together, and these two run it. */
+const RUNNERS = ["vscode", "cli"];
 const isTest = (file: string) => /\.test\.tsx?$|^testing\//.test(file);
 
 /** Why this file may not import that; null when it may. */
@@ -26,7 +26,8 @@ export function refusal(file: string, wanted: string): string | null {
 	if (other === part) return null;
 	if (inside && other !== "view") return `take it from src/${other} itself, not from a file in it`;
 	if (other === "testing") return "it is for tests only";
-	if (other === "api" || JOINERS.includes(part)) return null;
+	if (other === "api" || (part === "program" && !RUNNERS.includes(other))) return null;
+	if (RUNNERS.includes(part) && ["program", "package.json"].includes(other)) return null;
 	if (other === "view" && part === "page") return null;
 	if (other === "net" && !["api", "page", "view"].includes(part)) return null;
 	return "parts meet only in src/api";
