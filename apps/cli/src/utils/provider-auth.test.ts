@@ -52,7 +52,7 @@ describe("isProviderConfigured", () => {
 		).toBe(true);
 	});
 
-	it("requires an OAuth access token for cline", () => {
+	it("requires an API key for cline, not an old sign-in token", () => {
 		expect(
 			isProviderConfigured("cline", {
 				provider: "cline",
@@ -63,6 +63,13 @@ describe("isProviderConfigured", () => {
 			isProviderConfigured("cline", {
 				provider: "cline",
 				auth: { accessToken: "workos:abc" },
+			} satisfies ProviderSettings),
+		).toBe(false);
+
+		expect(
+			isProviderConfigured("cline", {
+				provider: "cline",
+				apiKey: "test-key",
 			} satisfies ProviderSettings),
 		).toBe(true);
 	});

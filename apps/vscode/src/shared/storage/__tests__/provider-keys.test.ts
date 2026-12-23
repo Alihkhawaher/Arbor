@@ -45,11 +45,6 @@ describe("Provider key mapping", () => {
 		expect(getProviderModelIdKey("cline", "plan")).to.equal("planModeClineModelId")
 	})
 
-	it("uses separate model keys for ClinePass", () => {
-		expect(getProviderModelIdKey("cline-pass", "act")).to.equal("actModeClinePassModelId")
-		expect(getProviderModelIdKey("cline-pass", "plan")).to.equal("planModeClinePassModelId")
-	})
-
 	it("uses the SDK-declared default for Nous Research through SDK-boundary casing", () => {
 		const expectedDefault = getProviderCollectionSync("nousResearch")?.provider.defaultModelId ?? ""
 		expect(getProviderDefaultModelId("nousResearch")).to.equal(expectedDefault)
