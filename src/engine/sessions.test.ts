@@ -1,0 +1,360 @@
+import { expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Job, ModelRequest, PastSession } from "../api";
+import { madeUpModels, MODEL, PROVIDER } from "../testing";
+import { fails, kit, tool, until } from "./kit.test";
+
+const words = ({ messages }: ModelRequest) => JSON.stringify(messages);
+const begin = (args: object) => ({ calls: [{ name: "start_session", args }] });
+
+test("a sub session has its parent's model and folder, works beside it, and reports", async () => {
+	let go = (_?: unknown) => {};
+	const slow = new Promise((done) => (go = done));
+	const child = { text: "I looked: it is right.", wait: slow };
+	let main = "";
+	const turn = ({ session, messages }: ModelRequest) =>
+		session !== main ? child : { text: messages.length > 3 ? "It says it is right." : "I wait for it." };
+	const it = await kit([begin({ message: "Review it", title: "Review" }), turn, turn, turn]);
+	const id = (main = await it.start("Begin one", { thinking: "high" }));
+	await until(async () => (await it.info(id)).state === "waitsForOthers");
+	const sub = (await it.backend.sessions()).find(({ parent }) => parent === id);
+	if (!sub) throw new Error("No sub session");
+	expect(sub).toMatchObject({
+		title: "Review",
+		folder: it.folder,
+		model: { provider: PROVIDER.id, model: MODEL.id },
+		thinking: "high",
+		state: "working",
+		origin: { by: "session", session: id },
+	});
+	expect((await it.tools(id))[0]).toMatchObject({ state: "done", session: sub.id });
+	go();
+	await it.rests(id);
+	await it.rests(sub.id);
+	const rows = await it.rows(id);
+	expect(rows.slice(-3)).toEqual(["text: I wait for it.", "message: I looked: it is right.", "text: It says it is right."]);
+	expect(words(it.models.requests.at(-1) as ModelRequest)).toContain('is at its end, and this is its report');
+	expect((await it.info(sub.id)).state).toBe("idle");
+	expect(it.models.requests).toHaveLength(4);
+});
+
+test("a sub session may do no more than the one that starts it", async () => {
+	const act = tool("do", {
+		check: { needs: [{ why: "It must", again: { keys: ["do"], label: "for this", until: "session" } }] },
+	});
+	let main = "";
+	const turn = ({ session, messages }: ModelRequest) =>
+		session !== main && messages.length < 2 ? { calls: [{ name: "do", args: {} }] } : { text: "Fine." };
+	for (const asking of ["auto", "bypass"] as const) {
+		const it = await kit([begin({ message: "Sub task" }), turn, turn, turn, turn, turn], [act]);
+		const id = (main = await it.start("Main task", { asking }));
+		await until(async () => (await it.backend.sessions()).length === 2);
+		const sub = (await it.backend.sessions()).find(({ parent }) => parent === id);
+		expect(sub?.asking).toBe(asking);
+		if (asking === "auto") {
+			await it.waits(sub?.id ?? "");
+			await it.backend.stop(sub?.id ?? "");
+		}
+		await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
+	}
+	// In plan mode a sub session plans, too.
+	const it = await kit([begin({ message: "Sub task" }), { text: "a" }, { text: "b" }, { text: "c" }], [act]);
+	const id = await it.start("Main task", { mode: "plan" });
+	await until(async () => (await it.backend.sessions()).length === 2);
+	expect((await it.backend.sessions()).find(({ parent }) => parent === id)?.mode).toBe("plan");
+	await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
+});
+
+test("a session started in a foreign turn asks for everything, and its messages make others foreign", async () => {
+	const turn = (request: ModelRequest) => ({ text: words(request).includes("Sub task") ? "Sub." : "Main." });
+	const it = await kit([{ text: "Hello." }, begin({ message: "Sub task" }), turn, turn, turn]);
+	const id = await it.start("Hello", { asking: "bypass" });
+	await it.rests(id);
+	await it.host.send(id, { text: "Start one", files: [] }, { by: "elsewhere", name: "a page" });
+	await until(async () => (await it.backend.sessions()).length === 2);
+	const sub = (await it.backend.sessions()).find(({ parent }) => parent === id);
+	expect(sub?.asking).toBe("auto");
+	await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
+});
+
+test("the session tools find, read and write, and say what is wrong", async () => {
+	const calls = (id: string) => [
+		{ name: "list_sessions", args: {} },
+		{ name: "read_session", args: { session: id } },
+		{ name: "send_to_session", args: { session: id, message: "Hi" } },
+		{ name: "send_to_session", args: { session: "nobody", message: "Hi" } },
+		{ name: "list_models", args: {} },
+		{ name: "list_models", args: { provider: PROVIDER.id } },
+		{ name: "start_session", args: { message: "x", model: "made-up/big" } },
+	];
+	let other = "";
+	const it = await kit([{ text: "I am the other." }, () => ({ calls: calls(other) }), { text: "One." }, { text: "Two." }]);
+	other = await it.start("Who are you?");
+	await it.rests(other);
+	const id = await it.start("Go");
+	await it.rests(id);
+	await it.rests(other);
+	const out = (await it.tools(id)).map(({ state, output }) => `${state}: ${output}`);
+	expect(out[0]).toContain(`${other}: "Who are you?", rests`);
+	expect(out[1]).toContain("I am the other.");
+	expect(out[2]).toContain("Sent.");
+	expect(out[3]).toContain('failed: There is no session "nobody"');
+	expect(out[4]).toContain("- made-up: Made up");
+	expect(out[5]).toContain("made-up/small (32k context; takes image)");
+	expect(out[6]).toContain('made-up has no model "big"');
+	expect((await it.rows(other)).includes("message: Hi")).toBe(true);
+});
+
+test("a job keeps a session waiting, wakes it, and is stopped with it", async () => {
+	let stopped = 0;
+	const it = await kit([{ text: "It runs." }, { text: "It is done." }]);
+	const id = await it.start("Run it in the background");
+	await it.rests(id);
+	const job: Job = { id: "one", kind: "command", title: "npm test", since: Date.now(), until: null, log: null };
+	const end = it.host.addJob(id, job, () => void stopped++);
+	expect(await it.info(id)).toMatchObject({ state: "waitsForOthers", jobs: [{ id: "one" }] });
+	end();
+	await it.host.send(id, { text: "npm test ended with 0", files: [] }, { by: "itself" });
+	await it.rests(id);
+	expect((await it.rows(id)).at(-1)).toBe("text: It is done.");
+	it.host.addJob(id, job, () => void stopped++);
+	await it.backend.stopJob(id, "one");
+	expect(stopped).toBe(1);
+	await it.backend.remove(id);
+	expect(stopped).toBe(2);
+});
+
+test("back to a message and forth again, with the files and without", async () => {
+	const it = await kit([{ text: "a" }, { text: "b" }, { text: "c" }, { text: "d" }]);
+	const id = await it.start("One");
+	await it.rests(id);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await it.rests(id);
+	const second = (await it.backend.open(id)).items[2].id;
+	await it.backend.restore(id, second, { files: true, chat: true });
+	expect(await it.rows(id)).toEqual(["message: One", "text: a"]);
+	await it.backend.undoRestore(id);
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b"]);
+	await fails(it.backend.undoRestore(id), "nothing to take back");
+	await it.backend.restore(id, second, { files: false, chat: true });
+	await it.backend.send(id, { text: "Three", files: [] });
+	await it.rests(id);
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Three", "text: c"]);
+	expect(words(it.models.requests[2])).not.toContain("Two");
+	expect(it.copies.filter((what) => !what.startsWith("make"))).toEqual([`restore ${second}`, "undo"]);
+});
+
+test("a session that is taken away lies in the trash with its sub sessions", async () => {
+	const it = await kit([{ text: "a", wait: new Promise(() => {}) }]);
+	const id = await it.start("Hello");
+	const sub = (await it.backend.create({ parent: id })).id;
+	await until(() => it.models.requests.length);
+	await it.backend.remove(id);
+	expect(await it.backend.sessions()).toEqual([]);
+	expect(readdirSync(join(it.data, "trash")).sort()).toEqual([id, sub].sort());
+	expect(it.events.filter(({ type }) => type === "sessionGone")).toHaveLength(2);
+	expect(it.copies.slice(-2)).toEqual([`forget ${sub}`, `forget ${id}`]);
+	expect(readFileSync(join(it.data, "trash", id, "log.jsonl"), "utf8")).toContain("Hello");
+});
+
+test("a provider's key goes to the vault, and to no other address than the one it was typed for", async () => {
+	const field = { help: "", default: "", choices: [] };
+	const known = [
+		{
+			id: "shop",
+			name: "Shop",
+			about: "",
+			local: false,
+			keyPage: "",
+			fields: [
+				{ ...field, key: "url", label: "Address", secret: false, required: false },
+				{ ...field, key: "key", label: "Key", secret: true, required: true },
+			],
+		},
+	];
+	const got: Record<string, string>[] = [];
+	const made = madeUpModels([]);
+	const it = await kit([], [], {
+		models: { ...made, known: [...made.known, ...known], list: async ({ secrets }) => (got.push(secrets), [MODEL]) },
+	});
+	const { backend } = it;
+	const shop = { id: "", name: "My shop", known: "shop", values: { url: "https://one.example/v1" }, secrets: [] };
+	await fails(backend.saveProvider(shop, {}), '"Key" is missing.');
+	const saved = await backend.saveProvider(shop, { key: "k-1" });
+	expect(saved).toEqual({ ...shop, id: "my-shop", secrets: ["key"] });
+	await backend.models("my-shop", true);
+	expect(got.at(-1)).toEqual({ key: "k-1" });
+	expect([...it.vault.values()]).toEqual(["k-1"]);
+	// The same server at another path keeps it, another server doesn't get it.
+	await backend.saveProvider({ ...saved, values: { url: "https://one.example/v2" } }, {});
+	await fails(backend.saveProvider({ ...saved, values: { url: "https://two.example/v1" } }, {}), '"Key" is missing.');
+	expect((await backend.saveProvider(shop, { key: "k-2" })).id).toBe("my-shop-2");
+	expect(readFileSync(join(it.data, "providers.json"), "utf8")).not.toContain("k-1");
+	await backend.removeProvider("my-shop");
+	expect([...it.vault.values()]).toEqual(["k-2"]);
+	expect(JSON.stringify(it.events)).not.toContain("k-2");
+});
+
+test("a chat of another program comes in as it was, and goes on", async () => {
+	const it = await kit([{ text: "On." }]);
+	const usage = {
+		model: { provider: PROVIDER.id, model: MODEL.id },
+		at: 5,
+		prompt: 1,
+		cached: 0,
+		written: 1,
+		readSpeed: 0,
+		writeSpeed: 0,
+		measured: false,
+		firstPiece: 0,
+		time: 0,
+		drafted: 0,
+		draftsKept: 0,
+		cost: null,
+	};
+	const past: PastSession = {
+		info: {
+			id: "old-1",
+			title: "",
+			folder: it.folder,
+			project: null,
+			parent: null,
+			model: usage.model,
+			created: 1,
+			updated: 9,
+			recorded: false,
+		},
+		messages: [
+			{ at: 1, from: { by: "user" }, message: { role: "user", text: "Read a", files: [] } },
+			{
+				at: 2,
+				message: {
+					role: "model",
+					answer: {
+						text: "I read.",
+						thinking: "Hm",
+						calls: [{ id: "x", name: "read", args: '{"path":"a.ts"}' }],
+						sealed: null,
+						end: "calls",
+						usage,
+					},
+				},
+			},
+			{ at: 3, message: { role: "results", results: [{ id: "x", name: "read", ok: true, text: "text of a", files: [] }] } },
+		],
+	};
+	await it.engine.adopt(past);
+	await it.engine.adopt(past);
+	const info = await it.info("old-1");
+	expect(info).toMatchObject({ title: "Read a", state: "idle", created: 1, updated: 9 });
+	expect(await it.rows("old-1")).toEqual(["message: Read a", "thinking: Hm", "text: I read.", "read done: text of a"]);
+	await it.backend.send("old-1", { text: "Go on", files: [] });
+	await it.rests("old-1");
+	expect(it.models.requests[0].messages.map(({ role }) => role)).toEqual(["user", "model", "results", "user"]);
+});
+
+test("the tasks that come with Arbor: the recorded example without a model, the others in a folder of their own", async () => {
+	const it = await kit([{ text: "I look." }, { text: "Again." }]);
+	const all = await it.backend.templates();
+	expect(all.map(({ id }) => id).filter((id) => id !== "check-my-pc")).toEqual(["example", "check-my-linux"]);
+	const seen = await it.backend.useTemplate("example", true);
+	expect(seen).toMatchObject({ recorded: true, state: "idle" });
+	const { items } = await it.backend.open(seen.id);
+	expect(items.length).toBeGreaterThan(15);
+	expect(await it.backend.sessions()).toHaveLength(2);
+	await fails(it.backend.send(seen.id, { text: "x", files: [] }), "recording");
+	await it.backend.remove(seen.id);
+	await it.backend.useTemplate("example", true);
+	expect(await it.backend.sessions()).toHaveLength(2);
+
+	const run = await it.backend.useTemplate("check-my-linux", false);
+	await it.rests(run.id);
+	expect(run).toMatchObject({ title: "Check my Linux", asking: "auto", mode: "act", recorded: false });
+	expect(readdirSync(run.folder).sort()).toEqual(["GUIDE.md", "look.sh"]);
+	expect(readFileSync(join(run.folder, "look.sh")).includes(13)).toBe(false);
+	expect((await it.backend.projects()).map(({ name }) => name)).toEqual(["Arbor's example", "Health Check"]);
+	// Another run begins with the files as they came, and what the last one left is kept.
+	writeFileSync(join(run.folder, "notes.md"), "mine");
+	const next = await it.backend.useTemplate("check-my-linux", false);
+	await it.rests(next.id);
+	expect(readdirSync(next.folder)).toHaveLength(2);
+	expect(readFileSync(join(it.data, "tasks-earlier", "check-my-linux", "notes.md"), "utf8")).toBe("mine");
+	expect(await it.backend.projects()).toHaveLength(2);
+});
+
+test("a script for Windows' own PowerShell is plain ASCII, as that reads it in the PC's old encoding", () => {
+	expect(readFileSync(join(import.meta.dirname, "templates/check-my-pc/look.ps1")).every((byte) => byte < 128 && byte !== 13)).toBe(true);
+});
+
+test("a new session has the model the user chose last, else the first that can use tools", async () => {
+	const all = [{ ...MODEL, id: "plain", tools: false }, MODEL, { ...MODEL, id: "large" }];
+	const made = madeUpModels([begin({ message: "Look", model: "made-up/large" }), ...Array(5).fill({ text: "a" })]);
+	const it = await kit([], [], { models: { ...made, requests: made.requests, list: async () => all } });
+	const usual = async () => (await it.backend.create({ folder: it.folder })).model?.model;
+	expect(await usual()).toBe("small");
+	const id = await it.start("Go");
+	await until(async () => (await it.backend.sessions()).every(({ state }) => state === "idle"));
+	// That a session chose one for another doesn't count.
+	expect((await it.backend.sessions()).some(({ model }) => model?.model === "large")).toBe(true);
+	expect(await usual()).toBe("small");
+	await it.backend.change(id, { model: { provider: PROVIDER.id, model: "large" } });
+	expect(await usual()).toBe("large");
+	await it.backend.set("models.default", "made-up/plain");
+	expect(await usual()).toBe("plain");
+	expect(Object.keys((await it.backend.settings()).values)).not.toContain("models.chosen");
+});
+
+test("a session made before there was a provider begins when there is one", async () => {
+	const it = await kit([{ text: "a" }]);
+	await it.backend.removeProvider(PROVIDER.id);
+	const id = await it.start();
+	expect((await it.info(id)).model).toBeNull();
+	await it.backend.saveProvider({ ...PROVIDER, id: "mine" }, {});
+	await it.backend.send(id, { text: "Go", files: [] });
+	await it.rests(id);
+	expect((await it.info(id)).model).toEqual({ provider: "mine", model: MODEL.id });
+	expect((await it.rows(id)).at(-1)).toBe("text: a");
+});
+
+test("a part gets all items of a chat, whole, and those of a turn with its message first", async () => {
+	const long = "x".repeat(20_000);
+	const it = await kit([{ calls: [{ name: "do", args: {} }] }, { text: "b" }], [tool("do", { run: async () => ({ ok: true, text: long }) })]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const items = await it.host.items(id);
+	expect(items.map(({ type }) => type)).toEqual(["message", "tool", "text"]);
+	expect(items[1]).toMatchObject({ output: long, cut: false });
+	expect((await it.tools(id))[0].cut).toBe(true);
+	expect(it.ended[0].items[0].type).toBe("message");
+});
+
+test("settings, projects and what the window holds", async () => {
+	const it = await kit([{ text: "A longer answer than that. ".repeat(20) }]);
+	await fails(it.backend.set("chat.compactAt", 200), "can't have this value");
+	await it.backend.set("rules.own", "Say please.");
+	writeFileSync(join(it.folder, "AGENTS.md"), "Use tabs.");
+	const project = await it.backend.saveProject({ id: "", name: "", folder: it.folder });
+	const id = await it.start("Hello", { project: project.id });
+	await it.rests(id);
+	expect(it.models.requests[0].system).toMatch(/Say please\.[\s\S]*Use tabs\./);
+	const { window, compactAt, parts } = await it.backend.context(id);
+	expect([window, compactAt]).toEqual([32_000, 27_200]);
+	expect(
+		Object.entries(parts)
+			.filter(([, size]) => size > 0)
+			.map(([name]) => name)
+			.sort(),
+	).toEqual(["answers", "rules", "system", "tools", "user"]);
+	await it.backend.removeProject(project.id);
+	expect((await it.info(id)).project).toBeNull();
+	expect(existsSync(it.folder)).toBe(true);
+});
+
+test("without a model the turn says what to do", async () => {
+	const it = await kit([]);
+	await it.backend.removeProvider(PROVIDER.id);
+	const id = await it.start("Hello");
+	expect((await it.rests(id)).state).toBe("failed");
+	expect((await it.rows(id)).at(-1)).toContain("No model is set up yet");
+});

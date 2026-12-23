@@ -1,0 +1,463 @@
+import { expect, test } from "bun:test";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { ModelError, type ModelMessage, type ModelRequest } from "../api";
+import type { madeUpModels } from "../testing";
+import { forever, kit, type Kit, sleep, tool, until } from "./kit.test";
+
+type Turns = Parameters<typeof madeUpModels>[0];
+const call = (name: string, args: object | string = {}) => ({ name, args });
+const said = (request: ModelRequest) => {
+	const last = request.messages.at(-1);
+	return last?.role === "user" ? last.text : last?.role === "results" ? last.results.map(({ text }) => text).join("|") : "";
+};
+/** Every request begins with the whole of the one before, byte for byte. */
+function samePrefix({ models }: Kit) {
+	const plain = (messages: ModelMessage[]) => messages.map((message) => JSON.stringify(message));
+	models.requests.reduce((before, now) => {
+		expect(now.system).toBe(before.system);
+		expect(JSON.stringify(now.tools)).toBe(JSON.stringify(before.tools));
+		const [old, longer] = [plain(before.messages), plain(now.messages)];
+		// A message that nobody answered goes on in the next one.
+		const same = old.length - (before.messages.at(-1)?.role === "user" ? 1 : 0);
+		expect(longer.slice(0, same)).toEqual(old.slice(0, same));
+		if (same < old.length) {
+			const [last, next] = [before.messages[same], now.messages[same]];
+			expect(last.role === "user" && next.role === "user" && next.text.startsWith(last.text)).toBe(true);
+		}
+		return now;
+	});
+}
+
+test("a request, its calls, their results, and the answer", async () => {
+	const read = tool("read", { run: async ({ path }) => ({ ok: true, text: `text of ${path}` }) });
+	const it = await kit(
+		[
+			{ thinking: "Let me look at it.", text: "I read it.", calls: [call("read", { path: "a.ts" })] },
+			{ text: "It is **fine**." },
+		],
+		[read],
+	);
+	const id = await it.start("Look at a.ts");
+	const info = await it.rests(id);
+	expect(info).toMatchObject({ state: "idle", title: "Look at a.ts", queued: [], usage: { prompt: 100 } });
+	expect(await it.rows(id)).toEqual([
+		"message: Look at a.ts",
+		"thinking: Let me look at it.",
+		"text: I read it.",
+		"read done: text of a.ts",
+		"text: It is **fine**.",
+	]);
+	expect(said(it.models.requests[1])).toBe("text of a.ts");
+	expect(it.copies).toEqual(["make 1"]);
+	expect(it.ended).toHaveLength(1);
+	expect(it.ended[0].items.map(({ type }) => type)).toEqual(["message", "thinking", "text", "tool", "text"]);
+	expect(await it.backend.stats(id)).toHaveLength(2);
+	expect(await it.backend.totals(0)).toMatchObject([{ requests: 2, prompt: 200, written: 20 }]);
+	expect(it.events.filter(({ type }) => type === "live").at(-1)).toMatchObject({ live: null });
+	samePrefix(it);
+});
+
+test("the same bytes go out over turns, a stop, a switch of the mode and a restart", async () => {
+	const read = tool("read");
+	const turns = [
+		{ text: "One.", calls: [call("read", { path: "a" })] }, { text: "Two." }, { text: "Thr", wait: new Promise(() => {}) },
+		{ calls: [call("read"), call("nothing"), call("read", '{"path": "b')] }, { text: "Four." }, { text: "Five." },
+	];
+	const it = await kit(turns, [read]);
+	const id = await it.start("First");
+	await it.rests(id);
+	await it.backend.send(id, { text: "Second", files: [] });
+	await until(async () => (await it.rows(id)).at(-1) === "text: Thr");
+	await it.backend.stop(id);
+	await it.rests(id);
+	await it.backend.change(id, { mode: "plan" });
+	await it.backend.send(id, { text: "Third", files: [] });
+	await it.rests(id);
+	await it.engine.close();
+	const again = await kit([], [read, tool("newer")], { data: it.data, models: it.models });
+	await again.backend.send(id, { text: "Fourth", files: [] });
+	await again.rests(id);
+	expect(it.models.requests).toHaveLength(6);
+	samePrefix(it);
+	expect(said(it.models.requests[3])).toMatch(/^\[The user switched to the mode "plan"\.\]\n\nThird$/);
+	expect(said(it.models.requests[5])).toBe("Fourth");
+	const notes = (await again.rows(id)).filter((row) => row.startsWith("note"));
+	expect(notes[0]).toBe("note: Stopped.");
+	expect(notes[1]).toContain("New since this chat began: newer");
+});
+
+test("calls that share no file run side by side, all others in order", async () => {
+	const log: string[] = [];
+	const slow = (name: string, changes: (path: string) => string[] | undefined) =>
+		tool(name, {
+			check: ({ path }) => ({ title: `${name} ${path}`, inPlan: true, changes: changes(String(path)) }),
+			run: async ({ path }) => {
+				log.push(`+${path}`);
+				await sleep(5);
+				log.push(`-${path}`);
+				return { ok: true, text: String(path) };
+			},
+		});
+	const tools = [slow("read", () => []), slow("edit", (path) => [path[0]]), slow("run", () => undefined)];
+	const calls = [
+		call("read", { path: "r1" }),
+		call("read", { path: "r2" }),
+		call("edit", { path: "a1" }),
+		call("edit", { path: "b1" }),
+		call("edit", { path: "a2" }),
+		call("run", { path: "c" }),
+		call("read", { path: "r3" }),
+	];
+	const it = await kit([{ calls }, { text: "Done." }], tools);
+	await it.rests(await it.start("Go"));
+	expect(log.join(" ")).toBe("+r1 +r2 -r1 -r2 +a1 +b1 -a1 +a2 -b1 -a2 +c -c +r3 -r3");
+	expect(said(it.models.requests[1])).toBe("r1|r2|a1|b1|a2|c|r3");
+});
+
+test("a broken call has one clear error, a nearly right one runs", async () => {
+	const read = tool("read", {
+		schema: { type: "object", properties: { path: { type: "string" }, lines: { type: "array" } } },
+		also: ["cat"],
+	});
+	const calls = [
+		call("read", '{"path": "C:\\Users", "lines": "[1, 2]",}'),
+		call("read", '{"path": "a'),
+		call("cat", { path: "b" }),
+		call("fly", {}),
+	];
+	const it = await kit([{ calls }, { text: "Done." }], [read]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	expect(read.ran).toEqual([{ path: "C:\\Users", lines: [1, 2] }, { path: "b" }]);
+	const results = said(it.models.requests[1]).split("|");
+	expect(results[1]).toContain("Nothing was done: read got arguments, but they end in the middle.");
+	expect(results[3]).toContain("There is no tool fly. There are: list_sessions");
+	const answer = it.models.requests[1].messages.find(({ role }) => role === "model");
+	for (const { args } of answer?.role === "model" ? answer.answer.calls : []) expect(() => JSON.parse(args)).not.toThrow();
+	expect((await it.tools(id)).map(({ state }) => state)).toEqual(["done", "failed", "done", "failed"]);
+});
+
+test("a tool that breaks, in its check or its run, is a failed call", async () => {
+	const tools = [
+		tool("check", { check: () => { throw new Error("There is no file x."); } }),
+		tool("run", { run: async () => { throw new Error("It broke."); } }),
+		tool("no", { run: async () => ({ ok: false, text: "Not found." }) }),
+	];
+	const it = await kit([{ calls: [call("check"), call("run"), call("no")] }, { text: "Done." }], tools);
+	const id = await it.start("Go");
+	await it.rests(id);
+	expect(await it.rows(id)).toEqual([
+		"message: Go",
+		"check failed: There is no file x.",
+		"run failed: It broke.",
+		"no failed: Not found.",
+		"text: Done.",
+	]);
+});
+
+test("a message sent meanwhile goes in at the next step, or is taken back", async () => {
+	let go = () => {};
+	const wait = tool("wait", { run: () => new Promise((done) => (go = () => done({ ok: true, text: "waited" }))) });
+	const it = await kit([{ calls: [call("wait")] }, { text: "Both." }], [wait]);
+	const id = await it.start("One");
+	await until(() => wait.ran.length);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await it.backend.send(id, { text: "Three", files: [] });
+	const { queued } = await it.info(id);
+	expect(queued.map(({ text }) => text)).toEqual(["Two", "Three"]);
+	expect(await it.backend.unqueue(id, queued[1].id)).toEqual({ text: "Three", files: [] });
+	expect(await it.backend.unqueue(id, queued[1].id)).toBeNull();
+	go();
+	await it.rests(id);
+	expect(it.models.requests[1].messages.slice(-2).map(({ role }) => role)).toEqual(["results", "user"]);
+	expect(said(it.models.requests[1])).toBe("Two");
+	samePrefix(it);
+});
+
+test("one that comes while the last answer is written gets its answer too", async () => {
+	let go = (_?: unknown) => {};
+	const it = await kit([{ text: "First.", wait: new Promise((done) => (go = done)) }, { text: "Second." }]);
+	const id = await it.start("One");
+	await until(async () => (await it.rows(id)).length === 2);
+	await it.backend.send(id, { text: "Two", files: [] });
+	go();
+	await it.rests(id);
+	expect(await it.rows(id)).toEqual(["message: One", "text: First.", "message: Two", "text: Second."]);
+});
+
+test("a stop is immediate at every point, and the chat goes on after it", async () => {
+	const never = new Promise(() => {});
+	const points: { name: string; turn: Turns[number]; state: string; rows: string[] }[] = [
+		{ name: "before the first piece", turn: { wait: never }, state: "working", rows: [] },
+		{ name: "while it thinks", turn: { thinking: "Hm", wait: never }, state: "working", rows: ["thinking: Hm"] },
+		{ name: "while it writes", turn: { text: "Well", wait: never }, state: "working", rows: ["text: Well"] },
+		{
+			name: "while it writes a call",
+			turn: { text: "Well", calls: [call("deaf")], wait: never },
+			state: "working",
+			rows: ["text: Well"],
+		},
+		{
+			name: "while a tool runs",
+			turn: { calls: [call("run"), call("deaf")] },
+			state: "working",
+			rows: ["run stopped:", "deaf stopped:"],
+		},
+		{ name: "while a tool runs that doesn't hear", turn: { calls: [call("deaf")] }, state: "working", rows: ["deaf stopped:"] },
+		{ name: "while it asks", turn: { calls: [call("ask")] }, state: "waitsForYou", rows: ["ask stopped:"] },
+		{ name: "while a tool asks", turn: { calls: [call("question")] }, state: "waitsForYou", rows: ["question stopped:"] },
+	];
+	const tools = [
+		tool("run", { run: async (_, context) => forever(context), check: { changes: undefined } }),
+		tool("deaf", { run: () => new Promise(() => {}) }),
+		tool("ask", { check: { needs: [{ why: "It must" }] } }),
+		tool("question", { run: async (_, { ask }) => ({ ok: true, text: String(await ask("Which?", [])) }) }),
+	];
+	await Promise.all(points.map(async ({ turn, state, rows }) => {
+		const it = await kit([turn, { text: "On we go." }], tools);
+		const id = await it.start("Go");
+		await until(async () => (await it.info(id)).state === state && it.models.requests.length === 1);
+		await sleep(20);
+		const before = performance.now();
+		await it.backend.stop(id);
+		expect((await it.rests(id)).state).toBe("idle");
+		expect(performance.now() - before).toBeLessThan(400);
+		const now = await it.rows(id);
+		expect(now).toHaveLength(rows.length + 2);
+		rows.forEach((row, n) => expect(now[n + 1].startsWith(row)).toBe(true));
+		expect(now.at(-1)).toBe("note: Stopped.");
+		await it.backend.send(id, { text: "Again", files: [] });
+		await it.rests(id);
+		expect((await it.rows(id)).at(-1)).toBe("text: On we go.");
+		samePrefix(it);
+	}));
+});
+
+test("what waited when it was stopped is in the chat, for the next turn", async () => {
+	const it = await kit([{ text: "a", wait: new Promise(() => {}) }, { text: "b" }]);
+	const id = await it.start("One");
+	await until(() => it.models.requests.length);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await it.backend.stop(id);
+	expect((await it.rests(id)).queued).toEqual([]);
+	expect(it.models.requests).toHaveLength(1);
+	expect((await it.rows(id)).slice(-2)).toEqual(["message: Two", "note: Stopped."]);
+});
+
+test("a lost or busy server is tried again, also in the middle of an answer", async () => {
+	const lost = new ModelError("lost", "The connection broke.", 0, true);
+	const it = await kit([
+		{ fail: new ModelError("busy", "It loads the model.") },
+		{ text: "It is half", fail: lost },
+		{ text: "It is whole." },
+	]);
+	const id = await it.start("Go");
+	expect((await it.rests(id)).state).toBe("idle");
+	expect(await it.rows(id)).toEqual(["message: Go", "note: The model's server is back.", "text: It is whole."]);
+	expect(
+		it.events.some(
+			(event) => event.type === "chat" && event.change.type === "set" && JSON.stringify(event).includes("Trying again in"),
+		),
+	).toBe(true);
+	expect(it.models.requests[2]).toEqual(it.models.requests[0]);
+});
+
+test("every other end: the turn fails in plain words, and the next one goes on", async () => {
+	const fail = (kind: ModelError["kind"], message: string) => ({ fail: new ModelError(kind, message) });
+	const ends: [Turns, string][] = [
+		[[fail("key", "The key is wrong.")], "The key is wrong."],
+		[[fail("credit", "No credit is left.")], "No credit is left."],
+		[[fail("refused", "No such model.")], "No such model."],
+		[Array(6).fill(fail("lost", "Nobody answers.")), "Nobody answers."],
+		[[{ text: "I", end: "refused" }], "The model, or its provider's filter, declined to answer."],
+		[[{}, {}], "The model gave no answer."],
+		[Array(6).fill({ text: "a", end: "length" }), "The answer reached the longest that is allowed again and again."],
+	];
+	await Promise.all(ends.map(async ([turns, words]) => {
+		const it = await kit([...turns, { text: "Fine now." }]);
+		const id = await it.start("Go");
+		expect((await it.rests(id)).state).toBe("failed");
+		expect((await it.backend.open(id)).items.at(-1)).toMatchObject({ type: "note", level: "error", text: words });
+		await it.backend.send(id, { text: "Again", files: [] });
+		expect((await it.rests(id)).state).toBe("idle");
+		expect((await it.rows(id)).at(-1)).toBe("text: Fine now.");
+	}));
+});
+
+test("an answer that was cut goes on, an empty one is asked for once more", async () => {
+	const it = await kit([{ text: "The first ha", end: "length" }, { text: "lf." }, {}, { text: "Here." }]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	expect(said(it.models.requests[1])).toContain("Go on right after its last word");
+	await it.backend.send(id, { text: "And?", files: [] });
+	await it.rests(id);
+	expect(await it.rows(id)).toEqual(["message: Go", "text: The first ha", "text: lf.", "message: And?", "text: Here."]);
+	samePrefix(it);
+});
+
+test("the same call with the same result again and again ends the turn; a changing result doesn't", async () => {
+	const same = await kit(Array(8).fill({ calls: [call("read", { path: "a" })] }), [tool("read")]);
+	const id = await same.start("Go");
+	expect((await same.rests(id)).state).toBe("failed");
+	expect(same.models.requests).toHaveLength(6);
+	expect(said(same.models.requests[2])).toBe("read is done");
+	expect(said(same.models.requests[3])).toContain("The last 3 calls were the same");
+	let n = 0;
+	const look = tool("look", { run: async () => ({ ok: true, text: String(++n) }) });
+	const changing = await kit([...Array(8).fill({ calls: [call("look")] }), { text: "Done." }], [look]);
+	expect((await changing.rests(await changing.start("Go"))).state).toBe("idle");
+});
+
+test("ids that a server uses twice still find their results", async () => {
+	const read = tool("read", { run: async ({ path }) => ({ ok: true, text: `text of ${path}` }) });
+	const it = await kit(
+		[{ calls: [call("read", { path: "a" })] }, { calls: [call("read", { path: "b" })] }, { text: "Done." }],
+		[read],
+	);
+	const send = it.models.send.bind(it.models);
+	it.models.send = async (server, request, signal, piece) => {
+		const answer = await send(server, request, signal, (one) => piece("id" in one ? { ...one, id: "0" } : one));
+		for (const one of answer.calls) one.id = "0";
+		return answer;
+	};
+	const id = await it.start("Go");
+	await it.rests(id);
+	expect((await it.tools(id)).map(({ output }) => output)).toEqual(["text of a", "text of b"]);
+	const results = it.models.requests[2].messages.flatMap((message) => (message.role === "results" ? message.results : []));
+	expect(results.map(({ text }) => text)).toEqual(["text of a", "text of b"]);
+	expect(new Set(results.map(({ id }) => id)).size).toBe(2);
+});
+
+test("files: media are kept as they were, others stand as a line, what was pasted moves in", async () => {
+	const it = await kit([{ text: "Seen." }]);
+	const picture = join(it.folder, "a.png");
+	const notes = join(it.folder, "notes.txt");
+	writeFileSync(picture, "one");
+	writeFileSync(notes, "text");
+	const pasted = await it.backend.keepFile("../../bad:name.png", Buffer.from("pasted").toString("base64"));
+	expect(pasted.startsWith(join(it.data, "pasted"))).toBe(true);
+	const id = (await it.backend.create({ folder: it.folder })).id;
+	await it.backend.send(id, { text: "Look", files: [picture, notes, pasted] });
+	await it.rests(id);
+	writeFileSync(picture, "two");
+	const [message] = it.models.requests[0].messages;
+	if (message.role !== "user") throw new Error();
+	expect(message.files.map((file) => readFileSync(file, "utf8"))).toEqual(["one", "pasted"]);
+	expect(message.text).toContain(`- ${notes}`);
+	const [item] = (await it.backend.open(id)).items;
+	expect(item.type === "message" && item.files.slice(0, 2)).toEqual([picture, notes]);
+});
+
+test("a long result has its start and end, and a file with all of it", async () => {
+	const long = Array.from({ length: 3_000 }, (_, n) => `line ${n}`).join("\n");
+	const detail = "d".repeat(50_000);
+	const it = await kit(
+		[{ calls: [call("read")] }, { text: "Done." }],
+		[tool("read", { check: { detail }, run: async () => ({ ok: true, text: long }) })],
+	);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const [item] = await it.tools(id);
+	expect(item.cut).toBe(true);
+	expect(item.output.length).toBeLessThan(8_500);
+	expect(item.detail).toHaveLength(20_000);
+	expect(item.output).toMatch(/^line 0\n[\s\S]*line 2999$/);
+	const path = /All of it: (.*)\]/.exec(item.output)?.[1] ?? "";
+	expect(readFileSync(path, "utf8")).toBe(long);
+	expect(await it.backend.item(id, item.id)).toMatchObject({ output: long, detail, cut: false });
+});
+
+test("output is shown while a tool runs, gathered", async () => {
+	let go = () => {};
+	const run = tool("run", {
+		run: (_, { output }) => new Promise((done) => {
+			for (let n = 0; n < 500; n++) output(`${n}\n`);
+			go = () => done({ ok: true, text: "over" });
+		}),
+	});
+	const it = await kit([{ calls: [call("run")] }, { text: "Done." }], [run]);
+	const id = await it.start("Go");
+	await until(async () => (await it.tools(id))[0]?.output.endsWith("499\n"));
+	expect(it.events.filter((event) => event.type === "chat" && event.change.type === "more").length).toBeLessThan(5);
+	go();
+	await it.rests(id);
+	expect((await it.tools(id))[0].output).toBe("over");
+});
+
+test("a crash in the middle of a line, or of a call, costs that line, and the chat goes on", async () => {
+	const it = await kit(
+		[{ text: "I run it.", calls: [call("run"), call("run")] }, { text: "Back." }],
+		[tool("run", { run: async (_, context) => forever(context) })],
+	);
+	const id = await it.start("Go");
+	await until(async () => (await it.tools(id)).some(({ state }) => state === "running"));
+	// Another program sees the folder as a crash would have left it.
+	const log = join(it.data, "sessions", id, "log.jsonl");
+	const left = await kit([], []);
+	await left.engine.close();
+	const data = left.data;
+	const { cpSync, rmSync } = await import("node:fs");
+	rmSync(data, { recursive: true });
+	cpSync(it.data, data, { recursive: true });
+	for (const gone of ["running", join("sessions", id, "lock")]) rmSync(join(data, gone), { recursive: true, force: true });
+	appendFileSync(join(data, "sessions", id, "log.jsonl"), '{"next":9,"t":"result","id":4,"te');
+	await it.backend.stop(id);
+	await it.rests(id);
+	const after = await kit([{ text: "Back." }], [tool("run")], { data });
+	const page = await after.page(id);
+	expect(page.items.map((item) => (item.type === "tool" ? item.state : item.type))).toEqual([
+		"message",
+		"text",
+		"stopped",
+		"stopped",
+	]);
+	await after.backend.send(id, { text: "Go on", files: [] });
+	await after.rests(id);
+	expect(after.models.requests[0].messages.map(({ role }) => role)).toEqual(["user", "model", "results", "user"]);
+	expect((await after.rows(id)).at(-1)).toBe("text: Back.");
+	expect(readFileSync(log, "utf8").endsWith("\n")).toBe(true);
+});
+
+test("a model that changes is said, and gets nothing another provider sealed when that is refused", async () => {
+	const it = await kit([
+		{ text: "One." },
+		{ fail: new ModelError("refused", "Invalid signature in thinking block") },
+		{ text: "Two." },
+	]);
+	const send = it.models.send.bind(it.models);
+	it.models.send = async (...given) => ({ ...(await send(...given)), sealed: { format: "a", data: "secret" } });
+	const id = await it.start("Go");
+	await it.rests(id);
+	await it.backend.change(id, { model: { provider: "made-up", model: "other/one" } });
+	await it.backend.send(id, { text: "More", files: [] });
+	await it.rests(id);
+	expect(await it.rows(id)).toEqual([
+		"message: Go",
+		"text: One.",
+		"message: More",
+		"note: From here on the model is other/one.",
+		"text: Two.",
+	]);
+	const sealed = it.models.requests.map(({ messages }) =>
+		messages.some((message) => message.role === "model" && message.answer.sealed),
+	);
+	expect(sealed).toEqual([false, true, false]);
+});
+
+test("a part that breaks at a turn's end holds nothing up", async () => {
+	const said: unknown[] = [];
+	const { error } = console;
+	console.error = (words) => void said.push(words);
+	try {
+		const it = await kit([{ text: "a" }, { text: "b" }], [], { source: { turnEnded: () => { throw new Error("Oh."); } } });
+		const id = await it.start("One");
+		await it.rests(id);
+		await it.backend.send(id, { text: "Two", files: [] });
+		await it.rests(id);
+		expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b"]);
+	} finally {
+		console.error = error;
+	}
+	expect(said).toEqual(Array(2).fill("A part of Arbor failed at a turn's end: Oh."));
+});
