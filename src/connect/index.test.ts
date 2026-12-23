@@ -57,8 +57,8 @@ test("the parts together: their settings, their tools, and an end", async () => 
 
 test("the MCP servers of a new user, and of one who had an Arbor before", async () => {
 	const all: ReturnType<typeof openConnect>[] = [];
-	const open = (data: string) => {
-		all.push(openConnect({ data, files, openLink: async () => {} }));
+	const open = (data: string, old?: string) => {
+		all.push(openConnect({ data, files, openLink: async () => {}, old: old ? { folder: old } : undefined }));
 		return all.at(-1)!.mcp;
 	};
 	expect((await open(tempFolder()).list()).map(({ name }) => name)).toEqual(["exa"]);
@@ -66,7 +66,8 @@ test("the MCP servers of a new user, and of one who had an Arbor before", async 
 	const data = tempFolder();
 	mkdirSync(join(data, "data", "settings"), { recursive: true });
 	writeFileSync(join(data, "data", "settings", "old_mcp_settings.json"), "{}");
-	expect(await open(data).list()).toEqual([]);
+	expect(await open(data, data).list()).toEqual([]);
+	expect(await open(tempFolder(), data).list()).toEqual([]); // In another folder than Arbor's own.
 	// It is decided once. What the move brings is as it was, also turned off.
 	rmSync(join(data, "data"), { recursive: true });
 	const mcp = open(data);
