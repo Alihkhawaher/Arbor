@@ -68,6 +68,10 @@ test("what is kept of a turn", () => {
 	expect(keep(step(3, { kind: "memory", output: "an older hit" }))).toBeNull();
 	expect(keep(step(4, { detail: "npm test", output: `start${"x".repeat(9_000)}2 failed` }))?.text).toMatch(/^npm test\nstart[^]{500,1500}2 failed$/);
 	expect(keep(step(4, { output: "API_KEY=hush\nport=80" }))?.text).toBe("npm test\nAPI_KEY=(hidden)\nport=80");
+	// A key that stands where a long output is cut.
+	const cut = keep(step(4, { output: `${"a".repeat(3_000)}\nAPI_KEY=${"hush".repeat(200)}` }))?.text;
+	expect(cut).toContain("API_KEY=(hidden)");
+	expect(cut).not.toContain("hush");
 	expect(keep({ id: 5, at: 0, type: "thinking", text: "hidden", took: 1 })).toBeNull();
 	const from = (from: { by: "itself" } | { by: "session"; session: string }): Item => ({ id: 6, at: 0, type: "message", from, text: "Ready", files: [] });
 	expect(keep(from({ by: "session", session: "s-7" }))).toMatchObject({ kind: "message", text: "From session s-7:\nReady" });
@@ -338,4 +342,20 @@ test("a file that is no database is put aside too, and only one of them is kept"
 	await memory.source.stop?.();
 	await letGo();
 	expect(readdirSync(folder).sort()).toEqual(["memory.1.db", "memory.2.db"]);
+});
+
+test("a step that fails is taken back, also where Node can't tell whether it still runs", () => {
+	const store = Store.open(tempFolder());
+	// Node has `isTransaction` from 22.16 on, VS Code 1.101 has 22.15: only these are used.
+	const { db } = store as unknown as { db: DatabaseSync };
+	Object.assign(store, { db: { exec: (sql: string) => db.exec(sql), prepare: (sql: string) => db.prepare(sql) } });
+	expect(() => store["write"](() => {
+		throw new Error("no");
+	})).toThrow("no");
+	expect(store["write"](() => 5)).toBe(5);
+	expect(() => store["write"](() => {
+		db.exec("ROLLBACK");
+		throw new Error("the first");
+	})).toThrow("the first");
+	db.close();
 });

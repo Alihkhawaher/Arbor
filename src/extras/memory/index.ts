@@ -39,11 +39,12 @@ export function keep(item: Item): Line | null {
 	}
 	// The memory's own answers would be found again by every later search.
 	if (item.type !== "tool" || item.kind === "memory") return null;
-	// What a program printed may have keys in it.
-	return line("tool", plain.clean(describe(item)));
+	return line("tool", describe(item));
 }
 
-function describe({ title, detail, output, kind, state }: ToolItem): string {
+/** What a program printed may have keys in it. They go before a text is cut, as half of one isn't known any more. */
+function describe({ kind, state, ...item }: ToolItem): string {
+	const [title, detail, output] = [item.title, item.detail ?? "", item.output].map((text) => plain.clean(text));
 	const parts = [state === "done" ? title : `${title} (${state})`];
 	if (detail && detail !== title) parts.push(clip(detail, 2_000));
 	if (state === "failed" || !["read", "edit"].includes(kind)) parts.push(clipEnds(output.trim(), kind === "session" ? 4_000 : 1_500));

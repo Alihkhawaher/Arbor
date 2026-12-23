@@ -2,9 +2,12 @@
 
 const HIDDEN = "(hidden)";
 /** At the end of a name in any spelling: `accessToken`, `client_secret`, `X-Api-Key`. */
-const SECRET = /(^|-)(pass(word|wd|phrase|code)?|pwd|secret|token|(api|access|private|secret)-?key|auth(orization)?|cookie|session(-?id)?|sid|jwt|bearer|credentials?|csrf|xsrf|otp|pin|cvc|cvv|card-?number)(-confirm(ation)?|-?\d)?$/;
+const SECRET = /(^|-)(pass(word|wd|phrase|code)?|pwd?|secret|token|(api|access|private|secret)-?key|auth(orization)?|cookie|session(-?id)?|sid|jwt|bearer|credentials?|csrf|xsrf|otp|pin|cvc|cvv|card-?number|(verification|security|sms|login|auth(orization)?|one-time|confirm(ation)?|reset|access|recovery|backup|[2m]fa)-?code)(-confirm(ation)?|-?\d)?$/;
 
 export const isSecret = (name: string) => SECRET.test(name.replace(/([a-z\d])([A-Z])/g, "$1-$2").toLowerCase().replace(/[^a-z\d]+/g, "-").replace(/-$/, ""));
+
+/** A bare "code" is mostly one of an error; of a sign-in are those of some digits, and the long ones. */
+const hides = (name: string, value: string) => isSecret(name) || (/^code$/i.test(name) && /^(\d{4,10}|(?=.*\d)(?=.*[a-z])\S{10,})$/i.test(value));
 
 export class Hidden {
 	/** Passwords typed into a page, in every form in which they can come back. Shorter ones would hide half of a page. */
@@ -21,8 +24,12 @@ export class Hidden {
 	clean(text: string): string {
 		for (const value of [...this.values].sort((a, b) => b.length - a.length)) text = text.replaceAll(value, HIDDEN);
 		return text
-			.replace(/"([^"\\\n]{1,60})"(\s*:\s*)"(?:[^"\\]|\\.)*"/g, (all, name, between) => (isSecret(name) ? `"${name}"${between}"${HIDDEN}"` : all))
-			.replace(/([\w.%[\]-]{1,60})=([^&\s"'<>;]+)/g, (all, name) => (isSecret(name) ? `${name}=${HIDDEN}` : all))
+			// JSON, also inside of a text, also cut off at its end; numbers too.
+			.replace(/(\\?")([^"\\\n]{1,60})\1(\s*:\s*)(?:\1((?:\\\\\\"|(?!\1)(?:\\[^]|[^\\]))*)(?:\1|\\?$)|(-?\d[\w.+-]*))/g, (all, quote, name, between, words, digits) =>
+				(hides(name, words ?? digits) ? `${quote}${name}${quote}${between}${quote}${HIDDEN}${quote}` : all))
+			.replace(/([\w.%[\]-]{1,60})=([^&\s"'<>;]+)/g, (all, name, value) => (hides(name, value) ? `${name}=${HIDDEN}` : all))
+			// A form with files.
+			.replace(/(form-data;[^\r\n]*?\bname="([^"\r\n]+)"[^\r\n]*(?:\r?\n[^\r\n]+)*\r?\n\r?\n)([^]*?)(?=\r?\n--|$)/g, (all, head, name, value) => (hides(name, value) ? head + HIDDEN : all))
 			.replace(/\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]*/g, HIDDEN)
 			.replace(/\b(Bearer|Basic) [\w.~+/=-]{8,}/g, `$1 ${HIDDEN}`);
 	}
