@@ -1,7 +1,9 @@
 /** What goes wrong, what is large, and the ways in without a page. */
 
 import { spawn } from "node:child_process"
-import { edit, read, run, slow, write } from "../calls.mjs"
+import { existsSync } from "node:fs"
+import { join } from "node:path"
+import { edit, get, read, run, slow, write } from "../calls.mjs"
 import { WORDS } from "../hand.mjs"
 import { until, wait, World } from "../world.mjs"
 
@@ -61,6 +63,94 @@ export default {
 				w.check(`${what} is done as a whole`, done(), h.end())
 			}
 			await h.sees("All is long.")
+			await h.rests()
+		},
+	},
+
+	"long-names": {
+		about: "What a yes is for is named in full: 25 files that a command would delete for good, folded; five of them; a long web address; and what a build makes again asks for nothing", needs: ["tools"],
+		async run(w, h) {
+			const names = (folder, many) => Array.from({ length: many }, (_, n) => `private/${folder}/${String(n + 1).padStart(2, "0")}.txt`)
+			const [many, few] = [names("many", 25), names("few", 5)]
+			for (const name of [...many, ...few]) w.write(name, "Kept nowhere else.\n")
+			w.write("dist/assets/made.js", "")
+			w.write(".gitignore", "private/\ndist/\n")
+			const there = (all) => all.filter((name) => existsSync(join(w.project, name))).length
+			const address = `${w.server.origin}/site?words=${"a-long-word-".repeat(30)}&end=marigold`
+			w.server.script("Tidy up", [{ calls: [run("rm private/many/*")] }, { calls: [get(address)] }, { calls: [run("rm private/few/*")] }, { calls: [run("rm private/few/*")] }, { calls: [run("rm dist/assets/*")] }, { say: "All is tidy." }])
+			await h.say("Tidy up")
+			const reasons = (item) => item.ask.why.join("\n")
+			const lots = await h.asked()
+			w.check("Of 25 files 20 are named, and how many more there are", many.slice(0, 20).every((name) => reasons(lots).includes(name)) && reasons(lots).includes("and 5 more"), lots.ask.why)
+			w.check("The reason is git's: it ignores them", reasons(lots).includes("git ignores"), lots.ask.why[1]?.split("\n")[0])
+			if (h.page) {
+				const folded = await h.page.has("button", /more lines$/)
+				await h.deaf()
+				await h.picture(w.shot("folded"))
+				await h.page.click("button", WORDS.allow)
+				await wait(300)
+				w.check("They are folded, and the first press only opens them", folded && !(await h.page.has("button", /more lines$/)) && !!h.items.find(({ id }) => id === lots.id)?.ask && there(many) === 25, { folded, there: there(many) })
+				await h.picture(w.shot("open"))
+			}
+			await h.allow()
+			await w.comes("After the yes they are gone", () => there(many) === 0)
+			const web = await h.asked()
+			w.check("The whole address is in its question", `${web.title}\n${web.detail}`.includes(address), [web.title, web.detail])
+			if (h.page) {
+				w.check("And on the page", (await h.page.text()).replace(/\s/g, "").includes(address))
+				await h.picture(w.shot("address"))
+			}
+			await h.allow()
+			const some = await h.asked()
+			w.check("Five are all named, and nothing is folded", few.every((name) => reasons(some).includes(name)) && !(await h.page?.has("button", /more lines$/)), some.ask.why)
+			w.check("The address was opened", h.items.some(({ tool, state }) => tool === "web_fetch" && state === "done"), h.end())
+			await h.bypass()
+			await h.sees("All is tidy.")
+			await h.rests()
+			w.check("In Bypass, also switched to while it asks, the model is sent to the recycle bin instead", h.items.filter(({ title, state }) => title?.includes("private/few") && state === "refused").length === 2 && w.server.requests.at(-1).raw.includes("Use delete_file"), h.end())
+			w.check("After both they are still there", there(few) === 5)
+			w.check("What a build makes again goes without a word", h.call("rm dist/assets").state === "done" && !there(["dist/assets/made.js"]), h.end())
+		},
+	},
+
+	loads: {
+		about: "A server that still loads its model is waited for: when it is added, in the list of models, and in a chat", page: true, fresh: true, server: { models: ["birch-small"] },
+		async run(w) {
+			const { server } = w
+			const LOADS = /still loads its model/i
+			server.loads = "all"
+			await w.start()
+			const h = await w.hand()
+			const { page } = h
+			await page.fill(/address/i, server.url)
+			await page.key("Enter")
+			await w.comes("The page says that the server loads", async () => LOADS.test(await page.text()))
+			await wait(5000)
+			w.check("It still says so after some tries, and no failure", LOADS.test(await page.text()) && !(await page.run("Boolean(document.querySelector('[role=alert]'))")), await page.text())
+			await h.picture(w.shot("first"))
+			server.loads = ""
+			await w.comes("Loaded, it goes on by itself", async () => /1 model|birch-small|Choose a model/.test(await page.text()) && !LOADS.test(await page.text()))
+
+			const { backend } = w.program
+			const [provider] = await backend.providers()
+			for (const loads of ["all", "list"]) {
+				server.loads = loads
+				const error = await backend.models(provider.id, true).then(() => null, (one) => one)
+				w.check(`Whoever asks for the models is told that it loads (${loads === "all" ? "nothing answers yet" : "the list already does"})`, error?.loads === true, String(error))
+			}
+			server.loads = ""
+			w.check("Then the model is there with its size", (await backend.models(provider.id, true)).some(({ id, context }) => id === "birch-small" && context === 200_000))
+
+			await page.choose("Model", "birch-small")
+			server.script("Say hello", { say: "Hello, now that I am loaded." })
+			server.loads = "all"
+			await h.say("Say hello")
+			await wait(6000)
+			const info = await h.info()
+			w.check("A chat waits for it and doesn't fail", !["failed", "idle"].includes(info.state), { state: info.state, end: h.end() })
+			await h.picture(w.shot("chat"))
+			server.loads = ""
+			await h.sees("Hello, now that I am loaded.", 40_000)
 			await h.rests()
 		},
 	},

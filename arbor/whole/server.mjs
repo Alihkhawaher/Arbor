@@ -45,6 +45,8 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		/** Requests that don't begin with the whole of the one before in their conversation: a real server would read all of it again. */
 		breaks: [],
 		pace, context, key, models, down: false,
+		/** "all": it answers nothing while it loads its model, as llama.cpp; "list": but for its list, as an older one. */
+		loads: "",
 		script: (words, turns) => void scripts.set(words, { turns: [turns].flat(), at: 0, turn: null }),
 		/** Lets every answer that is held go on. */
 		release: () => holds.forEach((go) => go()),
@@ -127,6 +129,7 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		if (pathname.startsWith("/site")) return site(request, response, pathname)
 		const given = request.headers["x-api-key"] ?? request.headers.authorization?.replace("Bearer ", "") ?? ""
 		if (server.key && given !== server.key) return refuse(401, "Invalid API key", "authentication_error")
+		if (server.loads && !(server.loads === "list" && pathname === "/v1/models")) return refuse(503, "Loading model", "unavailable_error")
 		if (pathname === "/health") return json(200, { status: "ok" })
 		if (pathname === "/props") {
 			return json(200, { default_generation_settings: { n_ctx: server.context }, modalities: { vision: true, audio: false }, total_slots: 4 })

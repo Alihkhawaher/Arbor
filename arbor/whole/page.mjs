@@ -40,6 +40,7 @@ export class Devtools {
 		devtools.socket = new WebSocket(`ws://127.0.0.1:${port}${path}`)
 		await new Promise((done, fail) => Object.assign(devtools.socket, { onopen: done, onerror: () => fail(new Error("The debugging port doesn't answer.")) }))
 		devtools.socket.onmessage = ({ data }) => devtools.#receive(JSON.parse(data))
+		devtools.socket.onclose = () => devtools.#waiting.forEach(({ fail }) => fail(new Error("The browser is gone.")))
 		return devtools
 	}
 
@@ -72,6 +73,7 @@ export class Devtools {
 
 	send(method, params = {}, sessionId = undefined) {
 		return new Promise((done, fail) => {
+			if (this.socket.readyState !== WebSocket.OPEN) return fail(new Error("The browser is gone."))
 			this.#waiting.set(++this.#last, { done, fail })
 			this.socket.send(JSON.stringify({ id: this.#last, method, params, sessionId }))
 		})

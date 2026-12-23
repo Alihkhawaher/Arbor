@@ -130,25 +130,34 @@ const tree = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: 
 	return `${path.slice(folder.length + 1)} ${bytes ? `${bytes.length} ${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}` : "a folder"}`
 }).sort()
 
+/** Its vault and its memory, each with something that is only in the file beside it. */
+function oldDatabases(old, key) {
+	const files = ["vault", "memory"].map((name) => join(old, `data/arbor/${name}.db`))
+	oldVault(files[0], key, { "old-shop/token": "made-up-secret-5772" }, { "old-shop/late": "made-up-secret-5773" })
+	oldMemory(files[1])
+	return files
+}
+
 /** The made-up home of an old Arbor, and what moves it. `same` checks that nothing old has changed until now. */
-function home(w, folder) {
-	const [old, storage, documents, key] = [join(w.home, folder), join(w.home, "storage"), join(w.home, "Documents"), randomBytes(32)]
+export function home(w, folder, storage = join(w.home, "storage"), full = false) {
+	const [old, documents, key] = [join(w.home, folder), join(w.home, "Documents"), randomBytes(32)]
 	oldData(w, old, storage, documents)
+	if (full) oldDatabases(old, key)
 	// Arbor's own folder is the new one's too: there only `data` is the old one's.
 	const kept = [folder === ".arbor" ? join(old, "data") : old, storage, documents]
-	let before
-	const mover = bundle(`mover-${w.name}`, MOVER, w.built.source)
+	let before = full && kept.map(tree)
+	const mover = !full && bundle(`mover-${w.name}`, MOVER, w.built.source)
 	return {
 		old, storage, key,
 		async move() {
-			before ??= kept.map(tree)
+			before ||= kept.map(tree)
 			const given = JSON.stringify({ key: key.toString("hex"), storage, documents, settings: { "media.outputFolder": "pictures" } })
 			return JSON.parse((await promisify(execFile)(process.execPath, [mover, given], { cwd: w.project, env: w.env(), windowsHide: true })).stdout)
 		},
 		same(when) {
 			const now = kept.map(tree)
 			const other = now.flatMap((lines, n) => [...lines.filter((line) => !before[n].includes(line)).map((line) => `now ${line}`), ...before[n].filter((line) => !lines.includes(line)).map((line) => `was ${line}`)])
-			w.check(`Not one byte of the old files is another ${when}`, !other.length, other)
+			return w.check(`Not one byte of the old files is another ${when}`, !other.length, other)
 		},
 	}
 }
@@ -159,9 +168,7 @@ const comes = (folder, about, held = false) => ({
 		let end = () => {}
 		try {
 			const { old, key, move, same } = home(w, folder)
-			const databases = ["vault", "memory"].map((name) => join(old, `data/arbor/${name}.db`))
-			oldVault(databases[0], key, { "old-shop/token": "made-up-secret-5772" }, { "old-shop/late": "made-up-secret-5773" })
-			oldMemory(databases[1])
+			const databases = oldDatabases(old, key)
 			if (held) end = await holds(...databases)
 			const first = await move()
 			w.check("All comes over, nothing fails", !first.failed.length && !first.problems.length && ["1 provider", "1 project", "2 MCP servers", "1 connector", "3 sessions", "1 rule"].every((one) => first.moved.includes(one)), first)
