@@ -128,8 +128,8 @@ function Control({ id, line: { kind, label }, value, set }: { id: string; line: 
 }
 
 function ModelChoice({ id, label, value, set }: { id: string; label: string; value: string; set: (value: string) => void }) {
-	const options = useModelOptions(nameOfRef(refOf(value)));
-	return <Choice id={id} label={label} none="None" value={value || undefined} onChange={set} options={[{ value: "", label: "None" }, ...options]} />;
+	const { options, notes } = useModelOptions(nameOfRef(refOf(value)));
+	return <Choice id={id} label={label} none="None" value={value || undefined} onChange={set} options={[{ value: "", label: "None" }, ...options]} notes={notes} />;
 }
 
 /** The lasting answers of "Don't ask again", to take back. */
