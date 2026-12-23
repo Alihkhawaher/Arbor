@@ -91,9 +91,7 @@ function back(trail: Int32Array[], steps: number, n: number, m: number, start: n
 	return edits;
 }
 
-const SHOWN = 400; // Lines of a difference: more is nothing to read.
-
-/** How two texts differ, in the unified form without its head; empty when they don't. */
+/** How two texts differ, in the unified form without its head; empty when they don't. All of it: the user says yes to all of it. */
 export function diffOf(before: string, after: string, around = 3): string {
 	const [old, now] = [linesOf(before), linesOf(after)];
 	const out: string[] = [];
@@ -116,7 +114,7 @@ export function diffOf(before: string, after: string, around = 3): string {
 		out.push(...old.slice(at, to).map((line) => ` ${line}`));
 		n = last + 1;
 	}
-	return out.length > SHOWN ? `${out.slice(0, SHOWN).join("\n")}\n… ${out.length - SHOWN} more lines` : out.join("\n");
+	return out.join("\n");
 }
 
 export function sizeOf(edits: Edit[]): { added: number; removed: number } {
