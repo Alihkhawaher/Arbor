@@ -25,7 +25,7 @@ part behaves: `docs/README.md`. How the code is laid out, built and tested: `src
 - Real VS Code try-outs open windows that interrupt the owner: do them once, when all the work is finished and
   merged, not after each change. The same for full test suites: while working, only the tests a change touches.
 - Never test against the real `~/.arbor`: `source arbor/test-home.sh` after `env.sh`, before any try-out, gives a
-  made-up home. `bun test` has one by itself.
+  made-up home. `bun run test` has one by itself.
 - The extension is *Arbor*, id `arbor.arbor`, its commands are `arbor.*`, its data is in `~/.arbor`. These names stay:
   users' settings, keys and data hang on them.
 - A change in behaviour changes its page in `docs/`, in the same commit.

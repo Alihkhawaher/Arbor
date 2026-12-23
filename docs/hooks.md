@@ -61,13 +61,19 @@ script's path so that it is found from there.
 
 ## Your yes
 
-Nothing in such a file runs before you said yes to it. Arbor shows every command in full and asks: *Run them* or *Not now*. It asks again
-after every change of the file, for your own file too, and in Bypass as well. *Not now* counts for this session and those it starts.
+Nothing in such a file runs before you said yes to it. Arbor shows every command in full, with the project's files that it names, and
+asks: *Run them* or *Not now*. It does so for your own file too, and in Bypass as well.
 
-`arbor -p` has nobody to ask. There only those files run that you said yes to before.
+Your yes is to `hooks.json` and to these files **as they are now**. When one of them changes, `no-force.mjs` for example, Arbor asks again
+before the hook runs, also in the middle of a turn. It can't see further than that:
 
-**The yes is to `hooks.json`, not to the scripts it calls.** When `no-force.mjs` changes, Arbor doesn't ask again. So look at the scripts
-of a project that isn't yours before you say yes, and after you fetch its changes.
+- What a script loads, such as another module or a package, may change without a question.
+- So may a file outside of the project, such as a script beside your own `~/.arbor/hooks.json`.
+
+So look at the scripts of a project that isn't yours before you say yes.
+
+*Not now* counts for this session and those it starts, until one of the files changes. The work goes on without these hooks.
+`arbor -p` has nobody to ask: there only those run that you said yes to before, as they were then.
 
 ## The four moments
 
@@ -81,11 +87,11 @@ of a project that isn't yours before you say yes, and after you fetch its change
 `matcher` says for which tools the first two run:
 
 - Nothing, `""` or `"*"`: for every tool.
-- Names, with `|` or a comma between them: for exactly these.
+- Names, with `|` or a comma between them: for these, as whole names.
 - Anything else is a regular expression that may fit anywhere in the name, such as `^browser_`.
 
 Tools have Arbor's own names: `read_file`, `edit`, `write_file`, `delete_file`, `run_shell_command`, `grep_search`, `glob`, `web_fetch`.
-Other names that a tool answers to fit as well, such as `write` or `bash`. Large and small letters count.
+Other names that a tool answers to fit as well, such as `write` or `bash`. Small and capital letters are alike.
 
 `timeout` is in seconds. Without it a hook has 60. When its time is up, or when you stop the turn, it ends with all it started.
 
@@ -97,7 +103,8 @@ One JSON object on its standard input:
 |---|---|
 | `session_id`, `cwd`, `hook_event_name` | The session, its folder, the event |
 | `permission_mode` | `default`, `plan` or `bypassPermissions` |
-| `tool_name`, `tool_input` | For the two about tools: the tool's own name, and its arguments as in `file_path` or `command` |
+| `tool_name`, `tool_input` | For the two about tools: the tool's own name, and its arguments under their own names, such as `file_path` or `command`, whatever the model wrote |
+| `tool_files` | For the same two: the files that the call changes, as whole paths. Missing when that isn't known, as it may be with a command. Claude Code doesn't have it |
 | `tool_response` | For `PostToolUse`: `text` and `files` |
 | `prompt` | For `UserPromptSubmit`: the message |
 | `stop_hook_active` | For `Stop`: whether a hook had the agent go on just before |
