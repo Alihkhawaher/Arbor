@@ -9,7 +9,6 @@ import type { Args, Check, Connector, Connectors, Host, Need, SessionInfo, Tool,
 import { clip, type Fields, isFields, textOf } from "../util";
 import type { VaultStore } from "../vault/store";
 import { isOpenName } from "../vault/tools";
-import spec from "./BUILD.md" with { type: "text" };
 import { type Action, argumentFault, readText, secretsIn } from "./format";
 import { guardText, idOf, Steps } from "./guards";
 import { type Home, runJob } from "./process";
@@ -17,7 +16,6 @@ import { type Entry, Shelf } from "./shelf";
 
 export const FREE = "approvals.connectors";
 export const TIME = "connectors.time";
-export const FOLDER = "connectors.folder";
 const LONGEST = 600; // Seconds of an action, whatever it says.
 const MOST_RULES = 2000;
 
@@ -30,17 +28,23 @@ const CALL = schema({
 
 export class ConnectorTools implements Connectors {
 	private host: Host | null = null;
+	private readonly leaving = new AbortController();
 	private readonly steps = new Steps();
 	private readonly shelf: Shelf;
 	/** What the model of a session has read already: "session connector". */
 	private readonly told = new Set<string>();
 
 	constructor(private readonly home: Home, private readonly vault: VaultStore) {
-		this.shelf = new Shelf(() => String(this.host?.setting(FOLDER) || join(home.data, "connectors")), home);
+		this.shelf = new Shelf(home);
 	}
 
 	start(host: Host): void {
 		this.host = host;
+		void this.shelf.bring("quick-checks", this.leaving.signal).then(() => this.changed(), () => {}); // Without it, it is one less.
+	}
+
+	stop(): void {
+		this.leaving.abort();
 	}
 
 	forget(session: string): void {
@@ -51,7 +55,7 @@ export class ConnectorTools implements Connectors {
 	/** For the system prompt of a new session. */
 	prompt(): string {
 		const all = this.shelf.list().filter((entry) => entry.on);
-		const rules = readText(this.shelf.folder(), "RULES.md");
+		const rules = readText(this.shelf.folder, "RULES.md");
 		if (!all.length && !rules) return "";
 		return [
 			"Connectors (small actions made for this user in earlier sessions; see the connectors_ tools):", ...all.slice(0, 40).map(({ name, summary }) => `- ${name}: ${clip(summary, 160)}`),
@@ -120,7 +124,7 @@ export class ConnectorTools implements Connectors {
 	}
 
 	private guide(name: string, action: string, session: string): string {
-		if (name === "build") return spec.replaceAll("{{folder}}", this.shelf.folder());
+		if (name === "build") return readText(this.home.files, "BUILD.md").replaceAll("{{folder}}", this.shelf.folder);
 		const entry = this.shelf.get(name);
 		if (!entry) throw new Error(`There is no connector ${name}. connectors_find without words lists them.`);
 		const one = action && entry.actions.find((other) => other.name === action);

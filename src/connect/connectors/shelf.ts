@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { type Fields, JsonFile } from "../util";
 import { type Action, gapsOf, kindOf, type Manifest, manifestOf, testFiles } from "./format";
@@ -29,11 +29,21 @@ export interface Entry extends Manifest {
 }
 
 export class Shelf {
+	readonly folder: string;
 	private readonly kept: JsonFile;
 	private readonly hashes = new Map<string, { stamp: string; hash: string }>();
 
-	constructor(readonly folder: () => string, private readonly home: Home) {
+	constructor(private readonly home: Home) {
+		this.folder = home.folder;
 		this.kept = new JsonFile(join(home.data, "connectors-kept.json"));
+	}
+
+	/** Puts the connector that comes with Arbor there, once: whoever takes it away has seen the last of it. */
+	async bring(name: string, signal: AbortSignal): Promise<void> {
+		const to = join(this.folder, name);
+		if (existsSync(to) || name in this.kept.read()) return;
+		cpSync(join(this.home.files, name), to, { recursive: true });
+		await this.test(name, signal);
 	}
 
 	private keptOf(name: string): Kept {
@@ -47,7 +57,7 @@ export class Shelf {
 	}
 
 	list(): Entry[] {
-		const root = this.folder();
+		const root = this.folder;
 		let names: string[] = [];
 		try {
 			names = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory() && !/^[._]/.test(entry.name)).map((entry) => entry.name);
@@ -62,7 +72,7 @@ export class Shelf {
 	}
 
 	private entry(name: string): Entry | null {
-		const folder = join(this.folder(), name);
+		const folder = join(this.folder, name);
 		const files = filesOf(folder);
 		if (!files.some(([file]) => file === "actions.mjs" || file === "connector.json")) return null;
 		const manifest = manifestOf(folder);
@@ -93,7 +103,7 @@ export class Shelf {
 	/** Runs its tests and reads its actions. When all goes well it counts from now on. */
 	async test(name: string, signal: AbortSignal): Promise<{ ok: boolean; output: string; entry: Entry }> {
 		const before = this.get(name);
-		if (!before) throw new Error(`There is no connector ${name} in ${this.folder()}.`);
+		if (!before) throw new Error(`There is no connector ${name} in ${this.folder}.`);
 		const { folder } = before;
 		const manifest = manifestOf(folder);
 		if (manifest.fault) return { ok: false, output: manifest.fault, entry: before };

@@ -271,18 +271,10 @@ test("an entry reads another's secret only after the user saved it", async () =>
 	expect(await at.call("one__look", { at: "secret" })).toBe("It is [secret]");
 });
 
-test("the first file has Exa, and takes over the servers there were", async () => {
-	const [folder, old] = [tempFolder(), join(tempFolder(), "old.json")];
-	const make = (from?: string) => {
-		const servers = new Servers(tempFolder(), new VaultStore(folder), async () => {}, from);
-		(servers as unknown as { begin(): void }).begin();
-		return (servers as unknown as { file: JsonFile }).file.read().mcpServers as Fields;
-	};
-	expect(make()).toMatchObject({ exa: { url: "https://mcp.exa.ai/mcp" } });
-	writeFileSync(old, JSON.stringify({ mcpServers: { mine: { command: "x" } } }));
-	expect(Object.keys(make(old))).toEqual(["exa", "mine"]);
-	writeFileSync(old, JSON.stringify({ mcpServers: { search: { transport: { url: "https://mcp.exa.ai/mcp?x=1" } } } }));
-	expect(Object.keys(make(old))).toEqual(["search"]);
+test("the first file has Exa", () => {
+	const servers = new Servers(tempFolder(), new VaultStore(tempFolder()), async () => {});
+	(servers as unknown as { begin(): void }).begin();
+	expect((servers as unknown as { file: JsonFile }).file.read().mcpServers).toMatchObject({ exa: { url: "https://mcp.exa.ai/mcp" } });
 });
 
 test.if(process.platform === "win32")("Windows: a script starts too, and its arguments come through as they are", async () => {

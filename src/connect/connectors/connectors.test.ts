@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type MadeUpContext, madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../../testing";
 import type { Fields } from "../util";
@@ -9,6 +9,7 @@ import { vaultTools } from "../vault/tools";
 import { argumentFault, kindOf, manifestOf } from "./format";
 import { ConnectorTools } from "./tools";
 
+const FILES_OF_THIS = join(import.meta.dirname, "..", "files");
 const SECRET = "made-up-secret-1234567890";
 const ending: (() => unknown)[] = [];
 afterEach(async () => {
@@ -65,8 +66,9 @@ function world() {
 	const data = tempFolder();
 	const vault = new VaultStore(data, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })));
 	ending.push(() => vault.close());
-	const connectors = new ConnectorTools({ data, node: "node" }, vault);
-	const host = madeUpHost({ settings: { "connectors.folder": "", "connectors.time": 20 } });
+	writeFileSync(join(data, "connectors-kept.json"), `{ "quick-checks": {} }`); // It was there already and was taken away.
+	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data, files: FILES_OF_THIS, node: "node" }, vault);
+	const host = madeUpHost({ settings: { "connectors.time": 20 } });
 	connectors.start(host);
 	const put = (files: Record<string, string>, name = "shop") => {
 		for (const [file, text] of Object.entries(files)) {
@@ -316,3 +318,27 @@ test("the vault's tools show names only, and none of Arbor's own", async () => {
 	expect(context.asked.length).toBe(2);
 	expect(madeUpSession().id).toBe("one");
 });
+
+test("quick-checks comes with Arbor, tested, and stays away once it was taken away", async () => {
+	const data = tempFolder();
+	const host = madeUpHost({ settings: { "connectors.time": 20 } });
+	const open = () => {
+		const vault = new VaultStore(data);
+		const connectors = new ConnectorTools({ folder: join(data, "connectors"), data, files: FILES_OF_THIS, node: "node" }, vault);
+		connectors.start(host);
+		ending.push(() => vault.close(), () => connectors.stop());
+		return connectors;
+	};
+	const connectors = open();
+	for (let turn = 0; turn < 300 && !host.told.length; turn++) await new Promise((done) => setTimeout(done, 50));
+	const [brought] = await connectors.list();
+	expect(brought).toMatchObject({ name: "quick-checks", on: true, gaps: [], missing: [] });
+	expect(brought.actions.map(({ name, kind }) => `${name} ${kind}`)).toEqual(["time_now read", "http_status read"]);
+	const read = connectors.tools().find(({ name }) => name === "connectors_read");
+	expect((await read?.run({ name: "quick-checks", action: "time_now", args: { timezone: "Asia/Tokyo" } }, madeUpContext({}, host)))?.text).toContain("Asia/Tokyo");
+	rmSync(join(data, "connectors", "quick-checks"), { recursive: true });
+	host.told = [];
+	const later = open();
+	for (let turn = 0; turn < 100 && !host.told.length; turn++) await new Promise((done) => setTimeout(done, 20));
+	expect(await later.list()).toEqual([]);
+}, 30_000);

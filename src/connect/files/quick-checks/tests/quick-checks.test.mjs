@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import test from "node:test";
+import { actions } from "../actions.mjs";
+
+const run = (name, args) => actions.find((action) => action.name === name).run(args, { fetch });
+
+test("time_now is the time in that zone", async () => {
+	const { timezone, local, utc } = await run("time_now", { timezone: "Asia/Tokyo" });
+	assert.equal(timezone, "Asia/Tokyo");
+	assert.match(local, /\d{4}/);
+	assert.ok(Math.abs(Date.parse(utc) - Date.now()) < 60_000);
+});
+
+test("http_status tells a refusal, a silence and nobody there apart", async () => {
+	const server = http.createServer((ask, answer) => {
+		if (ask.url !== "/slow") answer.writeHead(418, { "content-type": "text/plain" }).end("teapot");
+	});
+	await new Promise((done) => server.listen(0, "127.0.0.1", done));
+	const url = `http://127.0.0.1:${server.address().port}`;
+	const { ok, status, type } = await run("http_status", { url });
+	assert.deepEqual({ ok, status, type }, { ok: false, status: 418, type: "text/plain" });
+	assert.equal((await run("http_status", { url: `${url}/slow`, seconds: 0.2 })).error, "no answer in time");
+	server.closeAllConnections();
+	await new Promise((done) => server.close(done));
+	assert.match((await run("http_status", { url })).error, /refused/i);
+	await assert.rejects(run("http_status", { url: "file:///etc/hosts" }), /http/);
+});

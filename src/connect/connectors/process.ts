@@ -1,11 +1,8 @@
 /** The processes in which connectors run. */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { endTree, type Fields, hider, plainEnvironment, say, writeWhole } from "../util";
-import runner from "./runner.mjs" with { type: "text" };
+import { endTree, type Fields, hider, plainEnvironment, say } from "../util";
 
 const START = 5000; // To start and load, on top of the action's own time.
 const OUTPUT = 100_000;
@@ -20,8 +17,12 @@ export interface Job {
 	secret?(op: "get" | "set", name: string, value: string | undefined): Promise<string>;
 }
 
-/** Where what the connectors need is kept, and the program that runs them: this one itself. In VS Code that is Electron, which is Node when it is told so. */
-export interface Home { data: string; node: string }
+export interface Home {
+	folder: string; // The connectors: the model writes there.
+	data: string; // What is kept of them, and what they keep.
+	files: string; // What comes with this part.
+	node: string; // The program that runs them: this one itself. In VS Code that is Electron, which is Node when it is told so.
+}
 
 function start(node: string, args: string[], cwd: string, ipc: boolean): ChildProcess {
 	return spawn(node, args, {
@@ -30,13 +31,7 @@ function start(node: string, args: string[], cwd: string, ipc: boolean): ChildPr
 	});
 }
 
-function runnerFile(data: string): string {
-	const file = join(data, `runner-${createHash("sha256").update(runner).digest("hex").slice(0, 12)}.mjs`);
-	if (!existsSync(file)) writeWhole(file, runner);
-	return file;
-}
-
-export function runJob({ data, node }: Home, { request, folder, time, signal, log, secret }: Job): Promise<Outcome> {
+export function runJob({ files, node }: Home, { request, folder, time, signal, log, secret }: Job): Promise<Outcome> {
 	const given: string[] = [];
 	const clean = (text: string) => hider(given)(text);
 	const cleaned = (value: unknown): unknown => JSON.parse(JSON.stringify(value ?? null), (_name, one) => {
@@ -46,7 +41,7 @@ export function runJob({ data, node }: Home, { request, folder, time, signal, lo
 	});
 	return new Promise((done) => {
 		if (signal.aborted) return done({ type: "error", text: "Stopped." });
-		const child = start(node, [runnerFile(data)], folder, true);
+		const child = start(node, [join(files, "runner.mjs")], folder, true);
 		let errors = "";
 		let timer: NodeJS.Timeout;
 		const end = (outcome: Outcome) => {

@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { type Fields, isFields, JsonFile, textOf, writeWhole } from "../util";
@@ -36,7 +36,6 @@ export class Servers implements McpServers {
 
 	constructor(
 		private readonly folder: string, private readonly vault: VaultStore, private readonly openLink: (url: string) => Promise<void>,
-		private readonly old?: string,
 	) {
 		this.file = new JsonFile(join(folder, "mcp.json"));
 		this.kept = new JsonFile(join(folder, "mcp-kept.json"));
@@ -48,20 +47,9 @@ export class Servers implements McpServers {
 		void this.wake();
 	}
 
-	/** Makes the file the first time: with the servers of the Arbor before this one, if there are any, and Exa. */
+	/** Makes the file the first time. */
 	private begin(): void {
-		if (this.file.there) return;
-		let rows: Fields = {};
-		try {
-			const read = this.old && existsSync(this.old) ? JSON.parse(readFileSync(this.old, "utf8")) : {};
-			if (isFields(read.mcpServers)) rows = read.mcpServers;
-		} catch {
-			// Then Exa alone.
-		}
-		const has = Object.values(rows).some((row) => JSON.stringify(row).includes("//mcp.exa.ai"));
-		this.file.change((file) => {
-			file.mcpServers = has ? rows : { ...FIRST, ...rows };
-		});
+		if (!this.file.there) this.file.change((file) => void (file.mcpServers = FIRST));
 	}
 
 	private rows(): Record<string, Fields> {
