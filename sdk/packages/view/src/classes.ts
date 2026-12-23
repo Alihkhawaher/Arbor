@@ -123,6 +123,8 @@ const SETS: [RegExp, string][] = [
 		"$1",
 	],
 	[/^(sr-only|not-sr-only)$/, "sr"],
+	// A style written out sets what it names: `[direction:rtl]`.
+	[/^\[([\w-]+):/, "[$1]"],
 ];
 
 /** Setting the first also settles the others: `p-2` after `px-4` leaves nothing of it. */

@@ -312,9 +312,37 @@ async function openPage(dir, state, size = { width: 520, height: 900 }) {
 			{ timeout: 6000, polling: 100 },
 		)
 		.catch(() => complaints.push("nothing is shown"));
-	await wait(500);
+	await rest(page);
 	return { page, complaints, close: () => context.close() };
 }
+
+/** Until the page has neither changed nor scrolled for 700 ms: the chat scrolls to its end by itself, the last time
+ * 500 ms after its rows have their heights, and a click before that ends elsewhere from one run to the next. */
+const rest = (page) =>
+	page.evaluate(
+		() =>
+			new Promise((resolve) => {
+				const end = () => {
+					observer.disconnect();
+					document.removeEventListener("scroll", moved, true);
+					resolve();
+				};
+				let timer = setTimeout(end, 700);
+				const moved = () => {
+					clearTimeout(timer);
+					timer = setTimeout(end, 700);
+				};
+				const observer = new MutationObserver(moved);
+				observer.observe(document, {
+					subtree: true,
+					childList: true,
+					attributes: true,
+					characterData: true,
+				});
+				document.addEventListener("scroll", moved, true);
+				setTimeout(end, 6000);
+			}),
+	);
 
 const show = (page, method, message = { value: "x" }) =>
 	page.evaluate(
@@ -538,14 +566,14 @@ const SCREENS = [
 		{},
 		async (page) => {
 			await show(page, "subscribeToSettingsButtonClicked", {});
-			await wait(300);
+			await rest(page);
 			const field = page
 				.locator(
 					"#api-provider input, input#api-provider, [data-testid=provider-selector-input] input, [data-testid=provider-selector-input]",
 				)
 				.first();
 			await field.click();
-			await wait(100);
+			await rest(page);
 			await page.keyboard.type("an");
 			await wait(300);
 		},
