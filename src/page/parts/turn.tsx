@@ -83,12 +83,13 @@ function bring(card: HTMLElement): boolean {
 
 /**
  * For a card whose yes counts only when all of it was open. `seen()`: whether it is; if not, it is open now, and what is pressed
- * in the next half second doesn't count. `what` is another object when something else is asked.
+ * in the next half second doesn't count. `long` is for every `Long` of the card: they open together. `what` is another object when
+ * something else is asked.
  */
 export function useSeen(what: unknown) {
 	const [all, setAll] = useState(false);
 	const card = useRef<HTMLDivElement | null>(null);
-	const { current: state } = useRef({ folded: false, since: -DEAF, brings: false });
+	const { current: state } = useRef({ folded: new Set<Element>(), since: -DEAF, brings: false });
 	useLayoutEffect(() => setAll(false), [what]);
 	useLayoutEffect(() => {
 		if (all && state.brings && card.current) bring(card.current);
@@ -96,13 +97,13 @@ export function useSeen(what: unknown) {
 	}, [all]);
 	const seen = (): boolean => {
 		if (performance.now() - state.since <= DEAF) return false;
-		if (!state.folded) return true;
+		if (!state.folded.size) return true;
 		state.since = performance.now();
 		state.brings = true;
 		setAll(true);
 		return false;
 	};
-	return { card, seen, long: { all, onAll: () => setAll(true), onFolded: (folded: boolean) => void (state.folded = folded) } };
+	return { card, seen, long: { all, onAll: () => setAll(true), onFolded: (at: Element, folded: boolean) => void (folded ? state.folded.add(at) : state.folded.delete(at)) } };
 }
 
 /**
@@ -162,18 +163,19 @@ export function Long({ all, onAll, onFolded, children }: ReturnType<typeof useSe
 	const box = useRef<HTMLDivElement | null>(null);
 	const [more, setMore] = useState(0);
 	useLayoutEffect(() => {
+		const at = box.current;
+		const inside = at?.firstElementChild as HTMLElement | undefined;
+		if (!at || !inside) return;
 		const measure = () => {
-			const inside = box.current?.firstElementChild as HTMLElement | undefined;
-			if (!box.current || !inside) return;
 			const line = Number.parseFloat(getComputedStyle(inside.firstElementChild ?? inside).lineHeight) || 20;
-			const lines = Math.max(0, Math.ceil((inside.offsetHeight - box.current.clientHeight - 1) / line));
+			const lines = Math.max(0, Math.ceil((inside.offsetHeight - at.clientHeight - 1) / line));
 			setMore(lines);
-			onFolded(lines > 0);
+			onFolded(at, lines > 0);
 		};
 		measure();
 		const observer = new ResizeObserver(measure);
-		observer.observe(box.current?.firstElementChild as HTMLElement);
-		return () => observer.disconnect();
+		observer.observe(inside);
+		return () => (observer.disconnect(), onFolded(at, false));
 	});
 	return (
 		<>

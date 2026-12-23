@@ -4,7 +4,7 @@ import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
 import { openPage, pageFolder } from "./page";
 import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
-import { ANSWER, command, EDIT, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
+import { ANSWER, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
 import { THEMES } from "./themes";
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
@@ -258,6 +258,25 @@ describe("the page", () => {
 		await wait(550);
 		await browser.key("Escape");
 		expect(lastCall(made, "backend.answer")?.[2]).toMatchObject({ yes: false });
+	});
+
+	inPage("the files that would be gone stand one in a line under the reason, and are folded and opened like the rest", async () => {
+		const ask = { type: "approval" as const, why: ["Runs a command", GONE], again: null };
+		const buttons = () => run("[...document.querySelectorAll('.more-lines')].map((each) => each.textContent)");
+		for (const [detail, folded] of [["rm drafts/*", ["11 more lines"]], [`rm drafts/*${"\necho".repeat(14)}`, ["5 more lines", "11 more lines"]]] as const) {
+			await open("late", (program) => void (program.chats.late = numbered([command("x", { ...WAITS, detail, ask })])));
+			await wait(550);
+			expect(await run("[...document.querySelectorAll('.ask .why')].map((each) => each.textContent)")).toEqual(["Runs a command", GONE.split("\n\n")[0].replaceAll("`", "")]);
+			expect(await buttons()).toEqual([...folded]);
+			// One press opens all of it.
+			await browser.key("Enter");
+			await browser.rest();
+			expect([answers(), await buttons()]).toEqual([[], []]);
+			expect(await run("[...document.querySelectorAll('.ask .long')].at(-1).clientHeight")).toBe(21 * 20);
+			await wait(550);
+			await browser.key("Enter");
+			expect(answers()).toEqual([1]);
+		}
 	});
 
 	inPage("only Enter and Ctrl+Enter allow, and once: not with Shift or Alt, nor while Enter is held on the button", async () => {

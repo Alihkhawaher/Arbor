@@ -122,7 +122,16 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 			<Long {...seen.long}>{item.detailKind === "command" ? <div className="command mono" dir="ltr">{honest(item.detail)}</div> : <Detail item={item} whole />}</Long>
 			{item.cut && <p className="why">This is only its beginning. <Link onPress={() => void hand.followed.whole(item.id)}>Load the rest</Link></p>}
 			{missing && !item.cut && <p className="why">A part of this change is missing here, so it can't be allowed.</p>}
-			{ask.why.map((why) => <p key={why} className="why">{withCode(honest(why))}</p>)}
+			{ask.why.map((why) => {
+				// After an empty line stands what the reason is about, one in a line: the files that would be gone, say.
+				const [, words, list] = /^([^]*)\n\n([^]*)$/.exec(why) ?? ["", why, ""];
+				return (
+					<div key={why}>
+						<p className="why">{withCode(honest(words))}</p>
+						{list && <Long {...seen.long}><div className="command mono" dir="ltr">{honest(list)}</div></Long>}
+					</div>
+				);
+			})}
 			<div className="buttons">
 				<Button kind="go" keys={hint("Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
 				{again !== null && (

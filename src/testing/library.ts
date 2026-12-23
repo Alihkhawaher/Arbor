@@ -20,6 +20,9 @@ const shelf = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300"><re
 	.join("")}</svg>`;
 export const PICTURE = `data:image/svg+xml,${encodeURIComponent(shelf)}`;
 
+/** A reason with the files that would be gone for good, as the tools give it. */
+export const GONE = `\`rm drafts/*\`: this would be gone for good: drafts/01.md, drafts/02.md, drafts/03.md and 22 more (git ignores it)\n\n${Array.from({ length: 20 }, (_, at) => `drafts/${String(at + 1).padStart(2, "0")}.md,`).join("\n")}\nand 5 more`;
+
 export const EDIT = `--- a/src/due.ts
 +++ b/src/due.ts
 @@ -12,6 +12,7 @@
