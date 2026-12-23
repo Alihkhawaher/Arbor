@@ -60,6 +60,7 @@ import { toLegacyApiProvider } from "@/shared/model-catalog/provider-helpers"
 import { OpenAiModelsRequest } from "@/shared/proto/cline/models"
 import { ShowMessageRequest, ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
+import type { Asking } from "@/shared/task-asking"
 import { CLINE_API_KEY_NEEDED_MESSAGE, isClineManagedProvider } from "@/shared/utils/cline"
 import { isDirectory } from "@/utils/fs"
 import { arePathsEqual, getDesktopDir } from "@/utils/path"
@@ -145,6 +146,7 @@ import { createSessionStartTools, type ProviderSetUp, type StartSessionRequest }
 import { buildDisabledWorkflowNames, expandSlashCommands } from "./slash-command-expansion"
 import { StatePostDebouncer } from "./state-post-debouncer"
 import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./subtasks"
+import { arborSettingsFiles, taskAsking } from "./task-asking"
 import { createTaskProxy, type TaskProxy } from "./task-proxy"
 import { syncTelemetrySettingFromSharedGlobalSettings } from "./telemetry-settings-sync"
 import { TurnStateTracker } from "./turn-state-tracker"
@@ -238,6 +240,7 @@ export interface SessionRouter {
 		projectId?: string
 		selection?: Partial<Settings>
 		mode?: Settings["mode"]
+		asking?: Asking
 		title?: string
 		show?: boolean
 	}): Promise<string>
@@ -327,9 +330,30 @@ export class Controller {
 	set task(task: TaskProxy | undefined) {
 		const changed = this.shownTask?.taskId !== task?.taskId
 		this.shownTask = task
+		if (task && changed) {
+			if (this.startAsking) {
+				taskAsking().choose(task.taskId, this.startAsking, "as chosen for this new task")
+			}
+			this.nextAsking = "auto"
+		}
 		if (changed) {
 			this.notifySessionsChanged()
 		}
+	}
+
+	/** Arbor: Auto or Bypass, for the task this tab starts next, and for the one it is starting now. */
+	nextAsking: Asking = "auto"
+	private startAsking?: Asking
+
+	/** Arbor: the user's choice for this tab's task, or for its next one. */
+	async chooseAsking(asking: Asking): Promise<void> {
+		if (this.task) {
+			taskAsking().choose(this.task.taskId, asking, "chosen by the user")
+			this.notifySessionsChanged()
+		} else {
+			this.nextAsking = asking
+		}
+		await this.postStateToWebview()
 	}
 
 	mcpHub: McpHub
@@ -551,6 +575,8 @@ export class Controller {
 					isCallAutoApproved(request, autoApprovalSettings, {
 						folder: this.lastKnownWorkspaceRoot ?? "",
 						mcpHub: this.mcpHub,
+						asking: taskAsking().of(request.sessionId || this.task?.taskId),
+						settings: arborSettingsFiles(),
 					})
 				)
 			},
@@ -1641,7 +1667,14 @@ export class Controller {
 		// under its parent.
 		const parent = historyItem ? undefined : this.subtaskOf
 		const asked = parent ? `${prompt ?? ""}\n\n${subtaskHeader(parent)}` : prompt
-		const taskId = await this.taskStart.initTask(asked, images, files, historyItem, taskSettings)
+		// Arbor: Auto or Bypass, from its first step on.
+		this.startAsking = historyItem ? undefined : this.nextAsking
+		let taskId: string | undefined
+		try {
+			taskId = await this.taskStart.initTask(asked, images, files, historyItem, taskSettings)
+		} finally {
+			this.startAsking = undefined
+		}
 		if (parent && taskId) {
 			this.subtaskOf = undefined
 			subtaskLinks().link(taskId, parent.id)
@@ -1931,6 +1964,8 @@ export class Controller {
 			const keptCompaction = await readKeptCompaction(sessionHost, sourceSessionId)
 			const { startResult, sdkHost } = await this.sessions.startNewSession(startInput)
 			await carryKeptCompaction(keptCompaction, sdkHost, startResult.sessionId)
+			// Arbor: to the user it is the same task.
+			taskAsking().choose(startResult.sessionId, taskAsking().of(sourceSessionId), "goes on from an edited message")
 
 			this.turnStateTracker.set("streaming")
 			this.messageTranslatorState.clearTurnOutcome()
@@ -2052,6 +2087,8 @@ export class Controller {
 			throw new Error("Checkpoint restore did not return a new session")
 		}
 		await carryKeptCompaction(keptCompaction, this.sessions.getActiveSession()?.sdkHost, restored.sessionId)
+		// Arbor: to the user it is the same task.
+		taskAsking().choose(restored.sessionId, taskAsking().of(activeSession.sessionId), "goes on from a checkpoint")
 
 		this.turnStateTracker.set("idle")
 		this.messageTranslatorState.clearTurnOutcome()
@@ -2626,6 +2663,8 @@ export class Controller {
 			selection: request.selection,
 			// A plan stays a plan: else starting a session would be a way round it.
 			mode: (callerTab ?? this).stateManager.getGlobalSettingsKey("mode"),
+			// And it asks as its parent does.
+			asking: taskAsking().of(request.callerId),
 			title: request.title,
 			show: request.show,
 		})
@@ -2735,6 +2774,7 @@ export class Controller {
 				this.openTasks(),
 			).map((task) => ("model" in task && task.model ? task : { ...task, model: modelOf(task.id) })),
 			displayedTaskIds: this.shownTaskIds(),
+			isBypassed: (taskId) => taskAsking().of(taskId) === "bypass",
 			live: this.allLiveTaskStatuses(),
 			children,
 			commands: this.openControllers().flatMap((controller) => controller.foregroundCommands.leftRunning()),
@@ -3291,6 +3331,7 @@ export class Controller {
 				...state,
 				untrustedWorkspacePath,
 				workingFolder,
+				asking: snapshotTask ? taskAsking().of(snapshotTask.taskId) : this.nextAsking,
 				settingsTab: this.tabView?.kind === "settings" || undefined,
 				settingsInTabs: this.tabView?.kind === "chat" || undefined,
 				settingsNavigation: this.settingsNavigation,

@@ -85,16 +85,19 @@ const STATUS_COLORS: Partial<Record<string, string>> = {
 
 /**
  * The number of sub agents a session has working, as a badge on its row, and its state as the colour of its
- * name (its icon shows its provider).
+ * name (its icon shows its provider). A task in Bypass is amber whatever its state, which its words still say.
  */
 export class SessionDecorations implements vscode.FileDecorationProvider, vscode.Disposable {
-	private rows = new Map<string, { agents: number; status?: string; model: boolean }>()
+	private rows = new Map<string, { agents: number; status?: string; model: boolean; bypass: boolean }>()
 	private readonly emitter = new vscode.EventEmitter<vscode.Uri[]>()
 	readonly onDidChangeFileDecorations = this.emitter.event
 
 	update(tasks: SessionTreeNode[]): void {
 		const next = new Map(
-			tasks.map((task) => [task.taskId, { agents: task.agentsWorking ?? 0, status: task.status, model: !!task.model }]),
+			tasks.map((task) => [
+				task.taskId,
+				{ agents: task.agentsWorking ?? 0, status: task.status, model: !!task.model, bypass: !!task.bypass },
+			]),
 		)
 		const changed = [...new Set([...this.rows.keys(), ...next.keys()])].filter(
 			(taskId) => JSON.stringify(this.rows.get(taskId)) !== JSON.stringify(next.get(taskId)),
@@ -113,7 +116,7 @@ export class SessionDecorations implements vscode.FileDecorationProvider, vscode
 		if (!row) {
 			return undefined
 		}
-		const colorId = row.model && row.status ? STATUS_COLORS[row.status] : undefined
+		const colorId = row.bypass ? "charts.orange" : row.model && row.status ? STATUS_COLORS[row.status] : undefined
 		const agents = row.agents
 		if (agents === 0 && !colorId) {
 			return undefined

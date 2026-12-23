@@ -6,6 +6,9 @@ next `connectors_*` call already sees it. No list to edit, no restart.
 
 **Your connectors folder:** `{{folder}}`
 
+Every connector goes there, never in the project you work on: it serves every task, in every project. Arbor doesn't look
+for connectors anywhere else. What belongs to one project comes in as an argument or a setting.
+
 ## When to build
 
 When a task needs a capability no connector has:

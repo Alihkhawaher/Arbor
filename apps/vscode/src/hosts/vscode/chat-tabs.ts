@@ -17,9 +17,11 @@ import type { Project } from "@/sdk/projects"
 import { Controller, type SessionRouter, type SessionTabView } from "@/sdk/SdkController"
 import { SessionControllers } from "@/sdk/sdk-session-controllers"
 import type { ParentTask } from "@/sdk/subtasks"
+import { taskAsking } from "@/sdk/task-asking"
 import type { ExtensionMessage, SettingsNavigation } from "@/shared/ExtensionMessage"
 import { Logger } from "@/shared/services/Logger"
 import type { Settings } from "@/shared/storage/state-keys"
+import type { Asking } from "@/shared/task-asking"
 import type { WebviewMessage } from "@/shared/WebviewMessage"
 import { isDirectory } from "@/utils/fs"
 import { CHAT_VIEW_TYPE, SETTINGS_VIEW_TYPE } from "./chat-column"
@@ -293,6 +295,7 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		projectId?: string
 		selection?: Partial<Settings>
 		mode?: Settings["mode"]
+		asking?: Asking
 		title?: string
 		show?: boolean
 	}): Promise<string> {
@@ -309,6 +312,7 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 		if (request.mode) {
 			controller.stateManager.setTabMode(request.mode)
 		}
+		controller.nextAsking = request.asking ?? "auto"
 		const taskId = await controller.initTask(request.prompt)
 		if (!taskId) {
 			tab.panel.dispose()
@@ -364,7 +368,8 @@ export class ChatTabs implements SessionRouter, vscode.Disposable {
 	updateTitle(tab: ChatTab): void {
 		const task = tab.controller.task
 		const prompt = () => task?.messageStateHandler.getClineMessages().find((m) => m.say === "task")?.text
-		const title = task ? shortTitle(this.titles.get(task.taskId) ?? prompt()) || "Session" : NEW_SESSION_TITLE
+		const name = task ? shortTitle(this.titles.get(task.taskId) ?? prompt()) || "Session" : NEW_SESSION_TITLE
+		const title = taskAsking().of(task?.taskId) === "bypass" ? `⚠ ${name}` : name
 		if (!this.sessions.isLoading(tab.controller) && tab.panel.title !== title) {
 			tab.panel.title = title
 		}

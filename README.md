@@ -148,7 +148,7 @@ A connector is a folder of small actions the model can call: an API, a service, 
 - **Permissions:** actions that only look follow your *read files* auto-approve switch. Actions that change something follow *execute commands*. A destructive action (delete, cancel, revoke) always asks you first.
 - **Isolation:** each call runs in its own process with a time limit. A connector that fails to load shows its error in `connectors_status`, and the others keep working.
 - **Secrets** come from the [vault](#a-vault-for-your-secrets). If an action repeats a secret word for word, Arbor removes it from the result, the error and the log.
-- **Your folder:** set `arbor.connectors.folder` to a folder you keep, such as a git repository, to share connectors across computers. A small example, *quick-checks*, is included.
+- **One folder for all tasks:** connectors live in Arbor's own folder, not in your project, so every task can use them. Set `arbor.connectors.folder` to a folder you keep, such as a git repository, to share connectors across computers. A small example, *quick-checks*, is included.
 - The spec is in [`apps/vscode/connectors/BUILD.md`](apps/vscode/connectors/BUILD.md).
 
 </details>
@@ -217,6 +217,8 @@ Point Arbor at a server that can draw, speak or film, and the results play in th
 
 ## Also in Arbor
 
+- **Auto or Bypass, for each task:** beside Plan and Act. *Auto* asks before it acts, except for what your auto-approve switches allow. *Bypass* runs without asking. Only you can change it. Every new task begins in Auto (a sub task a task starts takes its parent's choice), and Bypass ends when VS Code closes. A task in Bypass is marked with ⚠ on its tab and in amber in the side bar, because AI can make mistakes.
+- **Deleting and overwriting always asks,** in Bypass too: a command that may delete files or folders or write over a file, a patch that deletes a file, and a connector's destructive action. So does a change to Arbor's own settings. Arbor can't tell what an MCP tool or a program it starts will delete.
 - **Web search** through [Exa](https://exa.ai/mcp), set up as an MCP server with no key, at a free rate limit. The model's searches go to Exa without asking first; turn the server off under *MCP Servers* if you don't want that.
 - **MCP servers:** while *Use MCP servers* is on (it is from the start), the model uses every tool of your MCP servers without asking, including those that change or delete things. AI can make mistakes: turn the switch off to be asked, and tick the tools that may run anyway.
 - **Files kept from the agent:** list them in a file called `.arborignore` in your project, written like a `.gitignore`. The agent's file tools, searches and media tools then refuse them, and so do commands such as `cat`, `grep` and `cp`. Only you can change the list, and a file you name with @ yourself is still sent. A `.clineignore` from Cline counts too. It is a rule for the agent, not a lock: a program it runs, or an MCP server, can still open any file.

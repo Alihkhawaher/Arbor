@@ -561,8 +561,15 @@ is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/
 
 ## What asks, and what plan mode refuses
 
-- **A command that may lose files always asks**, also when commands are approved: deletes, `git reset --hard` and the
-  like, writing or copying over a file that is there (core's `command-loss.ts`, `command-words.ts`).
+- **Auto or Bypass** is each task's own (`sdk/task-asking.ts`; the button and the warning in `TaskAsking.tsx`). Auto asks
+  by the switches, Bypass runs everything but what the next two lines say. In memory only: a new task begins in Auto, and
+  so does every task after a restart; a sub task a task starts takes its parent's choice. The owner (2026-12-23): it
+  "cannot be changed by the agent", so only the page's request `setTaskAsking` sets it: no tool, command, setting or link.
+- **What may lose files always asks**, in both: deletes, `git reset --hard` and the like, writing or copying over a file
+  that is there (core's `command-loss.ts`, `command-words.ts`), a patch that deletes a file or moves one onto another.
+  A connector's destructive action and a loosened guard ask too, and a password is always typed by the user.
+- **Arbor's own settings:** an edit or a command that names `~/.arbor/data`, the guards' record or VS Code's user
+  settings always asks. A program that finds them another way isn't noticed.
 - **Plan mode** refuses every tool that isn't known to only read. An MCP tool goes by its server's `readOnlyHint`.
   A command runs only when all of it is known to only read (core's `command-reads.ts`), read as its own shell does; the
   answer names what isn't known. Builds, tests and lint checks run; the project's own scripts and programs don't.
@@ -650,6 +657,10 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
   restored; refused while working and after a commit.
 - **Asking and plan mode:** a delete asks with commands approved; plan mode refuses an unmarked MCP tool, an unknown command, `python -c`
   that writes, an edit; the ticks per MCP tool, with a server whose name has a space.
+- **Auto and Bypass:** the button beside Plan and Act, also on an empty tab before the first message; the warning in place
+  of the auto-approve bar; the ⚠ on the tab and the amber row; a delete, an overwrite, a patch that deletes and an edit
+  in `~/.arbor/data` ask in Bypass; plan mode still refuses; an edited message, a restored checkpoint and a sub task keep
+  it; a new task and a restart are in Auto; the box's width in a narrow tab.
 - **MCP warning:** beside the switch and on the MCP page, gone when the switch is off.
 - **Connector guides and spec:** the first change gives the guide and the second runs; `connectors_test` on
   *quick-checks* says the spec is met; a `RULES.md` reaches a new session; a real model builds a connector by the spec.

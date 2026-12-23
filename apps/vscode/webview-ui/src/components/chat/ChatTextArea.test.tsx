@@ -38,6 +38,7 @@ vi.mock("@/services/grpc-client", () => ({
 	},
 	StateServiceClient: {
 		togglePlanActModeProto: vi.fn(async () => ({})),
+		setTaskAsking: vi.fn(async () => ({})),
 	},
 }))
 

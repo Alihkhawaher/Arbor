@@ -14,6 +14,7 @@ import { McpDisplayMode } from "./McpDisplayMode"
 import { ClineMessageModelInfo } from "./messages"
 import { Mode } from "./storage/types"
 import { TelemetrySetting } from "./TelemetrySetting"
+import type { Asking } from "./task-asking"
 // webview will hold state
 export interface ExtensionMessage {
 	type: "grpc_response" // New type for gRPC responses
@@ -138,6 +139,8 @@ export interface ExtensionState {
 	projectName?: string
 	/** Arbor: the provider and model this tab's session runs on (a chat's tab has its own). */
 	sessionModel?: { family: string; label: string; modelId?: string }
+	/** Arbor: whether this tab's task (or its next one) asks before it acts. */
+	asking?: Asking
 	/** Arbor: this page is the Settings tab. */
 	settingsTab?: boolean
 	/** Arbor: this page is a chat whose Settings open in their own tab. */

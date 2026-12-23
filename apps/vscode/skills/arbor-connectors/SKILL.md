@@ -7,7 +7,8 @@ description: How to use and grow Arbor's connectors (connectors_find, connectors
 
 Connectors are small actions kept in folders: an API, a service, a device, a calculation you need again. You reach
 all of them through seven tools, however many there are, and you add to them yourself. A connector you write or
-change is usable in your very next call.
+change is usable in your very next call. They live in Arbor's connectors folder, never in the project: every task uses
+the same ones.
 
 ## Using one
 

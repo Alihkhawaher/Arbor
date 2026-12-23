@@ -44,6 +44,8 @@ export interface SessionTreeNode {
 	model?: SessionModel
 	/** How many of a task's subagents and teammates work now. */
 	agentsWorking?: number
+	/** The task runs without asking (task-asking.ts). */
+	bypass?: boolean
 	/** A project row's project. */
 	project?: Project
 	children: SessionTreeNode[]
@@ -74,6 +76,8 @@ export interface SessionTreeInput {
 	tasks: SessionTreeTask[]
 	/** The tasks that have a tab. */
 	displayedTaskIds?: Set<string>
+	/** Whether a task runs without asking. */
+	isBypassed?: (taskId: string) => boolean
 	/** Live tasks (the displayed one and those in the background) and how they are. */
 	live: Map<string, LiveTaskStatus>
 	children: SessionTreeChildRecord[]
@@ -268,15 +272,19 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 			status === "waiting" ? "waiting for you" : status === "saved" ? undefined : status === "idle" ? "idle" : "working"
 		const model = task?.model
 		const agentsWorking = countWorkingAgents(children)
+		const bypass = input.isBypassed?.(taskId) || undefined
 		return {
 			id: `task:${taskId}`,
 			kind: "task",
 			label: oneLine(task?.title, 70) || taskId,
 			description:
-				[stateWord, task?.updatedMs ? ago(task.updatedMs, now) : undefined].filter(Boolean).join(" · ") || undefined,
+				[bypass && "⚠ Bypass", stateWord, task?.updatedMs ? ago(task.updatedMs, now) : undefined]
+					.filter(Boolean)
+					.join(" · ") || undefined,
 			tooltip: [
 				oneLine(task?.title, 400) || taskId,
 				`Status: ${stateWord ?? "saved"}${displayed ? ", open in a tab" : ""}`,
+				bypass ? "Bypass: it runs without asking, except before it deletes or overwrites files" : undefined,
 				model ? `Model: ${model.label}${model.modelId ? `, ${model.modelId}` : ""}` : undefined,
 				agentsWorking > 0 ? `Sub agents working: ${agentsWorking}` : undefined,
 				task?.cwd ? `Folder: ${task.cwd}` : undefined,
@@ -292,6 +300,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 			updatedMs: task?.updatedMs,
 			model,
 			agentsWorking,
+			bypass,
 			children,
 		}
 	})

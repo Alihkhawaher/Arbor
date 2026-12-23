@@ -46,6 +46,7 @@ import {
 import ClineRulesToggleModal from "../cline-rules/ClineRulesToggleModal"
 import { getModeToggleDraftAction } from "./chat-textarea-mode-toggle"
 import ServersToggleModal from "./ServersToggleModal"
+import { AskingSwitch } from "./TaskAsking"
 
 const { MAX_IMAGES_AND_FILES_PER_MESSAGE } = CHAT_CONSTANTS
 const TOGGLE_PLAN_ACT_KEYS = "Meta+Shift+a"
@@ -1698,6 +1699,8 @@ const ChatTextArea = forwardRef<HTMLTextAreaElement, ChatTextAreaProps>(
 							</SwitchContainer>
 						</TooltipTrigger>
 					</Tooltip>
+					{/* Arbor: Auto or Bypass */}
+					<AskingSwitch />
 				</div>
 			</div>
 		)

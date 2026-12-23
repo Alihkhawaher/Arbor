@@ -1,3 +1,5 @@
+import { homedir } from "node:os"
+import path from "node:path"
 import { DEFAULT_AUTO_APPROVAL_SETTINGS } from "@shared/AutoApprovalSettings"
 import { describe, expect, it } from "vitest"
 import type { McpHub } from "@/services/mcp/McpHub"
@@ -62,6 +64,56 @@ describe("isCallAutoApproved", () => {
 		expect(isCallAutoApproved(command("rm -rf build"), approved, context)).toBe(false)
 		expect(isCallAutoApproved(command("echo x > package.json"), approved, context)).toBe(false)
 		expect(isCallAutoApproved(command("git status"), settings({ executeSafeCommands: false }), context)).toBe(false)
+	})
+
+	it("runs everything in Bypass but what may delete or overwrite files", () => {
+		const nothing = settings({
+			readFiles: false,
+			editFiles: false,
+			executeSafeCommands: false,
+			useBrowser: false,
+			useMcp: false,
+		})
+		const bypass = { ...context, asking: "bypass" as const }
+		const patch = (text: string) => ({ toolName: "apply_patch", input: { input: `*** Begin Patch\n${text}\n*** End Patch` } })
+		const runs = [
+			command("npm install"),
+			{ toolName: "editor", input: { path: path.resolve("a.ts"), old_text: "a", new_text: "b" } },
+			{ toolName: "browser_act", input: {} },
+			{ toolName: "notes__delete_all", input: {} },
+			patch("*** Update File: package.json\n@@\n-a\n+b"),
+			patch("*** Update File: package.json\n*** Move to: not-there.json"),
+		]
+		for (const call of runs) {
+			expect([call, isCallAutoApproved(call, nothing, bypass)]).toEqual([call, true])
+			expect([call, isCallAutoApproved(call, nothing, { ...context, asking: "auto" })]).toEqual([call, false])
+		}
+		const asks = [
+			command("rm -rf build"),
+			command("Remove-Item -Recurse build"),
+			command("echo x > package.json"),
+			patch("*** Delete File: package.json"),
+			patch("*** Update File: a.json\n*** Move to: package.json"),
+		]
+		for (const call of asks) {
+			expect([call, isCallAutoApproved(call, nothing, bypass)]).toEqual([call, false])
+			expect([call, isCallAutoApproved(call, settings({ editFiles: true, executeSafeCommands: true }), context)]).toEqual([
+				call,
+				false,
+			])
+		}
+	})
+
+	it("asks before Arbor's own settings are changed, also in Bypass", () => {
+		const own = path.join(homedir(), ".arbor", "data")
+		const bypass = { ...context, asking: "bypass" as const, settings: [own] }
+		const edit = (file: string) => ({ toolName: "editor", input: { path: file, new_text: "x" } })
+		const approved = settings({})
+		expect(isCallAutoApproved(edit(path.join(own, "globalState.json")), approved, bypass)).toBe(false)
+		expect(isCallAutoApproved(edit(`${own}-notes.md`), approved, bypass)).toBe(true)
+		expect(isCallAutoApproved(command("node set.mjs ~/.arbor/data/globalState.json"), approved, bypass)).toBe(false)
+		expect(isCallAutoApproved(command(`node set.mjs "${own}"`), approved, bypass)).toBe(false)
+		expect(isCallAutoApproved(command("ls ~/.arbor/skills"), approved, bypass)).toBe(true)
 	})
 
 	it("knows a tool of a server whose name can't be a tool's name", () => {

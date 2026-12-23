@@ -1,6 +1,10 @@
+import { existsSync } from "node:fs"
+import { homedir } from "node:os"
+import path from "node:path"
 import { defaultMcpToolNameTransform, findRunCommandsLoss } from "@cline/core"
 import type { AutoApprovalSettings } from "@shared/AutoApprovalSettings"
 import type { McpHub } from "@/services/mcp/McpHub"
+import type { Asking } from "@/shared/task-asking"
 
 /**
  * Build SDK `toolPolicies` for tools governed by Cline's auto-approval UI.
@@ -83,23 +87,87 @@ function mcpToolName(serverName: string, toolName: string): string {
 }
 
 /**
- * Whether a call runs without a question. Beyond the switches: a command that may lose files always asks, and an MCP
- * tool the user ticked runs also when the others ask.
+ * Whether a call runs without a question. What may delete or overwrite files, or changes Arbor's own settings, always
+ * asks. Beyond that, a task in Bypass runs everything; one in Auto goes by the switches, and an MCP tool the user
+ * ticked runs also when the others ask.
  */
 export function isCallAutoApproved(
 	call: { toolName: string; input: unknown },
 	settings: AutoApprovalSettings,
-	context: { folder: string; mcpHub?: Pick<McpHub, "getServers"> },
+	context: {
+		folder: string
+		mcpHub?: Pick<McpHub, "getServers">
+		asking?: Asking
+		/** Files and folders that decide what Arbor asks. */
+		settings?: readonly string[]
+	},
 ): boolean {
+	if (losesFiles(call, context.folder) || changesSettings(call, context.folder, context.settings ?? [])) {
+		return false
+	}
+	if (context.asking === "bypass") {
+		return true
+	}
 	if (isMcpToolName(call.toolName) && !settings.actions.useMcp) {
 		return (context.mcpHub?.getServers() ?? []).some((server) =>
 			server.tools?.some((tool) => tool.autoApprove && mcpToolName(server.name, tool.name) === call.toolName),
 		)
 	}
-	return (
-		isToolAutoApproved(call.toolName, settings) &&
-		!(call.toolName === "run_commands" && findRunCommandsLoss(call.input, context.folder))
-	)
+	return isToolAutoApproved(call.toolName, settings)
+}
+
+/** The files a patch names after one of its words, e.g. "Delete File". */
+function patched(input: unknown, words: string): string[] {
+	const text = typeof input === "string" ? input : (input as { input?: unknown } | undefined)?.input
+	return typeof text === "string"
+		? [...text.matchAll(new RegExp(`^\\s*\\*\\*\\* (?:${words}): (.+)$`, "gm"))].map((match) => match[1].trim())
+		: []
+}
+
+/** An ordinary edit loses nothing: the editor doesn't create a file over one that is there. */
+function losesFiles({ toolName, input }: { toolName: string; input: unknown }, folder: string): boolean {
+	switch (toolName) {
+		case "run_commands":
+		case "execute_command":
+			return !!findRunCommandsLoss(input, folder)
+		case "delete_file":
+			return true
+		case "apply_patch":
+			return (
+				patched(input, "Delete File").length > 0 ||
+				patched(input, "Move to").some((file) => existsSync(path.resolve(folder, file)))
+			)
+		default:
+			return false
+	}
+}
+
+/** As one spelling: Windows takes either slash and any case. */
+const spelled = (file: string) => file.replace(/[\\/]+/g, "/").toLowerCase()
+
+function changesSettings(
+	{ toolName, input }: { toolName: string; input: unknown },
+	folder: string,
+	settings: readonly string[],
+): boolean {
+	if (toolName === "run_commands" || toolName === "execute_command") {
+		const command = spelled(JSON.stringify(input) ?? "")
+		return settings.some((file) => {
+			const full = spelled(file)
+			// Also as ~/.arbor/data or $HOME/.arbor/data.
+			const home = spelled(homedir())
+			return command.includes(full) || (full.startsWith(`${home}/`) && command.includes(full.slice(home.length)))
+		})
+	}
+	if (!isEditTool(toolName)) {
+		return false
+	}
+	const named = (input as { path?: unknown } | undefined)?.path
+	const files = typeof named === "string" ? [named] : patched(input, "(?:Add|Update|Delete) File|Move to")
+	return files.some((file) => {
+		const full = spelled(path.resolve(folder, file))
+		return settings.some((own) => full === spelled(own) || full.startsWith(`${spelled(own)}/`))
+	})
 }
 
 function isReadTool(toolName: string): boolean {

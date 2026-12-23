@@ -32,6 +32,7 @@ import {
 	withPendingUserMessage,
 } from "./chat-view/utils/pendingResponse"
 import { focusWhenHere } from "./focus-input"
+import { BypassNotice } from "./TaskAsking"
 
 interface ChatViewProps {
 	isHidden: boolean
@@ -54,6 +55,7 @@ const ChatView = ({ isHidden, showAnnouncement, hideAnnouncement, showHistoryVie
 		checkpointRestoreInput,
 		queuedPrompts,
 		turnState,
+		asking,
 	} = useExtensionState()
 	// Use custom hooks for state management
 	const chatState = useChatState(messages)
@@ -406,7 +408,8 @@ const ChatView = ({ isHidden, showAnnouncement, hideAnnouncement, showHistoryVie
 				)}
 			</div>
 			<footer className="bg-(--vscode-sidebar-background) flex flex-col" style={{ gridRow: "2" }}>
-				<AutoApproveBar />
+				{/* Arbor: the switches do not count in Bypass */}
+				{asking === "bypass" ? <BypassNotice /> : <AutoApproveBar />}
 				<ActionButtons
 					chatState={chatState}
 					messageHandlers={messageHandlers}

@@ -33,6 +33,14 @@ describe("buildSessionTree", () => {
 		])
 	})
 
+	it("marks a task that runs without asking", () => {
+		const tree = buildSessionTree(input({ isBypassed: (taskId) => taskId === "t2" }))
+		const row = (id: string) => tree.find((node) => node.taskId === id)
+		expect(row("t2")?.description).toBe("⚠ Bypass · waiting for you · 1m")
+		expect(row("t2")?.bypass).toBe(true)
+		expect(row("t1")?.bypass).toBeUndefined()
+	})
+
 	it("shows only so many saved tasks", () => {
 		const tasks = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}`, title: `Task ${i}` }))
 		const tree = buildSessionTree(input({ tasks, displayedTaskIds: new Set(), live: new Map(), maxSavedTasks: 5 }))
