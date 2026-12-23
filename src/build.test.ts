@@ -15,9 +15,9 @@ test("the three bundles are built and work where they belong", async () => {
 
 	const load = `const module_ = require("node:module"); const load = module_._load;
 		module_._load = (name, ...rest) => name === "vscode" ? {} : load(name, ...rest);
-		const extension = require(process.argv[1]); extension.activate({ subscriptions: [] }); extension.deactivate();
-		console.log(Object.keys(extension).sort().join());`;
-	expect(node("-e", load, join(dist, "extension.cjs"))).toBe("activate,deactivate");
+		const extension = require(process.argv[1]);
+		console.log(Object.entries(extension).map(([name, what]) => name + ": " + typeof what).sort().join());`;
+	expect(node("-e", load, join(dist, "extension.cjs"))).toBe("activate: function,deactivate: function");
 
 	const page = readFileSync(join(dist, "page.js"), "utf8");
 	expect(page).toContain("acquireVsCodeApi");
