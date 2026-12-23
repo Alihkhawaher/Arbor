@@ -58,8 +58,27 @@ export async function partsOf(started: Started, until: number, all: Process[]): 
 		&& (onWindows ? pid === started.pid || parent === started.pid || own.has(pid) : group === started.pid));
 }
 
-/** On Windows, with all that these started. */
-export async function endAll(pids: number[]): Promise<void> {
-	if (pids.length) await runProgram(`${SYSTEM}\\taskkill.exe`, ["/T", "/F", ...pids.flatMap((pid) => ["/PID", String(pid)])], SYSTEM,
+/** On Windows, with all that these started. False: one of them wasn't there any more, and what it had started may be. */
+export async function endAll(pids: number[]): Promise<boolean> {
+	if (!pids.length) return true;
+	const answer = await runProgram(`${SYSTEM}\\taskkill.exe`, ["/T", "/F", ...pids.flatMap((pid) => ["/PID", String(pid)])], SYSTEM,
 		{ seconds: 15 }).catch(() => null);
+	return answer?.ok ?? false;
+}
+
+/** Ends a shell and what it started. `ended`: when it ended itself, else 0. `over`: elsewhere than on Windows it gets a second for its end. */
+export async function endShell(started: Started, ended: number, over?: Promise<void>): Promise<void> {
+	if (onWindows) {
+		if (!ended && await endAll([started.pid, ...(await ofBash(started))])) return;
+		const all = await processes().catch(() => []);
+		await endAll((await partsOf(started, ended || Date.now(), all)).map(({ pid }) => pid));
+		return;
+	}
+	try {
+		if (over) {
+			process.kill(-started.pid, "SIGTERM");
+			await Promise.race([over, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+		}
+		process.kill(-started.pid, "SIGKILL");
+	} catch {} // It has ended.
 }

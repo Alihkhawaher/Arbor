@@ -7,7 +7,7 @@ import type { SessionInfo } from "../api";
 import { reason } from "./args";
 import { onWindows } from "./files";
 import { settingsOfGit } from "./git";
-import { endAll, ofBash, partsOf, processes, type Started } from "./processes";
+import { endShell, type Started } from "./processes";
 import type { ShellProgram } from "./shells";
 
 /** Programs that would wait for somebody at a keyboard, or color what a model reads. */
@@ -35,6 +35,49 @@ export const readable = (text: string) =>
 	text.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Z]|[=>78cDEHM])/g, "").split("\n").map(lastOf).join("\n")
 		.replaceAll("\0", "");
 
+/** By `ARBOR_SESSION` an Arbor that is started in it knows that no user did. Fails when the shell can't be started. */
+export async function openShell(shell: ShellProgram, args: string[], { id, folder }: Pick<SessionInfo, "id" | "folder">,
+	more: Record<string, string>): Promise<ChildProcess> {
+	const env: Record<string, string | undefined> = { ...process.env };
+	for (const name of Object.keys(env)) if (OTHERS.test(name)
+		|| (onWindows && name.toUpperCase() === "PATH" && shell.env.PATH)) delete env[name];
+	const child = spawn(shell.path, args,
+		{ cwd: folder, env: { ...env, ...QUIET, ...shell.env, ...more, ARBOR_SESSION: id }, windowsHide: true, detached: !onWindows, stdio: "pipe" });
+	await new Promise<void>((resolve, reject) => {
+		child.once("spawn", resolve);
+		child.once("error", (error) => reject(new Error(`${shell.name} couldn't be started: ${error.message}`)));
+	});
+	child.on("error", () => {}); // After its start: a signal that didn't reach it.
+	child.stdin?.on("error", () => {}); // It may end before it has read all, or anything.
+	return child;
+}
+
+/** What comes from a shell, as text. Git Bash's first line is its own number, `group`. */
+export function listen(child: ChildProcess, shell: ShellProgram, take: (text: string, isError: boolean) => void,
+	group: (number: number) => void): void {
+	for (const stream of [child.stdout, child.stderr]) {
+		const isError = stream === child.stderr;
+		const decoder = new TextDecoder();
+		let first = onWindows && shell.kind === "bash" && !isError ? "" : null;
+		stream?.on("data", (bytes: Buffer) => {
+			let text = decoder.decode(bytes, { stream: true });
+			if (first !== null) {
+				first += text;
+				if (!first.includes("\n")) return;
+				group(Number.parseInt(first, 10));
+				text = first.slice(first.indexOf("\n") + 1);
+				first = null;
+			}
+			take(text, isError);
+		});
+		stream?.on("end", () => take(decoder.decode(), isError));
+	}
+}
+
+/** The shell, for who has to end it or find it again. */
+export const startedAs = (child: ChildProcess, shell: ShellProgram, since: number, group: number): Started =>
+	({ pid: child.pid as number, since, group, bash: onWindows && shell.kind === "bash" ? dirname(shell.path) : null });
+
 export class Run {
 	/** So many characters nobody reads, and they would fill the disk: the command is stopped. */
 	static most = 500_000_000;
@@ -55,20 +98,12 @@ export class Run {
 	private ended = 0; // When the shell itself did.
 	private readonly child: ChildProcess;
 
-	/** Fails when the shell can't be started. By `ARBOR_SESSION` an Arbor that the command starts knows that no user did. */
+	/** Fails when the shell can't be started. */
 	static async begin(shell: ShellProgram, command: string, { id, folder }: SessionInfo, log: string, onlyReads: boolean): Promise<Run> {
-		const env: Record<string, string | undefined> = { ...process.env };
-		for (const name of Object.keys(env)) if (OTHERS.test(name)
-			|| (onWindows && name.toUpperCase() === "PATH" && shell.env.PATH)) delete env[name];
 		// What only reads starts no program that a repository names.
 		const git = onlyReads ? settingsOfGit([["safe.bareRepository", "explicit"], ["core.fsmonitor", "false"]]) : {};
 		const since = Date.now();
-		const child = spawn(shell.path, shell.args,
-			{ cwd: folder, env: { ...env, ...QUIET, ...shell.env, ...git, ARBOR_SESSION: id }, windowsHide: true, detached: !onWindows, stdio: "pipe" });
-		await new Promise<void>((resolve, reject) => {
-			child.once("spawn", resolve);
-			child.once("error", (error) => reject(new Error(`${shell.name} couldn't be started: ${error.message}`)));
-		});
+		const child = await openShell(shell, shell.args, { id, folder }, git);
 		return new Run(child, command, log, shell, since);
 	}
 
@@ -80,8 +115,6 @@ export class Run {
 		this.over = new Promise((resolve) => {
 			ended = resolve;
 		});
-		child.on("error", () => {}); // After its start: a signal that didn't reach it.
-		child.stdin?.on("error", () => {});
 		child.stdin?.end(command);
 		const finish = () => {
 			if (this.file !== null) this.tried(() => closeSync(this.file as number));
@@ -90,23 +123,12 @@ export class Run {
 			ended();
 		};
 		let last = 0;
-		for (const stream of [child.stdout, child.stderr]) {
-			const decoder = new TextDecoder();
-			let first = onWindows && shell.kind === "bash" && stream === child.stdout ? "" : null;
-			stream?.on("data", (bytes: Buffer) => {
-				last = Date.now();
-				let text = decoder.decode(bytes, { stream: true });
-				if (first !== null) {
-					first += text;
-					if (!first.includes("\n")) return;
-					this.group = Number.parseInt(first, 10);
-					text = first.slice(first.indexOf("\n") + 1);
-					first = null;
-				}
-				this.take(text);
-			});
-			stream?.on("end", () => this.take(decoder.decode()));
-		}
+		listen(child, shell, (text) => {
+			last = Date.now();
+			this.take(text);
+		}, (group) => {
+			this.group = group;
+		});
 		child.on("close", finish);
 		child.on("exit", (code) => {
 			this.ended = Date.now();
@@ -164,25 +186,15 @@ export class Run {
 		return readable((this.end || this.start).slice(-most));
 	}
 
-	/** The shell, for who has to find it again. */
 	get started(): Started {
-		const { pid, since, group, shell } = this;
-		return { pid, since, group, bash: onWindows && shell.kind === "bash" ? dirname(shell.path) : null };
+		return startedAs(this.child, this.shell, this.since, this.group);
 	}
 
 	/** Ends the shell and what it started; when it has ended itself, what it left running. */
 	async stop(): Promise<void> {
 		if (this.closed) return;
 		this.stopped = true;
-		if (onWindows) await endAll(this.ended ? (await processes().then((all) => partsOf(this.started, this.ended, all), () => []))
-			.map(({ pid }) => pid) : [this.pid, ...(await ofBash(this.started))]);
-		else {
-			try {
-				process.kill(-this.pid, "SIGTERM");
-				await Promise.race([this.over, new Promise((resolve) => setTimeout(resolve, 1_000))]);
-				process.kill(-this.pid, "SIGKILL");
-			} catch {} // It has ended.
-		}
+		await endShell(this.started, this.ended, this.over);
 		if (!this.ended) this.child.kill("SIGKILL");
 	}
 }
