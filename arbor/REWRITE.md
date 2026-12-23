@@ -95,3 +95,7 @@ app is no good place for that. Who wants to reach Arbor from elsewhere builds an
   `.claude/skills`). `.gitignore` alone says what searches and lists leave out; the agent can still read such a file by its path, and no file keeps
   one from it. `.clinerules`, `.clineignore` and `.cline/` are no longer read. Where a project still has one, the chat says so once; Arbor renames
   and deletes nothing by itself.
+- **Hooks** (the owner, 2026-12-23: before the first installation): the user's own commands that run by themselves, in Claude Code's form, `.arbor/hooks.json`
+  in a project and `hooks.json` in Arbor's data: `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`; JSON on stdin; exit 2 blocks, and stderr
+  is the reason for the model. A file runs only after the user's yes to exactly this text. A hook can make Arbor stricter, never looser. Workflows
+  aren't taken over: a skill does the same.
