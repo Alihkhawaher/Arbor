@@ -5,7 +5,8 @@
 
 import { existsSync } from "node:fs";
 import { cp, lstat, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
 import { fits, type KnownProvider, type Provider } from "../api";
 import { list, object, oldSessions, readJson, text } from "./old";
 import type { Parts } from "./parts";
@@ -27,7 +28,10 @@ const NAMES: Record<string, string> = {
 /** Fields of a provider that have another name now. */
 const FIELDS: Record<string, string> = { key: "apiKey", url: "baseUrl", project: "projectId", token: "sessionToken" };
 /** The old Arbor's settings in VS Code, and what they are called here. One that isn't there any more stays behind. */
-const SETTINGS: [old: string, now: string][] = [["memory.enabled", "memory.on"]];
+const SETTINGS: [old: string, now: string][] = [
+	["memory.enabled", "memory.on"], ["connectors.timeoutSeconds", "connectors.time"], ["media.baseUrl", "media.server"],
+	["media.outputFolder", "media.folder"], ["media.ffmpegPath", "media.ffmpeg"],
+];
 
 /** Gives what the user should know, in one or two sentences; nothing when there was nothing to move. */
 export async function moveOver({ data, storage, setting, parts: { backend, mcp, adopt } }: Move): Promise<string> {
@@ -103,18 +107,17 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 			const saved = object(object(await readJson(join(old, "settings", "cline_mcp_settings.json"))).mcpServers);
 			for (const [name, entry] of Object.entries(saved)) {
 				if (there.has(name)) continue;
-				await attempt(`MCP server ${name}`, async () => {
-					const { disabled, autoApprove, ...config } = object(entry);
-					await mcp.save(name, config, null);
-					for (const tool of list(autoApprove).map(text)) await mcp.setAsks(name, tool, false);
-					if (disabled === true) await mcp.setOn(name, false);
-				});
+				// Also whether it is off, and what it may do without asking. Its keys go into the vault from there.
+				await attempt(`MCP server ${name}`, () => mcp.save(name, object(entry), null));
 			}
 		});
 		await attempt("Connectors", async () => {
-			const from = text(setting("connectors.folder")).trim() || join(storage, "fork", "connectors");
-			const to = join(data, "connectors");
-			if (existsSync(from) && from !== to) await cp(from, to, { recursive: true, force: false, errorOnExist: false });
+			const own = text(setting("connectors.folder")).trim().replace(/^~(?=[\\/]|$)/, homedir());
+			const from = own ? resolve(own) : join(storage, "fork", "connectors");
+			// This one comes with Arbor.
+			const filter = (file: string) => file !== join(from, "quick-checks");
+			await add(from, join(data, "connectors"), filter);
+			await add(join(storage, "fork", "connectors-data"), join(data, "connect", "connectors-data"));
 		});
 		// It has to be there before the browser is used, and can take a while: beside the sessions.
 		const browser = attempt("The browser's sign-ins", () =>
@@ -167,6 +170,11 @@ async function copyProfile(from: string, to: string): Promise<void> {
 		await rm(half, { recursive: true, force: true }).catch(() => {});
 		throw error;
 	}
+}
+
+/** Copies a folder, if there is one, into another. What is there already stays. */
+async function add(from: string, to: string, filter = (_file: string) => true): Promise<void> {
+	if (existsSync(from) && from !== to) await cp(from, to, { recursive: true, force: false, errorOnExist: false, filter });
 }
 
 function providerOf(id: string, saved: Record<string, unknown>, known: readonly KnownProvider[]) {

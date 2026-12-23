@@ -75,7 +75,8 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 		"sessions/a/agent_7.messages.json": { sessionId: "a__agent_7", messages: [user("Count the files", 3), says("Nine", 4)] },
 		...session("empty", []),
 	}, {
-		"fork/connectors/mine/connector.json": "{}", "fork/example-tasks.json": { task: "ex" },
+		"fork/connectors/mine/connector.json": "{}", "fork/connectors/quick-checks/connector.json": "{}",
+		"fork/connectors-data/mine/settings.json": '{"place":"here"}', "fork/example-tasks.json": { task: "ex" },
 		"state/taskHistory.json": [
 			{ id: "ex", ts: 9, task: "The example", cwdOnTaskInitialization: "/ex", apiProvider: "openai", modelId: "m-0" },
 			{ id: "../up", ts: 1 },
@@ -102,7 +103,8 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 		"Project Lost: There is no folder /gone.",
 	]);
 	expect(existsSync(join(it.data, "moving"))).toBe(false);
-	expect(readFileSync(join(it.data, "connectors/mine/connector.json"), "utf8")).toBe("{}");
+	expect(readdirSync(join(it.data, "connectors"))).toEqual(["mine"]);
+	expect(readFileSync(join(it.data, "connect/connectors-data/mine/settings.json"), "utf8")).toBe('{"place":"here"}');
 
 	const { made } = it;
 	expect(made.providers.map(({ id, known, name, values }) => [id, known, name, values.url])).toEqual([
@@ -118,8 +120,8 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 	expect(made.set).toEqual({ "models.default": "openai-compatible/m-2" });
 	expect(made.projects).toEqual([{ id: "old1", name: "Shop", folder: "/shop" }]);
 	expect(made.mcp).toEqual({
-		files: { config: { type: "stdio", command: "npx", args: ["x"] }, on: false, quiet: ["read"] },
-		web: { config: { type: "streamableHttp", url: "https://example.com/mcp" }, on: true, quiet: [] },
+		files: { type: "stdio", command: "npx", args: ["x"], autoApprove: ["read"], disabled: true },
+		web: { type: "streamableHttp", url: "https://example.com/mcp" },
 	});
 	const infos = Object.fromEntries(made.adopted.map(({ info }) => [info.id, info]));
 	const model = { provider: "openai-compatible", model: "m-2" };
@@ -150,12 +152,23 @@ test("what the user has here already is left alone", async () => {
 	});
 	it.made.providers.push({ id: "anthropic", name: "Mine", known: "anthropic", values: {}, secrets: ["key"] });
 	it.made.projects.push({ id: "x", name: "My shop", folder: "/other" });
-	it.made.mcp.files = { config: "mine", on: true, quiet: [] };
+	it.made.mcp.files = "mine";
 	await it.move();
 	expect(it.made.secrets.anthropic).toBeUndefined();
 	expect(it.made.projects).toEqual([{ id: "x", name: "My shop", folder: "/other" }]);
 	expect(it.made.adopted[0].info.project).toBe("x");
-	expect(it.made.mcp.files.config).toBe("mine");
+	expect(it.made.mcp).toEqual({ files: "mine" });
+});
+
+test("connectors come from the folder the user had set, and one that is here already stays", async () => {
+	const own = tempFolder();
+	write(own, { "mine/connector.json": "old", "more/connector.json": "old" });
+	const it = old({ "arbor/x": "" }, { "fork/connectors/other/connector.json": "{}" }, { "connectors.folder": ` ${own} ` });
+	write(it.data, { "connectors/mine/connector.json": "new" });
+	await it.move();
+	const read = (name: string) => readFileSync(join(it.data, "connectors", name, "connector.json"), "utf8");
+	expect([read("mine"), read("more")]).toEqual(["new", "old"]);
+	expect(existsSync(join(it.data, "connectors/other"))).toBe(false);
 });
 
 test("broken files stop nothing", async () => {
