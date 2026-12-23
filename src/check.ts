@@ -24,7 +24,8 @@ export function refusal(file: string, wanted: string): string | null {
 	const path = join(file, "..", wanted).replaceAll("\\", "/").replace(/\/index(\.ts)?$/, "");
 	const [other, inside] = path.split("/");
 	if (other === part) return null;
-	if (inside) return `take it from src/${other} itself, not from a file in it`;
+	if (inside && other !== "view") return `take it from src/${other} itself, not from a file in it`;
+	if (other === "testing") return "it is for tests only";
 	if (other === "api" || JOINERS.includes(part)) return null;
 	if (other === "view" && part === "page") return null;
 	if (other === "net" && !["api", "page", "view"].includes(part)) return null;
@@ -58,7 +59,9 @@ function rules(root: string): string[] {
 	for (const [part, count] of Object.entries(lines)) {
 		if (count > LIMITS[part]) wrong.push(`src/${part} has ${count} lines, ${LIMITS[part]} at most`);
 	}
-	if (process.argv.includes("--lines")) console.log(lines);
+	const all = Object.values(lines).reduce((sum, count) => sum + count, 0);
+	const each = Object.entries(lines).map(([part, count]) => `${part} ${count}/${LIMITS[part]}`);
+	console.log(`Lines, tests apart: ${each.join(", ")}; ${all} in all`);
 	return wrong;
 }
 
