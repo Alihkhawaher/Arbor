@@ -1127,6 +1127,7 @@ const OPENAI_COMPATIBLE_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 		description:
 			"One server for chat, pictures, speech and video, with an OpenAI-style API",
 		family: "openai-compatible",
+		popular: 1, // First in the provider list.
 		defaultModelId: "",
 		defaults: { baseUrl: "http://localhost:8080/v1" },
 		modelsSourceUrl: "http://localhost:8080/v1/models",

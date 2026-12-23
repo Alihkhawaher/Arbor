@@ -210,7 +210,8 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
 - A provider of its own (`omni`) for a server that does chat and media behind one OpenAI-style address. It speaks what
   OpenAI Compatible speaks (`family: "openai-compatible"` in `llms/src/providers/builtins.ts`); what it adds is an address and an
   optional key apart from OpenAI Compatible's (`providers.json`), and one page for all of it (`ForkOmniProvider.tsx`).
-  No address set means `http://localhost:8080/v1`; an address without a path gets `/v1`.
+  No address set means `http://localhost:8080/v1`; an address without a path gets `/v1`. It leads the provider list
+  (`popular: 1`); Cline's own entries come after the other popular ones.
 - Its chat models come from `GET /v1/models` (`core/src/services/providers/fork-omni-models.ts`), by their ids as
   listed. Left out: entries with a `media.endpoint`, or whose `architecture.output_modalities` has no `text`. The same list
   gives the context size, output limit and input kinds when it has them; a session reads it when its config is built
