@@ -1,4 +1,4 @@
-import { CheckCheckIcon, CopyIcon } from "lucide-react"
+import { CheckCheckIcon, CopyIcon } from "@arbor/view/icons"
 import { forwardRef, useCallback, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"

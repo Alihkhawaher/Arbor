@@ -1,9 +1,9 @@
+import { type KindsOf, kinds } from "@arbor/view/classes"
 import { Slot } from "@radix-ui/react-slot"
-import { cva, type VariantProps } from "class-variance-authority"
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-const buttonVariants = cva(
+const buttonVariants = kinds(
 	"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 cursor-pointer [&_svg]:size-2 overflow-hidden",
 	{
 		variants: {
@@ -40,7 +40,7 @@ const buttonVariants = cva(
 	},
 )
 
-interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
+interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement>, KindsOf<typeof buttonVariants> {
 	asChild?: boolean
 }
 

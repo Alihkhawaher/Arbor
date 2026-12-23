@@ -1,11 +1,10 @@
+import { Finder, marked } from "@arbor/view/search"
 import { Mode } from "@shared/storage/types"
 import { VSCodeLink, VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
-import Fuse from "fuse.js"
 import React, { KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { useDynamicProviderSelection } from "@/hooks/useDynamicProviderSelection"
 import { useProviderModels } from "@/hooks/useProviderModels"
 import { useExtensionState } from "../../context/ExtensionStateContext"
-import { highlight } from "../history/HistoryView"
 import { ModelInfoView } from "./common/ModelInfoView"
 import { getModeSpecificFields } from "./utils/providerUtils"
 import { useApiConfigurationHandlers } from "./utils/useApiConfigurationHandlers"
@@ -97,24 +96,16 @@ const BasetenModelPicker: React.FC<BasetenModelPickerProps> = ({ isPopup, curren
 		}))
 	}, [modelIds])
 
-	const fuse = useMemo(() => {
-		return new Fuse(searchableItems, {
-			keys: ["html"], // highlight function will update this
-			threshold: 0.6,
-			shouldSort: true,
-			isCaseSensitive: false,
-			ignoreLocation: false,
-			includeMatches: true,
-			minMatchCharLength: 1,
-		})
+	const finder = useMemo(() => {
+		return new Finder(searchableItems, ["html"])
 	}, [searchableItems])
 
 	const modelSearchResults = useMemo(() => {
 		const results: { id: string; html: string }[] = debouncedSearchTerm
-			? highlight(fuse.search(debouncedSearchTerm), "model-item-highlight")
+			? marked(finder.search(debouncedSearchTerm), "model-item-highlight")
 			: searchableItems
 		return results
-	}, [searchableItems, debouncedSearchTerm, fuse])
+	}, [searchableItems, debouncedSearchTerm, finder])
 
 	// Safe HTML parser for highlighted search results
 	const parseHighlightedText = React.useCallback((htmlString: string) => {

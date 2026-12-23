@@ -1,9 +1,8 @@
+import { Finder, marked } from "@arbor/view/search"
 import { ModelInfo } from "@shared/api"
 import { VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
-import Fuse from "fuse.js"
 import { KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react"
 import styled from "styled-components"
-import { highlight } from "../../history/HistoryView"
 
 interface ModelAutocompleteProps {
 	models: Record<string, ModelInfo>
@@ -65,24 +64,16 @@ export const ModelAutocomplete = ({
 		}))
 	}, [modelIds])
 
-	const fuse = useMemo(() => {
-		return new Fuse(searchableItems, {
-			keys: ["html"],
-			threshold: 0.6,
-			shouldSort: true,
-			isCaseSensitive: false,
-			ignoreLocation: false,
-			includeMatches: true,
-			minMatchCharLength: 1,
-		})
+	const finder = useMemo(() => {
+		return new Finder(searchableItems, ["html"])
 	}, [searchableItems])
 
 	const modelSearchResults = useMemo(() => {
 		if (!searchTerm) {
 			return searchableItems
 		}
-		return highlight(fuse.search(searchTerm), "model-item-highlight")
-	}, [searchableItems, searchTerm, fuse])
+		return marked(finder.search(searchTerm), "model-item-highlight")
+	}, [searchableItems, searchTerm, finder])
 
 	const handleModelChange = (newModelId: string) => {
 		setSearchTerm(newModelId)

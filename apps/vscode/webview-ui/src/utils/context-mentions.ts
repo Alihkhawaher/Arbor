@@ -1,5 +1,5 @@
+import { Finder } from "@arbor/view/search"
 import { mentionRegex } from "@shared/context-mentions"
-import { Fzf } from "fzf"
 
 export interface SearchResult {
 	path: string
@@ -209,19 +209,10 @@ export function getContextMenuOptions(
 		}
 	}
 
-	// Create searchable strings array for fzf
-	const searchableItems = queryItems.map((item) => ({
-		original: item,
-		searchStr: [item.value, item.label, item.description].filter(Boolean).join(" "),
-	}))
-
-	// Initialize fzf instance for fuzzy search
-	const fzf = new Fzf(searchableItems, {
-		selector: (item) => item.searchStr,
-	})
+	const finder = new Finder(queryItems, (item) => [item.value, item.label, item.description].filter(Boolean).join(" "))
 
 	// Get fuzzy matching items
-	const matchingItems = query ? fzf.find(query).map((result) => result.item.original) : []
+	const matchingItems = query ? finder.search(query).map((result) => result.item) : []
 
 	// Separate matches by type
 	const fileMatches = matchingItems.filter(

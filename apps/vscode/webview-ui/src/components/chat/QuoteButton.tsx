@@ -1,4 +1,4 @@
-import { QuoteIcon } from "lucide-react"
+import { QuoteIcon } from "@arbor/view/icons"
 import React from "react"
 import styled from "styled-components"
 import { Button } from "@/components/ui/button"

@@ -13,6 +13,7 @@
 		"test:watch": "vitest dev"
 	},
 	"dependencies": {
+		"@arbor/view": "workspace:*",
 		"@cline/shared": "workspace:*",
 		"@fontsource-variable/geist-mono": "^5.2.8",
 		"@radix-ui/react-dialog": "^1.1.15",
@@ -25,12 +26,7 @@
 		"@radix-ui/react-switch": "^1.2.6",
 		"@radix-ui/react-tooltip": "^1.2.8",
 		"@vscode/webview-ui-toolkit": "^1.4.0",
-		"class-variance-authority": "^0.7.1",
-		"clsx": "^2.1.1",
 		"dompurify": "^3.3.3",
-		"fuse.js": "^7.0.0",
-		"fzf": "^0.5.2",
-		"lucide-react": "^0.577.0",
 		"marked": "^15.0.12",
 		"mermaid": "11.16.1",
 		"react": "^18.3.1",
@@ -40,7 +36,6 @@
 		"rehype-highlight": "^7.0.1",
 		"remark-gfm": "^4.0.1",
 		"styled-components": "^6.1.15",
-		"tailwind-merge": "^3.3.1",
 		"tailwindcss-animate": "^1.0.7",
 		"unist-util-visit": "^5.0.0",
 		"zod": "^4.3.6",

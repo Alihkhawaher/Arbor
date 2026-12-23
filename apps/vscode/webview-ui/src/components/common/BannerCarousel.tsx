@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, XIcon } from "lucide-react"
+import { ChevronLeft, ChevronRight, XIcon } from "@arbor/view/icons"
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import ReactMarkdown from "react-markdown"
 import { Button } from "@/components/ui/button"

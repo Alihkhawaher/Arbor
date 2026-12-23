@@ -1,6 +1,6 @@
+import { FolderIcon } from "@arbor/view/icons"
 import type { Platform } from "@shared/ExtensionMessage"
 import type { WorkspaceRoot } from "@shared/multi-root/types"
-import { FolderIcon } from "lucide-react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 /**

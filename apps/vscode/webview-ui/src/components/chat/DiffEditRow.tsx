@@ -1,5 +1,5 @@
+import { FilePlus, FileText, FileX, SquareArrowOutUpRightIcon } from "@arbor/view/icons"
 import { StringRequest } from "@shared/proto/cline/common"
-import { FilePlus, FileText, FileX, SquareArrowOutUpRightIcon } from "lucide-react"
 import { memo, useEffect, useMemo, useRef, useState } from "react"
 import { cn } from "@/lib/utils"
 import { FileServiceClient } from "@/services/grpc-client"

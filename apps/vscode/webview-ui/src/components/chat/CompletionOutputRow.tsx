@@ -1,5 +1,5 @@
+import { GitCompareIcon } from "@arbor/view/icons"
 import { EmptyRequest } from "@shared/proto/cline/common"
-import { GitCompareIcon } from "lucide-react"
 import { memo, useEffect, useState } from "react"
 import { CheckpointsServiceClient } from "@/services/grpc-client"
 import { CopyButton } from "../common/CopyButton"

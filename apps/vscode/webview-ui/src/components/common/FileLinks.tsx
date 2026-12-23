@@ -1,8 +1,9 @@
 // Every file the chat's text names opens with a click. Cline linked only a plain relative path in `code`; here
 // also full Windows paths, backslashes, spaces, line numbers (file.ts:12), names outside `code`, and Markdown links
 // to a file. A name becomes a link once the extension says the file exists.
+
+import { SquareArrowOutUpRightIcon } from "@arbor/view/icons"
 import { StringRequest } from "@shared/proto/cline/common"
-import { SquareArrowOutUpRightIcon } from "lucide-react"
 import { type ComponentProps, type ReactNode, useEffect, useState } from "react"
 import { MediaFileView } from "@/components/chat/MediaRow"
 import { Button } from "@/components/ui/button"

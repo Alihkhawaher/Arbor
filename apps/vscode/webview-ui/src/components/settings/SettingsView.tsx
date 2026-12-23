@@ -1,6 +1,6 @@
+import { CheckCheck, Cpu, FlaskConical, type Icon, Info, SlidersHorizontal, SquareTerminal, Wrench } from "@arbor/view/icons"
 import type { ExtensionMessage } from "@shared/ExtensionMessage"
 import { ResetStateRequest } from "@shared/proto/cline/state"
-import { CheckCheck, Cpu, FlaskConical, Info, type LucideIcon, SlidersHorizontal, SquareTerminal, Wrench } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useExtensionState } from "@/context/ExtensionStateContext"
@@ -29,7 +29,7 @@ interface SettingsTab {
 	name: string
 	tooltipText: string
 	headerText: string
-	icon: LucideIcon
+	icon: Icon
 	hidden?: () => boolean
 }
 

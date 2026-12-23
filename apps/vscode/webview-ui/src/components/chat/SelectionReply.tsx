@@ -1,6 +1,6 @@
 // Select any text in the chat and reply to it. A Reply button appears at the selection; it quotes the text
 // above the message box. It replaces Cline's quote button, which only worked on some kinds of message.
-import { ReplyIcon } from "lucide-react"
+import { ReplyIcon } from "@arbor/view/icons"
 import { type RefObject, useCallback, useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { Button } from "@/components/ui/button"

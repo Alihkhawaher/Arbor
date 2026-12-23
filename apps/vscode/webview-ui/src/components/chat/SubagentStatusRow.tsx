@@ -1,11 +1,4 @@
 import {
-	ClineAskUseSubagents,
-	ClineMessage,
-	ClineSaySubagentStatus,
-	SubagentExecutionStatus,
-	SubagentStatusItem,
-} from "@shared/ExtensionMessage"
-import {
 	BotIcon,
 	CheckIcon,
 	ChevronDownIcon,
@@ -14,7 +7,14 @@ import {
 	CircleXIcon,
 	LoaderCircleIcon,
 	NetworkIcon,
-} from "lucide-react"
+} from "@arbor/view/icons"
+import {
+	ClineAskUseSubagents,
+	ClineMessage,
+	ClineSaySubagentStatus,
+	SubagentExecutionStatus,
+	SubagentStatusItem,
+} from "@shared/ExtensionMessage"
 import { useEffect, useMemo, useRef, useState } from "react"
 import MarkdownBlock from "../common/MarkdownBlock"
 

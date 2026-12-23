@@ -1,16 +1,3 @@
-import { COMMAND_OUTPUT_STRING } from "@shared/combineCommandSequences"
-import { deepEqual } from "@shared/deep-equal"
-import {
-	ClineApiReqInfo,
-	ClineAskQuestion,
-	ClineAskUseMcpServer,
-	ClineMessage,
-	ClinePlanModeResponse,
-	ClineSayTool,
-	COMPLETION_RESULT_CHANGES_FLAG,
-} from "@shared/ExtensionMessage"
-import { BooleanRequest, StringRequest } from "@shared/proto/cline/common"
-import { Mode } from "@shared/storage/types"
 import {
 	BellIcon,
 	ChevronDownIcon,
@@ -30,7 +17,20 @@ import {
 	SquareMinusIcon,
 	TerminalIcon,
 	TriangleAlertIcon,
-} from "lucide-react"
+} from "@arbor/view/icons"
+import { COMMAND_OUTPUT_STRING } from "@shared/combineCommandSequences"
+import { deepEqual } from "@shared/deep-equal"
+import {
+	ClineApiReqInfo,
+	ClineAskQuestion,
+	ClineAskUseMcpServer,
+	ClineMessage,
+	ClinePlanModeResponse,
+	ClineSayTool,
+	COMPLETION_RESULT_CHANGES_FLAG,
+} from "@shared/ExtensionMessage"
+import { BooleanRequest, StringRequest } from "@shared/proto/cline/common"
+import { Mode } from "@shared/storage/types"
 import { MouseEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { isOptionsAskActive } from "@/components/chat/chat-view/shared/buttonConfig"
 import { OptionsButtons } from "@/components/chat/OptionsButtons"

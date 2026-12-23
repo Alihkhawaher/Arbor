@@ -8,6 +8,9 @@
 		".": "./src/index.ts",
 		"./jsx-runtime": "./src/jsx-runtime.ts",
 		"./dom": "./src/dom.ts",
-		"./client": "./src/client.ts"
+		"./client": "./src/client.ts",
+		"./classes": "./src/classes.ts",
+		"./icons": "./src/icons/index.ts",
+		"./search": "./src/search.ts"
 	}
 }

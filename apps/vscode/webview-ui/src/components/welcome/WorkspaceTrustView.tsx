@@ -1,5 +1,5 @@
+import { FolderLockIcon } from "@arbor/view/icons"
 import { StringRequest } from "@shared/proto/cline/common"
-import { FolderLockIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { StateServiceClient } from "@/services/grpc-client"
 

@@ -1,6 +1,7 @@
 // The folder a new session will work in, above the message box; a click chooses another.
+
+import { ChevronDownIcon, FolderIcon } from "@arbor/view/icons"
 import { EmptyRequest } from "@shared/proto/cline/common"
-import { ChevronDownIcon, FolderIcon } from "lucide-react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { TaskServiceClient } from "@/services/grpc-client"
 

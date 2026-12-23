@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronRightIcon } from "lucide-react"
+import { ChevronDownIcon, ChevronRightIcon } from "@arbor/view/icons"
 import React, { useMemo } from "react"
 import CodeAccordian from "../common/CodeAccordian"
 

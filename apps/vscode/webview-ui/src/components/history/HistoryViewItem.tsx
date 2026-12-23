@@ -1,7 +1,3 @@
-import { HistoryItem } from "@shared/HistoryItem"
-import { StringRequest } from "@shared/proto/cline/common"
-import type { TaskItem } from "@shared/proto/cline/task"
-import { VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 import {
 	ArrowDownIcon,
 	ArrowLeftIcon,
@@ -12,7 +8,11 @@ import {
 	DownloadIcon,
 	StarIcon,
 	TrashIcon,
-} from "lucide-react"
+} from "@arbor/view/icons"
+import { HistoryItem } from "@shared/HistoryItem"
+import { StringRequest } from "@shared/proto/cline/common"
+import type { TaskItem } from "@shared/proto/cline/task"
+import { VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
 import { memo, useCallback, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { useUsageCostVisibility } from "@/hooks/useUsageCostVisibility"

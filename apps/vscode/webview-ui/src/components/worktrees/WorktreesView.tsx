@@ -1,3 +1,4 @@
+import { AlertCircle, Check, ExternalLink, FolderOpen, GitBranch, GitMerge, Loader2, Plus, Trash2, X } from "@arbor/view/icons"
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { NewTaskRequest } from "@shared/proto/cline/task"
 import type { MergeWorktreeResult, Worktree as WorktreeProto } from "@shared/proto/cline/worktree"
@@ -8,7 +9,6 @@ import {
 	SwitchWorktreeRequest,
 } from "@shared/proto/cline/worktree"
 import { VSCodeButton, VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
-import { AlertCircle, Check, ExternalLink, FolderOpen, GitBranch, GitMerge, Loader2, Plus, Trash2, X } from "lucide-react"
 import { memo, useCallback, useEffect, useState } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { FileServiceClient, TaskServiceClient, WorktreeServiceClient } from "@/services/grpc-client"

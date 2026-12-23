@@ -1,4 +1,4 @@
-import { XIcon } from "lucide-react"
+import { XIcon } from "@arbor/view/icons"
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"

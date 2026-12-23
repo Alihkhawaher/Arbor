@@ -1,4 +1,4 @@
-import { TriangleIcon } from "lucide-react"
+import { TriangleIcon } from "@arbor/view/icons"
 import { memo } from "react"
 import { cn } from "@/lib/utils"
 

@@ -1,8 +1,7 @@
+import { Finder, marked } from "@arbor/view/search"
 import { VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
-import Fuse from "fuse.js"
 import React, { KeyboardEvent, memo, useEffect, useMemo, useRef, useState } from "react"
 import styled from "styled-components"
-import { highlight } from "../history/HistoryView"
 
 const OLLAMA_MODEL_PICKER_Z_INDEX = 1_000
 
@@ -54,21 +53,13 @@ const OllamaModelPicker: React.FC<OllamaModelPickerProps> = ({
 		}))
 	}, [ollamaModels])
 
-	const fuse = useMemo(() => {
-		return new Fuse(searchableItems, {
-			keys: ["html"],
-			threshold: 0.6,
-			shouldSort: true,
-			isCaseSensitive: false,
-			ignoreLocation: false,
-			includeMatches: true,
-			minMatchCharLength: 1,
-		})
+	const finder = useMemo(() => {
+		return new Finder(searchableItems, ["html"])
 	}, [searchableItems])
 
 	const modelSearchResults = useMemo(() => {
-		return searchTerm ? highlight(fuse.search(searchTerm), "ollama-model-item-highlight") : searchableItems
-	}, [searchableItems, searchTerm, fuse])
+		return searchTerm ? marked(finder.search(searchTerm), "ollama-model-item-highlight") : searchableItems
+	}, [searchableItems, searchTerm, finder])
 
 	const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
 		if (!isDropdownVisible) {

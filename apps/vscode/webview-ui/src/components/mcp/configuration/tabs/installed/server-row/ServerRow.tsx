@@ -1,3 +1,4 @@
+import { RefreshCcwIcon, Trash2Icon } from "@arbor/view/icons"
 import { DEFAULT_MCP_TIMEOUT_SECONDS, McpServer } from "@shared/mcp"
 import { StringRequest } from "@shared/proto/cline/common"
 import {
@@ -15,7 +16,6 @@ import {
 	VSCodePanelTab,
 	VSCodePanelView,
 } from "@vscode/webview-ui-toolkit/react"
-import { RefreshCcwIcon, Trash2Icon } from "lucide-react"
 import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"

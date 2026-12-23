@@ -2,6 +2,7 @@
  * Utility functions for message filtering, grouping, and manipulation
  */
 
+import { FileIcon, FolderOpenDotIcon, FolderOpenIcon, SearchIcon, ShapesIcon, WrenchIcon } from "@arbor/view/icons"
 import type {
 	ClineAskQuestion,
 	ClineMessage,
@@ -9,7 +10,6 @@ import type {
 	ClineSayBrowserAction,
 	ClineSayTool,
 } from "@shared/ExtensionMessage"
-import { FileIcon, FolderOpenDotIcon, FolderOpenIcon, SearchIcon, ShapesIcon, WrenchIcon } from "lucide-react"
 
 /**
  * Low-stakes tool types that should be grouped together

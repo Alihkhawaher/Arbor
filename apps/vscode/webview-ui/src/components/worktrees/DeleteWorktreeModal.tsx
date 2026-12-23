@@ -1,5 +1,5 @@
+import { AlertTriangle, Loader2, X } from "@arbor/view/icons"
 import { VSCodeButton, VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
-import { AlertTriangle, Loader2, X } from "lucide-react"
 import { memo, useCallback, useState } from "react"
 import { Button } from "@/components/ui/button"
 

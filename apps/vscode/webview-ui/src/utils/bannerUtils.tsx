@@ -1,6 +1,4 @@
 import { BannerAction, BannerCardData } from "@shared/cline/banner"
-import { DynamicIcon } from "lucide-react/dynamic"
-import React from "react"
 import { BannerData } from "@/components/common/BannerCarousel"
 
 /**
@@ -24,9 +22,6 @@ export function convertBannerData(
 
 	return {
 		id: banner.id,
-		icon: banner.icon ? (
-			<DynamicIcon className="size-4" name={banner.icon as React.ComponentProps<typeof DynamicIcon>["name"]} />
-		) : undefined,
 		title: banner.title,
 		description: banner.description,
 		actions: filteredActions.length > 0 ? filteredActions : undefined,

@@ -279,6 +279,15 @@ const VENDORED_SOURCES = [
 		license: "MIT",
 		repository: "https://github.com/warmwind/dify-ai-provider",
 	},
+	{
+		dir: realpathOfExisting(
+			resolve(import.meta.dirname, "../../sdk/packages/view/src/icons"),
+		),
+		name: "lucide (drawings of icons)",
+		version: "0.577.0",
+		license: "ISC",
+		repository: "https://github.com/lucide-icons/lucide",
+	},
 ];
 
 export function collectPackageEntries(

@@ -167,6 +167,7 @@
       "name": "webview-ui",
       "version": "0.3.0",
       "dependencies": {
+        "@arbor/view": "workspace:*",
         "@cline/shared": "workspace:*",
         "@fontsource-variable/geist-mono": "^5.2.8",
         "@radix-ui/react-dialog": "^1.1.15",
@@ -179,12 +180,7 @@
         "@radix-ui/react-switch": "^1.2.6",
         "@radix-ui/react-tooltip": "^1.2.8",
         "@vscode/webview-ui-toolkit": "^1.4.0",
-        "class-variance-authority": "^0.7.1",
-        "clsx": "^2.1.1",
         "dompurify": "^3.3.3",
-        "fuse.js": "^7.0.0",
-        "fzf": "^0.5.2",
-        "lucide-react": "^0.577.0",
         "marked": "^15.0.12",
         "mermaid": "11.16.1",
         "react": "^18.3.1",
@@ -194,7 +190,6 @@
         "rehype-highlight": "^7.0.1",
         "remark-gfm": "^4.0.1",
         "styled-components": "^6.1.15",
-        "tailwind-merge": "^3.3.1",
         "tailwindcss-animate": "^1.0.7",
         "turndown": "^7.2.0",
         "unist-util-visit": "^5.0.0",
@@ -1550,8 +1545,6 @@
     "fsevents": ["fsevents@2.3.3", "", { "os": "darwin" }, "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw=="],
 
     "function-bind": ["function-bind@1.1.2", "", {}, "sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA=="],
-
-    "fuse.js": ["fuse.js@7.5.0", "", {}, "sha512-sQtrEfA+ez/3G0cCZecF70oqpCRttCexYUG4mUrtWL49ULUzUyxokt5kyqwtKzj1270RaKih+hcP3qLcumccow=="],
 
     "fzf": ["fzf@0.5.2", "", {}, "sha512-Tt4kuxLXFKHy8KT40zwsUPUkg1CrsgY25FxA2U/j/0WgEDCk3ddc/zLTCCcbSHX9FcKtLuVaDGtGE/STWC+j3Q=="],
 

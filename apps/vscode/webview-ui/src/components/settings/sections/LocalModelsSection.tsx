@@ -1,3 +1,4 @@
+import { Check, ChevronDown, ChevronRight, Download, Laptop, RefreshCw, X } from "@arbor/view/icons"
 import {
 	buildLocalModelRows,
 	describeLocalHardware,
@@ -27,7 +28,6 @@ import {
 	WriteProviderConfigRequest,
 } from "@shared/proto/cline/models"
 import { VSCodeLink } from "@vscode/webview-ui-toolkit/react"
-import { Check, ChevronDown, ChevronRight, Download, Laptop, RefreshCw, X } from "lucide-react"
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"

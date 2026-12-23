@@ -1,5 +1,5 @@
+import { FoldVerticalIcon, LoaderCircleIcon } from "@arbor/view/icons"
 import type { ClineCompactionInfo, ClineMessage } from "@shared/ExtensionMessage"
-import { FoldVerticalIcon, LoaderCircleIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 /** Mirrors the CLI's formatTokenCount (apps/cli/src/tui/utils/compaction-status.ts). */

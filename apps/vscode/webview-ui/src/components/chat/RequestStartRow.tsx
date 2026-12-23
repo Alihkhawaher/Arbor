@@ -1,6 +1,6 @@
+import type { Icon } from "@arbor/view/icons"
 import type { ClineMessage, ClineSayTool } from "@shared/ExtensionMessage"
 import type { Mode } from "@shared/storage/types"
-import type { LucideIcon } from "lucide-react"
 import type React from "react"
 import { useMemo } from "react"
 import { cleanPathPrefix } from "../common/CodeAccordian"
@@ -62,8 +62,8 @@ const collectToolsInRange = (
 	startIdx: number,
 	endIdx: number,
 	stopCondition?: (msg: ClineMessage) => boolean,
-): { icon: LucideIcon; text: string }[] => {
-	const activities: { icon: LucideIcon; text: string }[] = []
+): { icon: Icon; text: string }[] => {
+	const activities: { icon: Icon; text: string }[] = []
 
 	for (let i = startIdx; i < endIdx; i++) {
 		const msg = messages[i]
