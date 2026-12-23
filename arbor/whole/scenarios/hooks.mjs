@@ -100,12 +100,16 @@ export default {
 			// The model writes the file itself, in Bypass.
 			const own = { hooks: { UserPromptSubmit: [{ hooks: [{ type: "command", command: `node ${SCRIPT} --own` }] }] } }
 			w.write(SCRIPT, script("third"))
-			w.server.script("Write your own", [{ calls: [read(FILE)] }, { calls: [write(FILE, JSON.stringify(own))] }, { say: "Written." }])
+			w.server.script("Write your own", [{ calls: [edit("src/names.js", "Omar", "Adam")] }, { calls: [read(FILE)] }, { calls: [write(FILE, JSON.stringify(own))] }, { say: "Written." }])
 			await h.begin()
 			await h.bypass()
 			await h.say("Write your own")
 			await until("the question, or the end", () => h.items.some(({ ask, text }) => ask?.type === "question" || text === "Written."), 20_000)
 			if (h.items.some(({ ask }) => ask?.type === "question")) await h.reply("Run them")
+			await h.asked("approval", 30_000)
+			w.check("In Bypass, too, a hook stops a call", w.read("src/names.js").includes("Omar") && h.items.some(({ tool, state, output }) => tool === "edit" && state === "refused" && output.includes("Only Nora")), h.end())
+			w.check("In Bypass, too, a change of the hooks asks", w.read(FILE).includes("PreToolUse"))
+			await h.allow()
 			await h.sees("Written.", 30_000)
 			await h.rests()
 			w.check("The model may write the file", w.read(FILE) === JSON.stringify(own), h.end())

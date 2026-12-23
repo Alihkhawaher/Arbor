@@ -2,6 +2,7 @@
 
 import { spawn } from "node:child_process"
 import { edit, read, run, slow, write } from "../calls.mjs"
+import { WORDS } from "../hand.mjs"
 import { until, wait, World } from "../world.mjs"
 
 /** `arbor` with these words, as a script runs it. */
@@ -31,6 +32,38 @@ async function streams(w, h) {
 
 export default {
 	streaming: { about: "An answer streams in, in a short chat: frames, long tasks, bytes", page: true, run: streams },
+
+	"long-yes": {
+		about: "Something to allow that is longer than the page shows at once: a change of 900 lines, one of 420, and a command of 450", needs: ["tools"],
+		async run(w, h) {
+			const lines = (many, words) => Array.from({ length: many }, (_, n) => `exports.a${n + 1} = "${words} ${n + 1}"`).join("\n") + "\n"
+			w.write("many.js", lines(900, "old"))
+			w.write("some.js", lines(420, "old"))
+			const command = `${Array.from({ length: 449 }, (_, n) => `# remark ${n + 1}`).join("\n")}\nnode -e "require('fs').writeFileSync('ran.txt', 'yes')"`
+			w.server.script("Change many", [{ pace: 0, calls: [read("many.js"), read("some.js")] }, { pace: 0, calls: [write("many.js", lines(900, "new"))] }, { pace: 0, calls: [write("some.js", lines(420, "new"))] }, { pace: 0, calls: [run(command)] }, { say: "All is long." }])
+			await h.say("Change many")
+			const cases = [["The change of 900 lines", "new 900", () => w.read("many.js") === lines(900, "new")], ["The change of 420 lines", "new 420", () => w.read("some.js") === lines(420, "new")], ["The command of 450 lines", "ran.txt", () => w.read("ran.txt") === "yes"]]
+			for (const [what, end, done] of cases) {
+				const item = await h.asked()
+				const { detail } = await h.backend.item(h.session, item.id)
+				w.check(`${what} is there to its end`, detail.includes(end) && !detail.includes("…"), detail.slice(-300))
+				if (h.page) {
+					await until(`the whole of ${what}`, () => h.page.run(`[...document.querySelectorAll("button")].some((one) => one.innerText.startsWith("Allow") && !one.disabled)`))
+					const folded = await h.page.has("button", /more lines$/)
+					await h.deaf()
+					await h.page.click("button", WORDS.allow)
+					await wait(300)
+					w.check(`${what}: folded, the first press only opens it`, folded && !(await h.page.has("button", /more lines$/)) && !!h.items.find(({ id }) => id === item.id)?.ask && !done(), { folded })
+					await h.picture(w.shot(end.replace(/\W/g, "-")))
+				}
+				await h.allow()
+				await until(`${what}, done`, done).catch(() => {})
+				w.check(`${what} is done as a whole`, done(), h.end())
+			}
+			await h.sees("All is long.")
+			await h.rests()
+		},
+	},
 
 	faults: {
 		about: "A server that is busy, breaks off, is gone, wants another key; a model that writes broken calls and no end",

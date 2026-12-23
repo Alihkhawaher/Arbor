@@ -1,6 +1,6 @@
 /** What the Arbor before this one left behind comes along: read by the code of the extension, without VS Code. */
 
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { createCipheriv, createHash, randomBytes } from "node:crypto"
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -10,12 +10,13 @@ import { until } from "../page.mjs"
 import { bundle } from "../world.mjs"
 
 /** As `src/vscode/index.ts` does it at the first start: opens the program with the old vault, moves, and closes. */
-const MOVER = `import { homedir } from "node:os"
+const MOVER = `import { existsSync, readdirSync } from "node:fs"
+import { homedir } from "node:os"
 import { oldFolder, openArbor } from "@/program"
 import { moveOver } from "@/vscode/move"
 const { key, storage, documents, settings } = JSON.parse(process.argv[2])
 const data = homedir() + "/.arbor"
-const old = oldFolder()
+const old = oldFolder(homedir(), existsSync(storage) && readdirSync(storage).length > 0)
 const given = old && { folder: old, vaultKey: async () => key }
 const parts = await openArbor({ data, old: given, files: (part) => "@/" + part + "/files", openLink: async () => {} })
 const moved = await moveOver({ data, old, storage, setting: (name) => settings[name], documents: async () => [documents], parts })
@@ -71,6 +72,20 @@ const oldMemory = (file) => database(file, (db) => {
 		INSERT INTO entries VALUES (1, 'a', 'talk', 0, 'user', 1, 'The hats are green'), (2, 'b', 'gone', 0, 'user', 1, 'Where is the marigold'), (3, 'c', 'gone', 1, 'assistant', 2, 'In the shed')`)
 })
 
+/** Another program that has both open: it wrote just now, and still reads. Answers with what ends it. */
+async function holds(vault, memory) {
+	const text = `const { DatabaseSync } = require("node:sqlite")
+		const [vault, memory] = process.argv.slice(1).map((file) => new DatabaseSync(file))
+		for (const db of [vault, memory]) db.exec("PRAGMA wal_autocheckpoint = 0")
+		vault.exec("UPDATE secrets SET changed_ms = 3; BEGIN; SELECT * FROM secrets")
+		memory.exec("INSERT INTO entries VALUES (4, 'd', 'gone', 2, 'user', 3, 'By the door'); BEGIN; SELECT * FROM entries")
+		console.log("held")
+		setInterval(() => {}, 1000)`
+	const child = spawn(process.execPath, ["-e", text, vault, memory], { windowsHide: true, stdio: ["ignore", "pipe", "inherit"] })
+	await new Promise((done, fail) => (child.stdout.once("data", done), child.once("exit", () => fail(new Error("Nobody holds the old databases.")))))
+	return () => child.kill()
+}
+
 /** All an old Arbor may have had, with its data in the folder `old`. */
 function oldData(w, old, storage, documents) {
 	const put = (file, what) => (mkdirSync(dirname(file), { recursive: true }), writeFileSync(file, typeof what === "string" ? what : JSON.stringify(what)))
@@ -108,10 +123,11 @@ function oldData(w, old, storage, documents) {
 	put(`${documents}/Cline/Rules/off.md`, "---\ndisabled: true\n---\nNever speak.\n")
 }
 
-/** Every file and folder in it, with what is in the files. */
+/** Every file and folder in it, with the size and hash of the files. */
 const tree = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }) : []).map((one) => {
 	const path = join(one.parentPath, one.name)
-	return `${path.slice(folder.length + 1)} ${one.isFile() ? createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 12) : "a folder"}`
+	const bytes = one.isFile() && readFileSync(path)
+	return `${path.slice(folder.length + 1)} ${bytes ? `${bytes.length} ${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}` : "a folder"}`
 }).sort()
 
 /** The made-up home of an old Arbor, and what moves it. `same` checks that nothing old has changed until now. */
@@ -137,12 +153,16 @@ function home(w, folder) {
 	}
 }
 
-const comes = (folder, about) => ({
+const comes = (folder, about, held = false) => ({
 	about, needs: ["engine", "connect", "extras"], fresh: true, server: { key: "made-up-key-1123" },
-		async run(w) {
+	async run(w) {
+		let end = () => {}
+		try {
 			const { old, key, move, same } = home(w, folder)
-			oldVault(join(old, "data/arbor/vault.db"), key, { "old-shop/token": "made-up-secret-5772" }, { "old-shop/late": "made-up-secret-5773" })
-			oldMemory(join(old, "data/arbor/memory.db"))
+			const databases = ["vault", "memory"].map((name) => join(old, `data/arbor/${name}.db`))
+			oldVault(databases[0], key, { "old-shop/token": "made-up-secret-5772" }, { "old-shop/late": "made-up-secret-5773" })
+			oldMemory(databases[1])
+			if (held) end = await holds(...databases)
 			const first = await move()
 			w.check("All comes over, nothing fails", !first.failed.length && !first.problems.length && ["1 provider", "1 project", "2 MCP servers", "1 connector", "3 sessions", "1 rule"].every((one) => first.moved.includes(one)), first)
 			w.check("What stays behind is named", ["strange", "timer", "off", "loud"].every((word) => first.left.some(({ what }) => what.includes(word))), first.left)
@@ -160,7 +180,7 @@ const comes = (folder, about) => ({
 			w.check("The connector is there", (await connectors.list()).some(({ name }) => name === "old-shop"), await connectors.list())
 			w.check("The skill is there, with all its files", existsSync(join(w.data, "skills/knitting/SKILL.md")) && existsSync(join(w.data, "skills/knitting/more/wool.md")))
 			const known = await memory.old()
-			w.check("The old memory offers the chat that only it knows", known?.sessions === 1 && known.entries === 2, known)
+			w.check("The old memory offers the chat that only it knows", known?.sessions === 1 && known.entries === (held ? 3 : 2), known)
 			if (known) await memory.takeOld()
 			w.check("Taken, it is found", (await memory.search({ words: "marigold" })).found.length === 1)
 			const h = await w.hand()
@@ -182,13 +202,17 @@ const comes = (folder, about) => ({
 			w.check("The old server has its key and still may do this unasked", h.items.some(({ output }) => output?.includes('note_down did "shoes" with its key')), h.end())
 			await w.kill()
 			same("after all the work")
-		},
-		last: { secrets: ["made-up-secret-5772", "made-up-secret-5773"] },
+		} finally {
+			end()
+		}
+	},
+	last: { secrets: ["made-up-secret-5772", "made-up-secret-5773"] },
 })
 
 export default {
 	moved: comes(".arbor", "The old Arbor's data: providers, project, rules, skill, MCP servers, connector, vault, memory and chats come once, work, and stay as they were"),
 	"moved-from-cline": comes(".cline", "The same when all of it is in Cline's folder, and there is no folder of Arbor's yet"),
+	"moved-while-open": comes(".cline", "The same while another program has the old vault and memory open", true),
 	"cline-alone": {
 		about: "Cline's folder of somebody who never had Arbor: nothing of it is taken", needs: ["engine", "connect", "extras"], fresh: true,
 		async run(w) {

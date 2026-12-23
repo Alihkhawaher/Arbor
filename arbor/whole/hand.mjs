@@ -194,7 +194,11 @@ export class PageHand extends Hand {
 	async allow({ again = false } = {}) {
 		const item = await this.asked()
 		await this.deaf()
-		await this.page.click("button", again ? WORDS.again : WORDS.allow)
+		const press = () => this.page.click("button", again ? WORDS.again : WORDS.allow)
+		await press()
+		// What was folded is only opened by the first press.
+		const open = () => this.items.find(({ id }) => id === item.id)?.ask
+		await until("an answer", () => !open(), 1500).catch(() => open() && press())
 		return this.gone(item)
 	}
 	async reject(words = "") {
