@@ -4,7 +4,6 @@ import { combineHookSequences } from "@shared/combineHookSequences"
 import { getApiMetrics, getLastApiReqTotalTokens } from "@shared/getApiMetrics"
 import { BooleanRequest, StringRequest } from "@shared/proto/cline/common"
 import { useCallback, useEffect, useMemo, useRef } from "react"
-import { useMount } from "react-use"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useShowNavbar } from "@/context/PlatformContext"
 import { useNormalizedApiConfiguration } from "@/hooks/useNormalizedApiConfiguration"
@@ -35,6 +34,7 @@ import {
 	isPendingResponseUnconfirmed,
 	withPendingUserMessage,
 } from "./chat-view/utils/pendingResponse"
+import { focusWhenHere } from "./fork-focus-input"
 
 interface ChatViewProps {
 	isHidden: boolean
@@ -327,19 +327,19 @@ const ChatView = ({ isHidden, showAnnouncement, hideAnnouncement, showHistoryVie
 		return cleanup
 	}, [])
 
-	useMount(() => {
-		// NOTE: the vscode window needs to be focused for this to work
-		textAreaRef.current?.focus()
-	})
+	// Fork: only while the user is on this page (fork-focus-input.ts); it took the keyboard from the editor.
+	useEffect(() => focusWhenHere(() => textAreaRef.current), [])
 
 	useEffect(() => {
+		let callOff: (() => void) | undefined
 		const timer = setTimeout(() => {
 			if (!isHidden && !sendingDisabled && !enableButtons) {
-				textAreaRef.current?.focus()
+				callOff = focusWhenHere(() => textAreaRef.current)
 			}
 		}, 50)
 		return () => {
 			clearTimeout(timer)
+			callOff?.()
 		}
 	}, [isHidden, sendingDisabled, enableButtons])
 
