@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { openArbor } from "../program";
 import { tempFolder } from "../testing";
 import { documentFolders, home, madeUpProgram, pause } from "./made-up.test";
 import { moveOver } from "./move";
@@ -28,7 +29,8 @@ function old(files: Files, stored: Files = {}, settings: Files = {}) {
 	const folders = [documents];
 	return {
 		data, storage, documents, folders, made, program,
-		move: () => moveOver({ data, storage, setting: (key) => settings[key], documents: async () => folders, parts: program }),
+		move: (parts: Parameters<typeof moveOver>[0]["parts"] = program) =>
+			moveOver({ data, storage, setting: (key) => settings[key], documents: async () => folders, parts }),
 	};
 }
 
@@ -141,6 +143,53 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 	expect([hash(join(it.data, "data")), hash(it.storage)]).toEqual(before);
 	expect(await it.move()).toMatchObject({ moved: [], left: [], news: false });
 	expect(made.adopted).toHaveLength(4);
+});
+
+test("the real program takes it all: every kind of provider, with what the old Arbor didn't ask for", async () => {
+	const it = old({
+		"settings/providers.json": {
+			lastUsedProvider: "openai-compatible",
+			providers: {
+				...PROVIDERS.providers, "openai-native": { settings: { apiKey: "k6" } }, vertex: { settings: { model: "m" } },
+				qwen: { settings: { apiKey: "k7" } }, ollama: { settings: { model: "m" } },
+			},
+		},
+		"settings/cline_mcp_settings.json": { mcpServers: { files: { command: "none", disabled: true, autoApprove: ["read"] } } },
+		...session("a", [user("Hello"), says("Hi")]),
+	}, {}, { "media.ffmpegPath": "/bin/ffmpeg", "memory.enabled": false, "connectors.timeoutSeconds": 90 });
+	write(it.documents, { "Cline/Rules/a.md": "First." });
+	// The system's place for keys is not for tests.
+	write(it.data, { "connect/vault-key.json": { in: "file", key: Buffer.alloc(32, 7).toString("base64") } });
+	// The program makes its own list of MCP servers here, without one on the internet, as the old one is there.
+	const files = (part: string) => join(import.meta.dirname, "..", part, "files");
+	const arbor = await openArbor({ data: it.data, files, openLink: async () => {} });
+	try {
+		const { failed, left } = await it.move(arbor);
+		expect(failed).toEqual([]);
+		expect(left.map(({ what, why }) => `${what}: ${why}`)).toEqual([
+			"the headers of the provider bedrock: This Arbor sends no headers of your own.",
+			"the provider strange: This Arbor doesn't know it, and it has no address.",
+			'the provider vertex: "Project" is missing.',
+		]);
+		const { backend } = arbor;
+		expect((await backend.providers()).map(({ id, known, values, secrets }) => [id, known, values, secrets])).toEqual([
+			["openai-compatible", "custom", { url: "http://192.168.0.9:1234/v1", format: "OpenAI chat" }, ["key"]],
+			["bedrock", "bedrock", { region: "eu-1" }, ["token"]],
+			["anthropic", "anthropic", { url: "https://api.anthropic.com/v1" }, ["key"]],
+			["some-host", "custom", { url: "https://example.com/v1", format: "OpenAI chat" }, ["key"]],
+			["openai-native", "openai", { url: "https://api.openai.com/v1" }, ["key"]],
+			["qwen", "qwen", { region: "ap-southeast-1" }, ["key"]],
+			["ollama", "ollama", { url: "http://localhost:11434/v1" }, []],
+		]);
+		expect((await backend.settings()).values).toMatchObject({
+			"models.default": "openai-compatible/m-2", "rules.own": "# a\n\nFirst.", "media.ffmpeg": "/bin/ffmpeg",
+			"memory.on": false, "connectors.time": 90,
+		});
+		expect((await backend.sessions())[0].model).toEqual({ provider: "openai-compatible", model: "m-2" });
+		expect((await arbor.mcp.list()).map(({ name, on }) => [name, on])).toEqual([["files", false]]);
+	} finally {
+		await arbor.close();
+	}
 });
 
 test("what the user has here already is left alone", async () => {

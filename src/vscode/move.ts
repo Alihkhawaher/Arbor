@@ -169,8 +169,8 @@ class Round {
 			const again = this.did.has(`provider ${id}`);
 			await this.once("provider", id, `The provider ${id}`, async () => {
 				const made = providerOf(id, settings, known);
-				if (!made) {
-					this.left.push({ what: `the provider ${id}`, why: "This Arbor doesn't know it, and it has no address." });
+				if (typeof made === "string") {
+					this.left.push({ what: `the provider ${id}`, why: made });
 					return false;
 				}
 				const { provider, secrets } = made;
@@ -384,19 +384,22 @@ class Round {
 
 const idOf = (id: string) => id.replace(/[^\w.-]/g, "-");
 
+/** Or why it can't be one here, also later. */
 function providerOf(id: string, saved: Record<string, unknown>, known: readonly KnownProvider[]) {
 	const find = (name: string) => known.find((one) => one.id === name);
 	const kind = find(NAMES[id] ?? id) ?? (text(saved.baseUrl) ? find("custom") : undefined);
-	if (!kind) return null;
+	if (!kind) return "This Arbor doesn't know it, and it has no address.";
 	// No name: the known one's. A server that only has an address here keeps the name the old Arbor had for it.
 	const name = kind.id === (NAMES[id] ?? id) ? "" : id;
 	const provider: Provider = { id: idOf(id), name, known: kind.id, values: {}, secrets: [] };
 	const secrets: Record<string, string> = {};
 	// What belongs to one of the big clouds stood in a group of its own.
 	const all = { ...object(saved.azure), ...object(saved.aws), ...object(saved.gcp), ...saved };
-	for (const { key, secret } of kind.fields) {
-		const value = text(all[FIELDS[key] ?? key]);
+	for (const { key, label, secret, required, default: usual } of kind.fields) {
+		// The old Arbor didn't write down what was as usual, such as a known provider's address.
+		const value = text(all[FIELDS[key] ?? key]).trim() || (secret ? "" : usual);
 		if (value) (secret ? secrets : provider.values)[key] = value;
+		else if (required) return `"${label}" is missing.`;
 	}
 	return { provider, secrets };
 }
