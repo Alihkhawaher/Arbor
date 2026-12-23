@@ -2,7 +2,7 @@
 
 import { execFile } from "node:child_process"
 import { createCipheriv, createHash, randomBytes } from "node:crypto"
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { promisify } from "node:util"
@@ -11,13 +11,14 @@ import { bundle } from "../world.mjs"
 
 /** As `src/vscode/index.ts` does it at the first start: opens the program with the old vault, moves, and closes. */
 const MOVER = `import { homedir } from "node:os"
-import { openArbor } from "@/program"
+import { oldFolder, openArbor } from "@/program"
 import { moveOver } from "@/vscode/move"
 const { key, storage, documents, settings } = JSON.parse(process.argv[2])
 const data = homedir() + "/.arbor"
-const old = { file: data + "/data/arbor/vault.db", key: async () => key }
-const parts = await openArbor({ data, old, files: (part) => "@/" + part + "/files", openLink: async () => {} })
-const moved = await moveOver({ data, storage, setting: (name) => settings[name], documents: async () => [documents], parts })
+const old = oldFolder()
+const given = old && { folder: old, vaultKey: async () => key }
+const parts = await openArbor({ data, old: given, files: (part) => "@/" + part + "/files", openLink: async () => {} })
+const moved = await moveOver({ data, old, storage, setting: (name) => settings[name], documents: async () => [documents], parts })
 const alive = setInterval(() => {}, 1000)
 const begun = Date.now()
 await parts.close()
@@ -27,34 +28,65 @@ process.exit()`
 const said = (text, ts) => ({ role: "user", ts, content: [{ type: "text", text: `<user_input mode="act">${text}</user_input>` }] })
 const answer = (ts, ...content) => ({ role: "assistant", ts, content, modelInfo: { id: "birch-small", provider: "openai-compatible" }, metrics: { inputTokens: 900, outputTokens: 40, cacheReadTokens: 800 } })
 
-/** The old vault's file, with this key. */
-function oldVault(file, key, values) {
-	const db = new DatabaseSync(file)
-	db.exec("CREATE TABLE secrets (name TEXT PRIMARY KEY, kind TEXT, label TEXT, iv TEXT, tag TEXT, data TEXT, added_ms INTEGER, changed_ms INTEGER)")
-	for (const [name, value] of Object.entries({ "\u0000vault-check": "arbor-vault", ...values })) {
-		const iv = randomBytes(12)
-		const cipher = createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(name))
-		const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()])
-		db.prepare("INSERT INTO secrets VALUES (?, 'text', 'Old one', ?, ?, ?, 1, 2)").run(name, ...[iv, cipher.getAuthTag(), data].map((part) => part.toString("base64")))
-	}
+/**
+ * A database as the old Arbor kept it. `late` fills it on after the last checkpoint: as after a crash, or while it is open, that part is
+ * only in the file beside it. Without `late` there is no file beside it, and none may come.
+ */
+function database(file, fill, late) {
+	mkdirSync(dirname(file), { recursive: true })
+	const making = `${file}.making`
+	const db = new DatabaseSync(making)
+	db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0")
+	fill(db)
+	db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	late?.(db)
+	if (late) for (const end of ["", "-wal", "-shm"]) copyFileSync(making + end, file + end)
 	db.close()
+	if (!late) copyFileSync(making, file)
+	rmSync(making)
 }
 
-/** All an old Arbor may have had. `put` writes a file, an object as JSON. */
-function oldData(w, put, storage, documents) {
-	const session = (id, prompt, messages, metadata = {}) => {
-		put(`${w.data}/data/sessions/${id}/${id}.json`, { session_id: id, started_at: "2026-11-02T03:04:05.000Z", provider: "openai-compatible", model: "birch-small", cwd: w.project, prompt, metadata })
-		put(`${w.data}/data/sessions/${id}/${id}.messages.json`, { messages })
+/** The old vault, with this key. */
+function oldVault(file, key, early, late) {
+	const put = (values) => (db) => {
+		for (const [name, value] of Object.entries(values)) {
+			const iv = randomBytes(12)
+			const cipher = createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(name))
+			const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()])
+			db.prepare("INSERT INTO secrets VALUES (?, 'text', 'Old one', ?, ?, ?, 1, 2)").run(name, ...[iv, cipher.getAuthTag(), data].map((part) => part.toString("base64")))
+		}
 	}
-	put(`${w.data}/data/settings/providers.json`, { lastUsedProvider: "openai-compatible", providers: {
+	database(file, (db) => {
+		db.exec("CREATE TABLE secrets (name TEXT PRIMARY KEY, kind TEXT, label TEXT, iv TEXT, tag TEXT, data TEXT, added_ms INTEGER, changed_ms INTEGER)")
+		put({ "\u0000vault-check": "arbor-vault", ...early })(db)
+	}, put(late))
+}
+
+/** The old memory: of a chat that is still there, and of one that only the memory knows. */
+const oldMemory = (file) => database(file, (db) => {
+	db.exec(`PRAGMA user_version = 1;
+		CREATE TABLE sessions (session_id TEXT PRIMARY KEY, root_id TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', folder TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', started_ms INTEGER);
+		CREATE TABLE entries (id INTEGER PRIMARY KEY, key TEXT UNIQUE, session_id TEXT NOT NULL, seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL);
+		INSERT INTO sessions VALUES ('talk', 'talk', 'Green hats', '', '', 1), ('gone', 'gone', 'Long gone', '', '', 1);
+		INSERT INTO entries VALUES (1, 'a', 'talk', 0, 'user', 1, 'The hats are green'), (2, 'b', 'gone', 0, 'user', 1, 'Where is the marigold'), (3, 'c', 'gone', 1, 'assistant', 2, 'In the shed')`)
+})
+
+/** All an old Arbor may have had, with its data in the folder `old`. */
+function oldData(w, old, storage, documents) {
+	const put = (file, what) => (mkdirSync(dirname(file), { recursive: true }), writeFileSync(file, typeof what === "string" ? what : JSON.stringify(what)))
+	const session = (id, prompt, messages, metadata = {}) => {
+		put(`${old}/data/sessions/${id}/${id}.json`, { session_id: id, started_at: "2026-11-02T03:04:05.000Z", provider: "openai-compatible", model: "birch-small", cwd: w.project, prompt, metadata })
+		put(`${old}/data/sessions/${id}/${id}.messages.json`, { messages })
+	}
+	put(`${old}/data/settings/providers.json`, { lastUsedProvider: "openai-compatible", providers: {
 		"openai-compatible": { settings: { provider: "openai-compatible", apiKey: w.server.key, model: "birch-small", baseUrl: w.server.url } }, strange: { settings: { apiKey: "x" } },
 	} })
-	put(`${w.data}/data/settings/cline_mcp_settings.json`, { mcpServers: {
+	put(`${old}/data/settings/cline_mcp_settings.json`, { mcpServers: {
 		notes: { type: "stdio", command: process.execPath, args: [join(import.meta.dirname, "../mcp.mjs")], env: { NOTES_KEY: "an old key" }, autoApprove: ["note_down"] },
 		resting: { type: "streamableHttp", url: "https://example.invalid/mcp", disabled: true },
 	} })
-	put(`${w.data}/data/arbor/projects.json`, { projects: [{ id: "hats", name: "Hat shop", folder: w.project, createdMs: 1 }], members: { talk: "hats" } })
-	put(`${w.data}/data/arbor/subtasks.json`, { look: "talk" })
+	put(`${old}/data/arbor/projects.json`, { projects: [{ id: "hats", name: "Hat shop", folder: w.project, createdMs: 1 }], members: { talk: "hats" } })
+	put(`${old}/data/arbor/subtasks.json`, { look: "talk" })
 	const pixel = { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" } }
 	session("talk", "The hats are green", [
 		{ ...said("The hats are green", 1e12), content: [...said("The hats are green").content, pixel] },
@@ -68,37 +100,69 @@ function oldData(w, put, storage, documents) {
 	put(`${storage}/tasks/1767000000000/api_conversation_history.json`, [{ role: "user", content: "<task>\nThe oldest of all\n</task>" }, { role: "assistant", content: "It was so." }])
 	put(`${storage}/fork/connectors/old-shop/connector.json`, { name: "old-shop", about: "The old shop", actions: {} })
 	put(`${storage}/fork/continue-timers.json`, [{ id: "t", dueMs: 2e12, note: "Water the birch" }])
+	put(`${old}/skills/knitting/SKILL.md`, "---\nname: knitting\ndescription: How hats are knitted\n---\nRound by round.\n")
+	put(`${old}/skills/knitting/more/wool.md`, "Wool.\n")
+	put(`${old}/rules/loud.md`, "Shout every answer.\n")
+	put(`${old}/data/globalState.json`, { globalClineRulesToggles: { [join(old, "rules/loud.md")]: false } })
 	put(`${documents}/Cline/Rules/tone.md`, "Speak of hats only in rhyme.\n")
 	put(`${documents}/Cline/Rules/off.md`, "---\ndisabled: true\n---\nNever speak.\n")
 }
 
-const files = (folder) => readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => join(one.parentPath, one.name)).sort()
-	.map((file) => `${file} ${createHash("sha256").update(readFileSync(file)).digest("hex")}`).join("\n")
+/** Every file and folder in it, with what is in the files. */
+const tree = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }) : []).map((one) => {
+	const path = join(one.parentPath, one.name)
+	return `${path.slice(folder.length + 1)} ${one.isFile() ? createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 12) : "a folder"}`
+}).sort()
 
-export default {
-	moved: {
-		about: "The old Arbor's data: providers, project, rules, MCP servers, connector, vault and chats come once, work, and stay as they were", needs: ["engine", "connect"], fresh: true, server: { key: "made-up-key-1123" },
+/** The made-up home of an old Arbor, and what moves it. `same` checks that nothing old has changed until now. */
+function home(w, folder) {
+	const [old, storage, documents, key] = [join(w.home, folder), join(w.home, "storage"), join(w.home, "Documents"), randomBytes(32)]
+	oldData(w, old, storage, documents)
+	// Arbor's own folder is the new one's too: there only `data` is the old one's.
+	const kept = [folder === ".arbor" ? join(old, "data") : old, storage, documents]
+	let before
+	const mover = bundle(`mover-${w.name}`, MOVER, w.built.source)
+	return {
+		old, storage, key,
+		async move() {
+			before ??= kept.map(tree)
+			const given = JSON.stringify({ key: key.toString("hex"), storage, documents, settings: { "media.outputFolder": "pictures" } })
+			return JSON.parse((await promisify(execFile)(process.execPath, [mover, given], { cwd: w.project, env: w.env(), windowsHide: true })).stdout)
+		},
+		same(when) {
+			const now = kept.map(tree)
+			const other = now.flatMap((lines, n) => [...lines.filter((line) => !before[n].includes(line)).map((line) => `now ${line}`), ...before[n].filter((line) => !lines.includes(line)).map((line) => `was ${line}`)])
+			w.check(`Not one byte of the old files is another ${when}`, !other.length, other)
+		},
+	}
+}
+
+const comes = (folder, about) => ({
+	about, needs: ["engine", "connect", "extras"], fresh: true, server: { key: "made-up-key-1123" },
 		async run(w) {
-			const [storage, documents, key] = [join(w.home, "storage"), join(w.home, "Documents"), randomBytes(32)]
-			oldData(w, (file, what) => (mkdirSync(dirname(file), { recursive: true }), writeFileSync(file, typeof what === "string" ? what : JSON.stringify(what))), storage, documents)
-			oldVault(join(w.data, "data/arbor/vault.db"), key, { "old-shop/token": "made-up-secret-5772" })
-			const before = files(join(w.data, "data")) + files(storage)
-			const mover = bundle("mover", MOVER, w.built.source)
-			const move = async () => JSON.parse((await promisify(execFile)(process.execPath, [mover, JSON.stringify({ key: key.toString("hex"), storage, documents, settings: { "media.outputFolder": "pictures" } })], { cwd: w.project, env: w.env(), windowsHide: true })).stdout)
+			const { old, key, move, same } = home(w, folder)
+			oldVault(join(old, "data/arbor/vault.db"), key, { "old-shop/token": "made-up-secret-5772" }, { "old-shop/late": "made-up-secret-5773" })
+			oldMemory(join(old, "data/arbor/memory.db"))
 			const first = await move()
 			w.check("All comes over, nothing fails", !first.failed.length && !first.problems.length && ["1 provider", "1 project", "2 MCP servers", "1 connector", "3 sessions", "1 rule"].every((one) => first.moved.includes(one)), first)
-			w.check("What stays behind is named", ["strange", "timer", "off"].every((word) => first.left.some(({ what }) => what.includes(word))), first.left)
+			w.check("What stays behind is named", ["strange", "timer", "off", "loud"].every((word) => first.left.some(({ what }) => what.includes(word))), first.left)
+			same("after the move")
 			const second = await move()
 			w.check("A second start moves nothing", !second.moved.length && !second.failed.length, second)
-			w.check("The old files are as they were", files(join(w.data, "data")) + files(storage) === before)
 
 			await w.start()
-			const { backend, mcp, vault, connectors } = w.program
+			const { backend, mcp, vault, connectors, memory } = w.program
 			const all = await backend.sessions()
 			const [talk, look, oldest] = ["Green hats", "Look at the hats", "The oldest of all"].map((title) => all.find((one) => one.title === title))
 			w.check("The chats have their names, project, parent and times", talk?.project === "hats" && look?.parent === talk.id && talk.updated === 1e12 + 4 && oldest?.updated === 1767000099000, all)
-			w.check("The vault has the old secret", (await vault.list()).some(({ name }) => name === "old-shop/token"), await vault.list())
+			const secrets = (await vault.list()).map(({ name }) => name)
+			w.check("The vault has the old secrets, also the one written last", ["old-shop/token", "old-shop/late"].every((name) => secrets.includes(name)), secrets)
 			w.check("The connector is there", (await connectors.list()).some(({ name }) => name === "old-shop"), await connectors.list())
+			w.check("The skill is there, with all its files", existsSync(join(w.data, "skills/knitting/SKILL.md")) && existsSync(join(w.data, "skills/knitting/more/wool.md")))
+			const known = await memory.old()
+			w.check("The old memory offers the chat that only it knows", known?.sessions === 1 && known.entries === 2, known)
+			if (known) await memory.takeOld()
+			w.check("Taken, it is found", (await memory.search({ words: "marigold" })).found.length === 1)
 			const h = await w.hand()
 			await h.open(talk.id)
 			await h.show?.(talk.id)
@@ -114,9 +178,41 @@ export default {
 			await h.rests()
 			const { raw } = w.server.requests[0]
 			w.check("The model gets the old chat, and its calls with an answer each", ["a greeting", "The hats are green", "And the shoes?"].every((words) => raw.includes(words)), raw.slice(-1500))
-			w.check("And the user's old rules, but for the one that was off", raw.includes("only in rhyme") && !raw.includes("Never speak"))
+			w.check("And the user's old rules, but for those that were off, and the skill", raw.includes("only in rhyme") && !raw.includes("Never speak") && !raw.includes("Shout every") && raw.includes("How hats are knitted"))
 			w.check("The old server has its key and still may do this unasked", h.items.some(({ output }) => output?.includes('note_down did "shoes" with its key')), h.end())
+			await w.kill()
+			same("after all the work")
 		},
-		last: { secrets: ["made-up-secret-5772"] },
+		last: { secrets: ["made-up-secret-5772", "made-up-secret-5773"] },
+})
+
+export default {
+	moved: comes(".arbor", "The old Arbor's data: providers, project, rules, skill, MCP servers, connector, vault, memory and chats come once, work, and stay as they were"),
+	"moved-from-cline": comes(".cline", "The same when all of it is in Cline's folder, and there is no folder of Arbor's yet"),
+	"cline-alone": {
+		about: "Cline's folder of somebody who never had Arbor: nothing of it is taken", needs: ["engine", "connect", "extras"], fresh: true,
+		async run(w) {
+			const { old, storage, move, same } = home(w, ".cline")
+			rmSync(join(old, "data/arbor"), { recursive: true })
+			rmSync(storage, { recursive: true })
+			for (const when of ["first", "second"]) {
+				const { moved, failed, left, news, problems } = await move()
+				w.check(`At the ${when} start nothing is taken, and nothing said`, !moved.length && !failed.length && !left.length && !news && !problems.length, { moved, failed, left, problems })
+			}
+			await w.start()
+			const { backend, mcp, memory } = w.program
+			const has = { providers: await backend.providers(), projects: await backend.projects(), sessions: await backend.sessions(), servers: (await mcp.list()).filter(({ name }) => ["notes", "resting"].includes(name)) }
+			w.check("Arbor is empty", Object.values(has).every((all) => !all.length) && !(await memory.old()), has)
+			w.provider = await w.addProvider()
+			w.server.script("Hello there", { say: "Hello." })
+			const h = await w.hand()
+			await h.say("Hello there")
+			await h.sees("Hello.")
+			await h.rests()
+			const { raw } = w.server.requests[0]
+			w.check("The model hears of no rule, skill or tool of Cline's", !/rhyme|Shout every|knitted|note_down/.test(raw), raw.slice(0, 1500))
+			await w.kill()
+			same("after all of it")
+		},
 	},
 }

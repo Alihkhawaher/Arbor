@@ -37,8 +37,9 @@ export async function build(source, bare) {
 const BARE = `import { homedir } from "node:os"
 import { createInterface } from "node:readline"
 import { serve } from "@/api"
-import { openArbor } from "@/program"
-const program = await openArbor({ data: homedir() + "/.arbor", files: (part) => "@/" + part + "/files", openLink: async () => {} })
+import { oldFolder, openArbor } from "@/program"
+const folder = oldFolder()
+const program = await openArbor({ data: homedir() + "/.arbor", old: folder ? { folder } : undefined, files: (part) => "@/" + part + "/files", openLink: async () => {} })
 const port: any = { send: (message) => process.stdout.write(JSON.stringify(message) + "\\n") }
 serve(program as any, port)
 createInterface({ input: process.stdin }).on("line", (line) => port.receive(JSON.parse(line))).on("close", async () => (await program.close(), process.exit()))
