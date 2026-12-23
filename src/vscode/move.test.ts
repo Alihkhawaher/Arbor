@@ -194,36 +194,45 @@ test("the real program takes it all: every kind of provider, with what the old A
 	}
 });
 
-test("the real program finds servers, sessions and the vault's file in Cline's folder, and leaves nothing there", async () => {
-	const it = old({});
-	const cline = tempFolder();
-	it.from.old = cline;
-	write(join(cline, "data"), {
-		"settings/providers.json": PROVIDERS, ...session("a", [user("Hello"), says("Hi")]),
-		"settings/cline_mcp_settings.json": { mcpServers: { exa: { command: "none", disabled: true, env: { KEY: "k9" } } } },
+for (const how of ["closed by everybody", "open, with what was written last beside it"]) {
+	test(`the real program takes all from Cline's folder and changes no byte in it; its databases are ${how}`, async () => {
+		const it = old({});
+		const cline = tempFolder();
+		it.from.old = cline;
+		write(join(cline, "data"), {
+			"settings/providers.json": PROVIDERS, ...session("a", [user("Hello"), says("Hi")]), "arbor/projects.json": {},
+			"settings/cline_mcp_settings.json": { mcpServers: { exa: { command: "none", disabled: true, env: { KEY: "k9" } } } },
+		});
+		write(cline, { "skills/dates/SKILL.md": "Dates.", "rules/a.md": "First." });
+		const { DatabaseSync } = await import("node:sqlite");
+		const open = ["vault.db", "memory.db"].map((name) => new DatabaseSync(join(cline, "data/arbor", name)));
+		for (const db of open) db.exec("PRAGMA journal_mode = WAL; PRAGMA user_version = 1; CREATE TABLE made_up (x)");
+		if (how.startsWith("closed")) for (const db of open.splice(0)) db.close();
+		const all = () =>
+			readdirSync(cline, { recursive: true, withFileTypes: true }).filter((one) => one.isFile())
+				.map((one) => join(one.parentPath, one.name)).sort()
+				// Nobody else can read the one for its locks while it is open.
+				.map((file) => [file, statSync(file).mtimeMs, file.endsWith("-shm") ? "" : readFileSync(file).toString("base64")]);
+		const before = all();
+		write(it.data, { "connect/vault-key.json": { in: "file", key: Buffer.alloc(32, 7).toString("base64") } });
+		const files = (part: string) => join(import.meta.dirname, "..", part, "files");
+		const given = { folder: cline, vaultKey: async () => "07".repeat(32) };
+		const arbor = await openArbor({ data: it.data, files, openLink: async () => {}, old: given });
+		try {
+			expect((await it.move(arbor)).failed).toEqual([]);
+			await arbor.vault.list();
+			await arbor.memory.old().catch(() => {});
+			expect((await arbor.mcp.list()).map(({ name, on }) => [name, on])).toEqual([["exa", false]]);
+			expect(readFileSync(join(it.data, "connect/mcp.json"), "utf8")).not.toContain("k9");
+			expect((await arbor.backend.sessions()).map(({ id }) => id)).toEqual(["a"]);
+		} finally {
+			await arbor.close();
+			const after = all();
+			for (const db of open) db.close();
+			expect(after).toEqual(before);
+		}
 	});
-	// The old vault and memory as Cline or an old Arbor holds them open, with what was written last still beside them.
-	mkdirSync(join(cline, "data/arbor"), { recursive: true });
-	const { DatabaseSync } = await import("node:sqlite");
-	const open = ["vault.db", "memory.db"].map((name) => new DatabaseSync(join(cline, "data/arbor", name)));
-	for (const db of open) db.exec("PRAGMA journal_mode = WAL; CREATE TABLE made_up (x); INSERT INTO made_up VALUES (1)");
-	const names = () => readdirSync(cline, { recursive: true }).map(String).sort();
-	const before = names();
-	write(it.data, { "connect/vault-key.json": { in: "file", key: Buffer.alloc(32, 7).toString("base64") } });
-	const files = (part: string) => join(import.meta.dirname, "..", part, "files");
-	const given = { folder: cline, vaultKey: async () => "07".repeat(32) };
-	const arbor = await openArbor({ data: it.data, files, openLink: async () => {}, old: given });
-	try {
-		expect((await it.move(arbor)).failed).toEqual([]);
-		expect((await arbor.mcp.list()).map(({ name, on }) => [name, on])).toEqual([["exa", false]]);
-		expect(readFileSync(join(it.data, "connect/mcp.json"), "utf8")).not.toContain("k9");
-		expect((await arbor.backend.sessions()).map(({ id }) => id)).toEqual(["a"]);
-	} finally {
-		await arbor.close();
-		expect(names()).toEqual(before);
-		for (const db of open) db.close();
-	}
-});
+}
 
 test("what the user has here already is left alone", async () => {
 	const it = old({

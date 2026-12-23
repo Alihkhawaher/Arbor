@@ -40,7 +40,7 @@ test("PowerShell", () => {
 		["if ($x) { rm a } else { rm b }; rm c", ["= $x", "rm a", "if () {}", "rm b", "else {}", "rm c"]],
 		["if ($x) { rm a } rm c", ["= $x", "rm a", "if () {}", "rm c"]],
 		["ls | % { $_.Delete() }", ["ls", "= $_.Delete() .delete", "% {}"]],
-		["[IO.File]::WriteAllText('a', \"b $(rm c)\")", ["rm c", "= a b $()", "= [IO.File]::WriteAllText() .writealltext"]],
+		["[IO.File]::WriteAllText('a', \"b $(rm c)\")", ["rm c", "= a b $()", "= [IO.File]::WriteAllText() .[io.file]::writealltext"]],
 		["rm (Join-Path a b), c -Recurse", ["Join-Path a b", "rm () c -Recurse"]],
 		["& 'C:\\a b\\c.exe' d 2>&1 > e *>$null", ["C:\\a b\\c.exe d >e >$null"]],
 		["'x' | Set-Content a.txt", ["= x", "Set-Content a.txt"]],

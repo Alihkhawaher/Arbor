@@ -280,7 +280,7 @@ function check(all: Token[], { named, sites }: Own): void {
 			const holder = all[at - 3];
 			const fresh = isSign(holder, ")") ? all[holder.pair - 1]?.is === "name" : isSign(holder, "]") && isSign(all[holder.pair - 1] ?? all[holder.pair], "(", "[", ",", "=", ";", "=>", "?", ":");
 			if (!fresh && !isMade(at - 3)) unclear();
-		} else if (!METHODS.has(name)) unclear();
+		} else if (!METHODS.has(name) || (name === "now" && !["performance", "Date"].includes(all[at - 3].v))) unclear();
 		if (!Object.hasOwn(GIVEN, name) || isSign(all[at + 1], ")")) return;
 		let from = at + 1;
 		for (let n = 0; ; n++, from = ends(all, from) + 1) {

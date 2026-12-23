@@ -106,14 +106,16 @@ async function lossesIn(step: Step, last: Step | undefined, text: string, where:
 		files(command.writes.filter(({ name, adds }) => adds === isAdded && !NOWHERE.test(name.text)).map(({ name }) => name), false,
 			isAdded ? NONE : (path) => isFar(path) || isFile(path));
 	}
-	for (const call of command.calls) {
+	for (const whole of command.calls) {
+		const [type, call] = whole.includes("::") ? whole.split("::") : ["", whole];
 		if (/^(?:delete\w*|unlink\w*|remove\w*dir\w*)$/.test(call)) losses.push({ unseen: "it deletes in code" });
 		else if (/^writeall/.test(call)) {
 			// Its first word is the name, and was read as a command of its own.
 			const [name] = last && last.command.depth > command.depth ? last.command.words : [];
 			if (name && !name.open) files([name], false, isFile);
 			else losses.push({ over: [] });
-		} else if (/^(?:copy(?:to)?|move(?:to)?|replace|openwrite|create(?:text)?|save|extracttodirectory)$/.test(call)) losses.push({ over: [] });
+		// `$text.Replace(…)` is no file's.
+		} else if (/\bio\.|\.filesystem\]/.test(type) && /^(?:copy|move|replace|openwrite|create(?:text)?$|extracttodirectory)/.test(call)) losses.push({ over: [] });
 	}
 	if (!name || words.SHELLS.has(name)) return losses;
 	if (!has(args, "-WhatIf -whatif")) losses.push(...written(step, files));
@@ -149,9 +151,6 @@ function ofProgram(step: Step, text: string, files: Files): Loss[] {
 	const isCode = words.LANGUAGES.has(name)
 		&& (command.fed || command.texts.length > 0 || args.some((arg) => /^(?:--eval|--print|eval|-[a-z]*[cepr])$/i.test(arg)));
 	if (!isCode && !words.RUNNERS.has(name)) return [];
-	// `npx rimraf a`.
-	if (!isCode && words.DELETERS.has(words.programName(args.find((arg) => !arg.startsWith("-"))
-		?? ""))) return [{ unseen: SHELL_ONLY, plain: true }];
 	if (all.some((one) => words.DELETE_CALL.test(one))) return [{ unseen: "it deletes in code" }];
 	return isCode && all.some((one) => words.WRITE_CALL.test(one)) ? [{ over: [] }] : [];
 }
@@ -176,6 +175,8 @@ function written(step: Step, files: Files): Loss[] {
 		.filter((file) => !NOWHERE.test(typeof file === "string" ? file : file.text)), false, isFile);
 	if (/^(?:new-item|ni)$/.test(name)) files(pieces.filter((piece) => !piece.text.startsWith("-")), false,
 		args.some((arg) => /^-fo/i.test(arg)) ? isFile : NONE);
+	// What is moved away is lost where it starts something.
+	if (/^(?:mv|mi|move|move-item|ren|rni|rename|rename-item)$/.test(name)) files(pieces.filter(({ text }) => !text.startsWith("-")), false, NONE);
 	const copies = words.COPIES.has(name);
 	if (!copies && !words.WRITES.has(name)) return [];
 	const [from, named]: [Piece[], Piece[]] = [[], []];
@@ -201,11 +202,21 @@ function written(step: Step, files: Files): Loss[] {
 		files([to], false, only);
 		return [];
 	}
-	const sources = [...from, ...named].map((source) => filesOf(source, step));
+	const isWhole = args.includes("--no-target-directory") || (step.shell === "bash" && hasLetter(args, "T")) || (name === "copy" && step.shell === "cmd");
+	return copied(step, [...from, ...named], goal, files, isAdded ? NONE : isThere,
+		(text) => isWhole || (process.platform === "darwin" && text.endsWith("/")));
+}
+
+/** What copies write over in these folders. `isWhole`: of a folder with this name only what is in it is copied, as of `web/.`. */
+function copied(step: Step, sources: Piece[], goal: string[], files: Files, only: (path: string) => boolean, isWhole: (text: string) => boolean): Loss[] {
+	const all = sources.map((source) => {
+		const isAll = isWhole(source.text) || /(?:^|[\\/])\.{1,2}[\\/]?$/.test(source.text);
+		return filesOf(source, step)?.flatMap((path) => (isAll && isFolder(path) ? readdirSync(path) : [basename(path)])) ?? null;
+	});
 	// `cp $x web` may write over any file in there.
-	if (step.given || sources.includes(null)) return isAdded || !goal.some(isFilled) ? [] : [{ over: goal.filter(isFilled) }];
-	files(goal.flatMap((folder) => sources.flatMap((some) => some ?? [])
-		.map((source) => ({ text: join(folder, basename(source)), open: false, quoted: true }))), false, isAdded ? NONE : isThere);
+	if (step.given || all.includes(null)) return only === NONE || !goal.some(isFilled) ? [] : [{ over: goal.filter(isFilled) }];
+	const names = all.flatMap((some) => some ?? []);
+	files(goal.flatMap((folder) => names.map((name) => ({ text: join(folder, name), open: false, quoted: true }))), false, only);
 	return [];
 }
 

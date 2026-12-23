@@ -2,6 +2,7 @@
 
 import type { Asking, Message, Mode, ModelRef, NewSession, Place, Project, SessionChange, Thinking } from "../../api";
 import { Check, Eye, Folder, FolderOpen } from "../../view/icons";
+import { draftOf, keepDraft } from "../kept";
 import { nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
@@ -10,7 +11,7 @@ import { Group, List, Row } from "../parts/row";
 import { Path, Step } from "../parts/turn";
 import { arbor, begun, go, place, run, say, sessions, useAsked, useSession } from "../program";
 import { ago, many, nameOf } from "../say";
-import { draftOf, keepDraft, MessageBox } from "../session/box";
+import { MessageBox } from "../session/box";
 import { stateOf } from "../session/items";
 import { type Child, useMemo, useState } from "../view";
 import { ProviderForm } from "./providers";

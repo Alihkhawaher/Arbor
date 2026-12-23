@@ -7,6 +7,7 @@ import { madeUpContext } from "../testing";
 import { slashes } from "./files";
 import { lookAt, type Look } from "./guard";
 import type { Copies } from "./losses";
+import { asksToEdit } from "./places";
 import type { Shell } from "./reading";
 
 const context = madeUpContext();
@@ -25,12 +26,12 @@ const outside = slashes(join(homedir(), "arbor-made-up-file"));
 beforeAll(() => {
 	process.env.TMP = tmpdir();
 	delete process.env.TMPDIR;
-	for (const name of ["web/src", "private", "empty", "tools", "app/[id]", ".git/hooks"]) mkdirSync(join(folder, name), { recursive: true });
-	for (const name of ["a.txt", "b.txt", "web/a.txt", "web/src/c.ts", "private/key", "tools/make.py", "a b.txt",
+	for (const name of ["web/src", "private", "empty", "tools", "app/[id]", ".git/hooks", ".arbor"]) mkdirSync(join(folder, name), { recursive: true });
+	for (const name of ["a.txt", "b.txt", "web/a.txt", "web/src/c.ts", "private/key", "tools/key", "tools/make.py", ".arbor/hooks.json", "a b.txt",
 		"x.tar"]) writeFileSync(join(folder, name), name);
 	git("init", "-b", "main");
 	writeFileSync(join(folder, ".gitignore"), "private\n");
-	git("add", "a.txt", "web");
+	git("add", "a.txt", "web", ".arbor");
 	git("commit", "-m", "one");
 	git("branch", "old");
 	git("tag", "v1");
@@ -86,12 +87,22 @@ test("what a command loses", async () => {
 			["rm ~ana/x", "instead"], ["rm {}", "instead"],
 		["echo x >> .git/hooks/new", "always"], ["cp a.txt .git/hooks/new", "always"], ["cp a.txt .git/hooks", "always"],
 			["curl -o .git/hooks/new https://example.com", "always"], ["tee -a .git/hooks/new", "always"], ["echo x >> new.txt", ""],
+		["echo x > .arbor/hooks.json", "always"], ["echo x >> web/../.arbor/hooks.json", "always"], ["cp a.txt .arbor/hooks.json", "always"], ["cp a.txt .arbor", ""],
+			["rm .arbor/hooks.json", "always"], ["rm -r .arbor", "always"], ["mv .arbor old", "always"], ["mv .arbor/hooks.json x", "always"], ["cd .arbor && rm hooks.json", "always"],
+			["mv .git/hooks x", "always"], ["cat .arbor/hooks.json", ""], ["echo x > .arbor/skills/a.md", ""], ["cp .arbor/hooks.json a.md", ""],
 		["diskutil eraseDisk JHFS+ a disk2", "always"], ["diskutil list", ""], ["wipefs -a /dev/sda", "always"], ["wipefs /dev/sda", ""],
 			["sgdisk -Z /dev/sda", "always"], ["sgdisk -p /dev/sda", ""], ["parted -s /dev/sda mklabel gpt", "always"], ["parted -l", ""],
 			["blkdiscard /dev/sda", "always"], ["Initialize-Disk 1", "always"], ["fdisk -l", ""],
 		["cat a.txt > /dev/sda", "always"], ["cp a.txt /dev/nvme0n1", "always"], ["tee '\\\\.\\PhysicalDrive0'", "always"], ["ls > /dev/null", ""],
 		["ssh host 'rm -r a'", "always"], ["ssh host ls", ""], ["grep -r 'rm -rf' .", ""], ["echo rm private/key", ""],
-			["npx rimraf private", "instead"],
+			["npx rimraf private", "instead"], ["npx rimraf nothing", ""],
+		...["npx prisma migrate reset --force", "npx --yes prisma@5 migrate reset", "yarn prisma migrate reset", "pnpm --filter web exec prisma db push --force-reset",
+			"npx dotenv -e .env -- prisma migrate reset", "npx cross-env A=1 prisma migrate reset", "bunx @vscode/vsce@latest publish", "npx vsce publish",
+			"npm exec -- vsce publish", "npx -c 'vsce publish'", "corepack pnpm publish", "npx wrangler delete", "yarn dlx wrangler delete", "bun x wrangler delete",
+			"uv run python -m twine upload dist/x", "npx -p @changesets/cli changeset publish", "npx semantic-release"].map((line): [string, string] => [line, "always"]),
+		...["npx prisma generate", "npx tsc", "npx eslint -c a.js web", "yarn install", "pnpm rm lodash", "yarn rm lodash", "pnpm install", "npm run build", "npx constructor", "npx", "npx semantic-release --dry-run",
+			"python -m pytest", "npx vsce package"].map((line): [string, string] => [line, ""]),
+		["cp -r web/. private", ""], ["cp -r tools/. private", "always"], ["cp -r ./tools/./ web/src", ""], ["cp -r web/. web/src/..", "copy"], ["cp -n -r tools/. private", ""],
 	];
 	const bash: [string, string][] = [
 		["TMP=web; rm -rf \"$TMP\"", "instead"], ["export TMP=web && rm -r $TMP/src", "instead"], ["rm -rf \"$TMP/arbor-none\"", ""],
@@ -117,6 +128,7 @@ test("what a command loses", async () => {
 		["env -i PATH=/bin arbor -p go", "always"], ["arbor -p go", ""], ["env -i ls", ""], ["env A=1 arbor -p go", ""],
 		["rsync -a --delete web/ private/", "always"], ["unzip -o x.zip -d web", "copy"], ["mkfs.ext4 /dev/sda1", "always"],
 			["cp -n a.txt private/key", ""],
+		["cp -rT tools private", "always"], ["cp -rT web private", ""], ["cp -r tools private", ""], ["cmd /c \"copy /y tools private\"", "always"],
 	];
 	const powershell: [string, string][] = [
 		["$tmp = 'web'; Remove-Item $tmp -Recurse -Force", "instead"], ["Remove-Item $env:TMP\\arbor-none", ""],
@@ -139,8 +151,11 @@ test("what a command loses", async () => {
 			["iex 'rm private/key'", "instead"], ["Expand-Archive x.zip web -Force", "copy"],
 		["powershell -NoProfile -Command \"rm private/key\"", "instead"], ["bash -c 'rm private/key'", "instead"],
 			["& { rm private/key }", "instead"], ["ls *> $null", ""],
+		["(Get-Content a.txt -Raw).Replace('x', 'y') | Set-Content a.txt", "copy"], ["$a.Replace('x', 'y')", ""], ["$x.Save($y)", ""], ["[Guid]::NewGuid()", ""],
+			["[IO.File]::Replace($x, $y, $z)", "copy"], ["[System.IO.File]::Copy($x, $y, $true)", "copy"], ["[IO.Directory]::Move($x, $y)", "copy"],
+			["[IO.Compression.ZipFile]::ExtractToDirectory($x, $y)", "copy"], ["[IO.Directory]::CreateDirectory('a')", ""], ["$x.Delete()", "always"],
 		["robocopy web private /mir", "always"], ["ls a* , b*", ""], ["Start-Process cmd -ArgumentList '/c del a'", "always"],
-			["Remove-Job 1", ""],
+			["Remove-Job 1", ""], ["Rename-Item .arbor old", "always"], ["Set-Content .arbor\\hooks.json x", "always"],
 	];
 	const cmd: [string, string][] = [
 		["set TMP=web& del %TMP%\\a.txt", "instead"], ["del %TMP%\\arbor-none", ""], ["cd web & del %CD%\\a.txt", "instead"],
@@ -167,6 +182,8 @@ test("what leaves this computer", async () => {
 			["git push -n", ""], ["git push $x", "?"],
 		["git push https://a@example.com:443/x.git", "example.com/x"], ["git push git@example.com:a/b.git", "example.com/a/b"],
 			["git -C $x push", "?"],
+		["npx vercel --prod", "vercel --prod"], ["npx gh-pages -d dist", "gh-pages"], ["yarn vercel deploy", "vercel deploy"], ["npx firebase-tools deploy", "firebase deploy"],
+			["npx vercel dev", ""],
 		["git remote add x https://example.com/y && git push x", "example.com/y"], ["git push --force", "! github.com/ana/hats"],
 			["git push origin main --tags -f", "! github.com/ana/hats"],
 		["git push origin :main", "! github.com/ana/hats"], ["git push --force-with-lease", "! github.com/ana/hats"],
@@ -230,6 +247,10 @@ test("what asks nothing, plan mode, and other places", async () => {
 	expect((await whys(`foo ${slashes(context.host.data)}/settings.json`)).join()).toContain("! Names one of Arbor's own files");
 	// Whether it is there already or not.
 	expect((await whys("echo x > .git/hooks/pre-commit")).join()).toContain("! Changes a file of git's own");
+	// For the file tools, too.
+	for (const name of [".arbor", ".arbor/hooks.json"]) expect(asksToEdit(context, join(folder, name))).toEqual({
+		why: `Changes the hooks that Arbor runs by itself: ${name}`, always: true });
+	expect(asksToEdit(context, join(folder, ".arbor/skills/a/SKILL.md")).always).toBeUndefined();
 });
 
 test("every way to name one of Arbor's own files", async () => {

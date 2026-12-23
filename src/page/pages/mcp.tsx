@@ -8,6 +8,7 @@ import { Field, Switch } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
 import { List, Row } from "../parts/row";
 import { Sure } from "../parts/sheet";
+import { formOf, useKept } from "../kept";
 import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
 import { useId, useState } from "../view";
@@ -129,11 +130,27 @@ export function pasted(text: string): ReturnType<typeof entryOf> | null {
 	}
 }
 
+interface Typed { name: string; line: string; names: string[]; rest: Config }
+/** What of the form may be kept: no value that stands beside a name, and nothing else that looks as if a secret were in it. */
+export function keepable(name: string, line: string, pairs: string, before: Config): Typed {
+	const { command: _command, args: _args, env: _env, url: _url, headers: _headers, ...rest } = before;
+	const names = pairs.split("\n").map((each) => /^\s*([^=:\s]+)\s*[=:]/.exec(each)?.[1] ?? "").filter(Boolean);
+	const risky = /key|token|secret|passw|auth|bearer|:\/\/[^/]*@|[\w-]{32}/i;
+	// Half of an entry that is still being pasted can have anything in it.
+	return /^\s*["{]/.test(line) || risky.test(line) || risky.test(JSON.stringify(rest)) ? { name, line: "", names: [], rest: {} } : { name, line, names, rest };
+}
+
 function ServerForm({ server, onClose, onSaved }: { server: McpServer | null; onClose: () => void; onSaved: (name: string) => void }) {
-	const [before, setBefore] = useState<Config>(server?.config ?? {});
-	const [name, setName] = useState(server?.name ?? "");
-	const [line, setLine] = useState(lineOf(before));
-	const [pairs, setPairs] = useState(pairsOf(before.env ?? before.headers));
+	const key = `server ${server?.name ?? ""}`;
+	const [kept] = useState(() => formOf<Typed>(key));
+	const [before, setBefore] = useState<Config>(kept?.line ? kept.rest : (server?.config ?? {}));
+	const [name, setName] = useState(kept?.name || (server?.name ?? ""));
+	const [line, setLine] = useState(kept?.line || lineOf(before));
+	const [pairs, setPairs] = useState(() => {
+		const usual = pairsOf(server?.config.env ?? server?.config.headers);
+		return kept?.line ? kept.names.map((one) => usual.split("\n").find((each) => each.startsWith(`${one}=`)) ?? `${one}=`).join("\n") : usual;
+	});
+	useKept(key, keepable(name, line, pairs, before));
 	const [problem, setProblem] = useState("");
 	const [trusts, setTrusts] = useState(false);
 	const id = useId();
@@ -175,6 +192,7 @@ function ServerForm({ server, onClose, onSaved }: { server: McpServer | null; on
 					<label htmlFor={`${id}-pairs`}>{site ? "Headers" : "Environment"}</label>
 					<Field id={`${id}-pairs`} value={pairs} onChange={setPairs} mono lines={2} placeholder="NAME=value, one on a line" />
 					<p className="quiet">Keys and passwords go into the vault when you save.</p>
+					{kept && kept.names.length > 0 && <p role="status">The page was loaded again meanwhile. What you had typed behind the names wasn't kept: look at each one.</p>}
 				</div>
 				{problem && <p className="field-wrong" role="alert">{problem}</p>}
 			</div>

@@ -1,5 +1,6 @@
 /** The extension: Arbor in VS Code. What is slow begins after the side bar is there. */
 
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import * as vscode from "vscode";
@@ -19,7 +20,8 @@ export function activate(context: vscode.ExtensionContext, open = openArbor): vo
 	const { extensionUri, secrets, subscriptions } = context;
 	const data = join(homedir(), ".arbor");
 	const storage = context.globalStorageUri.fsPath;
-	const from = oldFolder();
+	// Only an Arbor before this one put something there.
+	const from = oldFolder(homedir(), existsSync(storage) && readdirSync(storage).length > 0);
 	const old = from ? { folder: from, vaultKey: async () => secrets.get("arbor.vault.key") } : undefined;
 	const files = (part: string) => join(extensionUri.fsPath, "dist", "files", part);
 	const program = new Promise<void>((begin) => setImmediate(begin)).then(() => open({ data, old, files, openLink }));
