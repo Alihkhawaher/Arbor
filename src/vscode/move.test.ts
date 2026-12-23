@@ -162,7 +162,7 @@ test("the real program takes it all: every kind of provider, with what the old A
 	write(it.data, { "connect/vault-key.json": { in: "file", key: Buffer.alloc(32, 7).toString("base64") } });
 	// The program makes its own list of MCP servers here, without one on the internet, as the old one is there.
 	const files = (part: string) => join(import.meta.dirname, "..", part, "files");
-	const arbor = await openArbor({ data: it.data, files, openLink: async () => {} });
+	const arbor = await openArbor({ data: it.data, files, openLink: async () => {}, old: { folder: it.data } });
 	try {
 		const { failed, left } = await it.move(arbor);
 		expect(failed).toEqual([]);
