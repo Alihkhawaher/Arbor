@@ -1,0 +1,506 @@
+import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { join, resolve } from "node:path";
+import type { ModelInfo, Tool, ToolContext, ToolResult } from "../../api";
+import { MODEL, madeUpContext, madeUpHost, tempFolder } from "../../testing";
+import type { Fields } from "../util";
+import { VaultStore } from "../vault/store";
+import { plainType, typeByName, typeOf } from "./kinds";
+import { MediaTools } from "./make";
+import { asksToRead, placeFor, save } from "./places";
+
+const KEY = "made-up-key-0123456789";
+const PNG = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64",
+);
+const WAV = Buffer.concat([
+	Buffer.from("RIFF\x24\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\0\0\0\0", "latin1"),
+	Buffer.alloc(2000),
+]);
+const hasFfmpeg = (() => {
+	try {
+		return !!execFileSync("ffmpeg", ["-version"], { stdio: "pipe" });
+	} catch {
+		return false;
+	}
+})();
+
+interface Asked { method: string; page: string; key: string; type: string; body: string; json: Fields }
+
+/** A made-up server with OpenAI's media endpoints. `ways` changes what it does. */
+class MadeUpServer {
+	asked: Asked[] = [];
+	ways: {
+		plain?: boolean; link?: boolean; error?: string; noEvents?: boolean; fails?: boolean; hangs?: boolean; video?: Buffer;
+		unnamed?: boolean;
+	} = {};
+	private readonly server = http.createServer((ask: any, answer: any) => void this.answer(ask, answer));
+	url = "";
+
+	async start() {
+		await new Promise<void>((done) => void this.server.listen(0, "127.0.0.1", done));
+		this.url = `http://127.0.0.1:${(this.server.address() as AddressInfo).port}/v1`;
+	}
+
+	stop() {
+		this.server.closeAllConnections();
+		this.server.close();
+	}
+
+	private async answer(ask: any, answer: any) {
+		const parts: Buffer[] = [];
+		for await (const part of ask) parts.push(part);
+		const body = Buffer.concat(parts).toString("latin1");
+		const type = String(ask.headers["content-type"] ?? "");
+		const page = ask.url.replace("/v1/", "");
+		const json: Fields = type.includes("json") ? JSON.parse(body) : {};
+		this.asked.push({ method: ask.method, page, key: ask.headers.authorization ?? "", type, body, json });
+		const send = (status: number, value: unknown, headers: Record<string, string> = {}) => {
+			answer.writeHead(status, { "content-type": "application/json", ...headers });
+			answer.end(Buffer.isBuffer(value) ? value : JSON.stringify(value));
+		};
+		const refuse = (status: number, message: string, param?: string) => send(status, { error: { message, param } });
+		const stream = (events: [string, unknown][]) => {
+			answer.writeHead(200, { "content-type": "text/event-stream", "x-media-model": String(json.model ?? "") });
+			for (const [event, data] of events) answer.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+			answer.end("data: [DONE]\n\n");
+		};
+		const { ways } = this;
+		if (page === "models") {
+			const rows = [
+				{
+					id: "painter",
+					media: {
+						kind: "image", can: ["generate", "edit"], endpoint: "/v1/images/generations", loaded: true,
+						seconds: { load: 4, run: 9 },
+					},
+				},
+				{
+					id: "speaker",
+					media: {
+						kind: "speech", can: ["speak"], voices: ["noor", "sam"], default_voice: "noor",
+						response_formats: ["wav", "flac"],
+					},
+				},
+				{ id: "ears", media: { endpoint: "/v1/audio/transcriptions" } },
+				{ id: "filmer", media: { endpoint: "videos", loaded: false } }, { id: "chatter" },
+			];
+			return send(200, { data: ways.unnamed ? [{ id: "whisper-1" }, { id: "gpt-image-1" }, { id: "gpt-9" }] : rows });
+		}
+		if (page === "picture.png") return send(200, PNG, { "content-type": "image/png" });
+		if (ways.hangs) return;
+		if (ways.error) return refuse(400, `${ways.error} ${ask.headers.authorization}`, ways.error.split(" ")[0]);
+		const isStream = json.stream === true || json.stream_format === "sse" || body.includes('name="stream"');
+		if (ways.plain && isStream) return refuse(400, "Unknown field", json.stream_format ? "stream_format" : "stream");
+		if (page.startsWith("images/")) {
+			if (json.model === "nobody") return refuse(404, "No such model: nobody");
+			const row = ways.link ? { url: `${this.url}/picture.png` } : { b64_json: PNG.toString("base64") };
+			if (!isStream) return send(200, { data: [row, row].slice(0, Number(json.n ?? 1)) });
+			const what = page === "images/edits" ? "image_edit" : "image_generation";
+			return stream([
+				["progress", { phase: "drawing", step: 1, steps: 4 }], ["progress", { phase: "drawing", step: 1, steps: 4 }],
+				[`${what}.completed`, row],
+			]);
+		}
+		if (page === "audio/speech") {
+			if (!isStream) return send(200, WAV, { "content-type": "audio/wav" });
+			return stream([
+				["speech.audio.delta", { audio: WAV.subarray(0, 99).toString("base64") }],
+				["speech.audio.delta", { audio: WAV.subarray(99).toString("base64") }], ["speech.audio.done", {}],
+			]);
+		}
+		if (page === "audio/transcriptions") {
+			if (!isStream) return send(200, { text: " Good morning. " });
+			return stream([
+				["transcript.text.delta", { delta: "Good " }], ["transcript.text.delta", { delta: "day" }],
+				["transcript.text.done", { text: "Good day." }],
+			]);
+		}
+		const job = { id: "v 1", status: "queued", expected_seconds: 1 };
+		if (page === "videos") return send(200, job);
+		if (ask.method === "DELETE") return send(200, {});
+		const end = ways.fails ? { ...job, status: "failed", error: { message: "Too dark." } } : { ...job, status: "completed" };
+		if (page === "videos/v%201/events")
+			return ways.noEvents ? refuse(404, "Not found") : stream([
+				["video", { ...job, status: "in_progress", progress: 40 }], ["video", end],
+			]);
+		if (page === "videos/v%201") return send(200, end);
+		if (page.startsWith("videos/v%201/content"))
+			return send(200, ways.video ?? Buffer.from("\0\0\0\x18ftypisom made up", "latin1"), { "content-type": "video/mp4" });
+		refuse(404, `No page ${page}`);
+	}
+}
+
+const server = new MadeUpServer();
+let vault: VaultStore;
+beforeAll(async () => {
+	await server.start();
+	vault = new VaultStore(tempFolder(), undefined, undefined, async () => Buffer.alloc(32, 7));
+});
+afterEach(() => {
+	server.asked = [];
+	server.ways = {};
+});
+afterAll(() => {
+	server.stop();
+	vault.close();
+	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
+});
+
+const wait = async (is: () => unknown) => {
+	for (let turn = 0; turn < 200 && !is(); turn++) await new Promise((done) => setTimeout(done, 10));
+};
+
+/** A session at the made-up server, with the tools that it gets once the list is there. */
+async function open(
+	{ takes = ["image"], url = server.url, settings = {}, count = 7 }: {
+		takes?: ModelInfo["takes"]; url?: string; settings?: Fields; count?: number;
+	} = {}
+) {
+	const host = madeUpHost({
+		settings: { "media.server": "", "media.folder": "media", "media.ffmpeg": "", ...settings } as Record<string, string>,
+	});
+	const provider = { id: "mine", name: "Mine", known: "custom", values: { url }, secrets: ["key"] };
+	host.providers = () => [provider];
+	host.server = async () => ({ provider, secrets: { key: KEY } });
+	host.models = async () => [
+		{ ...MODEL, id: "own", takes, context: 32_000 },
+		{ ...MODEL, id: "watcher", name: "The watcher", takes: ["image", "video", "audio"] },
+	];
+	const context = madeUpContext({ model: { provider: "mine", model: "own" } }, host);
+	const media = new MediaTools(tempFolder(), vault);
+	media.start(host);
+	const all = () => new Map(media.tools(context.session).map((tool): [string, Tool] => [tool.name, tool]));
+	await wait(() => all().size >= count);
+	const call = async (name: string, args: Fields, at: ToolContext = context): Promise<ToolResult> => {
+		const tool = all().get(name);
+		if (!tool) throw new Error(`There is no ${name}`);
+		await tool.check(args, at);
+		return tool.run(args, at);
+	};
+	const last = (page: string) => server.asked.findLast((ask) => ask.page.startsWith(page)) as Asked;
+	return { host, context, media, all, call, last, folder: context.session.folder };
+}
+
+test("a file's kind: by its bytes, by its name", () => {
+	expect(typeOf(PNG)).toBe("image/png");
+	expect(typeOf(WAV)).toBe("audio/wav");
+	expect(typeOf(Buffer.from("\0\0\0\x18ftypM4A ", "latin1"))).toBe("audio/mp4");
+	expect(typeOf(Buffer.from([0xff, 0xf1, 0x50]))).toBe("audio/aac");
+	expect(typeOf(Buffer.from([0xff, 0xfb, 0x50]))).toBe("audio/mpeg");
+	expect(typeOf(Buffer.from("hello"))).toBe("");
+	expect([
+		typeByName("a/B.JPEG"), typeByName("x.ts.txt"), typeByName("png"), plainType("audio/x-wav"),
+	]).toEqual(["image/jpeg", "", "", "audio/wav"]);
+});
+
+test("files are saved in the session's folder only, and never over another", () => {
+	const context = madeUpContext();
+	const { folder } = context.session;
+	const at = (given: string, words = "A cat, قطة, in São Paulo!") => save(
+		[{ type: "image/png", bytes: PNG, name: "" }], placeFor(context, "media", given, words, "picture"),
+	)[0];
+	writeFileSync(join(folder, "cat.png"), "mine");
+	mkdirSync(join(folder, "sub"));
+	mkdirSync(join(folder, ".git"));
+	expect(at("cat.png")).toBe(join(folder, "cat-2.png"));
+	expect(at("cat.jpg")).toBe(join(folder, "cat-3.png"));
+	expect(at("new/v1.2 cat")).toBe(join(folder, "new", "v1.2 cat.png"));
+	expect(at("sub").startsWith(join(folder, "sub", "a-cat-in-sao-paulo-2"))).toBe(true);
+	expect(at("").startsWith(join(folder, "media", "a-cat-"))).toBe(true);
+	expect(at("", "قطة").startsWith(join(folder, "media", "picture-2"))).toBe(true);
+	expect(readFileSync(join(folder, "cat.png"), "utf8")).toBe("mine");
+	for (const bad of ["../x", "sub/../../x", resolve(folder, "..", "x"), ".git/x"]) expect(() => at(bad)).toThrow();
+	if (process.platform === "win32")
+		for (const bad of ["a:b", "sub/x:y", "//server/share/x", "NUL"]) expect(() => at(bad)).toThrow();
+});
+
+test("reading outside of the folder asks, but not for what the user gave", () => {
+	const context = madeUpContext();
+	const other = join(tempFolder(), "a.png");
+	const ask = (path: string) => asksToRead(context, [path]);
+	expect(ask("a.png")).toEqual([]);
+	expect(ask(other)[0].again?.keys[0]).toMatch(/^read:/);
+	expect(ask(join(context.host.data, "secret.png"))[0].always).toBe(true);
+	context.host.files.push(other);
+	expect(ask(other)).toEqual([]);
+	expect(ask(join(context.host.data, "sessions", context.session.id, "a.png"))).toEqual([]);
+});
+
+test("the tools are those the server has a model for, and the list is the server's own", async () => {
+	const { all, call, media, context, host } = await open();
+	expect([...all().keys()]).toEqual([
+		"read_media", "list_media_models", "generate_image", "edit_image", "generate_speech", "transcribe_audio", "generate_video",
+	]);
+	const { text } = await call("list_media_models", {});
+	expect(text.split("\n")).toHaveLength(4);
+	expect(text).toContain(
+		'painter: {"kind":"image","can":["generate","edit"],"endpoint":"/v1/images/generations","loaded":true,'
+			+ '"seconds":{"load":4,"run":9}}'
+	);
+	expect(server.asked.every(({ key }) => key === `Bearer ${KEY}`)).toBe(true);
+	// The same text whatever the server says, and at once from what was kept.
+	const before = JSON.stringify([...all().values()]);
+	server.ways.unnamed = true;
+	expect((await call("list_media_models", {})).text).toBe(
+		"The server doesn't say what its models do. Its models: whisper-1, gpt-image-1, gpt-9"
+	);
+	expect([...all().keys()]).toEqual(["read_media", "list_media_models", "generate_image", "edit_image", "transcribe_audio"]);
+	expect(before).toContain(JSON.stringify(all().get("generate_image")));
+	host.providers = () => [];
+	expect(media.tools(context.session).map(({ name }) => name)).toEqual(["read_media"]);
+});
+
+test("a session whose server has nothing gets the one in the settings, with its key from the vault", async () => {
+	await vault.set("media/key", "another-made-up-key", "the test");
+	const { call } = await open({ url: "", settings: { "media.server": server.url.replace("http://", "").replace("/v1", "/") } });
+	expect((await call("generate_image", { prompt: "A cat", model: "painter" })).ok).toBe(true);
+	expect(server.asked.every(({ key }) => key === "Bearer another-made-up-key")).toBe(true);
+});
+
+test("a picture: streamed, plain, by its address, several", async () => {
+	const { call, last, context, folder } = await open();
+	const made = await call("generate_image", {
+		prompt: "A red cat", model: "painter", size: "64x64", path: "cat", extra: { seed: 7, model: "other", stream: false },
+	});
+	expect(made).toEqual({
+		ok: true, text: `Saved: cat.png (image/png, ${PNG.length} B)\nModel: painter`, files: [join(folder, "cat.png")],
+	});
+	expect(readFileSync(join(folder, "cat.png"))).toEqual(PNG);
+	expect(last("images").json).toEqual({
+		seed: 7, model: "painter", prompt: "A red cat", size: "64x64", stream: true, partial_images: 0,
+	});
+	expect((context as any).shown).toBe("Picture: drawing, 25%\n");
+	server.ways = { plain: true, link: true };
+	expect(
+		(await call("generate_image", { prompt: "Two cats", model: "painter", n: "2", path: "two" })).files
+	).toEqual([join(folder, "two-1.png"), join(folder, "two-2.png")]);
+	expect(last("images").json).toEqual({ model: "painter", prompt: "Two cats", n: 2 });
+	expect(last("picture.png").key).toBe(`Bearer ${KEY}`);
+});
+
+test("a refused call gives the server's words, without the key, and the models when the model may be wrong", async () => {
+	const { call } = await open();
+	const none = await call("generate_image", { prompt: "A cat" });
+	expect(none.ok).toBe(false);
+	expect(none.text).toMatch(/^Name the model that suits best. There are:\npainter: /);
+	expect(none.text).not.toContain("speaker");
+	expect(server.asked.some(({ page }) => page.startsWith("images"))).toBe(false);
+	expect((await call("generate_image", { prompt: "A cat", model: "nobody" })).text).toMatch(
+		/^The media server refused this \(404\): No such model: nobody\nName the model/
+	);
+	server.ways.error = "size is too large";
+	const { ok, text } = await call("generate_image", { prompt: "A cat", model: "painter" });
+	expect({ ok, text }).toEqual({ ok: false, text: "The media server refused this (400, field size): size is too large …" });
+	expect((await call("generate_image", { model: "painter" })).text).toBe("Give prompt as well.");
+	await expect(call("generate_image", { prompt: "A cat", model: "painter", path: "../x" })).rejects.toThrow("outside");
+});
+
+test("pictures are changed: one as `image`, several as `image[]`, with a mask", async () => {
+	const { call, last, folder } = await open();
+	for (const name of ["a.png", "b.png"]) writeFileSync(join(folder, name), PNG);
+	expect((await call("edit_image", { prompt: "Make it blue", images: "a.png", mask: "b.png", model: "painter" })).ok).toBe(true);
+	const { body, type } = last("images/edits");
+	expect(type).toMatch(/^multipart\/form-data; boundary=/);
+	expect(body).toContain('name="image"; filename="a.png"');
+	expect(body).toContain('name="mask"; filename="b.png"');
+	expect(body).toContain('name="prompt"\r\n\r\nMake it blue\r\n');
+	server.ways.plain = true;
+	expect((await call("edit_image", { prompt: "Join them", images: ["a.png", "b.png"], model: "painter" })).ok).toBe(true);
+	expect(last("images/edits").body.match(/name="image\[\]"/g)).toHaveLength(2);
+	expect(last("images/edits").body).not.toContain('name="stream"');
+	await expect(call("edit_image", { prompt: "x", images: ["none.png"], model: "painter" })).resolves.toMatchObject({ ok: false });
+});
+
+test("speech: in the model's own voice and a format it has, streamed or not", async () => {
+	const { call, last, folder } = await open();
+	const { files } = await call("generate_speech", {
+		text: "Good day", model: "speaker", language: "ar-SA", speed: 1.5, path: "day",
+	});
+	expect(files).toEqual([join(folder, "day.wav")]);
+	expect(readFileSync(join(folder, "day.wav"))).toEqual(WAV);
+	expect(last("audio").json).toEqual({
+		model: "speaker", input: "Good day", voice: "noor", response_format: "flac", language: "ar-SA", speed: 1.5,
+		stream_format: "sse",
+	});
+	server.ways.plain = true;
+	expect(
+		(await call("generate_speech", { text: "Good day", model: "unknown", voice: "sam", format: "wav", path: "day" })).files
+	).toEqual([join(folder, "day-2.wav")]);
+	expect(last("audio").json).toEqual({ model: "unknown", input: "Good day", voice: "sam", response_format: "wav" });
+});
+
+test("a transcript: streamed or not, in plan mode too", async () => {
+	const { call, last, folder, all, context } = await open();
+	writeFileSync(join(folder, "a.wav"), WAV);
+	expect(
+		await call("transcribe_audio", { path: "a.wav", model: "ears", language: "en" })
+	).toEqual({ ok: true, text: "Good day.\n\nModel: ears" });
+	expect(last("audio").body).toContain('name="language"\r\n\r\nen\r\n');
+	server.ways.plain = true;
+	expect((await call("transcribe_audio", { path: "a.wav", model: "ears" })).text).toBe("Good morning.\n\nModel: ears");
+	const check = (name: string, args: Fields) => all().get(name)?.check(args, context) as any;
+	expect(check("transcribe_audio", { path: "a.wav" })).toMatchObject({
+		inPlan: true, changes: [], needs: [], title: "Write down what is said in a.wav",
+	});
+	expect(check("generate_speech", { text: "Hi" }).inPlan).toContain("plan mode only reads");
+	expect(check("generate_speech", { text: "Hi" }).needs[0].again.keys).toEqual(["edit"]);
+});
+
+test("a video: by events, by asking, failed, stopped; the server's copy goes in each case", async () => {
+	const { call, last, folder, context } = await open({ settings: { "media.ffmpeg": "no-such-ffmpeg" } });
+	writeFileSync(join(folder, "a.png"), PNG);
+	const gone = async () => {
+		await wait(() => last("videos")?.method === "DELETE");
+		expect(last("videos").method).toBe("DELETE");
+		server.asked = [];
+	};
+	const made = await call("generate_video", { prompt: "Waves", model: "filmer", seconds: 4, image: "a.png", path: "waves" });
+	expect(made.files).toEqual([join(folder, "waves.mp4")]);
+	expect(made.text).toContain("may not play in the chat: This needs ffmpeg");
+	expect((context as any).shown).toContain("Video: in_progress, 40%, about 1 s left\n");
+	expect(server.asked.find(({ page }) => page === "videos")?.json).toEqual({
+		model: "filmer", prompt: "Waves", seconds: "4",
+		input_reference: { image_url: `data:image/png;base64,${PNG.toString("base64")}` },
+	});
+	await gone();
+	server.ways.noEvents = true;
+	expect(
+		(await call("generate_video", { prompt: "Waves", model: "filmer", path: "waves" })).files
+	).toEqual([join(folder, "waves-2.mp4")]);
+	await gone();
+	server.ways = { fails: true };
+	expect(
+		await call("generate_video", { prompt: "Night", model: "filmer" })
+	).toEqual({ ok: false, text: "The video failed: Too dark." });
+	await gone();
+	server.ways = { hangs: true };
+	const running = call("generate_image", { prompt: "Never", model: "painter" });
+	await wait(() => last("images"));
+	const began = Date.now();
+	(context as any).stop();
+	await expect(running).rejects.toThrow();
+	await running.catch(() => {});
+	expect(Date.now() - began).toBeLessThan(500);
+});
+
+test("a key is never sent over plain http to somewhere else", async () => {
+	const { call, host } = await open();
+	const provider = { ...host.providers()[0], values: { url: "http://example.com/v1" } };
+	host.providers = () => [provider];
+	await expect(call("read_media", { path: "x.txt" })).rejects.toThrow("no image, video or audio");
+	const { MediaServer } = await import("./server");
+	await expect(
+		new MediaServer({ url: "http://example.com/v1", key: KEY }, new AbortController().signal).models()
+	).rejects.toThrow("isn't sent to example.com without https");
+});
+
+test("a picture is shown to a model that sees, and told to one that doesn't by another it names", async () => {
+	const seeing = await open();
+	writeFileSync(join(seeing.folder, "a.png"), PNG);
+	expect(await seeing.call("read_media", { path: "a.png" })).toEqual({
+		ok: true, text: "The picture a.png.", files: [join(seeing.folder, "a.png")],
+	});
+	const blind = await open({ takes: [] });
+	writeFileSync(join(blind.folder, "a.png"), PNG);
+	const { ok, text } = await blind.call("read_media", { path: "a.png" });
+	expect(ok).toBe(false);
+	expect(text).toBe('You don\'t take pictures.\nThese do: watcher. Name one as "model", and it tells you what is there.');
+	const asked: unknown[] = [];
+	blind.host.complete = async (...all) => (asked.push(all.slice(0, 2)), "A red dot.");
+	expect(
+		await blind.call("read_media", { path: "a.png", model: "watcher", question: "Which colour?" })
+	).toEqual({ ok: true, text: "The picture a.png.\n\nThe watcher says:\nA red dot." });
+	expect(asked).toEqual([
+		[
+			{ provider: "mine", model: "watcher" },
+			{ text: "The picture a.png.\n\nWhich colour?", files: [join(blind.folder, "a.png")] },
+		],
+	]);
+	await expect(blind.call("read_media", { path: "none.png" })).rejects.toThrow("There is no file");
+	await expect(blind.call("read_media", { path: "a.txt" })).rejects.toThrow("is no image, video or audio file");
+});
+
+/** A made-up video of 6 seconds with a tone. */
+function film(folder: string, name: string, ...codecs: string[]) {
+	const path = join(folder, name);
+	execFileSync(
+		"ffmpeg",
+		[
+			"-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=10:duration=6", "-f", "lavfi", "-i", "sine=duration=6",
+			...codecs, "-shortest", path,
+		],
+	);
+	return path;
+}
+
+test.if(hasFfmpeg)("a video: itself, or pictures at even times; its sound where it is heard", async () => {
+	const seeing = await open();
+	film(seeing.folder, "a.mkv", "-c:v", "libx264", "-c:a", "aac");
+	const pictures = await seeing.call("read_media", { path: "a.mkv", pictures: 3 });
+	expect(pictures.files).toHaveLength(3);
+	expect(pictures.text).toContain(
+		"The video a.mkv, 00:06 long.\nPictures from it, in order, at 00:01, 00:03, 00:05.\nIts sound isn't here. transcribe_audio"
+	);
+	expect(typeOf(readFileSync(pictures.files?.[0] ?? ""))).toBe("image/jpeg");
+	expect((
+		await seeing.call("read_media", { path: "a.mkv", from_seconds: 9 }).catch(String)
+	)).toContain("There is nothing from 00:09");
+	expect(
+		await seeing.call("transcribe_audio", { path: "a.mkv", from_seconds: 1, to_seconds: 3, model: "ears" })
+	).toMatchObject({ ok: true });
+	expect(seeing.last("audio").body).toContain('filename="sound.mp3"');
+
+	const watching = await open({ takes: ["image", "video", "audio"] });
+	film(watching.folder, "b.webm", "-c:v", "libvpx", "-c:a", "libopus");
+	const { files = [], text } = await watching.call("read_media", { path: "b.webm", from_seconds: 1, to_seconds: 5 });
+	expect(files.map((file) => typeOf(readFileSync(file)))).toEqual(["video/mp4", "audio/mpeg"]);
+	expect(text).toContain("It follows from 00:01 to 00:05, without sound and as small as 320x240.");
+	expect(text).toContain("Its sound, from 00:01 to 00:05.");
+	const deaf = await open({ takes: [] });
+	film(deaf.folder, "c.mp4");
+	expect((await deaf.call("read_media", { path: "c.mp4" })).text).toContain(
+		"You don't take videos or pictures.\nThese do: watcher."
+	);
+}, 60_000);
+
+test.if(hasFfmpeg)("a large picture is made smaller, and a made video is one that VS Code plays", async () => {
+	const { call, folder } = await open();
+	execFileSync(
+		"ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=size=2400x1200", "-frames:v", "1", join(folder, "big.bmp")],
+	);
+	const [small] = (await call("read_media", { path: "big.bmp" })).files ?? [];
+	expect(typeOf(readFileSync(small))).toBe("image/jpeg");
+	expect(statSync(small).size).toBeLessThan(1_000_000);
+	const codecs = (file: string) => execFileSync(
+		"ffprobe", ["-v", "error", "-show_entries", "stream=codec_name", "-of", "csv=p=0", file],
+	).toString().trim().split(/\s+/);
+	for (
+		const [name, words, ...how] of [
+			["a.mp4", "MP3 sound", "-c:v", "libx264", "-c:a", "aac"],
+			["b.avi", "H.264 and MP3", "-c:v", "mjpeg", "-c:a", "pcm_s16le"],
+			["c.mp4", "", "-c:v", "libx264", "-c:a", "libmp3lame"],
+		]
+	) {
+		server.ways.video = readFileSync(film(folder, name, ...how));
+		const { files = [], text } = await call("generate_video", { prompt: "Waves", model: "filmer" });
+		expect(codecs(files[0])).toEqual(["h264", "mp3"]);
+		expect(text.includes("It was turned into")).toBe(!!words);
+		expect(text).toContain(words);
+	}
+}, 60_000);
+
+test("nothing is left behind, and old shown pictures go", async () => {
+	expect(existsSync(join(tempFolder(), "media-files"))).toBe(false);
+	const folder = tempFolder();
+	mkdirSync(join(folder, "media-files"));
+	writeFileSync(join(folder, "media-files", "old.jpg"), PNG);
+	const { utimesSync } = await import("node:fs");
+	utimesSync(join(folder, "media-files", "old.jpg"), 1000, 1000);
+	writeFileSync(join(folder, "media-files", "new.jpg"), PNG);
+	new MediaTools(folder, vault);
+	expect(readdirSync(join(folder, "media-files"))).toEqual(["new.jpg"]);
+});
