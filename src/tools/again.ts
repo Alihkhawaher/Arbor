@@ -59,6 +59,9 @@ export function namesOf(steps: Step[], where: Where): string[] | null {
 
 function named(step: Step, where: Where): string[] | null {
 	const { name, first, args, pieces, command, before } = step;
+	// `$env:NODE_OPTIONS = 'x'`.
+	const [isEnv = "", variable = ""] = /^\$\{?env:(.*)$/i.exec(command.sets) ?? [];
+	if (isEnv && STEERS.test(variable)) return null;
 	if (command.writes.some(({ name }) => !NOWHERE.test(name.text)) || command.calls.length) return null;
 	// An expression, or a variable that is set.
 	if (!first || command.value) return before.some((word) => STEERS.test(word.text)) ? null : [];
@@ -97,6 +100,7 @@ function named(step: Step, where: Where): string[] | null {
 function byWords(name: string, args: string[], unclear: boolean, step: Step, where: Where): string | null {
 	const known = verbs.get(name);
 	if (!known && startsOthers(name)) return null;
+	if (PLAIN.has(name) && args.some((arg) => /^env:/i.test(arg))) return null;
 	if (PLAIN.has(name)) return name === "sed" && (unclear || args.some((arg) => SED_RUNS.test(arg))) ? null : name;
 	if (unclear) return null;
 	if (!known) return withAllWords(name, args);

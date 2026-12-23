@@ -34,7 +34,8 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		unknown = error.message;
 	}
 	if (known) {
-		refuseKept(known.paths, folder);
+		const step = { at: [folder], shell, changed: new Set<string>() };
+		refuseKept(known.paths.flatMap((path) => [path, ...(/[*?[]/.test(path) ? (filesOf(path, step) ?? []) : [])]), folder);
 		const reads = known.paths.map((path) => asksToRead(where, path)).filter((need) => need !== null);
 		if (known.does === "reads") return { ...free, needs: once(reads) };
 		const { steps } = stepsOf(line, shell, folder);
@@ -89,9 +90,11 @@ function reads(step: Step, where: Where): Need[] {
 function pathsIn(steps: Step[]): string[] {
 	const paths = new Set<string>();
 	for (const step of steps) {
-		for (const piece of [...step.pieces, ...step.command.writes.map(({ name }) => name)]) {
+		for (const piece of [...step.pieces, ...step.command.reads, ...step.command.writes.map(({ name }) => name)]) {
 			const { text } = piece;
-			if (!text || text.length > 1_000 || text.includes("\n") || /[*?]/.test(text)) continue;
+			// In quotes it is rather for the program: `grep 'a.*b'`.
+			const isOther = piece.quoted && /[*?]/.test(text) && (step.shell === "bash" || /\.\*|[\^$|+(]/.test(text));
+			if (!text || text.length > 1_000 || text.includes("\n") || isOther) continue;
 			const values = text.startsWith("-") || /^\w+=/.test(text) ? [text.slice(text.search(/[=:]/) + 1)] : [text.replace(/^@/, "")];
 			for (const value of values) for (const path of filesOf({ ...piece, text: value }, step) ?? []) paths.add(path);
 		}

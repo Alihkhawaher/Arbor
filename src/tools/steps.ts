@@ -155,7 +155,7 @@ function readInside(step: Step, depth: number, all: Steps): void {
 	for (let from = args.findIndex(isExec); from >= 0; ) {
 		const end = args.findIndex((arg, n) => n > from && /^[;+]$/.test(arg));
 		const words = pieces.slice(from + 1, end < 0 ? undefined : end);
-		readInside(add({ ...command, words, writes: [], calls: [], texts: [], fed: false }, shell, at, all, lookedIn(step)), depth, all);
+		readInside(add({ ...command, words, writes: [], reads: [], calls: [], texts: [], fed: false }, shell, at, all, lookedIn(step)), depth, all);
 		from = end < 0 ? -1 : args.findIndex((arg, n) => n > end && isExec(arg));
 	}
 }

@@ -28,7 +28,8 @@ try { $run = [scriptblock]::Create($text + [char]10 + '; if (!$?) { exit $LASTEX
 catch { [Console]::Error.WriteLine($_.Exception.InnerException.Message); exit 1 }
 try { & $run } catch { [Console]::Error.WriteLine([string]$_);
 if ($_.CategoryInfo.Activity -ne 'Write-Error') { [Console]::Error.WriteLine($_.InvocationInfo.PositionMessage) } exit 1 }`.replaceAll("\n", " ");
-const BASH = `IFS= read -r -d '' c; exec </dev/null; ${onWindows ? "chcp.com 65001 >/dev/null 2>&1; " : ""}eval "$c"`;
+/** Git Bash says its own number first, by which it knows what it started: Windows doesn't. */
+const BASH = `IFS= read -r -d '' c; exec </dev/null; ${onWindows ? "echo $$; chcp.com 65001 >/dev/null 2>&1; " : ""}eval "$c"`;
 
 const powershell = (path: string | null, name: string, hints: string): ShellProgram | null =>
 	path === null ? null : { kind: "powershell", name, path,

@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { madeUpContext } from "../testing";
@@ -210,6 +210,11 @@ test("what a lasting yes is for", async () => {
 		const [first] = needs.filter((need) => need.why === "Runs a command");
 		expect(first?.again?.keys.map((key) => key.replace("command:", "")).join(", ") ?? null, line).toBe(wanted);
 	}
+	for (const [line, wanted] of [["$env:NODE_OPTIONS = '--require ./x.js'; npm test", null], ["${env:PATH} += ';x'; npm test", null],
+		["Set-Content env:NODE_OPTIONS x; npm test", null], ["$env:CI = '1'; npm test", "npm test"], ["$path = 'x'; npm test", "npm test"]] as const) {
+		const [first] = (await look(line, "powershell")).needs;
+		expect(first.again?.keys.map((key) => key.replace("command:", "")).join(", ") ?? null, line).toBe(wanted);
+	}
 });
 
 test("what asks nothing, plan mode, and other places", async () => {
@@ -234,6 +239,14 @@ test("what the project keeps", async () => {
 		expect(look(line), line).rejects.toThrow("keeps");
 	}
 	await look("cat a.txt");
+	writeFileSync(join(folder, "a.pem"), "");
+	for (const line of ["cat a.p*", "cat *.pe?", "cat [a-c].pem", "foo a.p*", "foo --in=a.p*", "cat *", "foo < a.pem", "cat < a.pem"]) {
+		expect(look(line), line).rejects.toThrow("keeps");
+		expect(look(line, "powershell"), line).rejects.toThrow("keeps");
+	}
+	expect(look("foo < a.p*"), "in bash").rejects.toThrow("keeps");
+	for (const line of ["cat *.txt", "foo 'a.*' a.txt", "cat b*", "foo <<< a.pem"]) await look(line);
+	rmSync(join(folder, "a.pem"));
 	writeFileSync(join(folder, ".arborignore"), "");
 });
 

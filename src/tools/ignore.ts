@@ -47,7 +47,8 @@ const escaped = (sign: string) => sign.replace(/[$()*+.?[\\\]^{|}/-]/g, "\\$&");
 export function rulesOf(folder: string, text: string): Rules {
 	const rules: Rules = { folder, names: new Map(), ends: new Map(), list: [], others: [] };
 	for (const raw of text.split(/\r?\n/)) {
-		let line = raw.replace(/^\uFEFF/, "").replace(/(?<!\\)\s+$/, "");
+		let line = raw.trimEnd().replace(/^\uFEFF/, "");
+		if (line.endsWith("\\") && line.length < raw.length) line += " ";
 		if (!line || line.startsWith("#")) continue;
 		const keeps = line.startsWith("!");
 		if (keeps) line = line.slice(1);
@@ -95,8 +96,8 @@ export function isLeftOut(all: Rules[], path: string, name: string, isFolder: bo
 /** The text of an ignore file, with those it takes in by `!include name`. */
 function lines(file: string): string {
 	const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-	return text.replace(/^!include[ \t]+(.+?)[ \t]*$/gm, (_, other: string) => {
-		const path = join(dirname(file), other);
+	return text.replace(/^!include[ \t](.+)$/gm, (_, other: string) => {
+		const path = join(dirname(file), other.trim());
 		return existsSync(path) ? readFileSync(path, "utf8") : "";
 	});
 }

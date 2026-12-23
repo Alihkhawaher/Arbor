@@ -1,12 +1,12 @@
 /** The project's files before each message, as git trees with an index and a store of the session's own: the user's index, commits and
  * hooks are never touched. What git doesn't hold is put back from the copies that `changes` keeps. */
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Checkpoints, Host, SessionInfo } from "../api";
 import { count } from "./args";
-import type { Before, Changes } from "./changes";
-import { isFar, isInside, realPath, shown, slashes, upFrom } from "./files";
+import { LARGE, type Before, type Changes } from "./changes";
+import { isFar, isInside, readOwn, realPath, shown, slashes, upFrom, writeWhole } from "./files";
 import { ask, git, type Answer } from "./git";
 import type { Copies } from "./losses";
 import { set } from "./words";
@@ -17,7 +17,6 @@ const PACKED = 50;
 const NOTHING: Record<string, string> = {
 	sha1: "4b825dc642cb6eb9a060e54bf8d69288fbee4904", sha256: "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
 };
-const LARGE = 100 * 2 ** 20;
 const MOST_NEW = 20_000; // Git takes one in about a ms.
 const MOST_BYTES = 2 ** 30;
 /** What a build makes again: git ignores it, and nobody misses it. */
@@ -56,13 +55,10 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 	}
 
 	private file = (session: string, name: string) => join(this.folder, session, name);
-	state(session: string): State {
-		const file = this.file(session, "state.json");
-		return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as State) : { trees: {}, undo: null, told: [] };
-	}
+	state = (session: string): State => readOwn(this.file(session, "state.json"), { trees: {}, undo: null, told: [] });
 	private save(session: string, state: State): void {
 		mkdirSync(join(this.folder, session), { recursive: true });
-		writeFileSync(this.file(session, "state.json"), JSON.stringify(state));
+		writeWhole(this.file(session, "state.json"), JSON.stringify(state));
 	}
 
 	/** Null: the folder is in no repository, git isn't there, or the user wants no checkpoints. */

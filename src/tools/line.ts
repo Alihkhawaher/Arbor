@@ -16,10 +16,12 @@ export interface Command {
 	writes: { name: Piece; adds: boolean }[]; // By `>` and `>>`.
 	calls: string[]; // Methods it calls, in small letters: `[IO.File]::Delete(…)`.
 	texts: string[]; // Here-documents it reads.
+	reads: Piece[]; // Files that come to its input.
 	fed: boolean; // It reads a file by `<`, or stands behind a pipe.
 	before: string; // The sign before it: "", ";", "|", "&&", "||", "&".
 	depth: number;
 	value: boolean; // PowerShell: a value, not a command.
+	sets: string; // PowerShell: the variable that gets what it gives.
 }
 
 class Unclear extends Error {}
@@ -52,12 +54,12 @@ class Reader {
 		const { text, shell } = this;
 		const isPower = shell === "powershell";
 		const blank = (before: string): Command => ({
-			words: [], writes: [], calls: [], texts: [], fed: before === "|", before, depth: this.depth, value: false,
+			words: [], writes: [], reads: [], calls: [], texts: [], fed: before === "|", before, depth: this.depth, value: false, sets: "",
 		});
 		let command = blank("");
 		let called = false;
 		const end = (before: string) => {
-			if (command.words.length || command.writes.length || command.calls.length) this.commands.push(command);
+			if (command.words.length || command.writes.length || command.calls.length || command.sets) this.commands.push(command);
 			command = blank(before);
 			called = false;
 		};
@@ -99,7 +101,7 @@ class Reader {
 				&& this.match(/(?:[-+*/%]|\?\?)?=(?!=)/y)) {
 				// What is given to a variable is a command of its own.
 				this.at = text.indexOf("=", this.at) + 1;
-				command = blank(command.before);
+				command = { ...blank(command.before), sets: command.words[0]?.text ?? "" };
 			} else {
 				if (isPower && starts && !called && /[$("'@[\d+\-!]/.test(c)) command.value = true;
 				const from = this.at;
@@ -141,7 +143,10 @@ class Reader {
 		if (this.at === from) throw new Unclear();
 		if (/^\d*<<-?$/.test(sign)) this.waiting.push({ end: name.text, plain: !/['"\\]/.test(this.text.slice(from, this.at)),
 			tabs: sign.endsWith("-"), command });
-		else if (sign.includes("<") && !sign.endsWith(">")) command.fed = true;
+		else if (sign.includes("<") && !sign.endsWith(">")) {
+			command.fed = true;
+			if (!sign.endsWith("<<<")) command.reads.push(name);
+		}
 		else command.writes.push({ name, adds: sign.includes(">>") });
 		return true;
 	}

@@ -173,6 +173,18 @@ test("it heals, and says what it can't do", async () => {
 	await large.points.undo(large.session);
 	expect(large.text("many")).toBe("a file now");
 
+	const broken = await made({ "a.txt": "1" });
+	await broken.points.make(broken.session, 1, never);
+	for (const [name, text] of [["state.json", '{"trees":{'], ["before.json", ""]]) {
+		writeFileSync(join(broken.data, "checkpoints", "one", name), text);
+	}
+	broken.changes.keep("one", broken.at("a.txt"));
+	expect(broken.changes.of("one")).toHaveLength(1);
+	expect(await broken.points.make(broken.session, 2, never)).toBeNull();
+	broken.write("a.txt", "2");
+	await broken.points.restore(broken.session, 2);
+	expect(broken.text("a.txt")).toBe("1");
+
 	const off = await made({ "a.txt": "1" });
 	off.host.settings["checkpoints.on"] = false;
 	expect(await off.points.make(off.session, 1, never)).toBeNull();

@@ -85,6 +85,21 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 			expect(await until(() => !isAlive(pid))).toBe(true);
 		},
 
+		"a stop when the shell has ended, and what it left goes on": async () => {
+			const context = contextFor(shell);
+			writeFileSync(join(context.session.folder, "child.js"),
+				"require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => console.log('on'), 50)");
+			const file = join(context.session.folder, "pid");
+			const running = run(context, isPower ? "Start-Process -NoNewWindow node child.js" : "node child.js &");
+			expect(await until(() => existsSync(file) && readFileSync(file, "utf8") !== "")).toBe(true);
+			const pid = Number(readFileSync(file, "utf8"));
+			await sleep(3_000);
+			expect(isAlive(pid)).toBe(true);
+			context.stop();
+			expect((await running).text).toContain("The user stopped it");
+			expect(await until(() => !isAlive(pid))).toBe(true);
+		},
+
 		"one that takes long is left running, and wakes the session": async () => {
 			const context = contextFor(shell, 3); // PowerShell may take more than one to start.
 			const { ok, text } = await run(context, `echo first; ${wait(6)}; echo last; exit 2`);

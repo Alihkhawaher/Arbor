@@ -18,6 +18,7 @@ const QUIET: Record<string, string> = {
 /** What the program around Arbor has set for itself, and what is Arbor's own. */
 const OTHERS = /^(?:ARBOR_|ELECTRON_|VSCODE_|CHROME_CRASHPAD|GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|ASKPASS|EXEC_PATH)$|NODE_OPTIONS$|NODE_CHANNEL)/;
 
+const SYSTEM = `${process.env.SystemRoot ?? "C:\\Windows"}\\System32`;
 const KEPT = 1_000_000; // Characters in memory. What is longer goes to the log.
 const SHOWN = 20_000; // Of the start and of the end, when it is longer.
 /** A program that something left running holds its output open, and it is over all the same. */
@@ -50,6 +51,9 @@ export class Run {
 	private length = 0;
 	private file: number | null = null;
 	private closed = false;
+	private group = 0; // Git Bash's own number.
+	private readonly began = Date.now();
+	private ended = 0; // When the shell itself did.
 	private readonly child: ChildProcess;
 
 	/** Fails when the shell can't be started. By `ARBOR_SESSION` an Arbor that the command starts knows that no user did. */
@@ -87,14 +91,24 @@ export class Run {
 		let last = 0;
 		for (const stream of [child.stdout, child.stderr]) {
 			const decoder = new TextDecoder();
+			let first = onWindows && shell.kind === "bash" && stream === child.stdout ? "" : null;
 			stream?.on("data", (bytes: Buffer) => {
 				last = Date.now();
-				this.take(decoder.decode(bytes, { stream: true }));
+				let text = decoder.decode(bytes, { stream: true });
+				if (first !== null) {
+					first += text;
+					if (!first.includes("\n")) return;
+					this.group = Number.parseInt(first, 10);
+					text = first.slice(first.indexOf("\n") + 1);
+					first = null;
+				}
+				this.take(text);
 			});
 			stream?.on("end", () => this.take(decoder.decode()));
 		}
 		child.on("close", finish);
 		child.on("exit", (code) => {
+			this.ended = Date.now();
 			this.code = this.stopped ? null : code;
 			const look = () => (Date.now() - last >= LINGERS ? finish() : void setTimeout(look, LINGERS / 2));
 			setTimeout(look, LINGERS);
@@ -149,13 +163,14 @@ export class Run {
 		return readable((this.end || this.start).slice(-most));
 	}
 
+	/** Ends the shell and what it started; when it has ended itself, what it left running. */
 	async stop(): Promise<void> {
-		if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+		if (this.closed) return;
 		this.stopped = true;
 		if (onWindows) {
-			const all = [this.pid, ...(this.shell.kind === "bash" ? await this.ofBash() : [])];
-			const system = `${process.env.SystemRoot ?? "C:\\Windows"}\\System32`;
-			await runProgram(`${system}\\taskkill.exe`, ["/T", "/F", ...all.flatMap((pid) => ["/PID", String(pid)])], system,
+			const own = this.ended ? [] : [this.pid];
+			const all = [...own, ...(this.shell.kind === "bash" ? await this.ofBash() : this.ended ? await this.leftOver() : [])];
+			if (all.length) await runProgram(`${SYSTEM}\\taskkill.exe`, ["/T", "/F", ...all.flatMap((pid) => ["/PID", String(pid)])], SYSTEM,
 				{ seconds: 15 }).catch(() => null);
 		} else {
 			try {
@@ -164,7 +179,17 @@ export class Run {
 				process.kill(-this.pid, "SIGKILL");
 			} catch {} // It has ended.
 		}
-		if (this.child.exitCode === null) this.child.kill("SIGKILL");
+		if (!this.ended) this.child.kill("SIGKILL");
+	}
+
+	/** What PowerShell started on Windows. Its number may be another program's by now, so only what began in its time counts. */
+	private async leftOver(): Promise<number[]> {
+		const query = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${this.pid}' -Property ProcessId, CreationDate |
+			ForEach-Object { '{0} {1}' -f $_.ProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }`.replace(/\s+/g, " ");
+		const answer = await runProgram(`${SYSTEM}\\WindowsPowerShell\\v1.0\\powershell.exe`, ["-NoProfile", "-NonInteractive", "-Command", query],
+			SYSTEM, { seconds: 15 }).catch(() => null);
+		const rows = (answer?.out.toString() ?? "").split("\n").map((line) => line.trim().split(" ").map(Number));
+		return rows.filter(([pid, time]) => pid && time >= this.began - 1_000 && time <= this.ended).map(([pid]) => pid);
 	}
 
 	/** Git Bash starts a program in a way that Windows forgets whose child it is; it knows itself. */
@@ -173,7 +198,6 @@ export class Run {
 			{ seconds: 5, env: this.shell.env }).catch(() => null);
 		// PID, PPID, PGID, WINPID.
 		const rows = (answer?.out.toString() ?? "").split("\n").map((line) => line.replace(/^\D+/, "").split(/\s+/).map(Number));
-		const group = rows.find((row) => row[3] === this.pid)?.[2];
-		return rows.filter((row) => group && row[2] === group && row[3] !== this.pid).map((row) => row[3]);
+		return rows.filter((row) => this.group && row[2] === this.group && row[3] !== this.pid).map((row) => row[3]);
 	}
 }
