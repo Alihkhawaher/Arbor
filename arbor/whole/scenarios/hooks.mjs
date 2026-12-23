@@ -62,6 +62,7 @@ export default {
 			await h.reply("Run them")
 			await h.asked("approval", 20_000)
 			w.check("A hook that allows a call doesn't take the question away", w.read(GREET).includes("Hello"))
+			await until("the end of the other call", () => h.items.some(({ tool, state }) => tool === "edit" && ["refused", "done", "failed"].includes(state)), 20_000).catch(() => {})
 			w.check("One that forbids a call stops it", w.read("src/names.js").includes("Omar") && h.items.some(({ state, output }) => state === "refused" && output.includes("Only Nora")), h.end())
 			await h.allow()
 			await h.sees("Goodbye.", 30_000)

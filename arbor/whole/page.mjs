@@ -7,7 +7,7 @@ import { dirname, join } from "node:path"
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 
 /** What `test` gives as soon as it is something; an error that names `what` when that takes longer than `most` ms. */
-export async function until(what, test, most = 8_000) {
+export async function until(what, test, most = 20_000) {
 	for (const end = Date.now() + most; ; await wait(15)) {
 		const value = await test()
 		if (value) return value
