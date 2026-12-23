@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { build, bundleExtension, copyFiles } from "./build";
+import { build, bundleExtension, copyFiles, styles } from "./build";
 import { version } from "./package.json";
 import { tempFolder } from "./testing";
 
@@ -36,6 +36,15 @@ test("the extension asks for http, https, net and tls by their bare names, for V
 	for (const name of ["http", "https", "net", "tls", "node:fs", "node:http2"]) expect(made).toMatch(new RegExp(`["'\`]${name}["'\`]`));
 	expect(node("-e", "require(process.argv[1]).all().then((all) => console.log(all.join()))", join(folder, "extension.cjs"))).toBe(Array(6).fill("function").join());
 }, 30_000);
+
+test("the page's stylesheets are together as they were written", () => {
+	const folder = tempFolder();
+	mkdirSync(join(folder, "parts"));
+	writeFileSync(join(folder, "look.css"), "a { color: light-dark(#fff, #000); }\n");
+	writeFileSync(join(folder, "parts/box.css"), "b {}\n");
+	writeFileSync(join(folder, "look.ts"), "");
+	expect(styles(folder)).toBe("a { color: light-dark(#fff, #000); }\n\nb {}\n");
+});
 
 test("what a part brings along goes out byte for byte", () => {
 	const [from, to] = [tempFolder(), tempFolder()];

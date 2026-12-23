@@ -10,7 +10,7 @@ const dist = join(root, "dist");
 /** `.cjs` and `.mjs` say what they are wherever they are put. Bun leaves the code as new as it is: Node 22 and Chromium 134 run it. */
 const BUNDLES = [
 	["cli/index.ts", "--target=node", "--format=esm", "--entry-naming=arbor.mjs"],
-	["page/start.ts", "--target=browser", "--format=iife", "--entry-naming=page.[ext]"],
+	["page/start.ts", "--target=browser", "--format=iife", "--loader=.css:text", "--entry-naming=page.js"],
 ];
 
 function bundle(args: string[], outdir: string): Promise<void> {
@@ -41,12 +41,17 @@ export function copyFiles(from: string, outdir: string): void {
 	}
 }
 
+/** The page's stylesheets one after the other, by their names. Bun would write `light-dark()` anew for older browsers, with names of its own. */
+export function styles(folder: string): string {
+	const files = readdirSync(folder, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".css")).sort();
+	return files.map((file) => readFileSync(join(folder, file), "utf8")).join("\n");
+}
+
 export async function build(): Promise<string> {
 	rmSync(dist, { recursive: true, force: true });
 	await Promise.all([bundleExtension("vscode/index.ts", dist), ...BUNDLES.map((args) => bundle(args, dist))]);
 	copyFiles(root, dist);
-	// Whoever shows the page asks for it, also when the page imports none.
-	if (!existsSync(join(dist, "page.css"))) writeFileSync(join(dist, "page.css"), "");
+	writeFileSync(join(dist, "page.css"), styles(join(root, "page")));
 	return dist;
 }
 
