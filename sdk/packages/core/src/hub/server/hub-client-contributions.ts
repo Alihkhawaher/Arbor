@@ -151,6 +151,9 @@ function parseToolContribution(
 		inputSchema,
 		...(policyDependencies === undefined ? {} : { policyDependencies }),
 		...(record.onlyReads === true ? { onlyReads: true } : {}),
+		...(typeof record.commandShell === "string"
+			? { commandShell: record.commandShell }
+			: {}),
 		...(executionMode === undefined ? {} : { executionMode }),
 		...(typeof record.successContext === "string"
 			? { successContext: record.successContext }
@@ -505,6 +508,9 @@ function createToolProxies(
 		successContext: contribution.successContext,
 		policyDependencies: contribution.policyDependencies,
 		...(contribution.onlyReads ? { onlyReads: true } : {}),
+		...(contribution.commandShell
+			? { commandShell: contribution.commandShell }
+			: {}),
 		executionMode: contribution.executionMode,
 		async execute(input, context) {
 			const response = await requestCapability(

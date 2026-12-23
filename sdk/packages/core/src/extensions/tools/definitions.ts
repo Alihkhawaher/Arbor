@@ -525,7 +525,11 @@ export function createShellTool(
 		typeof configShell === "function"
 			? configShell
 			: () => configShell ?? getDefaultShell(process.platform);
-	const describe = () => buildRunCommandsDescription(resolveShell(), isWindows);
+	let described = "";
+	const describe = () => {
+		described = resolveShell();
+		return buildRunCommandsDescription(described, isWindows);
+	};
 
 	const tool = createTool<unknown, ToolOperationResult[]>({
 		name: "run_commands",
@@ -550,6 +554,11 @@ export function createShellTool(
 		},
 	});
 
+	// Arbor: the shell the model was told of, without asking the provider again.
+	Object.defineProperty(tool, "commandShell", {
+		get: () => described,
+		enumerable: true,
+	});
 	if (typeof configShell === "function") {
 		// The runtime rebuilds tool definitions from this property for every
 		// model request, so a getter re-derives the description at exactly the

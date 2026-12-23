@@ -223,6 +223,8 @@ export interface AgentTool<TInput = unknown, TOutput = unknown>
 	policyDependencies?: readonly string[];
 	/** It changes nothing, so plan mode may use it: there, a tool without this mark is refused. */
 	onlyReads?: boolean;
+	/** Arbor: of a tool that runs commands, the shell it runs them in, by which plan mode reads them. */
+	commandShell?: string;
 	/**
 	 * Model-only context appended after successful tool results and after-tool
 	 * hooks. Hidden from client transcripts via displayRole: "system".

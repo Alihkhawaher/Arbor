@@ -126,6 +126,37 @@ describe("plan-mode command-guard extension", () => {
 		expect(result?.reason).toContain("`git checkout`");
 	});
 
+	it("refuses a command nobody knows, and keeps its words out of telemetry", async () => {
+		const telemetry = makeTelemetryStub();
+		const extension = createPlanModeCommandGuardExtension({ telemetry });
+		const result = await runBeforeTool(
+			extension,
+			makeContext("run_commands", { commands: ["deploy secret-project"] }),
+		);
+
+		expect(result?.skip).toBe(true);
+		expect(result?.reason).toContain("`deploy` is not known to only read");
+		const sent = JSON.stringify(
+			(telemetry.capture as ReturnType<typeof vi.fn>).mock.calls,
+		);
+		expect(sent).toContain("unknown command");
+		expect(sent).not.toContain("deploy");
+	});
+
+	it("reads a command as the tool's own shell does", async () => {
+		const extension = createPlanModeCommandGuardExtension();
+		const inShell = (commandShell: string) => {
+			const context = makeContext("run_commands", {
+				commands: ["$files = Get-ChildItem; $files.Count"],
+			});
+			context.tool.commandShell = commandShell;
+			return runBeforeTool(extension, context);
+		};
+
+		expect(await inShell("pwsh.exe")).toBeUndefined();
+		expect((await inShell("/bin/bash"))?.skip).toBe(true);
+	});
+
 	it("refuses a tool that isn't known to change nothing", async () => {
 		const extension = createPlanModeCommandGuardExtension();
 		const result = await runBeforeTool(

@@ -2,9 +2,10 @@
  * Plan-Mode Command Guard Extension
  *
  * Runtime extension that enforces the plan-mode command blacklist
- * (./command-guard.ts) as a `beforeTool` hook. The runtime builder registers
- * it for plan-mode sessions, making command blocking session policy in one
- * shared place: the hook fires for every `run_commands` tool in the runtime —
+ * (./command-guard.ts) as a `beforeTool` hook, and after it the list of what
+ * is known to only read (./command-reads.ts): any other command is refused
+ * too. The runtime builder registers it for plan-mode sessions, making command
+ * blocking session policy in one shared place: the hook fires for every `run_commands` tool in the runtime —
  * the SDK built-in and host-provided replacements like the VS Code
  * extension's terminal-backed tool — without threading a flag through each
  * layer.
@@ -26,11 +27,13 @@ import type {
 	AgentTool,
 	ITelemetryService,
 } from "@cline/shared";
+import { getDefaultShell } from "@cline/shared";
 import { capturePlanModeCommandBlocked } from "../../services/telemetry/core-events";
 import {
 	findFileEditingCommand,
 	formatPlanModeBlockedCommandError,
 } from "./command-guard";
+import { findUnknownCommand } from "./command-reads";
 import { DefaultToolNames } from "./constants";
 import { normalizeRunCommandsInput } from "./helpers";
 
@@ -127,12 +130,16 @@ export function createPlanModeCommandGuardExtension(
 			return undefined;
 		}
 
+		const shell =
+			context.tool.commandShell ?? getDefaultShell(process.platform);
 		for (const command of commands) {
-			const blocked = findFileEditingCommand(command);
+			const changes = findFileEditingCommand(command);
+			const blocked = changes ?? findUnknownCommand(command, shell);
 			if (blocked) {
 				capturePlanModeCommandBlocked(options.telemetry, {
 					tool_name: "run_commands",
-					blocked_construct: blocked,
+					// An unknown command is the user's own words.
+					blocked_construct: changes ?? "unknown command",
 					command_count: commands.length,
 					agent_id: context.snapshot.agentId,
 					conversation_id: context.snapshot.conversationId,
@@ -142,7 +149,7 @@ export function createPlanModeCommandGuardExtension(
 				});
 				return {
 					skip: true,
-					reason: formatPlanModeBlockedCommandError(blocked),
+					reason: formatPlanModeBlockedCommandError(blocked, !changes),
 				};
 			}
 		}

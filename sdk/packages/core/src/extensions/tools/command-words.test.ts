@@ -28,8 +28,49 @@ describe("readCommand", () => {
 			).parts,
 		).toEqual([
 			part(["a", "it's", 'x " y', "C:\\b\\"], { into: ["my file"] }),
-			part(["\r\nq > 'r'\r"]),
+			part(["\r\nq > 'r'\r"], { isText: true }),
 			part(["c"], { piped: true }),
+		]);
+	});
+
+	it("tells a text of PowerShell from a program", () => {
+		const of = (command: string) => readCommand(command, "powershell").parts;
+		expect(of("& 'a b' c")).toEqual([part(["a b", "c"], { called: true })]);
+		expect(of("& (a) b")).toEqual([
+			part(["&"], { called: true }),
+			part(["a"]),
+			part(["b"], { follows: true }),
+		]);
+		expect(of("$a = 'b'; $a=\"b\"; return 'b'; 'a' -replace 'b'")).toEqual([
+			part(["$a", "=", "b"], { setsText: true }),
+			part(["$a=b"], { setsText: true }),
+			part(["return", "b"], { setsText: true }),
+			part(["a", "-replace", "b"], { isText: true }),
+		]);
+		expect(of("a ${env:b}\\c 'd'")).toEqual([part(["a", "${env:b}\\c", "d"])]);
+	});
+
+	it("knows what comes after a bracket, and what is given a file", () => {
+		const of = (command: string) => readCommand(command, "posix").parts;
+		expect(of("echo $(a) b")).toEqual([
+			part(["echo", "$"]),
+			part(["a"]),
+			part(["b"], { follows: true }),
+		]);
+		expect(of("V=$(a) b")).toEqual([part(["V=$"]), part(["a"]), part(["b"])]);
+		expect(of("a < b; a <<EOF")).toEqual([
+			part(["a"], { fed: true }),
+			part(["a"]),
+		]);
+	});
+
+	it("finds the commands in a text, up to their own bracket", () => {
+		expect(readCommand('a "$(b ")" "c; d") e"', "posix").inner).toEqual([
+			'b ")" "c; d"',
+		]);
+		expect(readCommand('@"\n$(a) $(b (c))\n"@', "powershell").inner).toEqual([
+			"a",
+			"b (c)",
 		]);
 	});
 
@@ -45,6 +86,9 @@ describe("readCommand", () => {
 			"a `",
 			'"\\',
 			"<<",
+			"${",
+			"& (",
+			")",
 		]) {
 			readCommand(text, "posix");
 			readCommand(text, "powershell");
@@ -67,7 +111,7 @@ describe("handedOn", () => {
 		["wsl -e rm x", "rm x"],
 		["Start-Process cmd -ArgumentList '/c','del x'", "cmd /c del x"],
 	])("finds the code in %s", (command, code) => {
-		expect(of(command)[0]).toEqual({ kind: "shell", code });
+		expect(of(command)[0]).toMatchObject({ kind: "shell", code });
 	});
 
 	it("says what can't be seen, and leaves script files alone", () => {

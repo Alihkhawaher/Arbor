@@ -537,8 +537,9 @@ is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/
 - **A command that may lose files always asks**, also when commands are approved: deletes, `git reset --hard` and the
   like, writing or copying over a file that is there (core's `command-loss.ts`, `command-words.ts`).
 - **Plan mode** refuses every tool that isn't known to only read. An MCP tool goes by its server's `readOnlyHint`.
-  Commands are looked through inside quotes too (`bash -c`, `python -c`) and as PowerShell on Windows. A session started
-  from a plan plans too.
+  A command runs only when all of it is known to only read (core's `command-reads.ts`), read as its own shell does; the
+  answer names what isn't known. Builds, tests and lint checks run; the project's own scripts and programs don't.
+  What stands in quotes is looked through too (`bash -c`, `python -c`). A session started from a plan plans too.
 - **MCP tools** can be ticked one by one while *Use MCP servers* is off: a ticked one runs without asking.
 - Known limit: the tools of sub agents don't ask; plan mode does hold for them.
 
@@ -619,7 +620,7 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
 - **Slow machine tests:** `mcp/client.test.ts`, `bash.powershell.test.ts`, `bash.test.ts` once on a quiet PC.
 - **Undo of a restore:** files and chat, by the button and by the command; an edited message sent with its files
   restored; refused while working and after a commit.
-- **Asking and plan mode:** a delete asks with commands approved; plan mode refuses an unmarked MCP tool, `tar -xf`, `git config a b`, `python -c`
+- **Asking and plan mode:** a delete asks with commands approved; plan mode refuses an unmarked MCP tool, an unknown command, `python -c`
   that writes, an edit; the ticks per MCP tool, with a server whose name has a space.
 - **Speed:** a llama.cpp server's own numbers, and a measured one.
 - **Three more packages replaced** (folder size, waiting for the terminal, reading a token): a chat's size in the

@@ -91,8 +91,6 @@ const BLOCKED_COMMANDS = new Set([
 	"new-itemproperty",
 	"remove-itemproperty",
 	"clear-recyclebin",
-	"setx",
-	"takeown",
 ]);
 
 /** Subcommands that mutate state, keyed by the command they belong to. */
@@ -148,7 +146,6 @@ const CARGO_SUBCOMMANDS = new Set([
 	"new",
 	"init",
 	"publish",
-	"fix",
 ]);
 const GEM_SUBCOMMANDS = new Set(["install", "uninstall", "update", "cleanup"]);
 const COMPOSER_SUBCOMMANDS = new Set([
@@ -160,15 +157,6 @@ const COMPOSER_SUBCOMMANDS = new Set([
 const GO_SUBCOMMANDS = new Set(["install", "get"]);
 const DOTNET_SUBCOMMANDS = new Set(["add", "remove"]);
 const WINGET_SUBCOMMANDS = new Set(["install", "uninstall", "upgrade"]);
-const REG_SUBCOMMANDS = new Set([
-	"add",
-	"delete",
-	"copy",
-	"import",
-	"restore",
-	"load",
-	"unload",
-]);
 const NUGET_SUBCOMMANDS = new Set(["install", "update", "delete", "push"]);
 const SYSTEM_PM_SUBCOMMANDS = new Set([
 	"install",
@@ -205,7 +193,6 @@ const BLOCKED_SUBCOMMANDS: Record<string, Set<string>> = {
 	dotnet: DOTNET_SUBCOMMANDS,
 	winget: WINGET_SUBCOMMANDS,
 	nuget: NUGET_SUBCOMMANDS,
-	reg: REG_SUBCOMMANDS,
 };
 
 /**
@@ -288,101 +275,6 @@ function maskNonCommandText(command: string): string {
 	);
 }
 
-/** `git config a b`, `git branch new`, `git tag v1`, `git remote add …`: these read with other arguments. */
-function gitFormWrites(subcommand: string, args: readonly string[]): boolean {
-	const names = args.filter((arg) => !arg.startsWith("-"));
-	const has = (flags: RegExp) => args.some((arg) => flags.test(arg));
-	switch (subcommand) {
-		case "config":
-			return (
-				has(
-					/^(?:-e|--(?:edit|add|unset|unset-all|replace-all|(?:rename|remove)-section))$/,
-				) ||
-				/^(?:set|unset|edit|rename-section|remove-section)$/.test(
-					names[0] ?? "",
-				) ||
-				(names.length > 1 &&
-					!/^(?:get|list)$/.test(names[0]) &&
-					!has(/^(?:--get|-f$|--file$|--blob$|--type$|--default$)/))
-			);
-		case "branch":
-			return (
-				has(
-					/^(?:-[dDmMcCfu]|--(?:delete|move|copy|force|edit-description|unset-upstream|set-upstream-to.*))$/,
-				) ||
-				(args[0] !== undefined && !args[0].startsWith("-"))
-			);
-		case "tag":
-			return (
-				has(/^(?:-[dasfum]|--(?:delete|annotate|sign|force|message.*))$/) ||
-				(args[0] !== undefined && !args[0].startsWith("-"))
-			);
-		case "remote":
-			return /^(?:add|remove|rm|rename|prune|update|set-.*)$/.test(
-				names[0] ?? "",
-			);
-		default:
-			return false;
-	}
-}
-
-/** Archives and formatters: they write unless told to only look. */
-function writesUnlessAsked(
-	name: string,
-	args: readonly string[],
-): string | undefined {
-	const has = (flags: RegExp) => args.some((arg) => flags.test(arg));
-	switch (name) {
-		case "tar":
-		case "bsdtar":
-			// `tar tf a.tar`, `tar -tzf`, `tar --list`
-			return /^-?[A-Za-z]*t/.test(args[0] ?? "") ||
-				has(/^(?:-[A-Za-z]*t[A-Za-z]*|--list|--version|--help)$/)
-				? undefined
-				: "`tar` (writes files)";
-		case "unzip":
-			return has(/^-[A-Za-z]*[lptvZ]/) ? undefined : "`unzip` (writes files)";
-		case "gzip":
-		case "gunzip":
-		case "bzip2":
-		case "bunzip2":
-		case "xz":
-		case "unxz":
-			return has(/^(?:-[A-Za-z]*[clt][A-Za-z]*|--(?:stdout|list|test))$/)
-				? undefined
-				: `\`${name}\` (writes files)`;
-		case "certutil":
-			return has(/^[-/](?:hashfile|dump|store|verify|\?)$/i)
-				? undefined
-				: "`certutil` (may write files)";
-		case "cargo":
-			return args.find((arg) => !/^[-+]/.test(arg)) === "fmt" &&
-				!has(/^--check$/)
-				? "`cargo fmt`"
-				: undefined;
-		case "attrib":
-			return has(/^[+-][a-z]$/i) ? "`attrib`" : undefined;
-		case "icacls":
-			return has(
-				/^\/(?:grant|deny|remove|reset|restore|setowner|setintegritylevel|inheritance|substitute)/i,
-			)
-				? "`icacls`"
-				: undefined;
-		case "rustfmt":
-		case "black":
-			return has(/^--(?:check|diff|version|help)$/) ? undefined : `\`${name}\``;
-		case "gofmt":
-			return has(/^-w$/) ? "`gofmt -w`" : undefined;
-		default:
-			break;
-	}
-	// `eslint --fix`, `npx prettier --write`, `biome check --write`.
-	const flag = args.find((arg) => /^--(?:fix|write)$/.test(arg));
-	return flag && !/^(?:echo|grep|rg|git|find)$/.test(name)
-		? `\`${name} ${flag}\``
-		: undefined;
-}
-
 /** Check one command's tokens (command word + args) against the blacklist. */
 function checkTokens(tokens: readonly string[]): string | undefined {
 	const [first, ...args] = unwrapped(tokens);
@@ -402,11 +294,6 @@ function checkTokens(tokens: readonly string[]): string | undefined {
 
 	if (BLOCKED_COMMANDS.has(name)) {
 		return `\`${name}\``;
-	}
-
-	const writes = writesUnlessAsked(name, args);
-	if (writes) {
-		return writes;
 	}
 
 	const subcommands = BLOCKED_SUBCOMMANDS[name];
@@ -435,13 +322,6 @@ function checkTokens(tokens: readonly string[]): string | undefined {
 				return undefined;
 			}
 			return `\`${name} ${subcommand}\``;
-		}
-		if (
-			name === "git" &&
-			subcommand &&
-			gitFormWrites(subcommand, args.slice(cursor + 1))
-		) {
-			return `\`git ${subcommand}\``;
 		}
 		// Classic yarn with no subcommand runs an install.
 		if (name === "yarn" && args.length === 0) {
@@ -572,9 +452,9 @@ const CODE_WRITES = new RegExp(
 );
 /** awk's and Perl's `print $1 > "file"`. */
 const PRINTS_TO_FILE = /\bprintf?\b[^;}\n]*>\s*\\?["(]/;
-/** .NET calls from PowerShell that write, and code made from text, which can't be read here. */
+/** .NET calls from PowerShell. */
 const DOT_NET_FILE_CALL =
-	/\[(?:system\.)?io\.\w+\]::(?:write|append|delete|move|copy|create|replace|set)\w*|\[(?:system\.management\.automation\.)?scriptblock\]::create/i;
+	/\[(?:system\.)?io\.\w+\]::(?:write|append|delete|move|copy|create|replace|set)\w*/i;
 
 /** Code within code within code: nobody writes that to be understood. */
 export const MAX_CODE_DEPTH = 5;
@@ -724,11 +604,14 @@ function checkUnquotedText(
 /**
  * Tool error returned in place of executing a blocked command in plan mode.
  */
-export function formatPlanModeBlockedCommandError(reason: string): string {
+export function formatPlanModeBlockedCommandError(
+	reason: string,
+	isUnknown = false,
+): string {
 	return (
-		`Command not executed: ${reason} can modify files, and file modifications are blocked in plan mode. ` +
+		`Command not executed: ${reason} ${isUnknown ? "is not known to only read" : "can modify files"}, and file modifications are blocked in plan mode. ` +
 		"You are in PLAN MODE — explore, analyze, and present a plan; do not make changes. " +
-		"Use read-only commands to inspect the project (redirecting output to /tmp, or %TEMP% on Windows, is allowed), " +
-		"and if this change is part of the task, put it in your plan so it can run after the user approves switching to act mode."
+		"Use read-only commands to inspect the project: those that list, read and search files, git's that show something, builds and tests " +
+		"(redirecting output to /tmp, or %TEMP% on Windows, is allowed). If this command is part of the task, put it in your plan so it can run after the user approves switching to act mode."
 	);
 }

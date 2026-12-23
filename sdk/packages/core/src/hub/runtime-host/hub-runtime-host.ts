@@ -293,6 +293,7 @@ function buildClientContributionRegistration(
 				successContext: tool.successContext,
 				policyDependencies: tool.policyDependencies,
 				...(tool.onlyReads ? { onlyReads: true } : {}),
+				...(tool.commandShell ? { commandShell: tool.commandShell } : {}),
 				executionMode: tool.executionMode,
 				...(tool.lifecycle
 					? {
