@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, honest, type Item, OUTPUT_KEPT, type Port,
+	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, honest, type Item, ModelError, OUTPUT_KEPT, type Port,
 	type Program, serve, type Setting, type ToPage, type ToProgram,
 } from "./index";
 
@@ -115,6 +115,17 @@ test("questions get their own answers, and a failure its words", async () => {
 	expect(await program.backend.totals(0)).toEqual([]);
 	expect(await program.backend.stop("a")).toBeNull();
 	await expect(failed).rejects.toThrow("No session a.");
+});
+
+test("a page is told of a server that still loads its model, and of no other failure's kind", async () => {
+	const { program } = pair({
+		models: async (id: string) => {
+			throw new ModelError("busy", `${id} can't answer right now.`, 0, false, id === "loads");
+		},
+	});
+	const failed = (id: string) => program.backend.models(id, true).catch((error) => error);
+	expect(await failed("loads")).toMatchObject({ name: "ModelError", kind: "busy", loads: true, message: "loads can't answer right now." });
+	expect(await failed("full")).not.toBeInstanceOf(ModelError);
 });
 
 test("a page reaches the services' methods and nothing else", async () => {

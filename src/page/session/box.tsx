@@ -23,11 +23,11 @@ export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode
 /** Model, thinking, Plan or Act, Auto or Bypass. */
 export function Choices({ chosen, onChange }: { chosen: Chosen; onChange: (change: SessionChange) => void }) {
 	const value = nameOfRef(chosen.model);
-	const options = useModelOptions(value);
+	const models = useModelOptions(value);
 	const levels = modelOf(useOffered(), chosen.model)?.thinking ?? [];
 	return (
 		<>
-			<Choice bare label="Model" none="Choose a model" options={options} value={value || undefined} onChange={(name) => onChange({ model: refOf(name) ?? undefined })} />
+			<Choice bare label="Model" none="Choose a model" {...models} value={value || undefined} onChange={(name) => onChange({ model: refOf(name) ?? undefined })} />
 			{levels.length > 0 && (
 				<Choice
 					bare label="Thinking" value={chosen.thinking} onChange={(thinking) => onChange({ thinking })}

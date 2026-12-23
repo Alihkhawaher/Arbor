@@ -723,11 +723,48 @@ describe("the page", () => {
 		await browser.click("dialog button[type=submit]");
 		await browser.rest();
 		expect(await run("document.querySelector('dialog [role=alert]').textContent")).toBe("Nobody answers at this address.");
+		expect(await run("document.querySelector('dialog button[type=submit]').textContent")).toBe("Try again");
 		await browser.click("dialog button[type=submit]");
 		await browser.rest();
 		expect(await run("document.querySelector('dialog')")).toBeNull();
 		expect(made.calls.filter(([call]) => call === "backend.saveProvider").map(([, provider]) => (provider as { id: string }).id)).toEqual(["", "workshop"]);
 	});
+
+	const LOADS = "The server is there and still loads its model";
+	const asked = () => made.calls.filter(([call]) => call === "backend.models").length;
+
+	inPage("a server that still loads its model is no failure: the form waits for it and goes on by itself", async () => {
+		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.loads = 3)));
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		expect(await run("document.querySelector('dialog [role=status]').textContent")).toContain(LOADS);
+		expect(await run("document.querySelector('dialog .mark.working') !== null && document.querySelector('dialog [role=alert]') === null")).toBe(true);
+		expect(await run("document.querySelector('.settings [aria-label=Providers] .mark.working') !== null")).toBe(true);
+		await browser.until("!document.querySelector('dialog')", 12_000);
+		expect(await run("document.querySelector('.settings [aria-label=Providers]').textContent")).toContain("3 models");
+		// Once for the form and the list together, two seconds apart.
+		expect(asked()).toBeLessThan(7);
+		expect(made.calls.filter(([call]) => call === "backend.saveProvider").length).toBe(1);
+	}, 30_000);
+
+	inPage("the form of a server that loads can be closed: its row and the choice of a model say it, and fill in by themselves", async () => {
+		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.values = {}), (program.loads = 3)));
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('dialog')");
+		const row = () => run<string>("document.querySelector('.settings [aria-label=Providers]').textContent");
+		expect(await row()).toContain(LOADS);
+		await browser.click(".settings .choice[aria-label^='Model']");
+		expect(await run("document.querySelector('.float').textContent")).toContain(LOADS.slice(1));
+		await browser.until("document.querySelector('.float')?.textContent.includes('wren-8b')", 12_000);
+		expect(await row()).toContain("3 models");
+		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
+	}, 30_000);
 
 	inPage("an MCP server is added by pasting what its page gives, and a tool stops asking", async () => {
 		await openAt({ page: "settings", at: "mcp servers" });
