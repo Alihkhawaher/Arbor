@@ -1,7 +1,7 @@
 /**
  * Auto or Bypass: whether a task asks before it acts. Each task has its own choice, beside Plan and Act.
  *
- * Auto asks as the auto-approve switches say. Bypass runs without a question, but what may delete or overwrite files
+ * Auto asks as the auto-approve switches say. Bypass runs without a question, but what can't be taken back
  * still asks (sdk-tool-policies.ts). Every new task begins in Auto. The choice is kept in memory only, so it ends when
  * VS Code closes, and only the page's own button sets it (setTaskAsking): no tool, setting, command or file does.
  */

@@ -284,7 +284,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 			tooltip: [
 				oneLine(task?.title, 400) || taskId,
 				`Status: ${stateWord ?? "saved"}${displayed ? ", open in a tab" : ""}`,
-				bypass ? "Bypass: it runs without asking, except before it deletes files for good or overwrites them" : undefined,
+				bypass ? "Bypass: it runs without asking, except before what can't be taken back" : undefined,
 				model ? `Model: ${model.label}${model.modelId ? `, ${model.modelId}` : ""}` : undefined,
 				agentsWorking > 0 ? `Sub agents working: ${agentsWorking}` : undefined,
 				task?.cwd ? `Folder: ${task.cwd}` : undefined,

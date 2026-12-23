@@ -278,7 +278,7 @@ const ServerRow = ({
 												className="mb-1 text-xs"
 												data-tool="all-tools"
 												onChange={handleAutoApproveChange}>
-												Auto-approve all tools
+												Don't ask again for any of these tools
 											</VSCodeCheckbox>
 										)}
 										{server.tools.map((tool) => (

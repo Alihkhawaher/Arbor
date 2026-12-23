@@ -813,6 +813,9 @@ export const ChatRowContent = memo(
 											autoApprove:
 												server?.tools?.find((tool) => tool.name === useMcpServer.toolName)?.autoApprove ||
 												false,
+											// Arbor: what the server says of it.
+											annotations: server?.tools?.find((tool) => tool.name === useMcpServer.toolName)
+												?.annotations,
 										}}
 									/>
 								</div>

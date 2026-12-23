@@ -23,6 +23,7 @@ import { registerSessionMemory } from "./hosts/vscode/memory-host"
 import { registerSessionTree } from "./hosts/vscode/session-tree"
 import { registerVault } from "./hosts/vscode/vault-host"
 import { ensureDefaultMcpServers } from "./sdk/default-mcp"
+import { askForMcpToolsOnce } from "./sdk/mcp-asks"
 import { undoLastRestore } from "./sdk/restore-undo"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
 import path from "node:path"
@@ -102,6 +103,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	const storageContext = createStorageContext({ workspacePath })
 	await exportVSCodeStorageToSharedFiles(context, storageContext)
 	migrateOpenAiCompatibleBaseUrlToV1(storageContext)
+	askForMcpToolsOnce(storageContext) // Arbor
 
 	// 4. Register services and perform common initialization
 	// IMPORTANT: Must be done after host provider is setup and migrations are complete

@@ -31,6 +31,8 @@ export interface DeletePlaces {
 	free: string[]
 	/** The system's folders. */
 	system: string[]
+	/** Folders kept themselves, whose content may go: the user's Desktop, Documents and so on. */
+	main: string[]
 }
 
 export interface DeleteToolDeps {
@@ -60,6 +62,9 @@ export function neverDeleted(file: string, places: DeletePlaces): string | undef
 	}
 	if (within(places.home, file)) {
 		return "the user's own folder is in it"
+	}
+	if (places.main.some((folder) => within(folder, file))) {
+		return "it is one of the user's main folders"
 	}
 	if (places.system.some((folder) => within(file, folder) || within(folder, file))) {
 		return "it belongs to the system"
@@ -152,12 +157,14 @@ export function createDeleteTool(deps: DeleteToolDeps): AgentTool {
 			}
 
 			const recycled: string[] = []
+			const stuck: string[] = []
 			for (const file of recyclable) {
 				try {
 					await deps.recycle(file)
 					recycled.push(file)
 				} catch (error) {
-					others.push({ file, why: error instanceof Error ? error.message : String(error) })
+					// Such as a file in use: no reason to delete it for good.
+					stuck.push(`${file}: ${error instanceof Error ? error.message : String(error)}`)
 				}
 			}
 
@@ -195,6 +202,9 @@ export function createDeleteTool(deps: DeleteToolDeps): AgentTool {
 						`Not deleted: the recycle bin can't take it, and the user keeps it.${words} Don't delete it another way.\n${lines}`,
 					)
 				}
+			}
+			if (stuck.length > 0) {
+				said.push(`Not deleted, it couldn't be moved to the recycle bin (a program may have it open):\n${listed(stuck)}`)
 			}
 			if (missing.length > 0) {
 				said.push(`Not there:\n${listed(missing)}`)
@@ -262,6 +272,10 @@ export async function recycleBinOf(root: string): Promise<Bin> {
 		return { none: "Arbor couldn't look into the recycle bin" }
 	}
 	const megabytes = settings.get("maxcapacity")
+	// A memory stick has no bin; a disk has the folder from its first use on.
+	if (megabytes === undefined && !(await fs.stat(path.join(root, "$Recycle.Bin")).catch(() => undefined))) {
+		return { none: "this drive has no recycle bin" }
+	}
 	const drive = await fs.statfs(root)
 	const limit = megabytes === undefined ? drive.bsize * drive.blocks * USUAL_SHARE : megabytes * 1024 * 1024
 	return { room: limit - (await binHolds(path.join(root, "$Recycle.Bin", id))) }

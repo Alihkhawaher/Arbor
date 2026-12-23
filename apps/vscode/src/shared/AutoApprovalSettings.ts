@@ -38,7 +38,7 @@ export const DEFAULT_AUTO_APPROVAL_SETTINGS: AutoApprovalSettings = {
 		executeSafeCommands: false,
 		executeAllCommands: true,
 		useBrowser: true,
-		useMcp: true,
+		useMcp: false, // Arbor: a tool that doesn't only read asks; the user can say "don't ask again" for each
 	},
 	enableNotifications: false,
 }

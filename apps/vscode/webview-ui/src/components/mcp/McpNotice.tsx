@@ -11,7 +11,7 @@ const McpNotice = () => {
 			<span aria-hidden="true" className="codicon codicon-warning" />
 			<span>
 				AI can make mistakes. While "Use MCP servers" is on, Arbor runs every tool of your MCP servers without asking,
-				including those that change or delete things.
+				including those that change things. One its server marks as destructive still asks.
 			</span>
 		</div>
 	)

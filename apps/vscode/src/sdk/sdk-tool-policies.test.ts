@@ -51,7 +51,13 @@ describe("isCallAutoApproved", () => {
 		getServers: () => [
 			{
 				name: "my notes",
-				tools: [{ name: "list", autoApprove: true }, { name: "add" }],
+				tools: [
+					{ name: "list", autoApprove: true },
+					{ name: "add" },
+					{ name: "show", annotations: { readOnlyHint: true } },
+					{ name: "wipe", annotations: { destructiveHint: true } },
+					{ name: "clear", annotations: { destructiveHint: true }, autoApprove: true },
+				],
 			},
 		],
 	} as unknown as McpHub
@@ -118,11 +124,23 @@ describe("isCallAutoApproved", () => {
 	})
 
 	it("knows a tool of a server whose name can't be a tool's name", () => {
-		const [list, add] = Object.keys(buildToolPolicies(settings({}), mcpHub)).filter((name) => name.includes("__"))
+		const [list, add, show, wipe, clear] = Object.keys(buildToolPolicies(settings({}), mcpHub)).filter((name) =>
+			name.includes("__"),
+		)
 		expect(list).toMatch(/^my_notes__list_[0-9a-f]{8}$/)
 		const ask = settings({ useMcp: false })
 		expect(isCallAutoApproved({ toolName: list, input: {} }, ask, context)).toBe(true)
 		expect(isCallAutoApproved({ toolName: add, input: {} }, ask, context)).toBe(false)
 		expect(isCallAutoApproved({ toolName: add, input: {} }, settings({ useMcp: true }), context)).toBe(true)
+		// What its server says of it: in Auto, in Bypass.
+		const runs = (toolName: string) => [
+			isCallAutoApproved({ toolName, input: {} }, DEFAULT_AUTO_APPROVAL_SETTINGS, context),
+			isCallAutoApproved({ toolName, input: {} }, DEFAULT_AUTO_APPROVAL_SETTINGS, { ...context, asking: "bypass" }),
+		]
+		expect(runs(add)).toEqual([false, true])
+		expect(runs(show)).toEqual([true, true])
+		expect(runs(wipe)).toEqual([false, false])
+		expect(runs(clear)).toEqual([true, true])
+		expect(isCallAutoApproved({ toolName: wipe, input: {} }, settings({ useMcp: true }), context)).toBe(false)
 	})
 })

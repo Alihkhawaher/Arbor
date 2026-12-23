@@ -15,6 +15,16 @@ function systemFolders(): string[] {
 		: ["/bin", "/boot", "/etc", "/lib", "/sbin", "/usr", "/System", "/Library"]
 }
 
+/** The folders everybody has in their own; Windows may keep them in OneDrive. */
+function mainFolders(): string[] {
+	const names = ["Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Movies", "AppData", "Library"]
+	const oneDrive = process.env.OneDrive
+	return [os.homedir(), ...(oneDrive ? [oneDrive] : [])].flatMap((home) => [
+		home,
+		...names.map((name) => path.join(home, name)),
+	])
+}
+
 export function createArborDeleteTool(deps: { getWorkspaceRoot: () => Promise<string>; ask: DeleteToolDeps["ask"] }): AgentTool {
 	return createDeleteTool({
 		places: async () => {
@@ -25,9 +35,11 @@ export function createArborDeleteTool(deps: { getWorkspaceRoot: () => Promise<st
 				own: [path.join(resolveArborDir(), "data"), storage],
 				free: [connectorsFolder(), path.join(storage, "fork", "example")],
 				system: systemFolders(),
+				main: mainFolders(),
 			}
 		},
-		bin: recycleBinOf,
+		bin: async (root) =>
+			vscode.env.remoteName ? { none: "VS Code has no recycle bin on another computer" } : recycleBinOf(root),
 		// VS Code gives it to the system's bin or fails; it doesn't delete for good instead.
 		recycle: async (file) => vscode.workspace.fs.delete(vscode.Uri.file(file), { recursive: true, useTrash: true }),
 		ask: deps.ask,

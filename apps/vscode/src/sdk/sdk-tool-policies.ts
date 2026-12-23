@@ -91,8 +91,9 @@ function mcpToolName(serverName: string, toolName: string): string {
 
 /**
  * Whether a call runs without a question. What may delete or overwrite files, or changes Arbor's own settings, always
- * asks. Beyond that, a task in Bypass runs everything; one in Auto goes by the switches, and an MCP tool the user
- * ticked runs also when the others ask.
+ * asks. Beyond that, a task in Bypass runs everything; one in Auto goes by the switches. An MCP tool goes by what its
+ * server says of it: one that only reads runs, one that destroys asks also in Bypass, and the others ask in Auto. One
+ * the user said "don't ask again" for always runs.
  */
 export function isCallAutoApproved(
 	call: { toolName: string; input: unknown },
@@ -108,13 +109,18 @@ export function isCallAutoApproved(
 	if (losesFiles(call, context.folder) || changesSettings(call, context.folder, context.settings ?? [])) {
 		return false
 	}
-	if (context.asking === "bypass") {
-		return true
+	const bypass = context.asking === "bypass"
+	if (isMcpToolName(call.toolName)) {
+		const tool = (context.mcpHub?.getServers() ?? [])
+			.flatMap((server) => (server.tools ?? []).map((one) => ({ ...one, called: mcpToolName(server.name, one.name) })))
+			.find(({ called }) => called === call.toolName)
+		if (tool?.autoApprove || tool?.annotations?.readOnlyHint === true) {
+			return true
+		}
+		return tool?.annotations?.destructiveHint !== true && (bypass || !!settings.actions.useMcp)
 	}
-	if (isMcpToolName(call.toolName) && !settings.actions.useMcp) {
-		return (context.mcpHub?.getServers() ?? []).some((server) =>
-			server.tools?.some((tool) => tool.autoApprove && mcpToolName(server.name, tool.name) === call.toolName),
-		)
+	if (bypass) {
+		return true
 	}
 	return isToolAutoApproved(call.toolName, settings)
 }

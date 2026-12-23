@@ -565,8 +565,9 @@ is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/
   by the switches, Bypass runs everything but what the next two lines say. In memory only: a new task begins in Auto, and
   so does every task after a restart; a sub task a task starts takes its parent's choice. The owner (2026-12-23): it
   "cannot be changed by the agent", so only the page's request `setTaskAsking` sets it: no tool, command, setting or link.
-- **What may lose files always asks**, in both: deletes, `git reset --hard` and the like, writing or copying over a file
-  that is there (core's `command-loss.ts`, `command-words.ts`), a patch that deletes a file or moves one onto another.
+- **What can't be taken back always asks**, in both ("bypass is to remove the fiction but it still should provides some
+  protection from non recovarable mistakes"): deletes, `git reset --hard` and the like, writing or copying over a file
+  that is there, a database emptied, a package or release published (core's `command-loss.ts`, `command-words.ts`), a patch that deletes a file or moves one onto another.
   A connector's destructive action and a loosened guard ask too, and a password is always typed by the user.
 - **`delete_files`** (`sdk/delete-files.ts`) only moves to the recycle bin, so it goes with the edits in Auto and runs in
   Bypass. The owner (2026-12-23): "delete is acceptable in bypass if it send them to recyclebi with a guard that checks
@@ -579,9 +580,37 @@ is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/
   A command runs only when all of it is known to only read (core's `command-reads.ts`), read as its own shell does; the
   answer names what isn't known. Builds, tests and lint checks run; the project's own scripts and programs don't.
   What stands in quotes is looked through too (`bash -c`, `python -c`). A session started from a plan plans too.
-- **MCP tools** all run without asking while *Use MCP servers* is on (it is by default); a warning that AI can make
-  mistakes stands beside the switch and on the MCP page (`McpNotice.tsx`). With it off they can be ticked one by one.
+- **MCP tools** go by their server's hints (the owner, 2026-12-23: "non read only tools, yes, and the user should be able to
+  accept or do not ask again"): `readOnlyHint` runs, `destructiveHint` asks also in Bypass, all others ask in Auto. *Don't
+  ask again* is a tick per tool, in the question's row and on the MCP page. *Use MCP servers* lets all but the destructive
+  ones run, with a warning (`McpNotice.tsx`); it is off by default, and `mcp-asks.ts` turned it off once where it was on.
 - Known limit: the tools of sub agents don't ask; plan mode does hold for them.
+- Known limit: a connector's code has all of Node. Listing connectors loads `actions.mjs`, so its top-level code runs without
+  a command's question, in plan mode too; and an action is only a reader because its author says `kind: "read"`. The Rust
+  Arbor runs actions in a sealed page instead. Left so for now: guards and kinds are against mistakes (the owner: an AI that
+  "wants to do some harms ... will not use it through the connector anyway").
+
+### Settled, not built yet (for 4.1.3005)
+
+The owner (2026-12-23): "the goal is to remove the friction, the models now are smart and the user of this app should be a
+power user. too much question and the user will disable all security". So Bypass asks only about what has no copy and what
+leaves this PC; a net under a step is better than a question before it. The same rules in the Rust Arbor.
+
+| | Auto | Bypass |
+|---|---|---|
+| Edit, any patch, `delete_files` | asks; "again": all of these, until the session ends | runs |
+| A command | asks; "again": its program and verb (`npm test`), each part of a joined line, in this project, kept; not for code in quotes | runs |
+| A command that deletes, writes over or discards what a checkpoint holds | asks as a command | a checkpoint first, then it runs |
+| The same in a folder git ignores, by a known name (`target`, `dist`, `build`, `out`, `node_modules`, `__pycache__`, `.next`, `coverage`) | asks as a command | runs |
+| `branch -D`, `tag -d`, `stash drop`, `--force-with-lease` to a branch that isn't the default one | asks as a command | runs; the result names the commit |
+| A loss with no copy: other ignored files, outside the folder, names only the shell knows, no checkpoint possible | asks each time | a plain delete is told to use `delete_files`; the rest asks |
+| A push to a public or unknown repository, a deploy, an upload | asks once for each place in a task | the same |
+| A release or package published, a merge, a bare `--force`, a remote branch, a database, a disk or something in a cloud deleted | asks each time | asks each time |
+| An MCP tool that isn't `readOnlyHint` | asks; "again": this tool, kept | runs, unless `destructiveHint` is true, or nothing is said and its name has delete, drop, purge, publish, merge |
+
+- The list of kept answers stands in the settings, with a way to take each back. It replaces the one switch for all commands.
+- `command-loss.ts` asks too often today: a bare `prune` (`npm prune`), `branch -d`, every `restore`, `clean -n`.
+- No seal on the stored settings here: the question before a command touches them is enough.
 
 ## Reading and writing speed
 
@@ -647,6 +676,12 @@ Measured on a made-up chat of some 2,000 messages, by a bench (`long-chat.bench.
 - **A chat row measures its height with a ResizeObserver** (`ChatRow.tsx`): `react-use` put an iframe in every row
   for it.
 
+## For the next public release
+
+- The notes name the change of license: up to 4.1.30-3 all of Arbor is under Apache 2.0; from 4.1.3004 Arbor's own files are
+  under PolyForm Shield 1.0.0, Cline's stay Apache 2.0. What was released before keeps its license.
+- They also say that the data moves: `~/.cline` is copied to `~/.arbor` once, at the first start.
+
 ## To check in the next testing round
 
 Written without a build or a test (2026-12-23); take an entry out once it is checked.
@@ -669,7 +704,9 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
 - **Recycle bin:** `delete_files` on a made-up file and folder, both back from the bin; one on a drive without a bin and
   one larger than the bin's limit (ask); the project's folder (refused); refused in plan mode; its row in the chat; a
   model takes it instead of `rm`.
-- **MCP warning:** beside the switch and on the MCP page, gone when the switch is off.
+- **MCP in Auto:** a tool that only reads runs, another asks, *Don't ask again* holds after a reload; one marked destructive
+  asks in Bypass; the warning beside the switch and on the MCP page, only while the switch is on; the switch is off after
+  the first start of this build, and stays on when the user turns it on again.
 - **Connector guides and spec:** the first change gives the guide and the second runs; `connectors_test` on
   *quick-checks* says the spec is met; a `RULES.md` reaches a new session; a real model builds a connector by the spec.
 - **Guards:** blocked, steps, a check, and a guard taken out (asks); a real model gives a delete action a guard by itself.

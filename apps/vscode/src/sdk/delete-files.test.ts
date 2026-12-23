@@ -31,6 +31,7 @@ describe("delete_files", () => {
 		own: [path.join(base, "own")],
 		free: [path.join(base, "own", "connectors")],
 		system: [path.join(base, "system")],
+		main: [path.join(base, "home", "Desktop")],
 	})
 	const run = (...paths: string[]) =>
 		createDeleteTool({ places: async () => places(), bin: async () => ({ ...bin }), recycle, ask }).execute(
@@ -83,11 +84,11 @@ describe("delete_files", () => {
 		expect(recycle).not.toHaveBeenCalled()
 	})
 
-	it("asks when the system can't recycle a file after all", async () => {
+	it("keeps a file that couldn't be moved, such as one in use, without a question", async () => {
 		put("a.txt")
 		recycle.mockRejectedValueOnce(new Error("Operation was aborted"))
-		await run("a.txt")
-		expect(ask.mock.calls[0][0]).toContain("Operation was aborted")
+		expect(await run("a.txt")).toContain("Not deleted, it couldn't be moved to the recycle bin")
+		expect(ask).not.toHaveBeenCalled()
 		expect(fs.existsSync(at("a.txt"))).toBe(true)
 	})
 
@@ -103,7 +104,8 @@ describe("delete_files", () => {
 		expect([never(), never("project"), never("home"), never("system", "x"), never("own"), never("own", "vault")]).toEqual(
 			Array(6).fill(true),
 		)
-		expect(never("own", "connectors")).toBe(true)
+		expect([never("own", "connectors"), never("home", "Desktop")]).toEqual([true, true])
+		expect(never("home", "Desktop", "old")).toBe(false)
 		expect([never("own", "connectors", "old"), never("project", "src"), never("home", "x"), never("other")]).toEqual(
 			Array(4).fill(false),
 		)

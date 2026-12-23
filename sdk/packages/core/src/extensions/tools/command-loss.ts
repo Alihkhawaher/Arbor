@@ -1,7 +1,7 @@
 /**
- * Whether a command may lose files, or work that isn't saved elsewhere: a delete, or something written over what is
- * there. Such a command asks the user also when commands are approved without a question. A list, not a shell: it
- * rather asks once too often.
+ * Whether a command does what can't be taken back: a delete, something written over what is there, work thrown away in
+ * git, a database emptied, or a package or release published. Such a command asks the user also when commands are
+ * approved without a question. A list, not a shell: it rather asks once too often.
  */
 
 import { statSync } from "node:fs";
@@ -32,14 +32,34 @@ const FORGETS = words(
 	"remove-variable remove-module remove-job remove-alias remove-event remove-typedata",
 );
 const DELETE_CALL =
-	/(?:\.|::)(?:delete\w*|rm(?:sync|tree|dir\w*)?|unlink\w*|remove_(?:file|dir\w*)|removedirs)\s*\(|\bos\.remove\b|\bdrop\s+(?:table|database)\b/i;
+	/(?:\.|::)(?:delete\w*|rm(?:sync|tree|dir\w*)?|unlink\w*|remove_(?:file|dir\w*)|removedirs)\s*\(|\bos\.remove\b|\bdrop\s+(?:table|database)\b|\bdelete\s+from\b|\bflush(?:all|db)\b|\bmigrate[\s:]reset\b|\bdb:(?:drop|reset)\b/i;
+/** What the world gets to see: a program and the words after it. */
+const PUBLISHES: readonly string[][] = [
+	["npm", "publish"],
+	["npm", "unpublish"],
+	["pnpm", "publish"],
+	["yarn", "publish"],
+	["bun", "publish"],
+	["cargo", "publish"],
+	["cargo", "yank"],
+	["vsce", "publish"],
+	["ovsx", "publish"],
+	["twine", "upload"],
+	["gem", "push"],
+	["nuget", "push"],
+	["docker", "push"],
+	["gh", "release", "create"],
+	["gh", "pr", "merge"],
+	["gh", "repo", "delete"],
+	["gh", "release", "delete"],
+];
 /** Those that put a file where the last name says. */
 const COPIES = words("cp mv copy move cpi mi copy-item move-item");
 /** Those that replace what is in a file. */
 const WRITES = words("tee tee-object set-content out-file");
 const CHANGES_FOLDER = words("cd chdir pushd sl set-location push-location");
 
-/** The words by which a run_commands call may lose something, for a session that works in `folder`. */
+/** The words by which a run_commands call does what can't be taken back, for a session that works in `folder`. */
 export function findRunCommandsLoss(
 	input: unknown,
 	folder: string,
@@ -100,12 +120,26 @@ function deletes(command: Command): string | undefined {
 				(name.startsWith("remove-") && !FORGETS.has(name))
 			);
 		});
-		const lost = deleting ?? lostInGit(found);
+		const lost = deleting ?? lostInGit(found) ?? published(found);
 		if (lost) {
 			return lost;
 		}
 	}
 	return undefined;
+}
+
+function published(found: string[]): string | undefined {
+	if (found.includes("--dry-run")) {
+		return undefined;
+	}
+	const words = found.filter((word) => !word.startsWith("-"));
+	return PUBLISHES.find(([program, ...rest]) =>
+		words.some((word, at) => {
+			// One word may stand between, as in `npm run publish`.
+			const next = words.slice(at + 1, at + 1 + rest.length + 1);
+			return word === program && rest.every((name) => next.includes(name));
+		}),
+	)?.join(" ");
 }
 
 function lostInGit(found: string[]): string | undefined {
@@ -121,6 +155,8 @@ function lostInGit(found: string[]): string | undefined {
 		const any = (flags: string) => args.some((arg) => words(flags).has(arg));
 		const loses: Record<string, () => boolean> = {
 			clean: () => true,
+			"filter-branch": () => true,
+			"filter-repo": () => true,
 			restore: () => true,
 			reset: () => any("--hard"),
 			stash: () => any("drop clear"),

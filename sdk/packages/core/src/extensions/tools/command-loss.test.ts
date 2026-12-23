@@ -43,8 +43,34 @@ describe("findRunCommandsLoss", () => {
 		"pwsh -EncodedCommand AAAA",
 		"sqlite3 a.db 'DROP TABLE x'",
 		"Remove-ItemProperty HKCU:\\x y",
+		"sqlite3 a.db 'DELETE FROM x'",
+		"redis-cli FLUSHALL",
+		"npx prisma migrate reset",
+		"git filter-branch --all",
 	])("finds the delete in %s", (command) => {
 		expect(loss(command)).toBeDefined();
+	});
+
+	it.each([
+		["npm publish", "npm publish"],
+		["npm run publish", "npm publish"],
+		["cd sub && cargo publish --allow-dirty", "cargo publish"],
+		["gh release create v1", "gh release create"],
+		["gh pr merge 5 --squash", "gh pr merge"],
+		["dotnet nuget push a.nupkg", "nuget push"],
+	])("finds that %s publishes", (command, words) => {
+		expect(loss(command)).toBe(words);
+	});
+
+	it.each([
+		"npm publish --dry-run",
+		"npm test",
+		"gh pr view 5",
+		"gh release list",
+		"git push",
+		"cargo build",
+	])("lets %s go", (command) => {
+		expect(loss(command)).toBeUndefined();
 	});
 
 	it.each([

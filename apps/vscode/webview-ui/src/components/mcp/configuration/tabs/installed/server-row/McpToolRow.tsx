@@ -76,16 +76,18 @@ const McpToolRow = ({ tool, serverName }: McpToolRowProps) => {
 					</span>
 					<ToolHintBadge tool={tool} />
 				</div>
-				{/* The ticks count while "Use MCP servers" isn't approved as a whole. */}
-				{serverName && !autoApprovalSettings.actions.useMcp && (
-					<VSCodeCheckbox
-						checked={tool.autoApprove ?? false}
-						data-tool={tool.name}
-						onChange={handleAutoApproveChange}
-						style={{ fontSize: "11px" }}>
-						Auto-approve
-					</VSCodeCheckbox>
-				)}
+				{/* Arbor: a tool that only reads never asks; "Use MCP servers" lets the others run, but not a destructive one. */}
+				{serverName &&
+					tool.annotations?.readOnlyHint !== true &&
+					(!autoApprovalSettings.actions.useMcp || tool.annotations?.destructiveHint === true) && (
+						<VSCodeCheckbox
+							checked={tool.autoApprove ?? false}
+							data-tool={tool.name}
+							onChange={handleAutoApproveChange}
+							style={{ fontSize: "11px" }}>
+							Don't ask again
+						</VSCodeCheckbox>
+					)}
 			</div>
 			{tool.description && (
 				<div
