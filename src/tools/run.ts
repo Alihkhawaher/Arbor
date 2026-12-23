@@ -1,0 +1,150 @@
+/** Runs a command in its shell: without a window, its output as it comes, and with an end for all it started. */
+
+import { spawn, type ChildProcess } from "node:child_process";
+import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
+import { dirname } from "node:path";
+import { onWindows } from "./files";
+import { runProgram, settingsOfGit } from "./git";
+import type { ShellProgram } from "./shells";
+
+/** Programs that would wait for somebody at a keyboard, or color what a model reads. */
+const QUIET: Record<string, string> = {
+	NO_COLOR: "1", FORCE_COLOR: "0", TERM: "dumb", PAGER: "cat", GIT_PAGER: "cat", GH_PAGER: "cat", GIT_TERMINAL_PROMPT: "0",
+		GCM_INTERACTIVE: "never",
+	GIT_EDITOR: "true", GH_PROMPT_DISABLED: "1", PYTHONIOENCODING: "utf-8", PYTHONUNBUFFERED: "1", DEBIAN_FRONTEND: "noninteractive",
+};
+/** What the program around Arbor has set for itself. */
+const OTHERS = /^(?:ELECTRON_|VSCODE_|CHROME_CRASHPAD|GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|ASKPASS|EXEC_PATH)$|NODE_OPTIONS$|NODE_CHANNEL)/;
+
+const KEPT = 1_000_000; // Characters in memory. What is longer goes to the log.
+const SHOWN = 20_000; // Of the start and of the end, when it is longer.
+/** A program that something left running holds its output open, and it is over all the same. */
+const LINGERS = 500;
+
+/** Without colors, and without the lines that a progress bar wrote over. */
+export const readable = (text: string) =>
+	text.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Z]|[=>78cDEHM])/g, "").replace(/\r+\n/g, "\n")
+		.replace(/[^\n\r]*\r(?=[^\n])/g, "").replaceAll("\0", "");
+
+export class Run {
+	code: number | null = null; // Of its end; null as well when it was stopped.
+	stopped = false;
+	/** Settles when the shell has ended and nothing more comes. */
+	readonly over: Promise<void>;
+	readonly pid: number;
+	onOutput: ((text: string) => void) | null = null;
+	private start = "";
+	private end = "";
+	private length = 0;
+	private file: number | null = null;
+	private readonly child: ChildProcess;
+
+	/** Fails when the shell can't be started. */
+	static async begin(shell: ShellProgram, command: string, folder: string, log: string, onlyReads: boolean): Promise<Run> {
+		const env: Record<string, string | undefined> = { ...process.env };
+		for (const name of Object.keys(env)) if (OTHERS.test(name)
+			|| (onWindows && name.toUpperCase() === "PATH" && shell.env.PATH)) delete env[name];
+		// What only reads starts no program that a repository names.
+		const git = onlyReads ? settingsOfGit([["safe.bareRepository", "explicit"], ["core.fsmonitor", "false"]]) : {};
+		const child = spawn(shell.path, shell.args,
+			{ cwd: folder, env: { ...env, ...QUIET, ...shell.env, ...git }, windowsHide: true, detached: !onWindows, stdio: "pipe" });
+		await new Promise<void>((resolve, reject) => {
+			child.once("spawn", resolve);
+			child.once("error", (error) => reject(new Error(`${shell.name} couldn't be started: ${error.message}`)));
+		});
+		return new Run(child, command, log, shell);
+	}
+
+	private constructor(child: ChildProcess, command: string, readonly log: string, private readonly shell: ShellProgram) {
+		this.child = child;
+		this.pid = child.pid as number;
+		let ended = (): void => {};
+		this.over = new Promise((resolve) => {
+			ended = resolve;
+		});
+		child.on("error", () => {}); // After its start: a signal that didn't reach it.
+		child.stdin?.on("error", () => {});
+		child.stdin?.end(command);
+		const finish = () => {
+			if (this.file !== null) closeSync(this.file);
+			this.file = null;
+			ended();
+		};
+		let last = 0;
+		for (const stream of [child.stdout, child.stderr]) {
+			const decoder = new TextDecoder();
+			stream?.on("data", (bytes: Buffer) => {
+				last = Date.now();
+				this.take(decoder.decode(bytes, { stream: true }));
+			});
+			stream?.on("end", () => this.take(decoder.decode()));
+		}
+		child.on("close", finish);
+		child.on("exit", (code) => {
+			this.code = this.stopped ? null : code;
+			const look = () => (Date.now() - last >= LINGERS ? finish() : void setTimeout(look, LINGERS / 2));
+			setTimeout(look, LINGERS);
+		});
+	}
+
+	private take(text: string): void {
+		if (!text) return;
+		this.length += text.length;
+		if (this.file === null && this.length <= KEPT) this.start += text;
+		else {
+			if (this.file === null) this.keep();
+			if (this.file !== null) writeSync(this.file, text);
+			this.end = (this.end + text).slice(-SHOWN);
+		}
+		this.onOutput?.(text);
+	}
+
+	/** Puts the output into its log from now on. */
+	keep(): void {
+		if (this.file !== null) return;
+		mkdirSync(dirname(this.log), { recursive: true });
+		this.file = openSync(this.log, "w");
+		writeSync(this.file, this.start);
+		this.end = this.start.slice(-SHOWN);
+	}
+
+	/** All of it, or its start and end when that is too much. */
+	text(): string {
+		if (this.length <= KEPT && !this.end) return readable(this.start);
+		if (this.length <= SHOWN) return readable(this.start.slice(0, this.length - this.end.length) + this.end);
+		return readable(`${this.start.slice(0, SHOWN)}\n[… all ${this.length.toLocaleString("en-US")} characters are in ${this.log} …]\n${this.end}`);
+	}
+
+	/** The last lines that came. */
+	tail(most: number): string {
+		return readable((this.end || this.start).slice(-most));
+	}
+
+	async stop(): Promise<void> {
+		if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+		this.stopped = true;
+		if (onWindows) {
+			const all = [this.pid, ...(this.shell.kind === "bash" ? await this.ofBash() : [])];
+			const system = `${process.env.SystemRoot ?? "C:\\Windows"}\\System32`;
+			await runProgram(`${system}\\taskkill.exe`, ["/T", "/F", ...all.flatMap((pid) => ["/PID", String(pid)])], system,
+				{ seconds: 15 }).catch(() => null);
+		} else {
+			try {
+				process.kill(-this.pid, "SIGTERM");
+				await Promise.race([this.over, new Promise((resolve) => setTimeout(resolve, 1_000))]);
+				process.kill(-this.pid, "SIGKILL");
+			} catch {} // It has ended.
+		}
+		if (this.child.exitCode === null) this.child.kill("SIGKILL");
+	}
+
+	/** Git Bash starts a program in a way that Windows forgets whose child it is; it knows itself. */
+	private async ofBash(): Promise<number[]> {
+		const answer = await runProgram(this.shell.path.replace(/bash\.exe$/, "ps.exe"), ["-a"], dirname(this.shell.path),
+			{ seconds: 5, env: this.shell.env }).catch(() => null);
+		// PID, PPID, PGID, WINPID.
+		const rows = (answer?.out.toString() ?? "").split("\n").map((line) => line.replace(/^\D+/, "").split(/\s+/).map(Number));
+		const group = rows.find((row) => row[3] === this.pid)?.[2];
+		return rows.filter((row) => group && row[2] === group && row[3] !== this.pid).map((row) => row[3]);
+	}
+}
