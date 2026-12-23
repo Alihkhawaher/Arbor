@@ -52,7 +52,7 @@ const INDEX = `
 const ENTRY = "e.id, e.kind, e.text, e.session, s.title, s.folder FROM entries e LEFT JOIN sessions s ON s.id = e.session";
 
 /** Node has it from 22.13 on. Its word that it is new is for programmers, not for the terminal. */
-function sqlite(): typeof import("node:sqlite") {
+export function sqlite(): typeof import("node:sqlite") {
 	const warn = process.emitWarning;
 	process.emitWarning = () => {};
 	try {

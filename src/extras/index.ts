@@ -7,10 +7,10 @@ import { BrowserTools } from "./browser/tools";
 import { SessionMemory } from "./memory";
 import { Timers } from "./timers";
 
-/** `data`: Arbor's folder. This part keeps to `extras` in it. */
+/** `data`: Arbor's folder. This part keeps to `extras` in it. In `data` there is what the Arbor before this one left. */
 export function openExtras(data: string): { source: ToolSource; memory: Memory; browser: Browser } {
 	const folder = join(data, "extras");
-	const memory = new SessionMemory(join(folder, "memory"));
+	const memory = new SessionMemory(join(folder, "memory"), join(data, "data"));
 	const timers = new Timers(join(folder, "timers"));
 	const tabs = new Tabs(join(folder, "browser"));
 	const browser = new BrowserTools(tabs, join(folder, "browser", "pictures"), (session, lines) => memory.add(session, lines));

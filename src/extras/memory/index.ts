@@ -7,6 +7,7 @@ import { setImmediate as rest, setTimeout as sleep } from "node:timers/promises"
 import type { Args, Host, Item, Memo, Memory, SessionInfo, Tool, ToolContext, ToolItem, ToolSource } from "../../api";
 import { date, number, text } from "../args";
 import { Hidden } from "../secrets";
+import { type Gone, OldMemory } from "./old";
 import { type Entry, isBroken, isBusy, type Known, type Line, Store } from "./store";
 import { clip, clipEnds, snippet, wordsOf } from "./text";
 
@@ -51,6 +52,8 @@ function describe({ kind, state, ...item }: ToolItem): string {
 	return parts.filter(Boolean).join("\n");
 }
 
+interface Old { old(): Promise<{ sessions: number; entries: number; taking: boolean } | null>; takeOld(): Promise<void> }
+
 export class SessionMemory {
 	private store: Promise<Store> | null = null;
 	private host: Host | null = null;
@@ -58,8 +61,12 @@ export class SessionMemory {
 	private writing: Promise<void> | null = null;
 	private missed: NodeJS.Timeout | undefined;
 	private ended = false;
+	/** When a session was forgotten: what is just being read of it doesn't come back. */
+	private readonly forgotten = new Map<string, number>();
+	private taking: Promise<void> | null = null;
 
-	constructor(private readonly folder: string) {}
+	/** `old`: the data of the Arbor before this one. */
+	constructor(private readonly folder: string, private readonly old = "") {}
 
 	private open(): Promise<Store> {
 		this.store ??= rest()
@@ -121,13 +128,53 @@ export class SessionMemory {
 			const missed = items?.filter(({ at }) => at > until) ?? [];
 			// Only with its last piece is a session here: what a stop cuts off is read again.
 			for (let from = 0; items && (from === 0 || from < missed.length); from += STEP) {
-				if (this.ended || !this.on()) return;
 				const lines = missed.slice(from, from + STEP).map(keep).filter((line) => line !== null);
-				this.add(session, lines, from + STEP >= missed.length ? session.updated : 0);
-				await this.writing;
-				await sleep(PAUSE, undefined, { ref: false });
+				if (!(await this.slowly({ ...session, project: session.project ?? "", updated: from + STEP >= missed.length ? session.updated : 0 }, lines))) return;
 			}
 		}
+	}
+
+	/** One step of something long. False: it is to end here. */
+	private async slowly({ id, title, folder, project, updated }: Known, lines: Line[]): Promise<boolean> {
+		if (this.ended || !this.on()) return false;
+		const forgotten = this.forgotten.get(id) ?? 0;
+		this.put({ id, title, folder, project, updated }, lines.filter(({ at }) => at > forgotten));
+		await this.writing;
+		await sleep(PAUSE, undefined, { ref: false });
+		return true;
+	}
+
+	/** Does something with the old memory and the sessions that only it knows. A session that was forgotten here is known. */
+	private async withOld<T>(work: (old: OldMemory, gone: Gone[]) => T | Promise<T>): Promise<T | null> {
+		const { host } = this;
+		if (!host || !this.on() || !this.old) return null;
+		const known = await this.with((store) => store.known());
+		const sessions = new Set(host.sessions().map(({ id }) => id));
+		const old = OldMemory.open(this.old);
+		try {
+			return old && (await work(old, old.gone((id) => sessions.has(id) || (known.get(id) ?? 0) > 0)));
+		} finally {
+			old?.close();
+		}
+	}
+
+	private async take(): Promise<void> {
+		const projects = new Map(this.host?.projects().map(({ id, name }) => [name, id]));
+		await this.withOld(async (old, gone) => {
+			for (const { entries: _, ...session } of gone) {
+				const known = { ...session, project: projects.get(session.project) ?? session.project };
+				let last = 1;
+				for (const lines of old.lines(session.id, STEP)) {
+					last = Math.max(last, ...lines.map(({ at }) => at));
+					const clean = lines.map((line) => ({ ...line, text: clip(["tool", "network"].includes(line.kind) ? plain.clean(line.text) : line.text, MOST) }));
+					if (!(await this.slowly({ ...known, updated: 0 }, clean))) return;
+				}
+				// Only now it is here: what a stop cuts off is offered again.
+				if (!(await this.slowly({ ...known, updated: last }, []))) return;
+			}
+		}).catch((error: Error) => {
+			throw new Error(`The older memory can't be read: ${error.message}`);
+		});
 	}
 
 	private look(after: number): void {
@@ -154,7 +201,18 @@ export class SessionMemory {
 	}
 
 	/** For the pages. */
-	readonly memory: Memory = {
+	readonly memory: Memory & Old = {
+		old: async () => {
+			const gone = (await this.withOld((_, gone) => gone).catch(() => null)) ?? [];
+			return gone.length || this.taking ? { sessions: gone.length, entries: gone.reduce((sum, { entries }) => sum + entries, 0), taking: this.taking !== null } : null;
+		},
+		takeOld: () => {
+			this.taking ??= this.take().finally(() => {
+				this.taking = null;
+				this.host?.tell({ type: "changed", what: "memory" });
+			});
+			return this.taking;
+		},
 		counts: async () => ({
 			...(await this.with((store) => store.counts())), waiting: this.queue.reduce((sum, { lines }) => sum + lines.length, 0),
 		}),
@@ -171,6 +229,7 @@ export class SessionMemory {
 			return this.memo(entry, MOST, []);
 		},
 		forget: async (session) => {
+			this.forgotten.set(session, Date.now());
 			for (const waiting of this.queue) if (waiting.session.id === session) waiting.lines.length = 0;
 			await this.with((store) => store.forget(session));
 			this.host?.tell({ type: "changed", what: "memory" });
