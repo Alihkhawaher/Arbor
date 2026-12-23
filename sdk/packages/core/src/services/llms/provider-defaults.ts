@@ -2,6 +2,10 @@
 
 import * as Llms from "@cline/llms";
 import {
+	OMNI_PROVIDER_ID,
+	readOmniModels,
+} from "../providers/fork-omni-models";
+import {
 	fetchModelIdsFromSource,
 	resolveModelsSourceUrl,
 } from "../providers/model-source";
@@ -676,7 +680,10 @@ const PRIVATE_PROVIDER_MODEL_FETCHERS: Record<
  * from the providers whose live metadata is endpoint-specific.
  */
 export function isPrivateModelCatalogProvider(providerId: string): boolean {
-	return Object.hasOwn(PRIVATE_PROVIDER_MODEL_FETCHERS, providerId);
+	return (
+		Object.hasOwn(PRIVATE_PROVIDER_MODEL_FETCHERS, providerId) ||
+		providerId === OMNI_PROVIDER_ID // Fork
+	);
 }
 
 const PUBLIC_MODELS_CACHE = new Map<
@@ -724,18 +731,26 @@ async function getPublicProviderModels(
 		return inFlight;
 	}
 
-	const request = fetchModelIdsFromSource(sourceUrl, providerId, {
+	const source = {
 		baseUrl: config.baseUrl ?? collection?.provider.baseUrl,
 		apiKey: resolveAuthToken(config),
 		headers: config.headers,
-	})
-		.then((modelIds) => {
-			const data = Object.fromEntries(
-				modelIds.map((id) => [
-					id,
-					buildModelFromPrivateSource(id, { name: id }),
-				]),
-			);
+	};
+	// Fork: an Omni Server's list says more than the ids.
+	const request = (
+		providerId === OMNI_PROVIDER_ID
+			? readOmniModels({ ...source, fetch: config.fetch })
+			: fetchModelIdsFromSource(sourceUrl, providerId, source).then(
+					(modelIds) =>
+						Object.fromEntries(
+							modelIds.map((id) => [
+								id,
+								buildModelFromPrivateSource(id, { name: id }),
+							]),
+						),
+				)
+	)
+		.then((data) => {
 			PUBLIC_MODELS_CACHE.set(cacheKey, {
 				data,
 				expiresAt: now + cacheTtlMs,

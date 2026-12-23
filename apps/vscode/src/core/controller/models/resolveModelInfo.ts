@@ -41,6 +41,21 @@ export async function resolveModelInfo(
 	const providerId = parseProviderIdRequest(request.providerId)
 	const requestedModelId = request.modelId?.trim() || ""
 
+	// Fork: what an Omni Server's list says of the model now (its context size), with the user's own values over it.
+	if (providerId === "omni" && requestedModelId) {
+		const served = await controller.getProviderCatalog().resolveModels(providerId)
+		const listed = served.ok ? served.models.get(requestedModelId) : undefined
+		if (listed) {
+			const { omniModelSelection } = await import("@/sdk/fork-omni-server")
+			return ResolveModelInfoResponse.create({
+				providerId,
+				modelId: requestedModelId,
+				modelInfo: toProtobufModelInfo(omniModelSelection(requestedModelId, listed).modelInfo),
+				source: "sdk-known-models",
+			})
+		}
+	}
+
 	const store = controller.getProviderConfigStore()
 	// A committed selection whose metadata is pure fallback fabrication (no
 	// catalog/state base and no user overrides) must not shadow the live

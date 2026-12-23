@@ -73,7 +73,7 @@ Click the model name in a chat to choose its provider and model. Only that sessi
 <summary>More</summary>
 
 - New sessions start with the model set in Settings, so an expensive choice doesn't spread by accident.
-- Every session wears its provider's icon, in the list and on its tab: Claude, OpenRouter, OpenAI, Gemini, Cline, a house for anything local (LM Studio, Ollama, or a server on your own network) and a cloud for the rest.
+- Every session wears its provider's icon, in the list and on its tab: Claude, OpenRouter, OpenAI, Gemini, Cline, four tiles for an [Omni Server](#pictures-speech-and-video), a house for anything local (LM Studio, Ollama, or a server on your own network) and a cloud for the rest.
 
 <p align="center">
   <img src="fork/screenshots/session-model.png" width="720" alt="Model for this session: the provider and model of one chat" />
@@ -170,7 +170,7 @@ API keys, tokens and passwords are kept encrypted, and every use is logged. The 
 
 ## Pictures, speech and video
 
-Point Arbor at an OpenAI Compatible server that can draw, speak or film, and the results play in the chat.
+Point Arbor at a server that can draw, speak or film, and the results play in the chat. If it chats too, choose the provider *Omni Server*: one address for everything.
 
 <p align="center">
   <a href="fork/screenshots/arbor-showcase.mp4"><img src="fork/screenshots/arbor-showcase.png" width="360" alt="Play the showcase: a fox put on a cabin's porch by an edit that took both pictures, shown in the chat (4:00, with sound)" /></a>
@@ -180,9 +180,10 @@ Point Arbor at an OpenAI Compatible server that can draw, speak or film, and the
 <summary>More</summary>
 
 - The model can make or change a picture, turn text into speech, transcribe or translate sound, and make a video. It calls the server's `/images`, `/audio` and `/videos` endpoints with your provider's key.
+- **Omni Server** is for a server that does chat and media behind one OpenAI-style address. Give it the address, and a key if there is one: its chat models fill the model list, and the AI finds its media models in the same list. It has its own address and key, so one session can use it while another uses an OpenAI Compatible server.
 - The AI picks the model for each job: it lists the server's, sees what each does and which is loaded, and names one. A model you set yourself does the job when it names none.
 - Each file lands in the session's `media` folder.
-- If the server's model list says what each model does, there is nothing to set up. Otherwise, or to choose another, set the models under *Media models* in the OpenAI Compatible settings.
+- If the server's model list says what each model does, there is nothing to set up. Otherwise, or to choose another, set the models under *Media models* in the Omni Server or OpenAI Compatible settings.
 - The showcase above ran against a real server, with sound; its waits play 8× faster.
 
 <p align="center">

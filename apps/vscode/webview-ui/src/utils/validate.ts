@@ -4,7 +4,7 @@ import { getModeSpecificFields } from "@/components/settings/utils/providerUtils
 
 export function validateApiConfiguration(currentMode: Mode, apiConfiguration?: ApiConfiguration): string | undefined {
 	if (apiConfiguration) {
-		const { apiProvider, openAiModelId, togetherModelId, ollamaModelId, lmStudioModelId, vsCodeLmModelSelector } =
+		const { apiProvider, apiModelId, openAiModelId, togetherModelId, ollamaModelId, lmStudioModelId, vsCodeLmModelSelector } =
 			getModeSpecificFields(apiConfiguration, currentMode)
 
 		switch (apiProvider) {
@@ -100,6 +100,11 @@ export function validateApiConfiguration(currentMode: Mode, apiConfiguration?: A
 				break
 			case "lmstudio":
 				if (!lmStudioModelId) {
+					return "You must provide a valid model ID."
+				}
+				break
+			case "omni": // Fork
+				if (!apiModelId) {
 					return "You must provide a valid model ID."
 				}
 				break

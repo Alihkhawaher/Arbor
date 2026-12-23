@@ -709,7 +709,7 @@
 					"default": "",
 					"scope": "machine",
 					"order": 1,
-					"markdownDescription": "Reading sound, and pictures for models that can't see: the address of a server with an OpenAI-style API, up to and including `/v1`. The media tools (pictures, speech, videos) use it too when a session's provider isn't OpenAI Compatible. Empty: sound isn't read."
+					"markdownDescription": "Reading sound, and pictures for models that can't see: the address of a server with an OpenAI-style API, up to and including `/v1`. The media tools (pictures, speech, videos) use it too when a session's provider isn't OpenAI Compatible or Omni Server. Empty: sound isn't read."
 				},
 				"arbor.media.model": {
 					"type": "string",
@@ -759,7 +759,7 @@
 					"default": "",
 					"scope": "machine",
 					"order": 10,
-					"markdownDescription": "Making pictures (`generate_image`, `/images/generations`): the model. The tools use the session's own server when its provider is OpenAI Compatible, otherwise the server above. Empty: the agent chooses from the server's model list, when it says which models do this; else not offered."
+					"markdownDescription": "Making pictures (`generate_image`, `/images/generations`): the model. The tools use the session's own server when its provider is OpenAI Compatible or Omni Server, otherwise the server above. Empty: the agent chooses from the server's model list, when it says which models do this; else not offered."
 				},
 				"arbor.media.imageEditModel": {
 					"type": "string",

@@ -6,7 +6,7 @@ import { getProviderModelIdKey } from "@/shared/storage/provider-keys"
 import { arborFile, isRecord, JsonFile } from "./fork-json-file"
 
 /** The icons a provider is shown with (assets/icons/providers/<family>.svg). */
-export type ProviderFamily = "claude" | "openrouter" | "local" | "openai" | "gemini" | "cline" | "cloud"
+export type ProviderFamily = "claude" | "openrouter" | "local" | "openai" | "gemini" | "cline" | "omni" | "cloud"
 
 export interface ProviderLook {
 	family: ProviderFamily
@@ -23,6 +23,7 @@ const LABELS: Record<string, string> = {
 	"openai-codex": "OpenAI Codex",
 	ollama: "Ollama",
 	lmstudio: "LM Studio",
+	omni: "Omni Server",
 	gemini: "Gemini",
 	vertex: "Vertex AI",
 	bedrock: "Amazon Bedrock",
@@ -46,6 +47,7 @@ const FAMILIES: Record<string, ProviderFamily> = {
 	"openai-codex": "openai",
 	ollama: "local",
 	lmstudio: "local",
+	omni: "omni",
 	gemini: "gemini",
 	vertex: "gemini",
 	cline: "cline",

@@ -39,6 +39,14 @@ describe("a provider's icon", () => {
 		expect(providerLook("openai", { openAiBaseUrl: "https://api.example.com/v1" }).family).toBe("cloud")
 		expect(providerLook("deepseek")).toEqual({ family: "cloud", label: "DeepSeek" })
 		expect(providerLook("made-up").label).toBe("Made-up")
+		expect(providerLook("omni")).toEqual({ family: "omni", label: "Omni Server" })
+	})
+
+	it("has a file for every icon", () => {
+		for (const id of ["anthropic", "openrouter", "lmstudio", "openai-native", "gemini", "cline", "omni", "made-up"]) {
+			const file = path.join(__dirname, "../../assets/icons/providers", `${providerLook(id).family}.svg`)
+			expect(fs.readFileSync(file, "utf8"), id).toContain("<svg")
+		}
 	})
 
 	it("reads the provider and model of a mode", () => {

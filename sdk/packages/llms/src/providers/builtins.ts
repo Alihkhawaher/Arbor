@@ -1120,6 +1120,19 @@ const OPENAI_COMPATIBLE_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 		modelsSourceUrl: "http://localhost:1234/v1/models",
 		metadata: { apiKeyOptional: true },
 	},
+	// Fork: a server that does chat and media behind one OpenAI-style address.
+	{
+		id: "omni",
+		name: "Omni Server",
+		description:
+			"One server for chat, pictures, speech and video, with an OpenAI-style API",
+		family: "openai-compatible",
+		popular: 1, // First in the provider list.
+		defaultModelId: "",
+		defaults: { baseUrl: "http://localhost:8080/v1" },
+		modelsSourceUrl: "http://localhost:8080/v1/models",
+		metadata: { apiKeyOptional: true },
+	},
 	{
 		id: "oca",
 		name: "Oracle Code Assist",

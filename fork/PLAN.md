@@ -286,12 +286,32 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
 - The model button in a chat opens *Model for this session* in that tab. A change there is the session's only, so
   picking Claude for one task never makes every new session use it. The Settings tab sets the provider and model new
   sessions start with, and the keys and addresses every session shares (so two sessions can't use two different
-  OpenAI Compatible addresses).
+  OpenAI Compatible addresses; an Omni Server beside it has an address of its own).
 - A session's choice is kept by its id in `<Cline data>/arbor/session-models.json` and given back when it is opened
   again, after a reload too (`sdk/fork-session-models.ts`).
 - Its icon: the tab and its row in the Sessions view show the provider (`assets/icons/providers/*.svg`, made by
   `fork/make-provider-icons.py`): Claude, OpenRouter, local (LM Studio, Ollama, or an OpenAI Compatible or LiteLLM
-  server on this computer or the local network), OpenAI, Gemini, Cline, and a cloud for any other.
+  server on this computer or the local network), OpenAI, Gemini, Cline, an Omni Server, and a cloud for any other.
+
+## Omni Server
+
+- A provider of its own (`omni`) for a server that does chat and media behind one OpenAI-style address. It speaks what
+  OpenAI Compatible speaks (`family: "openai-compatible"` in `llms/src/providers/builtins.ts`); what it adds is an address and an
+  optional key apart from OpenAI Compatible's (`providers.json`), and one page for all of it (`ForkOmniProvider.tsx`).
+  No address set means `http://localhost:8080/v1`; an address without a path gets `/v1`, for the
+  list, the chat and the media alike (`connectionBaseUrl`), and one with a path stays as it is. It leads the provider list
+  (`popular: 1`); Cline's own entries come after the other popular ones.
+- Its chat models come from `GET /v1/models` (`core/src/services/providers/fork-omni-models.ts`), by their ids as
+  listed. Left out: entries with a `media.endpoint`, or whose `architecture.output_modalities` has no `text`. The same list
+  gives the context size, output limit and input kinds when it has them; a session reads it when its config is built
+  (`sdk/fork-omni-server.ts`, 3 s at most), and what the user typed on the page wins. A server that is off, asks for a
+  key or refuses it is said on the page.
+- The media tools use its address and key as they do OpenAI Compatible's. `arbor.media.*` is one set for all
+  providers, so a model set there for one server may not be on another: the page says when an Omni Server's list doesn't
+  have it. It is sent as it is all the same, and the server's error says so; no other model takes its place.
+- Not there yet: what the server loads, what waits and for how long.
+- Tests: `fork-omni-models.test.ts` (the list), `omni-provider.fork.test.ts` (chat and tools), `fork-omni-server.test.ts`
+  (two providers side by side, a reload, media), `ForkOmniProvider.test.tsx` (the page); all on made-up servers.
 
 ## Sub agents at work
 
@@ -337,13 +357,13 @@ connectors' secrets, the *Continue later* timers and the browser pane's profile 
   `transcribe_audio` (`POST /audio/transcriptions`, or `/audio/translations` with `translate`) and `generate_video`
   (`POST /videos`, then `GET /videos/{id}` every 5 s up to 30 minutes, then `GET /videos/{id}/content`). Pictures come
   back as `b64_json` or a `url`.
-- The server: the session's own when its provider is OpenAI Compatible (its base URL, key and headers, given to
+- The server: the session's own when its provider is OpenAI Compatible or Omni Server (its base URL, key and headers, given to
   `forkTools` by `vscode-session-host.ts`), otherwise `arbor.media.baseUrl` with its key variable. Each tool is
   offered when its model is set, or when the server's model list has models that do it (`media.endpoint`;
   off with `arbor.media.autoModels`): `arbor.media.imageModel`, `imageEditModel` (empty: the picture model),
   `speechModel` (and `speechVoice`), `transcriptionModel`, `videoModel`. A change reaches open
   sessions once they are idle (`mediaModelsChanged`).
-- The settings page has a *Media models* section under OpenAI Compatible (`ForkMediaModels.tsx`), with the server's
+- The settings page has a *Media models* section under OpenAI Compatible and Omni Server (`ForkMediaModels.tsx`), with the server's
   model list to pick from; it reads and writes those VS Code settings (`getMediaModels`, `setMediaModel`).
 - Through a gateway that puts a prefix before the models' names it works the same: the listed name is sent as it is.
   `fork-media-gateway.test.ts` tries it, with a command that starts the gateway in `ARBOR_TEST_GATEWAY` (else skipped).

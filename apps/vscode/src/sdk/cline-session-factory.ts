@@ -14,6 +14,7 @@ import {
 	type ClineCoreStartInput,
 	type CoreSessionConfig,
 	getProviderAuthHandler,
+	OMNI_PROVIDER_ID,
 	type ProviderSettings,
 	readCompactionStrategyGlobally,
 	resolveClineDefaultModelId,
@@ -45,12 +46,14 @@ import { ExtensionRegistryInfo } from "@/registry"
 import { getDistinctId } from "@/services/logging/distinctId"
 import { fetch, fetchWithoutIdleTimeouts } from "@/shared/net"
 import { type BedrockProviderConfig, buildBedrockProviderConfig } from "./bedrock-config"
+import { listedOmniModel, omniModelSelection } from "./fork-omni-server"
 import { buildAgentHooks } from "./hooks-adapter"
 import { readTaskHistory, resolveDataDir } from "./legacy-state-reader"
 import type { ResolvedModelSelection } from "./model-catalog/contracts"
 import { nonNegativeFiniteNumber, positiveFiniteNumber, toSdkApiFormat } from "./model-catalog/model-values"
 import { parseProviderId } from "./model-catalog/provider-id"
 import { toSdkProviderId } from "./model-catalog/sdk-provider-id"
+import { adaptSdkModelInfo } from "./model-catalog/shape-adapter"
 import { createProviderConfigStore, resolveRuntimeModelSelection } from "./model-catalog/store"
 import { getProviderSettingsManager } from "./provider-migration"
 import {
@@ -731,7 +734,7 @@ export function resolveOllamaProviderConfig(config: ApiConfiguration, modelId: s
  * proxy-aware fetch: on VS Code it honours `http.proxy`, which
  * `fetchWithoutIdleTimeouts` cannot, and it keeps the dead-connection cap.
  */
-const LOCAL_SERVER_PROVIDERS = new Set(["lmstudio", "ollama", "openai-compatible", "litellm"])
+const LOCAL_SERVER_PROVIDERS = new Set(["lmstudio", "ollama", "openai-compatible", "litellm", "omni"])
 
 const LOCAL_NETWORK_ADDRESSES = new BlockList()
 for (const [address, prefix] of [
@@ -816,7 +819,8 @@ export function resolveBaseUrl(providerId: string, config: ApiConfiguration): st
 		Logger.warn(`[SessionFactory] Failed to read ${providerId} base URL from providers.json`)
 	}
 
-	return undefined
+	// Fork: an Omni Server without an address of its own is at the default one; the media tools need to know it.
+	return providerId === OMNI_PROVIDER_ID ? MODEL_COLLECTIONS_BY_PROVIDER_ID[providerId]?.provider.baseUrl : undefined
 }
 
 /**
@@ -1029,7 +1033,12 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		apiKey = resolveApiKey(providerId, apiConfig)
 	}
 	apiKey = apiKey ?? ""
-	const committedRuntimeModel = resolveCommittedRuntimeModel(providerId, mode, modelId)
+	// Fork: what an Omni Server's list says of the model now (context size, what it takes); the user's own values win.
+	const listedModel = providerId === OMNI_PROVIDER_ID ? await listedOmniModel({ baseUrl, apiKey, modelId }) : undefined
+	const committedRuntimeModel =
+		listedModel && modelId
+			? omniModelSelection(modelId, adaptSdkModelInfo(listedModel))
+			: resolveCommittedRuntimeModel(providerId, mode, modelId)
 	const overriddenMaxTokens = committedRuntimeModel?.overrides?.maxTokens
 	const maxTokensPerTurn =
 		positiveFiniteNumber(overriddenMaxTokens) ??
@@ -1122,7 +1131,7 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		// (catalog/state base or user overrides). Pure fallback fabrications
 		// must not reach the runtime; the SDK's own resolution handles those.
 		const isPureFallbackModel = committedRuntimeModel?.modelInfoSource === "fallback" && !committedRuntimeModel.overrides
-		if (committedRuntimeModel && !isPureFallbackModel && !knownModels?.[modelId]) {
+		if (committedRuntimeModel && !isPureFallbackModel && (listedModel || !knownModels?.[modelId])) {
 			knownModels = {
 				...(knownModels ?? {}),
 				[modelId]: toSdkModelInfo(committedRuntimeModel),

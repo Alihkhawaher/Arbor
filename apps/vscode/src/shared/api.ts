@@ -11,6 +11,7 @@ export type ApiProvider =
 	| "openai"
 	| "ollama"
 	| "lmstudio"
+	| "omni" // Fork
 	| "gemini"
 	| "openai-native"
 	| "openai-codex"

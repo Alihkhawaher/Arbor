@@ -2,7 +2,7 @@
  * Fork: tools that make pictures, speech and videos, and turn speech into text, on the session's own server.
  *
  * They use the media endpoints of an OpenAI-style API (fork-media-api.ts): the session's own server when its provider
- * is OpenAI Compatible, otherwise the media server in the settings (`arbor.media.baseUrl`). Each tool is offered when
+ * is OpenAI Compatible or Omni Server, otherwise the media server in the settings (`arbor.media.baseUrl`). Each tool is offered when
  * its model is set (`arbor.media.imageModel` and so on) or the server's model list names one that does it. What they make is saved in the session's folder, under
  * `arbor.media.outputFolder` unless a path is given, and never over a file that is there. The result names the file
  * on a line `Saved: <path> (<type>, <size>)`, which the chat reads to show it (fork-media-display.ts).
@@ -10,6 +10,7 @@
 
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
+import { connectionBaseUrl } from "@cline/core"
 import { type AgentTool, type AgentToolContext, createTool } from "@cline/shared"
 import {
 	extensionFor,
@@ -63,7 +64,7 @@ export interface MediaGenerationSettings {
 	autoModels?: boolean
 	/** Where made files go, relative to the session's folder. */
 	outputFolder: string
-	/** The media server for a session whose provider isn't OpenAI Compatible; empty: none. */
+	/** The media server for a session whose provider isn't OpenAI Compatible or Omni Server; empty: none. */
 	baseUrl: string
 	apiKey?: string
 	/** To turn a video the chat can't play (an AVI, or an MP4 with AAC sound) into one it can (H.264 and MP3). Default ffmpeg. */
@@ -88,7 +89,9 @@ export interface MediaGenerationDeps {
 	videoPollMs?: number
 }
 
-const OPENAI_COMPATIBLE = new Set(["openai", "openai-compatible"])
+const OMNI = "omni"
+/** The providers whose own server makes the media. */
+const OPENAI_COMPATIBLE = new Set(["openai", "openai-compatible", OMNI])
 const REQUEST_TIMEOUT_MS = 11 * 60_000
 const VIDEO_TIMEOUT_MS = 35 * 60_000
 const MAX_INPUT_BYTES = 200 * 1024 * 1024
@@ -121,7 +124,11 @@ export function mediaEndpointFor(
 	settings: Pick<MediaGenerationSettings, "baseUrl" | "apiKey">,
 ): MediaEndpoint | undefined {
 	if (session.providerId && OPENAI_COMPATIBLE.has(session.providerId) && session.baseUrl?.trim()) {
-		return { baseUrl: session.baseUrl.trim(), apiKey: session.apiKey, headers: session.headers }
+		return {
+			baseUrl: connectionBaseUrl(session.providerId, session.baseUrl.trim()),
+			apiKey: session.apiKey,
+			headers: session.headers,
+		}
 	}
 	if (settings.baseUrl.trim()) {
 		return { baseUrl: settings.baseUrl.trim(), apiKey: settings.apiKey }
@@ -310,7 +317,9 @@ class MediaTools {
 	api(context: AgentToolContext): MediaApi {
 		const endpoint = mediaEndpointFor(this.deps.session, this.deps.getSettings())
 		if (!endpoint) {
-			throw new Error("No media server: this session's provider isn't OpenAI Compatible and arbor.media.baseUrl is empty.")
+			throw new Error(
+				"No media server: this session's provider isn't OpenAI Compatible or Omni Server, and arbor.media.baseUrl is empty.",
+			)
 		}
 		return new MediaApi(endpoint, {
 			fetch: this.deps.fetch,
@@ -453,7 +462,7 @@ export function mediaCapabilities(endpoint: MediaEndpoint, fetchFn?: typeof fetc
 	return models
 }
 
-/** For tests. */
+/** The lists are asked for again: the settings page of an Omni Server, and tests. */
 export function forgetMediaCapabilities(): void {
 	capabilityCache.clear()
 }
