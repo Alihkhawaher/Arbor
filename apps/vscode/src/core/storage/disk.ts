@@ -2,6 +2,7 @@ import { Anthropic } from "@anthropic-ai/sdk"
 import { isWorkspaceTrusted } from "@cline/shared/storage"
 import { TaskMetadata } from "@core/context/context-tracking/ContextTrackerTypes"
 import { RemoteConfig } from "@shared/remote-config/schema"
+import { resolveArborDir } from "@shared/storage/arbor-dir"
 import { GlobalState, Settings } from "@shared/storage/state-keys"
 import { fileExistsAtPath, isDirectory } from "@utils/fs"
 import fs from "fs/promises"
@@ -37,16 +38,16 @@ export const GlobalFileNames = {
 }
 
 /**
- * Returns the cross-platform path to the Cline home directory (~/.cline).
+ * Returns the cross-platform path to Arbor's home directory (~/.arbor).
  * This works on macOS, Linux, and Windows:
- * - macOS: /Users/username/.cline
- * - Linux: /home/username/.cline
- * - Windows: C:\Users\username\.cline
+ * - macOS: /Users/username/.arbor
+ * - Linux: /home/username/.arbor
+ * - Windows: C:\Users\username\.arbor
  *
  * This is intended to eventually replace ~/Documents/Cline as the global config location.
  */
 function getClineHomePath(): string {
-	return path.join(os.homedir(), ".cline")
+	return resolveArborDir()
 }
 
 export async function ensureTaskDirectoryExists(taskId: string): Promise<string> {
@@ -98,7 +99,7 @@ export async function ensureHooksDirectoryExists(): Promise<string> {
 }
 
 /**
- * Returns the global skills directory path (~/.cline/skills) without creating it.
+ * Returns the global skills directory path (~/.arbor/skills) without creating it.
  */
 function getClineSkillsDirectoryPath(): string {
 	return path.join(getClineHomePath(), "skills")

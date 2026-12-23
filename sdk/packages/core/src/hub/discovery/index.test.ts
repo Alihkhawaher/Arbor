@@ -1,4 +1,12 @@
-import { chmod, mkdir, stat, writeFile } from "node:fs/promises";
+import {
+	chmod,
+	mkdir,
+	mkdtemp,
+	rm,
+	stat,
+	writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -67,6 +75,32 @@ describe("hub discovery", () => {
 		expect(resolveHubOwnerContext("shared").discoveryPath).toBe(
 			"/tmp/custom-hub-discovery.json",
 		);
+	});
+
+	it("ignores the record of Cline's Hub and reads its own", async () => {
+		const folder = await mkdtemp(join(tmpdir(), "arbor-hub-"));
+		const discoveryPath = join(folder, "hub.json");
+		const record = {
+			hubId: "hub-1",
+			protocolVersion: "v1",
+			authToken: "made-up-token",
+			host: "127.0.0.1",
+			port: 25463,
+			url: "ws://127.0.0.1:25463/hub",
+			startedAt: "2026-01-01T00:00:00.000Z",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		};
+		try {
+			await writeFile(discoveryPath, JSON.stringify(record));
+			expect(await readHubDiscovery(discoveryPath)).toBeUndefined();
+			await writeHubDiscovery(discoveryPath, record);
+			expect(await readHubDiscovery(discoveryPath)).toMatchObject({
+				url: record.url,
+				product: "arbor",
+			});
+		} finally {
+			await rm(folder, { recursive: true, force: true });
+		}
 	});
 
 	it("allows tests to override the unbundled source build identity", () => {

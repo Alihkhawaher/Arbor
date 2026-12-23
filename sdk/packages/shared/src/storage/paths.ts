@@ -18,6 +18,7 @@ import {
 	resolve,
 } from "node:path";
 import type { PluginManifest } from "..";
+import { ARBOR_HOME_DIRECTORY_NAME } from "./arbor-home";
 import {
 	CLINE_CHAT_WORKSPACE_DIRECTORY_NAME,
 	CLINE_WORKSPACES_DIRECTORY_NAME,
@@ -112,6 +113,11 @@ function resolveDefaultHomeDir(): string {
 let HOME_DIR = resolveDefaultHomeDir();
 let HOME_DIR_SET_EXPLICITLY = false;
 
+/** Fork: the home directory the default folders are built on. */
+export function resolveHomeDir(): string {
+	return HOME_DIR;
+}
+
 export function setHomeDir(dir: string) {
 	const trimmed = dir.trim();
 	if (!trimmed) {
@@ -163,7 +169,8 @@ export function resolveClineDir(): string {
 	if (envDir) {
 		return envDir;
 	}
-	return join(HOME_DIR, ".cline");
+	// Fork: Arbor has its own folder (Cline: ".cline").
+	return join(HOME_DIR, ARBOR_HOME_DIRECTORY_NAME);
 }
 
 export function resolveDocumentsClineDirectoryPath(): string {

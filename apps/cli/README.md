@@ -268,7 +268,7 @@ Schedules can route results back to chat surfaces with `--delivery-adapter`, `--
 | `--compaction <agentic\|basic\|off>` | Context compaction mode. Defaults to `agentic`; use `basic` for local truncation or `off` to disable. |
 | `--retries <count>` | Maximum consecutive mistakes (retries) before halting (default: `3`) |
 | `--json` | Output NDJSON instead of styled text |
-| `--data-dir <path>` | Use isolated local state at `<path>` instead of `~/.cline/data` (enables sandbox mode automatically) |
+| `--data-dir <path>` | Use isolated local state at `<path>` instead of `~/.arbor/data` (enables sandbox mode automatically) |
 | `--auto-approve [true\|false]` | Set tool auto-approval for all tools. `false` also keeps one-shot runs in act mode instead of yolo |
 | `--kanban` | Run the external `kanban` app |
 | `-y, --yolo` | Skip tool approval prompts, enable `submit_and_exit`, and disable spawn/team tools by default |
@@ -389,7 +389,7 @@ Desktop-integrated approval mode is also supported via env wiring (`CLINE_TOOL_A
 The CLI automatically trusts your operating system's certificate store, so it
 works behind corporate TLS-inspecting proxies and with self-signed/internal
 endpoints without any setup. On launch the `cline` wrapper harvests the OS trust
-anchors and writes them to `~/.cline/cli-node-extra-ca-certs.pem`, then points
+anchors and writes them to `~/.arbor/cli-node-extra-ca-certs.pem`, then points
 the runtime's `NODE_EXTRA_CA_CERTS` at that bundle. The file is regenerated when
 it changes and is safe to delete (it is rebuilt on the next run).
 

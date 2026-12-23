@@ -82,7 +82,7 @@ describe("resolveHubUrl", () => {
 			"readHubDiscovery",
 		).mockResolvedValue(undefined);
 
-		await expect(resolveHubUrl()).resolves.toBe("ws://127.0.0.1:25463/hub");
+		await expect(resolveHubUrl()).resolves.toBe("ws://127.0.0.1:25473/hub");
 	});
 
 	it("uses an explicit endpoint without consulting discovery", async () => {

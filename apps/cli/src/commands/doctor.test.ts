@@ -216,11 +216,11 @@ describe("runDoctorCommand", () => {
 			if (
 				command === "pgrep" &&
 				Array.isArray(args) &&
-				args[2] === "--cline-hub-daemon"
+				args[2] === "--arbor-hub-daemon"
 			) {
 				return {
 					status: 0,
-					stdout: "50174 /usr/local/bin/cline --cline-hub-daemon\n",
+					stdout: "50174 /usr/local/bin/arbor --arbor-hub-daemon\n",
 				};
 			}
 			return { status: 1, stdout: "" };
@@ -397,7 +397,7 @@ describe("runDoctorCommand", () => {
 			"/bin/desktop-backend/index.js",
 			"60123 /Applications/Cline.app/Contents/MacOS/cline-cli run --no-env-file /Applications/Cline.app/Contents/Resources/bin/desktop-backend/index.js\n",
 		],
-	])("doctor --fix kills stale desktop backend processes matching %s", async (pattern, pgrepOutput) => {
+	])("doctor --fix leaves the backend of Cline's desktop app alone (%s)", async (pattern, pgrepOutput) => {
 		const cwd = "/workspace";
 		mockReadHubDiscovery.mockResolvedValue(undefined);
 		mockProbeHubServer.mockResolvedValue(undefined);
@@ -427,13 +427,13 @@ describe("runDoctorCommand", () => {
 		);
 
 		expect(code).toBe(0);
-		expect(killSpy).toHaveBeenCalledWith(60123, "SIGKILL");
+		expect(killSpy).not.toHaveBeenCalled();
 		expect(JSON.parse(output[0] || "")).toMatchObject({
 			before: {
-				staleSidecarPids: [60123],
+				staleSidecarPids: [],
 			},
 			killed: {
-				sidecarProcesses: 1,
+				sidecarProcesses: 0,
 			},
 		});
 		killSpy.mockRestore();

@@ -16,6 +16,7 @@ const {
 	compareHubBuilds,
 	getManagedHubCompatibility,
 	isManagedHubReusable,
+	isOwnHub,
 	probeHubServer,
 	requestHubShutdown,
 	readHubDiscovery,
@@ -87,6 +88,8 @@ const {
 			(record.buildId === "current-build" ||
 				(record.buildEpochMs ?? 0) > 1_000_000),
 	),
+	// Fork: Arbor's own Hub unless a test says otherwise.
+	isOwnHub: vi.fn(() => true),
 	probeHubServer: vi.fn(),
 	requestHubShutdown: vi.fn(async () => true),
 	readHubDiscovery: vi.fn(),
@@ -172,6 +175,7 @@ vi.mock("../discovery", () => ({
 	createHubServerUrl,
 	getManagedHubCompatibility,
 	isManagedHubReusable,
+	isOwnHub,
 	probeHubServer,
 	readHubDiscovery,
 	resolveClineDataDir,
@@ -684,7 +688,7 @@ describe("ensureDetachedHubServer", () => {
 			const pending = expect(
 				ensureDetachedHubServer("/workspace"),
 			).rejects.toThrow(
-				"An incompatible Cline Hub is already running at ws://127.0.0.1:25463/hub and could not be retired automatically.",
+				"An incompatible Arbor Hub is already running at ws://127.0.0.1:25463/hub and could not be retired automatically.",
 			);
 			await vi.runAllTimersAsync();
 
@@ -747,6 +751,31 @@ describe("ensureDetachedHubServer", () => {
 		}
 	});
 
+	it("leaves another program's Hub on its port alone", async () => {
+		const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+		try {
+			isOwnHub.mockReturnValue(false);
+			readHubDiscovery.mockResolvedValue(undefined);
+			probeHubServer.mockResolvedValue({
+				url: "ws://127.0.0.1:25463/hub",
+				protocolVersion: "v2",
+				buildId: "clines-build",
+				pid: 12345,
+			});
+			const { ensureDetachedHubServer } = await import(".");
+			await expect(ensureDetachedHubServer("/workspace")).rejects.toThrow(
+				"is in use by another program's Hub",
+			);
+			expect(requestHubDrain).not.toHaveBeenCalled();
+			expect(requestHubShutdown).not.toHaveBeenCalled();
+			expect(kill).not.toHaveBeenCalled();
+			expect(spawn).not.toHaveBeenCalled();
+		} finally {
+			isOwnHub.mockReturnValue(true);
+			kill.mockRestore();
+		}
+	});
+
 	it("throws when a compatible expected hub has no discovery record", async () => {
 		readHubDiscovery.mockResolvedValue(undefined);
 		probeHubServer.mockResolvedValue({
@@ -757,7 +786,7 @@ describe("ensureDetachedHubServer", () => {
 
 		const { ensureDetachedHubServer } = await import(".");
 		await expect(ensureDetachedHubServer("/workspace")).rejects.toThrow(
-			"A compatible Cline Hub is already running at ws://127.0.0.1:25463/hub, but its discovery record is missing or unreadable and no usable auth token is available.",
+			"A compatible Arbor Hub is already running at ws://127.0.0.1:25463/hub, but its discovery record is missing or unreadable and no usable auth token is available.",
 		);
 		expect(spawn).not.toHaveBeenCalled();
 	});
@@ -1385,10 +1414,10 @@ describe("resolveDaemonEntryArgs", () => {
 		// (cline/cline#14292) instead of the personality marker.
 		"B:\\~BUN\\root\\entry.js",
 		"B:/~BUN/root/entry.js",
-	])("uses the --cline-hub-daemon marker for the embedded entry %s", async (entryPath) => {
+	])("uses the --arbor-hub-daemon marker for the embedded entry %s", async (entryPath) => {
 		const { __test__ } = await import(".");
 		expect(__test__.resolveDaemonEntryArgs(entryPath, true)).toEqual([
-			"--cline-hub-daemon",
+			"--arbor-hub-daemon",
 		]);
 	});
 
@@ -1396,10 +1425,14 @@ describe("resolveDaemonEntryArgs", () => {
 		const { __test__ } = await import(".");
 		expect(
 			__test__.resolveDaemonEntryArgs("/repo/sdk/hub/daemon/entry.ts", true),
-		).toEqual(["--conditions=development", "/repo/sdk/hub/daemon/entry.ts"]);
+		).toEqual([
+			"--conditions=development",
+			"/repo/sdk/hub/daemon/entry.ts",
+			"--arbor-hub-daemon",
+		]);
 		expect(
 			__test__.resolveDaemonEntryArgs("/repo/dist/hub/daemon/entry.js", false),
-		).toEqual(["/repo/dist/hub/daemon/entry.js"]);
+		).toEqual(["/repo/dist/hub/daemon/entry.js", "--arbor-hub-daemon"]);
 	});
 });
 
@@ -1418,7 +1451,7 @@ describe("setHubDaemonLauncher", () => {
 		});
 		expect(command.launcher).toBe("/Applications/Cline.app/cline-cli");
 		expect(command.args).toEqual([
-			"--cline-hub-daemon",
+			"--arbor-hub-daemon",
 			"--cwd",
 			"/work",
 			"--port",

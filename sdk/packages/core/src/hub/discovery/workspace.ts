@@ -7,9 +7,11 @@ import {
 	resolveHubOwnerContext,
 } from ".";
 
-const DEFAULT_SHARED_HUB_OWNER_LABEL = "shared:cline";
+// Fork: Arbor's own names (Cline: "shared:cline", "hub-production",
+// "production.json"), so neither finds the other's Hub, even in one folder.
+const DEFAULT_SHARED_HUB_OWNER_LABEL = "shared:arbor";
 const HUB_DISCOVERY_ENV = "CLINE_HUB_DISCOVERY_PATH";
-const PRODUCTION_HUB_OWNER_ID = "hub-production";
+const PRODUCTION_HUB_OWNER_ID = "hub-arbor";
 
 export function resolveWorkspaceHubOwnerContext(
 	workspaceRoot: string,
@@ -40,6 +42,6 @@ export function resolveProductionHubOwnerContext(): HubOwnerContext {
 		ownerId: PRODUCTION_HUB_OWNER_ID,
 		discoveryPath:
 			process.env[HUB_DISCOVERY_ENV]?.trim() ||
-			join(resolveClineDataDir(), "locks", "hub", "production.json"),
+			join(resolveClineDataDir(), "locks", "hub", "arbor.json"),
 	};
 }

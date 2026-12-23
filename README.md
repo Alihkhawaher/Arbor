@@ -233,7 +233,12 @@ It lands in `apps/cli/dist/cli-<platform>/bin`. More in [`apps/cli/README.md`](a
 
 ## Arbor and Cline
 
-Arbor is not made by the Cline team. It installs next to Cline under its own name (`arbor.arbor`), but both use the same data folder, so run one at a time.
+Arbor is not made by the Cline team. It installs next to Cline under its own name (`arbor.arbor`), with its own folder (`~/.arbor`) and its own Hub, so you can use both at the same time.
+
+- **If you already use Cline**, Arbor copies your settings, keys, chats, skills and plugins from `~/.cline` the first time it starts. It changes nothing there. After that the two are separate: a chat or key you add in one does not show up in the other.
+- **Schedules, automatic tasks and chat connectors are paused in the copy**, so nothing runs twice. To move a schedule, turn it off in Cline and on in Arbor: `arbor schedule resume <id>`, or, for one you made as a file, `enabled: true` in that file in `~/.arbor/cron`.
+- **Still shared:** your global rules, workflows and hooks in `Documents/Cline`, skills in `~/.agents`, and what a project keeps in `.cline/` and `.clinerules`.
+- **To choose another folder,** set the environment variable `CLINE_DIR` before you start VS Code or the CLI. Nothing is copied then.
 
 Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md) and [docs](https://docs.cline.bot). Cline's desktop app and JetBrains plugin are not part of Arbor.
 

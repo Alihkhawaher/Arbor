@@ -6,7 +6,7 @@ import {
 	resolveHubEndpointOptions,
 } from "./defaults";
 
-const DEV_HUB_PORT = 25466;
+const DEV_HUB_PORT = 25476;
 
 describe("resolveDefaultHubPort", () => {
 	it("returns the dev hub port when CLINE_BUILD_ENV is development and CLINE_HUB_PORT is unset", () => {

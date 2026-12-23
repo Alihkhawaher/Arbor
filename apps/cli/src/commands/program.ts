@@ -72,18 +72,18 @@ export function addRootOptions(cmd: Command): Command {
 				"--acp",
 				"Run in Agent Client Protocol (ACP) mode for editor integration",
 			)
-			.option("--config <path>", "Configuration directory (default: ~/.cline)")
+			.option("--config <path>", "Configuration directory (default: ~/.arbor)")
 			.option(
 				"--data-dir <path>",
-				"Use isolated local state at this directory path (default: ~/.cline/data)",
+				"Use isolated local state at this directory path (default: ~/.arbor/data)",
 			)
 			.option(
 				"--hooks-dir <path>",
-				"Directory path to additional hooks for runtime hook injection (default: ~/.cline/hooks)",
+				"Directory path to additional hooks for runtime hook injection (default: ~/.arbor/hooks)",
 			)
 			.option(
 				"--worktree",
-				"Auto-create a detached git worktree under ~/.cline/worktrees/ and run the task there",
+				"Auto-create a detached git worktree under ~/.arbor/worktrees/ and run the task there",
 			)
 			.option("--update", "Check for updates and install if available")
 			.option("--kanban", "Run the kanban app")
@@ -107,7 +107,9 @@ export function addRootOptions(cmd: Command): Command {
 export function createProgram(): Command {
 	// Fork: Arbor's CLI is the `arbor` command.
 	const program = new Command("arbor")
-		.description("Arbor CLI - AI coding assistant in your terminal (based on Cline)")
+		.description(
+			"Arbor CLI - AI coding assistant in your terminal (based on Cline)",
+		)
 		.version(version, "-V, --version", "Output the version number")
 		.exitOverride() // don't call process.exit
 		.configureOutput({

@@ -16,6 +16,7 @@ import {
 	clearHubDiscoveryIfOwned,
 	createHubAuthToken,
 	createHubServerUrl,
+	HUB_PRODUCT,
 	type HubServerDiscoveryRecord,
 	isManagedHubReusable,
 	probeHubServer,
@@ -392,6 +393,7 @@ export async function startHubWebSocketServer(
 	const cleanup = new Set<() => void>();
 	const startedAt = new Date().toISOString();
 	const versionPayload = {
+		product: HUB_PRODUCT,
 		protocolVersion: CURRENT_HUB_PROTOCOL_VERSION,
 		minClientProtocolVersion: MIN_CLIENT_HUB_PROTOCOL_VERSION,
 		maxClientProtocolVersion: MAX_CLIENT_HUB_PROTOCOL_VERSION,
@@ -498,6 +500,7 @@ export async function startHubWebSocketServer(
 		if ((req.url ?? "/") === "/health") {
 			const body = JSON.stringify({
 				ok: true,
+				product: versionPayload.product,
 				hubId,
 				protocolVersion: versionPayload.protocolVersion,
 				minClientProtocolVersion: versionPayload.minClientProtocolVersion,

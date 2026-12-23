@@ -1,5 +1,4 @@
 import { existsSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
 import {
 	type BuiltinToolAvailabilityContext,
@@ -17,6 +16,7 @@ import {
 	type WorkflowConfig,
 } from "@cline/core";
 import { readFileSyncStrippingUtf8Bom } from "@cline/shared/node";
+import { resolveClineDir } from "@cline/shared/storage";
 import { Command } from "commander";
 import { getToolCatalog } from "../runtime/tools";
 import { createCliCore } from "../session/session";
@@ -29,8 +29,7 @@ type ConfigIo = {
 };
 
 function resolveCliAgentConfigSearchPaths(cwd: string): string[] {
-	const clineDir = process.env.CLINE_DIR?.trim() || join(homedir(), ".cline");
-	return [join(cwd, ".cline", "agents"), join(clineDir, "agents")];
+	return [join(cwd, ".cline", "agents"), join(resolveClineDir(), "agents")];
 }
 
 function createConfigUserInstructionService(cwd: string) {

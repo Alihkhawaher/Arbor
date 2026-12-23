@@ -92,7 +92,7 @@ function isBundledDaemonEntryInvocation(): boolean {
 		(normalizedEntryArg.endsWith("/entry.js") ||
 			normalizedEntryArg.endsWith("/entry.ts"));
 	return (
-		process.argv.includes("--cline-hub-daemon") ||
+		process.argv.includes("--arbor-hub-daemon") ||
 		isBunEmbeddedEntry ||
 		normalizedEntryArg.endsWith("/daemon-entry.js") ||
 		normalizedEntryArg.endsWith("/daemon-entry.ts") ||

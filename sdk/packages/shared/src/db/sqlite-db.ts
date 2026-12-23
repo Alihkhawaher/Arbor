@@ -129,7 +129,14 @@ function wrapNodeDb(db: {
 	};
 }
 
-export function loadSqliteDb(filePath: string): SqliteDb {
+/**
+ * Fork: options for the first-run copy. `waitWhenBusy: false` reports a locked
+ * database at once instead of blocking the thread while it tries again.
+ */
+export function loadSqliteDb(
+	filePath: string,
+	options: { readOnly?: boolean; waitWhenBusy?: boolean } = {},
+): SqliteDb {
 	mkdirSync(dirname(filePath), { recursive: true });
 	const require = createRequire(import.meta.url);
 
@@ -137,14 +144,24 @@ export function loadSqliteDb(filePath: string): SqliteDb {
 		const { Database } = require("bun:sqlite") as {
 			Database: new (
 				path: string,
-				options?: { create?: boolean },
+				options?: { create?: boolean; readonly?: boolean },
 			) => {
 				query: (sql: string) => SqliteStatement;
 				exec: (sql: string) => void;
 				close?: () => void;
 			};
 		};
-		return wrapBunDb(new Database(filePath, { create: true }));
+		const db = new Database(
+			filePath,
+			options.readOnly ? { readonly: true } : { create: true },
+		);
+		return options.waitWhenBusy === false
+			? {
+					prepare: (sql) => db.query(sql),
+					exec: (sql) => db.exec(sql),
+					close: () => db.close?.(),
+				}
+			: wrapBunDb(db);
 	}
 
 	// Suppress "ExperimentalWarning: SQLite is an experimental feature"
@@ -164,6 +181,7 @@ export function loadSqliteDb(filePath: string): SqliteDb {
 		const { DatabaseSync } = require(["node", ":sqlite"].join("")) as {
 			DatabaseSync: new (
 				path: string,
+				options?: { readOnly?: boolean },
 			) => {
 				prepare: (sql: string) => {
 					run: (...params: unknown[]) => { changes?: number };
@@ -174,7 +192,13 @@ export function loadSqliteDb(filePath: string): SqliteDb {
 				close?: () => void;
 			};
 		};
-		return wrapNodeDb(new DatabaseSync(filePath));
+		const db = new DatabaseSync(
+			filePath,
+			options.readOnly ? { readOnly: true } : {},
+		);
+		return options.waitWhenBusy === false
+			? (db as unknown as SqliteDb)
+			: wrapNodeDb(db);
 	} finally {
 		process.emitWarning = originalEmit;
 	}

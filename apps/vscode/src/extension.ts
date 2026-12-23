@@ -19,6 +19,7 @@ import { registerBrowserPanel } from "./hosts/vscode/fork-browser-panel"
 import { useBundledSkills } from "./hosts/vscode/fork-bundled-skills"
 import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
 import { registerExample } from "./hosts/vscode/fork-example"
+import { setUpArborFolder } from "./hosts/vscode/fork-first-run-host"
 import { onMediaModelsChanged } from "./hosts/vscode/fork-media-settings"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import { registerVault } from "./hosts/vscode/fork-vault-host"
@@ -80,6 +81,9 @@ export async function activate(context: vscode.ExtensionContext) {
 	// Before anything spawns with the workspace as cwd (rg, git, hooks, MCP).
 	disableCurrentDirectoryExecutableSearch()
 
+	// Fork: Arbor's own folder (~/.arbor), before anything reads or writes it.
+	await setUpArborFolder()
+
 	// 1. Set up HostProvider for VSCode
 	// IMPORTANT: This must be done before any service can be registered
 	setupHostProvider(context)
@@ -95,7 +99,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	await cleanupLegacyVSCodeStorage(context)
 
 	// 3. One-time export of VSCode's native storage to shared file-backed stores.
-	// After this, all platforms (VSCode, CLI, JetBrains) read from ~/.cline/data/.
+	// After this, all platforms (VSCode, CLI, JetBrains) read from ~/.arbor/data/.
 	const workspacePath = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath
 	const storageContext = createStorageContext({ workspacePath })
 	await exportVSCodeStorageToSharedFiles(context, storageContext)

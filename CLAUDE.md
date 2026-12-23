@@ -28,7 +28,10 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   The build leaves generated files in `apps/vscode/proto`: `git checkout -- apps/vscode/proto`.
 - The extension is *Arbor*, id `arbor.arbor`. Its commands, views and context keys are `arbor.*` (`package.json`;
   the code takes the prefix from the package name, `src/registry.ts`, as Cline's Nightly does), so they never
-  clash with the Marketplace Cline's. Both still share `~/.cline/data` and the Hub daemon: run one at a time.
+  clash with the Marketplace Cline's. Its data is in `~/.arbor` and it has its own Hub, so both run side by side
+  (`fork/PLAN.md`, "Arbor's own folder"). A project's `.cline/` and `.clinerules` keep their names. In Cline's code
+  use `resolveClineDir()` (SDK, CLI) or `resolveArborDir()` (extension), never `~/.cline`; comments of Cline's that
+  still say `~/.cline` mean this folder. Never test against the real folders: set HOME and USERPROFILE to a made-up one.
 - Apache 2.0: keep `LICENSE` and the notices, and mark what we changed (this file, `fork/`, the commit log).
   The Cline name and logo are not ours: the extension's name, icon and logos are Arbor's (`assets/icons/arbor*`,
   `webview-ui/src/assets/ArborLogo.tsx`). The chat's own wording still says "Cline" in places ("Cline wants to
