@@ -122,7 +122,7 @@ Say "like we did last week", and the model looks it up instead of asking you to 
 <details>
 <summary>More</summary>
 
-- Every turn of every session (what you said, the tool steps, the answer) goes into a local SQLite file, `arbor/memory.db` in Cline's data folder. Past sessions are read in the background.
+- Every turn of every session (what you said, the tool steps, the answer) goes into a local SQLite file, `~/.arbor/data/arbor/memory.db`. Past sessions are read in the background.
 - `memory_search` finds words in all of it, in any language, and can filter by project, days, kind or session. `memory_read` opens one line whole, with the lines around it. Both only read, and are approved like file reads.
 - Search it yourself: the book button above the Sessions list and on every chat tab (*Arbor: Search Session Memory*) opens it in a tab. Type to find what was said or done, with the session and date of each hit; or pick a session by date and project. Read any entry in full, and open the session it came from. The tab only looks.
 - *Settings > Features > Session Memory* says whether it is on, how much it holds and its size, and opens the same tab.
@@ -237,10 +237,11 @@ It lands in `apps/cli/dist/cli-<platform>/bin`. More in [`apps/cli/README.md`](a
 
 Arbor is not made by the Cline team. It installs next to Cline under its own name (`arbor.arbor`), with its own folder (`~/.arbor`) and its own Hub, so you can use both at the same time.
 
-- **If you already use Cline**, Arbor copies your settings, keys, chats, skills and plugins from `~/.cline` the first time it starts. It changes nothing there. After that the two are separate: a chat or key you add in one does not show up in the other.
+- **If you already use Cline**, Arbor copies your settings, keys, chats, skills and plugins from `~/.cline` the first time it starts. It changes nothing there. After that the two are separate: a chat or key you add in one does not show up in the other. A large folder takes a while; you see how far it is, and *Cancel* leaves nothing behind. A file that can't be read is left out, and the message says so; `~/.arbor/data/arbor/copied-from-cline.json` lists every one.
 - **Schedules, automatic tasks and chat connectors are paused in the copy**, so nothing runs twice. To move a schedule, turn it off in Cline and on in Arbor: `arbor schedule resume <id>`, or, for one you made as a file, `enabled: true` in that file in `~/.arbor/cron`.
+- **If you signed in to an account with a browser** (ChatGPT, for example), the sign-in is copied too. Some services accept each saved sign-in only once, so after a while one of the two programs may be signed out. Sign in there again.
 - **Still shared:** your global rules, workflows and hooks in `Documents/Cline`, skills in `~/.agents`, and what a project keeps in `.cline/` and `.clinerules`.
-- **To choose another folder,** set the environment variable `CLINE_DIR` before you start VS Code or the CLI. Nothing is copied then.
+- **To choose another folder,** set the environment variable `CLINE_DIR` before you start VS Code or the CLI. Nothing is copied then. Don't give Arbor and Cline the same folder: only one of their Hubs can run there at a time.
 
 Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md) and [docs](https://docs.cline.bot). Cline's desktop app and JetBrains plugin are not part of Arbor.
 

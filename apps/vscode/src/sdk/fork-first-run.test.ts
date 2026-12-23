@@ -1,18 +1,40 @@
 import * as fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { build } from "esbuild"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { getSkillsDirectoriesForScan } from "@/core/storage/skill-directories"
 import { resolveDataDirFromEnv } from "@/shared/storage/storage-context"
-import { copyClineFolderOnFirstRun, type FirstRunUi } from "./fork-first-run"
+import { copyClineFolderOnFirstRun as copyWith, type FirstRunUi } from "./fork-first-run"
+import { copyInOwnProcess } from "./fork-first-run-process"
+
+const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), "arbor-first-run-build-"))
+const script = path.join(buildDir, "fork-first-run.cjs")
+
+beforeAll(() =>
+	build({
+		entryPoints: [path.join(__dirname, "fork-first-run-child.ts")],
+		outfile: script,
+		bundle: true,
+		platform: "node",
+		format: "cjs",
+		banner: { js: "const _importMetaUrl=require('url').pathToFileURL(__filename)" },
+		define: { "import.meta.url": "_importMetaUrl" },
+	}),
+)
+afterAll(() => fs.rmSync(buildDir, { recursive: true, force: true }))
+
+const copyClineFolderOnFirstRun = (homes: string[], ui: FirstRunUi) =>
+	copyWith(homes, ui, (request) => copyInOwnProcess(script, request))
 
 let home: string
 let told: string[]
 let answers: (string | undefined)[]
 let asked: string[]
+let shown: string[]
 
 const ui: FirstRunUi = {
-	progress: (_title, work) => work(() => {}),
+	progress: (_title, work) => work((_percent, text) => shown.push(text), new AbortController().signal),
 	ask: async (message, detail) => {
 		asked.push(`${message} ${detail}`)
 		return answers.shift()
@@ -31,6 +53,7 @@ beforeEach(() => {
 	fs.writeFileSync(inHome(".cline", "data", "globalState.json"), "{}")
 	told = []
 	asked = []
+	shown = []
 	answers = []
 	vi.stubEnv("CLINE_DIR", "")
 	vi.stubEnv("CLINE_DATA_DIR", "")
@@ -49,6 +72,41 @@ describe("first start", () => {
 		expect(fs.existsSync(inHome(".arbor", "data", "globalState.json"))).toBe(true)
 		expect(told).toHaveLength(1)
 		expect(told[0]).toContain("which was not changed")
+		expect(shown.at(-1)).toBe("1 MB of 1 MB")
+	})
+
+	it("can be cancelled, and leaves nothing behind", async () => {
+		for (let n = 0; n < 40; n++) {
+			fs.writeFileSync(inHome(".cline", "data", `${n}.bin`), Buffer.alloc(2_000_000))
+		}
+		const before = fs.readdirSync(inHome(".cline", "data"))
+		const cancelling: FirstRunUi = {
+			...ui,
+			progress: (_title, work) => {
+				const cancel = new AbortController()
+				return work(() => cancel.abort(), cancel.signal)
+			},
+		}
+		await expect(copyClineFolderOnFirstRun([home], cancelling)).rejects.toThrow("cancelled")
+		expect(fs.readdirSync(home)).toEqual([".cline"])
+		expect(fs.readdirSync(inHome(".cline", "data"))).toEqual(before)
+		await copyClineFolderOnFirstRun([home], ui)
+		expect(fs.existsSync(inHome(".arbor", "data", "39.bin"))).toBe(true)
+	})
+
+	it("copies in this process when no other can be started", async () => {
+		await copyWith([home], ui, (request) => copyInOwnProcess(inHome("missing.js"), request))
+		expect(fs.existsSync(inHome(".arbor", "data", "globalState.json"))).toBe(true)
+	})
+
+	it("says once that nothing was copied over data of Arbor's own", async () => {
+		fs.mkdirSync(inHome(".arbor", "data"), { recursive: true })
+		fs.writeFileSync(inHome(".arbor", "data", "globalState.json"), "mine")
+		await copyClineFolderOnFirstRun([home], ui)
+		await copyClineFolderOnFirstRun([home], ui)
+		expect(told).toHaveLength(1)
+		expect(told[0]).toContain("nothing was copied")
+		expect(fs.readFileSync(inHome(".arbor", "data", "globalState.json"), "utf8")).toBe("mine")
 	})
 
 	it("asks after a failure and tries again", async () => {

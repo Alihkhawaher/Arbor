@@ -1,5 +1,6 @@
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readFileSync,
 	renameSync,
@@ -8,7 +9,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SqliteSessionStore } from "../../services/storage/sqlite-session-store";
 import { SessionSource } from "../../types/common";
@@ -872,6 +873,47 @@ describe("UnifiedSessionPersistenceService", () => {
 			expect(existsSync(join(sessionsDir, sessionId))).toBe(false);
 		},
 	);
+
+	// Fork: a saved path can point into Cline's folder or come from another PC.
+	sqliteIt("never deletes a file outside its sessions folder", async () => {
+		const dbDir = mkdtempSync(join(tmpdir(), "delete-outside-db-"));
+		const sessionsDir = mkdtempSync(join(tmpdir(), "delete-outside-own-"));
+		const outside = mkdtempSync(join(tmpdir(), "delete-outside-other-"));
+		tempDirs.push(dbDir, sessionsDir, outside);
+		const store = new SqliteSessionStore({ sessionsDir: dbDir });
+		stores.push(store);
+		const service = new CoreSessionService(store, {
+			sessionArtifactsDir: sessionsDir,
+		});
+		for (const [id, path] of [
+			["outside", join(outside, "outside", "a.messages.json")],
+			["dotted", join(sessionsDir, "..", basename(outside), "b.json")],
+			// Its folder would be the one of all sessions.
+			["top", join(sessionsDir, "top.json")],
+		] as const) {
+			const artifacts = await createRootSession(service, id, "made up");
+			mkdirSync(dirname(path), { recursive: true });
+			writeFileSync(path, "{}");
+			const compaction = join(outside, `${id}.compaction.json`);
+			writeFileSync(compaction, "{}");
+			const manifest = JSON.parse(readFileSync(artifacts.manifestPath, "utf8"));
+			writeFileSync(
+				artifacts.manifestPath,
+				JSON.stringify({ ...manifest, compaction_path: compaction }),
+			);
+			store.run("UPDATE sessions SET messages_path = ? WHERE session_id = ?", [
+				path,
+				id,
+			]);
+			await createRootSession(service, `${id}-other`, "made up");
+
+			expect(await service.deleteSession(id)).toEqual({ deleted: true });
+			expect(existsSync(path)).toBe(id !== "top");
+			expect(existsSync(compaction)).toBe(true);
+			expect(existsSync(join(sessionsDir, id))).toBe(false);
+			expect(existsSync(join(sessionsDir, `${id}-other`))).toBe(true);
+		}
+	});
 
 	sqliteIt(
 		"deletes a session restored from its manifest when its index row is missing",

@@ -1,8 +1,8 @@
 /**
- * Fork: the fork's own settings, in `<Cline data folder>/settings/fix-cline-patches.json`.
+ * Fork: the fork's own settings, in `~/.arbor/data/settings/fix-cline-patches.json`.
  *
- * It is the file fix-cline-model (the tool that patches the official Cline) writes, so its Model tab works for the
- * fork as well. Every fix is on unless the file says false. The file is read again whenever it changes, so a switch
+ * It has the name and form of the file fix-cline-model (the tool that patches the official Cline) writes in Cline's
+ * folder; the first start copies that one. Every fix is on unless the file says false. The file is read again whenever it changes, so a switch
  * takes effect from the next request.
  *
  * {

@@ -1,7 +1,7 @@
 // Fork: Arbor's example tasks, recorded (example/tasks/recorded.json). They go in Arbor's own storage as saved tasks,
 // in the format History reads for tasks from before the SDK (state/taskHistory.json and tasks/<id>/), so the project
-// "Arbor example" has a task and its reviewer sub task to open before any model runs. Cline's own data folder, which
-// the Marketplace Cline shares, is not touched.
+// "Arbor example" has a task and its reviewer sub task to open before any model runs. The data folder,
+// ~/.arbor/data, is not touched.
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { pathToFileURL } from "node:url"

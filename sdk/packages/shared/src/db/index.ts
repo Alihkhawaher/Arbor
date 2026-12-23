@@ -10,12 +10,16 @@ export {
 	withConnectorStore,
 } from "./connector-store";
 export {
+	describeForkCopyNotMade,
 	describeForkFirstRunCopy,
 	ForkFirstRunCopyError,
 	type ForkFirstRunCopyOptions,
 	type ForkFirstRunCopyPaused,
 	type ForkFirstRunCopyResult,
+	type ForkFirstRunCopySkipped,
 	isForkFirstRunCopyNeeded,
+	noteForkCopyNotMade,
+	removeUnfinishedForkCopy,
 	runForkFirstRunCopy,
 	startForkWithoutCopy,
 } from "./fork-first-run-copy";

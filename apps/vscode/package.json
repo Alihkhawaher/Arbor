@@ -807,7 +807,7 @@
 					"type": "boolean",
 					"default": true,
 					"order": 30,
-					"markdownDescription": "Session memory: every turn of every Arbor session is kept in a local SQLite file (in Cline's data folder, `arbor/memory.db`), and the model gets `memory_search` and `memory_read` to find what was said or done before. Nothing is sent anywhere. Off: no tools, nothing new is kept."
+					"markdownDescription": "Session memory: every turn of every Arbor session is kept in a local SQLite file (`~/.arbor/data/arbor/memory.db`), and the model gets `memory_search` and `memory_read` to find what was said or done before. Nothing is sent anywhere. Off: no tools, nothing new is kept."
 				},
 				"arbor.memory.startViewLines": {
 					"type": "number",

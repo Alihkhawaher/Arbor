@@ -45,6 +45,7 @@ import {
 	type HubEndpointOverrides,
 	resolveHubEndpointOptions,
 } from "../discovery/defaults";
+import { assertClineHubNotInFolder } from "../discovery/fork-cline-hub-lock";
 import {
 	resolveProductionHubOwnerContext,
 	resolveSharedHubOwnerContext,
@@ -773,6 +774,7 @@ async function ensureDetachedHubServerLocked(
 		? { ...endpoint, port: 0 }
 		: endpoint;
 	await endpointOverrides.beforeSpawn?.();
+	assertClineHubNotInFolder(owner); // Fork
 	await spawnDetachedHubServerWithRetry(workspaceRoot, {
 		...spawnEndpoint,
 		manageConnectors: endpointOverrides.manageConnectors,

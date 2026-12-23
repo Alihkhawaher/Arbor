@@ -621,7 +621,10 @@ export class UnifiedSessionPersistenceService {
 			await Promise.allSettled(
 				children.map(async (child) => {
 					await deleteCheckpointRefs(child.cwd, child.sessionId);
-					unlinkIfExists(child.messagesPath);
+					// Fork: only files of Arbor's own (ownPath), here and below.
+					unlinkIfExists(
+						this.manifestStore.artifacts.ownPath(child.messagesPath),
+					);
 					await this.deleteSessionCompactionStateIfExists(child.sessionId);
 					unlinkIfExists(
 						this.manifestStore.artifacts.sessionManifestPath(
@@ -642,7 +645,11 @@ export class UnifiedSessionPersistenceService {
 		}
 
 		await deleteCheckpointRefs(row.cwd, id);
-		unlinkIfExists(row.messagesPath);
+		const messagesPath = this.manifestStore.artifacts.ownPath(row.messagesPath);
+		const messagesDir = messagesPath
+			? this.manifestStore.artifacts.ownPath(dirname(messagesPath))
+			: undefined;
+		unlinkIfExists(messagesPath);
 		await this.deleteSessionCompactionStateIfExists(id);
 		unlinkIfExists(this.manifestStore.artifacts.sessionManifestPath(id, false));
 		if (row.isSubagent) {
@@ -651,11 +658,7 @@ export class UnifiedSessionPersistenceService {
 			const candidateDirs = new Set<string>([
 				this.manifestStore.artifacts.sessionArtifactsDir(id),
 			]);
-			for (const path of [row.messagesPath]) {
-				if (typeof path === "string" && path.trim().length > 0) {
-					candidateDirs.add(dirname(path));
-				}
-			}
+			if (messagesDir) candidateDirs.add(messagesDir);
 			for (const dir of candidateDirs) {
 				this.manifestStore.artifacts.removeDir(dir);
 			}

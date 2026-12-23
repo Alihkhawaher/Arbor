@@ -1,21 +1,45 @@
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+	describeForkCopyNotMade,
+	describeForkFirstRunCopy,
 	ForkFirstRunCopyError,
 	isForkFirstRunCopyNeeded,
+	noteForkCopyNotMade,
+	removeUnfinishedForkCopy,
 	runForkFirstRunCopy,
 	startForkWithoutCopy,
 } from "./fork-first-run-copy";
 import { ensureSessionSchema, loadSqliteDb, type SqliteDb } from "./sqlite-db";
 
-const statfs = vi.hoisted(() => ({ free: undefined as number | undefined }));
+const statfs = vi.hoisted(() => ({
+	free: undefined as number | undefined,
+	/** Files that can't be read, by the end of their path. */
+	locked: [] as string[],
+}));
 vi.mock("node:fs/promises", async (original) => {
 	const real = await original<typeof import("node:fs/promises")>();
+	const refuse = (path: unknown) => {
+		if (statfs.locked.some((end) => String(path).endsWith(end))) {
+			throw Object.assign(new Error("EACCES: permission denied"), {
+				code: "EACCES",
+			});
+		}
+	};
 	return {
 		...real,
+		open: async (path: string, ...rest: [string]) => {
+			refuse(path);
+			return await real.open(path, ...rest);
+		},
+		readdir: async (path: string, options: { withFileTypes: true }) => {
+			refuse(path);
+			return await real.readdir(path, options);
+		},
 		statfs: async (path: string) =>
 			statfs.free === undefined
 				? await real.statfs(path)
@@ -43,8 +67,50 @@ function read(path: string): string {
 	return fs.readFileSync(join(arbor, path), "utf8");
 }
 
-/** Every file and folder with its content and time. */
-function snapshot(root: string): Record<string, string> {
+/** What `runForkFirstRunCopy` reports when it made a copy. */
+async function copy() {
+	const result = await runForkFirstRunCopy({ homeDir: home });
+	if (result.status !== "copied") throw new Error(result.status);
+	return result;
+}
+
+/** Calls a function of the built package in a process of its own; returns the status. */
+async function runBuilt(runtime: string, name: string): Promise<string> {
+	const built = new URL("../../dist/db/index.js", import.meta.url).href;
+	const script = write(
+		home,
+		`${name}.mjs`,
+		`import { ${name} as run } from ${JSON.stringify(built)};
+		console.log((await run(${JSON.stringify(name === "runForkFirstRunCopy" ? { homeDir: home } : home)}))?.status ?? "done");`,
+	);
+	return await new Promise((done) => {
+		const child = spawn(runtime, [script]);
+		let out = "";
+		child.stdout.on("data", (data) => {
+			out += data;
+		});
+		child.stderr.on("data", (data) => {
+			if (!String(data).includes("ExperimentalWarning")) out += data;
+		});
+		child.on("error", (error) => done(error.message));
+		child.on("close", () => done(out.trim()));
+	});
+}
+
+/** The extension runs in Node, the CLI and the Hub in Bun. */
+const hasBun = spawnSync("bun", ["--version"]).status === 0;
+const runtimes = [process.execPath, ...(hasBun ? ["bun"] : [])];
+
+function link(target: string, path: string): void {
+	fs.mkdirSync(join(path, ".."), { recursive: true });
+	fs.symlinkSync(target, path, windows ? "junction" : "dir");
+}
+
+/**
+ * Every file and folder with its content and time. `-shm` is SQLite's shared
+ * memory: any reader of an open database uses it, and Windows locks it.
+ */
+function snapshot(root: string, withShm = true): Record<string, string> {
 	const result: Record<string, string> = {};
 	const visit = (path: string) => {
 		for (const entry of fs.readdirSync(join(root, path), {
@@ -55,9 +121,7 @@ function snapshot(root: string): Record<string, string> {
 			if (entry.isDirectory()) {
 				result[child] = "folder";
 				visit(child);
-			} else if (entry.isFile() && !entry.name.endsWith("-shm")) {
-				// `-shm` is SQLite's shared memory: any reader of an open database
-				// uses it, and Windows locks it.
+			} else if (entry.isFile() && (withShm || !entry.name.endsWith("-shm"))) {
 				const hash = createHash("sha256")
 					.update(fs.readFileSync(join(root, child)))
 					.digest("hex");
@@ -115,6 +179,7 @@ beforeEach(() => {
 	vi.stubEnv("CLINE_DIR", "");
 	vi.stubEnv("CLINE_DATA_DIR", "");
 	statfs.free = undefined;
+	statfs.locked = [];
 });
 
 afterEach(() => {
@@ -204,8 +269,72 @@ describe("first-run copy", () => {
 			"copied",
 		);
 		expect(read("skills/mine/SKILL.md")).toBe("mine");
+		expect(read("skills/theirs/SKILL.md")).toBe("theirs");
 		expect(read("rules/a.md")).toBe("rule");
 		expect(fs.existsSync(join(arbor, "data/globalState.json"))).toBe(true);
+	});
+
+	it("reports what it kept because both had it", async () => {
+		write(arbor, "skills/tidy/SKILL.md", "mine");
+		write(cline, "skills/tidy/SKILL.md", "theirs");
+		write(cline, "data/globalState.json", {});
+		const result = await copy();
+		expect(read("skills/tidy/SKILL.md")).toBe("mine");
+		expect(result.kept).toEqual([join("skills", "tidy")]);
+		expect(JSON.parse(fs.readFileSync(result.marker, "utf8")).kept).toEqual(
+			result.kept,
+		);
+		expect(describeForkFirstRunCopy(result)).toContain(result.marker);
+	});
+
+	it("isn't cancelled by a log file that was there first", async () => {
+		write(arbor, "data/logs/arbor.log", "started");
+		write(arbor, "data/machine-id", "x");
+		fs.mkdirSync(join(arbor, "data/settings"));
+		write(cline, "data/globalState.json", { mode: "act" });
+		await copy();
+		expect(read("data/globalState.json")).toContain("act");
+		expect(fs.existsSync(`${arbor}.copying`)).toBe(false);
+	});
+
+	it("never writes over data of Arbor's own, and says so once", async () => {
+		write(arbor, "data/globalState.json", { mine: true });
+		write(cline, "data/globalState.json", { theirs: true });
+		const result = await runForkFirstRunCopy({ homeDir: home });
+		expect(result).toEqual({ status: "has-own-data", from: cline, to: arbor });
+		expect(describeForkCopyNotMade({ from: cline, to: arbor })).toContain(
+			"nothing was copied",
+		);
+		expect(read("data/globalState.json")).toContain("mine");
+		await noteForkCopyNotMade(home);
+		expect(await runForkFirstRunCopy({ homeDir: home })).toEqual({
+			status: "not-needed",
+		});
+	});
+
+	it("works when ~/.arbor is a link to another place", async () => {
+		fs.mkdirSync(join(home, "other-drive"));
+		link(join(home, "other-drive"), arbor);
+		write(cline, "data/globalState.json", {});
+		await copy();
+		expect(fs.lstatSync(arbor).isSymbolicLink()).toBe(true);
+		expect(fs.existsSync(join(home, "other-drive/data/globalState.json"))).toBe(
+			true,
+		);
+	});
+
+	it("copies once when two processes start together", async () => {
+		for (let n = 0; n < 200; n++) write(cline, `data/tasks/${n}/a.json`, { n });
+		const start = () => runBuilt(process.execPath, "runForkFirstRunCopy");
+		const said = await Promise.all([start(), start()]);
+		expect(said.filter((status) => status === "copied")).toHaveLength(1);
+		expect(
+			said.every((status) =>
+				["copied", "copied-elsewhere", "not-needed"].includes(status),
+			),
+			said.join(),
+		).toBe(true);
+		expect(fs.readdirSync(join(arbor, "data/tasks"))).toHaveLength(200);
 	});
 
 	it("marks a folder without data as done too", async () => {
@@ -278,6 +407,117 @@ describe("what is copied", () => {
 			fs.realpathSync(join(arbor, "skills/real")),
 		);
 		expect(read("skills/outside/SKILL.md")).toBe("outside");
+		expect(fs.lstatSync(join(arbor, "skills/outside")).isSymbolicLink()).toBe(
+			true,
+		);
+	});
+
+	it.each([
+		"data",
+		"data/db",
+		"data/sessions",
+		"cron",
+		"skills",
+	])("copies what is behind a link at %s, and leaves Cline's data alone", async (path) => {
+		insertSessions("one");
+		closeAll();
+		write(cline, "cron/a.cron.md", "---\nschedule: x\n---\nHello\n");
+		write(cline, "skills/tidy/SKILL.md", "x");
+		const outside = join(home, "elsewhere", path);
+		fs.mkdirSync(join(outside, ".."), { recursive: true });
+		fs.renameSync(join(cline, path), outside);
+		link(outside, join(cline, path));
+		const before = snapshot(join(home, "elsewhere"));
+
+		await copy();
+
+		expect(fs.lstatSync(join(arbor, path)).isSymbolicLink()).toBe(false);
+		expect(snapshot(join(home, "elsewhere"))).toEqual(before);
+		const [row] = query("data/db/sessions.db", "SELECT * FROM sessions");
+		expect(row?.messages_path).toBe(
+			join(arbor, "data/sessions/one/one.messages.json"),
+		);
+		expect(read("data/sessions/one/one.messages.json")).toBe("{}");
+		expect(read("cron/a.cron.md")).toContain("enabled: false");
+		fs.rmSync(arbor, { recursive: true });
+		expect(snapshot(join(home, "elsewhere"))).toEqual(before);
+	});
+
+	it("stops at a link that goes round", async () => {
+		write(cline, "data/globalState.json", {});
+		link(join(cline, "data"), join(cline, "data/tasks/round"));
+		const result = await copy();
+		expect(result.skipped).toEqual([
+			{
+				path: join("data", "tasks", "round"),
+				reason: "a link to a folder that it is in",
+			},
+		]);
+	});
+
+	it.each(
+		runtimes,
+	)("never deletes through a link in an unfinished copy (%s)", async (runtime) => {
+		write(cline, "data/globalState.json", {});
+		write(home, "elsewhere/precious.txt", "x");
+		link(join(home, "elsewhere"), `${arbor}.copying/new/skills/outside`);
+		expect(await runBuilt(runtime, "removeUnfinishedForkCopy")).toBe("done");
+		expect(fs.existsSync(`${arbor}.copying`)).toBe(false);
+		expect(fs.existsSync(join(home, "elsewhere/precious.txt"))).toBe(true);
+
+		// The same for one that a copy finds when it starts, with data behind a link.
+		link(join(home, "elsewhere"), `${arbor}.copying/new/skills/outside`);
+		fs.renameSync(join(cline, "data"), join(home, "data"));
+		link(join(home, "data"), join(cline, "data"));
+		expect(await runBuilt(runtime, "runForkFirstRunCopy")).toBe("copied");
+		expect(fs.existsSync(join(home, "elsewhere/precious.txt"))).toBe(true);
+		expect(fs.lstatSync(join(arbor, "data")).isSymbolicLink()).toBe(false);
+		expect(fs.readdirSync(join(home, "data"))).toEqual(["globalState.json"]);
+	});
+
+	it("leaves out what can't be read, and reports it", async () => {
+		write(cline, "data/globalState.json", {});
+		write(cline, "data/tasks/1/a.json", "{}");
+		write(cline, "data/tasks/2/a.json", "{}");
+		write(cline, "hooks/deep/x", "x");
+		statfs.locked = [join("tasks", "1", "a.json"), join("hooks", "deep")];
+		const result = await copy();
+		expect(result.skipped.map((file) => file.path).sort()).toEqual([
+			join("data", "tasks", "1", "a.json"),
+			join("hooks", "deep"),
+		]);
+		expect(read("data/tasks/2/a.json")).toBe("{}");
+		expect(describeForkFirstRunCopy(result)).toContain(
+			"2 files could not be copied",
+		);
+		expect(JSON.parse(fs.readFileSync(result.marker, "utf8")).skipped).toEqual(
+			result.skipped,
+		);
+	});
+
+	it.each([
+		"data/secrets.json",
+		"data/settings/providers.json",
+		"data/arbor/vault.db",
+	])("makes no copy without %s", async (path) => {
+		write(cline, path, "{}");
+		statfs.locked = [join(path)];
+		await expect(copy()).rejects.toThrow("EACCES");
+		expect(fs.existsSync(arbor)).toBe(false);
+		statfs.locked = [];
+		await copy();
+	});
+
+	it("says that sign-ins may end only when some were copied", async () => {
+		write(cline, "data/settings/providers.json", {
+			auth: { refreshToken: "" },
+		});
+		expect(describeForkFirstRunCopy(await copy())).not.toContain("signed in");
+		fs.rmSync(arbor, { recursive: true });
+		write(cline, "data/secrets.json", {
+			codex: JSON.stringify({ refresh_token: "made-up" }),
+		});
+		expect(describeForkFirstRunCopy(await copy())).toContain("signed in");
 	});
 });
 
@@ -296,11 +536,11 @@ describe("databases", () => {
 		const db = insertSessions("one", "two");
 		db.exec("BEGIN IMMEDIATE;");
 		insertSession(db, "unfinished");
-		const before = snapshot(cline);
+		const before = snapshot(cline, false);
 
 		await runForkFirstRunCopy({ homeDir: home });
 
-		const after = snapshot(cline);
+		const after = snapshot(cline, false);
 		db.exec("COMMIT;");
 		expect(
 			query(
@@ -314,33 +554,66 @@ describe("databases", () => {
 		}
 	});
 
-	it("recovers a database whose program crashed", async () => {
+	it.each([
+		[["", "-wal"]],
+		[["", "-wal", "-shm"]],
+	])("recovers a database whose program crashed, leaving %j", async (suffixes) => {
 		const db = insertSessions("one");
 		const file = join(cline, "data/db/sessions.db");
-		for (const suffix of ["", "-wal"]) {
-			fs.copyFileSync(file + suffix, join(home, `crashed${suffix}`));
+		for (const suffix of suffixes) {
+			// Windows locks a part of `-shm` while it is in use: empty, as good as any.
+			if (suffix === "-shm" && windows) {
+				fs.writeFileSync(join(home, "crashed-shm"), Buffer.alloc(32768));
+			} else {
+				fs.copyFileSync(file + suffix, join(home, `crashed${suffix}`));
+			}
 		}
 		db.close?.();
 		open.length = 0;
 		fs.rmSync(join(cline, "data/db"), { recursive: true });
 		fs.mkdirSync(join(cline, "data/db"));
-		for (const suffix of ["", "-wal"]) {
+		for (const suffix of suffixes) {
 			fs.copyFileSync(join(home, `crashed${suffix}`), file + suffix);
 		}
-		const before = snapshot(cline);
+		// With `-shm` there it looks open, so SQLite reads it and sets that file up.
+		const withShm = suffixes.length === 2;
+		const before = snapshot(cline, withShm);
 
 		await runForkFirstRunCopy({ homeDir: home });
-		expect(snapshot(cline)).toEqual(before);
+		expect(snapshot(cline, withShm)).toEqual(before);
 		expect(
 			query("data/db/sessions.db", "SELECT count(*) AS n FROM sessions"),
 		).toEqual([{ n: 1 }]);
 	});
 
-	it("copies a damaged database as it is", async () => {
+	it("leaves a damaged database out, except in the user's work", async () => {
 		const bytes = `SQLite format 3\0${"broken".repeat(50)}`;
 		write(cline, "data/arbor/memory.db", bytes);
-		await runForkFirstRunCopy({ homeDir: home });
-		expect(read("data/arbor/memory.db")).toBe(bytes);
+		write(cline, "data/workspaces/chat/theirs.db", bytes);
+		const result = await copy();
+		expect(result.skipped).toEqual([
+			{
+				path: join("data", "arbor", "memory.db"),
+				reason: expect.stringContaining("a damaged database"),
+			},
+		]);
+		expect(fs.existsSync(join(arbor, "data/arbor/memory.db"))).toBe(false);
+		expect(read("data/workspaces/chat/theirs.db")).toBe(bytes);
+	});
+
+	it("leaves out a database that is damaged half way", async () => {
+		const db = insertSessions();
+		for (let n = 0; n < 300; n++) insertSession(db, `s${n}`);
+		closeAll();
+		const file = join(cline, "data/db/sessions.db");
+		const bytes = fs.readFileSync(file);
+		bytes.fill(0xff, 4096 * 3, bytes.length - 4096);
+		fs.writeFileSync(file, bytes);
+		const result = await copy();
+		expect(result.skipped.map((skipped) => skipped.path)).toEqual([
+			join("data", "db", "sessions.db"),
+		]);
+		expect(fs.readdirSync(join(arbor, "data/db"))).toEqual([]);
 	});
 
 	it("changes saved paths into the old folder, and only those", async () => {
@@ -406,6 +679,17 @@ describe("saved paths in files", () => {
 		expect(read("data/sessions/a/a.messages.json")).toBe(text);
 		expect(read("data/workspaces/chat/config.json")).toBe(text);
 	});
+
+	it("changes them in JSON inside JSON when ~/.cline is a link", async () => {
+		const real = join(home, "elsewhere", "cline-data");
+		fs.mkdirSync(join(home, "elsewhere"));
+		const inner = JSON.stringify({ file: join(real, "data", "x") });
+		write(real, "data/settings/a.json", { inner });
+		link(real, cline);
+		await copy();
+		const outer = JSON.parse(read("data/settings/a.json"));
+		expect(JSON.parse(outer.inner)).toEqual({ file: join(arbor, "data", "x") });
+	});
 });
 
 describe("schedules, automatic tasks and chat connectors", () => {
@@ -416,9 +700,9 @@ describe("schedules, automatic tasks and chat connectors", () => {
 		write(cline, "cron/reports/r1.md", "---\nrun: 1\n---\nDone\n");
 		const cron = database("data/db/cron.db");
 		cron.exec(`
-			CREATE TABLE cron_specs (spec_id TEXT, enabled INTEGER, removed INTEGER, trigger_kind TEXT);
+			CREATE TABLE cron_specs (spec_id TEXT, enabled INTEGER, removed INTEGER, trigger_kind TEXT, last_run_at TEXT);
 			CREATE TABLE cron_runs (run_id TEXT, status TEXT);
-			INSERT INTO cron_specs VALUES ('daily', 1, 0, 'schedule'), ('gone', 1, 1, 'schedule'), ('once', 1, 0, 'one_off');
+			INSERT INTO cron_specs VALUES ('daily', 1, 0, 'schedule', 't'), ('gone', 1, 1, 'schedule', NULL), ('once', 1, 0, 'one_off', NULL), ('done', 1, 0, 'one_off', 't');
 			INSERT INTO cron_runs VALUES ('r1', 'done'), ('r2', 'queued'), ('r3', 'running');
 		`);
 		const tasks = database("data/db/tasks.db");
@@ -464,7 +748,9 @@ describe("schedules, automatic tasks and chat connectors", () => {
 		expect(fs.readFileSync(file, "utf8")).toBe(daily);
 		expect(
 			cron.prepare("SELECT sum(enabled) AS n FROM cron_specs").get(),
-		).toEqual({ n: 3 });
+		).toEqual({ n: 4 });
+		const marker = JSON.parse(read("data/arbor/copied-from-cline.json"));
+		expect(marker.automaticTaskModes).toEqual({ global: "unattended" });
 	});
 });
 
@@ -488,8 +774,19 @@ describe("when it can't be made", () => {
 
 	it("can start with an empty folder instead", async () => {
 		write(cline, "data/globalState.json", {});
+		// Not while another process copies.
+		fs.mkdirSync(`${arbor}.copying`);
+		const lock = loadSqliteDb(join(`${arbor}.copying`, "lock.db"));
+		lock.exec("BEGIN EXCLUSIVE;");
+		await expect(startForkWithoutCopy(home)).rejects.toThrow("Another Arbor");
+		expect(fs.existsSync(arbor)).toBe(false);
+		await removeUnfinishedForkCopy(home);
+		expect(fs.existsSync(`${arbor}.copying`)).toBe(true);
+		lock.close?.();
+
 		await startForkWithoutCopy(home);
 		expect(isForkFirstRunCopyNeeded(home)).toBe(false);
+		expect(fs.existsSync(`${arbor}.copying`)).toBe(false);
 		expect(fs.existsSync(join(arbor, "data/globalState.json"))).toBe(false);
 	});
 });

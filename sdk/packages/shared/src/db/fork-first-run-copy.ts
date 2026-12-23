@@ -15,11 +15,19 @@
  *   one. Without that, Arbor would open, and delete, files in Cline's folder.
  * - Schedules, automatic tasks and chat connectors are paused in the copy: Cline
  *   still has its own, and the same one must not run twice.
+ * - A file that can't be read is left out and reported. Only without the settings,
+ *   the keys or the databases is there no copy at all.
  *
  * What it is and why: `fork/PLAN.md`, "Arbor's own folder".
  */
 
-import { existsSync, mkdirSync } from "node:fs";
+import {
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	realpathSync,
+} from "node:fs";
 import * as fs from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import {
@@ -65,6 +73,30 @@ const SKIPPED_IN_DATA = new Set([
 	"remote",
 ]);
 
+/** An index of the chats that Arbor builds again by itself. */
+const REBUILT_DATABASE = /^session-search\.db(?:-\w+)?$/;
+
+/**
+ * What a program can leave in `data` before it has any data of its own: a log
+ * file must not count as "Arbor already has data" and cancel the copy.
+ */
+const NOT_YET_DATA = new Set([...SKIPPED_IN_DATA, "machine-id"]);
+
+/** Without these a copy is of no use: no copy is made when one can't be read. */
+function isEssential(segments: string[]): boolean {
+	if (segments[0] === "") return true;
+	if (segments[0] !== DATA_DIRECTORY) return false;
+	if (segments.length === 1) return true;
+	const [, name, file] = segments;
+	return (
+		name === "db" ||
+		name === "settings" ||
+		(segments.length === 2 &&
+			(name === "globalState.json" || name === "secrets.json")) ||
+		(name === "arbor" && (file === undefined || file === "vault.db"))
+	);
+}
+
 /** Chat texts. They are the user's words, so they are copied as they are. */
 const CHAT_TEXT_FILES =
 	/(?:\.messages|^api_conversation_history|^ui_messages)\.json$/;
@@ -75,11 +107,22 @@ export interface ForkFirstRunCopyPaused {
 	connectors: number;
 }
 
+export interface ForkFirstRunCopySkipped {
+	/** Relative to the old folder. */
+	path: string;
+	reason: string;
+}
+
 export type ForkFirstRunCopyResult =
 	/** There was nothing to do. */
 	| { status: "not-needed" }
 	/** Another Arbor process made the copy while this one waited. */
 	| { status: "copied-elsewhere" }
+	/**
+	 * Arbor's folder has data that did not come from Cline's, so nothing was
+	 * copied. Reported until {@link noteForkCopyNotMade} is called.
+	 */
+	| { status: "has-own-data"; from: string; to: string }
 	| {
 			status: "copied";
 			from: string;
@@ -87,6 +130,14 @@ export type ForkFirstRunCopyResult =
 			files: number;
 			bytes: number;
 			paused: ForkFirstRunCopyPaused;
+			/** Could not be read, or is damaged. */
+			skipped: ForkFirstRunCopySkipped[];
+			/** Was in Arbor's folder already; Cline's of the same name was not copied. */
+			kept: string[];
+			/** There are sign-ins whose tokens change each time they are used. */
+			signIns: boolean;
+			/** The file that lists all of this. */
+			marker: string;
 	  };
 
 export interface ForkFirstRunCopyOptions {
@@ -115,14 +166,63 @@ export class ForkFirstRunCopyError extends Error {
 
 function copyPaths(homeDir: string) {
 	const to = join(homeDir, ARBOR_HOME_DIRECTORY_NAME);
-	const work = `${to}${STAGING_SUFFIX}`;
+	// The user may have put `~/.arbor` on another drive with a link. The copy is
+	// made on that drive too: a rename doesn't cross drives.
+	const target = isLink(to) ? realpathOr(to) : to;
+	const work = `${target}${STAGING_SUFFIX}`;
 	return {
 		from: join(homeDir, CLINE_HOME_DIRECTORY_NAME),
 		to,
+		target,
 		work,
 		staging: join(work, "new"),
+		replaced: join(work, "replaced"),
 		lock: join(work, "lock.db"),
+		data: join(to, DATA_DIRECTORY),
+		marker: join(to, DATA_DIRECTORY, COPY_MARKER),
 	};
+}
+
+type CopyPaths = ReturnType<typeof copyPaths>;
+
+function isLink(path: string): boolean {
+	try {
+		return lstatSync(path).isSymbolicLink();
+	} catch {
+		return false;
+	}
+}
+
+function realpathOr(path: string): string {
+	try {
+		return realpathSync(path);
+	} catch {
+		return path;
+	}
+}
+
+/** Whether `data` holds more than what a program leaves there by the way. */
+function hasOwnData(data: string): boolean {
+	if (isLink(data)) return true;
+	const hasFile = (path: string): boolean => {
+		try {
+			return readdirSync(path, { withFileTypes: true }).some(
+				(entry) => !entry.isDirectory() || hasFile(join(path, entry.name)),
+			);
+		} catch {
+			return true;
+		}
+	};
+	if (!existsSync(data)) return false;
+	try {
+		return readdirSync(data, { withFileTypes: true }).some((entry) => {
+			const name = entry.name.replace(/-(?:wal|shm|journal)$/, "");
+			if (NOT_YET_DATA.has(name)) return false;
+			return !entry.isDirectory() || hasFile(join(data, entry.name));
+		});
+	} catch {
+		return true;
+	}
 }
 
 /** What the user is told once the copy is made. */
@@ -140,33 +240,133 @@ export function describeForkFirstRunCopy(
 		),
 		...count(result.paused.connectors, "chat connector", "chat connectors"),
 	];
-	const text = `Arbor now has its own folder, ${result.to}. Your settings, keys and chats were copied from ${result.from}, which was not changed. From now on Arbor and Cline are separate and can run at the same time.`;
-	return paused.length === 0
-		? text
-		: `${text} Paused in Arbor, because Cline still has its own: ${paused.join(", ")}.`;
+	const parts = [
+		`Arbor now has its own folder, ${result.to}. Your settings, keys and chats were copied from ${result.from}, which was not changed. From now on Arbor and Cline are separate and can run at the same time.`,
+	];
+	if (paused.length > 0) {
+		parts.push(
+			`Paused in Arbor, because Cline still has its own: ${paused.join(", ")}.`,
+		);
+	}
+	if (result.signIns) {
+		parts.push(
+			"Accounts you signed in to with a browser were copied too. If you use one in both programs, one of them may be signed out after a while: sign in there again.",
+		);
+	}
+	const left = [
+		...count(
+			result.skipped.length,
+			"file could not be copied",
+			"files could not be copied",
+		),
+		...count(
+			result.kept.length,
+			"was already in Arbor's folder and was kept",
+			"were already in Arbor's folder and were kept",
+		),
+	];
+	if (left.length > 0) {
+		parts.push(`${left.join("; ")}. The list is in ${result.marker}.`);
+	}
+	return parts.join(" ");
+}
+
+/** What the user is told, once, when Arbor's folder has data of another origin. */
+export function describeForkCopyNotMade(paths: {
+	from: string;
+	to: string;
+}): string {
+	const data = join(paths.to, DATA_DIRECTORY);
+	return `Arbor already has data of its own in ${data}, so nothing was copied from Cline's folder, ${paths.from}. To copy it after all, close Arbor, rename ${data} and start Arbor again.`;
+}
+
+function choosesOwnFolder(env: NodeJS.ProcessEnv): boolean {
+	return Boolean(env.CLINE_DIR?.trim() || env.CLINE_DATA_DIR?.trim());
 }
 
 /**
- * Whether the first-run copy still has to be made. Two file checks, so it can
- * run at every start. False when the user chose a folder with `CLINE_DIR` or
- * `CLINE_DATA_DIR`.
+ * Whether the first-run copy still has to be made. A few file checks, so it can
+ * run at every start. The marker says that it was made. False when the user chose
+ * a folder with `CLINE_DIR` or `CLINE_DATA_DIR`, and when Arbor's folder has data
+ * of its own.
  */
 export function isForkFirstRunCopyNeeded(
 	homeDir: string,
 	env: NodeJS.ProcessEnv = process.env,
 ): boolean {
-	if (env.CLINE_DIR?.trim() || env.CLINE_DATA_DIR?.trim()) {
-		return false;
-	}
-	const { from, to } = copyPaths(homeDir);
-	return !existsSync(join(to, DATA_DIRECTORY)) && existsSync(from);
+	if (choosesOwnFolder(env)) return false;
+	const { from, data, marker } = copyPaths(homeDir);
+	return !existsSync(marker) && existsSync(from) && !hasOwnData(data);
 }
 
-/** Begin with an empty folder instead of a copy: the user's choice after a failure. */
+/** Arbor's folder has data, not from a copy, while Cline's folder is there too. */
+function isCopyLeftOut(homeDir: string): boolean {
+	if (choosesOwnFolder(process.env)) return false;
+	const { from, data, marker } = copyPaths(homeDir);
+	return !existsSync(marker) && existsSync(from) && hasOwnData(data);
+}
+
+/** The user knows that nothing was copied: don't say it again. */
+export async function noteForkCopyNotMade(homeDir: string): Promise<void> {
+	await writeMarker(copyPaths(homeDir).data, {
+		copied: false,
+		reason: "Arbor's folder had data already",
+		at: nowIso(),
+	});
+}
+
+/**
+ * Begin with an empty folder instead of a copy: the user's choice after a
+ * failure. Refused while another process is making the copy.
+ */
 export async function startForkWithoutCopy(homeDir: string): Promise<void> {
-	const data = join(copyPaths(homeDir).to, DATA_DIRECTORY);
-	await writeMarker(data, { startedEmpty: true, at: nowIso() });
-	await remove(copyPaths(homeDir).work).catch(() => undefined);
+	const paths = copyPaths(homeDir);
+	let lock: SqliteDb | undefined;
+	let canLock = true;
+	try {
+		mkdirSync(paths.work, { recursive: true, mode: 0o700 });
+		lock = tryLock(paths.lock);
+	} catch {
+		// No one can copy where not even the lock can be made.
+		canLock = false;
+	}
+	if (canLock && !lock) {
+		throw new ForkFirstRunCopyError(
+			"Another Arbor window is making the copy right now.",
+			paths,
+			undefined,
+		);
+	}
+	try {
+		if (!isForkFirstRunCopyNeeded(homeDir)) return;
+		await writeMarker(paths.data, {
+			copied: false,
+			reason: "The user chose to start empty",
+			at: nowIso(),
+		});
+		await remove(paths.staging).catch(() => undefined);
+	} finally {
+		unlock(lock);
+	}
+	await remove(paths.work).catch(() => undefined);
+}
+
+/**
+ * Removes what a copy left that was stopped from outside. Leaves it alone when
+ * another process is copying.
+ */
+export async function removeUnfinishedForkCopy(homeDir: string): Promise<void> {
+	const paths = copyPaths(homeDir);
+	if (!existsSync(paths.work)) return;
+	const lock = tryLock(paths.lock);
+	if (!lock) return;
+	try {
+		await restoreReplaced(paths);
+		await remove(paths.staging);
+	} finally {
+		unlock(lock);
+	}
+	await remove(paths.work);
 }
 
 /**
@@ -177,10 +377,12 @@ export async function startForkWithoutCopy(homeDir: string): Promise<void> {
 export async function runForkFirstRunCopy(
 	options: ForkFirstRunCopyOptions,
 ): Promise<ForkFirstRunCopyResult> {
-	if (!isForkFirstRunCopyNeeded(options.homeDir)) {
-		return { status: "not-needed" };
-	}
 	const paths = copyPaths(options.homeDir);
+	if (!isForkFirstRunCopyNeeded(options.homeDir)) {
+		return isCopyLeftOut(options.homeDir)
+			? { status: "has-own-data", from: paths.from, to: paths.to }
+			: { status: "not-needed" };
+	}
 	options.onStart?.({ from: paths.from, to: paths.to });
 	let lock: SqliteDb | undefined;
 	try {
@@ -197,20 +399,32 @@ export async function runForkFirstRunCopy(
 			return { status: "copied-elsewhere" };
 		}
 		// Whatever is there was left by a copy that stopped half way.
+		await restoreReplaced(paths);
 		await remove(paths.staging);
 		const copy = new FolderCopy(paths, options.onProgress);
 		const result = await copy.run();
-		await moveIntoPlace(paths.staging, paths.to);
-		return { status: "copied", from: paths.from, to: paths.to, ...result };
+		await moveIntoPlace(paths);
+		return {
+			status: "copied",
+			from: paths.from,
+			to: paths.to,
+			marker: paths.marker,
+			...result,
+		};
 	} catch (error) {
+		let unfinished = "";
 		if (lock) {
-			await remove(paths.staging).catch(() => undefined);
+			unfinished = await remove(paths.staging).then(
+				() => " The unfinished copy was removed.",
+				() =>
+					` The unfinished copy is still in ${paths.work}; the next start removes it.`,
+			);
 		} else if (!isForkFirstRunCopyNeeded(options.homeDir)) {
 			// The process that made the copy removed the lock just before we opened it.
 			return { status: "copied-elsewhere" };
 		}
 		throw new ForkFirstRunCopyError(
-			describeFailure(error, paths),
+			describeFailure(error, paths) + unfinished,
 			paths,
 			error,
 		);
@@ -237,7 +451,7 @@ function describeFailure(
 			: error instanceof Error
 				? error.message
 				: String(error);
-	return `Arbor could not copy ${paths.from} to its own folder, ${paths.to}: ${reason} Nothing in ${paths.from} was changed, and the unfinished copy was removed.`;
+	return `Arbor could not copy ${paths.from} to its own folder, ${paths.to}: ${/[.!?]$/.test(reason) ? reason : `${reason}.`} Nothing in ${paths.from} was changed.`;
 }
 
 class NotEnoughSpaceError extends Error {
@@ -297,35 +511,106 @@ async function writeMarker(data: string, content: object): Promise<void> {
 	const marker = join(data, COPY_MARKER);
 	await fs.mkdir(dirname(marker), { recursive: true });
 	await fs.writeFile(marker, `${JSON.stringify(content, null, "\t")}\n`);
+	await syncToDrive(marker);
+}
+
+/** So that a power cut after the rename doesn't leave empty files in use. */
+async function syncToDrive(path: string): Promise<void> {
+	const file = await fs.open(path, "r+");
+	try {
+		await file.sync();
+	} finally {
+		await file.close();
+	}
+}
+
+/** Windows can't do this for a folder, and needs no help to keep a rename. */
+async function syncFolderToDrive(path: string): Promise<void> {
+	if (process.platform === "win32") return;
+	const folder = await fs.open(path, "r").catch(() => undefined);
+	try {
+		await folder?.sync();
+	} catch {
+		// Not every file system can.
+	} finally {
+		await folder?.close();
+	}
 }
 
 /**
- * The usual case is one rename. When `~/.arbor` already holds something other
- * than data (a skill the user put there), what it has is kept, the rest is moved
- * in beside it, and `data` goes last: it is what makes the copy count as done.
+ * How the copy is joined with what `~/.arbor` already holds (a skill the user put
+ * there). Folders of the same name are joined one level down; what is in both
+ * places stays as it is in Arbor's.
  */
-async function moveIntoPlace(staging: string, to: string): Promise<void> {
-	if (existsSync(to)) {
-		try {
-			await fs.rmdir(to);
-		} catch (error) {
-			const code = errorCode(error);
-			if (code !== "ENOTEMPTY" && code !== "EEXIST" && code !== "EPERM") {
-				throw error;
+async function planMoves(
+	staging: string,
+	target: string,
+): Promise<{ moves: string[]; kept: string[] }> {
+	const moves: string[] = [];
+	const kept: string[] = [];
+	const isFolder = async (path: string) =>
+		await fs.lstat(path).then(
+			(stats) => stats.isDirectory(),
+			() => false,
+		);
+	for (const name of await fs.readdir(staging)) {
+		if (name === DATA_DIRECTORY) continue;
+		const here = join(target, name);
+		if (!existsSync(here) && !isLink(here)) {
+			moves.push(name);
+		} else if (
+			(await isFolder(here)) &&
+			(await isFolder(join(staging, name)))
+		) {
+			for (const child of await fs.readdir(join(staging, name))) {
+				const path = join(name, child);
+				const taken = join(target, path);
+				(existsSync(taken) || isLink(taken) ? kept : moves).push(path);
 			}
+		} else {
+			kept.push(name);
 		}
 	}
-	if (!existsSync(to)) {
-		await rename(staging, to);
+	return { moves, kept };
+}
+
+/**
+ * The usual case is one rename. When `~/.arbor` is already there, the rest is
+ * moved in first and `data`, with the marker, last: it is what makes the copy
+ * count as made.
+ */
+async function moveIntoPlace(paths: CopyPaths): Promise<void> {
+	const { staging, target, replaced } = paths;
+	if (existsSync(target)) {
+		// An empty folder makes room; one with something in it stays.
+		await fs.rmdir(target).catch(() => undefined);
+	}
+	if (!existsSync(target)) {
+		await rename(staging, target);
+		await syncFolderToDrive(dirname(target));
 		return;
 	}
-	const names = await fs.readdir(staging);
-	for (const name of names.filter((name) => name !== DATA_DIRECTORY)) {
-		if (!existsSync(join(to, name))) {
-			await rename(join(staging, name), join(to, name));
-		}
+	for (const path of (await planMoves(staging, target)).moves) {
+		await rename(join(staging, path), join(target, path));
 	}
-	await rename(join(staging, DATA_DIRECTORY), join(to, DATA_DIRECTORY));
+	const data = join(target, DATA_DIRECTORY);
+	// Only logs and the like (see hasOwnData).
+	if (existsSync(data)) await rename(data, replaced);
+	try {
+		await rename(join(staging, DATA_DIRECTORY), data);
+	} catch (error) {
+		await restoreReplaced(paths);
+		throw error;
+	}
+	await syncFolderToDrive(target);
+}
+
+/** Puts back the `data` folder that was moved aside for a copy that didn't come. */
+async function restoreReplaced(paths: CopyPaths): Promise<void> {
+	const data = join(paths.target, DATA_DIRECTORY);
+	if (!existsSync(paths.replaced)) return;
+	if (existsSync(data)) await remove(paths.replaced);
+	else await fs.rename(paths.replaced, data).catch(() => undefined);
 }
 
 /** Windows refuses to rename a folder while a virus scanner reads a file in it. */
@@ -346,6 +631,8 @@ async function rename(from: string, to: string): Promise<void> {
 interface FileEntry {
 	/** Relative to the folder's root, with the system's separators. */
 	path: string;
+	/** Where its bytes are: SQLite keeps `-wal` beside the file, not beside a link. */
+	source: string;
 	size: number;
 	mode: number;
 	atime: Date;
@@ -369,6 +656,20 @@ function isUserWork(segments: string[]): boolean {
 	);
 }
 
+/**
+ * A link stays a link only where the user or a package puts one: a skill or
+ * plugin kept elsewhere, and in the user's own work. Anywhere else (`data` on
+ * another drive, say) Arbor would go on writing into Cline's data through it, so
+ * what it shows is copied.
+ */
+function staysLink(segments: string[]): boolean {
+	return (
+		(segments.length > 1 &&
+			(segments[0] === "skills" || segments[0] === "plugins")) ||
+		(segments.length > 3 && isUserWork(segments))
+	);
+}
+
 class FolderCopy {
 	private readonly directories: DirectoryEntry[] = [];
 	private readonly files: FileEntry[] = [];
@@ -378,26 +679,48 @@ class FolderCopy {
 		automaticTasks: 0,
 		connectors: 0,
 	};
+	private readonly skipped: ForkFirstRunCopySkipped[] = [];
+	/** What to set again to have automatic tasks as they were. */
+	private readonly taskModes: Record<string, string> = {};
 	private pausedScheduleFiles = 0;
+	private signIns = false;
 	private copiedBytes = 0;
 	private copiedFiles = 0;
 	private readonly from: string;
 	private readonly to: string;
+	private readonly target: string;
 	private readonly staging: string;
 
 	constructor(
-		paths: { from: string; to: string; staging: string },
+		paths: CopyPaths,
 		private readonly onProgress: ForkFirstRunCopyOptions["onProgress"],
 	) {
 		this.from = paths.from;
 		this.to = paths.to;
+		this.target = paths.target;
 		this.staging = paths.staging;
+	}
+
+	private skip(path: string, reason: unknown): void {
+		this.skipped.push({ path, reason: errorMessage(reason) });
+	}
+
+	/** Leaves one thing out and goes on, unless the copy is of no use without it. */
+	private skipOrFail(path: string, error: unknown): void {
+		if (errorCode(error) === "ENOSPC") throw error;
+		if (isEssential(path.split(/[\\/]/))) {
+			throw new Error(`${path}: ${errorMessage(error)}`, { cause: error });
+		}
+		this.skip(path, error);
 	}
 
 	async run(): Promise<{
 		files: number;
 		bytes: number;
 		paused: ForkFirstRunCopyPaused;
+		skipped: ForkFirstRunCopySkipped[];
+		kept: string[];
+		signIns: boolean;
 	}> {
 		const startedAt = nowIso();
 		const realFrom = await fs.realpath(this.from);
@@ -405,7 +728,7 @@ class FolderCopy {
 			[...new Set([resolve(this.from), realFrom])],
 			resolve(this.to),
 		);
-		await this.scan("");
+		await this.scan("", []);
 		const totalBytes = this.files.reduce((sum, file) => sum + file.size, 0);
 		await this.checkSpace(totalBytes);
 
@@ -432,13 +755,20 @@ class FolderCopy {
 			files: this.copiedFiles,
 			bytes: this.copiedBytes,
 			paused: this.paused,
+			skipped: this.skipped,
+			kept: (await planMoves(this.staging, this.target)).kept,
+			signIns: this.signIns,
 		};
+		// Last: it says that everything before it is there.
 		await writeMarker(join(this.staging, DATA_DIRECTORY), {
+			copied: true,
 			from: this.from,
 			startedAt,
 			finishedAt: nowIso(),
 			...result,
+			automaticTaskModes: this.taskModes,
 		});
+		await syncFolderToDrive(join(this.staging, DATA_DIRECTORY));
 		// Last, and the deepest first: a folder may be read-only.
 		for (const directory of [...this.directories].reverse()) {
 			await fs
@@ -457,6 +787,7 @@ class FolderCopy {
 		}
 		if (!isOurs) return false;
 		if (segments.length === 2 && SKIPPED_IN_DATA.has(name)) return true;
+		if (segments[1] === "db" && REBUILT_DATABASE.test(name)) return true;
 		if (segments[1] === "db" && /^hub-.*\.db(?:-\w+)?$/.test(name)) return true;
 		// The state of chat connectors that Cline's Hub is running. With it, Arbor's
 		// Hub would take over, and stop, Cline's processes.
@@ -468,11 +799,17 @@ class FolderCopy {
 		);
 	}
 
-	private async scan(path: string): Promise<void> {
+	/** `parents`: the real folders this one is in, to notice a link that goes round. */
+	private async scan(path: string, parents: string[]): Promise<void> {
 		const source = join(this.from, path);
+		const real = await fs.realpath(source);
+		if (parents.includes(real)) {
+			this.skip(path, "a link to a folder that it is in");
+			return;
+		}
 		const stats = await fs.stat(source);
-		this.directories.push({ path, mode: stats.mode & 0o7777 });
 		const entries = await fs.readdir(source, { withFileTypes: true });
+		this.directories.push({ path, mode: stats.mode & 0o7777 });
 		const names = new Set(entries.map((entry) => entry.name));
 		for (const entry of entries) {
 			const child = path ? join(path, entry.name) : entry.name;
@@ -480,23 +817,51 @@ class FolderCopy {
 			// SQLite's helper files belong to a database, which is copied as a whole.
 			const database = entry.name.replace(/-(?:wal|shm|journal)$/, "");
 			if (database !== entry.name && names.has(database)) continue;
-			if (entry.isSymbolicLink()) {
+			if (entry.isSymbolicLink() && staysLink(child.split(/[\\/]/))) {
 				this.links.push(child);
-			} else if (entry.isDirectory()) {
-				await ignoreMissing(() => this.scan(child));
-			} else if (entry.isFile()) {
-				await ignoreMissing(async () => {
-					const file = await fs.stat(join(this.from, child));
-					this.files.push({
-						path: child,
-						size: file.size,
-						mode: file.mode & 0o7777,
-						atime: file.atime,
-						mtime: file.mtime,
-					});
-				});
+				continue;
+			}
+			try {
+				await this.scanEntry(child, entry.isSymbolicLink(), [...parents, real]);
+			} catch (error) {
+				await this.skipUnlessGone(child, error);
 			}
 		}
+	}
+
+	private async scanEntry(
+		path: string,
+		isLink: boolean,
+		parents: string[],
+	): Promise<void> {
+		const source = join(this.from, path);
+		const stats = await fs.stat(source);
+		if (stats.isDirectory()) {
+			await this.scan(path, parents);
+		} else if (stats.isFile()) {
+			this.files.push({
+				path,
+				source: isLink ? await fs.realpath(source) : source,
+				size: stats.size,
+				mode: stats.mode & 0o7777,
+				atime: stats.atime,
+				mtime: stats.mtime,
+			});
+		} else {
+			this.skip(path, "not a file or a folder");
+		}
+	}
+
+	/** Cline may be running: what it deleted since the scan is not missing. */
+	private async skipUnlessGone(path: string, error: unknown): Promise<void> {
+		if (errorCode(error) === "ENOENT") {
+			const there = await fs.lstat(join(this.from, path)).then(
+				() => true,
+				() => false,
+			);
+			if (!there) return;
+		}
+		this.skipOrFail(path, error);
 	}
 
 	private async checkSpace(totalBytes: number): Promise<void> {
@@ -516,63 +881,81 @@ class FolderCopy {
 		file: FileEntry,
 		rewrite: PathRewriter,
 	): Promise<void> {
-		const source = join(this.from, file.path);
+		const { source } = file;
 		const target = join(this.staging, file.path);
 		const name = basename(file.path);
 		const segments = file.path.split(/[\\/]/);
 		const isTheirs = isUserWork(segments);
-		let copied: boolean;
+		let isDatabase = false;
 		try {
-			copied = await ignoreMissing(() =>
-				retryWhileBusy(async () => {
-					if (await isSqliteFile(source)) {
+			await retryWhileBusy(async () => {
+				isDatabase = await isSqliteFile(source);
+				if (isDatabase) {
+					const paused = { ...this.paused };
+					try {
 						await copyDatabase(source, target);
+					} catch (error) {
+						if (!isTheirs || !isDamagedDatabase(error)) throw error;
+						await fs.copyFile(source, target);
+					}
+					try {
 						if (!isTheirs) this.prepareDatabase(target, segments, rewrite);
-						return;
+					} catch (error) {
+						// It is left out, or prepared again: don't count its schedules.
+						Object.assign(this.paused, paused);
+						throw error;
 					}
-					if (
-						name.endsWith(".json") &&
-						!isTheirs &&
-						!CHAT_TEXT_FILES.test(name)
-					) {
-						if (await copyText(source, target, (text) => rewrite.json(text))) {
-							return;
+					return;
+				}
+				if (
+					name.endsWith(".json") &&
+					!isTheirs &&
+					!CHAT_TEXT_FILES.test(name)
+				) {
+					const change = (text: string) => {
+						if (segments[0] === DATA_DIRECTORY && SIGN_IN.test(text)) {
+							this.signIns = true;
 						}
-					} else if (
-						name.endsWith(".md") &&
-						segments.length > 1 &&
-						(segments[0] === "cron" || segments[0] === "tasks")
-					) {
-						const pause =
-							segments[0] === "cron" && !segments.includes("reports");
-						const change = (text: string) => {
-							const moved = rewrite.frontmatter(text);
-							if (!pause) return moved;
-							const paused = pauseSchedule(moved);
-							if (paused !== moved && /\.(?:cron|event)\.md$/.test(name)) {
-								this.pausedScheduleFiles++;
-							}
-							return paused;
-						};
-						if (await copyText(source, target, change)) return;
-					}
-					await fs.copyFile(source, target);
-				}),
-			);
+						return rewrite.json(text);
+					};
+					if (await copyText(source, target, change)) return;
+				} else if (
+					name.endsWith(".md") &&
+					segments.length > 1 &&
+					(segments[0] === "cron" || segments[0] === "tasks")
+				) {
+					const pause = segments[0] === "cron" && !segments.includes("reports");
+					const change = (text: string) => {
+						const moved = rewrite.frontmatter(text);
+						if (!pause) return moved;
+						const paused = pauseSchedule(moved);
+						if (paused !== moved && /\.(?:cron|event)\.md$/.test(name)) {
+							this.pausedScheduleFiles++;
+						}
+						return paused;
+					};
+					if (await copyText(source, target, change)) return;
+				}
+				await fs.copyFile(source, target);
+			});
+			if (isDatabase || isEssential(segments)) await syncToDrive(target);
+			// The same rights (keys are readable by the user only) and the same times:
+			// the search index of the chats goes by them.
+			await fs.utimes(target, file.atime, file.mtime);
+			await fs.chmod(target, file.mode);
+			this.copiedFiles++;
 		} catch (error) {
-			if (errorCode(error) === "ENOSPC") throw error;
-			throw new Error(`${file.path}: ${errorMessage(error)}`, { cause: error });
+			for (const suffix of ["", "-wal", "-shm", "-journal"]) {
+				await remove(target + suffix).catch(() => undefined);
+			}
+			if (isDatabase && isDamagedDatabase(error)) {
+				// As it is, its schedules would run twice and its chats would point into
+				// Cline's folder. The original stays where it is.
+				this.skip(file.path, `a damaged database (${errorMessage(error)})`);
+			} else {
+				await this.skipUnlessGone(file.path, error);
+			}
 		}
-		if (!copied) {
-			// Deleted since the scan.
-			await remove(target);
-			return;
-		}
-		// The same rights (keys are readable by the user only) and the same times:
-		// the search index of the chats goes by them.
-		await fs.utimes(target, file.atime, file.mtime);
-		await fs.chmod(target, file.mode);
-		this.copiedFiles++;
 	}
 
 	private prepareDatabase(
@@ -580,8 +963,6 @@ class FolderCopy {
 		segments: string[],
 		rewrite: PathRewriter,
 	): void {
-		// Damaged in the original too: it was copied as it is.
-		if (!isReadableDatabase(path)) return;
 		const db = loadSqliteDb(path);
 		try {
 			db.exec("BEGIN IMMEDIATE;");
@@ -590,8 +971,6 @@ class FolderCopy {
 				this.pauseInDatabase(db);
 			}
 			db.exec("COMMIT;");
-		} catch (error) {
-			if (!isDamagedDatabase(error)) throw error;
 		} finally {
 			db.close?.();
 		}
@@ -606,11 +985,12 @@ class FolderCopy {
 			columns.every((column) => tables.get(table)?.has(column));
 		const count = (sql: string) => Number(db.prepare(sql).get()?.n ?? 0);
 
+		// A one-off schedule that has run stays "enabled"; it won't run again.
+		const oneOff = has("cron_specs", "last_run_at")
+			? "(trigger_kind <> 'one_off' OR last_run_at IS NULL)"
+			: "1";
 		for (const [table, live] of [
-			[
-				"cron_specs",
-				"enabled = 1 AND removed = 0 AND trigger_kind <> 'one_off'",
-			],
+			["cron_specs", `enabled = 1 AND removed = 0 AND ${oneOff}`],
 			["schedules", "enabled = 1"],
 		] as const) {
 			if (!has(table, "enabled")) continue;
@@ -626,9 +1006,15 @@ class FolderCopy {
 			);
 		}
 		if (has("agenda_task_automation", "mode")) {
-			this.paused.automaticTasks += count(
-				"SELECT count(*) AS n FROM agenda_task_automation WHERE mode <> 'manual'",
-			);
+			const live = db
+				.prepare(
+					"SELECT scope_key AS scope, mode FROM agenda_task_automation WHERE mode <> 'manual'",
+				)
+				.all();
+			for (const { scope, mode } of live) {
+				this.taskModes[String(scope)] = String(mode);
+			}
+			this.paused.automaticTasks += live.length;
 			db.exec("UPDATE agenda_task_automation SET mode = 'manual';");
 		}
 		if (has("connector_connections", "enabled")) {
@@ -671,9 +1057,7 @@ class FolderCopy {
 			// No right to make a link (a file, on Windows): copy what it shows.
 			await fs
 				.cp(source, target, { recursive: true, dereference: true })
-				.catch((cause) => {
-					if (errorCode(cause) !== "ENOENT") throw cause;
-				});
+				.catch((cause) => this.skipUnlessGone(path, cause));
 		}
 	}
 }
@@ -704,17 +1088,6 @@ async function forEachConcurrently<T>(
 	);
 	const failure = results.find((result) => result.status === "rejected");
 	if (failure) throw failure.reason;
-}
-
-/** Cline may be running: a file can be gone since the scan. */
-async function ignoreMissing(work: () => Promise<void>): Promise<boolean> {
-	try {
-		await work();
-		return true;
-	} catch (error) {
-		if (errorCode(error) === "ENOENT") return false;
-		throw error;
-	}
 }
 
 async function retryWhileBusy(work: () => Promise<void>): Promise<void> {
@@ -794,9 +1167,9 @@ async function copyDatabase(source: string, target: string): Promise<void> {
 						code: "ENOSPC",
 					});
 				}
-				// Its bytes will do when it is damaged or no one is writing it; a live
-				// database is never copied as a file.
-				if (isWal && !isDamagedDatabase(error)) throw error;
+				// Its bytes will do when no one is writing it; a live database is never
+				// copied as a file.
+				if (isWal || isDamagedDatabase(error)) throw error;
 			}
 		}
 		if (await copyDatabaseFiles(source, target)) break;
@@ -814,19 +1187,6 @@ function isDamagedDatabase(error: unknown): boolean {
 	return /malformed|not a database|SQLITE_CORRUPT|SQLITE_NOTADB/i.test(
 		`${errorCode(error) ?? ""} ${errorMessage(error)}`,
 	);
-}
-
-function isReadableDatabase(path: string): boolean {
-	let db: SqliteDb | undefined;
-	try {
-		db = loadSqliteDb(path);
-		db.prepare("SELECT count(*) AS n FROM sqlite_master").get();
-		return true;
-	} catch {
-		return false;
-	} finally {
-		db?.close?.();
-	}
 }
 
 function vacuumInto(source: string, target: string): void {
@@ -881,16 +1241,12 @@ async function copyDatabaseFiles(
 	}
 	if ((await state()) !== before) return false;
 	// Finishes or undoes what a crash left behind, then puts it all in one file.
+	const db = loadSqliteDb(target);
 	try {
-		const db = loadSqliteDb(target);
-		try {
-			db.prepare("SELECT count(*) AS n FROM sqlite_master").get();
-			db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-		} finally {
-			db.close?.();
-		}
-	} catch {
-		return true; // Damaged: its own program must deal with it.
+		db.prepare("SELECT count(*) AS n FROM sqlite_master").get();
+		db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+	} finally {
+		db.close?.();
 	}
 	return true;
 }
@@ -922,6 +1278,9 @@ function listColumns(db: SqliteDb, table: string): string[] {
 		.all()
 		.map((column) => String(column.name));
 }
+
+/** A saved refresh token, also in JSON that is a string in JSON. */
+const SIGN_IN = /refresh_?token\\*"\s*:\s*\\*"[^"\\]/i;
 
 const PATH_COLUMN = /(?:^|_)(?:path|cwd|root|dir|directory|folder|project)$/;
 const JSON_COLUMN = /_json$/;
@@ -1015,8 +1374,10 @@ class PathRewriter {
 	frontmatter(text: string): string {
 		const parts = splitFrontmatter(text);
 		if (!parts) return text;
-		const changed = this.apply(parts.frontmatter, "frontmatter", (path, old) =>
-			old.includes("\\\\") ? JSON.stringify(path).slice(1, -1) : path,
+		const changed = this.apply(
+			parts.frontmatter,
+			"frontmatter",
+			(path) => path,
 		);
 		return parts.before + changed + parts.after;
 	}
@@ -1024,7 +1385,7 @@ class PathRewriter {
 	private apply(
 		text: string,
 		kind: "path" | "json" | "frontmatter",
-		encode: (path: string, old: string) => string,
+		encode: (path: string) => string,
 	): string {
 		let result = text;
 		for (const rule of this.rules) {
@@ -1038,10 +1399,13 @@ class PathRewriter {
 						normalize(kept) ===
 							normalize(rule.to.slice(0, -basename(rule.to).length));
 					if (sameParent) return before + kept + basename(rule.to);
-					const path = old.includes("\\")
-						? rule.to
-						: rule.to.replaceAll("\\", "/");
-					return before + encode(path, old);
+					if (process.platform === "win32") {
+						// As many backslashes as the old path had: JSON can be a string in JSON.
+						const runs = old.match(/\\+/g)?.map((run) => run.length);
+						const separator = runs ? "\\".repeat(Math.min(...runs)) : "/";
+						return before + rule.to.replaceAll("\\", separator);
+					}
+					return before + encode(rule.to);
 				},
 			);
 		}
@@ -1068,7 +1432,8 @@ function splitFrontmatter(
 
 /**
  * Turns a schedule file off. The database alone isn't enough: the Hub reads the
- * files again when it starts. A file without frontmatter is no schedule.
+ * files again when it starts. A file without frontmatter never runs: the Hub needs
+ * its `workspaceRoot`.
  */
 function pauseSchedule(text: string): string {
 	const parts = splitFrontmatter(text);

@@ -393,7 +393,7 @@ Fix: offer `devbox-vms` only when its MCP server is set up, or move it out of th
 **X3. Arbor's files live in folders named for Cline.**
 Where: `~/Documents/Cline/{Rules,Workflows,MCP,Hooks}` (`vscode/src/core/storage/disk.ts:58-95`), worktrees in
 `Documents/Cline/Worktrees` (`vscode/src/core/controller/worktree/getWorktreeDefaults.ts:43`), `.clinerules`.
-Why: follows from the shared data folder. Listed under "Kept on purpose".
+Why: these are the user's documents, and both programs read them. Listed under "Kept on purpose".
 
 ## 3. Known
 
@@ -410,9 +410,9 @@ Why: follows from the shared data folder. Listed under "Kept on purpose".
   `ClineLogoWhite.tsx`), its terms and privacy links, the `cline` and `cline-pass` providers, the account and
   credits pages, and the endpoints in `vscode/src/config.ts:339-341`. It is Cline's service. Note the end date of
   January 15, 2027 (O2): after it, this can go.
-- **The shared data folder `~/.cline/data`** and the Hub daemon, and with them `~/Documents/Cline/...`,
-  `.clinerules`, `.clineignore`, the `fix-cline-*` settings files and the `@cline/*` package names. Renaming any
-  would split Arbor from the Marketplace Cline and from every future merge.
+- **The names** `~/Documents/Cline/...`, `.clinerules`, `.clineignore`, the `fix-cline-*` settings files and the
+  `@cline/*` packages. Renaming any would split Arbor from the user's rules and projects, or from every future
+  merge. The data folder and the Hub are Arbor's own (`fork/PLAN.md`, "Arbor's own folder").
 - **The chat's wording** "Cline wants to...", "Cline has a question" (`webview/components/chat/ChatRow.tsx:320-718`,
   about 25 lines). Many lines of a file Cline edits often: high merge cost for little gain.
 - **Cline's headers to Cline's own providers**, and the Codex sign-in as `originator: "cline"` (T3). They identify

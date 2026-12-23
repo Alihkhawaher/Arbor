@@ -83,7 +83,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	disableCurrentDirectoryExecutableSearch()
 
 	// Fork: Arbor's own folder (~/.arbor), before anything reads or writes it.
-	await setUpArborFolder()
+	await setUpArborFolder(context.extensionUri.fsPath)
 
 	// 1. Set up HostProvider for VSCode
 	// IMPORTANT: This must be done before any service can be registered
