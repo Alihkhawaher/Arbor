@@ -1,7 +1,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { madeUpContext } from "../testing";
 import { slashes } from "./files";
@@ -23,7 +23,9 @@ const copies: Copies = {
 const outside = slashes(join(homedir(), "arbor-made-up-file"));
 
 beforeAll(() => {
-	for (const name of ["web/src", "private", "empty", "tools"]) mkdirSync(join(folder, name), { recursive: true });
+	process.env.TMP = tmpdir();
+	delete process.env.TMPDIR;
+	for (const name of ["web/src", "private", "empty", "tools", "app/[id]", ".git/hooks"]) mkdirSync(join(folder, name), { recursive: true });
 	for (const name of ["a.txt", "b.txt", "web/a.txt", "web/src/c.ts", "private/key", "tools/make.py", "a b.txt",
 		"x.tar"]) writeFileSync(join(folder, name), name);
 	git("init", "-b", "main");
@@ -41,7 +43,7 @@ const look = (line: string, shell: Shell = "bash") => lookAt(line, shell, contex
 /** In short: "always" and "once" as they ask in Bypass, "instead" for a plain delete, "copy" and "undo". */
 const short = ({ needs, copy, undo }: Look) => {
 	const all = needs.filter((need) => need.always).map((need) => (need.instead ? "instead" : need.once ? "once" : "always"));
-	return [...new Set([...all, ...(copy ? ["copy"] : []), ...(undo.length ? ["undo"] : [])])].join(" ");
+	return [...new Set([...all, ...(copy.length ? ["copy"] : []), ...(undo.length ? ["undo"] : [])])].join(" ");
 };
 
 test("what a command loses", async () => {
@@ -80,10 +82,25 @@ test("what a command loses", async () => {
 			["tar xf x.tar -C empty", ""],
 		["tar cf y.tar web", ""], ["sort -o a.txt b.txt", "copy"], ["bash -c 'rm private/key'", "instead"],
 			["cmd /c 'del private\\key'", "instead"],
+		["rm private/ke[a-z]", "instead"], ["rm web/[a-c].txt", "copy"], ["rm web/[x-z].txt", ""], ["echo x > app/[id]/new.ts", ""],
+			["rm ~ana/x", "instead"], ["rm {}", "instead"],
+		["echo x >> .git/hooks/new", "always"], ["cp a.txt .git/hooks/new", "always"], ["cp a.txt .git/hooks", "always"],
+			["curl -o .git/hooks/new https://example.com", "always"], ["tee -a .git/hooks/new", "always"], ["echo x >> new.txt", ""],
+		["diskutil eraseDisk JHFS+ a disk2", "always"], ["diskutil list", ""], ["wipefs -a /dev/sda", "always"], ["wipefs /dev/sda", ""],
+			["sgdisk -Z /dev/sda", "always"], ["sgdisk -p /dev/sda", ""], ["parted -s /dev/sda mklabel gpt", "always"], ["parted -l", ""],
+			["blkdiscard /dev/sda", "always"], ["Initialize-Disk 1", "always"], ["fdisk -l", ""],
+		["cat a.txt > /dev/sda", "always"], ["cp a.txt /dev/nvme0n1", "always"], ["tee '\\\\.\\PhysicalDrive0'", "always"], ["ls > /dev/null", ""],
 		["ssh host 'rm -r a'", "always"], ["ssh host ls", ""], ["grep -r 'rm -rf' .", ""], ["echo rm private/key", ""],
 			["npx rimraf private", "instead"],
 	];
 	const bash: [string, string][] = [
+		["TMP=web; rm -rf \"$TMP\"", "instead"], ["export TMP=web && rm -r $TMP/src", "instead"], ["rm -rf \"$TMP/arbor-none\"", ""],
+			["rm -rf $TMPDIR/*", "instead"], [". ./x; rm \"$TMP/arbor-none\"", "instead"], ["rm -rf \"$PWD\"", "instead"],
+			["rm -rf $PWD/web", "copy"], ["PWD=/; rm -rf $PWD/web", "instead"], ["rm $tmp/a", "instead"],
+		["ls | xargs -I{} sh -c 'rm -rf {}'", "instead"], ["ls | xargs -IX sh -c 'rm X'", "instead"], ["find . -exec sh -c 'rm {}' \\;", "instead"],
+			["shopt -s extglob; rm -rf !(a.txt)", "instead"], ["rm *", "instead copy"], ["ls | xargs -I{} cp {} private", "always"],
+		["find private -exec cp {} web \\;", "copy"], ["find web -exec sed -i s/a/b/ {} +", "copy"],
+			["find ~ -name a -exec sed -i s/a/b/ {} \\;", "always"], ["find . -exec cat {} \\;", ""], ["find . -fprint private/key", "always"],
 		["sudo rm private/key", "instead"], ["ls | xargs rm", "instead"], ["A=1 env -u B timeout 5 rm private/key", "instead"],
 			["sed -i s/a/b/ a.txt", "copy"],
 		["sed s/a/b/ private/key", ""], ["sed -i.bak s/a/b/ private/key", "always"], ["perl -pi -e s/a/b/ private/key", "always"],
@@ -102,6 +119,9 @@ test("what a command loses", async () => {
 			["cp -n a.txt private/key", ""],
 	];
 	const powershell: [string, string][] = [
+		["$tmp = 'web'; Remove-Item $tmp -Recurse -Force", "instead"], ["Remove-Item $env:TMP\\arbor-none", ""],
+			["$env:TMP = 'web'; Remove-Item $env:TMP -Recurse", "instead"], ["Remove-Item $TMP\\a", "instead"],
+			["Remove-Item \"$PWD\" -Recurse -Force", "instead"], ["Add-Content .git/hooks/new x", "always"],
 		["Remove-Item Env:ARBOR_SESSION; arbor web", "always"], ["ri env:\\A*; arbor -p go", "always"], ["$env:A = 1; arbor -p go", ""],
 		["Remove-Item private/key -Force", "instead"], ["ri -Recurse -Path web", "copy"], ["Remove-Item a.txt -WhatIf", ""],
 			["ls | Remove-Item", "instead"],
@@ -123,6 +143,7 @@ test("what a command loses", async () => {
 			["Remove-Job 1", ""],
 	];
 	const cmd: [string, string][] = [
+		["set TMP=web& del %TMP%\\a.txt", "instead"], ["del %TMP%\\arbor-none", ""], ["cd web & del %CD%\\a.txt", "instead"],
 		["del private\\key", "instead"], ["del /s x", "instead"], ["rd /s /q private", "instead"],
 			["if exist private\\key del private\\key", "instead"], ["copy /y a.txt private\\key", "always"],
 		["\"cd\" web & del private\\key", "instead"], ["cd private & del key", "instead"], ["for %f in (*) do del %f", "instead"],
@@ -193,7 +214,7 @@ test("what a lasting yes is for", async () => {
 
 test("what asks nothing, plan mode, and other places", async () => {
 	for (const line of ["ls", "git status", "cat a.txt | head -5"]) expect(await look(line),
-		line).toEqual({ needs: [], inPlan: true, changes: [], copy: false, undo: [] });
+		line).toEqual({ needs: [], inPlan: true, changes: [], copy: [], undo: [] });
 	expect((await look("npm test")).inPlan).toBe(true);
 	expect((await look("foo")).inPlan).toContain("`foo`");
 	const whys = async (line: string, shell?: Shell) =>
@@ -202,8 +223,7 @@ test("what asks nothing, plan mode, and other places", async () => {
 	expect((await whys(`cp ${outside} .`)).length).toBe(2);
 	expect((await whys(`cat ${slashes(context.host.data)}/settings.json`)).join()).toContain("Arbor's own files");
 	expect((await whys(`foo ${slashes(context.host.data)}/settings.json`)).join()).toContain("! Names one of Arbor's own files");
-	expect((await whys("echo x > .git/hooks/pre-commit")).join()).not.toContain("!");
-	writeFileSync(join(folder, ".git", "hooks", "pre-commit"), "");
+	// Whether it is there already or not.
 	expect((await whys("echo x > .git/hooks/pre-commit")).join()).toContain("! Changes a file of git's own");
 });
 
@@ -226,3 +246,11 @@ test("its time grows with the length only", async () => {
 	expect(needs.some((need) => need.always)).toBe(true);
 	expect(performance.now() - start).toBeLessThan(5_000);
 }, 30_000);
+
+test("a line of a megabyte", async () => {
+	const start = performance.now();
+	for (const part of ["a", "-i", "writeall", "delete ", "=", "[", "*", "?", "{", "~", "/", "$TMP", "%", "\n", " "]) {
+		for (const first of ["rm ", "env arbor -", "python -c '"]) await look(first + part.repeat(1_000_000 / part.length));
+	}
+	expect(performance.now() - start).toBeLessThan(20_000);
+}, 120_000);

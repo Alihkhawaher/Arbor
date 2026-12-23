@@ -6,7 +6,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Checkpoints, Host, SessionInfo } from "../api";
 import { count } from "./args";
 import type { Before, Changes } from "./changes";
-import { isFar, isInside, realPath, shown, slashes } from "./files";
+import { isFar, isInside, realPath, shown, slashes, upFrom } from "./files";
 import { ask, git, type Answer } from "./git";
 import type { Copies } from "./losses";
 import { set } from "./words";
@@ -110,14 +110,15 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			const exact = exactly(repository);
 			const listed = names(await this.need(exact, ["ls-files", "-z", "--modified", "--others", "--exclude-standard"], undefined,
 				signal));
-			const left: string[] = [];
+			const left = new Set<string>();
 			let [all, bytes] = [0, 0];
 			const paths = [...new Set(listed)].filter((name) => {
 				const found = statSync(join(repository.top, name), { throwIfNoEntry: false });
 				// Another repository in this one has its own history.
 				if (found?.isDirectory()) return false;
-				if (found && (found.size > LARGE || ++all > MOST_NEW || (bytes += found.size) > MOST_BYTES)) left.push(name);
-				return !left.includes(name);
+				if (!found || (found.size <= LARGE && ++all <= MOST_NEW && (bytes += found.size) <= MOST_BYTES)) return true;
+				left.add(name);
+				return false;
 			});
 			if (paths.length) {
 				const [input, each] = [paths.join("\0"), ["add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"]];
@@ -126,11 +127,13 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 				// It gives up at the first file that it can't read; `add` goes on.
 				if (!added.ok && paths.length > PACKED) added = await this.run(exact, each, input, signal);
 				// A file that another program has open: the others are in all the same.
-				if (!added.ok) left.push(...[...added.error.matchAll(/(?:open\("|unable to index file '|failed to insert ')([^"'\n]+)/g)]
-					.map(([, name]) => name));
+				if (!added.ok) {
+					const named = [...added.error.matchAll(/(?:open\("|unable to index file '|failed to insert ')([^"'\n]+)/g)].map(([, name]) => name);
+					for (const name of named.length ? named : paths) left.add(name);
+				}
 			}
 			return { tree: (await this.need(repository, ["write-tree"], undefined, signal)).out.toString().trim(),
-				left: [...new Set(left)] };
+				left: [...left] };
 		} catch (error) {
 			if (signal?.aborted || !again) throw error;
 			rmSync(index, { force: true }); // It may be damaged. From the user's own once more.
@@ -163,11 +166,14 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		});
 	}
 
-	now(session: SessionInfo, signal: AbortSignal): Promise<string> {
+	now(session: SessionInfo, paths: string[], signal: AbortSignal): Promise<string> {
 		return this.alone(session.id, async () => {
 			const repository = await this.repository(session);
 			if (!repository) throw new Error("there is no git repository here");
-			const { tree } = await this.take(session, repository, signal);
+			const { tree, left } = await this.take(session, repository, signal);
+			const wanted = paths.map((path) => slashes(relative(repository.top, realPath(path))));
+			const missing = left.filter((name) => wanted.some((one) => !one || name === one || name.startsWith(`${one}/`)));
+			if (missing.length) throw new Error(`${missing.slice(0, 3).join(", ")}${missing.length > 3 ? ` and ${count(missing.length - 3, "other")}` : ""} can't be read, or there is too much that is new for one checkpoint`);
 			return `The files as they were before it are in git's tree ${tree}, with GIT_ALTERNATE_OBJECT_DIRECTORIES=${slashes(repository.env.GIT_OBJECT_DIRECTORY)}: git restore --source=<tree> -- <file>`;
 		});
 	}
@@ -178,15 +184,20 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		return Promise.all(paths.map(async (path) => {
 			const real = realPath(path);
 			if (!isInside(repository.top, real)) return "it is outside the project";
+			const isOther = (folder: string) => folder !== repository.top && isInside(repository.top, folder) && existsSync(join(folder, ".git"));
+			if (upFrom(dirname(real)).some(isOther)) return "it is in another repository";
 			const name = slashes(relative(repository.top, real));
 			const isBuilt = (name: string) => name.split("/").some((part) => BUILT.has(part));
 			const list = (...more: string[]) => this.need({ ...repository, env: {} },
-				["ls-files", "-z", "--others", ...more, "--", name || "."]).then(names);
-			const [ignored, fresh] = await Promise.all([list("--ignored", "--exclude-standard", "--directory"),
-				list("--exclude-standard")]);
+				["ls-files", "-z", ...more, "--", name || "."]).then(names);
+			const lists = await Promise.all([list("--others", "--ignored", "--exclude-standard", "--directory"),
+				list("--others", "--exclude-standard"), list("--stage")]).catch(() => null);
+			if (!lists) return "git can't say what is in it";
+			const [ignored, fresh, known] = lists;
 			const lost = ignored.find((one) => !isBuilt(one));
 			if (lost) return lost.replace(/\/$/, "") === name ? "git ignores it" : `git ignores ${lost}`;
-			if (fresh.some((one) => one.endsWith("/"))) return "there is another repository in it";
+			// 160000: a submodule, of which git holds only a commit's name.
+			if (fresh.some((one) => one.endsWith("/")) || known.some((one) => one.startsWith("160000 "))) return "there is another repository in it";
 			const files = statSync(real, { throwIfNoEntry: false })?.isFile() ? [name] : fresh;
 			const large = files.find((one) => (statSync(join(repository.top, one), { throwIfNoEntry: false })?.size ?? 0) > LARGE);
 			return large ? `${large} is too large for a checkpoint` : null;
@@ -230,38 +241,36 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		}
 	}
 
-	private async swap(session: SessionInfo, tree: string | null, copies: Before[]): Promise<State["undo"]> {
+	/** `save` gets the way back before anything is changed: it may fail halfway. */
+	private async swap(session: SessionInfo, tree: string | null, copies: Before[], save: (undo: State["undo"]) => void): Promise<void> {
 		const repository = tree ? await this.repository(session) : null;
 		if (tree && !repository) throw new Error("The project's git repository isn't there any more.");
 		if (!repository || !tree) {
-			const before = this.changes.now(session.id, copies);
-			this.changes.restore(session.id, copies);
-			return { tree: null, copies: before };
+			save({ tree: null, copies: this.changes.now(session.id, copies) });
+			return this.changes.restore(session.id, copies);
 		}
 		if (!(await this.run(repository, ["rev-parse", "--verify", "--quiet",
 			`${tree}^{tree}`])).ok) throw new Error("The copy of the files is damaged, so nothing was changed.");
 		const now = (await this.take(session, repository)).tree;
-		const before = this.changes.now(session.id, copies);
+		save({ tree: now, copies: this.changes.now(session.id, copies) });
 		await this.put(session, repository, now, tree);
 		// Git may turn a file's line ends. Our own copy has them as they were; else it counts only for what no tree holds.
 		const held = await this.held(repository, [now, tree], copies.map(({ path }) => path));
 		const isSame = ({ path, copy }: Before) =>
 			copy !== null && existsSync(path) && plain(readFileSync(path)) === plain(this.changes.content(session.id, copy));
 		this.changes.restore(session.id, copies.filter((one, at) => !held[at] || isSame(one)));
-		return { tree: now, copies: before };
 	}
 
-	/** Which of these paths are in one of the trees. */
+	/** Which of these paths are files in one of the trees. They go by git's input: there may be more than fit in a command line. */
 	private async held(repository: Repository, trees: string[], paths: string[]): Promise<boolean[]> {
 		const { top } = repository;
-		const all = paths.map((path) => slashes(relative(top, realPath(path))));
-		const inside = all.filter((_, at) => isInside(top, realPath(paths[at])));
-		const found = new Set<string>();
-		for (const tree of inside.length ? trees : []) {
-			for (const name of names(await this.need(repository,
-				["ls-tree", "-r", "-z", "--name-only", tree, "--", ...inside]))) found.add(name);
-		}
-		return all.map((name) => found.has(name));
+		const real = paths.map(realPath);
+		const inside = real.filter((path) => isInside(top, path) && !path.includes("\n"));
+		const asked = inside.flatMap((path) => trees.map((tree) => `${tree}:${slashes(relative(top, path))}\n`));
+		const answer = await this.need(repository, ["cat-file", "--batch-check"], asked.join(""));
+		const rows = answer.out.toString().split("\n");
+		const found = new Set(inside.filter((_, at) => trees.some((_, n) => / blob \d+$/.test(rows[at * trees.length + n]))));
+		return real.map((path) => found.has(path));
 	}
 
 	restore(session: SessionInfo, item: number): Promise<void> {
@@ -270,8 +279,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			const copies = this.changes.since(session.id, item);
 			const tree = state.trees[item] ?? null;
 			if (!tree && !copies.length) throw new Error("There is no copy of the files from before this message.");
-			state.undo = await this.swap(session, tree, copies);
-			this.save(session.id, state);
+			await this.swap(session, tree, copies, (undo) => this.save(session.id, { ...state, undo }));
 		});
 	}
 
@@ -279,7 +287,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		return this.alone(session.id, async () => {
 			const state = this.state(session.id);
 			if (!state.undo) throw new Error("There is no restore to take back.");
-			await this.swap(session, state.undo.tree, state.undo.copies);
+			await this.swap(session, state.undo.tree, state.undo.copies, () => {}); // Until it is through, it can be tried again.
 			state.undo = null;
 			this.save(session.id, state);
 		});

@@ -264,6 +264,13 @@ test("grep_search and glob", async () => {
 	expect(await find({ pattern: `${slashes(context.session.folder)}/src/*.py` })).toEqual(["src/c.py"]);
 	expect((await find({ pattern: "*.none" })).join()).toContain("No file fits");
 	expect((await find({ pattern: "none/*.ts" })).join()).toContain("No file fits");
+	// The project here is in no repository, and one lies in it: its rules hold for both.
+	const { folder } = context.session;
+	mkdirSync(join(folder, "inner", ".git"), { recursive: true });
+	for (const name of ["src/h.key", "inner/i.key", "inner/i.ts"]) writeFileSync(join(folder, name), "foo(13)");
+	for (const path of ["src", "inner", "."]) expect(await search({ pattern: "foo\\(13", path })).not.toContain(".key");
+	expect(await search({ pattern: "foo\\(13", path: "inner" })).toContain("inner/i.ts");
+	expect((await find({ pattern: "src/*" })).join()).not.toContain(".key");
 	context.stop();
 	expect(search({ pattern: "foo" })).rejects.toThrow("stopped");
 });

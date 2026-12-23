@@ -189,7 +189,14 @@ class Reader {
 			const c = text[this.at];
 			if (c === undefined || SPACE.test(c) || "\r\n;|&<>".includes(c)) break;
 			if (isPower ? "),}".includes(c) : c === ")" || (c === "(" && shell !== "bash")) break;
-			if (c === "(" && shell === "bash") break;
+			if (c === "(" && shell === "bash") {
+				// `!(a)` among a command's words is a pattern.
+				if (!command.words.length || !"!?*+@".includes(word.text.at(-1) ?? " ")) break;
+				this.at++;
+				this.code(")");
+				open("()");
+				continue;
+			}
 			if (isPower && command.value && word.text.startsWith("$") && this.match(/(?:[-+*/%]|\?\?)?=(?!=)/y)) break;
 			const next = text[this.at + 1];
 			if (isPower && c === "@" && "'\"".includes(next ?? " ") && /^\r?\n/.test(text.slice(this.at + 2, this.at + 4))) {

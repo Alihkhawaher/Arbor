@@ -1,9 +1,10 @@
 /** The commands of a line as programs that run: without what stands before them, with those in a shell's own text, and where. */
 
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { readdirSync, statSync } from "node:fs";
 import { join, parse, resolve } from "node:path";
-import { isFar, onWindows, pathOf } from "./files";
+import { entryAt, isFar, onWindows, pathOf } from "./files";
+import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
 import type { Shell } from "./reading";
 import { GOES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
@@ -17,11 +18,13 @@ export interface Step {
 	command: Command;
 	shell: Shell;
 	at: string[]; // The folders it may run in. None: only the shell knows.
-	more: boolean; // Something else gives it more words.
+	/** Something else gives it more files, as `xargs` and `find` do: the folders they are in, none when only the shell knows. */
+	given: string[] | null;
 	inner: boolean; // It is a shell whose code was read, and its commands follow.
+	changed: Set<string>; // Variables that have another value here than outside.
 }
 
-export interface Steps { steps: Step[]; sure: boolean; words: number }
+export interface Steps { steps: Step[]; sure: boolean; words: number; changed: Set<string> }
 
 const DEEPEST = 5; // Code within code within code.
 /** More than that nobody writes, and Arbor doesn't look through: it asks. */
@@ -91,12 +94,12 @@ function codeOf({ name, args, shell, pieces }: Step): [code: string, shell: Shel
 }
 
 export function stepsOf(line: string, shell: Shell, folder: string): Steps {
-	const all: Steps = { steps: [], sure: true, words: 0 };
-	read(line, shell, [folder], 0, all);
+	const all: Steps = { steps: [], sure: true, words: 0, changed: changedIn(line, shell) };
+	read(line, shell, [folder], 0, all, null);
 	return all;
 }
 
-function read(line: string, shell: Shell, folders: string[], depth: number, all: Steps): void {
+function read(line: string, shell: Shell, folders: string[], depth: number, all: Steps, given: Step["given"]): void {
 	if (depth > DEEPEST) {
 		all.sure = false;
 		return;
@@ -112,15 +115,8 @@ function read(line: string, shell: Shell, folders: string[], depth: number, all:
 		if (gone) at = command.before === "&&" ? gone.to : [...new Set([...gone.to, ...gone.before])];
 		if (at.length > MOST_FOLDERS) at = [];
 		gone = null;
-		const program = programIn(command.words, shell);
-		const [first = null, ...pieces] = command.words.slice(program);
-		const before = command.words.slice(0, program);
-		const step: Step = {
-			name: first && !command.value ? nameOf(first.text, shell) : "", first, pieces, args: pieces.map((piece) => piece.text),
-				before, command, shell, at, inner: false,
-			more: before.some((word) => programName(word.text) === "xargs") || (command.fed && shell === "powershell"),
-		};
-		all.steps.push(step);
+		const step = add(command, shell, at, all, given);
+		const { first, pieces } = step;
 		// In quotes `cd` is none of cmd's own: it stays where it is.
 		if (GOES.has(step.name) && !(shell === "cmd" && first?.quoted)) {
 			const to = pieces.findLast((piece) => !/^-|^\/d$/i.test(piece.text));
@@ -131,11 +127,49 @@ function read(line: string, shell: Shell, folders: string[], depth: number, all:
 			continue;
 		}
 		if (/^pop(d|-location)$/.test(step.name)) at = [...new Set([...at, ...folders])];
-		const code = codeOf(step);
-		const texts = code ? [code] : SHELLS.has(step.name) ? command.texts.map((text): [string, Shell] => [text, "bash"]) : [];
-		step.inner = texts.length > 0;
-		for (const text of texts) read(...text, at, depth + 1, all);
+		readInside(step, depth, all);
 	}
+}
+
+function add(command: Command, shell: Shell, at: string[], all: Steps, given: Step["given"]): Step {
+	const program = programIn(command.words, shell);
+	const [first = null, ...pieces] = command.words.slice(program);
+	const before = command.words.slice(0, program);
+	const isFed = before.some((word) => programName(word.text) === "xargs") || (command.fed && shell === "powershell");
+	const step: Step = {
+		name: first && !command.value ? nameOf(first.text, shell) : "", first, pieces, args: pieces.map((piece) => piece.text), before,
+		command, shell, at, given: given ?? (isFed ? at : null), inner: false, changed: all.changed,
+	};
+	all.steps.push(step);
+	return step;
+}
+
+/** The commands within a command: the code of a shell, and what `find` starts for the files it finds. */
+function readInside(step: Step, depth: number, all: Steps): void {
+	const { name, command, shell, at, args, pieces } = step;
+	const code = codeOf(step);
+	const texts = code ? [code] : SHELLS.has(name) ? command.texts.map((text): [string, Shell] => [text, "bash"]) : [];
+	step.inner = texts.length > 0;
+	for (const text of texts) read(...text, at, depth + 1, all, step.given);
+	if (name !== "find" && name !== "fd") return;
+	for (let from = args.findIndex(isExec); from >= 0; ) {
+		const end = args.findIndex((arg, n) => n > from && /^[;+]$/.test(arg));
+		const words = pieces.slice(from + 1, end < 0 ? undefined : end);
+		readInside(add({ ...command, words, writes: [], calls: [], texts: [], fed: false }, shell, at, all, lookedIn(step)), depth, all);
+		from = end < 0 ? -1 : args.findIndex((arg, n) => n > end && isExec(arg));
+	}
+}
+
+const isExec = (arg: string) => /^(?:-exec|-execdir|-ok|-okdir|-x|-X|--exec|--exec-batch)$/.test(arg);
+
+/** Where `find` looks. None: only the shell knows. */
+function lookedIn(step: Step): string[] {
+	const { name, args, pieces } = step;
+	const options = name === "fd" ? args.findIndex(isExec) : args.findIndex((arg) => /^(?:-(?![HLP]$)|[(!])/.test(arg));
+	const named = pieces.slice(0, options).filter(({ text }) => !text.startsWith("-")).map((piece) => filesOf(piece, step));
+	if (named.includes(null)) return [];
+	const there = named.flatMap((some) => some ?? []).filter((path) => isFar(path) || entryAt(path));
+	return there.length ? there : step.at;
 }
 
 export function isFolder(path: string): boolean {
@@ -146,50 +180,92 @@ export function isFolder(path: string): boolean {
 	}
 }
 
-const HOME = /^(?:~|\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$\{env:USERPROFILE\}|%USERPROFILE%)(?=$|[\\/])/i;
-const TEMP = /^(?:\$\{?(?:env:)?(?:TMPDIR|TEMP|TMP)\}?|%TE?MP%)(?=$|[\\/])/i;
-const HERE = /^(?:\$\{?PWD\}?|%CD%)(?=$|[\\/])/i;
+/** Variables whose value is known before the command runs. */
+const KNOWN = ["HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "PWD", "CD"];
+const USED = new RegExp("(?:\\$(?:env:)?<>\\b|\\$\\{(?:env:)?<>\\}|%<>%)(?!\\s*(?:[-+*/%]|\\?\\?)?=(?!=))"
+	.replaceAll("<>", `(?:${KNOWN.join("|")})`), "gi");
 
-/** The files that a word may mean, with `*` those that are there. Null: only the shell knows. */
-export function filesOf(word: Piece | string, { at, shell }: Pick<Step, "at" | "shell">): string[] | null {
-	const piece = typeof word === "string" ? { text: word, open: false, quoted: false } : word;
-	let name = piece.text.replace(HERE, ".");
-	if (piece.open || name.startsWith("~")) name = name.replace(HOME, () => homedir()).replace(TEMP, () => tmpdir());
-	if (piece.open && /[$%`{(]/.test(name)) return null;
+/** Those of them that a line may change: it names them where it doesn't read them, or runs a file in the same shell. */
+function changedIn(line: string, shell: Shell): Set<string> {
+	if (/(?:^|[;&|({\n])[ \t]*(?:source|\.|call)[ \t]/i.test(line)) return new Set(KNOWN);
+	const rest = line.replace(USED, " ");
+	return new Set(KNOWN.filter((name) => new RegExp(`\\b${name}\\b`, shell === "bash" ? "" : "i").test(rest)));
+}
+
+/** What a variable at a word's beginning stands for. Null: only the shell knows, or it is empty. */
+function valueOf(sign: string, { shell, changed }: Pick<Step, "shell" | "changed">): string | null {
+	const isEnv = /^\$\{?env:/i.test(sign);
+	const written = sign.replace(/^\$\{?(?:env:)?|[%}]/gi, "");
+	const name = shell === "bash" ? written : written.toUpperCase();
+	if (!KNOWN.includes(name) || changed.has(name) || (sign[0] === "%") !== (shell === "cmd") || (isEnv && shell !== "powershell")) return null;
+	if (shell === "powershell" && !isEnv) return name === "HOME" ? homedir() : name === "PWD" ? "." : null;
+	if (name === (shell === "cmd" ? "CD" : "PWD")) return isEnv ? null : ".";
+	// Git Bash gives itself one.
+	return process.env[name] || (name === "HOME" && shell === "bash" && onWindows ? homedir() : null);
+}
+
+const LONGEST = 4_000; // No path is longer.
+
+/** The files that a word may mean, by a pattern those that are there. Null: only the shell knows. */
+export function filesOf(word: Piece | string, step: Pick<Step, "at" | "shell" | "changed">): string[] | null {
+	const { at, shell } = step;
+	const piece = typeof word === "string" ? { text: word, open: /[$`]|%\w+%/.test(word), quoted: false } : word;
+	let name = piece.text;
+	if (name.length > LONGEST) return null;
+	const isText = shell === "bash" && piece.quoted;
+	if (piece.open) {
+		const [sign = ""] = /^(?:\$(?:env:)?\w+|\$\{(?:env:)?\w+\}|%\w+%)(?=$|[\\/])/i.exec(name) ?? [];
+		const value = sign && valueOf(sign, step);
+		const rest = name.slice(sign.length);
+		// Without quotes bash makes two words of one with a space.
+		if (value === null || /[$%`{(]/.test(rest) || (shell === "bash" && !isText && /\s/.test(value))) return null;
+		name = value + rest;
+	}
 	name = name.replace(/^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::/i, "");
+	if (/^~(?=$|[\\/])/.test(name)) {
+		if (step.changed.has("HOME")) return null;
+		name = homedir() + name.slice(1);
+	}
 	if (!at.length && !parse(name).root) return null;
-	const isPattern = /[*?]/.test(name) && !(shell === "bash" && piece.quoted && !onWindows);
+	const isPattern = (/[*?]/.test(name) && !(isText && !onWindows)) || (shell !== "cmd" && !isText && /\[.+\]/.test(name));
+	// `{}` of `xargs` and `find`, and `~ana`: something else is meant, unless there is such a file.
+	const isOther = shell !== "cmd" && /\{\}|^~/.test(name);
 	const all = new Set<string>();
 	for (const folder of at.length ? at : [homedir()]) {
 		const path = pathOf(folder, name);
-		if (!isPattern) all.add(path);
-		else {
-			const found = matching(path);
-			if (!found) return null;
-			for (const one of found) all.add(one);
-		}
+		const found = isPattern ? matching(path, shell) : [path];
+		if (!found || (isOther && !isFar(path) && !entryAt(path))) return null;
+		// What a pattern with brackets doesn't fit, the shell takes as it stands: `app/[id]/new.ts`.
+		for (const one of found.length || !name.includes("[") ? found : [path]) all.add(one);
 	}
 	return [...all];
 }
 
 const MOST = 2_000;
-/** What is there by a name with `*`. Null when it is too much to look through. */
-function matching(path: string): string[] | null {
+/** What is there by a pattern. Null when it is too much to look through, or can't be read. */
+function matching(path: string, shell: Shell): string[] | null {
 	if (isFar(path)) return [path];
 	const { root } = parse(path);
 	let found = [root];
 	for (const part of path.slice(root.length).split(/[\\/]/).filter(Boolean)) {
 		if (part === "**") return null;
-		if (!/[*?]/.test(part)) {
+		if (!(shell === "cmd" ? /[*?]/ : /[*?]|\[.+\]/).test(part)) {
 			found = found.map((folder) => join(folder, part));
 			continue;
 		}
-		const text = part.replace(/\.\*$/, "*").replace(/[.+^${}()|[\]\\]/g, "\\$&").replaceAll("?", ".").replace(/\*+/g, ".*");
-		const fits = new RegExp(`^${text}$`, onWindows ? "is" : "s");
-		const next: string[] = [];
+		let fits: RegExp;
+		try {
+			fits = new RegExp(`^${globPattern(shell === "bash" ? part : part.replace(/\.\*$/, "*"))}$`, onWindows ? "is" : "s");
+		} catch {
+			return null;
+		}
+		if (/\[\[[:.=]/.test(part)) return null; // `[[:digit:]]`.
+		// A folder's own name may have brackets.
+		const next = part.includes("[") ? found.map((folder) => join(folder, part)).filter(entryAt) : [];
+		const isShown = (name: string) => shell !== "bash" || part.startsWith(".") || !name.startsWith(".");
 		for (const folder of found) {
 			try {
-				for (const name of readdirSync(folder)) if (fits.test(name)) next.push(resolve(folder, name));
+				for (const name of readdirSync(folder)) if (isShown(name) && fits.test(name)) next.push(resolve(folder, name));
 			} catch {} // It isn't there, or can't be read: the shell finds nothing there either.
 			if (next.length > MOST) return null;
 		}

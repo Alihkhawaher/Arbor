@@ -40,7 +40,7 @@ export class OwnWorkspace implements Workspace {
 
 	async find(folder: string, words: string, most: number): Promise<string[]> {
 		if (this.listed?.folder !== folder || Date.now() - this.listed.at > LISTED) {
-			const files = walk(folder, AbortSignal.timeout(10_000), true).catch(() => []);
+			const files = walk(folder, folder, AbortSignal.timeout(10_000), true).catch(() => []);
 			this.listed = { folder, at: Date.now(), files };
 		}
 		const top = `${slashes(folder).replace(/\/$/, "")}/`;

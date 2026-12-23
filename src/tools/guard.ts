@@ -14,17 +14,17 @@ import { DELETERS, EMPTIERS, GOES, LOSING, programName } from "./words";
 
 export interface Look extends Pick<Check, "inPlan" | "changes"> {
 	needs: Need[];
-	copy: boolean; // A checkpoint has to be made before it runs: it may take away or write over files.
+	copy: string[]; // The files and folders that it may take away or write over: a checkpoint of them has to be made before it runs.
 	undo: string[]; // How to get back what git forgets the name of, for the model.
 }
 
 /** Without this variable, an Arbor started here would take itself for the user's and could ask nothing. */
-const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w*i\w*|--ignore-environment)\s|\benv:[\\/]?\w*\*|-UseNewEnvironment/i;
+const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w{0,9}i\w{0,9}|--ignore-environment)\s|\benv:[\\/]?\w*\*|-UseNewEnvironment/i;
 
 /** Fails when the command names a file that `.arborignore` keeps. */
 export async function lookAt(line: string, shell: Shell, where: Where, copies: Copies): Promise<Look> {
 	const { folder } = where.session;
-	const free: Look = { needs: [], inPlan: true, changes: [], copy: false, undo: [] };
+	const free: Look = { needs: [], inPlan: true, changes: [], copy: [], undo: [] };
 	let known: Known | null = null;
 	let unknown = "";
 	try {
@@ -44,7 +44,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	const inPlan = `Plan mode runs only commands that are known to change nothing, and ${unknown || "this one"} isn't. Look with the other tools, or put it into the plan.`;
 	if (words > MOST_WORDS) {
 		const why = `The command has ${words.toLocaleString("en-US")} words, more than Arbor looks through`;
-		return { needs: [{ why, always: true }], inPlan, copy: true, undo: [] };
+		return { needs: [{ why, always: true }], inPlan, copy: [folder], undo: [] };
 	}
 	const paths = pathsIn(steps);
 	refuseKept(paths, folder);

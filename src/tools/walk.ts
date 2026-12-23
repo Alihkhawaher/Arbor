@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { slashes, upFrom } from "./files";
+import { isInside, slashes, upFrom } from "./files";
 import { globPattern, isLeftOut, KEPT_BY, projectFolders, rulesIn, type Rules } from "./ignore";
 
 const BY_GIT = [".gitignore"];
@@ -12,10 +12,12 @@ const NEVER = new Set([".git", ".hg", ".svn", "node_modules"]);
 const rulesOfAll = (folders: string[], names: string[]) =>
 	folders.map((folder) => rulesIn(folder, names)).filter((rules) => rules !== null);
 
-/** Paths with "/", in no order. Folders end in "/" and are given only when asked for. */
-export async function walk(folder: string, signal: AbortSignal, folders = false): Promise<string[]> {
+/** Paths with "/", in no order. Folders end in "/" and are given only when asked for. `session`: the folder of who asks. */
+export async function walk(folder: string, session: string, signal: AbortSignal, folders = false): Promise<string[]> {
 	const above = existsSync(join(folder, ".git")) ? [] : projectFolders(folder).filter((path) => path !== folder);
-	const kept = rulesOfAll(above, KEPT_BY);
+	// What the session's project keeps holds for a repository within it, too.
+	const [top] = projectFolders(session);
+	const kept = rulesOfAll(upFrom(folder).slice(1).reverse().filter((path) => isInside(top, path) || above.includes(path)), KEPT_BY);
 	const byGit = rulesOfAll(above, BY_GIT);
 	// Who asks for a folder that is left out, such as one of a package, means it.
 	const isMeant = upFrom(folder).some((path) => NEVER.has(basename(path))
