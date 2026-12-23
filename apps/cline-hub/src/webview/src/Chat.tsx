@@ -4,7 +4,6 @@ import {
 	type GeneratedMedia,
 	USER_REJECTED_TOOL_REASON,
 } from "@cline/shared/browser";
-import { GeneratedMediaContent } from "@cline/ui";
 import {
 	CheckIcon,
 	GitBranchIcon,
@@ -50,6 +49,7 @@ import {
 	ToolHeader,
 	ToolOutput,
 } from "@/components/ai-elements/tool";
+import { GeneratedMediaContent } from "@/components/generated-media";
 import TeamTasks, { type TeamToolEvent } from "@/components/TeamTasks";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";

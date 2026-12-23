@@ -30,7 +30,7 @@ Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline'
 ## What Cline 4.1.30 already has (see `sdk/ARCHITECTURE.md`, `sdk/DOC.md`)
 
 - Child sessions: subagent and team-task sessions are stored with their root (`session.list { rootOnly }`); the
-  desktop app draws subagent trees from them.
+  desktop app (Cline's) draws subagent trees from them.
 - Subagents (`spawn_agent`), agent teams (`team_spawn_teammate`, `team_run_task`, `team_await_runs`, …) and team
   messaging (`team_send_message`, `team_broadcast`, `team_read_mailbox`).
 - `session.resume` and `session.send_input` on the Hub.
@@ -162,8 +162,7 @@ start.
 **Not shared before either:** the vault's key (VS Code's secret storage, per extension; the copied vault opens with it),
 connectors' secrets, the *Continue later* timers and the browser pane's profile (VS Code's storage for Arbor).
 
-**Left as Cline's:** the folder on an SSH host (`remote-environments.ts`) that only Cline's desktop app uses, and
-`apps/examples`.
+**Left as Cline's:** the folder on an SSH host (`remote-environments.ts`) that only Cline's desktop app uses.
 
 ## Continue triggers: how they work
 
@@ -490,6 +489,11 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
   publishes. `fork/build.sh` writes the repository's README there instead (`fork/vsix-readme.mjs`:
   links and pictures point at GitHub, an SVG becomes its PNG, as vsce refuses SVGs) and puts the empty file back.
 - **What else from Cline doesn't fit Arbor**: Fable's review, `fork/cline-leftovers.md` (2026-12-23).
+- **Unused parts of Cline's repository removed** (2026-12-23: lean code, and no more Cline releases are expected):
+  `docs/`, `assets/`, `evals/`, the example apps and SDK examples, `apps/vscode-rollout`, Storybook, the Marketplace
+  publishing files, the Windows signing action, some release workflows and skills, and `@cline/ui`. Its used parts
+  moved: `GeneratedMediaContent` into `apps/vscode/webview-ui/src/components/chat/` (a copy in
+  `apps/cline-hub/src/webview/src/components/`), the Markdown and Mermaid files into `apps/cline-hub/src/webview/src/lib/markdown/`.
 
 - **Cline's own service** is shown as ending (`ARBOR_CLINE_PROVIDER_STAGE`, "warning", in `FeatureFlagsService.ts` and the
   command line's `cline-provider-stage.ts`): the first page is the provider set-up, with no sign-up and no ClinePass;

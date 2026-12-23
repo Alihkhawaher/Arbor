@@ -1,4 +1,3 @@
-import { createLazyMermaidPlugin } from "@cline/ui/components/markdown";
 import { cjk } from "@streamdown/cjk";
 import type { ComponentProps, ReactNode } from "react";
 import { isValidElement, memo } from "react";
@@ -11,6 +10,7 @@ import {
 	CodeBlockHeader,
 	CodeBlockTitle,
 } from "@/components/ai-elements/code-block";
+import { createLazyMermaidPlugin } from "@/lib/markdown/markdown";
 import { cn } from "@/lib/utils";
 
 type MarkdownCodeProps = ComponentProps<"code"> & {

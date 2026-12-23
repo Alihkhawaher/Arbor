@@ -89,10 +89,7 @@ cline-sdk/
     enterprise/       # Internal enterprise integrations (not published)
   apps/
     cli/              # This package - CLI host and TUI
-    code/             # Tauri + Next.js desktop app
     vscode/           # VS Code extension
-    desktop/          # Desktop application
-    examples/         # Sample integrations
   biome.json          # Linter and formatter config (Biome)
 ```
 

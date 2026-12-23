@@ -22,7 +22,6 @@ Run SDK commands from `sdk/`, not from the legacy repository root. Do not run di
 - `@cline/llms`: provider settings/config, model catalogs, provider manifests, gateway contracts, handler creation
 - `@cline/agents`: stateless agent loop, tool orchestration, hook/extension runtime, event streaming
 - `@cline/core`: stateful orchestration, session lifecycle, storage, config watching, plugin loading, default tools, telemetry. Exposes `@cline/core/hub` for discovery, the detached daemon entry, WebSocket clients, and session/UI client adapters, plus `@cline/core/hub/daemon-entry` for launching the shared daemon
-- `@cline/ui`: shared web theme and reusable agent UI React components; depends only on `@cline/shared`
 
 ### Dependency Direction
 
@@ -31,7 +30,7 @@ flowchart TD
   shared["@cline/shared"] --> llms["@cline/llms"] & agents["@cline/agents"] & core["@cline/core"]
   llms --> agents & core
   agents --> core
-  core --> apps["CLI / VS Code / Desktop App"]
+  core --> apps["CLI / VS Code"]
 ```
 
 Rules:

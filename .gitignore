@@ -27,8 +27,6 @@ apps/vscode/webview-ui/src/**/*.js.map
 coverage
 coverage-unit
 .nyc_output
-# But don't ignore the coverage scripts in .github/scripts/
-!.github/scripts/coverage/
 
 *evals.env
 .env
@@ -52,24 +50,12 @@ test-results
 
 *.tsbuildinfo
 
-# Smoke test results (generated)
-evals/smoke-tests/results/
-
 .tui-test
 secrets.json
 tui-traces
 tests/**/cache
 
-# Backup created by scripts/marketplace-readme.mjs while publishing.
-# Should never be committed: only exists if a publish aborts mid-swap.
-.README.github.bak
-
-# Tauri generated code
-apps/*/src-tauri/gen
-apps/*/src-tauri/bin
-apps/examples/*/src-tauri/gen
-apps/examples/*/src-tauri/bin
-# Tauri UI test snapshots
+# UI test snapshots
 apps/*/src/tests/.tui-test
 apps/*/src/tests/tui-traces
 apps/vscode/webview-ui/src/**/*.js
@@ -85,12 +71,3 @@ apps/vscode/webview-ui/src/**/*.js.map
 .cline/**/managed.json
 .cline/**/bundle.json
 apps/vscode/tsconfig.test.generated.json
-.next/dev/static
-**/src-tauri/target/debug/.fingerprint
-apps/examples/desktop-app/src-tauri/target
-apps/examples/desktop-app/src-tauri/dmg/background.gen.tiff
-apps/examples/desktop-app/webview/.next
-
-# Next.js generated type shim (churns between dev and build)
-apps/examples/desktop-app/webview/next-env.d.ts
-apps/examples/desktop-app/.cursor/settings.json
