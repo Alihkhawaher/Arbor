@@ -2,7 +2,7 @@ import type { ModelInfo } from "@shared/api"
 import { openAiModelInfoSafeDefaults } from "@shared/api"
 import { CLINE_RECOMMENDED_MODELS_FALLBACK } from "@shared/cline/recommended-models"
 import { EmptyRequest } from "@shared/proto/cline/common"
-import type { ClineRecommendedModel, ClineRecommendedModelsResponse } from "@shared/proto/cline/models"
+import { type ClineRecommendedModel, ClineRecommendedModelsResponse } from "@shared/proto/cline/models"
 import { Mode } from "@shared/storage/types"
 import { useEffect, useMemo, useState } from "react"
 import styled from "styled-components"
@@ -105,9 +105,11 @@ export const ClinePassProvider = ({ showModelOptions, isPopup, currentMode }: Cl
 		let cancelled = false
 		const fetchRecommendedModels = async () => {
 			try {
-				const response = await ModelsServiceClient.makeUnaryRequest<EmptyRequest, ClineRecommendedModelsResponse>(
+				const response = await ModelsServiceClient.makeUnaryRequest(
 					"refreshClineRecommendedModelsRpc",
 					EmptyRequest.create({}),
+					EmptyRequest.toJSON,
+					ClineRecommendedModelsResponse.fromJSON,
 				)
 				if (cancelled) {
 					return
