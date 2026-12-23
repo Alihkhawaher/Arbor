@@ -21,6 +21,13 @@ const KEY = new RegExp("api[ _]key not valid|(invalid|incorrect|wrong)[ _]api[ _
 const THIS_MINUTE = /rate_limit_exceeded|per minute|throttl/;
 const REFUSED = /invalid_request|not_found|invalid_prompt|validationexception|invalid_argument/;
 
+/**
+ * It is there and still loads its model: llama.cpp's "Loading model", LocalAI's `model_loading`, "Model x is currently loading".
+ * Only with 503, and not when the loading failed: it is asked again until it says something else.
+ */
+const LOADS = /\bloading model\b|model_loading|\bis (currently |still )?loading\b/;
+const LOADED_NOT = /fail|error loading/;
+
 function kindOf(status: number, text: string): FailKind {
 	const long = TOO_LONG.test(text) && !THIS_MINUTE.test(text);
 	if (/context_length_exceeded|exceed_context_size/.test(text)) return "tooLong";
@@ -51,7 +58,9 @@ export function refusal(name: string, keyed: boolean, status: number, headers: R
 		.filter((code) => typeof code === "string" || typeof code === "number").map(String);
 	// Inside a stream the error's own number is the status.
 	if (!status) status = codes.map(Number).find((code) => code >= 400 && code < 600) ?? 0;
-	const kind = kindOf(status, [...codes, said].join(" ").toLowerCase());
+	const text = [...codes, said].join(" ").toLowerCase();
+	const kind = kindOf(status, text);
+	const loads = kind === "busy" && status === 503 && LOADS.test(text) && !LOADED_NOT.test(said.toLowerCase());
 
 	const what = kind === "key" ? (status === 403 ? "doesn't allow this" : keyed ? "doesn't accept the key" : "wants a key")
 		: kind === "credit" ? "says that the account is out of credit"
@@ -59,7 +68,8 @@ export function refusal(name: string, keyed: boolean, status: number, headers: R
 		: kind === "busy" ? (status === 429 ? "wants fewer requests" : "can't answer right now")
 		: "refused the request";
 	if (said.length > LONGEST) said = `${said.slice(0, LONGEST)}…`;
-	return new ModelError(kind, `${name} ${what}${status ? ` (${status})` : ""}${said ? `: ${said}` : "."}`, waitOf(headers, error));
+	const message = `${name} ${what}${status ? ` (${status})` : ""}${said ? `: ${said}` : "."}`;
+	return new ModelError(kind, message, waitOf(headers, error), false, loads);
 }
 
 /** Where its words for people are: `message` mostly, `error_description` at Google's sign-in, `detail` and `msg` at Mistral. */

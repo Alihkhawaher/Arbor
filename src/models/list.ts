@@ -14,7 +14,11 @@ export async function listOf(at: Target): Promise<ModelInfo[]> {
 	const models = rows.filter(talks).map((row) => modelOf(at, row)).filter(({ id }) => id && !line.skip?.test(id));
 	// llama.cpp's list leaves some things out; `/props` has them. Only for a server with one model, as asking may load another.
 	if (line.llama && models.length === 1) {
-		const props = await propsOf(at).catch(() => null);
+		const props = await propsOf(at).catch((error) => {
+			// Older ones (b6000 to b7400) give their list while they still load, and only this page says so.
+			if (at.fail(error).loads) throw error;
+			return null;
+		});
 		const [only] = models;
 		only.context = num(props?.default_generation_settings?.n_ctx) || only.context;
 		const { reasoning_effort_levels: levels, reasoning_effort_rejected: rejected } = props?.chat_template_caps ?? {};

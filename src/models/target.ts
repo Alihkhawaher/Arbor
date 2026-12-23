@@ -137,7 +137,7 @@ export class Target {
 		for (const secret of Object.values(this.server.secrets).map((one) => one.trim())) {
 			if (secret.length >= 6) message = message.replaceAll(secret, "…");
 		}
-		return new ModelError(made.kind, message.replace(/\S*\*\*\*\S*/g, "…"), made.wait, begun || made.begun);
+		return new ModelError(made.kind, message.replace(/\S*\*\*\*\S*/g, "…"), made.wait, begun || made.begun, made.loads);
 	}
 }
 
