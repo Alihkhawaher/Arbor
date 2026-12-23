@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react"
+import McpNotice from "@/components/mcp/McpNotice"
 import { useClickAway } from "@/hooks/domHooks"
 import { useAutoApproveActions } from "@/hooks/useAutoApproveActions"
 import { getAsVar, VSC_TITLEBAR_INACTIVE_FOREGROUND } from "@/utils/vscStyles"
@@ -94,6 +95,8 @@ const AutoApproveModal: React.FC<AutoApproveModalProps> = ({ isVisible, setIsVis
 						<AutoApproveMenuItem action={action} isChecked={isChecked} key={action.id} onToggle={updateAction} />
 					))}
 				</div>
+				{/* Arbor: */}
+				<McpNotice />
 			</div>
 		</div>
 	)

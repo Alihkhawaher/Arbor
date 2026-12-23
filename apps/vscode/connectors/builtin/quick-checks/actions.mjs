@@ -10,6 +10,11 @@ export const actions = [
 			type: "object",
 			properties: { timezone: { type: "string", description: "IANA time zone, e.g. Asia/Tokyo" } },
 		},
+		guide: {
+			when: "You need the real date or time, or a place's time. Don't guess either.",
+			returns: "{timezone, local, iso}: the time written out in that zone, and in UTC.",
+			example: { timezone: "Asia/Tokyo" },
+		},
 		run: async ({ timezone }) => {
 			const zone = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
 			const now = new Date()
@@ -34,6 +39,12 @@ export const actions = [
 				timeout_seconds: { type: "number", description: "default 10" },
 			},
 			required: ["url"],
+		},
+		guide: {
+			when: "To know whether a site or an API is up. It doesn't read the page: fetch_web_content does.",
+			returns: "{url, ok, status, final_url, content_type, ms}, or {url, ok: false, error} when it can't connect.",
+			watch: "ok is false for a 404 or a 500 too: the server answered then, so look at status. Some servers refuse HEAD.",
+			example: { url: "https://example.com", method: "GET" },
 		},
 		run: async ({ url, method = "GET", timeout_seconds }, ctx) => {
 			if (!/^https?:\/\//i.test(url)) throw new Error("url must start with http:// or https://")

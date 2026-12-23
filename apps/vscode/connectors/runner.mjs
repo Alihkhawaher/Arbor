@@ -48,6 +48,20 @@ async function loadActions(file) {
 	return list
 }
 
+/** An action's guide as plain data: its texts, and the example arguments. */
+function guideOf(action) {
+	const { guide } = action
+	if (!guide || typeof guide !== "object") return undefined
+	const line = (value) => (typeof value === "string" && value.trim() ? value.trim().slice(0, 4000) : undefined)
+	const example = guide.example && typeof guide.example === "object" && !Array.isArray(guide.example)
+	return {
+		when: line(guide.when),
+		returns: line(guide.returns),
+		watch: line(guide.watch),
+		example: example ? guide.example : undefined,
+	}
+}
+
 function describe(actions) {
 	const out = []
 	for (const action of actions) {
@@ -64,6 +78,7 @@ function describe(actions) {
 			description: typeof action.description === "string" ? action.description.trim() : "",
 			input: action.input && typeof action.input === "object" ? action.input : { type: "object", properties: {} },
 			kind: KINDS.has(action.kind) ? action.kind : undefined,
+			guide: guideOf(action),
 			timeoutSeconds: Number.isFinite(action.timeoutSeconds) ? action.timeoutSeconds : undefined,
 			problem: problems.length ? problems.join("; ") : undefined,
 		})

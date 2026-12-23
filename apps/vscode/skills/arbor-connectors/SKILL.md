@@ -12,8 +12,9 @@ change is usable in your very next call.
 ## Using one
 
 1. `connectors_find` with a few words of what you need (no words: every connector).
-2. `connectors_guide` of the connector before its first write: what each action does, what to check.
-3. `connectors_describe` for an action's arguments.
+2. `connectors_guide` of the connector before its first write: its rules, what each action does, what to check. Without
+   it, the first `connectors_act` gives you the guide and doesn't run.
+3. `connectors_describe` for an action's guide and arguments.
 4. `connectors_read` for an action that only looks; `connectors_act` for one that changes something. A destructive
    action (delete, cancel, revoke) asks the user first; if they say no, tell them nothing was done.
 
@@ -22,16 +23,20 @@ change is usable in your very next call.
 ## When no connector does it: build it, in the same turn
 
 1. Reuse first: look with `connectors_find`, read the closest connector's guide.
-2. `connectors_guide` with name `build`: the format, the `ctx` an action gets, and your connectors folder.
+2. `connectors_guide` with name `build`: the spec (S1 to S7), the format, the `ctx` an action gets, and your connectors folder.
 3. Extend the connector that fits (one more action in its `actions.mjs`) rather than making a new one; a new
    connector is for a new service or subject. Prefer a connector action to a one-off script: it stays, it is tested,
    the next session finds it.
-4. Write the action with your normal file tools, with its kind (`read`, `write`, `destructive`), a clear description
-   and a JSON schema; a test in `tests/<name>.test.mjs`; a line in its `GUIDE.md`.
-5. `connectors_test` it, then call it with `connectors_read` or `connectors_act`, and finish the user's task.
+4. Write the action with your normal file tools, with its kind (`read`, `write`, `destructive`), a clear description,
+   a JSON schema and its `guide` for the AI that calls it (when, returns, watch, example); a test in
+   `tests/<name>.test.mjs`; what the connector is about in its `GUIDE.md`.
+5. `connectors_test` it until the tests pass and the spec is met, then call it with `connectors_read` or `connectors_act`, and finish the user's task.
 
 ## Rules
 
+- What you learn about a service goes in the connector, where the next session gets it by itself: an action's
+  `guide.watch`, the connector's `rules` or its `GUIDE.md`. A rule of the user's for every connector goes in `RULES.md` in
+  the connectors folder (`connectors_guide` with name `rules`). Not in a memory, a rules file or only the chat.
 - Secrets (API keys, tokens) come from `ctx.secrets.get(name, prompt)`: the user types them in a password box and
   they stay in Arbor's vault, encrypted, each use logged. `vault_list` shows the names already there (`weather/api_key`
   is shared by every connector; a plain name is the connector's own); `vault_ask` asks the user to add one. Never ask

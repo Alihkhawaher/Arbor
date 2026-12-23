@@ -141,11 +141,14 @@ A connector is a folder of small actions the model can call: an API, a service, 
 <summary>More</summary>
 
 - The model gets seven tools, however many connectors there are: `connectors_find`, `connectors_guide`, `connectors_describe`, `connectors_read`, `connectors_act`, `connectors_status` and `connectors_test`.
+- **Guides built in:** every action carries its own guide for the AI: when to use it, what it returns, its traps and an example. The guide comes with the call, so nothing depends on the model remembering a rules file. The first change through a connector in a session shows the guide before anything runs.
+- **A spec, checked:** `connectors_test` runs a connector's tests and says what it still lacks of the spec.
+- **Your rules:** one line each in `RULES.md` in your connectors folder, and every session gets them.
 - **Permissions:** actions that only look follow your *read files* auto-approve switch. Actions that change something follow *execute commands*. A destructive action (delete, cancel, revoke) always asks you first.
 - **Isolation:** each call runs in its own process with a time limit. A connector that fails to load shows its error in `connectors_status`, and the others keep working.
 - **Secrets** come from the [vault](#a-vault-for-your-secrets). If an action repeats a secret word for word, Arbor removes it from the result, the error and the log.
 - **Your folder:** set `arbor.connectors.folder` to a folder you keep, such as a git repository, to share connectors across computers. A small example, *quick-checks*, is included.
-- The format is in [`apps/vscode/connectors/BUILD.md`](apps/vscode/connectors/BUILD.md).
+- The spec is in [`apps/vscode/connectors/BUILD.md`](apps/vscode/connectors/BUILD.md).
 
 </details>
 
@@ -214,6 +217,7 @@ Point Arbor at a server that can draw, speak or film, and the results play in th
 ## Also in Arbor
 
 - **Web search** through [Exa](https://exa.ai/mcp), set up as an MCP server with no key, at a free rate limit. The model's searches go to Exa without asking first; turn the server off under *MCP Servers* if you don't want that.
+- **MCP servers:** while *Use MCP servers* is on (it is from the start), the model uses every tool of your MCP servers without asking, including those that change or delete things. AI can make mistakes: turn the switch off to be asked, and tick the tools that may run anyway.
 - **Files kept from the agent:** list them in a file called `.arborignore` in your project, written like a `.gitignore`. The agent's file tools, searches and media tools then refuse them, and so do commands such as `cat`, `grep` and `cp`. Only you can change the list, and a file you name with @ yourself is still sent. A `.clineignore` from Cline counts too. It is a rule for the agent, not a lock: a program it runs, or an MCP server, can still open any file.
 - **Choose a session's folder** above the message box; its hooks come along.
 - **Sessions that wake themselves up** when a long command, a sub agent or a timer finishes.

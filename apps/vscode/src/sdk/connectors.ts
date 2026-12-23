@@ -4,13 +4,15 @@
  * A connector is a folder of small actions the model can call through a few fixed tools (connectors-tools.ts),
  * however many connectors there are. Each one is a subfolder of a connectors folder:
  *
- *   <folder>/<name>/connector.json   title, summary, default kind, per-action kinds
- *   <folder>/<name>/actions.mjs      the actions: name, description, input (JSON schema), kind, run(args, ctx)
+ *   <folder>/<name>/connector.json   title, summary, rules, default kind, per-action kinds
+ *   <folder>/<name>/actions.mjs      the actions: name, description, input (JSON schema), kind, guide, run(args, ctx)
  *   <folder>/<name>/GUIDE.md         how to use it
  *   <folder>/<name>/tests/*.test.mjs node:test tests
  *
  * Connectors are found by scanning the folders: there is no list to edit. Two roots are scanned, the ones bundled
  * with Arbor (read-only) and the user's folder; a user's connector replaces a bundled one of the same name.
+ *
+ * What a connector must have is its spec (connectors/BUILD.md); `specGaps` says what one lacks of it.
  *
  * The index keeps each connector's actions with their kind. Before every tool call the folders are checked again (a
  * fingerprint of each connector's files), and a connector whose files changed is read again, so one the model has
@@ -33,6 +35,20 @@ export interface ConnectorManifest {
 	default?: ConnectorKind
 	/** Kinds that override what the actions say. */
 	kinds?: Record<string, ConnectorKind>
+	/** What holds for every action of the connector: the model gets these before its first use. */
+	rules?: string[]
+}
+
+/** How to use an action, for the model: it travels with the action, so it can't be missed. */
+export interface ActionGuide {
+	/** When to pick it, and when another. */
+	when?: string
+	/** What comes back. */
+	returns?: string
+	/** Its limits and traps; for one that changes something, what to check before and how to undo it. */
+	watch?: string
+	/** Arguments of a call that works. */
+	example?: Record<string, unknown>
 }
 
 /** An action as the connector's module describes it. */
@@ -41,6 +57,7 @@ export interface DescribedAction {
 	description: string
 	input: Record<string, unknown>
 	kind?: ConnectorKind
+	guide?: ActionGuide
 	timeoutSeconds?: number
 	/** Why it can't be called (a bad name, no run function). */
 	problem?: string
@@ -56,7 +73,10 @@ export interface ConnectorEntry {
 	builtin: boolean
 	title: string
 	summary: string
+	rules: string[]
 	actions: ConnectorAction[]
+	/** What it lacks of the spec. It can still be used; its tests don't pass. */
+	gaps: string[]
 	/** Why the connector can't be used; its actions are then empty. */
 	error?: string
 	fingerprint: string
@@ -379,7 +399,82 @@ function readManifest(folder: string): ConnectorManifest {
 			throw new Error(`"kinds.${action}" in ${MANIFEST_FILE} must be read, write or destructive`)
 		}
 	}
+	if (
+		manifest.rules !== undefined &&
+		!(Array.isArray(manifest.rules) && manifest.rules.every((rule) => typeof rule === "string"))
+	) {
+		throw new Error(`"rules" in ${MANIFEST_FILE} must be a list of texts`)
+	}
 	return manifest
+}
+
+// ---- The spec ----
+
+/** A connector's test files, relative to its folder. */
+export function testFiles(folder: string): string[] {
+	try {
+		return fs
+			.readdirSync(path.join(folder, TESTS_FOLDER))
+			.filter((file) => /\.test\.m?js$/.test(file))
+			.map((file) => path.join(TESTS_FOLDER, file))
+	} catch {
+		return []
+	}
+}
+
+export function readGuide(folder: string): string {
+	try {
+		return fs.readFileSync(path.join(folder, GUIDE_FILE), "utf8").trim()
+	} catch {
+		return ""
+	}
+}
+
+/** What a connector lacks of the spec in connectors/BUILD.md, by the numbers there. */
+export function specGaps(folder: string, manifest: ConnectorManifest, actions: DescribedAction[]): string[] {
+	const gaps: string[] = []
+	if (!manifest.title?.trim() || !manifest.summary?.trim()) {
+		gaps.push(`S1 ${MANIFEST_FILE}: a title and a summary`)
+	}
+	if (!readGuide(folder)) {
+		gaps.push(`S2 ${GUIDE_FILE}: how to use the connector`)
+	}
+	const tests = testFiles(folder)
+		.map((file) => fs.readFileSync(path.join(folder, file), "utf8"))
+		.join("\n")
+	for (const action of actions) {
+		const lacks = (rule: string, what: string) => gaps.push(`${rule} ${action.name}: ${what}`)
+		if (action.description.length < 20) {
+			lacks("S3", "a description that says what it does")
+		}
+		const kind = manifest.kinds?.[action.name] ?? action.kind
+		if (!kind) {
+			lacks("S4", "its kind")
+		}
+		const properties = (action.input.properties ?? {}) as Record<string, { description?: unknown } | undefined>
+		const bare = Object.keys(properties).filter((name) => !properties[name]?.description)
+		if (bare.length) {
+			lacks("S5", `a description of ${bare.join(", ")}`)
+		}
+		const { when, returns, watch, example } = action.guide ?? {}
+		const missing = [
+			!when && "guide.when",
+			!returns && "guide.returns",
+			!example && "guide.example",
+			!watch && classifyAction(manifest, action) !== "read" && "guide.watch",
+		].filter(Boolean)
+		if (missing.length) {
+			lacks("S6", missing.join(", "))
+		}
+		const wrong = example && checkArgs(action.input, example)
+		if (wrong) {
+			lacks("S6", `guide.example doesn't fit its input: ${wrong}`)
+		}
+		if (!tests.includes(action.name)) {
+			lacks("S7", `a test in ${TESTS_FOLDER}/`)
+		}
+	}
+	return gaps
 }
 
 // ---- The index ----
@@ -499,7 +594,9 @@ export class ConnectorIndex {
 			builtin,
 			title: name,
 			summary: "",
+			rules: [],
 			actions: [],
+			gaps: [],
 			fingerprint,
 			indexedAt: Date.now(),
 		}
@@ -510,6 +607,7 @@ export class ConnectorIndex {
 			const manifest = readManifest(folder)
 			entry.title = typeof manifest.title === "string" && manifest.title.trim() ? manifest.title.trim() : name
 			entry.summary = typeof manifest.summary === "string" ? manifest.summary.trim() : ""
+			entry.rules = (manifest.rules ?? []).map((rule) => rule.trim()).filter(Boolean)
 			const file = path.join(folder, ACTIONS_FILE)
 			if (!fs.existsSync(file)) {
 				throw new Error(`${ACTIONS_FILE} is missing`)
@@ -524,6 +622,7 @@ export class ConnectorIndex {
 			if (entry.actions.length === 0) {
 				throw new Error(`${ACTIONS_FILE} has no actions`)
 			}
+			entry.gaps = specGaps(folder, manifest, described)
 		} catch (error) {
 			entry.actions = []
 			entry.error = error instanceof Error ? error.message : String(error)

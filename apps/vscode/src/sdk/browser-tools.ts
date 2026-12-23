@@ -249,10 +249,18 @@ export function createBrowserTools(deps: BrowserToolDeps): AgentTool[] {
 			inputSchema: {
 				type: "object",
 				properties: {
-					action: { type: "string", enum: ["get", "set", "delete", "clear"] },
-					kind: { type: "string", enum: ["cookies", "local", "session"] },
-					name: { type: "string" },
-					value: { type: "string", description: "With set." },
+					action: {
+						type: "string",
+						enum: ["get", "set", "delete", "clear"],
+						description: "get reads; set and delete need name; clear empties the whole kind.",
+					},
+					kind: {
+						type: "string",
+						enum: ["cookies", "local", "session"],
+						description: "The page's cookies, localStorage or sessionStorage.",
+					},
+					name: { type: "string", description: "The cookie's name or the key." },
+					value: { type: "string", description: "With set: the new value." },
 				},
 				required: ["action", "kind"],
 				additionalProperties: false,

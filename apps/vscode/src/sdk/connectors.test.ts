@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ConnectorIndex, checkArgs, classifyAction, kindFromName } from "./connectors"
 import { connectorSayTool } from "./connectors-display"
 import { ConnectorRunner, type ConnectorSecrets, redactSecrets } from "./connectors-runner"
-import { CONNECTOR_TOOL_NAMES, createConnectorTools, DONT_RUN, logFileFor, RUN_IT } from "./connectors-tools"
+import { CONNECTOR_TOOL_NAMES, createConnectorTools, DONT_RUN, logFileFor, RULES_FILE, RUN_IT } from "./connectors-tools"
 import { buildToolPolicies, isToolAutoApproved } from "./sdk-tool-policies"
 
 const ASSETS = path.resolve(__dirname, "../../connectors")
@@ -22,6 +22,7 @@ let asked: string[]
 let answer: string
 let secretStore: Map<string, string>
 let tools: Map<string, AgentTool>
+let makeTools: () => void
 
 const context: AgentToolContext = { agentId: "agent", sessionId: "session", iteration: 0 }
 
@@ -78,22 +79,25 @@ beforeEach(() => {
 		describer: runner,
 		describeTimeoutMs: 5_000,
 	})
-	const list = createConnectorTools({
-		index,
-		runner,
-		secrets,
-		userFolder: () => userFolder,
-		builtinFolder: path.join(ASSETS, "builtin"),
-		dataFolder: (name) => path.join(dataRoot, name),
-		logFolder: () => logFolder,
-		timeoutMs: () => 5_000,
-		buildGuide: () => fs.readFileSync(path.join(ASSETS, "BUILD.md"), "utf8"),
-		ask: async (question) => {
-			asked.push(question)
-			return answer
-		},
-	})
-	tools = new Map(list.map((tool) => [tool.name, tool]))
+	makeTools = () => {
+		const list = createConnectorTools({
+			index,
+			runner,
+			secrets,
+			userFolder: () => userFolder,
+			builtinFolder: path.join(ASSETS, "builtin"),
+			dataFolder: (name) => path.join(dataRoot, name),
+			logFolder: () => logFolder,
+			timeoutMs: () => 5_000,
+			buildGuide: () => fs.readFileSync(path.join(ASSETS, "BUILD.md"), "utf8"),
+			ask: async (question) => {
+				asked.push(question)
+				return answer
+			},
+		})
+		tools = new Map(list.map((tool) => [tool.name, tool]))
+	}
+	makeTools()
 })
 
 afterEach(async () => {
@@ -382,6 +386,116 @@ describe("guides", () => {
 		expect(example).toContain("bundled with Arbor")
 		const described = await call(CONNECTOR_TOOL_NAMES.describe, { name: "quick-checks", action: "http_status" })
 		expect(described).toContain('"url"')
+	})
+})
+
+describe("guides that travel with a call", () => {
+	const post = `export const actions = [
+		{ name: "send_post", description: "Posts a message to the board.", kind: "write",
+			input: { type: "object", properties: { text: { type: "string", description: "The message." } }, required: ["text"] },
+			guide: { when: "To tell everyone.", returns: "{id}", watch: "Can't be taken back.", example: { text: "Hello" } },
+			run: ({ text }) => { if (text === "bad") throw new Error("refused"); return { id: 7 } } },
+		{ name: "list_posts", description: "The newest posts of the board.", kind: "read", input: { type: "object", properties: {} },
+			guide: { when: "To look first.", returns: "[{id, text}]", example: {} }, run: () => [] },
+	]`
+	const finished = () => {
+		connector("board", post, { title: "Board", summary: "The notice board.", rules: ["Only post in English."] })
+		write(path.join(userFolder, "board", "GUIDE.md"), "Read the board before you post.")
+		write(
+			path.join(userFolder, "board", "tests", "board.test.mjs"),
+			`import test from "node:test"
+			import { actions } from "../actions.mjs"
+			test("send_post and list_posts", () => { for (const a of actions) a.run({ text: "x" }) })`,
+		)
+	}
+	const send = (text: string, ctx?: AgentToolContext) =>
+		call(CONNECTOR_TOOL_NAMES.act, { name: "board", action: "send_post", args: { text } }, ctx)
+
+	it("gives the guide instead of a session's first change, and runs the next one", async () => {
+		finished()
+		const first = await send("hi")
+		expect(first).toContain("NOT RUN YET")
+		expect(first).toContain("Only post in English.")
+		expect(first).toContain("Read the board before you post.")
+		expect(first).toContain("Can't be taken back.")
+		expect(JSON.parse(await send("hi"))).toEqual({ id: 7 })
+		expect(await send("hi", { ...context, sessionId: "another" })).toContain("NOT RUN YET")
+		expect(logLines().map((l) => l.outcome)).toEqual(["guide first", "ok", "guide first"])
+	})
+
+	it("runs at once when the guide was read", async () => {
+		finished()
+		await call(CONNECTOR_TOOL_NAMES.guide, { name: "board" })
+		expect(JSON.parse(await send("hi"))).toEqual({ id: 7 })
+		const other = { ...context, sessionId: "described" }
+		expect(await call(CONNECTOR_TOOL_NAMES.describe, { name: "board", action: "send_post" }, other)).toContain(
+			"Can't be taken back.",
+		)
+		expect(JSON.parse(await send("hi", other))).toEqual({ id: 7 })
+	})
+
+	it("brings the rules with the first look, once", async () => {
+		finished()
+		const look = () => call(CONNECTOR_TOOL_NAMES.read, { name: "board", action: "list_posts" })
+		expect(await look()).toContain("Only post in English.")
+		expect(await look()).toBe("[]")
+	})
+
+	it("brings the action's guide with an error", async () => {
+		finished()
+		await call(CONNECTOR_TOOL_NAMES.guide, { name: "board" })
+		await expect(send("bad")).rejects.toThrow(/refused[\s\S]*Can't be taken back/)
+		await expect(call(CONNECTOR_TOOL_NAMES.act, { name: "board", action: "send_post", args: {} })).rejects.toThrow(
+			/missing: text[\s\S]*Example args: \{"text":"Hello"\}/,
+		)
+	})
+
+	it("puts the user's rules in the tools a session starts with", async () => {
+		expect(await call(CONNECTOR_TOOL_NAMES.guide, { name: "rules" })).toContain(path.join(userFolder, RULES_FILE))
+		write(path.join(userFolder, RULES_FILE), "Never send anything on a Friday.")
+		makeTools()
+		expect(tools.get(CONNECTOR_TOOL_NAMES.find)?.description).toContain("Never send anything on a Friday.")
+		expect(await call(CONNECTOR_TOOL_NAMES.guide, { name: "rules" })).toContain("Never send anything on a Friday.")
+	})
+
+	it("checks a connector against the spec, and says what it lacks", async () => {
+		finished()
+		expect(await call(CONNECTOR_TOOL_NAMES.test, { name: "board" })).toContain("The spec: met.")
+		expect(await call(CONNECTOR_TOOL_NAMES.test, { name: "quick-checks" })).toContain("The spec: met.")
+		connector(
+			"bare",
+			`export const actions = [
+				{ name: "send_it", input: { type: "object", properties: { to: { type: "string" } }, required: ["to"] },
+					guide: { example: {} }, run: () => 1 },
+			]`,
+		)
+		const status = await call(CONNECTOR_TOOL_NAMES.status, {})
+		for (const gap of [
+			"S1 connector.json",
+			"S2 GUIDE.md",
+			"S3 send_it",
+			"S4 send_it",
+			"S5 send_it: a description of to",
+			"S6 send_it: guide.when, guide.returns, guide.watch",
+			"S6 send_it: guide.example doesn't fit its input: missing: to",
+			"S7 send_it",
+		]) {
+			expect(status).toContain(gap)
+		}
+		// It can still be used.
+		expect(await call(CONNECTOR_TOOL_NAMES.act, { name: "bare", action: "send_it", args: { to: "x" } })).toContain(
+			"NOT RUN YET",
+		)
+		expect(await call(CONNECTOR_TOOL_NAMES.act, { name: "bare", action: "send_it", args: { to: "x" } })).toBe("1")
+	})
+
+	it("every argument of the connector tools is described", () => {
+		for (const tool of tools.values()) {
+			const { properties = {} } = tool.inputSchema as { properties?: Record<string, { description?: string }> }
+			for (const [name, schema] of Object.entries(properties)) {
+				expect(schema.description, `${tool.name}.${name}`).toBeTruthy()
+			}
+		}
 	})
 })
 

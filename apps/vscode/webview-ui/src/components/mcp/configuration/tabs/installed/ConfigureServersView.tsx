@@ -2,6 +2,7 @@ import { EmptyRequest } from "@shared/proto/cline/common"
 import { VSCodeButton, VSCodeLink } from "@vscode/webview-ui-toolkit/react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { McpServiceClient } from "@/services/grpc-client"
+import McpNotice from "../../../McpNotice"
 import ServersToggleList from "./ServersToggleList"
 
 const ConfigureServersView = () => {
@@ -28,6 +29,8 @@ const ConfigureServersView = () => {
 				or ask Arbor to create new tools specific to your workflow (e.g., "add a tool that gets the latest npm docs").
 			</div>
 
+			{/* Arbor: */}
+			<McpNotice />
 			<ServersToggleList hasTrashIcon={true} isExpandable={true} servers={servers} />
 
 			{/* Settings Section */}

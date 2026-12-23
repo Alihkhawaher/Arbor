@@ -434,6 +434,23 @@ bundled *quick-checks*), the `arbor-connectors` skill. Seven `connectors_*` tool
 with a time limit; secrets in VS Code's secret storage; a destructive action always asks; `connectors_act` is refused
 in Plan mode. Settings `arbor.connectors.*`. See the README.
 
+How to make and use one comes with the tools, as a rule kept in a rules file or a memory can be missed (the owner,
+2026-12-23):
+
+- `BUILD.md` is the spec, S1 to S7. `specGaps` checks it: `connectors_test` says "met" or what is missing, and
+  `connectors_status` and `connectors_guide` list the gaps. A connector with gaps still runs.
+- Every action has a `guide`: when, returns, watch, example. A session's first change through a connector gives back its
+  guide and doesn't run, unless it was read; the first look through one with rules or a `watch` brings them; an error
+  brings the action's guide.
+- `rules` in `connector.json` hold for one connector. `RULES.md` in the connectors folder holds for all: it stands in
+  `connectors_find`'s description, so every session has it (the first 2,000 characters).
+
+## How the model works
+
+`WORK_RULES` (`shared/src/prompt/cline.ts`), in every mode and also in a system prompt of the user's own: no throwaway
+scripts, a tidy folder tree with nothing stray at the root, no guessing, always test and verify, clean up what isn't part
+of the result. The user's and the project's rules come after it.
+
 ## The vault
 
 `sdk/vault.ts`, `sdk/vault-tools.ts`, `hosts/vscode/vault-host.ts`. `arbor/vault.db` in Arbor's data folder
@@ -540,7 +557,8 @@ is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/
   A command runs only when all of it is known to only read (core's `command-reads.ts`), read as its own shell does; the
   answer names what isn't known. Builds, tests and lint checks run; the project's own scripts and programs don't.
   What stands in quotes is looked through too (`bash -c`, `python -c`). A session started from a plan plans too.
-- **MCP tools** can be ticked one by one while *Use MCP servers* is off: a ticked one runs without asking.
+- **MCP tools** all run without asking while *Use MCP servers* is on (it is by default); a warning that AI can make
+  mistakes stands beside the switch and on the MCP page (`McpNotice.tsx`). With it off they can be ticked one by one.
 - Known limit: the tools of sub agents don't ask; plan mode does hold for them.
 
 ## Reading and writing speed
@@ -622,6 +640,11 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
   restored; refused while working and after a commit.
 - **Asking and plan mode:** a delete asks with commands approved; plan mode refuses an unmarked MCP tool, an unknown command, `python -c`
   that writes, an edit; the ticks per MCP tool, with a server whose name has a space.
+- **MCP warning:** beside the switch and on the MCP page, gone when the switch is off.
+- **Connector guides and spec:** the first change gives the guide and the second runs; `connectors_test` on
+  *quick-checks* says the spec is met; a `RULES.md` reaches a new session; a real model builds a connector by the spec.
+- **Work rules:** the system prompt has them once in act, plan and yolo mode and with an own prompt; a model asked for a
+  small change leaves no stray files.
 - **Speed:** a llama.cpp server's own numbers, and a measured one.
 - **Three more packages replaced** (folder size, waiting for the terminal, reading a token): a chat's size in the
   history, the first command in a new terminal, the OCA sign-in.

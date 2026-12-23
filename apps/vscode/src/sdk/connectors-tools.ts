@@ -2,16 +2,22 @@
  * The connectors' tools. The model sees these seven whatever the number of connectors (connectors.ts):
  *
  *   connectors_find(query)                what is there: connectors and actions that match
- *   connectors_guide(name)                a connector's GUIDE.md and actions; "build": how to build one
- *   connectors_describe(name, action)     one action's description, kind and arguments
+ *   connectors_guide(name)                a connector's GUIDE.md, rules and actions; "build": the spec of a connector;
+ *                                         "rules": the user's rules for every connector
+ *   connectors_describe(name, action)     one action's description, kind, guide and arguments
  *   connectors_read(name, action, args)   runs an action that only looks
  *   connectors_act(name, action, args)    runs an action that changes something
  *   connectors_status()                   the folders, each connector, its errors, the log
- *   connectors_test(name)                 runs a connector's tests
+ *   connectors_test(name)                 runs a connector's tests, and checks it against the spec
  *
  * Read versus act is the permission line (sdk-tool-policies.ts): reads follow the "read files" auto-approve switch,
  * acts and tests the "execute commands" one. A destructive action always asks the user first, here in the tool, as
  * the approval switches can't see which action a call is for.
+ *
+ * How to use an action is kept with it, and comes to the model by itself, as a rule in a file somewhere can be missed:
+ * the user's rules for every connector are in connectors_find's description; the first change through a connector in a
+ * session gives its guide back instead of running, unless that was read; the first look through one brings its traps
+ * with the result; a call that fails brings the action's guide.
  *
  * It evolves itself: when a task needs something no connector does, the model adds an action to a connector with its
  * file tools, and the next call already sees it. Every read, act and test is logged to a file a day, with the names
@@ -28,7 +34,9 @@ import {
 	type ConnectorIndex,
 	checkArgs,
 	GUIDE_FILE,
+	readGuide,
 	TESTS_FOLDER,
+	testFiles,
 } from "./connectors"
 import { type ConnectorRunner, type ConnectorSecrets, secretsFor } from "./connectors-runner"
 
@@ -41,6 +49,9 @@ export const CONNECTOR_TOOL_NAMES = {
 	status: "connectors_status",
 	test: "connectors_test",
 } as const
+
+/** The user's own rules for every connector, in their connectors folder. */
+export const RULES_FILE = "RULES.md"
 
 /** The option the user picks to let a destructive action run. */
 export const RUN_IT = "Run it"
@@ -68,6 +79,8 @@ export interface ConnectorToolsDeps {
 }
 
 const MAX_RESULT_CHARS = 40_000
+/** Of the user's rules, what stands in a tool's description: that is sent with every request. */
+const MAX_RULES_CHARS = 2_000
 const MAX_ACTION_TIMEOUT_MS = 10 * 60_000
 const TEST_TIMEOUT_MS = 3 * 60_000
 /** The tools' own limit: an action's time, plus a user typing a secret or answering a confirm. */
@@ -134,9 +147,48 @@ function words(text: string): string[] {
 
 const NO_CONNECTOR = `If no connector does what the task needs, build it: ${CONNECTOR_TOOL_NAMES.guide} with name "build".`
 
+/** The rules of a connector, and what an action's own guide says. */
+function howToUse(entry: ConnectorEntry, action: ConnectorAction): string {
+	const { when, returns, watch, example } = action.guide ?? {}
+	return [
+		entry.rules.length ? `Rules of ${entry.name}:\n${entry.rules.map((rule) => `- ${rule}`).join("\n")}` : undefined,
+		when && `When: ${when}`,
+		returns && `Returns: ${returns}`,
+		watch && `Watch: ${watch}`,
+		example && `Example args: ${JSON.stringify(example)}`,
+	]
+		.filter(Boolean)
+		.join("\n")
+}
+
+function gapLines(entry: ConnectorEntry): string[] {
+	return entry.gaps.length
+		? [
+				`Lacks of the spec (${CONNECTOR_TOOL_NAMES.guide} name "build")${entry.builtin ? "" : ", add it when you work on it"}:`,
+				...entry.gaps.map((gap) => `- ${gap}`),
+			]
+		: []
+}
+
 // ---- The tools ----
 
 export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
+	const rulesFile = () => path.join(deps.userFolder(), RULES_FILE)
+	const userRules = (): string => {
+		try {
+			return fs.readFileSync(rulesFile(), "utf8").trim()
+		} catch {
+			return ""
+		}
+	}
+
+	/** What a session has been given: a connector's whole guide, or what one action's says. */
+	const given = new Set<string>()
+	const keyOf = (context: AgentToolContext, entry: ConnectorEntry, action?: ConnectorAction) =>
+		`${context.sessionId ?? context.agentId}|${entry.name}${action ? `.${action.name}` : ""}`
+	const knowsHow = (context: AgentToolContext, entry: ConnectorEntry, action: ConnectorAction): boolean =>
+		given.has(keyOf(context, entry)) || given.has(keyOf(context, entry, action))
+
 	const refresh = async () => {
 		deps.index.watch()
 		return deps.index.refresh()
@@ -190,7 +242,15 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 		const wrong = checkArgs(action.input, args)
 		if (wrong) {
 			log("bad arguments")
-			throw new Error(`Wrong arguments for ${entry.name}.${action.name}: ${wrong}. See ${CONNECTOR_TOOL_NAMES.describe}.`)
+			throw new Error(
+				[
+					`Wrong arguments for ${entry.name}.${action.name}: ${wrong}.`,
+					`Arguments (JSON schema): ${JSON.stringify(action.input)}`,
+					howToUse(entry, action),
+				]
+					.filter(Boolean)
+					.join("\n"),
+			)
 		}
 		if (action.kind === "destructive") {
 			const shown = JSON.stringify(args)
@@ -226,7 +286,17 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 		})
 		if (!result.ok) {
 			log(result.timedOut ? "timed out" : result.stopped ? "stopped" : "error")
-			throw new Error(`${entry.name}.${action.name} failed: ${result.error}`)
+			throw new Error(
+				[
+					`${entry.name}.${action.name} failed: ${result.error}`,
+					howToUse(entry, action),
+					entry.builtin
+						? undefined
+						: `When you know why and the guide doesn't say it, add it to the action's guide.watch in ${path.join(entry.folder, ACTIONS_FILE)}: the next session then knows.`,
+				]
+					.filter(Boolean)
+					.join("\n"),
+			)
 		}
 		log("ok")
 		return show(result.value)
@@ -241,12 +311,17 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 		description: "The action's arguments, as connectors_describe lists them.",
 	}
 
+	const rules = userRules()
 	const find = createTool<{ query?: string }, string>({
 		name: CONNECTOR_TOOL_NAMES.find,
 		description: [
 			"Search Arbor's connectors: small actions that reach services, APIs, devices and calculations (anything added to them before). Matches connector names, summaries, and action names and descriptions; no query lists every connector.",
-			'Look here before writing a script or calling an API by hand: reuse what is there. When nothing does what the task needs, build it in the same turn (connectors_guide name "build"): add an action to the connector that fits, or make a new one, with a test, then call it.',
-		].join(" "),
+			'Look here before writing a script or calling an API by hand: reuse what is there. When nothing does what the task needs, build it in the same turn (connectors_guide name "build"): add an action to the connector that fits, or make a new one, with its guide and a test, then call it.',
+			rules &&
+				`The user's rules for every connector: ${rules.length > MAX_RULES_CHARS ? `${rules.slice(0, MAX_RULES_CHARS)}… (all of them: connectors_guide name "rules")` : rules}`,
+		]
+			.filter(Boolean)
+			.join(" "),
 		inputSchema: {
 			type: "object",
 			properties: { query: { type: "string", description: "A few words of what you need, e.g. 'weather forecast'." } },
@@ -299,54 +374,63 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 	const guide = createTool<{ name: string }, string>({
 		name: CONNECTOR_TOOL_NAMES.guide,
 		description:
-			"A connector's guide (its GUIDE.md) with its actions and their kinds, and where its files are. Read it before a connector's first write. name \"build\": how to build or extend a connector, and where your connectors folder is.",
+			'A connector\'s guide (its GUIDE.md) with its rules, its actions and their kinds, and where its files are. Read it before a connector\'s first write. name "build": the spec of a connector, how to build or extend one, and where your connectors folder is. name "rules": the user\'s rules for every connector, and where to add one.',
 		inputSchema: {
 			type: "object",
-			properties: { name: { type: "string", description: 'The connector\'s name, or "build".' } },
+			properties: { name: { type: "string", description: 'The connector\'s name, "build" or "rules".' } },
 			required: ["name"],
 		},
-		execute: async ({ name }) => {
+		execute: async ({ name }, context) => {
+			if (String(name).trim().toLowerCase() === "rules") {
+				return [
+					userRules() || "(No rules yet.)",
+					"",
+					`A rule the user gives for every connector goes in ${rulesFile()}, one line each: every session then gets it with these tools. One for a single connector goes in "rules" of its connector.json, one for a single action in its guide.watch.`,
+				].join("\n")
+			}
 			if (String(name).trim().toLowerCase() === "build") {
 				return deps.buildGuide().split("{{folder}}").join(deps.userFolder()).split("{{builtin}}").join(deps.builtinFolder)
 			}
 			const entry = await findConnector(String(name).trim())
-			let text = ""
-			try {
-				text = fs.readFileSync(path.join(entry.folder, GUIDE_FILE), "utf8").trim()
-			} catch {
-				text = `(No ${GUIDE_FILE} yet: write one in ${entry.folder}.)`
-			}
-			return [
-				`# ${entry.title} (${entry.name})`,
-				entry.summary,
-				`Folder: ${entry.folder}${entry.builtin ? ` (bundled with Arbor, read-only: to change it, copy the folder into ${deps.userFolder()})` : ""}`,
-				entry.error ? `ERROR: ${entry.error}` : undefined,
-				"",
-				"Actions:",
-				...entry.actions.map(
-					(a) =>
-						`- ${a.name} [${a.kind}]: ${firstSentence(a.description)}${a.problem ? ` (can't be called: ${a.problem})` : ""}`,
-				),
-				"",
-				text,
-			]
-				.filter((line) => line !== undefined)
-				.join("\n")
+			given.add(keyOf(context, entry))
+			return connectorGuide(entry)
 		},
 	})
+
+	const connectorGuide = (entry: ConnectorEntry): string =>
+		[
+			`# ${entry.title} (${entry.name})`,
+			entry.summary,
+			`Folder: ${entry.folder}${entry.builtin ? ` (bundled with Arbor, read-only: to change it, copy the folder into ${deps.userFolder()})` : ""}`,
+			entry.error ? `ERROR: ${entry.error}` : undefined,
+			...(entry.rules.length ? ["", "Rules:", ...entry.rules.map((rule) => `- ${rule}`)] : []),
+			"",
+			"Actions:",
+			...entry.actions.map(
+				(a) =>
+					`- ${a.name} [${a.kind}]: ${firstSentence(a.description)}${a.problem ? ` (can't be called: ${a.problem})` : ""}`,
+			),
+			"",
+			readGuide(entry.folder) || `(No ${GUIDE_FILE} yet: write one in ${entry.folder}.)`,
+			...(entry.gaps.length ? ["", ...gapLines(entry)] : []),
+		]
+			.filter((line) => line !== undefined)
+			.join("\n")
 
 	const describe = createTool<{ name: string; action: string }, string>({
 		name: CONNECTOR_TOOL_NAMES.describe,
 		description:
-			"One connector action in full: what it does, its kind (read, write or destructive), and the JSON schema of its arguments.",
+			"One connector action in full: what it does, its kind (read, write or destructive), its guide (when to use it, what it returns, its traps, an example) and the JSON schema of its arguments.",
 		inputSchema: { type: "object", properties: nameAndAction, required: ["name", "action"] },
-		execute: async ({ name, action }) => {
+		execute: async ({ name, action }, context) => {
 			const { entry, found } = await findAction(String(name), String(action))
+			given.add(keyOf(context, entry, found))
 			return [
 				`${entry.name}.${found.name} [${found.kind}]`,
 				found.description || "(no description)",
 				`Call it with ${found.kind === "read" ? CONNECTOR_TOOL_NAMES.read : CONNECTOR_TOOL_NAMES.act}${found.kind === "destructive" ? " (the user is asked first)" : ""}.`,
 				`Time limit: ${Math.round((found.timeoutSeconds ? found.timeoutSeconds * 1000 : deps.timeoutMs()) / 1000)} s`,
+				howToUse(entry, found) || "(No guide yet.)",
 				`Arguments (JSON schema): ${JSON.stringify(found.input, null, 2)}`,
 				`Source: ${path.join(entry.folder, ACTIONS_FILE)}`,
 			].join("\n")
@@ -367,18 +451,42 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 					`${entry.name}.${found.name} is a ${found.kind} action: call it with ${CONNECTOR_TOOL_NAMES.act}.`,
 				)
 			}
-			return runAction(CONNECTOR_TOOL_NAMES.read, entry, found, args ?? {}, context)
+			const result = await runAction(CONNECTOR_TOOL_NAMES.read, entry, found, args ?? {}, context)
+			const hasTraps = entry.rules.length > 0 || found.guide?.watch
+			if (!hasTraps || knowsHow(context, entry, found)) {
+				return result
+			}
+			given.add(keyOf(context, entry, found))
+			return `${result}\n\n(How to use ${entry.name}.${found.name}, shown once:\n${howToUse(entry, found)})`
 		},
 	})
 
 	const act = createTool<{ name: string; action: string; args?: Record<string, unknown> }, string>({
 		name: CONNECTOR_TOOL_NAMES.act,
 		description:
-			"Run a connector action that changes something (kind write or destructive): sends, creates, edits, starts, deletes. A destructive action asks the user first; if they say no, nothing is done. Read a connector's guide before its first write.",
+			"Run a connector action that changes something (kind write or destructive): sends, creates, edits, starts, deletes. A destructive action asks the user first; if they say no, nothing is done. Read a connector's guide before its first write: without that, the first call gives you the guide and doesn't run.",
 		inputSchema: { type: "object", properties: { ...nameAndAction, args: argsSchema }, required: ["name", "action"] },
 		timeoutMs: TOOL_TIMEOUT_MS,
 		execute: async ({ name, action, args }, context) => {
 			const { entry, found } = await findAction(String(name), String(action))
+			const own = howToUse(entry, found)
+			if ((own || readGuide(entry.folder)) && !knowsHow(context, entry, found)) {
+				given.add(keyOf(context, entry))
+				writeLog(deps, {
+					tool: CONNECTOR_TOOL_NAMES.act,
+					connector: entry.name,
+					action: found.name,
+					outcome: "guide first",
+				})
+				return [
+					`NOT RUN YET: nothing was done. This is the first change through "${entry.name}" in this session, so here is its guide. If the call still fits, make it again.`,
+					"",
+					connectorGuide(entry),
+					"",
+					`# ${entry.name}.${found.name}`,
+					own,
+				].join("\n")
+			}
 			return runAction(CONNECTOR_TOOL_NAMES.act, entry, found, args ?? {}, context)
 		},
 	})
@@ -400,12 +508,14 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 				return [
 					`- ${c.name}${c.builtin ? " (bundled)" : ""}: ${c.error ? `ERROR ${c.error}` : `${c.actions.length} actions (${kinds})`}`,
 					...problems.map((p) => `    problem: ${p}`),
+					...c.gaps.map((gap) => `    lacks: ${gap}`),
 				].join("\n")
 			})
 			return [
 				`Your connectors folder: ${deps.userFolder()}${fs.existsSync(deps.userFolder()) ? "" : " (doesn't exist yet: make it to add connectors)"}`,
 				`Bundled connectors: ${deps.builtinFolder}`,
 				`Watching for changes: ${deps.index.isWatching() ? "yes" : "no (each call still checks the folders)"}`,
+				`Your rules for every connector: ${rulesFile()}${userRules() ? "" : " (none yet)"}`,
 				`Today's call log: ${logFileFor(deps.logFolder(), deps.now?.() ?? new Date())}`,
 				"",
 				`Connectors (${all.length}):`,
@@ -416,7 +526,7 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 
 	const test = createTool<{ name: string }, string>({
 		name: CONNECTOR_TOOL_NAMES.test,
-		description: `Run a connector's tests (${TESTS_FOLDER}/*.test.mjs, node:test) and report what passed. Run them after you add or change an action, before you call it for real.`,
+		description: `Run a connector's tests (${TESTS_FOLDER}/*.test.mjs, node:test), check it against the spec (what its actions and their guides must have) and report what passed. Run them after you add or change an action, before you call it for real.`,
 		inputSchema: {
 			type: "object",
 			properties: { name: { type: "string", description: "The connector's name." } },
@@ -425,19 +535,13 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 		timeoutMs: TOOL_TIMEOUT_MS,
 		execute: async ({ name }, context) => {
 			const entry = await findConnector(String(name))
-			const folder = path.join(entry.folder, TESTS_FOLDER)
-			let files: string[] = []
-			try {
-				files = fs
-					.readdirSync(folder)
-					.filter((f) => /\.test\.m?js$/.test(f))
-					.map((f) => path.join(TESTS_FOLDER, f))
-			} catch {
-				// no tests folder
-			}
+			const files = testFiles(entry.folder)
 			if (!files.length) {
 				throw new Error(
-					`"${entry.name}" has no tests: add ${TESTS_FOLDER}/<name>.test.mjs (node:test) in ${entry.folder}.`,
+					[
+						`"${entry.name}" has no tests: add ${TESTS_FOLDER}/<name>.test.mjs (node:test) in ${entry.folder}.`,
+						...gapLines(entry),
+					].join("\n"),
 				)
 			}
 			const started = Date.now()
@@ -445,7 +549,13 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 			writeLog(deps, {
 				tool: CONNECTOR_TOOL_NAMES.test,
 				connector: entry.name,
-				outcome: result.passed ? "passed" : result.timedOut ? "timed out" : "failed",
+				outcome: result.passed
+					? entry.gaps.length
+						? "spec not met"
+						: "passed"
+					: result.timedOut
+						? "timed out"
+						: "failed",
 				ms: Date.now() - started,
 			})
 			const output = result.output.trim()
@@ -453,7 +563,11 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 				result.passed
 					? `Tests of ${entry.name}: passed.`
 					: `Tests of ${entry.name}: FAILED${result.timedOut ? " (timed out)" : ""}.`,
-				entry.error ? `The connector itself doesn't load: ${entry.error}` : undefined,
+				entry.error
+					? `The connector itself doesn't load: ${entry.error}`
+					: entry.gaps.length
+						? `The spec: NOT MET, so it isn't finished.\n${gapLines(entry).join("\n")}`
+						: "The spec: met.",
 				output.length > 8000 ? `…${output.slice(-8000)}` : output,
 			]
 				.filter(Boolean)
