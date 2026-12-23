@@ -1,6 +1,7 @@
 /** The conversation: what a user does in one session, and in several that work together. */
 
 import { edit, later, question, read, remove, run, send, slow, start, write } from "../calls.mjs"
+import { WORDS } from "../hand.mjs"
 import { until, wait } from "../world.mjs"
 
 const GREET = "src/greet.js"
@@ -21,9 +22,10 @@ export default {
 			if (!(await page.has("textbox", /key/i))) await page.click("link", /key/i)
 			await page.fill(/key/i, w.server.key)
 			await page.key("Enter")
-			await page.click("option", "birch-small")
 			w.server.script("Say hello", { think: "A greeting.", say: "Hello from the made-up model." })
-			if (await page.has("button", /^Start/)) await page.click("button", /^Start/)
+			await page.choose("Model", "birch-small")
+			await w.comes("With a server, a model and a folder a session can begin", () => page.has("textbox", WORDS.message))
+			await h.picture(w.shot("ready"))
 			await h.say("Say hello")
 			await h.sees("Hello from the made-up model.")
 			const [provider] = await w.program.backend.providers()

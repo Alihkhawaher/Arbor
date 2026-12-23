@@ -118,7 +118,8 @@ export default {
 				await second.say("From the second")
 				await second.sees("The second says this.")
 				await Promise.all(Array.from({ length: 20 }, (_, at) => [w, other][at % 2].program.backend.saveProject({ id: "", name: `Project ${at}`, folder: w.project })))
-				w.check("Twenty projects from both are twenty", (await w.program.backend.projects()).length === 20, (await w.program.backend.projects()).length)
+// Another program's change may be seen half a second late, but none may be lost.
+				for (const each of [w, other]) await w.comes("Twenty projects from both are twenty in each", async () => (await each.program.backend.projects()).length === 20, 3000)
 				await w.kill()
 				w.server.script("After the other's death", { say: "I go on with it." })
 				await second.open(h.session)

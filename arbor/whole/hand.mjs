@@ -8,8 +8,7 @@ import { until, wait } from "./page.mjs"
 /** What stands on the page. Only here, so that a screen that is worded differently is one line. */
 export const WORDS = {
 	message: "Message", send: "Send", stop: "Stop",
-	allow: /^Allow$/, again: /Don.t ask again|for this (chat|session)/i, reject: /^Reject/, why: /reason|instead/i,
-	plan: "Plan", act: "Act", asking: /^(Auto|Bypass)$/, bypass: /Bypass/,
+	allow: /^Allow$/, again: /Don.t ask again|for this (chat|session)/i, plan: "Plan", act: "Act", bypass: "Bypass",
 	model: "Model", settings: "Settings", newSession: /^New (session|chat)/i,
 }
 
@@ -34,15 +33,19 @@ export class Hand {
 		void this.open(this.session)
 	}
 
+	/** A later opening takes the place of one that still waits, which then answers with it. */
 	async open(session) {
 		this.session = session
-		this.#early ??= []
-		this.chat = await this.backend.open(session)
-		const early = this.#early
+		const early = (this.#early = [])
+		const opening = (this.#opening = this.backend.open(session))
+		const chat = await opening.catch((error) => { if (opening === this.#opening) throw error })
+		if (opening !== this.#opening) return until("the later opening", () => !this.#early)
+		this.chat = chat
 		this.#early = null
 		for (const event of early) this.hear(event)
 		this.items = this.chat.items
 	}
+	#opening = null
 
 	/** After a new start of the program. */
 	async again() {
@@ -176,8 +179,7 @@ export class PageHand extends Hand {
 	async say(text, files = []) {
 		if (files.length) return super.say(text, files)
 		if (!this.session && !this.#next) await this.begin()
-		await this.page.fill(WORDS.message, text)
-		await this.page.key("Enter")
+		await this.type(text)
 		if (this.session) return
 		const { before } = this.#next
 		const info = await until("a new session", async () => (await this.backend.sessions()).find(({ id, parent }) => !before.has(id) && !parent))
@@ -199,31 +201,28 @@ export class PageHand extends Hand {
 	async reject(words = "") {
 		const item = await this.asked()
 		await this.deaf()
-		if (words) {
-			await this.page.click("button", WORDS.reject)
-			if (await this.page.has("textbox", WORDS.why)) {
-				await this.page.fill(WORDS.why, words)
-				await this.page.key("Enter")
-			}
-		} else await this.page.key("Escape")
+		// Words typed while it waits are the reason of the no.
+		if (words) await this.type(words)
+		else await this.page.key("Escape")
 		return this.gone(item)
 	}
 	async reply(text) {
 		const item = await this.asked("question")
 		await this.deaf()
 		if (await this.page.has("button", text)) await this.page.click("button", text)
-		else {
-			await this.page.fill(/answer/i, text)
-			await this.page.key("Enter")
-		}
+		else await this.type(text)
 		return this.gone(item)
 	}
 	async secret(value) {
 		const item = await this.asked("secret")
 		await this.deaf()
-		await this.page.fill(/secret|password|value/i, value)
+		await this.page.fill(item.ask.name, value)
 		await this.page.key("Enter")
 		return this.gone(item)
+	}
+	async type(text) {
+		await this.page.fill(WORDS.message, text)
+		await this.page.key("Enter")
 	}
 	/** A question hears no key in its first half second. */
 	deaf() {
@@ -236,9 +235,8 @@ export class PageHand extends Hand {
 	mode(mode) {
 		return this.page.click("radio", WORDS[mode])
 	}
-	async bypass() {
-		await this.page.click("button", WORDS.asking)
-		if (await this.page.has("item", WORDS.bypass)) await this.page.click("item", WORDS.bypass)
+	bypass() {
+		return this.page.click("radio", WORDS.bypass)
 	}
 	async carryOut(text = "") {
 		if (text) await this.page.fill(WORDS.message, text)
