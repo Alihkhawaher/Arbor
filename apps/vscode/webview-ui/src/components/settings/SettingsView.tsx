@@ -96,7 +96,7 @@ const SETTINGS_TABS: SettingsTab[] = [
 	{
 		id: "about",
 		name: "About",
-		tooltipText: "About Cline",
+		tooltipText: "About Arbor", // Fork
 		headerText: "About",
 		icon: Info,
 	},

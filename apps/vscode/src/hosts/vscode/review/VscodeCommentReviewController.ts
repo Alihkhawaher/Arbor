@@ -1,12 +1,15 @@
+import * as path from "node:path"
 import * as vscode from "vscode"
+import { HostProvider } from "@/hosts/host-provider"
 import { CommentReviewController, type ReviewComment } from "@/integrations/editor/CommentReviewController"
 import { Logger } from "@/shared/services/Logger"
 import { DIFF_VIEW_URI_SCHEME } from "../VscodeDiffContentProvider"
 
-/**
- * Cline's GitHub avatar URL
- */
-const CLINE_AVATAR_URL = "https://avatars.githubusercontent.com/u/184127137"
+/** Fork: the comments are by Arbor, with its own icon. */
+const arborAuthor = (): vscode.CommentAuthorInformation => ({
+	name: "Arbor",
+	iconPath: vscode.Uri.file(path.join(HostProvider.get().extensionFsPath, "assets", "icons", "arbor.png")),
+})
 
 /**
  * VS Code implementation of CommentReviewController.
@@ -25,7 +28,7 @@ export class VscodeCommentReviewController extends CommentReviewController imple
 	constructor() {
 		super()
 		// Create the comment controller
-		this.commentController = vscode.comments.createCommentController("cline-ai-review", "Cline AI Review")
+		this.commentController = vscode.comments.createCommentController("cline-ai-review", "Arbor AI Review")
 	}
 
 	/**
@@ -63,10 +66,7 @@ export class VscodeCommentReviewController extends CommentReviewController imple
 		const commentObj: vscode.Comment = {
 			body: new vscode.MarkdownString(comment.comment),
 			mode: vscode.CommentMode.Preview,
-			author: {
-				name: "Cline",
-				iconPath: vscode.Uri.parse(CLINE_AVATAR_URL),
-			},
+			author: arborAuthor(),
 		}
 
 		// Create the thread
@@ -108,10 +108,7 @@ export class VscodeCommentReviewController extends CommentReviewController imple
 		const commentObj: vscode.Comment = {
 			body: new vscode.MarkdownString("_Thinking..._"),
 			mode: vscode.CommentMode.Preview,
-			author: {
-				name: "Cline",
-				iconPath: vscode.Uri.parse(CLINE_AVATAR_URL),
-			},
+			author: arborAuthor(),
 		}
 
 		// Create the thread
@@ -178,10 +175,7 @@ export class VscodeCommentReviewController extends CommentReviewController imple
 		const commentObj: vscode.Comment = {
 			body: new vscode.MarkdownString(this.streamingContent || "_Thinking..._"),
 			mode: vscode.CommentMode.Preview,
-			author: {
-				name: "Cline",
-				iconPath: vscode.Uri.parse(CLINE_AVATAR_URL),
-			},
+			author: arborAuthor(),
 		}
 		// Create a new array to ensure VS Code detects the change
 		this.streamingThread.comments = [...[commentObj]]
@@ -200,10 +194,7 @@ export class VscodeCommentReviewController extends CommentReviewController imple
 		const commentObj: vscode.Comment = {
 			body: new vscode.MarkdownString(finalContent),
 			mode: vscode.CommentMode.Preview,
-			author: {
-				name: "Cline",
-				iconPath: vscode.Uri.parse(CLINE_AVATAR_URL),
-			},
+			author: arborAuthor(),
 		}
 		this.streamingThread.comments = [commentObj]
 
