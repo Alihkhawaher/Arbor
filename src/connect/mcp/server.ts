@@ -1,7 +1,7 @@
 /** One MCP server: started when it is needed, started again when it is gone, with what it said on the way. */
 
 import type { McpServer } from "../../api";
-import { clip, type Fields, hideIn, hider, pieceHider, say } from "../util";
+import { clip, type Fields, hideInSchema, hider, pieceHider, say } from "../util";
 import { Client, type McpTool, ServerError, type Wire } from "./client";
 import { type Entry, entryOf, filled } from "./entry";
 import { SignIn } from "./signin";
@@ -150,7 +150,8 @@ export class Server {
 	private async fetchTools(client: Client): Promise<void> {
 		const tools = await client.tools(this.gone.signal);
 		this.around.tools(tools.map((tool) => ({
-			...tool, title: this.hide(tool.title), about: this.hide(tool.about), schema: hideIn(tool.schema, this.hide) as Fields,
+			...tool, title: this.hide(tool.title), about: this.hide(tool.about),
+			schema: hideInSchema(tool.schema, this.hide) as Fields,
 		})));
 	}
 

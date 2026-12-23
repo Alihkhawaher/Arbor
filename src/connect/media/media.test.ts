@@ -280,7 +280,7 @@ test("the first turn with a new provider has its tools, and a server that says n
 	expect(server.asked).toEqual([]);
 	server.ways.lists = 300;
 	host.providers = () => [provider];
-	first.renew(true);
+	first.renew("providers");
 	await wait(() => server.asked.length);
 	expect(server.asked.length).toBe(1); // Before anybody gathers tools.
 	const began = await turn(first);
@@ -303,9 +303,15 @@ test("the first turn with a new provider has its tools, and a server that says n
 	expect(off.time).toBeGreaterThan(1500);
 	expect(off.time).toBeLessThan(3000);
 	expect((await turn(third)).time).toBeLessThan(100);
+	// Settings and secrets change all the time, and no turn waits again for that.
+	const { length } = server.asked;
+	third.renew("settings");
+	third.renew("vault");
+	expect((await turn(third)).time).toBeLessThan(100);
+	expect(server.asked.length).toBe(length);
 	// It is there now, and the user saves it again.
 	server.ways.lists = 0;
-	third.renew(true);
+	third.renew("providers");
 	expect((await turn(third)).tools).toBe(7);
 	for (const media of [first, second, third]) media.stop();
 }, 20_000);
@@ -319,13 +325,25 @@ test("a server that refused the key is asked again once there is another", async
 	server.ways.locked = false;
 	await media.ready(context.session);
 	expect(all().size).toBe(1); // Not before something changed: it would be refused again.
-	media.renew(false);
+	media.renew("vault");
 	await media.ready(context.session);
 	expect(all().size).toBe(7);
 	const { length } = server.asked;
-	media.renew(false); // What has answered isn't asked for every change of a setting.
+	media.renew("vault"); // What has answered isn't asked again for every change.
+	media.renew("settings");
 	await new Promise((done) => setTimeout(done, 100));
 	expect(server.asked.length).toBe(length);
+	media.stop();
+});
+
+test("a media server typed into the settings is asked at once", async () => {
+	const { host, media, context, all } = await open({ url: "", count: 1 });
+	expect(server.asked).toEqual([]);
+	const { setting } = host;
+	host.setting = (key) => (key === "media.server" ? server.url : setting(key));
+	media.renew("settings");
+	await media.ready(context.session);
+	expect(all().size).toBe(7);
 	media.stop();
 });
 

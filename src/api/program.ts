@@ -190,6 +190,12 @@ export interface Browser {
 	frame(id: string, after: number): Promise<{ version: number; width: number; height: number; jpeg: string } | null>;
 }
 
+/** What an Arbor before version 5 left. It is only read. */
+export interface OldArbor {
+	folder: string; // The one above its `data`. It may be Arbor's own folder or another one.
+	vaultKey?(): Promise<string | undefined>; // Only VS Code can read it.
+}
+
 /** What `src/engine` gives to whoever puts the program together (`src/vscode`, `src/cli`). */
 export interface Engine {
 	backend: Backend; listen: Program["listen"];

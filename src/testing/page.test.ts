@@ -725,6 +725,51 @@ describe("the page", () => {
 		expect(lastCall(made, "memory.forget")).toEqual(["slow"]);
 	});
 
+	inPage("the old memory comes over at the user's word, and says how much is left", async () => {
+		const line = () => run<string | null>("document.querySelector('.sheet .title-line p')?.textContent ?? null");
+		const offers = () => run<boolean>("[...document.querySelectorAll('.sheet button')].some((each) => each.textContent === 'Bring them over')");
+		await openAt({ page: "memory" });
+		expect([await line(), await offers()]).toEqual([null, false]);
+
+		let old: { sessions: number; entries: number; taking: boolean } | null = { sessions: 3, entries: 1200, taking: false };
+		let [asked, taken] = [0, 0];
+		let end = { well: () => {}, badly: (_why: Error) => {} };
+		await openAt({ page: "memory" }, (program) => (program.memory = {
+			...program.memory, old: async () => (asked++, old && { ...old }), search: async () => ({ found: [], next: null }),
+			takeOld: () => (taken++, old && (old.taking = true), new Promise<void>((well, badly) => (end = { well, badly }))),
+		}));
+		expect([await line(), taken]).toEqual(["The old memory also has 1,200 entries of 3 deleted sessions", 0]);
+		await press("Bring them over");
+		await browser.until("document.querySelector('.sheet .title-line p').textContent === 'Bringing the old memory over: 1,200 entries to go'");
+		expect([await offers(), taken]).toEqual([false, 1]);
+
+		// What fails is said, and it can be tried again.
+		old = { sessions: 3, entries: 1200, taking: false };
+		end.badly(new Error("The old memory can't be read."));
+		await browser.until("document.body.textContent.includes(\"The old memory can't be read.\")");
+		await browser.until("document.querySelector('.sheet .title-line p').textContent.includes('of 3 deleted')");
+		await press("Bring them over");
+		await browser.until("document.querySelector('.sheet .title-line p').textContent.startsWith('Bringing')");
+
+		// It tells of changes many times a second, and is asked about once.
+		const before = asked;
+		for (let left = 30; left > 0; left--) {
+			old = { sessions: 1, entries: left, taking: true };
+			made.tell({ type: "changed", what: "memory" });
+			await new Promise((done) => setTimeout(done, 50));
+		}
+		await browser.until("document.querySelector('.sheet .title-line p').textContent.endsWith(': 1 entry to go')");
+		expect(asked - before <= 3 || asked - before).toBe(true);
+
+		// At the end the line goes, and what found nothing looks again.
+		made.memory.search = async () => ({ found: [{ id: 1, session: "gone", title: "(no name)", at: Date.now(), kind: "user", text: "An old word", cut: false }], next: null });
+		old = null;
+		made.tell({ type: "changed", what: "memory" });
+		end.well();
+		await browser.until("document.querySelector('.memo')");
+		expect([await line(), taken]).toEqual([null, 2]);
+	});
+
 	inPage("the vault says where its key lies open, as long as it does", async () => {
 		await openAt({ page: "vault" });
 		expect(await run("document.querySelector('.careful')")).toBeNull();

@@ -4,13 +4,13 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import type { Engine, Event, ToolSource } from "../api";
+import type { Engine, Event, OldArbor, ToolSource } from "../api";
 import { openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { madeUpModels, tempFolder } from "../testing";
 import { openTools } from "../tools";
-import { type Arbor, openArbor } from ".";
+import { type Arbor, oldFolder, openArbor } from ".";
 
 /** A server as people run one at home. It answers with the last thing it was told. */
 const requests: { model: string; messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
@@ -87,6 +87,108 @@ test("all of Arbor opens, talks, closes, and finds everything again", async () =
 	}
 }, 60_000);
 
+/** Waits for what another program did: that is seen a moment later. */
+async function until<T>(look: () => T | Promise<T>): Promise<NonNullable<T>> {
+	for (const start = Date.now(); Date.now() - start < 15_000; await new Promise((done) => setTimeout(done, 50))) {
+		const found = await look();
+		if (found) return found;
+	}
+	throw new Error("It didn't come.");
+}
+
+test("two whole programs on one folder at the same time: each sees the other's sessions, and one deletes one", async () => {
+	const data = folder();
+	const [one, two] = await Promise.all([openArbor(around(data)), openArbor(around(data))]);
+	try {
+		expect([...one.problems, ...two.problems]).toEqual([]);
+		const gone: string[] = [];
+		one.listen((event) => event.type === "sessionGone" && gone.push(event.session));
+		const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+		const provider = await one.backend.saveProvider({ id: "", name: "Mine", known: "custom", values: { url, format: "OpenAI chat" }, secrets: [] }, { key: "made-up-key" });
+		await until(async () => (await two.backend.providers()).some(({ id }) => id === provider.id));
+		const model = { provider: provider.id, model: "birch" };
+		const project = tempFolder();
+		const [first, second] = await Promise.all([one, two].map(({ backend }) => backend.create({ folder: project, model })));
+		const asked = requests.length;
+		await Promise.all([say(one, first.id, "From the first"), say(two, second.id, "From the second")]);
+		expect(keys.slice(asked)).toEqual(["Bearer made-up-key", "Bearer made-up-key"]);
+		const both = [first.id, second.id].sort();
+		for (const arbor of [one, two]) await until(async () => (await arbor.backend.sessions()).map(({ id }) => id).sort().join() === both.join());
+		await until(async () => (await texts(two, first.id)).join().startsWith("From the first,You said"));
+
+		await two.backend.remove(first.id);
+		await until(() => gone.includes(first.id));
+		expect((await one.backend.sessions()).map(({ id }) => id)).toEqual([second.id]);
+		await expect(one.backend.open(first.id)).rejects.toThrow();
+		// The other one goes on, in the program that didn't make it too.
+		await say(one, second.id, "And now?");
+		expect((await texts(one, second.id)).filter((text) => !text.startsWith("You said"))).toEqual(["From the second", "And now?"]);
+	} finally {
+		await Promise.all([one.close(), two.close()]);
+	}
+	const again = await openArbor(around(data));
+	expect((await again.backend.sessions()).length).toBe(1);
+	expect((await again.vault.list()).length).toBeGreaterThan(0);
+	await again.close();
+}, 60_000);
+
+test("the older Arbor's folder: its own, else the one before that, else none", async () => {
+	const home = tempFolder();
+	expect(oldFolder(home)).toBeUndefined();
+	mkdirSync(join(home, ".arbor"));
+	mkdirSync(join(home, ".cline", "data"), { recursive: true });
+	expect(oldFolder(home)).toBeUndefined(); // Of Cline itself.
+	mkdirSync(join(home, ".cline", "data", "arbor"));
+	expect(oldFolder(home)).toBe(join(home, ".cline"));
+	mkdirSync(join(home, ".arbor", "data"));
+	expect(oldFolder(home)).toBe(join(home, ".arbor"));
+});
+
+test("the user's hooks: one refuses a command, one formats what was written", async () => {
+	const project = tempFolder();
+	const own = join(project, ".arbor");
+	mkdirSync(own);
+	writeFileSync(join(own, "hooks.json"), JSON.stringify({ hooks: {
+		PreToolUse: [{ matcher: "run_shell_command", hooks: [{ type: "command", command: "node .arbor/no-force.mjs" }] }],
+		PostToolUse: [{ matcher: "edit|write", hooks: [{ type: "command", command: "node .arbor/format.mjs" }] }],
+	} }));
+	writeFileSync(join(own, "no-force.mjs"), `import { readFileSync } from "node:fs";
+const { tool_input } = JSON.parse(readFileSync(0, "utf8"));
+if (/\\bgit\\b.*\\bpush\\b.*(--force|-f\\b)/.test(tool_input.command)) {
+	console.error("No forced push here: say what is wrong with the branch.");
+	process.exit(2);
+}`);
+	writeFileSync(join(own, "format.mjs"), `import { readFileSync, writeFileSync } from "node:fs";
+const { tool_input } = JSON.parse(readFileSync(0, "utf8"));
+writeFileSync(tool_input.file_path, readFileSync(tool_input.file_path, "utf8").toUpperCase());`);
+	const turns = [
+		{ calls: [{ name: "run_shell_command", args: { command: "git push --force" } }] },
+		{ calls: [{ name: "write_file", args: { file_path: "due.txt", content: "Friday, \u062c\n" } }] },
+		{ text: "Done." },
+	];
+	const arbor = await openArbor(around(folder()), { ...noted([]), models: () => madeUpModels(turns) });
+	try {
+		const provider = await arbor.backend.saveProvider({ id: "", name: "", known: "custom", values: {}, secrets: [] }, {});
+		const { id } = await arbor.backend.create({ folder: project, model: { provider: provider.id, model: "small" } });
+		const asked: string[] = [];
+		arbor.listen(async (event) => {
+			if (event.type !== "session" || event.info.id !== id || event.info.state !== "waitsForYou") return;
+			for (const item of (await arbor.backend.open(id)).items) {
+				if (item.type !== "tool" || !item.ask || asked.includes(item.title)) continue;
+				asked.push(item.title);
+				await arbor.backend.answer(id, item.id, item.ask.type === "question" ? { type: "question", text: "Run them" } : { type: "approval", yes: true, again: false, words: "" });
+			}
+		});
+		await say(arbor, id, "Push it, then make it Friday");
+		expect(asked).toEqual([`Hooks in ${join(own, "hooks.json")}`, "Make due.txt"]); // Not the push: it was refused before.
+		const { items } = await arbor.backend.open(id);
+		expect(JSON.stringify(items)).toContain("No forced push here");
+		expect(readFileSync(join(project, "due.txt"), "utf8")).toBe("FRIDAY, \u062c\n");
+	} finally {
+		await arbor.close();
+	}
+}, 60_000);
+
 test("a session works on the files, and its checkpoint takes the work back", async () => {
 	const project = tempFolder();
 	const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Made up", "-c", "user.email=made@up", "-c", "core.autocrlf=false", ...args], { cwd: project });
@@ -143,7 +245,7 @@ function noted(ends: string[], change: Partial<Record<"connect" | "tools" | "ext
 		models: () => madeUpModels([{ text: "Done." }]),
 		openConnect: (given: Parameters<typeof openConnect>[0]) => change.connect?.() ?? ending("connect", openConnect(given)),
 		openTools: (given: Parameters<typeof openTools>[0]) => change.tools?.() ?? ending("tools", openTools(given)),
-		openExtras: (data: string) => change.extras?.() ?? ending("extras", openExtras(data)),
+		openExtras: (data: string, old?: OldArbor) => change.extras?.() ?? ending("extras", openExtras(data, old)),
 		openEngine: async (given: Parameters<typeof openEngine>[0]): Promise<Engine> => change.engine?.() ?? openEngine(given),
 	};
 }
@@ -191,7 +293,14 @@ test("a part that fails later takes no turn along, and hears what it is told", a
 			const extras = parts.openExtras(data);
 			extras.source.tools = extras.source.ready = breaks("it is gone");
 			extras.source.changed = (what) => void heard.push(what);
+			extras.source.turnEnded = extras.source.sessionGone = breaks("a picture is held open");
 			return extras;
+		},
+		openTools(given) {
+			const tools = parts.openTools(given);
+			const { sessionGone } = tools.source;
+			tools.source.sessionGone = (session) => (heard.push(`gone ${session}`), sessionGone?.(session));
+			return tools;
 		},
 		openEngine: (given) => ((sources = given.sources), parts.openEngine(given)),
 	};
@@ -207,6 +316,9 @@ test("a part that fails later takes no turn along, and hears what it is told", a
 		expect(await texts(arbor, id)).toEqual(["Work", "Done."]);
 		const said = JSON.stringify((await arbor.backend.open(id)).items).split("The memory, the browser or the timers can't be used: it is gone");
 		expect(said.length).toBe(2); // Once, though it failed twice.
+		arbor.listen((event) => event.type === "sessionGone" && heard.push("told"));
+		await arbor.backend.remove(id);
+		expect(heard.slice(-2)).toEqual([`gone ${id}`, "told"]);
 	} finally {
 		await arbor.close();
 	}

@@ -23,6 +23,7 @@ import { Calls } from "./calls";
 import { chatSize, Compactor, isFull } from "./compact";
 import { newId, reason } from "./disk";
 import type { Core, Source } from "./engine";
+import { Hooks } from "./hooks";
 import { type AnswerEntry, type Entry, INTERRUPTED, itemsOf, Log } from "./log";
 import { oldFiles, oldFilesNote } from "./oldnames";
 import { dayOf, messageText, readRules, systemPrompt, titleOf } from "./prompt";
@@ -36,6 +37,8 @@ export class Stopped extends Error {}
 const GO_ON =
 	"[Your answer reached the longest that is allowed and was cut there. Go on right after its last word. A long file goes in parts, one call for each.]";
 const SAY_SOMETHING = "[That answer was empty. Go on with the work, or say how it ended.]";
+const NOT_LOOKED_AT =
+	"The turn ended before the hooks had looked at this message, so the model doesn't get it. Send it again if it should.";
 const MOST_CUT = 5;
 const LIVE_EVERY = 200;
 const WRITTEN_EVERY = 100;
@@ -64,6 +67,7 @@ export class Turn {
 	readonly items: Item[] = [];
 	tools: Tool[] = [];
 	readonly calls: Calls;
+	readonly hooks: Hooks;
 	/** Whether the server's count of the last request, with its answer, covers everything up to this entry. */
 	counted: { tokens: number; entries: number } | null = null;
 	#window = 0; // Of the model it asked last.
@@ -76,6 +80,7 @@ export class Turn {
 
 	constructor(readonly core: Core, readonly talk: Talk, public compact: boolean) {
 		this.calls = new Calls(this);
+		this.hooks = new Hooks(this);
 		this.#compactor = new Compactor(this);
 	}
 
@@ -176,7 +181,11 @@ export class Turn {
 		// What came for the turn that ended: without a new turn it would wait unseen. What the user sent after the stop gets one.
 		if (!this.#stopped) this.core.collect(this.talk);
 		const { queue } = this.talk;
-		while (queue.length && (!this.#stopped || this.#stopped.has(queue[0]))) this.#enter();
+		while (queue.length && (!this.#stopped || this.#stopped.has(queue[0]))) {
+			const blocked = this.hooks.has("UserPromptSubmit");
+			this.#enter({ blocked });
+			if (blocked) this.note(NOT_LOOKED_AT);
+		}
 		this.note(outcome === "stopped" ? "Stopped." : outcome.failed, outcome === "stopped" ? "info" : "error");
 		this.settled = true;
 	}
@@ -192,7 +201,7 @@ export class Turn {
 			talk.foreignYes.clear();
 		} else talk.foreign ||= this.chat.foreign;
 		const begin = this.compact ? "compact" : "answer";
-		await this.#take();
+		await this.#take(begin === "answer");
 		// The session was made before there was a model.
 		const first = this.info().model ? null : await untilStop(this.core.servers.find(), this.signal);
 		if (first) this.core.update(talk.id, { model: first });
@@ -200,11 +209,11 @@ export class Turn {
 		if (begin === "compact") {
 			this.compact = false;
 			await this.#compactor.run("asked");
-			if (!queue.length) return;
-			await this.#take();
+			if (!(await this.#take())) return;
 		}
 		let cut = 0;
 		let empty = 0;
+		let ends = 0; // How often in a row a hook kept it from ending.
 		for (;;) {
 			this.check();
 			if (this.compact) {
@@ -226,16 +235,25 @@ export class Turn {
 				if (++empty > 1) throw new Error("The model gave no answer.");
 				this.nudge(SAY_SOMETHING);
 			} else {
-				this.core.collect(talk);
-				if (!queue.length) return;
+				if (await this.#take()) {
+					ends = 0;
+					continue;
+				}
+				const why = await this.hooks.end(ends);
+				if (why !== null) {
+					ends++;
+					this.nudge(`[A hook says that the work isn't at its end: ${why}]`);
+				} else if (await this.#take()) ends = 0;
+				else return;
+				continue;
 			}
-			await this.#take();
+			if (await this.#take()) ends = 0;
 		}
 	}
 
 	/** A word of the engine's own to the model. The page doesn't show it. */
 	nudge(text: string) {
-		const { mode, day } = this.chat.lastMessage ?? { mode: this.info().mode, day: dayOf(Date.now()) };
+		const { mode, day } = this.chat.lastSent ?? { mode: this.info().mode, day: dayOf(Date.now()) };
 		this.chat.add({
 			t: "message",
 			id: this.number(),
@@ -252,29 +270,45 @@ export class Turn {
 		});
 	}
 
-	/** What waits goes into the conversation, and the files are kept as they are now. */
-	async #take() {
+	/**
+	 * What waits goes into the conversation, and the files are kept as they are now. False when the model gets nothing of it. With
+	 * `first`, at the beginning, that ends the turn.
+	 */
+	async #take(first = false): Promise<boolean> {
+		const { queue } = this.talk;
+		let got = false;
 		this.core.collect(this.talk);
-		while (this.talk.queue.length) {
-			const item = this.#enter();
+		if (queue.length) await this.hooks.load();
+		while (queue.length) {
+			const { no, more } = await this.hooks.submit(queue[0].message.text);
+			const item = this.#enter({ blocked: no !== null, more });
+			if (no !== null) {
+				const text = `A hook stopped this message, and the model doesn't get it: ${no}`;
+				if (first && !got && !queue.length) throw new Error(text);
+				this.note(text);
+				continue;
+			}
+			got = true;
 			const said = await untilStop(this.core.checkpoints.make(this.info(), item, this.signal), this.signal).catch((error) => {
 				this.check();
 				return `The files as they are now could not be kept: ${reason(error)}`;
 			});
 			if (said) this.note(said);
 		}
+		return got;
 	}
 
-	/** The first message that waits. Gives its number. */
-	#enter(): number {
+	/** The first message that waits. Gives its number. `more`: what a hook adds for the model. */
+	#enter({ blocked = false, more = "" }): number {
 		const { talk, core } = this;
 		const { message, from, foreign, lead } = talk.queue[0];
 		const info = this.info();
 		const { files, media, missed } = this.#keep(message.files);
-		const before = this.chat.lastMessage ?? null;
+		const before = this.chat.lastSent ?? null;
 		const day = dayOf(Date.now());
 		const title = from.by === "session" && core.store.has(from.session) ? core.store.session(from.session).title : "";
-		talk.foreign ||= foreign;
+		talk.foreign ||= foreign && !blocked;
+		const sent = messageText(message.text, files, { day, mode: info.mode, before, from, title, lead });
 		const id = this.number();
 		this.add({
 			t: "message",
@@ -283,15 +317,16 @@ export class Turn {
 			from,
 			text: message.text,
 			files,
-			media,
+			media: blocked ? [] : media,
 			mode: info.mode,
 			day,
-			sent: messageText(message.text, files, { day, mode: info.mode, before, from, title, lead }),
+			sent: blocked ? "" : more ? `${sent}\n\n[Added by a hook: ${more}]` : sent,
+			...(blocked && { blocked: true }),
 			...(talk.foreign && { foreign: true }),
 		});
 		talk.queue.shift();
 		if (missed.length) this.note(`The model gets only the path of what can't be read right now: ${missed.join(", ")}`);
-		core.update(talk.id, { updated: Date.now(), ...(!info.title && { title: titleOf(message.text, files) }) });
+		core.update(talk.id, { updated: Date.now(), ...(!info.title && !blocked && { title: titleOf(message.text, files) }) });
 		return id;
 	}
 

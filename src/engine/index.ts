@@ -1,6 +1,6 @@
 /** The loop, compaction, prompt and rules, sessions on the disk, projects, settings, stats. */
 
-import type { Checkpoints, Engine, Models, Secrets, ToolSource } from "../api";
+import type { Checkpoints, CommandRunner, Engine, Models, Secrets, ToolSource } from "../api";
 import { adopt, makeBackend } from "./backend";
 import { Core } from "./engine";
 
@@ -12,6 +12,8 @@ export interface EngineParts {
 	/** In the order their tools are told to a model. */
 	sources: ToolSource[];
 	checkpoints: Checkpoints;
+	/** For hooks. Without it none runs. */
+	commands?: CommandRunner;
 }
 
 export async function openEngine(parts: EngineParts): Promise<Engine> {
