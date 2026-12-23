@@ -377,12 +377,12 @@ test("a script that a hook runs belongs to the yes: once changed, the call waits
 	const { it, look, log, change, question, answer, ran } = await withScript([call("look"), call("edit"), looks, done, call("look"), done]);
 	const id = await it.start("Go", { asking: "bypass" });
 	const first = await question(id);
-	expect(first.text).toContain(`\n\nFiles they name:\n${join(".arbor", "check.cjs")}\n\`\`\``);
+	expect(first.text).toContain(`\n\nFiles they name:\n${join(".arbor", "check.cjs")}`);
 	await answer(id, first.item, "Run them");
 	await until(() => it.models.requests.length === 3);
 	expect((await it.info(id)).title).toBe("Go");
 	const again = await question(id);
-	expect(again.text).toContain(`${join(".arbor", "check.cjs")} (changed)\n`);
+	expect(again.text).toContain(`${join(".arbor", "check.cjs")} (changed)`);
 	await sleep(80);
 	// Nothing slips through meanwhile, and one question is enough for both calls.
 	expect([look.ran.length, ran.length]).toEqual([1, 1]);
@@ -457,16 +457,20 @@ test("a hook hears which files a call changes, and nothing when that isn't known
 	expect([run.tool_name, "tool_files" in run]).toEqual(["run", false]);
 });
 
-test("a question shows the commands as they are, also where a page draws Markdown, and the session has its name by then", async () => {
+test("a question has the form that the page goes by, and the session has its name by then", async () => {
 	const { commands } = runner();
 	const command = 'node x "[a look](and *more*)" ```\n# Fine\n````';
 	for (const event of ["Stop", "UserPromptSubmit"]) {
 		const it = await kit([done], [], { commands });
 		put(ofProject(it.folder), { [event]: [{ hooks: [{ type: "command", command }] }] });
 		const id = await it.start("Mend the *cart*");
-		const { ask } = await it.waits(id);
-		const [, inside] = (ask?.type === "question" && ask.question.match(/\n\n`{5}\n([^]*)\n`{5}\n\n/)) || [];
-		expect(inside).toBe(`${ofProject(it.folder)}\n\n${event}: ${command.replaceAll("\n", "\n    ")}`);
+		const { ask, tool } = await it.waits(id);
+		if (ask?.type !== "question") throw new Error("It asks something else.");
+		// The page knows it by the tool's name, takes the first empty line for the end of Arbor's words, and the first option for the yes.
+		expect([tool, ask.options[0]]).toEqual(["hooks", "Run them"]);
+		const [words, ...others] = ask.question.split("\n\n");
+		expect(words).toMatch(/^This project's hooks, .* Run them\?$/);
+		expect(others.join("\n\n")).toBe(`${ofProject(it.folder)}\n\n${event}: ${command.replaceAll("\n", "\n    ")}`);
 		// A message that a hook may stop is in no list.
 		expect((await it.info(id)).title).toBe(event === "Stop" ? "Mend the *cart*" : "");
 		await it.backend.stop(id);
