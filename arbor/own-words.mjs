@@ -27,19 +27,24 @@ const CHANCE = [
 	/\bapi key not valid please pass a valid api key/g,
 	/\binput is too long for requested model/g,
 ];
-/** Where the name may stand, as users have files that are called so. Every such line is listed. */
+/** Where the name may stand, and nowhere else. Every such line is listed. */
 const NAMED = [
 	[/^arbor\/own-words\.mjs$/, "this search"],
-	[/^src\/vscode\/(old|move)[\w.-]*\.ts$/, "the reader of the old Arbor's data"],
+	[/^src\/vscode\/(old|move[\w-]*|rules|documents)(\.test)?\.ts$/, "the reader of the old Arbor's data"],
+	[/^src\/engine\/oldnames\.ts$/, "the note about files that have it still"],
 ];
-const NAMES = /\.clinerules|\.clineignore|\.cline\/skills/gi;
 
 const all = process.argv.includes("--all");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
 const root = git("rev-parse", "--show-toplevel").trim();
 process.chdir(root);
 
-/** The words of a text with their lines; what an import names is no sentence of anybody's. */
+const WORD = /[\p{L}\p{N}_$]+/gu;
+/** What an import names is no sentence of anybody's. */
+const withoutImports = (text) =>
+	text.replace(/^\s*(import|export)\s[^;"'`]*?from\s*["'][^"'\n]*["'];?/gm, (all) => all.replace(/[^\n]/g, " "));
+
+/** The words of a text with their lines. */
 function wordsOf(text) {
 	const words = [];
 	const lines = [];
@@ -48,8 +53,8 @@ function wordsOf(text) {
 	let line = 1;
 	let from = 0;
 	let before = 0;
-	const kept = text.replace(/^\s*(import|export)\s[^;"'`]*?from\s*["'][^"'\n]*["'];?/gm, (all) => all.replace(/[^\n]/g, " "));
-	for (const found of kept.matchAll(/[\p{L}\p{N}_$]+/gu)) {
+	const kept = withoutImports(text);
+	for (const found of kept.matchAll(WORD)) {
 		for (; from < found.index; from++) if (kept.charCodeAt(from) === 10) line++;
 		words.push(found[0].toLowerCase());
 		lines.push(line);
@@ -61,8 +66,27 @@ function wordsOf(text) {
 const isText = (bytes) => !bytes.subarray(0, 8000).includes(0);
 
 const own = new Map();
-/** Each run of words of ours, with every place where it stands. */
+/** A number for each of our words, from 1 on. A word of theirs that isn't among them has 0, and no run with it can be one of ours. */
+const numbers = new Map();
+/** The runs of our words by a sum over their numbers, each with every place where it stands. */
 const runs = new Map();
+const TIMES = 0x01000193;
+let FIRST = 1; // What the first number of a run counts for in its sum.
+for (let at = 1; at < RUN; at++) FIRST = Math.imul(FIRST, TIMES);
+/** Gives each run that has no 0 in it, with its sum, which goes on from one run to the next. */
+function eachRun(ids, found) {
+	let sum = 0;
+	let good = 0;
+	for (let at = 0; at < ids.length; at++) {
+		if (!ids[at]) {
+			sum = good = 0;
+			continue;
+		}
+		if (good >= RUN) sum = (sum - Math.imul(ids[at - RUN], FIRST)) | 0;
+		sum = (Math.imul(sum, TIMES) + ids[at]) | 0;
+		if (++good >= RUN) found(at - RUN + 1, sum);
+	}
+}
 const files = git("ls-files", "--cached", "--others", "--exclude-standard", "--", ...process.argv.slice(2).filter((word) => word !== "--all")).split("\n").filter(Boolean);
 for (const file of new Set(files)) {
 	let bytes;
@@ -74,15 +98,16 @@ for (const file of new Set(files)) {
 	if (!isText(bytes)) continue;
 	const text = bytes.toString("utf8");
 	const { words, lines, flows } = wordsOf(text);
-	own.set(file, { text, words, lines, flows, from: new Array(words.length) });
-	for (let at = 0; at + RUN <= words.length; at++) {
-		const run = words.slice(at, at + RUN);
+	const ids = words.map((word) => numbers.get(word) ?? (numbers.set(word, numbers.size + 1), numbers.size));
+	const mine = { text, words, lines, flows, ids, from: new Array(words.length) };
+	own.set(file, mine);
+	const says = words.map((word) => /\p{L}{2}/u.test(word));
+	eachRun(ids, (at, sum) => {
 		// Numbers and single letters, as in a drawing or a table, say nothing.
-		if (new Set(run.filter((word) => /\p{L}{2}/u.test(word))).size < RUN / 2) continue;
-		const key = run.join(" ");
-		if (!runs.has(key)) runs.set(key, []);
-		runs.get(key).push([file, at]);
-	}
+		if (new Set(ids.slice(at, at + RUN).filter((_, one) => says[at + one])).size < RUN / 2) return;
+		if (!runs.has(sum)) runs.set(sum, []);
+		runs.get(sum).push([mine, at]);
+	});
 }
 
 const theirs = git("ls-tree", "-r", TAG).split("\n").filter(Boolean).map((line) => /^\S+ blob (\S+)\t(.*)$/.exec(line)).filter(Boolean);
@@ -112,10 +137,20 @@ await once(reader, "close");
 
 function compare(name, bytes) {
 	if (!isText(bytes)) return;
-	const { words } = wordsOf(bytes.toString("utf8"));
-	for (let from = 0; from + RUN <= words.length; from++) {
-		for (const [file, place] of runs.get(words.slice(from, from + RUN).join(" ")) ?? []) own.get(file).from[place] ??= name;
-	}
+	const ids = Array.from(withoutImports(bytes.toString("utf8")).matchAll(WORD), ([word]) => numbers.get(word.toLowerCase()) ?? 0);
+	eachRun(ids, (at, sum) => {
+		const places = runs.get(sum);
+		if (!places) return;
+		// The first file that has it counts, so what is found isn't looked for again. Another run may have the same sum.
+		const others = places.filter(([mine, place]) => {
+			let same = 0;
+			while (same < RUN && ids[at + same] === mine.ids[place + same]) same++;
+			if (same === RUN) mine.from[place] = name;
+			return same < RUN;
+		});
+		if (!others.length) runs.delete(sum);
+		else if (others.length < places.length) runs.set(sum, others);
+	});
 }
 
 /** Whether fewer than eight words in a row are left when what anybody writes so is taken out. */
@@ -153,9 +188,8 @@ for (const [file, { text, words, lines, flows, from }] of own) {
 	const reader = NAMED.find(([path]) => path.test(file))?.[1];
 	for (const [number, line] of text.split("\n").entries()) {
 		if (!/cline/i.test(line.replace(/\b(in|de|re)cline/gi, ""))) continue;
-		const reason = reader ?? (/cline/i.test(line.replace(NAMES, "")) ? "" : "a file that users have");
-		if (reason) {
-			named.set(`${file}: ${reason}`, [...(named.get(`${file}: ${reason}`) ?? []), number + 1]);
+		if (reader) {
+			named.set(`${file}: ${reader}`, [...(named.get(`${file}: ${reader}`) ?? []), number + 1]);
 			continue;
 		}
 		wrong++;
