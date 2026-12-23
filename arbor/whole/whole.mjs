@@ -4,7 +4,7 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { constants, setPriority } from "node:os"
 import { join, resolve } from "node:path"
 import { parseArgs } from "node:util"
@@ -12,10 +12,11 @@ import { Devtools, wait } from "./page.mjs"
 import around from "./scenarios/around.mjs"
 import chat from "./scenarios/chat.mjs"
 import hard from "./scenarios/hard.mjs"
+import hooks from "./scenarios/hooks.mjs"
 import moved from "./scenarios/moved.mjs"
 import { build, OUT, started, World } from "./world.mjs"
 
-const SCENARIOS = { ...chat, ...around, ...hard, ...moved }
+const SCENARIOS = { ...chat, ...around, ...hard, ...hooks, ...moved }
 const LONGEST = 240_000
 const { values: options, positionals: names } = parseArgs({
 	allowPositionals: true,
@@ -41,7 +42,7 @@ console.log(`Built in ${Date.now() - begun} ms, with: ${built.parts.join(", ")}$
 const results = []
 async function play(name) {
 	const scenario = SCENARIOS[name]
-	const missing = [...(scenario.needs ?? []), "engine", "models"].filter((part) => !built.parts.includes(part))
+	const missing = [...(scenario.needs ?? []), "engine", "models"].filter((part) => !built.parts.includes(part) && !(part.endsWith(".ts") && existsSync(join(built.source, part))))
 	const why = missing.length ? `src/${missing[0]} isn't there yet` : (scenario.page || scenario.web) && !edge ? "it needs the page" : ""
 	if (why) return void results.push({ name, why })
 	const from = Date.now()
