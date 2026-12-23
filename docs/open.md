@@ -8,6 +8,12 @@ takes it out here and writes it into its page.
 - **"This PC"**: a quick look at each start, quiet when all is well, and a page for it. After the tasks that come along have proved
   themselves.
 
+## Before a release
+
+- The package has the license of this branch and the NOTICE in it, not the older text that says Arbor is built on Cline.
+- It was tried on Node 22, and on macOS and Linux. So far all tests ran on Windows.
+- The owner has said yes to the tag and the release.
+
 ## To try in a real VS Code
 
 - Everything in [programs.md](programs.md) once by hand, with a small local model and with a large one, on Windows, Linux and macOS.
