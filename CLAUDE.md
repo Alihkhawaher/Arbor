@@ -14,6 +14,8 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
 - Work on the `fork` branch. Merge a Cline release by its tag (`git fetch upstream --tags`, `git merge vX.Y.Z`),
   never by `upstream/main`. Keep Cline's own code changes small and in place, so merges stay easy; new work goes
   in new files where it can.
+- Arbor stands on its own (the owner, 2026-12-23): new files get plain names, without `fork-` or `Fork`, and new code no
+  "Fork:" comments. The older ones are renamed in one go.
 - Files are LF (`.gitattributes`: `eol=lf`). Python on Windows writes CRLF unless told `newline="\n"`; check
   before committing.
 - Toolchain: `bash fork/setup-toolchain.sh` once, then `source fork/env.sh` in every shell. It puts Bun 1.4.2,

@@ -410,9 +410,10 @@ Why: these are the user's documents, and both programs read them. Listed under "
   `ClineLogoWhite.tsx`), its terms and privacy links, the `cline` and `cline-pass` providers, the account and
   credits pages, and the endpoints in `vscode/src/config.ts:339-341`. It is Cline's service. Note the end date of
   January 15, 2027 (O2): after it, this can go.
-- **The names** `~/Documents/Cline/...`, `.clinerules`, `.clineignore`, the `fix-cline-*` settings files and the
+- **The names** `~/Documents/Cline/...`, `.clinerules`, the `fix-cline-*` settings files and the
   `@cline/*` packages. Renaming any would split Arbor from the user's rules and projects, or from every future
   merge. The data folder and the Hub are Arbor's own (`fork/PLAN.md`, "Arbor's own folder").
+  `.clineignore` is now `.arborignore`; the old name still counts.
 - **The chat's wording** "Cline wants to...", "Cline has a question" (`webview/components/chat/ChatRow.tsx:320-718`,
   about 25 lines). Many lines of a file Cline edits often: high merge cost for little gain.
 - **Cline's headers to Cline's own providers**, and the Codex sign-in as `originator: "cline"` (T3). They identify

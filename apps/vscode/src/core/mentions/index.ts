@@ -1,3 +1,4 @@
+import { loadIgnoreRules } from "@cline/core"
 import { diagnosticsToProblemsString } from "@integrations/diagnostics"
 import { extractTextFromFile } from "@integrations/misc/extract-text"
 import { openFile } from "@integrations/misc/open-file"
@@ -117,7 +118,7 @@ export async function parseMentions(
 		// Safety guard: skip a bare "/" mention. This can surface from parsed strings or tool output and would resolve to the
 		// workspace root. Expanding it would scan the entire project, inflate context, and can trigger recursive loops.
 		// If root-level expansion is ever desired, gate it behind an explicit syntax (e.g. "@root" or "@folder:/")
-		// and enforce strict size/.clineignore limits instead.
+		// and enforce strict size/.arborignore limits instead.
 		if (mention === "/") {
 			continue
 		}
@@ -347,6 +348,8 @@ async function getFileOrFolderContent(mentionPath: string, cwd: string): Promise
 		}
 		if (stats.isDirectory()) {
 			const entries = await fs.readdir(absPath, { withFileTypes: true })
+			// A folder's text leaves out the files the project keeps from the agent (.arborignore).
+			const ignored = loadIgnoreRules(cwd)
 			let folderContent = ""
 			const fileContentPromises: Promise<string | undefined>[] = []
 			entries.forEach((entry, index) => {
@@ -354,6 +357,9 @@ async function getFileOrFolderContent(mentionPath: string, cwd: string): Promise
 				const linePrefix = isLast ? "└── " : "├── "
 				if (entry.isFile()) {
 					folderContent += `${linePrefix}${entry.name}\n`
+					if (ignored?.keeps(path.resolve(absPath, entry.name))) {
+						return
+					}
 					const filePath = path.join(mentionPath, entry.name)
 					const absoluteFilePath = path.resolve(absPath, entry.name)
 					// const relativeFilePath = path.relative(cwd, absoluteFilePath);

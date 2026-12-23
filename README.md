@@ -214,6 +214,7 @@ Point Arbor at a server that can draw, speak or film, and the results play in th
 ## Also in Arbor
 
 - **Web search** through [Exa](https://exa.ai/mcp), set up as an MCP server with no key, at a free rate limit. The model's searches go to Exa without asking first; turn the server off under *MCP Servers* if you don't want that.
+- **Files kept from the agent:** list them in a file called `.arborignore` in your project, written like a `.gitignore`. The agent's file tools, searches and media tools then refuse them, and so do commands such as `cat`, `grep` and `cp`. Only you can change the list, and a file you name with @ yourself is still sent. A `.clineignore` from Cline counts too. It is a rule for the agent, not a lock: a program it runs, or an MCP server, can still open any file.
 - **Choose a session's folder** above the message box; its hooks come along.
 - **Sessions that wake themselves up** when a long command, a sub agent or a timer finishes.
 - **Photos, videos and sound** in the chat, within the limits your model's server reports. One the model makes with a script shows in its answer too.

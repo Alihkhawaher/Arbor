@@ -8,7 +8,11 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { AgentToolContext } from "@cline/shared";
-import { getFileIndex } from "../../../services/workspace";
+import {
+	getFileIndex,
+	type IgnoreRules,
+	loadIgnoreRules,
+} from "../../../services/workspace";
 import type { SearchExecutor } from "../types";
 import { MAX_LINE_CHARS, MAX_SEARCH_OUTPUT_CHARS } from "./output-limits";
 
@@ -178,6 +182,8 @@ function searchWithRipgrep(
 	contextLines: number,
 	timeoutMs: number = 5000,
 	abortSignal?: AbortSignal,
+	/** Files kept from the agent (.arborignore) are left out of the results. */
+	ignored?: IgnoreRules,
 ): Promise<SearchMatch[] | null> {
 	return new Promise((resolve) => {
 		const child = spawn(
@@ -252,6 +258,8 @@ function searchWithRipgrep(
 						if (matches.length >= maxResults) break;
 
 						const json = JSON.parse(line);
+						const file = json.data?.path?.text;
+						if (file && ignored?.keeps(path.join(cwd, file))) continue;
 						if (json.type === "match") {
 							const matchData = json.data;
 							const contextLines: string[] = [];
@@ -354,6 +362,8 @@ export function createSearchExecutor(
 			throw new Error("Search operation aborted");
 		}
 
+		const ignored = loadIgnoreRules(cwd);
+
 		// Try ripgrep first if available
 		const isRgAvailable = await checkRipgrepAvailable();
 		let rgMatches: SearchMatch[] | null = null;
@@ -365,6 +375,7 @@ export function createSearchExecutor(
 				contextLines,
 				5000,
 				context.signal,
+				ignored,
 			);
 		}
 
@@ -424,8 +435,9 @@ export function createSearchExecutor(
 
 			if (matches.length >= maxResults) break;
 
-			totalFilesSearched++;
 			const filePath = path.join(cwd, relativePath);
+			if (ignored?.keeps(filePath)) continue;
+			totalFilesSearched++;
 
 			try {
 				const content = await fs.readFile(filePath, "utf-8");

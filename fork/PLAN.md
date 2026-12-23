@@ -512,6 +512,19 @@ recorded instead: a restore then throws away edits that weren't committed, and n
 - Thousands of line-ending warnings, or no git name and e-mail, no longer fail it.
 - A session in a subfolder: a restore no longer deletes new files elsewhere in the repository.
 
+## Files kept from the agent (.arborignore)
+
+Cline read `.clineignore` until its move to the SDK; in 4.1.30 nothing did. Arbor has it again, under its own name:
+
+- **Rules:** `sdk/packages/core/src/services/workspace/ignore-rules.ts`. The ignore files of the working folder and of the
+  folders above it, up to the repository's. Read on each tool call, so a change counts at once. `.clineignore` counts too.
+- **Tools:** `extensions/tools/ignore-extension.ts`, a `beforeTool` hook in every session with tools (sub agents and
+  the extension's own tools too): `read_files`, `editor`, `apply_patch`, the media tools and `run_commands`. For a command it
+  looks at the files given to programs that show, copy or send a file, and at `<` and `>`. Search leaves the files out.
+- **The ignore file** itself can be read, not changed, by the agent.
+- **Not covered:** programs that open files themselves (`node script.js`, `git show`, `grep -r .`), MCP servers and
+  connectors. The readme says so.
+
 ## Performance
 
 Measured on made-up data (a store of some 500 sessions), and the load time under VS Code's own Electron.
