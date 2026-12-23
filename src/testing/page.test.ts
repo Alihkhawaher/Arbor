@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
 import { openPage, pageFolder } from "./page";
-import type { BrowserInput, Item, Place } from "../api";
+import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
 import { ANSWER, command, EDIT, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
 import { THEMES } from "./themes";
 
@@ -717,13 +717,22 @@ describe("the page", () => {
 	});
 
 	inPage("a provider that doesn't answer is kept, says why, and is not made twice", async () => {
-		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.fails["backend.models"] = "Nobody answers at this address.")));
+		let away = true;
+		await openAt({ page: "settings", at: "Models" }, (program) => {
+			const { models } = program.backend;
+			program.providersNow = [];
+			program.backend = { ...program.backend, models: async (id, fresh) => {
+				if (away) throw new Error("Nobody answers at this address.");
+				return models(id, fresh);
+			} };
+		});
 		await browser.click(".settings .title-line .button");
 		await browser.until("document.querySelector('dialog button[type=submit]')");
 		await browser.click("dialog button[type=submit]");
 		await browser.rest();
 		expect(await run("document.querySelector('dialog [role=alert]').textContent")).toBe("Nobody answers at this address.");
 		expect(await run("document.querySelector('dialog button[type=submit]').textContent")).toBe("Try again");
+		away = false;
 		await browser.click("dialog button[type=submit]");
 		await browser.rest();
 		expect(await run("document.querySelector('dialog')")).toBeNull();
@@ -765,6 +774,43 @@ describe("the page", () => {
 		expect(await row()).toContain("3 models");
 		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
 	}, 30_000);
+
+	inPage("a provider that is saved elsewhere is asked anew, and what the question before still brings is dropped", async () => {
+		const answers: ((models: ModelInfo[] | Error) => void)[] = [];
+		made = madeUpLibrary({ page: "settings", at: "Models" });
+		const all = await made.backend.models("workshop", true);
+		const [one, two] = [all.slice(0, 1), all.slice(0, 2)];
+		made.providersNow = made.providersNow.filter(({ id }) => id === "workshop");
+		made.backend = { ...made.backend, models: () => new Promise((done, fail) => answers.push((models) => (models instanceof Error ? fail(models) : done(models)))) };
+		// Not `openAt`: that waits until nothing is asked any more.
+		await openPage(browser, made);
+		const until = async (count: number) => {
+			for (const end = Date.now() + 5000; answers.length < count && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20));
+			expect(answers.length).toBe(count);
+		};
+		const row = async () => (await browser.frame(), run<string>("document.querySelector('.settings [aria-label=Providers]').textContent"));
+		const saved = () => made.tell({ type: "changed", what: "providers" });
+		await until(1);
+		saved();
+		await until(2);
+		answers[1](two);
+		await browser.until("document.querySelector('.settings [aria-label=Providers]').textContent.includes('2 models')");
+		answers[0](one);
+		await new Promise((done) => setTimeout(done, 100));
+		expect(await row()).toContain("2 models");
+		// The same while it is asked every two seconds.
+		saved();
+		await until(3);
+		answers[2](new ModelError("busy", "Loading model", 0, false, true));
+		await browser.until(`document.querySelector('.settings [aria-label=Providers]').textContent.includes(${JSON.stringify(LOADS)})`);
+		saved();
+		await until(4);
+		answers[3](one);
+		await browser.until("document.querySelector('.settings [aria-label=Providers]').textContent.includes('1 model')");
+		await new Promise((done) => setTimeout(done, 2300));
+		expect(answers.length).toBe(4);
+		expect(await row()).toContain("1 model");
+	});
 
 	inPage("an MCP server is added by pasting what its page gives, and a tool stops asking", async () => {
 		await openAt({ page: "settings", at: "mcp servers" });
