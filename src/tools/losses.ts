@@ -6,7 +6,7 @@
 import { basename, join } from "node:path";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
-import { oneLine } from "./args";
+import { count, oneLine } from "./args";
 import { entryAt, isFar, isInside, pathOf, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
@@ -46,6 +46,8 @@ const isThere = (path: string) => isFar(path) || entryAt(path) !== undefined;
 const NONE = () => false;
 const isFilled = (folder: string) => isFolder(folder) && readdirSync(folder).length > 0;
 
+const MOST_NAMED = 20;
+
 export const shownStep = ({ name, args }: Step) => oneLine([name, ...args].join(" "), 80);
 
 export async function lossesOf(steps: Step[], text: string, where: Where, copies: Copies): Promise<Losses> {
@@ -82,13 +84,15 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 			const why = await copies.without(where.session, files);
 			// Checkpoints are built on what is in there.
 			for (const [at, path] of files.entries()) if (!isFar(path) && existsSync(join(path, ".git"))) why[at] = "a git repository is in it";
-			const gone = files.filter((_, at) => why[at] !== null);
+			const gone = files.filter((_, at) => why[at] !== null).sort();
 			result.copy.push(...files.filter((_, at) => why[at] === null));
 			if (!gone.length) continue;
-			const shownFiles = gone.slice(0, 3).map((path) => shown(where.session.folder, path)).join(", ")
-				+ (gone.length > 3 ? ` and ${gone.length - 3} more` : "");
-			add(`${what}: this would be gone for good: ${shownFiles} (${[...new Set(why.filter(Boolean))].slice(0, 3).join("; ")})`,
-				loss.plain);
+			const names = gone.slice(0, MOST_NAMED).map((path) => shown(where.session.folder, path).replace(/[\r\n]+/g, " "));
+			const rest = (most: number) => (gone.length > most ? [`and ${count(gone.length - most, "more", "more")}`] : []);
+			const first = `${names.slice(0, 3).join(", ")}${rest(3).map((more) => ` ${more}`).join("")}`;
+			// The user has to see what the yes is for. With commas, as a screen may make one line of them.
+			const all = gone.length > 3 ? `\n\n${[...names, ...rest(MOST_NAMED)].join(",\n")}` : "";
+			add(`${what}: this would be gone for good: ${first} (${[...new Set(why.filter(Boolean))].slice(0, 3).join("; ")})${all}`, loss.plain);
 		}
 	}
 	return result;
