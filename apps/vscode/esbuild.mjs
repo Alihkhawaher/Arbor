@@ -158,6 +158,17 @@ const firstRunConfig = {
 	outfile: `${destDir}/first-run.js`,
 }
 
+/** Copy core's complete plugin runtime; its own package.json provides ESM scope. */
+function copyPluginRuntime() {
+	const source = path.resolve(__dirname, "../../sdk/packages/core/dist/plugin-runtime")
+	if (!fs.existsSync(path.join(source, "plugin-sandbox-bootstrap.js"))) {
+		throw new Error(`[esbuild] ${source} not found; run bun run build:sdk first`)
+	}
+	const destination = path.join(destDir, "plugin-runtime")
+	fs.rmSync(destination, { recursive: true, force: true })
+	fs.cpSync(source, destination, { recursive: true })
+}
+
 async function main() {
 	copyPluginRuntime()
 	// Arbor: package.json's "main"; it loads the bundle from V8's compiled code.

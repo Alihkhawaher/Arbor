@@ -618,6 +618,23 @@ The programs of Codex and Claude Code (700 MB) are replaced by an empty package 
 `package.json`): they never were in the `.vsix`, and both providers use the one the user has installed. In all, 1,829 packages (3.2 GB on disk) became
 about 1,260 (0.9 GB).
 
+### Next: the screens without React (the owner's wish, 2026-12-23)
+
+The owner wants no dependencies: what Arbor uses is written here. Counted by `.tools/react-use.cjs` (not in the repo): the chat
+page is 250 files (33,000 lines of .tsx), the Hub page 60 (16,000), the command line program's screens 233 files (13,000). They
+use about 25 functions of React, and only 3 class components. So the components stay as they are, and what is under them goes:
+
+1. **Our own small runtime** with those 25 functions (elements, hooks, context, memo, refs, portals, error boundaries), first
+   for the chat page, under React's name for as long as a package still asks for React. The page's 613 tests must pass on it.
+2. **The chat page's packages on top of React**, one at a time, each with tests: the VS Code toolkit (button, link, text field,
+   checkbox, dropdown, radio, panels, ring), `styled-components` (23 files, to plain CSS), the eight Radix ones (`components/ui`),
+   `react-virtuoso` (the chat's list: the delicate one, see "A long chat"), `react-markdown` and its chain, the icons
+   (72 of `lucide-react`), `react-textarea-autosize`, `fuse.js`, `fzf`, `clsx`, `class-variance-authority`, `tailwind-merge`.
+3. **The Hub page's**: `@base-ui/react` (16 files), `cmdk`, `sonner`, `streamdown`, `use-stick-to-bottom`, `shiki`.
+4. **The command line program's**: `@opentui/react` and the dialogs (its screen is drawn by `@opentui/core`, a native program).
+
+After each step: the page's tests, the look compared with pictures from before, and the long-chat measure.
+
 ### To look at after the clean-up
 
 Findings of a review of the designs the Rust Arbor also took from Cline; each to be checked here before it is changed: how

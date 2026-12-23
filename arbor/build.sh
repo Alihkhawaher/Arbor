@@ -20,5 +20,3 @@ cd apps/vscode
 version=$(node -p "require('./package.json').version")
 bun run package
 node ../../arbor/pack-vsix.mjs "../../.tools/arbor-$version.vsix"
-# The build reformats this file (a blank line); keep Cline's, so it never shows as our change.
-git -C ../.. checkout -- apps/vscode/proto/cline/ui.proto

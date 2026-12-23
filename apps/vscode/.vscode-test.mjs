@@ -4,6 +4,8 @@ import os from "os"
 import path from "path"
 
 const vscodeTestVersion = process.env.VSCODE_TEST_VERSION ?? "stable"
+// Arbor: VSCODE_TEST_PATH, the program file of an installed VS Code, spares the download. It gets a profile of its own.
+const installed = process.env.VSCODE_TEST_PATH
 const extensionDevelopmentPath = path.resolve("./")
 
 // VS Code puts its IPC socket (e.g. `1.14-main.sock`) in the user data dir, and
@@ -38,7 +40,7 @@ export default defineConfig({
 		require: ["./test-setup.js"],
 	},
 	workspaceFolder: "test-workspace",
-	version: vscodeTestVersion,
+	...(installed ? { useInstallation: { fromPath: installed } } : { version: vscodeTestVersion }),
 	extensionDevelopmentPath,
 	launchArgs,
 })

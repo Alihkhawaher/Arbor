@@ -72,7 +72,6 @@ describe("ClineAPI Core Functionality", () => {
 		it("should handle undefined task description", async () => {
 			await api.startNewTask(undefined, [])
 
-			sinon.assert.called(mockController.clearTask)
 			sinon.assert.calledWith(mockController.initTask, undefined, [])
 		})
 

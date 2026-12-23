@@ -18,6 +18,10 @@ How the code is laid out, built and tested: `AGENTS.md`. Read both first.
   of Cline's files is marked with an "Arbor:" comment (Apache 2.0 asks for changed files to be marked); Arbor's own files
   need none. What a "fork" still is: Cline's own `/fork` command and `session/fork-metadata`, the branch, and the folder
   `fork` in Arbor's storage on disk (connectors, timers, the example), which keeps its name so nobody's data moves.
+- **Our own code before a package** (the owner, 2026-12-23: "I prefer rewriting, I do not want dependency"). Don't lean on
+  well-known libraries: write the part Arbor really uses, with tests, and drop the package. That goes for big ones too, React
+  included; a newer version of a package is no answer. A new package needs the owner's yes. What went and what is left:
+  `arbor/PLAN.md`, "Few packages".
 - A test beside a test of Cline's with the same name is `*.arbor.test.ts`.
 - Files are LF (`.gitattributes`: `eol=lf`). Python on Windows writes CRLF unless told `newline="\n"`; check
   before committing.

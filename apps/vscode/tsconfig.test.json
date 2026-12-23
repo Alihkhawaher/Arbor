@@ -52,7 +52,6 @@
 			"node",
 			"bun",
 			"mocha",
-			"should",
 			"vscode",
 			"chai"
 		],
