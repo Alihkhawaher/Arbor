@@ -38,7 +38,8 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   clash with the Marketplace Cline's. Its data is in `~/.arbor` and it has its own Hub, so both run side by side
   (`arbor/PLAN.md`, "Arbor's own folder"). A project's `.cline/` and `.clinerules` keep their names. In Cline's code
   use `resolveClineDir()` (SDK, CLI) or `resolveArborDir()` (extension), never `~/.cline`; comments of Cline's that
-  still say `~/.cline` mean this folder. Never test against the real folders: set HOME and USERPROFILE to a made-up one.
+  still say `~/.cline` mean this folder. Never test against the real folders:
+  `source arbor/test-home.sh` after `env.sh`, before any test, gives a made-up home.
 - License (the owner's decision, 2026-12-23): files that aren't in Cline 4.1.30 are Arbor's, under PolyForm Shield 1.0.0;
   Cline's files stay Apache 2.0, changed ones too. Root `LICENSE` says which is which and has both texts;
   `apps/vscode/LICENSE` is a copy of it. Keep Cline's text and notices, and mark what we changed ("Arbor:" comments,
