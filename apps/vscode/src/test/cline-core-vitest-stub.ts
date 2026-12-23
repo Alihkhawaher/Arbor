@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { GENERATED_CLINE_RECOMMENDED_MODELS, getGeneratedModelsForProvider, MODEL_COLLECTIONS_BY_PROVIDER_ID } from "@cline/llms"
-import { CLINE_DEFAULT_MODEL_ID, type CoreSpawnReason } from "@cline/shared"
+import { CLINE_DEFAULT_MODEL_ID } from "@cline/shared"
 import { createFileReadExecutor } from "../../../../sdk/packages/core/src/extensions/tools/executors/file-read"
 
 export interface OAuthCredentials {
@@ -275,8 +275,6 @@ export interface TelemetryMetadata {
 	os_type: string
 	os_version: string
 	is_dev?: string
-	core_spawn_ordinal?: number
-	core_spawn_reason?: CoreSpawnReason
 }
 
 export interface ITelemetryService {

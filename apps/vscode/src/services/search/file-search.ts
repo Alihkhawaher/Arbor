@@ -8,17 +8,8 @@ import * as readline from "readline"
 import { WorkspaceRootManager } from "@/core/workspace"
 import { HostProvider } from "@/hosts/host-provider"
 import { GetOpenTabsRequest } from "@/shared/proto/host/window"
-import { SearchWorkspaceItemsRequest, SearchWorkspaceItemsRequest_SearchItemType } from "@/shared/proto/host/workspace"
 import { Logger } from "@/shared/services/Logger"
 import { getBinaryLocation } from "@/utils/fs"
-
-/**
- * Indicates which backend served a workspace-files search.
- *
- * - `host_index`: served by the host's native file-name index (e.g. JetBrains FilenameIndex).
- * - `ripgrep`:    served by the bundled ripgrep walker (default everywhere).
- */
-export type FileSearchSource = "host_index" | "ripgrep"
 
 // Wrapper function for childProcess.spawn
 type SpawnFunction = typeof childProcess.spawn
@@ -183,95 +174,8 @@ async function getActiveFiles(): Promise<Set<string>> {
 	}
 }
 
-// Maximum number of candidates to ask the host for. The result is filtered &
-// ranked by fzf in core, so we want a comfortably wider net than `limit`.
-const HOST_INDEX_CANDIDATE_LIMIT = 5000
-
-// gRPC status code 12 — the standalone host returns this when the RPC isn't
-// registered (the in-process VS Code stub throws a plain Error, matched on
-// message instead). Treat both as silent steady-state, not failure.
-const GRPC_STATUS_UNIMPLEMENTED = 12
-
-/**
- * Returns candidates from the host's native index, or `null` when the host
- * doesn't implement the RPC / the index is unavailable. Returning `[]` is
- * authoritative — caller does not fall back to ripgrep.
- */
-async function executeHostIndexForFiles(
-	query: string,
-	workspacePath: string,
-	selectedType?: "file" | "folder",
-): Promise<{ path: string; type: "file" | "folder"; label?: string }[] | null> {
-	try {
-		const req = SearchWorkspaceItemsRequest.create({
-			query,
-			workspacePath,
-			limit: HOST_INDEX_CANDIDATE_LIMIT,
-			selectedType:
-				selectedType === "file"
-					? SearchWorkspaceItemsRequest_SearchItemType.FILE
-					: selectedType === "folder"
-						? SearchWorkspaceItemsRequest_SearchItemType.FOLDER
-						: undefined,
-		})
-		const resp = await HostProvider.workspace.searchWorkspaceItems(req)
-
-		// Pre-pass: collect host-provided folder paths so the parent-walk below
-		// doesn't re-add them as inferred parents and double-list them.
-		const folderPaths = new Set<string>()
-		for (const item of resp.items) {
-			if (item.type === SearchWorkspaceItemsRequest_SearchItemType.FOLDER) {
-				folderPaths.add(toPosixSeparators(item.path))
-			}
-		}
-
-		const fileResults: { path: string; type: "file" | "folder"; label?: string }[] = []
-		const dirSet = new Set<string>()
-		for (const item of resp.items) {
-			const isFolder = item.type === SearchWorkspaceItemsRequest_SearchItemType.FOLDER
-			const itemPath = toPosixSeparators(item.path)
-			fileResults.push({
-				path: itemPath,
-				type: isFolder ? "folder" : "file",
-				label: item.label || path.basename(itemPath),
-			})
-			if (!isFolder) {
-				let dirPath = path.dirname(itemPath)
-				while (dirPath && dirPath !== "." && dirPath !== "/") {
-					if (!folderPaths.has(dirPath)) {
-						dirSet.add(dirPath)
-					}
-					dirPath = path.dirname(dirPath)
-				}
-			}
-		}
-		const dirResults = Array.from(dirSet, (dirPath): { path: string; type: "folder"; label?: string } => ({
-			path: dirPath,
-			type: "folder",
-			label: path.basename(dirPath),
-		}))
-		return [...fileResults, ...dirResults]
-	} catch (err) {
-		// "Unimplemented" is the steady state on VS Code/CLI/ACP — every
-		// keystroke trips it — so log at debug to keep the noise floor flat.
-		// Anything else (UNAVAILABLE during indexing, INTERNAL, transport
-		// errors) is a real degradation we want visible to operators, since
-		// the caller is about to silently fall back to a much slower path.
-		const code = (err as { code?: unknown } | null)?.code
-		const msg = (err as { message?: string } | null)?.message ?? ""
-		const isUnimplemented = code === GRPC_STATUS_UNIMPLEMENTED || /not implemented/i.test(msg)
-		if (isUnimplemented) {
-			Logger.debug("[file-search] host index unimplemented, using ripgrep")
-		} else {
-			Logger.warn(`[file-search] host index call failed (code=${String(code)}), falling back to ripgrep: ${msg}`)
-		}
-		return null
-	}
-}
-
 export type SearchWorkspaceFilesResult = {
 	items: { path: string; type: "file" | "folder"; label?: string; workspaceName?: string }[]
-	source: FileSearchSource
 }
 
 export async function searchWorkspaceFiles(
@@ -298,10 +202,7 @@ export async function searchWorkspaceFiles(
 			}
 		}
 
-		const hostItems = await executeHostIndexForFiles(query, workspacePath, selectedType)
-
-		const allItems = hostItems ?? (await executeRipgrepForFiles(workspacePath, 5000))
-		const source: FileSearchSource = hostItems ? "host_index" : "ripgrep"
+		const allItems = await executeRipgrepForFiles(workspacePath, 5000)
 
 		// Combine active files with all items, removing duplicates (like the old WorkspaceTracker)
 		const combinedItems = [...activeFiles]
@@ -324,7 +225,7 @@ export async function searchWorkspaceFiles(
 			} else {
 				items = addWorkspaceName(combinedItems.slice(0, limit))
 			}
-			return { items, source }
+			return { items }
 		}
 
 		// Match Scoring - Prioritize the label (filename) by including it twice in the search string
@@ -357,7 +258,7 @@ export async function searchWorkspaceFiles(
 		)
 
 		const items = await Promise.all(verifiedResultsPromises)
-		return { items, source }
+		return { items }
 	} catch (error) {
 		// Re-throw so the controller can attach a structured error_reason.
 		Logger.error("Error in searchWorkspaceFiles:", error)
@@ -398,7 +299,7 @@ export async function searchWorkspaceFilesMultiroot(
 		const workspaceRoots = workspaceManager?.getRoots?.() || []
 
 		if (workspaceRoots.length === 0) {
-			return { items: [], source: "ripgrep" }
+			return { items: [] }
 		}
 
 		let workspacesToSearch: WorkspaceRoot[] = []
@@ -409,7 +310,7 @@ export async function searchWorkspaceFilesMultiroot(
 			if (targetWorkspace) {
 				workspacesToSearch = [targetWorkspace]
 			} else {
-				return { items: [], source: "ripgrep" }
+				return { items: [] }
 			}
 		} else {
 			// Search all workspaces if no hint provided
@@ -428,17 +329,12 @@ export async function searchWorkspaceFilesMultiroot(
 					firstError = error
 				}
 				Logger.error(`[searchWorkspaceFilesMultiroot] Error searching workspace ${workspace.name}:`, error)
-				return { items: [], source: "ripgrep" }
+				return { items: [] }
 			}
 		})
 
-		// Aggregate per-root results. The combined `source` is `host_index`
-		// only if every contributing root reported `host_index`; if any root
-		// fell back to ripgrep we report `ripgrep` so telemetry isn't misleading.
 		const allResults = await Promise.all(searchPromises)
 		let flatResults: SearchWorkspaceFilesResult["items"] = allResults.flatMap((r) => r.items)
-		const aggregateSource: FileSearchSource =
-			allResults.length > 0 && allResults.every((r) => r.source === "host_index") ? "host_index" : "ripgrep"
 		if (workspacesToSearch.length > 1) {
 			const pathCounts = new Map<string, number>()
 			for (const result of flatResults) {
@@ -475,7 +371,7 @@ export async function searchWorkspaceFilesMultiroot(
 			throw firstError
 		}
 
-		return { items: flatResults, source: aggregateSource }
+		return { items: flatResults }
 	} catch (error) {
 		Logger.error("[searchWorkspaceFilesMultiroot] Error in multiroot search:", error)
 		throw error

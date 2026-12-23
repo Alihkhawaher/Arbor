@@ -1,8 +1,7 @@
 import { CommandExitError, CommandSpawnError, CommandTerminationError, type ShellExecutor } from "@cline/core"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ITelemetryProvider } from "@/services/telemetry/providers/ITelemetryProvider"
 import { createVscodeRunCommandsTool } from "./vscode-run-commands-tool"
-import { getEffectiveTerminalExecutionMode } from "./vscode-terminal-execution-mode"
 
 const mocks = vi.hoisted(() => ({
 	executeBackground: vi.fn<ShellExecutor>(),
@@ -45,15 +44,7 @@ beforeEach(() => {
 	mocks.log.mockClear()
 })
 
-afterEach(() => {
-	vi.unstubAllEnvs()
-})
-
-describe.each([
-	{ standalone: "true", terminalType: "standalone", requestedMode: "vscodeTerminal" as const },
-	{ standalone: "false", terminalType: "vscode", requestedMode: "backgroundExec" as const },
-	{ standalone: undefined, terminalType: "vscode", requestedMode: "backgroundExec" as const },
-])("background telemetry with IS_STANDALONE=$standalone", ({ standalone, terminalType, requestedMode }) => {
+describe("background telemetry", () => {
 	it.each([
 		{ outcome: "success", error: undefined, success: true, dimensions: { exitCode: 0 } },
 		{
@@ -81,8 +72,7 @@ describe.each([
 			dimensions: { errorCode: "no_exit_code" },
 		},
 		{ outcome: "execution error", error: new Error("execution failed"), success: false, dimensions: { errorCode: "other" } },
-	])("captures the $outcome event with the actual host label", async ({ error, success, dimensions }) => {
-		vi.stubEnv("IS_STANDALONE", standalone)
+	])("captures the $outcome event", async ({ error, success, dimensions }) => {
 		if (error) {
 			mocks.executeBackground.mockRejectedValueOnce(error)
 		} else {
@@ -91,14 +81,10 @@ describe.each([
 		const getTerminalManager = vi.fn(() => {
 			throw new Error("Background mode must not initialize a VS Code terminal")
 		})
-		// Match session setup: standalone hosts clamp a saved foreground setting
-		// to backgroundExec, while VS Code explicitly opts in to background mode.
-		const executionMode = getEffectiveTerminalExecutionMode(requestedMode)
-		expect(executionMode).toBe("backgroundExec")
 		const tool = createVscodeRunCommandsTool({
 			cwd: "/workspace",
 			getTerminalManager,
-			vscodeTerminalExecutionMode: executionMode,
+			vscodeTerminalExecutionMode: "backgroundExec",
 		})
 
 		const results = await tool.execute(
@@ -113,7 +99,7 @@ describe.each([
 			"task.terminal_execution",
 			expect.objectContaining({
 				success,
-				terminalType,
+				terminalType: "vscode",
 				method: "child_process",
 				terminalExecutionMode: "backgroundExec",
 				...dimensions,

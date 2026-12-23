@@ -2,14 +2,13 @@ import { type EmptyRequest, String as ProtoString } from "@shared/proto/cline/co
 import { OcaAuthState, OcaUserInfo } from "@shared/proto/cline/oca_account"
 import type { Controller } from "@/core/controller"
 import { getRequestRegistry, type StreamingResponseHandler } from "@/core/controller/grpc-handler"
-import { AuthHandler } from "@/hosts/external/AuthHandler"
 import { Logger } from "@/shared/services/Logger"
 import { openExternal } from "@/utils/env"
+import { AuthHandler } from "../AuthHandler"
 import { LogoutReason } from "../types"
 import { OcaAuthProvider } from "./providers/OcaAuthProvider"
 import type { OcaConfig } from "./utils/types"
 import { getOcaConfig } from "./utils/utils"
-// import { AuthHandler } from "@/hosts/external/AuthHandler"
 
 export class OcaAuthService {
 	protected static instance: OcaAuthService | null = null

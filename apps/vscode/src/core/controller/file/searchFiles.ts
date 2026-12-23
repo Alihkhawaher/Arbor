@@ -1,5 +1,4 @@
 import {
-	type FileSearchSource,
 	RipgrepError,
 	type SearchWorkspaceFilesResult,
 	searchWorkspaceFiles,
@@ -113,8 +112,6 @@ export async function searchFiles(controller: Controller, request: FileSearchReq
 			)
 		}
 
-		const searchSource: FileSearchSource = searchResult.source
-
 		// Convert search results to proto FileInfo objects using the conversion function
 		const protoResults = convertSearchResultsToProtoFileInfos(searchResult.items)
 
@@ -134,7 +131,6 @@ export async function searchFiles(controller: Controller, request: FileSearchReq
 				searchType,
 				protoResults.length === 0,
 				fsContext,
-				searchSource,
 			),
 		)
 
