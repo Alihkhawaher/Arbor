@@ -73,6 +73,10 @@ test("web_fetch", async () => {
 	for (const near of ["localhost:3000", "http://[::1]/", "192.168.1.1", "http://0x7f.1/"]) expect((await needs(near))[0].why,
 		near).toContain("this computer or its network");
 	expect(await needs("https://93.184.215.14/a")).toEqual([]);
+	// What is sent out may stand at the end of a long address.
+	const long = `https://93.184.215.14/a?${"b=1&".repeat(200)}key=secret`;
+	expect(await webTool.check({ url: long }, context)).toMatchObject({ detail: long, detailKind: "text" });
+	expect((await webTool.check({ url: "https://93.184.215.14/a" }, context)).detail).toBeUndefined();
 	context.host.yes.add(`one ${(await needs(top))[0].again?.keys[0]}`);
 	expect(await needs(top)).toEqual([]);
 	for (const url of ["ftp://a.example", "", "https://a:b@a.example/"]) expect(webTool.check({ url }, context) as Promise<unknown>,
