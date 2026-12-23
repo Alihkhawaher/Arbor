@@ -153,6 +153,33 @@ test("a chat's changes come only while it is open, from the moment it is asked f
 	expect(hearing.size).toBe(0);
 });
 
+test("a page that is gone leaves no chat open, whatever it was doing", async () => {
+	const closed: string[] = [];
+	let slow = () => {};
+	const { program, leave } = pair({
+		open: async (session: string) => {
+			if (session === "slow") await new Promise<void>((done) => (slow = done));
+			if (session === "bad") throw new Error("No such session.");
+			return { session, rev: 0, items: [], more: false };
+		},
+		close: async (session: string) => void closed.push(session),
+	});
+	for (const session of ["a", "twice", "twice", "again", "again"]) await program.backend.open(session);
+	await expect(program.backend.open("bad")).rejects.toThrow("No such session.");
+	await program.backend.close("a");
+	await program.backend.close("again");
+	void program.backend.open("slow");
+	await settle();
+	leave();
+	leave();
+	void program.backend.open("late");
+	await settle();
+	expect(closed).toEqual(["a", "again", "twice", "twice", "again"]);
+	slow();
+	await settle();
+	expect(closed.slice(5)).toEqual(["slow"]);
+});
+
 test("a lost connection fails what waits, and what is asked later", async () => {
 	const { program, lost } = pair({ sessions: () => new Promise(() => {}) });
 	const waits = program.backend.sessions();
