@@ -27,11 +27,20 @@ const HEALTH = { folder: "health-check", name: "Health Check" };
 const TEMPLATES: Template[] = [
 	EXAMPLE,
 	{
-		id: "check-my-pc", title: "Check my PC", project: HEALTH, platform: "win32", prompt: pcPrompt, files: { "GUIDE.md": pcGuide, "look.ps1": pcLook },
+		id: "check-my-pc",
+		title: "Check my PC",
+		project: HEALTH,
+		platform: "win32",
+		prompt: pcPrompt,
+		files: { "GUIDE.md": pcGuide, "look.ps1": pcLook },
 		about: "Finds what slows this PC down, what isn't healthy and what is missing for coding, and fixes what you approve.",
 	},
 	{
-		id: "check-my-linux", title: "Check my Linux", project: HEALTH, prompt: linuxPrompt, files: { "GUIDE.md": linuxGuide, "look.sh": linuxLook },
+		id: "check-my-linux",
+		title: "Check my Linux",
+		project: HEALTH,
+		prompt: linuxPrompt,
+		files: { "GUIDE.md": linuxGuide, "look.sh": linuxLook },
 		about: "Finds what slows a Linux server or WSL down, what isn't healthy or safe and what is missing for coding, and fixes what you approve.",
 	},
 ];
@@ -53,7 +62,10 @@ export async function useTemplate(core: Core, id: string, look: boolean): Promis
 	}
 	if (!core.servers.usual()) throw new Error("No model is set up yet. Add a provider in the settings first.");
 	makeFolder(core, template, folder);
-	const { id: session } = core.create({ folder, project: projectOf(core, template).id, title: template.title, asking: "auto" }, { by: "user" });
+	const { id: session } = core.create(
+		{ folder, project: projectOf(core, template).id, title: template.title, asking: "auto" },
+		{ by: "user" },
+	);
 	core.send(session, { text: template.prompt.trim(), files: [] }, { by: "user" });
 	return core.info(session);
 }

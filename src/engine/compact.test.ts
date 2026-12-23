@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { ModelError, type ModelRequest } from "../api";
 import { kit, type Kit, tool, until } from "./kit.test";
 
-const read = () => tool("read", { mostChars: 12_000, run: async ({ path }) => ({ ok: true, text: `${path}: ${"some text of the file ".repeat(500)}` }) });
+const read = () =>
+	tool("read", {
+		mostChars: 12_000,
+		run: async ({ path }) => ({ ok: true, text: `${path}: ${"some text of the file ".repeat(500)}` }),
+	});
 const isSummary = ({ messages }: ModelRequest) => {
 	const last = messages.at(-1);
 	return last?.role === "user" && last.text.includes("## Good to know");
@@ -11,7 +15,9 @@ const isSummary = ({ messages }: ModelRequest) => {
 const reader = (files: number, summary = "SUMMARY: the goal is to read.") => {
 	let n = 0;
 	return (request: ModelRequest) => {
-		const usage = { prompt: Math.ceil(Buffer.byteLength(JSON.stringify([request.system, request.tools, request.messages])) / 3) };
+		const usage = {
+			prompt: Math.ceil(Buffer.byteLength(JSON.stringify([request.system, request.tools, request.messages])) / 3),
+		};
 		if (isSummary(request)) return { text: summary, usage };
 		return n < files ? { calls: [{ name: "read", args: { path: `f${n++}` } }], usage } : { text: "I read them all.", usage };
 	};
@@ -101,7 +107,12 @@ test("asked for by the user, at rest and while it works", async () => {
 
 test("when no model can write the summary, it is taken from the chat", async () => {
 	const turn = reader(12);
-	const it = await kit(Array(40).fill((request: ModelRequest) => (isSummary(request) ? { fail: new ModelError("tooLong", "Too long.") } : turn(request))), [read()]);
+	const it = await kit(
+		Array(40).fill((request: ModelRequest) =>
+			isSummary(request) ? { fail: new ModelError("tooLong", "Too long.") } : turn(request),
+		),
+		[read()],
+	);
 	const id = await it.start("Go");
 	expect((await it.rests(id)).state).toBe("idle");
 	const [item] = await compacted(it, id);
@@ -111,7 +122,12 @@ test("when no model can write the summary, it is taken from the chat", async () 
 
 test("a stop while the summary is written leaves the chat as it was", async () => {
 	const turn = reader(5);
-	const it = await kit(Array(20).fill((request: ModelRequest) => (isSummary(request) ? { text: "S", wait: new Promise(() => {}) } : turn(request))), [read()]);
+	const it = await kit(
+		Array(20).fill((request: ModelRequest) =>
+			isSummary(request) ? { text: "S", wait: new Promise(() => {}) } : turn(request),
+		),
+		[read()],
+	);
 	const id = await it.start("Go");
 	await it.rests(id);
 	const before = await it.rows(id);

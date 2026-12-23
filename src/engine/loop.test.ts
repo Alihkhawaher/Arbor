@@ -31,11 +31,23 @@ function samePrefix({ models }: Kit) {
 
 test("a request, its calls, their results, and the answer", async () => {
 	const read = tool("read", { run: async ({ path }) => ({ ok: true, text: `text of ${path}` }) });
-	const it = await kit([{ thinking: "Let me look at it.", text: "I read it.", calls: [call("read", { path: "a.ts" })] }, { text: "It is **fine**." }], [read]);
+	const it = await kit(
+		[
+			{ thinking: "Let me look at it.", text: "I read it.", calls: [call("read", { path: "a.ts" })] },
+			{ text: "It is **fine**." },
+		],
+		[read],
+	);
 	const id = await it.start("Look at a.ts");
 	const info = await it.rests(id);
 	expect(info).toMatchObject({ state: "idle", title: "Look at a.ts", queued: [], usage: { prompt: 100 } });
-	expect(await it.rows(id)).toEqual(["message: Look at a.ts", "thinking: Let me look at it.", "text: I read it.", "read done: text of a.ts", "text: It is **fine**."]);
+	expect(await it.rows(id)).toEqual([
+		"message: Look at a.ts",
+		"thinking: Let me look at it.",
+		"text: I read it.",
+		"read done: text of a.ts",
+		"text: It is **fine**.",
+	]);
 	expect(said(it.models.requests[1])).toBe("text of a.ts");
 	expect(it.copies).toEqual(["make 1"]);
 	expect(it.ended).toHaveLength(1);
@@ -88,7 +100,15 @@ test("calls that share no file run side by side, all others in order", async () 
 			},
 		});
 	const tools = [slow("read", () => []), slow("edit", (path) => [path[0]]), slow("run", () => undefined)];
-	const calls = [call("read", { path: "r1" }), call("read", { path: "r2" }), call("edit", { path: "a1" }), call("edit", { path: "b1" }), call("edit", { path: "a2" }), call("run", { path: "c" }), call("read", { path: "r3" })];
+	const calls = [
+		call("read", { path: "r1" }),
+		call("read", { path: "r2" }),
+		call("edit", { path: "a1" }),
+		call("edit", { path: "b1" }),
+		call("edit", { path: "a2" }),
+		call("run", { path: "c" }),
+		call("read", { path: "r3" }),
+	];
 	const it = await kit([{ calls }, { text: "Done." }], tools);
 	await it.rests(await it.start("Go"));
 	expect(log.join(" ")).toBe("+r1 +r2 -r1 -r2 +a1 +b1 -a1 +a2 -b1 -a2 +c -c +r3 -r3");
@@ -96,8 +116,16 @@ test("calls that share no file run side by side, all others in order", async () 
 });
 
 test("a broken call has one clear error, a nearly right one runs", async () => {
-	const read = tool("read", { schema: { type: "object", properties: { path: { type: "string" }, lines: { type: "array" } } }, also: ["cat"] });
-	const calls = [call("read", '{"path": "C:\\Users", "lines": "[1, 2]",}'), call("read", '{"path": "a'), call("cat", { path: "b" }), call("fly", {})];
+	const read = tool("read", {
+		schema: { type: "object", properties: { path: { type: "string" }, lines: { type: "array" } } },
+		also: ["cat"],
+	});
+	const calls = [
+		call("read", '{"path": "C:\\Users", "lines": "[1, 2]",}'),
+		call("read", '{"path": "a'),
+		call("cat", { path: "b" }),
+		call("fly", {}),
+	];
 	const it = await kit([{ calls }, { text: "Done." }], [read]);
 	const id = await it.start("Go");
 	await it.rests(id);
@@ -119,7 +147,13 @@ test("a tool that breaks, in its check or its run, is a failed call", async () =
 	const it = await kit([{ calls: [call("check"), call("run"), call("no")] }, { text: "Done." }], tools);
 	const id = await it.start("Go");
 	await it.rests(id);
-	expect(await it.rows(id)).toEqual(["message: Go", "check failed: There is no file x.", "run failed: It broke.", "no failed: Not found.", "text: Done."]);
+	expect(await it.rows(id)).toEqual([
+		"message: Go",
+		"check failed: There is no file x.",
+		"run failed: It broke.",
+		"no failed: Not found.",
+		"text: Done.",
+	]);
 });
 
 test("a message sent meanwhile goes in at the next step, or is taken back", async () => {
@@ -158,14 +192,25 @@ test("a stop is immediate at every point, and the chat goes on after it", async 
 		{ name: "before the first piece", turn: { wait: never }, state: "working", rows: [] },
 		{ name: "while it thinks", turn: { thinking: "Hm", wait: never }, state: "working", rows: ["thinking: Hm"] },
 		{ name: "while it writes", turn: { text: "Well", wait: never }, state: "working", rows: ["text: Well"] },
-		{ name: "while it writes a call", turn: { text: "Well", calls: [call("deaf")], wait: never }, state: "working", rows: ["text: Well"] },
-		{ name: "while a tool runs", turn: { calls: [call("run"), call("deaf")] }, state: "working", rows: ["run stopped:", "deaf stopped:"] },
+		{
+			name: "while it writes a call",
+			turn: { text: "Well", calls: [call("deaf")], wait: never },
+			state: "working",
+			rows: ["text: Well"],
+		},
+		{
+			name: "while a tool runs",
+			turn: { calls: [call("run"), call("deaf")] },
+			state: "working",
+			rows: ["run stopped:", "deaf stopped:"],
+		},
 		{ name: "while a tool runs that doesn't hear", turn: { calls: [call("deaf")] }, state: "working", rows: ["deaf stopped:"] },
 		{ name: "while it asks", turn: { calls: [call("ask")] }, state: "waitsForYou", rows: ["ask stopped:"] },
 		{ name: "while a tool asks", turn: { calls: [call("question")] }, state: "waitsForYou", rows: ["question stopped:"] },
 	];
 	const tools = [
-		tool("run", { run: async (_, context) => forever(context), check: { changes: undefined } }), tool("deaf", { run: () => new Promise(() => {}) }),
+		tool("run", { run: async (_, context) => forever(context), check: { changes: undefined } }),
+		tool("deaf", { run: () => new Promise(() => {}) }),
 		tool("ask", { check: { needs: [{ why: "It must" }] } }),
 		tool("question", { run: async (_, { ask }) => ({ ok: true, text: String(await ask("Which?", [])) }) }),
 	];
@@ -202,11 +247,19 @@ test("what waited when it was stopped is in the chat, for the next turn", async 
 
 test("a lost or busy server is tried again, also in the middle of an answer", async () => {
 	const lost = new ModelError("lost", "The connection broke.", 0, true);
-	const it = await kit([{ fail: new ModelError("busy", "It loads the model.") }, { text: "It is half", fail: lost }, { text: "It is whole." }]);
+	const it = await kit([
+		{ fail: new ModelError("busy", "It loads the model.") },
+		{ text: "It is half", fail: lost },
+		{ text: "It is whole." },
+	]);
 	const id = await it.start("Go");
 	expect((await it.rests(id)).state).toBe("idle");
 	expect(await it.rows(id)).toEqual(["message: Go", "note: The model's server is back.", "text: It is whole."]);
-	expect(it.events.some((event) => event.type === "chat" && event.change.type === "set" && JSON.stringify(event).includes("Trying again in"))).toBe(true);
+	expect(
+		it.events.some(
+			(event) => event.type === "chat" && event.change.type === "set" && JSON.stringify(event).includes("Trying again in"),
+		),
+	).toBe(true);
 	expect(it.models.requests[2]).toEqual(it.models.requests[0]);
 });
 
@@ -258,7 +311,10 @@ test("the same call with the same result again and again ends the turn; a changi
 
 test("ids that a server uses twice still find their results", async () => {
 	const read = tool("read", { run: async ({ path }) => ({ ok: true, text: `text of ${path}` }) });
-	const it = await kit([{ calls: [call("read", { path: "a" })] }, { calls: [call("read", { path: "b" })] }, { text: "Done." }], [read]);
+	const it = await kit(
+		[{ calls: [call("read", { path: "a" })] }, { calls: [call("read", { path: "b" })] }, { text: "Done." }],
+		[read],
+	);
 	const send = it.models.send.bind(it.models);
 	it.models.send = async (server, request, signal, piece) => {
 		const answer = await send(server, request, signal, (one) => piece("id" in one ? { ...one, id: "0" } : one));
@@ -296,7 +352,10 @@ test("files: media are kept as they were, others stand as a line, what was paste
 test("a long result has its start and end, and a file with all of it", async () => {
 	const long = Array.from({ length: 3_000 }, (_, n) => `line ${n}`).join("\n");
 	const detail = "d".repeat(50_000);
-	const it = await kit([{ calls: [call("read")] }, { text: "Done." }], [tool("read", { check: { detail }, run: async () => ({ ok: true, text: long }) })]);
+	const it = await kit(
+		[{ calls: [call("read")] }, { text: "Done." }],
+		[tool("read", { check: { detail }, run: async () => ({ ok: true, text: long }) })],
+	);
 	const id = await it.start("Go");
 	await it.rests(id);
 	const [item] = await it.tools(id);
@@ -327,7 +386,10 @@ test("output is shown while a tool runs, gathered", async () => {
 });
 
 test("a crash in the middle of a line, or of a call, costs that line, and the chat goes on", async () => {
-	const it = await kit([{ text: "I run it.", calls: [call("run"), call("run")] }, { text: "Back." }], [tool("run", { run: async (_, context) => forever(context) })]);
+	const it = await kit(
+		[{ text: "I run it.", calls: [call("run"), call("run")] }, { text: "Back." }],
+		[tool("run", { run: async (_, context) => forever(context) })],
+	);
 	const id = await it.start("Go");
 	await until(async () => (await it.tools(id)).some(({ state }) => state === "running"));
 	// Another program sees the folder as a crash would have left it.
@@ -344,7 +406,12 @@ test("a crash in the middle of a line, or of a call, costs that line, and the ch
 	await it.rests(id);
 	const after = await kit([{ text: "Back." }], [tool("run")], { data });
 	const page = await after.page(id);
-	expect(page.items.map((item) => (item.type === "tool" ? item.state : item.type))).toEqual(["message", "text", "stopped", "stopped"]);
+	expect(page.items.map((item) => (item.type === "tool" ? item.state : item.type))).toEqual([
+		"message",
+		"text",
+		"stopped",
+		"stopped",
+	]);
 	await after.backend.send(id, { text: "Go on", files: [] });
 	await after.rests(id);
 	expect(after.models.requests[0].messages.map(({ role }) => role)).toEqual(["user", "model", "results", "user"]);
@@ -353,7 +420,11 @@ test("a crash in the middle of a line, or of a call, costs that line, and the ch
 });
 
 test("a model that changes is said, and gets nothing another provider sealed when that is refused", async () => {
-	const it = await kit([{ text: "One." }, { fail: new ModelError("refused", "Invalid signature in thinking block") }, { text: "Two." }]);
+	const it = await kit([
+		{ text: "One." },
+		{ fail: new ModelError("refused", "Invalid signature in thinking block") },
+		{ text: "Two." },
+	]);
 	const send = it.models.send.bind(it.models);
 	it.models.send = async (...given) => ({ ...(await send(...given)), sealed: { format: "a", data: "secret" } });
 	const id = await it.start("Go");
@@ -361,7 +432,32 @@ test("a model that changes is said, and gets nothing another provider sealed whe
 	await it.backend.change(id, { model: { provider: "made-up", model: "other/one" } });
 	await it.backend.send(id, { text: "More", files: [] });
 	await it.rests(id);
-	expect(await it.rows(id)).toEqual(["message: Go", "text: One.", "message: More", "note: From here on the model is other/one.", "text: Two."]);
-	const sealed = it.models.requests.map(({ messages }) => messages.some((message) => message.role === "model" && message.answer.sealed));
+	expect(await it.rows(id)).toEqual([
+		"message: Go",
+		"text: One.",
+		"message: More",
+		"note: From here on the model is other/one.",
+		"text: Two.",
+	]);
+	const sealed = it.models.requests.map(({ messages }) =>
+		messages.some((message) => message.role === "model" && message.answer.sealed),
+	);
 	expect(sealed).toEqual([false, true, false]);
+});
+
+test("a part that breaks at a turn's end holds nothing up", async () => {
+	const said: unknown[] = [];
+	const { error } = console;
+	console.error = (words) => void said.push(words);
+	try {
+		const it = await kit([{ text: "a" }, { text: "b" }], [], { source: { turnEnded: () => { throw new Error("Oh."); } } });
+		const id = await it.start("One");
+		await it.rests(id);
+		await it.backend.send(id, { text: "Two", files: [] });
+		await it.rests(id);
+		expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b"]);
+	} finally {
+		console.error = error;
+	}
+	expect(said).toEqual(Array(2).fill("A part of Arbor failed at a turn's end: Oh."));
 });

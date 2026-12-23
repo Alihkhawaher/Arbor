@@ -3,8 +3,20 @@
 import { copyFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import {
-	type Item, type Live, type ModelAnswer, ModelError, type ModelInfo, type ModelMessage, type ModelRef, type NoteItem, type Piece, type Server,
-	type Tool, type ToolItem, type ToolSpec, type Usage,
+	type Item,
+	type Live,
+	type ModelAnswer,
+	ModelError,
+	type ModelInfo,
+	type ModelMessage,
+	type ModelRef,
+	type NoteItem,
+	type Piece,
+	type Server,
+	type Tool,
+	type ToolItem,
+	type ToolSpec,
+	type Usage,
 } from "../api";
 import { readArgs } from "./args";
 import { Calls } from "./calls";
@@ -20,7 +32,8 @@ export type Outcome = "done" | "stopped" | { failed: string };
 /** The user's stop, on its way up. */
 export class Stopped extends Error {}
 
-const GO_ON = "[Your answer reached the longest that is allowed and was cut there. Go on right after its last word. A long file goes in parts, one call for each.]";
+const GO_ON =
+	"[Your answer reached the longest that is allowed and was cut there. Go on right after its last word. A long file goes in parts, one call for each.]";
 const SAY_SOMETHING = "[That answer was empty. Go on with the work, or say how it ended.]";
 const MOST_CUT = 5;
 const LIVE_EVERY = 200;
@@ -200,7 +213,17 @@ export class Turn {
 	nudge(text: string) {
 		const { mode, day } = this.chat.lastMessage ?? { mode: this.info().mode, day: dayOf(Date.now()) };
 		this.chat.add({
-			t: "message", id: this.number(), at: Date.now(), from: { by: "itself" }, text, files: [], sent: text, media: [], mode, day, own: true,
+			t: "message",
+			id: this.number(),
+			at: Date.now(),
+			from: { by: "itself" },
+			text,
+			files: [],
+			sent: text,
+			media: [],
+			mode,
+			day,
+			own: true,
 			...(this.talk.foreign && { foreign: true }),
 		});
 	}
@@ -230,8 +253,17 @@ export class Turn {
 		talk.foreign ||= foreign;
 		const id = this.number();
 		this.add({
-			t: "message", id, at: Date.now(), from, text: message.text, files, media, mode: info.mode, day,
-			sent: messageText(message.text, files, { day, mode: info.mode, before, from, title, lead }), ...(talk.foreign && { foreign: true }),
+			t: "message",
+			id,
+			at: Date.now(),
+			from,
+			text: message.text,
+			files,
+			media,
+			mode: info.mode,
+			day,
+			sent: messageText(message.text, files, { day, mode: info.mode, before, from, title, lead }),
+			...(talk.foreign && { foreign: true }),
 		});
 		talk.queue.shift();
 		core.update(talk.id, { updated: Date.now(), ...(!info.title && { title: titleOf(message.text, files) }) });
@@ -269,13 +301,17 @@ export class Turn {
 	async #prepare() {
 		const info = this.info();
 		const names = new Set<string>();
-		this.tools = this.core.sources.flatMap((source) => source.tools(info)).filter(({ name }) => !names.has(name) && names.add(name));
+		this.tools = this.core.sources
+			.flatMap((source) => source.tools(info))
+			.filter(({ name }) => !names.has(name) && names.add(name));
 		if (!this.chat.head) return this.newHead();
 		const known = new Set(this.chat.head.tools.map(({ name }) => name));
 		const late = this.tools.filter(({ name }) => !known.has(name) && !this.talk.told.has(name)).map(({ name }) => name);
 		if (!late.length) return;
 		for (const name of late) this.talk.told.add(name);
-		this.note(`New since this chat began: ${late.join(", ")}. This chat can use them after it is made shorter; a new one has them.`);
+		this.note(
+			`New since this chat began: ${late.join(", ")}. This chat can use them after it is made shorter; a new one has them.`,
+		);
 	}
 
 	async newHead() {
@@ -290,7 +326,8 @@ export class Turn {
 
 	ref(): ModelRef {
 		const { model } = this.core.store.session(this.talk.id);
-		if (!model) throw new Error("No model is set up yet. Add a provider in the settings, then choose a model below the message box.");
+		if (!model)
+			throw new Error("No model is set up yet. Add a provider in the settings, then choose a model below the message box.");
 		return model;
 	}
 
@@ -306,7 +343,9 @@ export class Turn {
 			} catch (error) {
 				if (!(error instanceof ModelError) || error.kind !== "tooLong") throw error;
 				if (shorter === 2 || !(await this.#compactor.run("tooLong"))) {
-					throw new Error(`${error.message}\n\nEven without its older part this chat is too long for the model. Begin a new session, or choose a model with a larger context.`);
+					throw new Error(
+						`${error.message}\n\nEven without its older part this chat is too long for the model. Begin a new session, or choose a model with a larger context.`,
+					);
 				}
 			}
 		}
@@ -337,7 +376,12 @@ export class Turn {
 	}
 
 	/** Sends it, again where that may help. `drop`: what came until now is void. */
-	async request(messages: ModelMessage[], maxOutput: number | null, take: (piece: Piece) => void, drop: () => void): Promise<ModelAnswer> {
+	async request(
+		messages: ModelMessage[],
+		maxOutput: number | null,
+		take: (piece: Piece) => void,
+		drop: () => void,
+	): Promise<ModelAnswer> {
 		const { core, talk } = this;
 		const head = this.chat.head;
 		if (!head) throw new Error("The chat has no beginning.");
@@ -347,7 +391,8 @@ export class Turn {
 			// Asked anew each time: the user may have chosen another model while a server was down.
 			const ref = this.ref();
 			const model = await untilStop(this.model(), this.signal);
-			if (this.#server?.of !== ref.provider) this.#server = { of: ref.provider, server: await core.servers.server(ref.provider) };
+			if (this.#server?.of !== ref.provider)
+				this.#server = { of: ref.provider, server: await core.servers.server(ref.provider) };
 			this.#window = model.context;
 			const { thinking } = this.info();
 			const longest = Number(core.setting("model.longestAnswer")) || null;
@@ -423,7 +468,9 @@ class Writer {
 	constructor(private readonly turn: Turn) {}
 
 	#first(): number | null {
-		const ids = [this.#ids.thinking, this.#ids.text, ...[...this.#calls.values()].map(({ id }) => id)].filter((id) => id !== null);
+		const ids = [this.#ids.thinking, this.#ids.text, ...[...this.#calls.values()].map(({ id }) => id)].filter(
+			(id) => id !== null,
+		);
 		return ids.length ? Math.min(...ids) : null;
 	}
 
@@ -450,8 +497,22 @@ class Writer {
 		const id = this.turn.number();
 		const tool = this.turn.calls.toolOf(name);
 		const item: ToolItem = {
-			type: "tool", id, at: Date.now(), tool: tool?.name ?? name, kind: tool?.kind ?? "read", state: "writing", title: tool?.name ?? name,
-			detail: "", detailKind: "text", written: 0, ask: null, output: "", files: [], session: null, took: null, cut: false,
+			type: "tool",
+			id,
+			at: Date.now(),
+			tool: tool?.name ?? name,
+			kind: tool?.kind ?? "read",
+			state: "writing",
+			title: tool?.name ?? name,
+			detail: "",
+			detailKind: "text",
+			written: 0,
+			ask: null,
+			output: "",
+			files: [],
+			session: null,
+			took: null,
+			cut: false,
 		};
 		this.turn.talk.change({ type: "add", item });
 		return id;
@@ -484,7 +545,9 @@ class Writer {
 				turn.talk.change({ type: "set", id: this.#ids[type], fields: { text: answer[type] } });
 			}
 		}
-		const taken = new Set(turn.chat.entries.flatMap((entry) => (entry.t === "answer" ? entry.answer.calls.map(({ id }) => id) : [])));
+		const taken = new Set(
+			turn.chat.entries.flatMap((entry) => (entry.t === "answer" ? entry.answer.calls.map(({ id }) => id) : [])),
+		);
 		for (const call of answer.calls) {
 			const shown = this.#calls.get(call.id)?.id ?? this.#call(call.name);
 			this.#ids.calls.push(shown);
@@ -495,7 +558,10 @@ class Writer {
 		}
 		if (this.#first() === null && !this.#ids.calls.length) return;
 		this.#log({ t: "answer", at: this.#began || Date.now(), answer, ids: this.#ids, took: this.#took });
-		turn.counted = answer.usage.prompt > 0 ? { tokens: answer.usage.prompt + answer.usage.written, entries: turn.chat.entries.length } : null;
+		turn.counted =
+			answer.usage.prompt > 0
+				? { tokens: answer.usage.prompt + answer.usage.written, entries: turn.chat.entries.length }
+				: null;
 	}
 
 	#log(entry: AnswerEntry) {
@@ -529,10 +595,28 @@ class Writer {
 		const ids = { ...this.#ids, calls: [] };
 		if (ids.thinking === null && ids.text === null) return;
 		const usage: Usage = {
-			model: this.turn.ref(), at: Date.now(), prompt: 0, cached: 0, written: 0, readSpeed: 0, writeSpeed: 0, measured: true, firstPiece: 0,
-			time: 0, drafted: 0, draftsKept: 0, cost: null,
+			model: this.turn.ref(),
+			at: Date.now(),
+			prompt: 0,
+			cached: 0,
+			written: 0,
+			readSpeed: 0,
+			writeSpeed: 0,
+			measured: true,
+			firstPiece: 0,
+			time: 0,
+			drafted: 0,
+			draftsKept: 0,
+			cost: null,
 		};
-		this.#log({ t: "answer", at: this.#began, answer: { text, thinking, calls: [], sealed: null, end: "done", usage }, ids, took: this.#took, cut: true });
+		this.#log({
+			t: "answer",
+			at: this.#began,
+			answer: { text, thinking, calls: [], sealed: null, end: "done", usage },
+			ids,
+			took: this.#took,
+			cut: true,
+		});
 	}
 	/** The arguments as they go back to the model: many servers fail on what is no JSON object. */
 	#sound(id: string, args: string): string {

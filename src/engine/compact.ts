@@ -115,8 +115,13 @@ export class Compactor {
 			return false;
 		}
 		const left = window * 0.98 - before - sizeOf(ASK);
-		const summary = (await this.#ask(gone, Math.min(LONGEST_SUMMARY, limit / 4), why === "tooLong" ? 0 : left, window)) ?? plainSummary(chat, gone);
-		const said = [...(chat.compacted?.said ?? []), ...gone.flatMap((entry) => (isSaid(entry) ? [shorten(entry.text, MOST_SAID_ONCE)] : []))];
+		const summary =
+			(await this.#ask(gone, Math.min(LONGEST_SUMMARY, limit / 4), why === "tooLong" ? 0 : left, window)) ??
+			plainSummary(chat, gone);
+		const said = [
+			...(chat.compacted?.said ?? []),
+			...gone.flatMap((entry) => (isSaid(entry) ? [shorten(entry.text, MOST_SAID_ONCE)] : [])),
+		];
 		const last = chat.lastMessage;
 		const text = [
 			`[The older part of this chat is put away. This is what you wrote down of it.]\n\n${summary}`,
@@ -125,7 +130,18 @@ export class Compactor {
 		].filter(Boolean).join("\n\n");
 		const given = [...new Set(chat.given())];
 		await turn.newHead();
-		const entry = { t: "compacted" as const, id: turn.number(), at: Date.now(), from, text, summary, said, given, before: Math.round(before), after: 0 };
+		const entry = {
+			t: "compacted" as const,
+			id: turn.number(),
+			at: Date.now(),
+			from,
+			text,
+			summary,
+			said,
+			given,
+			before: Math.round(before),
+			after: 0,
+		};
 		const kept = chat.entries.filter((one) => idOf(one) >= from);
 		entry.after = Math.round((headSize(chat) + sizeOf(text) + sum(kept)) * talk.scale);
 		turn.counted = null;
@@ -184,7 +200,9 @@ function cutAt({ entries, next }: Log, room: number): number {
 
 /** The newest of these entries that fit, with their results made short. */
 function within(entries: Entry[], room: number): Entry[] {
-	const short = entries.map((entry) => (entry.t === "result" ? { ...entry, text: shorten(entry.text, SHORT_RESULT), media: [] } : entry));
+	const short = entries.map((entry) =>
+		entry.t === "result" ? { ...entry, text: shorten(entry.text, SHORT_RESULT), media: [] } : entry,
+	);
 	let size = 0;
 	const first = short.findLastIndex((entry) => (size += entrySize(entry)) > room);
 	const rest = short.slice(first + 1);
@@ -206,11 +224,29 @@ function quoted(said: string[], most: number): string {
 function plainSummary(chat: Log, gone: Entry[]): string {
 	const lines = [chat.compacted?.summary ?? "", "(The model could not write a summary. This was taken from the chat as it is.)"];
 	const list = (title: string, rows: string[], most: number) => {
-		if (rows.length) lines.push(`## ${title}\n${[...new Set(rows)].slice(-most).map((row) => `- ${row.slice(0, 500)}`).join("\n")}`);
+		if (rows.length)
+			lines.push(
+				`## ${title}\n${[...new Set(rows)]
+					.slice(-most)
+					.map((row) => `- ${row.slice(0, 500)}`)
+					.join("\n")}`,
+			);
 	};
 	const results = gone.filter((entry) => entry.t === "result");
-	list("Your last answers", gone.flatMap((entry) => (entry.t === "answer" && entry.answer.text.trim() ? [entry.answer.text.trim()] : [])), 6);
-	list("Files changed", results.filter(({ kind, state }) => kind === "edit" && state === "done").map(({ title }) => title), 40);
-	list("Other steps, the newest last", results.filter(({ kind, text }) => kind !== "edit" && text !== INTERRUPTED).map(({ title }) => title), 30);
+	list(
+		"Your last answers",
+		gone.flatMap((entry) => (entry.t === "answer" && entry.answer.text.trim() ? [entry.answer.text.trim()] : [])),
+		6,
+	);
+	list(
+		"Files changed",
+		results.filter(({ kind, state }) => kind === "edit" && state === "done").map(({ title }) => title),
+		40,
+	);
+	list(
+		"Other steps, the newest last",
+		results.filter(({ kind, text }) => kind !== "edit" && text !== INTERRUPTED).map(({ title }) => title),
+		30,
+	);
 	return lines.filter(Boolean).join("\n\n");
 }

@@ -65,7 +65,9 @@ export class Store {
 		this.#read = end;
 		for (const line of lines) this.#take(line);
 		const there = new Set(
-			readdirSync(join(this.data, "sessions"), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map(({ name }) => name),
+			readdirSync(join(this.data, "sessions"), { withFileTypes: true })
+				.filter((entry) => entry.isDirectory())
+				.map(({ name }) => name),
 		);
 		for (const id of this.#sessions.keys()) if (!there.has(id)) this.#sessions.delete(id);
 		for (const id of there) {
@@ -217,7 +219,9 @@ export class Store {
 
 	totals(since: number): Total[] {
 		const first = dayOf(since);
-		return this.#readSums().totals.filter(({ day }) => day >= first).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+		return this.#readSums()
+			.totals.filter(({ day }) => day >= first)
+			.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
 	}
 
 	// ---- Models

@@ -4,8 +4,20 @@ import { afterEach, expect } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-	applyChange, type Chat, type Check, type Checkpoints, type Engine, type Event, type Host, type Item, type NewSession, type SessionInfo, type Tool,
-	type ToolContext, type ToolItem, type ToolSource,
+	applyChange,
+	type Chat,
+	type Check,
+	type Checkpoints,
+	type Engine,
+	type Event,
+	type Host,
+	type Item,
+	type NewSession,
+	type SessionInfo,
+	type Tool,
+	type ToolContext,
+	type ToolItem,
+	type ToolSource,
 } from "../api";
 import { type MadeUpModels, madeUpModels, MODEL, PROVIDER, tempFolder } from "../testing";
 import { type EngineParts, openEngine } from "./index";
@@ -27,7 +39,10 @@ export const fails = async (work: Promise<unknown>, words: string) => {
 };
 
 /** A tool that does nothing unless it is told what. */
-export function tool(name: string, fields: Partial<Omit<Tool, "check">> & { check?: Partial<Check> | Tool["check"] } = {}): Tool & { ran: Record<string, unknown>[] } {
+export function tool(
+	name: string,
+	fields: Partial<Omit<Tool, "check">> & { check?: Partial<Check> | Tool["check"] } = {},
+): Tool & { ran: Record<string, unknown>[] } {
 	const ran: Record<string, unknown>[] = [];
 	const { check, run, ...others } = fields;
 	return {
@@ -100,7 +115,14 @@ export async function kit(
 			set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 			names: async () => [...vault.keys()],
 		},
-		sources: [{ tools: () => tools, turnEnded: ({ id }, items) => void ended.push({ id, items }), ...source, start: (given) => ((host = given), source?.start?.(given)) }],
+		sources: [
+			{
+				tools: () => tools,
+				turnEnded: ({ id }, items) => void ended.push({ id, items }),
+				...source,
+				start: (given) => ((host = given), source?.start?.(given)),
+			},
+		],
 		...parts,
 	});
 	const { backend } = engine;
@@ -110,7 +132,8 @@ export async function kit(
 		const plain = JSON.parse(JSON.stringify(event)) as Event;
 		events.push(plain);
 		if (plain.type !== "chat") return;
-		for (const page of pages) if (page.chat.session === plain.session && !applyChange(page.chat, plain.rev, plain.change)) page.missed = true;
+		for (const page of pages)
+			if (page.chat.session === plain.session && !applyChange(page.chat, plain.rev, plain.change)) page.missed = true;
 	});
 	const folder = tempFolder();
 	if (!(await backend.providers()).length) {
@@ -157,6 +180,7 @@ export async function kit(
 }
 
 /** Never settles, until the stop. */
-export const forever = ({ signal }: ToolContext) => new Promise<never>((_, fail) => signal.addEventListener("abort", () => fail(new Error("stopped")), { once: true }));
+export const forever = ({ signal }: ToolContext) =>
+	new Promise<never>((_, fail) => signal.addEventListener("abort", () => fail(new Error("stopped")), { once: true }));
 export const yes = { type: "approval", yes: true, again: false, words: "" } as const;
 export const always = { ...yes, again: true } as const;

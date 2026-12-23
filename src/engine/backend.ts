@@ -41,7 +41,8 @@ export function makeBackend(core: Core): Backend {
 		try {
 			for (const { stop } of [...talk.jobs.values()]) stop();
 			const folder = store.folder(id);
-			if (!store.programs.claim(folder)) throw new Error("This session works in another window of Arbor right now. Stop it there first.");
+			if (!store.programs.claim(folder))
+				throw new Error("This session works in another window of Arbor right now. Stop it there first.");
 			store.programs.release(folder);
 			store.remove(id);
 		} catch (error) {
@@ -49,7 +50,9 @@ export function makeBackend(core: Core): Backend {
 			throw error;
 		}
 		core.forget(id);
-		await core.checkpoints.forget(id).catch((error) => console.error(`The checkpoints of a session could not be removed: ${reason(error)}`));
+		await core.checkpoints
+			.forget(id)
+			.catch((error) => console.error(`The checkpoints of a session could not be removed: ${reason(error)}`));
 		for (const source of core.sources) source.sessionGone?.(id);
 		core.tell({ type: "sessionGone", session: id });
 	}
@@ -60,7 +63,8 @@ export function makeBackend(core: Core): Backend {
 		async change(id, { asking, ...change }: SessionChange) {
 			const talk = core.talk(id);
 			if (asking) talk.asking = asking;
-			if (change.project && !store.projects.get().some((project) => project.id === change.project)) throw new Error("This project is not there any more.");
+			if (change.project && !store.projects.get().some((project) => project.id === change.project))
+				throw new Error("This project is not there any more.");
 			const fields = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
 			if (Object.keys(fields).length) core.update(id, fields);
 			else core.touch(id);
@@ -99,12 +103,18 @@ export function makeBackend(core: Core): Backend {
 			const plans = store.session(id).mode === "plan" && !talk.turn && !talk.held && new Log(store.log(id)).restsOnPlan();
 			core.update(id, { mode: "act" });
 			if (!plans) return false;
-			core.send(id, { text: message.text.trim() ? message.text : "Carry out the plan.", files: message.files }, { by: "user" }, SWITCHED);
+			core.send(
+				id,
+				{ text: message.text.trim() ? message.text : "Carry out the plan.", files: message.files },
+				{ by: "user" },
+				SWITCHED,
+			);
 			return true;
 		},
 		async stop(id) {
 			const talk = core.talk(id);
-			if (!talk.turn && store.elsewhere.has(id)) throw new Error("This session works in another window of Arbor. Stop it there.");
+			if (!talk.turn && store.elsewhere.has(id))
+				throw new Error("This session works in another window of Arbor. Stop it there.");
 			talk.turn?.stop();
 		},
 		async stopJob(id, job) {
@@ -135,7 +145,10 @@ export function makeBackend(core: Core): Backend {
 			await whileAtRest(id, async () => {
 				const talk = core.talk(id);
 				const last = core.write(talk, (log) => log.last);
-				if (last?.t !== "back") throw new Error("There is nothing to take back: the last restore was undone already, or the chat went on after it.");
+				if (last?.t !== "back")
+					throw new Error(
+						"There is nothing to take back: the last restore was undone already, or the chat went on after it.",
+					);
 				if (last.files) await core.checkpoints.undo(core.info(id));
 				core.write(talk, (log) => log.add({ t: "forth" }));
 				if (last.to !== null) talk.anew();
@@ -146,7 +159,11 @@ export function makeBackend(core: Core): Backend {
 		async saveProject({ id, name, folder }) {
 			if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
 			const project = { id: id || newId(), name: name.trim() || basename(folder), folder };
-			store.projects.change((all) => (all.some((one) => one.id === project.id) ? all.map((one) => (one.id === project.id ? project : one)) : [...all, project]));
+			store.projects.change((all) =>
+				all.some((one) => one.id === project.id)
+					? all.map((one) => (one.id === project.id ? project : one))
+					: [...all, project],
+			);
 			core.changed("projects");
 			return project;
 		},
@@ -171,7 +188,10 @@ export function makeBackend(core: Core): Backend {
 		},
 		totals: async (since) => store.totals(since),
 
-		settings: async () => ({ table: core.settings, values: Object.fromEntries(core.settings.map(({ key }) => [key, core.setting(key)])) }),
+		settings: async () => ({
+			table: core.settings,
+			values: Object.fromEntries(core.settings.map(({ key }) => [key, core.setting(key)])),
+		}),
 		async set(key, value) {
 			const setting = core.settings.find((one) => one.key === key);
 			if (!setting) throw new Error(`There is no setting "${key}".`);
@@ -203,12 +223,26 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 	if (!/^[\w-][\w.-]{0,120}$/.test(info.id)) throw new Error(`"${info.id}" can't be the id of a session.`);
 	if (store.has(info.id)) return;
 	const kept: Kept = {
-		id: info.id, title: info.title, folder: info.folder, project: info.project ?? null, origin: info.origin ?? { by: "user" }, parent: info.parent ?? null,
-		model: info.model ?? null, thinking: info.thinking ?? "default", mode: info.mode ?? "act", created: info.created, updated: info.updated,
-		usage: info.usage ?? null, recorded: info.recorded,
+		id: info.id,
+		title: info.title,
+		folder: info.folder,
+		project: info.project ?? null,
+		origin: info.origin ?? { by: "user" },
+		parent: info.parent ?? null,
+		model: info.model ?? null,
+		thinking: info.thinking ?? "default",
+		mode: info.mode ?? "act",
+		created: info.created,
+		updated: info.updated,
+		usage: info.usage ?? null,
+		recorded: info.recorded,
 	};
 	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", jobs: [], queued: [] };
-	const tools = new Map(core.sources.flatMap((source) => source.tools(session)).flatMap((tool) => [tool.name, ...(tool.also ?? [])].map((name) => [name, tool] as const)));
+	const tools = new Map(
+		core.sources
+			.flatMap((source) => source.tools(session))
+			.flatMap((tool) => [tool.name, ...(tool.also ?? [])].map((name) => [name, tool] as const)),
+	);
 	let next = 1;
 	const lines: object[] = [];
 	const add = (entry: Entry) => lines.push({ next, ...entry });
@@ -217,7 +251,16 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 	for (const { at, from, message } of messages) {
 		if (message.role === "user") {
 			const entry: MessageEntry = {
-				t: "message", id: next++, at, from: from ?? { by: "user" }, text: message.text, files: message.files, sent: message.text, media: message.files, mode: kept.mode, day: dayOf(at),
+				t: "message",
+				id: next++,
+				at,
+				from: from ?? { by: "user" },
+				text: message.text,
+				files: message.files,
+				sent: message.text,
+				media: message.files,
+				mode: kept.mode,
+				day: dayOf(at),
 			};
 			add(entry);
 			kept.title ||= titleOf(message.text, message.files);
@@ -227,15 +270,29 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 			const text = answer.text.trim() ? next++ : null;
 			const ids = answer.calls.map(() => next++);
 			calls = new Map(answer.calls.map((call, n) => [call.id, { id: ids[n], args: call.args }]));
-			if (thinking !== null || text !== null || ids.length) add({ t: "answer", at, answer, ids: { thinking, text, calls: ids }, took: null });
+			if (thinking !== null || text !== null || ids.length)
+				add({ t: "answer", at, answer, ids: { thinking, text, calls: ids }, took: null });
 		} else {
 			for (const { id, name, ok, text, files } of message.results) {
 				const call = calls.get(id);
 				if (!call) continue;
 				const tool = tools.get(name);
 				add({
-					t: "result", id: call.id, at, call: id, tool: tool?.name ?? name, kind: tool?.kind ?? "read", state: ok ? "done" : "failed",
-					title: `${name}${firstWords(call.args)}`, detail: "", detailKind: "text", text, media: files, files, session: null, took: null,
+					t: "result",
+					id: call.id,
+					at,
+					call: id,
+					tool: tool?.name ?? name,
+					kind: tool?.kind ?? "read",
+					state: ok ? "done" : "failed",
+					title: `${name}${firstWords(call.args)}`,
+					detail: "",
+					detailKind: "text",
+					text,
+					media: files,
+					files,
+					session: null,
+					took: null,
 				});
 			}
 		}

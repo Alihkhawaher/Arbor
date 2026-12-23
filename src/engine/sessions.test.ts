@@ -13,13 +13,21 @@ test("a sub session has its parent's model and folder, works beside it, and repo
 	const slow = new Promise((done) => (go = done));
 	const child = { text: "I looked: it is right.", wait: slow };
 	let main = "";
-	const turn = ({ session, messages }: ModelRequest) => (session !== main ? child : { text: messages.length > 3 ? "It says it is right." : "I wait for it." });
+	const turn = ({ session, messages }: ModelRequest) =>
+		session !== main ? child : { text: messages.length > 3 ? "It says it is right." : "I wait for it." };
 	const it = await kit([begin({ message: "Review it", title: "Review" }), turn, turn, turn]);
 	const id = (main = await it.start("Begin one", { thinking: "high" }));
 	await until(async () => (await it.info(id)).state === "waitsForOthers");
 	const sub = (await it.backend.sessions()).find(({ parent }) => parent === id);
 	if (!sub) throw new Error("No sub session");
-	expect(sub).toMatchObject({ title: "Review", folder: it.folder, model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "high", state: "working", origin: { by: "session", session: id } });
+	expect(sub).toMatchObject({
+		title: "Review",
+		folder: it.folder,
+		model: { provider: PROVIDER.id, model: MODEL.id },
+		thinking: "high",
+		state: "working",
+		origin: { by: "session", session: id },
+	});
 	expect((await it.tools(id))[0]).toMatchObject({ state: "done", session: sub.id });
 	go();
 	await it.rests(id);
@@ -32,9 +40,12 @@ test("a sub session has its parent's model and folder, works beside it, and repo
 });
 
 test("a sub session may do no more than the one that starts it", async () => {
-	const act = tool("do", { check: { needs: [{ why: "It must", again: { keys: ["do"], label: "for this", until: "session" } }] } });
+	const act = tool("do", {
+		check: { needs: [{ why: "It must", again: { keys: ["do"], label: "for this", until: "session" } }] },
+	});
 	let main = "";
-	const turn = ({ session, messages }: ModelRequest) => (session !== main && messages.length < 2 ? { calls: [{ name: "do", args: {} }] } : { text: "Fine." });
+	const turn = ({ session, messages }: ModelRequest) =>
+		session !== main && messages.length < 2 ? { calls: [{ name: "do", args: {} }] } : { text: "Fine." };
 	for (const asking of ["auto", "bypass"] as const) {
 		const it = await kit([begin({ message: "Sub task" }), turn, turn, turn, turn, turn], [act]);
 		const id = (main = await it.start("Main task", { asking }));
@@ -69,8 +80,12 @@ test("a session started in a foreign turn asks for everything, and its messages 
 
 test("the session tools find, read and write, and say what is wrong", async () => {
 	const calls = (id: string) => [
-		{ name: "list_sessions", args: {} }, { name: "read_session", args: { session: id } }, { name: "send_to_session", args: { session: id, message: "Hi" } },
-		{ name: "send_to_session", args: { session: "nobody", message: "Hi" } }, { name: "list_models", args: {} }, { name: "list_models", args: { provider: PROVIDER.id } },
+		{ name: "list_sessions", args: {} },
+		{ name: "read_session", args: { session: id } },
+		{ name: "send_to_session", args: { session: id, message: "Hi" } },
+		{ name: "send_to_session", args: { session: "nobody", message: "Hi" } },
+		{ name: "list_models", args: {} },
+		{ name: "list_models", args: { provider: PROVIDER.id } },
 		{ name: "start_session", args: { message: "x", model: "made-up/big" } },
 	];
 	let other = "";
@@ -145,12 +160,24 @@ test("a session that is taken away lies in the trash with its sub sessions", asy
 
 test("a provider's key goes to the vault, and to no other address than the one it was typed for", async () => {
 	const field = { help: "", default: "", choices: [] };
-	const known = [{ id: "shop", name: "Shop", about: "", local: false, keyPage: "", fields: [
-		{ ...field, key: "url", label: "Address", secret: false, required: false }, { ...field, key: "key", label: "Key", secret: true, required: true },
-	] }];
+	const known = [
+		{
+			id: "shop",
+			name: "Shop",
+			about: "",
+			local: false,
+			keyPage: "",
+			fields: [
+				{ ...field, key: "url", label: "Address", secret: false, required: false },
+				{ ...field, key: "key", label: "Key", secret: true, required: true },
+			],
+		},
+	];
 	const got: Record<string, string>[] = [];
 	const made = madeUpModels([]);
-	const it = await kit([], [], { models: { ...made, known: [...made.known, ...known], list: async ({ secrets }) => (got.push(secrets), [MODEL]) } });
+	const it = await kit([], [], {
+		models: { ...made, known: [...made.known, ...known], list: async ({ secrets }) => (got.push(secrets), [MODEL]) },
+	});
 	const { backend } = it;
 	const shop = { id: "", name: "My shop", known: "shop", values: { url: "https://one.example/v1" }, secrets: [] };
 	await fails(backend.saveProvider(shop, {}), '"Key" is missing.');
@@ -171,12 +198,49 @@ test("a provider's key goes to the vault, and to no other address than the one i
 
 test("a chat of another program comes in as it was, and goes on", async () => {
 	const it = await kit([{ text: "On." }]);
-	const usage = { model: { provider: PROVIDER.id, model: MODEL.id }, at: 5, prompt: 1, cached: 0, written: 1, readSpeed: 0, writeSpeed: 0, measured: false, firstPiece: 0, time: 0, drafted: 0, draftsKept: 0, cost: null };
+	const usage = {
+		model: { provider: PROVIDER.id, model: MODEL.id },
+		at: 5,
+		prompt: 1,
+		cached: 0,
+		written: 1,
+		readSpeed: 0,
+		writeSpeed: 0,
+		measured: false,
+		firstPiece: 0,
+		time: 0,
+		drafted: 0,
+		draftsKept: 0,
+		cost: null,
+	};
 	const past: PastSession = {
-		info: { id: "old-1", title: "", folder: it.folder, project: null, parent: null, model: usage.model, created: 1, updated: 9, recorded: false },
+		info: {
+			id: "old-1",
+			title: "",
+			folder: it.folder,
+			project: null,
+			parent: null,
+			model: usage.model,
+			created: 1,
+			updated: 9,
+			recorded: false,
+		},
 		messages: [
 			{ at: 1, from: { by: "user" }, message: { role: "user", text: "Read a", files: [] } },
-			{ at: 2, message: { role: "model", answer: { text: "I read.", thinking: "Hm", calls: [{ id: "x", name: "read", args: '{"path":"a.ts"}' }], sealed: null, end: "calls", usage } } },
+			{
+				at: 2,
+				message: {
+					role: "model",
+					answer: {
+						text: "I read.",
+						thinking: "Hm",
+						calls: [{ id: "x", name: "read", args: '{"path":"a.ts"}' }],
+						sealed: null,
+						end: "calls",
+						usage,
+					},
+				},
+			},
 			{ at: 3, message: { role: "results", results: [{ id: "x", name: "read", ok: true, text: "text of a", files: [] }] } },
 		],
 	};
@@ -231,7 +295,12 @@ test("settings, projects and what the window holds", async () => {
 	expect(it.models.requests[0].system).toMatch(/Say please\.[\s\S]*Use tabs\./);
 	const { window, compactAt, parts } = await it.backend.context(id);
 	expect([window, compactAt]).toEqual([32_000, 27_200]);
-	expect(Object.entries(parts).filter(([, size]) => size > 0).map(([name]) => name).sort()).toEqual(["answers", "rules", "system", "tools", "user"]);
+	expect(
+		Object.entries(parts)
+			.filter(([, size]) => size > 0)
+			.map(([name]) => name)
+			.sort(),
+	).toEqual(["answers", "rules", "system", "tools", "user"]);
 	await it.backend.removeProject(project.id);
 	expect((await it.info(id)).project).toBeNull();
 	expect(existsSync(it.folder)).toBe(true);

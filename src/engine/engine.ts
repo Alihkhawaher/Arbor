@@ -3,8 +3,23 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Checkpoints, type Event, fits, type Host, type Item, type Job, type Message, type Models, type NewSession, type NoteItem, type Origin,
-	type Secrets, type SessionInfo, type Setting, type SettingValue, type State, type ToolSource,
+	type Checkpoints,
+	type Event,
+	fits,
+	type Host,
+	type Item,
+	type Job,
+	type Message,
+	type Models,
+	type NewSession,
+	type NoteItem,
+	type Origin,
+	type Secrets,
+	type SessionInfo,
+	type Setting,
+	type SettingValue,
+	type State,
+	type ToolSource,
 } from "../api";
 import type { EngineParts } from "./index";
 import { newId, reason, writeWhole } from "./disk";
@@ -47,7 +62,13 @@ export class Core {
 		this.checkpoints = parts.checkpoints;
 		this.models = parts.models;
 		this.secrets = parts.secrets;
-		this.servers = new Servers(this.store, parts.models, parts.secrets, (key) => this.setting(key), () => this.changed("providers"));
+		this.servers = new Servers(
+			this.store,
+			parts.models,
+			parts.secrets,
+			(key) => this.setting(key),
+			() => this.changed("providers"),
+		);
 		this.host = this.#makeHost();
 		this.#seen = this.#files();
 		this.#timer = setInterval(() => this.follow(), FOLLOW);
@@ -119,7 +140,10 @@ export class Core {
 	#waiting(): Set<string> {
 		const waiting = new Set<string>();
 		const climb = (id: string) => {
-			for (let at = this.store.has(id) ? this.store.session(id).parent : null; at && this.store.has(at) && !waiting.has(at); ) {
+			for (
+				let at = this.store.has(id) ? this.store.session(id).parent : null;
+				at && this.store.has(at) && !waiting.has(at);
+			) {
 				waiting.add(at);
 				if (!this.#talks.get(at)?.owes) return;
 				at = this.store.session(at).parent;
@@ -188,9 +212,19 @@ export class Core {
 		const now = Date.now();
 		const sameModel = JSON.stringify(parent?.model) === JSON.stringify(model);
 		const kept: Kept = {
-			id: newId(), title: given.title?.trim() ?? "", folder: resolve(folder), project: project?.id ?? null, origin, parent: parent?.id ?? null,
-			model, thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"), mode: given.mode ?? parent?.mode ?? "act",
-			created: now, updated: now, usage: null, recorded: false,
+			id: newId(),
+			title: given.title?.trim() ?? "",
+			folder: resolve(folder),
+			project: project?.id ?? null,
+			origin,
+			parent: parent?.id ?? null,
+			model,
+			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
+			mode: given.mode ?? parent?.mode ?? "act",
+			created: now,
+			updated: now,
+			usage: null,
+			recorded: false,
 		};
 		this.store.add(kept);
 		const talk = this.talk(kept.id);
@@ -208,7 +242,10 @@ export class Core {
 		if (!this.store.has(from) || this.talk(from).foreign) return false;
 		if (this.store.session(from).parent === session) return true;
 		// but none gets done by a session in Bypass what it would have to ask for itself.
-		return this.store.session(session).parent === from && (this.talk(session).asking === "auto" || this.talk(from).asking === "bypass");
+		return (
+			this.store.session(session).parent === from &&
+			(this.talk(session).asking === "auto" || this.talk(from).asking === "bypass")
+		);
 	}
 
 	send(session: string, message: Message, from: Origin, lead = "") {
@@ -243,7 +280,10 @@ export class Core {
 		const turn = new Turn(this, talk, compact);
 		talk.turn = turn;
 		this.touch(talk.id);
-		turn.done = turn.run().finally(() => this.#ended(talk, turn));
+		turn.done = turn
+			.run()
+			.then(() => this.#ended(talk, turn))
+			.catch((error) => console.error(`A turn didn't end well: ${reason(error)}`));
 	}
 
 	#leave(folder: string, queued: Queued) {
@@ -279,7 +319,13 @@ export class Core {
 			// They stay in the folder for the next turn.
 		}
 		this.touch(talk.id);
-		if (turn.items.length) for (const source of this.sources) source.turnEnded?.(this.info(talk.id), turn.items);
+		for (const source of turn.items.length ? this.sources : []) {
+			try {
+				source.turnEnded?.(this.info(talk.id), turn.items);
+			} catch (error) {
+				console.error(`A part of Arbor failed at a turn's end: ${reason(error)}`);
+			}
+		}
 		this.#report(talk, turn.outcome);
 		if (talk.queue.length > (turn.outcome === "done" ? 0 : waited)) this.begin(talk);
 	}
@@ -291,7 +337,8 @@ export class Core {
 		talk.owes = false;
 		if (!parent || !this.store.has(parent)) return;
 		const last = lastWords(this.store.log(id), 1)[0] ?? "";
-		const words = last.length > LONGEST_REPORT ? `${last.slice(0, LONGEST_REPORT)}\n[cut here; read_session gives all of it]` : last;
+		const words =
+			last.length > LONGEST_REPORT ? `${last.slice(0, LONGEST_REPORT)}\n[cut here; read_session gives all of it]` : last;
 		const how = outcome === "done" ? "" : outcome === "stopped" ? "The user stopped it." : `It failed: ${outcome.failed}`;
 		const text = [how, words].filter(Boolean).join("\n\n") || "It ended without a word.";
 		const lead = `Your sub session "${title}" is at its end, and this is its report.`;
@@ -375,7 +422,10 @@ export class Core {
 	start(given: NewSession, message: Message, from: Origin): SessionInfo {
 		const parent = given.parent ? this.info(given.parent) : null;
 		const free = parent !== null && !this.talk(parent.id).foreign && from.by !== "elsewhere";
-		const info = this.create({ ...given, asking: free ? parent.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode }, from);
+		const info = this.create(
+			{ ...given, asking: free ? parent.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
+			from,
+		);
 		this.send(info.id, message, from);
 		return this.info(info.id);
 	}
@@ -400,7 +450,8 @@ export class Core {
 				return core.servers.complete(ref, message, signal, (usage) => core.store.count(session ?? null, usage));
 			},
 			providers: () => core.store.providers.get(),
-			server: async (provider) => (core.store.providers.get().some(({ id }) => id === provider) ? core.servers.server(provider) : null),
+			server: async (provider) =>
+				core.store.providers.get().some(({ id }) => id === provider) ? core.servers.server(provider) : null,
 			models: (provider) => core.servers.models(provider, false),
 			tell: (event) => core.tell(event),
 		};

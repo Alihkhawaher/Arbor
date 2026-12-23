@@ -80,7 +80,11 @@ export class Servers {
 	async save(given: Provider, secrets: Record<string, string>): Promise<Provider> {
 		const known = this.api.known.find(({ id }) => id === given.known);
 		if (!known) throw new Error(`Arbor knows no provider "${given.known}".`);
-		const values = Object.fromEntries(Object.entries(given.values).map(([key, value]) => [key, value.trim()]).filter(([, value]) => value));
+		const values = Object.fromEntries(
+			Object.entries(given.values)
+				.map(([key, value]) => [key, value.trim()])
+				.filter(([, value]) => value),
+		);
 		const name = given.name.trim() || known.name;
 		const all = this.store.providers.get();
 		const id = given.id || freeId(name, all.map((one) => one.id));
@@ -97,7 +101,9 @@ export class Servers {
 			if (typed) provider.secrets.push(key);
 			typedNow.set(key, typed || null);
 		}
-		const missing = known.fields.find(({ key, required, secret }) => required && !(secret ? provider.secrets.includes(key) : values[key]));
+		const missing = known.fields.find(
+			({ key, required, secret }) => required && !(secret ? provider.secrets.includes(key) : values[key]),
+		);
 		if (missing) throw new Error(`"${missing.label}" is missing.`);
 		for (const [key, value] of typedNow) await this.secrets.set(providerSecret(id, key), value, "settings");
 		this.store.providers.change((list) => (before ? list.map((one) => (one.id === id ? provider : one)) : [...list, provider]));
@@ -183,7 +189,15 @@ export class Servers {
 		for (let tries = 0; ; tries++) {
 			try {
 				const messages = [{ role: "user" as const, text, files }];
-				const request = { model, system: "", tools: [], messages, thinking: "default" as const, maxOutput: null, session: "" };
+				const request = {
+					model,
+					system: "",
+					tools: [],
+					messages,
+					thinking: "default" as const,
+					maxOutput: null,
+					session: "",
+				};
 				const answer = await this.api.send(server, request, signal, () => {});
 				used(answer.usage);
 				if (!answer.text.trim()) throw new Error("The model gave no answer.");

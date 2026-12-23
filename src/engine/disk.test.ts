@@ -15,15 +15,44 @@ const back = (path: string) => {
 
 test("arguments that are nearly JSON are read, those that were cut are not", () => {
 	const good: [string, object][] = [
-		["", {}], ["null", {}], ['{"a":1}', { a: 1 }], ['```json\n{"a":1}\n```', { a: 1 }], ['"{\\"a\\":1}"', { a: 1 }],
-		['{"a":"C:\\Program Files\\x"}', { a: "C:\\Program Files\\x" }], ['{"a":"one\ntwo"}', { a: "one\ntwo" }], ['{"a":[1,2,],}', { a: [1, 2] }],
-		['{"a":True,"b":None}', { a: true, b: null }], ['{"a":"x"', { a: "x" }], ['{"a":{"b":"x"}', { a: { b: "x" } }], ['{"a":"x"}}', { a: "x" }],
+		["", {}],
+		["null", {}],
+		['{"a":1}', { a: 1 }],
+		['```json\n{"a":1}\n```', { a: 1 }],
+		['"{\\"a\\":1}"', { a: 1 }],
+		['{"a":"C:\\Program Files\\x"}', { a: "C:\\Program Files\\x" }],
+		['{"a":"one\ntwo"}', { a: "one\ntwo" }],
+		['{"a":[1,2,],}', { a: [1, 2] }],
+		['{"a":True,"b":None}', { a: true, b: null }],
+		['{"a":"x"', { a: "x" }],
+		['{"a":{"b":"x"}', { a: { b: "x" } }],
+		['{"a":"x"}}', { a: "x" }],
 		['{"a":"\\u0627\\u0644 \\d+"}', { a: "ال \\d+" }],
 	];
 	for (const [text, value] of good) expect(readArgs(text), text).toEqual(value);
-	const bad = ['{"a":"x', '{"a":', '{"a', '{"a":12', '{"a":"x",', "[1]", "hello", '{"a":"x"} and more', "{'a':1}", '{"a": b c}', "[".repeat(5_000)];
+	const bad = [
+		'{"a":"x',
+		'{"a":',
+		'{"a',
+		'{"a":12',
+		'{"a":"x",',
+		"[1]",
+		"hello",
+		'{"a":"x"} and more',
+		"{'a':1}",
+		'{"a": b c}',
+		"[".repeat(5_000),
+	];
 	for (const text of bad) expect(() => readArgs(text), text.slice(0, 20)).toThrow();
-	const schema = { type: "object", properties: { n: { type: "integer" }, s: { type: "string" }, l: { type: "array", items: { type: "number" } }, b: { type: "boolean" } } };
+	const schema = {
+		type: "object",
+		properties: {
+			n: { type: "integer" },
+			s: { type: "string" },
+			l: { type: "array", items: { type: "number" } },
+			b: { type: "boolean" },
+		},
+	};
 	expect(fitArgs({ n: "5", s: "5", l: '["1", 2]', b: "true" }, schema)).toEqual({ n: 5, s: "5", l: [1, 2], b: true });
 });
 
@@ -67,7 +96,10 @@ test("changes that several make to one small file are all in it", async () => {
 	const script = `import { Shared } from ${JSON.stringify(join(import.meta.dirname, "disk.ts"))};
 		const file = new Shared(process.argv[1], []);
 		for (let n = 0; n < 40; n++) file.change((all) => [...all, process.argv[2] + n]);`;
-	const runs = ["a", "b", "c"].map((name) => new Promise((done) => spawn(process.execPath, ["-e", script, path, name], { stdio: "inherit" }).on("close", done)));
+	const runs = ["a", "b", "c"].map(
+		(name) =>
+			new Promise((done) => spawn(process.execPath, ["-e", script, path, name], { stdio: "inherit" }).on("close", done)),
+	);
 	expect(await Promise.all(runs)).toEqual([0, 0, 0]);
 	expect(new Set(new Shared<string[]>(path, []).get()).size).toBe(120);
 }, 20_000);

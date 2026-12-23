@@ -3,8 +3,16 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Args, type Ask, type Check, type ModelAnswer, type Need, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem, type ToolResult,
-
+	type Args,
+	type Ask,
+	type Check,
+	type ModelAnswer,
+	type Need,
+	OUTPUT_KEPT,
+	type Tool,
+	type ToolContext,
+	type ToolItem,
+	type ToolResult,
 } from "../api";
 import { fitArgs, readArgs } from "./args";
 import { reason } from "./disk";
@@ -78,15 +86,21 @@ export class Calls {
 	/** The same calls again and again, with the same results, lead nowhere. */
 	#circles({ calls }: ModelAnswer) {
 		for (const { id, name, args } of calls) {
-			const result = this.turn.chat.entries.findLast((entry) => entry.t === "result" && entry.call === id) as ResultEntry | undefined;
+			const result = this.turn.chat.entries.findLast((entry) => entry.t === "result" && entry.call === id) as
+				| ResultEntry
+				| undefined;
 			const key = JSON.stringify([name, args, result?.text]);
 			this.#same = key === this.#same.key ? { key, times: this.#same.times + 1 } : { key, times: 1 };
 			if (this.#same.times >= SAME_ENDS) {
-				throw new Error(`The model made the same call (${name}) ${SAME_ENDS} times in a row, each time with the same result. Tell it how to go on.`);
+				throw new Error(
+					`The model made the same call (${name}) ${SAME_ENDS} times in a row, each time with the same result. Tell it how to go on.`,
+				);
 			}
 		}
 		if (this.#same.times >= SAME_WARNS) {
-			this.turn.nudge(`[The last ${this.#same.times} calls were the same and gave the same result. It won't change: do something else, or say what stands in the way.]`);
+			this.turn.nudge(
+				`[The last ${this.#same.times} calls were the same and gave the same result. It won't change: do something else, or say what stands in the way.]`,
+			);
 		}
 	}
 
@@ -101,7 +115,9 @@ export class Calls {
 		};
 		if (!tool) {
 			if (turn.chat.head?.tools.some((one) => one.name === name)) {
-				return fail(`The tool ${name} isn't there right now: its server doesn't run, or the user switched it off. Go on without it.`);
+				return fail(
+					`The tool ${name} isn't there right now: its server doesn't run, or the user switched it off. Go on without it.`,
+				);
 			}
 			return fail(`There is no tool ${name}. There are: ${turn.chat.head?.tools.map((one) => one.name).join(", ")}.`);
 		}
@@ -155,7 +171,12 @@ export class Calls {
 			call.detail = check.detail ?? "";
 			const cut = call.detail.length > OUTPUT_KEPT;
 			if (cut) this.#details.set(call.item, call.detail);
-			const fields = { title: check.title, detail: call.detail.slice(0, OUTPUT_KEPT), detailKind: check.detailKind ?? "text", cut };
+			const fields = {
+				title: check.title,
+				detail: call.detail.slice(0, OUTPUT_KEPT),
+				detailKind: check.detailKind ?? "text",
+				cut,
+			};
 			talk.change({ type: "set", id: call.item, fields });
 			return check;
 		} catch (error) {
@@ -194,7 +215,9 @@ export class Calls {
 			if (!left.length) return null;
 			const instead = bypass && left.find((need) => need.instead)?.instead;
 			if (instead) return instead;
-			const again = left.every((need) => need.again) ? [...new Set(left.map((need) => need.again?.label))].join(" and ") : null;
+			const again = left.every((need) => need.again)
+				? [...new Set(left.map((need) => need.again?.label))].join(" and ")
+				: null;
 			const answer = await this.#wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
@@ -254,9 +277,22 @@ export class Calls {
 		}
 		this.#details.delete(call.item);
 		turn.add({
-			t: "result", id: call.item, at: shown.at, call: call.id, tool: call.tool.name || call.name, kind: call.tool.kind, state: end.state,
-			title: shown.title, detail: shown.detail, detailKind: shown.detailKind, text, media, files, session: end.session ?? null,
-			took: call.since === null ? null : Date.now() - call.since, ...(whole && { whole }),
+			t: "result",
+			id: call.item,
+			at: shown.at,
+			call: call.id,
+			tool: call.tool.name || call.name,
+			kind: call.tool.kind,
+			state: end.state,
+			title: shown.title,
+			detail: shown.detail,
+			detailKind: shown.detailKind,
+			text,
+			media,
+			files,
+			session: end.session ?? null,
+			took: call.since === null ? null : Date.now() - call.since,
+			...(whole && { whole }),
 		});
 	}
 
@@ -288,19 +324,41 @@ export class Calls {
 		for (const { id, call } of turn.chat.openCalls()) {
 			const tool = this.toolOf(call.name) ?? NO_TOOL;
 			const item = turn.talk.item(id);
-			const shown = item?.type === "tool" ? item : { at: Date.now(), title: call.name, detail: "", detailKind: "text" as const };
+			const shown =
+				item?.type === "tool" ? item : { at: Date.now(), title: call.name, detail: "", detailKind: "text" as const };
 			const { at, title, detail, detailKind } = shown;
-			const file = this.#details.has(id) ? this.#shorten({ item: id, tool, detail: this.#details.get(id) ?? "" }, "").whole : undefined;
+			const file = this.#details.has(id)
+				? this.#shorten({ item: id, tool, detail: this.#details.get(id) ?? "" }, "").whole
+				: undefined;
 			turn.add({
-				t: "result", id, at, call: call.id, tool: tool.name || call.name, kind: tool.kind, state: "stopped", title, detail, detailKind, text,
-				media: [], files: [], session: null, took: null, ...(file && { whole: file }),
+				t: "result",
+				id,
+				at,
+				call: call.id,
+				tool: tool.name || call.name,
+				kind: tool.kind,
+				state: "stopped",
+				title,
+				detail,
+				detailKind,
+				text,
+				media: [],
+				files: [],
+				session: null,
+				took: null,
+				...(file && { whole: file }),
 			});
 		}
 	}
 }
 
 const NO_TOOL: Tool = {
-	name: "", about: "", schema: {}, kind: "read", check: () => ({ title: "", inPlan: true }), run: async () => ({ ok: false, text: "" }),
+	name: "",
+	about: "",
+	schema: {},
+	kind: "read",
+	check: () => ({ title: "", inPlan: true }),
+	run: async () => ({ ok: false, text: "" }),
 };
 
 /** Resolves with nothing when a tool didn't end soon after the stop. */
@@ -317,7 +375,8 @@ async function tooLate(signal: AbortSignal): Promise<null> {
 function clash(one: Way, other: Way): boolean {
 	if (!one || !other) return true;
 	if (!one.length || !other.length) return one.length !== other.length;
-	const holds = (a: string, b: string) => a === b || b.startsWith(a.endsWith("/") || a.endsWith("\\") ? a : `${a}${a.includes("\\") ? "\\" : "/"}`);
+	const holds = (a: string, b: string) =>
+		a === b || b.startsWith(a.endsWith("/") || a.endsWith("\\") ? a : `${a}${a.includes("\\") ? "\\" : "/"}`);
 	return one.some((a) => other.some((b) => holds(a, b) || holds(b, a)));
 }
 

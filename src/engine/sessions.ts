@@ -17,7 +17,11 @@ const MOST_LISTED = 30;
 const MOST_MODELS = 60;
 
 const STATES: Record<State, string> = {
-	idle: "rests", working: "works", waitsForYou: "waits for the user", waitsForOthers: "waits for something it started", failed: "failed",
+	idle: "rests",
+	working: "works",
+	waitsForYou: "waits for the user",
+	waitsForOthers: "waits for something it started",
+	failed: "failed",
 };
 
 const text = (args: Args, key: string): string => {
@@ -52,7 +56,9 @@ export class SessionTools implements ToolSource {
 		const key = `${what} ${session}`;
 		const recent = (this.#recent.get(key) ?? []).filter((at) => at > Date.now() - within);
 		if (recent.length >= count) {
-			throw new Error(`Not done: ${count} ${what} within ${within / 60_000} min is the most. End your turn; answers come to you by themselves.`);
+			throw new Error(
+				`Not done: ${count} ${what} within ${within / 60_000} min is the most. End your turn; answers come to you by themselves.`,
+			);
 		}
 		this.#recent.set(key, [...recent, Date.now()]);
 	}
@@ -66,7 +72,11 @@ export class SessionTools implements ToolSource {
 		const all = this.core.sessions().filter(({ recorded }) => !recorded);
 		const shown = all.filter((one, n) => n < MOST_LISTED || one.state !== "idle" || one.id === session.id);
 		const rows = shown.map((one) => {
-			const what = [one.id === session.id ? "this is you" : STATES[one.state], one.id === session.parent && "started you", one.parent === session.id && "your sub session"];
+			const what = [
+				one.id === session.id ? "this is you" : STATES[one.state],
+				one.id === session.parent && "started you",
+				one.parent === session.id && "your sub session",
+			];
 			return `- ${one.id}: "${line(one.title)}", ${what.filter(Boolean).join(", ")}, last used ${dayOf(one.updated)}, in ${one.folder}`;
 		});
 		const rest = all.length - shown.length;
@@ -78,13 +88,21 @@ export class SessionTools implements ToolSource {
 		const providers = core.store.providers.get();
 		if (!provider) {
 			const rows = providers.map(({ id, name }) => `- ${id}: ${name}`);
-			return rows.length ? `Providers. With \`provider\` you get the models of one:\n${rows.join("\n")}` : "No provider is set up.";
+			return rows.length
+				? `Providers. With \`provider\` you get the models of one:\n${rows.join("\n")}`
+				: "No provider is set up.";
 		}
-		if (!providers.some(({ id }) => id === provider)) throw new Error(`There is no provider "${provider}". There are: ${providers.map(({ id }) => id).join(", ")}.`);
+		if (!providers.some(({ id }) => id === provider))
+			throw new Error(`There is no provider "${provider}". There are: ${providers.map(({ id }) => id).join(", ")}.`);
 		const wanted = words.toLowerCase().split(/\s+/);
-		const models = (await core.servers.models(provider, false)).filter(({ id, name }) => wanted.every((word) => `${id} ${name}`.toLowerCase().includes(word)));
+		const models = (await core.servers.models(provider, false)).filter(({ id, name }) =>
+			wanted.every((word) => `${id} ${name}`.toLowerCase().includes(word)),
+		);
 		const rows = models.slice(0, MOST_MODELS).map(({ id, context, takes }) => {
-			const about = [context ? `${Math.round(context / 1000)}k context` : "", takes.length ? `takes ${takes.join(", ")}` : ""].filter(Boolean);
+			const about = [
+				context ? `${Math.round(context / 1000)}k context` : "",
+				takes.length ? `takes ${takes.join(", ")}` : "",
+			].filter(Boolean);
 			return `- ${provider}/${id}${about.length ? ` (${about.join("; ")})` : ""}`;
 		});
 		if (models.length > MOST_MODELS) rows.push(`${models.length - MOST_MODELS} more: give words of the name.`);
@@ -101,13 +119,15 @@ export class SessionTools implements ToolSource {
 			return null;
 		});
 		if (!models) throw new Error(`There is no provider "${ref.provider}".\n${await this.#models("", "")}`);
-		if (!models.some(({ id }) => id === ref.model)) throw new Error(`${ref.provider} has no model "${ref.model}".\n${await this.#models(ref.provider, "")}`);
+		if (!models.some(({ id }) => id === ref.model))
+			throw new Error(`${ref.provider} has no model "${ref.model}".\n${await this.#models(ref.provider, "")}`);
 		return ref;
 	}
 
 	#depth(id: string): number {
 		let depth = 0;
-		for (let at = this.core.store.session(id).parent; at && this.core.store.has(at); at = this.core.store.session(at).parent) depth++;
+		for (let at = this.core.store.session(id).parent; at && this.core.store.has(at); at = this.core.store.session(at).parent)
+			depth++;
 		return depth;
 	}
 
@@ -124,7 +144,9 @@ export class SessionTools implements ToolSource {
 			{
 				name: "read_session", kind: "session",
 				about: "Gives what another session said last.",
-				schema: schema({ session: "Its id.", answers: "How many of its last answers, 1 when left out, 20 at most." }, ["session"]),
+				schema: schema({ session: "Its id.", answers: "How many of its last answers, 1 when left out, 20 at most." }, [
+					"session",
+				]),
 				check: (args) => {
 					const { id, title } = this.#find(text(args, "session"));
 					return reads(`Read "${line(title || id)}"`);
@@ -132,21 +154,33 @@ export class SessionTools implements ToolSource {
 				async run(args) {
 					const id = text(args, "session");
 					const words = lastWords(core.store.log(id), Math.min(20, Math.max(1, Number(text(args, "answers")) || 1)));
-					return { ...fine(`It ${STATES[core.info(id).state]}.\n\n${words.join("\n\n---\n\n") || "It has said nothing yet."}`), session: id };
+					return {
+						...fine(`It ${STATES[core.info(id).state]}.\n\n${words.join("\n\n---\n\n") || "It has said nothing yet."}`),
+						session: id,
+					};
 				},
 			},
 			{
 				name: "send_to_session", kind: "session",
 				about: "Sends a message to another session. One that rests begins a turn with it, one that works gets it at its next step. An answer comes to you as a message, so don't wait for it.",
-				schema: schema({ session: "Its id, from list_sessions.", message: "All it needs to know: it doesn't see your chat." }, ["session", "message"]),
+				schema: schema(
+					{ session: "Its id, from list_sessions.", message: "All it needs to know: it doesn't see your chat." },
+					["session", "message"],
+				),
 				check: (args, { session }) => {
 					const to = this.#find(text(args, "session"));
 					if (to.id === session.id) throw new Error("That is your own session.");
 					const message = text(args, "message");
 					if (!message) throw new Error("The message is empty.");
-					if (message.length > LONGEST_MESSAGE) throw new Error(`The message has ${message.length} characters, ${LONGEST_MESSAGE} is the most. Put the rest into a file and name it.`);
+					if (message.length > LONGEST_MESSAGE)
+						throw new Error(
+							`The message has ${message.length} characters, ${LONGEST_MESSAGE} is the most. Put the rest into a file and name it.`,
+						);
 					// Else a plan could have its changes made by a session that acts.
-					const inPlan = to.mode === "plan" || to.id === session.parent || "That session isn't in plan mode and could change files on your message.";
+					const inPlan =
+						to.mode === "plan" ||
+						to.id === session.parent ||
+						"That session isn't in plan mode and could change files on your message.";
 					return { title: `Send to "${line(to.title || to.id)}"`, detail: message, inPlan };
 				},
 				run: async (args, { session }) => {
@@ -154,7 +188,12 @@ export class SessionTools implements ToolSource {
 					this.#limit("messages", session.id, MOST_SENT);
 					const { state } = core.info(id);
 					core.send(id, { text: text(args, "message"), files: [] }, { by: "session", session: session.id });
-					return fine(state === "working" || state === "waitsForYou" ? "Sent. It gets it at its next step." : "Sent. It has begun a turn with it.", id);
+					return fine(
+						state === "working" || state === "waitsForYou"
+							? "Sent. It gets it at its next step."
+							: "Sent. It has begun a turn with it.",
+						id,
+					);
 				},
 			},
 			{
@@ -170,13 +209,27 @@ export class SessionTools implements ToolSource {
 				check: async (args, { session }) => {
 					const message = text(args, "message");
 					if (!message) throw new Error("The message is empty.");
-					if (this.#depth(session.id) >= DEEPEST) throw new Error("This session is a sub session of a sub session already. Do the work here.");
+					if (this.#depth(session.id) >= DEEPEST)
+						throw new Error("This session is a sub session of a sub session already. Do the work here.");
 					const model = await this.#model(text(args, "model"));
 					const folder = resolve(session.folder, text(args, "folder"));
 					const away = samePath(folder) !== samePath(session.folder);
 					return {
-						title: `Start "${line(text(args, "title") || message)}"${model ? ` on ${line(model.model, 50)}` : ""}`, detail: message, inPlan: true,
-						needs: away ? [{ why: `The new session works in another folder: ${folder}`, again: { keys: [`session.folder:${samePath(folder)}`], label: `for ${folder}`, until: "session" } }] : [],
+						title: `Start "${line(text(args, "title") || message)}"${model ? ` on ${line(model.model, 50)}` : ""}`,
+						detail: message,
+						inPlan: true,
+						needs: away
+							? [
+									{
+										why: `The new session works in another folder: ${folder}`,
+										again: {
+											keys: [`session.folder:${samePath(folder)}`],
+											label: `for ${folder}`,
+											until: "session",
+										},
+									},
+								]
+							: [],
 					};
 				},
 				run: async (args, { session }) => {
@@ -184,10 +237,19 @@ export class SessionTools implements ToolSource {
 					const model = await this.#model(text(args, "model"));
 					const title = text(args, "title");
 					const made = core.start(
-						{ parent: session.id, folder: resolve(session.folder, text(args, "folder")), ...(title && { title }), ...(model && { model }) },
-						{ text: text(args, "message"), files: [] }, { by: "session", session: session.id },
+						{
+							parent: session.id,
+							folder: resolve(session.folder, text(args, "folder")),
+							...(title && { title }),
+							...(model && { model }),
+						},
+						{ text: text(args, "message"), files: [] },
+						{ by: "session", session: session.id },
 					);
-					return fine(`Started ${made.id} on ${made.model?.model ?? "no model"}. Its report comes to you as a message.`, made.id);
+					return fine(
+						`Started ${made.id} on ${made.model?.model ?? "no model"}. Its report comes to you as a message.`,
+						made.id,
+					);
 				},
 			},
 			{

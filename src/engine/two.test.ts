@@ -21,7 +21,9 @@ test("two engines on one folder see each other's sessions, settings, projects an
 	await until(async () => (await two.backend.allowed()).length === 1, 5_000);
 	await two.backend.set("rules.own", "Two.");
 	await until(async () => (await one.backend.settings()).values["rules.own"] === "Two.", 5_000);
-	await Promise.all([...Array(10)].map((_, n) => (n % 2 ? one : two).backend.saveProject({ id: "", name: `p${n}`, folder: one.folder })));
+	await Promise.all(
+		[...Array(10)].map((_, n) => (n % 2 ? one : two).backend.saveProject({ id: "", name: `p${n}`, folder: one.folder })),
+	);
 	await until(async () => (await one.backend.projects()).length === 10 && (await two.backend.projects()).length === 10, 5_000);
 	await until(async () => (await two.info(id)).state === "idle", 5_000);
 	// At rest it can be used from either side.
@@ -37,7 +39,10 @@ test("a message for a session that works in another window reaches it there, and
 	let go = () => {};
 	const wait = tool("wait", { run: () => new Promise((done) => (go = () => done({ ok: true, text: "" }))) });
 	const act = tool("do", { check: { needs: [{ why: "It must" }] } });
-	const one = await kit([{ calls: [{ name: "wait", args: {} }] }, { calls: [{ name: "do", args: {} }] }, { text: "Done." }], [wait, act]);
+	const one = await kit(
+		[{ calls: [{ name: "wait", args: {} }] }, { calls: [{ name: "do", args: {} }] }, { text: "Done." }],
+		[wait, act],
+	);
 	const two = await kit([], [], { data: one.data });
 	const id = await one.start("Hello", { asking: "bypass" });
 	await until(() => wait.ran.length);

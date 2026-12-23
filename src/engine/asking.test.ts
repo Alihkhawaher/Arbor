@@ -10,7 +10,11 @@ const done = { text: "Done." };
 /** One call with these needs in a session like this; whether it asked. */
 async function asks(needs: Need[], session: SessionChange = {}, prepare: (it: Kit) => unknown = () => {}) {
 	const act = tool("do", { check: { needs }, kind: "edit" });
-	const it = await kit([one(), done], [act], { source: { settings: [{ key: "do.freely", page: "Tools", label: "Freely", help: "", kind: { type: "switch" }, default: false }] } });
+	const it = await kit([one(), done], [act], {
+		source: {
+			settings: [{ key: "do.freely", page: "Tools", label: "Freely", help: "", kind: { type: "switch" }, default: false }],
+		},
+	});
 	await prepare(it);
 	const id = await it.start(undefined, { mode: session.mode });
 	if (session.asking) await it.backend.change(id, { asking: session.asking });
@@ -23,7 +27,11 @@ async function asks(needs: Need[], session: SessionChange = {}, prepare: (it: Ki
 
 test("Auto asks, Bypass doesn't, but for what always asks; a switch in the settings settles a need in both", async () => {
 	expect(await asks([])).toMatchObject({ asked: false, ran: 1 });
-	expect(await asks([ask])).toMatchObject({ asked: true, ran: 0, item: { ask: { type: "approval", why: ["It changes a file"], again: "for edit" } } });
+	expect(await asks([ask])).toMatchObject({
+		asked: true,
+		ran: 0,
+		item: { ask: { type: "approval", why: ["It changes a file"], again: "for edit" } },
+	});
 	expect(await asks([ask], { asking: "bypass" })).toMatchObject({ asked: false, ran: 1 });
 	expect(await asks([{ ...ask, always: true }], { asking: "bypass" })).toMatchObject({ asked: true, ran: 0 });
 	const freely = (it: Kit) => it.backend.set("do.freely", true);
@@ -32,7 +40,9 @@ test("Auto asks, Bypass doesn't, but for what always asks; a switch in the setti
 });
 
 test("in Bypass the model is told what to do instead, and nobody is asked", async () => {
-	const { asked, ran, item } = await asks([{ why: "It deletes", instead: "Move it to the trash.", always: true }], { asking: "bypass" });
+	const { asked, ran, item } = await asks([{ why: "It deletes", instead: "Move it to the trash.", always: true }], {
+		asking: "bypass",
+	});
 	expect([asked, ran, item.state, item.output]).toEqual([false, 0, "refused", "Move it to the trash."]);
 });
 
@@ -41,7 +51,10 @@ test("plan mode refuses what isn't for it, without asking, also in Bypass", asyn
 	const it = await kit([one(), { text: "The plan: do it." }, one(), done], [act]);
 	const id = await it.start("Plan it", { mode: "plan", asking: "bypass" });
 	await it.rests(id);
-	expect((await it.tools(id))[0]).toMatchObject({ state: "refused", output: "Refused, as the session is in plan mode. Changes files." });
+	expect((await it.tools(id))[0]).toMatchObject({
+		state: "refused",
+		output: "Refused, as the session is in plan mode. Changes files.",
+	});
 	expect(await it.backend.carryOut(id, { text: "", files: [] })).toBe(true);
 	expect((await it.rests(id)).mode).toBe("act");
 	expect(act.ran).toHaveLength(1);
@@ -64,9 +77,26 @@ test("a yes, a no, and a no with words", async () => {
 });
 
 test("lasting answers: for the session, the project's folder, or ever, until the user takes them back", async () => {
-	const act = tool("do", { check: (args) => ({ title: "do", inPlan: true, changes: [], needs: [{ why: "It must", again: again(`do:${args.until}`, args.until as "ever") }] }) });
+	const act = tool("do", {
+		check: (args) => ({
+			title: "do",
+			inPlan: true,
+			changes: [],
+			needs: [{ why: "It must", again: again(`do:${args.until}`, args.until as "ever") }],
+		}),
+	});
 	const calls = (until: string) => ({ calls: [{ name: "do", args: { until } }] });
-	const it = await kit([calls("session"), calls("session"), calls("project"), calls("ever"), done, ...["session", "project", "ever"].flatMap((until) => [calls(until), done])], [act]);
+	const it = await kit(
+		[
+			calls("session"),
+			calls("session"),
+			calls("project"),
+			calls("ever"),
+			done,
+			...["session", "project", "ever"].flatMap((until) => [calls(until), done]),
+		],
+		[act],
+	);
 	const id = await it.start("Go");
 	for (const n of [0, 1, 2]) {
 		void n;
@@ -92,7 +122,14 @@ test("lasting answers: for the session, the project's folder, or ever, until the
 });
 
 test("`once` is for the rest of the session with a plain yes; all needs have to be settled", async () => {
-	const act = tool("do", { check: { needs: [{ why: "One", again: again("one"), once: true }, { why: "Two", again: again("two") }] } });
+	const act = tool("do", {
+		check: {
+			needs: [
+				{ why: "One", again: again("one"), once: true },
+				{ why: "Two", again: again("two") },
+			],
+		},
+	});
 	const it = await kit([one(), one(), done], [act]);
 	const id = await it.start("Go");
 	const first = await it.waits(id);
@@ -111,16 +148,20 @@ test("while it asks, a switch to Bypass lets it go on, a switch to plan refuses 
 		[(it, id) => it.backend.change(id, { mode: "plan" }), "refused"],
 		[(it) => it.backend.set("do.freely", true), "done"],
 	];
-	await Promise.all(switches.map(async ([change, state]) => {
-		const act = tool("do", { check: { inPlan: "Changes files.", needs: [{ ...ask, allowedBy: "do.freely" }] } });
-		const settings = [{ key: "do.freely", page: "Tools", label: "Freely", help: "", kind: { type: "switch" as const }, default: false }];
-		const it = await kit([one(), done], [act], { source: { settings } });
-		const id = await it.start("Go");
-		await it.waits(id);
-		await change(it, id);
-		await it.rests(id);
-		expect((await it.tools(id))[0].state).toBe(state as "done");
-	}));
+	await Promise.all(
+		switches.map(async ([change, state]) => {
+			const act = tool("do", { check: { inPlan: "Changes files.", needs: [{ ...ask, allowedBy: "do.freely" }] } });
+			const settings = [
+				{ key: "do.freely", page: "Tools", label: "Freely", help: "", kind: { type: "switch" as const }, default: false },
+			];
+			const it = await kit([one(), done], [act], { source: { settings } });
+			const id = await it.start("Go");
+			await it.waits(id);
+			await change(it, id);
+			await it.rests(id);
+			expect((await it.tools(id))[0].state).toBe(state as "done");
+		}),
+	);
 });
 
 test("an answer for one of several that wait settles the others it is for", async () => {
@@ -137,7 +178,18 @@ test("a turn from elsewhere asks as if nothing had been allowed, until the user 
 	const act = tool("do", { check: { needs: [{ why: "It must", again: again("do", "ever") }] } });
 	const seen: boolean[] = [];
 	const look = tool("look", { run: async (_, { foreign }) => (seen.push(foreign), { ok: true, text: "" }) });
-	const it = await kit([one(), done, { calls: [...one().calls, { name: "look", args: {} }] }, one(), done, { calls: [...one().calls, { name: "look", args: {} }] }, done], [act, look]);
+	const it = await kit(
+		[
+			one(),
+			done,
+			{ calls: [...one().calls, { name: "look", args: {} }] },
+			one(),
+			done,
+			{ calls: [...one().calls, { name: "look", args: {} }] },
+			done,
+		],
+		[act, look],
+	);
 	const id = await it.start("Go", { asking: "bypass" });
 	await it.rests(id);
 	await it.backend.change(id, { asking: "auto" });
@@ -172,7 +224,10 @@ test("a message from elsewhere that comes during the user's turn makes the rest 
 
 test("a tool can ask a question and for a secret, which goes to the vault and nowhere else", async () => {
 	const act = tool("do", {
-		run: async (_, { ask, askSecret }) => ({ ok: true, text: `${await ask("Which?", ["a", "b"])} ${await askSecret("shop.key", "To buy a hat")}` }),
+		run: async (_, { ask, askSecret }) => ({
+			ok: true,
+			text: `${await ask("Which?", ["a", "b"])} ${await askSecret("shop.key", "To buy a hat")}`,
+		}),
 	});
 	const it = await kit([one(), done], [act]);
 	const id = await it.start("Go");

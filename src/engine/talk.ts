@@ -1,6 +1,20 @@
 /** One session while this program runs: the items that change right now, what waits, and what the user allowed. */
 
-import { type Answer, applyChange, type Asking, type Ask, type Change, type Chat, type Event, findItem, type Item, type Job, type Message, type Origin, type ToolItem } from "../api";
+import {
+	type Answer,
+	applyChange,
+	type Asking,
+	type Ask,
+	type Change,
+	type Chat,
+	type Event,
+	findItem,
+	type Item,
+	type Job,
+	type Message,
+	type Origin,
+	type ToolItem,
+} from "../api";
 import type { Turn } from "./turn";
 
 /** A streamed piece waits so long for the next ones, in ms. */

@@ -52,11 +52,13 @@ export type Entry =
 	| { t: "forth" }; // Takes the `back` before it back.
 type Line = Entry & { next: number };
 
-export const INTERRUPTED = "This call was stopped before its end. What it did until then is not known: look before you do it again.";
+export const INTERRUPTED =
+	"This call was stopped before its end. What it did until then is not known: look before you do it again.";
 
 /** The number of its first item. */
 export function idOf(entry: Entry): number {
-	if (entry.t === "answer") return Math.min(...[entry.ids.thinking, entry.ids.text, ...entry.ids.calls].filter((id) => id !== null));
+	if (entry.t === "answer")
+		return Math.min(...[entry.ids.thinking, entry.ids.text, ...entry.ids.calls].filter((id) => id !== null));
 	return "id" in entry ? entry.id : 0;
 }
 
@@ -193,7 +195,13 @@ export class Log extends LogFile {
 				role: "results",
 				results: answer.calls.map(({ id, name }) => {
 					const result = results.get(id);
-					return { id, name, ok: result?.state === "done", text: result?.text ?? INTERRUPTED, files: result?.media ?? [] };
+					return {
+						id,
+						name,
+						ok: result?.state === "done",
+						text: result?.text ?? INTERRUPTED,
+						files: result?.media ?? [],
+					};
 				}),
 			});
 		}
@@ -203,7 +211,24 @@ export class Log extends LogFile {
 
 function toolItem(entry: ResultEntry): ToolItem {
 	const { id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole } = entry;
-	return { type: "tool", id, at, tool, kind, state, title, detail, detailKind, written: 0, ask: null, output: text, files, session, took, cut: whole !== undefined };
+	return {
+		type: "tool",
+		id,
+		at,
+		tool,
+		kind,
+		state,
+		title,
+		detail,
+		detailKind,
+		written: 0,
+		ask: null,
+		output: text,
+		files,
+		session,
+		took,
+		cut: whole !== undefined,
+	};
 }
 
 /** A call that a crash left without a result. */

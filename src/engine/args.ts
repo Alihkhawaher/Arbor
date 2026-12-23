@@ -55,8 +55,27 @@ export function fitArgs(value: unknown, schema: Schema | undefined): unknown {
 	return value;
 }
 
-const ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", '"': '"', "\\": "\\", "/": "/", "'": "'", "`": "`" };
-const WORDS: Record<string, unknown> = { true: true, True: true, false: false, False: false, null: null, None: null, undefined: null };
+const ESCAPES: Record<string, string> = {
+	n: "\n",
+	t: "\t",
+	r: "\r",
+	b: "\b",
+	f: "\f",
+	'"': '"',
+	"\\": "\\",
+	"/": "/",
+	"'": "'",
+	"`": "`",
+};
+const WORDS: Record<string, unknown> = {
+	true: true,
+	True: true,
+	false: false,
+	False: false,
+	null: null,
+	None: null,
+	undefined: null,
+};
 
 /** Reads JSON with line ends and lone backslashes in its texts, commas too many, and its last brackets missing. */
 class Reader {
