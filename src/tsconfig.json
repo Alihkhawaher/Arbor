@@ -1,0 +1,22 @@
+{
+	"compilerOptions": {
+		"target": "ES2024",
+		"lib": ["ES2024"],
+		"types": ["node", "vscode"],
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"jsx": "react-jsx",
+		"jsxImportSource": "#view",
+		"strict": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"noImplicitReturns": true,
+		"noFallthroughCasesInSwitch": true,
+		"isolatedModules": true,
+		"erasableSyntaxOnly": false,
+		"skipLibCheck": true,
+		"noEmit": true
+	},
+	"include": ["**/*.ts"],
+	"exclude": ["node_modules", "dist", "view", "page"]
+}

@@ -1,0 +1,136 @@
+/** Between the engine and the model servers. `src/models` does `Models` for every provider; the engine knows only this. */
+
+export type ModelRef = { provider: string; model: string }; // `provider` is a `Provider.id`.
+
+/** How much a model thinks before it answers. "default": nothing is said about it, the server does what it does. */
+export type Thinking = "default" | "off" | "low" | "medium" | "high" | "max";
+
+/** One line of the table of providers. */
+export interface KnownProvider {
+	id: string; // e.g. "openrouter"; "custom" is any server of the user's own.
+	name: string; about: string; // `about`: one short line.
+	local: boolean; // It runs on the user's own computers.
+	keyPage: string; // The page where a key is made; empty when there is none.
+	fields: ProviderField[]; // What the settings screen asks for, in this order: address, key, region, format, ...
+}
+
+export interface ProviderField {
+	/** Its name in `Provider.values`, or in the vault (`providerSecret`). The address is always "url", a single key "key". */
+	key: string;
+	label: string; help: string; default: string; required: boolean;
+	secret: boolean; // Typed in a password box and kept in the vault only.
+	choices: string[]; // To choose from; empty: any text.
+}
+
+/** A provider the user set up. The same known one can be there twice, with two keys. */
+export interface Provider {
+	id: string; // Letters, digits, ".", "_" and "-", as it is part of a name in the vault. Empty: it is new, the engine makes one.
+	name: string;
+	known: string; // `KnownProvider.id`
+	values: Record<string, string>; // The fields that aren't secret.
+	secrets: string[]; // The names of the secret ones that have a value in the vault.
+}
+
+/** Where a provider's secret field is in the vault. */
+export const providerSecret = (provider: string, field: string) => `provider/${provider}/${field}`;
+
+/** A provider with the values of its secret fields: only for `Models` and for tools that use the same server. */
+export type Server = { provider: Provider; secrets: Record<string, string> };
+
+/** What a model can do: the server's word first, then a small table of ours. */
+export interface ModelInfo {
+	id: string;
+	name: string; // The name people know it by; its id when there is none.
+	context: number; maxOutput: number; // Tokens; 0 when nobody says.
+	takes: ("image" | "audio" | "video" | "pdf")[]; // What it takes beside text.
+	tools: boolean; // It can call tools.
+	thinking: Thinking[]; // The levels it knows, besides "default"; empty when it doesn't think or leaves no choice.
+	price: { prompt: number; cached: number; written: number } | null; // US dollars for a million tokens; null when unknown.
+}
+
+/** The numbers of one request; 0 where nobody knows. */
+export interface Usage {
+	model: ModelRef; at: number;
+	prompt: number; cached: number; written: number; // Tokens: the whole prompt, what of it the cache gave, the answer with its thinking.
+	readSpeed: number; writeSpeed: number; measured: boolean; // Tokens a second, by the server's own clock, or `measured` here.
+	firstPiece: number; time: number; // From sending to the first piece, and to the end, in ms.
+	drafted: number; draftsKept: number; // Tokens the server guessed ahead, and how many of them it kept.
+	cost: number | null; // US dollars; null when no price is known.
+}
+
+/** A request while it runs. */
+export interface Live {
+	/** "waiting": sent, and the server says nothing yet. "reading": it reads the prompt. */
+	phase: "waiting" | "reading" | "thinking" | "writing";
+	read: number; toRead: number; // Tokens of the prompt: read so far (the cache's count as read), and all; 0 when nobody says.
+	cached: number; written: number;
+	speed: number; // Tokens a second in this phase, over the last seconds.
+	time: number; // Since it was sent, in ms.
+}
+
+/** A tool as a model is told of it. Its text must not change within a session: a server's cache begins with it. */
+export interface ToolSpec {
+	name: string; about: string;
+	schema: Record<string, unknown>; // JSON Schema of the arguments, an object.
+}
+
+/** The same conversation gives the same bytes, whatever is added at its end, as servers keep the start of a request. */
+export interface ModelRequest {
+	model: ModelInfo; system: string; tools: ToolSpec[]; messages: ModelMessage[];
+	thinking: Thinking;
+	maxOutput: number | null; // Null: as much as the model gives.
+	session: string; // The session's id, for servers that keep a cache by name.
+}
+
+/** `files` are media on the disk that don't change any more. `Models` reads them; for what the model doesn't take it puts a line. */
+export type ModelMessage =
+	| { role: "user"; text: string; files: string[] }
+	| { role: "model"; answer: ModelAnswer }
+	/** The results of all calls of the answer before it, in the calls' order. */
+	| { role: "results"; results: { id: string; name: string; ok: boolean; text: string; files: string[] }[] };
+
+/** A whole answer. The engine keeps it as it is and sends it back so. */
+export interface ModelAnswer {
+	text: string; thinking: string;
+	calls: { id: string; name: string; args: string }[]; // `args` as the model wrote them; the engine reads and repairs them.
+	/** What must go back unchanged (signed thinking) to the same format; another one leaves it out. */
+	sealed: { format: string; data: unknown } | null;
+	/** "calls": it wants their results. "length": cut at the longest answer. "refused": by the model or the provider's filter. */
+	end: "done" | "calls" | "length" | "refused";
+	usage: Usage;
+}
+
+/** What comes while a model answers. */
+export type Piece =
+	| { type: "text" | "thinking"; text: string }
+	| { type: "call"; id: string; name: string } // A call begins; its `id` is the one it will have in the answer.
+	| { type: "args"; id: string; text: string }
+	| { type: "live"; live: Live }; // Whenever the server says something about it or a piece comes; the engine thins them out.
+
+/** Both calls fail with a `ModelError`. */
+export interface Models {
+	readonly known: readonly KnownProvider[]; // Every provider Arbor knows, the local ones first.
+	list(server: Server, signal: AbortSignal): Promise<ModelInfo[]>; // What a server offers now.
+	/** One request. It doesn't try again: the engine does. */
+	send(server: Server, request: ModelRequest, signal: AbortSignal, piece: (piece: Piece) => void): Promise<ModelAnswer>;
+}
+
+export type FailKind =
+	| "stopped" // By the `AbortSignal`.
+	| "lost" // Not reached, or the connection broke: worth another try.
+	| "busy" // Too many requests, a fault of the server, a model that loads: worth another try after `wait`.
+	| "key" // No key, a wrong one, or no right to this model.
+	| "tooLong" // The conversation doesn't fit the model's window: the engine makes it shorter and tries again.
+	| "credit" // The account is out of credit.
+	| "refused"; // Anything else the server refuses.
+
+/**
+ * `message` is for the user, in plain words, with what the server said; never with a key. `wait`: how long the server says to
+ * wait, in ms, 0 when it doesn't. `begun`: pieces were given already.
+ */
+export class ModelError extends Error {
+	constructor(readonly kind: FailKind, message: string, readonly wait = 0, readonly begun = false) {
+		super(message);
+		this.name = "ModelError";
+	}
+}

@@ -1,0 +1,124 @@
+/** Tools, and what they may ask of the engine. A tool never draws and never talks to a page. */
+
+import type { DetailKind, Event, Item } from "./chat";
+import type { ModelInfo, ModelRef, Provider, Server, ToolSpec } from "./models";
+import type { Setting, SettingValue } from "./settings";
+import type { Job, Message, NewSession, Origin, Project, SessionInfo } from "./session";
+
+/** What a tool does, for its mark in the chat. Whether it asks says `Check`, not this. */
+export type ToolKind =
+	| "read" | "edit" | "command" | "web" | "browser" | "mcp" | "connector" | "media" | "memory" | "session" | "question";
+
+/** The arguments as the model gave them, an object; not yet looked at. */
+export type Args = Record<string, unknown>;
+
+export interface Tool extends ToolSpec {
+	kind: ToolKind;
+	also?: string[]; // Names of older chats and of other programs' tools that mean this one. They are offered to no model.
+	mostChars?: number; // What the model reads of a result, 8,000 when missing: its start and end, and the file with the rest.
+	/** What this call would do. The engine asks it before every run; it changes nothing. A throw is the call's result, as in `run`. */
+	check(args: Args, context: ToolContext): Check | Promise<Check>;
+	/** Does it. A throw is a failed result: its message goes to the model. Ends soon after `context.signal`. */
+	run(args: Args, context: ToolContext): Promise<ToolResult>;
+}
+
+/** What a call would do: the row in the chat, the question to the user, and what may run beside it. */
+export interface Check {
+	title: string; // One line, e.g. "Edit src/main.ts".
+	detail?: string; detailKind?: DetailKind; // What the user says yes to: the command, or the change as a unified diff.
+	inPlan: true | string; // True: it may run in Plan mode. Else the words that refuse it there, for the model; nobody is asked.
+	changes?: string[]; // Files. Calls that share none run side by side (none at all: it only reads); without this it runs alone.
+	needs?: Need[]; // Empty or missing: it runs without a question.
+}
+
+/**
+ * One reason why a call wants the user's yes. The engine passes over those that are settled (Bypass, a switch, a lasting yes) and
+ * asks once for all that are left. The rules are in `arbor/PLAN.md`, "Settled, not built yet"; here is what they need.
+ */
+export interface Need {
+	why: string; // As the user reads it: "Changes files", "Pushes to github.com/a/b, which is public".
+	always?: boolean; // It asks in Bypass too: what is lost has no copy, or something leaves this computer.
+	allowedBy?: string; // The key of a switch in the settings which, when on, is the yes.
+	/** What a lasting yes is for. Missing: it asks each time. */
+	again?: {
+		keys: string[]; // All of them must have been allowed, e.g. ["command:npm test", "command:git commit"]. See `Host.allowed`.
+		label: string; // After "Don't ask again": "for `npm test` in this project".
+		until: "session" | "project" | "ever";
+	};
+	once?: boolean; // A plain yes is lasting as well, until the session ends: once for each place that something is sent to.
+	instead?: string; // In Bypass this goes to the model in place of a question to the user: a way that loses nothing.
+}
+
+export interface ToolResult {
+	ok: boolean;
+	text: string; // What the model reads: plain text, no JSON around it.
+	files?: string[]; // Media for a model that takes it, and for the row.
+	session?: string; // The session it started or wrote to.
+}
+
+/** One call of a tool. */
+export interface ToolContext {
+	session: SessionInfo; // As it is now: its folder, its mode.
+	foreign: boolean; // Words from elsewhere are in this turn: what a tool starts now wakes the session as "elsewhere", too.
+	signal: AbortSignal; // The user's stop.
+	host: Host;
+	output(text: string): void; // Shows more output while it runs.
+	ask(question: string, options: string[]): Promise<string | null>; // Asks the user and waits; null when the turn was stopped.
+	askSecret(name: string, why: string): Promise<boolean>; // The user types it into the vault, or not. No tool sees it.
+}
+
+/** What a part may ask of the engine at any time. */
+export interface Host {
+	readonly data: string; // The folder where Arbor keeps everything. Each part keeps to a folder of its own in it.
+	setting(key: string): SettingValue; // Its value now; a key that isn't in the table is a fault in the program.
+	readonly secrets: Secrets;
+
+	sessions(): SessionInfo[];
+	projects(): Project[];
+	/** Gives a session a message that its user didn't write: at the running turn's next step, else in a new turn. */
+	send(session: string, message: Message, from: Origin): Promise<void>;
+	/** Starts a session with its first message. It reports back to its parent by a tool, not by this. */
+	start(session: NewSession, message: Message, from: Origin): Promise<SessionInfo>;
+	/** Something runs beside the session, and will `send` at its end. `stop`: the user's stop. Call what this returns when it is over. */
+	addJob(session: string, job: Job, stop: () => void): () => void;
+	note(session: string, text: string): void; // A line in the chat for the user; the model doesn't read it.
+
+	allowed(session: string, key: string): boolean; // Whether the user's lasting yes to this key counts in this session now.
+	attached(session: string): string[]; // The files the user gave the session with their messages: reading them asks nothing.
+
+	/** One question to a model outside of any session. Null: the session's own model, or the settings'. */
+	complete(model: ModelRef | null, message: Message, signal: AbortSignal, session?: string): Promise<string>;
+	providers(): Provider[];
+	server(provider: string): Promise<Server | null>; // With its secrets, for a tool that uses the same server.
+	models(provider: string): Promise<ModelInfo[]>; // What it offers, from the engine's own list.
+
+	tell(event: Event): void; // Tells the pages. Parts use "changed" and "frame"; the others are the engine's.
+}
+
+/** The vault, for the program itself; pages have `Vault`. `src/connect` does it. Every reading is in the vault's log, with `who`. */
+export interface Secrets {
+	get(name: string, who: string): Promise<string | null>;
+	set(name: string, value: string | null, who: string): Promise<void>; // Null removes it.
+	names(): Promise<string[]>;
+}
+
+/** What a part gives the engine: its tools, its settings, and what it wants to know. */
+export interface ToolSource {
+	settings?: Setting[];
+	start?(host: Host): void; // Once, before anything else but `settings`. Returns at once: what is slow begins at its first use.
+	/** The tools for a session, asked at the start of a turn. The engine keeps what a chat began with, so that its cache holds. */
+	tools(session: SessionInfo): Tool[];
+	prompt?(session: SessionInfo): Promise<string>; // More for the system prompt of a new session, e.g. the skills there are.
+	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added. Returns at once.
+	sessionGone?(session: string): void;
+	stop?(): Promise<void>; // The program ends: processes are stopped, files closed.
+}
+
+/** The files as they were before each message. `src/tools` does it, the engine says when. */
+export interface Checkpoints {
+	/** Before the first request that answers this message. Gives what the user should know: a file left out, none possible. */
+	make(session: SessionInfo, item: number, signal: AbortSignal): Promise<string | null>;
+	restore(session: SessionInfo, item: number): Promise<void>; // Fails when there is no copy.
+	undo(session: SessionInfo): Promise<void>; // Takes the last restore back, once.
+	forget(session: string): Promise<void>;
+}

@@ -1,0 +1,195 @@
+/**
+ * All that a screen can ask or do: the same for a page in VS Code, one in a browser (both over `channel.ts`) and the command
+ * line. Every method answers with plain data, or fails with an `Error` whose message is for the user, in plain words.
+ */
+
+import type { Answer, Chat, Event, Item } from "./chat";
+import type { KnownProvider, ModelInfo, ModelMessage, Provider, Usage } from "./models";
+import type { Setting, SettingValue } from "./settings";
+import type { ContextUse, Message, NewSession, Origin, Project, SessionChange, SessionInfo, Total } from "./session";
+
+export interface Program {
+	listen(hear: (event: Event) => void): () => void; // Until the function it returns is called.
+	backend: Backend; // `src/engine`
+	shell: Shell; // `src/vscode` and `src/cli`, each its own; one for each page.
+	workspace: Workspace; // `src/tools`
+	mcp: McpServers; // `src/connect`
+	vault: Vault; connectors: Connectors; // `src/connect`
+	memory: Memory; browser: Browser; // `src/extras`
+}
+
+export interface Backend {
+	sessions(): Promise<SessionInfo[]>; // All of them, without reading any conversation.
+	create(session: NewSession): Promise<SessionInfo>;
+	change(session: string, change: SessionChange): Promise<void>;
+	remove(session: string): Promise<void>; // Into Arbor's `trash`, with its sub sessions. The page asks before.
+
+	open(session: string): Promise<Chat>; // Its last 200 items at most. From this call on its changes come as events.
+	close(session: string): Promise<void>; // The page shows it no more, so its changes needn't come. Its work goes on.
+	older(session: string, before: number): Promise<{ items: Item[]; more: boolean }>; // 200 at most, the oldest first.
+	item(session: string, item: number): Promise<Item>; // One item whole, where `ToolItem.cut` says that there is more.
+
+	send(session: string, message: Message): Promise<void>; // Begins a turn, or waits in `SessionInfo.queued`.
+	unqueue(session: string, id: string): Promise<Message | null>; // Null when it has gone in already.
+	/**
+	 * From Plan to Act on a finished plan: the switch is the user's yes to it, so the work begins, with this message, which may be
+	 * empty. False when no plan waits: then only the mode has changed and the message stays with the page.
+	 */
+	carryOut(session: string, message: Message): Promise<boolean>;
+	stop(session: string): Promise<void>; // At once; what is there stays, and the session can go on.
+	stopJob(session: string, job: string): Promise<void>;
+	answer(session: string, item: number, answer: Answer): Promise<void>; // To `ToolItem.ask`. One that comes too late does nothing.
+	compact(session: string): Promise<void>;
+	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<void>; // Only while it rests.
+	undoRestore(session: string): Promise<void>; // Takes the last `restore` back, once.
+	projects(): Promise<Project[]>;
+	saveProject(project: Project): Promise<Project>;
+	removeProject(id: string): Promise<void>; // Its sessions stay, outside any project.
+
+	knownProviders(): Promise<KnownProvider[]>;
+	providers(): Promise<Provider[]>;
+	saveProvider(provider: Provider, secrets: Record<string, string>): Promise<Provider>; // Only secrets to change; empty: removed.
+	removeProvider(id: string): Promise<void>;
+	models(provider: string, fresh: boolean): Promise<ModelInfo[]>; // `fresh`: asks the server now.
+	stats(session: string): Promise<Usage[]>; // Every request of a session, oldest first.
+	context(session: string): Promise<ContextUse>;
+	totals(since: number): Promise<Total[]>; // Sums over all sessions, a line for each day and model since this time.
+	settings(): Promise<{ table: Setting[]; values: Record<string, SettingValue> }>; // Every part's, in the order to show them.
+	set(key: string, value: SettingValue | null): Promise<void>; // Null: back to what it is by default.
+	/** The lasting answers of "Don't ask again" that outlive a session, to take back. `folder` is null when it counts everywhere. */
+	allowed(): Promise<{ key: string; label: string; folder: string | null }[]>;
+	forbid(key: string, folder: string | null): Promise<void>;
+	keepFile(name: string, base64: string): Promise<string>; // Bytes that were pasted or dropped. Gives a path for `Message.files`.
+	/** Tasks that come with Arbor and fit this computer, its example too. `recorded`: there is a finished one to look at. */
+	templates(): Promise<{ id: string; title: string; about: string; recorded: boolean }[]>;
+	/** Its folder anew (an earlier one is kept aside), its project, and a session in Auto that begins. `look`: the recorded one, no model needed. */
+	useTemplate(id: string, look: boolean): Promise<SessionInfo>;
+}
+
+/** What a page shows. */
+export type Place =
+	| { page: "chat" | "stats"; session: string | null }
+	| { page: "settings"; at: string }
+	| { page: "vault" | "memory" | "connectors" | "sessions" }
+	| { page: "browser"; id: string | null };
+
+/** What is around a page: VS Code's window, or the program behind a browser. */
+export interface Shell {
+	/** A page's first question. `kept`: what it gave to `keep` before it was loaded again. */
+	begin(): Promise<{ where: "vscode" | "browser"; version: string; place: Place; kept: unknown; folders: string[] }>;
+	shows(place: Place): Promise<void>; // The page shows this now: its tab takes the name and the mark, and comes back to it.
+	keep(state: unknown): Promise<void>; // A few KB of the page's own, e.g. a message that is not sent yet.
+	openPlace(place: Place): Promise<void>; // In a tab: the one that shows it already, else a new one.
+	openFile(path: string, line: number | null): Promise<void>; // In VS Code's editor, else with the system's program.
+	openChange(session: string, path: string): Promise<void>; // Before and after, side by side.
+	openLink(url: string): Promise<void>; // http and https only.
+	pickFolder(): Promise<string | null>;
+	pickFiles(): Promise<string[]>;
+	fileUrl(path: string): Promise<string>; // An address from which this page can load a picture, sound or video of the disk.
+}
+
+/** The files a session works on. */
+export interface Workspace {
+	find(folder: string, words: string, most: number): Promise<string[]>; // For "@" in a message; the best first.
+	exist(folder: string, paths: string[]): Promise<(string | null)[]>; // For links in an answer: the whole path, or null.
+	skills(folder: string): Promise<{ name: string; about: string }[]>; // What "/" offers in a message.
+	changes(session: string): Promise<{ path: string; state: "new" | "changed" | "gone"; added: number; removed: number }[]>;
+	change(session: string, path: string): Promise<{ before: string | null; after: string | null }>; // One of them, whole.
+}
+
+export interface McpServer {
+	name: string;
+	/** Its entry in the settings file: `command`, `args`, `env`, or `url`, `headers`. Secrets are names in the vault, never values. */
+	config: Record<string, unknown>;
+	on: boolean; state: "off" | "starting" | "ready" | "failed" | "signIn";
+	problem: string; // Why it failed.
+	/** `reads`, `destroys`: the server's own word. `asks`: false after the user's "Don't ask again". */
+	tools: { name: string; about: string; reads: boolean; destroys: boolean; asks: boolean }[];
+}
+
+export interface McpServers {
+	list(): Promise<McpServer[]>;
+	save(name: string, config: Record<string, unknown>, was: string | null): Promise<void>; // `was`: its name before, if changed.
+	remove(name: string): Promise<void>;
+	setOn(name: string, on: boolean): Promise<void>;
+	setAsks(name: string, tool: string, asks: boolean): Promise<void>;
+	restart(name: string): Promise<void>;
+	signIn(name: string): Promise<void>; // Opens the server's own page for it.
+	log(name: string): Promise<string>;
+}
+
+/** The vault, for its screen only. */
+export interface Vault {
+	list(): Promise<{ name: string; label: string; changed: number; used: number | null }[]>;
+	set(name: string, value: string, label: string): Promise<void>;
+	remove(name: string): Promise<void>;
+	reveal(name: string): Promise<string>; // On the user's click; it stands in the log.
+	log(before: number | null): Promise<{ at: number; name: string; did: string; who: string; session: string | null }[]>;
+}
+
+export interface Connector {
+	name: string; about: string; folder: string; on: boolean;
+	/** `guard`: what holds a dangerous one back, in words; empty when nothing does. */
+	actions: { name: string; about: string; kind: "read" | "write" | "destructive"; guard: string }[];
+	missing: string[]; // Names of secrets it needs and the vault hasn't.
+	gaps: string[]; // What it lacks by the rules for connectors.
+}
+
+export type Connectors = { list(): Promise<Connector[]>; setOn(name: string, on: boolean): Promise<void> };
+
+/** An entry of the session memory. */
+export interface Memo {
+	id: number; session: string;
+	title: string; // The session's name, also when the session itself is gone.
+	at: number; kind: "user" | "answer" | "tool" | "network";
+	text: string; cut: boolean; // `cut`: there is more of it, `Memory.read`.
+}
+
+/** Search in all sessions. Lists come in pages; `next` leads to the one after, null at the end. */
+export interface Memory {
+	counts(): Promise<{ sessions: number; entries: number; bytes: number; waiting: number }>;
+	/** No words: the newest first. */
+	search(about: { words: string; session?: string; project?: string }, from: string | null): Promise<{ found: Memo[]; next: string | null }>;
+	read(id: number): Promise<Memo>;
+	forget(session: string): Promise<void>;
+}
+
+/** A page of the browser: one for each session that uses it, and the user's own. */
+export interface BrowserPage {
+	id: string; session: string | null; url: string; title: string;
+	loading: boolean; back: boolean; forward: boolean;
+}
+
+/** The user's hand on a page, in the page's own pixels. */
+export type BrowserInput =
+	/** `button` as in a page's MouseEvent, -1 for none. `keys`: Alt 1, Ctrl 2, Meta 4, Shift 8, added up. */
+	| { type: "mouse"; what: "down" | "up" | "move"; x: number; y: number; button: number; clicks: number; keys: number }
+	| { type: "wheel"; x: number; y: number; dx: number; dy: number }
+	| { type: "key"; what: "down" | "up"; key: string; code: string; keys: number }
+	| { type: "text"; text: string };
+
+export interface Browser {
+	pages(): Promise<BrowserPage[]>;
+	open(url: string): Promise<BrowserPage>;
+	close(id: string): Promise<void>;
+	go(id: string, to: { url: string } | "back" | "forward" | "reload" | "stop"): Promise<void>;
+	input(id: string, input: BrowserInput): Promise<void>;
+	size(id: string, width: number, height: number, scale: number): Promise<void>; // The size it is shown in.
+	/** The newest picture when it is newer than `after`, else null: a slow page skips pictures. `jpeg` is base64. */
+	frame(id: string, after: number): Promise<{ version: number; width: number; height: number; jpeg: string } | null>;
+}
+
+/** What `src/engine` gives to whoever puts the program together (`src/vscode`, `src/cli`). */
+export interface Engine {
+	backend: Backend; listen: Program["listen"];
+	/** Puts in a chat that was made elsewhere: the old Arbor's, or the example's. One with this id that is there stays as it is. */
+	adopt(past: PastSession): Promise<void>;
+	close(): Promise<void>; // Stops every turn and part, and waits until all is on the disk.
+}
+
+export interface PastSession {
+	info: Pick<SessionInfo, "id" | "title" | "folder" | "created" | "updated" | "recorded"> & Partial<SessionInfo>;
+	/** In order. `from` is for messages of the role "user"; missing: the user. */
+	messages: { at: number; from?: Origin; message: ModelMessage }[];
+}
+
