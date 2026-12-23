@@ -1,14 +1,7 @@
 import {
 	addLocalProvider,
-	type ClineAccountActionRequest,
-	ClineAccountService,
 	ensureCustomProvidersLoaded,
-	executeClineAccountAction,
-	formatProviderOAuthApiKey,
 	getLocalProviderModels,
-	getPersistedProviderApiKey,
-	getProviderOAuthCredentialsFromSettings,
-	getValidClineCredentials,
 	listLocalProviders,
 	loginAndSaveLocalProviderOAuthCredentials,
 	markLocalProviderEnabled,
@@ -16,26 +9,17 @@ import {
 	type ProviderCapability,
 	type ProviderClient,
 	type ProviderProtocol,
-	type ProviderSettings,
 	readGlobalSettings,
-	saveLocalProviderOAuthCredentials,
 	saveLocalProviderSettings,
 	setAutoUpdateEnabledGlobally,
 	setTelemetryOptOutGlobally,
 } from "@cline/core";
-import { getClineEnvironmentConfig } from "@cline/shared";
 import {
 	connectorChannelsPayload,
 	startConnectorChannel,
 	stopConnectorChannel,
 } from "./connectors";
 import { providerSettingsManager, workspaceRoot } from "./deps";
-import {
-	installMarketplaceEntryForDesktopCommand,
-	listMarketplaceInstalledEntries,
-	uninstallLocalPrimitive,
-	uninstallMarketplaceEntryForDesktopCommand,
-} from "./marketplace";
 import {
 	deleteMcpServer,
 	ensureMcpSettingsFile,
@@ -48,6 +32,7 @@ import { toWebviewSessionSummary } from "./session-mapping";
 import type { HubContext } from "./state";
 import { broadcastHubState } from "./state-payloads";
 import type { JsonRecord } from "./types";
+import { uninstallLocalPrimitive } from "./uninstall";
 import { listUserInstructionConfigs } from "./user-instructions";
 import { openExternalUrl, readProviderSettingsUpdate } from "./utils";
 
@@ -61,39 +46,6 @@ const ROUTINE_SCHEDULE_COMMANDS = new Set([
 	"delete_routine_schedule",
 ]);
 
-async function resolveHubClineAccountAuthToken(input: {
-	settings?: ProviderSettings;
-	apiBaseUrl: string;
-}): Promise<string | undefined> {
-	const credentials = input.settings
-		? getProviderOAuthCredentialsFromSettings("cline", input.settings)
-		: null;
-	if (!credentials || !input.settings) {
-		return getPersistedProviderApiKey("cline", input.settings);
-	}
-
-	const nextCredentials = await getValidClineCredentials(credentials, {
-		apiBaseUrl: input.apiBaseUrl,
-	});
-	if (!nextCredentials) {
-		throw new Error(
-			"Cline account requires re-authentication. Run cline auth cline.",
-		);
-	}
-
-	if (nextCredentials !== credentials) {
-		saveLocalProviderOAuthCredentials(
-			providerSettingsManager,
-			"cline",
-			input.settings,
-			nextCredentials,
-			{ setLastUsed: false },
-		);
-	}
-
-	return formatProviderOAuthApiKey("cline", nextCredentials);
-}
-
 export async function handleDesktopCommand(
 	ctx: HubContext,
 	command: string,
@@ -101,9 +53,7 @@ export async function handleDesktopCommand(
 ): Promise<unknown> {
 	if (command === "list_provider_catalog") {
 		await ensureCustomProvidersLoaded(providerSettingsManager);
-		return await listLocalProviders(providerSettingsManager, {
-			isClinePassEnabled: true,
-		});
+		return await listLocalProviders(providerSettingsManager);
 	}
 	if (command === "list_provider_models") {
 		const provider = String(args?.provider ?? "").trim();
@@ -176,26 +126,6 @@ export async function handleDesktopCommand(
 			provider: providerId,
 			accessToken: saved.auth?.accessToken ?? saved.apiKey ?? "",
 		};
-	}
-	if (command === "cline_account") {
-		const settings = providerSettingsManager.getProviderSettings("cline");
-		const apiBaseUrl =
-			settings?.baseUrl?.trim() || getClineEnvironmentConfig().apiBaseUrl;
-		const authToken = await resolveHubClineAccountAuthToken({
-			settings,
-			apiBaseUrl,
-		});
-		if (!authToken) {
-			throw new Error("No Cline account auth token found");
-		}
-		const accountService = new ClineAccountService({
-			apiBaseUrl,
-			getAuthToken: async () => authToken,
-		});
-		return await executeClineAccountAction(
-			args as ClineAccountActionRequest,
-			accountService,
-		);
 	}
 	if (command === "get_global_settings") {
 		return readGlobalSettings();
@@ -284,22 +214,6 @@ export async function handleDesktopCommand(
 	}
 	if (command === "list_user_instruction_configs") {
 		return await listUserInstructionConfigs(workspaceRoot);
-	}
-	if (command === "list_marketplace_installed_entries") {
-		return listMarketplaceInstalledEntries(
-			args,
-			await listUserInstructionConfigs(workspaceRoot),
-		);
-	}
-	if (command === "install_marketplace_entry") {
-		const result = await installMarketplaceEntryForDesktopCommand(args);
-		broadcastHubState(ctx);
-		return result;
-	}
-	if (command === "uninstall_marketplace_entry") {
-		const result = await uninstallMarketplaceEntryForDesktopCommand(args);
-		broadcastHubState(ctx);
-		return result;
 	}
 	if (command === "uninstall_local_primitive") {
 		const result = await uninstallLocalPrimitive(args, { workspaceRoot });

@@ -475,7 +475,10 @@ export async function initializePeer(
 ): Promise<void> {
 	await syncHubClientsAndSessions();
 	ctx.send(peer, { type: "status", text: "Cline Hub is ready." });
-	ctx.send(peer, { type: "defaults", defaults: resolveBrowserDefaults(ctx) });
+	ctx.send(peer, {
+		type: "defaults",
+		defaults: await resolveBrowserDefaults(ctx),
+	});
 	await loadProviders(ctx, peer);
 	await sendProviderCatalog(ctx, peer);
 	ctx.send(peer, webviewSessionsPayload(ctx));

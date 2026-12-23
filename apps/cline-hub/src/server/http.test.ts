@@ -15,10 +15,6 @@ describe("isWebviewRoute", () => {
 		"/skills",
 		"/agents",
 		"/tools",
-		"/marketplace",
-		"/marketplace/mcp",
-		"/marketplace/skills",
-		"/marketplace/plugins",
 		"/channels",
 		"/schedules",
 		"/settings",
@@ -27,8 +23,8 @@ describe("isWebviewRoute", () => {
 		expect(isWebviewRoute(pathname)).toBe(true);
 	});
 
-	it("does not treat nested marketplace asset requests as SPA routes", () => {
-		expect(isWebviewRoute("/marketplace/assets/index.js")).toBe(false);
+	it("does not treat nested asset requests as SPA routes", () => {
+		expect(isWebviewRoute("/plugins/assets/index.js")).toBe(false);
 	});
 });
 

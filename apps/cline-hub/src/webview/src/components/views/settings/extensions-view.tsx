@@ -8,7 +8,6 @@ import {
 	MoreVertical,
 	Play,
 	RefreshCw,
-	Server,
 	Trash2,
 	TriangleAlert,
 	Wrench,
@@ -26,18 +25,12 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { desktopClient } from "@/lib/desktop-client";
-import type { MarketplacePrimitiveType } from "@/lib/marketplace";
 import { cn } from "@/lib/utils";
-import {
-	type MarketplaceLocalInstalledItem,
-	MarketplaceView,
-} from "../marketplace-view";
 import { CommandBadge, PageFrame, PageHeader } from "../page-layout";
 
 export type CustomizationSection =
 	| "Rules"
 	| "Hooks"
-	| "MCP"
 	| "Skills"
 	| "Agents"
 	| "Plugins"
@@ -46,17 +39,15 @@ export type CustomizationSection =
 const sectionDescriptions: Record<CustomizationSection, string> = {
 	Rules: "Review project and global rule files that shape Cline behavior.",
 	Hooks: "Inspect hook configuration and recent execution status.",
-	MCP: "Manage installed MCP servers and add new servers from the marketplace.",
-	Skills: "Manage installed skills and add new skills from the marketplace.",
+	Skills: "Manage installed skills.",
 	Agents: "Review configured agents discovered from local settings.",
-	Plugins: "Manage installed plugins and add new plugins from the marketplace.",
+	Plugins: "Manage installed plugins.",
 	Tools: "Inspect built-in tools and tools contributed by plugins.",
 };
 
 const sectionCommands: Record<CustomizationSection, string> = {
 	Rules: "cline config rules",
 	Hooks: "cline config hooks",
-	MCP: "cline mcp install",
 	Skills: "cline skill",
 	Agents: "cline config agents",
 	Plugins: "cline plugin",
@@ -151,26 +142,7 @@ type HookExecutionSummary = {
 	lastTs: string | null;
 };
 
-type McpServer = {
-	name: string;
-	transportType: "stdio" | "sse" | "streamableHttp";
-	disabled: boolean;
-	command?: string;
-	args?: string[];
-	cwd?: string;
-	env?: Record<string, string>;
-	url?: string;
-	headers?: Record<string, string>;
-	metadata?: unknown;
-};
-
-type McpServersResponse = {
-	settingsPath: string;
-	hasSettingsFile: boolean;
-	servers: McpServer[];
-};
-
-type LocalUninstallType = "mcp" | "skill" | "workflow" | "plugin";
+type LocalUninstallType = "skill" | "workflow" | "plugin";
 
 type LocalUninstallTarget = {
 	key: string;
@@ -189,14 +161,7 @@ type UserInstructionListsResponse = {
 	plugins: PluginItem[];
 	tools: ToolItem[];
 	hooks: HookItem[];
-	mcp: McpServersResponse;
 	warnings: string[];
-};
-
-const EMPTY_MCP_RESPONSE: McpServersResponse = {
-	settingsPath: "",
-	hasSettingsFile: false,
-	servers: [],
 };
 
 function asArray<T>(value: T[] | null | undefined): T[] {
@@ -216,19 +181,6 @@ function normalizeInstructionListsResponse(
 		plugins: asArray(response?.plugins),
 		tools: asArray(response?.tools),
 		hooks: asArray(response?.hooks),
-		mcp:
-			response?.mcp && typeof response.mcp === "object"
-				? {
-						settingsPath:
-							typeof response.mcp.settingsPath === "string"
-								? response.mcp.settingsPath
-								: "",
-						hasSettingsFile: Boolean(response.mcp.hasSettingsFile),
-						servers: asArray(response.mcp.servers),
-					}
-				: {
-						...EMPTY_MCP_RESPONSE,
-					},
 		warnings: asArray(response?.warnings),
 	};
 }
@@ -288,27 +240,6 @@ function ScopeBadge({ scope }: { scope: ItemScope }) {
 	);
 }
 
-function getLocalMarketplaceMatchValues(
-	...values: Array<string | undefined>
-): string[] {
-	const matchValues = new Set<string>();
-	for (const value of values) {
-		const normalized = value?.trim().replaceAll("\\", "/");
-		if (!normalized) {
-			continue;
-		}
-		matchValues.add(normalized);
-		const segments = normalized.split("/").filter(Boolean);
-		for (const segment of segments) {
-			matchValues.add(segment.replace(/\.[^.]+$/, ""));
-		}
-		for (let index = 0; index < segments.length - 1; index += 1) {
-			matchValues.add(`${segments[index]}/${segments[index + 1]}`);
-		}
-	}
-	return [...matchValues];
-}
-
 async function fetchUserInstructionLists(): Promise<UserInstructionListsResponse> {
 	const response = await desktopClient.invoke<
 		Partial<UserInstructionListsResponse>
@@ -322,11 +253,9 @@ function isUnsupportedDesktopCommand(error: unknown, command: string): boolean {
 }
 
 export function CustomizationSectionView({
-	catalogPrimitive,
 	section = "Rules",
 	showTabs = false,
 }: {
-	catalogPrimitive?: MarketplacePrimitiveType;
 	section?: CustomizationSection;
 	showTabs?: boolean;
 }) {
@@ -358,9 +287,6 @@ export function CustomizationSectionView({
 	);
 	const [hooks, setHooks] = useState<HookItem[]>(
 		() => extensionListsCache?.hooks ?? [],
-	);
-	const [mcp, setMcp] = useState<McpServersResponse>(
-		() => extensionListsCache?.mcp ?? EMPTY_MCP_RESPONSE,
 	);
 	const [warnings, setWarnings] = useState<string[]>(
 		() => extensionListsCache?.warnings ?? [],
@@ -400,7 +326,6 @@ export function CustomizationSectionView({
 			setPlugins(extensionListsCache.plugins);
 			setTools(extensionListsCache.tools);
 			setHooks(extensionListsCache.hooks);
-			setMcp(extensionListsCache.mcp);
 			setWarnings(extensionListsCache.warnings);
 			setErrorMessage(null);
 			setIsLoading(false);
@@ -419,7 +344,6 @@ export function CustomizationSectionView({
 			setPlugins(response.plugins);
 			setTools(response.tools);
 			setHooks(response.hooks);
-			setMcp(response.mcp);
 			setWarnings(response.warnings);
 			extensionListsCache = {
 				...response,
@@ -522,7 +446,6 @@ export function CustomizationSectionView({
 			setPlugins(normalizedResponse.plugins);
 			setTools(normalizedResponse.tools);
 			setHooks(normalizedResponse.hooks);
-			setMcp(normalizedResponse.mcp);
 			setWarnings(normalizedResponse.warnings);
 			extensionListsCache = {
 				...normalizedResponse,
@@ -953,15 +876,6 @@ export function CustomizationSectionView({
 		);
 	};
 
-	const renderSkillMatchedDetails = (item: CommandItem) => (
-		<div className="grid gap-1">
-			<p className="text-xs text-muted-foreground">
-				{item.description?.trim() || previewText(item.instructions)}
-			</p>
-			<p className="text-xs font-mono text-muted-foreground">{item.path}</p>
-		</div>
-	);
-
 	const renderPluginCard = ({
 		plugin,
 		scope,
@@ -1066,198 +980,6 @@ export function CustomizationSectionView({
 		);
 	};
 
-	const renderPluginMatchedControls = (plugin: PluginItem) => (
-		<>
-			<span className="text-xs text-muted-foreground">
-				{plugin.enabled ? "Enabled" : "Disabled"}
-			</span>
-			<Switch
-				checked={plugin.enabled}
-				onCheckedChange={() => {
-					void setPluginEnabled(plugin);
-				}}
-				disabled={togglingPluginPaths.has(plugin.path)}
-				aria-label={`Toggle ${plugin.name}`}
-			/>
-			{renderPluginMenu({
-				key: plugin.path,
-				type: "plugin",
-				id: plugin.name,
-				name: plugin.name,
-				path: plugin.path,
-			})}
-		</>
-	);
-
-	const renderPluginMatchedDetails = (plugin: PluginItem) => {
-		const contributionGroups = [
-			{
-				label: "Tools",
-				items:
-					plugin.contributions?.tools ??
-					(pluginToolsByPluginKey.get(plugin.path) ?? []).map(
-						(tool) => tool.name,
-					),
-			},
-			{ label: "Skills", items: plugin.contributions?.skills ?? [] },
-			{ label: "Rules", items: plugin.contributions?.rules ?? [] },
-			{ label: "Hooks", items: plugin.contributions?.hooks ?? [] },
-			{ label: "Commands", items: plugin.contributions?.commands ?? [] },
-			{ label: "MCP servers", items: plugin.contributions?.mcpServers ?? [] },
-			{ label: "Providers", items: plugin.contributions?.providers ?? [] },
-			{
-				label: "Capabilities",
-				items: plugin.contributions?.capabilities ?? [],
-			},
-		].filter((group) => group.items.length > 0);
-		if (contributionGroups.length === 0) {
-			return null;
-		}
-		return (
-			<div className="grid max-h-56 gap-3 overflow-y-auto sm:grid-cols-2">
-				{contributionGroups.map((group) => (
-					<div key={group.label} className="min-w-0">
-						<p className="mb-1 text-xs font-medium text-muted-foreground">
-							{group.label}
-						</p>
-						<div className="flex flex-wrap gap-1">
-							{group.items.map((item) => (
-								<Badge key={item} variant="secondary">
-									{item}
-								</Badge>
-							))}
-						</div>
-					</div>
-				))}
-			</div>
-		);
-	};
-
-	const renderMcpServerCard = (server: McpServer) => {
-		const key = server.name;
-		return (
-			<div
-				key={server.name}
-				className="rounded-lg border border-border px-5 py-4"
-			>
-				<div className="flex items-center gap-3">
-					<Server className="h-4 w-4 shrink-0 text-primary" />
-					<h3 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-						{server.name}
-					</h3>
-					<ScopeBadge scope="Global" />
-					<Badge variant="outline" className="shrink-0 text-muted-foreground">
-						{server.transportType}
-					</Badge>
-					<span className="text-xs text-muted-foreground">
-						{server.disabled ? "Disabled" : "Enabled"}
-					</span>
-				</div>
-				<p className="mt-2 ml-7 text-xs text-muted-foreground">
-					{server.url ??
-						([server.command, ...(server.args ?? [])]
-							.filter(Boolean)
-							.join(" ") ||
-							"No launch command configured.")}
-				</p>
-				{mcp.settingsPath ? (
-					<p className="mt-1 ml-7 text-xs font-mono text-muted-foreground">
-						{mcp.settingsPath}
-					</p>
-				) : null}
-				<div className="mt-3">
-					{renderLocalActionRow({
-						key,
-						type: "mcp",
-						id: server.name,
-						name: server.name,
-					})}
-				</div>
-			</div>
-		);
-	};
-
-	const renderMcpMatchedDetails = (server: McpServer) => (
-		<div className="grid gap-1">
-			<p className="text-xs text-muted-foreground">
-				{server.disabled ? "Disabled" : "Enabled"} locally
-				{server.transportType ? ` via ${server.transportType}` : ""}
-			</p>
-			{mcp.settingsPath ? (
-				<p className="text-xs font-mono text-muted-foreground">
-					{mcp.settingsPath}
-				</p>
-			) : null}
-		</div>
-	);
-
-	const installedCatalogLocalItems =
-		catalogPrimitive === "skill"
-			? commandItems.map(
-					(item): MarketplaceLocalInstalledItem => ({
-						key: `${item.type}:${item.path}`,
-						matchValues: getLocalMarketplaceMatchValues(
-							item.id,
-							item.name,
-							item.path,
-						),
-						render: () => renderSkillCard(item),
-						renderMatchedBadges: () => (
-							<>
-								<ScopeBadge scope={item.scope} />
-								<Badge
-									variant="outline"
-									className="shrink-0 text-muted-foreground"
-								>
-									{item.type}
-								</Badge>
-							</>
-						),
-						renderMatchedDetails: () => renderSkillMatchedDetails(item),
-					}),
-				)
-			: catalogPrimitive === "plugin"
-				? scopedPlugins.map(
-						(item): MarketplaceLocalInstalledItem => ({
-							key: item.plugin.path,
-							matchValues: getLocalMarketplaceMatchValues(
-								item.plugin.name,
-								item.plugin.path,
-							),
-							render: () => renderPluginCard(item),
-							renderMatchedBadges: () => <ScopeBadge scope={item.scope} />,
-							renderMatchedControls: () =>
-								renderPluginMatchedControls(item.plugin),
-							renderMatchedDetails:
-								Object.values(item.plugin.contributions ?? {}).some(
-									(values) => values.length > 0,
-								) ||
-								(pluginToolsByPluginKey.get(item.plugin.path) ?? []).length > 0
-									? () => renderPluginMatchedDetails(item.plugin)
-									: undefined,
-						}),
-					)
-				: catalogPrimitive === "mcp"
-					? mcp.servers.map(
-							(server): MarketplaceLocalInstalledItem => ({
-								key: server.name,
-								matchValues: getLocalMarketplaceMatchValues(server.name),
-								render: () => renderMcpServerCard(server),
-								renderMatchedBadges: () => (
-									<>
-										<ScopeBadge scope="Global" />
-										<Badge
-											variant="outline"
-											className="shrink-0 text-muted-foreground"
-										>
-											{server.transportType}
-										</Badge>
-									</>
-								),
-								renderMatchedDetails: () => renderMcpMatchedDetails(server),
-							}),
-						)
-					: null;
 	return (
 		<PageFrame>
 			<PageHeader
@@ -1323,15 +1045,6 @@ export function CustomizationSectionView({
 					</ul>
 				</div>
 			)}
-
-			{catalogPrimitive ? (
-				<MarketplaceView
-					chrome="embedded"
-					installedItems={installedCatalogLocalItems ?? undefined}
-					onInstalledItemsChanged={() => refresh(true)}
-					primitive={catalogPrimitive}
-				/>
-			) : null}
 
 			{activeTab === "Rules" && (
 				<div>
@@ -1464,7 +1177,7 @@ export function CustomizationSectionView({
 				</div>
 			)}
 
-			{activeTab === "Skills" && !catalogPrimitive && (
+			{activeTab === "Skills" && (
 				<div>
 					<p className="mb-6 text-sm leading-relaxed text-muted-foreground">
 						Skills can be invoked in chat with{" "}
@@ -1474,33 +1187,16 @@ export function CustomizationSectionView({
 						.
 					</p>
 
-					<div className="flex flex-col gap-3">
-						{commandItems.map((item) => (
-							<div
-								key={`${item.type}:${item.path}`}
-								className="rounded-lg border border-border px-5 py-4"
-							>
-								<div className="flex items-center gap-3">
-									{item.type === "workflow" ? (
-										<Play className="h-4 w-4 shrink-0 text-primary" />
-									) : (
-										<Zap className="h-4 w-4 shrink-0 text-primary" />
-									)}
-									<h3 className="text-sm font-semibold text-foreground">
-										{item.name}
-									</h3>
-									<span className="rounded border border-border px-2 py-0.5 text-xs text-muted-foreground">
-										{item.type}
-									</span>
-								</div>
-								<p className="mt-2 ml-7 text-xs text-muted-foreground">
-									{item.description?.trim() || previewText(item.instructions)}
-								</p>
-								<p className="mt-1 ml-7 text-xs font-mono text-muted-foreground">
-									{item.path}
-								</p>
-							</div>
-						))}
+					<div className="grid gap-3">
+						<div className="flex items-center justify-between gap-3">
+							<h3 className="text-base font-semibold text-foreground">
+								Installed
+							</h3>
+							<span className="text-sm text-muted-foreground">
+								{commandItems.length}
+							</span>
+						</div>
+						{commandItems.map(renderSkillCard)}
 						{commandItems.length === 0 && (
 							<p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
 								No enabled skills or workflows found.
@@ -1543,138 +1239,27 @@ export function CustomizationSectionView({
 				</div>
 			)}
 
-			{activeTab === "Plugins" && !catalogPrimitive && (
+			{activeTab === "Plugins" && (
 				<div>
 					<p className="mb-6 text-sm leading-relaxed text-muted-foreground">
 						Plugins discovered from workspace and global plugin directories.
 					</p>
 
-					<div className="mb-6">
-						<h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-							Global Plugins
-						</h3>
-						<div className="flex flex-col gap-3">
-							{globalPlugins.map((plugin) => (
-								<div
-									key={plugin.path}
-									className="rounded-lg border border-border px-5 py-4"
-								>
-									<div className="flex items-center gap-3">
-										<h3 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-											{plugin.name}
-										</h3>
-										<span className="text-xs text-muted-foreground">
-											{plugin.enabled ? "Enabled" : "Disabled"}
-										</span>
-										<Switch
-											checked={plugin.enabled}
-											onCheckedChange={() => {
-												void setPluginEnabled(plugin);
-											}}
-											disabled={togglingPluginPaths.has(plugin.path)}
-											aria-label={`Toggle ${plugin.name}`}
-										/>
-									</div>
-									<div className="mt-3 ml-7 flex max-h-56 flex-col gap-2 overflow-y-auto">
-										{(pluginToolsByPluginKey.get(plugin.path) ?? []).map(
-											(tool) => {
-												return (
-													<div
-														key={tool.id}
-														className="flex items-center justify-between gap-4 rounded-md border border-border/70 px-3 py-2"
-													>
-														<div className="min-w-0">
-															<p className="text-xs font-medium text-foreground">
-																{tool.name}
-															</p>
-															<p className="text-xs text-muted-foreground">
-																{tool.description?.trim() ||
-																	"No description available."}
-															</p>
-														</div>
-													</div>
-												);
-											},
-										)}
-										{(pluginToolsByPluginKey.get(plugin.path)?.length ?? 0) ===
-											0 && (
-											<p className="text-xs text-muted-foreground">
-												No plugin tools found.
-											</p>
-										)}
-									</div>
-								</div>
-							))}
-							{globalPlugins.length === 0 && (
-								<p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
-									No global plugins found.
-								</p>
-							)}
+					<div className="grid gap-3">
+						<div className="flex items-center justify-between gap-3">
+							<h3 className="text-base font-semibold text-foreground">
+								Installed
+							</h3>
+							<span className="text-sm text-muted-foreground">
+								{scopedPlugins.length}
+							</span>
 						</div>
-					</div>
-
-					<div>
-						<h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-							Project Plugins
-						</h3>
-						<div className="flex flex-col gap-3">
-							{projectPlugins.map((plugin) => (
-								<div
-									key={plugin.path}
-									className="rounded-lg border border-border px-5 py-4"
-								>
-									<div className="flex items-center gap-3">
-										<h3 className="min-w-0 flex-1 text-sm font-semibold text-foreground">
-											{plugin.name}
-										</h3>
-										<span className="text-xs text-muted-foreground">
-											{plugin.enabled ? "Enabled" : "Disabled"}
-										</span>
-										<Switch
-											checked={plugin.enabled}
-											onCheckedChange={() => {
-												void setPluginEnabled(plugin);
-											}}
-											disabled={togglingPluginPaths.has(plugin.path)}
-											aria-label={`Toggle ${plugin.name}`}
-										/>
-									</div>
-									<div className="mt-3 ml-7 flex max-h-56 flex-col gap-2 overflow-y-auto">
-										{(pluginToolsByPluginKey.get(plugin.path) ?? []).map(
-											(tool) => {
-												return (
-													<div
-														key={tool.id}
-														className="flex items-center justify-between gap-4 rounded-md border border-border/70 px-3 py-2"
-													>
-														<div className="min-w-0">
-															<p className="text-xs font-medium text-foreground">
-																{tool.name}
-															</p>
-															<p className="text-xs text-muted-foreground">
-																{tool.description?.trim() ||
-																	"No description available."}
-															</p>
-														</div>
-													</div>
-												);
-											},
-										)}
-										{(pluginToolsByPluginKey.get(plugin.path)?.length ?? 0) ===
-											0 && (
-											<p className="text-xs text-muted-foreground">
-												No plugin tools found.
-											</p>
-										)}
-									</div>
-								</div>
-							))}
-							{projectPlugins.length === 0 && (
-								<p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
-									No project plugins found.
-								</p>
-							)}
-						</div>
+						{scopedPlugins.map(renderPluginCard)}
+						{scopedPlugins.length === 0 && (
+							<p className="rounded-lg border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+								No plugins installed.
+							</p>
+						)}
 					</div>
 				</div>
 			)}
