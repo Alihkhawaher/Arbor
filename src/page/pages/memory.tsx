@@ -21,8 +21,30 @@ export function marked(text: string, words: string): Child {
 	return text.split(new RegExp(`(${each.join("|")})`, "giu")).map((part, index) => (index % 2 ? <mark key={index}>{part}</mark> : part));
 }
 
+/** Counts the changes of the memory, once a second at most: while much is read in, it tells of them several times a second. */
+function useChanges(): number {
+	const [times, setTimes] = useState(0);
+	useEffect(() => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const leave = arbor.listen((event) => {
+			if (event.type !== "changed" || event.what !== "memory") return;
+			timer ??= setTimeout(() => {
+				timer = undefined;
+				setTimes((before) => before + 1);
+			}, 1000);
+		});
+		return () => {
+			leave();
+			clearTimeout(timer);
+		};
+	}, []);
+	return times;
+}
+
 export function MemoryScreen() {
-	const [counts, countAgain] = useAsked(() => arbor.memory.counts(), [], "memory");
+	const changes = useChanges();
+	const [counts, countAgain] = useAsked(() => arbor.memory.counts(), [changes]);
+	const [old, oldAgain] = useAsked(() => arbor.memory.old(), [changes]);
 	const [projects = []] = useAsked(() => arbor.backend.projects(), [], "projects");
 	const [words, setWords] = useState("");
 	const [project, setProject] = useState("");
@@ -43,6 +65,14 @@ export function MemoryScreen() {
 		const timer = setTimeout(() => void look(null), words ? 200 : 0);
 		return () => clearTimeout(timer);
 	}, [words, project]);
+	useEffect(() => {
+		// All of the old memory is here: what wasn't found before may be there now.
+		if (old === null && found?.length === 0) void look(null);
+	}, [old === null]);
+	const takeOld = () => {
+		void run(arbor.memory.takeOld()).then(oldAgain);
+		oldAgain();
+	};
 	const forgotten = async (session: string) => {
 		await arbor.memory.forget(session);
 		countAgain();
@@ -55,6 +85,14 @@ export function MemoryScreen() {
 				<Field value={words} onChange={setWords} label="Search in all sessions" placeholder="Search in all sessions" icon={<Search size={16} />} autoFocus />
 				{projects.length > 0 && <Choice label="Project" value={project} onChange={setProject} options={[{ value: "", label: "Every project" }, ...projects.map(({ id, name }) => ({ value: id, label: name }))]} />}
 			</div>
+			{old && (
+				<div className="title-line">
+					<p className="quiet">
+						{old.taking ? `Bringing the old memory over: ${many(old.entries, "entry", "entries")} to go` : `The old memory also has ${many(old.entries, "entry", "entries")} of ${many(old.sessions, "deleted session")}`}
+					</p>
+					{!old.taking && <Button onPress={takeOld}>Bring them over</Button>}
+				</div>
+			)}
 			{found?.map((memo) => <Entry key={memo.id} memo={memo} words={words} onForget={() => setForget(memo)} />)}
 			{found?.length === 0 && <p className="quiet">{words ? "Nothing has these words." : "Nothing yet. What is said and done in your sessions will be here."}</p>}
 			{next && <Button kind="plain" onPress={() => void look(next)}>More</Button>}

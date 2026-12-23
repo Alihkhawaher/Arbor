@@ -52,6 +52,7 @@ const SCREENS: Record<string, Screen> = {
 	stats: { at: { page: "stats", session: "late" } },
 	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key" }) },
 	memory: { at: { page: "memory" }, then: async (browser) => (await browser.type("umlaut"), await browser.until("document.querySelector('mark')")) },
+	old: { at: { page: "memory" }, set: (made) => void (made.memory = { ...made.memory, old: async () => ({ sessions: 214, entries: 48_300, taking: false }) }) },
 	connectors: { at: { page: "connectors" }, then: (browser) => browser.click(".row > button") },
 	page: { at: { page: "browser", id: "p1" } },
 	browser: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
