@@ -63,7 +63,7 @@ test("the MCP servers of a new user, and of one who had an Arbor before", async 
 
 	const data = tempFolder();
 	mkdirSync(join(data, "data", "settings"), { recursive: true });
-	writeFileSync(join(data, "data", "settings", "cline_mcp_settings.json"), "{}");
+	writeFileSync(join(data, "data", "settings", "old_mcp_settings.json"), "{}");
 	expect(await open(data).list()).toEqual([]);
 	// It is decided once. What the move brings is as it was, also turned off.
 	rmSync(join(data, "data"), { recursive: true });

@@ -4,7 +4,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { type Fields, isFields, JsonFile, textOf, writeWhole } from "../util";
@@ -41,7 +41,7 @@ export class Servers implements McpServers {
 	constructor(
 		private readonly folder: string, private readonly vault: VaultStore,
 		private readonly openLink: (url: string) => Promise<void>,
-		private readonly before = "", // The settings file of the Arbor before this one. Whoever moves its data saves its servers.
+		private readonly before = "", // The settings of the Arbor before this one. Whoever moves its data saves its servers.
 	) {
 		this.file = new JsonFile(join(folder, "mcp.json"));
 		this.kept = new JsonFile(join(folder, "mcp-kept.json"));
@@ -55,7 +55,9 @@ export class Servers implements McpServers {
 
 	/** Makes the file the first time. Who had an Arbor before gets their own Exa from there, or none when they took it out. */
 	private begin(): void {
-		if (!this.file.there) this.file.change((file) => void (file.mcpServers = existsSync(this.before) ? {} : FIRST));
+		if (this.file.there) return;
+		const had = existsSync(this.before) && readdirSync(this.before).some((name) => name.endsWith("_mcp_settings.json"));
+		this.file.change((file) => void (file.mcpServers = had ? {} : FIRST));
 	}
 
 	private rows(): Record<string, Fields> {
