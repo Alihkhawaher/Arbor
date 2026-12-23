@@ -9,7 +9,7 @@ const change = (from, to) => edit(GREET, `"${from}, "`, `"${to}, "`)
 
 export default {
 	"first-start": {
-		about: "The first start: a server with a key is added by hand, and the first message answered", page: true, server: { key: "made-up-key-4711" },
+		about: "The first start: a server with a key is added by hand, and the first message answered", page: true, fresh: true, server: { key: "made-up-key-4711" },
 		async run(w) {
 			await w.start()
 			const h = await w.hand()
@@ -110,7 +110,7 @@ export default {
 			await h.bypass()
 			await w.comes("The session is in Bypass", async () => (await h.info()).asking === "bypass")
 			await h.say("Work freely")
-			await until("the command that loses files", () => h.call("rm -rf private") && h.call("rm -rf private").state !== "writing")
+			await until("the command that loses files", () => h.call("rm -rf private") && h.call("rm -rf private").state !== "writing", 30_000)
 			w.check("Edit, test and delete ran unasked", w.read(GREET).includes("Hi") && w.read("src/names.js") === null, h.end())
 			const lost = h.call("rm -rf private")
 			if (lost.ask) await h.reject()

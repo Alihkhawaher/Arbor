@@ -5,7 +5,7 @@ import { edit, read, run, slow, write } from "../calls.mjs"
 import { until, wait, World } from "../world.mjs"
 
 /** `arbor` with these words, as a script runs it. */
-function arbor(w, args, input = "") {
+export function arbor(w, args, input = "") {
 	return new Promise((done) => {
 		const child = spawn(process.execPath, [w.built.command[0], ...args], { cwd: w.project, env: w.env(), windowsHide: true })
 		const said = { stdout: "", stderr: "" }

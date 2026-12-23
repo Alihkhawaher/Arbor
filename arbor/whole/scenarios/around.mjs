@@ -61,7 +61,8 @@ export default {
 			await h.sees("Begun.")
 			await h.rests()
 			if (h.page) {
-				await h.page.choose("Model", /birch-small.*Second|Second.*birch-small/)
+				await h.page.click("choice", "Model")
+				for (const key of ["ArrowDown", "ArrowDown", "Enter"]) await h.page.key(key) // Both servers have birch-small and birch-large.
 			} else await h.change({ model: second.model })
 			await until("the session's new model", async () => (await h.info()).model.provider === second.id)
 			await h.say("On the second")
@@ -270,6 +271,7 @@ export default {
 			w.server.script("", { say: "I would begin now." })
 			const begun = await backend.useTemplate(all[0].id, false)
 			await h.open(begun.id)
+			await h.show?.(begun.id)
 			await h.sees("I would begin now.")
 			w.check("It has a folder and a project of its own, in Auto", existsSync(begun.folder) && begun.project && begun.asking === "auto", begun)
 		},

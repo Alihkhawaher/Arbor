@@ -15,39 +15,33 @@ export const OUT = join(ROOT, ".tools/whole")
 export const started = []
 const PARTS = ["models", "engine", "tools", "connect", "extras"]
 
-/** Builds what is tried. `parts`: which of them there are. */
-export async function build(source, bare) {
-	const bun = (cwd, ...args) => execFileSync("bun", args, { cwd, stdio: ["ignore", "ignore", "inherit"], windowsHide: true })
-	const parts = PARTS.filter((part) => existsSync(join(source, part, "index.ts")))
-	bun(ROOT, "build", join(source, "api/index.ts"), "--target=node", `--outfile=${join(OUT, "api.mjs")}`)
-	const api = await import(`file://${join(OUT, "api.mjs")}`)
-	if (!bare) {
-		bun(source, "run", "build")
-		return { api, parts, command: [join(source, "dist/arbor.mjs"), "web", "--no-open"] }
-	}
-	const from = (part) => JSON.stringify(join(source, part).replaceAll("\\", "/"))
-	const entry = `${parts.map((part) => `import * as ${part}Part from ${from(part)}`).join("\n")}\nimport { serve } from ${from("api")}
-const parts: any = { ${parts.map((part) => `${part}: ${part}Part`).join(", ")} }\nconst files = (part: string) => ${from("")} + "/" + part + "/files"\n${JOIN}`
-	writeFileSync(join(OUT, "bare.ts"), entry)
-	bun(ROOT, "build", join(OUT, "bare.ts"), "--target=node", `--outfile=${join(OUT, "bare.mjs")}`)
-	return { api, parts, command: [join(OUT, "bare.mjs")] }
+const bun = (cwd, ...args) => execFileSync("bun", args, { cwd, stdio: ["ignore", "ignore", "inherit"], windowsHide: true })
+
+/** Builds a small program around parts of Arbor: `text` may import from "@/<part>". Answers with its file. */
+export function bundle(name, text, source) {
+	writeFileSync(join(OUT, `${name}.ts`), text.replaceAll("@/", `${source.replaceAll("\\", "/")}/`))
+	bun(ROOT, "build", join(OUT, `${name}.ts`), "--target=node", `--outfile=${join(OUT, `${name}.mjs`)}`)
+	return join(OUT, `${name}.mjs`)
 }
 
-/** The parts put together without `src/cli`, for one page at the other end of the standard input and output. */
-const JOIN = `import { createInterface } from "node:readline"
-import { homedir } from "node:os"
-import { join } from "node:path"
-const data = join(homedir(), ".arbor")
-const kept = new Map()
-const connect = parts.connect ? await parts.connect.openConnect({ data, files: files("connect"), openLink: async () => {}, old: null }) : { secrets: {
-	get: async (name) => kept.get(name) ?? null, names: async () => [...kept.keys()], set: async (name, value) => void (value === null ? kept.delete(name) : kept.set(name, value)) } }
-const tools = parts.tools ? await parts.tools.openTools({ data, files: files("tools") }) : { checkpoints: { make: async () => null, restore: async () => {}, undo: async () => {}, forget: async () => {} } }
-const extras = parts.extras ? await parts.extras.openExtras(data) : {}
-const sources = [tools, connect, extras].flatMap(({ source }: any) => source ?? [])
-const engine = await parts.engine.openEngine({ data, models: parts.models.models(), secrets: connect.secrets, checkpoints: tools.checkpoints, sources })
+/** Builds what is tried. `parts`: which of them there are. */
+export async function build(source, bare) {
+	const parts = PARTS.filter((part) => existsSync(join(source, part, "index.ts")))
+	const api = await import(`file://${bundle("api", `export * from "@/api"`, source)}`)
+	if (bare) return { bare, api, parts, source, command: [bundle("bare", BARE, source)] }
+	bun(source, "run", "build")
+	return { api, parts, source, command: [join(source, "dist/arbor.mjs"), "web", "--no-open"] }
+}
+
+/** The program without `src/cli`, for one page at the other end of the standard input and output. */
+const BARE = `import { homedir } from "node:os"
+import { createInterface } from "node:readline"
+import { serve } from "@/api"
+import { openArbor } from "@/program"
+const program = await openArbor({ data: homedir() + "/.arbor", files: (part) => "@/" + part + "/files", openLink: async () => {} })
 const port: any = { send: (message) => process.stdout.write(JSON.stringify(message) + "\\n") }
-serve({ ...engine, ...tools, ...connect, ...extras } as any, port)
-createInterface({ input: process.stdin }).on("line", (line) => port.receive(JSON.parse(line))).on("close", async () => (await engine.close(), process.exit()))
+serve(program as any, port)
+createInterface({ input: process.stdin }).on("line", (line) => port.receive(JSON.parse(line))).on("close", async () => (await program.close(), process.exit()))
 process.stdout.write("ready\\n")
 `
 
@@ -68,7 +62,7 @@ export class World {
 	hands = []
 	events = []
 
-	constructor(name, built, { edge, server = {}, folder = join(OUT, "run", name) } = {}) {
+	constructor(name, built, { edge, server = {}, folder = join(OUT, built.bare ? "bare" : "run", name) } = {}) {
 		Object.assign(this, { name, built, edge, serverOptions: server, folder })
 		this.home = join(folder, "home")
 		this.data = join(this.home, ".arbor")

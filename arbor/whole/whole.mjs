@@ -12,9 +12,10 @@ import { Devtools, wait } from "./page.mjs"
 import around from "./scenarios/around.mjs"
 import chat from "./scenarios/chat.mjs"
 import hard from "./scenarios/hard.mjs"
+import moved from "./scenarios/moved.mjs"
 import { build, OUT, started, World } from "./world.mjs"
 
-const SCENARIOS = { ...chat, ...around, ...hard }
+const SCENARIOS = { ...chat, ...around, ...hard, ...moved }
 const LONGEST = 240_000
 const { values: options, positionals: names } = parseArgs({
 	allowPositionals: true,
@@ -32,8 +33,8 @@ setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 mkdirSync(OUT, { recursive: true })
 const begun = Date.now()
 const built = await build(resolve(options.source), options.bare)
-const profile = join(OUT, "edge")
-rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+/** Of this run alone: another one may be going on. */
+const profile = join(OUT, `edge-${process.pid}`)
 const edge = options.bare ? null : await Devtools.start(profile)
 console.log(`Built in ${Date.now() - begun} ms, with: ${built.parts.join(", ")}${options.bare ? "; without a page" : ""}`)
 
@@ -47,8 +48,8 @@ async function play(name) {
 	const world = new World(name, built, { edge, server: scenario.server })
 	const { checks } = world
 	const all = (async () => {
-		await world.make({ provider: !scenario.page || name !== "first-start", start: name !== "first-start" })
-		const hand = name === "first-start" || scenario.web ? null : await world.hand()
+		await world.make({ start: !scenario.fresh })
+		const hand = scenario.fresh || scenario.web ? null : await world.hand()
 		await scenario.run(world, hand)
 		await hand?.picture(join(OUT, "pictures", `${name}.png`))
 		await scenario.after?.(world)
@@ -74,6 +75,7 @@ await Promise.all(Array.from({ length: Number(options.side) }, async () => {
 }))
 for (const name of wanted.filter((one) => SCENARIOS[one].alone)) await play(name)
 await edge?.end()
+try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch {} // Edge may still hold it.
 
 /** Programs that a killed Arbor left behind: started by one of ours, or by one that was. */
 function leftBehind() {
