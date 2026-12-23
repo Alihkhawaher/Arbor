@@ -568,6 +568,11 @@ is its own task and is opened again (`src/sdk/restore-undo.ts`, core's `session/
 - **What may lose files always asks**, in both: deletes, `git reset --hard` and the like, writing or copying over a file
   that is there (core's `command-loss.ts`, `command-words.ts`), a patch that deletes a file or moves one onto another.
   A connector's destructive action and a loosened guard ask too, and a password is always typed by the user.
+- **`delete_files`** (`sdk/delete-files.ts`) only moves to the recycle bin, so it goes with the edits in Auto and runs in
+  Bypass. The owner (2026-12-23): "delete is acceptable in bypass if it send them to recyclebi with a guard that checks
+  if recycle bin can take them". The guard, before anything is touched: a drive with a bin that is on (`NukeOnDelete`,
+  `NoRecycleFiles`) and room in it (`MaxCapacity` less what the bin's `$I` records add up to). VS Code then recycles or
+  fails, never deletes for good (Electron's `trashItem`). What the bin can't take asks, for that call alone.
 - **Arbor's own settings:** an edit or a command that names `~/.arbor/data`, the guards' record or VS Code's user
   settings always asks. A program that finds them another way isn't noticed.
 - **Plan mode** refuses every tool that isn't known to only read. An MCP tool goes by its server's `readOnlyHint`.
@@ -661,6 +666,9 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
   of the auto-approve bar; the ⚠ on the tab and the amber row; a delete, an overwrite, a patch that deletes and an edit
   in `~/.arbor/data` ask in Bypass; plan mode still refuses; an edited message, a restored checkpoint and a sub task keep
   it; a new task and a restart are in Auto; the box's width in a narrow tab.
+- **Recycle bin:** `delete_files` on a made-up file and folder, both back from the bin; one on a drive without a bin and
+  one larger than the bin's limit (ask); the project's folder (refused); refused in plan mode; its row in the chat; a
+  model takes it instead of `rm`.
 - **MCP warning:** beside the switch and on the MCP page, gone when the switch is off.
 - **Connector guides and spec:** the first change gives the guide and the second runs; `connectors_test` on
   *quick-checks* says the spec is met; a `RULES.md` reaches a new session; a real model builds a connector by the spec.

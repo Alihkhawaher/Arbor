@@ -42,7 +42,8 @@ import { StateManager } from "@/core/storage/StateManager"
 import { WorkspaceRootManager } from "@/core/workspace/WorkspaceRootManager"
 import { HostProvider } from "@/hosts/host-provider"
 import { arborBrowser, showBrowserPane } from "@/hosts/vscode/browser-panel"
-import { createArborConnectorTools } from "@/hosts/vscode/connectors-host"
+import { answerText, createArborConnectorTools } from "@/hosts/vscode/connectors-host"
+import { createArborDeleteTool } from "@/hosts/vscode/delete-files-host"
 import { readMediaGenerationSettings, readMediaSettings } from "@/hosts/vscode/media-settings"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { createArborVaultTools } from "@/hosts/vscode/vault-host"
@@ -667,6 +668,15 @@ export class Controller {
 					ask: (question, options, context) =>
 						(context.sessionId && this.background.askQuestion(context.sessionId, question, options)) ||
 						this.interactions.handleAskQuestion(question, options, context),
+				}),
+				// Arbor: deleting, to the recycle bin; what the bin can't take asks the user.
+				createArborDeleteTool({
+					getWorkspaceRoot: () => this.getWorkspaceRoot(),
+					ask: async (question, options, context) =>
+						answerText(
+							await ((context.sessionId && this.background.askQuestion(context.sessionId, question, options)) ||
+								this.interactions.handleAskQuestion(question, options, context)),
+						),
 				}),
 				// Arbor: the vault's names, and asking the user for a secret (never its value).
 				...createArborVaultTools(),

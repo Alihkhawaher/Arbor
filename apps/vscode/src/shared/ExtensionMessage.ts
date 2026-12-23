@@ -307,6 +307,8 @@ export interface ClineSayTool {
 		| "session" // Arbor: start_session, send_to_session, list_sessions, list_models, continue_later
 		| "vault" // Arbor: vault_list and vault_ask; never a secret's value
 	path?: string
+	/** Arbor: a deletion that goes to the recycle bin (delete_files). */
+	recycles?: boolean
 	/** Arbor: which media tool, the files it made, and a transcript (sdk/media-display.ts). */
 	mediaTool?: string
 	mediaFiles?: MediaFileInfo[]

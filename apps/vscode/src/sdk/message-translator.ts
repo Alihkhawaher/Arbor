@@ -787,6 +787,18 @@ function sdkToolToClineSayTool(toolName: string, input?: unknown): ClineSayTool 
 			}
 		}
 
+		// Arbor: to the recycle bin.
+		case "delete_files": {
+			const named = parsedInput?.paths
+			const paths = (Array.isArray(named) ? named : [named]).filter((file) => typeof file === "string")
+			return {
+				tool: "fileDeleted",
+				recycles: true,
+				path: paths.length > 1 ? `${paths.length} files and folders` : (paths[0] ?? ""),
+				...(paths.length > 1 ? { content: paths.join("\n") } : {}),
+			}
+		}
+
 		case "delete_file": {
 			const filePath = getStringField(parsedInput, "path") ?? ""
 			return {

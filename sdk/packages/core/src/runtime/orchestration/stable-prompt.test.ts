@@ -73,6 +73,7 @@ describe("stablePrompt on (Arbor's default)", () => {
 		for (const tool of [
 			"editor",
 			"apply_patch",
+			"delete_files",
 			"generate_image",
 			"generate_video",
 			"connectors_act",

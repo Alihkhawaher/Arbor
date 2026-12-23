@@ -21,6 +21,7 @@ export const IGNORE_EXTENSION_NAME = "core.arborignore";
 
 /** The VS Code extension's tools that take files, and the fields that name them. */
 const MEDIA_TOOLS = new Set([
+	"delete_files",
 	"read_media",
 	"edit_image",
 	"generate_speech",
@@ -28,7 +29,14 @@ const MEDIA_TOOLS = new Set([
 	"generate_video",
 	"transcribe_audio",
 ]);
-const MEDIA_FIELDS = new Set(["path", "image", "images", "mask", "save_to"]);
+const MEDIA_FIELDS = new Set([
+	"path",
+	"paths",
+	"image",
+	"images",
+	"mask",
+	"save_to",
+]);
 
 /** Commands that show, copy or send what is in a file. */
 const READERS = new Set(

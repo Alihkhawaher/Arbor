@@ -166,6 +166,14 @@ describe(".arborignore", () => {
 		).toBeUndefined();
 	});
 
+	it("counts for what delete_files names", () => {
+		put("secrets/key.txt", "x");
+		expect(
+			call("delete_files", { paths: ["open.txt", "secrets/key.txt"] }),
+		).toMatchObject({ skip: true });
+		expect(call("delete_files", { paths: ["open.txt"] })).toBeUndefined();
+	});
+
 	it("leaves kept files out of a search", async () => {
 		const search = createSearchExecutor();
 		const found = await search(

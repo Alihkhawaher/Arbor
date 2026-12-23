@@ -448,7 +448,12 @@ export const ChatRowContent = memo(
 								<SquareMinusIcon className="size-2" />
 								{tool.operationIsLocatedInWorkspace === false &&
 									toolIcon("sign-out", "yellow", -90, "This file is outside of your workspace")}
-								<span style={{ fontWeight: "bold" }}>Cline wants to delete this file:</span>
+								<span style={{ fontWeight: "bold" }}>
+									{/* Arbor: delete_files */}
+									{tool.recycles
+										? "Cline wants to move this to the recycle bin:"
+										: "Cline wants to delete this file:"}
+								</span>
 							</div>
 							<CodeAccordian
 								// isLoading={message.partial}

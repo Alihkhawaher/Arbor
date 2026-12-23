@@ -5,6 +5,7 @@ import { defaultMcpToolNameTransform, findRunCommandsLoss } from "@cline/core"
 import type { AutoApprovalSettings } from "@shared/AutoApprovalSettings"
 import type { McpHub } from "@/services/mcp/McpHub"
 import type { Asking } from "@/shared/task-asking"
+import { DELETE_TOOL_NAME } from "./delete-files"
 
 /**
  * Build SDK `toolPolicies` for tools governed by Cline's auto-approval UI.
@@ -33,6 +34,8 @@ export function buildToolPolicies(
 	// Arbor: the media tools make files on the media server, which may cost; they ask like edits (transcripts like reads).
 	set(["generate_image", "edit_image", "generate_speech", "generate_video", "transcribe_audio"])
 	set(["editor", "replace_in_file", "write_to_file", "apply_patch", "delete_file"])
+	// Arbor: delete_files goes with the edits, as it only moves to the recycle bin; it asks itself when the bin can't.
+	set([DELETE_TOOL_NAME])
 	set(["run_commands", "execute_command"])
 	set(["fetch_web_content", "web_fetch", "web_search"])
 	// Arbor: its browser (browser-tools.ts), under the same "Use the browser" switch.
@@ -64,7 +67,7 @@ export function isToolAutoApproved(toolName: string, settings: AutoApprovalSetti
 	if (isReadTool(toolName)) {
 		return !!settings.actions.readFiles
 	}
-	if (isEditTool(toolName) || isMediaMakingTool(toolName)) {
+	if (isEditTool(toolName) || isMediaMakingTool(toolName) || toolName === DELETE_TOOL_NAME) {
 		return !!settings.actions.editFiles
 	}
 	if (isCommandTool(toolName)) {

@@ -45,6 +45,7 @@ export const EDIT_IN_PLAN_MODE =
 const EDITS = new Set<string>([
 	DefaultToolNames.EDITOR,
 	DefaultToolNames.APPLY_PATCH,
+	"delete_files",
 	"generate_image",
 	"edit_image",
 	"generate_speech",

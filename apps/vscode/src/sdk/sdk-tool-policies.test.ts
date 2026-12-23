@@ -80,6 +80,7 @@ describe("isCallAutoApproved", () => {
 			command("npm install"),
 			{ toolName: "editor", input: { path: path.resolve("a.ts"), old_text: "a", new_text: "b" } },
 			{ toolName: "browser_act", input: {} },
+			{ toolName: "delete_files", input: { paths: ["a.ts"] } },
 			{ toolName: "notes__delete_all", input: {} },
 			patch("*** Update File: package.json\n@@\n-a\n+b"),
 			patch("*** Update File: package.json\n*** Move to: not-there.json"),

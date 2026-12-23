@@ -58,6 +58,16 @@ function connectors() {
 
 type Answer = string | Array<{ type: string; text?: string }>
 
+/** The user's answer to a question, as text. */
+export function answerText(answer: Answer): string {
+	return typeof answer === "string"
+		? answer
+		: answer
+				.map((part) => (part.type === "text" ? (part.text ?? "") : ""))
+				.join("")
+				.trim()
+}
+
 /** The connectors' tools for a session; none when the user turned them off. */
 export function createArborConnectorTools(deps: {
 	ask: (question: string, options: string[], context: AgentToolContext) => Promise<Answer>
@@ -92,14 +102,6 @@ export function createArborConnectorTools(deps: {
 			return Math.min(Math.max(Number.isFinite(seconds) ? seconds : DEFAULT_TIMEOUT_SECONDS, 1), 600) * 1000
 		},
 		buildGuide: () => fs.readFileSync(path.join(assets(), "BUILD.md"), "utf8"),
-		ask: async (question, options, context) => {
-			const answer = await deps.ask(question, options, context)
-			return typeof answer === "string"
-				? answer
-				: answer
-						.map((part) => (part.type === "text" ? (part.text ?? "") : ""))
-						.join("")
-						.trim()
-		},
+		ask: async (question, options, context) => answerText(await deps.ask(question, options, context)),
 	})
 }
