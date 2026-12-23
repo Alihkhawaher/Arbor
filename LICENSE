@@ -24,8 +24,8 @@ Arbor is built on Cline 4.1.30. It has two parts, each with its own license:
 The built extension (.vsix) and command line program contain all of these, so sharing them must follow every license
 here.
 
-Versions of Arbor up to 4.1.3002 (commit 7e0876a0b6) were published under the Apache License 2.0 and stay available
-under it. Point 1 holds for everything of Arbor's added or changed after that commit, whichever later commit it is
+Versions of Arbor up to 4.1.3002 were published under the Apache License 2.0 and stay available
+under it. Point 1 holds for everything of Arbor's added or changed after 4.1.3002, whichever later version it is
 taken from.
 
 The licenses do not allow the use of the names or logos of Arbor or Cline, other than to say where the code is from.
