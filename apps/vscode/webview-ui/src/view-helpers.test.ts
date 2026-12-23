@@ -26,6 +26,9 @@ describe("class names", () => {
 		["bg-link bg-[url(x)] bg-code", "bg-[url(x)] bg-code"],
 		["[&_svg]:size-2 [&_svg]:size-3", "[&_svg]:size-3"],
 		["my-own-name my-2", "my-own-name my-2"],
+		["text-left [direction:rtl] [direction:ltr]", "text-left [direction:ltr]"],
+		["[direction:rtl] [scrollbar-width:none]", "[direction:rtl] [scrollbar-width:none]"],
+		["hover:[--a:1px] [--a:2px] hover:[--a:url(x:y)]", "[--a:2px] hover:[--a:url(x:y)]"],
 	])("the later of two that set the same: %s", (given, left) => {
 		expect(cn(given)).toBe(left)
 	})
