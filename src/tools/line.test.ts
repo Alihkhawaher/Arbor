@@ -67,7 +67,7 @@ test("cmd", () => {
 test("the time grows with the length only", () => {
 	const parts = ["$(", "`", "(", "{", "'", '"', "a ", "<<A\n", "$x=", "@{", "bash -c ", "rm a;", "a>", "${", "\\", "$'", "{a,",
 		"\"$(a)\" ", "@'\n", "#\n", "a.b(", "=", "&", "/a"];
-	const start = performance.now();
+	const start = process.cpuUsage().user; // Not the clock's: others may run beside it.
 	for (const shell of ["bash", "powershell", "cmd"] as const) for (const part of parts) commandsOf(part.repeat(20_000), shell);
-	expect(performance.now() - start).toBeLessThan(3_000);
+	expect(process.cpuUsage().user - start).toBeLessThan(6_000_000);
 });

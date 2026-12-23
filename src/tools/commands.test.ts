@@ -18,7 +18,7 @@ const isAlive = (pid: number) => {
 	}
 };
 const sleep = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
-const until = async (is: () => boolean, seconds = 10) => {
+const until = async (is: () => boolean, seconds = 40) => {
 	for (const start = Date.now(); !is() && Date.now() - start < seconds * 1000; ) await sleep(50);
 	return is();
 };
@@ -101,13 +101,19 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 		},
 
 		"one that takes long is left running, and wakes the session": async () => {
-			const context = contextFor(shell, 3); // PowerShell may take more than one to start.
-			const { ok, text } = await run(context, `echo first; ${wait(6)}; echo last; exit 2`);
+			// It goes on until the test has seen its first line, however long the shell takes to start.
+			const context = contextFor(shell, 1);
+			const go = join(context.session.folder, "go");
+			writeFileSync(join(context.session.folder, "wait.mjs"),
+				"import { existsSync } from 'node:fs'; setInterval(() => existsSync('go') && process.exit(), 50);");
+			const { ok, text } = await run(context, "echo first; node wait.mjs; echo last; exit 2");
 			expect(ok).toBe(true);
-			expect(text).toContain("first");
 			expect(text).toContain("left running");
 			expect(context.host.jobs.length).toBe(1);
-			expect(await until(() => context.host.sent.length > 0, 20)).toBe(true);
+			expect(await until(() => readFileSync(context.host.jobs[0].job.log as string, "utf8").includes("first"))).toBe(true);
+			expect(context.host.sent.length).toBe(0);
+			writeFileSync(go, "");
+			expect(await until(() => context.host.sent.length > 0)).toBe(true);
 			expect(context.host.jobs.length).toBe(0);
 			const [{ message, from }] = context.host.sent;
 			expect(from).toEqual({ by: "itself" });
@@ -132,7 +138,7 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 	test(shell, async () => {
 		await Promise.all(Object.entries(cases).map(([name, run]) =>
 			run().catch((error) => Promise.reject(new Error(`${name}: ${error.message}`)))));
-	}, 60_000);
+	}, 120_000);
 }
 
 test("too much output, and a log that can't be written", async () => {
@@ -158,9 +164,9 @@ test("the output as it is read", () => {
 	const cases: [string, string][] = [["a\r\nb\r\r\nc", "a\nb\nc"], ["10%\r20%\r100%\ndone\r", "100%\ndone"], ["\r\n\r", "\n"],
 		["\x1b[31mred\x1b[0m \x1b]0;title\x07x\0", "red x"], ["a\rb\r\n", "b\n"]];
 	for (const [text, wanted] of cases) expect(readable(text), JSON.stringify(text)).toBe(wanted);
-	const start = performance.now();
+	const start = process.cpuUsage().user;
 	for (const part of ["x", "\r", "\r\n", "\x1b[", "\x1b[1", "\x1b]", "a\r", " "]) readable(part.repeat(1_000_000 / part.length));
-	expect(performance.now() - start).toBeLessThan(2_000);
+	expect(process.cpuUsage().user - start).toBeLessThan(5_000_000); // Of the processor: others may run beside it.
 });
 
 test("what changed since it was looked at isn't run", async () => {

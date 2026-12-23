@@ -43,7 +43,7 @@ export function heading(text: string): Record<string, string> {
 }
 
 /** A project's skills are in one of these, as other programs have them there too. */
-const FOLDERS = [".arbor/skills", ".agents/skills", ".claude/skills", ".cline/skills"];
+const FOLDERS = [".arbor/skills", ".agents/skills", ".claude/skills"];
 
 export class Skills {
 	/** `own`: the folders of the user's and of Arbor's own. `off`: the names of those that the user turned off. */
