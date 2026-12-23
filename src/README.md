@@ -9,7 +9,7 @@ Once: `bash arbor/setup-toolchain.sh` at the root, then `bun install` in `src`. 
 ```sh
 source arbor/env.sh && cd src
 bun run check          # the rules a program can see, then all types, and says how long each part is
-bun test               # everything; `bun test engine` one folder, `bun test engine/loop` one file
+bun run test           # everything; `bun run test engine` one folder, `bun run test engine/loop` one file. A busy computer has 20 s for each
 bun run build          # dist/extension.cjs, dist/page.js, dist/arbor.mjs
 ```
 

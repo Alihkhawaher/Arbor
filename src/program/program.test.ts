@@ -10,7 +10,7 @@ import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { madeUpModels, tempFolder } from "../testing";
 import { openTools } from "../tools";
-import { type Arbor, oldFolder, openArbor } from ".";
+import { type Arbor, openArbor } from ".";
 
 /** A server as people run one at home. It answers with the last thing it was told. */
 const requests: { model: string; messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
@@ -131,18 +131,6 @@ test("two whole programs on one folder at the same time: each sees the other's s
 	expect((await again.vault.list()).length).toBeGreaterThan(0);
 	await again.close();
 }, 60_000);
-
-test("the older Arbor's folder: its own, else the one before that, else none", async () => {
-	const home = tempFolder();
-	expect(oldFolder(home)).toBeUndefined();
-	mkdirSync(join(home, ".arbor"));
-	mkdirSync(join(home, ".cline", "data"), { recursive: true });
-	expect(oldFolder(home)).toBeUndefined(); // Of Cline itself.
-	mkdirSync(join(home, ".cline", "data", "arbor"));
-	expect(oldFolder(home)).toBe(join(home, ".cline"));
-	mkdirSync(join(home, ".arbor", "data"));
-	expect(oldFolder(home)).toBe(join(home, ".arbor"));
-});
 
 test("the user's hooks: one refuses a command, one formats what was written", async () => {
 	const project = tempFolder();

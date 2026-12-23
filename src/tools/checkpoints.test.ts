@@ -301,6 +301,31 @@ test("without a repository", async () => {
 	expect(await p.points.without(p.session, [p.at("a.txt")])).toEqual(["no checkpoint can be made here"]);
 });
 
+test("a restore takes nothing away that was there, whatever git ignored then or ignores now", async () => {
+	const large = "x".repeat(101 * 2 ** 20);
+	const p = await made({ "a.txt": "1", ".gitignore": ".env\n*.log\n", ".env": "key", "logs/a.log": "log", "venv/.gitignore": "*\n",
+		"venv/lib.py": "lib", "note.txt": "one", "data.db": "" }, { commit: false });
+	p.write("data.db", large);
+	p.write("inner/i.txt", "i");
+	await git(p.at("inner"), "init", "-q");
+	await p.points.make(p.session, 1, never);
+	p.write(".gitignore", "note.txt\n");
+	rmSync(p.at("venv/.gitignore"));
+	rmSync(p.at("inner/.git"), { recursive: true });
+	for (const [name, text] of [["data.db", "small"], ["note.txt", "two"], ["later.log", "l"], ["logs/new.txt", "n"], ["a.txt", "2"]]) p.write(name, text);
+	const all = ["a.txt", ".env", "logs/a.log", "venv/lib.py", "data.db", "inner/i.txt", "later.log", "note.txt", "logs/new.txt"];
+	const before = all.map(p.text);
+	await p.points.restore(p.session, 1);
+	expect(all.map(p.text)).toEqual(["1", "key", "log", "lib", "small", "i", "l", "one", null]);
+	expect(p.text(".gitignore")).toBe(".env\n*.log\n");
+	await p.points.undo(p.session);
+	expect(all.map(p.text)).toEqual(before);
+	// Of what is too large by now there is no copy: it stays as it is.
+	p.write("note.txt", large);
+	await p.points.restore(p.session, 1);
+	expect([p.text("note.txt")?.length, p.text("a.txt")]).toEqual([large.length, "1"]);
+});
+
 test("files for the screens", async () => {
 	const p = await made({ "src/main.ts": "", "src/domain.ts": "", "docs/main menu.md": "", "x.log": "", ".gitignore": "*.log\n" });
 	expect(await p.workspace.find(p.top, "main", 10)).toEqual(["src/main.ts", "docs/main menu.md", "src/domain.ts"]);

@@ -7,7 +7,7 @@ import { entryAt, isFar, onWindows, pathOf } from "./files";
 import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
 import type { Shell } from "./reading";
-import { GOES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
+import { GOES, isKnown, LEADS, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
 
 export interface Step {
 	name: string; // The program, as `programName` gives it. Empty: only something is written.
@@ -132,16 +132,47 @@ function read(line: string, shell: Shell, folders: string[], depth: number, all:
 }
 
 function add(command: Command, shell: Shell, at: string[], all: Steps, given: Step["given"]): Step {
+	const step = stepOf(command, shell, at, all.changed, given);
+	all.steps.push(step);
+	return step;
+}
+
+function stepOf(command: Command, shell: Shell, at: string[], changed: Set<string>, given: Step["given"]): Step {
 	const program = programIn(command.words, shell);
 	const [first = null, ...pieces] = command.words.slice(program);
 	const before = command.words.slice(0, program);
 	const isFed = before.some((word) => programName(word.text) === "xargs") || (command.fed && shell === "powershell");
-	const step: Step = {
+	return {
 		name: first && !command.value ? nameOf(first.text, shell) : "", first, pieces, args: pieces.map((piece) => piece.text), before,
-		command, shell, at, given: given ?? (isFed ? at : null), inner: false, changed: all.changed,
+		command, shell, at, given: given ?? (isFed ? at : null), inner: false, changed,
 	};
-	all.steps.push(step);
-	return step;
+}
+
+const alone = (command: Command, words: Piece[]): Command => ({ ...command, words, writes: [], reads: [], calls: [], texts: [], fed: false });
+const OF_VALUE = set("-p --package --from --with --python --filter -F --cwd --dir -C --prefix -w --workspace workspace -e");
+
+/** A step with what `npx`, `pnpm exec` and their kin start, as a step of its own: `npx prisma migrate reset`. */
+export function withStarted(step: Step): Step[] {
+	const all = [step];
+	for (let last = step; LEADS[last.name] && !last.inner; last = all.at(-1) as Step) {
+		const { args, pieces, command, shell, name } = last;
+		const verbs = LEADS[name];
+		let [at, isSure] = [0, !verbs.size];
+		for (; at < args.length; at++) {
+			if (verbs.has(args[at])) isSure = true;
+			else if (OF_VALUE.has(args[at])) at++;
+			else if (!args[at].startsWith("-") && args[at] !== "run") break;
+		}
+		if (at >= args.length) break;
+		// `npx -c 'vsce publish'`, `prisma@5`, `@vscode/vsce@latest`.
+		const [first, ...more] = /^(?:-c|--call)$/.test(args[at - 1]) ? args[at].split(" ") : [args[at]];
+		const plain = first.replace(/(?<=.)@[^/\\]*$/, "");
+		const text = OTHER_NAMES[plain] ?? plain;
+		// `yarn install` is yarn's own, `yarn vercel` isn't.
+		if (!isSure && !isKnown(programName(text))) break;
+		all.push(stepOf(alone(command, [text, ...more].map((text) => ({ ...pieces[at], text })).concat(pieces.slice(at + 1))), shell, last.at, last.changed, last.given));
+	}
+	return all;
 }
 
 /** The commands within a command: the code of a shell, and what `find` starts for the files it finds. */
@@ -155,7 +186,7 @@ function readInside(step: Step, depth: number, all: Steps): void {
 	for (let from = args.findIndex(isExec); from >= 0; ) {
 		const end = args.findIndex((arg, n) => n > from && /^[;+]$/.test(arg));
 		const words = pieces.slice(from + 1, end < 0 ? undefined : end);
-		readInside(add({ ...command, words, writes: [], reads: [], calls: [], texts: [], fed: false }, shell, at, all, lookedIn(step)), depth, all);
+		readInside(add(alone(command, words), shell, at, all, lookedIn(step)), depth, all);
 		from = end < 0 ? -1 : args.findIndex((arg, n) => n > end && isExec(arg));
 	}
 }

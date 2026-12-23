@@ -14,7 +14,7 @@ export interface Piece {
 export interface Command {
 	words: Piece[];
 	writes: { name: Piece; adds: boolean }[]; // By `>` and `>>`.
-	calls: string[]; // Methods it calls, in small letters: `[IO.File]::Delete(…)`.
+	calls: string[]; // Methods it calls, in small letters: `[io.file]::delete`, `replace`.
 	texts: string[]; // Here-documents it reads.
 	reads: Piece[]; // Files that come to its input.
 	fed: boolean; // It reads a file by `<`, or stands behind a pipe.
@@ -222,7 +222,7 @@ class Reader {
 			} else if (c === "`") this.backtick(open);
 			else if (c === "$" && shell !== "cmd") this.variable(open);
 			else if (isPower && "({".includes(c)) {
-				const [, call] = c === "(" ? (/(?:\.|::)(\w+)$/.exec(word.text.slice(-60)) ?? []) : [];
+				const [, call] = c === "(" ? (/((?:\[[\w.]+\]::|(?<=\.|::))\w+)$/.exec(word.text.slice(-120)) ?? []) : [];
 				if (call) command.calls.push(call.toLowerCase());
 				this.at++;
 				this.code(c === "(" ? ")" : "}");
