@@ -91,6 +91,7 @@ app is no good place for that. Who wants to reach Arbor from elsewhere builds an
   how many there are, with a button that brings them over at any time. The old file is only read.
 - **Exa's server** may be asked for its tools at the very first start, before the user does anything (the owner, 2026-12-23): the first chat has web
   search then. Only the program's name and version are sent; without a network it costs no time and shows no error.
-- **A project's files have Arbor's names** (the owner, 2026-12-23): `.arborignore` and `.arbor/skills`. For rules there is no file
-  of Arbor's own: `AGENTS.md` and `CLAUDE.md` do that. `.clinerules`, `.clineignore` and `.cline/` are no longer read. Where a project still has
-  one, the chat says so once, with the name to give it; Arbor renames nothing by itself.
+- **No files of Cline's in a project** (the owner, 2026-12-23): rules are `AGENTS.md` and `CLAUDE.md`, skills `.arbor/skills` (and `.agents/skills`,
+  `.claude/skills`). `.gitignore` alone says what searches and lists leave out; the agent can still read such a file by its path, and no file keeps
+  one from it. `.clinerules`, `.clineignore` and `.cline/` are no longer read. Where a project still has one, the chat says so once; Arbor renames
+  and deletes nothing by itself.
