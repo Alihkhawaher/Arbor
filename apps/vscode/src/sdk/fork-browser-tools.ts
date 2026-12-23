@@ -110,7 +110,7 @@ export function createBrowserTools(deps: BrowserToolDeps): AgentTool[] {
 	return [
 		createTool<{ url: string }, string>({
 			name: "browser_open",
-			description: `Open a web page in Arbor's browser, which the user sees live beside the chat and can use too. To check a page you are building, start its dev server with a command first, then open its address (for example localhost:5173). The console and network logs start again with each page opened. ${PAGE_HELP}`,
+			description: `Open a web page in Arbor's browser, which the user sees live beside the chat and can use too. To check a page you are building, start its dev server with a command first, then open its address (for example localhost:5173). Only to read a public page or documentation, a fetch tool is quicker when you have one; use the browser when the page needs JavaScript, a sign-in or clicks, or the user should see it. The console and network logs start again with each page opened. ${PAGE_HELP}`,
 			inputSchema: {
 				type: "object",
 				properties: {
