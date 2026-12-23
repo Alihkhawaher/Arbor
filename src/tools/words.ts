@@ -4,6 +4,9 @@ import WORDS from "./words.json";
 
 export const set = (words: string) => new Set(words.split(/\s+/).filter(Boolean));
 
+/** By names that others give: `constructor` is none of them. */
+const table = <Kind>(of: object): Record<string, Kind> => Object.assign(Object.create(null), of);
+
 /** A program's name without folders and `.exe`, in small letters. */
 export const programName = (word: string) =>
 	(/([^/\\]*?)(?:\.(?:exe|cmd|bat|ps1))?$/.exec(word.slice(-200).toLowerCase()) as RegExpExecArray)[1];
@@ -15,7 +18,14 @@ for (const word of [...lists.DELETERS, ...lists.EMPTIERS]) lists.LOSING.add(word
 export const { SHELLS, LANGUAGES, RUNNERS, LAUNCHERS, RESERVED, DELETERS, EMPTIERS, FORGETS, COPIES, WRITES, GOES, LOSING } = lists;
 const { DATABASES, EMPTIES, VALUED, VERCEL_LOOKS } = lists;
 /** By program: its options with a value, and how many words it wants for itself. */
-export const STARTERS = WORDS.STARTERS as unknown as Record<string, [values: string, own: number]>;
+export const STARTERS = table<[values: string, own: number]>(WORDS.STARTERS);
+export const RUNS_OF = table<string>(WORDS.RUNS_OF);
+
+/** By what starts a package's program: the words before that one. None: it follows at once. */
+export const LEADS = table<Set<string>>(Object.fromEntries(Object.entries(WORDS.LEADS).flatMap(([names, verbs]) =>
+	names.split(" ").map((name) => [name, set(verbs)]))));
+/** A package's program, where its name is another. */
+export const OTHER_NAMES = table<string>(WORDS.OTHER_NAMES);
 
 /** A whole disk or a part of one: what is written there takes the place of all that is on it. */
 export const DEVICE = /^(?:\/dev\/(?:[shv]d[a-z]|xvd|nvme|r?disk|mmcblk|dm-|md\d|mapper\/)|[\\/]{2}[.?][\\/](?:physicaldrive|harddisk|[a-z]:$))/i;
@@ -73,6 +83,7 @@ const inCloud: Test = (args, one, two, words) =>
 		|| (one === "s3" && (/^r[mb]$/.test(two) || args.includes("--delete")));
 const FINAL: Record<string, Test> = {
 	"npm pnpm yarn bun cargo poetry uv hatch flit lerna changeset vsce ovsx": publishes,
+	"semantic-release release-it np": () => true,
 	twine: (_, one) => one === "upload",
 	"gem nuget": (_, one) => one === "push",
 	dotnet: (_, one, two) => one === "nuget" && /^(push|delete)$/.test(two),
@@ -103,7 +114,7 @@ const FINAL: Record<string, Test> = {
 	"heroku netlify": (_, one) => /(destroy|delete)$/.test(one),
 	"aws az gcloud": inCloud,
 	gsutil: (_, one) => /^r[mb]$/.test(one),
-	prisma: (_, one, two) => one === "migrate" && two === "reset",
+	prisma: (args, one, two) => (one === "migrate" && two === "reset") || has(args, "--force-reset --accept-data-loss"),
 };
 /** The same for what is gone from this computer, whatever its names say. */
 const volumes: Test = (args, _, __, words) => words.includes("down") && has(args, "-v --volumes");
@@ -153,4 +164,6 @@ const DEPLOYS = byName({
 	"npm yarn bun pnpm": (_, one, two) => isDeploy(/^run(-script)?$/.test(one) ? two : one),
 	"make just task": (_, __, ___, words) => words.some(isDeploy),
 });
+/** Whether it is known what this program can't call back. */
+export const isKnown = (name: string) => final.has(name) || DEPLOYS.has(name);
 export const deploys = (name: string, args: string[]) => test(DEPLOYS, name, args) && !isOnlyTold(args) && !has(args, "-h -v");

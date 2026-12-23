@@ -7,7 +7,7 @@ import { isInside, pathOf, realPath, shown, slashes } from "./files";
 import { readWords, type Known } from "./reading";
 import { asksToRead, type Where } from "./places";
 import { filesOf, isFolder, type Step } from "./steps";
-import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, set, SHELLS, lists } from "./words";
+import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, RUNS_OF, set, SHELLS, lists } from "./words";
 import WORDS from "./words.json";
 
 const { PLAIN, BUILDERS, FOLDERS, HARMLESS, MODULES, RUNS } = lists;
@@ -156,7 +156,7 @@ function targets(name: string, args: string[]): string[] | null {
 }
 
 function runsCode(name: string, args: string[]): boolean {
-	const own = (WORDS.RUNS_OF as Record<string, string>)[name === "git" ? `git ${ofGit(args)[0]}` : name] ?? "";
+	const own = RUNS_OF[name === "git" ? `git ${ofGit(args)[0]}` : name] ?? "";
 	return has(args, own) || args.some((arg) => {
 		const [flag] = arg.split("=");
 		return flag.length > 4 && [...RUNS].some((whole) => whole.startsWith(flag));

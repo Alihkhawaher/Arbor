@@ -36,7 +36,7 @@ const TOLD = 10_000;
 const MOST_ENDS = 3;
 const RUN = "Run them";
 const NOT_NOW = "Not now";
-const COVERS = "A yes is to these commands, and to the files they name as they are now, but not to what those load.";
+const COVERS = "A yes is to all of them and to the files they name, as these are now, but not to what those load.";
 /** Without these a hook would do something else than its writer meant. */
 const DECIDES = ["args", "if", "shell"];
 
@@ -120,13 +120,6 @@ const visible = (text: string) =>
 
 const listed = ({ hooks }: HookFile) =>
 	hooks.map(({ event, matcher, command }) => `${event}${matcher ? ` (${visible(matcher)})` : ""}: ${visible(command)}`).join("\n");
-
-/** For a page that draws Markdown: all of it as it stands, whatever is in it. */
-function asCode(text: string): string {
-	const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map(([run]) => run.length));
-	const fence = "`".repeat(longest + 1);
-	return `${fence}\n${text}\n${fence}`;
-}
 
 const hashOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
@@ -274,7 +267,8 @@ export class Hooks {
 		};
 		talk.change({ type: "add", item });
 		const whose = own ? "Your own hooks, or files they run, are new or were changed" : "This project's hooks, or files they run, are new to you or were changed";
-		const question = `${whose}: commands that Arbor runs by itself from now on, without a question. Run them?\n\n${asCode(`${visible(path)}\n\n${list}`)}\n\n${COVERS}`;
+		// The page goes by this form: Arbor's own words, an empty line, then what it shows letter by letter. The first option is the yes.
+		const question = `${whose}: commands that Arbor runs by itself from now on, without a question. ${COVERS} Run them?\n\n${visible(path)}\n\n${list}`;
 		let yes = this.#isAgreed(marks);
 		while (!yes) {
 			// Another session may ask the same: one answer is enough for both.
