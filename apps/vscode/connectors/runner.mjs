@@ -9,7 +9,6 @@
 //
 // While an action runs it may send {type: "log", text} and ask the parent for a secret:
 // {type: "secret", id, op: "get" | "set", name, value?} -> {type: "secret-reply", id, value?, error?}.
-import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -115,8 +114,7 @@ function guardOf(action) {
 			why: guard.why.trim().slice(0, 4000),
 			blocked: guard.blocked || undefined,
 			after: steps.length ? steps : undefined,
-			// Its source stands for the function: Arbor sees by it that the check was changed.
-			check: guard.check && createHash("sha256").update(String(guard.check)).digest("hex").slice(0, 16),
+			check: guard.check ? true : undefined,
 		},
 	}
 }

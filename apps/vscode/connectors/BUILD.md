@@ -110,8 +110,14 @@ guard: async (args) => args.host !== "live" || "Only for test hosts.",
 - **`why` is yours to fill in,** with the real danger ("deletes the mailbox and its archive"), not "dangerous".
 - **A step counts only when it worked:** it must throw when it fails or finds something wrong, not return quietly.
 - **A guard is the user's to lift.** Arbor keeps the strictest protection it has seen of an action. One that lost its
-  guard or a part of it, whose check was changed, or that no longer counts as destructive, asks the user before it runs
-  again. Don't rename or copy an action to get rid of its guard, and don't do its work with a command. Add guards freely; that asks nothing.
+  guard or a part of it, or that no longer counts as destructive, asks the user before it runs again. Don't rename or copy
+  an action to get rid of its guard, and don't do its work with a command.
+- **New code asks once.** When any file of the connector but its tests and `.md` texts changed since a guarded action was
+  last let through, the user is asked at its next run, as a helper or a step may hold less than before. Steps done
+  before the change don't count any more: do them again. So finish and test a connector before you use it for real, and
+  keep dangerous actions in a connector that seldom changes.
+- **Keep a check whole.** What it goes by stands in the connector's own files, not in a package, in `ctx.settings` or in a
+  file elsewhere: Arbor can't see a change there.
 - A step of another connector is written `connector.action`.
 - A destructive action still asks the user each time, after its guard.
 

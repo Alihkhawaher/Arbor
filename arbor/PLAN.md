@@ -451,8 +451,12 @@ How to make and use one comes with the tools, as a rule kept in a rules file or 
   a wrong guard keeps the action from running. S8 wants one on every destructive action, and the tool texts ask the model
   to put dangerous steps in a connector. As the model writes these files, Arbor keeps the strictest protection seen in
   `connectors-guards.json` in its storage; less than that asks the user once.
+  A helper or a step can be emptied without a change to the guard (found by a review, 2026-12-23), so Arbor also keeps a
+  hash of the connector's files (not its tests and `.md`; also of the connectors its steps are in) from when a guarded
+  action was last let through, the first call at the latest. Changed: the next run asks once. A step counts only while
+  the code it ran with is there.
   Known limits: a command that does the same thing goes by the rules for commands; an action copied under a new name
-  starts without a record; a change in code outside the check function isn't seen.
+  starts without a record; packages in `node_modules`, settings and files elsewhere aren't in the hash.
 
 ## How the model works
 
@@ -652,7 +656,7 @@ Written without a build or a test (2026-12-23); take an entry out once it is che
 - **MCP warning:** beside the switch and on the MCP page, gone when the switch is off.
 - **Connector guides and spec:** the first change gives the guide and the second runs; `connectors_test` on
   *quick-checks* says the spec is met; a `RULES.md` reaches a new session; a real model builds a connector by the spec.
-- **Guards:** blocked, steps, a check, and a guard taken out (asks); a real model gives a delete action a guard by itself.
+- **Guards:** blocked, steps, a check, a guard taken out (asks), the connector's code changed (asks once); a real model gives a delete action a guard by itself.
 - **Work rules:** the system prompt has them once in act, plan and yolo mode and with an own prompt; a model asked for a
   small change leaves no stray files.
 - **Speed:** a llama.cpp server's own numbers, and a measured one.

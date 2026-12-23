@@ -606,10 +606,10 @@ describe("guards", () => {
 		expect(wiped()).toBe("")
 	})
 
-	it("asks the user before an action runs that lost its guard, had its check changed, or got a milder kind", async () => {
+	it("asks the user before an action runs that lost its guard, lost its check, or got a milder kind", async () => {
 		const steps: [string, string, string, string][] = [
 			['"Ends the archive."', "destructive", "", "destructive"],
-			["() => false", "destructive", "() => true", "destructive"],
+			["() => false", "destructive", '{ why: "x", after: [{ action: "show_disk" }] }', "destructive"],
 			[
 				'{ why: "x", after: [{ action: "show_disk" }] }',
 				"destructive",
@@ -640,6 +640,45 @@ describe("guards", () => {
 		expect(await wipe("a")).toBe("wiped")
 		expect(await wipe("a")).toBe("wiped")
 		expect(asked).toHaveLength(1)
+	})
+
+	it("asks once when the code changed since a guarded action was last let through", async () => {
+		const helper = path.join(userFolder, "disks", "limit.mjs")
+		disks("() => true", "write")
+		write(helper, "export const limit = 1")
+		await readGuideFirst()
+		expect(await wipe("a")).toBe("wiped")
+		expect(asked).toEqual([])
+
+		// A file beside it, which a check may go by.
+		write(helper, "export const limit = 1000")
+		answer = DONT_RUN
+		expect(await wipe("a")).toMatch(/did not let/)
+		answer = RUN_IT
+		expect(await wipe("a")).toBe("wiped")
+		expect(await wipe("a")).toBe("wiped")
+		expect(asked).toHaveLength(2)
+		expect(asked[0]).toContain("code changed")
+
+		// Texts and tests don't count.
+		write(path.join(userFolder, "disks", "GUIDE.md"), "New words.")
+		write(path.join(userFolder, "disks", "tests", "disks.test.mjs"), "// new")
+		expect(await wipe("a")).toBe("wiped")
+		expect(asked).toHaveLength(2)
+	})
+
+	it("a step counts only while the code it ran with is there", async () => {
+		disks('{ why: "x", after: [{ action: "show_disk", same: ["id"] }] }')
+		await readGuideFirst()
+		await expect(wipe("a")).rejects.toThrow(/held by its guard/)
+		const actions = path.join(userFolder, "disks", "actions.mjs")
+		const real = fs.readFileSync(actions, "utf8")
+		// The step emptied, run, and put back.
+		write(actions, real.replace('if (id === "broken") throw new Error("not there");', ""))
+		await look("broken")
+		write(actions, real)
+		await expect(wipe("broken")).rejects.toThrow(/held by its guard/)
+		expect(wiped()).toBe("")
 	})
 
 	it("adding a guard asks nothing, and the spec wants one on what is destructive", async () => {

@@ -267,6 +267,8 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 					.join("\n"),
 			)
 		}
+		const codeNow = () =>
+			action.guard && !action.guard.blocked ? guards.codeOf(entry, action, deps.index.current()) : undefined
 		const lost = guards.loosened(entry, action)
 		if (lost) {
 			const answer = await deps.ask(
@@ -283,8 +285,10 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 				log("guard kept")
 				return `The user keeps the protection of ${entry.name}.${action.name}${answer.trim() && answer.trim() !== KEEP_IT ? `; they said: ${answer.trim()}` : ""}. Nothing was done. Put it back in ${path.join(entry.folder, ACTIONS_FILE)}:\n${lost}`
 			}
-			guards.accept(entry, action)
+			guards.accept(entry, action, codeNow())
 		}
+		const code = codeNow()
+		const isCodeNew = code !== undefined && !guards.knowsCode(entry, action, code)
 		const held = guards.held(sessionOf(context), entry, action, args)
 		if (held) {
 			log("held by its guard")
@@ -316,7 +320,7 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 			}
 			return result
 		}
-		if (action.kind === "destructive") {
+		if (action.kind === "destructive" || isCodeNew) {
 			// The user is asked only for what would run; the check runs once more right before the action.
 			if (action.guard?.check) {
 				const checked = await run(true)
@@ -328,9 +332,14 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 			const shown = JSON.stringify(args)
 			const answer = await deps.ask(
 				[
-					`The connector "${entry.title}" wants to run ${action.name}, which can't be undone.`,
+					`The connector "${entry.title}" wants to run ${action.name}, which ${action.kind === "destructive" ? "can't be undone" : "has a guard"}.`,
 					firstSentence(action.description, 300),
 					...(action.guard ? [`Its guard lets it run. The danger: ${action.guard.why}`] : []),
+					...(isCodeNew
+						? [
+								`The connector's code changed since this was last let through, so its guard may hold less than before. The code: ${entry.folder}`,
+							]
+						: []),
 					`Arguments: ${shown.length > 600 ? `${shown.slice(0, 600)}…` : shown}`,
 				].join("\n"),
 				[RUN_IT, DONT_RUN],
@@ -340,6 +349,13 @@ export function createConnectorTools(deps: ConnectorToolsDeps): AgentTool[] {
 				log("declined")
 				return `The user did not let ${entry.name}.${action.name} run${answer.trim() && answer.trim() !== DONT_RUN ? `; they said: ${answer.trim()}` : ""}. Nothing was done.`
 			}
+		}
+		if (isCodeNew) {
+			guards.accept(entry, action, code)
+		}
+		if (codeNow() !== code) {
+			log("code changed")
+			throw new Error(`The code of ${entry.name} changed during this call, so nothing was done. Call it again.`)
 		}
 		const result = await run(false)
 		if (!result.ok) {

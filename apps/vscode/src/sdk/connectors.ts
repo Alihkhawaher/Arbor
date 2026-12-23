@@ -22,6 +22,7 @@
  * (connectors-runner.ts): one that fails to load, or hangs, gets an error of its own and the others go on.
  */
 
+import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
 
@@ -68,8 +69,8 @@ export interface ActionGuard {
 	why: string
 	blocked?: boolean
 	after?: GuardStep[]
-	/** A function that looks whether the action may run now (runner.mjs calls it). Here: a hash of its source. */
-	check?: string
+	/** It has a function that looks whether the action may run now (runner.mjs calls it). */
+	check?: boolean
 }
 
 /** An action as the connector's module describes it. */
@@ -350,9 +351,9 @@ export function checkArgs(schema: Record<string, unknown>, args: unknown): strin
 
 // ---- Folders ----
 
-/** A fingerprint of every file of a connector: a change to any of them reads the connector again. */
-export function fingerprintFolder(folder: string): string {
-	const parts: string[] = []
+/** Every file of a connector, but not of its packages. */
+function filesOf(folder: string): string[] {
+	const files: string[] = []
 	const walk = (dir: string, depth: number) => {
 		let names: fs.Dirent[]
 		try {
@@ -367,17 +368,45 @@ export function fingerprintFolder(folder: string): string {
 					walk(full, depth + 1)
 				}
 			} else {
-				try {
-					const stat = fs.statSync(full)
-					parts.push(`${path.relative(folder, full)}:${stat.mtimeMs}:${stat.size}`)
-				} catch {
-					// gone meanwhile
-				}
+				files.push(full)
 			}
 		}
 	}
 	walk(folder, 0)
-	return parts.sort().join("|")
+	return files.sort()
+}
+
+/** A fingerprint of every file of a connector: a change to any of them reads the connector again. */
+export function fingerprintFolder(folder: string): string {
+	const parts: string[] = []
+	for (const file of filesOf(folder)) {
+		try {
+			const stat = fs.statSync(file)
+			parts.push(`${path.relative(folder, file)}:${stat.mtimeMs}:${stat.size}`)
+		} catch {
+			// gone meanwhile
+		}
+	}
+	return parts.join("|")
+}
+
+/** A hash of what decides how a connector runs: all its files but its tests and texts (.md). */
+export function hashCode(folder: string): string {
+	const hash = createHash("sha256")
+	for (const file of filesOf(folder)) {
+		const name = path.relative(folder, file)
+		if (!name.endsWith(".md") && name.split(path.sep)[0] !== TESTS_FOLDER) {
+			hash.update(`${name}\0`)
+			try {
+				hash.update(fs.readFileSync(file))
+			} catch {
+				// One that can't be read now differs from one that can.
+				hash.update("unreadable")
+			}
+			hash.update("\0")
+		}
+	}
+	return hash.digest("hex")
 }
 
 /** The connector folders under each root; a later root's connector replaces an earlier one of the same name. */
