@@ -396,7 +396,8 @@ test("the rules for every project become one text; what was off or only for some
 	const { data, documents, made } = it;
 	const more = join(documents, "..", "Moved");
 	write(join(documents, "Cline/Rules"), {
-		"b.txt": "Second.\n", "a.md": "\uFEFF---\ndescription: x\n---\nFirst.\r\nMore.\n---\nEnd.", "on.markdown": "Third.\n---\ndisabled: true\n---\nStill.",
+		"b.txt": "Second.\n", "a.md": "\uFEFF---\ndescription: x\n---\nFirst.\r\nMore.\n---\nEnd.",
+		"on.markdown": "Third.\n---\ndisabled: true\n---\nStill.",
 		"off.md": "Never.", "off too.md": "---\r\ndisabled: true\r\n---\r\nNever.", "empty.md": "---\na: b\n---\n",
 		"some.md": '---\npaths:\n  - "src/**"\n---\nOnly there.', "picture.png": "x", "below/deep.md": "Never read.",
 	});
@@ -415,7 +416,8 @@ test("the rules for every project become one text; what was off or only for some
 	rmSync(join(home, ".agents"), { recursive: true });
 	rmSync(more, { recursive: true });
 	expect(made.set["rules.own"]).toBe([
-		"# own\n\nZero.", "# a\n\nFirst.\r\nMore.\n---\nEnd.", "# b\n\nSecond.", "# on\n\nThird.\n---\ndisabled: true\n---\nStill.", "# more\n\nFourth.",
+		"# own\n\nZero.", "# a\n\nFirst.\r\nMore.\n---\nEnd.", "# b\n\nSecond.",
+		"# on\n\nThird.\n---\ndisabled: true\n---\nStill.", "# more\n\nFourth.",
 	].join("\n\n"));
 	expect([moved, failed]).toEqual([["5 rules"], []]);
 	expect(left.map(({ what, why }) => `${what}: ${why.split(".")[0]}`)).toEqual([
