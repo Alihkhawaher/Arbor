@@ -8,7 +8,7 @@ const GPT = 1_050_000;
 /**
  * Provider, beginning of the model's name, its window and longest answer in tokens, and dollars for a million tokens: prompt,
  * prompt from the cache, answer. The first that fits is taken. Where a price changes with the hour or the
- * prompt's length, it is the lower one.
+ * prompt's length, it is the lower one; `priceAt` knows the higher.
  */
 const KNOWN: [string, string, number, number, number, number, number][] = [
 	["anthropic", "claude-fable-5-2", M, 128_000, 8, 0.2, 40],
@@ -17,11 +17,15 @@ const KNOWN: [string, string, number, number, number, number, number][] = [
 	["anthropic", "claude-opus-5-6", M, 128_000, 4, 0.2, 20],
 	["anthropic", "claude-opus-5-5", M, 128_000, 4, 0.2, 20],
 	["anthropic", "claude-opus-4-5", 200_000, 64_000, 5, 0.5, 25],
+	["anthropic", "claude-opus-4-1", 200_000, 32_000, 15, 1.5, 75], // Only in the clouds, as the next one.
+	["anthropic", "claude-opus-4@", 200_000, 32_000, 15, 1.5, 75],
+	["anthropic", "claude-opus-4-2", 200_000, 32_000, 15, 1.5, 75],
 	["anthropic", "claude-opus", M, 128_000, 5, 0.5, 25],
 	["anthropic", "claude-sonnet-5-6", M, 128_000, 2, 0.1, 10],
 	["anthropic", "claude-sonnet-5-5", M, 128_000, 2, 0.1, 10],
 	["anthropic", "claude-sonnet-5", M, 128_000, 2, 0.2, 10],
 	["anthropic", "claude-sonnet-4-6", M, 128_000, 3, 0.3, 15],
+	["anthropic", "claude-sonnet-4", 200_000, 64_000, 3, 0.3, 15], // 4.5 and 4, only in the clouds.
 	["anthropic", "claude-haiku-5-5", M, 128_000, 0.1, 0.01, 0.5],
 	["anthropic", "claude-haiku-4-5", 200_000, 64_000, 1, 0.1, 5],
 	["openai", "gpt-6.3-astra", GPT, 128_000, 8, 0.4, 40],
@@ -69,6 +73,14 @@ const KNOWN: [string, string, number, number, number, number, number][] = [
 	["qwen", "qwen4-max", M, 131_072, 1.5, 0.075, 4.5],
 	["stepfun", "step-5", M, 65_536, 1, 0.1, 2.7],
 ];
+
+/** Provider, beginning of the name, and how many times the price a request costs whose prompt has more tokens than this. */
+const LONGER: [string, string, number, number][] = [["anthropic", "claude-haiku-5-5", 100_000, 5]];
+
+export function priceAt(provider: string, { id, price }: ModelInfo, tokens: number): ModelInfo["price"] {
+	const times = LONGER.find(([maker, start, above]) => maker === provider && id.startsWith(start) && tokens > above)?.[3];
+	return price && times ? { prompt: price.prompt * times, cached: price.cached * times, written: price.written * times } : price;
+}
 
 /** What each maker's models take, where its list doesn't say. */
 const TAKES: [RegExp, ModelInfo["takes"]][] = [

@@ -17,7 +17,8 @@ const CREDIT = new RegExp([
 ].join("|"));
 const KEY = new RegExp("api[ _]key not valid|(invalid|incorrect|wrong)[ _]api[ _]key|authentication_error|permission_error"
 	+ "|accessdenied|unrecognizedclient");
-const THIS_MINUTE = /rate_limit_exceeded|per minute/; // Groq says 413 also when a request is only too long for this minute.
+/** Too much for now, though the words are of length: Groq says 413 to it, and Bedrock "too many tokens, please wait". */
+const THIS_MINUTE = /rate_limit_exceeded|per minute|throttl/;
 const REFUSED = /invalid_request|not_found|invalid_prompt|validationexception|invalid_argument/;
 
 function kindOf(status: number, text: string): FailKind {
@@ -30,7 +31,7 @@ function kindOf(status: number, text: string): FailKind {
 	if (KEY.test(text) && (!status || status === 400)) return "key"; // Several answer a wrong key with 400.
 	if ([408, 409, 413, 424, 425, 429].includes(status)) return "busy";
 	if (status === 501 || status === 505) return "refused";
-	if (status >= 500) return "busy";
+	if (status >= 500) return text.includes("not supported") ? "refused" : "busy"; // llama.cpp says so of a picture.
 	if (status >= 400) return "refused";
 	return REFUSED.test(text) ? "refused" : "busy";
 }

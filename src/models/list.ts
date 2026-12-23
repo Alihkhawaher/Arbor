@@ -1,6 +1,7 @@
 /** The models a server offers. Each names the same few facts in its own words; all are looked for. */
 
 import { ModelError, type ModelInfo } from "../api";
+import { NetError } from "../net";
 import { all, type Json, num, str } from "./common";
 import { complete } from "./families";
 import { levelsOf } from "./table";
@@ -33,9 +34,9 @@ export async function isLlama(at: Target): Promise<boolean | undefined> {
 	try {
 		return !!(await propsOf(at))?.default_generation_settings;
 	} catch (error) {
-		const { kind } = at.fail(error);
-		if (kind === "stopped" || kind === "lost") throw error;
-		return kind === "busy" ? undefined : false;
+		if (error instanceof NetError && (error.kind === "stopped" || error.kind === "unreached")) throw error;
+		// One that is silent or broke off may be loading a model.
+		return ["busy", "lost"].includes(at.fail(error).kind) ? undefined : false;
 	}
 }
 
@@ -88,8 +89,11 @@ async function ollamas(at: Target): Promise<Json[]> {
 		const shown = await at.get(at.root("/api/show"), PATIENCE, { model: id }).catch(() => null);
 		const loaded = all(running?.models).find(({ name }) => name === id);
 		const set = /^num_ctx\s+(\d+)/m.exec(str(shown?.parameters))?.[1];
+		const can: string[] | null = shown?.capabilities ? all(shown.capabilities) : null;
 		return {
-			id, capabilities: shown?.capabilities, efforts: shown?.thinking?.values,
+			id, capabilities: can, efforts: shown?.thinking?.values,
+			...(can ? { type: can.includes("completion") ? "" : "embedding", supports_tools: can.includes("tools"),
+				supports_reasoning: can.includes("thinking") } : {}),
 			context_length: num(loaded?.context_length) || num(shown?.serving_context_length) || num(Number(set)),
 		};
 	}));
@@ -102,7 +106,9 @@ function first<T>(row: Json, places: string, read: (value: Json) => T): T | unde
 // Some write it as text.
 const numberIn = (row: Json, places: string) => first(row, places, (value) => num(Number(value ?? 0))) ?? 0;
 const listIn = (row: Json, places: string): string[] =>
-	(first(row, places, (value) => (all(value).length ? all(value) : undefined)) ?? []).map((one) => str(one).toLowerCase());
+	(first(row, places, (value) => (all(value).length ? all(value) : undefined)) ?? [])
+		// Ollama's thinking is true or false.
+		.map((one) => (typeof one === "boolean" ? (one ? "on" : "off") : str(one).toLowerCase()));
 
 const OTHERS = /embed|whisper|tts|dall-e|moderation|-image|^sora|babbage|davinci|realtime|transcribe|rerank|gpt-audio|ocr|guard/;
 const OTHER_KINDS = /embed|image|audio|video|moderation|rerank|transcri|tts|stt|speech|decision/;
@@ -150,7 +156,7 @@ function takesOf(row: Json): ModelInfo["takes"] {
 	const kinds: [ModelInfo["takes"][number], boolean][] = [
 		["image", !!limits?.vision || can.includes("vision") || row?.type === "vlm"
 			|| says("capabilities.vision capabilities.image_input supports_image_in supports_vision supports_image_input")],
-		["audio", !!limits?.audio || says("capabilities.audio capabilities.audio_input")],
+		["audio", !!limits?.audio || can.includes("audio") || says("capabilities.audio capabilities.audio_input")],
 		["video", !!limits?.video || says("capabilities.video supports_video_in")],
 		["pdf", listed.includes("file") || says("capabilities.pdf_input")],
 	];
