@@ -96,7 +96,11 @@ describe("findFileEditingCommand — read-only commands pass", () => {
 	});
 
 	it("skips escaped characters and comments", () => {
-		expect(blocks("echo a \\> b")).toBe(false);
+		// Arbor: a backslash escapes in a POSIX shell only; PowerShell would write to b.
+		expect(findFileEditingCommand("echo a \\> b", ["posix"])).toBeUndefined();
+		expect(
+			findFileEditingCommand("echo a \\> b", ["powershell"]),
+		).toBeDefined();
 		expect(blocks("ls # > notes.txt")).toBe(false);
 	});
 });

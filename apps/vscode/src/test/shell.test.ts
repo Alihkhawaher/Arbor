@@ -113,7 +113,8 @@ describe("Shell Detection Tests", () => {
 				},
 			})
 
-			expect(getShell()).to.equal("C:\\Windows\\Sysnative\\cmd.exe")
+			// Arbor: Windows may spell its own folder in capitals.
+			expect(getShell()?.toLowerCase()).to.equal("c:\\windows\\sysnative\\cmd.exe")
 		})
 
 		it("falls through configured profile paths in order", () => {

@@ -1,7 +1,7 @@
 import {
 	createContextCompactionPrepareTurn,
 	createSessionCompactionState,
-	mergeForkCompactionSettings,
+	mergeArborCompactionSettings,
 	type ProviderConfig,
 	type ProviderSettings,
 	type ProviderSettingsManager,
@@ -80,7 +80,7 @@ export async function compactInteractiveMessages(input: {
 			providerId: input.config.providerId,
 			modelId: input.config.modelId,
 			// Arbor: with Arbor's compaction settings, as VS Code's manual compact.
-			compaction: mergeForkCompactionSettings({
+			compaction: mergeArborCompactionSettings({
 				...input.config.compaction,
 				enabled: true,
 			}),

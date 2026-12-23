@@ -59,14 +59,14 @@ export class SpeedMeter {
 	}
 
 	/** Every part of the answer's stream, as the AI SDK gives it. */
-	see(part: { type: string; providerMetadata?: unknown }): void {
+	see(part: { type?: string; providerMetadata?: unknown }): void {
 		if (part.type === "start-step") {
 			this.steps += 1;
 		} else if (part.type === "finish-step") {
 			const timings = (part.providerMetadata as { timings?: Timings } | null)
 				?.timings;
 			if (timings && typeof timings === "object") this.timings = timings;
-		} else if (part.type.endsWith("-delta")) {
+		} else if (part.type?.endsWith("-delta")) {
 			this.last = this.now();
 			this.first ??= this.last;
 		}
