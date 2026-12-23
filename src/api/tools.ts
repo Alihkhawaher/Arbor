@@ -16,6 +16,8 @@ export interface Tool extends ToolSpec {
 	kind: ToolKind;
 	also?: string[]; // Names of older chats and of other programs' tools that mean this one. They are offered to no model.
 	mostChars?: number; // What the model reads of a result, 8,000 when missing: its start and end, and the file with the rest.
+	/** The arguments as the tool will take them, under its schema's own names: for a hook, which looks for these. Missing: they are so already. */
+	named?(args: Args): Args;
 	/** What this call would do. The engine asks it before every run; it changes nothing. A throw is the call's result, as in `run`. */
 	check(args: Args, context: ToolContext): Check | Promise<Check>;
 	/** Does it. A throw is a failed result: its message goes to the model. Ends soon after `context.signal`. */
