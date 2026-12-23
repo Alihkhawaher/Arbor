@@ -20,6 +20,7 @@ import { useBundledSkills } from "./hosts/vscode/fork-bundled-skills"
 import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
 import { registerExample } from "./hosts/vscode/fork-example"
 import { onMediaModelsChanged } from "./hosts/vscode/fork-media-settings"
+import { registerSessionMemory } from "./hosts/vscode/fork-memory-host"
 import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
 import { registerVault } from "./hosts/vscode/fork-vault-host"
 import { ensureDefaultMcpServers } from "./sdk/fork-default-mcp"
@@ -197,6 +198,8 @@ export async function activate(context: vscode.ExtensionContext) {
 	registerSessionTree(context, webview.controller, chatTabs)
 	// Fork: the browser pane beside the chat, for the model and the user.
 	registerBrowserPanel(context)
+	// Fork: the session memory's tab.
+	registerSessionMemory(context, (taskId) => webview.controller.openTask(taskId))
 	// Fork: open sessions follow the media models chosen in the settings.
 	context.subscriptions.push(onMediaModelsChanged(() => webview.controller.mediaModelsChanged()))
 	// Fork: the example project, and its walkthrough on a fresh install.

@@ -304,6 +304,16 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
 filled from the saved sessions in the background and as each turn ends. Tools `memory_search` and `memory_read`,
 approved like reads. Settings `arbor.memory.*`. See the README.
 
+To look at it: `arbor.memory.open` (the book button above the Sessions list and on a chat tab) and the *Session
+Memory* part of the Features page (`ForkSessionMemory.tsx`, over `getSessionMemory` and `openSessionMemory` in
+`ui.proto`) open one tab, with the search box in focus. `hosts/vscode/fork-memory-panel.ts` is the page,
+`sdk/fork-memory-page.ts` what it may ask for, `hosts/vscode/fork-memory-host.ts` joins them to VS Code. Every answer
+opens the file read-only (`MemoryStore.openToRead`, over `loadSqliteDb`'s `readOnly` in `sdk/packages/shared`) and
+closes it again: no schema is made, upgraded or repaired, and writers never wait for it. Lists come in pages of 40 or
+60 from a cursor; entries show 1,200 characters until asked for whole. Measured on a made-up memory of 3,000 sessions,
+108,300 entries and 193 MB: the session list 25 ms, a search 4 to 350 ms (a word that most entries hold is slowest).
+Tests: `fork-memory-page.test.ts`, `ForkSessionMemory.test.tsx`, `sqlite-db.fork.test.ts`.
+
 ## Connectors
 
 `sdk/fork-connectors*.ts`, `hosts/vscode/fork-connectors-host.ts`, `connectors/` (the runner, `BUILD.md` and the

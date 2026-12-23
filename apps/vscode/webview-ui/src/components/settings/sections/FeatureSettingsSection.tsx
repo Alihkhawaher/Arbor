@@ -8,6 +8,7 @@ import { useExtensionState } from "@/context/ExtensionStateContext"
 import Section from "../Section"
 import { featureSettingControlId, featureSettingElementId } from "../settingsTargets"
 import { updateSetting } from "../utils/settingsHandlers"
+import { ForkSessionMemory } from "./ForkSessionMemory"
 
 // Reusable checkbox component for feature settings
 interface FeatureCheckboxProps {
@@ -258,6 +259,9 @@ const FeatureSettingsSection = ({ renderSectionHeader }: FeatureSettingsSectionP
 						</div>
 					</div>
 				</div>
+
+				{/* Fork */}
+				<ForkSessionMemory />
 
 				{/* Advanced */}
 				<div>

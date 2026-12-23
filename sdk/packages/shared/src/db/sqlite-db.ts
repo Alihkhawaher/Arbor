@@ -129,22 +129,31 @@ function wrapNodeDb(db: {
 	};
 }
 
-export function loadSqliteDb(filePath: string): SqliteDb {
-	mkdirSync(dirname(filePath), { recursive: true });
+/** Fork: `readOnly` opens a file that exists without a way to change it, or fails. */
+export function loadSqliteDb(
+	filePath: string,
+	options: { readOnly?: boolean } = {},
+): SqliteDb {
+	const readOnly = options.readOnly === true;
+	if (!readOnly) {
+		mkdirSync(dirname(filePath), { recursive: true });
+	}
 	const require = createRequire(import.meta.url);
 
 	if (typeof (globalThis as { Bun?: unknown }).Bun !== "undefined") {
 		const { Database } = require("bun:sqlite") as {
 			Database: new (
 				path: string,
-				options?: { create?: boolean },
+				options?: { create?: boolean; readonly?: boolean },
 			) => {
 				query: (sql: string) => SqliteStatement;
 				exec: (sql: string) => void;
 				close?: () => void;
 			};
 		};
-		return wrapBunDb(new Database(filePath, { create: true }));
+		return wrapBunDb(
+			new Database(filePath, readOnly ? { readonly: true } : { create: true }),
+		);
 	}
 
 	// Suppress "ExperimentalWarning: SQLite is an experimental feature"
@@ -164,6 +173,7 @@ export function loadSqliteDb(filePath: string): SqliteDb {
 		const { DatabaseSync } = require(["node", ":sqlite"].join("")) as {
 			DatabaseSync: new (
 				path: string,
+				options?: { readOnly?: boolean },
 			) => {
 				prepare: (sql: string) => {
 					run: (...params: unknown[]) => { changes?: number };
@@ -174,7 +184,7 @@ export function loadSqliteDb(filePath: string): SqliteDb {
 				close?: () => void;
 			};
 		};
-		return wrapNodeDb(new DatabaseSync(filePath));
+		return wrapNodeDb(new DatabaseSync(filePath, { readOnly }));
 	} finally {
 		process.emitWarning = originalEmit;
 	}
