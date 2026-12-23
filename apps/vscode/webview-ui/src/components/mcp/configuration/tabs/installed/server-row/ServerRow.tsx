@@ -16,7 +16,7 @@ import {
 	VSCodePanelView,
 } from "@vscode/webview-ui-toolkit/react"
 import { RefreshCcwIcon, Trash2Icon } from "lucide-react"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { useExtensionState } from "@/context/ExtensionStateContext"
@@ -126,8 +126,13 @@ const ServerRow = ({
 			})
 	}
 
-	const handleAutoApproveChange = () => {
-		if (!server.name) {
+	// Arbor: the box also reports a change when a redraw sets it (while the servers reconnect, too), which took the tick
+	// away again. A click is what makes it differ from what was drawn last.
+	const allDrawn = useRef(false)
+	allDrawn.current = server.tools?.every((tool) => tool.autoApprove) ?? false
+	const handleAutoApproveChange = (event: any) => {
+		const wanted = event.target.checked === true
+		if (!server.name || wanted === allDrawn.current) {
 			return
 		}
 
@@ -135,7 +140,7 @@ const ServerRow = ({
 			ToggleToolAutoApproveRequest.create({
 				serverName: server.name,
 				toolNames: server.tools?.map((tool) => tool.name) || [],
-				autoApprove: !server.tools?.every((tool) => tool.autoApprove),
+				autoApprove: wanted,
 			}),
 		)
 			.then((response) => {
@@ -274,7 +279,7 @@ const ServerRow = ({
 									<div className="flex flex-col gap-2 w-full pt-2">
 										{server.name && !autoApprovalSettings.actions.useMcp && (
 											<VSCodeCheckbox
-												checked={server.tools.every((tool) => tool.autoApprove)}
+												checked={allDrawn.current}
 												className="mb-1 text-xs"
 												data-tool="all-tools"
 												onChange={handleAutoApproveChange}>

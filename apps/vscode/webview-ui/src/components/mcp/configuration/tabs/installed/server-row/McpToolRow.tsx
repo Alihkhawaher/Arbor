@@ -2,6 +2,7 @@ import { McpTool } from "@shared/mcp"
 import { ToggleToolAutoApproveRequest } from "@shared/proto/cline/mcp"
 import { convertProtoMcpServersToMcpServers } from "@shared/proto-conversions/mcp/mcp-server-conversion"
 import { VSCodeCheckbox } from "@vscode/webview-ui-toolkit/react"
+import { useRef } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { McpServiceClient } from "@/services/grpc-client"
 
@@ -38,9 +39,13 @@ const McpToolRow = ({ tool, serverName }: McpToolRowProps) => {
 
 	const { setMcpServers } = useExtensionState()
 
-	// Accept the event object
-	const handleAutoApproveChange = (_event: any) => {
-		if (!serverName) {
+	// Arbor: the box also reports a change when a redraw sets it (while the servers reconnect, too), which took the tick
+	// away again. A click is what makes it differ from what was drawn last.
+	const drawn = useRef(false)
+	drawn.current = tool.autoApprove ?? false
+	const handleAutoApproveChange = (event: any) => {
+		const wanted = event.target.checked === true
+		if (!serverName || wanted === drawn.current) {
 			return
 		}
 
@@ -48,7 +53,7 @@ const McpToolRow = ({ tool, serverName }: McpToolRowProps) => {
 			ToggleToolAutoApproveRequest.create({
 				serverName,
 				toolNames: [tool.name],
-				autoApprove: !tool.autoApprove,
+				autoApprove: wanted,
 			}),
 		)
 			.then((response) => {

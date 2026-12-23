@@ -1342,7 +1342,9 @@ export class McpHub {
 			metadata: _newMetadata,
 			...newConnectionConfig
 		} = newConfig as McpServerConfig & { oauth?: unknown; metadata?: unknown }
-		return !deepEqual(oldConnectionConfig, newConnectionConfig)
+		// Arbor: the old one was kept as JSON, which drops fields that are undefined (transportType); so any change of the
+		// file, a tick too, restarted every server.
+		return !deepEqual(oldConnectionConfig, JSON.parse(JSON.stringify(newConnectionConfig)))
 	}
 
 	/**
