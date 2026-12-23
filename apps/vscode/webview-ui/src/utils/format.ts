@@ -1,5 +1,3 @@
-import prettyBytes from "pretty-bytes"
-
 export function formatLargeNumber(num: number): string {
 	if (num >= 1e9) {
 		return (num / 1e9).toFixed(1) + "b"
@@ -18,5 +16,10 @@ export function formatSize(bytes?: number) {
 		return "--kb"
 	}
 
-	return prettyBytes(bytes)
+	if (bytes < 1000) {
+		return `${bytes} B`
+	}
+	const units = ["kB", "MB", "GB", "TB"]
+	const power = Math.min(Math.floor(Math.log10(bytes) / 3), units.length)
+	return `${Number((bytes / 1000 ** power).toPrecision(3))} ${units[power - 1]}`
 }

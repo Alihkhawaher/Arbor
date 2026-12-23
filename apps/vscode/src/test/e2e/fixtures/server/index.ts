@@ -1,6 +1,6 @@
+import { randomUUID } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import type { Socket } from "node:net"
-import { v4 as uuidv4 } from "uuid"
 import {
 	E2E_MOCK_API_RESPONSES,
 	E2E_MOCK_CLINE_MODELS,
@@ -264,9 +264,9 @@ export class ClineApiServerMock {
 								Connection: "keep-alive",
 							})
 
-							const randomUUID = uuidv4()
+							const generationUuid = randomUUID()
 
-							responseText += `\n\nGenerated UUID: ${randomUUID}`
+							responseText += `\n\nGenerated UUID: ${generationUuid}`
 
 							const chunks = responseText.split(" ")
 							let chunkIndex = 0

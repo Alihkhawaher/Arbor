@@ -1,4 +1,4 @@
-import { v4 as uuidv4 } from "uuid"
+import { randomUUID } from "node:crypto"
 import { StreamingCallbacks } from "@/hosts/host-provider-types"
 import { GrpcHandler } from "@/hosts/vscode/hostbridge-grpc-handler"
 import { Logger } from "@/shared/services/Logger"
@@ -45,7 +45,7 @@ export function createGrpcClient<T extends ProtoService>(service: T): GrpcClient
 				options: StreamingCallbacks<InstanceType<typeof method.responseType>>,
 			) => {
 				// Use handleRequest with streaming callbacks
-				const requestId = uuidv4()
+				const requestId = randomUUID()
 
 				// handleRequest is async, but the client contract (GrpcClientType and the
 				// generated host-bridge-client-types) requires the cancel function to be
@@ -87,7 +87,7 @@ export function createGrpcClient<T extends ProtoService>(service: T): GrpcClient
 			// Unary method implementation
 			client[methodKey as keyof GrpcClientType<T>] = ((request: any) => {
 				return new Promise(async (resolve, reject) => {
-					const requestId = uuidv4()
+					const requestId = randomUUID()
 					try {
 						const response = await grpcHandler.handleRequest(service.fullName, methodKey, request, requestId)
 

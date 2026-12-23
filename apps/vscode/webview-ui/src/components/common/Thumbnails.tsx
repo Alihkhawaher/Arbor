@@ -1,7 +1,7 @@
-import { cn } from "@heroui/react"
 import { StringRequest } from "@shared/proto/cline/common"
 import React, { memo, useLayoutEffect, useRef, useState } from "react"
-import { useWindowSize } from "react-use"
+import { useWindowSize } from "@/hooks/domHooks"
+import { cn } from "@/lib/utils"
 import { FileServiceClient } from "@/services/grpc-client"
 
 interface ThumbnailsProps {

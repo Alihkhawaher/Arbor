@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react"
-import { useClickAway } from "react-use"
+import { useClickAway } from "@/hooks/domHooks"
 import { useAutoApproveActions } from "@/hooks/useAutoApproveActions"
 import { getAsVar, VSC_TITLEBAR_INACTIVE_FOREGROUND } from "@/utils/vscStyles"
 import AutoApproveMenuItem from "./AutoApproveMenuItem"

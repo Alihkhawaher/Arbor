@@ -1,5 +1,4 @@
 import { VSCodeButton } from "@vscode/webview-ui-toolkit/react"
-import debounce from "debounce"
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 import { Progress } from "@/components/ui/progress"
@@ -112,9 +111,7 @@ const ContextWindow: React.FC<ContextWindowProgressProps> = ({
 	const debounceCloseHover = useCallback((e: React.MouseEvent) => {
 		e.preventDefault()
 		e.stopPropagation()
-		const showHover = debounce((open: boolean) => setIsOpened(open), 100)
-
-		return showHover(false)
+		setTimeout(() => setIsOpened(false), 100)
 	}, [])
 
 	const handleFocus = useCallback(() => {

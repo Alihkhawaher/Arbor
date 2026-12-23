@@ -1,9 +1,9 @@
 import { BannerAction, BannerCardData } from "@shared/cline/banner"
 import React from "react"
-import { useMount } from "react-use"
 import WhatsNewItems from "@/components/common/WhatsNewItems"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useMount } from "@/hooks/domHooks"
 
 interface WhatsNewModalProps {
 	open: boolean

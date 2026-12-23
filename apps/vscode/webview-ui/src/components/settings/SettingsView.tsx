@@ -2,9 +2,9 @@ import type { ExtensionMessage } from "@shared/ExtensionMessage"
 import { ResetStateRequest } from "@shared/proto/cline/state"
 import { CheckCheck, Cpu, FlaskConical, Info, type LucideIcon, SlidersHorizontal, SquareTerminal, Wrench } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useEvent } from "react-use"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useExtensionState } from "@/context/ExtensionStateContext"
+import { useWindowEvent } from "@/hooks/domHooks"
 import { cn } from "@/lib/utils"
 import { StateServiceClient } from "@/services/grpc-client"
 import { Tab, TabContent, TabList, TabTrigger } from "../common/Tab"
@@ -166,7 +166,7 @@ const SettingsView = ({ navigationRequest, onDone }: SettingsViewProps) => {
 		[selectSettingsTarget],
 	)
 
-	useEvent("message", handleMessage)
+	useWindowEvent("message", handleMessage)
 
 	// Memoized reset state handler
 	const handleResetState = useCallback(async (resetGlobalState?: boolean) => {

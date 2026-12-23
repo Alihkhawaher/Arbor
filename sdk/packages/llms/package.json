@@ -67,7 +67,6 @@
 		"@cline/shared": "workspace:*",
 		"@jerome-benoit/sap-ai-provider": "5.0.3",
 		"@openrouter/ai-sdk-provider": "^3",
-		"@streamparser/json": "^0.0.21",
 		"ai": "^7.0.136",
 		"ai-sdk-provider-opencode-sdk": "^3.0.1",
 		"nanoid": "^5.1.7",

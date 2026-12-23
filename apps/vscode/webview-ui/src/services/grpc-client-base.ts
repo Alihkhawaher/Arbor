@@ -1,5 +1,4 @@
 /** biome-ignore-all lint/complexity/noThisInStatic: In static methods, this refers to the constructor (the subclass that invoked the method) when we want to refer to the subclass serviceName. */
-import { v4 as uuidv4 } from "uuid"
 import { postMessage } from "../config/vscode-api"
 
 export interface Callbacks<TResponse> {
@@ -13,7 +12,7 @@ export abstract class ProtoBusClient {
 
 	static async makeUnaryRequest<TRequest, TResponse>(methodName: string, request: TRequest): Promise<TResponse> {
 		return new Promise((resolve, reject) => {
-			const requestId = uuidv4()
+			const requestId = crypto.randomUUID()
 
 			// Set up one-time listener for this specific request
 			const handleResponse = (event: MessageEvent) => {
@@ -51,7 +50,7 @@ export abstract class ProtoBusClient {
 		request: TRequest,
 		callbacks: Callbacks<TResponse>,
 	): () => void {
-		const requestId = uuidv4()
+		const requestId = crypto.randomUUID()
 		// Set up listener for streaming responses
 		const handleResponse = (event: MessageEvent) => {
 			const message = event.data

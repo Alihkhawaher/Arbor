@@ -1,8 +1,7 @@
 import { ClineMessage } from "@shared/ExtensionMessage"
-import debounce from "debounce"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { useEvent } from "react-use"
 import { ListRange, VirtuosoHandle } from "react-virtuoso"
+import { useWindowEvent } from "@/hooks/domHooks"
 import { ScrollBehavior } from "../types/chatTypes"
 
 // Height of the sticky user message header (padding + content)
@@ -131,22 +130,22 @@ export function useScrollBehavior(
 		// Range changed callback - we now use scroll position instead
 		// but keep this for potential future use
 	}, [])
-	const scrollToBottomSmooth = useMemo(
-		() =>
-			debounce(
-				() => {
-					virtuosoRef.current?.scrollTo({
-						top: Number.MAX_SAFE_INTEGER,
-						behavior: "smooth",
-					})
-				},
-				10,
-				{ immediate: true },
-			),
-		[],
-	)
+	// Smooth scroll to bottom: at once, then not again until no call has come for 10 ms
+	const smoothScrollPauseRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+	const scrollToBottomSmooth = useCallback(() => {
+		const isPaused = smoothScrollPauseRef.current !== undefined
+		clearTimeout(smoothScrollPauseRef.current)
+		smoothScrollPauseRef.current = setTimeout(() => {
+			smoothScrollPauseRef.current = undefined
+		}, 10)
+		if (!isPaused) {
+			virtuosoRef.current?.scrollTo({
+				top: Number.MAX_SAFE_INTEGER,
+				behavior: "smooth",
+			})
+		}
+	}, [])
 
-	// Smooth scroll to bottom with debounce
 	const scrollToBottomAuto = useCallback(() => {
 		virtuosoRef.current?.scrollTo({
 			top: Number.MAX_SAFE_INTEGER,
@@ -328,7 +327,7 @@ export function useScrollBehavior(
 			}
 		}
 	}, [])
-	useEvent("wheel", handleWheel, window, { passive: true }) // passive improves scrolling performance
+	useWindowEvent("wheel", handleWheel, { passive: true }) // passive improves scrolling performance
 
 	// Keyboard scrolling emits no wheel event, so handle its keys in the list too: scrolling up turns
 	// auto-scroll off, and End turns it back on (its scroll lands short of the bottom mid-stream)
@@ -343,7 +342,7 @@ export function useScrollBehavior(
 			disableAutoScrollRef.current = false
 		}
 	}, [])
-	useEvent("keydown", handleKeyDown, window, { passive: true })
+	useWindowEvent("keydown", handleKeyDown, { passive: true })
 
 	return {
 		virtuosoRef,

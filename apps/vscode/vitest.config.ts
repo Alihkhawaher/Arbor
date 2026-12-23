@@ -68,7 +68,6 @@ export default defineConfig({
 			{ find: "@cline/shared", replacement: path.resolve(__dirname, "node_modules/@cline/shared/dist/index.js") },
 			{ find: "vscode", replacement: path.resolve(__dirname, "src/test/vscode-vitest-stub.ts") },
 			{ find: "@", replacement: path.resolve(__dirname, "src") },
-			{ find: "@api", replacement: path.resolve(__dirname, "src/core/api") },
 			{ find: "@core", replacement: path.resolve(__dirname, "src/core") },
 			{ find: "@generated", replacement: path.resolve(__dirname, "src/generated") },
 			{ find: "@hosts", replacement: path.resolve(__dirname, "src/hosts") },

@@ -580,3 +580,17 @@ Measured on a made-up chat of some 2,000 messages, by a bench (`fork-long-chat.b
   it, 11 s of long tasks at 2,300 messages (`MessagesArea.tsx`).
 - Not done: a window of the newest messages with older ones fetched on scroll. The page still holds the whole chat;
   see the review for why and what it would take.
+- **A chat row measures its height with a ResizeObserver** (`ChatRow.tsx`): `react-use` put an iframe in every row
+  for it.
+
+## To check in the next testing round
+
+Written without a build or a test (2026-12-23); take an entry out once it is checked.
+
+- **First:** `bun install` (the lock file still has the removed packages), `build:sdk`, `protos`, all type checks.
+- **Archived Cline service:** the list in `fork/archive/*/README.md`; the CLI tests that failed on Windows, compared
+  with `077957e6b2`; `logging/adapter.test.ts` hung, `session/session.test.ts` ran out of time.
+- **Packages taken out of the page** (HeroUI, react-use, react-remark, debounce, pretty-bytes, uuid): the chat keeps
+  following a growing last row; menus close on a click beside them (MCP servers, rules, auto-approve); code blocks and
+  command output are coloured; model descriptions and their "See more"; sizes in the history ("1.34 MB").
+- **Slow machine tests:** `mcp/client.test.ts`, `bash.powershell.test.ts`, `bash.test.ts` once on a quiet PC.

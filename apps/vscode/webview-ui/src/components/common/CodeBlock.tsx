@@ -1,6 +1,6 @@
-import { memo, useEffect } from "react"
-import { useRemark } from "react-remark"
-import rehypeHighlight, { Options } from "rehype-highlight"
+import { memo } from "react"
+import ReactMarkdown from "react-markdown"
+import rehypeHighlight from "rehype-highlight"
 import styled from "styled-components"
 import { visit } from "unist-util-visit"
 import "./codeblock-parser.css"
@@ -113,39 +113,24 @@ const StyledPre = styled.pre<{ theme: any }>`
 			.join("")}
 `
 
-const CodeBlock = memo(({ source, forceWrap = false }: CodeBlockProps) => {
-	const [reactContent, setMarkdownSource] = useRemark({
-		remarkPlugins: [
-			() => {
-				return (tree) => {
-					visit(tree, "code", (node: any) => {
-						if (!node.lang) {
-							node.lang = "javascript"
-						} else if (node.lang.includes(".")) {
-							// if the language is a file, get the extension
-							node.lang = node.lang.split(".").slice(-1)[0]
-						}
-					})
-				}
-			},
-		],
-		rehypePlugins: [
-			rehypeHighlight as any,
-			{
-				// languages: {},
-			} as Options,
-		],
-		rehypeReactOptions: {
-			components: {
-				pre: ({ node, ...preProps }: any) => <StyledPre {...preProps} />,
-			},
-		},
+/** A code block without a language is read as JavaScript; a file name gives its extension. */
+const nameLanguage = () => (tree: any) => {
+	visit(tree, "code", (node: any) => {
+		if (!node.lang) {
+			node.lang = "javascript"
+		} else if (node.lang.includes(".")) {
+			node.lang = node.lang.split(".").slice(-1)[0]
+		}
 	})
+}
 
-	useEffect(() => {
-		setMarkdownSource(source || "")
-	}, [source, setMarkdownSource])
+const REMARK_PLUGINS = [nameLanguage]
+const REHYPE_PLUGINS = [rehypeHighlight]
+const COMPONENTS = {
+	pre: ({ node, ...preProps }: any) => <StyledPre {...preProps} />,
+}
 
+const CodeBlock = memo(({ source, forceWrap = false }: CodeBlockProps) => {
 	return (
 		<div
 			style={{
@@ -154,7 +139,9 @@ const CodeBlock = memo(({ source, forceWrap = false }: CodeBlockProps) => {
 				backgroundColor: CODE_BLOCK_BG_COLOR,
 			}}>
 			<StyledMarkdown className="ph-no-capture markdown" forceWrap={forceWrap}>
-				{reactContent}
+				<ReactMarkdown components={COMPONENTS} rehypePlugins={REHYPE_PLUGINS} remarkPlugins={REMARK_PLUGINS} skipHtml>
+					{source}
+				</ReactMarkdown>
 			</StyledMarkdown>
 		</div>
 	)

@@ -1,5 +1,5 @@
-import { cn } from "@heroui/theme"
 import { HTMLAttributes } from "react"
+import { cn } from "@/lib/utils"
 
 type SectionHeaderProps = HTMLAttributes<HTMLDivElement> & {
 	children: React.ReactNode
