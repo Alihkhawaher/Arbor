@@ -1,5 +1,11 @@
 # Security Policy
 
+> **This is Arbor, a fork of Cline.** Report a vulnerability in Arbor privately, through
+> [this repository's security advisories](https://github.com/Alihkhawaher/Arbor/security/advisories/new) (*Security* > *Report a vulnerability*).
+> Please don't open a public issue for it. Reports are handled on a best-effort basis, for the latest release only.
+>
+> Everything below is Cline's own policy, about Cline.
+
 ## Project status
 
 As of 2026-12-16, Cline is in maintenance mode following Cline Bot Inc.'s [acquisition by Replit](https://cline.bot/announcement). The repository remains public and available, but it is no longer under active development, and security fixes are no longer guaranteed.

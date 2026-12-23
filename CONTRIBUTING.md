@@ -1,5 +1,11 @@
 # Contributing to Cline
 
+> **This is Arbor, a fork of Cline.** Report Arbor's bugs in [this repository's issues](https://github.com/Alihkhawaher/Arbor/issues), and
+> vulnerabilities [privately](https://github.com/Alihkhawaher/Arbor/security/advisories/new). Pull requests go to the `fork` branch; `CLAUDE.md` has the
+> rules, the toolchain and the build.
+>
+> Everything below is Cline's own guide. Its links, issues and discussions are Cline's, not Arbor's.
+
 We're thrilled you're interested in contributing to Cline. Whether you're fixing a bug, adding a feature, or improving our docs, every contribution makes Cline smarter! To keep our community vibrant and welcoming, all members must adhere to our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Reporting Bugs or Issues
