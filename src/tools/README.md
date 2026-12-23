@@ -31,3 +31,5 @@
 The tables beside the lists: `STARTERS` (what may stand before a program: its options with a value, and how many words it wants for itself),
 `RUNS_OF` (as `RUNS`, for one program alone), `VERBS` (by program: verbs that have no lasting yes, and those that say nothing without the word
 after them).
+`LEADS` (what starts a package's program, as `npx`, with the words that come before that one, as `exec`; none when it follows at once),
+`OTHER_NAMES` (packages whose program has another name).
