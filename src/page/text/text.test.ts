@@ -1,0 +1,269 @@
+import { describe, expect, test } from "bun:test";
+import { type Block, parse, Reader } from "./blocks";
+import { Colored, colorLine, languageOf, type Piece } from "./colors";
+import { compare, count, fold, unified } from "./compare";
+import { directionOf, type Inline, parseInline, wordsOf } from "./inline";
+
+/** A short way to write down what was read. */
+const line = (list: Inline[]): string =>
+	list
+		.map((part) => {
+			if (typeof part === "string") {
+				return part;
+			}
+			switch (part.type) {
+				case "strong": return `<b>${line(part.inside)}</b>`;
+				case "em": return `<i>${line(part.inside)}</i>`;
+				case "gone": return `<s>${line(part.inside)}</s>`;
+				case "code": return `<c>${part.text}</c>`;
+				case "link": return `<a ${part.to}>${line(part.inside)}</a>`;
+				case "picture": return `<img ${part.from}|${part.about}>`;
+				case "break": return "<br>";
+			}
+		})
+		.join("");
+const show = (blocks: Block[]): string =>
+	blocks
+		.map((block) => {
+			switch (block.type) {
+				case "paragraph": return `p(${line(block.inside)})`;
+				case "heading": return `h${block.level}(${line(block.inside)})`;
+				case "code": return `code:${block.language}(${block.text})`;
+				case "quote": return `quote(${show(block.blocks)})`;
+				case "rule": return "rule";
+				case "list": {
+					const items = block.items.map(({ ticked, blocks: inside }) => `${ticked === undefined ? "" : ticked ? "[x]" : "[ ]"}${show(inside)}`);
+					return `${block.start === undefined ? "ul" : `ol${block.start}`}(${items.join("; ")})`;
+				}
+				case "table":
+					return `table(${[block.head, ...block.rows].map((row) => row.map(line).join("|")).join(" / ")})`;
+			}
+		})
+		.join(" ");
+
+describe("inline", () => {
+	const cases: [string, string][] = [
+		["**bold** and *leaning*, __both__ _ways_", "<b>bold</b> and <i>leaning</i>, <b>both</b> <i>ways</i>"],
+		["***all***", "<i><b>all</b></i>"],
+		["**a *b* c**", "<b>a <i>b</i> c</b>"],
+		["2 * 3 * 4 and snake_case_name", "2 * 3 * 4 and snake_case_name"],
+		["*.ts and **/*.ts", "*.ts and **/*.ts"],
+		["~~gone~~ and ~5", "<s>gone</s> and ~5"],
+		["`a * b` and ``a ` b``", "<c>a * b</c> and <c>a ` b</c>"],
+		["an ` alone", "an ` alone"],
+		["[a **b**](https://x.org/a_(b) \"title\") c", "<a https://x.org/a_(b)>a <b>b</b></a> c"],
+		["[file](src/a b.ts) [file](<src/a b.ts>)", "[file](src/a b.ts) <a src/a b.ts>file</a>"],
+		["![shelf](a.png)", "<img a.png|shelf>"],
+		["see https://x.org/a?b=1. And (https://x.org/b).", "see <a https://x.org/a?b=1>https://x.org/a?b=1</a>. And (<a https://x.org/b>https://x.org/b</a>)."],
+		["<https://x.org> <me@x.org>", "<a https://x.org>https://x.org</a> <a mailto:me@x.org>me@x.org</a>"],
+		["\\*not\\* C:\\temp", "*not* C:\\temp"],
+		["one  \ntwo\nthree<br>four", "one  <br>two three<br>four"],
+		["<b>x</b> <script>alert(1)</script>", "<b>x</b> <script>alert(1)</script>"],
+		["[ ] and [x]", "[ ] and [x]"],
+	];
+	for (const [text, result] of cases) {
+		test(text, () => expect(line(parseInline(text))).toBe(result));
+	}
+
+	test("what is begun shows as ended while it comes in", () => {
+		expect(line(parseInline("a **bol", true))).toBe("a <b>bol</b>");
+		expect(line(parseInline("a **", true))).toBe("a ");
+		expect(line(parseInline("a `cod", true))).toBe("a <c>cod</c>");
+		expect(line(parseInline("a [name](https://x", true))).toBe("a <a >name</a>");
+		expect(line(parseInline("a ![name](https://x", true))).toBe("a ");
+		expect(line(parseInline("a **bol"))).toBe("a **bol");
+	});
+
+	test("a text made to be slow isn't", () => {
+		const since = performance.now();
+		for (const bad of ["*a ", "[", "`", "**a", "_a_", "![", "<"]) {
+			parseInline(bad.repeat(20_000));
+		}
+		expect(performance.now() - since).toBeLessThan(3000);
+	});
+
+	test("the direction is that of the first strong letter, code and addresses apart", () => {
+		expect(directionOf("12 مرحبا hello")).toBe("rtl");
+		expect(directionOf("hello مرحبا")).toBe("ltr");
+		expect(directionOf(parseInline("`src/a.ts` هو الملف"))).toBe("rtl");
+		expect(directionOf("https://x.org שלום")).toBe("rtl");
+		expect(directionOf("1, 2, 3")).toBeUndefined();
+	});
+});
+
+describe("blocks", () => {
+	const cases: [string, string, string][] = [
+		["headings", "# One\ntext\n### Three ##\n#no", "h1(One) p(text) h3(Three) p(#no)"],
+		["code", "```ts\nlet a\n\n  b\n```\nafter", "code:ts(let a\n\n  b) p(after)"],
+		["code in tildes, ticks inside", "~~~\n```\n~~~", "code:(```)"],
+		["code that never ends", "```\na", "code:(a)"],
+		["a list", "- a\n- b\n\n- c", "ul(p(a); p(b); p(c))"],
+		["a list in a list", "1. a\n   - b\n   - c\n2. d", "ol1(p(a) ul(p(b); p(c)); p(d))"],
+		["indented by two, as models do", "1. a\n  - b\n2. d", "ol1(p(a) ul(p(b)); p(d))"],
+		["code in a list", "1. a\n   ```sh\n   ls\n     x\n   ```\n2. b", "ol1(p(a) code:sh(ls\n  x); p(b))"],
+		["ticks", "- [x] a\n- [ ] b", "ul([x]p(a); [ ]p(b))"],
+		["a list right after a text", "Here:\n- a\n3. b", "p(Here:) ul(p(a)) ol3(p(b))"],
+		["a year is no list", "It was in\n1984. A year", "p(It was in 1984. A year)"],
+		["a quote", "> a\n> - b\nstill b\n\nc", "quote(p(a) ul(p(b still b))) p(c)"],
+		["a rule", "a\n\n---\n***", "p(a) rule rule"],
+		["a table", "| a | b |\n|:--|--:|\n| 1 | `x|y` |\n| 2 \\| 3 |", "table(a|b / 1|<c>x|y</c> / 2 | 3|)"],
+		["a table right after a text", "Text\na | b\n--|--\n1 | 2\n\nend", "p(Text) table(a|b / 1|2) p(end)"],
+		["no table", "a | b\nc", "p(a | b c)"],
+		["windows' line ends", "a\r\n\r\nb", "p(a) p(b)"],
+	];
+	for (const [name, text, result] of cases) {
+		test(name, () => expect(show(parse(text))).toBe(result));
+	}
+
+	const ALL = cases.map(([, text]) => text).join("\n\n");
+	test("a text that comes in letter by letter ends as the whole one", () => {
+		const reader = new Reader();
+		for (let end = 1; end <= ALL.length; end++) {
+			const blocks = reader.read(ALL.slice(0, end), true);
+			// At every point the same as read at once.
+			expect(show(blocks)).toBe(show(parse(ALL.slice(0, end), true)));
+		}
+		expect(show(reader.read(ALL, false))).toBe(show(parse(ALL)));
+	});
+
+	test("blocks that are finished stay the same objects", () => {
+		const reader = new Reader();
+		const text = "# One\n\nSome text.\n\n- a\n- b\n\nThe last";
+		const before = reader.read(text, true);
+		const after = reader.read(`${text} one grows`, true);
+		expect(after.slice(0, 3).map((block, index) => block === before[index])).toEqual([true, true, true]);
+		expect(show(after)).toMatch(/p\(The last one grows\)$/);
+		expect(show(reader.read("Another", true))).toBe("p(Another)");
+	});
+
+	test("signs of what is only beginning are not shown", () => {
+		expect(show(parse("| a | b |", true))).toBe("table(a|b)");
+		expect(show(parse("| a | b |\n|--", true))).toBe("table(a|b)");
+		expect(show(parse("```js\nlet a\n``", true))).toBe("code:js(let a)");
+		expect(show(parse("``", true))).toBe("p()");
+	});
+
+	test("deep and long texts", () => {
+		expect(show(parse(`${"> ".repeat(500)}a`))).toContain("a");
+		const since = performance.now();
+		parse("- a\n".repeat(20_000));
+		parse(`${"  ".repeat(50)}- a\n`.repeat(2000));
+		parse("- a\n\n".repeat(5000));
+		expect(performance.now() - since).toBeLessThan(3000);
+	});
+});
+
+describe("colours for code", () => {
+	const paint = (language: string, text: string) =>
+		new Colored()
+			.read(text, language)
+			.map((pieces) => pieces.map(([kind, word]) => (kind ? `<${kind} ${word}>` : word)).join(""))
+			.join("\n");
+	const cases: [string, string, string][] = [
+		["ts", 'const a = "x\\"y" // 1', '<word const> a = <string "x\\"y"> <remark // 1>'],
+		["js", "a /* b\nc */ return 0x1F", "a <remark /* b>\n<remark c */> <word return> <number 0x1F>"],
+		["tsx", "`a\nb` + constant", "<string `a>\n<string b`> + constant"],
+		["python", '@app\ndef f():\n  """a\n  b"""\n  # c', '<name @app>\n<word def> f():\n  <string """a>\n<string   b""">\n  <remark # c>'],
+		["rust", "fn a<'b>(c: char) { 'x' }", "<word fn> a<<name 'b>>(c: <word char>) { <string 'x'> }"],
+		["json", '{"a": "b", "c": -1.5e3}', '{<name "a">: <string "b">, <name "c">: -<number 1.5e3>}'],
+		["sql", "SELECT a from b -- c", "<word SELECT> a <word from> b <remark -- c>"],
+		["html", '<a href="x">&amp;</a><!-- b', '<word <a> <name href>=<string "x"><word >><number &amp;><word </a>><remark <!-- b>'],
+		["css", "a:hover { color: #fff }", "a:hover { <name color>: <number #fff> }"],
+		["yaml", "a: true # b\nurl: x#y", "<name a>: <word true> <remark # b>\n<name url>: x#y"],
+		["bash", 'echo "$A" $B --all#', '<word echo> <string "$A"> <name $B> <name --all>#'],
+		["ps1", "Get-Item $a -Force", "<word Get-Item> <name $a> <name -Force>"],
+		["unknown", "if (a) 1", "if (a) 1"],
+		["constructor", "a", "a"],
+	];
+	for (const [language, text, result] of cases) {
+		test(language, () => expect(paint(language, text)).toBe(result));
+	}
+
+	test("nothing is lost, in any language", () => {
+		const text = "a \"b 'c `d /* e <!-- f # g // h $i @j 12 '''\nk */ --> ''' l \"\"\" m";
+		for (const language of "ts c java json py rust go swift php rb sh ps1 sql html css yaml toml docker diff md".split(" ")) {
+			let going = 0;
+			for (const each of text.split("\n")) {
+				let pieces: Piece[];
+				[pieces, going] = colorLine(language, each, going);
+				expect(pieces.map(([, word]) => word).join("")).toBe(each);
+			}
+		}
+	});
+
+	test("only new lines are read", () => {
+		const colored = new Colored();
+		const before = colored.read("let a = 1\nlet b", "ts");
+		const after = colored.read("let a = 1\nlet b = 2", "ts");
+		expect(after[0]).toBe(before[0]);
+		expect(after[1]).not.toBe(before[1]);
+	});
+
+	test("the language of a file", () => {
+		expect(["src/a.test.ts", "C:\\x\\Dockerfile", "README", "a.PY"].map(languageOf)).toEqual(["ts", "docker", "", "py"]);
+	});
+});
+
+describe("before and after", () => {
+	const show = (before: string, after: string) => compare(before, after).map(({ kind, text }) => `${{ same: " ", added: "+", removed: "-" }[kind]}${text}`);
+	test("lines that changed", () => {
+		expect(show("a\nb\nc\n", "a\nx\nc\nd\n")).toEqual([" a", "-b", "+x", " c", "+d"]);
+		expect(show("", "a\n")).toEqual(["+a"]);
+		expect(show("a", "")).toEqual(["-a"]);
+		expect(show("a\r\nb", "a\nb")).toEqual([" a", " b"]);
+	});
+	test("both texts can be read out of it, whatever they are", () => {
+		let seed = 7;
+		const random = (most: number) => (seed = (seed * 16807) % 2147483647) % most;
+		for (let round = 0; round < 300; round++) {
+			const make = () => Array.from({ length: random(12) }, () => "abcd"[random(4)]).join("\n");
+			const [before, after] = [make(), make()];
+			const lines = compare(before, after, 10);
+			const of = (gone: string) => lines.filter(({ kind }) => kind !== gone);
+			expect(of("added").map(({ text }) => text).join("\n")).toBe(before);
+			expect(of("removed").map(({ text }) => text).join("\n")).toBe(after);
+			expect(of("added").map(({ old }) => old)).toEqual(of("added").map((_, index) => index + 10));
+			expect(of("removed").map(({ now }) => now)).toEqual(of("removed").map((_, index) => index + 10));
+		}
+	});
+	test("what is the same is folded, but not a single line", () => {
+		const before = Array.from({ length: 20 }, (_, index) => `line ${index}`);
+		const after = before.with(10, "new");
+		const list = fold(compare(before.join("\n"), after.join("\n")));
+		expect(list.map((each) => (each.kind === "hidden" ? each.lines.length : each.kind))).toEqual([7, "same", "same", "same", "removed", "added", "same", "same", "same", 6]);
+		expect(fold(compare("0\n1\n2\n3\na", "0\n1\n2\n3\nb"))[0].kind).toBe("same");
+	});
+	test("two texts with nothing in common, quickly", () => {
+		const since = performance.now();
+		const text = (name: string) => Array.from({ length: 5000 }, (_, index) => `${name} ${index}`).join("\n");
+		expect(count(compare(text("a"), text("b")))).toEqual({ added: 5000, removed: 5000 });
+		expect(performance.now() - since).toBeLessThan(1000);
+	});
+});
+
+test("the words of a line", () => expect(wordsOf(parseInline("a **b `c`** [d](e)"))).toBe("a b c d"));
+
+test("a word that is a keyword only in places has its colour only there", () => {
+	const words = (line: string, language = "ts") =>
+		colorLine(language, line, 0)[0].filter(([kind]) => kind === "word").map(([, text]) => text).join(" ");
+	expect(words('import { a as b, type C } from "./c";')).toBe("import as type from");
+	expect(words("export type From = { type: string; from: Date };")).toBe("export type");
+	expect(words("function due(from: Date, as: number, of = get(set)) {")).toBe("function");
+	expect(words("for (const each of list) (each as Row).type = from;")).toBe("for const of as");
+	expect(words("get size() { return this.from.catch(type); }")).toBe("get return this");
+	expect(words("match value:", "python")).toBe("match");
+	expect(words("case = match.group(1)", "python")).toBe("");
+	expect(words("public int Size { get; set; }", "cs")).toBe("public int get set");
+	expect(words("var data = record.open(by);", "java")).toBe("var");
+});
+
+test("a change in unified form", () => {
+	const diff = "--- a/src/due.ts\n+++ b/src/due.ts\n@@ -3,3 +3,4 @@ function\n a\n--- b\n+c\n+d\n e\n@@ -20 +21 @@\n-x\n+y\n\\ No newline at end of file\n--- /dev/null\n+++ b/new.ts\n@@ -0,0 +1 @@\n+one\n";
+	const [due, added] = unified(diff);
+	expect(due.path).toBe("src/due.ts");
+	expect(due.lines.map((line) => (line.kind === "hidden" ? "..." : `${line.kind[0]}${line.old},${line.now} ${line.text}`))).toEqual(
+		["s3,3 a", "r4,4 -- b", "a5,4 c", "a5,5 d", "s5,6 e", "...", "r20,21 x", "a21,21 y"],
+	);
+	expect([added.path, added.lines.length]).toEqual(["new.ts", 1]);
+	expect(unified("words only")).toEqual([]);
+});

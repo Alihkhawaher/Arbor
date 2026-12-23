@@ -27,7 +27,7 @@ file of `src` is in the commit. A new work tree has its own packages: `bun insta
 | `view` | Draws: components with hooks. JSX is typed in `jsx.ts` | `createRoot`, `useState`, ... |
 | `page` | Every screen, for VS Code and the browser | `show`; `start.ts` finds the program behind it |
 | `vscode`, `cli` | Put the parts together | `activate`; `arbor` |
-| `testing` | Made-up models, engine, program, terminal and temp folders | `madeUpModels`, `madeUpHost`, `madeUpContext`, `madeUpProgram`, `MadeUpScreen`, `tempFolder` |
+| `testing` | Made-up models, engine, program, terminal and temp folders | `madeUpModels`, `madeUpHost`, `madeUpContext`, `madeUpProgram`, `madeUpLibrary`, `MadeUpScreen`, `tempFolder` |
 
 A part takes from another only through `api`. Besides: all but `api`, `view` and `page` may use `net`, `page` uses `view`, and `vscode`
 and `cli` take each part's `index.ts`. `check` holds everybody to it, and to each part's number of lines.

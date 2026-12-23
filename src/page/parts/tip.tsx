@@ -1,0 +1,62 @@
+import { useEffect, useState } from "../view";
+import { Float } from "./float";
+
+const WAIT = 500;
+
+/**
+ * Once on a page: shows the words in `data-tip` of what is pointed at, after a moment, or of what the keyboard reaches, at
+ * once. Esc takes them away.
+ */
+export function Tips() {
+	const [on, setOn] = useState<{ at: Element; text: string } | null>(null);
+	useEffect(() => {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let current: Element | null = null;
+		const show = (from: EventTarget | null, wait: number) => {
+			const at = from instanceof Element ? from.closest("[data-tip]") : null;
+			if (at === current) {
+				return;
+			}
+			current = at;
+			clearTimeout(timer);
+			setOn(null);
+			const text = at?.getAttribute("data-tip");
+			if (at && text) {
+				timer = setTimeout(() => at.isConnected && setOn({ at, text }), wait);
+			}
+		};
+		const over = (event: Event) => show(event.target, WAIT);
+		const focus = (event: Event) => (event.target as Element).matches(":focus-visible") && show(event.target, 0);
+		const hide = (event: Event) => {
+			if (!(event instanceof KeyboardEvent) || event.key === "Escape") {
+				const kept = current;
+				show(null, 0);
+				current = kept;
+			}
+		};
+		const all: [string, (event: Event) => void][] = [
+			["pointerover", over],
+			["focusin", focus],
+			["focusout", hide],
+			["pointerdown", hide],
+			["keydown", hide],
+			["scroll", hide],
+		];
+		for (const [type, call] of all) {
+			document.addEventListener(type, call, true);
+		}
+		return () => {
+			clearTimeout(timer);
+			for (const [type, call] of all) {
+				document.removeEventListener(type, call, true);
+			}
+		};
+	}, []);
+	return (
+		on && (
+			<Float at={on.at} className="tip" role="tooltip">
+				{on.text}
+			</Float>
+		)
+	);
+}
