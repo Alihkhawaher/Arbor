@@ -2,7 +2,7 @@
 	"name": "arbor",
 	"publisher": "arbor",
 	"displayName": "Arbor",
-	"description": "A coding agent for VS Code: many sessions side by side, each in its own tab, with its own model.",
+	"description": "A management interface for agents: many AI sessions in one place, each with its own folder, model and limits.",
 	"version": "0.0.0",
 	"license": "SEE LICENSE IN LICENSE.txt",
 	"repository": { "type": "git", "url": "https://github.com/Alihkhawaher/Arbor" },
