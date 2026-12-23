@@ -334,6 +334,42 @@ test("each failure has its kind, and no message holds the key", async () => {
 	expect((await failure(models().send(google.server, ask("gemini-x"), never(), () => {}))).wait).toBe(34_500);
 });
 
+test("a server that still loads its model says so, until it gives its models", async () => {
+	const loading = json({ error: { message: "Loading model", type: "unavailable_error", code: 503 } }, 503);
+	const props = json({ default_generation_settings: { n_ctx: 4096 } });
+	// Now every page says it; at older ones the list comes at once, and only the others say it.
+	for (const silent of ["/v1/models", "/props"]) {
+		for (const known of ["llamacpp", "custom"]) {
+			let asked = 0;
+			const at = serve(known, (got, reply) => {
+				if (got.path === silent && ++asked <= 3) return loading(got, reply);
+				return (got.path === "/props" ? props : json({ data: [{ id: "made-up", meta: null }] }))(got, reply);
+			});
+			const api = models();
+			for (let time = 0; time < 3; time++) {
+				expect(await failure(api.list(at.server, never()))).toMatchObject({ kind: "busy", loads: true, begun: false });
+			}
+			expect((await api.list(at.server, never())).map(({ id, context }) => [id, context])).toEqual([["made-up", 4096]]);
+		}
+	}
+
+	const loads = async (status: number, error: Json) => {
+		const at = serve("custom", json({ error }, status));
+		const listed = await failure(models().list(at.server, never()));
+		const sent = await failure(models().send(at.server, ask("made-up"), never(), () => {}));
+		expect(sent.loads).toBe(listed.loads);
+		return listed.loads;
+	};
+	expect(await loads(503, { code: "model_loading", type: "model_loading", message: "Not yet" })).toBe(true);
+	expect(await loads(503, "Model made/up is currently loading")).toBe(true);
+	// Nothing that stays as it is, or the page would ask for ever.
+	expect(await loads(429, { message: "Loading model" })).toBe(false);
+	expect(await loads(500, { message: "error loading model" })).toBe(false);
+	expect(await loads(503, { message: "Loading model failed" })).toBe(false);
+	expect(await loads(503, { type: "unavailable_error", message: "Error loading model" })).toBe(false);
+	expect(await loads(503, { message: "server busy, please try again" })).toBe(false);
+});
+
 test("an error in the middle of an answer is one, with what it says", async () => {
 	const cases: [string, string, Buffer, string][] = [
 		["deepseek", "made-up", events([{ choices: [{ delta: { content: "So" } }] },
