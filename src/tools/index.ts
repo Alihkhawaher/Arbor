@@ -1,7 +1,8 @@
 /** What a coding agent does to a project: files, commands, web pages, questions and skills, with the copies that make it safe. */
 
 import { join } from "node:path";
-import type { Checkpoints, CommandRunner, Host, Setting, ToolSource, Workspace } from "../api";
+import type { Checkpoints, CommandRunner, Host, Setting, Tool, ToolSource, Workspace } from "../api";
+import { namedBy } from "./args";
 import { askTool, Skills } from "./ask";
 import { Changes } from "./changes";
 import { OwnCheckpoints } from "./checkpoints";
@@ -38,6 +39,8 @@ const SETTINGS: Setting[] = [
 	},
 ];
 
+const withNames = (tool: Tool): Tool => ({ ...tool, named: (args) => namedBy(tool.schema, args) });
+
 /** `files`: the folder of what comes with this part, its skills. */
 export function openTools({ data, files }: { data: string; files: string }): { source: ToolSource; workspace: Workspace;
 	checkpoints: Checkpoints; commands: CommandRunner } {
@@ -49,7 +52,7 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[]);
 	const workspace = new OwnWorkspace(changes, checkpoints, skills);
 	const plain = [readTool(changes), writeTool(changes), editTool(changes), deleteTool(changes, ownTrash()), searchTool, findTool,
-		webTool, askTool, skills.tool];
+		webTool, askTool, skills.tool].map(withNames);
 	const shell = () => shellFor(String(host?.setting("commands.shell") ?? "auto"));
 	const source: ToolSource = {
 		settings: SETTINGS,
@@ -59,7 +62,7 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 		},
 		tools() {
 			if (!host) return [];
-			return [...plain, commands.tool(shell(), Number(host.setting("commands.timeout")))];
+			return [...plain, withNames(commands.tool(shell(), Number(host.setting("commands.timeout"))))];
 		},
 		prompt: async ({ folder }) => skills.prompt(folder),
 		sessionGone: (session) => void commands.end(session),
