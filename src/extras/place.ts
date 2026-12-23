@@ -11,7 +11,10 @@ export interface Place { kind: "own" | "near" | "file" | "web"; name: string }
 export async function placeOf(url: string): Promise<Place> {
 	const { protocol, hostname, host } = new URL(url);
 	if (protocol === "file:") return { kind: "file", name: fileURLToPath(url) };
-	if (!/^https?:$/.test(protocol) || /^(localhost|.*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/.test(hostname)) return { kind: "own", name: host || url };
+	// Without a page that made them (`Page.whose`), these are Arbor's own, such as the empty one that a window begins with.
+	if (/^(about|data):$/.test(protocol)) return { kind: "own", name: url };
+	if (!/^https?:$/.test(protocol)) return { kind: "web", name: protocol };
+	if (/^(localhost|.*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/.test(hostname)) return { kind: "own", name: host };
 	if (nearby(url)) return { kind: "near", name: host };
 	if (isIP(hostname)) return { kind: "web", name: host };
 	// A name of the internet can lead into this network all the same.

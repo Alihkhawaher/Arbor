@@ -108,8 +108,13 @@ export const web: MadeUpWeb = new MadeUpWeb({
 	"/wrong": page(`<img src="/gone.png"><script>console.error("Bad", { a: 1 }); console.log("fine"); fetch("/gone.json"); setTimeout(() => { throw new Error("Oh") })</script>`),
 	"/covered": page(`<button onclick="this.after(' reached')">Under</button><div style="position:fixed;inset:0;background:#fff8">Accept cookies</div>`),
 	"/shop": page(`<form method=post action="/order"><input name=what value=tea><input type=password name=secretword><button>Send it</button></form><button onclick="this.after(' bought')">Buy now</button>
-		<form><input type=search name=q placeholder=Search></form><button onclick="this.after(' turned')">Turn</button><a href="/more">Checkout</a>`),
-	"/around": page(`<p>Own page<iframe id=in></iframe><script>document.getElementById("in").src = "http://" + location.search.slice(1) + ":" + location.port + "/shop"</script>`),
+		<form><input type=search name=q placeholder=Search></form><button onclick="this.after(' turned')">Turn</button><a href="/more">Checkout</a>
+		<a href="/more" data-method=delete>This one</a><a href="/more">Delete</a><a href="/more">Read on</a><x-field><template shadowrootmode=open><input name=deep></template></x-field>`),
+	"/around": page(`<p>Own page<iframe id=in></iframe><script>document.getElementById("in").src = "http://" + location.search.slice(1) + ":" + location.port + (location.hash.slice(1) || "/shop")</script>`),
+	/** Frames that it writes itself, and a window. */
+	"/made": page(`<iframe srcdoc="<button>Buy one</button>"></iframe><iframe id=blob></iframe><iframe id=blank></iframe><iframe src="data:text/html,<button>Buy four</button>"></iframe>
+		<button onclick="const made = window.open(''); made.document.write('<button>Buy five</button>'); made.document.close()">A window</button>
+		<script>blob.src = URL.createObjectURL(new Blob(["<button>Buy two</button>"], { type: "text/html" })); blank.contentDocument.body.innerHTML = "<button>Buy three</button>"</script>`),
 	"/form": page(`<form method=post enctype=multipart/form-data action="/order"><input name=what value=tea><input name=pin value=4321><button>Send it</button></form>`),
 	"/answer": (_, answer) => answer.writeHead(200, { "content-type": "application/json" }).end(`{"pin":9876,"n":5,"code":"123456","items":"${"x".repeat(3_000)}","token":"topsecret"}`),
 	"/tells": page(`<p>Tells<script>console.error("Told by " + location.hostname)</script>`),

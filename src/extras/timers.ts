@@ -55,8 +55,8 @@ export class Timers {
 	private started = 0;
 	private ended = false;
 
-	/** `now` and `mark` are for tests: another clock, another program. */
-	constructor(private readonly folder: string, private readonly now = Date.now, private readonly mark = `${process.pid}`) {}
+	/** `once`: the program ends after one turn, so no timer goes off in it. `now` and `mark` are for tests: another clock, another program. */
+	constructor(private readonly folder: string, private readonly once = false, private readonly now = Date.now, private readonly mark = `${process.pid}`) {}
 
 	private file = (id: string) => join(this.folder, `${id}.${this.mark}.json`);
 
@@ -140,7 +140,7 @@ export class Timers {
 	}
 
 	private wait(): void {
-		if (this.ended) return;
+		if (this.ended || this.once) return;
 		clearTimeout(this.next);
 		const first = Math.min(...[...this.known].filter(([id]) => !this.busy.has(id)).map(([, { timer }]) => timer.due));
 		const least = Math.max(this.started + START - this.now(), 50);
@@ -204,7 +204,7 @@ export class Timers {
 			this.host = host;
 			this.started = this.now();
 			// The user sees them at once; what was missed goes off a little later.
-			setImmediate(() => !this.ended && (this.load(), this.wait()));
+			if (!this.once) setImmediate(() => !this.ended && (this.load(), this.wait()));
 		},
 		tools: () => [this.tool],
 		sessionGone: (session) => {

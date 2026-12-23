@@ -51,6 +51,9 @@ const INDEX = `
 	CREATE VIRTUAL TABLE IF NOT EXISTS terms USING fts5vocab(words, row);`;
 const ENTRY = "e.id, e.kind, e.text, e.session, s.title, s.folder FROM entries e LEFT JOIN sessions s ON s.id = e.session";
 
+/** Trying again doesn't help while this program runs. */
+export class Lasting extends Error {}
+
 /** Node has it from 22.13 on. Its word that it is new is for programmers, not for the terminal. */
 export function sqlite(): typeof import("node:sqlite") {
 	const warn = process.emitWarning;
@@ -58,7 +61,7 @@ export function sqlite(): typeof import("node:sqlite") {
 	try {
 		const found = process.getBuiltinModule("node:sqlite");
 		if (found) return found;
-		throw new Error("This version of VS Code or Node has no SQLite, which the session memory needs. A newer one has it.");
+		throw new Lasting("This version of VS Code or Node has no SQLite, which the session memory needs. A newer one has it.");
 	} finally {
 		process.emitWarning = warn;
 	}
@@ -95,7 +98,7 @@ export class Store {
 			const store = new Store(file, db, index && db.prepare("SELECT 1 FROM pragma_module_list WHERE name = 'fts5'").get() !== undefined);
 			const version = () => (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
 			if (version() === 0) store.write(() => version() === 0 && db.exec(SCHEMA));
-			if (version() !== VERSION) throw new Error("A newer Arbor made this session memory. Use that one, or move the file away.");
+			if (version() !== VERSION) throw new Lasting("A newer Arbor made this session memory. Use that one, or move the file away.");
 			if (store.indexed && !db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'terms'").get()) store.write(() => db.exec(INDEX));
 			return store;
 		} catch (error) {

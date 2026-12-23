@@ -1,6 +1,6 @@
 /** The model's tools for the browser. What it does on the pages of others, signed in as the user, it asks for; its own work it doesn't. */
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Check, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { number, text } from "../args";
@@ -10,15 +10,14 @@ import { forSite, keyOf, outside, type Place, placeOf } from "../place";
 import { type Hidden, isSecret } from "../secrets";
 import { address, type Tabs } from "./index";
 import type { About, Element, Page, Request } from "./page";
+import { onlyReads } from "./reads";
 import { buys } from "./scripts";
 
 const ACTIONS = ["click", "double_click", "right_click", "hover", "type", "press", "select", "check", "uncheck", "scroll", "back", "forward", "reload", "wait", "close"];
 /** These only look around. */
 const LOOKS = ["hover", "scroll", "back", "forward", "reload", "wait", "close"];
 const READS = ["page", "screenshot", "full_screenshot", "console", "network", "request"];
-/** What in a script may send something, or do as a click does. */
-const SENDS = /\b(submit|requestSubmit|click|dispatchEvent)\b|\blocation\b/;
-/** Of these, what can go to another address than the page's own; and ways to get at it by another name, or to make such a thing. */
+/** What in a script can go to another address than the page's own; and ways to get at it by another name, or to make such a thing. */
 const REACHES = new RegExp([
 	/\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|WebTransport|RTCPeerConnection|EventSource|open|axios|ajax|import|importScripts|Worker|SharedWorker|serviceWorker|Image|Audio|navigation)\b/,
 	/\blocation\b(?!\.(href|pathname|search|hash|host|hostname|origin|port|protocol|reload)\b(?!\s*=(?!=)))/,
@@ -38,6 +37,10 @@ const sending = (name: string, what: string): Need => ({
 	why: `Sends something to ${name}: ${what}`, always: true, once: true,
 	again: { keys: [`browser.send:${name}`], label: `for what is sent to ${name} in this session`, until: "session" },
 });
+const running = (name: string): Need => ({
+	why: `May send or change something on ${name}: the script below`, always: true, once: true,
+	again: { keys: [`browser.script:${name}`], label: `for scripts on ${name} in this session`, until: "session" },
+});
 
 /** What a call was judged by: where the page was, and what it seemed to do. It is done only if that is still so. `asks`: what its question gives the model to see. */
 interface Judged { page: string; places: string; does: About["does"]; asks: Place[] }
@@ -53,6 +56,17 @@ export class BrowserTools {
 	forget(session: string): void {
 		this.given.delete(session);
 		rmSync(join(this.pictures, session), { recursive: true, force: true });
+	}
+
+	/** Pictures that couldn't be deleted with their session. */
+	tidy(sessions: SessionInfo[]): void {
+		for (const name of existsSync(this.pictures) ? readdirSync(this.pictures) : []) {
+			try {
+				if (!sessions.some(({ id }) => id === name)) rmSync(join(this.pictures, name), { recursive: true, force: true });
+			} catch {
+				// Still held open: at the start after this one.
+			}
+		}
 	}
 
 	private page(context: ToolContext): Page {
@@ -116,11 +130,11 @@ export class BrowserTools {
 	}
 
 	/** The places that a deed touches: the page's, and at the end that of the frame it is done in. */
-	private touches = (page: Page, frame: string) => Promise.all([page.url, frame].map(placeOf));
+	private touches = (page: Page, frame: string) => Promise.all([page.whose(), frame].map(placeOf));
 	private names = (places: Place[]) => places.map(({ name }) => name).join(" ");
 
 	/** The questions for using a page. */
-	private async needs(key: string, page: Page, does: About["does"], what: string, frame = page.url): Promise<Need[]> {
+	private async needs(key: string, page: Page, does: About["does"], what: string, frame = page.whose()): Promise<Need[]> {
 		const places = await this.touches(page, frame);
 		this.judge(key, { page: page.id, places: this.names(places), does, asks: [] });
 		const needs = places.filter(({ kind, name }, n) => (kind === "near" || kind === "web") && places.findIndex((other) => other.name === name) === n)
@@ -128,12 +142,12 @@ export class BrowserTools {
 		const { kind, name } = places[1];
 		if (kind === "own" || kind === "file") return needs;
 		if (does === "buys") needs.push({ why: `May buy or pay something on ${name}: ${what}`, always: true });
-		if (does === "sends") needs.push(sending(name, what));
+		if (does === "sends") needs.push(what ? sending(name, what) : running(name));
 		return needs;
 	}
 
 	/** The question to the user took time: is it still the same page and the same deed? */
-	private async same(key: string, page: Page, does: About["does"], frame = page.url): Promise<void> {
+	private async same(key: string, page: Page, does: About["does"], frame = page.whose()): Promise<void> {
 		const before = this.judged.get(key);
 		const places = await this.touches(page, frame);
 		const mine = ["own", "file"].includes(places[1].kind);
@@ -147,8 +161,8 @@ export class BrowserTools {
 		const rest = script.replace(PLAIN, (_all, _quote, url) => (urls.push(url), " "));
 		const hidden = REACHES.test(rest);
 		if (hidden) urls.push(...(script.match(/\b(https?|wss?):\/\/[\w.:[\]-]+/g) ?? []));
-		const named = urls.flatMap((url) => (URL.canParse(url, page.url) ? [new URL(url, page.url).href.replace(/^ws/, "http")] : []));
-		const own = await placeOf(page.url);
+		const named = urls.flatMap((url) => (URL.canParse(url, page.whose()) ? [new URL(url, page.whose()).href.replace(/^ws/, "http")] : []));
+		const own = await placeOf(page.whose());
 		const places = (await Promise.all([...new Set(named)].map(placeOf))).filter(({ kind, name }, n, all) =>
 			(kind === "near" || kind === "web") && name !== own.name && all.findIndex((other) => other.name === name) === n);
 		const needs = places.map(({ name }) => sending(name, "the script below"));
@@ -329,10 +343,11 @@ export class BrowserTools {
 			check: async (args, context) => {
 				const script = this.script(args);
 				const page = await this.usable(context);
-				const does = buys(script) ? "buys" : SENDS.test(script) || REACHES.test(script) ? "sends" : "";
+				const reads = onlyReads(script);
+				const does = reads ? "" : buys(script) ? "buys" : "sends";
 				return {
 					title: `Run a script on ${short(page.url)}`, detail: script, detailKind: "command", inPlan: "In Plan mode no script runs in a page.",
-					needs: [...await this.elsewhere(script, page), ...await this.needs(this.note("run", args, context), page, does, "the script below")],
+					needs: [...(reads ? [] : await this.elsewhere(script, page)), ...await this.needs(this.note("run", args, context), page, does, does === "buys" ? "the script below" : "")],
 				};
 			},
 			run: async (args, context) => {
