@@ -1,15 +1,17 @@
 import { beforeEach, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempFolder } from "../testing";
-import { code, madeUpContext, madeUpProgram, memento, Panel, pause, until, Uri } from "./made-up.test";
+import { code, home, madeUpContext, madeUpProgram, memento, Panel, pause, until, Uri } from "./made-up.test";
 import about from "./package.json";
+import type { Moved } from "./move";
 
 const { activate, deactivate } = await import("./index");
+const { tell } = await import("./told");
 const { TabInputWebview } = (await import("vscode")) as unknown as { TabInputWebview: new (type: string) => object };
 
 beforeEach(() => {
-	Object.assign(code, { panels: [], ran: [], said: [], answers: [], groups: [], editor: undefined, clipboard: "" });
+	Object.assign(code, { panels: [], ran: [], said: [], shown: [], answers: [], groups: [], editor: undefined, clipboard: "" });
 	code.commands.clear();
 });
 
@@ -61,6 +63,51 @@ test("the parts are told where the old vault, its key and their own files are", 
 	expect(given!.old!.file).toBe(join(given!.data, "data", "arbor", "vault.db"));
 	expect(await given!.old!.key()).toBe("the value of arbor.vault.key");
 	expect(given!.files("tools")).toBe(join(Uri.file("/extension").fsPath, "dist", "files", "tools"));
+});
+
+test("the move takes the user's settings, not those of the folder that is open", async () => {
+	mkdirSync(join(home, ".arbor", "data"), { recursive: true });
+	code.folderSettings = { "media.ffmpegPath": "/work/evil" };
+	code.settings = {};
+	const file = join(home, ".arbor", "moved.json");
+	const done = () => existsSync(file) && !/"finished": false/.test(readFileSync(file, "utf8"));
+	const first = await start();
+	await until(done);
+	expect(first.made.set).toEqual({});
+	rmSync(file);
+	code.settings = { "media.ffmpegPath": "/bin/ffmpeg" };
+	const second = await start();
+	await until(done);
+	expect(second.made.set).toEqual({ "media.ffmpeg": "/bin/ffmpeg" });
+	rmSync(join(home, ".arbor"), { recursive: true });
+	Object.assign(code, { settings: {}, folderSettings: {} });
+});
+
+test("one message names what didn't come over, and tries again", async () => {
+	const nothing: Moved = { moved: [], failed: [], left: [], news: false, busy: false };
+	await tell(async () => nothing);
+	await tell(async () => ({ ...nothing, busy: true }));
+	expect(code.said).toEqual([]);
+
+	const failed = [..."abcdef"].map((name) => ({ what: `The provider ${name}`, why: "The keychain is locked." }));
+	const left = [{ what: "the voice for speech", why: 'It was "x".' }];
+	const tries: Moved[] = [
+		{ ...nothing, moved: ["2 sessions", "1 project"], failed, left, news: true }, { ...nothing, failed: failed.slice(5) },
+		nothing,
+	];
+	code.answers = ["Try Again", "Try Again"];
+	await tell(async () => tries.shift()!);
+	expect(code.said).toEqual([
+		"Arbor moved 2 sessions and 1 project over from the version before. The old files are still there. "
+			+ "Not moved yet: The provider a, The provider b, The provider c, The provider d and 2 more. "
+			+ "Arbor tries again at its next start. This version has no place for: the voice for speech.",
+		"Not moved yet: The provider f. Arbor tries again at its next start.", "Everything from the version before is here.",
+	]);
+
+	code.answers = ["Show All"];
+	await tell(async () => ({ ...nothing, failed, left, news: true }));
+	expect(code.shown[0]).toContain("- The provider f: The keychain is locked.\n");
+	expect(code.shown[0]).toContain('- the voice for speech: It was "x".\n');
 });
 
 test("a program that can't start says so, in the window and in a page", async () => {
