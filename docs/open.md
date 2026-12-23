@@ -1,0 +1,27 @@
+# Open
+
+What is settled but not built, what is known and left as it is, and what the owner still has to say. Whoever builds one of these
+takes it out here and writes it into its page.
+
+## To build
+
+- **"This PC"**: a quick look at each start, quiet when all is well, and a page for it. After the tasks that come along have proved
+  themselves.
+
+## To try in a real VS Code
+
+- Everything in [programs.md](programs.md) once by hand, with a small local model and with a large one, on Windows, Linux and macOS.
+
+## Known and left
+
+- Guards of connectors and the look at commands are against mistakes. What gets past them stands in [asking.md](asking.md), "What
+  isn't covered".
+- A page holds as many items of a chat as were scrolled to; the older ones come when they are wanted.
+
+## For the owner
+
+- Whether commands run in Git Bash on Windows where it is there, instead of PowerShell. Today it is a setting, and PowerShell
+  without it.
+- Whether a connector asks before it reads one of the user's shared secrets for the first time, and again when its code has changed.
+  Today it gets it.
+- Chat programs as a way into a session (such as Telegram or Slack): none is planned.

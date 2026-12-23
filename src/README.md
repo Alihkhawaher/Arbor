@@ -1,6 +1,6 @@
-# Arbor, written anew
+# Arbor's code
 
-What it must do and by which rules: [`../arbor/REWRITE.md`](../arbor/REWRITE.md). This folder is a project of its own; nothing in it uses the old folders.
+What Arbor is, how each part behaves and by which rules it is written: [`../docs/README.md`](../docs/README.md).
 
 ## Build and test
 

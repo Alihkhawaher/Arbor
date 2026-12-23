@@ -1,0 +1,43 @@
+# Beside the work
+
+## The browser
+
+The installed Chrome, Edge or Chromium, run for Arbor alone: without a window, with a profile of its own, so the user's own sign-ins
+are not in it. Its page is drawn in a tab of Arbor's, where the user sees what the model does and can click and type as well. While
+the user is at it, the model waits.
+
+- **Tools:** `browser_open`, `browser_act` (click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
+  console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage). What the model reads has numbers for all
+  it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
+- **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
+  one in the user's name asks once for each place, sending something asks in Bypass too, and buying asks each time. What a button
+  does is judged by what it is and what stands on it.
+- **Secrets:** passwords, session cookies and keys are hidden from what the model reads and from the memory. A password that is
+  typed into a page is shown nowhere.
+- Each session has a page of its own, sixteen at most at the same time. The browser starts with the first one and ends with the
+  last. It can't outlive Arbor, not even after a crash: it is driven through a pipe and ends when that closes. No other program can
+  reach it.
+
+## Session memory
+
+What was said and done in every session, in one file on this computer (SQLite), to be searched by the user and the model. It can be
+switched off.
+
+- **What is in it:** messages, answers, steps, the browser's requests (the newest 20,000). Long texts are clipped. Of a file that
+  was read only its name is kept, as it may hold a secret. Thinking and pictures are not kept.
+- **Searching** finds parts of words, in any language. Accents, the forms of Arabic letters and upper or lower case make no
+  difference. An entry is found when it has all the words. By project, by session, by days and by kind.
+- **For the model:** `memory_search` and `memory_read`. It is told to look there before it asks the user to say something again.
+  What it finds goes to its provider, like the rest of a chat.
+- Turns are written at their end, behind everybody's back. What was missed, by a crash or while it was off, is added later. A broken
+  file stays, and a new one takes over all that can still be read.
+
+## Timers
+
+`continue_later` wakes a session with a note that the model writes to itself: in some minutes, at a time, again and again, or as
+soon as a command, a file or an address says something else than now. So a model ends its turn instead of waiting in it.
+
+- A timer outlives the program. When Arbor was closed, what was missed goes off once at the next start.
+- A command that is asked again and again asks the user first, in Bypass too, as it runs while nobody looks. Watching ends after a
+  day unless the model says otherwise.
+- Ten for each session, thirty days ahead at most. They stand under their session in the list and can be stopped there.

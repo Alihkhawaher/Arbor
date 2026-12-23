@@ -32,7 +32,7 @@ const NAMED = [
 	[/^arbor\/own-words\.mjs$/, "this search"],
 	[/^src\/vscode\/(old|move)[\w.-]*\.ts$/, "the reader of the old Arbor's data"],
 ];
-const NAMES = /\.clinerules|\.clineignore/gi;
+const NAMES = /\.clinerules|\.clineignore|\.cline\/skills/gi;
 
 const all = process.argv.includes("--all");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });

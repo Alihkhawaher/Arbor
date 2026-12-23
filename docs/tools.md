@@ -1,0 +1,45 @@
+# The tools for a project
+
+The texts that a model reads are in the code, beside each tool. Here is what is not so plain there.
+
+| Tool | |
+|---|---|
+| `read_file` | Text, in parts when it is long. Word, Excel, PowerPoint and PDF as their text, a picture as itself, a folder as its entries |
+| `write_file`, `edit` | A file that is there is written over only after it was read, and not when it has changed since. An edit fits exactly, or, where models are often wrong (spaces, line numbers copied along, quotes), in one single place |
+| `delete_file` | By the recycle bin ([asking.md](asking.md)) |
+| `grep_search`, `glob` | By the contents and by the names, without what `.gitignore` names. In threads of their own, so a large project stops nothing |
+| `run_shell_command` | One line in a new shell |
+| `web_fetch` | A page as text with its links. No sign-in goes along. It has no scripts: the browser is for that ([beside.md](beside.md)) |
+| `ask_user_question` | One question with answers to choose from |
+| `skill` | A guide for a kind of work |
+
+## Commands
+
+PowerShell 7 on Windows if it is there, else the one that Windows has; Bash elsewhere. A setting changes that. Text goes in and out
+as UTF-8, whatever the code page.
+
+One that takes longer than two minutes (a setting) is **left running and never killed**: the model gets what there is so far, ends
+its turn, and is woken with the rest when the command ends. For a server the model asks for that from the start. What a session left
+running is listed under it and can be stopped there. It ends with Arbor.
+
+Nobody can type into a command. Programs that would open an editor or ask for a password fail at once instead of waiting.
+
+## Checkpoints
+
+Before each message the project's files are kept as a tree of git's, in a store and with an index of the session's own. The user's
+index, commits, stashes and hooks are never touched, and nothing appears in the repository.
+
+- Left out: what `.gitignore` names, single files over 100 MB, a repository inside the repository, and what another program holds
+  open. The chat names them, once. A restore leaves them as they are.
+- Files that Arbor's own tools change get a copy of their own besides. So those can be put back where there is no git, too, or
+  outside the project.
+- A restore brings back what was changed and takes away what came new, in the session's folder only. It keeps how things were before
+  it, for *Undo*.
+- When no checkpoint can be made, the chat says why. Then a restore brings back only what Arbor's own tools changed, and never takes
+  an older state for that message's.
+
+## Skills
+
+A folder with a `SKILL.md`: a name and a line about when to use it at the top, then the guide. The model sees the names and lines,
+and reads one when it fits. They are looked for, the nearest first, in the project's `.arbor/skills`, `.agents/skills`,
+`.claude/skills` and `.cline/skills`, then in `~/.arbor/skills`, then among those that come with Arbor.
