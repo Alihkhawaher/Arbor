@@ -189,7 +189,8 @@ export class Calls {
 		const { talk, signal } = this.turn;
 		try {
 			const { hooks } = this.turn;
-			const { no, needs } = await hooks.before(call.tool, call.name, call.args);
+			const hooked = { tool: call.tool, name: call.name, args: call.args, changes: check.changes };
+			const { no, needs } = await hooks.before(hooked);
 			if (no !== null) return this.#end(call, { state: "refused", text: `A hook stopped this call, and nothing of it was done: ${no}` });
 			const refused = await this.#permit(call, { ...check, needs: [...(check.needs ?? []), ...needs] });
 			if (signal.aborted) return;
@@ -200,7 +201,7 @@ export class Calls {
 			if (!result) return;
 			const end = { ...result, state: signal.aborted ? ("stopped" as const) : result.ok ? ("done" as const) : ("failed" as const) };
 			// A stop while a hook runs doesn't undo what the call did.
-			const after = end.state === "done" ? await hooks.after(call.tool, call.name, call.args, result).catch(() => null) : null;
+			const after = end.state === "done" ? await hooks.after(hooked, result).catch(() => null) : null;
 			this.#end(call, end, after);
 		} catch (error) {
 			this.#end(call, { state: signal.aborted ? "stopped" : "failed", text: signal.aborted ? INTERRUPTED : reason(error) });
