@@ -57,6 +57,7 @@ let visits = 0;
 export async function openPage(browser: Browser, program: Program | null, theme = "dark", entry = "page/start.ts"): Promise<void> {
 	leaving.get(browser)?.();
 	let asked = 0;
+	let begun = false;
 	browser.settled = () => !program || asked === 0;
 	const port: Port<ToPage, ToProgram> = {
 		send: (message) => void browser.run(`void dispatchEvent(new MessageEvent("message", { data: ${JSON.stringify(message)} }))`).catch(() => {}).then(() => "answer" in message && asked && asked--),
@@ -65,8 +66,9 @@ export async function openPage(browser: Browser, program: Program | null, theme 
 	if (program) leaving.set(browser, serve(program, port));
 	await browser.hear("toProgram", (text) => {
 		const message = JSON.parse(text) as ToProgram;
-		// A new page's first question. What the one before still asked gets no answer that arrives.
-		if (message.call === "begin") asked = 0;
+		// A new page's first question. What the one before still says as it goes is not for this program.
+		if (message.call === "begin") [asked, begun] = [0, true];
+		if (!begun) return;
 		asked++;
 		port.receive(message);
 	});

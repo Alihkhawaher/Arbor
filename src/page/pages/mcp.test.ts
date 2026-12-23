@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { configOf, lineOf, pasted, wordsOf } from "./mcp";
+import { configOf, lineOf, pasted, wordsOf, keepable } from "./mcp";
 
 test("a command line is its words, and the words are the same line again", () => {
 	expect(wordsOf(`node "C:\\my tools\\a.mjs" --name='two words' ""`)).toEqual(["node", "C:\\my tools\\a.mjs", "--name=two words", ""]);
@@ -31,4 +31,13 @@ test("what a server's page gives to paste is understood, whole or in part", () =
 	expect(pasted(JSON.stringify({ mcpServers: { stars: loud } }))).toEqual({ name: "stars", config, trusts: true });
 	expect(pasted(JSON.stringify({ ...config, alwaysAllow: ["erase"] }))).toEqual({ name: "", config, trusts: true });
 	for (const text of ["npx stars", "", "{}", "[1]", "12", '{"a": 1}']) expect(pasted(text)).toBeNull();
+});
+
+test("of a form that isn't saved only what is no secret is kept", () => {
+	const none = { line: "", names: [], rest: {} };
+	expect(keepable("a", "npx tides --all", "PASS=hush\nRegion: north\nhalf", { command: "x", env: { PASS: "hush" }, timeout: 5 })).toEqual({ name: "a", line: "npx tides --all", names: ["PASS", "Region"], rest: { timeout: 5 } });
+	for (const line of ["npx a --api-key hush", "https://a.example/?token=hush", "https://me:hush@a.example", '{"command": "a", "env": {"A": "hush"', `npx a ${"x1".repeat(20)}`]) {
+		expect(keepable("a", line, "", {})).toEqual({ name: "a", ...none });
+	}
+	expect(keepable("a", "npx a", "", { oauth: { secret: "hush" } })).toEqual({ name: "a", ...none });
 });

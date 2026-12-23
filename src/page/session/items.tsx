@@ -186,7 +186,7 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 			state={(item.state === "done" && other && stateOf(other.state)) || MARKS[item.state]}
 			verb={verb}
 			what={item.session ? <SessionLink id={item.session} /> : what}
-			end={<>{changed && <Counts {...changed} />}{end}</>}
+			end={<>{changed && <Counts {...changed} />} {end}</>}
 			open={open || Boolean(media)}
 			onOpen={inside.length ? () => hand.followed.fold(row.key, !open) : undefined}
 		>
