@@ -11,14 +11,13 @@ import {
 	ToggleWindsurfRuleRequest,
 	ToggleWorkflowRequest,
 } from "@shared/proto/cline/file"
-import { VSCodeButton, VSCodeLink } from "@vscode/webview-ui-toolkit/react"
+import { VSCodeButton } from "@vscode/webview-ui-toolkit/react"
 import React, { useEffect, useRef, useState } from "react"
 import { useClickAway, useWindowSize } from "react-use"
 import styled from "styled-components"
 import PopupModalContainer from "@/components/common/PopupModalContainer"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useExtensionState } from "@/context/ExtensionStateContext"
-import useRemoteConfigSettings from "@/hooks/useRemoteConfigSettings"
 import { FileServiceClient } from "@/services/grpc-client"
 import { isMacOSOrLinux } from "@/utils/platformUtils"
 import HookRow from "./HookRow"
@@ -45,7 +44,6 @@ const ClineRulesToggleModal: React.FC = () => {
 		setGlobalWorkflowToggles,
 		setGlobalSkillsToggles,
 		setLocalSkillsToggles,
-		setRemoteRulesToggles,
 	} = useExtensionState()
 	const [globalHooks, setGlobalHooks] = useState<Array<{ name: string; enabled: boolean; absolutePath: string }>>([])
 	const [workspaceHooks, setWorkspaceHooks] = useState<
@@ -216,18 +214,6 @@ const ClineRulesToggleModal: React.FC = () => {
 		.map(([path, enabled]): [string, boolean] => [path, enabled as boolean])
 		.sort(([a], [b]) => a.localeCompare(b))
 
-	const {
-		settings: remoteConfigSettings,
-		isLoading: isRemoteConfigLoading,
-		error: remoteConfigError,
-	} = useRemoteConfigSettings(isVisible)
-	const remoteRules = remoteConfigSettings.filter((s) => s.type === "rule")
-	const remoteWorkflows = remoteConfigSettings.filter((s) => s.type === "workflow")
-	const remoteSkills = remoteConfigSettings.filter((s) => s.type === "skill")
-	const hasRemoteRules = remoteRules.length > 0
-	const hasRemoteWorkflows = remoteWorkflows.length > 0
-	const hasRemoteSkills = remoteSkills.length > 0
-
 	// Handle toggle rule using gRPC
 	const toggleRule = (isGlobal: boolean, rulePath: string, enabled: boolean) => {
 		FileServiceClient.toggleClineRule(
@@ -244,9 +230,6 @@ const ClineRulesToggleModal: React.FC = () => {
 				}
 				if (response.localClineRulesToggles?.toggles) {
 					setLocalClineRulesToggles(response.localClineRulesToggles.toggles)
-				}
-				if (response.remoteRulesToggles?.toggles) {
-					setRemoteRulesToggles(response.remoteRulesToggles.toggles)
 				}
 			})
 			.catch((error) => {
@@ -364,9 +347,7 @@ const ClineRulesToggleModal: React.FC = () => {
 					setLocalSkillsToggles(response.localSkillsToggles)
 				}
 				// Update local skills state
-				if (skillPath.startsWith("remote:")) {
-					setGlobalSkills((prev) => prev.map((s) => (s.path === skillPath ? { ...s, enabled } : s)))
-				} else if (isGlobal) {
+				if (isGlobal) {
 					setGlobalSkills((prev) => prev.map((s) => (s.path === skillPath ? { ...s, enabled } : s)))
 				} else {
 					setLocalSkills((prev) => prev.map((s) => (s.path === skillPath ? { ...s, enabled } : s)))
@@ -447,55 +428,28 @@ const ClineRulesToggleModal: React.FC = () => {
 							</div>
 						</div>
 
-						{/* Remote config banner */}
-						{(currentView === "rules" && hasRemoteRules) ||
-						(currentView === "workflows" && hasRemoteWorkflows) ||
-						(currentView === "skills" && hasRemoteSkills) ? (
-							<div className="flex items-center gap-2 px-3 py-3 mb-4 bg-vscode-textBlockQuote-background border-l-[3px] border-vscode-textLink-foreground">
-								<i className="codicon codicon-lock text-sm" />
-								<span className="text-base">
-									{currentView === "rules"
-										? "Your organization manages some rules"
-										: currentView === "workflows"
-											? "Your organization manages some workflows"
-											: "Your organization manages some skills"}
-								</span>
-							</div>
-						) : null}
-
 						{/* Description text */}
 						<div className="text-xs text-description mb-4">
 							{currentView === "rules" ? (
 								<p>
-									Rules allow you to provide Cline with system-level guidance. Think of them as a persistent way
-									to include context and preferences for your projects or globally for every conversation.{" "}
-									<VSCodeLink
-										className="text-xs"
-										href="https://docs.cline.bot/features/cline-rules"
-										style={{ display: "inline", fontSize: "inherit" }}>
-										Docs
-									</VSCodeLink>
+									Rules allow you to provide Arbor with system-level guidance. Think of them as a persistent way
+									to include context and preferences for your projects or globally for every conversation.
 								</p>
 							) : currentView === "workflows" ? (
 								<p>
-									Workflows allow you to define a series of steps to guide Cline through a repetitive set of
+									Workflows allow you to define a series of steps to guide Arbor through a repetitive set of
 									tasks, such as deploying a service or submitting a PR. To invoke a workflow, type{" "}
-									<span className="text-foreground font-bold">/workflow-name</span> in the chat.{" "}
-									<VSCodeLink
-										className="text-xs inline"
-										href="https://docs.cline.bot/features/slash-commands/workflows">
-										Docs
-									</VSCodeLink>
+									<span className="text-foreground font-bold">/workflow-name</span> in the chat.
 								</p>
 							) : currentView === "skills" ? (
 								<p>
-									Skills are reusable instruction sets that Cline can activate on-demand. When a task matches a
+									Skills are reusable instruction sets that Arbor can activate on-demand. When a task matches a
 									skill's description, Cline uses the <span className="font-bold">use_skill</span> tool to load
 									the full instructions.
 								</p>
 							) : (
 								<p>
-									Hooks allow you to execute custom scripts at specific points in Cline's execution lifecycle,
+									Hooks allow you to execute custom scripts at specific points in Arbor's execution lifecycle,
 									enabling automation and integration with external tools.
 								</p>
 							)}
@@ -504,43 +458,8 @@ const ClineRulesToggleModal: React.FC = () => {
 
 					{/* Scrollable content area */}
 					<div className="flex-1 overflow-y-auto px-3 pb-3" style={{ minHeight: 0 }}>
-						{isRemoteConfigLoading && remoteConfigSettings.length === 0 && (
-							<div className="text-xs text-description mb-3" role="status">
-								Loading managed configuration…
-							</div>
-						)}
-						{remoteConfigError && (
-							<div className="text-xs text-vscode-errorForeground mb-3" role="alert">
-								Could not refresh managed configuration: {remoteConfigError}
-								{remoteConfigSettings.length > 0 ? " Showing the last loaded configuration." : ""}
-							</div>
-						)}
 						{currentView === "rules" ? (
 							<>
-								{/* Remote Rules Section */}
-								{hasRemoteRules && (
-									<div className="mb-3">
-										<div className="text-sm font-normal mb-2">Enterprise Rules</div>
-										<div className="flex flex-col gap-0">
-											{remoteRules.map((rule) => {
-												const enabled = rule.locked || rule.enabled
-												return (
-													<RuleRow
-														alwaysEnabled={rule.locked}
-														enabled={enabled}
-														isGlobal={false}
-														isRemote={true}
-														key={rule.name}
-														rulePath={rule.name}
-														ruleType="cline"
-														toggleRule={(_path, enabled) => rule.toggle(enabled)}
-													/>
-												)
-											})}
-										</div>
-									</div>
-								)}
-
 								{/* Global Rules Section */}
 								<div className="mb-3">
 									<div className="text-sm font-normal mb-2">Global Rules</div>
@@ -604,41 +523,8 @@ const ClineRulesToggleModal: React.FC = () => {
 								{/* Deprecation warning banner */}
 								<div className="flex items-center gap-2 px-3 py-3 mb-4 bg-vscode-inputValidation-warningBackground border-l-[3px] border-vscode-inputValidation-warningBorder">
 									<i className="codicon codicon-warning text-sm" />
-									<span className="text-base">
-										Workflows are being deprecated. Use skills instead.{" "}
-										<VSCodeLink
-											href="https://docs.cline.bot/customization/skills"
-											style={{ display: "inline", fontSize: "inherit" }}>
-											Learn more
-										</VSCodeLink>
-									</span>
+									<span className="text-base">Workflows are being deprecated. Use skills instead.</span>
 								</div>
-
-								{/* Enterprise Workflows Section (remote) */}
-								{hasRemoteWorkflows && (
-									<div className="mb-3">
-										<div className="text-sm font-normal mb-2">Enterprise Workflows</div>
-										<div className="flex flex-col gap-0">
-											{remoteWorkflows
-												.sort((a, b) => a.name.localeCompare(b.name))
-												.map((workflow) => {
-													const enabled = workflow.locked || workflow.enabled
-													return (
-														<RuleRow
-															alwaysEnabled={workflow.locked}
-															enabled={enabled}
-															isGlobal={true}
-															isRemote={true}
-															key={workflow.name}
-															rulePath={workflow.name}
-															ruleType="workflow"
-															toggleRule={(_path, enabled) => workflow.toggle(enabled)}
-														/>
-													)
-												})}
-										</div>
-									</div>
-								)}
 
 								{/* Global Workflows Section */}
 								<div className="mb-3">
@@ -674,13 +560,7 @@ const ClineRulesToggleModal: React.FC = () => {
 									<p>
 										{isWindows
 											? "On Windows, hooks execute whenever the hook file exists."
-											: "Toggle to enable/disable (chmod +x/-x)."}{" "}
-										<VSCodeLink
-											className="text-xs"
-											href="https://docs.cline.bot/features/hooks"
-											style={{ display: "inline", fontSize: "inherit" }}>
-											Docs
-										</VSCodeLink>
+											: "Toggle to enable/disable (chmod +x/-x)."}
 									</p>
 								</div>
 								{/* Hooks Tab */}
@@ -770,38 +650,11 @@ const ClineRulesToggleModal: React.FC = () => {
 							</>
 						) : currentView === "skills" ? (
 							<>
-								{/* Enterprise Skills Section (remote) */}
-								{hasRemoteSkills && (
-									<div className="mb-3">
-										<div className="text-sm font-normal mb-2">Enterprise Skills</div>
-										<div className="flex flex-col gap-0">
-											{remoteSkills
-												.sort((a, b) => a.name.localeCompare(b.name))
-												.map((skill) => {
-													const enabled = skill.locked || skill.enabled
-													return (
-														<RuleRow
-															alwaysEnabled={skill.locked}
-															enabled={enabled}
-															isGlobal={true}
-															isRemote={true}
-															key={skill.name}
-															rulePath={skill.name}
-															ruleType="skill"
-															toggleRule={(_path, enabled) => skill.toggle(enabled)}
-														/>
-													)
-												})}
-										</div>
-									</div>
-								)}
-
 								{/* Global Skills Section */}
 								<div className="mb-3">
 									<div className="text-sm font-normal mb-2">Global Skills</div>
 									<div className="flex flex-col gap-0">
 										{globalSkills
-											.filter((s) => !s.path.startsWith("remote:"))
 											.sort((a, b) => a.name.localeCompare(b.name))
 											.map((skill) => (
 												<RuleRow

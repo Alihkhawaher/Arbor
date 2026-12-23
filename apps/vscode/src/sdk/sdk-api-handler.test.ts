@@ -28,32 +28,27 @@ describe("buildSdkProviderConfig", () => {
 		vi.clearAllMocks()
 	})
 
-	it("uses shared Cline OAuth credentials for ClinePass direct handlers", () => {
+	it("uses the Cline API key saved in providers.json for direct handlers", () => {
 		mocks.providerSettingsManager.getProviderSettings.mockImplementation((providerId: string) => {
 			if (providerId !== "cline") {
 				return undefined
 			}
 			return {
 				provider: "cline",
-				auth: {
-					accessToken: "workos:shared-cline-token",
-					refreshToken: "refresh-token",
-				},
+				apiKey: "cline-api-key",
+				auth: { accessToken: "workos:old-sign-in-token", refreshToken: "refresh-token" },
 			}
 		})
 
 		const providerConfig = buildSdkProviderConfig(
-			{
-				actModeApiProvider: "cline-pass",
-				actModeClinePassModelId: "cline-pass/glm-5.2",
-			},
+			{ actModeApiProvider: "cline", actModeClineModelId: "anthropic/claude-sonnet-4.6" },
 			"act",
 		)
 
 		expect(providerConfig).toMatchObject({
-			providerId: "cline-pass",
-			modelId: "cline-pass/glm-5.2",
-			apiKey: "workos:shared-cline-token",
+			providerId: "cline",
+			modelId: "anthropic/claude-sonnet-4.6",
+			apiKey: "cline-api-key",
 		})
 		expect(mocks.providerSettingsManager.getProviderSettings).toHaveBeenCalledWith("cline")
 	})
@@ -143,17 +138,14 @@ describe("buildSdkProviderConfig", () => {
 		expect(providerConfig.headers && "X-Task-ID" in providerConfig.headers).toBe(false)
 	})
 
-	it("attaches the Cline surface headers for ClinePass", () => {
+	it("attaches the Cline surface headers without a resolved host context", () => {
 		mocks.providerSettingsManager.getProviderSettings.mockReturnValue({
 			provider: "cline",
-			auth: { accessToken: "workos:shared-cline-token" },
+			apiKey: "cline-api-key",
 		})
 
 		const providerConfig = buildSdkProviderConfig(
-			{
-				actModeApiProvider: "cline-pass",
-				actModeClinePassModelId: "cline-pass/glm-5.2",
-			},
+			{ actModeApiProvider: "cline", actModeClineModelId: "anthropic/claude-sonnet-4.6" },
 			"act",
 		)
 

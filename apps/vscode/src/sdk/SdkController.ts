@@ -13,9 +13,7 @@ import {
 	createUserInstructionConfigService,
 	ensureChatWorkspace,
 	findCheckpointForRun,
-	getProviderAuthStorageId,
 	loadRulesForSystemPromptFromRecords,
-	type PreparedRemoteConfigCoreIntegration,
 	type RuleConfig,
 	readSessionCheckpointHistory,
 	resolveDefaultMcpSettingsPath,
@@ -23,13 +21,10 @@ import {
 	setTelemetryOptOutGlobally,
 	type UserInstructionConfigService,
 } from "@cline/core"
-import { loadCloudModels } from "@cline/core/cloud"
-import { type AgentToolContext, formatDisplayUserInput, type RemoteConfig, type RemoteConfigBundle } from "@cline/shared"
+import { type AgentToolContext, formatDisplayUserInput } from "@cline/shared"
 import { isWorkspaceTrusted, trustWorkspace } from "@cline/shared/storage"
 import type { ApiConfiguration } from "@shared/api"
 import type { ChatContent } from "@shared/ChatContent"
-import { CLINE_ACCOUNT_AUTH_ERROR_MESSAGE } from "@shared/ClineAccount"
-import { CLOUD_CREATION_UNCONFIRMED_ERROR_CODE, CLOUD_SESSION_MODE, isCloudSessionId } from "@shared/cloud/cloud-sessions"
 import { mentionRegexGlobal } from "@shared/context-mentions"
 import type { ClineApiReqInfo, ClineMessage, ExtensionState, SettingsNavigation } from "@shared/ExtensionMessage"
 import type { HistoryItem } from "@shared/HistoryItem"
@@ -38,12 +33,10 @@ import type { Settings } from "@shared/storage/state-keys"
 import type { Mode } from "@shared/storage/types"
 import type { TelemetrySetting } from "@shared/TelemetrySetting"
 import type { ClineCheckpointRestore } from "@shared/WebviewMessage"
-import { ClineEnv } from "@/config"
 import { refreshOpenAiModels } from "@/core/controller/models/refreshOpenAiModels"
 import { HookDiscoveryCache } from "@/core/hooks/HookDiscoveryCache"
 import { parseMentions } from "@/core/mentions"
 import { ensureMcpServersDirectoryExists, getWindowWorkspaceRoots } from "@/core/storage/disk"
-import { clearSdkRemoteConfig, refreshSdkRemoteConfig } from "@/core/storage/remote-config/sdk-refresh"
 import { StateManager } from "@/core/storage/StateManager"
 import { WorkspaceRootManager } from "@/core/workspace/WorkspaceRootManager"
 import { HostProvider } from "@/hosts/host-provider"
@@ -54,26 +47,24 @@ import { createArborVaultTools } from "@/hosts/vscode/fork-vault-host"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { ExtensionRegistryInfo } from "@/registry"
 import { OcaAuthService } from "@/services/auth/oca/OcaAuthService"
+import { LogoutReason } from "@/services/auth/types"
+import { BannerService } from "@/services/banner/BannerService"
 import { UrlContentFetcher } from "@/services/browser/UrlContentFetcher"
-import { CloudSessionsService } from "@/services/cloud/CloudSessionsService"
-import { isCloudSessionsFeatureAvailable, isCloudSessionsFeatureEnabled } from "@/services/cloud/cloudSessionsFeature"
 import { ClineError } from "@/services/error/ClineError"
+import { featureFlagsService } from "@/services/feature-flags"
 import { McpHub } from "@/services/mcp/McpHub"
 import { telemetryService } from "@/services/telemetry"
 import type { ClineExtensionContext } from "@/shared/cline"
 import { toLegacyApiProvider } from "@/shared/model-catalog/provider-helpers"
-import { fetch } from "@/shared/net"
 import { OpenAiModelsRequest } from "@/shared/proto/cline/models"
 import { ShowMessageRequest, ShowMessageType } from "@/shared/proto/host/window"
 import { Logger } from "@/shared/services/Logger"
-import { resolveDataDirFromEnv } from "@/shared/storage/storage-context"
-import { isClineManagedProvider } from "@/shared/utils/cline"
+import { CLINE_API_KEY_NEEDED_MESSAGE, isClineManagedProvider } from "@/shared/utils/cline"
 import { isDirectory } from "@/utils/fs"
 import { arePathsEqual, getDesktopDir } from "@/utils/path"
-import { ClineAccountService } from "./account-service"
-import { AuthService, LogoutReason } from "./auth-service"
+import { AuthService } from "./auth-service"
 import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
-import { assertClineProviderAvailable } from "./cline-provider-gate"
+import { assertNotClinePass } from "./cline-pass-gate"
 import { buildStartSessionInput, createHistoryItemFromSession, resolveApiKey, resolveBaseUrl } from "./cline-session-factory"
 import { createBrowserTools } from "./fork-browser-tools"
 import { isExampleTask } from "./fork-example-tasks"
@@ -90,7 +81,7 @@ import { isLocalAddress, providerLook, selectedModel, sessionModels } from "./fo
 import { createSessionStartTools, type ProviderSetUp, type StartSessionRequest } from "./fork-session-start"
 import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./fork-subtasks"
 import { searchFolders } from "./fork-working-folder"
-import { MessageTranslatorState, reshapeErrorForWebview } from "./message-translator"
+import { MessageTranslatorState } from "./message-translator"
 import { createProviderCatalog } from "./model-catalog/catalog"
 import type { Disposable, ProviderCatalog, ProviderConfigChange, ProviderConfigStore } from "./model-catalog/contracts"
 import { parseProviderId } from "./model-catalog/provider-id"
@@ -102,15 +93,12 @@ import {
 	ProviderFailureTelemetryTurnGate,
 } from "./provider-failure-telemetry"
 import { getProviderSettingsManager } from "./provider-migration"
-import { RemoteConfigRefreshCoordinator } from "./remote-config-refresh-coordinator"
 import { type BackgroundSession, SdkBackgroundSessions } from "./sdk-background-sessions"
 import {
 	findVisibleCheckpointUserMessageByRun,
 	getCheckpointRunCountForMessage,
 	isVisibleCheckpointUserMessage,
 } from "./sdk-checkpoints"
-import { type CloudTaskInput, SdkCloudSessionCoordinator } from "./sdk-cloud-session-coordinator"
-import { SdkCloudTaskTarget } from "./sdk-cloud-task-target"
 import { SdkCompactionCoordinator } from "./sdk-compaction-coordinator"
 import { SdkContinueTriggers } from "./sdk-continue-triggers"
 import { SdkDiffEditCoordinator } from "./sdk-diff-edit-coordinator"
@@ -163,7 +151,7 @@ import { createWorkspaceFileReadExecutor } from "./vscode-file-read-executor"
 import { VscodeSessionHost } from "./vscode-session-host"
 import type { VscodeTerminalExecutionMode } from "./vscode-terminal-execution-mode"
 import { WebviewGrpcBridge } from "./webview-grpc-bridge"
-import { resolveWorkspaceManagerPaths, resolveWorkspaceRootPath } from "./workspace-root"
+import { resolveWorkspaceManagerPaths } from "./workspace-root"
 
 /**
  * Log a stub warning and return undefined.
@@ -175,10 +163,6 @@ function stubWarn(name: string): void {
 function metadataNumber(metadata: SessionHistoryRecord["metadata"] | undefined, key: string): number | undefined {
 	const value = metadata?.[key]
 	return typeof value === "number" && Number.isFinite(value) ? value : undefined
-}
-
-function usesClineAccountAuth(providerId: string): boolean {
-	return getProviderAuthStorageId(providerId) === "cline"
 }
 
 function metadataBoolean(metadata: SessionHistoryRecord["metadata"] | undefined, key: string): boolean | undefined {
@@ -217,28 +201,19 @@ function historyItemToTaskResponse(item: HistoryItem): TaskResponse {
 
 /**
  * A task start that failed before it had a session, kept so the footer's
- * Retry (or a prompt typed into the composer) can run it again: a local start
- * refused with "Sign in to Cline", or a cloud start whose sandbox never came
- * up. `task` is the task view that shows the error.
+ * Retry (or a prompt typed into the composer) can run it again: Cline is the
+ * provider and has no API key. `task` is the task view that shows the error.
  */
 interface StartRetry {
 	task: TaskProxy
 	prompt: string
 	images?: string[]
-	/** Set for a cloud start; the retry runs on the same repository and branch. */
-	cloudTarget?: CloudTarget
 	/**
 	 * The error was shown on a task that already had a conversation, such as
 	 * a failed edit or checkpoint restore, rather than on a new task that
 	 * failed before its session was created.
 	 */
 	hasConversation: boolean
-}
-
-/** Where a cloud task runs; the composer submits it and a retry reuses it. */
-interface CloudTarget {
-	repoUrl: string
-	branch?: string
 }
 
 /** Fork: a tab per session. The other open sessions, as a controller sees them. */
@@ -314,9 +289,6 @@ export class Controller {
 	private taskStart: SdkTaskStartCoordinator
 	private compaction: SdkCompactionCoordinator
 	private sessionEvents: SdkSessionEventCoordinator
-	private cloud!: SdkCloudSessionCoordinator
-	readonly cloudSessions: CloudSessionsService
-	readonly cloudTaskTarget: SdkCloudTaskTarget
 	private sessionHistory: SdkSessionHistoryLoader
 	private readonly sdkTelemetry: VscodeSdkTelemetryHandle
 	private readonly providerFailureTelemetryTurnGate = new ProviderFailureTelemetryTurnGate()
@@ -358,8 +330,7 @@ export class Controller {
 	}
 
 	mcpHub: McpHub
-	accountService: ClineAccountService
-	authService: AuthService
+	private readonly authService = new AuthService()
 	ocaAuthService: OcaAuthService
 	readonly stateManager: StateManager
 
@@ -386,21 +357,7 @@ export class Controller {
 	private pendingStartRetry?: StartRetry
 	checkpointRestoreInput?: ExtensionState["checkpointRestoreInput"]
 
-	// Timer for periodic remote config fetching (enterprise policy enforcement)
-	private remoteConfigTimer?: NodeJS.Timeout
-	private remoteConfigCoreIntegration?: PreparedRemoteConfigCoreIntegration
-	private remoteConfigRevision = 0
-	private remoteConfigAvailable = false
-	private readonly remoteConfigRefreshCoordinator = new RemoteConfigRefreshCoordinator<boolean>((isCurrent) =>
-		this.performRemoteConfigRefresh(isCurrent),
-	)
-	private resolveInitialRemoteConfigReady!: () => void
-	private readonly initialRemoteConfigReady = new Promise<void>((resolve) => {
-		this.resolveInitialRemoteConfigReady = resolve
-	})
-
-	// Watches user-instruction files (workflows/skills/rules), including those
-	// materialized by remote config under `.cline/remote-config/`. Used to expand
+	// Watches user-instruction files (workflows/skills/rules). Used to expand
 	// `/workflow` and `/skill` slash commands into their instruction bodies before
 	// the prompt reaches the model — the same mechanism the CLI uses in
 	// `buildUserInputMessage`. The agent loop never auto-expands commands, so this
@@ -440,7 +397,7 @@ export class Controller {
 	/** Fork: keeps the provider and model the session runs on, so it runs on them when opened again. */
 	private keepSessionModel(): void {
 		const taskId = this.task?.taskId
-		if (taskId && this.main && !this.cloud.isCloudSessionId(taskId)) {
+		if (taskId && this.main) {
 			sessionModels().save(taskId, this.stateManager.modelSelection())
 		}
 	}
@@ -465,30 +422,9 @@ export class Controller {
 		return this.lastKnownWorkspaceRoot
 	}
 
-	get remoteConfig(): RemoteConfig | undefined {
-		return this.remoteConfigBundle?.remoteConfig
-	}
-
-	get remoteConfigBundle(): RemoteConfigBundle | undefined {
-		return this.managedIntegration?.prepared.bundle
-	}
-
-	/** Fork: a tab per session. The main controller keeps the managed configuration for all. */
-	private get managedIntegration(): PreparedRemoteConfigCoreIntegration | undefined {
-		return (this.main ?? this).remoteConfigCoreIntegration
-	}
-
-	get isRemoteConfigAvailable(): boolean {
-		return (this.main ?? this).remoteConfigAvailable
-	}
-
-	get currentRemoteConfigRevision(): number {
-		return (this.main ?? this).remoteConfigRevision
-	}
-
 	/**
-	 * Fork: a tab per session. With `main`, a controller for one tab: MCP servers, provider settings, sign-in,
-	 * managed configuration and timers stay the main controller's; the session and its settings are its own.
+	 * Fork: a tab per session. With `main`, a controller for one tab: MCP servers, provider settings, sign-in
+	 * and timers stay the main controller's; the session and its settings are its own.
 	 */
 	constructor(
 		readonly context: ClineExtensionContext,
@@ -532,17 +468,14 @@ export class Controller {
 				telemetryService,
 			)
 
-		// Initialize SDK-backed auth and account services.
-		this.authService = main ? AuthService.getInstance() : AuthService.getInstance(this, this.sdkTelemetry.telemetry)
 		this.ocaAuthService = main ? OcaAuthService.getInstance() : OcaAuthService.initialize(this)
-		this.accountService = ClineAccountService.getInstance()
 
 		// Initialize message translator state. The mode getter styles the inferred turn-final
 		// completion row (plan → yellow plan box, act → green completion box).
 		this.messageTranslatorState = new MessageTranslatorState(
 			undefined,
 			// Provider backing the active turn — error reshaping branches on it
-			// (BYOK credential guidance vs the cline sign-in card). Prefer the
+			// (credential guidance names the provider). Prefer the
 			// active session's start metadata over the current settings
 			// selection: a provider/mode switch made while a turn is in flight
 			// changes the settings selection immediately, but the failing turn
@@ -727,8 +660,6 @@ export class Controller {
 				})
 			},
 			onDidBecomeIdle: () => this.handleSessionBecameIdle(),
-			beforeStartSession: () => this.ensureRemoteConfigForSessionStart(),
-			getRemoteConfigIntegration: () => this.managedIntegration,
 			foregroundCommands: this.foregroundCommands,
 			getTerminalManager: () => {
 				// Guarded by getEffectiveTerminalExecutionMode() at the read sites
@@ -760,16 +691,13 @@ export class Controller {
 				})
 			},
 			onSendError: async (error, sessionId) => {
-				// A turn failed — the UI shows error recovery (Retry / Sign In / Add Credits).
+				// A turn failed — the UI shows error recovery (Retry).
 				void this.diffEdits.discardAllPreviews("turn error")
 				this.turnStateTracker.set("error")
 				const errorMessage = error instanceof Error ? error.message : String(error)
 				const providerId = this.getSessionProviderId(sessionId) ?? this.getActiveProviderId()
 				const isClineAuthError =
-					isClineManagedProvider(providerId) &&
-					(errorMessage.includes(CLINE_ACCOUNT_AUTH_ERROR_MESSAGE) ||
-						errorMessage.toLowerCase().includes("missing api key") ||
-						errorMessage.toLowerCase().includes("unauthorized"))
+					isClineManagedProvider(providerId) && errorMessage.toLowerCase().includes("missing api key")
 
 				if (isClineAuthError) {
 					this.captureProviderFailure({
@@ -780,15 +708,6 @@ export class Controller {
 						failurePhase: PROVIDER_FAILURE_PHASE.PREFLIGHT,
 					})
 					this.emitClineAuthError()
-				} else if (isClineManagedProvider(providerId) && this.isClineBalanceError(errorMessage)) {
-					this.captureProviderFailure({
-						sessionId,
-						error,
-						providerId,
-						errorType: PROVIDER_FAILURE_ERROR_TYPE.BALANCE,
-						failurePhase: PROVIDER_FAILURE_PHASE.PREFLIGHT,
-					})
-					this.emitClineBalanceError(errorMessage)
 				} else {
 					this.captureProviderFailure({
 						sessionId,
@@ -822,13 +741,6 @@ export class Controller {
 			// History rendering mints ids from the shared authority so regenerated history ids
 			// never overlap live-session ids.
 			getMinter: () => this.messageTranslatorState.getMinter(),
-			// Resolved lazily: the cloud coordinator is constructed after the task coordinators it depends on.
-			cloud: {
-				isCloudSessionId: (id) => this.cloud.isCloudSessionId(id),
-				list: () => this.cloud.listHistoryRecords(),
-				find: (id) => this.cloud.findHistoryRecord(id),
-				delete: (id) => this.cloud.deleteSession(id),
-			},
 		})
 		this.mode = new SdkModeCoordinator({
 			stateManager: this.stateManager,
@@ -902,7 +814,7 @@ export class Controller {
 			sessionConfigBuilder: this.sessionConfigBuilder,
 			runExclusive: (operation) => this.sessionRebuilds.runExclusive(operation),
 			getTask: () => this.task,
-			createTempSessionHost: () => this.createRemoteConfigAwareSessionHost(),
+			createTempSessionHost: () => this.createSessionHost(),
 			getWorkspaceRoot: () => this.getWorkspaceRoot(),
 			loadInitialMessages: (sessionHost, taskId) => this.sessionHistory.loadInitialMessages(sessionHost, taskId),
 			buildStartSessionInput,
@@ -999,7 +911,7 @@ export class Controller {
 			onAskResponse: (text, images, files) => this.askResponse(text, images, files),
 			onCancelTask: () => this.cancelTask(),
 			getWorkspaceRoot: () => this.getWorkspaceRoot(),
-			createTempSessionHost: () => this.createRemoteConfigAwareSessionHost(),
+			createTempSessionHost: () => this.createSessionHost(),
 			loadInitialMessages: (reader, taskId) => this.sessionHistory.loadInitialMessages(reader, taskId),
 			resolveContextMentions: (text) => this.resolveContextMentions(text),
 			isClineManagedProviderActive: () => this.isClineManagedProviderActive(),
@@ -1017,78 +929,6 @@ export class Controller {
 			captureProviderApiError: (event) => this.captureProviderFailure(event),
 			postStateToWebview: () => this.postStateToWebview(),
 		})
-		this.cloudSessions = new CloudSessionsService({
-			getAuthToken: () => this.authService.getAuthToken(),
-			getActiveOrganizationId: () => this.authService.getActiveOrganizationId(),
-		})
-		const getAccountScope = () => {
-			const userId = this.authService.getInfo().user?.uid
-			return userId ? `${userId}:${this.authService.getActiveOrganizationId() ?? ""}` : undefined
-		}
-		this.cloudTaskTarget = new SdkCloudTaskTarget({
-			cloudSessions: this.cloudSessions,
-			stateManager: this.stateManager,
-			getAccountScope,
-			getWorkspaceRoot: () => this.lastKnownWorkspaceRoot,
-			postStateToWebview: () => this.postStateToWebview(),
-		})
-		this.cloud = new SdkCloudSessionCoordinator({
-			cloudSessions: this.cloudSessions,
-			stateManager: this.stateManager,
-			sessions: this.sessions,
-			sessionConfigBuilder: this.sessionConfigBuilder,
-			messages: this.messages,
-			getMinter: () => this.messageTranslatorState.getMinter(),
-			getTask: () => this.task,
-			setTask: (task) => {
-				this.task = task
-			},
-			onAskResponse: (text, images, files) => this.askResponse(text, images, files),
-			onCancelTask: () => this.cancelTask(),
-			clearTask: async () => {
-				this.pendingStartRetry = undefined
-				return this.taskControl.clearTask()
-			},
-			onStartFailed: (task, input) => this.offerCloudStartRetry(task, input),
-			claimTaskViewGeneration: () => this.taskControl.claimTaskViewGeneration(),
-			requestToolApproval: (request) => this.interactions.handleRequestToolApproval(request),
-			getAuthToken: () => this.authService.getAuthToken(),
-			isSignedIn: () => !!this.authService.getInfo().user?.uid,
-			isEnabled: () => isCloudSessionsFeatureEnabled(),
-			resetMessageTranslator: () => this.resetMessageTranslatorAndFence(),
-			setTurnPhase: (phase, anchorTs) => this.turnStateTracker.set(phase, anchorTs),
-			clearTurnOutcome: () => this.messageTranslatorState.clearTurnOutcome(),
-			postStateToWebview: () => this.postStateToWebview(),
-			showChatView: async () => {
-				const { sendChatButtonClickedEvent } = await import("@core/controller/ui/subscribeToChatButtonClicked")
-				await sendChatButtonClickedEvent(this)
-			},
-			invalidateHistoryCache: () => this.taskHistory.invalidateCache(),
-			resolveContextMentions: (text) => this.resolveContextMentions(text),
-			telemetry: this.sdkTelemetry.telemetry,
-			pendingStartsDir: path.join(resolveDataDirFromEnv(), "cloud-pending-starts"),
-			getAccountScope,
-			loadCloudModels: () =>
-				loadCloudModels(ClineEnv.config().apiBaseUrl, {
-					isOrganizationSession: !!this.authService.getActiveOrganizationId(),
-					fetchImpl: fetch,
-				}),
-			// ClinePass bills the personal account; organization cloud sessions don't get it.
-			checkClinePassSubscription: async () =>
-				this.authService.getActiveOrganizationId() ? false : this.accountService.fetchClinePassSubscribedRPC(),
-		})
-		// Every account change, whichever path requests it, tears down the
-		// previous account's cloud task and connections first and holds cloud
-		// reads until the change has settled.
-		// Fork: the main controller does it for every open session.
-		if (!main) {
-			this.accountService.onAccountChange((change) =>
-				this.openControllers().reduce<() => Promise<void>>(
-					(next, controller) => () => controller.cloud.reset(next),
-					change,
-				)(),
-			)
-		}
 		this.compaction = new SdkCompactionCoordinator({
 			stateManager: this.stateManager,
 			sessions: this.sessions,
@@ -1097,7 +937,7 @@ export class Controller {
 			taskHistory: this.taskHistory,
 			sessionConfigBuilder: this.sessionConfigBuilder,
 			getDisplayedTaskId: () => this.task?.taskId,
-			createTempSessionHost: () => this.createRemoteConfigAwareSessionHost(),
+			createTempSessionHost: () => this.createSessionHost(),
 			loadInitialMessages: (reader, taskId) => this.sessionHistory.loadInitialMessages(reader, taskId),
 			getWorkspaceRoot: () => this.getWorkspaceRoot(),
 			postStateToWebview: () => this.postStateToWebview(),
@@ -1135,42 +975,24 @@ export class Controller {
 		// Register the bridge as a session event listener
 		this.onSessionEvent(this.grpcBridge.createListener())
 
-		// Fork: a tab per session. Sign-in, managed configuration and timers are the main controller's.
+		// Fork: a tab per session. Feature flags and timers are the main controller's.
 		if (main) {
-			void main.waitForInitialRemoteConfig().then(() => this.resolveInitialRemoteConfigReady())
 			return
 		}
 
-		// Restore auth state from secrets on startup, then start the remote
-		// config polling timer (enterprise policy enforcement). The timer must
-		// start after auth is restored so remote config can identify the user's
-		// organization and apply org-level policies.
-		this.authService
-			.restoreRefreshTokenAndRetrieveAuthInfo()
-			.then(async () => {
-				await this.authService.refreshFeatureFlags().catch((err) => {
-					Logger.error("[SdkController] Initial feature flag refresh failed:", err)
-				})
-				await this.postStateToWebview().catch((err) => {
-					Logger.error("[SdkController] Failed to post state after feature flag refresh:", err)
-				})
-				try {
-					await this.refreshRemoteConfig()
-				} catch (err) {
-					Logger.error("[SdkController] Initial remote config refresh failed:", err)
-				}
-				this.startRemoteConfigTimer()
-			})
-			.catch((err) => {
-				Logger.error("[SdkController] Failed to restore auth state:", err)
-			})
-			.finally(() => {
-				this.resolveInitialRemoteConfigReady()
-			})
+		try {
+			BannerService.initialize(this)
+		} catch {
+			// No host information yet: no banners.
+		}
+		void featureFlagsService
+			.poll(null)
+			.then(() => this.postStateToWebview())
+			.catch((err) => Logger.error("[SdkController] Initial feature flag refresh failed:", err))
 
 		// Fork: timers set before a reload; ones that came due meanwhile fire in a few seconds.
 		this.continueTimers.start()
-		Logger.log("[SdkController] Initialized with SDK adapter layer + gRPC bridge + auth services")
+		Logger.log("[SdkController] Initialized with SDK adapter layer + gRPC bridge")
 	}
 
 	getProviderConfigStore(): ProviderConfigStore {
@@ -1353,151 +1175,8 @@ export class Controller {
 		})
 	}
 
-	/**
-	 * Starts the periodic remote config fetching timer. Fetches immediately
-	 * and then every hour, to enforce enterprise policy (provider lockdown,
-	 * MCP server management, OpenTelemetry, etc.).
-	 */
-	private startRemoteConfigTimer(): void {
-		// Set up 1-hour interval
-		this.remoteConfigTimer = setInterval(() => {
-			this.refreshRemoteConfig().catch((err) => Logger.error("[SdkController] Remote config timer failed:", err))
-		}, 3600000) // 1 hour
-	}
-
-	async refreshRemoteConfig(options: { force?: boolean } = {}): Promise<boolean> {
-		if (this.main) {
-			return this.main.refreshRemoteConfig(options)
-		}
-		const userId = this.authService.getInfo().user?.uid ?? "signed-out"
-		const organizationId = this.authService.getActiveOrganizationId() ?? "no-org"
-		return this.remoteConfigRefreshCoordinator.refresh(`${userId}:${organizationId}`, options)
-	}
-
-	async waitForInitialRemoteConfig(): Promise<void> {
-		await this.initialRemoteConfigReady
-	}
-
-	async rematerializeRemoteConfig(): Promise<void> {
-		// force: this runs right after a toggle/opt-out mutation; coalescing onto
-		// an in-flight refresh that sampled the pre-mutation state would report
-		// success while applying the old configuration.
-		const refreshed = await this.refreshRemoteConfig({ force: true })
-		if (!refreshed) {
-			throw new Error("Could not apply managed configuration change. Check your connection and try again.")
-		}
-		await this.sessions.endActiveSession("remoteConfigToggle", { awaitStop: true })
-		await this.postStateToWebview()
-	}
-
-	private async ensureRemoteConfigForSessionStart(): Promise<void> {
-		const startedAt = Date.now()
-		await this.waitForInitialRemoteConfig()
-		let refreshed = false
-		try {
-			refreshed = await this.refreshRemoteConfig()
-		} catch (error) {
-			// A rejected refresh must degrade to the same fallback logic as a
-			// false return: otherwise a filesystem error on the clear path (e.g.
-			// EACCES on the remote-config workspace) blocks even unmanaged users
-			// from starting sessions with a raw fs error.
-			Logger.error("[SdkController] Remote config refresh threw during session gate:", error)
-		}
-		const activeOrganizationId = this.authService.getActiveOrganizationId()
-		if (refreshed) {
-			void telemetryService.captureRemoteConfigSessionGate({
-				outcome: "refreshed",
-				durationMs: Date.now() - startedAt,
-				managed: Boolean(activeOrganizationId),
-			})
-			return
-		}
-
-		if (!activeOrganizationId) {
-			if (this.stateManager.getGlobalStateKey("lastManagedOrganizationId")) {
-				// This install last ran under organization policy, but the current
-				// identity could not be resolved (refresh failed and no org was
-				// restored). The Cline backend that serves the policy is being shut
-				// down, so fail open: blocking here would lock managed installs out
-				// of every provider for good.
-				Logger.warn("[SdkController] Organization policy could not be verified; starting without it")
-				void telemetryService.captureRemoteConfigSessionGate({
-					outcome: "unverified",
-					durationMs: Date.now() - startedAt,
-					managed: true,
-				})
-				return
-			}
-			// No organization policy applies to personal or signed-out use; a
-			// failed refresh must not block local work.
-			void telemetryService.captureRemoteConfigSessionGate({
-				outcome: "unmanaged",
-				durationMs: Date.now() - startedAt,
-				managed: false,
-			})
-			return
-		}
-
-		const bundleOrganizationId = this.remoteConfigBundle?.metadata?.organizationId
-		if (bundleOrganizationId === activeOrganizationId) {
-			Logger.warn("[SdkController] Remote config refresh failed; starting with last known-good organization policy")
-			void telemetryService.captureRemoteConfigSessionGate({
-				outcome: "last_known_good",
-				durationMs: Date.now() - startedAt,
-				managed: true,
-			})
-			return
-		}
-		// No policy for this organization could be fetched or restored. Fail open
-		// for the same reason as above.
-		Logger.warn("[SdkController] Organization policy could not be verified; starting without it")
-		void telemetryService.captureRemoteConfigSessionGate({
-			outcome: "unverified",
-			durationMs: Date.now() - startedAt,
-			managed: true,
-		})
-	}
-
-	private createRemoteConfigAwareSessionHost(): Promise<VscodeSessionHost> {
-		return VscodeSessionHost.create({
-			mcpHub: this.mcpHub,
-			beforeStartSession: () => this.ensureRemoteConfigForSessionStart(),
-			getRemoteConfigIntegration: () => this.managedIntegration,
-		})
-	}
-
-	private async performRemoteConfigRefresh(isCurrent: () => boolean): Promise<boolean> {
-		const refreshed = await refreshSdkRemoteConfig(this, {
-			workspacePath: await this.getRemoteConfigWorkspacePath(),
-			isCurrent,
-		})
-		if (!isCurrent()) {
-			return false
-		}
-		// Remote config may have materialized new workflows/skills/rules under
-		// `.cline/remote-config/`. Refresh the watcher so slash-command expansion
-		// sees them without waiting on filesystem events.
-		await this.refreshUserInstructionWatchers()
-		return refreshed
-	}
-
-	setRemoteConfigAvailable(available: boolean): void {
-		this.remoteConfigAvailable = available
-	}
-
-	async setRemoteConfigCoreIntegration(integration: PreparedRemoteConfigCoreIntegration | undefined): Promise<void> {
-		const previous = this.remoteConfigCoreIntegration
-		this.remoteConfigCoreIntegration = integration
-		if (previous !== integration) {
-			this.remoteConfigRevision += 1
-		}
-		if (previous && previous !== integration) {
-			try {
-				await previous.dispose()
-			} catch (error) {
-				Logger.error("[SdkController] Failed to dispose previous remote config integration:", error)
-			}
-		}
+	private createSessionHost(): Promise<VscodeSessionHost> {
+		return VscodeSessionHost.create({ mcpHub: this.mcpHub })
 	}
 
 	async invalidateUserInstructionService(): Promise<void> {
@@ -1511,12 +1190,6 @@ export class Controller {
 
 	async dispose(): Promise<void> {
 		this.providerConfigStoreSubscription.dispose()
-		// Clear the remote config timer to prevent stale fetches
-		if (this.remoteConfigTimer) {
-			clearInterval(this.remoteConfigTimer)
-			this.remoteConfigTimer = undefined
-		}
-		await this.setRemoteConfigCoreIntegration(undefined)
 		this.isDisposed = true
 		// Tear down the debounced state-post machinery before downstream resources
 		// are disposed below — see StatePostDebouncer.dispose().
@@ -1538,7 +1211,6 @@ export class Controller {
 		}
 		this.background.dispose()
 		this.sessionsChangedListeners.clear()
-		await this.cloud.dispose()
 		await this.sessions.dispose("SdkController.dispose")
 		await this.taskHistory.dispose()
 		this.messages.dispose()
@@ -1553,9 +1225,8 @@ export class Controller {
 
 	/**
 	 * Lazily create (or rebuild on workspace-root change) the user-instruction
-	 * watcher. Pointed at the workspace root so it discovers both local config
-	 * (`.clinerules/workflows`, `.cline/workflows`, …) and remote-config files
-	 * materialized under `<root>/.cline/remote-config/{workflows,skills,rules}`.
+	 * watcher. Pointed at the workspace root so it discovers the project's own
+	 * files (`.clinerules/workflows`, `.cline/workflows`, …).
 	 *
 	 * `workspaceRoot` is resolved by the caller so the memoization check below runs
 	 * synchronously on entry — there is no `await` before the assignment, so
@@ -1638,7 +1309,6 @@ export class Controller {
 		try {
 			const workspaceRoot = await this.getWorkspaceRoot()
 			const service = await this.ensureUserInstructionService(workspaceRoot)
-			const remoteWorkflows = this.stateManager.getRemoteConfigSettings()?.remoteGlobalWorkflows ?? []
 			const workflowRecords = service.listRecords("workflow").map((record) => ({
 				id: record.id,
 				name: record.item.name,
@@ -1648,8 +1318,6 @@ export class Controller {
 				records: workflowRecords,
 				globalToggles: this.stateManager.getGlobalSettingsKey("globalWorkflowToggles"),
 				workspaceToggles: this.stateManager.getWorkspaceStateKey("workflowToggles"),
-				remoteToggles: this.stateManager.getGlobalStateKey("remoteWorkflowToggles"),
-				remoteAlwaysEnabledNames: remoteWorkflows.filter((workflow) => workflow.alwaysEnabled).map((w) => w.name),
 			})
 			return expandSlashCommands(text, [...service.listRuntimeCommands(), ...BUILTIN_SLASH_COMMANDS], {
 				disabledWorkflowNames,
@@ -1658,24 +1326,6 @@ export class Controller {
 		} catch (error) {
 			Logger.warn("[SdkController] Slash command resolution failed, using raw text:", error)
 			return text
-		}
-	}
-
-	/**
-	 * Refresh the user-instruction watcher after remote config is (re)materialized
-	 * so newly written workflows/skills/rules are picked up immediately rather than
-	 * waiting on filesystem watch events.
-	 */
-	private async refreshUserInstructionWatchers(): Promise<void> {
-		const servicePromise = this.userInstructionService
-		if (!servicePromise) {
-			return
-		}
-		try {
-			const service = await servicePromise
-			await Promise.all([service.refreshType("workflow"), service.refreshType("skill"), service.refreshType("rule")])
-		} catch (error) {
-			Logger.warn("[SdkController] Failed to refresh user instruction watchers:", error)
 		}
 	}
 
@@ -1769,19 +1419,6 @@ export class Controller {
 		return this.noWorkspaceFallbackPromise
 	}
 
-	private async getRemoteConfigWorkspacePath(): Promise<string | undefined> {
-		try {
-			const { paths } = await HostProvider.workspace.getWorkspacePaths({})
-			if (!paths.length) {
-				return undefined
-			}
-			return resolveWorkspaceRootPath(paths, paths[0])
-		} catch (error) {
-			Logger.warn("[SdkController] Failed to get workspace paths for remote config, using global fallback:", error)
-			return undefined
-		}
-	}
-
 	// ---- Session event subscription ----
 
 	/**
@@ -1835,7 +1472,7 @@ export class Controller {
 	}
 
 	/**
-	 * Check if the active API provider uses Cline account auth for the current mode.
+	 * Whether Cline's own service is the provider for the current mode.
 	 */
 	private isClineManagedProviderActive(): boolean {
 		return isClineManagedProvider(this.getActiveProviderId())
@@ -1879,33 +1516,20 @@ export class Controller {
 		this.emitClineAuthError(task)
 		this.captureProviderFailure({
 			sessionId: sessionId ?? this.task?.taskId,
-			error: CLINE_ACCOUNT_AUTH_ERROR_MESSAGE,
+			error: CLINE_API_KEY_NEEDED_MESSAGE,
 			providerId: this.getActiveProviderId(),
 			errorType: PROVIDER_FAILURE_ERROR_TYPE.AUTH,
 			failurePhase: PROVIDER_FAILURE_PHASE.PREFLIGHT,
 		})
 	}
 
-	/** A cloud start failed before it had a session; the footer's Retry runs the same input again. */
-	private offerCloudStartRetry(task: TaskProxy, input: CloudTaskInput): void {
-		this.pendingStartRetry = {
-			task,
-			prompt: input.prompt,
-			images: input.images,
-			cloudTarget: { repoUrl: input.repoUrl, branch: input.branch },
-			hasConversation: false,
-		}
-	}
-
 	/**
-	 * Emit a proper auth error for the 'cline' provider when the user is not
-	 * logged in. The message sequence drives ErrorRow to render the
-	 * "Sign in to Cline" button.
+	 * Emit a proper auth error for the 'cline' provider when it has no API key.
 	 *
 	 * Message sequence:
 	 *   1. say:'task'           – the user's message text
 	 *   2. say:'api_req_started' – opens the API request row
-	 *   3. ask:'api_req_failed'  – ClineError JSON → ErrorRow renders auth UI
+	 *   3. ask:'api_req_failed'  – ClineError JSON → ErrorRow renders the message
 	 */
 	private emitClineAuthError(task?: string): void {
 		const ts = Date.now()
@@ -1920,7 +1544,7 @@ export class Controller {
 		this.pendingStartRetry = task === undefined ? undefined : { task: this.task, prompt: task, hasConversation }
 
 		const clineError = new ClineError(
-			{ message: CLINE_ACCOUNT_AUTH_ERROR_MESSAGE, status: 401 },
+			{ message: CLINE_API_KEY_NEEDED_MESSAGE, status: 401 },
 			undefined, // modelId
 			"cline",
 		)
@@ -1937,71 +1561,6 @@ export class Controller {
 			},
 			{
 				ts: ts + 1,
-				type: "say",
-				say: "api_req_started",
-				text: JSON.stringify({
-					streamingFailedMessage: serializedError,
-				} satisfies ClineApiReqInfo),
-				partial: false,
-			},
-			{
-				ts: failedAskTs,
-				type: "ask",
-				ask: "api_req_failed",
-				text: serializedError,
-				partial: false,
-			},
-		]
-
-		this.turnStateTracker.set("error", failedAskTs)
-
-		this.messages.appendAndEmit(messages, {
-			type: "status",
-			payload: {
-				sessionId: this.sessions.getActiveSession()?.sessionId ?? "",
-				status: "error",
-			},
-		})
-
-		this.postStateToWebview().catch(() => {})
-	}
-
-	/**
-	 * Check if an error message indicates an insufficient credits / balance error
-	 * by reshaping it into ClineError format and inspecting the result.
-	 */
-	private isClineBalanceError(errorMessage: string): boolean {
-		try {
-			const shaped = JSON.parse(reshapeErrorForWebview({ message: errorMessage }))
-			return shaped.code === "insufficient_credits"
-		} catch {
-			return false
-		}
-	}
-
-	/**
-	 * Emit a balance error for the 'cline' provider when the user has insufficient
-	 * credits. Produces the same message sequence as emitClineAuthError so the
-	 * webview renders the "Buy Credits" button via CreditLimitError.
-	 *
-	 * Message sequence:
-	 *   1. say:'api_req_started' – streamingFailedMessage holds the ClineError JSON
-	 *   2. ask:'api_req_failed'  – ClineError JSON → ErrorRow renders balance UI
-	 */
-	private emitClineBalanceError(rawErrorMessage: string): void {
-		const ts = Date.now()
-
-		// reshapeErrorForWebview extracts structured fields from the SDK error
-		// message (which may be plain text or embedded JSON) and produces the
-		// ClineError-serialized JSON that the webview's ErrorRow expects.
-		const serializedError = reshapeErrorForWebview({
-			message: rawErrorMessage,
-		})
-
-		const failedAskTs = ts + 1
-		const messages: ClineMessage[] = [
-			{
-				ts,
 				type: "say",
 				say: "api_req_started",
 				text: JSON.stringify({
@@ -2066,29 +1625,12 @@ export class Controller {
 		files?: string[],
 		historyItem?: HistoryItem,
 		taskSettings?: Partial<Settings>,
-		cloudTarget?: CloudTarget,
 	): Promise<string | undefined> {
-		if (cloudTarget) {
-			// Register the cloud start before the first await so a Cancel that
-			// arrives while remote config is still loading finds it and stops it.
-			// The coordinator moves the turn phase to streaming only once the
-			// start is still current and its task view is installed.
-			const startCloudTask = this.cloud.beginCloudTask({
-				prompt: prompt ?? "",
-				images,
-				repoUrl: cloudTarget.repoUrl,
-				branch: cloudTarget.branch,
-			})
-			await this.waitForInitialRemoteConfig()
-			this.pendingStartRetry = undefined
-			return startCloudTask()
-		}
 		// The webview asks for trust in place of the chat; this covers the entry
 		// points that skip it, such as editor commands.
 		if (await this.getUntrustedWorkspacePath()) {
 			return undefined
 		}
-		await this.waitForInitialRemoteConfig()
 		// A new task is starting — the agent is about to stream.
 		this.turnStateTracker.set("streaming")
 		// Clear the previous turn's completion signal so this turn's phase is computed fresh.
@@ -2115,20 +1657,12 @@ export class Controller {
 		return taskId
 	}
 
-	/**
-	 * Plan/act mode governing the displayed task. A cloud task always runs in
-	 * Act, so its completion rows render as Act output even while the user's
-	 * saved local mode is Plan.
-	 */
+	/** Plan/act mode governing the displayed task. */
 	private getDisplayedTaskMode(): Mode {
-		if (this.task && isCloudSessionId(this.task.taskId)) {
-			return CLOUD_SESSION_MODE
-		}
 		return this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
 	}
 
 	async reinitExistingTaskFromId(taskId: string): Promise<void> {
-		await this.waitForInitialRemoteConfig()
 		this.turnStateTracker.set("streaming")
 		this.messageTranslatorState.clearTurnOutcome()
 		await this.taskStart.reinitExistingTaskFromId(taskId)
@@ -2138,12 +1672,6 @@ export class Controller {
 		// Fence first: mark resumable and invalidate provisioning before any abort await,
 		// so straggler work cannot restore the cancelled turn's streaming state.
 		this.turnStateTracker.set("resumable")
-		if (this.cloud.cancelPendingStartFor(this.task)) {
-			// The sandbox never started and its record is being deleted, so there is
-			// nothing to resume: return to the home view instead of offering Resume Task.
-			await this.clearTask()
-			return
-		}
 		await this.taskControl.cancelTask()
 	}
 
@@ -2204,9 +1732,6 @@ export class Controller {
 		const leavesFolder = !!this.task
 		// No active task — UI returns to idle (input enabled, no buttons/thinking).
 		this.turnStateTracker.set("idle")
-		// A cloud task still provisioning has no SDK session for taskControl to end;
-		// stop it here so it cannot re-install its view after the user left.
-		this.cloud.cancelPendingStart()
 		await this.taskControl.clearTask()
 		if (leavesFolder && !this.task) {
 			this.workingFolder = undefined
@@ -2240,65 +1765,16 @@ export class Controller {
 			if (askResponse === "yesButtonClicked") {
 				// A Retry click carries no attachments of its own (protobuf decodes the
 				// omitted field as an empty list), so the failed start's attachments stand.
-				await this.initTask(
-					retry.prompt,
-					images?.length ? images : retry.images,
-					files,
-					undefined,
-					undefined,
-					retry.cloudTarget,
-				)
+				await this.initTask(retry.prompt, images?.length ? images : retry.images, files)
 				return
 			}
 			// A task that failed before it had a session has nothing to
 			// continue, so a prompt typed in the composer starts it again. With
 			// attachments but no text, the original prompt is kept.
 			if (askResponse === "messageResponse" && !retry.hasConversation) {
-				await this.initTask(
-					prompt?.trim() ? prompt : retry.prompt,
-					images,
-					files,
-					undefined,
-					undefined,
-					retry.cloudTarget,
-				)
+				await this.initTask(prompt?.trim() ? prompt : retry.prompt, images, files)
 				return
 			}
-		}
-
-		if (this.task && this.cloud.isCloudSessionId(this.task.taskId) && !this.sessions.getActiveSession()) {
-			// No sandbox to send to: still provisioning (only reachable through the
-			// extension API, the composer is disabled), expired, or unconfirmed. Refusing the
-			// response is itself a turn outcome: the footer holds its Retry claim
-			// until the turn phase advances, so set the phase even though it does
-			// not change.
-			const provisioning = this.cloud.getCurrentTaskInfo()?.status === "provisioning"
-			const anchorTs = this.turnStateTracker.get().anchorTs
-			const anchor = this.task.messageStateHandler.getClineMessages().find((message) => message.ts === anchorTs)
-			const anchoredError =
-				anchor?.type === "ask" && anchor.ask === "api_req_failed" ? ClineError.parse(anchor.text) : undefined
-			const guidance =
-				anchoredError?._error.code === CLOUD_CREATION_UNCONFIRMED_ERROR_CODE ? anchoredError.message : undefined
-			this.messages.appendAndEmit(
-				[
-					{
-						ts: Math.max(Date.now(), (anchorTs ?? 0) + 1),
-						type: "say",
-						say: "error",
-						text:
-							guidance ??
-							(provisioning
-								? "The cloud sandbox is still starting. Send your message again once it is running."
-								: "This cloud session is no longer running. Start a new cloud task to continue."),
-						partial: false,
-					},
-				],
-				{ type: "status", payload: { sessionId: this.task.taskId, status: "error" } },
-			)
-			if (guidance) this.turnStateTracker.set("error", anchorTs)
-			else this.turnStateTracker.set("error")
-			await this.postStateToWebview()
-			return
 		}
 
 		const turnStateBefore = this.turnStateTracker.get()
@@ -2350,12 +1826,6 @@ export class Controller {
 		if (!currentTask) {
 			throw new Error("No active task to edit")
 		}
-		// The rebuilt conversation below is a local session on this machine's
-		// workspace. A cloud task's transcript lives in its sandbox, so rebuilding
-		// it here would silently move the task out of the cloud.
-		if (isCloudSessionId(currentTask.taskId)) {
-			throw new Error("Editing an earlier message is not available for cloud tasks yet.")
-		}
 
 		const clineMessages = currentTask.messageStateHandler.getClineMessages()
 		const targetIndex = clineMessages.findIndex((message) => message.ts === input.messageTs)
@@ -2372,7 +1842,7 @@ export class Controller {
 		const sourceSessionId = activeSession?.sessionId ?? currentTask.taskId
 		let sdkMessages: SdkUserMessage[]
 		let tempHost: VscodeSessionHost | undefined
-		const sessionHost = activeSession?.sdkHost ?? (tempHost = await this.createRemoteConfigAwareSessionHost())
+		const sessionHost = activeSession?.sdkHost ?? (tempHost = await this.createSessionHost())
 		try {
 			sdkMessages = (await readCurrentMessages(sessionHost, sourceSessionId)) as SdkUserMessage[]
 			const sdkTargetIndex = findSdkUserMessageIndexByOrdinal(sdkMessages, userOrdinal)
@@ -2410,8 +1880,8 @@ export class Controller {
 				fallbackCwd
 			const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
 			const config = await this.sessionConfigBuilder.build({ cwd, mode, prompt: historyTitle })
-			assertClineProviderAvailable(config.providerId)
-			if (usesClineAccountAuth(config.providerId) && !config.apiKey) {
+			assertNotClinePass(config.providerId)
+			if (isClineManagedProvider(config.providerId) && !config.apiKey) {
 				this.emitClineAuthErrorWithTelemetry(editedText)
 				return
 			}
@@ -2520,7 +1990,7 @@ export class Controller {
 		}
 		// Check before cancelling, so a blocked restore leaves the running task alone.
 		if (restoreMessages) {
-			assertClineProviderAvailable(this.getActiveProviderId())
+			assertNotClinePass(this.getActiveProviderId())
 		}
 		if (activeSession.isRunning) {
 			await this.cancelTask()
@@ -2538,7 +2008,7 @@ export class Controller {
 		const restoredText = target?.message.text ?? ""
 		const historyTitle = checkpointRunCount === 1 ? restoredText : firstUserMessage?.text || restoredText
 		const config = restoreMessages ? await this.sessionConfigBuilder.build({ cwd, mode, prompt: historyTitle }) : undefined
-		if (config && usesClineAccountAuth(config.providerId) && !config.apiKey) {
+		if (config && isClineManagedProvider(config.providerId) && !config.apiKey) {
 			this.emitClineAuthErrorWithTelemetry(restoredText)
 			return
 		}
@@ -2622,7 +2092,7 @@ export class Controller {
 		// After a window reload the latest task is shown from history without a
 		// live session, so fall back to a temporary host for the comparison.
 		let tempHost: VscodeSessionHost | undefined
-		const sessionHost = activeSession?.sdkHost ?? (tempHost = await this.createRemoteConfigAwareSessionHost())
+		const sessionHost = activeSession?.sdkHost ?? (tempHost = await this.createSessionHost())
 		try {
 			if (!sessionHost.compareCheckpoint) {
 				throw new Error("This session host does not support checkpoint comparison")
@@ -2676,7 +2146,7 @@ export class Controller {
 		const sessionId = activeSession?.sessionId ?? currentTask.taskId
 		let tempHost: VscodeSessionHost | undefined
 		try {
-			const sessionHost = activeSession?.sdkHost ?? (tempHost = await this.createRemoteConfigAwareSessionHost())
+			const sessionHost = activeSession?.sdkHost ?? (tempHost = await this.createSessionHost())
 			const [sessionRecord, sdkMessages] = await Promise.all([
 				sessionHost.get(sessionId),
 				readCurrentMessages(sessionHost, sessionId) as Promise<SdkUserMessage[]>,
@@ -2776,9 +2246,7 @@ export class Controller {
 		if (saved) {
 			this.stateManager.setModelSelection(saved as Partial<Settings>)
 		}
-		const historyItem = this.cloud.isCloudSessionId(taskId)
-			? await this.cloud.openCloudTask(taskId)
-			: await this.taskControl.showTaskWithId(taskId)
+		const historyItem = await this.taskControl.showTaskWithId(taskId)
 		if (!historyItem) {
 			throw new Error(`Task not found in history: ${taskId}`)
 		}
@@ -2790,9 +2258,6 @@ export class Controller {
 
 	/** Fork: a session that is opened again works on in its own folder, if that is still there. */
 	private async keepFolderOf(taskId: string, folder: string | undefined): Promise<void> {
-		if (this.cloud.isCloudSessionId(taskId)) {
-			return
-		}
 		const own = folder?.trim() && (await isDirectory(folder)) ? folder : undefined
 		if (this.task?.taskId !== taskId || own === this.workingFolder?.path) {
 			return
@@ -3021,16 +2486,10 @@ export class Controller {
 			if (this.task?.taskId === taskId) {
 				throw new Error(`Task ${taskId} can't take a message now.`)
 			}
-			if (this.cloud.isCloudSessionId(taskId)) {
-				throw new Error("That is a cloud task; messages can't be sent to it.")
-			}
 			return router.deliver(taskId, text)
 		}
 		if (this.background.deliver(taskId, text)) {
 			return "given to the task working in the background"
-		}
-		if (this.cloud.isCloudSessionId(taskId)) {
-			throw new Error("That is a cloud task; messages can't be sent to it.")
 		}
 		const historyItem = await this.taskHistory.findHistoryItem(taskId)
 		if (!historyItem) {
@@ -3059,7 +2518,7 @@ export class Controller {
 				taskHistory: this.taskHistory,
 				sessionConfigBuilder: this.sessionConfigBuilder,
 				getWorkspaceRoot: () => this.getWorkspaceRoot(),
-				createTempSessionHost: () => this.createRemoteConfigAwareSessionHost(),
+				createTempSessionHost: () => this.createSessionHost(),
 				loadInitialMessages: (sessionHost, id) => this.sessionHistory.loadInitialMessages(sessionHost, id),
 			},
 			taskId,
@@ -3184,19 +2643,17 @@ export class Controller {
 		const live = this.allLiveTaskStatuses()
 		const shown = this.shownTaskIds()
 		const prompts = new Map(this.openTasks().map((task) => [task.id, task.prompt]))
-		const summaries: SessionSummary[] = records
-			.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
-			.map((record) => {
-				const item = sessionHistoryRecordToHistoryItem(record)
-				return {
-					id: item.id,
-					title: (item.task || prompts.get(item.id) || "").replace(/\s+/g, " ").trim().slice(0, 200),
-					status: live.get(item.id) ?? "saved",
-					displayed: shown.has(item.id),
-					cwd: item.cwdOnTaskInitialization,
-					updatedMs: item.ts,
-				}
-			})
+		const summaries: SessionSummary[] = records.map((record) => {
+			const item = sessionHistoryRecordToHistoryItem(record)
+			return {
+				id: item.id,
+				title: (item.task || prompts.get(item.id) || "").replace(/\s+/g, " ").trim().slice(0, 200),
+				status: live.get(item.id) ?? "saved",
+				displayed: shown.has(item.id),
+				cwd: item.cwdOnTaskInitialization,
+				updatedMs: item.ts,
+			}
+		})
 		for (const [id, status] of live) {
 			if (!summaries.some((summary) => summary.id === id)) {
 				summaries.unshift({ id, title: prompts.get(id) ?? id, status, displayed: shown.has(id) })
@@ -3238,18 +2695,16 @@ export class Controller {
 		}
 		const rows = buildSessionTree({
 			tasks: nameOpenTasks(
-				records
-					.filter((record) => !this.cloud.isCloudSessionId(record.sessionId))
-					.map((record) => {
-						const item = sessionHistoryRecordToHistoryItem(record)
-						return {
-							id: item.id,
-							title: item.task,
-							updatedMs: item.ts,
-							cwd: item.cwdOnTaskInitialization,
-							model: modelOf(item.id, item.apiProvider, item.modelId),
-						}
-					}),
+				records.map((record) => {
+					const item = sessionHistoryRecordToHistoryItem(record)
+					return {
+						id: item.id,
+						title: item.task,
+						updatedMs: item.ts,
+						cwd: item.cwdOnTaskInitialization,
+						model: modelOf(item.id, item.apiProvider, item.modelId),
+					}
+				}),
 				this.openTasks(),
 			).map((task) => ("model" in task && task.model ? task : { ...task, model: modelOf(task.id) })),
 			displayedTaskIds: this.shownTaskIds(),
@@ -3347,38 +2802,8 @@ export class Controller {
 
 	// ---- Auth callbacks ----
 
-	async handleSignOut(): Promise<void> {
-		const sessionProviderId = this.getSessionProviderId() ?? this.getActiveProviderId()
-		// Capture before deauth nulls the auth info, so the per-org config cache
-		// (which can hold enterprise secrets) is actually deleted on sign-out.
-		const organizationId = this.authService.getActiveOrganizationId() ?? undefined
-		await this.taskControl.cancelClineTaskOnSignOut(isClineManagedProvider(sessionProviderId))
-		if (this.task && this.cloud.isCloudSessionId(this.task.taskId)) {
-			await this.clearTask()
-		}
-		await this.cloud.reset(() => this.authService.handleDeauth(LogoutReason.USER_INITIATED))
-		// Invalidate BEFORE clearing: a refresh that already fetched under the
-		// signed-in identity must not republish the policy (and re-create the
-		// secret-bearing caches) after the clear. The clear itself runs under the
-		// same publication lock refreshes use, so it cannot interleave either.
-		this.remoteConfigRefreshCoordinator.invalidate()
-		await clearSdkRemoteConfig(this, {
-			workspacePath: await this.getRemoteConfigWorkspacePath(),
-			organizationId,
-		})
-		await this.postStateToWebview()
-	}
-
 	async handleOcaSignOut(): Promise<void> {
 		await this.ocaAuthService.handleDeauth(LogoutReason.USER_INITIATED)
-		await this.postStateToWebview()
-	}
-
-	async handleAuthCallback(customToken: string, provider: string | null = null): Promise<void> {
-		await this.authService.handleAuthCallback(customToken, provider ?? "cline")
-		// Fetch remote config immediately after login so enterprise policies
-		// (provider lockdown, MCP servers, OTel, etc.) are applied right away.
-		await this.refreshRemoteConfig()
 		await this.postStateToWebview()
 	}
 
@@ -3420,18 +2845,11 @@ export class Controller {
 	}
 
 	async getTaskHistory(request: GetTaskHistoryRequest): Promise<TaskHistoryArray> {
-		const { favoritesOnly, currentWorkspaceOnly, searchQuery, sortBy, cloudOnly } = request
+		const { favoritesOnly, currentWorkspaceOnly, searchQuery, sortBy } = request
 		const limit = request.limit > 0 ? Math.min(request.limit, 100) : 50
 		const offset = request.offset > 0 ? request.offset : 0
 		const workspacePath = currentWorkspaceOnly ? await this.getWorkspaceRoot() : undefined
-		// Cloud tasks are a small minority of the merged list, so page them after
-		// filtering: a page cut from the merged list first can hold none of them
-		// while cloud tasks exist further down. Other filters keep the cheaper
-		// pre-filter pagination the local-only history has always used.
-		const paginateAfterFilter = !!cloudOnly
-		const sessionHistory = await this.taskHistory.listHistory(
-			paginateAfterFilter ? { hydrate: false } : { hydrate: false, limit: limit + 1, offset },
-		)
+		const sessionHistory = await this.taskHistory.listHistory({ hydrate: false, limit: limit + 1, offset })
 
 		let filteredTasks = sessionHistory.filter((item) => {
 			const ts = dateStringToTimestamp(item.updatedAt ?? item.endedAt ?? item.startedAt)
@@ -3444,10 +2862,6 @@ export class Controller {
 			const isFavorited =
 				metadataBoolean(item.metadata, "isFavorited") ?? metadataBoolean(item.metadata, "is_favorited") ?? false
 			if (favoritesOnly && !isFavorited) {
-				return false
-			}
-
-			if (cloudOnly && metadataString(item.metadata, "executionTarget") !== "cloud") {
 				return false
 			}
 
@@ -3497,10 +2911,7 @@ export class Controller {
 			}
 		})
 
-		if (paginateAfterFilter) {
-			filteredTasks = filteredTasks.slice(offset)
-		}
-		const hasMore = paginateAfterFilter ? filteredTasks.length > limit : sessionHistory.length > limit
+		const hasMore = sessionHistory.length > limit
 		const tasks = filteredTasks.slice(0, limit).map((item) => {
 			const metadata = item.metadata
 			return {
@@ -3519,11 +2930,6 @@ export class Controller {
 				isLegacy:
 					metadataBoolean(metadata, "legacyTask") === true ||
 					metadataBoolean(metadata, "migratedFromLegacyTask") === true,
-				executionTarget: metadataString(metadata, "executionTarget") ?? "",
-				cloudStatus: metadataString(metadata, "cloudStatus") ?? "",
-				cloudRepoUrl: metadataString(metadata, "repoUrl") ?? "",
-				cloudBranch: metadataString(metadata, "branch") ?? "",
-				cloudUsageAvailable: metadataBoolean(metadata, "usageAvailable") ?? false,
 			}
 		})
 
@@ -3532,8 +2938,7 @@ export class Controller {
 				.getClineMessages()
 				.find((message) => message.type === "say" && message.say === "task" && message.text)
 			const matchesSearch = !searchQuery || taskMessage?.text?.toLowerCase().includes(searchQuery.toLowerCase())
-			const currentCloudTask = this.cloud.getCurrentTaskInfo()
-			if (taskMessage?.text && matchesSearch && (!cloudOnly || currentCloudTask)) {
+			if (taskMessage?.text && matchesSearch) {
 				tasks.unshift({
 					id: this.task.taskId,
 					task: formatDisplayUserInput(taskMessage.text),
@@ -3548,24 +2953,11 @@ export class Controller {
 					modelId: this.task.api?.getModel?.().id ?? "",
 					apiProvider: "",
 					isLegacy: false,
-					executionTarget: currentCloudTask ? "cloud" : "",
-					cloudStatus: currentCloudTask?.status ?? "",
-					cloudRepoUrl: currentCloudTask?.repoUrl ?? "",
-					cloudBranch: currentCloudTask?.branch ?? "",
-					cloudUsageAvailable: false,
 				})
 			}
 		}
 
 		return TaskHistoryArray.create({ tasks: tasks.slice(0, limit), hasMore })
-	}
-
-	resolveCloudSessionStatuses(sessionIds: Iterable<string>) {
-		return this.cloud.resolveStatuses(sessionIds)
-	}
-
-	refreshClinePassSubscription(): Promise<void> {
-		return this.cloud.refreshClinePassSubscription()
 	}
 
 	invalidateTaskHistoryCache(): void {
@@ -3604,7 +2996,7 @@ export class Controller {
 
 	/**
 	 * Fork: "delete all". Stops each task that goes before its record does, as deleting one task does, so none writes
-	 * its files again; also one that a tab only shows. Cloud tasks, and favorites when they are kept, stay.
+	 * its files again; also one that a tab only shows. Favorites, when they are kept, stay.
 	 */
 	private async deleteTasks(options: { preserveFavorites?: boolean } = {}): Promise<number> {
 		const main = this.main ?? this
@@ -3785,8 +3177,6 @@ export class Controller {
 				backgroundCommandRunning: this.backgroundCommandRunning,
 				backgroundCommandTaskId: this.backgroundCommandTaskId,
 				foregroundCommandRunning: this.foregroundCommands.isRunning,
-				isRemoteConfigAvailable: this.isRemoteConfigAvailable,
-				currentRemoteConfigRevision: this.currentRemoteConfigRevision,
 				// Without this the webview always receives workspaceRoots: [] on the
 				// SDK path (classic Controller exposes a public workspaceManager;
 				// SdkController builds one lazily). The task-header working-directory
@@ -3818,7 +3208,6 @@ export class Controller {
 					.getClineMessages()
 					.find((message) => message.type === "say" && message.say === "task" && message.text)
 				if (taskMessage?.text) {
-					const currentCloudTask = this.cloud.getCurrentTaskInfo()
 					mergedTaskHistoryById.set(snapshotTask.taskId, {
 						id: snapshotTask.taskId,
 						ts: taskMessage.ts || Date.now(),
@@ -3830,14 +3219,6 @@ export class Controller {
 						totalCost: 0,
 						modelId: snapshotTask.api?.getModel?.().id,
 						cwdOnTaskInitialization: await this.getWorkspaceRoot(),
-						...(currentCloudTask
-							? {
-									executionTarget: "cloud" as const,
-									cloudStatus: currentCloudTask.status,
-									cloudRepoUrl: currentCloudTask.repoUrl,
-									cloudBranch: currentCloudTask.branch,
-								}
-							: {}),
 					})
 				}
 			}
@@ -3879,7 +3260,6 @@ export class Controller {
 				}
 				throw new Error("Task changed while building webview state")
 			}
-			const currentCloudTask = this.cloud.getCurrentTaskInfo()
 			return {
 				...state,
 				untrustedWorkspacePath,
@@ -3898,13 +3278,6 @@ export class Controller {
 				taskHistory: processedTaskHistory,
 				turnState: this.turnStateTracker.get(),
 				queuedPrompts,
-				cloudSessionsAvailable: isCloudSessionsFeatureAvailable(),
-				cloudSessionsEnabled: isCloudSessionsFeatureEnabled(),
-				cloudTaskTarget: isCloudSessionsFeatureEnabled() ? this.cloudTaskTarget.view() : undefined,
-				currentCloudTask,
-				cloudModelId: isCloudSessionsFeatureEnabled() || currentCloudTask ? this.cloud.getCloudModelId() : undefined,
-				nextCloudModelId: isCloudSessionsFeatureEnabled() || currentCloudTask ? this.cloud.nextCloudModelId() : undefined,
-				clinePassSubscribed: isCloudSessionsFeatureEnabled() ? this.cloud.clinePassSubscribed() : undefined,
 				stateVersion: minter.nextSeq(),
 				epoch: minter.epoch,
 			}

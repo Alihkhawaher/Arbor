@@ -28,8 +28,6 @@ export async function getStateToPostToWebview(controller: {
 	foregroundCommandRunning?: boolean
 	workspaceManager?: any
 	checkpointRestoreInput?: ExtensionState["checkpointRestoreInput"]
-	isRemoteConfigAvailable?: boolean
-	currentRemoteConfigRevision?: number
 }): Promise<ExtensionState> {
 	const stateManager = controller.stateManager
 
@@ -45,8 +43,6 @@ export async function getStateToPostToWebview(controller: {
 	const compactionStrategy = readCompactionStrategyGlobally()
 	const webSearchEnabled = isModelToolEnabledGlobally("web_search")
 	const subagentsEnabled = stateManager.getGlobalSettingsKey("subagentsEnabled")
-	const userInfo = stateManager.getGlobalStateKey("userInfo")
-	const mcpMarketplaceEnabled = stateManager.getGlobalStateKey("mcpMarketplaceEnabled")
 	const mcpDisplayMode = stateManager.getGlobalStateKey("mcpDisplayMode")
 	const telemetrySetting = stateManager.getGlobalSettingsKey("telemetrySetting")
 	const planActSeparateModelsSetting = stateManager.getGlobalSettingsKey("planActSeparateModelsSetting")
@@ -55,8 +51,6 @@ export async function getStateToPostToWebview(controller: {
 	const globalWorkflowToggles = stateManager.getGlobalStateKey("globalWorkflowToggles")
 	const globalSkillsToggles = stateManager.getGlobalStateKey("globalSkillsToggles")
 	const localSkillsToggles = stateManager.getWorkspaceStateKey("localSkillsToggles")
-	const remoteRulesToggles = stateManager.getGlobalStateKey("remoteRulesToggles")
-	const remoteWorkflowToggles = stateManager.getGlobalStateKey("remoteWorkflowToggles")
 	const shellIntegrationTimeout = stateManager.getGlobalSettingsKey("shellIntegrationTimeout")
 	const terminalReuseEnabled = stateManager.getGlobalStateKey("terminalReuseEnabled")
 	const vscodeTerminalExecutionMode = stateManager.getGlobalStateKey("vscodeTerminalExecutionMode")
@@ -114,7 +108,6 @@ export async function getStateToPostToWebview(controller: {
 		version,
 		extensionVariant: getExtensionVariant(),
 		apiConfiguration,
-		clineProviderStage: featureFlagsService.getClineProviderStage(),
 		currentTaskItem,
 		clineMessages,
 		checkpointRestoreInput,
@@ -126,8 +119,6 @@ export async function getStateToPostToWebview(controller: {
 		compactionStrategy,
 		webSearchEnabled,
 		subagentsEnabled,
-		userInfo,
-		mcpMarketplaceEnabled,
 		mcpDisplayMode,
 		telemetrySetting,
 		planActSeparateModelsSetting,
@@ -145,8 +136,6 @@ export async function getStateToPostToWebview(controller: {
 		globalWorkflowToggles: globalWorkflowToggles || {},
 		globalSkillsToggles: globalSkillsToggles || {},
 		localSkillsToggles: localSkillsToggles || {},
-		remoteRulesToggles,
-		remoteWorkflowToggles,
 		shellIntegrationTimeout,
 		terminalReuseEnabled,
 		vscodeTerminalExecutionMode,
@@ -174,13 +163,9 @@ export async function getStateToPostToWebview(controller: {
 		hooksEnabled: getHooksEnabledSafe(stateManager.getGlobalSettingsKey("hooksEnabled")),
 		lastDismissedInfoBannerVersion,
 		lastDismissedModelBannerVersion,
-		remoteConfigSettings: stateManager.getRemoteConfigSettings?.(),
-		remoteConfigRevision: controller.currentRemoteConfigRevision ?? 0,
 		lastDismissedCliBannerVersion,
 		dismissedBanners,
 		backgroundEditEnabled: stateManager.getGlobalSettingsKey("backgroundEditEnabled"),
-		optOutOfRemoteConfig: stateManager.getGlobalSettingsKey("optOutOfRemoteConfig"),
-		remoteConfigAvailable: controller.isRemoteConfigAvailable ?? false,
 		showFeatureTips,
 		banners,
 		welcomeBanners,

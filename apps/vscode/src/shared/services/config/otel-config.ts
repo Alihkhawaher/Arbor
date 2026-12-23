@@ -1,6 +1,5 @@
 import { parseKeyPairsIntoRecord } from "@opentelemetry/core"
 import { BUILD_CONSTANTS } from "@/shared/constants"
-import { RemoteConfigFields } from "@/shared/storage/state-keys"
 
 export interface OpenTelemetryClientConfig {
 	/**
@@ -102,31 +101,6 @@ export interface OpenTelemetryClientValidConfig extends OpenTelemetryClientConfi
 }
 
 const isTestEnv = process.env.E2E_TEST === "true" || process.env.IS_TEST === "true"
-
-export function remoteConfigToOtelConfig(settings: Partial<RemoteConfigFields>): OpenTelemetryClientConfig {
-	return {
-		enabled: !!settings.openTelemetryEnabled,
-		metricsExporter: settings.openTelemetryMetricsExporter,
-		logsExporter: settings.openTelemetryLogsExporter,
-		tracesExporter: settings.openTelemetryTracesExporter,
-		otlpProtocol: settings.openTelemetryOtlpProtocol,
-		otlpEndpoint: settings.openTelemetryOtlpEndpoint,
-		otlpHeaders: settings.openTelemetryOtlpHeaders,
-		metricExportInterval: settings.openTelemetryMetricExportInterval,
-		otlpInsecure: settings.openTelemetryOtlpInsecure,
-
-		otlpMetricsEndpoint: settings.openTelemetryOtlpMetricsEndpoint,
-		otlpMetricsProtocol: settings.openTelemetryOtlpMetricsProtocol,
-		otlpMetricsHeaders: settings.otlpMetricsHeaders,
-		otlpLogsEndpoint: settings.openTelemetryOtlpLogsEndpoint,
-		otlpLogsProtocol: settings.openTelemetryOtlpLogsProtocol,
-		otlpLogsHeaders: settings.otlpLogsHeaders,
-
-		logBatchSize: settings.openTelemetryLogBatchSize,
-		logBatchTimeout: settings.openTelemetryLogBatchTimeout,
-		logMaxQueueSize: settings.openTelemetryLogMaxQueueSize,
-	}
-}
 
 function getOtelConfig(): OpenTelemetryClientConfig {
 	return {

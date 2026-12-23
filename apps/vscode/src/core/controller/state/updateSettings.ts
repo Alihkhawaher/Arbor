@@ -10,7 +10,6 @@ import { Logger } from "@/shared/services/Logger"
 import { telemetryService } from "../../../services/telemetry"
 import { BrowserSettings as SharedBrowserSettings } from "../../../shared/BrowserSettings"
 import { Controller } from ".."
-import { accountLogoutClicked } from "../account/accountLogoutClicked"
 import { normalizeProviderSwitchModel } from "../models/providerSwitchNormalization"
 import { createTaskApiModelShim, resolveActiveModelIdFromApiConfiguration } from "../models/taskApiModel"
 
@@ -24,7 +23,6 @@ export async function updateSettings(controller: Controller, request: UpdateSett
 	try {
 		if (request.clineEnv !== undefined && request.clineEnv !== "") {
 			ClineEnv.setEnvironment(request.clineEnv)
-			await accountLogoutClicked(controller, Empty.create())
 		}
 
 		if (request.apiConfiguration) {
@@ -148,12 +146,6 @@ export async function updateSettings(controller: Controller, request: UpdateSett
 			controller.stateManager.setGlobalState("worktreesEnabled", request.worktreesEnabled)
 		}
 
-		if (request.cloudSessionsEnabled !== undefined) {
-			controller.stateManager.setGlobalState("cloudSessionsEnabled", request.cloudSessionsEnabled)
-			// Merged History includes cloud rows only while cloud sessions are enabled.
-			controller.invalidateTaskHistoryCache()
-		}
-
 		// Update subagents setting
 		if (request.subagentsEnabled !== undefined) {
 			const wasEnabled = controller.stateManager.getGlobalSettingsKey("subagentsEnabled") ?? false
@@ -249,19 +241,6 @@ export async function updateSettings(controller: Controller, request: UpdateSett
 
 		if (request.multiRootEnabled !== undefined) {
 			controller.stateManager.setGlobalState("multiRootEnabled", !!request.multiRootEnabled)
-		}
-
-		if (request.optOutOfRemoteConfig !== undefined) {
-			const hadOptedOut = !!controller.stateManager.getGlobalSettingsKey("optOutOfRemoteConfig")
-			const isOptingOut = !!request.optOutOfRemoteConfig
-
-			// Update first so the authoritative refresh evaluates the new preference.
-			controller.stateManager.setGlobalState("optOutOfRemoteConfig", isOptingOut)
-			if (isOptingOut !== hadOptedOut) {
-				// force: never coalesce onto an in-flight refresh that already
-				// evaluated the pre-change opt-out preference.
-				await controller.refreshRemoteConfig({ force: true })
-			}
 		}
 
 		if (request.showFeatureTips !== undefined) {

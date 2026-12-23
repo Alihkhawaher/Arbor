@@ -6,10 +6,8 @@ import { Navbar } from "./Navbar"
 const navigateToChat = vi.fn()
 vi.mock("../../context/ExtensionStateContext", () => ({
 	useExtensionState: () => ({
-		navigateToAccount: vi.fn(),
 		navigateToChat,
 		navigateToHistory: vi.fn(),
-		navigateToMarketplace: vi.fn(),
 		navigateToSettings: vi.fn(),
 	}),
 }))

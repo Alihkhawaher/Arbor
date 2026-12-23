@@ -7,14 +7,12 @@ import { HostInfo, HostRegistryInfo } from "@/registry"
 import { fetch } from "@/shared/net"
 import { FeatureFlag } from "@/shared/services/feature-flags/feature-flags"
 import { Logger } from "@/shared/services/Logger"
-import { AuthService } from "../auth/AuthService"
 import { buildBasicClineHeaders } from "../EnvUtils"
 import { featureFlagsService } from "../feature-flags"
 
 const DEFAULT_CACHE_DURATION_MS = 24 * 60 * 60 * 1000
 const CIRCUIT_BREAKER_TIMEOUT_MS = 60 * 60 * 1000 // 1 hour
 const SERVER_ERROR_BACKOFF_MS = 15 * 60 * 1000 // 15 minutes
-const AUTH_DEBOUNCE_MS = 1000 // 1 second
 const FETCH_TIMEOUT_MS = 10000 // 10 seconds
 const MAX_CONSECUTIVE_FAILURES = 3
 
@@ -47,14 +45,8 @@ export class BannerService {
 	private backoffUntil = 0
 	private consecutiveFailures = 0
 
-	private userId: string | null = null
-
 	private fetchPromise: Promise<Banner[]> | null = null
 	private abortController: AbortController | null = null
-
-	private debounceTimer: ReturnType<typeof setTimeout> | null = null
-	private pendingDebounceResolve: (() => void) | null = null
-	private authFetchPending = false
 
 	private readonly validActionTypes: Set<string>
 
@@ -88,65 +80,11 @@ export class BannerService {
 	public static reset(): void {
 		const instance = BannerService.instance
 		if (instance) {
-			if (instance.debounceTimer) {
-				clearTimeout(instance.debounceTimer)
-				instance.debounceTimer = null
-			}
-			if (instance.pendingDebounceResolve) {
-				instance.pendingDebounceResolve()
-				instance.pendingDebounceResolve = null
-			}
 			instance.abortController?.abort()
 			instance.abortController = null
 			instance.fetchPromise = null
-			instance.authFetchPending = false
 		}
 		BannerService.instance = null
-	}
-
-	public static async onAuthUpdate(userId: string | null): Promise<void> {
-		const instance = BannerService.instance
-
-		if (!instance || instance.userId === userId) return
-
-		// Clear existing debounce timer and resolve any pending promise
-		if (instance.debounceTimer) {
-			clearTimeout(instance.debounceTimer)
-			instance.debounceTimer = null
-		}
-		if (instance.pendingDebounceResolve) {
-			instance.pendingDebounceResolve()
-			instance.pendingDebounceResolve = null
-		}
-
-		// Cancel any in-progress fetch immediately - we'll fetch with the new token after debounce
-		instance.abortController?.abort()
-		instance.abortController = null
-		instance.fetchPromise = null
-
-		// Set pending flag immediately to prevent getActiveBanners() from starting a fetch
-		// while we're waiting for the debounce to settle
-		instance.authFetchPending = true
-		instance.userId = userId
-
-		return new Promise<void>((resolve) => {
-			instance.pendingDebounceResolve = resolve
-			instance.debounceTimer = setTimeout(async () => {
-				instance.debounceTimer = null
-				instance.pendingDebounceResolve = null
-
-				instance.consecutiveFailures = 0
-				instance.backoffUntil = 0
-
-				try {
-					await instance.doFetch()
-					Logger.info("[BannerService] Fetched")
-				} finally {
-					instance.authFetchPending = false
-					resolve()
-				}
-			}, AUTH_DEBOUNCE_MS)
-		})
 	}
 
 	public getActiveBanners(): BannerCardData[] {
@@ -198,11 +136,7 @@ export class BannerService {
 	private ensureFreshCache(): void {
 		const now = Date.now()
 		const cacheDurationMs = this.getCacheDurationMs()
-		const shouldFetch =
-			now >= this.backoffUntil &&
-			now - this.lastFetchTime >= cacheDurationMs &&
-			!this.fetchPromise &&
-			!this.authFetchPending
+		const shouldFetch = now >= this.backoffUntil && now - this.lastFetchTime >= cacheDurationMs && !this.fetchPromise
 
 		if (shouldFetch) {
 			this.fetchPromise = this.doFetch()
@@ -239,7 +173,7 @@ export class BannerService {
 
 			await this.sendBannerEvent(bannerId, "dismiss")
 			// Only refetch when a cached remote banner was dismissed. Dismissing a
-			// hardcoded/webview-local banner id (e.g. the ClinePass promos) should
+			// hardcoded/webview-local banner id should
 			// not wipe the cached remote carousel banners.
 			if (this.cachedBanners.some((banner) => banner.id === bannerId)) {
 				this.clearCache()
@@ -305,10 +239,6 @@ export class BannerService {
 			const headers: Record<string, string> = {
 				"Content-Type": "application/json",
 				...(await buildBasicClineHeaders()),
-			}
-			const authToken = await AuthService.getInstance().getAuthToken()
-			if (authToken) {
-				headers.Authorization = `Bearer ${authToken}`
 			}
 
 			const response = await fetch(url, { method: "GET", headers, signal })

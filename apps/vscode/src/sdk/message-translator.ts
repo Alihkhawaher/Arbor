@@ -2822,10 +2822,10 @@ export function reshapeErrorForWebview(
 	// HTTP 401/403 while the typed error was still available). Raw provider
 	// bodies here are dead ends — e.g. Mistral's `{"detail":"Invalid API Key"}`
 	// is identical for a wrong, empty, or wrong-scope key — so point the user
-	// at the key configuration instead. Cline-account providers keep the JSON
-	// path below (the webview renders their auth failures as a sign-in card),
-	// and so does an *unknown* provider id: rewriting without knowing the
-	// provider could suppress that sign-in card for a cline-account failure.
+	// at the key configuration instead. The Cline provider keeps the JSON path
+	// below (the webview has its own message for its auth failures), and so does
+	// an *unknown* provider id: rewriting without knowing the provider could
+	// suppress that message.
 	if (errorClass === "auth" && providerId !== undefined && !isClineManagedProvider(providerId)) {
 		return describeCredentialRejectedError(rawMessage, providerId)
 	}

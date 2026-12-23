@@ -2,22 +2,18 @@
 
 import type { GeneratedMedia } from "@cline/shared"
 import { WorkspaceRoot } from "@shared/multi-root/types"
-import { RemoteConfigFields } from "@shared/storage/state-keys"
 import type { Environment } from "../config"
 import { AutoApprovalSettings } from "./AutoApprovalSettings"
 import { ApiConfiguration } from "./api"
 import { BrowserSettings } from "./BrowserSettings"
 import { ClineFeatureSetting } from "./ClineFeatureSetting"
 import { BannerCardData } from "./cline/banner"
-import type { ClineProviderStage } from "./cline-provider-stage"
 import { ClineRulesToggles } from "./cline-rules"
-import type { CloudTaskTargetView, CurrentCloudTaskInfo } from "./cloud/cloud-sessions"
 import { HistoryItem } from "./HistoryItem"
 import { McpDisplayMode } from "./McpDisplayMode"
 import { ClineMessageModelInfo } from "./messages"
 import { Mode } from "./storage/types"
 import { TelemetrySetting } from "./TelemetrySetting"
-import { UserInfo } from "./UserInfo"
 // webview will hold state
 export interface ExtensionMessage {
 	type: "grpc_response" // New type for gRPC responses
@@ -93,7 +89,6 @@ export interface ExtensionState {
 	 */
 	clineMessagesDelta?: import("./fork-message-delta").ClineMessagesDelta
 	currentTaskItem?: HistoryItem
-	mcpMarketplaceEnabled?: boolean
 	mcpDisplayMode: McpDisplayMode
 	planActSeparateModelsSetting: boolean
 	enableCheckpointsSetting?: boolean
@@ -116,7 +111,6 @@ export interface ExtensionState {
 	 */
 	foregroundCommandRunning?: boolean
 	lastCompletedCommandTs?: number
-	userInfo?: UserInfo
 	version: string
 	/**
 	 * Which rollout bundle this build is ("legacy" or "next"). Only present for
@@ -130,8 +124,6 @@ export interface ExtensionState {
 	globalWorkflowToggles: ClineRulesToggles
 	localCursorRulesToggles: ClineRulesToggles
 	localWindsurfRulesToggles: ClineRulesToggles
-	remoteRulesToggles?: ClineRulesToggles
-	remoteWorkflowToggles?: ClineRulesToggles
 	localAgentsRulesToggles: ClineRulesToggles
 	mcpResponsesCollapsed?: boolean
 	useAutoCondense?: boolean
@@ -164,31 +156,12 @@ export interface ExtensionState {
 	lastDismissedCliBannerVersion: number
 	dismissedBanners?: Array<{ bannerId: string; dismissedAt: number }>
 	hooksEnabled?: boolean
-	remoteConfigSettings?: Partial<RemoteConfigFields>
-	remoteConfigRevision?: number
 	globalSkillsToggles?: Record<string, boolean>
 	localSkillsToggles?: Record<string, boolean>
 	backgroundEditEnabled?: boolean
-	optOutOfRemoteConfig?: boolean
-	remoteConfigAvailable?: boolean
 	showFeatureTips?: boolean
 	banners?: BannerCardData[]
 	welcomeBanners?: BannerCardData[]
-	/** Cline Cloud sessions rollout flag; shows the Settings toggle. */
-	cloudSessionsAvailable?: boolean
-	clineProviderStage?: ClineProviderStage
-	/** Cline Cloud sessions are available and turned on in Settings. */
-	cloudSessionsEnabled?: boolean
-	/** Where a new task runs, resolved from the user's choice, the account's repositories and the workspace. */
-	cloudTaskTarget?: CloudTaskTargetView
-	/** Present while the displayed task runs in Cline Cloud. */
-	currentCloudTask?: CurrentCloudTaskInfo
-	/** Cline model the displayed cloud task runs on, else the one a new cloud task would use. */
-	cloudModelId?: string
-	/** Cline model a new cloud task would run on; Settings edits this one. */
-	nextCloudModelId?: string
-	/** Whether the account has ClinePass for cloud tasks; unset until checked, or when the check failed. */
-	clinePassSubscribed?: boolean
 	openAiCodexIsAuthenticated?: boolean
 }
 
@@ -309,7 +282,6 @@ export type ClineSay =
 	| "subagent_usage"
 	| "conditional_rules_applied"
 	| "compaction" // context compaction progress/result divider
-	| "cloud_provisioning" // cloud sandbox start/resume progress
 
 export interface ClineSayTool {
 	tool:
@@ -464,16 +436,6 @@ export interface ClineCompactionInfo {
 	fallback?: boolean
 	/** Fork: compacting after the provider refused the request as over the context window. */
 	recovery?: boolean
-}
-
-/**
- * JSON payload of a say:"cloud_provisioning" message. The row is updated in
- * place (same ts) as the sandbox advances through its phases.
- */
-export interface ClineCloudProvisioningInfo {
-	phase: "starting" | "cloning_repo" | "agent_starting" | "resuming"
-	repo?: string
-	branch?: string
 }
 
 export interface ClineSubagentUsageInfo {

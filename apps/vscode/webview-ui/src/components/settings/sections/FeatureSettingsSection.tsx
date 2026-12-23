@@ -3,7 +3,6 @@ import { memo, type ReactNode } from "react"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import Section from "../Section"
 import { featureSettingControlId, featureSettingElementId } from "../settingsTargets"
@@ -18,8 +17,6 @@ interface FeatureCheckboxProps {
 	label: string
 	description: ReactNode
 	disabled?: boolean
-	isRemoteLocked?: boolean
-	remoteTooltip?: string
 	isVisible?: boolean
 }
 
@@ -93,17 +90,7 @@ const advancedFeatures: FeatureToggle[] = [
 ]
 
 const FeatureRow = memo(
-	({
-		id,
-		checked = false,
-		onChange,
-		label,
-		description,
-		disabled,
-		isRemoteLocked,
-		isVisible = true,
-		remoteTooltip,
-	}: FeatureCheckboxProps) => {
+	({ id, checked = false, onChange, label, description, disabled, isVisible = true }: FeatureCheckboxProps) => {
 		if (!isVisible) {
 			return null
 		}
@@ -116,12 +103,11 @@ const FeatureRow = memo(
 					<Switch
 						checked={checked}
 						className="shrink-0"
-						disabled={disabled || isRemoteLocked}
+						disabled={disabled}
 						id={switchId}
 						onCheckedChange={onChange}
 						size="lg"
 					/>
-					{isRemoteLocked && <i className="codicon codicon-lock text-description text-sm" />}
 				</div>
 			</div>
 		)
@@ -130,18 +116,7 @@ const FeatureRow = memo(
 			<div
 				className="flex flex-col items-start justify-between gap-4 py-3 px-1 w-full rounded-xs border border-transparent"
 				id={id ? featureSettingElementId(id) : undefined}>
-				<div className="space-y-0.5 flex-1 w-full">
-					{isRemoteLocked ? (
-						<Tooltip>
-							<TooltipTrigger asChild>{checkbox}</TooltipTrigger>
-							<TooltipContent className="max-w-xs" side="top">
-								{remoteTooltip}
-							</TooltipContent>
-						</Tooltip>
-					) : (
-						checkbox
-					)}
-				</div>
+				<div className="space-y-0.5 flex-1 w-full">{checkbox}</div>
 				<div className="text-xs text-description">{description}</div>
 			</div>
 		)
@@ -164,8 +139,6 @@ const FeatureSettingsSection = ({ renderSectionHeader }: FeatureSettingsSectionP
 		worktreesEnabled,
 		backgroundEditEnabled,
 		showFeatureTips,
-		cloudSessionsAvailable,
-		cloudSessionsEnabled,
 	} = useExtensionState()
 
 	// State lookup for mapped features
@@ -227,14 +200,6 @@ const FeatureSettingsSection = ({ renderSectionHeader }: FeatureSettingsSectionP
 								description="Let the model search the web when the selected provider and model support it. Applies to new tasks."
 								label="Web Search"
 								onChange={(checked) => updateSetting("webSearchEnabled", checked)}
-							/>
-							<FeatureRow
-								checked={cloudSessionsEnabled}
-								description="Run Cline on your GitHub repositories in secure cloud sandboxes. Adds a Cloud option to the new task composer. Requires a Cline account with GitHub connected."
-								id="cloud-sessions"
-								isVisible={!!cloudSessionsAvailable}
-								label="Cloud"
-								onChange={(checked) => updateSetting("cloudSessionsEnabled", checked)}
 							/>
 						</div>
 					</div>

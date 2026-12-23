@@ -4,13 +4,12 @@ import type { BrowserSettings } from "@shared/BrowserSettings"
 import { ShowMessageType } from "@shared/proto/host/window"
 import type { TaskFeedbackType } from "@shared/WebviewMessage"
 import * as os from "os"
-import { ClineAccountUserInfo } from "@/services/auth/AuthService"
 import { Setting } from "@/shared/proto/index.host"
 import { isPostHogConfigValid, posthogConfig } from "@/shared/services/config/posthog-config"
 import { Logger } from "@/shared/services/Logger"
 import { Mode } from "@/shared/storage/types"
 import { version as extensionVersion } from "../../../package.json"
-import { getDeviceId, setDistinctId } from "../logging/distinctId"
+import { getDeviceId } from "../logging/distinctId"
 import { type CoreSpawnTelemetryMetadata, getCoreSpawnTelemetryMetadata } from "./core-spawn-metadata"
 import type { ITelemetryProvider, TelemetryProperties } from "./providers/ITelemetryProvider"
 import {
@@ -160,12 +159,6 @@ export class TelemetryService {
 		["hooks", true], // Hooks telemetry enabled
 	])
 
-	private userId?: string
-	private activeOrg: {
-		organization_id: string
-		organization_name: string
-		member_id: string
-	} | null = null
 	private taskErrorCounts = new Map<string, number>()
 	/** Last `pending:migrated` backlog state emitted as an event, so the "backlog" event only reports transitions. */
 	private lastLegacyBacklogEventKey?: string
@@ -255,20 +248,12 @@ export class TelemetryService {
 			TELEMETRY_ENABLED: "user.telemetry_enabled",
 			EXTENSION_ACTIVATED: "user.extension_activated",
 			EXTENSION_STORAGE_ERROR: "user.extension_storage_error",
-			AUTH_LOGGED_OUT: "user.auth_logged_out",
 			ONBOARDING_PROGRESS: "user.onboarding_progress",
 		},
 		// Workspace-related events for multi-root support
 		WORKSPACE: {
 			// Track multi-root checkpoint operations
 			MULTI_ROOT_CHECKPOINT: "workspace.multi_root_checkpoint",
-		},
-		// Organization remote-config lifecycle events
-		REMOTE_CONFIG: {
-			// Tracks the outcome of every remote-config refresh attempt
-			REFRESH: "remote_config.refresh",
-			// Tracks the session-start policy gate decision
-			SESSION_GATE: "remote_config.session_gate",
 		},
 		TASK: {
 			// Tracks user feedback on completed tasks
@@ -512,8 +497,6 @@ export class TelemetryService {
 		return {
 			...this.telemetryMetadata,
 			...this.getDeviceIdProperty(),
-			...(this.userId ? { userId: this.userId } : {}),
-			...this.activeOrg,
 			...(extra ?? {}),
 		}
 	}
@@ -610,54 +593,6 @@ export class TelemetryService {
 		})
 	}
 
-	/**
-	 * Volume guard for the remote-config events: they fire on every session
-	 * start and refresh for ALL users, but the signal is managed-org behavior
-	 * and failures. The unmanaged happy path ("nothing to enforce, allowed")
-	 * would dominate event volume with no informational value, so it is dropped.
-	 */
-	private static shouldCaptureRemoteConfigEvent(managed: boolean, outcome: string): boolean {
-		return managed || outcome === "failed" || outcome === "blocked" || outcome === "last_known_good"
-	}
-
-	public captureRemoteConfigRefresh(input: {
-		outcome: "applied" | "cleared" | "failed" | "superseded"
-		durationMs: number
-		managed: boolean
-		configVersion?: string
-	}): void {
-		if (!TelemetryService.shouldCaptureRemoteConfigEvent(input.managed, input.outcome)) {
-			return
-		}
-		this.capture({
-			event: TelemetryService.EVENTS.REMOTE_CONFIG.REFRESH,
-			properties: {
-				outcome: input.outcome,
-				duration_ms: Math.max(0, Math.round(input.durationMs)),
-				managed: input.managed,
-				...(input.configVersion ? { config_version: input.configVersion.slice(0, 100) } : {}),
-			},
-		})
-	}
-
-	public captureRemoteConfigSessionGate(input: {
-		outcome: "refreshed" | "last_known_good" | "unmanaged" | "blocked" | "unverified"
-		durationMs: number
-		managed: boolean
-	}): void {
-		if (!TelemetryService.shouldCaptureRemoteConfigEvent(input.managed, input.outcome)) {
-			return
-		}
-		this.capture({
-			event: TelemetryService.EVENTS.REMOTE_CONFIG.SESSION_GATE,
-			properties: {
-				outcome: input.outcome,
-				duration_ms: Math.max(0, Math.round(input.durationMs)),
-				managed: input.managed,
-			},
-		})
-	}
-
 	public captureExtensionStorageError(errorMessage: string, eventName: string) {
 		// Truncate error message to prevent excessive data
 		this.capture({
@@ -670,55 +605,6 @@ export class TelemetryService {
 				eventName,
 			},
 		})
-	}
-
-	/**
-	 * Records when user logs out of their account
-	 * @param provider The authentication provider that was used
-	 * @param reason The reason for logout (user action, cross-window sync, error, etc.)
-	 */
-	public captureAuthLoggedOut(provider?: string, reason?: string) {
-		this.capture({
-			event: TelemetryService.EVENTS.USER.AUTH_LOGGED_OUT,
-			properties: {
-				provider,
-				reason,
-			},
-		})
-	}
-
-	/**
-	 * Identifies the accounts user
-	 * @param userInfo The user's information
-	 */
-	public identifyAccount(userInfo: ClineAccountUserInfo) {
-		const propertiesWithMetadata: TelemetryProperties = {
-			...this.telemetryMetadata,
-		}
-
-		this.userId = userInfo.id
-		const activeOrg = userInfo.organizations?.find((org) => org.active)
-		if (activeOrg) {
-			this.activeOrg = {
-				organization_id: activeOrg.organizationId,
-				organization_name: activeOrg.name,
-				member_id: activeOrg.memberId,
-			}
-		} else {
-			this.activeOrg = null
-		}
-		// Update all providers with error isolation
-		this.providers.forEach((provider) => {
-			try {
-				provider.identifyUser(userInfo, propertiesWithMetadata)
-			} catch (error) {
-				Logger.error(`[TelemetryService] Provider failed for user identification:`, error)
-			}
-		})
-
-		if (userInfo.id) {
-			setDistinctId(userInfo.id)
-		}
 	}
 
 	// Task events

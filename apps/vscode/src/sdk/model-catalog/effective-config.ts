@@ -1,5 +1,6 @@
 import type { ApiConfiguration } from "@shared/api"
 import { StateManager } from "@/core/storage/StateManager"
+import { isOldClineSignInToken } from "@/shared/utils/cline"
 import { getProviderSettingsManager } from "../provider-migration"
 import { effectiveProviderReasoningEffort, type ProviderReasoningSettings } from "../provider-reasoning"
 import type { AwsProviderConfig, EffectiveProviderConfig, GcpProviderConfig, ProviderId } from "./contracts"
@@ -266,14 +267,9 @@ function readStateExtras(provider: string, config: ApiConfiguration): ExtrasConf
 	return Object.keys(extras).length > 0 ? extras : undefined
 }
 
-function readStateAuth(provider: string, config: ApiConfiguration): AuthConfig | undefined {
-	if (provider !== "cline") {
-		return undefined
-	}
-
-	const accessToken = readStringFromConfig(config, "clineApiKey")
-	const accountId = readStringFromConfig(config, "clineAccountId")
-	return accessToken || accountId ? { accessToken, accountId } : undefined
+function readStateApiKey(provider: string, config: ApiConfiguration): string | undefined {
+	const apiKey = readStringFromConfig(config, apiKeyFields[provider])
+	return provider === "cline" && apiKey && isOldClineSignInToken(apiKey) ? undefined : apiKey
 }
 
 function readStateBoolean(config: ApiConfiguration, field: keyof ApiConfiguration): boolean | undefined {
@@ -325,7 +321,7 @@ function readStateContextWindow(provider: string, config: ApiConfiguration): num
 function readStateConfig(providerId: ProviderId, config: ApiConfiguration): ConfigParts {
 	const provider = providerId.toString()
 	return {
-		apiKey: readStringFromConfig(config, apiKeyFields[provider]),
+		apiKey: readStateApiKey(provider, config),
 		baseUrl: readStringFromConfig(config, baseUrlFields[provider]),
 		apiLine: readStringFromConfig(config, apiLineFields[provider]),
 		headers: readHeadersFromConfig(config, headerFields[provider]),
@@ -333,7 +329,6 @@ function readStateConfig(providerId: ProviderId, config: ApiConfiguration): Conf
 		aws: readStateAws(provider, config),
 		gcp: readStateGcp(provider, config),
 		contextWindow: readStateContextWindow(provider, config),
-		auth: readStateAuth(provider, config),
 		extras: readStateExtras(provider, config),
 	}
 }
@@ -378,7 +373,7 @@ function assignIfDefined<T extends ConfigKey>(target: Partial<ConfigParts>, key:
  * Build an {@link EffectiveProviderConfig} by merging provider-owned settings
  * from SDK `providers.json` with the current StateManager effective API
  * configuration. StateManager's `getApiConfiguration()` already applies
- * task/session/remote-config overlays for legacy fields, so those values win.
+ * task/session overlays for legacy fields, so those values win.
  *
  * Mode-dependent model selection is intentionally excluded; callers use
  * `ProviderConfigStore.readSelection(providerId, mode)` for that.
@@ -404,7 +399,7 @@ export function buildEffectiveProviderConfig(providerId: ProviderId): EffectiveP
 	// Reasoning lives only in providers.json; the legacy per-mode effort keys
 	// are not what the session reads.
 	assignIfDefined(merged, "reasoningEffort", providerSettings.reasoningEffort)
-	assignIfDefined(merged, "auth", stateConfig.auth ?? providerSettings.auth)
+	assignIfDefined(merged, "auth", providerSettings.auth)
 	assignIfDefined(merged, "extras", mergeExtras(providerSettings.extras, stateConfig.extras))
 
 	return { providerId, ...merged }

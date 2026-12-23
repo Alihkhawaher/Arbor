@@ -19,11 +19,8 @@ const MemoUserMessage = memo(UserMessage)
 type UserMessageProps = React.ComponentProps<typeof UserMessage>
 
 /** A user message, with whether the workspace can be restored to before it worked out from the chat. */
-export const UserMessageWithRestore: React.FC<Omit<UserMessageProps, "canRestoreWorkspace"> & { noRestore?: boolean }> = ({
-	noRestore,
-	...props
-}) => {
+export const UserMessageWithRestore: React.FC<Omit<UserMessageProps, "canRestoreWorkspace">> = (props) => {
 	const { clineMessages } = useExtensionState()
-	const canRestoreWorkspace = !noRestore && canRestoreWorkspaceFromMessage(clineMessages, props.messageTs)
+	const canRestoreWorkspace = canRestoreWorkspaceFromMessage(clineMessages, props.messageTs)
 	return <MemoUserMessage {...props} canRestoreWorkspace={canRestoreWorkspace} />
 }

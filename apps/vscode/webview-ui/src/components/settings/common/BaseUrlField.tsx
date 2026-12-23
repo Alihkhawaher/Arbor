@@ -15,8 +15,6 @@ interface BaseUrlFieldProps {
 	defaultValue?: string
 	label?: string
 	placeholder?: string
-	disabled?: boolean
-	showLockIcon?: boolean
 }
 
 /**
@@ -30,8 +28,6 @@ export const BaseUrlField = ({
 	onClear,
 	label = "Use custom base URL",
 	placeholder = "Default: https://api.example.com",
-	disabled = false,
-	showLockIcon = false,
 }: BaseUrlFieldProps) => {
 	const [isEnabled, setIsEnabled] = useState(!!initialValue)
 	const [isClearing, setIsClearing] = useState(false)
@@ -85,15 +81,13 @@ export const BaseUrlField = ({
 	return (
 		<div>
 			<div className="flex items-center gap-2">
-				<VSCodeCheckbox checked={isEnabled} disabled={disabled || isClearing} onChange={handleToggle}>
+				<VSCodeCheckbox checked={isEnabled} disabled={isClearing} onChange={handleToggle}>
 					{label}
 				</VSCodeCheckbox>
-				{showLockIcon && <i className="codicon codicon-lock text-(--vscode-descriptionForeground) text-sm" />}
 			</div>
 
 			{isEnabled && (
 				<VSCodeTextField
-					disabled={disabled}
 					onBlur={() => onBlur?.()}
 					onFocus={() => onFocus?.()}
 					onInput={(e: any) => setLocalValue(e.target.value)}

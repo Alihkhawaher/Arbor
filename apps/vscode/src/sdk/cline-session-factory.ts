@@ -45,6 +45,7 @@ import { HostProvider } from "@/hosts/host-provider"
 import { ExtensionRegistryInfo } from "@/registry"
 import { getDistinctId } from "@/services/logging/distinctId"
 import { fetch, fetchWithoutIdleTimeouts } from "@/shared/net"
+import { isOldClineSignInToken } from "@/shared/utils/cline"
 import { type BedrockProviderConfig, buildBedrockProviderConfig } from "./bedrock-config"
 import { listedOmniModel, omniModelSelection } from "./fork-omni-server"
 import { buildAgentHooks } from "./hooks-adapter"
@@ -374,7 +375,6 @@ const PROVIDER_API_KEY_MAP: Record<string, keyof ApiConfiguration> = {
 	gemini: "geminiApiKey",
 	deepseek: "deepSeekApiKey",
 	cline: "clineApiKey",
-	"cline-pass": "clineApiKey",
 	ollama: "ollamaApiKey",
 	requesty: "requestyApiKey",
 	together: "togetherApiKey",
@@ -423,7 +423,6 @@ const PROVIDER_MODEL_ID_MAP: Record<string, { plan: keyof ApiConfiguration; act:
 	vertex: { plan: "planModeApiModelId", act: "actModeApiModelId" },
 	deepseek: { plan: "planModeApiModelId", act: "actModeApiModelId" },
 	cline: { plan: "planModeClineModelId", act: "actModeClineModelId" },
-	"cline-pass": { plan: "planModeClinePassModelId", act: "actModeClinePassModelId" },
 	litellm: { plan: "planModeLiteLlmModelId", act: "actModeLiteLlmModelId" },
 	requesty: { plan: "planModeRequestyModelId", act: "actModeRequestyModelId" },
 	together: { plan: "planModeTogetherModelId", act: "actModeTogetherModelId" },
@@ -493,10 +492,7 @@ export function resolveApiKey(providerId: string, config: ApiConfiguration): str
 			return configuredApiKey
 		}
 
-		// Read from providers.json via the shared ProviderSettingsManager. This is
-		// intentionally keyed by the requested provider so SDK auth metadata can
-		// resolve shared storage (e.g. cline-pass -> cline) without VS Code
-		// hardcoding provider exceptions.
+		// Read from providers.json via the shared ProviderSettingsManager.
 		try {
 			const manager = getProviderSettingsManager()
 			const apiKey = resolveProviderApiKeyFromSettings(manager, providerSettingsProviderId(providerId))?.trim()
@@ -514,7 +510,7 @@ export function resolveApiKey(providerId: string, config: ApiConfiguration): str
 	const keyField = PROVIDER_API_KEY_MAP[providerId]
 	if (keyField) {
 		const apiKey = config[keyField] as string | undefined
-		if (apiKey) {
+		if (apiKey && !isOldClineSignInToken(apiKey)) {
 			return apiKey
 		}
 	}
@@ -987,9 +983,7 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		try {
 			const dataDir = resolveDataDir()
 			const manager = getProviderSettingsManager(dataDir)
-			const lastUsed = manager.getLastUsedProviderSettings({
-				isClinePassEnabled: true,
-			})
+			const lastUsed = manager.getLastUsedProviderSettings()
 
 			if (lastUsed?.provider && lastUsed?.apiKey) {
 				// providers.json stores SDK provider ids (e.g. `openai-compatible`);

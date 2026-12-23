@@ -1,11 +1,9 @@
-import { TooltipContent, TooltipTrigger } from "@radix-ui/react-tooltip"
 import { azureOpenAiDefaultApiVersion, type OpenAiCompatibleModelInfo, openAiModelInfoSafeDefaults } from "@shared/api"
 import { OpenAiModelsRequest } from "@shared/proto/cline/models"
 import { fromProtobufModelInfo } from "@shared/proto-conversions/models/typeConversion"
 import type { Mode } from "@shared/storage/types"
 import { VSCodeButton, VSCodeCheckbox, VSCodeDropdown, VSCodeOption } from "@vscode/webview-ui-toolkit/react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Tooltip } from "@/components/ui/tooltip"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useDynamicProviderSelection } from "@/hooks/useDynamicProviderSelection"
 import { fromProtobufProviderModelOverrides, type ProviderModelOverrides, useProviderConfig } from "@/hooks/useProviderConfig"
@@ -41,7 +39,7 @@ export const OpenAICompatibleProvider = ({
 	isPopup,
 	currentMode,
 }: OpenAICompatibleProviderProps) => {
-	const { apiConfiguration, remoteConfigSettings } = useExtensionState()
+	const { apiConfiguration } = useExtensionState()
 	const { handleFieldChange, handleModeFieldChange } = useApiConfigurationHandlers()
 	const { config, write, commitSelection, reasoningEffort } = useProviderConfig(providerId)
 
@@ -313,37 +311,26 @@ export const OpenAICompatibleProvider = ({
 
 	return (
 		<div>
-			<Tooltip>
-				<TooltipTrigger>
-					<div className="mb-2.5">
-						<div className="flex items-center gap-2 mb-1">
-							<span style={{ fontWeight: 500 }}>Base URL</span>
-							{remoteConfigSettings?.openAiBaseUrl !== undefined && (
-								<i className="codicon codicon-lock text-description text-sm" />
-							)}
-						</div>
-						<DebouncedTextField
-							disabled={remoteConfigSettings?.openAiBaseUrl !== undefined}
-							initialValue={config?.baseUrl || ""}
-							// Intentionally not gated on `config` having loaded:
-							// write() works before the initial read resolves, and a
-							// guard here would silently discard text typed right
-							// after mount, which the late resync then wipes.
-							onChange={(value) => {
-								latestOpenAiBaseUrlRef.current = value
-								void write({ baseUrl: value }).catch((error) => handleProviderConfigWriteError("base URL", error))
-								debouncedRefreshOpenAiModels(value, latestOpenAiApiKeyRef.current)
-							}}
-							placeholder={"Enter base URL..."}
-							style={{ width: "100%", marginBottom: 10 }}
-							type="text"
-						/>
-					</div>
-				</TooltipTrigger>
-				<TooltipContent hidden={remoteConfigSettings?.openAiBaseUrl === undefined}>
-					This setting is managed by your organization's remote configuration
-				</TooltipContent>
-			</Tooltip>
+			<div className="mb-2.5">
+				<div className="flex items-center gap-2 mb-1">
+					<span style={{ fontWeight: 500 }}>Base URL</span>
+				</div>
+				<DebouncedTextField
+					initialValue={config?.baseUrl || ""}
+					// Intentionally not gated on `config` having loaded:
+					// write() works before the initial read resolves, and a
+					// guard here would silently discard text typed right
+					// after mount, which the late resync then wipes.
+					onChange={(value) => {
+						latestOpenAiBaseUrlRef.current = value
+						void write({ baseUrl: value }).catch((error) => handleProviderConfigWriteError("base URL", error))
+						debouncedRefreshOpenAiModels(value, latestOpenAiApiKeyRef.current)
+					}}
+					placeholder={"Enter base URL..."}
+					style={{ width: "100%", marginBottom: 10 }}
+					type="text"
+				/>
+			</div>
 
 			<ApiKeyField initialValue={savedApiKeyMask} onChange={handleApiKeyChange} providerName="OpenAI Compatible" />
 
@@ -442,21 +429,8 @@ export const OpenAICompatibleProvider = ({
 								justifyContent: "space-between",
 								alignItems: "center",
 							}}>
-							<Tooltip>
-								<TooltipTrigger>
-									<div className="flex items-center gap-2">
-										<span style={{ fontWeight: 500 }}>Custom Headers</span>
-										{remoteConfigSettings?.openAiHeaders !== undefined && (
-											<i className="codicon codicon-lock text-description text-sm" />
-										)}
-									</div>
-								</TooltipTrigger>
-								<TooltipContent hidden={remoteConfigSettings?.openAiHeaders === undefined}>
-									This setting is managed by your organization's remote configuration
-								</TooltipContent>
-							</Tooltip>
+							<span style={{ fontWeight: 500 }}>Custom Headers</span>
 							<VSCodeButton
-								disabled={remoteConfigSettings?.openAiHeaders !== undefined}
 								onClick={() => {
 									const currentHeaders = { ...headers }
 									const headerCount = Object.keys(currentHeaders).length
@@ -474,7 +448,6 @@ export const OpenAICompatibleProvider = ({
 							{headerEntries.map(([key, value], index) => (
 								<div key={index} style={{ display: "flex", gap: 5, marginTop: 5 }}>
 									<DebouncedTextField
-										disabled={remoteConfigSettings?.openAiHeaders !== undefined}
 										initialValue={key}
 										onChange={(newValue) => {
 											const currentHeaders = config?.headers ?? {}
@@ -492,7 +465,6 @@ export const OpenAICompatibleProvider = ({
 										style={{ width: "40%" }}
 									/>
 									<DebouncedTextField
-										disabled={remoteConfigSettings?.openAiHeaders !== undefined}
 										initialValue={value}
 										onChange={(newValue) => {
 											void write({
@@ -507,7 +479,6 @@ export const OpenAICompatibleProvider = ({
 									/>
 									<VSCodeButton
 										appearance="secondary"
-										disabled={remoteConfigSettings?.openAiHeaders !== undefined}
 										onClick={() => {
 											const { [key]: _, ...rest } = config?.headers ?? {}
 											void write({ headers: rest }).catch((error) =>
@@ -523,28 +494,12 @@ export const OpenAICompatibleProvider = ({
 				)
 			})()}
 
-			{remoteConfigSettings?.azureApiVersion !== undefined ? (
-				<Tooltip>
-					<TooltipTrigger>
-						<BaseUrlField
-							disabled={true}
-							initialValue={apiConfiguration?.azureApiVersion}
-							label="Set Azure API version"
-							onChange={(value) => handleFieldChange("azureApiVersion", value)}
-							placeholder={`Default: ${azureOpenAiDefaultApiVersion}`}
-							showLockIcon={true}
-						/>
-					</TooltipTrigger>
-					<TooltipContent>This setting is managed by your organization's remote configuration</TooltipContent>
-				</Tooltip>
-			) : (
-				<BaseUrlField
-					initialValue={apiConfiguration?.azureApiVersion}
-					label="Set Azure API version"
-					onChange={(value) => handleFieldChange("azureApiVersion", value)}
-					placeholder={`Default: ${azureOpenAiDefaultApiVersion}`}
-				/>
-			)}
+			<BaseUrlField
+				initialValue={apiConfiguration?.azureApiVersion}
+				label="Set Azure API version"
+				onChange={(value) => handleFieldChange("azureApiVersion", value)}
+				placeholder={`Default: ${azureOpenAiDefaultApiVersion}`}
+			/>
 
 			<VSCodeCheckbox
 				checked={apiConfiguration?.azureIdentity || false}

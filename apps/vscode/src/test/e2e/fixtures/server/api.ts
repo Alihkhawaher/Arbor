@@ -1,25 +1,12 @@
 export const E2E_REGISTERED_MOCK_ENDPOINTS = {
 	"/api/v1": {
-		GET: [
-			"/generation",
-			"/ai/cline/models",
-			"/ai/cline/recommended-models",
-			"/organizations/{orgId}/balance",
-			"/organizations/{orgId}/members/{memberId}/usages",
-			"/organizations/{orgId}/api-keys",
-			"/organizations/{orgId}/remote-config",
-			"/users/me",
-			"/users/me/featurebase-token",
-			"/users/{userId}/balance",
-			"/users/{userId}/usages",
-			"/users/{userId}/payments",
-		],
-		POST: ["/chat/completions", "/auth/token", "/auth/register", "/users/me/budget/request"],
-		PUT: ["/users/active-account"],
+		GET: ["/ai/cline/models", "/ai/cline/recommended-models"],
+		POST: ["/chat/completions"],
+		PUT: [],
 	},
 	"/.test": {
 		GET: [],
-		POST: ["/auth", "/setUserBalance", "/setUserHasOrganization", "/setOrgBalance", "/setSpendLimitExceeded"],
+		POST: ["/setSpendLimitExceeded"],
 		PUT: [],
 	},
 	"/health": {

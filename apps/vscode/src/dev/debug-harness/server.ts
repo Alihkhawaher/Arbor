@@ -1203,13 +1203,10 @@ class DebugHarness {
 		}
 		try {
 			const data = JSON.parse(fs.readFileSync(secretsFile, "utf-8"))
-			// Extract the Cline account ID and related auth info
-			const accountId = data["cline:clineAccountId"]
 			const mcpOAuth = data["mcpOAuthSecrets"]
 			return {
 				found: true,
 				path: secretsFile,
-				hasAccountId: !!accountId,
 				hasMcpOAuth: !!mcpOAuth,
 				// Don't return full token values for safety, just presence indicators
 				keys: Object.keys(data),

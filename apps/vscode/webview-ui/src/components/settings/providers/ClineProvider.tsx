@@ -1,6 +1,8 @@
 import { Mode } from "@shared/storage/types"
-import { ClineAccountInfoCard } from "../ClineAccountInfoCard"
+import { useProviderConfig } from "@/hooks/useProviderConfig"
 import ClineModelPicker from "../ClineModelPicker"
+import { ApiKeyField } from "../common/ApiKeyField"
+import { useProviderApiKeyField } from "../utils/useProviderApiKeyField"
 
 /**
  * Props for the ClineProvider component
@@ -16,12 +18,16 @@ interface ClineProviderProps {
  * The Cline provider configuration component
  */
 export const ClineProvider = ({ showModelOptions, isPopup, currentMode, initialModelTab }: ClineProviderProps) => {
+	const { config, write } = useProviderConfig("cline")
+	const { savedApiKeyMask, handleApiKeyChange } = useProviderApiKeyField({
+		apiKeyLength: config?.apiKeyLength,
+		providerName: "Cline",
+		write,
+	})
+
 	return (
 		<div>
-			{/* Cline Account Info Card */}
-			<div style={{ marginBottom: 14, marginTop: 4 }}>
-				<ClineAccountInfoCard />
-			</div>
+			<ApiKeyField initialValue={savedApiKeyMask} onChange={handleApiKeyChange} providerName="Cline" />
 
 			{showModelOptions && (
 				<ClineModelPicker

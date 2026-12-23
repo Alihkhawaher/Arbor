@@ -24,7 +24,7 @@ e2e.describe("File Edit Auto-Approval", () => {
 			try {
 				originalFileContent = readFileSync(editedFilePath, "utf-8")
 
-				await helper.signin(sidebar)
+				await helper.setUpClineApiKey(sidebar)
 
 				// Submit a file edit request. The mock server responds with a
 				// structured `editor` tool call (path: test.ts, old/new text).

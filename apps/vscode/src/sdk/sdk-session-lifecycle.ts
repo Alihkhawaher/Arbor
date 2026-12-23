@@ -1,18 +1,11 @@
-import type {
-	CoreSessionEvent,
-	ITelemetryService,
-	PreparedRemoteConfigCoreIntegration,
-	RestoreInput,
-	RestoreResult,
-	StartSessionResult,
-} from "@cline/core"
+import type { CoreSessionEvent, ITelemetryService, RestoreInput, RestoreResult, StartSessionResult } from "@cline/core"
 import { type AgentTool, formatModeSwitchNotice, type ModeSwitchNotice } from "@cline/shared"
 import type { Mode } from "@shared/storage/types"
 import { StateManager } from "@/core/storage/StateManager"
 import type { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
 import { McpHub } from "@/services/mcp/McpHub"
 import { Logger } from "@/shared/services/Logger"
-import { assertClineProviderAvailable } from "./cline-provider-gate"
+import { assertNotClinePass } from "./cline-pass-gate"
 import type { ActiveSession } from "./cline-session-factory"
 import type { MediaSessionConfig } from "./fork-media-generate-tools"
 import type { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
@@ -41,10 +34,6 @@ export interface SdkSessionLifecycleOptions {
 	getTerminalManager?: () => VscodeTerminalManager
 	/** Registry of in-flight foreground executions for "Proceed While Running". */
 	foregroundCommands?: SdkForegroundCommandCoordinator
-	/** Resolves once the applicable remote config is ready for a new SDK session. */
-	beforeStartSession?: () => Promise<void>
-	/** Returns the latest prepared remote-config integration, if remote config is active. */
-	getRemoteConfigIntegration?: () => PreparedRemoteConfigCoreIntegration | undefined
 	/** Shared SDK telemetry service owned by SdkController. */
 	telemetry?: ITelemetryService
 	onSendStart?: (sessionId: string) => void
@@ -223,22 +212,8 @@ export class SdkSessionLifecycle {
 
 	async startNewSession(
 		startInput: Parameters<VscodeSessionHost["start"]>[0],
-		/**
-		 * Session-scoped host (e.g. a CloudSessionHost) to start on instead of the
-		 * shared local host. Its events are routed to onSessionEvent for as long
-		 * as the session is active; tool policies are left to the host.
-		 */
-		hostOverride?: SdkSessionHost,
-		/** Rechecked at every suspension point so a stale start cannot replace its successor. */
-		shouldContinue: () => boolean = () => true,
 	): Promise<{ startResult: StartSessionResult; sdkHost: SdkSessionHost }> {
-		if (!shouldContinue()) {
-			throw new SessionStartSupersededError()
-		}
-		// Cloud hosts use their own managed model; local starts cover new, resumed, edited, and restored tasks.
-		if (!hostOverride) {
-			assertClineProviderAvailable(startInput.config?.providerId)
-		}
+		assertNotClinePass(startInput.config?.providerId)
 		if (this.activeSession) {
 			await this.endActiveSession("startNewSession")
 		}
@@ -249,29 +224,18 @@ export class SdkSessionLifecycle {
 		if (requestedSessionId) {
 			await this.waitForPendingStop(requestedSessionId)
 		}
-		if (!shouldContinue()) {
-			throw new SessionStartSupersededError()
-		}
 
 		const autoApprovalSettings = (this.options.stateManager ?? StateManager.get()).getGlobalSettingsKey(
 			"autoApprovalSettings",
 		)
-		const toolPolicies =
-			!hostOverride && autoApprovalSettings ? buildToolPolicies(autoApprovalSettings, this.options.mcpHub) : undefined
+		const toolPolicies = autoApprovalSettings ? buildToolPolicies(autoApprovalSettings, this.options.mcpHub) : undefined
 
-		const sdkHost = hostOverride ?? (await this.getOrCreateSharedHost())
-		if (!shouldContinue()) {
-			throw new SessionStartSupersededError()
-		}
+		const sdkHost = await this.getOrCreateSharedHost()
 
 		const startResult = await sdkHost.start({
 			...startInput,
 			...(toolPolicies ? { toolPolicies } : {}),
 		})
-		if (!shouldContinue()) {
-			await sdkHost.stop(startResult.sessionId)
-			throw new SessionStartSupersededError()
-		}
 		this.activeSession = {
 			sessionId: startResult.sessionId,
 			startConfig: startInput.config
@@ -282,47 +246,13 @@ export class SdkSessionLifecycle {
 				: undefined,
 			mode: toSessionMode(startInput.config?.mode),
 			sdkHost,
-			unsubscribe: hostOverride ? this.subscribeSessionHost(hostOverride) : () => {},
+			unsubscribe: () => {},
 			startResult,
 			isRunning: true,
 			queuedPromptCount: 0,
 		}
 
 		return { startResult, sdkHost }
-	}
-
-	/**
-	 * Makes an already-running conversation on a session-scoped host the active
-	 * session without starting a new one (e.g. reopening a cloud session that
-	 * keeps running in its sandbox). Events flow to onSessionEvent until the
-	 * session is ended; the host itself is not stopped when it is.
-	 */
-	async attachExistingSession(input: {
-		sdkHost: SdkSessionHost
-		sessionId: string
-		startConfig?: ActiveSession["startConfig"]
-		isRunning: boolean
-		shouldContinue?: () => boolean
-	}): Promise<ActiveSession> {
-		if (input.shouldContinue?.() === false) {
-			throw new SessionStartSupersededError()
-		}
-		if (this.activeSession) {
-			await this.endActiveSession("attachExistingSession")
-		}
-		if (input.shouldContinue?.() === false) {
-			throw new SessionStartSupersededError()
-		}
-		const session: ActiveSession = {
-			sessionId: input.sessionId,
-			startConfig: input.startConfig,
-			sdkHost: input.sdkHost,
-			unsubscribe: this.subscribeSessionHost(input.sdkHost),
-			isRunning: input.isRunning,
-			queuedPromptCount: 0,
-		}
-		this.activeSession = session
-		return session
 	}
 
 	/**
@@ -346,7 +276,7 @@ export class SdkSessionLifecycle {
 		this.turnGeneration += 1
 	}
 
-	/** Fork: background sessions. Whether the session runs on the shared host (not a cloud one). */
+	/** Fork: background sessions. Whether the session runs on the shared host. */
 	isOnSharedHost(session: Pick<ActiveSession, "sdkHost">): boolean {
 		return session.sdkHost === this.sharedHost
 	}
@@ -361,7 +291,7 @@ export class SdkSessionLifecycle {
 	 * task that isn't open). The same checks and tool policies as startNewSession; the caller owns the session.
 	 */
 	async startBackgroundSession(startInput: Parameters<VscodeSessionHost["start"]>[0]): Promise<ActiveSession> {
-		assertClineProviderAvailable(startInput.config?.providerId)
+		assertNotClinePass(startInput.config?.providerId)
 		const requestedSessionId = startInput.config?.sessionId?.trim()
 		if (requestedSessionId) {
 			await this.waitForPendingStop(requestedSessionId)
@@ -400,10 +330,6 @@ export class SdkSessionLifecycle {
 		}
 	}
 
-	private subscribeSessionHost(sdkHost: SdkSessionHost): () => void {
-		return this.createSafeUnsubscribe(sdkHost.subscribe(this.options.onSessionEvent), "session-host")
-	}
-
 	async replaceActiveSession(options: {
 		expectedSession: ActiveSession
 		startInput: Parameters<VscodeSessionHost["start"]>[0]
@@ -424,7 +350,7 @@ export class SdkSessionLifecycle {
 
 		const { sessionId: oldSessionId } = oldSession
 		// Check before teardown, so a blocked rebuild keeps the live session.
-		assertClineProviderAvailable(options.startInput.config?.providerId)
+		assertNotClinePass(options.startInput.config?.providerId)
 
 		// No need to await the stop here: callers reuse oldSessionId in the
 		// startInput, and startNewSession waits on the pending stop for it.
@@ -571,8 +497,6 @@ export class SdkSessionLifecycle {
 				getTerminalManager: this.options.getTerminalManager,
 				foregroundCommands: this.options.foregroundCommands,
 				forkTools: this.options.forkTools,
-				beforeStartSession: this.options.beforeStartSession,
-				getRemoteConfigIntegration: this.options.getRemoteConfigIntegration,
 				telemetry: this.options.telemetry,
 			})
 				.then((sdkHost) => {

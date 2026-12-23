@@ -227,25 +227,6 @@ export async function migrateWelcomeViewCompleted(context: vscode.ExtensionConte
 	}
 }
 
-export async function cleanupMcpMarketplaceCatalogFromGlobalState(context: vscode.ExtensionContext) {
-	try {
-		// Check if mcpMarketplaceCatalog exists in global state
-		const mcpMarketplaceCatalog = await context.globalState.get("mcpMarketplaceCatalog")
-
-		if (mcpMarketplaceCatalog !== undefined) {
-			Logger.log("Cleaning up mcpMarketplaceCatalog from global state...")
-
-			// Delete it from global state
-			await context.globalState.update("mcpMarketplaceCatalog", undefined)
-
-			Logger.log("Successfully removed mcpMarketplaceCatalog from global state")
-		}
-	} catch (error) {
-		Logger.error("Failed to cleanup mcpMarketplaceCatalog from global state:", error)
-		// Continue execution - cleanup failure shouldn't break extension startup
-	}
-}
-
 export async function cleanupOldApiKey(context: vscode.ExtensionContext) {
 	try {
 		// Old API Keys were introduced in March 2025 and later replaced with tokens

@@ -1,10 +1,9 @@
 import type { HistoryItem } from "@shared/HistoryItem"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { StateManager } from "@/core/storage/StateManager"
-import { featureFlagsService } from "@/services/feature-flags"
-import { CLINE_PROVIDER_REMOVED_MESSAGE } from "@/shared/cline-provider-stage"
+import { CLINE_PASS_GONE_MESSAGE } from "@/shared/utils/cline"
 import { isDirectory } from "@/utils/fs"
-import { ClineProviderRemovedError } from "./cline-provider-gate"
+import { ClinePassGoneError } from "./cline-pass-gate"
 import { PROVIDER_FAILURE_ERROR_TYPE, PROVIDER_FAILURE_PHASE } from "./provider-failure-telemetry"
 import { SdkTaskStartCoordinator, type SdkTaskStartCoordinatorOptions } from "./sdk-task-start-coordinator"
 
@@ -16,10 +15,6 @@ vi.mock("@/shared/services/Logger", () => ({
 	},
 }))
 
-vi.mock("@/services/feature-flags", () => ({
-	featureFlagsService: { getClineProviderStage: vi.fn() },
-}))
-
 vi.mock("@/utils/fs", () => ({
 	isDirectory: vi.fn(),
 }))
@@ -27,9 +22,6 @@ vi.mock("@/utils/fs", () => ({
 describe("SdkTaskStartCoordinator", () => {
 	beforeEach(() => {
 		vi.clearAllMocks()
-		// clearAllMocks keeps mockReturnValue; reset the stage so it cannot leak between tests.
-		// The real stage is hardcoded to "removed"; default to an open one so unrelated tests keep their Cline fixtures.
-		vi.mocked(featureFlagsService.getClineProviderStage).mockReturnValue({ stage: "paused" })
 		vi.mocked(isDirectory).mockResolvedValue(false)
 	})
 
@@ -149,23 +141,10 @@ describe("SdkTaskStartCoordinator", () => {
 		expect(options.sessions.startNewSession).not.toHaveBeenCalled()
 	})
 
-	it("emits a Cline auth error instead of starting when ClinePass has no token", async () => {
-		const { coordinator, options } = makeCoordinator({ config: { providerId: "cline-pass", modelId: "model", apiKey: "" } })
-
-		const sessionId = await coordinator.initTask("needs clinepass auth")
-
-		expect(sessionId).toBeUndefined()
-		expect(options.emitClineAuthError).toHaveBeenCalledWith("needs clinepass auth")
-		expect(options.captureProviderApiError).not.toHaveBeenCalled()
-		expect(options.sessions.startNewSession).not.toHaveBeenCalled()
-	})
-
-	it.each([
-		"cline",
-		"cline-pass",
-	])("blocks new %s tasks after retirement without touching auth or settings, and settles the turn", async (providerId) => {
-		vi.mocked(featureFlagsService.getClineProviderStage).mockReturnValue({ stage: "removed" })
-		const { coordinator, options, state } = makeCoordinator({ config: { providerId, modelId: "model", apiKey: "" } })
+	it("blocks new ClinePass tasks without touching auth or settings, and settles the turn", async () => {
+		const { coordinator, options, state } = makeCoordinator({
+			config: { providerId: "cline-pass", modelId: "model", apiKey: "" },
+		})
 
 		const sessionId = await coordinator.initTask("new work")
 
@@ -176,7 +155,7 @@ describe("SdkTaskStartCoordinator", () => {
 		const emitted = options.messages.appendAndEmit.mock.calls.map(([messages]) => messages[0])
 		expect(emitted).toEqual([
 			expect.objectContaining({ say: "task", text: "new work" }),
-			expect.objectContaining({ say: "error", text: CLINE_PROVIDER_REMOVED_MESSAGE }),
+			expect.objectContaining({ say: "error", text: CLINE_PASS_GONE_MESSAGE }),
 		])
 		expect(emitted[1].ts).toBeGreaterThan(emitted[0].ts)
 		// Without this the chat stays on Thinking + Cancel forever: nothing is running.
@@ -188,13 +167,6 @@ describe("SdkTaskStartCoordinator", () => {
 		expect(options.onStartBlocked.mock.invocationCallOrder[0]).toBeLessThan(
 			options.postStateToWebview.mock.invocationCallOrder[0],
 		)
-	})
-
-	it("keeps Cline tasks available during the warning stage", async () => {
-		vi.mocked(featureFlagsService.getClineProviderStage).mockReturnValue({ stage: "warning" })
-		const { coordinator, options } = makeCoordinator({ config: { providerId: "cline", modelId: "model", apiKey: "key" } })
-		await coordinator.initTask("still works")
-		expect(options.sessions.startNewSession).toHaveBeenCalled()
 	})
 
 	it("emits a plain chat error when session start fails (e.g. provider misconfigured)", async () => {
@@ -303,19 +275,19 @@ describe("SdkTaskStartCoordinator", () => {
 		expect(options.sessionConfigBuilder.build).toHaveBeenCalledWith({ cwd: "/workspace", mode: "act" })
 	})
 
-	it("shows retirement guidance, not Cline sign-in, when a resume is blocked", async () => {
+	it("shows the ClinePass notice, not the API key request, when a resume is blocked", async () => {
 		const { coordinator, options } = makeCoordinator({
 			config: { providerId: "cline-pass", modelId: "model", apiKey: "key" },
 		})
 		options.isClineManagedProviderActive.mockReturnValue(true)
 		// The lifecycle owns the check; see sdk-session-lifecycle.test.ts.
-		options.sessions.startNewSession.mockRejectedValue(new ClineProviderRemovedError())
+		options.sessions.startNewSession.mockRejectedValue(new ClinePassGoneError())
 
 		await coordinator.reinitExistingTaskFromId("task-1")
 
 		expect(options.emitClineAuthError).not.toHaveBeenCalled()
 		expect(options.messages.emitSessionEvents).toHaveBeenCalledWith(
-			[expect.objectContaining({ text: CLINE_PROVIDER_REMOVED_MESSAGE })],
+			[expect.objectContaining({ text: CLINE_PASS_GONE_MESSAGE })],
 			expect.anything(),
 		)
 	})

@@ -20,7 +20,6 @@ import {
 	type PendingPromptsDeleteInput,
 	type PendingPromptsListInput,
 	type PendingPromptsUpdateInput,
-	type PreparedRemoteConfigCoreIntegration,
 	type RestoreInput,
 	type RestoreResult,
 	type SendSessionInput,
@@ -86,10 +85,6 @@ export interface VscodeSessionHostOptions {
 	toolPolicies?: Record<string, ToolPolicy>
 	/** Shared SDK telemetry service owned by SdkController. */
 	telemetry?: ITelemetryService
-	/** Resolves once the applicable remote config is ready for a new SDK session. */
-	beforeStartSession?: () => Promise<void>
-	/** Returns the latest prepared remote-config integration, if remote config is active. */
-	getRemoteConfigIntegration?: () => PreparedRemoteConfigCoreIntegration | undefined
 	/**
 	 * Lazy factory for the VscodeTerminalManager.
 	 * When provided, the SDK's built-in `run_commands` is suppressed and replaced
@@ -152,43 +147,36 @@ export class VscodeSessionHost implements SdkSessionHost {
 			if (cwd && !isWorkspaceTrusted(cwd)) {
 				throw new Error(`${cwd} is not a trusted folder. Open it in VS Code and trust it first.`)
 			}
-			await options.beforeStartSession?.()
-			// Read only after the readiness gate: it may have atomically replaced
-			// the integration that must be captured by this session.
-			const remoteConfigIntegration = options.getRemoteConfigIntegration?.()
-			const inputWithRemoteConfig = remoteConfigIntegration
-				? await remoteConfigIntegration.applyToStartSessionInput(input)
-				: input
 			const requestedTerminalExecutionMode = StateManager.get().getGlobalStateKey("vscodeTerminalExecutionMode")
 			const extraTools = await createVscodeExtraTools(options.mcpHub, {
-				cwd: inputWithRemoteConfig.config.cwd,
-				mode: inputWithRemoteConfig.config.mode,
+				cwd: input.config.cwd,
+				mode: input.config.mode,
 				getTerminalManager: options.getTerminalManager,
 				vscodeTerminalExecutionMode: getEffectiveTerminalExecutionMode(requestedTerminalExecutionMode),
 				foregroundCommands: options.foregroundCommands,
 			})
 			const config: ClineCoreStartInput["config"] = {
-				...inputWithRemoteConfig.config,
-				telemetry: inputWithRemoteConfig.config.telemetry ?? options.telemetry,
+				...input.config,
+				telemetry: input.config.telemetry ?? options.telemetry,
 				extraTools: [
-					...(inputWithRemoteConfig.config.extraTools ?? []),
+					...(input.config.extraTools ?? []),
 					...extraTools,
-					...((await options.forkTools?.(inputWithRemoteConfig.config)) ?? []),
+					...((await options.forkTools?.(input.config)) ?? []),
 				],
 			}
 			return {
-				...inputWithRemoteConfig,
-				source: inputWithRemoteConfig.source ?? "vscode",
+				...input,
+				source: input.source ?? "vscode",
 				// The extension runs file hooks through its own hooks adapter
 				// (status chips, hooksEnabled setting, HookFactory discovery).
 				// Exclude the SDK core's file-hook extension or every hook
 				// would execute twice per event.
 				localRuntime: {
-					...(inputWithRemoteConfig.localRuntime ?? {}),
+					...(input.localRuntime ?? {}),
 					hooks: config.hooks,
-					configExtensions: (
-						inputWithRemoteConfig.localRuntime?.configExtensions ?? RUNTIME_CONFIG_EXTENSION_KINDS
-					).filter((kind) => kind !== "hooks"),
+					configExtensions: (input.localRuntime?.configExtensions ?? RUNTIME_CONFIG_EXTENSION_KINDS).filter(
+						(kind) => kind !== "hooks",
+					),
 				},
 				config,
 			}

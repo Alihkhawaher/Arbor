@@ -208,7 +208,7 @@ describe("buildEffectiveProviderConfig", () => {
 		})
 	})
 
-	it("respects remote-config-locked LiteLLM key already applied by StateManager", async () => {
+	it("prefers StateManager's LiteLLM key and base URL over providers.json", async () => {
 		const { buildEffectiveProviderConfig } = await import("./effective-config")
 		mocks.setProviderSettings({
 			litellm: {
@@ -218,25 +218,24 @@ describe("buildEffectiveProviderConfig", () => {
 			},
 		})
 		mocks.setApiConfiguration({
-			liteLlmApiKey: "remote-config-locked-litellm-key",
-			liteLlmBaseUrl: "https://remote-litellm.example.com/v1",
+			liteLlmApiKey: "state-litellm-key",
+			liteLlmBaseUrl: "https://state-litellm.example.com/v1",
 		})
 
 		expect(buildEffectiveProviderConfig(parseProviderId("litellm"))).toEqual({
 			providerId: parseProviderId("litellm"),
-			apiKey: "remote-config-locked-litellm-key",
-			baseUrl: "https://remote-litellm.example.com/v1",
+			apiKey: "state-litellm-key",
+			baseUrl: "https://state-litellm.example.com/v1",
 		})
 	})
 
-	it("keeps Cline account auth in the auth envelope", async () => {
+	it("passes the Cline API key", async () => {
 		const { buildEffectiveProviderConfig } = await import("./effective-config")
-		mocks.setApiConfiguration({ clineApiKey: "cline-access-token", clineAccountId: "account-123" })
+		mocks.setApiConfiguration({ clineApiKey: "cline-api-key" })
 
 		expect(buildEffectiveProviderConfig(parseProviderId("cline"))).toEqual({
 			providerId: parseProviderId("cline"),
-			apiKey: "cline-access-token",
-			auth: { accessToken: "cline-access-token", accountId: "account-123" },
+			apiKey: "cline-api-key",
 		})
 	})
 })

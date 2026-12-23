@@ -1,6 +1,6 @@
 /**
  * Tests for BannerService
- * Tests API fetching, caching, auth updates, and rate limit backoff
+ * Tests API fetching, caching, and rate limit backoff
  */
 
 import { afterEach, beforeEach, describe, it } from "bun:test"
@@ -11,7 +11,6 @@ import { ClineEnv, Environment } from "@/config"
 import { Controller } from "@/core/controller"
 import { StateManager } from "@/core/storage/StateManager"
 import { HostRegistryInfo } from "@/registry"
-import { AuthService } from "@/services/auth/AuthService"
 import { getFeatureFlagsService } from "@/services/feature-flags"
 import { mockFetchForTesting } from "@/shared/net"
 import { FeatureFlag } from "@/shared/services/feature-flags/feature-flags"
@@ -21,7 +20,6 @@ import { BannerService } from "../BannerService"
 describe("BannerService", () => {
 	let sandbox: sinon.SinonSandbox
 	let mockFetch: sinon.SinonStub
-	let token: string | null = "fake-token"
 
 	// Default mock state manager configuration
 	let mockStateManagerConfig: {
@@ -88,10 +86,6 @@ describe("BannerService", () => {
 			apiBaseUrl: "https://api.cline-mock.bot",
 			mcpBaseUrl: "https://api.cline-mock.bot/v1/mcp",
 		})
-
-		const authService = AuthService.getInstance()
-		token = "fake-token"
-		sandbox.replace(authService, "getAuthToken", () => Promise.resolve(token))
 
 		// Create mock fetch
 		mockFetch = sandbox.stub()
@@ -621,8 +615,8 @@ describe("BannerService", () => {
 				// Initial banner list fetch
 				expect(mockFetch.callCount).to.equal(1)
 
-				// Dismiss a hardcoded/webview-local banner id (e.g. the ClinePass promo)
-				await bannerService.dismissBanner("cline-pass-home-promo-v2")
+				// Dismiss a hardcoded/webview-local banner id
+				await bannerService.dismissBanner("webview-local-banner")
 				// Dismiss event POST, but no cache clear
 				expect(mockFetch.callCount).to.equal(2)
 
@@ -1139,226 +1133,68 @@ describe("BannerService", () => {
 		})
 	})
 
-	describe("onAuthUpdate", () => {
-		it("should update the user id and trigger fetch after debounce", async () => {
-			const clock = useBannerFakeTimers()
+	describe("Fetch requests", () => {
+		const response = {
+			data: {
+				items: [
+					{
+						id: "bnr_test",
+						titleMd: "Test",
+						bodyMd: "Test",
+						severity: "info" as const,
+						placement: "top" as const,
+						rulesJson: "{}",
+					},
+				],
+			},
+		}
 
-			const mockResponse = {
-				data: {
-					items: [
-						{
-							id: "bnr_test",
-							titleMd: "Test Banner",
-							bodyMd: "Test",
-							severity: "info" as const,
-							placement: "top" as const,
-							rulesJson: "{}",
-						},
-					],
-				},
-			}
-
-			mockFetch.resolves(createSuccessResponse(mockResponse))
+		it("should send no Authorization header", async () => {
+			mockFetch.resolves(createSuccessResponse(response))
 
 			await mockFetchForTesting(mockFetch, async () => {
-				// Initialize the service
 				const bannerService = BannerService.initialize(mockController)
 				bannerService.getActiveBanners()
+				await bannerService.drainForTesting()
 
-				// Wait for background fetch to complete
-				await flushBannerServiceWork(clock, bannerService)
-				expect(mockFetch.callCount).to.equal(1)
-
-				// Call onAuthUpdate with a new token
-				const authPromise = BannerService.onAuthUpdate("new-user-id")
-				await clock.tickAsync(1000) // Advance past debounce (AUTH_DEBOUNCE_MS)
-				await authPromise
-				await flushBannerServiceWork(clock, bannerService)
-
-				// Should have triggered a new fetch
-				expect(mockFetch.callCount).to.equal(2)
-
-				// Verify the auth header was included
-				const lastCall = mockFetch.getCall(1)
-				const options = lastCall.args[1]
-				expect(options.headers.Authorization).to.equal(`Bearer ${token}`)
+				expect(mockFetch.calledOnce).to.be.true
+				expect(mockFetch.getCall(0).args[1].headers.Authorization).to.be.undefined
 			})
-
-			clock.restore()
 		})
 
-		it("should clear pending retry timeout on auth update", async () => {
-			const clock = useBannerFakeTimers()
-
-			const successResponse = {
-				data: {
-					items: [
-						{
-							id: "bnr_test",
-							titleMd: "Test",
-							bodyMd: "Test",
-							severity: "info" as const,
-							placement: "top" as const,
-							rulesJson: "{}",
-						},
-					],
-				},
-			}
-
-			mockFetch.resolves(createSuccessResponse(successResponse))
+		it("should make one fetch for calls that come while it is in flight", async () => {
+			mockFetch.resolves(createSuccessResponse(response))
 
 			await mockFetchForTesting(mockFetch, async () => {
 				const bannerService = BannerService.initialize(mockController)
 				bannerService.getActiveBanners()
-
-				// Wait for background fetch to complete
-				await flushBannerServiceWork(clock, bannerService)
-				expect(mockFetch.callCount).to.equal(1)
-
-				// Expire cache and trigger a rate limit
-				await clock.tickAsync(25 * 60 * 60 * 1000)
-				mockFetch.resolves(createErrorResponse(429))
 				bannerService.getActiveBanners()
-				await flushBannerServiceWork(clock, bannerService)
-				expect(mockFetch.callCount).to.equal(2)
+				bannerService.getActiveBanners()
+				await bannerService.drainForTesting()
 
-				// Now update auth - should clear the retry timeout
-				// Note: onAuthUpdate has 1000ms debounce (AUTH_DEBOUNCE_MS), so we need to advance the clock
-				mockFetch.resolves(createSuccessResponse(successResponse))
-				const authPromise = BannerService.onAuthUpdate("user-id")
-				await clock.tickAsync(1000) // Advance past debounce
-				await authPromise
-				await flushBannerServiceWork(clock, bannerService)
-
-				expect(mockFetch.callCount).to.equal(3)
-
-				// The scheduled retry (1 hour later) should have been cancelled
-				// If we advance time, there shouldn't be another fetch from the old retry
-				await clock.tickAsync(2 * 60 * 60 * 1000) // 2 hours
-				expect(mockFetch.callCount).to.equal(3) // No additional fetch from old retry
+				expect(mockFetch.callCount).to.equal(1)
 			})
-
-			clock.restore()
 		})
 
-		it("should handle auth update when service is not initialized", async () => {
-			// Ensure service is not initialized
-			BannerService.reset()
-
-			// This should not throw (onAuthUpdate will initialize the service)
-			let error: Error | null = null
-			try {
-				await BannerService.onAuthUpdate("user-id")
-			} catch (e) {
-				error = e as Error
-			}
-			expect(error).to.be.null
-		})
-
-		it("should handle null user-id (logout)", async () => {
+		it("should fetch again after clearCache while backing off from a 429", async () => {
 			const clock = useBannerFakeTimers()
-
-			const mockResponse = {
-				data: {
-					items: [
-						{
-							id: "bnr_test",
-							titleMd: "Test",
-							bodyMd: "Test",
-							severity: "info" as const,
-							placement: "top" as const,
-							rulesJson: "{}",
-						},
-					],
-				},
-			}
-
-			mockFetch.resolves(createSuccessResponse(mockResponse))
+			mockFetch.resolves(createErrorResponse(429))
 
 			await mockFetchForTesting(mockFetch, async () => {
 				const bannerService = BannerService.initialize(mockController)
 				bannerService.getActiveBanners()
-
-				// Wait for background fetch to complete
 				await flushBannerServiceWork(clock, bannerService)
-				expect(mockFetch.callCount).to.equal(1)
-
-				// Set a user id first
-				const authPromise1 = BannerService.onAuthUpdate("usr-id")
-				await clock.tickAsync(1000) // Advance past debounce
-				await authPromise1
-				await flushBannerServiceWork(clock, bannerService)
-				expect(mockFetch.callCount).to.equal(2)
-
-				// Now logout (null user id)
-				token = null
-				const authPromise2 = BannerService.onAuthUpdate(null)
-				await clock.tickAsync(1000) // Advance past debounce
-				await authPromise2
-				await flushBannerServiceWork(clock, bannerService)
-				expect(mockFetch.callCount).to.equal(3)
-
-				// Verify no auth header on last call
-				const lastCall = mockFetch.getCall(2)
-				const options = lastCall.args[1]
-				expect(options.headers.Authorization).to.be.undefined
-			})
-
-			clock.restore()
-		})
-
-		it("should debounce rapid auth updates", async () => {
-			const clock = useBannerFakeTimers()
-
-			const mockResponse = {
-				data: {
-					items: [
-						{
-							id: "bnr_test",
-							titleMd: "Test Banner",
-							bodyMd: "Test",
-							severity: "info" as const,
-							placement: "top" as const,
-							rulesJson: "{}",
-						},
-					],
-				},
-			}
-
-			mockFetch.resolves(createSuccessResponse(mockResponse))
-
-			await mockFetchForTesting(mockFetch, async () => {
-				// Initialize the service
-				const bannerService = BannerService.initialize(mockController)
 				bannerService.getActiveBanners()
-
-				// Wait for background fetch to complete
 				await flushBannerServiceWork(clock, bannerService)
 				expect(mockFetch.callCount).to.equal(1)
 
-				const updatedToken = "test-updated-token"
-				token = updatedToken
-
-				// Simulate rapid auth updates during startup (common scenario)
-				const promise1 = BannerService.onAuthUpdate("usr-1")
-				const promise2 = BannerService.onAuthUpdate("usr-2")
-				const promise3 = BannerService.onAuthUpdate("usr-3")
-
-				// Advance past debounce period and allow async callback to complete
-				// The debounce timer fires at 1000ms (AUTH_DEBOUNCE_MS), then we need additional ticks for the async fetch
-				await clock.tickAsync(1000)
+				mockFetch.resolves(createSuccessResponse(response))
+				bannerService.clearCache()
+				bannerService.getActiveBanners()
 				await flushBannerServiceWork(clock, bannerService)
 
-				// Wait for all promises to resolve
-				await Promise.all([promise1, promise2, promise3])
-
-				// Should only have made ONE additional fetch (debounced), not three
 				expect(mockFetch.callCount).to.equal(2)
-
-				// Verify the token was used
-				const lastCall = mockFetch.getCall(1)
-				const options = lastCall.args[1]
-				expect(options.headers.Authorization).to.equal(`Bearer ${updatedToken}`)
+				expect(bannerService.getActiveBanners()).to.have.lengthOf(1)
 			})
 
 			clock.restore()

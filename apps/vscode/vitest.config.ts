@@ -12,10 +12,6 @@ export default defineConfig({
 			"src/shared/vsCodeSelectorUtils.test.ts",
 			"src/shared/net.test.ts",
 			"src/shared/proto-conversions/models/**/*.test.ts",
-			"src/core/storage/remote-config/**/*.test.ts",
-			"src/core/controller/account/setUserOrganization.test.ts",
-			"src/services/cloud/workspace-cloud-defaults.test.ts",
-			"src/core/controller/remoteConfig/**/*.test.ts",
 			"src/core/controller/state/**/*.test.ts",
 			"src/core/controller/slash/**/*.test.ts",
 			"src/core/controller/task/newTask.test.ts",
@@ -41,8 +37,7 @@ export default defineConfig({
 		// timeout so import cost attributed to the first test doesn't cause flakes.
 		testTimeout: 20000,
 		// Some matched files are intentionally-empty placeholders that point to
-		// where the real suite lives (e.g. sdk-control-plane.test.ts), so an
-		// empty file should not fail the run.
+		// where the real suite lives, so an empty file should not fail the run.
 		passWithNoTests: true,
 	},
 	resolve: {
@@ -50,10 +45,6 @@ export default defineConfig({
 			// Vite drops Zod's named namespace export on Windows while preserving
 			// its default export. Restore the package's declared `z` export for tests.
 			{ find: /^zod$/, replacement: path.resolve(__dirname, "src/test/zod-vitest-stub.ts") },
-			{
-				find: /^@cline\/core\/cloud$/,
-				replacement: path.resolve(__dirname, "node_modules/@cline/core/dist/cloud/index.js"),
-			},
 			{ find: "@cline/core", replacement: path.resolve(__dirname, "src/test/cline-core-vitest-stub.ts") },
 			{ find: "@cline/llms", replacement: path.resolve(__dirname, "node_modules/@cline/llms/dist/index.js") },
 			// Map @cline/shared subpath exports explicitly. The bare "@cline/shared"

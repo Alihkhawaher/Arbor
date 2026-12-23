@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { featureFlagsService } from "@/services/feature-flags"
-import { CLINE_PROVIDER_REMOVED_MESSAGE } from "@/shared/cline-provider-stage"
-import { ClineProviderRemovedError } from "./cline-provider-gate"
+import { CLINE_PASS_GONE_MESSAGE } from "@/shared/utils/cline"
+import { ClinePassGoneError } from "./cline-pass-gate"
 import { isAbortError, SdkSessionLifecycle } from "./sdk-session-lifecycle"
 
 type StartInput = Parameters<SdkSessionLifecycle["startNewSession"]>[0]
@@ -17,10 +16,6 @@ vi.mock("@/core/storage/StateManager", () => ({
 	},
 }))
 
-vi.mock("@/services/feature-flags", () => ({
-	featureFlagsService: { getClineProviderStage: vi.fn() },
-}))
-
 vi.mock("./vscode-session-host", () => ({
 	VscodeSessionHost: {
 		create: mockCreateSessionHost,
@@ -30,47 +25,43 @@ vi.mock("./vscode-session-host", () => ({
 describe("SdkSessionLifecycle", () => {
 	beforeEach(() => {
 		mockCreateSessionHost.mockReset()
-		// The real stage is hardcoded to "removed"; default to an open one so unrelated tests keep their Cline fixtures.
-		vi.mocked(featureFlagsService.getClineProviderStage).mockReturnValue({ stage: "paused" })
 	})
 
-	it.each(["cline", "cline-pass"])("blocks every local %s session start after removal", async (providerId) => {
-		vi.mocked(featureFlagsService.getClineProviderStage).mockReturnValue({ stage: "removed" })
+	it("blocks every ClinePass session start", async () => {
 		const lifecycle = makeLifecycle()
 
-		await expect(lifecycle.startNewSession({ config: { providerId, modelId: "model" } } as StartInput)).rejects.toThrow(
-			CLINE_PROVIDER_REMOVED_MESSAGE,
-		)
+		await expect(
+			lifecycle.startNewSession({ config: { providerId: "cline-pass", modelId: "model" } } as StartInput),
+		).rejects.toThrow(CLINE_PASS_GONE_MESSAGE)
 		expect(mockCreateSessionHost).not.toHaveBeenCalled()
 	})
 
-	it("keeps the live session when a rebuild would switch to a removed Cline provider", async () => {
+	it("starts a session on the cline provider", async () => {
+		mockCreateSessionHost.mockResolvedValueOnce(makeSdkHost({ startResult: { sessionId: "session-123" } }))
+		const lifecycle = makeLifecycle()
+
+		await lifecycle.startNewSession({ config: { providerId: "cline", modelId: "model" } } as StartInput)
+
+		expect(lifecycle.getActiveSession()?.sessionId).toBe("session-123")
+	})
+
+	it("keeps the live session when a rebuild would switch to ClinePass", async () => {
 		const sdkHost = makeSdkHost({ startResult: { sessionId: "act-session" } })
 		mockCreateSessionHost.mockResolvedValueOnce(sdkHost)
 		const lifecycle = makeLifecycle()
 		await lifecycle.startNewSession({ config: { providerId: "anthropic", modelId: "model" } } as StartInput)
 		lifecycle.setRunning(false)
 		const expectedSession = lifecycle.getActiveSession()!
-		vi.mocked(featureFlagsService.getClineProviderStage).mockReturnValue({ stage: "removed" })
 
 		await expect(
 			lifecycle.replaceActiveSession({
 				expectedSession,
-				startInput: { config: { providerId: "cline", modelId: "model" } } as StartInput,
+				startInput: { config: { providerId: "cline-pass", modelId: "model" } } as StartInput,
 				disposeReason: "modeChange",
 			}),
-		).rejects.toBeInstanceOf(ClineProviderRemovedError)
+		).rejects.toBeInstanceOf(ClinePassGoneError)
 		expect(lifecycle.getActiveSession()).toBe(expectedSession)
 		expect(sdkHost.stop).not.toHaveBeenCalled()
-	})
-
-	it("leaves cloud-host starts to the cloud session flow", async () => {
-		vi.mocked(featureFlagsService.getClineProviderStage).mockReturnValue({ stage: "removed" })
-		const sdkHost = makeSdkHost({ startResult: { sessionId: "cloud-session" } })
-		const lifecycle = makeLifecycle()
-
-		await lifecycle.startNewSession({ config: { providerId: "cline", modelId: "model" } } as StartInput, sdkHost as never)
-		expect(sdkHost.start).toHaveBeenCalled()
 	})
 
 	it("starts a session and stores active session state", async () => {
@@ -87,18 +78,6 @@ describe("SdkSessionLifecycle", () => {
 		expect(sdkHost.subscribe).toHaveBeenCalled()
 		expect(lifecycle.getActiveSession()?.sessionId).toBe("session-123")
 		expect(lifecycle.getActiveSession()?.isRunning).toBe(true)
-	})
-
-	it("does not start a host when the caller is superseded", async () => {
-		const sdkHost = makeSdkHost({ startResult: { sessionId: "session-stale" } })
-		const lifecycle = makeLifecycle()
-
-		await expect(lifecycle.startNewSession({} as StartInput, sdkHost as never, () => false)).rejects.toMatchObject({
-			name: "SessionStartSupersededError",
-		})
-
-		expect(sdkHost.start).not.toHaveBeenCalled()
-		expect(lifecycle.getActiveSession()).toBeUndefined()
 	})
 
 	it("records the mode the active session was built for", async () => {
@@ -245,17 +224,6 @@ describe("SdkSessionLifecycle", () => {
 		expect(sdkHost.stop).toHaveBeenCalledWith("session-123")
 		expect(sdkHost.dispose).toHaveBeenCalledWith("testDispose")
 		expect(lifecycle.getActiveSession()).toBeUndefined()
-	})
-
-	it("passes the policy readiness gate to the shared session host", async () => {
-		const beforeStartSession = vi.fn().mockResolvedValue(undefined)
-		const sdkHost = makeSdkHost({ startResult: { sessionId: "session-123" } })
-		mockCreateSessionHost.mockResolvedValueOnce(sdkHost)
-		const lifecycle = makeLifecycle({ beforeStartSession })
-
-		await lifecycle.startNewSession({} as StartInput)
-
-		expect(mockCreateSessionHost).toHaveBeenCalledWith(expect.objectContaining({ beforeStartSession }))
 	})
 
 	it("passes shared telemetry to the VSCode session host", async () => {

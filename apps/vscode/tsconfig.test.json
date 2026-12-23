@@ -52,9 +52,6 @@
 			],
 			"@cline/shared/*": [
 				"./node_modules/@cline/shared/dist/*"
-			],
-			"@cline/core/cloud": [
-				"./node_modules/@cline/core/dist/cloud/index.d.ts"
 			]
 		},
 		"types": [

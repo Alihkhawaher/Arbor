@@ -28,7 +28,7 @@ vi.mock("@/services/grpc-client", () => ({
 }))
 
 vi.mock("@/context/ExtensionStateContext", () => ({
-	useExtensionState: () => ({ apiConfiguration: {}, remoteConfigSettings: undefined }),
+	useExtensionState: () => ({ apiConfiguration: {} }),
 }))
 
 vi.mock("@/hooks/useDynamicProviderSelection", () => ({

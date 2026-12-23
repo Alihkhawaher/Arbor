@@ -57,14 +57,7 @@ const ClineFreeModelLimitError = ({ message }: ClineFreeModelLimitErrorProps) =>
 	const resetTime = extractFreeModelLimitResetTime(message)
 	const currentMode: Mode = mode ?? "act"
 	const modeFields = getModeSpecificFields(apiConfiguration, currentMode)
-	// Free models are selectable on both the cline and cline-pass providers, so
-	// read the model id from whichever provider is currently selected.
-	const selectedFreeModelId =
-		modeFields.apiProvider === "cline-pass"
-			? modeFields.clinePassModelId
-			: modeFields.apiProvider === CLINE_PROVIDER_ID
-				? modeFields.clineModelId
-				: undefined
+	const selectedFreeModelId = modeFields.apiProvider === CLINE_PROVIDER_ID ? modeFields.clineModelId : undefined
 	const paidModelId = useMemo(
 		() => findPaidModelId(selectedFreeModelId, Object.keys(clineModels ?? {})),
 		[selectedFreeModelId, clineModels],

@@ -12,16 +12,15 @@ import { Controller } from ".."
  */
 export async function openAiCodexSignIn(controller: Controller, _: EmptyRequest): Promise<Empty> {
 	try {
-		const authService = AuthService.getInstance()
-
 		// Start the OAuth flow in the background
-		authService
+		new AuthService()
 			.openAiCodexLogin()
 			.then(async () => {
 				HostProvider.window.showMessage({
 					type: ShowMessageType.INFORMATION,
 					message: "Successfully signed in to OpenAI Codex",
 				})
+				controller.invalidateProviderListings()
 				await controller.postStateToWebview()
 			})
 			.catch((error) => {

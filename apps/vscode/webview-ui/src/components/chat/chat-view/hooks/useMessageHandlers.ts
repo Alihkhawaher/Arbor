@@ -31,7 +31,7 @@ function isCompactionCommand(text: string): boolean {
  * Handles sending messages, button clicks, and task management
  */
 export function useMessageHandlers(messages: ClineMessage[], chatState: ChatState): MessageHandlers {
-	const { backgroundCommandRunning, turnState, cloudSessionsEnabled, cloudTaskTarget } = useExtensionState()
+	const { backgroundCommandRunning, turnState } = useExtensionState()
 	const {
 		setInputValue,
 		activeQuote,
@@ -54,8 +54,8 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 	// handlers observe the claim before React can render the mirrored UI state.
 	const recoveryClaimRef = useRef<number | undefined>(undefined)
 	const [claimedRecoverySeq, setClaimedRecoverySeq] = useState<number | undefined>(undefined)
-	// Recovery is available exactly when the footer offers Retry, so the composer,
-	// the footer buttons and the embedded retry controls share one decision. Most
+	// Recovery is available exactly when the footer offers Retry, so the composer
+	// and the footer buttons share one decision. Most
 	// provider failures reach the error phase without an anchor message, so the
 	// anchor only refines the button set (mistake_limit_reached shows Proceed).
 	const recoverySeq =
@@ -263,23 +263,10 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 				}
 
 				if (messages.length === 0) {
-					// Cloud selected means cloud requested, even without a repository: the
-					// extension refuses an incomplete cloud request rather than running the
-					// task locally behind a Cloud label.
-					const runInCloud = !!cloudSessionsEnabled && cloudTaskTarget?.target === "cloud"
 					const request = NewTaskRequest.create({
 						text: messageToSend,
 						images,
-						// Local file paths cannot be read from a cloud sandbox; the composer
-						// refuses a cloud send while files are attached.
-						files: runInCloud ? [] : files,
-						...(runInCloud
-							? {
-									executionTarget: "cloud",
-									cloudRepoUrl: cloudTaskTarget.repoUrl,
-									cloudBranch: cloudTaskTarget.branch,
-								}
-							: {}),
+						files,
 					})
 					clearSentMessageState()
 					trackPromptSubmitted(false)
@@ -406,8 +393,8 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 				}
 
 				// Every send path clears the draft before its RPC. Do not clear it again
-				// here: the RPC can take a while (a cloud task provisions its sandbox
-				// first) and the user may have typed a new draft in the meantime.
+				// here: the RPC can take a while and the user may have typed a new draft
+				// in the meantime.
 				if (messageSent) {
 					// Reset auto-scroll
 					if ("disableAutoScrollRef" in chatState) {
@@ -437,8 +424,6 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 			setPendingUserMessage,
 			setPendingResponse,
 			chatState,
-			cloudSessionsEnabled,
-			cloudTaskTarget,
 		],
 	)
 
@@ -605,7 +590,6 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 			setEnableButtons,
 		],
 	)
-	const retryFailedRequest = useCallback(() => executeButtonAction({ type: "retry" }), [executeButtonAction])
 
 	// Handle task close button click
 	const handleTaskCloseButtonClick = useCallback(() => {
@@ -619,7 +603,6 @@ export function useMessageHandlers(messages: ClineMessage[], chatState: ChatStat
 		handleSendMessage,
 		executeButtonAction,
 		handleTaskCloseButtonClick,
-		retryFailedRequest,
 		startNewTask,
 	}
 }

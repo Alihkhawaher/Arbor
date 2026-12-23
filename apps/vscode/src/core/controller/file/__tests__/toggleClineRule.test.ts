@@ -31,10 +31,7 @@ afterEach(async () => {
 
 function createController() {
 	const localToggles: Record<string, boolean> = {}
-	const globalState = new Map<string, unknown>([
-		["globalClineRulesToggles", {}],
-		["remoteRulesToggles", {}],
-	])
+	const globalState = new Map<string, unknown>([["globalClineRulesToggles", {}]])
 	const workspaceState = new Map<string, unknown>([["localClineRulesToggles", localToggles]])
 
 	return {

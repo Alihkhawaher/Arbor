@@ -58,7 +58,6 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 		(text: string, images: string[], files: string[]) => handlersRef.current.handleSendMessage(text, images, files),
 		[],
 	)
-	const retryFailedRequest = useCallback(() => handlersRef.current.retryFailedRequest(), [])
 	// toggleRowExpansion is new whenever the rows are (every streamed piece); the others may be.
 	const callbacksRef = useRef({ onToggleExpand, onHeightChange, onLastRowContentChange, onSetQuote })
 	callbacksRef.current = { onToggleExpand, onHeightChange, onLastRowContentChange, onSetQuote }
@@ -122,9 +121,7 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 				isExpanded={expandedRows[messageOrGroup.ts] || false}
 				isLast={isLastMessage}
 				key={messageOrGroup.ts}
-				lastModifiedMessage={
-					isLastMessage || messageOrGroup.say === "cloud_provisioning" ? modifiedMessages.at(-1) : undefined
-				}
+				lastModifiedMessage={isLastMessage ? modifiedMessages.at(-1) : undefined}
 				message={messageOrGroup}
 				mode={mode}
 				onCancelCommand={onCancelCommand}
@@ -134,7 +131,6 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 				onToggleExpand={onToggleRow}
 				reasoningContent={reasoningData.reasoning}
 				responseStarted={reasoningData.responseStarted}
-				retryFailedRequest={retryFailedRequest}
 				sendMessageFromChatRow={sendMessageFromChatRow}
 			/>
 		</div>

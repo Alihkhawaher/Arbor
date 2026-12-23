@@ -13,7 +13,6 @@ import {
 import Fuse from "fuse.js"
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import styled from "styled-components"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { useProviderConfig } from "@/hooks/useProviderConfig"
 import { useProviderModelSelection } from "@/hooks/useProviderModelSelection"
@@ -39,7 +38,7 @@ interface BedrockProviderProps {
 }
 
 export const BedrockProvider = ({ showModelOptions, isPopup, currentMode }: BedrockProviderProps) => {
-	const { apiConfiguration, remoteConfigSettings } = useExtensionState()
+	const { apiConfiguration } = useExtensionState()
 	const { models: bedrockModels, defaultModelId: bedrockDefaultModelId } = useProviderModels("bedrock")
 	const { config, write, commitSelection, reasoningEffort } = useProviderConfig("bedrock")
 	const { selectedModelId, selectedModelInfo, commitModelSelection } = useProviderModelSelection("bedrock", currentMode, {
@@ -292,204 +291,150 @@ export const BedrockProvider = ({ showModelOptions, isPopup, currentMode }: Bedr
 				</>
 			)}
 
-			<Tooltip>
-				<TooltipContent hidden={remoteConfigSettings?.awsRegion === undefined}>
-					This setting is managed by your organization's remote configuration
-				</TooltipContent>
-				<TooltipTrigger>
-					<DropdownContainer className="dropdown-container mb-2.5" zIndex={DROPDOWN_Z_INDEX - 1}>
-						<div className="flex items-center gap-2 mb-1">
-							<label htmlFor="aws-region">
-								<span className="font-medium">AWS Region</span>
-							</label>
-							{remoteConfigSettings?.awsRegion !== undefined && (
-								<i className="codicon codicon-lock text-description text-sm flex items-center" />
-							)}
-						</div>
-						<RegionDropdownWrapper ref={dropdownRef}>
-							<VSCodeTextField
-								aria-autocomplete="list"
-								aria-expanded={isDropdownVisible}
-								disabled={remoteConfigSettings?.awsRegion !== undefined}
-								id="aws-region"
-								onBlur={() => {
-									if (!isSelectingRef.current && searchTerm !== currentRegion) {
-										handleRegionChange(searchTerm || currentRegion)
-									}
-									isSelectingRef.current = false
-								}}
-								onFocus={() => {
-									setIsDropdownVisible(true)
+			<DropdownContainer className="dropdown-container mb-2.5" zIndex={DROPDOWN_Z_INDEX - 1}>
+				<div className="flex items-center gap-2 mb-1">
+					<label htmlFor="aws-region">
+						<span className="font-medium">AWS Region</span>
+					</label>
+				</div>
+				<RegionDropdownWrapper ref={dropdownRef}>
+					<VSCodeTextField
+						aria-autocomplete="list"
+						aria-expanded={isDropdownVisible}
+						id="aws-region"
+						onBlur={() => {
+							if (!isSelectingRef.current && searchTerm !== currentRegion) {
+								handleRegionChange(searchTerm || currentRegion)
+							}
+							isSelectingRef.current = false
+						}}
+						onFocus={() => {
+							setIsDropdownVisible(true)
+							setSearchTerm("")
+						}}
+						onInput={(e) => {
+							setSearchTerm((e.target as HTMLInputElement)?.value || "")
+							setIsDropdownVisible(true)
+						}}
+						onKeyDown={handleKeyDown}
+						placeholder="Search or enter custom region..."
+						role="combobox"
+						style={{
+							width: "100%",
+							zIndex: DROPDOWN_Z_INDEX - 1,
+							position: "relative",
+							minWidth: 130,
+						}}
+						value={searchTerm}>
+						{searchTerm && searchTerm !== currentRegion && (
+							<div
+								aria-label="Clear search"
+								className="input-icon-button codicon codicon-close"
+								onClick={() => {
 									setSearchTerm("")
-								}}
-								onInput={(e) => {
-									setSearchTerm((e.target as HTMLInputElement)?.value || "")
 									setIsDropdownVisible(true)
 								}}
-								onKeyDown={handleKeyDown}
-								placeholder="Search or enter custom region..."
-								role="combobox"
+								slot="end"
 								style={{
-									width: "100%",
-									zIndex: DROPDOWN_Z_INDEX - 1,
-									position: "relative",
-									minWidth: 130,
+									display: "flex",
+									justifyContent: "center",
+									alignItems: "center",
+									height: "100%",
 								}}
-								value={searchTerm}>
-								{searchTerm && searchTerm !== currentRegion && (
-									<div
-										aria-label="Clear search"
-										className="input-icon-button codicon codicon-close"
-										onClick={() => {
-											setSearchTerm("")
-											setIsDropdownVisible(true)
-										}}
-										slot="end"
-										style={{
-											display: "flex",
-											justifyContent: "center",
-											alignItems: "center",
-											height: "100%",
-										}}
-									/>
-								)}
-							</VSCodeTextField>
-							{isDropdownVisible && regionSearchResults.length > 0 && (
-								<RegionDropdownList ref={dropdownListRef} role="listbox">
-									{regionSearchResults.map((region, index) => (
-										<RegionDropdownItem
-											aria-selected={index === selectedIndex}
-											isSelected={index === selectedIndex}
-											key={region}
-											onClick={() => {
-												handleRegionChange(region)
-												setIsDropdownVisible(false)
-												isSelectingRef.current = false
-											}}
-											onMouseDown={() => {
-												isSelectingRef.current = true
-											}}
-											onMouseEnter={() => setSelectedIndex(index)}
-											ref={(el) => {
-												itemRefs.current[index] = el
-											}}
-											role="option">
-											<span>{region}</span>
-										</RegionDropdownItem>
-									))}
-								</RegionDropdownList>
-							)}
-						</RegionDropdownWrapper>
-					</DropdownContainer>
-				</TooltipTrigger>
-			</Tooltip>
-
-			<div className="flex flex-col">
-				<Tooltip>
-					<TooltipContent hidden={remoteConfigSettings?.awsBedrockEndpoint === undefined}>
-						This setting is managed by your organization's remote configuration
-					</TooltipContent>
-					<TooltipTrigger>
-						<div className="flex items-center gap-2">
-							<VSCodeCheckbox
-								checked={awsEndpointSelected}
-								disabled={remoteConfigSettings?.awsBedrockEndpoint !== undefined}
-								onChange={(e: any) => {
-									const isChecked = e.target.checked === true
-									setAwsEndpointSelected(isChecked)
-									if (!isChecked) {
-										writeAws({ endpoint: "" }, "endpoint")
-									}
-								}}>
-								Use custom VPC endpoint
-							</VSCodeCheckbox>
-							{remoteConfigSettings?.awsBedrockEndpoint !== undefined && (
-								<i className="codicon codicon-lock text-description text-sm flex items-center" />
-							)}
-						</div>
-
-						{awsEndpointSelected && (
-							<DebouncedTextField
-								className="mt-0.5 mb-1 text-sm text-description"
-								disabled={remoteConfigSettings?.awsBedrockEndpoint !== undefined}
-								initialValue={config?.aws?.endpoint || ""}
-								onChange={(value) => writeAws({ endpoint: value }, "endpoint")}
-								placeholder="Enter VPC Endpoint URL (optional)"
-								type="text"
 							/>
 						)}
-					</TooltipTrigger>
-				</Tooltip>
+					</VSCodeTextField>
+					{isDropdownVisible && regionSearchResults.length > 0 && (
+						<RegionDropdownList ref={dropdownListRef} role="listbox">
+							{regionSearchResults.map((region, index) => (
+								<RegionDropdownItem
+									aria-selected={index === selectedIndex}
+									isSelected={index === selectedIndex}
+									key={region}
+									onClick={() => {
+										handleRegionChange(region)
+										setIsDropdownVisible(false)
+										isSelectingRef.current = false
+									}}
+									onMouseDown={() => {
+										isSelectingRef.current = true
+									}}
+									onMouseEnter={() => setSelectedIndex(index)}
+									ref={(el) => {
+										itemRefs.current[index] = el
+									}}
+									role="option">
+									<span>{region}</span>
+								</RegionDropdownItem>
+							))}
+						</RegionDropdownList>
+					)}
+				</RegionDropdownWrapper>
+			</DropdownContainer>
 
-				<Tooltip>
-					<TooltipContent hidden={remoteConfigSettings?.awsUseCrossRegionInference === undefined}>
-						This setting is managed by your organization's remote configuration
-					</TooltipContent>
-					<TooltipTrigger>
-						<div className="flex items-center gap-2">
-							<VSCodeCheckbox
-								checked={config?.aws?.useCrossRegionInference || false}
-								disabled={remoteConfigSettings?.awsUseCrossRegionInference !== undefined}
-								onChange={(e: any) => {
-									const isChecked = e.target.checked === true
+			<div className="flex flex-col">
+				<div>
+					<div className="flex items-center gap-2">
+						<VSCodeCheckbox
+							checked={awsEndpointSelected}
+							onChange={(e: any) => {
+								const isChecked = e.target.checked === true
+								setAwsEndpointSelected(isChecked)
+								if (!isChecked) {
+									writeAws({ endpoint: "" }, "endpoint")
+								}
+							}}>
+							Use custom VPC endpoint
+						</VSCodeCheckbox>
+					</div>
 
-									writeAws({ useCrossRegionInference: isChecked }, "cross-region inference")
-								}}>
-								Use cross-region inference
-							</VSCodeCheckbox>
-							{remoteConfigSettings?.awsUseCrossRegionInference !== undefined && (
-								<i className="codicon codicon-lock text-description text-sm" />
-							)}
-						</div>
-					</TooltipTrigger>
-				</Tooltip>
+					{awsEndpointSelected && (
+						<DebouncedTextField
+							className="mt-0.5 mb-1 text-sm text-description"
+							initialValue={config?.aws?.endpoint || ""}
+							onChange={(value) => writeAws({ endpoint: value }, "endpoint")}
+							placeholder="Enter VPC Endpoint URL (optional)"
+							type="text"
+						/>
+					)}
+				</div>
+
+				<div className="flex items-center gap-2">
+					<VSCodeCheckbox
+						checked={config?.aws?.useCrossRegionInference || false}
+						onChange={(e: any) => {
+							const isChecked = e.target.checked === true
+
+							writeAws({ useCrossRegionInference: isChecked }, "cross-region inference")
+						}}>
+						Use cross-region inference
+					</VSCodeCheckbox>
+				</div>
 
 				{config?.aws?.useCrossRegionInference && supportsGlobalInferenceProfile && (
-					<Tooltip>
-						<TooltipContent hidden={remoteConfigSettings?.awsUseGlobalInference === undefined}>
-							This setting is managed by your organization's remote configuration
-						</TooltipContent>
-						<TooltipTrigger>
-							<div className="flex items-center gap-2">
-								<VSCodeCheckbox
-									checked={config?.aws?.useGlobalInference || false}
-									disabled={remoteConfigSettings?.awsUseGlobalInference !== undefined}
-									onChange={(e: any) => {
-										const isChecked = e.target.checked === true
-										writeAws({ useGlobalInference: isChecked }, "global inference")
-									}}>
-									Use global inference profile
-								</VSCodeCheckbox>
-								{remoteConfigSettings?.awsUseGlobalInference !== undefined && (
-									<i className="codicon codicon-lock text-description text-sm" />
-								)}
-							</div>
-						</TooltipTrigger>
-					</Tooltip>
+					<div className="flex items-center gap-2">
+						<VSCodeCheckbox
+							checked={config?.aws?.useGlobalInference || false}
+							onChange={(e: any) => {
+								const isChecked = e.target.checked === true
+								writeAws({ useGlobalInference: isChecked }, "global inference")
+							}}>
+							Use global inference profile
+						</VSCodeCheckbox>
+					</div>
 				)}
 
 				{selectedModelInfo.supportsPromptCache && (
-					<Tooltip>
-						<TooltipContent hidden={remoteConfigSettings?.awsBedrockUsePromptCache === undefined}>
-							This setting is managed by your organization's remote configuration
-						</TooltipContent>
-						<TooltipTrigger>
-							<div className="flex items-center gap-2">
-								<VSCodeCheckbox
-									checked={config?.aws?.usePromptCache || false}
-									disabled={remoteConfigSettings?.awsBedrockUsePromptCache !== undefined}
-									onChange={(e: any) => {
-										const isChecked = e.target.checked === true
-										writeAws({ usePromptCache: isChecked }, "prompt caching")
-									}}>
-									Use prompt caching
-								</VSCodeCheckbox>
-								{remoteConfigSettings?.awsBedrockUsePromptCache !== undefined && (
-									<i className="codicon codicon-lock text-description text-sm" />
-								)}
-							</div>
-						</TooltipTrigger>
-					</Tooltip>
+					<div className="flex items-center gap-2">
+						<VSCodeCheckbox
+							checked={config?.aws?.usePromptCache || false}
+							onChange={(e: any) => {
+								const isChecked = e.target.checked === true
+								writeAws({ usePromptCache: isChecked }, "prompt caching")
+							}}>
+							Use prompt caching
+						</VSCodeCheckbox>
+					</div>
 				)}
 			</div>
 

@@ -1,7 +1,7 @@
 import { ClineMessage } from "@shared/ExtensionMessage"
 import type { Meta, StoryObj } from "@storybook/react-vite"
 import { useMemo } from "react"
-import { expect, userEvent, within } from "storybook/test"
+import { expect, within } from "storybook/test"
 import { createStorybookDecorator } from "@/config/StorybookDecorator"
 import ErrorRow from "./ErrorRow"
 
@@ -11,13 +11,6 @@ const createMockMessage = (overrides: Partial<ClineMessage> = {}): ClineMessage 
 	type: "say",
 	say: "error",
 	text: "An error occurred while processing your request.",
-	...overrides,
-})
-
-const createMockAuthState = (overrides: any = {}) => ({
-	clineUser: null,
-	activeOrganization: null,
-	isAuthenticated: false,
 	...overrides,
 })
 
@@ -31,17 +24,10 @@ const createMockExtensionState = (overrides: any = {}) => ({
 
 // Reusable decorators
 const createStoryDecorator =
-	(authOverrides: any = {}, extensionOverrides: any = {}) =>
+	(extensionOverrides: any = {}) =>
 	(Story: any) => {
-		const mockExtensionState = useMemo(
-			() => ({
-				state: { ...createMockExtensionState(extensionOverrides) },
-				auth: { ...createMockAuthState(authOverrides) },
-			}),
-			[],
-		)
-
-		return createStorybookDecorator(mockExtensionState.state, "p-4", mockExtensionState.auth)(Story)
+		const state = useMemo(() => createMockExtensionState(extensionOverrides), [])
+		return createStorybookDecorator(state, "p-4")(Story)
 	}
 
 const meta: Meta<typeof ErrorRow> = {
@@ -51,7 +37,7 @@ const meta: Meta<typeof ErrorRow> = {
 		docs: {
 			description: {
 				component:
-					"Displays different types of error messages in the chat interface, including API errors, credit limit errors, diff errors, and clineignore errors. Handles special error parsing for Cline provider errors and provides appropriate user actions.",
+					"Displays different types of error messages in the chat interface, including API errors, diff errors, and clineignore errors. Handles special error parsing for Cline provider errors and provides appropriate user actions.",
 			},
 		},
 	},
@@ -214,30 +200,13 @@ export const ClineSpendLimitMinimal: Story = {
 	},
 }
 
-// ClinePass entitlement error (user not subscribed to a required model plan)
-export const ClinePassEntitlementError: Story = {
-	args: {
-		message: createMockMessage(),
-		errorType: "error",
-		apiRequestFailedMessage:
-			"No access to ClinePass subscription models yet. Subscribe to ClinePass, the low cost open weights model coding plan:",
-	},
-	parameters: {
-		docs: {
-			description: {
-				story: "ClinePass model returns the SDK ClineNotSubscribedError message when the user is not subscribed. A human-readable message with a 'Get ClinePass' subscribe link and a retry button is shown.",
-			},
-		},
-	},
-}
-
 // Authentication-related errors with configurable scenarios
 export const AuthenticationErrors: Story = {
 	args: {
 		message: createMockMessage(),
 		errorType: "error",
 		apiRequestFailedMessage: JSON.stringify({
-			message: "Authentication failed. Please sign in to continue.",
+			message: "Authentication failed.",
 			code: "ERR_BAD_REQUEST",
 			request_id: "req_auth_123",
 			providerId: "cline",
@@ -252,56 +221,9 @@ export const AuthenticationErrors: Story = {
 	parameters: {
 		docs: {
 			description: {
-				story: "Interactive story for testing authentication-related errors. Configure the error message JSON to test different auth scenarios including signed in/out states.",
+				story: "Interactive story for testing authentication-related errors. Configure the error message JSON to test different auth scenarios.",
 			},
 		},
-	},
-}
-
-// Auth error when signed in (shows different UI)
-export const AuthErrorSignedIn: Story = {
-	...AuthenticationErrors,
-	decorators: [
-		createStoryDecorator({
-			clineUser: { id: "user123", email: "user@example.com" },
-			isAuthenticated: true,
-		}),
-	],
-	args: {
-		message: createMockMessage(),
-		errorType: "error",
-		apiRequestFailedMessage: JSON.stringify({
-			message: "Authentication failed. Please retry your request.",
-			request_id: "req_auth_456",
-			providerId: "anthropic",
-		}),
-	},
-}
-
-// Interactive tests
-export const InteractiveSignIn: Story = {
-	args: {
-		message: createMockMessage(),
-		errorType: "error",
-		apiRequestFailedMessage: JSON.stringify({
-			message: "Please sign in to access Cline services.",
-			code: "ERR_BAD_REQUEST",
-			request_id: "req_signin_test",
-			providerId: "cline",
-		}),
-	},
-	play: async ({ canvasElement }) => {
-		const canvas = within(canvasElement)
-
-		// Find the sign in button
-		const signInButton = canvas.getByRole("button", { name: /sign in to cline/i })
-		await expect(signInButton).toBeInTheDocument()
-
-		// Test button is clickable
-		await expect(signInButton).toBeEnabled()
-
-		// Click the button (this will trigger the mock handler)
-		await userEvent.click(signInButton)
 	},
 }
 

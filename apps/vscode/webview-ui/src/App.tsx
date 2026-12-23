@@ -1,21 +1,15 @@
 import type { Boolean, EmptyRequest } from "@shared/proto/cline/common"
 import { useCallback, useEffect } from "react"
-import AccountView from "./components/account/AccountView"
 import ChatView from "./components/chat/ChatView"
 import HistoryView from "./components/history/HistoryView"
-import MarketplaceView from "./components/marketplace/MarketplaceView"
 import McpView from "./components/mcp/configuration/McpConfigurationView"
-import { openClinePassSubscriptionIfPending } from "./components/onboarding/clinePassSubscribe"
-import OnboardingView from "./components/onboarding/OnboardingView"
 import ProviderSetupView from "./components/onboarding/ProviderSetupView"
 import { SessionModelView } from "./components/settings/SessionModelView"
 import { SettingsTabView } from "./components/settings/SettingsTabView"
 import SettingsView from "./components/settings/SettingsView"
 import WorkspaceTrustView from "./components/welcome/WorkspaceTrustView"
 import WorktreesView from "./components/worktrees/WorktreesView"
-import { useClineAuth } from "./context/ClineAuthContext"
 import { useExtensionState } from "./context/ExtensionStateContext"
-import { useClineProviderCapabilities } from "./hooks/useClineProviderCapabilities"
 import { useKeepTaskId } from "./hooks/useKeepTaskId"
 import { Providers } from "./Providers"
 import { UiServiceClient } from "./services/grpc-client"
@@ -26,14 +20,12 @@ const AppContent = () => {
 		showWelcome,
 		untrustedWorkspacePath,
 		shouldShowAnnouncement,
-		showMarketplace,
 		showMcp,
 		mcpTab,
 		showSettings,
 		sessionModelOnly,
 		settingsNavigationRequest,
 		showHistory,
-		showAccount,
 		showWorktrees,
 		showAnnouncement,
 		setShowAnnouncement,
@@ -42,18 +34,12 @@ const AppContent = () => {
 		navigateToHistory,
 		hideSettings,
 		hideHistory,
-		hideAccount,
 		hideWorktrees,
-		closeMarketplaceView,
 		hideAnnouncement,
 		currentTaskItem,
 		settingsTab,
 	} = useExtensionState()
 	useKeepTaskId(currentTaskItem?.id)
-	const { canSignUp } = useClineProviderCapabilities()
-
-	const { clineUser, organizations, activeOrganization, accountSwitch, accountSwitchError } = useClineAuth()
-
 	const showUpdateAnnouncementModal = useCallback(() => {
 		setShowAnnouncement(true)
 		UiServiceClient.onDidShowAnnouncement({} as EmptyRequest)
@@ -72,21 +58,13 @@ const AppContent = () => {
 		showUpdateAnnouncementModal()
 	}, [didHydrateState, showWelcome, shouldShowAnnouncement, showAnnouncement, showUpdateAnnouncementModal])
 
-	// Open the ClinePass subscription page once auth completes. Lives here (not in OnboardingView)
-	// because handleAuthCallback unmounts onboarding before the clineUser update arrives.
-	useEffect(() => {
-		if (clineUser?.uid) {
-			openClinePassSubscriptionIfPending(clineUser.appBaseUrl)
-		}
-	}, [clineUser?.uid, clineUser?.appBaseUrl])
-
 	if (!didHydrateState) {
 		return null
 	}
 
 	// Fork: an open task can be read before a model is set up, such as the example's recorded ones.
 	if (showWelcome && !currentTaskItem) {
-		return canSignUp ? <OnboardingView /> : <ProviderSetupView />
+		return <ProviderSetupView />
 	}
 
 	// Fork: the Settings tab shows only Settings.
@@ -100,15 +78,6 @@ const AppContent = () => {
 
 	return (
 		<div className="flex h-screen w-full flex-col">
-			{(accountSwitch || accountSwitchError) && !showAccount && (
-				<div className="z-50 bg-editor-background p-2 text-xs" role="status">
-					{accountSwitch
-						? accountSwitch.slow
-							? "Account switch is still pending. You can navigate while it finishes."
-							: "Switching account…"
-						: `Could not confirm account switch: ${accountSwitchError}`}
-				</div>
-			)}
 			{showSettings &&
 				(sessionModelOnly ? (
 					<SessionModelView onDone={hideSettings} />
@@ -116,21 +85,12 @@ const AppContent = () => {
 					<SettingsView navigationRequest={settingsNavigationRequest} onDone={hideSettings} />
 				))}
 			{showHistory && <HistoryView onDone={hideHistory} />}
-			{showMarketplace && <MarketplaceView initialType={mcpTab ? "mcp" : undefined} onDone={closeMarketplaceView} />}
 			{showMcp && <McpView initialTab={mcpTab} onDone={closeMcpView} />}
-			{showAccount && (
-				<AccountView
-					activeOrganization={activeOrganization}
-					clineUser={clineUser}
-					onDone={hideAccount}
-					organizations={organizations}
-				/>
-			)}
 			{showWorktrees && <WorktreesView onDone={hideWorktrees} />}
 			{/* Do not conditionally load ChatView, it's expensive and there's state we don't want to lose (user input, disableInput, askResponse promise, etc.) */}
 			<ChatView
 				hideAnnouncement={hideAnnouncement}
-				isHidden={showSettings || showHistory || showMarketplace || showMcp || showAccount || showWorktrees}
+				isHidden={showSettings || showHistory || showMcp || showWorktrees}
 				showAnnouncement={showAnnouncement}
 				showHistoryView={navigateToHistory}
 			/>

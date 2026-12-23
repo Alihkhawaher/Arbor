@@ -252,11 +252,19 @@ export class E2ETestHelper {
 		}
 	}
 
-	public async signin(webview: Frame): Promise<void> {
-		await webview.getByRole("button", { name: "Login to Cline" }).click({ delay: 100 })
+	/** Finishes the first-run setup page with the Cline provider and a made-up API key for the mock server. */
+	public async setUpClineApiKey(webview: Frame): Promise<void> {
+		await webview.getByTestId("provider-selector-input").click({ delay: 100 })
+		await webview.getByTestId("provider-option-cline").click({ delay: 100 })
+		const apiKeyInput = webview.getByRole("textbox", { name: "Cline API Key" })
+		await apiKeyInput.fill("test-api-key")
 
-		// Verify start up page is no longer visible
-		await expect(webview.getByRole("button", { name: "Login to Cline" })).not.toBeVisible()
+		// The key is saved shortly after typing, and Continue does nothing until it is.
+		const continueButton = webview.getByRole("button", { name: "Continue" })
+		await expect(async () => {
+			await continueButton.click({ timeout: 1_000 })
+			await expect(continueButton).not.toBeVisible({ timeout: 1_000 })
+		}).toPass()
 
 		const closeButton = webview.getByRole("button", { name: "Close" })
 		let shouldCloseModal = false
@@ -264,7 +272,7 @@ export class E2ETestHelper {
 			await closeButton.waitFor({ state: "visible", timeout: 5_000 })
 			shouldCloseModal = true
 		} catch {
-			// No blocking modal appeared after sign-in.
+			// No blocking modal appeared after setup.
 		}
 		if (shouldCloseModal) {
 			await closeButton.click({ delay: 50 })

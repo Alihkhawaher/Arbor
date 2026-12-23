@@ -1,17 +1,13 @@
-import { clineProviderStageTitle } from "@shared/cline-provider-stage"
 import type { Mode } from "@shared/storage/types"
-import { isClineManagedProvider } from "@shared/utils/cline"
 import { VSCodeTextField } from "@vscode/webview-ui-toolkit/react"
 import Fuse from "fuse.js"
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import styled from "styled-components"
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { PLATFORM_CONFIG, PlatformType } from "@/config/platform.config"
 import { useExtensionState } from "@/context/ExtensionStateContext"
-import { useClineProviderCapabilities } from "@/hooks/useClineProviderCapabilities"
 import { useProviderListings } from "@/hooks/useProviderListings"
-import { ClinePassHint } from "./ClinePassHint"
+import { isRetiredProvider, RETIRED_PROVIDER_NOTE } from "@/utils/retiredProvider"
 import { OPENROUTER_MODEL_PICKER_Z_INDEX } from "./OpenRouterModelPicker"
 import { AIhubmixProvider } from "./providers/AihubmixProvider"
 import { AnthropicProvider } from "./providers/AnthropicProvider"
@@ -19,7 +15,6 @@ import { AskSageProvider } from "./providers/AskSageProvider"
 import { BasetenProvider } from "./providers/BasetenProvider"
 import { BedrockProvider } from "./providers/BedrockProvider"
 import { ClaudeCodeProvider } from "./providers/ClaudeCodeProvider"
-import { ClinePassProvider } from "./providers/ClinePassProvider"
 import { ClineProvider } from "./providers/ClineProvider"
 import { DifyProvider } from "./providers/DifyProvider"
 import { ForkOmniProvider } from "./providers/ForkOmniProvider"
@@ -96,15 +91,12 @@ const ApiOptions = ({
 	initialModelTab,
 }: ApiOptionsProps) => {
 	// Use full context state for immediate save payload
-	const { apiConfiguration, remoteConfigSettings, clineProviderStage } = useExtensionState()
-	const clineProviderRemoved = !useClineProviderCapabilities().canUseClineProvider
+	const { apiConfiguration } = useExtensionState()
 
 	const configuredProvider =
 		currentMode === "plan" ? apiConfiguration?.planModeApiProvider : apiConfiguration?.actModeApiProvider
-	const selectedProvider =
-		isOnboarding && (!configuredProvider || isClineManagedProvider(configuredProvider))
-			? ""
-			: configuredProvider || "anthropic"
+	const isRetiredSelection = isRetiredProvider(configuredProvider)
+	const selectedProvider = isRetiredSelection || (isOnboarding && !configuredProvider) ? "" : configuredProvider || "anthropic"
 	const { providers: catalogProviderListings } = useProviderListings()
 	const catalogProviderListing = useMemo(
 		() => catalogProviderListings.find((provider) => provider.id === selectedProvider),
@@ -137,8 +129,7 @@ const ApiOptions = ({
 		// hub client uses) so user-configured/custom providers appear too,
 		// instead of a static hand-maintained list.
 		let providers = catalogProviderListings
-			// Selectable in Settings until removal; never offered in onboarding once the flag is on.
-			.filter((provider) => !isClineManagedProvider(provider.id) || (!isOnboarding && !clineProviderRemoved))
+			.filter((provider) => !isRetiredProvider(provider.id))
 			.map((provider) => ({
 				value: provider.id,
 				label: provider.name,
@@ -149,14 +140,8 @@ const ApiOptions = ({
 			providers = providers.filter((option) => option.value !== "vscode-lm")
 		}
 
-		// Filter by remote config if remoteConfiguredProviders is set
-		const remoteProviders: string[] = remoteConfigSettings?.remoteConfiguredProviders || []
-		if (remoteProviders.length > 0) {
-			providers = providers.filter((option) => remoteProviders.includes(option.value))
-		}
-
 		return providers
-	}, [catalogProviderListings, clineProviderRemoved, isOnboarding, remoteConfigSettings])
+	}, [catalogProviderListings])
 
 	const currentProviderLabel = useMemo(() => {
 		return (
@@ -289,23 +274,9 @@ const ApiOptions = ({
 				`}
 			</style>
 			<DropdownContainer className="dropdown-container">
-				{remoteConfigSettings?.remoteConfiguredProviders && remoteConfigSettings.remoteConfiguredProviders.length > 0 ? (
-					<Tooltip>
-						<TooltipTrigger>
-							<div className="flex items-center gap-2 mb-1">
-								<label htmlFor="api-provider">
-									<span style={{ fontWeight: 500 }}>API Provider</span>
-								</label>
-								<i className="codicon codicon-lock text-description text-sm" />
-							</div>
-						</TooltipTrigger>
-						<TooltipContent>Provider options are managed by your organization's remote configuration</TooltipContent>
-					</Tooltip>
-				) : (
-					<label htmlFor="api-provider">
-						<span style={{ fontWeight: 500 }}>API Provider</span>
-					</label>
-				)}
+				<label htmlFor="api-provider">
+					<span style={{ fontWeight: 500 }}>API Provider</span>
+				</label>
 				<ProviderDropdownWrapper ref={dropdownRef}>
 					<VSCodeTextField
 						data-testid="provider-selector-input"
@@ -367,31 +338,23 @@ const ApiOptions = ({
 				</ProviderDropdownWrapper>
 			</DropdownContainer>
 
-			{!isPopup && !isOnboarding && !clineProviderRemoved && (
-				<ClinePassHint currentMode={currentMode} selectedProvider={selectedProvider} />
+			{isRetiredSelection && (
+				<p className="text-sm text-description" role="note">
+					{RETIRED_PROVIDER_NOTE}
+				</p>
 			)}
 
 			{apiConfiguration && selectedProvider === "hicap" && (
 				<HicapProvider currentMode={currentMode} isPopup={isPopup} showModelOptions={showModelOptions} />
 			)}
 
-			{apiConfiguration && selectedProvider === "cline" && !clineProviderRemoved && (
+			{apiConfiguration && selectedProvider === "cline" && (
 				<ClineProvider
 					currentMode={currentMode}
 					initialModelTab={initialModelTab}
 					isPopup={isPopup}
 					showModelOptions={showModelOptions}
 				/>
-			)}
-
-			{apiConfiguration && selectedProvider === "cline-pass" && !clineProviderRemoved && (
-				<ClinePassProvider currentMode={currentMode} isPopup={isPopup} showModelOptions={showModelOptions} />
-			)}
-
-			{clineProviderRemoved && isClineManagedProvider(selectedProvider) && (
-				<p className="text-sm text-description" role="note">
-					{clineProviderStageTitle("removed", clineProviderStage)}. Choose another provider to continue.
-				</p>
 			)}
 
 			{apiConfiguration && selectedProvider === "asksage" && (

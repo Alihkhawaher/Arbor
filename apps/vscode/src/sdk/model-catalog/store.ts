@@ -563,11 +563,6 @@ function writeStateFields(providerId: ProviderId, patch: ProviderConfigPatch): v
 		}
 	}
 
-	if (provider === "cline" && "auth" in patch) {
-		writeStateKey("clineApiKey", patch.auth?.accessToken)
-		writeStateKey("clineAccountId", patch.auth?.accountId)
-	}
-
 	// Mirror the Ollama context window to the legacy state key so older
 	// readers (proto ApiConfiguration, webview display fallback) stay in sync
 	// with providers.json.

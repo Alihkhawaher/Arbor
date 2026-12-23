@@ -129,15 +129,8 @@ const CreateWorktreeModal = ({ open, onClose, openAfterCreate = false, onSuccess
 						style={{ backgroundColor: "var(--vscode-inputValidation-warningBackground)" }}>
 						<AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5 text-[var(--vscode-editorWarning-foreground)]" />
 						<p className="text-xs text-[var(--vscode-foreground)] m-0">
-							No .worktreeinclude detected.{" "}
-							<a
-								className="text-[var(--vscode-textLink-foreground)] hover:text-[var(--vscode-textLink-activeForeground)]"
-								href="https://docs.cline.bot/features/worktrees#worktreeinclude"
-								rel="noopener noreferrer"
-								style={{ fontSize: "inherit" }}
-								target="_blank">
-								Learn more
-							</a>
+							No .worktreeinclude detected, so files that Git ignores (such as node_modules/) are not copied into
+							the new worktree.
 						</p>
 					</div>
 				)}

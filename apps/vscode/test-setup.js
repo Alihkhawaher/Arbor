@@ -222,15 +222,12 @@ Module.prototype.require = function (id) {
 			fetchClineRecommendedModels: async () => ({ recommended: [], free: [] }),
 			readGlobalSettings: () => ({ telemetryOptOut: false }),
 			setTelemetryOptOutGlobally: () => undefined,
-			prepareRemoteConfigCoreIntegration: () => undefined,
 			createDefaultExecutors: () => ({}),
 			createMcpTools: () => ({}),
 			createOAuthClientCallbacks: () => ({}),
 			getProviderAuthHandler,
 			getProviderAuthStorageId,
 			resolveProviderApiKeyFromSettings,
-			getValidClineCredentials: async () => undefined,
-			loginClineOAuth: async () => undefined,
 			loginOcaOAuth: async () => undefined,
 			loginOpenAICodex: async () => undefined,
 			// Fork: continue triggers (SdkForegroundCommandCoordinator.executionController).
@@ -242,21 +239,6 @@ Module.prototype.require = function (id) {
 					return 0
 				}
 			},
-		}
-	}
-
-	if (id === "@cline/core/cloud") {
-		class CloudSessionError extends Error {}
-		class CloudCreationUnconfirmedError extends CloudSessionError {}
-		return {
-			buildCloudSessionSystemPrompt: () => "",
-			CloudCreationUnconfirmedError,
-			CloudSessionApi: class {
-				constructor() {
-					throw new Error("Cloud sessions are not available in VS Code integration tests")
-				}
-			},
-			CloudSessionError,
 		}
 	}
 

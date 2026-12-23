@@ -10,9 +10,10 @@ import { Controller } from ".."
 export async function openAiCodexSignOut(controller: Controller, _: EmptyRequest): Promise<Empty> {
 	try {
 		// Clear stored credentials via SDK-backed AuthService
-		await AuthService.getInstance().clearCodexCredentials()
+		await new AuthService().clearCodexCredentials()
 
 		// Update the state to reflect sign out
+		controller.invalidateProviderListings()
 		await controller.postStateToWebview()
 	} catch (error) {
 		Logger.error("[openAiCodexSignOut] Failed to sign out:", error)

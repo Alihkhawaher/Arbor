@@ -64,6 +64,9 @@ export function validateApiConfiguration(currentMode: Mode, apiConfiguration?: A
 				}
 				break
 			case "cline":
+				if (!apiConfiguration.clineApiKey) {
+					return "You must provide a valid API key or choose a different provider."
+				}
 				break
 			case "openai-codex":
 				// Authentication is handled via OAuth, not API key
