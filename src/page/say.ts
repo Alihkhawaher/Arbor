@@ -27,6 +27,9 @@ export function ago(at: number, now = Date.now()): string {
 	return day.toLocaleDateString("en-GB", { day: "numeric", month: "short", year });
 }
 
+/** now, 4 min ago, 2 h ago, Mon */
+export const since = (at: number): string => ago(at).replace(/ (min|h)$/, "$& ago");
+
 /** 1,260 t/s, 31.9 t/s */
 export const speed = (tokens: number): string => `${tokens < 100 ? tokens.toFixed(1) : Math.round(tokens).toLocaleString("en")} t/s`;
 

@@ -1,8 +1,9 @@
 /** The page in a real browser, by keys and mouse, with a made-up program behind it: in the installed Edge or Chrome without a window. Skipped where there is none. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Browser, browserPath } from "./browser";
-import { openPage } from "./page";
-import type { Item, Place } from "../api";
+import { startWeb } from "../cli/web";
+import { openPage, pageFolder } from "./page";
+import type { BrowserInput, Item, Place } from "../api";
 import { ANSWER, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, say } from "./library";
 import { THEMES } from "./themes";
 
@@ -411,6 +412,203 @@ describe("the page", () => {
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});
 
+	const inBrowser = (program: MadeUpLibrary) => void (program.begins.where = "browser");
+	/** The rows of the list of sessions, a sub session with a dash before it. */
+	const listed = () => run<string[]>("[...document.querySelectorAll('.sessions > .scrolls .row')].map((row) => (row.matches('.sub') ? '- ' : '') + row.querySelector('.title').textContent)");
+	const press = (words: string, within = "document") => run(`[...${within}.querySelectorAll("button")].find((each) => each.textContent.trim() === ${JSON.stringify(words)}).click()`);
+
+	inPage("the sessions stand beside the page in a browser; a press shows one, F2 renames it", async () => {
+		await openAt({ page: "chat", session: "late" }, inBrowser);
+		expect((await listed()).slice(0, 4)).toEqual(["Loans end a day late", "Longer loans in winter", "Get the reminder ready for spring", "- ترجمة رسالة التذكير"]);
+		await press("Smaller pictures for the app", "document.querySelector('.sessions')");
+		await browser.rest();
+		expect(lastCall(made, "shell.shows")).toEqual([{ page: "chat", session: "done" }]);
+		expect(made.calls.some(([call]) => call === "shell.openPlace")).toBe(false);
+		expect(await run("document.querySelector('.session-head .title').textContent")).toBe("Smaller pictures for the app");
+		await run("document.querySelector('.sessions .row.on > button').focus()");
+		await browser.key("F2");
+		await browser.until("document.querySelector('dialog input')");
+		await run("document.querySelector('dialog input').select()");
+		await browser.type("Small pictures");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { title: "Small pictures" }]);
+		await browser.click("[aria-label='Find a session']");
+		await browser.type("wint");
+		await browser.rest();
+		expect((await listed())[0]).toBe("Longer loans in winter");
+		expect((await listed()).length).toBeLessThan(4);
+	});
+
+	inPage("many sessions are listed by pieces; a project is removed after a question", async () => {
+		await openAt({ page: "sessions" }, (program) => {
+			inBrowser(program);
+			program.list = Array.from({ length: 400 }, (_, index) => ({ ...program.list[4], id: `s${index}`, title: `Session ${index}`, updated: Date.now() - index * 60_000 }));
+		});
+		expect((await listed()).length).toBe(10);
+		await press("Show all 400");
+		await browser.rest();
+		expect((await listed()).length).toBe(400);
+		await browser.click("[aria-label='More for Seed library']");
+		await browser.until("document.querySelector('[role=menu]')");
+		await press("Remove the project");
+		await browser.until("document.querySelector('dialog')");
+		expect(lastCall(made, "backend.removeProject")).toBeUndefined();
+		await press("Remove", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(lastCall(made, "backend.removeProject")).toEqual(["seeds"]);
+	});
+
+	inPage("the use of models: a table of the same numbers as the bars, and as far back as was chosen", async () => {
+		await openAt({ page: "stats", session: null });
+		expect(await run("document.querySelectorAll('.plot > div').length")).toBe(30);
+		expect(await run("document.querySelectorAll('tbody tr').length")).toBe(2);
+		await press("7 days");
+		await browser.rest();
+		expect(await run("document.querySelectorAll('.plot > div').length")).toBe(7);
+		// By the page's clock: the tests' own has no time zone.
+		expect(lastCall(made, "backend.totals")).toEqual([await run("new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - 6).getTime()")]);
+		await openAt({ page: "stats", session: "late" });
+		expect(await run("[document.querySelectorAll('.plot > div').length, document.querySelectorAll('tbody tr').length]")).toEqual([24, 24]);
+	});
+
+	inPage("the vault: a value is asked for only on a press, a secret goes only after a question", async () => {
+		await openAt({ page: "vault" });
+		expect(made.calls.some(([call]) => call === "vault.reveal")).toBe(false);
+		await browser.click("[aria-label='Show it']");
+		await browser.until("document.querySelector('dialog code')");
+		expect(await run("document.querySelector('dialog code').textContent")).toBe("made-up-secret");
+		await browser.key("Escape");
+		await press("Add one");
+		await browser.until("document.querySelector('dialog input')");
+		await browser.type("shop/key");
+		await browser.key("Tab");
+		await browser.type("made-up");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "vault.set")).toEqual(["shop/key", "made-up", ""]);
+		expect(await run("document.querySelectorAll('[aria-label=Secrets] .row').length")).toBe(3);
+		await browser.click("[aria-label='Remove it']");
+		await browser.until("document.querySelector('dialog')");
+		expect(lastCall(made, "vault.remove")).toBeUndefined();
+		await press("Remove", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(lastCall(made, "vault.remove")).toEqual(["mail/password"]);
+	});
+
+	inPage("the session memory: found by words, page after page, and forgotten", async () => {
+		await openAt({ page: "memory" });
+		expect(await run("document.querySelectorAll('.memo').length")).toBe(40);
+		await press("More");
+		await browser.rest();
+		expect(await run("document.querySelectorAll('.memo').length")).toBe(80);
+		await run("document.querySelector('.sheet input').focus()");
+		await browser.type("letters");
+		await browser.until("document.querySelector('mark')?.textContent === 'letters'");
+		await browser.rest();
+		await press("Show all of it");
+		await browser.rest();
+		expect(await run("document.querySelector('.memo p').textContent")).toContain("And here is the rest of it.");
+		await browser.click(".memo .icon-button");
+		await browser.until("document.querySelector('[role=menu]')");
+		await press("Forget this session");
+		await browser.until("document.querySelector('dialog')");
+		await press("Forget", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(lastCall(made, "memory.forget")).toEqual(["slow"]);
+	});
+
+	inPage("a connector says what it needs, and takes it", async () => {
+		await openAt({ page: "connectors" });
+		await browser.click(".row > button");
+		await press("Fill in mail/password");
+		await browser.until("document.querySelector('dialog input')");
+		await browser.type("made-up");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "vault.set")).toEqual(["mail/password", "made-up", ""]);
+		await browser.click("[aria-label='shelves: on']");
+		await browser.rest();
+		expect(lastCall(made, "connectors.setOn")).toEqual(["shelves", true]);
+	});
+
+	inPage("the browser pane: mouse and keys go to the page in its own pixels, Ctrl+L comes back", async () => {
+		await openAt({ page: "browser", id: "p1" });
+		await browser.until("document.querySelector('.stage img')?.complete");
+		const [width, height, left, top] = await run<number[]>("(({ width, height, left, top }) => [width, height, left, top])(document.querySelector('.stage').getBoundingClientRect())");
+		expect(lastCall(made, "browser.size")).toEqual(["p1", width, height, 1]);
+		await browser.click(".stage textarea");
+		const inputs = () => made.calls.filter(([call]) => call === "browser.input").map(([, , input]) => input as BrowserInput);
+		// The picture is 1280 wide in its own pixels.
+		const at = { x: Math.round((width / 2) * (1280 / width)), y: Math.round((height / 2) * (1280 / width)) };
+		expect([left, top > 40]).toEqual([0, true]);
+		expect(inputs().filter((input) => input.type === "mouse" && input.what !== "move")).toEqual([
+			{ type: "mouse", what: "down", ...at, button: 0, clicks: 1, keys: 0 }, { type: "mouse", what: "up", ...at, button: 0, clicks: 1, keys: 0 },
+		]);
+		await browser.key("Shift+A");
+		expect(inputs().filter(({ type }) => type === "key")).toMatchObject([{ what: "down", key: "A", keys: 8 }, { what: "up", key: "A", keys: 8 }]);
+		await run("{ const clipboardData = new DataTransfer(); clipboardData.setData('text/plain', 'two words'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })); }");
+		await browser.rest();
+		expect(inputs().at(-1)).toEqual({ type: "text", text: "two words" });
+		const asked = () => made.calls.filter(([call]) => call === "browser.frame").length;
+		const before = asked();
+		made.tell({ type: "frame", page: "p1" });
+		await browser.rest();
+		expect(asked()).toBe(before + 1);
+		expect(lastCall(made, "browser.frame")).toEqual(["p1", 1]);
+		await browser.key("Ctrl+l");
+		expect(await focused()).toBe("Address");
+		await browser.type("localhost:5173/shelves");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "browser.go")).toEqual(["p1", { url: "localhost:5173/shelves" }]);
+	});
+
+	inPage("another page of the browser is opened by its address", async () => {
+		await openAt({ page: "browser", id: "p1" });
+		await browser.click("[aria-label='Another page']");
+		await browser.rest();
+		expect(await run("document.querySelector('.empty b').textContent")).toBe("No page is open");
+		await browser.click("[aria-label=Address]");
+		await browser.type("localhost:5173");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "browser.open")).toEqual(["localhost:5173"]);
+		expect(await run("Boolean(document.querySelector('.stage'))")).toBe(true);
+	});
+
+	inPage("a task that came with Arbor begins, or its finished session is shown", async () => {
+		await open(null, (program) => void (program.list = []));
+		await browser.click("[aria-label='Look at a finished one']");
+		await browser.rest();
+		expect(lastCall(made, "backend.useTemplate")).toEqual(["example", true]);
+		expect(await run("document.querySelector('.recorded')?.textContent")).toContain("came with Arbor");
+	});
+
+	inPage("from Arbor's own server: nothing the page does is held back, and it finds its way back after a break", async () => {
+		await openPage(browser, null, "dark", "testing/parts.tsx");
+		made = madeUpLibrary({ page: "chat", session: null }, "browser");
+		const { shell: _shell, ...core } = made;
+		const web = await startWeb(core, { version: "5.0.0", folder: "/made-up/seed-library", port: 0, files: pageFolder(), browser: null });
+		const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", {
+			source: "heldBack = []; addEventListener('securitypolicyviolation', (event) => heldBack.push(event.violatedDirective + ' ' + event.blockedURI)); { const Own = WebSocket; WebSocket = class extends Own { constructor(url) { super(url); channel = this; } }; var channel; }",
+		});
+		try {
+			await browser.open(web.address, "document.querySelector('.sessions .row')");
+			await press("Use of models", "document.querySelector('.sessions')");
+			await browser.until("document.querySelector('.plot > div')");
+			expect(await run("heldBack")).toEqual([]);
+			await run("window.before = true; channel.close()");
+			await browser.until("!window.before && document.querySelector('.plot > div')");
+			await web.close();
+			await browser.until("document.querySelector('.notice.bad')?.textContent.includes('Arbor can\\'t be reached')");
+		} finally {
+			await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+			await web.close().catch(() => {});
+			await browser.open("about:blank", "true");
+		}
+	});
+
 	inPage("every text can be read in every theme", async () => {
 		const poor = `(() => {
 			const rgb = (text) => { const list = text.replace(/^\\w+\\((srgb)?/, "").match(/[\\d.e-]+/g).map(Number); return text.startsWith("color(") ? [...list.slice(0, 3).map((each) => each * 255), list[3] ?? 1] : [...list.slice(0, 3), list[3] ?? 1]; };
@@ -432,6 +630,7 @@ describe("the page", () => {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
 				...["Models", "Approvals", "MCP servers"].map((at): Place => ({ page: "settings", at })),
+				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "browser", id: null },
 			];
 			for (const place of [null, ...places]) {
 				await (place ? openAt(place, undefined, theme) : parts(theme));

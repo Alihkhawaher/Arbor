@@ -2,6 +2,7 @@
 
 import { connect, type Port, type ToPage, type ToProgram } from "../api";
 import { show } from "./index";
+import { notice } from "./program";
 
 declare const acquireVsCodeApi: undefined | (() => { postMessage(message: unknown): void });
 
@@ -13,7 +14,8 @@ function port(): Port<ToProgram, ToPage> {
 		return made;
 	}
 	// The address the program gave to the browser has a word in it that lets this page in: it goes along.
-	const socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/channel${location.search}`);
+	const join = () => new WebSocket(`${location.origin.replace(/^http/, "ws")}/channel${location.search}`);
+	const socket = join();
 	const early: string[] = [];
 	const made: Port<ToProgram, ToPage> = {
 		send(message) {
@@ -25,6 +27,16 @@ function port(): Port<ToProgram, ToPage> {
 	};
 	socket.onopen = () => early.splice(0).forEach((text) => void socket.send(text));
 	socket.onmessage = (event) => made.receive(JSON.parse(event.data));
+	// The computer slept, or Arbor has ended. When it is there again, the page begins anew where it was.
+	const back = () => {
+		const next = join();
+		next.onopen = () => location.reload();
+		next.onclose = () => setTimeout(back, 2000);
+	};
+	socket.onclose = () => {
+		notice.set({ text: "Arbor can't be reached. If you have ended it, start it again and open the address it shows.", bad: true });
+		back();
+	};
 	return made;
 }
 

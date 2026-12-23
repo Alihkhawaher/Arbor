@@ -2,7 +2,7 @@
 
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { rm } from "node:fs/promises";
+import { rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -67,7 +67,8 @@ export class Browser {
 				"--headless=new", "--remote-debugging-port=0", `--user-data-dir=${folder}`, "--no-first-run", "--disable-extensions",
 				"--disable-sync", "--force-color-profile=srgb", "about:blank",
 			],
-			{ stdio: ["ignore", "ignore", "pipe"], windowsHide: true },
+			// What it writes into its user's folder goes with its own: it lets go of it later than the tests end.
+			{ stdio: ["ignore", "ignore", "pipe"], windowsHide: true, env: { ...process.env, USERPROFILE: folder, HOME: folder } },
 		);
 		const address = await new Promise<string>((resolve, reject) => {
 			let text = "";
@@ -220,9 +221,18 @@ export class Browser {
 	async close(): Promise<void> {
 		const gone = new Promise((resolve) => this.process.on("exit", resolve));
 		await this.send("Browser.close").catch(() => {});
-		await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 3000))]);
+		await Promise.race([gone, new Promise((resolve) => setTimeout(resolve, 12_000))]);
 		this.process.kill();
 		// Its helpers let go of their files a little after it.
-		await rm(this.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+		// Windows makes this link in a new user's folder, to another one beside it. `rm` stops at it.
+		await rmdir(join(this.folder, "AppData/Local/Microsoft/Windows/INetCache/Content.IE5")).catch(() => {});
+		for (let tries = 40; ; tries--) {
+			try {
+				return await rm(this.folder, { recursive: true, force: true });
+			} catch (error) {
+				if (!tries) throw error;
+				await new Promise((resolve) => setTimeout(resolve, 250));
+			}
+		}
 	}
 }

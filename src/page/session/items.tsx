@@ -55,7 +55,7 @@ function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 }
 
 /** "for `npm test` in this project": the names in it are code. */
-const withCode = (text: string): Child => text.split("`").map((part, index) => (index % 2 ? <code key={index} className="mono">{part}</code> : part));
+export const withCode = (text: string): Child => text.split("`").map((part, index) => (index % 2 ? <code key={index} className="mono">{part}</code> : part));
 
 const TITLES: Partial<Record<ToolItem["kind"], string>> = { command: "Run this command?", edit: "Change this?", session: "Start this session?" };
 

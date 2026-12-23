@@ -9,6 +9,7 @@ import { Field } from "../parts/field";
 import { LongList } from "../parts/long-list";
 import { Empty } from "../parts/mark";
 import { MenuButton, type MenuItems } from "../parts/menu";
+import { Sure } from "../parts/sheet";
 import { arbor, begun, go, notice, run, say, useAsked, useSession } from "../program";
 import type { Child } from "../view";
 import { useEffect, useMemo, useRef, useState } from "../view";
@@ -150,15 +151,9 @@ export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Ch
 			{open === "name" && <Rename title="The session's name" name={info.title} onClose={close} onName={(title) => arbor.backend.change(info.id, { title })} />}
 			{open === "move" && <Move info={info} onClose={close} />}
 			{open === "remove" && (
-				<Dialog
-					title={`Delete “${info.title}”?`} onClose={close}
-					foot={<>
-						<Button kind="plain" keys="Esc" onPress={close}>Cancel</Button>
-						<Button kind="risky" onPress={() => (close(), void run(arbor.backend.remove(info.id)))}>Delete</Button>
-					</>}
-				>
-					<p className="quiet">It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.</p>
-				</Dialog>
+				<Sure title={`Delete “${info.title}”?`} does="Delete" onClose={close} onYes={() => void run(arbor.backend.remove(info.id))}>
+					It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.
+				</Sure>
 			)}
 		</>
 	);

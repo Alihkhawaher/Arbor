@@ -7,6 +7,7 @@ import { Dialog } from "../parts/dialog";
 import { Field, Switch } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
 import { List, Row } from "../parts/row";
+import { Sure } from "../parts/sheet";
 import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
 import { useId, useState } from "../view";
@@ -75,15 +76,9 @@ function Opened({ server: { name, state, on, tools }, onEdit }: { server: McpSer
 				</table>
 			)}
 			{removing && (
-				<Dialog
-					title={`Remove “${name}”?`} onClose={() => setRemoving(false)}
-					foot={<>
-						<Button kind="plain" keys="Esc" onPress={() => setRemoving(false)}>Cancel</Button>
-						<Button kind="risky" onPress={() => (setRemoving(false), void run(arbor.mcp.remove(name)))}>Remove</Button>
-					</>}
-				>
-					<p className="quiet">Its secrets go from the vault. The program itself stays on the computer.</p>
-				</Dialog>
+				<Sure title={`Remove “${name}”?`} does="Remove" onClose={() => setRemoving(false)} onYes={() => void run(arbor.mcp.remove(name))}>
+					Its secrets go from the vault. The program itself stays on the computer.
+				</Sure>
 			)}
 		</div>
 	);
