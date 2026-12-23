@@ -10,7 +10,7 @@ takes it out here and writes it into its page.
 
 ## Before a release
 
-- The package has the license of this branch and the NOTICE in it, not the older text that says Arbor is built on Cline.
+- The package has the license of this branch and the NOTICE in it, not the older one of two parts.
 - It was tried on Node 22, and on macOS and Linux. So far all tests ran on Windows.
 - The owner has said yes to the tag and the release.
 - With the release, the note above "VS Code" in the README's "Install" goes: it says that version 5 has none yet.
