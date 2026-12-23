@@ -19,6 +19,7 @@ export function VaultScreen() {
 	const [open, setOpen] = useState<{ what: "add" | "change" | "remove"; secret?: Secret } | null>(null);
 	const [seen, setSeen] = useState<{ name: string; value: string } | null>(null);
 	const [looked, setLooked] = useState(0);
+	const [lies] = useAsked(() => arbor.vault.openKey());
 	const close = () => setOpen(null);
 	const reveal = async (name: string) => {
 		setSeen({ name, value: await arbor.vault.reveal(name) });
@@ -26,7 +27,12 @@ export function VaultScreen() {
 		again();
 	};
 	return (
-		<Sheet title="Vault" about="Keys and passwords, locked to your user on this computer. A model sees their names, never their values." end={<Button icon={<Plus size={16} />} onPress={() => setOpen({ what: "add" })}>Add one</Button>}>
+		<Sheet title="Vault" about={`Keys and passwords${lies ? "" : ", locked to your user on this computer"}. A model sees their names, never their values.`} end={<Button icon={<Plus size={16} />} onPress={() => setOpen({ what: "add" })}>Add one</Button>}>
+			{lies && (
+				<p className="careful" role="note">
+					This system keeps no keys, so the vault's own key lies open in <span className="mono">{lies}</span>. Whoever can read that file can read the secrets.
+				</p>
+			)}
 			<List label="Secrets">
 				{list?.map((secret) => {
 					const { name, label, changed, used } = secret;

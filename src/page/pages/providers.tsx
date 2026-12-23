@@ -49,7 +49,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 		<form className="form" onSubmit={(event) => (event.preventDefault(), void save())}>
 			{!p.provider && p.known.length > 1 && (
 				<Choice
-					label="Provider" value={id} onChange={(next) => (setId(next), setValues({}), setSaved(undefined))}
+					label="Provider" value={id} disabled={state.busy} onChange={(next) => (setId(next), setValues({}), setSaved(undefined))}
 					options={p.known.map((each) => ({ value: each.id, label: each.name, detail: each.about, group: each.local ? "On your own computers" : "On the net" }))}
 				/>
 			)}

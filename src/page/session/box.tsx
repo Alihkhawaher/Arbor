@@ -8,7 +8,7 @@ import { Choice } from "../parts/choice";
 import { Field, Segments } from "../parts/field";
 import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
-import { arbor, begun, run, say } from "../program";
+import { arbor, begun, run } from "../program";
 import { nameOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
@@ -24,14 +24,18 @@ export function draftOf(key: string): Message {
 }
 export function keepDraft(key: string, message: Message): void {
 	draftOf(key);
+	drafts?.delete(key);
 	if (message.text || message.files.length) drafts?.set(key, message);
-	else drafts?.delete(key);
+	// While one types, too: VS Code throws the page away as soon as its tab is hidden.
+	keeping ??= setTimeout(keepNow, 400);
+}
+/** The last twenty, the newest first, and no more than the place for them takes. */
+function keepNow(): void {
 	clearTimeout(keeping);
-	// The last twenty, and none that is a book: this is a place for a few KB.
-	keeping = setTimeout(() => {
-		const kept = [...(drafts ?? [])].slice(-20).filter(([, { text }]) => text.length < 20_000);
-		void arbor.shell.keep({ drafts: Object.fromEntries(kept) }).catch(() => {});
-	}, 400);
+	keeping = undefined;
+	let room = 500_000;
+	const kept = [...(drafts ?? [])].slice(-20).reverse().filter(([, { text }]) => (room -= text.length) > 0);
+	void arbor.shell.keep({ drafts: Object.fromEntries(kept.reverse()) }).catch(() => {});
 }
 
 const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
@@ -73,6 +77,8 @@ interface BoxProps {
 	onChange: (change: SessionChange, message: Message) => void;
 	/** Gives whether it went: only then the box is empty. */
 	onSend: (message: Message) => Promise<boolean>;
+	/** Something was begun in the box, or it is empty again. */
+	onWrites?: (on: boolean) => void;
 	/** The session works: with an empty box the button stops it. */
 	onStop?: () => void;
 	/** Before the model: the folder of a new session. */
@@ -86,6 +92,7 @@ interface BoxProps {
 export function MessageBox(p: BoxProps) {
 	const [message, setMessage] = useState(() => draftOf(p.draft));
 	const [sending, setSending] = useState(false);
+	const busy = useRef(false);
 	const field = useRef<HTMLTextAreaElement | null>(null);
 	const latest = useRef(message);
 	const change = (next: Partial<Message>) => {
@@ -112,6 +119,17 @@ export function MessageBox(p: BoxProps) {
 		return arbor.listen((event) => event.type === "changed" && event.what === "brought" && void run(take()));
 	}, [p.draft]);
 
+	useEffect(() => {
+		const leaving = () => keeping && keepNow();
+		addEventListener("visibilitychange", leaving);
+		addEventListener("pagehide", leaving);
+		return () => (removeEventListener("visibilitychange", leaving), removeEventListener("pagehide", leaving));
+	}, []);
+
+	const empty = !message.text.trim() && !message.files.length;
+	useLayoutEffect(() => p.onWrites?.(!empty), [empty, p.draft]);
+	/** Whether all that was dropped or pasted could be stored. */
+	const storing = useRef(Promise.resolve(true));
 	const addFiles = (paths: string[]) => change({ files: [...new Set([...latest.current.files, ...paths])] });
 	const keep = async (files: Iterable<File>) => {
 		for (const file of files) {
@@ -127,22 +145,33 @@ export function MessageBox(p: BoxProps) {
 	const take = (event: { preventDefault(): void }, data: DataTransfer | null) => {
 		const paths = (data?.getData("text/uri-list") ?? "").split(/\r?\n/).filter((line) => line.startsWith("file:")).map(pathOf);
 		if (paths.length) addFiles(paths);
-		else if (data?.files.length) void keep([...data.files]).catch(say);
-		else return;
+		// Excel and Word give a picture of their text along with it.
+		else if (data?.files.length && !data.getData("text/plain")) {
+			const stored = run(keep([...data.files]));
+			storing.current = storing.current.then(async (well) => (await stored) && well);
+		} else return;
 		event.preventDefault();
 	};
 	const send = async () => {
-		const { text, files } = latest.current;
-		if (sending || !(text.trim() || files.length)) return;
+		if (busy.current) return;
+		busy.current = true;
 		setSending(true);
+		await deliver();
+		busy.current = false;
+		setSending(false);
+	};
+	const deliver = async () => {
+		// A picture that is still being stored goes along; when that fails, nothing goes.
+		const stored = await storing.current;
+		storing.current = Promise.resolve(true);
 		const sent = latest.current;
+		const { text, files } = sent;
+		if (!stored || !(text.trim() || files.length)) return;
 		if (await p.onSend({ text: text.trim(), files })) {
 			// What was typed since then stays.
 			if (latest.current === sent) change(NOTHING);
 		}
-		setSending(false);
 	};
-	const empty = !message.text.trim() && !message.files.length;
 	const { suggested, onKeyDown } = useSuggestions(p.folder, field, (text) => change({ text }));
 	return (
 		<div
@@ -231,7 +260,7 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		box.focus();
 	};
 	const onKeyDown = (event: Happening<KeyboardEvent>) => {
-		if (!found) return;
+		if (!found || event.nativeEvent.isComposing) return;
 		const to = event.key === "Home" || event.key === "End" ? -1 : nextIndex(event.key, on, found.list.length);
 		if (to >= 0) setOn(to);
 		else if (event.key === "Enter" || event.key === "Tab") pick(found.list[on].value);

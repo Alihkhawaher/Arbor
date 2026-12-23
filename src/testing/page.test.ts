@@ -4,10 +4,11 @@ import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
 import { openPage, pageFolder } from "./page";
 import type { BrowserInput, Item, Place } from "../api";
-import { ANSWER, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, say } from "./library";
+import { ANSWER, command, EDIT, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
 import { THEMES } from "./themes";
 
-const inPage = test.skipIf(!browserPath);
+/** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
+const inPage = (name: string, run: () => unknown, longest = 20_000) => test.skipIf(!browserPath)(name, run, longest);
 
 describe("the page", () => {
 	let browser: Browser;
@@ -166,6 +167,134 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "question", text: "Both" });
 	});
 
+	const ALLOW = { type: "approval" as const, why: ["Runs a command"], again: "for `npm test`" };
+	const WAITS = { state: "waits" as const, ask: ALLOW };
+	const answers = () => made.calls.filter(([call]) => call === "backend.answer").map(([, , item]) => item);
+	const inBox = () => run("document.querySelector('.composer textarea').value");
+
+	inPage("the half second begins anew when the keys come to the next question, or the question changes", async () => {
+		await open("late", (program) => (program.chats.late = numbered([command("npm test", WAITS), command("npm run build", WAITS)])));
+		await wait(550);
+		await browser.key("Enter");
+		await browser.key("Enter");
+		expect(answers()).toEqual([1]);
+		await wait(550);
+		made.change("late", { type: "set", id: 2, fields: { detail: "npm run clean", ask: { ...ALLOW, why: ["Deletes files"] } } });
+		await browser.frame();
+		await browser.key("Enter");
+		expect(answers()).toEqual([1]);
+		await wait(550);
+		await browser.key("Enter");
+		expect(answers()).toEqual([1, 2]);
+	});
+
+	inPage("nothing is allowed that is out of sight: the first press brings it, however far away it is", async () => {
+		for (const top of ["box.scrollHeight - box.clientHeight - 700", "0"]) {
+			await open("late", (program) => (program.chats.late = [...longChat(300), ...numbered([command("npm test", WAITS)], 301)]));
+			await run(`{ const box = document.querySelector(".long-list > [tabindex]"); box.scrollTop = ${top}; }`);
+			await browser.rest();
+			await wait(550);
+			const seen = () => run("(() => { const card = document.querySelector('.ask').getBoundingClientRect(), box = document.querySelector('.long-list').getBoundingClientRect(); return card.top >= box.top && card.bottom <= box.bottom; })()");
+			expect(await seen()).toBe(false);
+			await browser.key("Enter");
+			await browser.rest();
+			expect(answers()).toEqual([]);
+			expect(await seen()).toBe(true);
+			await wait(550);
+			await browser.key("Ctrl+Enter");
+			expect(answers()).toEqual([301]);
+		}
+	});
+
+	inPage("a command is allowed only when all of it is here, and says how many of its lines are out of sight", async () => {
+		const whole = `echo one${"\n".repeat(31)}&& rm -r notes`;
+		let give = () => {};
+		made = madeUpLibrary({ page: "chat", session: "late" });
+		made.chats.late = numbered([command("echo one", { ...WAITS, detail: "echo one", cut: true })]);
+		const item = { ...made.chats.late[0], detail: whole, cut: false } as Item;
+		made.backend = { ...made.backend, item: () => new Promise((done) => (give = () => done(item))) };
+		await openPage(browser, made);
+		await browser.until("document.querySelector('.ask')");
+		await wait(550);
+		await browser.key("Enter");
+		expect(answers()).toEqual([]);
+		expect(await run("document.querySelector('.ask .go').disabled")).toBe(true);
+		give();
+		await browser.until("document.querySelector('.more-lines')");
+		expect(await run("document.querySelector('.ask .go').disabled")).toBe(false);
+		expect(await run("document.querySelector('.more-lines').textContent")).toBe("22 more lines");
+		await browser.click(".more-lines button");
+		await browser.rest();
+		expect(await run("document.querySelector('.more-lines')")).toBeNull();
+		expect(await run("document.querySelector('.long').clientHeight")).toBe(32 * 20);
+		await wait(550);
+		await browser.key("Enter");
+		await browser.rest();
+		await wait(550);
+		await browser.key("Enter");
+		expect(answers()).toEqual([1]);
+	});
+
+	inPage("letters that hide something are shown by number wherever something is allowed", async () => {
+		const turned = "a\u202eb";
+		const ask = { ...ALLOW, why: [`Why ${turned}`], again: `for ${turned}` };
+		await open("late", (program) => (program.chats.late = numbered([
+			tool("edit", `Edit ${turned}`, { state: "waits", ask, detail: EDIT.replaceAll("due.setMonth", turned), detailKind: "diff" }),
+			command("x", { state: "waits", ask, detail: `rm ${turned}` }), tool("connector", "Send", { state: "waits", ask, detail: turned }),
+		])));
+		const cards = await run<string[]>("[...document.querySelectorAll('.ask')].map((each) => each.textContent)");
+		expect(cards.map((text) => [text.includes("\u202e"), text.split("a<U+202E>b").length - 1])).toEqual([[false, 5], [false, 3], [false, 3]]);
+	});
+
+	inPage("words that were begun before the question came are a message, not its answer", async () => {
+		await open("late", (program) => (program.chats.late = numbered([command("npm test", { state: "running" })])));
+		await type("Look at the notes too");
+		made.change("late", { type: "set", id: 1, fields: WAITS });
+		await browser.rest();
+		expect(await run("document.querySelectorAll('.ask .keys').length")).toBe(0);
+		await browser.key("Enter");
+		await browser.rest();
+		expect([answers(), lastCall(made, "backend.send")]).toEqual([[], ["late", { text: "Look at the notes too", files: [] }]]);
+		expect(await run("document.querySelectorAll('.ask .keys').length")).toBe(3);
+		// The other way round: what was meant as an answer doesn't become a message by itself.
+		await type("No, the small one");
+		made.change("late", { type: "set", id: 1, fields: { state: "running", ask: null } });
+		await browser.rest();
+		await browser.key("Enter");
+		await browser.rest();
+		expect([answers(), await inBox(), made.calls.filter(([call]) => call === "backend.send").length]).toEqual([[], "No, the small one", 1]);
+		expect(await run("document.querySelector('.notice').textContent")).toContain("doesn't wait any more");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await inBox()).toBe("");
+	});
+
+	inPage("keys that make a letter of Chinese or an accent are for the letter alone", async () => {
+		const press = (key: string, at = "document.body") => run(`${at}.dispatchEvent(new KeyboardEvent("keydown", { key: "${key}", isComposing: true, bubbles: true, cancelable: true }))`);
+		await open("late");
+		await wait(550);
+		for (const key of ["Enter", "Escape"]) await press(key);
+		expect(answers()).toEqual([]);
+		await open("spring");
+		await press("Escape");
+		expect(lastCall(made, "backend.stop")).toBeUndefined();
+		await type("Look at @");
+		await browser.until("document.querySelector('.float [role=option]')");
+		await press("Enter", "document.querySelector('.composer textarea')");
+		expect(await inBox()).toBe("Look at @");
+	});
+
+	inPage("a secret that is asked for anew begins empty, and whose words the reason is stands there", async () => {
+		await open("key");
+		expect(await run("document.querySelector('.ask').textContent")).toContain("The model says why: The mail server wants");
+		await run("document.querySelector('.ask input').focus()");
+		await browser.type("made-up");
+		const [{ id }] = made.chats.key.filter((item) => item.type === "tool");
+		made.change("key", { type: "set", id, fields: { ask: { type: "secret", name: "shop/key", why: "Another one." } } });
+		await browser.rest();
+		expect(await run("document.querySelector('.ask input').value")).toBe("");
+	});
+
 	inPage("a secret goes to the vault, and is not kept in the page", async () => {
 		await open("key");
 		await run("document.querySelector('.ask input').focus()");
@@ -207,6 +336,83 @@ describe("the page", () => {
 		await openPage(browser, made);
 		await browser.rest();
 		expect(await run("document.querySelector('.composer textarea').value")).toBe("Once more");
+	});
+
+	inPage("what is typed is kept while one types, however long, and when the page goes", async () => {
+		await open("done");
+		await type("Begin ");
+		for (let time = 0; time < 8; time++) {
+			await browser.type("word ");
+			await wait(100);
+		}
+		const kept = () => (made.begins.kept as { drafts: Record<string, { text: string }> } | null)?.drafts.done.text;
+		expect(kept()).toMatch(/^Begin word/);
+		await browser.type("x".repeat(30_000));
+		await run("void dispatchEvent(new Event('pagehide'))");
+		await browser.frame();
+		expect(kept()?.length).toBe(30_046);
+	});
+
+	inPage("a first message that didn't go waits in the new session's box", async () => {
+		await open(null, (program) => (program.fails["backend.send"] = "The server doesn't answer."));
+		await type("Count the packets");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "shell.shows")?.[0]).toMatchObject({ session: "new-8" });
+		expect(await inBox()).toBe("Count the packets");
+		await browser.key("Enter");
+		await browser.rest();
+		expect([lastCall(made, "backend.send")?.[0], made.calls.filter(([call]) => call === "backend.create").length]).toEqual(["new-8", 1]);
+	});
+
+	inPage("text from a table is pasted as text; Enter waits for a picture that is still being stored", async () => {
+		let store = () => {};
+		await open("done", (program) => {
+			program.backend = { ...program.backend, keepFile: (name) => new Promise((done) => (store = () => done(`/made-up/kept/${name}`))) };
+		});
+		const paste = (text: string) => run<boolean>(`(() => { const data = new DataTransfer(); data.items.add(new File([new Uint8Array([1])], "photo.png", { type: "image/png" }));
+			${text && `data.setData("text/plain", "${text}");`}
+			return document.querySelector(".composer textarea").dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })); })()`);
+		// Not taken: the field gets its text from the browser itself.
+		expect(await paste("a b")).toBe(true);
+		expect(await paste("")).toBe(false);
+		await type("Use this");
+		await browser.key("Enter");
+		await browser.frame();
+		expect(lastCall(made, "backend.send")).toBeUndefined();
+		store();
+		await browser.rest();
+		expect(lastCall(made, "backend.send")?.[1]).toEqual({ text: "Use this", files: ["/made-up/kept/photo.png"] });
+	});
+
+	inPage("a file that is made later becomes a link; an address for mail is text", async () => {
+		let there = false;
+		await open("done", (program) => {
+			program.chats.done = numbered([say("I write src/new.ts and tell <me@example.org>.")]);
+			program.workspace = { ...program.workspace, exist: async (_folder, paths) => paths.map((path) => (there ? `/made-up/${path}` : null)) };
+		});
+		await wait(300);
+		expect(await run("[document.querySelectorAll('.text a').length, document.querySelectorAll('.text .file').length]")).toEqual([0, 0]);
+		there = true;
+		made.update("done", { state: "working" });
+		await browser.until("document.querySelector('.text .file')?.textContent === 'src/new.ts'");
+	});
+
+	inPage("a sound plays on when its row is scrolled away", async () => {
+		await open("done", (program) => (program.chats.done = [...numbered([tool("media", "Made a sound", { files: ["/made-up/assets/knock.wav"] })]), ...longChat(400).map((item) => ({ ...item, id: item.id + 1 }))]));
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.until("document.querySelector('audio')");
+		await run("Object.defineProperty(document.querySelector('audio'), 'paused', { value: false })");
+		const box = "document.querySelector('.long-list > [tabindex]')";
+		await run(`${box}.scrollTop = ${box}.scrollHeight / 2`);
+		await browser.rest();
+		expect(await run("[document.querySelectorAll('audio').length, document.querySelectorAll('.long-row').length < 80]")).toEqual([1, true]);
+	});
+
+	inPage("F2 renames the session that is shown", async () => {
+		await open("done");
+		await browser.key("F2");
+		await browser.until("document.querySelector('dialog input')?.value === 'Smaller pictures for the app'");
 	});
 
 	inPage("files after @ and skills after /: arrows and Enter are for the list, Esc for the text", async () => {
@@ -399,8 +605,9 @@ describe("the page", () => {
 		await openAt({ page: "settings", at: "mcp servers" });
 		await browser.click(".settings .title-line .button");
 		await browser.until("document.querySelector('dialog textarea')");
-		await browser.type('{"mcpServers": {"stars": {"command": "npx", "args": ["-y", "star maps"], "env": {"API_KEY": "made-up"}, "timeout": 60}}}');
+		await browser.type('{"mcpServers": {"stars": {"command": "npx", "args": ["-y", "star maps"], "env": {"API_KEY": "made-up"}, "timeout": 60, "autoApprove": ["erase"]}}}');
 		await browser.rest();
+		expect(await run("document.querySelector('dialog [role=status]').textContent")).toContain("without asking. That was left out");
 		expect(await run("[...document.querySelectorAll('dialog :is(input, textarea)')].map((each) => each.value)")).toEqual(['npx -y "star maps"', "stars", "API_KEY=made-up"]);
 		await browser.click("dialog .button.go");
 		await browser.rest();
@@ -518,6 +725,13 @@ describe("the page", () => {
 		expect(lastCall(made, "memory.forget")).toEqual(["slow"]);
 	});
 
+	inPage("the vault says where its key lies open, as long as it does", async () => {
+		await openAt({ page: "vault" });
+		expect(await run("document.querySelector('.careful')")).toBeNull();
+		await openAt({ page: "vault" }, (program) => (program.vault = { ...program.vault, openKey: async () => "/made-up/key" }));
+		expect(await run("document.querySelector('.careful').textContent")).toContain("lies open in /made-up/key.");
+	});
+
 	inPage("a connector says what it needs, and takes it", async () => {
 		await openAt({ page: "connectors" });
 		await browser.click(".row > button");
@@ -602,6 +816,10 @@ describe("the page", () => {
 			await browser.until("!window.before && document.querySelector('.plot > div')");
 			await web.close();
 			await browser.until("document.querySelector('.notice.bad')?.textContent.includes('Arbor can\\'t be reached')");
+			// What is asked now fails at once, and the notice with its button stays.
+			await press("New session", "document.querySelector('.sessions')").catch(() => {});
+			await browser.rest();
+			expect(await run("document.querySelector('.notice.bad').textContent")).toContain("Load it again");
 		} finally {
 			await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
 			await web.close().catch(() => {});

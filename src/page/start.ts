@@ -6,7 +6,7 @@ import { notice } from "./program";
 
 declare const acquireVsCodeApi: undefined | (() => { postMessage(message: unknown): void });
 
-function port(): Port<ToProgram, ToPage> {
+function port(lost: () => void): Port<ToProgram, ToPage> {
 	if (typeof acquireVsCodeApi === "function") {
 		const code = acquireVsCodeApi();
 		const made: Port<ToProgram, ToPage> = { send: (message) => code.postMessage(message), receive() {} };
@@ -34,10 +34,16 @@ function port(): Port<ToProgram, ToPage> {
 		next.onclose = () => setTimeout(back, 2000);
 	};
 	socket.onclose = () => {
-		notice.set({ text: "Arbor can't be reached. If you have ended it, start it again and open the address it shows.", bad: true });
+		notice.set({
+			text: "Arbor can't be reached. If you have ended it, start it again and open the address it shows.", bad: true, stays: true,
+			act: { label: "Load it again", run: () => location.reload() },
+		});
+		// What still waits for an answer fails now, or its buttons would never come back.
+		lost();
 		back();
 	};
 	return made;
 }
 
-show(connect(port()).program, document.body);
+const link: ReturnType<typeof connect> = connect(port(() => link.lost()));
+show(link.program, document.body);

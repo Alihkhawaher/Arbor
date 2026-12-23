@@ -345,9 +345,17 @@ button.step-line:hover > .verb { color: var(--text); }
 .ask > h3 { display: flex; flex-wrap: wrap; gap: 0 12px; margin-bottom: 6px; font: 600 14px/20px var(--head); color: var(--wait); }
 .ask > h3 > span { margin-left: auto; font-weight: 400; color: var(--quiet); }
 .ask .command {
-	padding: 2px 0 10px; font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 200px;
-	overflow-y: auto;
+	font: 13px/20px var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
 }
+/* What is asked for has no part that only a scroll bar tells of: not beside it, and what is below is counted. */
+.long { max-height: 200px; overflow: clip; }
+.long:has(.change) { max-height: 420px; }
+.long.all { max-height: none; }
+.ask :is(.change, .output) { max-height: none; }
+.ask .output, .ask .change .line > :last-child { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.ask .change > div { width: auto; }
+.more-lines { margin-top: 6px; }
+.careful { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--wait-line); border-radius: 10px; background: var(--wait-ground); overflow-wrap: anywhere; }
 .answers { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 10px; }
 .answers > .button { justify-content: flex-start; }
 .answers .cut { white-space: normal; }
@@ -575,6 +583,8 @@ button.line-row:hover { background: var(--hover); }
 .settings > nav [role="list"] .row { margin: 0; }
 .value, .amount { display: flex; align-items: center; gap: 8px; max-width: 100%; }
 .value .choice { max-width: 300px; }
+/* An address or a path. */
+.value > .field { width: 280px; }
 .amount > .field { width: 110px; }
 .amount > .field:has(.mono) { width: 240px; }
 .amount:has(+ .field-wrong), .amount { flex-wrap: wrap; }

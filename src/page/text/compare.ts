@@ -11,6 +11,8 @@ export interface Line {
 export interface Hidden {
 	kind: "hidden";
 	lines: Line[];
+	/** What the text itself says about what is missing. */
+	words?: string;
 }
 
 /** With more differences than this the texts have nothing to do with each other: all out, all in. */
@@ -153,6 +155,9 @@ export function unified(diff: string): { path: string; lines: (Line | Hidden)[] 
 			path = nameOf(line);
 		} else if (line.startsWith("+++ ") && nameOf(line) !== "/dev/null") {
 			path = nameOf(line);
+		} else if (line.startsWith("…")) {
+			// It was cut off by whoever made it, and says so: "… 120 more lines".
+			files.at(-1)?.lines.push({ kind: "hidden", lines: [], words: line });
 		}
 	}
 	return files;

@@ -1,10 +1,11 @@
+import { honest } from "../../api";
 import { type Child, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../view";
 import { Check, Copy, CornerDownLeft } from "../../view/icons";
 import { IconButton } from "../parts/button";
 import { type Block, Reader } from "./blocks";
 import { Colored, languageOf, type Piece } from "./colors";
 import type { Hidden, Line } from "./compare";
-import type { Inline } from "./inline";
+import { filesIn, type Inline } from "./inline";
 
 /** What the text of a message leads to. Keep one object while it says the same: a new one draws all of the text again. */
 export interface Leads {
@@ -16,8 +17,9 @@ export interface Leads {
 	picture?: (from: string) => string | undefined;
 }
 
-const FILE = /(?:[A-Za-z]:[\\/]|~?\.{0,2}[\\/])?(?:[\p{L}\p{N}_@.+-]+[\\/])*[\p{L}\p{N}_@.+-]*\.?[\p{L}\p{N}_-]+\.[A-Za-z]\w{0,9}(?::\d+(?:-\d+|:\d+)?)?/gu;
-const SAFE = /^(https?:|mailto:)/i;
+/** An address of the net. Every other one, javascript: and command: but mailto: too, leads nowhere: it stays text. */
+const NET = /^https?:/i;
+const ADDRESS = /^[a-z][\w+.-]+:(?!\d)/i;
 
 const File = ({ open, children }: { open: () => void; children?: Child }) => (
 	<button type="button" className="file" dir="ltr" onClick={open}>
@@ -32,11 +34,11 @@ function withFiles(text: string, { file }: Leads): Child {
 	}
 	const parts: Child[] = [];
 	let from = 0;
-	for (const found of text.matchAll(FILE)) {
-		const open = file(found[0]);
+	for (const { at, name } of filesIn(text)) {
+		const open = file(name);
 		if (open) {
-			parts.push(text.slice(from, found.index), <File key={found.index} open={open}>{found[0]}</File>);
-			from = found.index + found[0].length;
+			parts.push(text.slice(from, at), <File key={at} open={open}>{name}</File>);
+			from = at + name.length;
 		}
 	}
 	return from ? [...parts, text.slice(from)] : text;
@@ -67,12 +69,11 @@ function Part({ part, leads }: { part: Inline; leads: Leads }): Child {
 			return from ? <img src={from} alt={part.about} loading="lazy" /> : <span className="quiet">{part.about || part.from}</span>;
 		}
 		case "link": {
-			const file = SAFE.test(part.to) ? undefined : leads.file?.(decode(part.to));
+			const file = ADDRESS.test(part.to) && !/^file:/i.test(part.to) ? undefined : leads.file?.(decode(part.to));
 			if (file) {
 				return <File open={file}>{inlines(part.inside, {})}</File>;
 			}
-			// Only addresses go anywhere: javascript:, command: and the like are words.
-			return SAFE.test(part.to) ? (
+			return NET.test(part.to) ? (
 				<a
 					href={part.to}
 					data-tip={part.to}
@@ -235,7 +236,7 @@ function colorsOf(all: (Line | Hidden)[], path: string): Map<Line, Piece[]> {
 	const colors = new Map<Line, Piece[]>();
 	for (const gone of ["added", "removed"]) {
 		const own = lines.filter(({ kind }) => kind !== gone);
-		const pieces = new Colored().read(own.map(({ text }) => text).join("\n"), languageOf(path));
+		const pieces = new Colored().read(honest(own.map(({ text }) => text).join("\n")), languageOf(path));
 		own.forEach((line, index) => colors.set(line, pieces[index]));
 	}
 	return colors;
@@ -258,14 +259,14 @@ export const Change = memo(function Change({ path, lines }: { path: string; line
 								{each.kind === "removed" ? each.old : each.now}
 								{SIGNS[each.kind]}
 							</span>
-							<span>{colored(colors.get(each) ?? [["", each.text]])}</span>
+							<span>{colored(colors.get(each) ?? [])}</span>
 						</div>
 					) : each.lines.length ? (
 						<button type="button" className="unfold" key={index} onClick={() => setOpened([...opened, each])}>
 							{each.lines.length} lines that are the same
 						</button>
 					) : (
-						<div className="unfold" key={index}>…</div>
+						<div className="unfold" key={index}>{each.words ?? "…"}</div>
 					),
 				)}
 				{flat.length > shown.length && (

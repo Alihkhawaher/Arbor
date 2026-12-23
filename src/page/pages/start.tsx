@@ -10,7 +10,7 @@ import { Group, List, Row } from "../parts/row";
 import { Path, Step } from "../parts/turn";
 import { arbor, begun, go, run, say, sessions, useAsked, useSession } from "../program";
 import { ago, many, nameOf } from "../say";
-import { MessageBox } from "../session/box";
+import { keepDraft, MessageBox } from "../session/box";
 import { stateOf } from "../session/items";
 import { type Child, useMemo, useState } from "../view";
 import { ProviderForm } from "./providers";
@@ -91,8 +91,8 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	const create = async (message: Message): Promise<boolean> => {
 		try {
 			const { id } = await arbor.backend.create({ ...chosen, folder, project: project?.id ?? parent?.project ?? null, ...(model ? { model } : {}) });
-			// The session is there: what fails now is said on its own page.
-			void run(arbor.backend.send(id, message));
+			// The session is there: what didn't go waits in its own message box.
+			if (!(await run(arbor.backend.send(id, message)))) keepDraft(id, message);
 			go({ page: "chat", session: id }, true);
 			return true;
 		} catch (error) {

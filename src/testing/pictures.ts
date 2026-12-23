@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { type MadeUpLibrary, madeUpLibrary } from "./library";
+import { command, EDIT, type MadeUpLibrary, madeUpLibrary, numbered, tool } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
@@ -22,6 +22,8 @@ const live = (made: MadeUpLibrary, session: string) =>
 
 const SCREENS: Record<string, Screen> = {
 	approval: { at: chat("late") },
+	long: { at: chat("late"), set: (made) => void (made.chats.late = numbered([command("x", { state: "waits", detail: `npm test${"\n".repeat(30)}rm notes\u202etxt.md`, ask: { type: "approval", why: ["Runs a command"], again: "for `npm test` in this project" } })])) },
+	edit: { at: chat("late"), set: (made) => void (made.chats.late = numbered([tool("edit", "Edit src/due.ts", { state: "waits", detail: EDIT.repeat(4), detailKind: "diff", ask: { type: "approval", why: ["Changes a file"], again: null } })])) },
 	busy: { at: chat("spring"), then: async (_browser, made) => live(made, "spring") },
 	beside: { at: chat("spring"), then: (browser) => browser.click(".beside button[aria-expanded]") },
 	question: { at: chat("winter") },
@@ -48,7 +50,7 @@ const SCREENS: Record<string, Screen> = {
 	sessions: { at: { page: "sessions" }, set: (made) => void (made.begins.where = "browser") },
 	totals: { at: { page: "stats", session: null }, then: (browser) => browser.hover(".plot > div:nth-last-child(3)").then(() => browser.until("document.querySelector('.tip')")) },
 	stats: { at: { page: "stats", session: "late" } },
-	vault: { at: { page: "vault" } },
+	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key" }) },
 	memory: { at: { page: "memory" }, then: async (browser) => (await browser.type("umlaut"), await browser.until("document.querySelector('mark')")) },
 	connectors: { at: { page: "connectors" }, then: (browser) => browser.click(".row > button") },
 	page: { at: { page: "browser", id: "p1" } },
@@ -67,7 +69,7 @@ const nameOf = (screen: string, theme: string, size: Size) => `${screen}-${size}
 const list = wanted.filter((each) => nameOf(...each).includes(only));
 let count = 0;
 
-/** Takes one after the other until none is left; three do so side by side. */
+/** Takes one after the other until none is left; two do so side by side. */
 async function work(): Promise<void> {
 	const browser = await Browser.start();
 	await browser.prefer({ "prefers-reduced-motion": "reduce" });
@@ -87,5 +89,5 @@ async function work(): Promise<void> {
 	}
 	await browser.close();
 }
-await Promise.all([work(), work(), work()]);
+await Promise.all([work(), work()]);
 console.log(`${list.length} pictures in ${LOOK}`);

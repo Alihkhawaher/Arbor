@@ -1,4 +1,4 @@
-import { type Child, type Happening, names, useEffect, useRef } from "../view";
+import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { ChevronRight } from "../../view/icons";
 import { Button } from "./button";
 import { Mark, type MarkState } from "./mark";
@@ -69,14 +69,32 @@ export function Step(p: StepProps) {
 /** Keys count only from here on: what was being typed when the question came must not answer it. */
 const DEAF = 500;
 
-/** Something waits for you, answered where it stands. `keys` are called for Enter, Ctrl+Enter and Esc on the page. */
-export function Ask(p: { title: string; about?: Child; keys?: (key: "yes" | "always" | "no") => void; children?: Child }) {
+/** Brings a card to where it can be read. False: it was there already. One that is higher than the view shows its end, with the buttons. */
+function bring(card: HTMLElement): boolean {
+	const view = (card.closest(".long-list > [tabindex]") ?? document.documentElement).getBoundingClientRect();
+	const from = Math.max(0, view.top);
+	const to = Math.min(innerHeight, view.bottom);
+	const { top, bottom, height } = card.getBoundingClientRect();
+	const high = height > to - from;
+	if (bottom <= to + 1 && bottom > from && (high || top >= from - 1)) return false;
+	card.scrollIntoView({ block: high ? "end" : "center" });
+	return true;
+}
+
+/**
+ * Something waits for you, answered where it stands. `keys` are called for Enter, Ctrl+Enter and Esc on the page; while another
+ * card has them, or none, there are none here. `what` is another object when something else is asked.
+ */
+export function Ask(p: { title: string; about?: Child; what?: unknown; keys?: (key: "yes" | "always" | "no") => void; children?: Child }) {
 	const keys = useRef(p.keys);
 	keys.current = p.keys;
-	// Once, not at each drawing: the half second must end while something else goes on on the page.
+	const card = useRef<HTMLDivElement | null>(null);
+	// Not at each drawing: the half second begins when the keys become this card's, and must end while something else goes on on the page.
 	useEffect(() => {
-		const since = performance.now();
+		if (!keys.current) return;
+		let since = performance.now();
 		const listen = (event: KeyboardEvent) => {
+			if (event.isComposing) return;
 			const key = event.key === "Escape" ? "no" : event.key !== "Enter" ? "" : event.ctrlKey || event.metaKey ? "always" : "yes";
 			const at = event.target as HTMLElement;
 			// A field with text in it, or a button that has the keyboard, takes Enter for itself.
@@ -86,23 +104,48 @@ export function Ask(p: { title: string; about?: Child; keys?: (key: "yes" | "alw
 				return;
 			}
 			event.preventDefault();
-			if (performance.now() - since > DEAF) {
-				keys.current(key);
-			}
+			if (performance.now() - since <= DEAF) return;
+			// Nothing is allowed that is out of sight: the first press only shows it.
+			if (key !== "no" && card.current && bring(card.current)) since = performance.now();
+			else keys.current(key);
 		};
 		// Before the message box, which would send.
 		addEventListener("keydown", listen, true);
 		return () => removeEventListener("keydown", listen, true);
-	}, []);
+	}, [Boolean(p.keys), p.what]);
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for forms.
-		<div className="ask" role="group" aria-label={p.title}>
+		<div ref={card} className="ask" role="group" aria-label={p.title}>
 			<h3>
 				{p.title}
 				{p.about && <span className="cut">{p.about}</span>}
 			</h3>
 			{p.children}
 		</div>
+	);
+}
+
+/** Its first lines, how many more there are, and a button for them: what is asked for is never cut without a word. */
+export function Long({ children }: { children?: Child }) {
+	const box = useRef<HTMLDivElement | null>(null);
+	const [more, setMore] = useState(0);
+	const [all, setAll] = useState(false);
+	useLayoutEffect(() => {
+		const measure = () => {
+			const inside = box.current?.firstElementChild as HTMLElement | undefined;
+			if (!box.current || !inside) return;
+			const line = Number.parseFloat(getComputedStyle(inside.firstElementChild ?? inside).lineHeight) || 20;
+			setMore(Math.max(0, Math.ceil((inside.offsetHeight - box.current.clientHeight - 1) / line)));
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(box.current?.firstElementChild as HTMLElement);
+		return () => observer.disconnect();
+	});
+	return (
+		<>
+			<div ref={box} className={names("long", all && "all")}><div>{children}</div></div>
+			{more > 0 && <div className="more-lines"><Button onPress={() => setAll(true)}>{more === 1 ? "1 more line" : `${more.toLocaleString("en")} more lines`}</Button></div>}
+		</>
 	);
 }
 

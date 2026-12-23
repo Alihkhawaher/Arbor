@@ -110,15 +110,20 @@ export function configOf(line: string, pairs: string, before: Config): Config {
 	return { ...rest, command, args, ...(some && { env: named }) };
 }
 
+/** An entry from elsewhere without its lists of tools that run unasked: that is said here, tool by tool. `trusts`: it had some. */
+function entryOf(name: string, { autoApprove, alwaysAllow, ...config }: Config) {
+	return { name, config, trusts: [autoApprove, alwaysAllow].some((list) => (Array.isArray(list) ? list.length > 0 : Boolean(list))) };
+}
+
 /** What a server's page gives to paste: `{"mcpServers": {"name": {...}}}`, or only a part of it. Null: it is something else. */
-export function pasted(text: string): { name: string; config: Config } | null {
+export function pasted(text: string): ReturnType<typeof entryOf> | null {
 	try {
 		const all = JSON.parse(/^\s*"/.test(text) ? `{${text.trim().replace(/,$/, "")}}` : text);
 		const inside = isObject(all) ? (all.mcpServers ?? all.servers ?? all) : null;
 		if (!isObject(inside)) return null;
-		if (typeof inside.command === "string" || typeof inside.url === "string") return { name: "", config: inside };
+		if (typeof inside.command === "string" || typeof inside.url === "string") return entryOf("", inside);
 		const [first] = Object.entries(inside);
-		return first && isObject(first[1]) ? { name: first[0], config: first[1] } : null;
+		return first && isObject(first[1]) ? entryOf(first[0], first[1]) : null;
 	} catch {
 		return null;
 	}
@@ -130,12 +135,14 @@ function ServerForm({ server, onClose, onSaved }: { server: McpServer | null; on
 	const [line, setLine] = useState(lineOf(before));
 	const [pairs, setPairs] = useState(pairsOf(before.env ?? before.headers));
 	const [problem, setProblem] = useState("");
+	const [trusts, setTrusts] = useState(false);
 	const id = useId();
 	const site = /^https?:/i.test(line.trim());
 	const typed = (text: string) => {
 		const found = pasted(text);
 		if (!found) return setLine(text);
 		setBefore(found.config);
+		setTrusts(found.trusts);
 		setName(name || found.name);
 		setLine(lineOf(found.config));
 		setPairs(pairsOf(found.config.env ?? found.config.headers));
@@ -161,6 +168,7 @@ function ServerForm({ server, onClose, onSaved }: { server: McpServer | null; on
 					<label htmlFor={`${id}-line`}>Command or address</label>
 					<Field id={`${id}-line`} value={line} onChange={typed} mono lines={2} placeholder="npx some-server, or https://…" />
 					<p className="quiet">Or paste what the server's page gives: the other fields fill themselves.</p>
+					{trusts && <p role="status">This text wanted tools to run without asking. That was left out: each one asks, until you switch it off here.</p>}
 				</div>
 				<div><label htmlFor={`${id}-name`}>Name</label><Field id={`${id}-name`} value={name} onChange={setName} /></div>
 				<div>

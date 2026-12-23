@@ -32,7 +32,7 @@ export interface RowProps {
 	onRename?: () => void;
 }
 export const Row = (p: RowProps) => (
-	<div role="listitem" className={names("row", p.on && "on", p.sub && "sub")} onContextMenu={p.onMenu} onKeyDown={(event) => event.key === "F2" && p.onRename?.()}>
+	<div role="listitem" className={names("row", p.on && "on", p.sub && "sub")} onContextMenu={p.onMenu} onKeyDown={(event) => event.key === "F2" && p.onRename && (event.preventDefault(), p.onRename())}>
 		<button type="button" aria-current={p.on ? "true" : undefined} onClick={p.onPress}>
 			{p.lead !== undefined && <span className="lead">{p.lead}</span>}
 			<bdi className="title cut">{p.title}</bdi>
@@ -54,7 +54,6 @@ export function Group(p: { title: string; count?: number; icon?: Child; closed?:
 		</>
 	);
 	return (
-		// biome-ignore lint/a11y/useSemanticElements: a <fieldset> is for forms.
 		<div className="group" role="group" aria-label={p.title}>
 			{p.closed === undefined ? (
 				<div className="head">{head}</div>

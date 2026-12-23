@@ -37,7 +37,7 @@ export class Browser {
 		private readonly folder: string,
 	) {
 		socket.onclose = () => {
-			for (const { reject } of this.waiting.values()) reject(new Error("The browser is gone."));
+			for (const { reject } of this.waiting.values()) reject(this.gone());
 			this.waiting.clear();
 		};
 		socket.onmessage = ({ data }) => {
@@ -92,8 +92,11 @@ export class Browser {
 		return browser;
 	}
 
+	private gone = () => new Error(`The browser is gone, with ${this.process.exitCode ?? this.process.signalCode ?? "its process still there"}.`);
+
 	send(method: string, params: object = {}): Promise<any> {
 		return new Promise((resolve, reject) => {
+			if (this.socket.readyState !== WebSocket.OPEN) return reject(this.gone());
 			this.waiting.set(++this.count, { resolve, reject });
 			this.socket.send(JSON.stringify({ id: this.count, method, params }));
 		});
