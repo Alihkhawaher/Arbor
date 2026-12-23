@@ -52,6 +52,17 @@ test("the side bar is there at once, and what is slow waits", async () => {
 	await until(() => opened);
 });
 
+test("the parts are told where the old vault, its key and their own files are", async () => {
+	let given: Parameters<NonNullable<Parameters<typeof activate>[1]>>[0] | undefined;
+	const context = madeUpContext() as { secrets: object };
+	context.secrets = { get: async (name: string) => `the value of ${name}` };
+	activate(context as never, async (around) => ((given = around), madeUpProgram().program));
+	await until(() => given);
+	expect(given!.old.file).toBe(join(given!.data, "data", "arbor", "vault.db"));
+	expect(await given!.old.key()).toBe("the value of arbor.vault.key");
+	expect(given!.files("tools")).toBe(join(Uri.file("/extension").fsPath, "dist", "files", "tools"));
+});
+
 test("a program that can't start says so, in the window and in a page", async () => {
 	activate(madeUpContext(), async () => {
 		throw new Error("the disk is full");

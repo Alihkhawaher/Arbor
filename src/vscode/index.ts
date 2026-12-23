@@ -3,12 +3,12 @@
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import * as vscode from "vscode";
-import type { Message, NewSession, Place, Project } from "../api";
+import type { Message, Place, Project } from "../api";
 import { fixes, ofEditor, ofTerminal } from "./bring";
 import { moveOver } from "./move";
 import { openParts, type Parts } from "./parts";
 import type { Row } from "./rows";
-import { openLink, Tabs } from "./tabs";
+import { type At, openLink, Tabs } from "./tabs";
 import { SessionTree } from "./tree";
 
 let parts: Promise<Parts> | undefined;
@@ -16,9 +16,9 @@ let parts: Promise<Parts> | undefined;
 export function activate(context: vscode.ExtensionContext, open = openParts): void {
 	const { extensionUri, secrets, subscriptions } = context;
 	const data = join(homedir(), ".arbor");
-	const program = new Promise<void>((begin) => setImmediate(begin)).then(() =>
-		open({ data, oldKey: async () => secrets.get("arbor.vault.key"), openLink }),
-	);
+	const old = { file: join(data, "data", "arbor", "vault.db"), key: async () => secrets.get("arbor.vault.key") };
+	const files = (part: string) => join(extensionUri.fsPath, "dist", "files", part);
+	const program = new Promise<void>((begin) => setImmediate(begin)).then(() => open({ data, old, files, openLink }));
 	parts = program;
 
 	const tree = new SessionTree(extensionUri, program);
@@ -75,7 +75,7 @@ async function welcome({ globalState, extension }: vscode.ExtensionContext, tree
 function commands(program: Promise<Parts>, tree: SessionTree, tabs: Tabs) {
 	const backend = async () => (await program).backend;
 	const page = (place: Place) => async () => tabs.open(place);
-	const chat = (session: string | null, under?: NewSession) => tabs.open({ page: "chat", session, under });
+	const chat = (session: string | null, under?: At["under"]) => tabs.open({ page: "chat", session, under });
 	const at = (row: Row | undefined) => row ?? tree.selected;
 	const project = (row: Row | undefined) => (row?.type === "project" ? row.project : undefined);
 	const step = async (by: number) => {

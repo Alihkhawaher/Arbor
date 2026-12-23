@@ -18,7 +18,7 @@ const TITLES: Record<Place["page"], string> = {
 };
 
 /** Wished for in the contract; it stands here until it is there. A new chat can belong to a project or a session, */
-export type At = Place & { under?: NewSession };
+export type At = Place & { under?: Pick<NewSession, "parent" | "project" | "folder"> };
 /** and a page that hears of a change of "brought", or begins, fetches what is for its message box. */
 type TabShell = Shell & { brought(): Promise<Message | null> };
 

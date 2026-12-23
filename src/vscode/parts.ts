@@ -7,8 +7,10 @@ export type Parts = Omit<Program, "shell" | "listen"> & Pick<Engine, "listen" | 
 export interface Around {
 	/** Arbor's folder. */
 	data: string;
-	/** The key of the vault of the Arbor before this one, as it stands in VS Code's secret storage. */
-	oldKey(): Promise<string | undefined>;
+	/** The vault of the Arbor before this one, and its key as it stands in VS Code's secret storage. The vault copies it once. */
+	old: { file: string; key(): Promise<string | undefined> };
+	/** Where the files that come with a part are. */
+	files(part: string): string;
 	openLink(url: string): Promise<void>;
 }
 
