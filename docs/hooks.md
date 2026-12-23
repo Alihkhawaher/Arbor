@@ -131,7 +131,10 @@ nothing.
   `shell` doesn't run at all, as it would do something else than was meant. Tools have other names here, so matchers and scripts need a
   look.
 - Commands run in the shell that is set for the agents' commands: PowerShell on Windows, unless you chose another one. PowerShell only
-  prints a program's path in quotes; to run it, write `&` before it.
+  prints a program's path in quotes; to run it, write `&` before it. A hook written in PowerShell itself reads its input with
+  `[Console]::In.ReadToEnd()`, as `$input` is empty.
+- Each hook starts a shell of its own. On Windows that alone takes from a third of a second (Git Bash) to one or two (PowerShell 5.1),
+  before every call that its matcher fits. So give a matcher where you can. Hooks for the same moment run side by side.
 - A hook is a program of yours and can do whatever a program can.
 - An agent that writes, moves or deletes `.arbor/hooks.json` has to ask you, in Bypass too.
 - It is a guard against mistakes, not a lock. An agent can write the same command in a way that your pattern doesn't know.
