@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateRawSync, deflateSync } from "node:zlib";
@@ -9,6 +9,9 @@ import { Changes } from "./changes";
 import { deleteTool, neverDeleted } from "./delete";
 import { editTool, replaced, writeTool } from "./edit";
 import { onWindows, slashes } from "./files";
+import { officeText } from "./office";
+import { pageText } from "./page";
+import { pdfText } from "./pdf";
 import { readTool } from "./read";
 import { endWorkers, findTool, searchTool } from "./search";
 import { plainTrash, windowsTrash, type Trash } from "./trash";
@@ -121,6 +124,33 @@ test("documents", async () => {
 	expect(text("bad.docx")).rejects.toThrow("can't be read");
 });
 
+test("a megabyte in one line", () => {
+	const many = (part: string) => part.repeat(1_000_000 / part.length);
+	const slow: string[] = [];
+	const timed = (name: string, run: () => unknown) => {
+		const start = performance.now();
+		run();
+		if (performance.now() - start > 1_500) slow.push(`${name}: ${Math.round(performance.now() - start)} ms`);
+	};
+	for (const part of ["a", "<w:t>a</w:t>", "<w:t ", "<w:t>", "<w:br ", "</w:tc>", "&", "&#1", " "]) {
+		timed(`docx ${part}`, () => officeText(zip({ "word/document.xml": many(part) }), "docx"));
+	}
+	const book = { "xl/workbook.xml": '<sheet name="S" r:id="r"/>', "xl/_rels/workbook.xml.rels": '<Relationship Id="r" Target="s.xml"/>' };
+	for (const part of ["<row>", '<row r="1"/>', '<row><c r="ZZ1"/></row>', "<c>", "<row ", "<si>", "<t>"]) {
+		timed(`xlsx ${part}`, () => officeText(zip({ ...book, "xl/s.xml": many(part), "xl/sharedStrings.xml": many(part) }), "xlsx"));
+		timed(`xlsx row ${part}`, () => officeText(zip({ ...book, "xl/s.xml": `<row>${many(part)}</row>` }), "xlsx"));
+	}
+	const start = "%PDF-1.4\n1 0 obj\n<</Type/Catalog/Pages 2 0 R>>\nendobj\n2 0 obj\n<</Kids[3 0 R]>>\nendobj\n3 0 obj\n<</Contents 4 0 R>>\nendobj\n4 0 obj\n<<>>\nstream\n";
+	for (const part of ["(a) Tj ", "(", "\\(", "(\\(", "0 -14 Td (a) Tj ", "0 0 Td ( ) Tj ", "[(a)-300(b)] TJ ", "<41>", "<", " ", "(a b)\n", "1 ", "/"]) {
+		timed(`pdf ${part}`, () => pdfText(Buffer.from(`${start}${many(part)}\nendstream\nendobj\n`, "latin1")));
+	}
+	for (const part of ["7 0 obj ", "7 0 obj\nendobj ", "stream\n", "/Encrypt ", "/Type "]) timed(`pdf file ${part}`, () => pdfText(Buffer.from(many(part), "latin1")));
+	for (const part of ["a", "<", "<a", "<a>", "<a>b", "<a href=x>b</a>", "</a>", "<p>", "&", "<!--", "<pre>", "```\n", " ", "\n", '<a b="', '<a b=">', "<script>", "<title>", "<li>"]) {
+		timed(`page ${part}`, () => pageText(many(part), "https://example.com/"));
+	}
+	expect(slow).toEqual([]);
+}, 120_000);
+
 test("write_file", async () => {
 	const write = writeTool(changes);
 	const context = project({ "a.txt": "\uFEFFone\r\ntwo\r\n" });
@@ -147,6 +177,16 @@ test("write_file", async () => {
 	expect(await always(join(context.host.data, "settings.json"))).toContain("! Changes one of Arbor's own");
 	expect(await always(join(context.host.data, "connectors", "a", "b.mjs"))).not.toContain("!");
 	expect(await always(join(tempFolder(), "b.txt"))).toContain("Changes a file outside");
+	// It comes beside and then into its place, but for a file with a second name.
+	writeFileSync(join(folder, "one"), "1");
+	const { ino } = statSync(join(folder, "one"), { bigint: true });
+	await call(readTool(changes), { file_path: "one" }, context);
+	await call(write, { file_path: "one", content: "2" }, context);
+	expect(statSync(join(folder, "one"), { bigint: true }).ino).not.toBe(ino);
+	linkSync(join(folder, "one"), join(folder, "two"));
+	await call(write, { file_path: "one", content: "3" }, context);
+	expect(readFileSync(join(folder, "two"), "utf8")).toBe("3");
+	expect(readdirSync(folder).filter((name) => name.endsWith(".tmp"))).toEqual([]);
 	const before = (name: string) => changes.since("one", 0).find(({ path }) => path === join(folder, name))?.copy;
 	expect(changes.content("one", before("a.txt") as string).toString()).toBe("\uFEFFone\r\ntwo\r\n");
 	expect(before("x/y/new.txt")).toBeNull();
@@ -180,6 +220,8 @@ test("how edit finds its place", () => {
 	expect(replaced("a b a\r\na", "a", "c\nd", true, "a")).toBe("c\r\nd b c\r\nd\r\nc\r\nd");
 	const fails = (text: string, old: string) => () => replaced(text, old, "x", false, "a.txt");
 	expect(fails("a\na", "a")).toThrow("2 times");
+	expect(fails("aaa", "aa")).toThrow("2 times");
+	expect(replaced("aaaa", "aa", "b", true, "a")).toBe("bb");
 	expect(fails(" a b\n\ta b", "   a b")).toThrow("2 times but for its spaces");
 	expect(fails("one\nfunction wanted(first) {\nthree\n", "function wanted(second) {")).toThrow("function wanted(first)");
 	expect(fails("one", "zzz")).toThrow("read the file");
@@ -206,6 +248,10 @@ test("delete_file", async () => {
 		`${at("a.txt")}\0`]);
 	await call(tool, { file_path: "d" }, context);
 	expect(existsSync(at("d"))).toBe(false);
+	writeFileSync(at("large.bin"), "");
+	truncateSync(at("large.bin"), 101 * 2 ** 20);
+	await call(tool, { file_path: "large.bin" }, context);
+	expect(changes.since("one", 0).some(({ path }) => path === at("large.bin"))).toBe(false);
 	refusal = "it is off";
 	expect(tool.run({ file_path: "e.txt" }, context)).rejects.toThrow("Nothing was deleted");
 	const forGood = await call(tool, { file_path: "e.txt" }, context);
@@ -242,6 +288,9 @@ test("grep_search and glob", async () => {
 	});
 	try {
 		symlinkSync(join(context.session.folder, "src"), join(context.session.folder, "linked"), "junction");
+		writeFileSync(join(context.host.data, "outside.txt"), "foo(14)");
+		symlinkSync(join(context.host.data, "outside.txt"), join(context.session.folder, "link.txt"));
+		symlinkSync(join(context.session.folder, "g.key"), join(context.session.folder, "key.txt"));
 	} catch {} // Not every system lets us.
 	const search = async (args: Args) => (await call(searchTool, args, context)).text;
 	expect(await search({ pattern: "foo\\(" })).toBe("6 matches in 5 files.\n.github/w.yml:1: foo(11)\na.ts:2: foo(1)\na.ts:3: FOO(2) foo(3)\nsrc/b.ts:1: foo(4)\nsrc/c.py:1: foo(5)\nw.txt:1: wide foo(12)");
@@ -264,6 +313,13 @@ test("grep_search and glob", async () => {
 	expect(await find({ pattern: `${slashes(context.session.folder)}/src/*.py` })).toEqual(["src/c.py"]);
 	expect((await find({ pattern: "*.none" })).join()).toContain("No file fits");
 	expect((await find({ pattern: "none/*.ts" })).join()).toContain("No file fits");
+	// The project here is in no repository, and one lies in it: its rules hold for both.
+	const { folder } = context.session;
+	mkdirSync(join(folder, "inner", ".git"), { recursive: true });
+	for (const name of ["src/h.key", "inner/i.key", "inner/i.ts"]) writeFileSync(join(folder, name), "foo(13)");
+	for (const path of ["src", "inner", "."]) expect(await search({ pattern: "foo\\(13", path })).not.toContain(".key");
+	expect(await search({ pattern: "foo\\(13", path: "inner" })).toContain("inner/i.ts");
+	expect((await find({ pattern: "src/*" })).join()).not.toContain(".key");
 	context.stop();
 	expect(search({ pattern: "foo" })).rejects.toThrow("stopped");
 });

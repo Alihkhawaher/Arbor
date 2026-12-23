@@ -178,7 +178,7 @@ export const searchTool: Tool = {
 		const names = textOf(args, "glob")?.trim();
 		const fits = names ? fitting(names) : () => true;
 		const top = `${slashes(place).replace(/\/$/, "")}/`;
-		const files = found.isDirectory() ? (await walk(place, context.signal)).filter((path) => fits(path.slice(top.length))).sort()
+		const files = found.isDirectory() ? (await walk(place, folder, context.signal)).filter((path) => fits(path.slice(top.length))).sort()
 			: [slashes(place)];
 		const { matches, files: withSome, lines } = files.length ? await searched(files, pattern, context.signal)
 			: { matches: 0, files: 0, lines: [] };
@@ -207,7 +207,7 @@ export const findTool: Tool = {
 		const top = `${slashes(place).replace(/\/$/, "")}/`;
 		const fits = fitting(rest || "**");
 		const isThere = isFar(place) || statSync(place, { throwIfNoEntry: false })?.isDirectory();
-		const all = isThere ? (await walk(place, context.signal)).filter((path) => fits(path.slice(top.length))) : [];
+		const all = isThere ? (await walk(place, folder, context.signal)).filter((path) => fits(path.slice(top.length))) : [];
 		if (!all.length) return { ok: true, text: `No file fits ${pattern} in ${shown(folder, isThere ? place : pathOf(folder, textOf(args, "path") ?? "."))}. Files that .gitignore names are left out.` };
 		// When there are too many to look at, their names have to do.
 		const times = all.length > 10_000 ? null

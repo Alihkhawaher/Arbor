@@ -62,8 +62,8 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		const fresh = look.needs.find((need) => need.always && !known?.has(need.why));
 		if (fresh) throw new Error(`Nothing was run, as something has changed since it was looked at: ${fresh.why}. Run it again if it is still right.`);
 		const undo = [...look.undo];
-		if (look.copy) {
-			const kept = await this.copies.now(session, signal).catch((error: Error) => {
+		if (look.copy.length) {
+			const kept = await this.copies.now(session, look.copy, signal).catch((error: Error) => {
 				throw new Error(`Nothing was run: it may take away files, and no copy of them could be made: ${error.message}`);
 			});
 			undo.push(kept);
@@ -95,7 +95,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			const why = isLeft ? "It is left running" : `It still runs after ${count(most / 1000, "second")} and is left running`;
 			return { ok: true, text: `${text}\n[${why}, as process ${run.pid}. All its output goes to ${run.log}. A message comes when it ends: go on with something else, or end your turn.]`.trimStart() };
 		}
-		if (run.stopped) return { ok: false, text: `${text}\n[The user stopped it.]`.trimStart() };
+		if (run.stopped) return { ok: false, text: `${text}\n[${run.trouble || "The user stopped it."}]`.trimStart() };
 		const news = undo.filter((line) => !text.includes(/\b[0-9a-f]{40}\b/.exec(line)?.[0].slice(0, 7) ?? "\0"));
 		const notes = [run.code ? `Exit code ${run.code}.` : text ? "" : "It ended without output.", ...news].filter(Boolean);
 		return { ok: run.code === 0, text: [text, notes.length ? `[${notes.join(" ")}]` : ""].filter(Boolean).join("\n") };
@@ -119,7 +119,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			const how = isStopped ? "was stopped by the user" : run.code === 0 ? "ended well" : run.code === null ? "was stopped"
 				: `failed with exit code ${run.code}`;
 			const tail = run.tail(TAIL).trim();
-			const text = `The command \`${title}\` that was left running ${how}, after ${count(Math.round((Date.now() - start) / 1000), "second")}. ${tail ? `All its output is in ${run.log}; it ends so:\n${tail}` : "It had no output."}`;
+			const text = `The command \`${title}\` that was left running ${how}, after ${count(Math.round((Date.now() - start) / 1000), "second")}. ${run.trouble && `${run.trouble} `}${tail ? `All its output is in ${run.log}; it ends so:\n${tail}` : "It had no output."}`;
 			const message: Message = { text, files: [] };
 			const from: Origin = foreign ? { by: "elsewhere", name: "a command left running" } : { by: "itself" };
 			await host.send(session.id, message, from).catch(() => {}); // The session is gone.

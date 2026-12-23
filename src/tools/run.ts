@@ -4,6 +4,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import type { SessionInfo } from "../api";
+import { reason } from "./args";
 import { onWindows } from "./files";
 import { runProgram, settingsOfGit } from "./git";
 import type { ShellProgram } from "./shells";
@@ -17,17 +18,28 @@ const QUIET: Record<string, string> = {
 /** What the program around Arbor has set for itself, and what is Arbor's own. */
 const OTHERS = /^(?:ARBOR_|ELECTRON_|VSCODE_|CHROME_CRASHPAD|GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|ASKPASS|EXEC_PATH)$|NODE_OPTIONS$|NODE_CHANNEL)/;
 
+const SYSTEM = `${process.env.SystemRoot ?? "C:\\Windows"}\\System32`;
 const KEPT = 1_000_000; // Characters in memory. What is longer goes to the log.
 const SHOWN = 20_000; // Of the start and of the end, when it is longer.
 /** A program that something left running holds its output open, and it is over all the same. */
 const LINGERS = 500;
 
+/** What a progress bar left on its line. */
+function lastOf(line: string): string {
+	let end = line.length;
+	while (line[end - 1] === "\r") end--;
+	return line.slice(line.lastIndexOf("\r", end - 1) + 1, end);
+}
 /** Without colors, and without the lines that a progress bar wrote over. */
 export const readable = (text: string) =>
-	text.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Z]|[=>78cDEHM])/g, "").replace(/\r+\n/g, "\n")
-		.replace(/[^\n\r]*\r(?=[^\n])/g, "").replaceAll("\0", "");
+	text.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][0-9A-Z]|[=>78cDEHM])/g, "").split("\n").map(lastOf).join("\n")
+		.replaceAll("\0", "");
 
 export class Run {
+	/** So many characters nobody reads, and they would fill the disk: the command is stopped. */
+	static most = 500_000_000;
+	/** What went wrong with its output, as a sentence. */
+	trouble = "";
 	code: number | null = null; // Of its end; null as well when it was stopped.
 	stopped = false;
 	/** Settles when the shell has ended and nothing more comes. */
@@ -38,6 +50,10 @@ export class Run {
 	private end = "";
 	private length = 0;
 	private file: number | null = null;
+	private closed = false;
+	private group = 0; // Git Bash's own number.
+	private readonly began = Date.now();
+	private ended = 0; // When the shell itself did.
 	private readonly child: ChildProcess;
 
 	/** Fails when the shell can't be started. By `ARBOR_SESSION` an Arbor that the command starts knows that no user did. */
@@ -67,21 +83,32 @@ export class Run {
 		child.stdin?.on("error", () => {});
 		child.stdin?.end(command);
 		const finish = () => {
-			if (this.file !== null) closeSync(this.file);
+			if (this.file !== null) this.tried(() => closeSync(this.file as number));
 			this.file = null;
+			this.closed = true;
 			ended();
 		};
 		let last = 0;
 		for (const stream of [child.stdout, child.stderr]) {
 			const decoder = new TextDecoder();
+			let first = onWindows && shell.kind === "bash" && stream === child.stdout ? "" : null;
 			stream?.on("data", (bytes: Buffer) => {
 				last = Date.now();
-				this.take(decoder.decode(bytes, { stream: true }));
+				let text = decoder.decode(bytes, { stream: true });
+				if (first !== null) {
+					first += text;
+					if (!first.includes("\n")) return;
+					this.group = Number.parseInt(first, 10);
+					text = first.slice(first.indexOf("\n") + 1);
+					first = null;
+				}
+				this.take(text);
 			});
 			stream?.on("end", () => this.take(decoder.decode()));
 		}
 		child.on("close", finish);
 		child.on("exit", (code) => {
+			this.ended = Date.now();
 			this.code = this.stopped ? null : code;
 			const look = () => (Date.now() - last >= LINGERS ? finish() : void setTimeout(look, LINGERS / 2));
 			setTimeout(look, LINGERS);
@@ -89,31 +116,46 @@ export class Run {
 	}
 
 	private take(text: string): void {
-		if (!text) return;
+		if (!text || this.closed) return; // Of something that it left running.
 		this.length += text.length;
-		if (this.file === null && this.length <= KEPT) this.start += text;
+		if (this.file === null && this.length <= KEPT && !this.end) this.start += text;
 		else {
-			if (this.file === null) this.keep();
-			if (this.file !== null) writeSync(this.file, text);
+			this.keep();
+			if (this.file !== null && !this.trouble) this.tried(() => writeSync(this.file as number, text));
 			this.end = (this.end + text).slice(-SHOWN);
+			if (this.length > Run.most && !this.stopped) {
+				this.trouble = `It was stopped, as its output is longer than ${Run.most.toLocaleString("en-US")} characters.`;
+				void this.stop();
+			}
 		}
 		this.onOutput?.(text);
 	}
 
+	/** The command goes on when its log can't be written, as on a full disk. */
+	private tried(write: () => void): void {
+		try {
+			write();
+		} catch (error) {
+			this.trouble ||= `Not all of its output could be kept: ${reason(error)}.`;
+		}
+	}
+
 	/** Puts the output into its log from now on. */
 	keep(): void {
-		if (this.file !== null) return;
-		mkdirSync(dirname(this.log), { recursive: true });
-		this.file = openSync(this.log, "w");
-		writeSync(this.file, this.start);
+		if (this.file !== null || this.trouble) return;
 		this.end = this.start.slice(-SHOWN);
+		this.tried(() => {
+			mkdirSync(dirname(this.log), { recursive: true });
+			this.file = openSync(this.log, "w");
+			writeSync(this.file, this.start);
+		});
 	}
 
 	/** All of it, or its start and end when that is too much. */
 	text(): string {
 		if (this.length <= KEPT && !this.end) return readable(this.start);
 		if (this.length <= SHOWN) return readable(this.start.slice(0, this.length - this.end.length) + this.end);
-		return readable(`${this.start.slice(0, SHOWN)}\n[… all ${this.length.toLocaleString("en-US")} characters are in ${this.log} …]\n${this.end}`);
+		return readable(`${this.start.slice(0, SHOWN)}\n[… ${this.trouble || `all ${this.length.toLocaleString("en-US")} characters are in ${this.log}`} …]\n${this.end}`);
 	}
 
 	/** The last lines that came. */
@@ -121,13 +163,14 @@ export class Run {
 		return readable((this.end || this.start).slice(-most));
 	}
 
+	/** Ends the shell and what it started; when it has ended itself, what it left running. */
 	async stop(): Promise<void> {
-		if (this.child.exitCode !== null || this.child.signalCode !== null) return;
+		if (this.closed) return;
 		this.stopped = true;
 		if (onWindows) {
-			const all = [this.pid, ...(this.shell.kind === "bash" ? await this.ofBash() : [])];
-			const system = `${process.env.SystemRoot ?? "C:\\Windows"}\\System32`;
-			await runProgram(`${system}\\taskkill.exe`, ["/T", "/F", ...all.flatMap((pid) => ["/PID", String(pid)])], system,
+			const own = this.ended ? [] : [this.pid];
+			const all = [...own, ...(this.shell.kind === "bash" ? await this.ofBash() : this.ended ? await this.leftOver() : [])];
+			if (all.length) await runProgram(`${SYSTEM}\\taskkill.exe`, ["/T", "/F", ...all.flatMap((pid) => ["/PID", String(pid)])], SYSTEM,
 				{ seconds: 15 }).catch(() => null);
 		} else {
 			try {
@@ -136,7 +179,17 @@ export class Run {
 				process.kill(-this.pid, "SIGKILL");
 			} catch {} // It has ended.
 		}
-		if (this.child.exitCode === null) this.child.kill("SIGKILL");
+		if (!this.ended) this.child.kill("SIGKILL");
+	}
+
+	/** What PowerShell started on Windows. Its number may be another program's by now, so only what began in its time counts. */
+	private async leftOver(): Promise<number[]> {
+		const query = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${this.pid}' -Property ProcessId, CreationDate |
+			ForEach-Object { '{0} {1}' -f $_.ProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }`.replace(/\s+/g, " ");
+		const answer = await runProgram(`${SYSTEM}\\WindowsPowerShell\\v1.0\\powershell.exe`, ["-NoProfile", "-NonInteractive", "-Command", query],
+			SYSTEM, { seconds: 15 }).catch(() => null);
+		const rows = (answer?.out.toString() ?? "").split("\n").map((line) => line.trim().split(" ").map(Number));
+		return rows.filter(([pid, time]) => pid && time >= this.began - 1_000 && time <= this.ended).map(([pid]) => pid);
 	}
 
 	/** Git Bash starts a program in a way that Windows forgets whose child it is; it knows itself. */
@@ -145,7 +198,6 @@ export class Run {
 			{ seconds: 5, env: this.shell.env }).catch(() => null);
 		// PID, PPID, PGID, WINPID.
 		const rows = (answer?.out.toString() ?? "").split("\n").map((line) => line.replace(/^\D+/, "").split(/\s+/).map(Number));
-		const group = rows.find((row) => row[3] === this.pid)?.[2];
-		return rows.filter((row) => group && row[2] === group && row[3] !== this.pid).map((row) => row[3]);
+		return rows.filter((row) => this.group && row[2] === this.group && row[3] !== this.pid).map((row) => row[3]);
 	}
 }

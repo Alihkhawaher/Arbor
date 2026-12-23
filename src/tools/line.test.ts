@@ -27,6 +27,7 @@ test("bash", () => {
 		["function f { rm a; }", ["function f", "rm a", "}"]],
 		["case $x in a) rm b;; esac", ["case $x in a", "rm b", "esac"]],
 		["a \\\n b", ["a b"]], ["echo $'a\\'b'", ["echo a\\'b"]], ["A=1 b ${c}", ["A=1 b ${c}"]],
+		["rm !(a|b).txt; !(c)", ["a", "b", "rm !().txt", "!", "c"]],
 		["echo 'a", "?"], ["echo $(a", "?"], ["echo \"a", "?"], ["", []],
 	];
 	for (const [text, wanted] of cases) expect(read(text, "bash"), text).toEqual(wanted);

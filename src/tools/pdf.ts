@@ -45,18 +45,29 @@ class Pdf {
 	constructor(bytes: Buffer) {
 		const text = bytes.toString("latin1");
 		if (/\/Encrypt\s+\d+ \d+ R/.test(text)) throw new Error("it is locked with a password");
-		for (const found of text.matchAll(/(?:^|[\r\n\s])(\d+) \d+ obj\b/g)) {
+		/** The next one from a place on. The places only grow, so nothing is gone through twice. */
+		const seeker = (what: RegExp) => {
+			let found: RegExpExecArray | null | undefined;
+			return (from: number) => {
+				if (found === undefined || (found && found.index < from)) {
+					what.lastIndex = from;
+					found = what.exec(text);
+				}
+				return found;
+			};
+		};
+		const [endFrom, streamFrom] = [seeker(/endobj/g), seeker(/\bstream\r?\n/g)];
+		const all = [...text.matchAll(/(?:^|\s)(\d+) \d+ obj\b/g)];
+		for (const [n, found] of all.entries()) {
 			const from = found.index + found[0].length;
-			const end = text.indexOf("endobj", from);
-			const start = /\bstream\r?\n/g;
-			start.lastIndex = from;
-			const stream = start.exec(text);
-			if (!stream || (end >= 0 && stream.index > end)) {
-				this.bodies.set(Number(found[1]), { head: text.slice(from, end < 0 ? undefined : end), stream: () => null });
+			const end = Math.min(endFrom(from)?.index ?? text.length, all[n + 1]?.index ?? text.length);
+			const stream = streamFrom(from);
+			if (!stream || stream.index > end) {
+				this.bodies.set(Number(found[1]), { head: text.slice(from, end), stream: () => null });
 				continue;
 			}
 			const head = text.slice(from, stream.index);
-			const at = start.lastIndex;
+			const at = stream.index + stream[0].length;
 			this.bodies.set(Number(found[1]), { head, stream: () => {
 				const length = Number(/^\d+$/.test(valueOf(head, "Length")) ? valueOf(head, "Length")
 					: (this.at(valueOf(head, "Length"))?.head ?? 0));
@@ -107,7 +118,7 @@ class Pdf {
 			const code = [...all.matchAll(/\d+ \d+ R/g)].map(([one]) => this.at(one)?.stream()?.toString("latin1") ?? "").join("\n");
 			const fonts = this.headOf(valueOf(this.headOf(resources), "Font"));
 			return this.shown(code, (name) => this.font(valueOf(fonts, name)));
-		}).join("\n\n").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+		}).join("\n\n").split("\n").map((line) => line.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 	}
 
 	private font(reference: string): Font {
@@ -123,7 +134,12 @@ class Pdf {
 	/** What the drawing of a page writes, line by line. */
 	private shown(code: string, fontOf: (name: string) => Font): string {
 		let font: Font = { wide: false, letters: null };
-		let [out, y]: [string, number] = ["", 0];
+		const out: string[] = [];
+		let [last, y] = ["\n", 0]; // The last sign that was written.
+		const add = (text: string) => {
+			if (text) out.push(text);
+			last = text.at(-1) ?? last;
+		};
 		const before: string[] = [];
 		const decode = (word: string) => {
 			const bytes = word.startsWith("<") ? Buffer.from(word.slice(1, -1).replace(/\s/g, ""), "hex")
@@ -131,13 +147,19 @@ class Pdf {
 			let text = "";
 			for (let at = 0; at < bytes.length; at += font.wide ? 2 : 1) {
 				const sign = font.wide && at + 1 < bytes.length ? bytes.readUInt16BE(at) : bytes[at];
-				text += font.letters ? (font.letters.get(sign) ?? "") : font.wide ? ""
-					: new TextDecoder("windows-1252").decode(bytes.subarray(at, at + 1));
+				text += font.letters ? (font.letters.get(sign) ?? "") : font.wide ? "" : WINDOWS.decode(bytes.subarray(at, at + 1));
 			}
 			return text;
 		};
-		const line = () => void (out && !out.endsWith("\n") && (out += "\n"));
-		for (const [word] of code.matchAll(/\((?:[^()\\]|\\[^]|\((?:[^()\\]|\\[^])*\))*\)|<[\da-fA-F\s]*>|\[|\]|\/[^\s/<>[\]()]+|[-+.\d]+|[A-Za-z'"*]+/g)) {
+		const line = () => add(last === "\n" ? "" : "\n");
+		const space = () => add(/\s/.test(last) ? "" : " ");
+		const words = /\(|<[\da-fA-F\s]*>|\[|\]|\/[^\s/<>[\]()]+|[-+.\d]+|[A-Za-z'"*]+/g;
+		for (let found = words.exec(code); found; found = words.exec(code)) {
+			let [word] = found;
+			if (word === "(") {
+				words.lastIndex = endOfText(code, found.index);
+				word = code.slice(found.index, words.lastIndex);
+			}
 			if (!/^[A-Za-z'"*]/.test(word)) {
 				before.push(word);
 				continue;
@@ -146,21 +168,33 @@ class Pdf {
 			if (word === "Tf") font = fontOf(before.findLast((one) => one.startsWith("/"))?.slice(1) ?? "");
 			else if (word === "Td" || word === "TD") {
 				if (numbers.at(-1)) line();
-				else if (out && !/\s$/.test(out)) out += " ";
+				else space();
 			} else if (word === "Tm") {
 				if (numbers.at(-1) !== y) line();
-				else if (out && !/\s$/.test(out)) out += " ";
+				else space();
 				y = numbers.at(-1) ?? 0;
 			} else if (word === "T*" || word === "ET") line();
 			else if (["Tj", "TJ", "'", '"'].includes(word)) {
 				if (word.length === 1) line();
 				// A wide step back between two pieces is a space.
-				for (const one of before) out += /^[(<]/.test(one) ? decode(one) : Number(one) < -180 && !out.endsWith(" ") ? " " : "";
+				for (const one of before) add(/^[(<]/.test(one) ? decode(one) : Number(one) < -180 && last !== " " ? " " : "");
 			}
 			before.length = 0;
 		}
-		return out;
+		return out.join("");
 	}
+}
+
+const WINDOWS = new TextDecoder("windows-1252");
+/** Behind the bracket that closes the one here, or the end when there is none. */
+function endOfText(code: string, from: number): number {
+	let depth = 0;
+	for (let at = from; at < code.length; at++) {
+		if (code[at] === "\\") at++;
+		else if (code[at] === "(") depth++;
+		else if (code[at] === ")" && !--depth) return at + 1;
+	}
+	return code.length;
 }
 
 const ESCAPED: Record<string, string> = { n: "\n", r: "\r", t: "\t", b: "\b", f: "\f", "\n": "" };
@@ -172,14 +206,16 @@ function lettersOf(map: string): Map<number, string> {
 	const letters = new Map<number, string>();
 	const even = (hex: string) => hex.padStart(Math.ceil(hex.length / 4) * 4, "0");
 	const text = (hex: string) => Buffer.from(even(hex.replace(/\s/g, "")), "hex").swap16().toString("utf16le");
-	for (const [, list] of map.matchAll(/beginbfchar([^]*?)endbfchar/g)) {
+	const lists = (what: string) => map.split(`begin${what}`).slice(1).map((part) => part.split(`end${what}`)[0]);
+	for (const list of lists("bfchar")) {
 		for (const [, from, to] of list.matchAll(/<([\da-fA-F]+)>\s*<([\da-fA-F\s]+)>/g)) letters.set(parseInt(from, 16), text(to));
 	}
-	for (const [, list] of map.matchAll(/beginbfrange([^]*?)endbfrange/g)) {
-		for (const [, from, to, one, many] of list.matchAll(/<([\da-fA-F]+)>\s*<([\da-fA-F]+)>\s*(?:<([\da-fA-F]+)>|\[([^\]]*)\])/g)) {
+	let most = 1_000_000; // Ranges over ranges are no font's.
+	for (const list of lists("bfrange")) {
+		for (const [, from, to, one, many] of list.matchAll(/<([\da-fA-F]+)>\s*<([\da-fA-F]+)>\s*(?:<([\da-fA-F]+)>|\[([^[\]]*)\])/g)) {
 			const start = parseInt(from, 16);
-			const each = many ? [...many.matchAll(/<([\da-fA-F]+)>/g)].map(([, hex]) => text(hex)) : null;
-			for (let n = 0; n <= Math.min(parseInt(to, 16) - start, 0xffff); n++) {
+			const each = many !== undefined ? [...many.matchAll(/<([\da-fA-F]+)>/g)].map(([, hex]) => text(hex)) : null;
+			for (let n = 0; n <= Math.min(parseInt(to, 16) - start, 0xffff) && most-- > 0; n++) {
 				const letter = each ? each[n] : one.length <= 4 ? String.fromCharCode(parseInt(one, 16) + n) : text(one);
 				if (letter) letters.set(start + n, letter);
 			}

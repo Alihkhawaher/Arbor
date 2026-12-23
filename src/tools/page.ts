@@ -35,7 +35,7 @@ const attribute = (tag: string, name: string) => {
 
 export function pageText(html: string, address: string): string {
 	const out: string[] = [];
-	const links: { at: number; to: string }[] = [];
+	let link: { at: number; to: string } | null = null; // None is in another one.
 	let [title, dropped, depth, code] = ["", "", 0, 0];
 	const linkOf = (to: string | null) => (to && !/^(?:#|javascript:|data:)/i.test(to) && URL.canParse(to, address)
 		? new URL(to, address).href : "");
@@ -90,11 +90,11 @@ export function pageText(html: string, address: string): string {
 			out.push(slash ? "\n```\n\n" : "\n\n```\n");
 		} else if (name === "code" && !code) out.push("`");
 		else if (name === "br") out.push("\n");
-		else if (name === "a" && !slash) links.push({ at: out.length, to: linkOf(attribute(tag, "href")) });
-		else if (name === "a") {
-			const link = links.pop();
-			const text = link && out.splice(link.at).join("").trim();
-			if (link && text) out.push(link.to && !text.includes("\n") ? `[${text}](${link.to})` : text);
+		else if (name === "a" && !slash) link = { at: out.length, to: linkOf(attribute(tag, "href")) };
+		else if (name === "a" && link) {
+			const text = out.splice(link.at).join("").trim();
+			if (text) out.push(link.to && !text.includes("\n") ? `[${text}](${link.to})` : text);
+			link = null;
 		} else if (name === "img") {
 			const words = attribute(tag, "alt");
 			if (words) out.push(`[Picture: ${words}]`);

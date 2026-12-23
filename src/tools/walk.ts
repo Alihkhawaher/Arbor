@@ -3,8 +3,8 @@
 import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { slashes, upFrom } from "./files";
-import { globPattern, isLeftOut, KEPT_BY, projectFolders, rulesIn, type Rules } from "./ignore";
+import { isInside, realPath, slashes, upFrom } from "./files";
+import { globPattern, isLeftOut, keptIn, KEPT_BY, projectFolders, rulesIn, type Rules } from "./ignore";
 
 const BY_GIT = [".gitignore"];
 const NEVER = new Set([".git", ".hg", ".svn", "node_modules"]);
@@ -12,22 +12,28 @@ const NEVER = new Set([".git", ".hg", ".svn", "node_modules"]);
 const rulesOfAll = (folders: string[], names: string[]) =>
 	folders.map((folder) => rulesIn(folder, names)).filter((rules) => rules !== null);
 
-/** Paths with "/", in no order. Folders end in "/" and are given only when asked for. */
-export async function walk(folder: string, signal: AbortSignal, folders = false): Promise<string[]> {
+/** Paths with "/", in no order. Folders end in "/" and are given only when asked for. `session`: the folder of who asks. */
+export async function walk(folder: string, session: string, signal: AbortSignal, folders = false): Promise<string[]> {
 	const above = existsSync(join(folder, ".git")) ? [] : projectFolders(folder).filter((path) => path !== folder);
-	const kept = rulesOfAll(above, KEPT_BY);
+	// What the session's project keeps holds for a repository within it, too.
+	const [top] = projectFolders(session);
+	const kept = rulesOfAll(upFrom(folder).slice(1).reverse().filter((path) => isInside(top, path) || above.includes(path)), KEPT_BY);
 	const byGit = rulesOfAll(above, BY_GIT);
 	// Who asks for a folder that is left out, such as one of a package, means it.
 	const isMeant = upFrom(folder).some((path) => NEVER.has(basename(path))
 		|| (path !== dirname(path) && isLeftOut(byGit, slashes(path), basename(path), true)));
+	// A link may lead to where a question would be asked, or to what is kept.
+	const own = [folder, session].map(realPath);
+	const held = keptIn(session);
+	const isOwn = (path: string) => own.some((one) => isInside(one, realPath(path))) && !held.has(path);
 	const found: string[] = [];
 	const go = async (at: string, kept: Rules[], byGit: Rules[]): Promise<void> => {
 		const entries = await readdir(at, { withFileTypes: true }).catch(() => []); // Closed to us, or gone meanwhile.
 		if (signal.aborted) throw new Error("The user stopped this call.");
 		const names = new Set(entries.filter(({ name }) => name.startsWith(".")).map(({ name }) => name));
-		const own = (files: string[], rules: Rules[]) =>
+		const withOwn = (files: string[], rules: Rules[]) =>
 			(files.some((name) => names.has(name)) ? [...rules, rulesIn(at, files)].filter((one) => one !== null) : rules);
-		const [keptHere, gitHere] = [own(KEPT_BY, kept), own(BY_GIT, byGit)];
+		const [keptHere, gitHere] = [withOwn(KEPT_BY, kept), withOwn(BY_GIT, byGit)];
 		const inner: Promise<void>[] = [];
 		for (const entry of entries) {
 			const path = `${at}/${entry.name}`;
@@ -38,7 +44,8 @@ export async function walk(folder: string, signal: AbortSignal, folders = false)
 				if (folders) found.push(`${path}/`);
 				inner.push(go(path, keptHere, gitHere));
 			} else if (entry.isFile()) found.push(path);
-			else if (entry.isSymbolicLink()) inner.push(stat(path).then((there) => void (there.isFile() && found.push(path)), () => {}));
+			else if (entry.isSymbolicLink()) inner.push(stat(path)
+				.then((there) => void (there.isFile() && isOwn(path) && found.push(path)), () => {}));
 		}
 		await Promise.all(inner);
 	};

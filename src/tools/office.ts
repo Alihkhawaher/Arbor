@@ -28,29 +28,43 @@ const plain = (text: string) =>
 	text.replace(/&(?:#x([\da-f]+)|#(\d+)|(\w+));/gi, (all, hex, number, name) =>
 		(name ? (SIGNS[name] ?? all) : String.fromCodePoint(Math.min(parseInt(hex ?? number, hex ? 16 : 10), 0x10ffff))));
 const partOf = (files: Map<string, () => string>, name: string) => files.get(name)?.() ?? "";
+/** The elements of this name, none of which is in another one: their attributes, and what is in them. */
+function elements(xml: string, name: string): [head: string, body: string][] {
+	const found: [string, string][] = [];
+	const open = new RegExp(`<${name}(?=[\\s/>])([^<>]*)>`, "g");
+	for (let one = open.exec(xml); one; one = open.exec(xml)) {
+		const from = open.lastIndex;
+		const end = one[1].endsWith("/") ? from : xml.indexOf(`</${name}>`, from);
+		if (end < 0) break;
+		found.push([one[1], xml.slice(from, end)]);
+		open.lastIndex = end;
+	}
+	return found;
+}
 /** The texts in an XML part, with a line end after each paragraph. */
 const texts = (xml: string, name: string) =>
-	[...xml.matchAll(new RegExp(`<${name}:t(?: [^>]*)?>([^<]*)</${name}:t>|<${name}:tab ?/>|<${name}:(?:br|cr)(?: [^>]*)?/>|</${name}:(p|tc|tr)>`, "g"))]
+	[...xml.matchAll(new RegExp(`<${name}:t(?: [^<>]*)?>([^<]*)</${name}:t>|<${name}:tab ?/>|<${name}:(?:br|cr)(?: [^<>]*)?/>|</${name}:(p|tc|tr)>`, "g"))]
 		.map(([tag, text, closed]) => (text !== undefined ? plain(text) : closed === "tc" ? " | " : closed ? "\n"
 			: tag.includes(":tab") ? "\t" : "\n"))
 		.join("").replace(/\n \| /g, " | ").replace(/ \| \n/g, "\n");
 
 function ofWorkbook(files: Map<string, () => string>): string {
-	const shared = [...partOf(files, "xl/sharedStrings.xml").matchAll(/<si>([^]*?)<\/si>/g)]
-		.map(([, one]) => plain([...one.matchAll(/<t(?: [^>]*)?>([^<]*)<\/t>/g)].map(([, text]) => text).join("")));
-	const targets = new Map([...partOf(files, "xl/_rels/workbook.xml.rels").matchAll(/<Relationship [^>]*>/g)]
+	const shared = elements(partOf(files, "xl/sharedStrings.xml"), "si")
+		.map(([, one]) => plain(elements(one, "t").map(([, text]) => text).join("")));
+	const targets = new Map([...partOf(files, "xl/_rels/workbook.xml.rels").matchAll(/<Relationship [^<>]*>/g)]
 		.map(([tag]) => [/ Id="([^"]*)"/.exec(tag)?.[1], / Target="([^"]*)"/.exec(tag)?.[1] ?? ""]));
-	const sheets = [...partOf(files, "xl/workbook.xml").matchAll(/<sheet [^>]*>/g)].map(([tag]) => {
+	const sheets = [...partOf(files, "xl/workbook.xml").matchAll(/<sheet [^<>]*>/g)].map(([tag]) => {
 		const target = targets.get(/ r:id="([^"]*)"/.exec(tag)?.[1]) ?? "";
 		const xml = partOf(files, target.startsWith("/") ? target.slice(1) : `xl/${target}`);
-		const rows = [...xml.matchAll(/<row[^>]*>([^]*?)<\/row>/g)].map(([, row]) => {
+		const rows = elements(xml, "row").map(([, row]) => {
 			const cells: string[] = [];
-			for (const [, head, body] of row.matchAll(/<c([^>]*?)(?:\/>|>([^]*?)<\/c>)/g)) {
+			for (const [head, body] of elements(row, "c")) {
+				const value = plain(/<(?:v|t)(?: [^<>]*)?>([^<]*)</.exec(body)?.[1] ?? "");
 				// `r="AB12"`: empty cells before it aren't there.
 				const letters = / r="([A-Z]+)/.exec(head)?.[1];
+				if (letters && !value) continue;
 				const column = letters ? [...letters].reduce((sum, letter) => sum * 26 + letter.charCodeAt(0) - 64, 0) - 1 : cells.length;
 				while (cells.length < Math.min(column, 1_000)) cells.push("");
-				const value = plain(/<(?:v|t)(?: [^>]*)?>([^<]*)</.exec(body ?? "")?.[1] ?? "");
 				cells.push(/ t="s"/.test(head) ? (shared[Number(value)] ?? "") : value);
 			}
 			return cells.join("\t");

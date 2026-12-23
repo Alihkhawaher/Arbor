@@ -1,11 +1,11 @@
 /** The tools that write a file and change a part of one. */
 
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { Args, Check, Tool, ToolContext, ToolResult } from "../api";
 import { count, isTrue, reason, schema, stopIfAsked, textOf } from "./args";
 import type { Changes } from "./changes";
-import { isFar, shown, slashes } from "./files";
+import { isFar, shown, slashes, writeWhole } from "./files";
 import { KEPT_BY } from "./ignore";
 import { asksToEdit } from "./places";
 import { notThere, pathIn } from "./read";
@@ -57,7 +57,7 @@ function tool(changes: Changes, plan: (args: Args, path: string, context: ToolCo
 			try {
 				changes.keep(id, path);
 				mkdirSync(dirname(path), { recursive: true });
-				writeFileSync(path, `${change.before?.mark ? "\uFEFF" : ""}${change.after}`);
+				writeWhole(path, `${change.before?.mark ? "\uFEFF" : ""}${change.after}`);
 			} catch (error) {
 				throw new Error(`${slashes(path)} can't be written: ${reason(error)}.`);
 			}
@@ -141,7 +141,9 @@ export function replaced(text: string, old: string, now: string, all: boolean, n
 		.map((one) => one.replaceAll("\r\n", "\n")) as [string, string]);
 	for (const [old, now] of tries) {
 		const places: number[] = [];
-		for (let place = plain.indexOf(old); place >= 0 && old; place = plain.indexOf(old, place + old.length)) places.push(place);
+		// "aa" is in "aaa" twice: nobody knows which one is meant.
+		const step = all ? old.length : 1;
+		for (let place = plain.indexOf(old); place >= 0 && old && (all || places.length < 1_000); place = plain.indexOf(old, place + step)) places.push(place);
 		if (places.length === 1 || (places.length && all)) return put(places.map((place) => [place, place + old.length, now]));
 		if (places.length) throw new Error(`old_string is in ${name} ${places.length} times, so nothing was changed. Add lines around it until it is there once, or set replace_all.`);
 	}
