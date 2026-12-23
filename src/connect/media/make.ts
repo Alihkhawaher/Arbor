@@ -179,8 +179,8 @@ export class MediaTools {
 		return this.offers.ready(session);
 	}
 
-	renew(all: boolean): void {
-		this.offers.renew(all);
+	renew(what: "providers" | "settings" | "vault"): void {
+		this.offers.renew(what);
 	}
 
 	stop(): void {

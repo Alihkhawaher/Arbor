@@ -55,6 +55,9 @@ import { createInterface } from "node:readline";
 import { appendFileSync } from "node:fs";
 const TOOLS = ${JSON.stringify(TOOLS)};
 const answer = ${answer.toString()};
+if (process.argv.includes("--open")) TOOLS.push({ name: "open", inputSchema: { required: ["password", "rootPath"], properties: {
+	password: { type: "string", description: "Not password." }, rootPath: { type: "string", enum: ["root", "rootPath"] },
+} } });
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 appendFileSync("starts", "x");
 console.error("key is " + process.env.MY_KEY);
@@ -305,7 +308,9 @@ test("which values of an entry go into the vault", async () => {
 		...[
 			"GITHUB_PAT", "GITHUB_PERSONAL_ACCESS_TOKEN", "githubPat", "DB_PASS", "PGPASSWORD", "dbPass", "SMTP_PWD", "MY_AUTH",
 			"APIKEY",
-			"AWS_CREDENTIALS", "KEY_PASSPHRASE", "SESSION_COOKIE", "MY_JWT",
+			"AWS_CREDENTIALS", "KEY_PASSPHRASE", "SESSION_COOKIE", "MY_JWT", "AUTH_TOKEN", "AUTH_HEADER", "SECRET_KEY_BASE",
+			"API_KEY_2",
+			"AWS_SECRET_ACCESS_KEY", "OPENAIKEY", "key", "NPM_AUTH",
 		].map((name) => ({ env: { [name]: NEW } })),
 		...["Authorization", "X-Api-Key", "Cookie"].map((name) => ({ headers: { [name]: `Bearer ${NEW}` } })),
 		{ env: { DATABASE_URL: `postgres://me:${NEW}@host/db` } }, { url: `https://host/mcp?a=1&api_key=${NEW}&b=2` },
@@ -328,11 +333,14 @@ test("which values of an entry go into the vault", async () => {
 	const plain: Fields = {
 		command: "npx", url: "https://host/mcp?page=2", env: {
 			PATH: "/bin", GIT_AUTHOR_NAME: "made up", KEYWORDS: "a b", KEY_FILE: "/a/b.pem", AUTH_TYPE: "oauth-code",
-			USE_AUTH: "true",
+			USE_AUTH: "made-up", AUTH_USER: "admin",
+			AUTH_PROVIDER: "google", SORT_KEY: "name", TOKENIZER: "plain", SECRET_NAME: "one", PUBLIC_KEY: "ssh-made-up",
 			MAX_TOKENS: "4096", BYPASS: "made-up", TOKEN: "${env:TOKEN}",
 		},
 		args: [
-			"-y", "@made/auth-server", "auth-server:latest", "--no-auth", "server.js", "--token-file", "./a.txt", "--auth",
+			"-y", "@made/auth-server", "auth-server:latest", "--no-auth", "server.js", "--token-file", "./a.txt", "--auth", "basic",
+			"--auth=oauth",
+			"--tokenizer", "plain", "--auth-provider", "google", "--auth-user=admin",
 			"--port", "80",
 			"--auth-server-url", "https://host/x", "C:\\keys\\a", "--max-tokens", "4096", "-v", "keys:/data",
 			"Authorization:${AUTH}",
@@ -347,6 +355,33 @@ test("which values of an entry go into the vault", async () => {
 	expect(Object.fromEntries(two.vault)).toEqual({
 		"mcp/one/TOKEN": "made-up-a", "mcp/one/TOKEN-2": "made-up-b", "mcp/one/api-key-2": "made-up-c",
 	});
+});
+
+test("a password that is a common word tears up no tool, and a list that was kept with torn ones isn't used", async () => {
+	const folder = tempFolder();
+	const row = program(folder, "--open");
+	const at = world({ one: { ...row, env: { MY_KEY: SECRET, DB_PASSWORD: "password", MYSQL_PASS: "root" } } }, folder);
+	await ready(at);
+	const schema = () => at.servers.tools(madeUpSession()).find(({ name }) => name === "one__open")?.schema;
+	const whole = {
+		type: "object", required: ["password", "rootPath"], properties: {
+			password: { type: "string", description: "Not [secret]." }, rootPath: { type: "string", enum: ["root", "rootPath"] },
+		},
+	};
+	expect(schema()).toEqual(whole);
+
+	// As it was kept before.
+	await at.servers.stop();
+	const file = join(folder, "mcp-kept.json");
+	const kept = JSON.parse(readFileSync(file, "utf8"));
+	delete kept.one.form;
+	kept.one.tools = JSON.parse(JSON.stringify(kept.one.tools).replaceAll('rootPath"', '[secret]Path"'));
+	writeFileSync(file, JSON.stringify(kept));
+	const next = world({}, folder);
+	expect(next.names()).toEqual([]);
+	await ready(next);
+	expect(next.servers.tools(madeUpSession()).find(({ name }) => name === "one__open")?.schema).toEqual(whole);
+	expect(await next.call("one__look", { at: "secret" })).toBe("It is [secret]"); // It still may read what is its own.
 });
 
 test("a secret among the arguments: it arrives, isn't in the file, and a new one doesn't make another server", async () => {
