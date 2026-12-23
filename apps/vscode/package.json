@@ -326,7 +326,7 @@
 			},
 			{
 				"command": "arbor.memory.open",
-				"title": "Open Session Memory",
+				"title": "Search Session Memory",
 				"category": "Arbor",
 				"icon": "$(book)"
 			},
@@ -423,8 +423,13 @@
 					"when": "view == arbor.sessionTree"
 				},
 				{
-					"command": "arbor.settingsButtonClicked",
+					"command": "arbor.memory.open",
 					"group": "navigation@5",
+					"when": "view == arbor.sessionTree"
+				},
+				{
+					"command": "arbor.settingsButtonClicked",
+					"group": "navigation@6",
 					"when": "view == arbor.sessionTree"
 				},
 				{
@@ -638,8 +643,13 @@
 					"when": "activeWebviewPanelId == 'arbor.chat'"
 				},
 				{
-					"command": "arbor.settingsButtonClicked",
+					"command": "arbor.memory.open",
 					"group": "navigation@3",
+					"when": "activeWebviewPanelId == 'arbor.chat'"
+				},
+				{
+					"command": "arbor.settingsButtonClicked",
+					"group": "navigation@4",
 					"when": "activeWebviewPanelId == 'arbor.chat'"
 				},
 				{

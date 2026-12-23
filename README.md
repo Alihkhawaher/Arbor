@@ -124,7 +124,8 @@ Say "like we did last week", and the model looks it up instead of asking you to 
 
 - Every turn of every session (what you said, the tool steps, the answer) goes into a local SQLite file, `arbor/memory.db` in Cline's data folder. Past sessions are read in the background.
 - `memory_search` finds words in all of it, in any language, and can filter by project, days, kind or session. `memory_read` opens one line whole, with the lines around it. Both only read, and are approved like file reads.
-- See it for yourself: *Settings > Features > Session Memory* says whether it is on, how much it holds and its size, and opens it in a tab (also *Arbor: Open Session Memory*). Sessions are listed by date and project; search them, read any entry in full, and open the session it came from. The tab only looks.
+- Search it yourself: the book button above the Sessions list and on every chat tab (*Arbor: Search Session Memory*) opens it in a tab. Type to find what was said or done, with the session and date of each hit; or pick a session by date and project. Read any entry in full, and open the session it came from. The tab only looks.
+- *Settings > Features > Session Memory* says whether it is on, how much it holds and its size, and opens the same tab.
 - Tool results are clipped. The contents of files read whole, reasoning and pictures are never kept.
 - The memory is a copy of your sessions. If you delete the file it is rebuilt, except for the browser requests in it.
 - What the memory returns goes to the model you use, like the rest of the chat.

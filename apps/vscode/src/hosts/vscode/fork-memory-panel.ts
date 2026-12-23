@@ -12,6 +12,7 @@ let panel: vscode.WebviewPanel | undefined
 export function showMemoryPanel(deps: MemoryPageDeps): void {
 	if (panel) {
 		panel.reveal()
+		void panel.webview.postMessage({ type: "focus" })
 		return
 	}
 	const opened = vscode.window.createWebviewPanel(
@@ -70,7 +71,7 @@ export function memoryPanelHtml(): string {
 	.row { display: block; width: 100%; text-align: left; background: none; color: inherit; border: none; border-radius: 0; padding: 7px 12px; white-space: normal; overflow-wrap: anywhere; }
 	.row:hover { background: var(--vscode-list-hoverBackground); }
 	.row.on { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
-	.row span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+	.row span { display: block; }
 	.row small { display: block; margin-top: 2px; opacity: 0.75; font-size: 0.92em; }
 	.more { margin: 8px 12px 14px; }
 	.empty { padding: 20px 14px; opacity: 0.75; line-height: 1.5; }
@@ -344,6 +345,7 @@ export function memoryPanelHtml(): string {
 	$("moreEntries").addEventListener("click", () => { $("moreEntries").disabled = true; loadSession(session.sessionId, lastEntry); });
 	window.addEventListener("message", ({ data: m }) => {
 		if (m.type === "stale") post({ type: "status" });
+		else if (m.type === "focus") $("search").select();
 		else if (m.type === "status") showStatus(m);
 		else if (m.type === "sessions") { if (m.seq === listSeq) showSessions(m); }
 		else if (m.type === "hits") { if (m.seq === listSeq) showHits(m); }
@@ -355,6 +357,7 @@ export function memoryPanelHtml(): string {
 			else { say(m.text); $("moreEntries").disabled = false; }
 		}
 	});
+	$("search").focus();
 	post({ type: "status" });
 </script>
 </body>
