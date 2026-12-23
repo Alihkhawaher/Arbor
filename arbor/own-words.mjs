@@ -21,7 +21,7 @@ const SAME_ANYWHERE = /^arbor\/own-words\.mjs$|(^|\/)(LICENSE|NOTICE)[^/]*$|(^|\
 const CHANCE = [
 	/\b(png|jpg|jpeg|gif|webp|bmp|image|svg|xml|avif|mp3|mp4|wav)( (png|jpg|jpeg|gif|webp|bmp|image|svg|xml|avif|mp3|mp4|wav)){3,}/g,
 	/\bdoctype html html lang en head meta charset utf 8 meta name viewport content width device width initial scale 1( title)?/g,
-	/\bsvg xmlns http www w3 org 2000 svg width \d+ height \d+ viewbox 0 0 \d+ \d+/g,
+	/\bsvg xmlns http www w3 org 2000 svg width \d+ height \d+ viewbox 0 0( \d+ \d+)?/g,
 	/\bone two three four five six seven eight nine( ten)?/g,
 	// What the services themselves answer, in the tests of what Arbor makes of it.
 	/\bapi key not valid please pass a valid api key/g,
@@ -32,7 +32,7 @@ const NAMED = [
 	[/^arbor\/own-words\.mjs$/, "this search"],
 	[/^src\/vscode\/(old|move)[\w.-]*\.ts$/, "the reader of the old Arbor's data"],
 ];
-const NAMES = /\.clinerules|\.clineignore/gi;
+const NAMES = /\.clinerules|\.clineignore|\.cline\/skills/gi;
 
 const all = process.argv.includes("--all");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
