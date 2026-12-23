@@ -9,7 +9,8 @@ import { Out } from "./answer";
 import { FRAMES, framesOf } from "./bedrock";
 import { chat } from "./chat";
 import { parse } from "./common";
-import { type Ask, load } from "./files";
+import { priceAt } from "./families";
+import { type Ask, filesOf, type Limits, load } from "./files";
 import { gemini } from "./gemini";
 import type { Tokens } from "./google";
 import { isLlama, listOf } from "./list";
@@ -21,9 +22,24 @@ import { Target } from "./target";
 
 const MB = 1_000_000;
 
+/** What a request to this model may hold. Many servers take 20 MB in one, which is 15 before base64. */
+function limitsOf({ line, near }: Target, { id, context }: ModelInfo): Limits {
+	const none = Number.POSITIVE_INFINITY;
+	const all = (near ? 60 : 15) * MB;
+	// Anthropic's own limits hold for a Claude wherever it is.
+	const claude = { picture: line.claudePicture ?? 7.5 * MB, side: 8000, count: context > 200_000 ? 600 : 100, few: 20,
+		fewSide: 3000 };
+	return { all, picture: none, side: none, count: none, few: none, fewSide: none, ...(claudeOf(id) ? claude : {}), ...line.files };
+}
+
+const NONE: ReadonlySet<string> = new Set();
+/** A refusal that names a picture, a PDF, a sound or a video. */
+const OF_A_FILE = /image|picture|photo|audio|video|\bpdf|\bmedia|\bdocument\b/i;
+
 export function models(): Models {
 	const tokens: Tokens = new Map();
 	const llamas = new Map<string, boolean>(); // By address: asked once, so that a conversation's requests stay alike.
+	const refused = new Map<string, ReadonlySet<string>>(); // By model: the files its server doesn't take.
 	const noSummary = new Set<string>(); // The addresses that refuse a summary of the thinking.
 
 	async function llama(at: Target): Promise<boolean> {
@@ -44,10 +60,33 @@ export function models(): Models {
 		return messages(at, ask, out);
 	}
 
+	/**
+	 * Again without the newest files when the server refuses one of them, each time without twice as many: a picture stays in the
+	 * conversation, and every later request would be refused for it as well.
+	 */
 	async function send(at: Target, request: ModelRequest, out: Out): Promise<ModelAnswer> {
+		const by = at.by(request.model.id);
+		const known = refused.get(by) ?? NONE;
+		const files = [...new Set(filesOf(request.messages).reverse())].filter((path) => !known.has(path));
+		let without = known;
+		for (let [before, count] = [0, 0]; ; [before, count] = [count, count * 2 || 1]) {
+			try {
+				const answer = await once(at, request, out, without);
+				// The last ones made the difference; those before them may be sent again.
+				if (count) refused.set(by, new Set([...known, ...files.slice(before, count)]));
+				return answer;
+			} catch (error) {
+				const { kind, message } = at.fail(error);
+				const isLast = without.size >= known.size + files.length;
+				if (isLast || out.begun || kind !== "refused" || !OF_A_FILE.test(message.slice(at.name.length))) throw error;
+				without = new Set([...known, ...files.slice(0, count * 2 || 1)]);
+			}
+		}
+	}
+
+	async function once(at: Target, request: ModelRequest, out: Out, without: ReadonlySet<string>): Promise<ModelAnswer> {
 		const { model } = request;
-		// Many servers take 20 MB in one request, which is 15 before base64.
-		const files = await load(request.messages, model.takes, (at.near ? 60 : 15) * MB);
+		const files = await load(request.messages, model.takes, limitsOf(at, model), without);
 		const ask = { ...request, messages: files, thinking: nearest(request.thinking, model.thinking) };
 		let talk = await talkOf(at, ask, out);
 		const reply = await at.post(talk.page, talk.body, ask.session).catch(async (error) => {
@@ -74,7 +113,8 @@ export function models(): Models {
 		if (!out.end && !(last && out.begun && !out.calling)) throw at.lost();
 		const format = { bedrock: "messages", vertex: claudeOf(model.id) ? "messages" : "gemini" }[at.line.format as string]
 			?? at.line.format;
-		return out.whole(at.id, model, sealed && { format, data: sealed });
+		const price = priceAt(at.line.id, model, out.said.prompt);
+		return out.whole(at.id, { ...model, price }, sealed && { format, data: sealed });
 	}
 
 	/** Both calls, with whatever goes wrong as a `ModelError`. */

@@ -2,6 +2,7 @@
 
 import type { KnownProvider, Provider, ProviderField, Thinking } from "../api";
 import type { Json } from "./common";
+import type { Limits } from "./files";
 import { geminiLevels } from "./gemini";
 import { claudeLevels, claudeOf } from "./messages";
 
@@ -35,6 +36,8 @@ export interface Line {
 	/** How thinking is asked for: the first that fits the model's name. In "messages": no Claude, but it thinks as newer ones do. */
 	think?: [name: RegExp, way: Way, words: Words][];
 	extra?: Json; // Fields of every request.
+	files?: Partial<Limits>; // What it takes less of than most do.
+	claudePicture?: number; // Bytes of one picture for a Claude, where that is less than at Anthropic.
 
 	// Only for "chat".
 	llama?: "yes" | "ask"; // llama.cpp, or it may be one: asked, as others may refuse a request with fields they don't know.
@@ -175,7 +178,7 @@ const TABLE: Line[] = [
 	{
 		id: "mistral", name: "Mistral", about: "The Mistral models, from their maker", base: "https://api.mistral.ai/v1",
 		keyPage: "https://console.mistral.ai/api-keys",
-		format: "chat", session: "prompt_cache_key", countsUnasked: true, mistral: true,
+		format: "chat", session: "prompt_cache_key", countsUnasked: true, mistral: true, files: { side: 10_000 },
 		think: [[/mistral-large/, effort, ALWAYS], [/mistral-(medium|small)/, effort, { off: "none", high: "high" }]],
 	},
 	{
@@ -230,7 +233,7 @@ const TABLE: Line[] = [
 	},
 	{
 		id: "groq", name: "Groq", about: "Open models, very fast", base: "https://api.groq.com/openai/v1",
-		keyPage: "https://console.groq.com/keys", format: "chat", maxOutput: COMPLETION,
+		keyPage: "https://console.groq.com/keys", format: "chat", maxOutput: COMPLETION, files: { count: 3 },
 	},
 	{
 		id: "cerebras", name: "Cerebras", about: "Open models, very fast", base: "https://api.cerebras.ai/v1",
@@ -246,6 +249,7 @@ const TABLE: Line[] = [
 	{
 		id: "fireworks", name: "Fireworks AI", about: "Open models", base: "https://api.fireworks.ai/inference/v1",
 		keyPage: "https://app.fireworks.ai/settings/users/api-keys", format: "chat", session: "prompt_cache_key",
+		files: { all: 7_500_000, count: 120 },
 	},
 	{
 		id: "huggingface", name: "Hugging Face", about: "Open models from many hosts with one token",
@@ -323,7 +327,8 @@ const TABLE: Line[] = [
 	{
 		id: "bedrock", name: "Amazon Bedrock, Claude", about: "Claude in your own AWS, with a key of Bedrock or an access key",
 		base: "https://bedrock-runtime.{region}.amazonaws.com", keyPage: "https://console.aws.amazon.com/bedrock/home#/api-keys",
-		format: "bedrock", auth: "aws", keyless: true, accept: "application/vnd.amazon.eventstream", eager: true,
+		format: "bedrock", claudePicture: 3_750_000, auth: "aws", keyless: true, accept: "application/vnd.amazon.eventstream",
+			eager: true,
 		fields: [
 			AWS_REGION,
 			field("accessKey", "Access key ID", "Only without a key of Bedrock: an access key of AWS", { required: false }),
@@ -343,7 +348,7 @@ const TABLE: Line[] = [
 		base: "https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}",
 		mend: (address) => address.replace("//global-aiplatform", "//aiplatform")
 			.replace(/\/\/(us|eu)-aiplatform/, "//aiplatform.$1.rep"),
-		format: "vertex", auth: "google", eager: true, keyLabel: "Service account",
+		format: "vertex", claudePicture: 3_750_000, auth: "google", eager: true, keyLabel: "Service account",
 		keyHelp: "The whole JSON file of a service account's key",
 		fields: [
 			field("project", "Project", "The ID of your Google Cloud project, such as made-up-123456"),
