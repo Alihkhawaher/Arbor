@@ -51,6 +51,8 @@ class TabPage extends Page {
 	}
 }
 
+const QUIET = ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter"]
+
 class Code {
 	constructor(world) {
 		this.world = world
@@ -59,7 +61,7 @@ class Code {
 		mkdirSync(join(this.profile, "User"), { recursive: true })
 		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
 			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
-			"window.dialogStyle": "custom", "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all",
+			"window.dialogStyle": "custom", "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all", "workbench.secondarySideBar.defaultVisibility": "hidden",
 		}))
 		this.storage = join(this.profile, "User/globalStorage/arbor.arbor")
 		this.place = [`--user-data-dir=${this.profile}`, `--extensions-dir=${this.extensions}`]
@@ -108,14 +110,14 @@ class Code {
 		await this.start(`--extensionDevelopmentPath=${folder}`)
 		const { home, storage, kept } = await until("the stand-in's word", () => existsSync(said) && JSON.parse(readFileSync(said, "utf8")), 60_000)
 		await this.quit()
-		must(home === this.world.home && storage === this.storage && kept, { home, storage, kept })
+		const same = (one, other) => one.toLowerCase() === other.toLowerCase()
+		must(same(home, this.world.home) && same(storage, this.storage) && kept, { home, storage, kept })
 	}
 
 	/** Without folders it opens what was open. */
 	async start(...folders) {
-		const quiet = ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter", "--remote-debugging-port=0"]
 		const begun = Date.now()
-		this.child = spawn(join(options.code, "Code.exe"), [...this.place, ...quiet, ...folders], { env: this.world.env(), stdio: "ignore" })
+		this.child = spawn(join(options.code, "Code.exe"), [...this.place, ...QUIET, "--remote-debugging-port=0", ...folders], { env: this.world.env(), stdio: "ignore" })
 		this.devtools = await until("VS Code's debugging port", () => Devtools.of(this.profile, 1000).catch(() => null), 60_000)
 		this.window = await this.windowOf()
 		return Date.now() - begun
@@ -145,9 +147,9 @@ class Code {
 		await window.key("Enter")
 	}
 
-	/** Arbor's page in the tab that is in front. */
-	async tab(window = this.window) {
-		const id = await until("a tab with a page", () => window.run(`[...document.querySelectorAll("iframe.webview.ready")].find((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50)?.name`), 20_000)
+	/** Arbor's page in the tab that is in front; `not`: the page that is there until now. */
+	async tab(window = this.window, not = null) {
+		const id = await until("a tab with a page", () => window.run(`[...document.querySelectorAll("iframe.webview.ready")].find((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50 && one.name !== ${JSON.stringify(not?.id ?? "")})?.name`), 20_000)
 		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)))
 		const { sessionId } = await this.devtools.send("Target.attachToTarget", { targetId: target.targetId, flatten: true })
 		const page = Object.assign(new TabPage(this.devtools, sessionId, target.targetId), { window, id })
@@ -157,10 +159,24 @@ class Code {
 	}
 
 	/** A user at this tab, who knows nothing but what stands on the page. */
-	async user(window) {
+	async user(not) {
 		const user = new PageHand(this.world)
-		user.page = await this.tab(window)
+		user.page = await this.tab(this.window, not)
 		return user
+	}
+
+	/** The tab in front, once it has this. */
+	shows(text) {
+		return until(`a tab with "${text}"`, async () => {
+			const page = await this.tab()
+			return (await page.text()).includes(text) && page
+		}, 30_000)
+	}
+
+	/** Opens a closed group in the side bar. */
+	async group(name, window = this.window) {
+		const closed = `[...document.querySelectorAll(".sidebar [role=treeitem][aria-expanded=false]")].some((row) => row.textContent.includes(${JSON.stringify(name)}))`
+		if (await window.run(closed)) await window.click(".sidebar [role=treeitem] .label-name", name)
 	}
 
 	rows(window = this.window) {
@@ -259,6 +275,9 @@ try {
 	let movedOnce
 	if (old) await step("All of the old Arbor's comes over, the user is told, and the old files stay as they were", async () => {
 		await until("the message about it", async () => /Arbor moved .*3 sessions.* over/.test(await code.told()), 60_000)
+		await code.window.picture(join(OUT, "pictures/vscode-told.png"))
+		for (const name of ["Older", "Hat shop"]) await until(name, async () => (await code.rows()).some((row) => row.includes(name))), await code.group(name)
+		await until("a chat of the project", async () => (await code.rows()).some((row) => row.includes("Green hats")))
 		await until("an old session", async () => (await code.rows()).some((row) => row.includes("The oldest of all")), 30_000)
 		const { finished, failed } = JSON.parse(record())
 		must(finished && !failed.length, failed)
@@ -288,7 +307,8 @@ try {
 		must(w.read("src/greet.js").includes("Hallo"), "the file")
 	})
 	await step("Before and after, side by side in VS Code", async () => {
-		await user.page.click("button", /greet\.js/)
+		await user.page.click("button", /1 changed file/)
+		await user.page.click(".line-row", /greet\.js/)
 		await until("the two sides", () => code.window.run("Boolean(document.querySelector('.monaco-diff-editor')?.checkVisibility())"))
 	})
 	await step("Selected text goes from the editor into the message", async () => {
@@ -300,7 +320,7 @@ try {
 	})
 	await step("A working session goes on without its tab, and another is beside it", async () => {
 		await code.command("Arbor: New Session")
-		const second = await code.user()
+		const second = await code.user(user.page)
 		w.server.script("Work without a tab", { say: "Done without anybody looking.", hold: "say" })
 		await second.page.fill(WORDS.message, "Work without a tab")
 		await second.page.key("Enter")
@@ -310,7 +330,7 @@ try {
 		await wait(1000)
 		must(w.server.requests.at(-1).answered, "its request was broken off")
 		await code.window.click(".sidebar [role=treeitem]", "Work without a tab")
-		await (await code.tab()).sees("Done without anybody looking.")
+		await code.shows("Done without anybody looking.")
 	})
 	await step("Renamed in the tree", async () => {
 		await code.window.click(".sidebar [role=treeitem]", "Work without a tab")
@@ -324,7 +344,7 @@ try {
 		await code.command("Developer: Reload Window")
 		await until("the window loaded again", () => code.window.run("!window.arborOld && Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
 		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
-		await (await code.tab()).sees("Done without anybody looking.")
+		await code.shows("Done without anybody looking.")
 	})
 	await step("After a restart the tabs come back with what was not sent", async () => {
 		const page = await code.tab()
@@ -334,21 +354,30 @@ try {
 		await code.quit()
 		await code.start()
 		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
-		const again = await code.tab()
-		await again.sees("Done without anybody looking.")
+		const again = await code.shows("Done without anybody looking.")
 		must(await again.run(`[...document.querySelectorAll("textarea")].some((one) => one.value === "Not sent yet")`), "the message is gone")
 		must(!old || (record() === movedOnce && !/Arbor moved/.test(await code.told())), "something was moved again")
 		must(!old || old.same("after a second start of VS Code"), "old files are others now")
 	})
-	await step("A second window sees the same sessions, and one works in one window only", async () => {
+	await step("A second window sees the same sessions, and what is said there is in the first one too", async () => {
 		const other = join(w.folder, "other")
 		mkdirSync(other, { recursive: true })
 		const first = code.window
-		spawn(join(options.code, "Code.exe"), [...code.place, "--new-window", other], { env: w.env(), stdio: "ignore" })
+		spawn(join(options.code, "Code.exe"), [...code.place, ...QUIET, "--new-window", other], { env: w.env(), stdio: "ignore" })
 		const second = await code.windowOf([first.targetId])
 		await second.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
-		await until("the sessions in it", async () => (await code.rows(second)).some((row) => row.includes("Another name")), 20_000)
+		const seen = await until("the sessions in it", async () => (await code.rows(second)).some((row) => row.includes("Another name")), 20_000).catch(() => null)
 		await second.picture(join(OUT, "pictures/vscode-second-window.png"))
+		must(seen, ["the sessions in it", await code.rows(second)])
+		await second.click(".sidebar [role=treeitem]", "Another name")
+		const page = await code.tab(second)
+		await page.sees("Done without anybody looking.")
+		w.server.script("Said in the other window", { say: "Heard in both windows." })
+		await page.fill(WORDS.message, "Said in the other window")
+		await page.key("Enter")
+		await page.sees("Heard in both windows.")
+		await second.picture(join(OUT, "pictures/vscode-second-window.png"))
+		await code.shows("Heard in both windows.")
 	})
 	await step("Nothing went wrong unseen", async () => {
 		must(!w.server.complaints.length && !w.server.breaks.length, [w.server.complaints, w.server.breaks])
@@ -359,7 +388,13 @@ try {
 			.filter((line) => /\[error\].*arbor|arbor\.arbor failed/i.test(line))
 		must(!wrong.length, wrong.join("\n"))
 		const hosts = readdirSync(logs, { recursive: true }).filter((file) => /exthost\d*\.log$/.test(file))
-		const others = hosts.flatMap((file) => readFileSync(join(logs, file), "utf8").split("\n")).filter((line) => /\[error\]/i.test(line))
+		// When it ends, VS Code's own extensions are cut off in the middle of a call.
+		const entries = hosts.flatMap((file) => readFileSync(join(logs, file), "utf8").split(/(?=Extension host with pid \d+ started)/)).flatMap((run) => {
+			const [works, ends = ""] = run.split("Extension host terminating")
+			const split = (text) => text.split(/\n(?=\d{4}-)/).filter((entry) => /\[error\]/i.test(entry))
+			return [...split(works), ...split(ends).filter((entry) => /arbor\.arbor/i.test(entry))]
+		})
+		const others = entries.map((entry) => entry.slice(0, 400))
 		must(hosts.length && !others.length, `${hosts.length} logs of the extension host: ${others.join("\n")}`)
 		return `${hosts.length} logs of the extension host without an error`
 	})
