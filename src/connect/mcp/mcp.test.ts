@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { join } from "node:path";
@@ -55,6 +56,9 @@ import { createInterface } from "node:readline";
 import { appendFileSync } from "node:fs";
 const TOOLS = ${JSON.stringify(TOOLS)};
 const answer = ${answer.toString()};
+if (process.argv.includes("--open")) TOOLS.push({ name: "open", inputSchema: { required: ["password", "rootPath"], properties: {
+	password: { type: "string", description: "Not password." }, rootPath: { type: "string", enum: ["root", "rootPath"] },
+} } });
 const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
 appendFileSync("starts", "x");
 console.error("key is " + process.env.MY_KEY);
@@ -305,7 +309,9 @@ test("which values of an entry go into the vault", async () => {
 		...[
 			"GITHUB_PAT", "GITHUB_PERSONAL_ACCESS_TOKEN", "githubPat", "DB_PASS", "PGPASSWORD", "dbPass", "SMTP_PWD", "MY_AUTH",
 			"APIKEY",
-			"AWS_CREDENTIALS", "KEY_PASSPHRASE", "SESSION_COOKIE", "MY_JWT",
+			"AWS_CREDENTIALS", "KEY_PASSPHRASE", "SESSION_COOKIE", "MY_JWT", "AUTH_TOKEN", "AUTH_HEADER", "SECRET_KEY_BASE",
+			"API_KEY_2",
+			"AWS_SECRET_ACCESS_KEY", "OPENAIKEY", "key", "NPM_AUTH",
 		].map((name) => ({ env: { [name]: NEW } })),
 		...["Authorization", "X-Api-Key", "Cookie"].map((name) => ({ headers: { [name]: `Bearer ${NEW}` } })),
 		{ env: { DATABASE_URL: `postgres://me:${NEW}@host/db` } }, { url: `https://host/mcp?a=1&api_key=${NEW}&b=2` },
@@ -328,11 +334,14 @@ test("which values of an entry go into the vault", async () => {
 	const plain: Fields = {
 		command: "npx", url: "https://host/mcp?page=2", env: {
 			PATH: "/bin", GIT_AUTHOR_NAME: "made up", KEYWORDS: "a b", KEY_FILE: "/a/b.pem", AUTH_TYPE: "oauth-code",
-			USE_AUTH: "true",
+			USE_AUTH: "made-up", AUTH_USER: "admin",
+			AUTH_PROVIDER: "google", SORT_KEY: "name", TOKENIZER: "plain", SECRET_NAME: "one", PUBLIC_KEY: "ssh-made-up",
 			MAX_TOKENS: "4096", BYPASS: "made-up", TOKEN: "${env:TOKEN}",
 		},
 		args: [
-			"-y", "@made/auth-server", "auth-server:latest", "--no-auth", "server.js", "--token-file", "./a.txt", "--auth",
+			"-y", "@made/auth-server", "auth-server:latest", "--no-auth", "server.js", "--token-file", "./a.txt", "--auth", "basic",
+			"--auth=oauth",
+			"--tokenizer", "plain", "--auth-provider", "google", "--auth-user=admin",
 			"--port", "80",
 			"--auth-server-url", "https://host/x", "C:\\keys\\a", "--max-tokens", "4096", "-v", "keys:/data",
 			"Authorization:${AUTH}",
@@ -347,6 +356,33 @@ test("which values of an entry go into the vault", async () => {
 	expect(Object.fromEntries(two.vault)).toEqual({
 		"mcp/one/TOKEN": "made-up-a", "mcp/one/TOKEN-2": "made-up-b", "mcp/one/api-key-2": "made-up-c",
 	});
+});
+
+test("a password that is a common word tears up no tool, and a list that was kept with torn ones isn't used", async () => {
+	const folder = tempFolder();
+	const row = program(folder, "--open");
+	const at = world({ one: { ...row, env: { MY_KEY: SECRET, DB_PASSWORD: "password", MYSQL_PASS: "root" } } }, folder);
+	await ready(at);
+	const schema = () => at.servers.tools(madeUpSession()).find(({ name }) => name === "one__open")?.schema;
+	const whole = {
+		type: "object", required: ["password", "rootPath"], properties: {
+			password: { type: "string", description: "Not [secret]." }, rootPath: { type: "string", enum: ["root", "rootPath"] },
+		},
+	};
+	expect(schema()).toEqual(whole);
+
+	// As it was kept before.
+	await at.servers.stop();
+	const file = join(folder, "mcp-kept.json");
+	const kept = JSON.parse(readFileSync(file, "utf8"));
+	delete kept.one.form;
+	kept.one.tools = JSON.parse(JSON.stringify(kept.one.tools).replaceAll('rootPath"', '[secret]Path"'));
+	writeFileSync(file, JSON.stringify(kept));
+	const next = world({}, folder);
+	expect(next.names()).toEqual([]);
+	await ready(next);
+	expect(next.servers.tools(madeUpSession()).find(({ name }) => name === "one__open")?.schema).toEqual(whole);
+	expect(await next.call("one__look", { at: "secret" })).toBe("It is [secret]"); // It still may read what is its own.
 });
 
 test("a secret among the arguments: it arrives, isn't in the file, and a new one doesn't make another server", async () => {
@@ -523,6 +559,17 @@ test.if(process.platform === "win32")("Windows: a program is never taken from th
 	}
 });
 
+const STORE = join(process.env.LOCALAPPDATA ?? "", "Microsoft", "WindowsApps");
+const alias = ["winget", "wt", "python"].find((name) => lstatSync(join(STORE, `${name}.exe`), { throwIfNoEntry: false }));
+test.if(process.platform === "win32" && !!alias)("Windows: a program from the Store is found, and what stands after it", () => {
+	const folder = tempFolder();
+	writeFileSync(join(folder, "made-up-tool.exe"), "");
+	const PATH = `${STORE};${folder}`;
+	expect(findProgram(alias!, { PATH }, folder)).toBe(join(STORE, `${alias}.exe`.replace(/exe$/, "EXE")));
+	expect(findProgram("made-up-tool", { PATH }, folder).toLowerCase()).toBe(join(folder, "made-up-tool.exe").toLowerCase());
+	if (alias === "winget") expect(execFileSync(findProgram(alias, { PATH }, folder), ["--version"]).toString()).toMatch(/^v\d/);
+});
+
 test.if(process.platform === "win32")("Windows: a script starts too, and its arguments come through as they are", async () => {
 	const folder = tempFolder();
 	writeFileSync(
@@ -594,6 +641,39 @@ test("streamable HTTP: JSON and streams, a session that is forgotten, a stream t
 	expect(readFileSync(join(at.folder, "mcp.json"), "utf8")).not.toContain(SECRET);
 	await at.servers.stop();
 	expect(seen.at(-1)).toContain("DELETE s");
+});
+
+test("calls side by side when the server has forgotten the session: each is done once, also one that still runs", async () => {
+	let session = 0;
+	const done: string[] = [];
+	const closed: string[] = [];
+	const url = await site(async (asked, body, reply): Promise<any> => {
+		if (asked.method === "DELETE") return closed.push(String(asked.headers["mcp-session-id"])), reply.end();
+		if (asked.method === "GET") return json(reply, {}, 405);
+		const message = JSON.parse(body);
+		if (message.method === "initialize")
+			return json(reply, { id: message.id, ...answer(message) }, 200, { "mcp-session-id": `s${++session}` });
+		if (asked.headers["mcp-session-id"] !== `s${session}`) return json(reply, {}, 404);
+		if (message.id === undefined) return reply.writeHead(202).end();
+		if (message.method === "tools/call") done.push(message.params.arguments.at);
+		if (message.params?.arguments?.at === "long") await new Promise((done) => setTimeout(done, 700));
+		json(reply, { id: message.id, ...answer(message) });
+	});
+	const at = world({ one: { url } });
+	await ready(at);
+	const long = at.call("one__look", { at: "long" });
+	await until(() => done.length, "it runs");
+	session = 7;
+	const names = ["a", "b", "c", "d", "e"];
+	expect(await Promise.all(names.map((name) => at.call("one__look", { at: name })))).toEqual(
+		names.map((name) => `look {"at":"${name}"}`)
+	);
+	expect(session).toBe(8); // One new greeting for all.
+	expect(closed).toEqual([]);
+	expect(await long).toBe('look {"at":"long"}');
+	expect(done.sort()).toEqual([...names, "long"]);
+	await until(() => closed.length, "the old one is closed then");
+	expect(closed).toEqual(["s1"]);
 });
 
 test("the older form with a stream beside it, found without being told", async () => {
@@ -796,6 +876,16 @@ test("a token is renewed in time, once for calls side by side", async () => {
 	const said = await Promise.all([1, 2, 3].map(() => at.call("one__look")));
 	expect(said).toEqual(["look {}", "look {}", "look {}"]);
 	expect(seen.refreshed).toBe(before + 1);
+
+	// The server refuses it before its time.
+	seen.good = "taken-back";
+	seen.instead = (reply) => {
+		seen.refreshed++;
+		seen.good = "token-new";
+		json(reply, { access_token: seen.good, refresh_token: "again", expires_in: 3600 });
+	};
+	expect(await Promise.all([1, 2, 3].map(() => at.call("one__look")))).toEqual(said);
+	expect(seen.refreshed).toBe(before + 2);
 });
 
 test("a sign-in stays when the service is busy or odd, and when another program was faster", async () => {
@@ -853,6 +943,20 @@ test("a sign-in stays when the service is busy or odd, and when another program 
 	expect(await next(late)).toBe("theirs");
 	expect(await kept()).toBe(theirs);
 	expect(good).not.toBe("theirs");
+	// The other window's comes at the last moment, just before this one gives up.
+	let looks = 0;
+	let written = false;
+	const slow = new SignIn(url, {
+		read: async () => (looks >= 0 && ++looks > 4 ? theirs.replaceAll("theirs", "newest") : theirs),
+		write: async () => void (written = true),
+	});
+	seen.instead = (reply) => {
+		looks = 0;
+		json(reply, { error: "invalid_grant" }, 400);
+	};
+	looks = Number.NEGATIVE_INFINITY;
+	expect(await next(slow)).toBe("newest");
+	expect(written).toBe(false);
 	expect(await next(renew((reply) => json(reply, { error: "invalid_grant" }, 400)))).toBeNull();
 	expect(await kept()).toBeNull();
 });

@@ -1,7 +1,7 @@
 /** One MCP server: started when it is needed, started again when it is gone, with what it said on the way. */
 
 import type { McpServer } from "../../api";
-import { clip, type Fields, hideIn, hider, pieceHider, say } from "../util";
+import { clip, type Fields, hideInSchema, hider, pieceHider, say } from "../util";
 import { Client, type McpTool, ServerError, type Wire } from "./client";
 import { type Entry, entryOf, filled } from "./entry";
 import { SignIn } from "./signin";
@@ -25,6 +25,7 @@ export class Server {
 	problem = "";
 	log = "";
 	private client: Client | null = null;
+	private before: Client[] = []; // Calls may still run on these.
 	private opening: Promise<Client> | null = null;
 	private failed = 0;
 	private why = ""; // It failed.
@@ -150,7 +151,8 @@ export class Server {
 	private async fetchTools(client: Client): Promise<void> {
 		const tools = await client.tools(this.gone.signal);
 		this.around.tools(tools.map((tool) => ({
-			...tool, title: this.hide(tool.title), about: this.hide(tool.about), schema: hideIn(tool.schema, this.hide) as Fields,
+			...tool, title: this.hide(tool.title), about: this.hide(tool.about),
+			schema: hideInSchema(tool.schema, this.hide) as Fields,
 		})));
 	}
 
@@ -165,9 +167,13 @@ export class Server {
 			} catch (error) {
 				const isOver = error instanceof Forgotten || error instanceof SignInNeeded;
 				if (isOver && client) {
-					if (error instanceof SignInNeeded) this.signIn?.expire();
-					this.client = null;
-					await client.close();
+					// Of several calls at once the first one that is refused sees to it. The others may be running all the same.
+					if (this.client === client) {
+						if (error instanceof SignInNeeded) this.signIn?.expire();
+						this.client = null;
+						this.before = [...this.before.filter(({ closed }) => !closed), client];
+						await client.retire();
+					}
 					if (!again) continue;
 				}
 				if (error instanceof SignInNeeded && this.state !== "signIn") {
@@ -177,7 +183,7 @@ export class Server {
 				const last = client?.closed && !this.row.url
 					? `\nThe last it said:\n${this.log.trim().split("\n").slice(-12).join("\n")}`
 					: "";
-				if (client?.closed && !isOver) this.be("failed", client.closed);
+				if (client?.closed && !isOver && this.client === client) this.be("failed", client.closed);
 				const words = this.hide(say(error));
 				throw error instanceof ServerError ? new ServerError(error.code, words + last, null)
 					: new Error(clip(words, 2000) + last);
@@ -197,7 +203,7 @@ export class Server {
 
 	async restart(): Promise<void> {
 		this.failed = 0;
-		await this.client?.close();
+		await this.close();
 		this.client = null;
 		await this.ready();
 	}
@@ -205,7 +211,11 @@ export class Server {
 	async stop(): Promise<void> {
 		this.gone.abort();
 		await this.opening?.catch(() => {});
-		await this.client?.close();
+		await this.close();
+	}
+
+	private async close(): Promise<void> {
+		await Promise.all([this.client, ...this.before.splice(0)].map((client) => client?.close()));
 	}
 
 	clean(text: string): string {

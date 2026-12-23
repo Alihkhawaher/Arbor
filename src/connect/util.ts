@@ -2,7 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 
 export type Fields = Record<string, unknown>;
@@ -33,10 +33,14 @@ export function within<T>(work: Promise<T>, time: number, late: string, signal?:
 }
 
 /**
- * Takes secrets out of a text: as they are, in base64, as in an address, and as in JSON. Fewer than four characters stay, as they
- * would tear words apart.
+ * Takes secrets out of a text: as they are, in base64, as in an address, and as in JSON. Fewer than four characters stay, and what
+ * has fewer than eight only goes as a whole word: a password "root" would else tear up every "rootPath".
  */
 export const hider = (secrets: Iterable<string>) => hiding(secrets).hide;
+
+const WHOLE = 8;
+/** Stands where a text goes on, and nobody knows how: what comes may belong to the word. */
+const MORE = "\uffff";
 
 function hiding(secrets: Iterable<string>): { hide(text: string): string; forms: string[] } {
 	const forms = new Set<string>();
@@ -47,12 +51,15 @@ function hiding(secrets: Iterable<string>): { hide(text: string): string; forms:
 		for (const before of [0, 1, 2]) {
 			const whole = Buffer.concat([Buffer.alloc(before), Buffer.from(secret)]);
 			const base64 = whole.toString("base64").slice(Math.ceil((before * 8) / 6), Math.floor((whole.length * 8) / 6));
-			if (base64.length >= 8) forms.add(base64).add(base64.replaceAll("+", "-").replaceAll("/", "_"));
+			if (base64.length >= WHOLE) forms.add(base64).add(base64.replaceAll("+", "-").replaceAll("/", "_"));
 		}
 		forms.add(secret).add(encodeURIComponent(secret)).add(JSON.stringify(secret).slice(1, -1));
 	}
 	const longFirst = [...forms].sort((a, b) => b.length - a.length);
-	return { hide: (text) => longFirst.reduce((left, form) => left.replaceAll(form, "[secret]"), text), forms: longFirst };
+	const words = longFirst.map((form) => (form.length >= WHOLE ? form : new RegExp(
+		`(?<![\\p{L}\\p{N}_])${form.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")}(?![\\p{L}\\p{N}_${MORE}])`, "gu",
+	)));
+	return { hide: (text) => words.reduce<string>((left, form) => left.replaceAll(form, "[secret]"), text), forms: longFirst };
 }
 
 /**
@@ -61,16 +68,20 @@ function hiding(secrets: Iterable<string>): { hide(text: string): string; forms:
  */
 export function pieceHider(secrets: () => Iterable<string>): (piece: string | null) => string {
 	let left = "";
+	let before = ""; // The last letter that was given on: with it a word is whole or not.
 	return (piece) => {
 		const { hide, forms } = hiding(secrets());
-		const text = hide(left + (piece ?? ""));
+		const text = hide(before + left + (piece === null ? "" : piece + MORE)).slice(before.length);
 		left = "";
 		if (piece === null) return text;
+		const known = text.slice(0, -1);
 		for (const form of forms) {
-			for (let size = Math.min(form.length - 1, text.length); size > left.length; size--)
-				if (form.startsWith(text.slice(-size))) left = text.slice(-size);
+			for (let size = Math.min(form.length, known.length); size > left.length; size--)
+				if (form.startsWith(known.slice(-size))) left = known.slice(-size);
 		}
-		return text.slice(0, text.length - left.length);
+		const given = known.slice(0, known.length - left.length);
+		before = given.slice(-1) || before;
+		return given;
 	};
 }
 
@@ -82,6 +93,22 @@ export function hideIn(value: unknown, hide: (text: string) => string): unknown 
 	return isFields(value) ? Object.fromEntries(
 		Object.entries(value).map(([name, one]) => [hide(name), hideIn(one, hide)])
 	) : value;
+}
+
+const TEXTS = ["title", "description", "default", "examples"];
+// Under these stand names, not words.
+const NAMED = ["properties", "patternProperties", "$defs", "definitions", "dependentSchemas"];
+
+/** The same in the schema of a tool, only in what is there to be read: a changed name or choice would no longer be the tool's. */
+export function hideInSchema(schema: unknown, hide: (text: string) => string, isNamed = false): unknown {
+	const texts = (value: unknown): unknown => (typeof value === "string" ? hide(value)
+		: Array.isArray(value) ? value.map(texts)
+		: isFields(value) ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, texts(one)])) : value);
+	if (Array.isArray(schema)) return schema.map((one) => hideInSchema(one, hide));
+	if (!isFields(schema)) return schema;
+	return Object.fromEntries(Object.entries(schema).map(([name, one]) => [
+		name, !isNamed && TEXTS.includes(name) ? texts(one) : hideInSchema(one, hide, !isNamed && NAMED.includes(name)),
+	]));
 }
 
 /** Writes a file so that nobody ever finds half of it. */
@@ -194,6 +221,15 @@ export function plainEnvironment(): Record<string, string> {
 /** A program of Windows itself. By its bare name one in the current folder would come first, and that may be anybody's. */
 export const ofWindows = (...path: string[]) => join(process.env.SystemRoot || "C:\\Windows", "System32", ...path);
 
+function isProgram(file: string): boolean {
+	try {
+		return statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+	} catch {
+		// What comes from the Store, `python.exe` for one, is a link that only Windows itself can follow.
+		return lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+	}
+}
+
 /**
  * Where a program is, empty when it is nowhere. Windows finds only `.exe` files by itself, while `npx`, `uvx` and the like are
  * often
@@ -208,7 +244,7 @@ export function findProgram(command: string, env: NodeJS.ProcessEnv, folder: str
 	for (const at of folders) {
 		for (const name of names) {
 			const file = at ? resolve(join(at, name)) : name;
-			if (statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+			if (isProgram(file)) return file;
 		}
 	}
 	return "";
