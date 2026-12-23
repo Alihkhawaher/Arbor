@@ -3,7 +3,7 @@
  * list and are written a little later, so nobody waits for the disk. A file that is broken is made anew from what can be read.
  */
 
-import { setImmediate as rest } from "node:timers/promises";
+import { setImmediate as rest, setTimeout as sleep } from "node:timers/promises";
 import type { Args, Host, Item, Memo, Memory, SessionInfo, Tool, ToolContext, ToolItem, ToolSource } from "../../api";
 import { date, number, text } from "../args";
 import { Hidden } from "../secrets";
@@ -19,6 +19,8 @@ const MOST = 20_000;
 const STEP = 40;
 /** After a failure it waits so long, in ms. */
 const AGAIN = 1_000;
+/** Between two steps while whole chats are read: after a move from an older Arbor there can be hundreds. */
+const PAUSE = 100;
 /** So long after the start, and then again and again, it looks for turns that it missed, in ms. */
 const MISSED = [10_000, 10 * 60_000];
 const plain = new Hidden();
@@ -115,10 +117,15 @@ export class SessionMemory {
 			const until = known.get(session.id) ?? 0;
 			if (session.updated <= until) continue;
 			const items = await host.items(session.id).catch(() => null);
-			if (this.ended) return;
-			if (items) this.turn(session, items.filter(({ at }) => at > until));
-			// One after the other: a chat can be long.
-			await this.writing;
+			const missed = items?.filter(({ at }) => at > until) ?? [];
+			// Only with its last piece is a session here: what a stop cuts off is read again.
+			for (let from = 0; items && (from === 0 || from < missed.length); from += STEP) {
+				if (this.ended || !this.on()) return;
+				const lines = missed.slice(from, from + STEP).map(keep).filter((line) => line !== null);
+				this.add(session, lines, from + STEP >= missed.length ? session.updated : 0);
+				await this.writing;
+				await sleep(PAUSE, undefined, { ref: false });
+			}
 		}
 	}
 

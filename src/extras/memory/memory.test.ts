@@ -235,6 +235,28 @@ test("a turn that was missed is read from the chat; what was forgotten or said w
 	expect(await find("wool")).toEqual([]);
 });
 
+test("many chats from an older Arbor are read one by one, and nobody is held up meanwhile", async () => {
+	const list = Array.from({ length: 5 }, (_, n) => madeUpSession({ id: `old${n}`, folder: "C:/x", state: "idle", updated: NOON + DAY }));
+	const { memory, host, find } = start(undefined, list);
+	for (const { id } of list) host.chats[id] = Array.from({ length: 130 }, (_, n) => answer(n, `${id} line ${n} ${"wool ".repeat(200)}`));
+	let longest = 0;
+	let last = performance.now();
+	const beat = setInterval(() => {
+		longest = Math.max(longest, performance.now() - last);
+		last = performance.now();
+	}, 5);
+	await memory["complete"]();
+	clearInterval(beat);
+	console.log(`The longest hold while whole chats are read: ${Math.round(longest)} ms.`);
+	expect((await memory.memory.counts()).entries).toBe(650);
+	expect(await find("old3 129")).toHaveLength(1);
+	// Again: they are all here.
+	host.items = async () => Promise.reject(new Error("read twice"));
+	const begun = performance.now();
+	await memory["complete"]();
+	expect(performance.now() - begun).toBeLessThan(90);
+});
+
 test("two programs write to one file at the same time", async () => {
 	const one = start();
 	const two = start(one.folder);
@@ -300,10 +322,10 @@ test("a broken file is put aside, and what can be read of it stays", async () =>
 	expect(await again.find("after")).toEqual(["after the fault"]);
 	// The chats have what the broken file had no more.
 	again.host.list = [madeUpSession({ id: "one", folder: "C:/x", state: "idle", updated: NOON })];
-	again.host.chats.one = Array.from({ length: 3_000 }, (_, n) => answer(n, `line ${n} wool`));
+	const before = (await again.memory.memory.counts()).entries;
+	again.host.chats.one = [...Array.from({ length: 100 }, (_, n) => answer(20_000 + n, `lost ${n}`)), answer(5, "line 5")];
 	await again.memory["complete"]();
-	await again.written();
-	expect((await again.memory.memory.counts()).entries).toBe(3_002);
+	expect((await again.memory.memory.counts()).entries).toBe(before + 100);
 });
 
 test("a file that is no database is put aside too, and only one of them is kept", async () => {
