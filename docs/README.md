@@ -13,6 +13,7 @@ These pages say how Arbor behaves and why, for people and models that work on it
 | [asking.md](asking.md) | Plan, Auto and Bypass, what asks and why, what is never done, what isn't covered |
 | [tools.md](tools.md) | Files, search, commands, web pages, skills, checkpoints |
 | [connect.md](connect.md) | MCP servers, connectors, the vault, pictures, speech and video |
+| [media-api.md](media-api.md) | What a server for pictures, speech and video has to do, and what Arbor asks of it |
 | [beside.md](beside.md) | The browser, session memory, timers |
 | [models.md](models.md) | Providers, formats, thinking, speeds, the server's cache |
 | [programs.md](programs.md) | The extension, `arbor web` and the terminal |

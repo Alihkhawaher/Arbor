@@ -45,6 +45,18 @@ The model that has the chat writes the summary, by a request that begins like al
 already. When no model can write one, it is put together from the chat itself. *Make it shorter now*, beside the message box, or
 `/compact` in the terminal does it at once.
 
+What has to hold there, as each of these once went wrong:
+
+- The user's first task and every later wish outlive any number of summaries. They are carried on as they were typed (4,000
+  characters of each, 16,000 of all), never summed up again.
+- What is put away ends before a call or after its result, never between them.
+- A chat with one message and a long row of steps gets shorter too, and so does that of a sub session.
+- After it, the size is counted anew. The server's count of the request before says nothing any more.
+- When it changes nothing, it isn't tried again at each step.
+
+**A long chat stays quick** because nothing that happens often looks at all of it. A page gets each change alone, never the chat
+again. A row that says the same as before is the same object and isn't drawn again. Only the rows near the window exist in the page.
+
 ## When something fails
 
 - **No connection**: five more tries. **The server is busy or loads a model**: twenty. In between it waits longer each time, or as

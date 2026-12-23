@@ -47,8 +47,9 @@ Keys and passwords, each one sealed by itself (AES-256-GCM) and tied to its name
 
 ## Pictures, speech, video
 
-Made by a server with OpenAI's endpoints for them: the session's own, when it lists models for that, else the media server in the
-settings. Arbor never picks a model. The chat's model reads the list with what the server says of each, and names one.
+Made by a server with OpenAI's endpoints for them ([media-api.md](media-api.md)): the session's own, when it lists models for that,
+else the media server in the settings. Arbor never picks a model. The chat's model reads the list with what the server says of each,
+and names one.
 
 - `generate_image`, `edit_image`, `generate_speech`, `transcribe_audio`, `generate_video` and `list_media_models` are there when the
   server has a model for them. What is made is saved in the folder `media` of the project, never over a file that is there, and
