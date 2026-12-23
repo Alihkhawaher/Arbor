@@ -53,6 +53,7 @@ export function openTools({ data, files }: { data: string; files: string }): { s
 		settings: SETTINGS,
 		start(given) {
 			host = checkpoints.host = workspace.host = given;
+			void commands.findSurvivors(given).catch(() => {}); // At the next start once more.
 		},
 		tools() {
 			if (!host) return [];

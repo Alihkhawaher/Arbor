@@ -6,7 +6,8 @@ import { dirname } from "node:path";
 import type { SessionInfo } from "../api";
 import { reason } from "./args";
 import { onWindows } from "./files";
-import { runProgram, settingsOfGit } from "./git";
+import { settingsOfGit } from "./git";
+import { endAll, ofBash, partsOf, processes, type Started } from "./processes";
 import type { ShellProgram } from "./shells";
 
 /** Programs that would wait for somebody at a keyboard, or color what a model reads. */
@@ -18,7 +19,6 @@ const QUIET: Record<string, string> = {
 /** What the program around Arbor has set for itself, and what is Arbor's own. */
 const OTHERS = /^(?:ARBOR_|ELECTRON_|VSCODE_|CHROME_CRASHPAD|GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|ASKPASS|EXEC_PATH)$|NODE_OPTIONS$|NODE_CHANNEL)/;
 
-const SYSTEM = `${process.env.SystemRoot ?? "C:\\Windows"}\\System32`;
 const KEPT = 1_000_000; // Characters in memory. What is longer goes to the log.
 const SHOWN = 20_000; // Of the start and of the end, when it is longer.
 /** A program that something left running holds its output open, and it is over all the same. */
@@ -52,7 +52,6 @@ export class Run {
 	private file: number | null = null;
 	private closed = false;
 	private group = 0; // Git Bash's own number.
-	private readonly began = Date.now();
 	private ended = 0; // When the shell itself did.
 	private readonly child: ChildProcess;
 
@@ -63,16 +62,18 @@ export class Run {
 			|| (onWindows && name.toUpperCase() === "PATH" && shell.env.PATH)) delete env[name];
 		// What only reads starts no program that a repository names.
 		const git = onlyReads ? settingsOfGit([["safe.bareRepository", "explicit"], ["core.fsmonitor", "false"]]) : {};
+		const since = Date.now();
 		const child = spawn(shell.path, shell.args,
 			{ cwd: folder, env: { ...env, ...QUIET, ...shell.env, ...git, ARBOR_SESSION: id }, windowsHide: true, detached: !onWindows, stdio: "pipe" });
 		await new Promise<void>((resolve, reject) => {
 			child.once("spawn", resolve);
 			child.once("error", (error) => reject(new Error(`${shell.name} couldn't be started: ${error.message}`)));
 		});
-		return new Run(child, command, log, shell);
+		return new Run(child, command, log, shell, since);
 	}
 
-	private constructor(child: ChildProcess, command: string, readonly log: string, private readonly shell: ShellProgram) {
+	private constructor(child: ChildProcess, command: string, readonly log: string, private readonly shell: ShellProgram,
+		private readonly since: number) {
 		this.child = child;
 		this.pid = child.pid as number;
 		let ended = (): void => {};
@@ -163,16 +164,19 @@ export class Run {
 		return readable((this.end || this.start).slice(-most));
 	}
 
+	/** The shell, for who has to find it again. */
+	get started(): Started {
+		const { pid, since, group, shell } = this;
+		return { pid, since, group, bash: onWindows && shell.kind === "bash" ? dirname(shell.path) : null };
+	}
+
 	/** Ends the shell and what it started; when it has ended itself, what it left running. */
 	async stop(): Promise<void> {
 		if (this.closed) return;
 		this.stopped = true;
-		if (onWindows) {
-			const own = this.ended ? [] : [this.pid];
-			const all = [...own, ...(this.shell.kind === "bash" ? await this.ofBash() : this.ended ? await this.leftOver() : [])];
-			if (all.length) await runProgram(`${SYSTEM}\\taskkill.exe`, ["/T", "/F", ...all.flatMap((pid) => ["/PID", String(pid)])], SYSTEM,
-				{ seconds: 15 }).catch(() => null);
-		} else {
+		if (onWindows) await endAll(this.ended ? (await processes().then((all) => partsOf(this.started, this.ended, all), () => []))
+			.map(({ pid }) => pid) : [this.pid, ...(await ofBash(this.started))]);
+		else {
 			try {
 				process.kill(-this.pid, "SIGTERM");
 				await Promise.race([this.over, new Promise((resolve) => setTimeout(resolve, 1_000))]);
@@ -180,24 +184,5 @@ export class Run {
 			} catch {} // It has ended.
 		}
 		if (!this.ended) this.child.kill("SIGKILL");
-	}
-
-	/** What PowerShell started on Windows. Its number may be another program's by now, so only what began in its time counts. */
-	private async leftOver(): Promise<number[]> {
-		const query = `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${this.pid}' -Property ProcessId, CreationDate |
-			ForEach-Object { '{0} {1}' -f $_.ProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }`.replace(/\s+/g, " ");
-		const answer = await runProgram(`${SYSTEM}\\WindowsPowerShell\\v1.0\\powershell.exe`, ["-NoProfile", "-NonInteractive", "-Command", query],
-			SYSTEM, { seconds: 15 }).catch(() => null);
-		const rows = (answer?.out.toString() ?? "").split("\n").map((line) => line.trim().split(" ").map(Number));
-		return rows.filter(([pid, time]) => pid && time >= this.began - 1_000 && time <= this.ended).map(([pid]) => pid);
-	}
-
-	/** Git Bash starts a program in a way that Windows forgets whose child it is; it knows itself. */
-	private async ofBash(): Promise<number[]> {
-		const answer = await runProgram(this.shell.path.replace(/bash\.exe$/, "ps.exe"), ["-a"], dirname(this.shell.path),
-			{ seconds: 5, env: this.shell.env }).catch(() => null);
-		// PID, PPID, PGID, WINPID.
-		const rows = (answer?.out.toString() ?? "").split("\n").map((line) => line.replace(/^\D+/, "").split(/\s+/).map(Number));
-		return rows.filter((row) => this.group && row[2] === this.group && row[3] !== this.pid).map((row) => row[3]);
 	}
 }
