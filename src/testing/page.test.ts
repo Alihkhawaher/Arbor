@@ -521,6 +521,11 @@ describe("the page", () => {
 		await browser.until("document.querySelector('.text .file')?.textContent === 'src/new.ts'");
 	});
 
+	inPage("a refused change says how much it was, and that it was refused", async () => {
+		await open("done", (program) => (program.chats.done = numbered([tool("edit", "Edit src/due.ts", { state: "refused", detail: EDIT, detailKind: "diff" })])));
+		expect(await run("document.querySelector('.step-line .end').textContent")).toBe("+2 −1 Refused");
+	});
+
 	inPage("a sound plays on when its row is scrolled away", async () => {
 		await open("done", (program) => (program.chats.done = [...numbered([tool("media", "Made a sound", { files: ["/made-up/assets/knock.wav"] })]), ...longChat(400).map((item) => ({ ...item, id: item.id + 1 }))]));
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
