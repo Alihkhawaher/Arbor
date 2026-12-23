@@ -22,7 +22,7 @@ import { type Child, createRoot, Guard } from "./view";
 function Screen({ at }: { at: Place }): Child {
 	switch (at.page) {
 		case "chat":
-			return at.session ? <SessionScreen key={at.session} id={at.session} /> : <NewSessionScreen under={at.under ?? {}} />;
+			return at.session ? <SessionScreen key={at.session} id={at.session} /> : <NewSessionScreen key={JSON.stringify(at.under)} under={at.under ?? {}} />;
 		case "settings":
 			return <SettingsScreen at={at.at} />;
 		case "stats":

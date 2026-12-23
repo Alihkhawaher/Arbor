@@ -1,6 +1,6 @@
 /** The model's tools for the browser. What it does on the pages of others, signed in as the user, it asks for; its own work it doesn't. */
 
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Check, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { number, text } from "../args";
@@ -61,10 +61,10 @@ export class BrowserTools {
 		remove(join(this.pictures, session));
 	}
 
-	/** Pictures that couldn't be deleted with their session. */
+	/** Pictures that couldn't be deleted with their session. One that another program began just now isn't known here yet, so only old ones go. */
 	tidy(sessions: SessionInfo[]): void {
-		const names = existsSync(this.pictures) ? readdirSync(this.pictures) : [];
-		for (const name of names) if (!sessions.some(({ id }) => id === name)) remove(join(this.pictures, name));
+		const folders = (existsSync(this.pictures) ? readdirSync(this.pictures) : []).filter((name) => !sessions.some(({ id }) => id === name)).map((name) => join(this.pictures, name));
+		for (const folder of folders) if (Date.now() - (statSync(folder, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 86_400_000) remove(folder);
 	}
 
 	private page(context: ToolContext): Page {

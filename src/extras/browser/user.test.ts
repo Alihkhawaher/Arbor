@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { madeUpSession, tempFolder } from "../../testing";
 import { until } from "../testing.test";
+import { BrowserTools } from "./tools";
 import { fault, Hand, inBrowser, web } from "./testing.test";
 
 inBrowser("the user and the browser", () => {
@@ -257,13 +258,20 @@ inBrowser("the user and the browser", () => {
 		expect((await hand.whole("read", { what: "full_screenshot" })).files?.length).toBe(1);
 		hand.tools.forget("one");
 		expect(existsSync(files[0])).toBe(false);
-		// What couldn't be deleted then goes at the next start; those of sessions that are there stay.
-		const kept = (await hand.whole("read", { what: "screenshot" })).files ?? [];
-		hand.tools.tidy([madeUpSession({ id: "one" })]);
-		expect(existsSync(kept[0])).toBe(true);
-		hand.tools.tidy([]);
-		expect(existsSync(kept[0])).toBe(false);
 	}, 40_000);
+
+	test("pictures left behind go at a later start: only old ones, and none of a session that is there", () => {
+		const pictures = tempFolder();
+		const tools = new BrowserTools(hand.tabs, pictures, () => {});
+		const day = Date.now() / 1_000 - 86_400;
+		for (const [name, at] of [["gone", day - 60], ["fresh", day + 60], ["one", day - 60]] as const) {
+			mkdirSync(join(pictures, name));
+			writeFileSync(join(pictures, name, "1.jpg"), "a picture");
+			utimesSync(join(pictures, name), at, at);
+		}
+		tools.tidy([madeUpSession({ id: "one" })]);
+		expect(readdirSync(pictures).sort()).toEqual(["fresh", "one"]);
+	});
 
 	test("no picture is larger than services take: a long page comes in parts", async () => {
 		const size = (file: string) => {
