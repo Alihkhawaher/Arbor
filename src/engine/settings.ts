@@ -18,6 +18,6 @@ export const SETTINGS: Setting[] = [
 	},
 	{
 		key: "rules.own", page: "Rules", label: "Your rules", kind: { type: "text", lines: true }, default: "",
-		help: "Every new session reads them, before a project's AGENTS.md, CLAUDE.md or .arborrules.",
+		help: "Every new session reads them, before a project's AGENTS.md and CLAUDE.md.",
 	},
 ];
