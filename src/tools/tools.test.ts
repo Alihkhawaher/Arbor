@@ -68,7 +68,7 @@ test("read_file", async () => {
 		"a.txt": "one\r\ntwo\r\nthree\r\n", "long.txt": Array.from({ length: 5_000 }, (_, n) => `line ${n + 1}`).join("\n"),
 			"wide.txt": "x".repeat(60_000), "empty.txt": "",
 		"d/b.txt": "b", "d/e/c.txt": "c", "a.bin": Buffer.from([1, 0, 2]), "old.txt": Buffer.from([0x63, 0x61, 0x66, 0xe9]),
-			"p.png": "x", "x.key": "x", ".arborignore": "*.key\n",
+			"p.png": "x", "x.log": "x", ".gitignore": "*.log\n",
 	});
 	const text = async (args: Args) => (await call(read, args, context)).text;
 	expect(await text({ file_path: "a.txt" })).toBe("one\ntwo\nthree");
@@ -80,9 +80,11 @@ test("read_file", async () => {
 	expect(await text({ file_path: "empty.txt" })).toBe("[The file is empty.]");
 	expect(await text({ file_path: "old.txt" })).toContain("café");
 	expect(await text({ file_path: "d" })).toBe("b.txt\ne/");
-	expect(await text({ file_path: "." })).not.toContain("x.key");
+	// What git ignores can be read when it is named: a log, what a build made.
+	expect(await text({ file_path: "." })).toContain("x.log");
+	expect(await text({ file_path: "x.log" })).toBe("x");
 	expect((await call(read, { file_path: "p.png" }, context)).files).toEqual([join(context.session.folder, "p.png")]);
-	for (const [name, message] of [["a.bin", "isn't text"], ["none.txt", "glob"], ["x.key", "keeps"]]) expect(call(read,
+	for (const [name, message] of [["a.bin", "isn't text"], ["none.txt", "glob"]]) expect(call(read,
 		{ file_path: name }, context), name).rejects.toThrow(message);
 	expect(call(read, {}, context)).rejects.toThrow("file_path");
 	const other = join(tempFolder(), "far.txt");
@@ -172,7 +174,6 @@ test("write_file", async () => {
 	expect(call(write, { file_path: "a.txt", content: "x" }, context)).rejects.toThrow("haven't read it");
 	expect(call(write, { file_path: "x", content: "x" }, context)).rejects.toThrow("folder");
 	expect(call(write, { file_path: "b.txt" }, context)).rejects.toThrow("content");
-	expect(call(write, { file_path: ".arborignore", content: "x" }, context)).rejects.toThrow("Only the user");
 	const always = async (path: string) => why((await write.check({ file_path: path, content: "x" }, context)).needs ?? []);
 	expect(await always(".git/hooks/x")).toContain("! Changes a file of git's own");
 	expect(await always(join(context.host.data, "settings.json"))).toContain("! Changes one of Arbor's own");
@@ -284,14 +285,13 @@ test("grep_search and glob", async () => {
 	const context = project({
 		"a.ts": "one\r\nfoo(1)\nFOO(2) foo(3)\n", "src/b.ts": "foo(4)", "src/c.py": "foo(5)\nيوم", ".gitignore": "out/\n*.log\n",
 			"out/d.ts": "foo(6)", "e.log": "foo(7)", "node_modules/p/i.js": "foo(8)",
-		"f.bin": Buffer.from("foo(9)\0"), "g.key": "foo(10)", ".arborignore": "*.key", ".github/w.yml": "foo(11)",
+		"f.bin": Buffer.from("foo(9)\0"), ".github/w.yml": "foo(11)",
 			"big.txt": `${"x".repeat(1_500_000)}\nlast-one`, "w.txt": Buffer.from("\uFEFFwide foo(12)", "utf16le"),
 	});
 	try {
 		symlinkSync(join(context.session.folder, "src"), join(context.session.folder, "linked"), "junction");
 		writeFileSync(join(context.host.data, "outside.txt"), "foo(14)");
 		symlinkSync(join(context.host.data, "outside.txt"), join(context.session.folder, "link.txt"));
-		symlinkSync(join(context.session.folder, "g.key"), join(context.session.folder, "key.txt"));
 	} catch {} // Not every system lets us.
 	const search = async (args: Args) => (await call(searchTool, args, context)).text;
 	expect(await search({ pattern: "foo\\(" })).toBe("6 matches in 5 files.\n.github/w.yml:1: foo(11)\na.ts:2: foo(1)\na.ts:3: FOO(2) foo(3)\nsrc/b.ts:1: foo(4)\nsrc/c.py:1: foo(5)\nw.txt:1: wide foo(12)");
@@ -303,10 +303,10 @@ test("grep_search and glob", async () => {
 	expect(await search({ pattern: "last-one$" })).toContain("big.txt:2: last-one");
 	expect(await search({ pattern: "يوم" })).toContain("src/c.py:2");
 	expect(await search({ pattern: "^$" })).toContain("match");
-	expect(await search({ pattern: "zzz" })).toBe("No match for zzz in 9 files.");
+	expect(await search({ pattern: "zzz" })).toBe("No match for zzz in 8 files. Files that .gitignore names are left out.");
 	expect(search({ pattern: "foo(" })).rejects.toThrow("Put a \\");
 	expect(search({ pattern: "foo", path: "none" })).rejects.toThrow("glob");
-	expect(search({ pattern: "foo", path: "g.key" })).rejects.toThrow("keeps");
+	expect(await search({ pattern: "foo", path: "e.log" })).toContain("e.log:1: foo(7)");
 	const find = async (args: Args) => (await call(findTool, args, context)).text.split("\n").sort();
 	expect(await find({ pattern: "**/*.ts" })).toEqual(["a.ts", "src/b.ts"]);
 	expect(await find({ pattern: "*.py" })).toEqual(["src/c.py"]);
@@ -314,13 +314,6 @@ test("grep_search and glob", async () => {
 	expect(await find({ pattern: `${slashes(context.session.folder)}/src/*.py` })).toEqual(["src/c.py"]);
 	expect((await find({ pattern: "*.none" })).join()).toContain("No file fits");
 	expect((await find({ pattern: "none/*.ts" })).join()).toContain("No file fits");
-	// The project here is in no repository, and one lies in it: its rules hold for both.
-	const { folder } = context.session;
-	mkdirSync(join(folder, "inner", ".git"), { recursive: true });
-	for (const name of ["src/h.key", "inner/i.key", "inner/i.ts"]) writeFileSync(join(folder, name), "foo(13)");
-	for (const path of ["src", "inner", "."]) expect(await search({ pattern: "foo\\(13", path })).not.toContain(".key");
-	expect(await search({ pattern: "foo\\(13", path: "inner" })).toContain("inner/i.ts");
-	expect((await find({ pattern: "src/*" })).join()).not.toContain(".key");
 	context.stop();
 	expect(search({ pattern: "foo" })).rejects.toThrow("stopped");
 });

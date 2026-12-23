@@ -2,7 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { madeUpContext } from "../testing";
 import { slashes } from "./files";
 import { lookAt, type Look } from "./guard";
@@ -232,22 +232,15 @@ test("what asks nothing, plan mode, and other places", async () => {
 	expect((await whys("echo x > .git/hooks/pre-commit")).join()).toContain("! Changes a file of git's own");
 });
 
-test("what the project keeps", async () => {
-	writeFileSync(join(folder, ".arborignore"), "*.pem\n");
-	for (const line of ["cat a.pem", "foo x/a.pem", "cp a.txt b.pem", "foo --key=a.pem", "foo < a.txt > a.pem", "curl -d @a.pem x",
-		"cd web && cat ../a.pem"]) {
-		expect(look(line), line).rejects.toThrow("keeps");
+test("every way to name one of Arbor's own files", async () => {
+	const own = slashes(relative(folder, context.host.data));
+	writeFileSync(join(context.host.data, "settings.json"), "{}");
+	for (const path of [`${own}/settings.json`, `${own}/set*.json`, `${own}/[s]ettings.json`]) {
+		for (const line of [`foo ${path}`, `foo --in=${path}`, `foo < ${path}`, `foo > ${path}`, `foo @${path}`, `cd web && foo ../${path}`]) {
+			expect((await look(line)).needs.map(({ why }) => why).join(), line).toContain("Arbor's own files");
+		}
 	}
-	await look("cat a.txt");
-	writeFileSync(join(folder, "a.pem"), "");
-	for (const line of ["cat a.p*", "cat *.pe?", "cat [a-c].pem", "foo a.p*", "foo --in=a.p*", "cat *", "foo < a.pem", "cat < a.pem"]) {
-		expect(look(line), line).rejects.toThrow("keeps");
-		expect(look(line, "powershell"), line).rejects.toThrow("keeps");
-	}
-	expect(look("foo < a.p*"), "in bash").rejects.toThrow("keeps");
-	for (const line of ["cat *.txt", "foo 'a.*' a.txt", "cat b*", "foo <<< a.pem"]) await look(line);
-	rmSync(join(folder, "a.pem"));
-	writeFileSync(join(folder, ".arborignore"), "");
+	rmSync(join(context.host.data, "settings.json"));
 });
 
 test("its time grows with the length only", async () => {

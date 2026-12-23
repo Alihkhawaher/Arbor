@@ -7,7 +7,6 @@ import type { Skills } from "./ask";
 import type { Changes } from "./changes";
 import type { OwnCheckpoints } from "./checkpoints";
 import { isFar, isInside, pathOf, realPath, shown, slashes } from "./files";
-import { keptIn } from "./ignore";
 import { compare, decode, linesOf, sizeOf } from "./text";
 import { walk } from "./walk";
 
@@ -51,11 +50,10 @@ export class OwnWorkspace implements Workspace {
 	}
 
 	async exist(folder: string, paths: string[]): Promise<(string | null)[]> {
-		const kept = keptIn(folder);
 		return paths.map((path) => {
 			const whole = pathOf(folder, path);
 			// Asking for another computer's file would send it this user's name.
-			return !isFar(whole) && existsSync(whole) && !kept.has(whole) ? whole : null;
+			return !isFar(whole) && existsSync(whole) ? whole : null;
 		});
 	}
 

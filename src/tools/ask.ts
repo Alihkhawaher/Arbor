@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { Tool } from "../api";
 import { listOf, neededText, oneLine, schema } from "./args";
 import { slashes } from "./files";
-import { keptIn, projectFolders } from "./ignore";
+import { projectFolders } from "./ignore";
 
 export const askTool: Tool = {
 	name: "ask_user_question",
@@ -51,13 +51,12 @@ export class Skills {
 
 	/** The nearest first: a project's skill goes before the user's of the same name, and that before Arbor's own. */
 	all(folder: string): Skill[] {
-		const kept = keptIn(folder);
 		const ofProject = projectFolders(folder).reverse().flatMap((at) => FOLDERS.map((name) => join(at, name)));
 		const found = new Map<string, Skill>();
 		for (const place of [...ofProject, ...this.own]) {
 			for (const entry of existsSync(place) ? readdirSync(place).sort() : []) {
 				const file = join(place, entry, "SKILL.md");
-				if (!existsSync(file) || kept.has(file)) continue;
+				if (!existsSync(file)) continue;
 				const { name = entry, description = "" } = heading(readFileSync(file, "utf8"));
 				if (!found.has(name.toLowerCase())) found.set(name.toLowerCase(),
 					{ name, about: oneLine(description, 400), folder: realpathSync(join(place, entry)) });

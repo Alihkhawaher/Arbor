@@ -1,8 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { tempFolder } from "../testing";
-import { isLeftOut, keptIn, rulesOf } from "./ignore";
+import { isLeftOut, rulesOf } from "./ignore";
 
 test("git's own rules", () => {
 	const cases: [string, string, boolean][] = [
@@ -25,19 +22,4 @@ test("git's own rules", () => {
 	const nested = [rulesOf("/p", "*.txt"), rulesOf("/p/a", "!b.txt")];
 	expect(isLeftOut(nested, "/p/a/b.txt", "b.txt", false)).toBe(false);
 	expect(isLeftOut(nested.slice(0, 1), "/p/b.txt", "b.txt", false)).toBe(true);
-});
-
-test("what a project keeps from the agent", () => {
-	const top = tempFolder();
-	mkdirSync(join(top, ".git"));
-	mkdirSync(join(top, "app", "private", "deep"), { recursive: true });
-	writeFileSync(join(top, "more"), "secret.txt\n");
-	writeFileSync(join(top, ".arborignore"), "!include more\n*.key\n");
-	writeFileSync(join(top, "app", ".clineignore"), "private/\n");
-	const kept = keptIn(join(top, "app"));
-	const has = (path: string) => kept.has(join(top, path));
-	expect(["app/private/deep/a.txt", "app/private", "app/a.key", "b.key", "secret.txt"]
-		.map(has)).toEqual([true, true, true, true, true]);
-	expect(["app/a.txt", "app", "private/a.txt"].map(has)).toEqual([false, false, false]);
-	expect(keptIn(tempFolder()).has("a")).toBe(false);
 });

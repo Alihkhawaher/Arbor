@@ -1,12 +1,11 @@
 /** The tools that write a file and change a part of one. */
 
 import { mkdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { dirname } from "node:path";
 import type { Args, Check, Tool, ToolContext, ToolResult } from "../api";
 import { count, isTrue, reason, schema, stopIfAsked, textOf } from "./args";
 import type { Changes } from "./changes";
 import { isFar, shown, slashes, writeWhole } from "./files";
-import { KEPT_BY } from "./ignore";
 import { asksToEdit } from "./places";
 import { notThere, pathIn } from "./read";
 import { compare, decode, diffOf, lineEnd, linesOf, sizeOf, withEnds } from "./text";
@@ -32,15 +31,10 @@ function contentOf(path: string): Content | null {
 
 function tool(changes: Changes, plan: (args: Args, path: string, context: ToolContext) => Change,
 	done: (change: Change, name: string) => string): Pick<Tool, "kind" | "check" | "run"> {
-	const pathFor = (args: Args, context: ToolContext) => {
-		const path = pathIn(args, context);
-		if (KEPT_BY.includes(basename(path))) throw new Error("Only the user changes what their project keeps from you: nothing was changed.");
-		return path;
-	};
 	return {
 		kind: "edit",
 		check(args, context): Check {
-			const path = pathFor(args, context);
+			const path = pathIn(args, context);
 			const name = shown(context.session.folder, path);
 			const same = { inPlan: NOT_IN_PLAN, changes: [path], needs: [asksToEdit(context, path)] };
 			// Nothing on another computer is looked at before the user said yes.
@@ -50,7 +44,7 @@ function tool(changes: Changes, plan: (args: Args, path: string, context: ToolCo
 				...same };
 		},
 		async run(args, context): Promise<ToolResult> {
-			const path = pathFor(args, context);
+			const path = pathIn(args, context);
 			const change = plan(args, path, context);
 			stopIfAsked(context);
 			const { id } = context.session;
