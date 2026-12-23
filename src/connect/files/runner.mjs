@@ -18,7 +18,7 @@ function log(...parts) {
 			return String(part);
 		}
 	}).join(" ");
-	void send({ type: "log", text: text.slice(0, 4000) });
+	void send({ type: "log", text });
 }
 for (const name of ["log", "info", "warn", "error", "debug"]) console[name] = log;
 
@@ -111,7 +111,7 @@ async function refusal(action, args, ctx) {
 	if (!guard?.check) return "";
 	try {
 		const answer = await guard.check(structuredClone(args), ctx);
-		return answer === true ? "" : typeof answer === "string" && answer.trim() ? answer.trim().slice(0, 4000) : guard.why;
+		return answer === true ? "" : typeof answer === "string" && answer.trim() ? answer.trim() : guard.why;
 	} catch (error) {
 		return `Its check failed: ${words(error)}`;
 	}

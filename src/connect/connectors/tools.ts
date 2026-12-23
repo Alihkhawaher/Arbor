@@ -35,6 +35,8 @@ export class ConnectorTools implements Connectors {
 	private readonly shelf: Shelf;
 	/** What the model of a session has read already: "session connector". */
 	private readonly told = new Set<string>();
+	/** The calls that were judged as ones that run, by their arguments, and why each was to be asked about. */
+	private readonly judged = new WeakMap<Args, string[]>();
 
 	constructor(private readonly home: Home, private readonly vault: VaultStore) {
 		this.shelf = new Shelf(home);
@@ -210,6 +212,17 @@ export class ConnectorTools implements Connectors {
 		// What won't run asks nothing: the call only gives the reason.
 		if (typeof wanted === "string" || wanted.unread) return { title, inPlan: true, changes: [] };
 		const { entry, action, args } = wanted;
+		const needs = this.needs(entry, action);
+		this.judged.set(call, needs.map(({ why }) => why));
+		return {
+			title: `${entry.title}: ${action.name}`, detail: Object.keys(args).length ? JSON.stringify(args, null, 2) : "", needs,
+			inPlan: action.kind === "read"
+				|| "Plan mode only reads, and this action changes something. Ask for it once the plan is accepted.",
+			...(action.kind === "read" ? { changes: [] } : {}),
+		};
+	}
+
+	private needs(entry: Entry, action: Action): Need[] {
 		const loosened = this.shelf.loosened(entry, action);
 		const needs: Need[] = [];
 		if (loosened) {
@@ -226,12 +239,7 @@ export class ConnectorTools implements Connectors {
 				},
 			});
 		}
-		return {
-			title: `${entry.title}: ${action.name}`, detail: Object.keys(args).length ? JSON.stringify(args, null, 2) : "", needs,
-			inPlan: action.kind === "read"
-				|| "Plan mode only reads, and this action changes something. Ask for it once the plan is accepted.",
-			...(action.kind === "read" ? { changes: [] } : {}),
-		};
+		return needs;
 	}
 
 	private async run(call: Args, context: ToolContext, onlyRead: boolean): Promise<ToolResult> {
@@ -244,6 +252,14 @@ export class ConnectorTools implements Connectors {
 				ok: false,
 				text: "Nothing was done yet: read this first, then make the call again.\n\n"
 					+ `${this.guide(entry.name, "", id)}\n\n${actionText(entry, action, true)}`,
+			};
+		// Another call of the same answer may have given the guide or done a guard's step since this one was judged.
+		const judged = this.judged.get(call);
+		if (!judged || this.needs(entry, action).some(({ why }) => !judged.includes(why)))
+			return {
+				ok: false,
+				text: "Nothing was done yet: this call couldn't run when it was looked at, so the user wasn't asked. Read what the "
+					+ "calls before it gave, then make it again.",
 			};
 		if (this.shelf.loosened(entry, action)) this.shelf.accept(entry, action);
 		const seconds = Math.min(action.seconds ?? Number(this.host?.setting(TIME) ?? 60), LONGEST);

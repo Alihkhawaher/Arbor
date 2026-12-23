@@ -12,8 +12,9 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { ofWindows } from "../util";
 
 type Place = { in: "windows"; sealed: string } | { in: "keychain" | "keyring"; id: string } | { in: "file"; key: string };
 
@@ -24,7 +25,9 @@ const PATIENCE = 60_000; // The system may ask the user to unlock the keychain f
 const SERVICE = "arbor-vault";
 
 const run: Run = (program, args, input) => new Promise((done) => {
-	const child = spawn(program, args, { windowsHide: true, stdio: ["pipe", "pipe", "ignore"], timeout: PATIENCE });
+	// PowerShell 7 gives its own modules along, and Windows' own PowerShell can't load them.
+	const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+	const child = spawn(program, args, { env, windowsHide: true, stdio: ["pipe", "pipe", "ignore"], timeout: PATIENCE });
 	let out = "";
 	child.stdout.setEncoding("utf8").on("data", (text) => (out += text));
 	child.stdin.on("error", () => {});
@@ -34,7 +37,7 @@ const run: Run = (program, args, input) => new Promise((done) => {
 });
 
 function dpapi(what: "Protect" | "Unprotect", run: Run, base64: string) {
-	const shell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+	const shell = ofWindows("WindowsPowerShell", "v1.0", "powershell.exe");
 	const code = "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;"
 		+ "$b=[Convert]::FromBase64String([Console]::In.ReadLine());"
 		+ `[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${what}($b,$null,'CurrentUser'))`;
@@ -46,6 +49,10 @@ async function keep(key: string, system: string, run: Run): Promise<Place> {
 	if (system === "win32") {
 		const { code, out } = await dpapi("Protect", run, key);
 		if (code === 0 && out) return { in: "windows", sealed: out };
+		// Windows always has a place for it, so this passes; a key in the open would stay.
+		throw new Error(
+			`Windows didn't seal the vault's key (PowerShell ended with ${code ?? "no word"}). Nothing was kept. Try again.`
+		);
 	} else if (system === "darwin") {
 		await run("security", ["-i"], `add-generic-password -s ${SERVICE} -a ${id} -l "Arbor's vault" -w ${key}\n`);
 		if ((await find({ in: "keychain", id }, run)) === key) return { in: "keychain", id };
@@ -76,18 +83,35 @@ function read(file: string): Place | null {
 /** Whether the key itself lies in the file, as the system had no place for it. */
 export const isOpen = (file: string) => read(file)?.in === "file";
 
+/** Writes a new file and waits until it is on the disk: SQLite does so with the secrets, and they are nothing without the key. */
+function writeSafe(file: string, text: string): void {
+	const open = openSync(file, "wx", 0o600);
+	try {
+		writeFileSync(open, text);
+		fsyncSync(open);
+	} finally {
+		closeSync(open);
+	}
+}
+
 /** Two programs may begin at the same time: the first one's file counts, and it is whole from its first moment. */
 function writeOnce(file: string, place: Place): void {
 	const own = `${file}.${process.pid}-${randomBytes(3).toString("hex")}`;
-	writeFileSync(own, JSON.stringify(place), { mode: 0o600, flag: "wx" });
+	writeSafe(own, JSON.stringify(place));
 	try {
 		linkSync(own, file);
 	} catch (error) {
 		// Some disks (exFAT) have no links.
-		if ((error as NodeJS.ErrnoException).code !== "EEXIST")
-			writeFileSync(file, JSON.stringify(place), { mode: 0o600, flag: "wx" });
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") writeSafe(file, JSON.stringify(place));
 	} finally {
 		rmSync(own, { force: true });
+	}
+	if (process.platform === "win32") return; // There a folder can't be opened, and NTFS keeps its names safe by itself.
+	const folder = openSync(dirname(file), "r");
+	try {
+		fsyncSync(folder);
+	} finally {
+		closeSync(folder);
 	}
 }
 
@@ -112,7 +136,7 @@ export async function vaultKey(
 	const key = Buffer.from((await find(place, runner)) ?? "", "base64");
 	if (key.length === 32) return key;
 	throw new Error(place.in === "windows"
-		? "Windows doesn't open the vault's key: it was made by another user or on another computer. The secrets are still there, "
-			+ "but only that one can read them."
+		? "Windows doesn't open the vault's key now. The secrets are still there; if the key was made by another user or on "
+			+ "another computer, only that one can read them."
 		: `The vault's key can't be had from ${WHERE[place.in] ?? "its place"} now. Is it locked? The secrets are still there.`);
 }
