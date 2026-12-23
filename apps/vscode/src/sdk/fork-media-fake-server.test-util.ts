@@ -174,7 +174,8 @@ export async function startFakeMediaServer(options: FakeMediaServerOptions = {})
 				[`${kind}.partial_image`, { b64_json: png64, partial_image_index: 1 }],
 				[`${kind}.completed`, { b64_json: png64 }],
 			]
-			const refusal = options.refuseModel?.[String(seen.json?.model ?? seen.fields?.model)]
+			const refusal =
+				request.method === "POST" ? options.refuseModel?.[String(seen.json?.model ?? seen.fields?.model)] : undefined
 			const videoId = url.pathname.match(/^\/v1\/videos\/([^/]+)/)?.[1]
 			if (refusal) {
 				refuse(400, "model", refusal)

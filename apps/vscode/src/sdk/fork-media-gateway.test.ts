@@ -18,7 +18,7 @@ import {
 
 const COMMAND = process.env.ARBOR_TEST_GATEWAY
 
-/** Nothing is set: every model comes from the list. */
+/** Nothing is set: each model is named from the list, as the agent does. */
 const settings: MediaGenerationSettings = {
 	imageModel: "",
 	imageEditModel: "",
@@ -76,7 +76,6 @@ describe.skipIf(!COMMAND)("media tools through a gateway", () => {
 				expect(found).toMatchObject({
 					imageModel: expect.stringMatching(/:made-up-image$/),
 					speechModel: expect.stringMatching(/:made-up-speech$/),
-					speechVoice: "one",
 					transcriptionModel: expect.stringMatching(/:made-up-stt$/),
 					videoModel: expect.stringMatching(/:made-up-video$/),
 				})
@@ -96,11 +95,13 @@ describe.skipIf(!COMMAND)("media tools through a gateway", () => {
 					expect(fs.statSync(file.path).size).toBeGreaterThan(0)
 					return file.path
 				}
-				const picture = saved(await run("generate_image", { prompt: "A made-up kite" }))
-				saved(await run("edit_image", { prompt: "Make it red", images: [picture] }))
-				const sound = saved(await run("generate_speech", { text: "Hello" }))
-				expect(await run("transcribe_audio", { path: sound })).toContain("made-up transcript")
-				saved(await run("generate_video", { prompt: "Waves" }))
+				const picture = saved(await run("generate_image", { model: found.imageModel, prompt: "A made-up kite" }))
+				saved(await run("edit_image", { model: found.imageEditModel, prompt: "Make it red", images: [picture] }))
+				const sound = saved(await run("generate_speech", { model: found.speechModel, text: "Hello" }))
+				expect(await run("transcribe_audio", { model: found.transcriptionModel, path: sound })).toContain(
+					"made-up transcript",
+				)
+				saved(await run("generate_video", { model: found.videoModel, prompt: "Waves" }))
 
 				const asked = server.requests.map((r) => [r.path, r.json?.model ?? r.fields?.model])
 				// The server is asked for its own names, without the gateway's prefix.

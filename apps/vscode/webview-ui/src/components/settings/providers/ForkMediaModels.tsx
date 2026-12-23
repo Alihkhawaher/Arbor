@@ -1,5 +1,5 @@
 // Fork: the models of the media tools (generate_image, edit_image, generate_speech, transcribe_audio, generate_video),
-// kept in VS Code's settings (arbor.media.*Model). A tool is offered when its model is set, or the server's list names one that does it.
+// kept in VS Code's settings (arbor.media.*Model). A tool is offered when its model is set, or the server's list has models that do it.
 import { EmptyRequest, KeyValuePair } from "@shared/proto/cline/common"
 import { useEffect, useState } from "react"
 import { UiServiceClient } from "@/services/grpc-client"
@@ -13,7 +13,7 @@ const FIELDS: { key: string; label: string; hint: string; isModel: boolean }[] =
 		isModel: true,
 	},
 	{ key: "speechModel", label: "Speech", hint: "/audio/speech (generate_speech)", isModel: true },
-	{ key: "speechVoice", label: "Voice", hint: "the voice speech is made in; empty: alloy", isModel: false },
+	{ key: "speechVoice", label: "Voice", hint: "the voice speech is made in; empty: the model's own", isModel: false },
 	{
 		key: "transcriptionModel",
 		label: "Transcripts",
@@ -62,9 +62,10 @@ export function ForkMediaModels({ availableModels, reload = 0 }: { availableMode
 		<div className="mt-4" data-testid="fork-media-models">
 			<div className="font-medium mb-1">Media models</div>
 			<p className="text-xs mt-0 mb-2" style={{ color: "var(--vscode-descriptionForeground)" }}>
-				The models this server uses to make pictures, speech and videos, and to transcribe. Leave one empty to use the
-				server's own, if its model list says which model does this. To choose, pick from the server's list (load it with
-				the refresh button above) or type a name. Open sessions follow once they are idle.
+				The models that make pictures, speech and videos, and transcribe. Leave one empty and the agent chooses for each
+				job from the server's list, if it says what its models do. A model you set does the job unless the agent names
+				another: pick from the server's list (load it with the refresh button above) or type a name. Open sessions follow
+				once they are idle.
 			</p>
 			<datalist id="fork-media-model-list">
 				{[...new Set([...listed, ...availableModels])].map((model) => (
@@ -79,8 +80,8 @@ export function ForkMediaModels({ availableModels, reload = 0 }: { availableMode
 							{field.hint}
 							{saved === field.key ? " · saved" : ""}
 							{/* The settings are shared by all providers: a model set for another server. */}
-							{field.isModel && values[field.key] && server[field.key] && server[field.key] !== values[field.key]
-								? ` · not on this server, which uses ${server[field.key]}`
+							{field.isModel && values[field.key] && listed.length > 0 && !listed.includes(values[field.key])
+								? " · not in this server's list"
 								: ""}
 						</span>
 					</span>
@@ -97,14 +98,14 @@ export function ForkMediaModels({ availableModels, reload = 0 }: { availableMode
 						}}
 						placeholder={
 							server[field.key]
-								? `${server[field.key]} (picked from the server's list)`
+								? "the agent chooses from the server's list"
 								: field.key === "imageEditModel"
 									? "the picture model"
 									: field.isModel
 										? auto
-											? "not offered: the server's list names none"
+											? "not offered: the server's list has none"
 											: "not offered: automatic models are off"
-										: "alloy"
+										: "the model's own"
 						}
 						style={{
 							background: "var(--vscode-input-background)",

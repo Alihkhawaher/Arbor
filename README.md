@@ -180,8 +180,8 @@ Point Arbor at a server that can draw, speak or film, and the results play in th
 <summary>More</summary>
 
 - The model can make or change a picture, turn text into speech, transcribe or translate sound, and make a video. It calls the server's `/images`, `/audio` and `/videos` endpoints with your provider's key.
-- **Omni Server** is for a server that does chat and media behind one OpenAI-style address. Give it the address, and a key if there is one: its chat models fill the model list, and its media models are found by themselves. It has its own address and key, so one session can use it while another uses an OpenAI Compatible server.
-- With several models on the server, the AI picks: it lists them, sees what each does and which is loaded, and names one for the job.
+- **Omni Server** is for a server that does chat and media behind one OpenAI-style address. Give it the address, and a key if there is one: its chat models fill the model list, and the AI finds its media models in the same list. It has its own address and key, so one session can use it while another uses an OpenAI Compatible server.
+- The AI picks the model for each job: it lists the server's, sees what each does and which is loaded, and names one. A model you set yourself does the job when it names none.
 - Each file lands in the session's `media` folder.
 - If the server's model list says what each model does, there is nothing to set up. Otherwise, or to choose another, set the models under *Media models* in the Omni Server or OpenAI Compatible settings.
 - The showcase above ran against a real server, with sound; its waits play 8× faster.

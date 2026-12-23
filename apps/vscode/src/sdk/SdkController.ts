@@ -80,7 +80,6 @@ import { isExampleTask } from "./fork-example-tasks"
 import {
 	createMediaGenerationTools,
 	forgetMediaCapabilities,
-	listedMediaModels,
 	serverMediaModels,
 	withStoredProviderSettings,
 } from "./fork-media-generate-tools"
@@ -2839,7 +2838,8 @@ export class Controller {
 		}
 	}
 
-	/** Fork: the media models the server of this tab's provider lists, and those it gives for the settings left empty. */
+	/** Fork: the media models the server of this tab's provider has for the settings left empty; the agent chooses there.
+	 *  For an Omni Server's page, every media model of its list too (`listed`). */
 	async serverMediaModels() {
 		const config = this.stateManager.getApiConfiguration()
 		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
@@ -2851,11 +2851,17 @@ export class Controller {
 			session,
 			provider ? getProviderSettingsManager().getProviderSettings(provider) : undefined,
 		)
-		if (provider === "omni") {
-			forgetMediaCapabilities() // its page asks again when the list is loaded again
-		}
 		const settings = readMediaGenerationSettings()
-		return { server: await serverMediaModels(own, settings), listed: await listedMediaModels(own, settings) }
+		if (provider !== "omni") {
+			return { server: await serverMediaModels(own, settings), listed: [] }
+		}
+		forgetMediaCapabilities() // its page asks again when the list is loaded again
+		const none = { imageModel: "", imageEditModel: "", speechModel: "", transcriptionModel: "", videoModel: "" }
+		const all = await serverMediaModels(own, { ...settings, ...none, autoModels: true })
+		return {
+			server: await serverMediaModels(own, settings),
+			listed: [...new Set(Object.values(all).flatMap((ids) => ids.split(", ")))],
+		}
 	}
 
 	/** Fork: the media models changed in the settings: every open session gets its tools again, once it is idle. */

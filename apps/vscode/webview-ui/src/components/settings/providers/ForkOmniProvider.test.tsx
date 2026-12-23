@@ -167,15 +167,15 @@ describe("the Omni Server's page", () => {
 		mocks.getMediaModels.mockResolvedValue({
 			value: JSON.stringify({
 				imageModel: "elsewhere",
-				server: { imageModel: "gate/pictures", speechModel: "gate/speech" },
+				server: { speechModel: "gate/speech" },
 				listed: ["gate/pictures", "gate/speech"],
 				auto: true,
 			}),
 		})
 		const { container } = show()
 		await screen.findByTestId("fork-media-models")
-		expect(screen.getByLabelText("Speech").getAttribute("placeholder")).toBe("gate/speech (picked from the server's list)")
-		expect(screen.getByText(/not on this server, which uses gate\/pictures/)).toBeTruthy()
+		expect(screen.getByLabelText("Speech").getAttribute("placeholder")).toBe("the agent chooses from the server's list")
+		expect(screen.getAllByText(/not in this server's list/)).toHaveLength(1)
 		expect([...container.querySelectorAll("datalist option")].map((option) => option.getAttribute("value"))).toEqual([
 			"gate/pictures",
 			"gate/speech",

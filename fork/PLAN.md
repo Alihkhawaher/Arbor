@@ -218,9 +218,8 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
   (`sdk/fork-omni-server.ts`, 3 s at most), and what the user typed on the page wins. A server that is off, asks for a
   key or refuses it is said on the page.
 - The media tools use its address and key as they do OpenAI Compatible's. `arbor.media.*` is one set for all
-  providers, so on an Omni Server a model set there that its list doesn't have gives way to the server's own for that
-  job (`withServerModels`), and the page says so. If its list names none for the job, the set one is tried. On OpenAI
-  Compatible a set model is always used as it is.
+  providers, so a model set there for one server may not be on another: the page says when an Omni Server's list doesn't
+  have it. It is sent as it is all the same, and the server's error says so; no other model takes its place.
 - Not there yet: what the server loads, what waits and for how long.
 - Tests: `fork-omni-models.test.ts` (the list), `omni-provider.fork.test.ts` (chat and tools), `fork-omni-server.test.ts`
   (two providers side by side, a reload, media), `ForkOmniProvider.test.tsx` (the page); all on made-up servers.
@@ -271,8 +270,8 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
   back as `b64_json` or a `url`.
 - The server: the session's own when its provider is OpenAI Compatible or Omni Server (its base URL, key and headers, given to
   `forkTools` by `vscode-session-host.ts`), otherwise `arbor.media.baseUrl` with its key variable. Each tool is
-  offered when its model is set, or when the server's model list names one that does it (`media.endpoint`;
-  `withServerModels`, off with `arbor.media.autoModels`): `arbor.media.imageModel`, `imageEditModel` (empty: the picture model),
+  offered when its model is set, or when the server's model list has models that do it (`media.endpoint`;
+  off with `arbor.media.autoModels`): `arbor.media.imageModel`, `imageEditModel` (empty: the picture model),
   `speechModel` (and `speechVoice`), `transcriptionModel`, `videoModel`. A change reaches open
   sessions once they are idle (`mediaModelsChanged`).
 - The settings page has a *Media models* section under OpenAI Compatible and Omni Server (`ForkMediaModels.tsx`), with the server's
@@ -281,8 +280,9 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
   `fork-media-gateway.test.ts` tries it, with a command that starts the gateway in `ARBOR_TEST_GATEWAY` (else skipped).
 - The agent chooses the model, as it does any tool's option: `list_media_models` gives each model's `media` object as
   the server says it, read again on each call (what it can do, whether it is loaded, its seconds to load and run), and
-  every media tool takes a `model`. Without one the settings' model, else the server's `default`, does the job. What is
-  asked of a model by name goes to the server as it is; its error comes back unchanged, and no other model is tried.
+  every media tool takes a `model`. Without one the model the user set does the job; with none set, none is sent and the
+  server answers with the models that can. Arbor never takes one from the list itself, and tries no other. What the
+  agent asks goes to the server as it is, and its error comes back unchanged.
   The result names the model that ran (`X-Media-Model`).
 - A made file goes into `arbor.media.outputFolder` (`media`) in the session's folder, named after the prompt and the
   time, or where the model says (inside the session's folder only); never over a file that is there. The result names

@@ -752,14 +752,14 @@
 					"default": true,
 					"scope": "machine",
 					"order": 9,
-					"markdownDescription": "Take each media model below that is empty from the server, when its model list says what each model does. Off: a media tool is offered only when its model is set."
+					"markdownDescription": "Offer the media tools whose model below is empty when the server's model list has models that do it; the agent chooses among them. Off: a media tool is offered only when its model is set."
 				},
 				"arbor.media.imageModel": {
 					"type": "string",
 					"default": "",
 					"scope": "machine",
 					"order": 10,
-					"markdownDescription": "Making pictures (`generate_image`, `/images/generations`): the model. The tools use the session's own server when its provider is OpenAI Compatible or Omni Server, otherwise the server above. Empty: the server's own, when its model list says which one does this; else not offered."
+					"markdownDescription": "Making pictures (`generate_image`, `/images/generations`): the model. The tools use the session's own server when its provider is OpenAI Compatible or Omni Server, otherwise the server above. Empty: the agent chooses from the server's model list, when it says which models do this; else not offered."
 				},
 				"arbor.media.imageEditModel": {
 					"type": "string",
@@ -773,28 +773,28 @@
 					"default": "",
 					"scope": "machine",
 					"order": 12,
-					"markdownDescription": "Making speech (`generate_speech`, `/audio/speech`): the model. Empty: the server's own, when its model list says which one does this; else not offered."
+					"markdownDescription": "Making speech (`generate_speech`, `/audio/speech`): the model. Empty: the agent chooses from the server's model list, when it says which models do this; else not offered."
 				},
 				"arbor.media.speechVoice": {
 					"type": "string",
 					"default": "",
 					"scope": "machine",
 					"order": 13,
-					"markdownDescription": "The voice speech is made in, unless the model asks for another. Empty: `alloy`."
+					"markdownDescription": "The voice speech is made in, unless the agent asks for another. Empty: the speech model's own, else `alloy`."
 				},
 				"arbor.media.transcriptionModel": {
 					"type": "string",
 					"default": "",
 					"scope": "machine",
 					"order": 14,
-					"markdownDescription": "Transcripts and translations into English (`transcribe_audio`, `/audio/transcriptions`, `/audio/translations`): the model. Empty: the server's own, when its model list says which one does this; else not offered."
+					"markdownDescription": "Transcripts and translations into English (`transcribe_audio`, `/audio/transcriptions`, `/audio/translations`): the model. Empty: the agent chooses from the server's model list, when it says which models do this; else not offered."
 				},
 				"arbor.media.videoModel": {
 					"type": "string",
 					"default": "",
 					"scope": "machine",
 					"order": 15,
-					"markdownDescription": "Making videos (`generate_video`, `/videos`): the model. Empty: the server's own, when its model list says which one does this; else not offered."
+					"markdownDescription": "Making videos (`generate_video`, `/videos`): the model. Empty: the agent chooses from the server's model list, when it says which models do this; else not offered."
 				},
 				"arbor.media.outputFolder": {
 					"type": "string",

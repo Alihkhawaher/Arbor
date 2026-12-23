@@ -245,7 +245,18 @@ describe("the Omni Server provider", () => {
 			mocks.tab.actModeApiModelId = CHAT
 		})
 
-		it("use its address and key, and the models its list names", async () => {
+		const REFUSED = "made-up refusal: name one of gate/pictures"
+		const asked = () =>
+			server.requests
+				.filter((r) => r.path === "/v1/images/generations")
+				.map((r) => ({ auth: r.auth, model: r.json?.model }))
+		const again = async (options: FakeMediaServerOptions) => {
+			await server.close()
+			server = await startFakeMediaServer({ ...OMNI, ...options })
+			createProviderConfigStore().write(omni, { baseUrl: server.baseUrl })
+		}
+
+		it("use its address and key, for the jobs its list has models for", async () => {
 			const tools = await toolsWith(NO_MEDIA_SETTINGS)
 			expect(tools.map((tool) => tool.name)).toEqual([
 				"list_media_models",
@@ -253,33 +264,28 @@ describe("the Omni Server provider", () => {
 				"edit_image",
 				"generate_speech",
 			])
-			await draw(tools, { prompt: "A made-up hat" })
-			const made = server.requests.find((request) => request.path === "/v1/images/generations")
-			expect(made).toMatchObject({ auth: "Bearer omni-key", json: { model: "gate/pictures" } })
+			await draw(tools, { prompt: "A made-up hat", model: "gate/pictures" })
+			expect(asked()).toEqual([{ auth: "Bearer omni-key", model: "gate/pictures" }])
 		})
 
-		it("use the model the agent names, before the server's own or one set by hand", async () => {
-			const tools = await toolsWith({ ...NO_MEDIA_SETTINGS, imageModel: "elsewhere-pictures" })
-			await draw(tools, { prompt: "A made-up hat", model: "gate/named-pictures" })
-			await draw(tools, { prompt: "A made-up hat" })
-			const asked = server.requests.filter((request) => request.path === "/v1/images/generations")
-			expect(asked.map((request) => request.json?.model)).toEqual(["gate/named-pictures", "gate/pictures"])
+		it("fill in no model of its own when the agent names none: its error comes back", async () => {
+			await again({ refuseModel: { undefined: REFUSED } })
+			const tools = await toolsWith(NO_MEDIA_SETTINGS)
+			const schema = tools.find((tool) => tool.name === "generate_image")?.inputSchema as { required?: string[] }
+			expect(schema.required).toContain("model")
+			await expect(draw(tools, { prompt: "A made-up hat" })).rejects.toThrow(REFUSED)
+			expect(asked()).toEqual([{ auth: "Bearer omni-key", model: undefined }])
 		})
 
-		it("don't ask it for a model set by hand for another server", async () => {
-			const settings = { ...NO_MEDIA_SETTINGS, imageModel: "elsewhere-pictures", videoModel: "elsewhere-video" }
+		it("send a model set by hand that its list doesn't have as it is, and no other after its error", async () => {
+			await again({ refuseModel: { "elsewhere-pictures": REFUSED } })
+			const settings = { ...NO_MEDIA_SETTINGS, imageModel: "elsewhere-pictures" }
 			const tools = await toolsWith(settings)
-			await draw(tools, { prompt: "A made-up hat" })
-			const made = server.requests.find((request) => request.path === "/v1/images/generations")
-			expect(made?.json?.model).toBe("gate/pictures")
-			// The page says which one is used instead.
-			expect(await serverMediaModels(await mediaSession(), settings)).toMatchObject({ imageModel: "gate/pictures" })
-			// Its list names no video model: the one set by hand stays, as the list may not say all.
-			expect(tools.map((tool) => tool.name)).toContain("generate_video")
-			// On OpenAI Compatible a model set by hand is used as it is.
-			expect(await serverMediaModels({ ...(await mediaSession()), providerId: "openai" }, settings)).toEqual({
-				speechModel: "gate/speech",
-			})
+			await expect(draw(tools, { prompt: "A made-up hat" })).rejects.toThrow(REFUSED)
+			// The model the agent names comes before it.
+			await draw(tools, { prompt: "A made-up hat", model: "gate/pictures" })
+			expect(asked().map((request) => request.model)).toEqual(["elsewhere-pictures", "gate/pictures"])
+			expect(await serverMediaModels(await mediaSession(), settings)).toEqual({ speechModel: "gate/speech" })
 		})
 	})
 })

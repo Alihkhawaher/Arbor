@@ -94,8 +94,7 @@ export interface MediaCapabilities {
 	max_images?: number
 	max_input_chars?: number
 	edits?: boolean
-	/** Our server's own: the kind's model when a request names none; whether it is in memory; its measured times. */
-	default?: boolean
+	/** Our server's own: whether it is in memory, and its measured times. */
 	/** What it can do, such as "edit" or "dialects"; a server that says so refuses what it can't. */
 	can?: string[]
 	status?: { value?: string }
@@ -218,7 +217,8 @@ export class MediaApi {
 	}
 
 	async generateImages(input: {
-		model: string
+		/** Left out: the server says which models can do it. */
+		model?: string
 		prompt: string
 		n?: number
 		size?: string
@@ -246,7 +246,8 @@ export class MediaApi {
 	}
 
 	async editImages(input: {
-		model: string
+		/** Left out: the server says which models can do it. */
+		model?: string
 		prompt: string
 		images: MediaFileInput[]
 		mask?: MediaFileInput
@@ -265,7 +266,7 @@ export class MediaApi {
 				form.append("stream", "true")
 				form.append("partial_images", String(PARTIAL_IMAGES))
 			}
-			form.append("model", input.model)
+			if (input.model) form.append("model", input.model)
 			form.append("prompt", input.prompt)
 			// One picture goes as `image`, as every server takes; several as `image[]`, as OpenAI's newer models take.
 			const field = input.images.length > 1 ? "image[]" : "image"
@@ -284,7 +285,8 @@ export class MediaApi {
 	}
 
 	async speech(input: {
-		model: string
+		/** Left out: the server says which models can do it. */
+		model?: string
 		input: string
 		voice: string
 		/** Always sent; mp3 when not given. */
@@ -313,10 +315,10 @@ export class MediaApi {
 		return { bytes, mediaType: mediaTypeOf(response, bytes, speechType(format)) }
 	}
 
-	async transcribe(input: { model: string; file: MediaFileInput; language?: string; prompt?: string }): Promise<string> {
+	async transcribe(input: { model?: string; file: MediaFileInput; language?: string; prompt?: string }): Promise<string> {
 		const form = (stream: boolean) => {
 			const form = new FormData()
-			form.append("model", input.model)
+			if (input.model) form.append("model", input.model)
 			form.append("file", blob(input.file), input.file.name)
 			form.append("response_format", "json")
 			if (input.language) form.append("language", input.language)
@@ -338,7 +340,8 @@ export class MediaApi {
 	}
 
 	async generateVideo(input: {
-		model: string
+		/** Left out: the server says which models can do it. */
+		model?: string
 		prompt: string
 		seconds?: number
 		size?: string
