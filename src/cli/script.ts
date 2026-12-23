@@ -99,5 +99,7 @@ export async function script(program: Core, options: Options, { piped, out, besi
 		signal.removeEventListener("abort", stop);
 		over.catch(() => {});
 		following.end();
+		// Made for this message, which never got in: nobody has a use for it.
+		if (!past && !sent) await backend.remove(info.id).catch(() => {});
 	}
 }
