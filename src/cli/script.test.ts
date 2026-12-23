@@ -111,6 +111,12 @@ describe("arbor -p", () => {
 		expect(beside).toContain("No model is set up yet");
 		expect(none.list).toEqual([]);
 
+		const closed = madeUpProgram([], { backend: { open: async () => {
+			throw new Error("The disk is full.");
+		} } });
+		expect((await run(closed, ["-p", "go"])).code).toBe(1);
+		expect(closed.list).toEqual([]);
+
 		const unsent = madeUpProgram([]); // Without a turn it takes no message.
 		unsent.list.push(madeUpSession({ id: "before" }));
 		expect((await run(unsent, ["-p", "go"])).code).toBe(1);
