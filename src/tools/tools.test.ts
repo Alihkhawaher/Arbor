@@ -163,10 +163,10 @@ test("the user sees all of what a yes is for", async () => {
 	}
 	if (!onWindows) return;
 	// Nothing on another computer is looked at before the yes, but what the call would put there is known.
-	const file_path = "\\\\server\\a";
+	const file_path = "\\\\server\\share\\a";
 	expect(await writeTool(changes).check({ file_path, content: "one\ntwo" }, context)).toMatchObject({ detail: "@@ -0,0 +1,2 @@\n+one\n+two", detailKind: "diff" });
 	expect(await editTool(changes).check({ file_path, old_string: "one", new_string: "two", replace_all: true }, context))
-		.toMatchObject({ title: "Edit //server/a, in every place", detail: "@@ -1 +1 @@\n-one\n+two", detailKind: "diff" });
+		.toMatchObject({ title: "Edit //server/share/a, in every place", detail: "@@ -1 +1 @@\n-one\n+two", detailKind: "diff" });
 });
 
 test("write_file", async () => {
