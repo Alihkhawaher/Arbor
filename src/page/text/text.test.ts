@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { type Block, parse, Reader } from "./blocks";
 import { Colored, colorLine, languageOf, type Piece } from "./colors";
-import { compare, count, fold, unified } from "./compare";
-import { directionOf, filesIn, type Inline, parseInline, wordsOf } from "./inline";
+import { compare, count, fold, isWhole, unified } from "./compare";
+import { directionOf, filesIn, type Inline, leadsElsewhere, parseInline, wordsOf } from "./inline";
 
 /** A short way to write down what was read. */
 const line = (list: Inline[]): string =>
@@ -264,6 +264,7 @@ test("no text takes long, whatever its 100,000 letters are", () => {
 		..."a-|a.|a/|a:|a@a.|x.y |../|a b |* a|*a |**a |_a |*a_ |` |`a``b |``` |[a](|[a](b |[a]|![|<a|<a@a.|<br|https://a)|https://((|http |\\a|\\\n|a  \n|:-|--|- |- a\n\n|- a\n|> |> a\n|1. a\n\n\n|# a\n|``|~~a |&amp;|0xab,".split("|").map((piece) => of(piece)),
 		...["| a ", "|-", "|---", "a|b\n", "a|b\n--|--\n", "|`"].map((piece) => of(piece)),
 		`a|b\n-${" ".repeat(SIZE)}:`, `\`\`\`${" ".repeat(SIZE)}\``, `a${" ".repeat(SIZE)}b\nc`, `\` ${"x".repeat(SIZE)}\``, `- a${"\n".repeat(SIZE)}b`, `[a](${" ".repeat(SIZE)}`,
+		`${"[a](".repeat(SIZE / 4)}\nb`, `${"![a](".repeat(SIZE / 5)}\nb`, `[${"a.".repeat(900)}](https://b.example) `.repeat(50),
 	];
 	const slow: string[] = [];
 	for (const text of texts) {
@@ -312,8 +313,25 @@ test("a change in unified form", () => {
 	const [due, added] = unified(diff);
 	expect(due.path).toBe("src/due.ts");
 	expect(due.lines.map((line) => (line.kind === "hidden" ? "..." : `${line.kind[0]}${line.old},${line.now} ${line.text}`))).toEqual(
-		["s3,3 a", "r4,4 -- b", "a5,4 c", "a5,5 d", "s5,6 e", "...", "r20,21 x", "a21,21 y"],
+		["s3,3 a", "r4,4 -- b", "a5,4 c", "a5,5 d", "s5,6 e", "...", "r20,21 x", "a21,21 y", "..."],
 	);
 	expect([added.path, added.lines.length]).toEqual(["new.ts", 1]);
 	expect(unified("words only")).toEqual([]);
+	expect([diff, `${diff}… 12 more lines`].map(isWhole)).toEqual([true, false]);
+	// A line of the change itself may begin so.
+	expect(isWhole("--- a/x\n+++ b/x\n@@ -1,1 +1,2 @@\n a\n+… 12 more lines")).toBe(true);
+});
+
+test("beside a link stands where it really leads, when its name says another address", () => {
+	const cases: [name: string, to: string, beside: string | null][] = [
+		["https://good.example", "https://evil.example/a", "evil.example"],
+		["good.example", "https://evil.example", "evil.example"],
+		["Sign in at https://good.example.", "https://good.example@evil.example/", "evil.example"],
+		["https://good.example/a", "https://good.example/b", "https://good.example/b"],
+		["https://good.example/", "https://good.example", null],
+		["www.good.example", "https://good.example/deep/page", null],
+		["the notes", "https://a.example", null],
+		["g\u043e\u043ed.example", "https://good.example", "good.example"],
+	];
+	for (const [name, to, beside] of cases) expect([name, leadsElsewhere(name, to)]).toEqual([name, beside]);
 });

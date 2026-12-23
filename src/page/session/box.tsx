@@ -1,6 +1,6 @@
 /** The message box: what to do next, with which files, by which model, and how much it may do without asking. */
 
-import type { Asking, Message, Mode, ModelRef, SessionChange, Thinking } from "../../api";
+import type { Asking, Message, Mode, ModelRef, NewSession, SessionChange, Thinking } from "../../api";
 import { ArrowUp, Folder, Plus, Square, Zap } from "../../view/icons";
 import { modelOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { IconButton } from "../parts/button";
@@ -13,19 +13,22 @@ import { nameOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
 
+/** `own`: what was chosen for a session that isn't there yet. `asked`: the question that waited when the text was begun. */
+interface Draft extends Message { own?: NewSession; asked?: number | null }
 /** What isn't sent yet, by session; it is still there after the page was loaded again. */
-let drafts: Map<string, Message> | undefined;
+let drafts: Map<string, Draft> | undefined;
 let keeping: ReturnType<typeof setTimeout> | undefined;
-const NOTHING: Message = { text: "", files: [] };
+const NOTHING: Draft = { text: "", files: [] };
 
-export function draftOf(key: string): Message {
-	drafts ??= new Map(Object.entries((begun.kept as { drafts?: Record<string, Message> } | null)?.drafts ?? {}));
+export function draftOf(key: string): Draft {
+	drafts ??= new Map(Object.entries((begun.kept as { drafts?: Record<string, Draft> } | null)?.drafts ?? {}));
 	return drafts.get(key) ?? NOTHING;
 }
-export function keepDraft(key: string, message: Message): void {
+const messageOf = (key: string): Message => (({ text, files }) => ({ text, files }))(draftOf(key));
+export function keepDraft(key: string, draft: Draft): void {
 	draftOf(key);
 	drafts?.delete(key);
-	if (message.text || message.files.length) drafts?.set(key, message);
+	if (draft.text || draft.files.length || Object.keys(draft.own ?? {}).length) drafts?.set(key, draft);
 	// While one types, too: VS Code throws the page away as soon as its tab is hidden.
 	keeping ??= setTimeout(keepNow, 400);
 }
@@ -90,7 +93,7 @@ interface BoxProps {
 }
 
 export function MessageBox(p: BoxProps) {
-	const [message, setMessage] = useState(() => draftOf(p.draft));
+	const [message, setMessage] = useState<Message>(() => messageOf(p.draft));
 	const [sending, setSending] = useState(false);
 	const busy = useRef(false);
 	const field = useRef<HTMLTextAreaElement | null>(null);
@@ -98,10 +101,10 @@ export function MessageBox(p: BoxProps) {
 	const change = (next: Partial<Message>) => {
 		latest.current = { ...latest.current, ...next };
 		setMessage(latest.current);
-		keepDraft(p.draft, latest.current);
+		keepDraft(p.draft, { ...draftOf(p.draft), ...latest.current });
 	};
 	useEffect(() => {
-		latest.current = draftOf(p.draft);
+		latest.current = messageOf(p.draft);
 		setMessage(latest.current);
 		if (p.again) field.current?.focus();
 	}, [p.draft, p.again]);

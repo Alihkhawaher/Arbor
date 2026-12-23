@@ -54,6 +54,10 @@ function bare(text: string, at: number): string {
 	}
 }
 
+/** A link's name has no links of its own: a press would go to another place than the tip says. */
+const unlinked = (list: Inline[]): Inline[] =>
+	list.flatMap((part) => (typeof part === "string" || !("inside" in part) ? [part] : part.type === "link" ? unlinked(part.inside) : [{ ...part, inside: unlinked(part.inside) }]));
+
 /** `open`: the text is still coming in, so what is begun counts as ended here, and is not shown as signs first. */
 export function parseInline(text: string, open = false): Inline[] {
 	const parts: (Inline | Run)[] = [];
@@ -131,11 +135,11 @@ export function parseInline(text: string, open = false): Inline[] {
 			if (to) {
 				const where = (to[1] ?? to[2] ?? "").replace(/\\(?=[^\w\s])/g, "");
 				add(
-					picture ? { type: "picture", from: where, about: name } : { type: "link", to: where, inside: parseInline(name) },
+					picture ? { type: "picture", from: where, about: name } : { type: "link", to: where, inside: unlinked(parseInline(name)) },
 					end + 1 + to[0].length,
 				);
-			} else if (open && end >= 0 && /^\([^)\n]*$/.test(text.slice(end + 1))) {
-				add(picture ? "" : { type: "link", to: "", inside: parseInline(name) }, text.length);
+			} else if (open && end >= 0 && text.length - end <= FAR && /^\([^)\n]*$/.test(text.slice(end + 1))) {
+				add(picture ? "" : { type: "link", to: "", inside: unlinked(parseInline(name)) }, text.length);
 			} else {
 				at = first + 1;
 			}
@@ -262,6 +266,23 @@ function pair(parts: (Inline | Run)[], open: boolean): Inline[] {
 		}
 	}
 	return plain(done);
+}
+
+/** What stands beside a link whose name is an address, but not the one it leads to. The host as the net knows it, without look-alike letters. */
+export function leadsElsewhere(name: string, to: string): string | null {
+	const at = name.search(/https?:\/\//i);
+	const said = at >= 0 ? bare(name, at) : /^\s*((?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?(?:[/?#]\S*)?)\s*$/u.exec(name)?.[1];
+	if (!said) return null;
+	try {
+		const real = new URL(to);
+		const full = /^https?:/i.test(said);
+		const shown = new URL(full ? said : `https://${said}`);
+		const host = (url: URL) => url.host.replace(/^www\./, "");
+		if (host(shown) !== host(real)) return real.host;
+		return !full || shown.href.replace(/\/$/, "") === real.href.replace(/\/$/, "") ? null : to;
+	} catch {
+		return to;
+	}
 }
 
 /** The words alone. */
