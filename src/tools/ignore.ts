@@ -1,8 +1,9 @@
 /** The rules of `.gitignore` files, and of `.arborignore`: what a project keeps from the agent. */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { isInside, realPath, slashes, spelled } from "./files";
+import { isFolder as isFolderAt } from "./steps";
 
 interface Rule {
 	keeps: boolean; // `!name`
@@ -142,5 +143,3 @@ export function keptIn(folder: string): Kept {
 	};
 	return { rules, has: (path) => rules.length > 0 && (has(path) || has(realPath(path))) };
 }
-
-const isFolderAt = (path: string) => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;

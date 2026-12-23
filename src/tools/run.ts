@@ -3,6 +3,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { closeSync, mkdirSync, openSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
+import type { SessionInfo } from "../api";
 import { onWindows } from "./files";
 import { runProgram, settingsOfGit } from "./git";
 import type { ShellProgram } from "./shells";
@@ -13,8 +14,8 @@ const QUIET: Record<string, string> = {
 		GCM_INTERACTIVE: "never",
 	GIT_EDITOR: "true", GH_PROMPT_DISABLED: "1", PYTHONIOENCODING: "utf-8", PYTHONUNBUFFERED: "1", DEBIAN_FRONTEND: "noninteractive",
 };
-/** What the program around Arbor has set for itself. */
-const OTHERS = /^(?:ELECTRON_|VSCODE_|CHROME_CRASHPAD|GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|ASKPASS|EXEC_PATH)$|NODE_OPTIONS$|NODE_CHANNEL)/;
+/** What the program around Arbor has set for itself, and what is Arbor's own. */
+const OTHERS = /^(?:ARBOR_|ELECTRON_|VSCODE_|CHROME_CRASHPAD|GIT_(?:DIR|WORK_TREE|INDEX_FILE|PREFIX|ASKPASS|EXEC_PATH)$|NODE_OPTIONS$|NODE_CHANNEL)/;
 
 const KEPT = 1_000_000; // Characters in memory. What is longer goes to the log.
 const SHOWN = 20_000; // Of the start and of the end, when it is longer.
@@ -39,15 +40,15 @@ export class Run {
 	private file: number | null = null;
 	private readonly child: ChildProcess;
 
-	/** Fails when the shell can't be started. */
-	static async begin(shell: ShellProgram, command: string, folder: string, log: string, onlyReads: boolean): Promise<Run> {
+	/** Fails when the shell can't be started. By `ARBOR_SESSION` an Arbor that the command starts knows that no user did. */
+	static async begin(shell: ShellProgram, command: string, { id, folder }: SessionInfo, log: string, onlyReads: boolean): Promise<Run> {
 		const env: Record<string, string | undefined> = { ...process.env };
 		for (const name of Object.keys(env)) if (OTHERS.test(name)
 			|| (onWindows && name.toUpperCase() === "PATH" && shell.env.PATH)) delete env[name];
 		// What only reads starts no program that a repository names.
 		const git = onlyReads ? settingsOfGit([["safe.bareRepository", "explicit"], ["core.fsmonitor", "false"]]) : {};
 		const child = spawn(shell.path, shell.args,
-			{ cwd: folder, env: { ...env, ...QUIET, ...shell.env, ...git }, windowsHide: true, detached: !onWindows, stdio: "pipe" });
+			{ cwd: folder, env: { ...env, ...QUIET, ...shell.env, ...git, ARBOR_SESSION: id }, windowsHide: true, detached: !onWindows, stdio: "pipe" });
 		await new Promise<void>((resolve, reject) => {
 			child.once("spawn", resolve);
 			child.once("error", (error) => reject(new Error(`${shell.name} couldn't be started: ${error.message}`)));

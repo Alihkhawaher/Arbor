@@ -70,7 +70,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		}
 		stopIfAsked(context);
 		const id = randomUUID().slice(0, 8);
-		const run = await Run.begin(this.shell(context), command, session.folder, join(host.data, "commands", session.id, `${id}.log`),
+		const run = await Run.begin(this.shell(context), command, session, join(host.data, "commands", session.id, `${id}.log`),
 			look.inPlan === true);
 		const start = Date.now();
 		run.onOutput = context.output;

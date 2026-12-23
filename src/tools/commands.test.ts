@@ -41,6 +41,10 @@ for (const shell of onWindows ? ["powershell", "bash"] : ["bash"]) {
 			const context = contextFor(shell);
 			expect(await run(context, "echo 'Grüße, 世界 🌳 \"$x\" %PATH%'")).toEqual({ ok: true, text: "Grüße, 世界 🌳 \"$x\" %PATH%" });
 			expect(context.shown).toContain("世界");
+			process.env.ARBOR_KEY = process.env.VSCODE_PID = "x";
+			const names = "['ARBOR_SESSION', 'ARBOR_KEY', 'VSCODE_PID'].map((name) => process.env[name])";
+			writeFileSync(join(context.session.folder, "env.mjs"), `console.log(${names}.join())`);
+			expect((await run(context, "node env.mjs")).text).toBe("one,,");
 			expect(await run(context, "node -e 'process.exit(3)'")).toEqual({ ok: false, text: "[Exit code 3.]" });
 			expect((await run(context, "node -e 'console.error(7)'")).text).toBe("7");
 			expect((await run(context, isPower ? "(Get-Location).Path" : "node -p 'process.cwd()'")).text).toBe(context.session.folder);

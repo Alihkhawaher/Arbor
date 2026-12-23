@@ -18,7 +18,8 @@ export interface Look extends Pick<Check, "inPlan" | "changes"> {
 	undo: string[]; // How to get back what git forgets the name of, for the model.
 }
 
-const isPlain = (shell: Shell): shell is "powershell" | "bash" => shell !== "cmd";
+/** Without this variable, an Arbor started here would take itself for the user's and could ask nothing. */
+const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w*i\w*|--ignore-environment)\s|\benv:[\\/]?\w*\*|-UseNewEnvironment/i;
 
 /** Fails when the command names a file that `.arborignore` keeps. */
 export async function lookAt(line: string, shell: Shell, where: Where, copies: Copies): Promise<Look> {
@@ -27,7 +28,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	let known: Known | null = null;
 	let unknown = "";
 	try {
-		known = isPlain(shell) ? readLine(line, shell, folder, isFolder) : null;
+		known = shell !== "cmd" ? readLine(line, shell, folder, isFolder) : null;
 	} catch (error) {
 		if (!(error instanceof Unknown)) throw error;
 		unknown = error.message;
@@ -51,6 +52,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	const small = slashes(line).toLowerCase();
 	const own = paths.find((path) => !isFar(path) && isArbors(where, path));
 	if (own || small.includes(slashes(where.host.data).toLowerCase())) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
+	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const losses = await lossesOf(steps, line, where, copies);
 	needs.push(...losses.needs, ...(await leavesOf(steps, where)));
 	if (!sure) {

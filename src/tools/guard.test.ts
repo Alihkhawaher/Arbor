@@ -96,10 +96,13 @@ test("what a command loses", async () => {
 			["ln -sf a.txt private/key", "always"],
 		["rm 'private/key", "always"], ["echo 'open", ""], ["ls 2>/dev/null >/dev/null", ""], ["rm \"a b.txt\"", "copy"],
 			["dd if=a of=/dev/sda", "always"],
+		["env -u ARBOR_SESSION arbor -p go", "always"], ["unset ARBOR_SESSION; arbor web", "always"], ["ARBOR_SESSION= arbor -p go", "always"],
+		["env -i PATH=/bin arbor -p go", "always"], ["arbor -p go", ""], ["env -i ls", ""], ["env A=1 arbor -p go", ""],
 		["rsync -a --delete web/ private/", "always"], ["unzip -o x.zip -d web", "copy"], ["mkfs.ext4 /dev/sda1", "always"],
 			["cp -n a.txt private/key", ""],
 	];
 	const powershell: [string, string][] = [
+		["Remove-Item Env:ARBOR_SESSION; arbor web", "always"], ["ri env:\\A*; arbor -p go", "always"], ["$env:A = 1; arbor -p go", ""],
 		["Remove-Item private/key -Force", "instead"], ["ri -Recurse -Path web", "copy"], ["Remove-Item a.txt -WhatIf", ""],
 			["ls | Remove-Item", "instead"],
 		["Get-ChildItem | % { Remove-Item $_ }", "instead"], ["Set-Content private/key x", "always"],

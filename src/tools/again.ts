@@ -53,13 +53,8 @@ function inside(name: string, { at }: Step, { session }: Where): string | null {
 
 /** The names of all parts that don't only read; null when one of them can't have one. */
 export function namesOf(steps: Step[], where: Where): string[] | null {
-	const names = new Set<string>();
-	for (const step of steps) {
-		const some = named(step, where);
-		if (!some) return null;
-		for (const name of some) names.add(name);
-	}
-	return [...names];
+	const all = steps.map((step) => named(step, where));
+	return all.includes(null) ? null : [...new Set(all.flatMap((some) => some ?? []))];
 }
 
 function named(step: Step, where: Where): string[] | null {

@@ -1,7 +1,5 @@
-/**
- * The project's files as they were before each message, as git trees: with an index and a store of the session's own, so the user's
- * index, commits and hooks are never touched. What git doesn't hold is put back from the copies that `changes` keeps.
- */
+/** The project's files before each message, as git trees with an index and a store of the session's own: the user's index, commits and
+ * hooks are never touched. What git doesn't hold is put back from the copies that `changes` keeps. */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
