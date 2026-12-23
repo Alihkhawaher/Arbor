@@ -102,6 +102,17 @@ test("what a command loses", async () => {
 			"uv run python -m twine upload dist/x", "npx -p @changesets/cli changeset publish", "npx semantic-release"].map((line): [string, string] => [line, "always"]),
 		...["npx prisma generate", "npx tsc", "npx eslint -c a.js web", "yarn install", "pnpm rm lodash", "yarn rm lodash", "pnpm install", "npm run build", "npx constructor", "npx", "npx semantic-release --dry-run",
 			"python -m pytest", "npx vsce package"].map((line): [string, string] => [line, ""]),
+		["rsync -a tools/ private/", "always"], ["rsync -a tools private", ""], ["rsync -a web/ web", "copy"], ["rsync -an tools/ private/", ""], ["rsync -a web/ host:web", "once"],
+			["rsync -a tools/key private/key", "always"], ["rsync -a tools/ $x", "always"],
+		["tar czf x.tar web", "copy"], ["tar -c -z -f private/key web", "always"], ["tar cfz private/key web", "always"], ["tar -czf new.tgz web", ""], ["tar tf private/key", ""],
+			["tar --create --file=private/key web", "always"], ["tar czf $x web", ""],
+		["curl -LO https://example.com/a.txt?x=1", "copy"], ["curl -O https://example.com/new.txt", ""], ["curl -XPOST https://example.com/a.txt", ""],
+			["cd private && curl --remote-name https://example.com/key", "always"],
+		["git merge --abort", "copy"], ["git rebase --abort", "copy"], ["git cherry-pick --abort", "copy"], ["git am --abort", "copy"], ["git merge old", ""],
+			["git rebase --continue", ""], ["git submodule foreach git clean -xfd", "always"], ["git submodule foreach --recursive 'git reset --hard'", "always"],
+			["git submodule --quiet foreach git pull", ""], ["git submodule foreach 'rm x'", "instead"], ["git submodule update --init --force", "always"],
+			["git submodule update --init", ""], ["git reset --hard --recurse-submodules", "always"],
+		["git -C private reset --hard", "copy"], ["git add -A && git -C empty reset --hard", "copy"], ["git add -f private/key && git reset --hard", "always copy"],
 		["cp -r web/. private", ""], ["cp -r tools/. private", "always"], ["cp -r ./tools/./ web/src", ""], ["cp -r web/. web/src/..", "copy"], ["cp -n -r tools/. private", ""],
 	];
 	const bash: [string, string][] = [
@@ -128,7 +139,7 @@ test("what a command loses", async () => {
 		["env -i PATH=/bin arbor -p go", "always"], ["arbor -p go", ""], ["env -i ls", ""], ["env A=1 arbor -p go", ""],
 		["rsync -a --delete web/ private/", "always"], ["unzip -o x.zip -d web", "copy"], ["mkfs.ext4 /dev/sda1", "always"],
 			["cp -n a.txt private/key", ""],
-		["cp -rT tools private", "always"], ["cp -rT web private", ""], ["cp -r tools private", ""], ["cmd /c \"copy /y tools private\"", "always"],
+		["rm -rf \"$TMP\"", "instead"], ["rm -rf $TMP/*", "instead"], ["cd $TMP && rm -rf *", "instead"], ["cp -rT tools private", "always"], ["cp -rT web private", ""], ["cp -r tools private", ""], ["cmd /c \"copy /y tools private\"", "always"],
 	];
 	const powershell: [string, string][] = [
 		["$tmp = 'web'; Remove-Item $tmp -Recurse -Force", "instead"], ["Remove-Item $env:TMP\\arbor-none", ""],
@@ -151,6 +162,8 @@ test("what a command loses", async () => {
 			["iex 'rm private/key'", "instead"], ["Expand-Archive x.zip web -Force", "copy"],
 		["powershell -NoProfile -Command \"rm private/key\"", "instead"], ["bash -c 'rm private/key'", "instead"],
 			["& { rm private/key }", "instead"], ["ls *> $null", ""],
+		["Remove-Item $env:TMP\\* -Recurse -Force", "instead"], ["Compress-Archive web private/key -Force", "always"], ["Compress-Archive web x.zip", ""],
+			["Compress-Archive -Path web -DestinationPath a.txt -Force", "copy"],
 		["(Get-Content a.txt -Raw).Replace('x', 'y') | Set-Content a.txt", "copy"], ["$a.Replace('x', 'y')", ""], ["$x.Save($y)", ""], ["[Guid]::NewGuid()", ""],
 			["[IO.File]::Replace($x, $y, $z)", "copy"], ["[System.IO.File]::Copy($x, $y, $true)", "copy"], ["[IO.Directory]::Move($x, $y)", "copy"],
 			["[IO.Compression.ZipFile]::ExtractToDirectory($x, $y)", "copy"], ["[IO.Directory]::CreateDirectory('a')", ""], ["$x.Delete()", "always"],
@@ -175,6 +188,17 @@ test("what a command loses", async () => {
 		tryAll(cmd, "cmd")]);
 	expect(wrong.join("\n")).toBe("");
 }, 60_000);
+
+test("what git add makes known, and the temporary folder without a project in it", async () => {
+	writeFileSync(join(folder, "new.md"), "new");
+	expect((await look("git reset --hard")).copy.map((path) => relative(folder, path))).toEqual(["a.txt"]);
+	expect((await look("git add -A && git reset --hard")).copy.map((path) => relative(folder, path))).toContain("new.md");
+	rmSync(join(folder, "new.md"));
+	const elsewhere = { ...context, session: { ...context.session, folder: join(homedir(), "arbor-made-up-project") } };
+	const asks = async (line: string, shell: Shell = "bash") => short(await lookAt(line, shell, elsewhere, copies));
+	expect([await asks("rm -rf $TMP"), await asks("rm -rf $TMP/*"), await asks("Remove-Item $env:TMP\\* -Recurse", "powershell"),
+		await asks("rm -rf $TMP/arbor-made-up")]).toEqual(["instead", "instead", "instead", ""]);
+});
 
 test("what leaves this computer", async () => {
 	const cases: [string, string][] = [
