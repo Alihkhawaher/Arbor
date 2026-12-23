@@ -94,7 +94,7 @@ export interface MessageHandlers {
 	handleSendMessage: (text: string, images: string[], files: string[]) => Promise<void>
 	handleTaskCloseButtonClick: () => void
 	retryFailedRequest: () => Promise<boolean>
-	startNewTask: (source?: "chat_new_task" | "navbar") => Promise<boolean>
+	startNewTask: () => Promise<boolean>
 }
 
 /**
