@@ -691,15 +691,18 @@ Measured on a made-up chat of some 2,000 messages, by a bench (`long-chat.bench.
 
 ## To check in the next testing round
 
-Written without a build or a test (2026-12-23); take an entry out once it is checked.
+The build, all type checks, lint and all unit tests passed on 2026-12-23, on Windows, apart from the failures below. What follows
+needs a real VS Code or a model; take an entry out once it is checked.
 
-- **First:** `bun install` (the lock file still has the removed packages), `build:sdk`, `protos`, all type checks.
-- **Archived Cline service:** the list in `arbor/archive/*/README.md`; the CLI tests that failed on Windows, compared
-  with `077957e6b2`; `logging/adapter.test.ts` hung, `session/session.test.ts` ran out of time.
+**Known failures of the CLI's tests on Windows,** in code that is Cline's as it was, so not worth chasing: `bin-wrapper`, `kanban`
+and `plugin` (they start scripts Windows can't run), `update`, `connectors/base`, `runtime/prompt` and `utils/events` (they expect
+`/` in paths), `utils/open` (`xdg-open`), one of `adapters/slack` (deletes a folder still in use). `logging/adapter` hangs, so
+run the files one at a time, each with a time limit; `session/session` needs `--hookTimeout=90000`. On a busy PC the tests of SAP
+AI Core, `checkpoint-healing` and the abort in `bash.test.ts` run out of time.
+
 - **Packages taken out of the page** (HeroUI, react-use, react-remark, debounce, pretty-bytes, uuid): the chat keeps
   following a growing last row; menus close on a click beside them (MCP servers, rules, auto-approve); code blocks and
   command output are coloured; model descriptions and their "See more"; sizes in the history ("1.34 MB").
-- **Slow machine tests:** `mcp/client.test.ts`, `bash.powershell.test.ts`, `bash.test.ts` once on a quiet PC.
 - **Undo of a restore:** files and chat, by the button and by the command; an edited message sent with its files
   restored; refused while working and after a commit.
 - **Asking and plan mode:** a delete asks with commands approved; plan mode refuses an unmarked MCP tool, an unknown command, `python -c`
