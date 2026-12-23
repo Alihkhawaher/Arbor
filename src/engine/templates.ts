@@ -1,0 +1,100 @@
+/** Tasks that come with Arbor: each has a folder of its own in the data folder, and the message that begins it. */
+
+import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { PastSession, Project, SessionInfo } from "../api";
+import { adopt } from "./backend";
+import { newId, putAside } from "./disk";
+import { type Core, isFolder } from "./engine";
+import { EXAMPLE } from "./example";
+import linuxGuide from "./templates/check-my-linux/GUIDE.md" with { type: "text" };
+import linuxLook from "./templates/check-my-linux/look.sh" with { type: "text" };
+import linuxPrompt from "./templates/check-my-linux/prompt.md" with { type: "text" };
+import pcGuide from "./templates/check-my-pc/GUIDE.md" with { type: "text" };
+import pcLook from "./templates/check-my-pc/look.ps1" with { type: "text" };
+import pcPrompt from "./templates/check-my-pc/prompt.md" with { type: "text" };
+
+export interface Template {
+	id: string; title: string; about: string;
+	project: { folder: string; name: string }; // Its folder's name in `tasks`, for what else the user does in the project.
+	prompt: string;
+	files: Record<string, string>;
+	platform?: NodeJS.Platform; // The only one it is for.
+	recorded?: (project: Project) => PastSession[]; // The first is the one to look at.
+}
+
+const HEALTH = { folder: "health-check", name: "Health Check" };
+const TEMPLATES: Template[] = [
+	EXAMPLE,
+	{
+		id: "check-my-pc", title: "Check my PC", project: HEALTH, platform: "win32", prompt: pcPrompt, files: { "GUIDE.md": pcGuide, "look.ps1": pcLook },
+		about: "Finds what slows this PC down, what isn't healthy and what is missing for coding, and fixes what you approve.",
+	},
+	{
+		id: "check-my-linux", title: "Check my Linux", project: HEALTH, prompt: linuxPrompt, files: { "GUIDE.md": linuxGuide, "look.sh": linuxLook },
+		about: "Finds what slows a Linux server or WSL down, what isn't healthy or safe and what is missing for coding, and fixes what you approve.",
+	},
+];
+
+export const templates = () =>
+	TEMPLATES.filter(({ platform }) => !platform || platform === process.platform)
+		.map(({ id, title, about, recorded }) => ({ id, title, about, recorded: recorded !== undefined }));
+
+export async function useTemplate(core: Core, id: string, look: boolean): Promise<SessionInfo> {
+	const template = TEMPLATES.find((one) => one.id === id);
+	if (!template) throw new Error(`Arbor has no task "${id}".`);
+	const folder = join(core.store.data, "tasks", id);
+	if (look) {
+		if (!template.recorded) throw new Error("There is no recording of this task.");
+		if (!isFolder(folder)) makeFolder(core, template, folder);
+		const pasts = template.recorded(projectOf(core, template));
+		for (const past of pasts) adopt(core, past);
+		return core.info(pasts[0].info.id);
+	}
+	if (!core.servers.usual()) throw new Error("No model is set up yet. Add a provider in the settings first.");
+	makeFolder(core, template, folder);
+	const { id: session } = core.create({ folder, project: projectOf(core, template).id, title: template.title, asking: "auto" }, { by: "user" });
+	core.send(session, { text: template.prompt.trim(), files: [] }, { by: "user" });
+	return core.info(session);
+}
+
+/** Its files as they came. What an earlier run left is kept aside. */
+function makeFolder(core: Core, { files }: Template, folder: string) {
+	const { data } = core.store;
+	if (isFolder(folder)) {
+		if (untouched(folder, files)) return;
+		if (core.sessions().some((session) => session.folder === folder && !["idle", "failed"].includes(session.state))) {
+			throw new Error("A session still works on this task. Stop it first, or wait for its end.");
+		}
+		putAside(folder, join(data, "tasks-earlier"), newId());
+	}
+	const making = join(data, "tasks", `.${newId()}`);
+	for (const [name, text] of Object.entries(files)) {
+		mkdirSync(dirname(join(making, name)), { recursive: true });
+		writeFileSync(join(making, name), text);
+	}
+	renameSync(making, folder);
+}
+
+function untouched(folder: string, files: Record<string, string>): boolean {
+	const there = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => !entry.isDirectory());
+	return there.length === Object.keys(files).length && Object.entries(files).every(([name, text]) => {
+		try {
+			return readFileSync(join(folder, name), "utf8") === text;
+		} catch {
+			return false;
+		}
+	});
+}
+
+function projectOf(core: Core, { project: { folder: place, name } }: Template): Project {
+	const { store } = core;
+	const folder = join(store.data, "tasks", place);
+	mkdirSync(folder, { recursive: true });
+	const known = store.projects.get().find((project) => project.folder === folder);
+	if (known) return known;
+	const project = { id: newId(), name, folder };
+	store.projects.change((all) => [...all, project]);
+	core.changed("projects");
+	return project;
+}

@@ -1,0 +1,287 @@
+/**
+ * A chat on the disk: `log.jsonl` in its session's folder. It only grows, a line for each thing that happened, so a crash costs
+ * the line being written at most, and a long chat is never written again. What a line says to the model is settled when it is
+ * written: a request made from the log is byte for byte what it was before, also after a restart.
+ *
+ * It is read from its end: a page gets its last items, a turn what the model still reads. Nothing of a chat is kept in memory
+ * between turns.
+ */
+
+import { readFileSync } from "node:fs";
+import type { Item, ModelAnswer, ModelMessage, Mode, Origin, ToolItem, ToolSpec } from "../api";
+import { Lines, readBack } from "./disk";
+
+export type MessageEntry = {
+	t: "message"; id: number; at: number; from: Origin;
+	text: string; files: string[]; // As the page shows it.
+	sent: string; media: string[]; // As the model reads it.
+	mode: Mode; day: string;
+	foreign?: true; // Words from elsewhere were in its turn.
+	own?: true; // The engine's own words to the model: no item.
+};
+export type AnswerEntry = {
+	t: "answer"; at: number; // When it began.
+	answer: ModelAnswer;
+	ids: { thinking: number | null; text: number | null; calls: number[] };
+	took: number | null; // How long it thought.
+	cut?: true; // Stopped or lost on the way.
+};
+/** `text` is what the model reads and the item shows. `whole`: files with all of what is cut in the item. */
+export type ResultEntry = Omit<ToolItem, "type" | "ask" | "output" | "written" | "cut"> & {
+	t: "result"; call: string; text: string; media: string[]; whole?: Whole;
+};
+export type Whole = { detail?: string; output?: string };
+export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string };
+export type CompactedEntry = {
+	t: "compacted"; id: number; at: number;
+	from: number; // The first item that is still sent word for word.
+	text: string; summary: string; // `text`: what the model reads in place of what came before, the summary in it.
+	said: string[]; // The user's own words before `from`, for the next summary.
+	given: string[]; // The files they gave.
+	before: number; after: number;
+};
+/** What each request begins with. It stays until a compaction, whatever changes around it. */
+export type Head = { system: string; rules: string; tools: ToolSpec[] };
+
+export type Entry =
+	| { t: "session"; info: object } // The first line: what the list knew of it then, in case the list is lost.
+	| MessageEntry | AnswerEntry | ResultEntry | NoteEntry | CompactedEntry
+	| ({ t: "head"; id: number } & Head)
+	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
+	| { t: "back"; to: number | null; files: boolean } // Taken back to before this item; null: only the files.
+	| { t: "forth" }; // Takes the `back` before it back.
+type Line = Entry & { next: number };
+
+export const INTERRUPTED = "This call was stopped before its end. What it did until then is not known: look before you do it again.";
+
+/** The number of its first item. */
+export function idOf(entry: Entry): number {
+	if (entry.t === "answer") return Math.min(...[entry.ids.thinking, entry.ids.text, ...entry.ids.calls].filter((id) => id !== null));
+	return "id" in entry ? entry.id : 0;
+}
+
+/** The entries of a chat from the last one on, without what was taken back, until `take` returns true. */
+function walk(path: string, take: (entry: Entry) => boolean | void) {
+	let gone = Number.POSITIVE_INFINITY;
+	let undone = false;
+	readBack(path, (line: Line) => {
+		if (line.t === "forth") undone = true;
+		else if (line.t === "session") return false;
+		else if (line.t === "back") {
+			if (!undone && line.to !== null) gone = Math.min(gone, line.to);
+			undone = false;
+		} else if (idOf(line) < gone) return take(line);
+		return false;
+	});
+}
+
+/** Only to add to: it knows the next number and the last line, no more. */
+export class LogFile {
+	next = 1;
+	last: Entry | null = null;
+	readonly #lines: Lines;
+
+	constructor(readonly path: string) {
+		this.#lines = new Lines(path);
+		readBack(path, (line: Line) => {
+			this.next = line.next ?? 1;
+			this.last = line;
+			return true;
+		});
+	}
+
+	add(entry: Entry) {
+		this.#lines.add({ next: this.next, ...entry });
+		this.last = entry;
+	}
+
+	close() {
+		this.#lines.close();
+	}
+}
+
+/** What the model still reads of a chat, while a turn runs. */
+export class Log extends LogFile {
+	/** The last summary, then what came from its `from` on. */
+	compacted: CompactedEntry | null = null;
+	entries: Entry[] = [];
+	head: Head | null = null;
+
+	constructor(path: string) {
+		super(path);
+		let bare = false;
+		walk(path, (entry) => {
+			if (this.compacted && idOf(entry) < this.compacted.from) return true;
+			if (entry.t === "compacted") this.compacted ??= entry;
+			else if (entry.t === "head") this.head ??= entry;
+			else if (entry.t === "bare") bare = true;
+			else {
+				if (bare && entry.t === "answer") entry.answer.sealed = null;
+				this.entries.push(entry);
+			}
+			return false;
+		});
+		this.entries.reverse();
+	}
+
+	override add(entry: Entry) {
+		super.add(entry);
+		if (entry.t === "head") this.head = entry;
+		else if (entry.t === "compacted") {
+			this.compacted = entry;
+			this.entries = this.entries.filter((old) => idOf(old) >= entry.from);
+		} else if (entry.t === "bare") {
+			for (const old of this.entries) if (old.t === "answer") old.answer.sealed = null;
+		} else this.entries.push(entry);
+	}
+
+	#lastWhere<T extends Entry["t"]>(t: T): Extract<Entry, { t: T }> | undefined {
+		return this.entries.findLast((entry) => entry.t === t) as Extract<Entry, { t: T }> | undefined;
+	}
+
+	get lastMessage() {
+		return this.#lastWhere("message");
+	}
+
+	get lastAnswer() {
+		return this.#lastWhere("answer");
+	}
+
+	/** The calls of the last answer that have no result: without one no server takes the conversation. */
+	openCalls(): { id: number; call: ModelAnswer["calls"][number] }[] {
+		const at = this.entries.findLastIndex((entry) => entry.t === "answer");
+		const last = this.entries[at];
+		if (last?.t !== "answer") return [];
+		const done = new Set(this.entries.slice(at).map((entry) => entry.t === "result" && entry.call));
+		return last.answer.calls.map((call, n) => ({ id: last.ids.calls[n], call })).filter(({ call }) => !done.has(call.id));
+	}
+
+	/** Whether the last thing that happened is a finished plan. */
+	restsOnPlan(): boolean {
+		const last = this.entries.findLast((entry) => entry.t !== "note");
+		return last?.t === "answer" && !last.cut && !last.answer.calls.length && this.lastMessage?.mode === "plan";
+	}
+
+	/** The files the user gave, also before the last summary. */
+	given(): string[] {
+		const files = this.entries.flatMap((entry) => (entry.t === "message" && entry.from.by === "user" ? entry.files : []));
+		return [...(this.compacted?.given ?? []), ...files];
+	}
+
+	/** The conversation as the model gets it. Neighbouring messages are one: many servers want the roles to take turns. */
+	messages(entries = this.entries): ModelMessage[] {
+		const out: ModelMessage[] = [];
+		const say = (text: string, files: string[]) => {
+			const last = out.at(-1);
+			if (last?.role === "user") {
+				last.text += `\n\n${text}`;
+				last.files.push(...files);
+			} else out.push({ role: "user", text, files: [...files] });
+		};
+		const results = new Map<string, ResultEntry>();
+		for (const entry of entries) if (entry.t === "result") results.set(entry.call, entry);
+		if (this.compacted) say(this.compacted.text, []);
+		for (const entry of entries) {
+			if (entry.t === "message") say(entry.sent, entry.media);
+			if (entry.t !== "answer") continue;
+			const { answer } = entry;
+			// Stopped before it said anything: no message.
+			if (!answer.text.trim() && !answer.calls.length) continue;
+			out.push({ role: "model", answer: entry.cut ? { ...answer, thinking: "" } : answer });
+			if (!answer.calls.length) continue;
+			out.push({
+				role: "results",
+				results: answer.calls.map(({ id, name }) => {
+					const result = results.get(id);
+					return { id, name, ok: result?.state === "done", text: result?.text ?? INTERRUPTED, files: result?.media ?? [] };
+				}),
+			});
+		}
+		return out;
+	}
+}
+
+function toolItem(entry: ResultEntry): ToolItem {
+	const { id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole } = entry;
+	return { type: "tool", id, at, tool, kind, state, title, detail, detailKind, written: 0, ask: null, output: text, files, session, took, cut: whole !== undefined };
+}
+
+/** A call that a crash left without a result. */
+const brokenOff = (id: number, at: number, name: string): ToolItem => ({
+	type: "tool", id, at, tool: name, kind: "read", state: "stopped", title: name, detail: "", detailKind: "text", written: 0,
+	ask: null, output: INTERRUPTED, files: [], session: null, took: null, cut: false,
+});
+
+export function itemsOf(entry: Entry): Item[] {
+	if (entry.t === "message" && !entry.own) {
+		const { id, at, from, text, files } = entry;
+		return [{ type: "message", id, at, from, text, files }];
+	}
+	if (entry.t === "answer") {
+		const { at, answer, ids, took } = entry;
+		const items: Item[] = [];
+		if (ids.thinking !== null) items.push({ type: "thinking", id: ids.thinking, at, text: answer.thinking, took });
+		if (ids.text !== null) items.push({ type: "text", id: ids.text, at, text: answer.text });
+		return items;
+	}
+	if (entry.t === "result") return [toolItem(entry)];
+	if (entry.t === "note") return [{ type: "note", id: entry.id, at: entry.at, level: entry.level, text: entry.text }];
+	if (entry.t === "compacted") {
+		const { id, at, before, after, summary } = entry;
+		return [{ type: "compacted", id, at, before, after, summary }];
+	}
+	return [];
+}
+
+/** The last items before number `before`, `most` of them, the oldest first. */
+export function readItems(path: string, before: number, most: number): { items: Item[]; more: boolean } {
+	const items = new Map<number, Item>();
+	walk(path, (entry) => {
+		for (const item of itemsOf(entry)) if (item.id < before) items.set(item.id, item);
+		if (entry.t === "answer") {
+			entry.answer.calls.forEach((call, n) => {
+				const id = entry.ids.calls[n];
+				if (id < before && !items.has(id)) items.set(id, brokenOff(id, entry.at, call.name));
+			});
+		}
+		// The results of an answer stand behind it, each with a smaller number than what may have come between them.
+		return (entry.t === "answer" || entry.t === "message") && items.size > most;
+	});
+	const all = [...items.values()].sort((a, b) => a.id - b.id);
+	return { items: all.slice(-most), more: all.length > most };
+}
+
+/** One item with all of it. */
+export function readItem(path: string, id: number): Item | null {
+	let found: Item | null = null;
+	walk(path, (entry) => {
+		found = itemsOf(entry).find((item) => item.id === id) ?? null;
+		if (found?.type === "tool" && entry.t === "result" && entry.whole) {
+			const all = (file: string | undefined, short: string) => (file ? readFileSync(file, "utf8") : short);
+			const { detail, output } = entry.whole;
+			found = { ...found, detail: all(detail, found.detail), output: all(output, found.output), cut: false };
+		}
+		return found !== null || (entry.t !== "result" && entry.t !== "note" && idOf(entry) < id);
+	});
+	return found;
+}
+
+/** The words of the last answers, the newest last, for whoever asks what a session said. */
+export function lastWords(path: string, most: number): string[] {
+	const words: string[] = [];
+	walk(path, (entry) => {
+		if (entry.t === "answer" && entry.answer.text.trim()) words.push(entry.answer.text.trim());
+		return words.length >= most;
+	});
+	return words.reverse();
+}
+
+/** The message with this number, when it is one of the chat. */
+export function findMessage(path: string, id: number): MessageEntry | null {
+	let found: MessageEntry | null = null;
+	walk(path, (entry) => {
+		if (entry.t === "message" && entry.id === id && !entry.own) found = entry;
+		return entry.t === "message" && entry.id <= id;
+	});
+	return found;
+}
