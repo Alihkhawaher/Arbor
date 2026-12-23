@@ -148,8 +148,8 @@ that runs in the tool where it was made is no surprise. The message after the co
   documents; Arbor reads them live, so a rule that is edited counts in both, as before. A second `Documents/Arbor`
   would start as a copy, and the two would drift apart without anyone noticing.
 - *`~/.cline/skills`, `rules`, `workflows`, `hooks`, `agents` and `plugins` are copied once* and are Arbor's from then
-  on. They sit in Cline's own folder, and both programs install, update and delete things there (the marketplace,
-  `plugin install`). Everything keeps working after the change; something added in Cline later has to be added in Arbor
+  on. They sit in Cline's own folder, and both programs install, update and delete things there
+  (`plugin install`). Everything keeps working after the change; something added in Cline later has to be added in Arbor
   too. For a skill that both should have, `~/.agents/skills` is the place.
 
 **The Hub** has its own port (25473, development 25476; Cline's are 25463 and 25466), discovery file
@@ -491,10 +491,14 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
   links and pictures point at GitHub, an SVG becomes its PNG, as vsce refuses SVGs) and puts the empty file back.
 - **What else from Cline doesn't fit Arbor**: Fable's review, `fork/cline-leftovers.md` (2026-12-23).
 
-- **Cline's own service** is shown as ending (`ARBOR_CLINE_PROVIDER_STAGE`, "warning", in `FeatureFlagsService.ts` and the
-  command line's `cline-provider-stage.ts`): the first page is the provider set-up, with no sign-up and no ClinePass;
-  who has a Cline account can still sign in. An open task is shown before that page (`App.tsx`), so the example's
-  recorded tasks can be read before a model is set up.
+- **Nothing that needs Cline's own service.** The account, ClinePass, cloud sessions, the Marketplace and the
+  organizations' remote config are archived in `fork/archive/cline-*`, each with a README that says what it was and
+  what stayed. The provider `cline` works with an API key, like any other. Settings of an earlier version are not
+  changed: a saved `cline-pass`, or a sign-in to Cline, is kept but not used, and the provider page or the task says
+  what to do instead (`sdk/cline-pass-gate.ts`, `shared/utils/cline.ts`, the webview's `utils/retiredProvider.ts`).
+- **The first page is the provider set-up** (`ProviderSetupView`). An open task is shown before it (`App.tsx`), so the
+  example's recorded tasks can be read before a model is set up.
+- **No links to Cline's docs, wiki or Discord**; the text says what the link did. The About page keeps "Based on Cline".
 - **No telemetry**: `fork/build.sh` clears the keys and stops when an env file could bring one in; without a key
   nothing is sent, and the warning about VS Code's telemetry setting isn't shown.
 - **"Delete all"** stops each task before its record goes, and closes a tab that only shows one (`deleteTasks` in

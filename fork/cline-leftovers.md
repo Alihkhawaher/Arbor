@@ -9,6 +9,10 @@ file list of the last built `.vsix` (162 files, 14 MB). Paths are from the repos
 Size: small (under an hour), medium (some hours), large (a day or more).
 Merge cost: low (a new fork file, or a few marked lines in place), high (many lines of Cline's files).
 
+**Later on 2026-12-23** the owner decided to archive what needs Cline's own service: the account, ClinePass, cloud
+sessions, the Marketplace and remote config are in `fork/archive/cline-*`. Findings they settle say "Archived"; the
+files those name are there now.
+
 One fact changes several findings. Arbor's build has no PostHog key (`vscode/esbuild.mjs:108`,
 `vscode/src/shared/constants.ts:9`), so `isPostHogConfigValid` is false and the feature flags provider is the no-op
 one (`vscode/src/services/feature-flags/FeatureFlagsProviderFactory.ts:53`). Good: no telemetry and no flag polling
@@ -98,6 +102,7 @@ Its items come only from remote welcome banners, and that flag is off (`REMOTE_W
 Why: dead in Arbor. If it ever opened, it would advertise Cline. `refreshOpenRouterModels` on mount is wasted too.
 Fix: leave the file; nothing to do unless Arbor wants its own release notes, which could feed the same dialog from
 a fork file. Size small, merge cost low.
+**Done 2026-12-23:** Cline's social links and the request for stars are out of the dialog.
 
 **B7. Links to Cline's docs from Arbor's pages.**
 Where: `docs.cline.bot` in `webview/components/cline-rules/ClineRulesToggleModal.tsx:474,486,610,680`,
@@ -111,6 +116,7 @@ UI, and the site may go away with the product. The auto-approve page does not kn
 vault or memory rows.
 Fix: keep for now. If Cline's docs go offline, point them at copies under `docs/` in Arbor's repository through
 one helper. Size medium, merge cost low to high depending on how many are changed.
+**Done 2026-12-23:** the links are gone and the text stands alone.
 
 **B8. Feature tips mention the quote button Arbor replaced.**
 Where: `webview/components/chat/FeatureTip.tsx:32` ("Use the quote button..."); the other tips say "Cline"
@@ -154,6 +160,7 @@ Fix: Cline already has the other page: `ProviderSetupView`, used when sign-up is
 (O2) switches to it with no edit here. Its line "Already have a Cline account?" (`ProviderSetupView.tsx:104`) can
 stay, as the sign-in is kept on purpose. Size small, merge cost low.
 **Done 2026-12-23:** with O2, a fresh install opens on `ProviderSetupView`.
+**Archived 2026-12-23:** `OnboardingView` and `WelcomeView`; `ProviderSetupView` is the only first page.
 
 **O2. `canSignUp` is always true, so Cline's retirement switch never works.** (Summary 2.)
 Where: `vscode/src/core/controller/state/getStateToPostToWebview.ts:117` reads the stage from
@@ -173,7 +180,8 @@ cloud tasks at any stage). `"paused"` hides sign-up, promos and purchase and kee
 2027. After that date `"removed"` would hide the provider and refuse its tasks; decide then, as the sign-in is kept
 on purpose today. The promo also needs `environment` in the page's state; it is there
 (`getStateToPostToWebview.ts:98,136`). Size small, merge cost low.
-**Done 2026-12-23:** the getter answers "warning" when no flag gives a stage. Later decision: "removed" after January 15, 2027.
+**Done 2026-12-23:** the getter answers "warning" when no flag gives a stage.
+**Archived 2026-12-23:** the stages are gone, with everything they switched. `cline` works with an API key.
 
 **O3. The Account button is Cline's account page.**
 Where: `vscode/package.json:193-196,475,677` ("Account" in the Sessions view and chat title menus);
@@ -181,6 +189,7 @@ Where: `vscode/package.json:193-196,475,677` ("Account" in the Sessions view and
 Why: kept on purpose (see section 4), but it sits beside History and Customize as if it were Arbor's account.
 Fix: title it "Cline Account" in `package.json`. Size small, merge cost low.
 **Done 2026-12-23:** the title is "Cline Account".
+**Archived 2026-12-23:** the page, its button and its command.
 
 **O4. "Install CLI" installs Cline's CLI.**
 Where: `vscode/src/core/controller/state/installClineCli.ts:15` runs `npm install -g cline`;
@@ -220,6 +229,8 @@ a run with the network watched. By that search, a user who never signs in to Cli
 recommended-models fetch (the onboarding, O1, and Cline's model picker). It has no flag in front of it: the
 `CLINE_RECOMMENDED_MODELS_UPSTREAM` flag is defined (`feature-flags.ts:18,32`) but nothing in `vscode/src` reads it.
 Fix: O2 removes the onboarding's call. To be sure of the rest, watch a fresh install's traffic once. Size small.
+**Archived 2026-12-23:** the account, remote config and cloud calls. Left: the recommended models (Cline's model
+picker) and the banners, which are off and no longer send an account's token.
 
 **T3. Identity headers say Cline, but only to Cline.**
 Where: `sdk/packages/llms/src/providers/request-headers.ts:45-50,84-101`.
@@ -291,6 +302,7 @@ Why: off for good in Arbor, and Cline's cloud is ending. The code is large (`sdk
 `cloud-session-host.ts`, `services/cloud/`, `webview/components/cloud/`) and is bundled.
 The row is hidden while the flag is off (`isVisible={!!cloudSessionsAvailable}`, line 234), so nothing shows.
 Fix: none; leave the code (removing it would cost every merge). Size none.
+**Archived 2026-12-23:** `fork/archive/cline-cloud`.
 
 **S3. "Open Walkthrough" opens Cline's walkthrough.**
 Where: `vscode/package.json:270-273`; `vscode/src/extension.ts:527-531`;
@@ -309,6 +321,7 @@ Fix: change the id in both, or route both through `fork-example.ts`. Size small,
   palette of a normal install was not checked.
 Fix: hide the remote config section unless signed in to an organization. Size small, merge cost low.
 **Done 2026-12-23:** the dev commands show in the palette only in dev mode. The remote config section was already hidden for all but an organization's admins (`SettingsView.tsx:93`).
+**Archived 2026-12-23:** remote config, `fork/archive/cline-remote-config`.
 
 ### 2.6 Docs and packaging
 
@@ -406,10 +419,8 @@ Why: these are the user's documents, and both programs read them. Listed under "
 
 ## 4. Kept on purpose
 
-- **The sign-in to Cline's account**, with Cline's logo (`AccountWelcomeView.tsx`, `ClineLogoVariable.tsx`,
-  `ClineLogoWhite.tsx`), its terms and privacy links, the `cline` and `cline-pass` providers, the account and
-  credits pages, and the endpoints in `vscode/src/config.ts:339-341`. It is Cline's service. Note the end date of
-  January 15, 2027 (O2): after it, this can go.
+- **The `cline` provider**, with an API key, and its service's address in `vscode/src/config.ts`. The sign-in, the
+  `cline-pass` provider, the account pages and Cline's logos were kept at first and archived later (2026-12-23).
 - **The names** `~/Documents/Cline/...`, `.clinerules`, `.clineignore`, the `fix-cline-*` settings files and the
   `@cline/*` packages. Renaming any would split Arbor from the user's rules and projects, or from every future
   merge. The data folder and the Hub are Arbor's own (`fork/PLAN.md`, "Arbor's own folder").

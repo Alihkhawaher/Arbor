@@ -247,6 +247,6 @@ Arbor is not made by the Cline team. It installs next to Cline under its own nam
 - **Still shared:** your global rules, workflows and hooks in `Documents/Cline`, skills in `~/.agents`, and what a project keeps in `.cline/` and `.clinerules`.
 - **To choose another folder,** set the environment variable `CLINE_DIR` before you start VS Code or the CLI. Nothing is copied then. Don't give Arbor and Cline the same folder: only one of their Hubs can run there at a time. Variables for a single file or database (`CLINE_CRON_DB_PATH`, `CLINE_DB_DATA_DIR` and the like) count for both programs: what they point to stays shared, and nothing in it is paused.
 
-Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md) and [docs](https://docs.cline.bot). Cline's desktop app and JetBrains plugin are not part of Arbor.
+Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md). Cline's desktop app and JetBrains plugin are not part of Arbor, and neither is what needs Cline's own service: the account, ClinePass, cloud tasks and the Marketplace. They are archived in [`fork/archive`](fork/archive). Cline's models work with a Cline API key, for as long as Cline offers them.
 
 Licensed [Apache 2.0](LICENSE), like Cline. © 2026 Cline Bot Inc. for Cline's code.
