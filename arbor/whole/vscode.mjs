@@ -333,7 +333,8 @@ try {
 		await code.shows("Done without anybody looking.")
 	})
 	await step("Renamed in the tree", async () => {
-		await code.window.click(".sidebar [role=treeitem]", "Work without a tab")
+		// The session is in front, so its row is marked; its chat has the keyboard.
+		await code.command("Focus on Sessions View")
 		await code.window.key("F2")
 		await code.enter("Another name")
 		await until("the new name", async () => (await code.rows()).some((row) => row.includes("Another name")) && (await code.tabs()).some((tab) => tab.includes("Another name")))
