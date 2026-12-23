@@ -1,12 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { Tool } from "../../api";
 import { madeUpContext, madeUpHost, type MadeUpHost, madeUpSession, tempFolder } from "../../testing";
-import { type Fields, JsonFile } from "../util";
+import { type Fields, findProgram, JsonFile } from "../util";
 import { vaultKey } from "../vault/key";
 import { VaultStore } from "../vault/store";
 import { toolName, vaultPlace } from "./names";
@@ -81,6 +81,14 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 		]);
 	}
 	if (name === "look" && args.at === "data") return give([], { structuredContent: { found: 3 } });
+	if (name === "look" && args.at === "odd") {
+		const odd = { toString: 1, valueOf: 1 };
+		for (const text of ["null", "[null, 5]", "7", '"x"']) console.log(text);
+		send({ method: "notifications/progress", params: null });
+		send({ method: "notifications/progress", params: { progressToken: odd, progress: odd, total: odd } });
+		send({ method: "notifications/progress", params: { progressToken: message.id, progress: odd, total: odd } });
+		send({ id: odd, result: {} });
+	}
 	if (name === "look" && args.at === "ping") send({ id: "p1", method: "ping" });
 	if (name === "make") TOOLS.push({ name: "made" }), send({ method: "notifications/tools/list_changed" });
 	send({ id: message.id, ...answer(message) });
@@ -162,6 +170,7 @@ test("a program: its tools, results of every kind, its log, and its key only in 
 	const { text, files } = await at.servers.tools(madeUpSession())[0].run({ at: "picture" }, madeUpContext({}, at.host));
 	expect(text).toContain("Words");
 	expect(readFileSync(files![0]).toString("base64")).toBe("iVBORw0KGgo=");
+	expect(await at.call("one__look", { at: "odd" })).toContain("look"); // What is no message is passed over.
 	expect(await at.call("one__look", { at: "ping" })).toContain("look");
 	await until(() => readFileSync(join(folder, "heard"), "utf8").includes('"id":"p1","result":{}'), "the ping is answered");
 
@@ -312,6 +321,24 @@ test("the first file has Exa", () => {
 	).toMatchObject({ exa: { url: "https://mcp.exa.ai/mcp" } });
 });
 
+test.if(process.platform === "win32")("Windows: a program is never taken from the current folder", () => {
+	const folder = tempFolder();
+	const [near, far] = [join(folder, "near"), join(folder, "far")];
+	for (const at of [near, far]) mkdirSync(at);
+	writeFileSync(join(near, "tool.exe"), "");
+	const before = process.cwd();
+	process.chdir(near);
+	try {
+		for (const PATH of ["", ".", ";;", "..\\near"]) expect(findProgram("tool", { PATH }, near)).toBe("");
+		writeFileSync(join(far, "tool.cmd"), "");
+		expect(findProgram("tool", { PATH: `.;${far}` }, near)).toMatch(/far.tool\.cmd$/i);
+		expect(findProgram("tool", { PATH: far }, near, ".exe")).toBe("");
+		expect(findProgram(".\\tool", { PATH: "" }, near)).toMatch(/near.tool\.exe$/i); // Named by its path it is what was meant.
+	} finally {
+		process.chdir(before);
+	}
+});
+
 test.if(process.platform === "win32")("Windows: a script starts too, and its arguments come through as they are", async () => {
 	const folder = tempFolder();
 	writeFileSync(
@@ -360,16 +387,17 @@ test("streamable HTTP: JSON and streams, a session that is forgotten, a stream t
 		const message = JSON.parse(body);
 		if (message.method === "initialize")
 			return json(reply, { id: message.id, ...answer(message) }, 200, { "mcp-session-id": `s${++session}` });
-		if (asked.headers["mcp-session-id"] !== `s${session}`) return json(reply, {}, 404);
+		const gone = { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Session not found" } }; // Many say it so.
+		if (asked.headers["mcp-session-id"] !== `s${session}`) return json(reply, gone, 404);
 		if (message.id === undefined) return reply.writeHead(202).end();
 		if (message.params?.arguments?.at === "forget") {
 			session++;
-			return json(reply, {}, 404);
+			return json(reply, gone, 404);
 		}
 		reply.writeHead(200, { "content-type": "text/event-stream" });
 		if (message.params?.arguments?.at === "late")
 			return reply.end(event({ method: "notifications/progress", params: { progressToken: message.id, progress: 1 } }, "e7"));
-		reply.write(event({ method: "notifications/message", params: {} }));
+		reply.write(event({ method: "notifications/message", params: {} }) + event(null) + event([null]));
 		reply.end(event({ id: message.id, ...answer(message) }));
 	});
 	const at = world({ one: { url, headers: { "X-Api-Key": SECRET } } });

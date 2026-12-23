@@ -12,8 +12,9 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { closeSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { ofWindows } from "../util";
 
 type Place = { in: "windows"; sealed: string } | { in: "keychain" | "keyring"; id: string } | { in: "file"; key: string };
 
@@ -34,7 +35,7 @@ const run: Run = (program, args, input) => new Promise((done) => {
 });
 
 function dpapi(what: "Protect" | "Unprotect", run: Run, base64: string) {
-	const shell = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+	const shell = ofWindows("WindowsPowerShell", "v1.0", "powershell.exe");
 	const code = "$ErrorActionPreference='Stop';Add-Type -AssemblyName System.Security;"
 		+ "$b=[Convert]::FromBase64String([Console]::In.ReadLine());"
 		+ `[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::${what}($b,$null,'CurrentUser'))`;
@@ -76,18 +77,35 @@ function read(file: string): Place | null {
 /** Whether the key itself lies in the file, as the system had no place for it. */
 export const isOpen = (file: string) => read(file)?.in === "file";
 
+/** Writes a new file and waits until it is on the disk: SQLite does so with the secrets, and they are nothing without the key. */
+function writeSafe(file: string, text: string): void {
+	const open = openSync(file, "wx", 0o600);
+	try {
+		writeFileSync(open, text);
+		fsyncSync(open);
+	} finally {
+		closeSync(open);
+	}
+}
+
 /** Two programs may begin at the same time: the first one's file counts, and it is whole from its first moment. */
 function writeOnce(file: string, place: Place): void {
 	const own = `${file}.${process.pid}-${randomBytes(3).toString("hex")}`;
-	writeFileSync(own, JSON.stringify(place), { mode: 0o600, flag: "wx" });
+	writeSafe(own, JSON.stringify(place));
 	try {
 		linkSync(own, file);
 	} catch (error) {
 		// Some disks (exFAT) have no links.
-		if ((error as NodeJS.ErrnoException).code !== "EEXIST")
-			writeFileSync(file, JSON.stringify(place), { mode: 0o600, flag: "wx" });
+		if ((error as NodeJS.ErrnoException).code !== "EEXIST") writeSafe(file, JSON.stringify(place));
 	} finally {
 		rmSync(own, { force: true });
+	}
+	if (process.platform === "win32") return; // There a folder can't be opened, and NTFS keeps its names safe by itself.
+	const folder = openSync(dirname(file), "r");
+	try {
+		fsyncSync(folder);
+	} finally {
+		closeSync(folder);
 	}
 }
 

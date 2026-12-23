@@ -72,6 +72,7 @@ test("bundled as the program is, it runs on Node", async () => {
 		const context = { session, host, signal: new AbortController().signal, output() {} };
 		while (!(await connectors.list())[0]?.actions.length) await new Promise((done) => setTimeout(done, 50));
 		const call = { name: "quick-checks", action: "time_now", args: { timezone: "Asia/Tokyo" } };
+		tools.get("connectors_read").check(call, context);
 		const { text } = await tools.get("connectors_read").run(call, context);
 		console.log(await secrets.get("a", "a try"), text.includes("Asia/Tokyo"), process.versions.bun ?? "node");
 		await source.stop();

@@ -62,7 +62,7 @@ export function openSite(site: Site, ends: Ends): Wire {
 		let replied = false;
 		const take = (text: string) => {
 			const read: unknown = JSON.parse(text);
-			for (const message of (Array.isArray(read) ? read : [read]) as Message[]) {
+			for (const message of (Array.isArray(read) ? read : [read]).filter(isFields) as Message[]) {
 				if (message.method === undefined && message.id === wanted) replied = true;
 				ends.message(message);
 			}
@@ -95,9 +95,11 @@ export function openSite(site: Site, ends: Ends): Wire {
 					site, site.url, "POST", { ...accept, "content-type": "application/json" }, either, JSON.stringify(message),
 				);
 			} catch (error) {
+				// Whatever else it says: by the protocol that is a connection it doesn't know, as after a restart.
+				if (error instanceof NetError && error.status === 404 && session)
+					throw new Forgotten("The server has forgotten this connection.");
 				const said = refusal(error);
 				if (said instanceof ServerError || !(error instanceof NetError)) throw said;
-				if (error.status === 404 && session) throw new Forgotten("The server has forgotten this connection.");
 				if (!greeted && message.method === "initialize" && [400, 404, 405].includes(error.status))
 					throw new OtherForm(say(said));
 				throw said;
@@ -151,7 +153,10 @@ export async function openOldSite(site: Site, ends: Ends, signal: AbortSignal): 
 					throw new Error("The server leads to another one for its messages. That isn't followed.");
 				post = to.href;
 				found();
-			} else if (data.trim()) ends.message(JSON.parse(data));
+			} else if (data.trim()) {
+				const message: unknown = JSON.parse(data);
+				if (isFields(message)) ends.message(message as Message);
+			}
 		}
 	})().then(
 		() => "The server closed the connection.", (error) => (closing.signal.aborted ? "The server was stopped." : say(error)),

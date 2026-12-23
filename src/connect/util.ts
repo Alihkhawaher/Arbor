@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 
 export type Fields = Record<string, unknown>;
 
@@ -144,12 +144,35 @@ export function plainEnvironment(): Record<string, string> {
 	);
 }
 
+/** A program of Windows itself. By its bare name one in the current folder would come first, and that may be anybody's. */
+export const ofWindows = (...path: string[]) => join(process.env.SystemRoot || "C:\\Windows", "System32", ...path);
+
+/**
+ * Where a program is, empty when it is nowhere. Windows finds only `.exe` files by itself, while `npx`, `uvx` and the like are
+ * often
+ * scripts (`npx.cmd`); and it looks in the current folder first, which may be anybody's.
+ */
+export function findProgram(command: string, env: NodeJS.ProcessEnv, folder: string, only?: string): string {
+	const known = Object.entries(env).find(([name]) => name.toLowerCase() === "path")?.[1] ?? "";
+	const kinds = (only ?? process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+	const names = extname(command) && kinds.some((kind) => kind.toLowerCase() === extname(command).toLowerCase()) ? [command]
+		: kinds.map((kind) => command + kind);
+	const folders = isAbsolute(command) ? [""] : /[\\/]/.test(command) ? [folder] : known.split(delimiter).filter(isAbsolute);
+	for (const at of folders) {
+		for (const name of names) {
+			const file = at ? resolve(join(at, name)) : name;
+			if (statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+		}
+	}
+	return "";
+}
+
 /** Ends a program with all that it started. On other systems than Windows it must lead its own group (`detached`). */
 export function endTree(pid: number | undefined): void {
 	if (!pid) return;
 	try {
 		if (process.platform === "win32") {
-			spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+			spawn(ofWindows("taskkill.exe"), ["/pid", String(pid), "/T", "/F"], {
 				windowsHide: true, stdio: "ignore",
 			}).on("error", () => {}).unref();
 		} else process.kill(-pid, "SIGKILL");

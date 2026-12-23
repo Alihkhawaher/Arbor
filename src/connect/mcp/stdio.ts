@@ -1,31 +1,13 @@
 /** A server that is a program on this computer: a line of JSON each way for every message. */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { statSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, extname, isAbsolute, join, resolve } from "node:path";
-import { endTree, type Fields, plainEnvironment, sleep } from "../util";
+import { endTree, findProgram, isFields, ofWindows, plainEnvironment, sleep } from "../util";
 import type { Ends, Message, Wire } from "./client";
 
 export interface Program { command: string; args: string[]; env: Record<string, string>; cwd: string }
 
 const LONGEST = 64_000_000; // A line without an end would fill the memory.
-
-/** Windows finds only `.exe` files by itself; `npx`, `uvx` and the like are often scripts (`npx.cmd`). */
-export function findProgram(command: string, env: Record<string, string>, folder: string): string {
-	const known = Object.entries(env).find(([name]) => name.toLowerCase() === "path")?.[1] ?? "";
-	const kinds = (process.env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
-	const names = extname(command) && kinds.some((kind) => kind.toLowerCase() === extname(command).toLowerCase()) ? [command]
-		: kinds.map((kind) => command + kind);
-	const folders = isAbsolute(command) ? [""] : /[\\/]/.test(command) ? [folder] : known.split(delimiter).filter(Boolean);
-	for (const at of folders) {
-		for (const name of names) {
-			const file = at ? resolve(join(at, name)) : name;
-			if (statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
-		}
-	}
-	return command;
-}
 
 /**
  * An argument as Windows' shell gives it on unchanged to the program behind a `.cmd` file: quoted for the program, and marked twice
@@ -42,14 +24,26 @@ function begin({ command, args, env, cwd }: Program): ChildProcess {
 	const options = { cwd: cwd || homedir(), env: whole, windowsHide: true, detached: process.platform !== "win32" };
 	if (process.platform !== "win32") return spawn(command, args, options);
 	const file = findProgram(command, whole, options.cwd);
+	if (!file) throw Object.assign(new Error(`${command} isn't there`), { code: "ENOENT" });
+	// The same for the programs that a script calls: `npx.cmd` starts a bare "node".
+	whole.NoDefaultCurrentDirectoryInExePath = "1";
 	if (!/\.(cmd|bat)$/i.test(file)) return spawn(file, args, options);
 	const line = [file.replace(/[()\][%!^"`<>&|;, *?]/g, "^$&"), ...args.map(forShell)].join(" ");
-	return spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { ...options, windowsVerbatimArguments: true });
+	return spawn(process.env.ComSpec || ofWindows("cmd.exe"), ["/d", "/s", "/c", `"${line}"`], {
+		...options, windowsVerbatimArguments: true,
+	});
 }
 
 /** Starts it. `log` gets what it says besides the protocol. */
 export function openProgram(program: Program, ends: Ends, log: (text: string) => void): Wire {
-	const child = begin(program);
+	const missing = `"${program.command}" isn't `
+		+ `there${program.cwd ? `, or the folder ${program.cwd} isn't` : ""}. Is it installed?`;
+	let child: ChildProcess;
+	try {
+		child = begin(program);
+	} catch (error) {
+		throw (error as NodeJS.ErrnoException).code === "ENOENT" ? new Error(missing) : error;
+	}
 	let begun: string[] = [];
 	let size = 0;
 	let gone = ""; // Why, once it is.
@@ -58,9 +52,7 @@ export function openProgram(program: Program, ends: Ends, log: (text: string) =>
 		ends.closed(why);
 	};
 	child.on("error", (error: NodeJS.ErrnoException) => {
-		over(error.code === "ENOENT"
-			? `"${program.command}" isn't there${program.cwd ? `, or the folder ${program.cwd} isn't` : ""}. Is it installed?`
-			: `"${program.command}" can't be started: ${error.message}`);
+		over(error.code === "ENOENT" ? missing : `"${program.command}" can't be started: ${error.message}`);
 	});
 	child.on("close", (code, signal) => over(`The server ended by itself (${signal ?? `exit code ${code}`}).`));
 	child.stdin?.on("error", () => {});
@@ -83,7 +75,7 @@ export function openProgram(program: Program, ends: Ends, log: (text: string) =>
 				log(`${line}\n`); // Some print a greeting there.
 				continue;
 			}
-			for (const one of Array.isArray(message) ? message : [message]) ends.message(one as Message & Fields);
+			for (const one of Array.isArray(message) ? message : [message]) if (isFields(one)) ends.message(one as Message);
 		}
 	});
 	return {

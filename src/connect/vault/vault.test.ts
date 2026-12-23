@@ -161,6 +161,36 @@ test("the values of the vault before this one are copied once, and that one stay
 	expect(await vault(at).get("mine", "a test")).toBe("new");
 });
 
+test("a damaged value of the vault before this one stays behind by name, and the others come", async () => {
+	const key = randomBytes(32);
+	const file = oldVault(key, { a: SECRET, b: "old b", c: "old c" });
+	const change = (sql: string) => {
+		const db = new DatabaseSync(file);
+		db.exec(sql);
+		db.close();
+	};
+	change("UPDATE secrets SET tag = 'AAAA' WHERE name = 'b'");
+	const old = { file, key: async () => key.toString("hex") };
+	const at = folder();
+	const store = vault(at, old);
+	expect(await store.names()).toEqual(["a", "c"]);
+	const log = await store.log(null);
+	expect(log.find(({ name }) => name === "b")?.who).toContain("damaged");
+	expect(JSON.stringify(log)).not.toContain(SECRET);
+	await store.set("a", null, "a test");
+	expect(await vault(at, old).names()).toEqual(["c"]); // Done is done.
+
+	for (const sql of ["DELETE FROM secrets WHERE label IS NULL", "ALTER TABLE secrets DROP COLUMN changed_ms"]) {
+		const other = oldVault(key, { a: SECRET });
+		const db = new DatabaseSync(other);
+		db.exec(sql);
+		db.close();
+		const again = vault(folder(), { file: other, key: old.key });
+		expect(await again.names()).toEqual([]);
+		expect((await again.log(null))[0].who).toContain("can't be read");
+	}
+});
+
 test("an old vault with another key copies nothing, says so, and is tried again", async () => {
 	const key = randomBytes(32);
 	const file = oldVault(key, { a: SECRET });
