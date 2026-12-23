@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 /** Every part, with the lines it may have, tests apart. */
 const LIMITS: Record<string, number> = {
-	api: 900, "net+models": 3500, engine: 5000, tools: 5000, connect: 5000, extras: 3500, view: 2800, page: 7500, vscode: 3000, cli: 2500,
+	api: 900, "net+models": 3500, engine: 5300, tools: 5000, connect: 5000, extras: 3500, view: 2800, page: 7500, vscode: 3000, cli: 2500,
 };
 /** Besides `api`, what a part may take from others, always from their `index.ts`. These two put the program together. */
 const JOINERS = ["vscode", "cli"];

@@ -18,6 +18,7 @@ export type MessageEntry = {
 	mode: Mode; day: string;
 	foreign?: true; // Words from elsewhere were in its turn.
 	own?: true; // The engine's own words to the model: no item.
+	blocked?: true; // The model never got it: a hook said no, or could not look at it.
 };
 export type AnswerEntry = {
 	t: "answer"; at: number; // When it began.
@@ -150,9 +151,14 @@ export class Log extends LogFile {
 		return this.#lastWhere("message");
 	}
 
+	/** The last one that the model has read. */
+	get lastSent(): MessageEntry | undefined {
+		return this.entries.findLast((entry): entry is MessageEntry => entry.t === "message" && !entry.blocked);
+	}
+
 	/** Whether the last turn had words from elsewhere in it, also when they are put away. */
 	get foreign(): boolean {
-		return (this.lastMessage ?? this.compacted)?.foreign === true;
+		return (this.lastSent ?? this.compacted)?.foreign === true;
 	}
 
 	get lastAnswer() {
@@ -176,7 +182,9 @@ export class Log extends LogFile {
 
 	/** The files the user gave, also before the last summary. */
 	given(): string[] {
-		const files = this.entries.flatMap((entry) => (entry.t === "message" && entry.from.by === "user" ? entry.files : []));
+		const files = this.entries.flatMap((entry) =>
+			entry.t === "message" && entry.from.by === "user" && !entry.blocked ? entry.files : [],
+		);
 		return [...(this.compacted?.given ?? []), ...files];
 	}
 
@@ -203,7 +211,7 @@ export class Log extends LogFile {
 		for (const entry of entries) if (entry.t === "result") results.set(entry.call, entry);
 		if (this.compacted) say(this.compacted.text, []);
 		for (const entry of entries) {
-			if (entry.t === "message") say(this.#withoutLeft(entry.sent, entry.media), this.#sendable(entry.media));
+			if (entry.t === "message" && !entry.blocked) say(this.#withoutLeft(entry.sent, entry.media), this.#sendable(entry.media));
 			if (entry.t !== "answer") continue;
 			const { answer } = entry;
 			// Stopped before it said anything: no message.

@@ -1,6 +1,6 @@
 /** The calls of an answer: which run side by side, which ask first, and that each has a result, whatever happens. */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
 	type Args,
@@ -142,11 +142,11 @@ export class Calls {
 				if (talk.isLive(item) && !signal.aborted) talk.more(item, text);
 			},
 			ask: async (question, options) => {
-				const answer = await this.#wait(item, { type: "question", question, options });
+				const answer = await this.wait(item, { type: "question", question, options });
 				return answer?.type === "question" ? answer.text : null;
 			},
 			askSecret: async (name, why) => {
-				const answer = await this.#wait(item, { type: "secret", name, why });
+				const answer = await this.wait(item, { type: "secret", name, why });
 				if (answer?.type !== "secret" || !answer.value) return false;
 				await core.secrets.set(name, answer.value, "the user");
 				return true;
@@ -154,8 +154,8 @@ export class Calls {
 		};
 	}
 
-	async #wait(item: number, ask: Ask) {
-		const { core, talk, signal } = this.turn;
+	async wait(item: number, ask: Ask, signal = this.turn.signal) {
+		const { core, talk } = this.turn;
 		const answer = talk.wait(item, ask, signal);
 		core.touch(talk.id);
 		const given = await answer;
@@ -188,13 +188,20 @@ export class Calls {
 	async #finish(call: Call, check: Check) {
 		const { talk, signal } = this.turn;
 		try {
-			const refused = await this.#permit(call, check);
+			const { hooks } = this.turn;
+			const { no, needs } = await hooks.before(call.tool, call.name, call.args);
+			if (no !== null) return this.#end(call, { state: "refused", text: `A hook stopped this call, and nothing of it was done: ${no}` });
+			const refused = await this.#permit(call, { ...check, needs: [...(check.needs ?? []), ...needs] });
 			if (signal.aborted) return;
 			if (refused !== null) return this.#end(call, { state: "refused", text: refused });
 			talk.change({ type: "set", id: call.item, fields: { state: "running" } });
 			call.since = Date.now();
 			const result = await Promise.race([call.tool.run(call.args, call.context), tooLate(signal)]);
-			if (result) this.#end(call, { ...result, state: signal.aborted ? "stopped" : result.ok ? "done" : "failed" });
+			if (!result) return;
+			const end = { ...result, state: signal.aborted ? ("stopped" as const) : result.ok ? ("done" as const) : ("failed" as const) };
+			// A stop while a hook runs doesn't undo what the call did.
+			const after = end.state === "done" ? await hooks.after(call.tool, call.name, call.args, result).catch(() => null) : null;
+			this.#end(call, end, after);
 		} catch (error) {
 			this.#end(call, { state: signal.aborted ? "stopped" : "failed", text: signal.aborted ? INTERRUPTED : reason(error) });
 		}
@@ -218,7 +225,7 @@ export class Calls {
 			const again = left.every((need) => need.again)
 				? [...new Set(left.map((need) => need.again?.label))].join(" and ")
 				: null;
-			const answer = await this.#wait(item, {
+			const answer = await this.wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
 			});
@@ -262,12 +269,14 @@ export class Calls {
 
 	// ---- Results
 
-	#end(call: Pick<Call, "id" | "item" | "name" | "tool" | "detail" | "since">, end: End) {
+	#end(call: Pick<Call, "id" | "item" | "name" | "tool" | "detail" | "since">, end: End, after: string | null = null) {
 		const { turn } = this;
 		const shown = turn.talk.item(call.item);
 		// It has a result already: it was stopped, and ended after all.
 		if (shown?.type !== "tool" || !turn.log) return;
 		const { text, whole } = this.#shorten(call, end.text);
+		const more = after === null ? "" : `\n\n[A hook says: ${after}]`;
+		if (more && whole?.output) appendFileSync(whole.output, more);
 		const files: string[] = [];
 		const media: string[] = [];
 		for (const file of end.files ?? []) {
@@ -292,7 +301,7 @@ export class Calls {
 			title: shown.title,
 			detail: shown.detail,
 			detailKind: shown.detailKind,
-			text,
+			text: text + more,
 			media,
 			files,
 			session: end.session ?? null,
@@ -367,7 +376,7 @@ const NO_TOOL: Tool = {
 };
 
 /** Resolves with nothing when a tool didn't end soon after the stop. */
-async function tooLate(signal: AbortSignal): Promise<null> {
+export async function tooLate(signal: AbortSignal): Promise<null> {
 	await new Promise<void>((done) => {
 		if (signal.aborted) done();
 		else signal.addEventListener("abort", () => done(), { once: true });
