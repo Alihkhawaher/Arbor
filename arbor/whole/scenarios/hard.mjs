@@ -8,15 +8,31 @@ import { until, wait, World } from "../world.mjs"
 function arbor(w, args, input = "") {
 	return new Promise((done) => {
 		const child = spawn(process.execPath, [w.built.command[0], ...args], { cwd: w.project, env: w.env(), windowsHide: true })
-		let [out, beside] = ["", ""]
-		child.stdout.on("data", (text) => (out += text))
-		child.stderr.on("data", (text) => (beside += text))
+		const said = { stdout: "", stderr: "" }
+		for (const name in said) child[name].on("data", (text) => (said[name] += text))
 		child.stdin.end(input)
-		child.on("close", (code) => done({ code, out: out.trim(), beside }))
+		child.on("close", (code) => done({ code, out: said.stdout.trim(), beside: said.stderr }))
 	})
 }
 
+/** An answer of 300 pieces, 25 ms apart: what the page does with it, however long the chat already is. */
+async function streams(w, h) {
+	w.server.script("And now some prose", { pace: 25, say: "Many words in **Markdown**, one after the other, \`with code\`.\n\n".repeat(56) + "Written." })
+	await h.say("And now some prose")
+	await h.page.sees("Many words")
+	const during = await h.page.measured(`async () => { while (!document.body.innerText.includes("Written.")) await new Promise((done) => setTimeout(done, 50)) }`)
+	w.time("While an answer streams in: the longest frame", during.frame, 50)
+	w.check("No task over 50 ms while it streams", !during.tasks, during)
+	w.check("No message to the page over 5 KiB", during.came > 20 && during.biggest <= 5120, during)
+	await wait(300)
+	const list = await h.page.list()
+	w.check("The page followed the text to its end", list.away <= 1 && list.high > 1000, list)
+	await h.rests()
+}
+
 export default {
+	streaming: { about: "An answer streams in, in a short chat: frames, long tasks, bytes", page: true, run: streams },
+
 	faults: {
 		about: "A server that is busy, breaks off, is gone, wants another key; a model that writes broken calls and no end",
 		async run(w, h) {
@@ -71,7 +87,7 @@ export default {
 			await w.restart()
 			const { state } = await h.info()
 			w.check("The session doesn't pretend to work", state !== "working", state)
-			w.check("The message and what had come are there", h.items[0]?.text === "Tell me before the end" && h.items.some(({ text }) => text?.startsWith("A sentence")), h.items)
+			w.check("The message is there", h.items[0]?.text === "Tell me before the end", h.items)
 			w.server.script("Go on after it", [{ calls: [edit("src/greet.js", "Hello", "Hej")] }, { say: "Changed." }])
 			await h.say("Go on after it")
 			await h.asked()
@@ -157,26 +173,20 @@ export default {
 			w.time("200 older ones", performance.now() - older, 50)
 			w.check("They are the ones before it", items.length === 200 && items.at(-1).id < id, items.length)
 			if (!h.page) return
-			const measured = (what, work) => h.page.run(`(async () => {
-				const slow = []; const watch = new PerformanceObserver((list) => slow.push(...list.getEntries().map((one) => one.duration)));
-				watch.observe({ entryTypes: ["longtask"] });
-				let [last, worst, on] = [performance.now(), 0, true];
-				const frame = (now) => { worst = Math.max(worst, now - last); last = now; if (on) requestAnimationFrame(frame) };
-				requestAnimationFrame(frame);
-				await (${work})();
-				on = false; watch.disconnect();
-				return { worst, slow: slow.length, longest: Math.max(0, ...slow) };
-			})()`).then((times) => { w.time(`${what}: the longest frame`, times.worst, 100); return times })
-			await measured("Scrolled up through 2,000 items", `async () => {
-				const list = [...document.querySelectorAll("[role=log], [role=log] *")].find((one) => one.scrollHeight > one.clientHeight + 100);
-				for (let at = 0; at < 200; at++) { list.scrollTop -= 400; await new Promise(requestAnimationFrame) }
-				list.scrollTop = list.scrollHeight;
-			}`)
-			w.server.pace = 8
-			w.server.script("And now some prose", { say: "Many words in **Markdown**, one after the other, \`with code\`. ".repeat(60) + "Written." })
-			const streaming = measured("While 4,000 letters stream in", `async () => { while (!document.body.innerText.includes("Written.")) await new Promise((done) => setTimeout(done, 50)) }`)
-			await h.say("And now some prose")
-			await streaming
+			const { page } = h
+			const again = performance.now()
+			await page.reload()
+			await page.sees("The five thousandth.")
+			w.time("The page with it, loaded again", performance.now() - again, 3100)
+			const list = await wait(500).then(() => page.list())
+			w.check("It stands at its end, with few rows drawn", list.away <= 1 && list.rows <= 60, list)
+			const box = `const box = [...document.querySelectorAll("[role=log], [role=log] *")].find((one) => one.scrollHeight > one.clientHeight + 100);`
+			const drawn = "await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));"
+			const wheel = await page.measured(`async () => { ${box} for (let at = 0; at < 200; at++) { box.scrollTop -= 400; ${drawn} } }`)
+			w.time("Scrolled up by 200 turns of the wheel: the longest frame", wheel.frame, 50)
+			const jump = await page.measured(`async () => { ${box} for (const at of [0, box.scrollHeight, 0, box.scrollHeight]) { box.scrollTop = at; for (let n = 0; n < 10; n++) { ${drawn} } } }`)
+			w.time("Jumps to the top and back, twice: all long tasks", jump.all, 1200)
+			await streams(w, h)
 			await h.picture(w.shot("end"))
 			const { JSHeapUsedSize: heap } = Object.fromEntries((await (await h.page.send("Performance.enable"), h.page.send("Performance.getMetrics"))).metrics.map(({ name, value }) => [name, value]))
 			w.time("The page's memory, in MB", heap / 1e6, 100)

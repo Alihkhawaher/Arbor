@@ -132,6 +132,8 @@ const code = (value) => (value instanceof RegExp ? String(value) : JSON.stringif
 
 export class Page {
 	complaints = []
+	/** How long each message to the page was, while it is measured. */
+	came = []
 
 	constructor(devtools, sessionId, targetId) {
 		Object.assign(this, { devtools, sessionId, targetId })
@@ -139,6 +141,7 @@ export class Page {
 	}
 
 	heard(method, params) {
+		if (method === "Network.webSocketFrameReceived") this.came.push(params.response.payloadData.length)
 		if (method === "Runtime.exceptionThrown") this.complaints.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text)
 		if (method === "Runtime.consoleAPICalled" && params.type === "error") this.complaints.push(params.args.map((one) => one.value ?? one.description).join(" "))
 	}
@@ -234,6 +237,33 @@ export class Page {
 	async choose(name, option) {
 		await this.click("choice", name)
 		await this.click("option", option)
+	}
+
+	/** What the page does while `work` runs in it: its longest frame, its tasks over 50 ms, and the size of what came to it. */
+	async measured(work) {
+		await this.send("Network.enable")
+		this.came = []
+		const times = await this.run(`(async () => {
+			const tasks = []; const watch = new PerformanceObserver((list) => tasks.push(...list.getEntries().map((one) => one.duration)));
+			watch.observe({ entryTypes: ["longtask"] });
+			let [last, frame] = [performance.now(), 0];
+			const next = (now) => { frame = Math.max(frame, now - last); last = now; on = requestAnimationFrame(next) };
+			let on = requestAnimationFrame(next);
+			await (${work})();
+			cancelAnimationFrame(on); watch.disconnect();
+			return { frame, tasks: tasks.length, all: tasks.reduce((sum, one) => sum + one, 0) };
+		})()`)
+		await this.send("Network.disable")
+		return { ...times, came: this.came.length, biggest: Math.max(0, ...this.came) }
+	}
+
+	/** The chat's list: the rows that are drawn, and how far its end is from being seen. */
+	list() {
+		return this.run(`(() => {
+			const log = document.querySelector("[role=log]")
+			const box = log.scrollHeight > log.clientHeight + 1 ? log : [...log.querySelectorAll("*"), log.parentElement].find((one) => one.scrollHeight > one.clientHeight + 1 && getComputedStyle(one).overflowY !== "visible") ?? log;
+			return { rows: log.querySelectorAll("[role=listitem]").length, away: Math.round(box.scrollHeight - box.scrollTop - box.clientHeight), high: box.scrollHeight };
+		})()`)
 	}
 
 	drawn() {

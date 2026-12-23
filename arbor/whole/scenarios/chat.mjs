@@ -233,6 +233,48 @@ export default {
 		},
 	},
 
+	box: {
+		about: "The message box by keys: lines, typing in the middle, how it grows, empty after sending; narrow and wide", page: true,
+		async run(w, h) {
+			const { page } = h
+			const box = () => page.run(`(() => { const one = document.querySelector("textarea"); return { text: one.value, high: one.offsetHeight, room: innerHeight } })()`)
+			await page.fill(WORDS.message, "frst")
+			for (const key of ["ArrowLeft", "ArrowLeft", "ArrowLeft", "i", "End", "Shift+Enter"]) await page.key(key)
+			await page.send("Input.insertText", { text: "second" })
+			const two = await box()
+			w.check("Typed in the middle, and Shift+Enter is a new line", two.text === "first\nsecond", two)
+			await page.fill(WORDS.message, Array.from({ length: 14 }, (_, at) => `line ${at + 1}`).join("\n"))
+			const tall = await box()
+			w.check("It grows with 14 lines and leaves room for the chat", tall.high > 2 * two.high && tall.high < tall.room * 0.7, [two.high, tall])
+			await h.picture(w.shot("14-lines"))
+			w.server.script("line 14", { say: "Fourteen lines came." })
+			await h.say(`${tall.text}, sent`)
+			await h.sees("Fourteen lines came.")
+			w.check("The box is empty after it, the message whole", (await box()).text === "" && h.all("message")[0]?.text.split("\n").length === 14, await box())
+			for (const [name, width] of [["narrow", 380], ["wide", 1800]]) {
+				await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }).then(() => page.drawn())
+				w.check(`Nothing stands out at the side when ${name}`, await page.run("document.documentElement.scrollWidth <= innerWidth"))
+				await h.picture(w.shot(name))
+			}
+			await h.rests()
+		},
+	},
+
+	"box-lists": {
+		about: "/ offers skills and @ offers files; Enter takes one and sends nothing", needs: ["tools"], page: true,
+		async run(w, h) {
+			w.write(".arbor/skills/count-hats/SKILL.md", "---\nname: count-hats\ndescription: Counts the hats\n---\nCount them.\n")
+			for (const [typed, option, taken] of [["/count", "/count-hats", "/count-hats "], ["Look at @gree", "greet.js", "Look at @src/greet.js "]]) {
+				await h.page.fill(WORDS.message, typed)
+				await w.comes(`${typed} offers ${option}`, () => h.page.has("option", option))
+				await h.picture(w.shot(option.replace("/", "")))
+				await h.page.key("Enter")
+				await w.comes(`Enter writes ${taken}`, async () => (await h.page.run(`document.querySelector("textarea").value`)) === taken)
+			}
+			w.check("Nothing was sent", !w.server.requests.length)
+		},
+	},
+
 	"sub-sessions": {
 		about: "A session starts another, which reports back; messages between them; both are deleted together",
 		async run(w, h) {
@@ -286,7 +328,7 @@ export default {
 		about: "A command that is left running wakes the session at its end", needs: ["tools"],
 		async run(w, h) {
 			w.server.script("Start the long build", [
-				{ calls: [{ ...slow(4), args: { ...slow(4).args, background: true } }] }, { say: "It builds; I wait for its end." }, { say: "The build is over." },
+				{ calls: [{ ...slow(4), args: { ...slow(4).args, run_in_background: true } }] }, { say: "It builds; I wait for its end." }, { say: "The build is over." },
 			])
 			await h.say("Start the long build")
 			await h.allow()
@@ -325,6 +367,7 @@ export default {
 			await h.say("Still there?")
 			await h.sees("Yes.")
 		},
+		last: { gaps: 1 }, // Undone, the chat is another one: whoever shows it is made to open it again.
 	},
 
 	compaction: {

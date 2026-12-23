@@ -27,7 +27,7 @@ export async function build(source, bare) {
 	}
 	const from = (part) => JSON.stringify(join(source, part).replaceAll("\\", "/"))
 	const entry = `${parts.map((part) => `import * as ${part}Part from ${from(part)}`).join("\n")}\nimport { serve } from ${from("api")}
-const parts: any = { ${parts.map((part) => `${part}: ${part}Part`).join(", ")} }\n${JOIN}`
+const parts: any = { ${parts.map((part) => `${part}: ${part}Part`).join(", ")} }\nconst files = (part: string) => ${from("")} + "/" + part + "/files"\n${JOIN}`
 	writeFileSync(join(OUT, "bare.ts"), entry)
 	bun(ROOT, "build", join(OUT, "bare.ts"), "--target=node", `--outfile=${join(OUT, "bare.mjs")}`)
 	return { api, parts, command: [join(OUT, "bare.mjs")] }
@@ -39,9 +39,9 @@ import { homedir } from "node:os"
 import { join } from "node:path"
 const data = join(homedir(), ".arbor")
 const kept = new Map()
-const connect = parts.connect ? await parts.connect.openConnect({ data, openLink: async () => {} }) : { secrets: {
+const connect = parts.connect ? await parts.connect.openConnect({ data, files: files("connect"), openLink: async () => {}, old: null }) : { secrets: {
 	get: async (name) => kept.get(name) ?? null, names: async () => [...kept.keys()], set: async (name, value) => void (value === null ? kept.delete(name) : kept.set(name, value)) } }
-const tools = parts.tools ? await parts.tools.openTools(data) : { checkpoints: { make: async () => null, restore: async () => {}, undo: async () => {}, forget: async () => {} } }
+const tools = parts.tools ? await parts.tools.openTools({ data, files: files("tools") }) : { checkpoints: { make: async () => null, restore: async () => {}, undo: async () => {}, forget: async () => {} } }
 const extras = parts.extras ? await parts.extras.openExtras(data) : {}
 const sources = [tools, connect, extras].flatMap(({ source }: any) => source ?? [])
 const engine = await parts.engine.openEngine({ data, models: parts.models.models(), secrets: connect.secrets, checkpoints: tools.checkpoints, sources })
@@ -177,7 +177,7 @@ export class World {
 		const provider = { id: "", name, known: "custom", values: { ...usual, url: address, ...(choice && { format: choice }) }, secrets: [] }
 		const saved = await backend.saveProvider(provider, key ? { key } : {})
 		const model = { provider: saved.id, model: this.server.models[0] }
-		if (!this.provider) await backend.set("model.default", `${saved.id}/${model.model}`)
+		if (!this.provider) await backend.set("models.default", `${saved.id}/${model.model}`)
 		return { ...saved, model }
 	}
 
@@ -216,9 +216,10 @@ export class World {
 		return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", windowsHide: true }))
 	}
 
-	/** What holds for every scenario. */
-	last({ breaks = 0, complaints = 0, secrets = [] } = {}) {
+	/** What holds for every scenario. A chat made shorter begins anew. */
+	last({ complaints = 0, secrets = [], gaps = 0 } = {}) {
 		const { server } = this
+		const breaks = server.requests.filter(({ summary }) => summary).length
 		if (server.requests.length) {
 			this.check("Each request begins with the whole of the one before", server.breaks.length <= breaks, server.breaks.join("\n"))
 			this.check("The server had nothing to complain about", server.complaints.length <= complaints, server.complaints.join("\n"))
@@ -230,7 +231,7 @@ export class World {
 			this.check("The secret is in no file of Arbor's", !open.length, open.join(", "))
 		}
 		for (const hand of this.hands) this.check("The page complained about nothing", !hand.page?.complaints.length, hand.page?.complaints.join("\n"))
-		this.check("A chat had no gap", this.hands.every(({ gaps }) => !gaps))
+		this.check("A chat had no gap", this.hands.every((hand) => hand.gaps <= gaps), this.hands.map((hand) => hand.gaps))
 	}
 }
 

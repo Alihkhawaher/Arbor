@@ -224,13 +224,18 @@ export default {
 			w.check("It is a picture", Buffer.from(frame.jpeg, "base64").subarray(0, 2).toString("hex") === "ffd8" && frame.width > 0, frame.width)
 			await browser.input(shown.id, { type: "text", text: "!" })
 			await browser.close(shown.id)
-			w.check("Closed", !(await browser.pages()).some(({ id }) => id === shown.id))
+			await w.comes("Closed", async () => !(await browser.pages()).some(({ id }) => id === shown.id))
 		},
 	},
 
 	media: {
 		about: "A picture and speech from the session's own server, shown in the chat", needs: ["connect"],
 		async run(w, h) {
+			w.server.script("Good day", { say: "Good day to you." })
+			await h.say("Good day")
+			await h.rests()
+			w.check("A new server's first chat has its media tools", w.server.requests[0].body.tools.some((tool) => tool.function.name === "generate_image"))
+			await h.begin()
 			w.server.script("Paint and speak", [{ calls: [picture("A birch in the snow")] }, { calls: [speech("Good morning")] }, { say: "Painted and spoken." }])
 			await h.say("Paint and speak")
 			await h.allow({ again: true })

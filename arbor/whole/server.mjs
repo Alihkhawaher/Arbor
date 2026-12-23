@@ -64,7 +64,8 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		const before = last.get(id)
 		last.set(id, now)
 		const at = before?.findIndex((part, index) => part !== now[index]) ?? -1
-		if (at < 0) return
+		// After an answer that was stopped, what the user says next is joined to the last message.
+		if (at < 0 || (at === before.length - 1 && messages[at - 2]?.role === "user" && commonStart(before[at], now[at]) > before[at].length - 6)) return
 		const from = Math.max(0, commonStart(before[at], now[at] ?? "") - 40)
 		const what = at === 0 ? "the tools" : at === 1 ? "the system prompt" : `message ${at - 2}`
 		server.breaks.push(`${what}: ${before[at].slice(from, from + 160)} => ${(now[at] ?? "(gone)").slice(from, from + 160)}`)
@@ -204,7 +205,7 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 					await held(where)
 				}
 				give(piece)
-				await wait(turn.pace ?? server.pace)
+				if (turn.pace ?? server.pace) await wait(turn.pace ?? server.pace)
 			}
 			if (all.length < 2) await held(where)
 		}

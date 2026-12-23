@@ -78,14 +78,16 @@ await edge?.end()
 /** Programs that a killed Arbor left behind: started by one of ours, or by one that was. */
 function leftBehind() {
 	if (process.platform !== "win32") return []
-	const look = "Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CommandLine, @{n='At';e={([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}} | ConvertTo-Json -Compress"
+	const look = "Get-CimInstance Win32_Process | Select-Object ProcessId, ParentProcessId, CommandLine, @{n='Ran';e={$_.KernelModeTime + $_.UserModeTime}}, @{n='At';e={([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()}} | ConvertTo-Json -Compress"
 	const all = JSON.parse(execFileSync("powershell.exe", ["-NoProfile", "-Command", look], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 26 }))
 	const ours = new Set(started)
 	const found = all.filter(({ At }) => At >= begun).sort((one, other) => one.At - other.At).filter((one) => ours.has(one.ParentProcessId) && ours.add(one.ProcessId))
-	return found.filter(({ ProcessId }) => ProcessId !== process.pid)
+	// One that never ran: Node makes a program asleep and then wakes it, and was killed in between. It does nothing any more.
+	for (const { ProcessId } of found.filter(({ Ran }) => !Ran)) try { process.kill(ProcessId) } catch {}
+	return found.filter(({ ProcessId, Ran }) => Ran && ProcessId !== process.pid)
 }
-await wait(1000)
-const left = leftBehind()
+let left = []
+for (let tries = 0; tries < 5 && (!tries || left.length); tries++) await wait(1000), left = leftBehind() // Some end by themselves.
 for (const { ProcessId, CommandLine } of left) {
 	console.log(`✗ Left running: ${CommandLine?.slice(0, 300)}`)
 	try { process.kill(ProcessId) } catch {}

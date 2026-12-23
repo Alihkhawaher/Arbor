@@ -7,9 +7,8 @@ import { until, wait } from "./page.mjs"
 
 /** What stands on the page. Only here, so that a screen that is worded differently is one line. */
 export const WORDS = {
-	message: "Message", send: "Send", stop: "Stop",
+	message: "Message", stop: "Stop", settings: "Settings", newSession: /^New (session|chat)/i,
 	allow: /^Allow$/, again: /Don.t ask again|for this (chat|session)/i, plan: "Plan", act: "Act", bypass: "Bypass",
-	model: "Model", settings: "Settings", newSession: /^New (session|chat)/i,
 }
 
 export class Hand {
