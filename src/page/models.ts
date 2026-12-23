@@ -20,33 +20,31 @@ const ASK_AGAIN = 2000;
 const offered = new Store<Offered[] | null>(null);
 let loading = false;
 
-/** The newest question to each provider. */
-const asks = new Map<string, { answer: Promise<ModelInfo[]>; over: boolean; loads: boolean }>();
-/** What a provider offers, asked once for all who want to know. `fresh`: in place of a question that is still out. */
+/** The newest question to each provider. What an earlier one still brings may be of an address that isn't its own any more. */
+const asks = new Map<string, { answer: Promise<ModelInfo[]>; loads: boolean }>();
+/** What a provider offers. Whoever asked before gets this answer, too. `fresh`: the server is asked, not what is known of it. */
 export function askModels(id: string, fresh: boolean): Promise<ModelInfo[]> {
-	const out = asks.get(id);
-	if (out && !out.over && !fresh) return out.answer;
-	const ask = { over: false, loads: out?.loads ?? false, answer: go() };
+	const ask = { loads: asks.get(id)?.loads ?? false, answer: go() };
 	asks.set(id, ask);
 	return ask.answer;
 
 	async function go(): Promise<ModelInfo[]> {
-		for (let now = fresh; ; now = true) {
+		for (let now = fresh || (asks.get(id)?.loads ?? false); ; now = true) {
 			const got = await arbor.backend.models(id, now).then((models) => ({ models }), (error) => ({ error }));
-			const newest = asks.get(id);
+			let newest = asks.get(id);
 			if (newest && newest !== ask) return newest.answer;
 			const failed = "error" in got ? got.error : null;
 			ask.loads = failed instanceof ModelError && failed.loads;
-			ask.over = !ask.loads;
 			const news = { models: "models" in got ? got.models : [], problem: failed && !ask.loads ? String(failed.message ?? failed) : "", loads: ask.loads };
 			offered.set(offered.value?.map((each) => (each.provider.id === id ? { ...each, ...news } : each)) ?? null);
 			if (failed && !ask.loads) throw failed;
 			if (!ask.loads) return news.models;
 			await new Promise((done) => setTimeout(done, ASK_AGAIN));
+			newest = asks.get(id);
+			if (newest && newest !== ask) return newest.answer;
 		}
 	}
 }
-
 /** Asks every provider for its models, side by side; one that doesn't answer keeps nobody waiting. */
 export async function loadModels(fresh = false): Promise<void> {
 	loading = true;
@@ -63,8 +61,10 @@ export async function loadModels(fresh = false): Promise<void> {
 /** Null until the providers are known. */
 export function useOffered(): Offered[] | null {
 	useEffect(() => {
-		if (!loading) void loadModels();
-		return arbor.listen((event) => event.type === "changed" && event.what === "providers" && void loadModels());
+		if (loading) return;
+		void loadModels();
+		// Once for the page, and as long as it is there.
+		arbor.listen((event) => event.type === "changed" && event.what === "providers" && void loadModels());
 	}, []);
 	return offered.use();
 }
