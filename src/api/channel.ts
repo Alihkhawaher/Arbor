@@ -1,0 +1,100 @@
+/**
+ * The channel between a page and the program: questions with their answers, and events. The same over `postMessage` in VS Code
+ * and over a WebSocket of this computer; each has a `Port` of a few lines. Both sides are typed by `Program` alone.
+ */
+
+import type { Event } from "./chat";
+import type { Program } from "./program";
+
+export type Service = Exclude<keyof Program, "listen">;
+
+const SERVICES: readonly Service[] = ["backend", "shell", "workspace", "mcp", "vault", "connectors", "memory", "browser"];
+
+export type ToProgram = { ask: number; of: Service; call: string; args: unknown[] };
+export type ToPage = { answer: number; value: unknown } | { answer: number; error: string } | { event: Event };
+
+/** One end of a connection. Messages arrive whole and in order, or the connection is lost. */
+export interface Port<Out, In> {
+	send(message: Out): void;
+	/** Set by `serve` or `connect`. */
+	receive: (message: In) => void;
+}
+
+const LOST = "The connection to Arbor is lost.";
+type Method = (...args: unknown[]) => Promise<unknown>;
+
+/** Answers one page. The changes of a chat go to it only while it has the chat open. Call what it returns when the page is gone. */
+export function serve(program: Program, port: Port<ToPage, ToProgram>): () => void {
+	/** How often each chat is open in this page. */
+	const open = new Map<string, number>();
+	const count = (session: string, by: number) => {
+		const now = (open.get(session) ?? 0) + by;
+		if (now > 0) open.set(session, now);
+		else open.delete(session);
+	};
+	const leave = program.listen((event) => {
+		if (event.type !== "chat" || open.has(event.session)) port.send({ event });
+	});
+	port.receive = async ({ ask, of, call, args }) => {
+		try {
+			const service = SERVICES.includes(of) ? (program[of] as unknown as Record<string, Method>) : undefined;
+			if (!service || call in Object.prototype || typeof service[call] !== "function") {
+				throw new Error(`Arbor has no "${of}.${call}".`);
+			}
+			// Before the call, so that no change is lost between the chat's copy and the first event.
+			const session = of === "backend" && (call === "open" || call === "close") ? String(args[0]) : null;
+			if (session !== null) count(session, call === "open" ? 1 : -1);
+			try {
+				port.send({ answer: ask, value: (await service[call](...args)) ?? null });
+			} catch (error) {
+				if (session !== null && call === "open") count(session, -1);
+				throw error;
+			}
+		} catch (error) {
+			port.send({ answer: ask, error: error instanceof Error ? error.message : String(error) });
+		}
+	};
+	return leave;
+}
+
+/** The program, as a page has it. `lost` ends it: every question that waits fails, as do later ones. Then connect anew and open the chat again. */
+export function connect(port: Port<ToProgram, ToPage>): { program: Program; lost(): void } {
+	const waiting = new Map<number, { done(value: unknown): void; fail(error: Error): void }>();
+	const listeners = new Set<(event: Event) => void>();
+	let last = 0;
+	let gone = false;
+	port.receive = (message) => {
+		if ("event" in message) {
+			for (const hear of listeners) hear(message.event);
+			return;
+		}
+		const asked = waiting.get(message.answer);
+		waiting.delete(message.answer);
+		if ("error" in message) asked?.fail(new Error(message.error));
+		else asked?.done(message.value);
+	};
+	const ask = (of: Service, call: string, args: unknown[]) =>
+		new Promise((done, fail) => {
+			if (gone) return fail(new Error(LOST));
+			waiting.set(++last, { done, fail });
+			port.send({ ask: last, of, call, args });
+		});
+	// A promise that gives a service looks for `then`.
+	const get = (of: Service) => (_: object, call: string | symbol) =>
+		typeof call === "symbol" || call === "then" ? undefined : (...args: unknown[]) => ask(of, call, args);
+	const program = {
+		listen(hear: (event: Event) => void) {
+			listeners.add(hear);
+			return () => void listeners.delete(hear);
+		},
+		...Object.fromEntries(SERVICES.map((of) => [of, new Proxy({}, { get: get(of) })])),
+	} as unknown as Program;
+	return {
+		program,
+		lost() {
+			gone = true;
+			for (const { fail } of waiting.values()) fail(new Error(LOST));
+			waiting.clear();
+		},
+	};
+}

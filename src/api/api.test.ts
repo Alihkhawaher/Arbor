@@ -1,0 +1,168 @@
+import { expect, test } from "bun:test";
+import {
+	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, type Item, OUTPUT_KEPT, type Port,
+	type Program, serve, type Setting, type ToPage, type ToProgram,
+} from "./index";
+
+const text = (id: number, words = ""): Item => ({ type: "text", id, at: 0, text: words });
+const tool = (id: number): Item => ({
+	type: "tool", id, at: 0, tool: "run", kind: "command", state: "running", title: "", detail: "", detailKind: "command",
+	written: 0, ask: null, output: "", files: [], session: null, took: null, cut: false,
+});
+const chatOf = (...items: Item[]): Chat => ({ session: "s", rev: 0, items, more: false });
+
+test("a chat follows its changes, and only the changed item is a new object", () => {
+	const chat = chatOf(text(1, "one"), text(4, "tw"));
+	const [first, second] = chat.items;
+	const changes: Change[] = [
+		{ type: "more", id: 4, text: "o" },
+		{ type: "add", item: tool(5) },
+		{ type: "set", id: 5, fields: { state: "done", output: "fine" } },
+	];
+	changes.forEach((change, at) => expect(applyChange(chat, at + 1, change)).toBe(true));
+	expect(chat.items[0]).toBe(first);
+	expect(chat.items[1]).not.toBe(second);
+	expect(chat.items.map((item) => (item.type === "tool" ? `${item.state} ${item.output}` : "text" in item && item.text))).toEqual([
+		"one", "two", "done fine",
+	]);
+	applyChange(chat, 4, { type: "cut", from: 3 });
+	expect(chat.items).toEqual([first]);
+});
+
+test("a missing change is noticed, one that is there already or about an item not fetched is passed over", () => {
+	const chat = { ...chatOf(text(7, "a")), rev: 10 };
+	expect(applyChange(chat, 10, { type: "more", id: 7, text: "x" })).toBe(true);
+	expect(applyChange(chat, 11, { type: "more", id: 2, text: "x" })).toBe(true);
+	expect(applyChange(chat, 13, { type: "more", id: 7, text: "x" })).toBe(false);
+	expect(chat).toEqual({ ...chatOf(text(7, "a")), rev: 11 });
+});
+
+test("a running tool's output keeps its end only", () => {
+	const chat = chatOf(tool(1));
+	for (let rev = 1; rev <= 100; rev++) applyChange(chat, rev, { type: "more", id: 1, text: `${rev}`.padStart(1000) });
+	const [item] = chat.items;
+	if (item.type !== "tool") throw new Error();
+	expect(item.cut).toBe(true);
+	expect(item.output.length).toBeLessThan(2 * OUTPUT_KEPT + 1);
+	expect(item.output.length).toBeGreaterThan(OUTPUT_KEPT - 1);
+	expect(item.output.endsWith(" 100")).toBe(true);
+});
+
+test("items are found by their numbers, with gaps between them", () => {
+	const items = [1, 3, 4, 9, 20].map((id) => text(id));
+	for (let id = 0; id < 22; id++) expect(findItem(items, id)).toBe(items.findIndex((item) => item.id === id));
+	expect(findItem([], 1)).toBe(-1);
+});
+
+test("a streamed piece looks at as many items in a long chat as in a short one", () => {
+	for (const length of [10, 10_000]) {
+		let looked = 0;
+		const items = new Proxy(Array.from({ length }, (_, id) => text(id)), {
+			get: (list, name) => {
+				if (typeof name === "string" && /^\d+$/.test(name)) looked++;
+				return Reflect.get(list, name);
+			},
+		});
+		applyChange({ ...chatOf(), items }, 1, { type: "more", id: length - 1, text: "x" });
+		expect(looked).toBeLessThan(4);
+	}
+});
+
+test("a setting takes only its own values", () => {
+	const setting = (kind: Setting["kind"]): Setting => ({ key: "", page: "", label: "", help: "", kind, default: "" });
+	expect(fits(setting({ type: "number", min: 1, max: 5, step: 1, unit: "" }), 6)).toBe(false);
+	expect(fits(setting({ type: "number", min: 1, max: 5, step: 1, unit: "" }), Number.NaN)).toBe(false);
+	expect(fits(setting({ type: "choice", choices: [{ value: "a", label: "A" }] }), "b")).toBe(false);
+	expect(fits(setting({ type: "list" }), ["a", 1])).toBe(false);
+	expect(fits(setting({ type: "switch" }), true)).toBe(true);
+	expect(fits(setting({ type: "folder" }), "")).toBe(true);
+});
+
+/** A page and a program with JSON between them, as over a WebSocket. */
+function pair(backend: Partial<Backend>) {
+	const hearing = new Set<(event: Event) => void>();
+	const listen = (hear: (event: Event) => void) => {
+		hearing.add(hear);
+		return () => void hearing.delete(hear);
+	};
+	const page: Port<ToProgram, ToPage> = {
+		send: (message) => queueMicrotask(() => host.receive(JSON.parse(JSON.stringify(message)))),
+		receive() {},
+	};
+	const host: Port<ToPage, ToProgram> = {
+		send: (message) => queueMicrotask(() => page.receive(JSON.parse(JSON.stringify(message)))),
+		receive() {},
+	};
+	const leave = serve({ listen, backend } as unknown as Program, host);
+	const tell = (event: Event) => {
+		for (const hear of hearing) hear(event);
+	};
+	return { ...connect(page), page, leave, tell, hearing };
+}
+const piece = (session: string, rev: number): Event => ({ type: "chat", session, rev, change: { type: "more", id: 1, text: "x" } });
+const settle = () => new Promise((done) => setTimeout(done, 1));
+
+test("questions get their own answers, and a failure its words", async () => {
+	const { program } = pair({
+		stats: async (session: string) => {
+			await settle();
+			throw new Error(`No session ${session}.`);
+		},
+		totals: async () => [],
+		stop: async () => undefined,
+	});
+	const failed = program.backend.stats("a");
+	expect(await program.backend.totals(0)).toEqual([]);
+	expect(await program.backend.stop("a")).toBeNull();
+	await expect(failed).rejects.toThrow("No session a.");
+});
+
+test("a page reaches the services' methods and nothing else", async () => {
+	const { program, page } = pair({ sessions: async () => [] });
+	const reach = (of: string, call: string) => (program as unknown as Record<string, Record<string, () => Promise<unknown>>>)[of][call]();
+	await expect(reach("backend", "constructor")).rejects.toThrow("Arbor has no");
+	await expect(reach("backend", "nothing")).rejects.toThrow("Arbor has no");
+	const got: ToPage[] = [];
+	page.receive = (message) => got.push(message);
+	page.send({ ask: 1, of: "listen" as "backend", call: "call", args: [] });
+	await settle();
+	expect(got).toEqual([{ answer: 1, error: 'Arbor has no "listen.call".' }]);
+});
+
+test("a chat's changes come only while it is open, from the moment it is asked for", async () => {
+	const { program, tell, leave, hearing } = pair({
+		open: async (session: string) => {
+			// Between the copy and its answer.
+			tell(piece(session, 1));
+			return { session, rev: 0, items: [text(1)], more: false };
+		},
+		close: async () => undefined,
+	});
+	const heard: string[] = [];
+	program.listen((event) => heard.push(event.type === "chat" ? `${event.session}${event.rev}` : event.type));
+	tell(piece("a", 1));
+	await program.backend.open("a");
+	tell(piece("a", 2));
+	tell(piece("b", 1));
+	tell({ type: "sessionGone", session: "b" });
+	await program.backend.close("a");
+	tell(piece("a", 3));
+	await settle();
+	expect(heard).toEqual(["a1", "a2", "sessionGone"]);
+	leave();
+	expect(hearing.size).toBe(0);
+});
+
+test("a lost connection fails what waits, and what is asked later", async () => {
+	const { program, lost } = pair({ sessions: () => new Promise(() => {}) });
+	const waits = program.backend.sessions();
+	lost();
+	await expect(waits).rejects.toThrow("lost");
+	await expect(program.backend.sessions()).rejects.toThrow("lost");
+});
+
+test("a service can go through a promise", async () => {
+	const { program } = pair({ sessions: async () => [] });
+	const backend = await Promise.resolve(program.backend);
+	expect(await backend.sessions()).toEqual([]);
+});

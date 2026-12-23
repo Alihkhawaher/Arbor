@@ -1,0 +1,76 @@
+/**
+ * Sessions and projects. Everything here that goes to a page is plain JSON: no dates, no bytes, no `undefined` in lists. Times
+ * are milliseconds since 1970, paths absolute, sizes of text characters, counts of a model tokens.
+ */
+
+import type { ModelRef, Thinking, Usage } from "./models";
+
+/** The engine works it out. "waitsForOthers": it rests, and a sub session, a command left running or a timer will wake it. */
+export type State = "idle" | "working" | "waitsForYou" | "waitsForOthers" | "failed";
+/** In Plan nothing is changed, whatever is allowed. */
+export type Mode = "plan" | "act";
+/**
+ * Whether tools ask first. Only the user changes it, on the page: no tool, setting, file or link can. It is kept in memory
+ * only, so after a restart every session is in Auto. What still asks in Bypass: `Need.always`.
+ */
+export type Asking = "auto" | "bypass";
+
+/** Who a message, or a session, is from. The engine knows it; it is never read from a text. */
+export type Origin =
+	| { by: "user" }
+	/** Another session: what it wrote, its report at its end, or the task it gave when it started this one. */
+	| { by: "session"; session: string }
+	| { by: "itself" } // The session's own timer, or a command it left running.
+	| { by: "elsewhere"; name: string }; // Outside: its turn asks as if the user had never said "Don't ask again".
+
+/** What the user can change of a session at any time, also while it works: it counts from the next request or call on. */
+export interface SessionChange {
+	title?: string; project?: string | null;
+	/** The session's own, all four: changing one changes no other session and no default. */
+	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking;
+}
+
+/** The engine fills in what is missing: the parent's, then the project's, then the settings'. */
+export interface NewSession extends SessionChange {
+	folder?: string; parent?: string;
+	/** Counts only from the page. A session that another starts has its parent's, or Auto when that turn is `foreign`. */
+	asking?: Asking;
+}
+
+export interface SessionInfo {
+	id: string; title: string; folder: string; project: string | null; state: State;
+	origin: Origin; // Who started it.
+	parent: string | null; // The session it is a sub session of.
+	model: ModelRef | null; // Null: none is set up yet.
+	thinking: Thinking; mode: Mode; asking: Asking;
+	created: number; updated: number; // The second: its last message.
+	usage: Usage | null; // Of its last request to a model.
+	jobs: Job[]; // What runs beside it and wakes it at its end.
+	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
+	recorded: boolean; // One of the example's: to look at, not to go on with.
+}
+
+export interface Job {
+	id: string; kind: "command" | "timer";
+	title: string; // The command's line, the timer's note.
+	since: number; until: number | null; // The second: when a timer goes off.
+	log: string | null; // The file with a command's output.
+}
+
+/** A name and a working folder; its sessions are listed under it. An empty id: it is new. */
+export type Project = { id: string; name: string; folder: string };
+
+export interface Message {
+	text: string;
+	files: string[]; // Pictures, sound and video go to a model that takes them; any other file as a line with its path.
+}
+
+/** What fills a session's context, in tokens: counted by the engine, then scaled to the server's own count of the last request. */
+export interface ContextUse {
+	window: number; // The model's; 0 when unknown.
+	compactAt: number; // Where the conversation is made shorter by itself.
+	parts: Record<"system" | "rules" | "tools" | "user" | "answers" | "results" | "media" | "summary", number>;
+}
+
+/** The sums of one model on one day ("2026-12-31", by this computer's clock). */
+export type Total = { day: string; requests: number } & Pick<Usage, "model" | "prompt" | "cached" | "written" | "time" | "cost">;
