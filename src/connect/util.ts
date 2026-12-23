@@ -2,7 +2,7 @@
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
 
 export type Fields = Record<string, unknown>;
@@ -221,6 +221,15 @@ export function plainEnvironment(): Record<string, string> {
 /** A program of Windows itself. By its bare name one in the current folder would come first, and that may be anybody's. */
 export const ofWindows = (...path: string[]) => join(process.env.SystemRoot || "C:\\Windows", "System32", ...path);
 
+function isProgram(file: string): boolean {
+	try {
+		return statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
+	} catch {
+		// What comes from the Store, `python.exe` for one, is a link that only Windows itself can follow.
+		return lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+	}
+}
+
 /**
  * Where a program is, empty when it is nowhere. Windows finds only `.exe` files by itself, while `npx`, `uvx` and the like are
  * often
@@ -235,7 +244,7 @@ export function findProgram(command: string, env: NodeJS.ProcessEnv, folder: str
 	for (const at of folders) {
 		for (const name of names) {
 			const file = at ? resolve(join(at, name)) : name;
-			if (statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+			if (isProgram(file)) return file;
 		}
 	}
 	return "";

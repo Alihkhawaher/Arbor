@@ -199,16 +199,20 @@ export class VaultStore implements Secrets {
 		if (!this.old || !existsSync(this.old.file) || db.prepare("SELECT 1 FROM meta WHERE name = 'old'").get()) return;
 		let from: DatabaseSync | null = null;
 		let begun = false;
-		let problem = "its key is another";
 		const busy = "it is damaged or another program holds it";
+		let problem = busy;
 		try {
+			from = new Database(this.old.file, { readOnly: true });
+			// Nobody ever put something into it: then it may have no key either.
+			if (!from.prepare("SELECT 1 FROM sqlite_master WHERE name = 'secrets'").get()) return;
+			if (!from.prepare("SELECT 1 FROM secrets").get()) return;
+			problem = "its key is another";
 			const oldKey = Buffer.from((await this.old.key()) ?? "", "hex");
 			const value = (name: string, row: Row) => open(
 				oldKey, name, Buffer.concat(["iv", "tag", "data"].map((part) => Buffer.from(String(row[part]), "base64"))),
 			);
 			if (oldKey.length !== 32) throw new Error();
 			problem = busy;
-			from = new Database(this.old.file, { readOnly: true });
 			// It tells a wrong key from a damaged value. By its constant name: Node 22 gives one with a zero byte back as empty.
 			const check = from.prepare("SELECT iv, tag, data FROM secrets WHERE name = ?").get(OLD_CHECK) as Row | undefined;
 			problem = "its key is another";

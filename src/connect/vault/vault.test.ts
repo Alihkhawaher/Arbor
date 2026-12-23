@@ -193,6 +193,20 @@ test("a damaged value of the vault before this one stays behind by name, and the
 	}
 });
 
+test("an old vault that nobody used is nothing to speak of", async () => {
+	const file = oldVault(randomBytes(32), {});
+	const db = new DatabaseSync(file);
+	db.exec("DELETE FROM secrets");
+	db.close();
+	const empty = join(folder(), "vault.db");
+	new DatabaseSync(empty).close();
+	for (const one of [file, empty]) {
+		const store = vault(folder(), { file: one, key: async () => undefined });
+		expect(await store.names()).toEqual([]);
+		expect((await store.log(null)).filter(({ name, who }) => !name && /before this one/.test(who))).toEqual([]);
+	}
+});
+
 test("an old vault with another key copies nothing, says so, and is tried again", async () => {
 	const key = randomBytes(32);
 	const file = oldVault(key, { a: SECRET });

@@ -44,6 +44,7 @@ interface Waiting { done(result: Fields): void; fail(error: Error): void; more(t
 export class Client {
 	private readonly waiting = new Map<number, Waiting>();
 	private last = 0;
+	private retired = false;
 	private spoken = ""; // What a server of the older protocol answered with,
 	private newer = ""; // or the newer version, when it knows only that.
 	private wire!: Wire;
@@ -116,6 +117,12 @@ export class Client {
 		await this.wire?.close();
 	}
 
+	/** Another client takes its place: it closes when the calls that still run on it are over. */
+	async retire(): Promise<void> {
+		this.retired = true;
+		if (!this.waiting.size) await this.close();
+	}
+
 	private request(
 		method: string, params: Fields, time: number, signal: AbortSignal, more: (text: string) => void = () => {}, tool?: McpTool,
 	): Promise<Fields> {
@@ -129,6 +136,7 @@ export class Client {
 				signal.removeEventListener("abort", stop);
 				this.waiting.delete(id);
 				then();
+				if (this.retired && !this.waiting.size) void this.close();
 			};
 			const leave = (why: string) => {
 				end(() => fail(new Error(why)));
