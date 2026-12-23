@@ -611,6 +611,14 @@ leaves this PC; a net under a step is better than a question before it. The same
 - The list of kept answers stands in the settings, with a way to take each back. It replaces the one switch for all commands.
 - `command-loss.ts` asks too often today: a bare `prune` (`npm prune`), `branch -d`, every `restore`, `clean -n`.
 - No seal on the stored settings here: the question before a command touches them is enough.
+- **Plan mode's command reader is turned round** (`command-reads.ts`; a review by Fable of the Rust Arbor's, tried on ours
+  2026-12-23: 49 of 53 lines that change something pass as only reading, by an option it doesn't know). What passes is a small
+  plain form: programs from a list, joined by `|`, `;`, `&&`, `||`, each with only the options listed for it by their whole
+  names, every word literal text (no variable, no code in quotes, no wrapper, no program by a path). All else is refused with one
+  sentence that names what to use instead. The 53 lines become tests, and the harmless ones that are refused today
+  (`rustc -V`, `tsc -v`, `go build ./...`) have to pass. One reader for plan mode, for Auto and for what may be lost.
+- **A hang there:** `find` with many `-exec find` doubles the work with each (24 of them: 42 seconds). An end at the next `-exec`
+  and a depth.
 
 ## Reading and writing speed
 
