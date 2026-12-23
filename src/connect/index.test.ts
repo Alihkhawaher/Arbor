@@ -30,6 +30,8 @@ test("the parts together: their settings, their tools, and an end", async () => 
 	await mcp.save("exa", { url: "http://127.0.0.1:9/mcp", disabled: true }, "exa").catch(() => {});
 	source.start?.(host);
 	const context = madeUpContext({}, host);
+	source.changed("providers");
+	await source.ready(context.session);
 	const tools = source.tools(context.session);
 	expect(tools.map(({ name }) => name).slice(0, 8)).toEqual([
 		"connectors_find", "connectors_guide", "connectors_read", "connectors_act", "connectors_test", "vault_list", "vault_ask",
