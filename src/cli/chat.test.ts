@@ -66,6 +66,16 @@ describe("a session in the terminal", () => {
 		expect(program.calls).toEqual([["change", "new", { mode: "plan" }], ["send", "new", { text: "go on", files: [] }]]);
 	});
 
+	test("shows the files that a reason names one in a line, also those that take more than a row", async () => {
+		const long = `private/${"word ".repeat(20)}end.txt`;
+		const why = [`\`rm private/*\`: 7 files would be gone for good\n\nprivate/the minutes of June.txt,\n${long},\nand 5 more`, "Deletes files"];
+		const program = madeUpProgram([async ({ ask }) => void (await ask({ title: "rm private/*", ask: { type: "approval", why, again: null } }))]);
+		const screen = await start(program);
+		screen.press("x", "\r");
+		await screen.shows("Deletes files");
+		expect(screen.text).toMatch(/gone for good\n\n {2}private\/the minutes of June\.txt,\n {2}private\/word[ word]*\n {4}word[ word]*end\.txt,\n {2}and 5 more\n {2}Deletes files/);
+	});
+
 	test("asks, and only a key pressed for it is the answer", async () => {
 		const answers: unknown[] = [];
 		const program = madeUpProgram([async ({ ask, text }) => {
