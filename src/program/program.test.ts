@@ -182,20 +182,31 @@ test("without the browser and the files' tools the rest works, and says what is 
 	}
 }, 30_000);
 
-test("a part that fails later takes no turn along", async () => {
+test("a part that fails later takes no turn along, and hears what it is told", async () => {
 	const parts = noted([]);
-	const failing = { ...parts, openExtras: (data: string) => {
-		const extras = parts.openExtras(data);
-		extras.source.tools = breaks("it is gone");
-		return extras;
-	} };
+	let sources: ToolSource[] = [];
+	const heard: string[] = [];
+	const failing: typeof parts = { ...parts,
+		openExtras(data) {
+			const extras = parts.openExtras(data);
+			extras.source.tools = extras.source.ready = breaks("it is gone");
+			extras.source.changed = (what) => void heard.push(what);
+			return extras;
+		},
+		openEngine: (given) => ((sources = given.sources), parts.openEngine(given)),
+	};
 	const arbor = await openArbor(around(folder()), failing);
 	try {
+		for (const source of sources) source.changed?.("providers");
+		expect(heard).toEqual(["providers"]);
 		const provider = await arbor.backend.saveProvider({ id: "", name: "", known: "custom", values: {}, secrets: [] }, {});
-		const { id } = await arbor.backend.create({ folder: tempFolder(), model: { provider: provider.id, model: "small" } });
+		const info = await arbor.backend.create({ folder: tempFolder(), model: { provider: provider.id, model: "small" } });
+		const { id } = info;
+		for (const source of sources) await source.ready?.(info);
 		await say(arbor, id, "Work");
 		expect(await texts(arbor, id)).toEqual(["Work", "Done."]);
-		expect(JSON.stringify((await arbor.backend.open(id)).items)).toContain("The memory, the browser or the timers can't be used: it is gone");
+		const said = JSON.stringify((await arbor.backend.open(id)).items).split("The memory, the browser or the timers can't be used: it is gone");
+		expect(said.length).toBe(2); // Once, though it failed twice.
 	} finally {
 		await arbor.close();
 	}

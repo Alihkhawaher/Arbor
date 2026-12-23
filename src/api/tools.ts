@@ -107,11 +107,14 @@ export interface Secrets {
 export interface ToolSource {
 	settings?: Setting[];
 	start?(host: Host): void; // Once, before anything else but `settings`. Returns at once: what is slow begins at its first use.
+	/** Waited for before `tools`, at the start of a turn: for an answer that is under way. Ends after about 2 seconds at the latest. */
+	ready?(session: SessionInfo): Promise<void>;
 	/** The tools for a session, asked at the start of a turn. The engine keeps what a chat began with, so that its cache holds. */
 	tools(session: SessionInfo): Tool[];
 	prompt?(session: SessionInfo): Promise<string>; // More for the system prompt of a new session, e.g. the skills there are.
 	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added, the message that began it first. Returns at once.
 	sessionGone?(session: string): void;
+	changed?(what: "providers" | "settings"): void; // The user changed these. Returns at once.
 	stop?(): Promise<void>; // The program ends: processes are stopped, files closed.
 }
 

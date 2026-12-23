@@ -154,6 +154,7 @@ export class SessionMemory {
 
 	/** For the pages. */
 	readonly memory: Memory = {
+		old: async () => null, takeOld: async () => {},
 		counts: async () => ({
 			...(await this.with((store) => store.counts())), waiting: this.queue.reduce((sum, { lines }) => sum + lines.length, 0),
 		}),
