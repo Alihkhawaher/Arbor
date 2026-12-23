@@ -41,5 +41,6 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
 ## Skills
 
 A folder with a `SKILL.md`: a name and a line about when to use it at the top, then the guide. The model sees the names and lines,
-and reads one when it fits. They are looked for, the nearest first, in the project's `.arbor/skills`, `.agents/skills`
-and `.claude/skills`, then in `~/.arbor/skills`, then among those that come with Arbor.
+and reads one when it fits. They are looked for in `~/.arbor/skills` first, then in the
+project's `.arbor/skills`, `.agents/skills` and `.claude/skills`, then among those that come with Arbor. So a project can't put its own in
+the place of one that the user has; where one of the same name is passed over, the list says that this is the user's.

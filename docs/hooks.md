@@ -133,4 +133,5 @@ nothing.
 - Commands run in the shell that is set for the agents' commands: PowerShell on Windows, unless you chose another one. PowerShell only
   prints a program's path in quotes; to run it, write `&` before it.
 - A hook is a program of yours and can do whatever a program can.
+- An agent that writes, moves or deletes `.arbor/hooks.json` has to ask you, in Bypass too.
 - It is a guard against mistakes, not a lock. An agent can write the same command in a way that your pattern doesn't know.

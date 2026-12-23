@@ -70,7 +70,8 @@ the system's folders and the session's own folder are never deleted.
   agent can read such a file by its path, and what it reads goes to its model's provider. A secret belongs in the vault.
 - A program that opens files by itself (`node script.js`) can change what it likes. So can an MCP server.
 - A hook ([hooks.md](hooks.md)) can only make Arbor stricter. The user's yes is to `hooks.json` and
-  the project's files that its commands name, as they are, not to what those load. One that is broken refuses nothing: the chat says so, and the work goes on.
+  the project's files that its commands name, as they are, not to what those load. One that is broken refuses nothing: the chat says
+  so, and the work goes on.
 - A connector's code can do whatever Node can. Its kinds and guards are its author's word.
 - An alias, a git hook or a program of the same name earlier in `PATH` can make a known command do something else.
 - Builds and tests run the project's own code. That is what they are for.
