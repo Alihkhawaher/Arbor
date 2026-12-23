@@ -13,7 +13,6 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
 import { basename, dirname, join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { setImmediate as rest } from "node:timers/promises";
@@ -57,8 +56,8 @@ function sqlite(): typeof import("node:sqlite") {
 	const warn = process.emitWarning;
 	process.emitWarning = () => {};
 	try {
-		return createRequire(import.meta.url)("node:sqlite");
-	} catch {
+		const found = process.getBuiltinModule("node:sqlite");
+		if (found) return found;
 		throw new Error("This version of VS Code or Node has no SQLite, which the session memory needs. A newer one has it.");
 	} finally {
 		process.emitWarning = warn;

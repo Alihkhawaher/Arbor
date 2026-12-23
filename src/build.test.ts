@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { build, bundleExtension, copyFiles, styles } from "./build";
+import { build, bundleExtension, copyFiles, refusePaths, styles } from "./build";
 import { version } from "./package.json";
 import { tempFolder } from "./testing";
 
@@ -36,6 +36,16 @@ test("the extension asks for http, https, net and tls by their bare names, for V
 	for (const name of ["http", "https", "net", "tls", "node:fs", "node:http2"]) expect(made).toMatch(new RegExp(`["'\`]${name}["'\`]`));
 	expect(node("-e", "require(process.argv[1]).all().then((all) => console.log(all.join()))", join(folder, "extension.cjs"))).toBe(Array(6).fill("function").join());
 }, 30_000);
+
+test("no path of the computer that builds goes out", async () => {
+	const folder = tempFolder();
+	writeFileSync(join(folder, "page.js"), "const at = import.meta.url;");
+	refusePaths(folder);
+	for (const path of [import.meta.dirname, JSON.stringify(import.meta.dirname), import.meta.dirname.replaceAll("\\", "/")]) {
+		writeFileSync(join(folder, "page.js"), `const at = ${path}/one.ts`);
+		expect(() => refusePaths(folder)).toThrow("page.js has the path");
+	}
+});
 
 test("the page's stylesheets are together as they were written", () => {
 	const folder = tempFolder();
