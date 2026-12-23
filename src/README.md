@@ -26,16 +26,21 @@ file of `src` is in the commit. A new work tree has its own packages: `bun insta
 | `tools`, `connect`, `extras` | What a model can use, and the screens' side of it | `openTools`, `openConnect`, `openExtras` |
 | `view` | Draws: components with hooks. JSX is typed in `jsx.ts` | `createRoot`, `useState`, ... |
 | `page` | Every screen, for VS Code and the browser | `show`; `start.ts` finds the program behind it |
-| `vscode`, `cli` | Put the parts together | `activate`; `arbor` |
+| `program` | Puts the parts together, the same for both below | `openArbor` |
+| `vscode`, `cli` | Run the program: in VS Code, in a terminal | `activate`; `arbor` |
 | `testing` | Made-up models, engine, program, terminal and temp folders | `madeUpModels`, `madeUpHost`, `madeUpContext`, `madeUpProgram`, `madeUpLibrary`, `MadeUpScreen`, `tempFolder` |
 
-A part takes from another only through `api`. Besides: all but `api`, `view` and `page` may use `net`, `page` uses `view`, and `vscode`
-and `cli` take each part's `index.ts`. `check` holds everybody to it, and to each part's number of lines.
+A part takes from another only through `api`. Besides: all but `api`, `view` and `page` may use `net`, `page` uses `view`, `program`
+takes each part's `index.ts`, and `vscode` and `cli` take `program`'s. `check` holds everybody to it, and to each part's number of lines.
 
 ## How it fits together
 
-`vscode` or `cli` opens the parts (`openConnect` first, for the vault; then tools, extras and models; `openEngine` gets them all) and makes a
-`Program` of what they give. `serve` lets a page have it over any connection, `connect` is its other end, so a page calls
+`vscode` and `cli` call `openArbor`. It opens the parts (`openConnect` first, for the vault; then tools and extras; `openEngine` gets them all) and
+makes a `Program` of what they give. Without the vault or the engine nothing opens; any other part that fails is named in `problems`, and its calls
+fail with the reason. Closing goes the other way: the engine with its turns and sources, the vault last. The vault's key is only asked for at its
+first use, so a system that refuses it then says so there, and is asked again the next time.
+
+`serve` lets a page have it over any connection, `connect` is its other end, so a page calls
 `program.backend.send(...)` as if it were beside it. A chat comes by `backend.open`, then follows the events with `applyChange`; when that says
 `false`, the page opens the chat again.
 

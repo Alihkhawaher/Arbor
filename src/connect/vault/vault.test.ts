@@ -52,6 +52,15 @@ test("two programs that begin at the same time have one key", async () => {
 		expect(await vaults[5 - index].get(`name-${index}`, "a test")).toBe(`${SECRET}-${index}`);
 });
 
+test("the page hears where the key lies open, and nothing when the system has it", async () => {
+	const at = folder();
+	expect(await vault(at).screen().openKey()).toBe(join(at, "vault-key.json"));
+	const { run } = keeper();
+	const kept = new VaultStore(folder(), undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", run));
+	open.push(kept);
+	expect(await kept.screen().openKey()).toBeNull();
+});
+
 test("the log says who read what, once for a while, and no value", async () => {
 	const store = vault(folder());
 	const screen = store.screen();

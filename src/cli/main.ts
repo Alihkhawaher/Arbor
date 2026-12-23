@@ -44,6 +44,7 @@ export async function main(args: string[], open: () => Promise<Arbor>, around: A
 		const piped = options.command === "script" ? await readPiped(around, options) : "";
 		arbor = await open();
 		const { program } = arbor;
+		for (const problem of arbor.problems ?? []) errors.write(`${problem}\n`);
 		if (options.command === "sessions") return say(await sessions(program, options.json)), EXIT.good;
 		if (options.command === "providers" && !talks) return say(await providers(program, options.json)), EXIT.good;
 		if (options.command === "script") {
