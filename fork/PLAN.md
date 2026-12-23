@@ -257,6 +257,8 @@ agent teams are off when the file says nothing, in the `.pyw` and the fork alike
   sessions once they are idle (`mediaModelsChanged`).
 - The settings page has a *Media models* section under OpenAI Compatible (`ForkMediaModels.tsx`), with the server's
   model list to pick from; it reads and writes those VS Code settings (`getMediaModels`, `setMediaModel`).
+- Through a gateway that puts a prefix before the models' names it works the same: the listed name is sent as it is.
+  `fork-media-gateway.test.ts` tries it, with a command that starts the gateway in `ARBOR_TEST_GATEWAY` (else skipped).
 - A made file goes into `arbor.media.outputFolder` (`media`) in the session's folder, named after the prompt and the
   time, or where the model says (inside the session's folder only); never over a file that is there. The result names
   it on a line `Saved: <path> (<type>, <size>)`.
