@@ -84,6 +84,7 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 			openLink,
 			pickFolder: async () => (await pick(true))[0] ?? null,
 			pickFiles: () => pick(false),
+			brought: async () => null,
 			async fileUrl(path) {
 				if (!MEDIA[extname(path).toLowerCase()]) throw new Error("The page shows only pictures, sound, video and PDF.");
 				await ownFile(path);

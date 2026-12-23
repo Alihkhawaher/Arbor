@@ -75,6 +75,7 @@ export interface Host {
 
 	sessions(): SessionInfo[];
 	projects(): Project[];
+	items(session: string): Promise<Item[]>; // All of its chat, whole, read from the disk; no page gets it by this. One at a time.
 	/** Gives a session a message that its user didn't write: at the running turn's next step, else in a new turn. */
 	send(session: string, message: Message, from: Origin): Promise<void>;
 	/** Starts a session with its first message. It reports back to its parent by a tool, not by this. */
@@ -109,7 +110,7 @@ export interface ToolSource {
 	/** The tools for a session, asked at the start of a turn. The engine keeps what a chat began with, so that its cache holds. */
 	tools(session: SessionInfo): Tool[];
 	prompt?(session: SessionInfo): Promise<string>; // More for the system prompt of a new session, e.g. the skills there are.
-	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added. Returns at once.
+	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added, the message that began it first. Returns at once.
 	sessionGone?(session: string): void;
 	stop?(): Promise<void>; // The program ends: processes are stopped, files closed.
 }

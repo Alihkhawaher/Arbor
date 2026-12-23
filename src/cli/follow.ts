@@ -51,9 +51,11 @@ export class Following {
 
 	async #open(id: string): Promise<void> {
 		// While it is opened anew, the chat as it was stays to be seen.
-		const held: Held = { chat: this.#held.get(id)?.chat ?? null, early: [] };
+		const before = this.#held.get(id);
+		const held: Held = { chat: before?.chat ?? null, early: [] };
 		this.#held.set(id, held);
 		const chat = await this.program.backend.open(id);
+		if (before) void this.program.backend.close(id).catch(() => {});
 		if (this.#held.get(id) !== held) return;
 		held.chat = { ...chat, items: [...chat.items] };
 		const { early } = held;
