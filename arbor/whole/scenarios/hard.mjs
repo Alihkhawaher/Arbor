@@ -24,8 +24,7 @@ async function streams(w, h) {
 	w.time("While an answer streams in: the longest frame", during.frame, 50)
 	w.check("No task over 50 ms while it streams", !during.tasks, during)
 	w.check("No message to the page over 5 KiB", during.came > 20 && during.biggest <= 5120, during)
-	await wait(300)
-	const list = await h.page.list()
+	const list = await wait(300).then(() => h.page.list())
 	w.check("The page followed the text to its end", list.away <= 1 && list.high > 1000, list)
 	await h.rests()
 }
@@ -168,10 +167,9 @@ export default {
 			w.time("The chat opened after a new start", performance.now() - opened, 100)
 			w.check("Only its end came", chat.items.length <= 200 && chat.more, chat.items.length)
 			const older = performance.now()
-			const [{ id }] = chat.items
-			const { items } = await w.program.backend.older(h.session, id)
+			const { items } = await w.program.backend.older(h.session, chat.items[0].id)
 			w.time("200 older ones", performance.now() - older, 50)
-			w.check("They are the ones before it", items.length === 200 && items.at(-1).id < id, items.length)
+			w.check("They are the ones before it", items.length === 200 && items.at(-1).id < chat.items[0].id, items.length)
 			if (!h.page) return
 			const { page } = h
 			const again = performance.now()
@@ -229,21 +227,23 @@ export default {
 	},
 
 	files: {
-		about: "A small task as models do it: new files, names with spaces and Arabic, both line ends", needs: ["tools"],
+		about: "Files as projects have them: odd names, both line ends, some that git ignores, rules, and old rules nobody reads any more", needs: ["tools"],
 		async run(w, h) {
 			w.write("win dows/ملف.txt", "one\r\ntwo\r\n")
+			w.write(".clinerules", "Only for the old one.\n")
 			w.server.script("Work on odd files", [
-				{ calls: [read("win dows/ملف.txt")] }, { calls: [edit("win dows/ملف.txt", "two", "three")] }, { calls: [write("deep/er/new file.md", "# New\n")] },
+				{ calls: [read("win dows/ملف.txt"), { tool: "grep_search", args: { pattern: "nowhere else|exports.greet" } }, read("private/notes.txt")] }, { calls: [edit("win dows/ملف.txt", "two", "three")] }, { calls: [write("deep/er/new file.md", "# New\n")] },
 				{ say: "Done with [the new one](deep/er/new file.md)." },
 			])
-			await h.begin()
 			await h.say("Work on odd files")
 			await h.allow({ again: true })
 			await h.sees("Done with")
+			const [search, kept] = ["grep_search", "private"].map((words) => h.call(words)?.output ?? "")
+			w.check("A search leaves out what git ignores; by its path it is read", search.includes("greet.js") && !search.includes("private") && kept.includes("Kept nowhere else"), [search, kept])
+			w.check("The rules are AGENTS.md's alone", /British English/.test(w.server.requests[0].raw) && !w.server.requests[0].raw.includes("Only for the old one"))
+			w.check("One note tells of the old rules", h.all("note").filter(({ text }) => text.includes(".clinerules")).length === 1, h.all("note"))
 			w.check("The line ends stay as they were", w.read("win dows/ملف.txt") === "one\r\nthree\r\n", JSON.stringify(w.read("win dows/ملف.txt")))
-			w.check("The new file is there", w.read("deep/er/new file.md") === "# New\n")
-			const found = await w.program.workspace.find(w.project, "new fi", 5)
-			w.check("@ finds it", found.some((path) => path.includes("new file.md")), found)
+			w.check("The new file is there, and @ finds it", w.read("deep/er/new file.md") === "# New\n" && (await w.program.workspace.find(w.project, "new fi", 5)).some((path) => path.includes("new file.md")))
 			const { before, after } = await w.program.workspace.change(h.session, (await w.program.workspace.changes(h.session))[0].path)
 			w.check("Before and after are whole files", after !== before && (before?.includes("two") || before === null), { before, after })
 		},
