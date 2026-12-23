@@ -8,7 +8,7 @@ import type { Args, Host, Item, Memo, Memory, SessionInfo, Tool, ToolContext, To
 import { date, number, text } from "../args";
 import { Hidden } from "../secrets";
 import { type Gone, OldMemory } from "./old";
-import { type Entry, isBroken, isBusy, type Known, type Line, Store } from "./store";
+import { type Entry, isBroken, isBusy, type Known, Lasting, type Line, Store } from "./store";
 import { clip, clipEnds, snippet, wordsOf } from "./text";
 
 /** How many entries a page of the list has, and how much of each. */
@@ -59,6 +59,8 @@ export class SessionMemory {
 	private writing: Promise<void> | null = null;
 	private missed: NodeJS.Timeout | undefined;
 	private ended = false;
+	/** The file can't be used while this program runs. The user was told. */
+	private lost = false;
 	/** When a session was forgotten: what is just being read of it doesn't come back. */
 	private readonly forgotten = new Map<string, number>();
 	private taking: Promise<void> | null = null;
@@ -73,8 +75,8 @@ export class SessionMemory {
 				if (isBroken(error)) return Store.rescue(Store.newest(this.folder));
 				throw error;
 			});
-		// One that fails is tried again at the next need.
-		this.store.catch(() => (this.store = null));
+		// One that fails is tried again at the next need, if that can help.
+		this.store.catch((error) => error instanceof Lasting || (this.store = null));
 		return this.store;
 	}
 
@@ -102,6 +104,7 @@ export class SessionMemory {
 	}
 
 	private put(session: Known, lines: Line[]): void {
+		if (this.lost) return;
 		this.queue.push({ session, lines });
 		this.writing ??= this.write().finally(() => (this.writing = null));
 	}
@@ -190,6 +193,12 @@ export class SessionMemory {
 				if (!lines.length) this.queue.shift();
 				await rest();
 			} catch (error) {
+				if (error instanceof Lasting) {
+					this.lost = true;
+					this.queue.length = 0;
+					this.host?.note(session.id, `The session memory keeps nothing new until Arbor starts again. ${error.message}`);
+					return;
+				}
 				// Another program writes, or the disk is full: later. At the end there is no later.
 				if (this.ended && !isBusy(error)) return;
 				await new Promise((done) => setTimeout(done, this.ended ? 50 : AGAIN));

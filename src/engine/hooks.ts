@@ -11,7 +11,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { type Args, type Need, OUTPUT_KEPT, type Tool, type ToolItem, type ToolResult } from "../api";
 import { tooLate } from "./calls";
 import { reason } from "./disk";
-import { foldersOf } from "./prompt";
+import { foldersOf, titleOf } from "./prompt";
 import { samePath } from "./store";
 import type { Turn } from "./turn";
 
@@ -36,6 +36,7 @@ const TOLD = 10_000;
 const MOST_ENDS = 3;
 const RUN = "Run them";
 const NOT_NOW = "Not now";
+const COVERS = "A yes is to these commands, and to the files they name as they are now, but not to what those load.";
 /** Without these a hook would do something else than its writer meant. */
 const DECIDES = ["args", "if", "shell"];
 
@@ -119,6 +120,13 @@ const visible = (text: string) =>
 
 const listed = ({ hooks }: HookFile) =>
 	hooks.map(({ event, matcher, command }) => `${event}${matcher ? ` (${visible(matcher)})` : ""}: ${visible(command)}`).join("\n");
+
+/** For a page that draws Markdown: all of it as it stands, whatever is in it. */
+function asCode(text: string): string {
+	const longest = Math.max(2, ...[...text.matchAll(/`+/g)].map(([run]) => run.length));
+	const fence = "`".repeat(longest + 1);
+	return `${fence}\n${text}\n${fence}`;
+}
 
 const hashOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
@@ -255,15 +263,18 @@ export class Hooks {
 			const before = agreed[samePath(mark.path)];
 			return `${visible(relative(turn.info().folder, mark.path))}${before && before !== mark.hash ? " (changed)" : ""}`;
 		});
-		const scripts = named.length ? ` and to these files as they are now, but not to what they load: ${[...new Set(named)].join(", ")}` : "";
-		const list = `${listed(file)}\n\nA yes is to these commands${scripts || ", but not to what they load"}.`;
+		const scripts = named.length ? `\n\nFiles they name:\n${[...new Set(named)].join("\n")}` : "";
+		const list = `${listed(file)}${scripts}`;
+		// The session has no name before its first message is in. One that a hook may stop gives none.
+		const first = talk.queue[0]?.message;
+		if (first && !turn.info().title && !this.has("UserPromptSubmit")) core.update(talk.id, { title: titleOf(first.text, first.files) });
 		const item: ToolItem = {
 			type: "tool", id: turn.number(), at: Date.now(), tool: "hooks", kind: "question", state: "running", title: `Hooks in ${path}`,
 			detail: list, detailKind: "text", written: 0, ask: null, output: "", files: [], session: null, took: null, cut: false,
 		};
 		talk.change({ type: "add", item });
 		const whose = own ? "Your own hooks, or files they run, are new or were changed" : "This project's hooks, or files they run, are new to you or were changed";
-		const question = `${whose}: commands that Arbor runs by itself from now on, without a question. They are in ${path}. Run them?\n\n${list}`;
+		const question = `${whose}: commands that Arbor runs by itself from now on, without a question. Run them?\n\n${asCode(`${visible(path)}\n\n${list}`)}\n\n${COVERS}`;
 		let yes = this.#isAgreed(marks);
 		while (!yes) {
 			// Another session may ask the same: one answer is enough for both.
@@ -334,10 +345,19 @@ export class Hooks {
 		return short(blocked.map(({ hook, error }) => error || `\`${hook.command}\` gave no reason.`).join("\n"), TOLD);
 	}
 
-	/** `tool_files` isn't in Claude Code's form: the files the call changes, missing when that isn't known. */
+	/**
+	 * `tool_input` has the schema's own names, whatever the model wrote: a hook looks for these. `tool_files` isn't in Claude Code's
+	 * form: the files the call changes, missing when that isn't known.
+	 */
 	#fields({ tool, args, changes }: HookedCall) {
 		const { folder } = this.turn.info();
-		return { tool_name: tool.name, tool_input: args, tool_files: changes?.map((path) => resolve(folder, path)) };
+		let input = args;
+		try {
+			input = tool.named?.(args) ?? args;
+		} catch {
+			// The tool will say what is wrong with them.
+		}
+		return { tool_name: tool.name, tool_input: input, tool_files: changes?.map((path) => resolve(folder, path)) };
 	}
 
 	/** Before a call: why it may not run, or what the user must be asked besides. */

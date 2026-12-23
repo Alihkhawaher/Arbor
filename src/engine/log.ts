@@ -283,7 +283,7 @@ export function itemsOf(entry: Entry): Item[] {
 	if (entry.t === "answer") {
 		const { at, answer, ids, took } = entry;
 		const items: Item[] = [];
-		if (ids.thinking !== null) items.push({ type: "thinking", id: ids.thinking, at, text: answer.thinking, took });
+		if (ids.thinking !== null) items.push({ type: "thinking", id: ids.thinking, at, text: answer.thinking, took: took ?? 0 }); // Null is a thought that goes on.
 		if (ids.text !== null) items.push({ type: "text", id: ids.text, at, text: answer.text });
 		return items;
 	}

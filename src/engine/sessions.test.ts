@@ -251,6 +251,8 @@ test("a chat of another program comes in as it was, and goes on", async () => {
 	const info = await it.info("old-1");
 	expect(info).toMatchObject({ title: "Read a", state: "idle", created: 1, updated: 9 });
 	expect(await it.rows("old-1")).toEqual(["message: Read a", "thinking: Hm", "text: I read.", "read done: text of a"]);
+	// Null would be a thought that still goes on.
+	expect((await it.backend.open("old-1")).items[1]).toMatchObject({ type: "thinking", took: 0 });
 	await it.backend.send("old-1", { text: "Go on", files: [] });
 	await it.rests("old-1");
 	expect(it.models.requests[0].messages.map(({ role }) => role)).toEqual(["user", "model", "results", "user"]);

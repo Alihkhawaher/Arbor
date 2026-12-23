@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import type { Engine, Event, OldArbor, ToolSource } from "../api";
+import type { Engine, Event, ToolSource } from "../api";
 import { openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
@@ -245,7 +245,7 @@ function noted(ends: string[], change: Partial<Record<"connect" | "tools" | "ext
 		models: () => madeUpModels([{ text: "Done." }]),
 		openConnect: (given: Parameters<typeof openConnect>[0]) => change.connect?.() ?? ending("connect", openConnect(given)),
 		openTools: (given: Parameters<typeof openTools>[0]) => change.tools?.() ?? ending("tools", openTools(given)),
-		openExtras: (data: string, old?: OldArbor) => change.extras?.() ?? ending("extras", openExtras(data, old)),
+		openExtras: (...given: Parameters<typeof openExtras>) => change.extras?.() ?? ending("extras", openExtras(...given)),
 		openEngine: async (given: Parameters<typeof openEngine>[0]): Promise<Engine> => change.engine?.() ?? openEngine(given),
 	};
 }

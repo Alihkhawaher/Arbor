@@ -37,9 +37,9 @@ afterEach(() => {
 });
 
 /** A program with timers, whose clock the test moves. */
-function program(folder = tempFolder(), mark = "one", clock = { now: Date.now() }) {
+function program(folder = tempFolder(), mark = "one", clock = { now: Date.now() }, once = false) {
 	const host = madeUpHost({ list: [madeUpSession({ id: "a", state: "idle" })] });
-	const timers = new Timers(folder, () => clock.now, mark);
+	const timers = new Timers(folder, once, () => clock.now, mark);
 	timers.source.start?.(host);
 	const context = (more = {}) => madeUpContext({ id: "a", folder, ...more }, host);
 	return {
@@ -103,6 +103,23 @@ test("over a restart: what was missed goes off a little after the start", async 
 	expect(text).toContain("Soon");
 	expect(text).toContain("didn't run then");
 	expect(second.host.jobs.map(({ job }) => job.title)).toEqual(["Much later"]);
+});
+
+test("a program that ends after one turn takes none over and wakes nobody; what it sets, the next one has", async () => {
+	const first = program();
+	await first.set({ note: "Overdue", minutes: 1 });
+	await first.timers.source.stop?.();
+	const before = readdirSync(first.folder);
+	first.clock.now += 5 * MINUTE;
+	const short = program(first.folder, `${process.pid}`, first.clock, true);
+	await sleep(100);
+	expect(readdirSync(first.folder)).toEqual(before);
+	expect(short.host.jobs).toEqual([]);
+	await short.set({ note: "Later", minutes: 10 });
+	expect((short.timers as unknown as { next: unknown }).next).toBeUndefined();
+	await short.timers.source.stop?.();
+	const next = program(first.folder, `${process.pid}`, first.clock);
+	await until(() => next.host.jobs.length === 2);
 });
 
 test("two programs: each serves its own, and the timers of one that is gone go to the other", async () => {
