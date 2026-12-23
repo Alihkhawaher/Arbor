@@ -6,10 +6,8 @@
  * - Steps: an action that ran without an error is remembered for its session, with its arguments, in memory only.
  * - Check: runs in the connector's own process, right before the action (runner.mjs); only `true` lets it run.
  * - Loosening: the model writes these files itself, so the strictest protection seen of an action (its guard, and
- *   being destructive, which asks) is kept in a file of Arbor's. An action that has less than that asks the user first.
- * - Code: a check, or a step it waits for, can be emptied without a change to the guard. So a guarded action whose
- *   connector's code isn't as it was when the action was last let through asks the user too, and a step counts only while
- *   the code it ran with is still there.
+ *   being destructive, which asks) is kept in a file of Arbor's. An action that has less than that asks the user first. It is there against
+ *   mistakes, not against a model that means harm: what a check goes by, or a step does, can change without a question.
  *
  * It holds calls through the connectors' tools. A command that does the same thing goes by the rules for commands.
  */
@@ -17,14 +15,7 @@
 import * as fs from "node:fs"
 import * as path from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import {
-	type ActionGuard,
-	type ConnectorAction,
-	type ConnectorEntry,
-	type ConnectorKind,
-	type GuardStep,
-	hashCode,
-} from "./connectors"
+import type { ActionGuard, ConnectorAction, ConnectorEntry, ConnectorKind, GuardStep } from "./connectors"
 
 export const ONLY_THE_USER =
 	"Don't get around the guard with a command, a script, another action or an edit of it: only the user lifts it."
@@ -32,19 +23,6 @@ export const ONLY_THE_USER =
 interface Protection {
 	kind: ConnectorKind
 	guard?: ActionGuard
-}
-
-/** What is kept of an action: its protection, and the code it was last let through with. */
-interface Kept extends Protection {
-	code?: string
-}
-
-interface DoneStep {
-	id: string
-	args: Record<string, unknown>
-	at: number
-	folder: string
-	code: string
 }
 
 function idOf(connector: string, action: string): string {
@@ -84,7 +62,7 @@ function isLooser(before: Protection, now: Protection): boolean {
 }
 
 export class ConnectorGuards {
-	private readonly done = new Map<string, DoneStep[]>()
+	private readonly done = new Map<string, { id: string; args: Record<string, unknown>; at: number }[]>()
 
 	/** @param file Where the protections seen are kept: Arbor's own storage, not the connectors folder. */
 	constructor(
@@ -100,12 +78,12 @@ export class ConnectorGuards {
 			for (const action of entry.actions.filter((action) => !action.problem)) {
 				const id = idOf(entry.name, action.name)
 				const now = protectionOf(action)
-				const { code, ...before } = seen[id] ?? {}
-				const isNew = seen[id]
-					? !isLooser(before as Protection, now) && !isDeepStrictEqual(before, now)
+				const before = seen[id]
+				const isNew = before
+					? !isLooser(before, now) && !isDeepStrictEqual(before, now)
 					: now.guard || now.kind === "destructive"
 				if (isNew) {
-					seen[id] = code ? { ...now, code } : now
+					seen[id] = now
 					changed = true
 				}
 			}
@@ -131,36 +109,16 @@ export class ConnectorGuards {
 			.join("\n")
 	}
 
-	/** The user agreed to the protection an action has now, and to its code. */
-	accept(entry: ConnectorEntry, action: ConnectorAction, code?: string): void {
-		this.write({ ...this.read(), [idOf(entry.name, action.name)]: { ...protectionOf(action), ...(code ? { code } : {}) } })
-	}
-
-	/** The code a guarded action goes by: its connector's, and that of the connectors its steps are in. */
-	codeOf(entry: ConnectorEntry, action: ConnectorAction, all: ConnectorEntry[]): string {
-		const names = (action.guard?.after ?? []).map((step) => idOf(entry.name, step.action).split(".")[0])
-		const others = all.filter((other) => other.name !== entry.name && names.includes(other.name))
-		return [entry, ...others].map((one) => hashCode(one.folder)).join(" ")
-	}
-
-	/** Whether a guarded action's code is as it was when last let through. The first call sets it. */
-	knowsCode(entry: ConnectorEntry, action: ConnectorAction, code: string): boolean {
-		const kept = this.read()[idOf(entry.name, action.name)]
-		if (!kept?.code) {
-			this.accept(entry, action, code)
-			return true
-		}
-		return kept.code === code
+	/** The user agreed to the protection an action has now. */
+	accept(entry: ConnectorEntry, action: ConnectorAction): void {
+		this.write({ ...this.read(), [idOf(entry.name, action.name)]: protectionOf(action) })
 	}
 
 	/** An action ran without an error: it counts as a step of others. */
 	ran(session: string, entry: ConnectorEntry, action: ConnectorAction, args: Record<string, unknown>): void {
 		const id = idOf(entry.name, action.name)
 		const steps = (this.done.get(session) ?? []).filter((step) => step.id !== id || !isDeepStrictEqual(step.args, args))
-		this.done.set(session, [
-			...steps,
-			{ id, args, at: this.now().getTime(), folder: entry.folder, code: hashCode(entry.folder) },
-		])
+		this.done.set(session, [...steps, { id, args, at: this.now().getTime() }])
 	}
 
 	/** Why an action can't run now, if it can't. */
@@ -180,8 +138,7 @@ export class ConnectorGuards {
 					(ran) =>
 						ran.id === idOf(entry.name, step.action) &&
 						(!step.minutes || this.now().getTime() - ran.at <= step.minutes * 60_000) &&
-						(step.same ?? []).every((arg) => isDeepStrictEqual(ran.args[arg], args[arg])) &&
-						ran.code === hashCode(ran.folder),
+						(step.same ?? []).every((arg) => isDeepStrictEqual(ran.args[arg], args[arg])),
 				),
 		)
 		return missing.length
@@ -195,7 +152,7 @@ export class ConnectorGuards {
 			: undefined
 	}
 
-	private read(): Record<string, Kept> {
+	private read(): Record<string, Protection> {
 		try {
 			return JSON.parse(fs.readFileSync(this.file(), "utf8"))
 		} catch {
@@ -203,7 +160,7 @@ export class ConnectorGuards {
 		}
 	}
 
-	private write(seen: Record<string, Kept>): void {
+	private write(seen: Record<string, Protection>): void {
 		const file = this.file()
 		fs.mkdirSync(path.dirname(file), { recursive: true })
 		// Written beside it and moved over it, so one cut short doesn't lose the protections.

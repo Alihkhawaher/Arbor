@@ -22,7 +22,6 @@
  * (connectors-runner.ts): one that fails to load, or hangs, gets an error of its own and the others go on.
  */
 
-import { createHash } from "node:crypto"
 import * as fs from "node:fs"
 import * as path from "node:path"
 
@@ -351,9 +350,9 @@ export function checkArgs(schema: Record<string, unknown>, args: unknown): strin
 
 // ---- Folders ----
 
-/** Every file of a connector, but not of its packages. */
-function filesOf(folder: string): string[] {
-	const files: string[] = []
+/** A fingerprint of every file of a connector: a change to any of them reads the connector again. */
+export function fingerprintFolder(folder: string): string {
+	const parts: string[] = []
 	const walk = (dir: string, depth: number) => {
 		let names: fs.Dirent[]
 		try {
@@ -368,45 +367,17 @@ function filesOf(folder: string): string[] {
 					walk(full, depth + 1)
 				}
 			} else {
-				files.push(full)
+				try {
+					const stat = fs.statSync(full)
+					parts.push(`${path.relative(folder, full)}:${stat.mtimeMs}:${stat.size}`)
+				} catch {
+					// gone meanwhile
+				}
 			}
 		}
 	}
 	walk(folder, 0)
-	return files.sort()
-}
-
-/** A fingerprint of every file of a connector: a change to any of them reads the connector again. */
-export function fingerprintFolder(folder: string): string {
-	const parts: string[] = []
-	for (const file of filesOf(folder)) {
-		try {
-			const stat = fs.statSync(file)
-			parts.push(`${path.relative(folder, file)}:${stat.mtimeMs}:${stat.size}`)
-		} catch {
-			// gone meanwhile
-		}
-	}
-	return parts.join("|")
-}
-
-/** A hash of what decides how a connector runs: all its files but its tests and texts (.md). */
-export function hashCode(folder: string): string {
-	const hash = createHash("sha256")
-	for (const file of filesOf(folder)) {
-		const name = path.relative(folder, file)
-		if (!name.endsWith(".md") && name.split(path.sep)[0] !== TESTS_FOLDER) {
-			hash.update(`${name}\0`)
-			try {
-				hash.update(fs.readFileSync(file))
-			} catch {
-				// One that can't be read now differs from one that can.
-				hash.update("unreadable")
-			}
-			hash.update("\0")
-		}
-	}
-	return hash.digest("hex")
+	return parts.sort().join("|")
 }
 
 /** The connector folders under each root; a later root's connector replaces an earlier one of the same name. */
