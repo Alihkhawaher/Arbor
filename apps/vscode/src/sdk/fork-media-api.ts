@@ -96,6 +96,8 @@ export interface MediaCapabilities {
 	edits?: boolean
 	/** Our server's own: the kind's model when a request names none; whether it is in memory; its measured times. */
 	default?: boolean
+	/** What it can do, such as "edit" or "dialects"; a server that says so refuses what it can't. */
+	can?: string[]
 	status?: { value?: string }
 	seconds?: { load?: number | null; run?: number | null }
 }

@@ -175,7 +175,7 @@ describe("media tools", () => {
 	it("transcribe_audio gives the text back, and saves it when asked", async () => {
 		fs.writeFileSync(path.join(dir, "talk.wav"), fakeWav())
 		const output = await run("transcribe_audio", { path: "talk.wav", save_to: "talk.txt" })
-		expect(output).toContain("Transcript of talk.wav:\nmade-up transcript")
+		expect(output).toContain("Transcript of talk.wav with made-up-stt:\nmade-up transcript")
 		expect(fs.readFileSync(path.join(dir, "talk.txt"), "utf8")).toBe("made-up transcript")
 		const schema = (await toolsFor()).find((tool) => tool.name === "transcribe_audio")?.inputSchema as {
 			properties: Record<string, unknown>
@@ -432,6 +432,44 @@ describe("media tools", () => {
 			await run("generate_image", { prompt: "A hat", options: { seed: 7, steps: 9 } })
 			expect(asked()[0].json).toMatchObject({ model: "fine-image", steps: 9 })
 			expect(asked()[0].json).not.toHaveProperty("seed")
+		})
+
+		it("passes on the count and the format as asked, for a model named", async () => {
+			await server.close()
+			server = await startFakeMediaServer({
+				media: {
+					...media,
+					"quick-image": { ...media["quick-image"], max_n: 1 },
+					"plain-speech": {
+						endpoint: "audio/speech",
+						default: true,
+						can: ["speak"],
+						response_formats: ["wav"],
+						extra_params: [],
+					},
+				},
+			})
+			await run("generate_image", { prompt: "Hats", model: "quick-image", n: 6 })
+			expect(asked()[0].json).toMatchObject({ n: 6 })
+			await run("generate_speech", { text: "Hi", model: "plain-speech", format: "mp3" })
+			expect(asked()[1].json).toMatchObject({ response_format: "mp3" })
+			// None named, but the server says what it can: the dialect goes along, for the server to refuse, not lost.
+			await run("generate_speech", { text: "Hi", dialect: "SAU" })
+			expect(asked()[2].json).toMatchObject({ model: "plain-speech", dialect: "SAU" })
+		})
+
+		it("sends an edit with no model named to the marked default, even one that can't edit", async () => {
+			await server.close()
+			server = await startFakeMediaServer({
+				media: {
+					"quick-image": { ...media["quick-image"], default: true },
+					"fine-image": { ...media["fine-image"], default: false },
+				},
+				refuseModel: { "quick-image": "quick-image can't edit a picture; fine-image can." },
+			})
+			fs.writeFileSync(path.join(dir, "hat.png"), FAKE_PNG)
+			await expect(run("edit_image", { prompt: "Red", images: ["hat.png"] })).rejects.toThrow("fine-image can.")
+			expect(asked().map((request) => request.fields?.model)).toEqual(["quick-image"])
 		})
 
 		it("puts no other model in place of one that can't, and gives the server's error as it is", async () => {

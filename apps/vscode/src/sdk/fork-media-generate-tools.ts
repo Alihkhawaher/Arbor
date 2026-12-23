@@ -201,7 +201,8 @@ export function withServerModels(
 			[...caps].find(([, c]) => test(endpointOf(c), c)))?.[0] ?? ""
 	const imageModel = settings.imageModel || first((endpoint) => endpoint === "images/generations")
 	// The picture model changes pictures too, unless the server says it can't.
-	const imageCanEdit = !!imageModel && caps.get(imageModel)?.edits !== false
+	// A default the server marks stays even then: the server says what can edit, and the agent chooses.
+	const imageCanEdit = !!imageModel && (caps.get(imageModel)?.edits !== false || caps.get(imageModel)?.default === true)
 	return {
 		...settings,
 		imageModel,
@@ -361,6 +362,7 @@ class MediaTools {
 		return {
 			model,
 			caps,
+			named: !!named?.trim(),
 			options: (given: unknown, offered: string[], covered: string[]) =>
 				pickOptions(given, named?.trim() ? offered : otherOptions(caps, covered)),
 		}
@@ -435,6 +437,11 @@ const pathField = {
 
 function count(n: number | undefined, max = MAX_PICTURES): number {
 	return Math.min(max, Math.max(1, Math.round(Number(n) || 1)))
+}
+
+/** The number as the agent gave it: the model it named answers for its own limit. */
+function asked(n: number | undefined): number | undefined {
+	return Number.isFinite(Number(n)) && Number(n) > 0 ? Math.round(Number(n)) : undefined
 }
 
 const CAPABILITY_TIMEOUT_MS = 3_000
@@ -584,7 +591,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 					const files = await api.generateImages({
 						model: use.model,
 						prompt: input.prompt,
-						n: count(input.n, maxImages),
+						n: use.named ? asked(input.n) : count(input.n, maxImages),
 						size: input.size,
 						quality: input.quality,
 						background: input.background,
@@ -604,7 +611,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 
 	const editModel = settings.imageEditModel || settings.imageModel
 	const editCaps = editModel ? caps.get(editModel) : undefined
-	if (editModel && editCaps?.edits !== false) {
+	if (editModel && (editCaps?.edits !== false || [...caps.values()].some((c) => c.edits === true))) {
 		const covered = ["size", "n", "mask"]
 		const editOptions = optionsOf(
 			(endpoint, c) => endpoint === "images/edits" || (endpoint.startsWith("images/") && c.edits === true),
@@ -654,7 +661,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						prompt: input.prompt,
 						images,
 						mask,
-						n: count(input.n, maxEdits),
+						n: use.named ? asked(input.n) : count(input.n, maxEdits),
 						size: input.size,
 						extras: use.options(input.options, editOptions, covered),
 					})
@@ -752,8 +759,8 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 					// The settings may have changed since the session started: the model, voice and formats are read now.
 					const use = tools.choose("speechModel", input.model)
 					const now = use.caps
-					const chosen = !!input.model?.trim()
-					const takes = (name: string) => chosen || advertised(now, name)
+					// A server that lists what a model can do refuses the rest with a reason: better than dropping it unsaid.
+					const takes = (name: string) => use.named || Array.isArray(now?.can) || advertised(now, name)
 					const extras: MediaExtras = {
 						...use.options(input.options, speechOptions, [...named, "voice", "response_format"]),
 					}
@@ -764,7 +771,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						model: use.model,
 						input: input.text,
 						voice: input.voice?.trim() || settingsVoice(deps.getSettings().speechVoice, now),
-						format: speechFormat(input.format, now),
+						format: (use.named && input.format) || speechFormat(input.format, now),
 						speed: takes("speed") ? input.speed : undefined,
 						instructions: takes("instructions") ? input.instructions : undefined,
 						extras,
@@ -801,7 +808,8 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 				execute: async (input, context) => {
 					const file = await tools.readInput(input.path, context, ["audio", "video"])
 					const { model } = tools.choose("transcriptionModel", input.model)
-					const text = await tools.api(context).transcribe({
+					const api = tools.api(context)
+					const text = await api.transcribe({
 						model,
 						file,
 						language: input.language,
@@ -818,7 +826,7 @@ export async function createMediaGenerationTools(deps: MediaGenerationDeps): Pro
 						await fs.writeFile(target, text, { flag: "wx" })
 						note = `\nThe text is saved in ${target}.`
 					}
-					return `Transcript of ${file.name}:\n${text || "(nothing is said)"}${note}`
+					return `Transcript of ${file.name} with ${api.usedModel ?? model}:\n${text || "(nothing is said)"}${note}`
 				},
 			}) as AgentTool,
 		)
