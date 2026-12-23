@@ -8,7 +8,7 @@ In VS Code, in a browser or in the terminal, with the models you choose, on your
 </p>
 
 <p align="center">
-<a href="https://github.com/Alihkhawaher/Arbor/releases/latest"><strong>Download</strong></a>
+<a href="#install"><strong>Install</strong></a>
 &nbsp;·&nbsp;
 <a href="#first-start"><strong>First start</strong></a>
 &nbsp;·&nbsp;
@@ -194,10 +194,12 @@ There are no bots for Slack, Telegram or other chat apps, on purpose. Agents nee
 
 ## Install
 
-**VS Code** (1.101 or later): download the `.vsix` from the [latest release](https://github.com/Alihkhawaher/Arbor/releases/latest), then choose *Install from VSIX...* in the menu of the Extensions view, or:
+> Version 5, which this page describes, has no release yet: build it from the source, as below. The releases so far are of the Arbor before it.
+
+**VS Code** (1.101 or later): get the `.vsix` from the [latest release](https://github.com/Alihkhawaher/Arbor/releases/latest) or build it. Then choose *Install from VSIX...* in the menu of the Extensions view, or, with the file's own name:
 
 ```sh
-code --install-extension arbor-5.0.0.vsix
+code --install-extension arbor-VERSION.vsix
 ```
 
 **From the source**, on Windows, Linux or macOS. The first line loads Bun, Node and gitleaks into the folder `.tools` and nowhere else:
