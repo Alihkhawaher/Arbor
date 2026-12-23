@@ -189,6 +189,19 @@ test("what a command loses", async () => {
 	expect(wrong.join("\n")).toBe("");
 }, 60_000);
 
+test("the user sees which files would be gone for good", async () => {
+	mkdirSync(join(folder, "private/many"));
+	const names = Array.from({ length: 25 }, (_, n) => `private/many/${String(n + 1).padStart(2, "0")}.txt`);
+	const why = async (line: string) => (await look(line)).needs.find((need) => need.instead)?.why;
+	const about = "this would be gone for good:";
+	for (const name of names.slice(0, 3)) writeFileSync(join(folder, name), "");
+	expect(await why("rm private/many/*")).toBe(`\`rm private/many/*\`: ${about} ${names.slice(0, 3).join(", ")} (git ignores it)`);
+	for (const name of names) writeFileSync(join(folder, name), "");
+	expect(await why("rm private/many/0*")).toBe(`\`rm private/many/0*\`: ${about} ${names.slice(0, 3).join(", ")} and 6 more (git ignores it)\n\n${names.slice(0, 9).join(",\n")}`);
+	expect(await why("rm private/many/*")).toBe(`\`rm private/many/*\`: ${about} ${names.slice(0, 3).join(", ")} and 22 more (git ignores it)\n\n${names.slice(0, 20).join(",\n")},\nand 5 more`);
+	rmSync(join(folder, "private/many"), { recursive: true });
+});
+
 test("what git add makes known, and the temporary folder without a project in it", async () => {
 	writeFileSync(join(folder, "new.md"), "new");
 	expect((await look("git reset --hard")).copy.map((path) => relative(folder, path))).toEqual(["a.txt"]);
