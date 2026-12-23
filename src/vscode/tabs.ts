@@ -9,6 +9,7 @@ import { type Message, type NewSession, type Place, type Program, serve, type Sh
 export const TAB = "arbor.page";
 /** Before and after of a change: a text that is not a file. */
 const BEFORE = "arbor-before";
+type Side = { session: string; path: string; side: "before" | "after" };
 const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|ogg|opus|flac|m4a|aac|mp4|m4v|webm|mov|mkv)$/i;
 
 const TITLES: Record<Place["page"], string> = {
@@ -54,7 +55,7 @@ export class Tabs implements vscode.Disposable {
 			}),
 			vscode.workspace.registerTextDocumentContentProvider(BEFORE, {
 				provideTextDocumentContent: async ({ query }) => {
-					const { session, path, side } = JSON.parse(query) as { session: string; path: string; side: "before" | "after" };
+					const { session, path, side } = JSON.parse(query) as Side;
 					return (await (await program).workspace.change(session, path))[side] ?? "";
 				},
 			}),
@@ -113,7 +114,8 @@ export class Tabs implements vscode.Disposable {
 				}
 				await port.receive(message);
 			} catch (error) {
-				port.send({ answer: message.ask, error: `Arbor could not start: ${error instanceof Error ? error.message : error}` });
+				const why = error instanceof Error ? error.message : error;
+				port.send({ answer: message.ask, error: `Arbor could not start: ${why}` });
 			}
 		});
 		panel.onDidChangeViewState(() => {
@@ -154,9 +156,10 @@ export class Tabs implements vscode.Disposable {
 		const look = session === null ? undefined : this.look(session);
 		// Not known yet: a tab that came back keeps the name it had.
 		if (session !== null && !look) return;
-		const title = place.page === "chat" ? (look?.title ?? TITLES.chat) : [TITLES[place.page], look?.title].filter(Boolean).join(": ");
+		const chat = place.page === "chat";
+		const title = chat ? (look?.title ?? TITLES.chat) : [TITLES[place.page], look?.title].filter(Boolean).join(": ");
 		if (panel.title !== title) panel.title = title;
-		panel.iconPath = (place.page === "chat" && look?.icon) || vscode.Uri.joinPath(this.context.extensionUri, "icons", "idle.svg");
+		panel.iconPath = (chat && look?.icon) || vscode.Uri.joinPath(this.context.extensionUri, "icons", "idle.svg");
 	}
 
 	/** (Re)loads the page. Nothing from the internet gets in, and no code but Arbor's own runs. */
@@ -164,16 +167,24 @@ export class Tabs implements vscode.Disposable {
 		const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, "dist", name));
 		const nonce = randomBytes(16).toString("base64");
 		const own = webview.cspSource;
+		const policy = [
+			"default-src 'none'", `script-src 'nonce-${nonce}'`, `style-src ${own}`, `font-src ${own}`,
+			`img-src ${own} data: blob:`, `media-src ${own} blob:`,
+		].join("; ");
 		webview.html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${own}; font-src ${own}; img-src ${own} data: blob:; media-src ${own} blob:">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="viewport" content="width=device-width">
 <link rel="stylesheet" href="${file("page.css")}">
 </head>
 <body>
-<script nonce="${nonce}">{ const code = acquireVsCodeApi(); code.setState("${id}"); globalThis.acquireVsCodeApi = () => code; }</script>
+<script nonce="${nonce}">{
+	const code = acquireVsCodeApi();
+	code.setState("${id}");
+	globalThis.acquireVsCodeApi = () => code;
+}</script>
 <script nonce="${nonce}" src="${file("page.js")}"></script>
 </body>
 </html>`;
@@ -218,7 +229,8 @@ export class Tabs implements vscode.Disposable {
 				await vscode.commands.executeCommand("vscode.diff", side("before"), after, title, { viewColumn: beside() });
 			},
 			openLink,
-			pickFolder: async () => (await pick({ canSelectFolders: true, canSelectFiles: false, openLabel: "Work Here" }))[0] ?? null,
+			pickFolder: async () =>
+				(await pick({ canSelectFolders: true, canSelectFiles: false, openLabel: "Work Here" }))[0] ?? null,
 			pickFiles: () => pick({ canSelectMany: true, openLabel: "Add" }),
 			fileUrl: async (path) => {
 				if (!MEDIA.test(path)) throw new Error("Only pictures, sound and video are shown here.");
@@ -247,7 +259,8 @@ function sessionOf(place: Place): string | null {
 function same(one: Place, other: Place): boolean {
 	if (one.page !== other.page) return false;
 	if (one.page === "chat") return sessionOf(one) !== null && sessionOf(one) === sessionOf(other);
-	return one.page === "stats" ? sessionOf(one) === sessionOf(other) : one.page !== "browser" || other.page !== "browser" || one.id === other.id;
+	if (one.page === "browser" && other.page === "browser") return one.id === other.id;
+	return sessionOf(one) === sessionOf(other);
 }
 
 /** Where a file opens so that it doesn't cover the chat that names it: in a group that shows no page of ours, else in a new one. */

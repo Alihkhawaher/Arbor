@@ -12,7 +12,8 @@ type Results = Extract<ModelMessage, { role: "results" }>;
 /** Keeps the bytes of a picture and gives its path. */
 export type Keep = (name: string, base64: string) => Promise<string>;
 
-export const object = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {});
+export const object = (value: unknown): Json =>
+	value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
 export const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 export const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const number = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) ? value : 0);
@@ -28,12 +29,19 @@ export async function readJson(file: string): Promise<unknown> {
 	}
 }
 
-/** What the user typed, out of the mark that was put around it for the model. */
-const typed = (words: string) => words.replace(/^\s*<user_input[^>]*>([\s\S]*?)<\/user_input>\s*$/, "$1").trim();
+/** What the user typed, out of the mark that was put around it for the model; what was added beside it for the model goes. */
+const typed = (words: string) =>
+	words
+		.replace(/^\s*<(user_input|task)\b[^>]*>([\s\S]*?)<\/\1>\s*$/, "$2")
+		.replace(/^\s*<environment_details>[\s\S]*$/, "")
+		.trim();
 const heading = (words: string) => typed(words).split("\n", 1)[0].slice(0, 80);
 
 /** The text of a tool's result, and its pictures. Results of several files or commands are a list of `query` and `result`. */
 async function resultOf(content: unknown, keep: Keep, files: string[]): Promise<{ text: string; ok: boolean }> {
+	// Some have such a list, or a single one, as text.
+	if (typeof content === "string" && /^\[?\{"query":/.test(content)) content = parsed(content);
+	if ("query" in object(content)) content = [content];
 	if (!Array.isArray(content)) return { text: typeof content === "string" ? content : JSON.stringify(content ?? ""), ok: true };
 	const parts: string[] = [];
 	let ok = true;
@@ -50,6 +58,14 @@ async function resultOf(content: unknown, keep: Keep, files: string[]): Promise<
 		}
 	}
 	return { text: parts.join("\n\n"), ok };
+}
+
+function parsed(words: string): unknown {
+	try {
+		return JSON.parse(words);
+	} catch {
+		return words;
+	}
 }
 
 async function picture(block: Json, keep: Keep): Promise<string | null> {
@@ -71,7 +87,8 @@ export async function conversation(messages: unknown[], keep: Keep, model: Model
 		if (old.role === "assistant") {
 			const calls = blocks.map(object).filter(({ type, id, name }) => type === "tool_use" && text(id) && text(name));
 			const answer: ModelAnswer = {
-				text: words("text").join("\n\n"), thinking: words("thinking").join("\n\n"), sealed: null, end: calls.length ? "calls" : "done",
+				text: words("text").join("\n\n"), thinking: words("thinking").join("\n\n"), sealed: null,
+				end: calls.length ? "calls" : "done",
 				calls: calls.map(({ id, name, input }) => ({ id: text(id), name: text(name), args: JSON.stringify(input ?? {}) })),
 				usage: usageOf(object(old.metrics), model, at),
 			};
@@ -128,14 +145,15 @@ export async function oldSessions(data: string, storage: string): Promise<OldSes
 				id: agent === id ? id : `${id}__${agent}`,
 				at: (await stat(file)).mtimeMs,
 				read: async (keep, provider) => {
-					const about = object(await readJson(join(folder, id, `${id}.json`)));
+					const about = object(await readJson(join(folder, id, `${id}.json`)).catch(() => null));
 					const kept = object(await readJson(file));
 					const messages = list(kept.messages);
 					const head = object(about.metadata);
 					const title = agent === id ? text(head.title) || heading(text(about.prompt)) : "";
 					return past({
-						id: agent === id ? id : `${id}__${agent}`, parent: agent === id ? text(about.parent_session_id) : id, messages, title,
-						folder: text(about.cwd), provider: text(about.provider), model: text(about.model), begun: Date.parse(text(about.started_at)),
+						id: agent === id ? id : `${id}__${agent}`, parent: agent === id ? text(about.parent_session_id) : id,
+						messages, title, folder: text(about.cwd), provider: text(about.provider), model: text(about.model),
+						begun: Date.parse(text(about.started_at)),
 					}, keep, provider);
 				},
 			});
@@ -147,15 +165,16 @@ export async function oldSessions(data: string, storage: string): Promise<OldSes
 		found.push({
 			id, at: number(task.ts),
 			read: async (keep, provider) => past({
-				id, parent: "", messages: list(await readJson(join(storage, "tasks", id, "api_conversation_history.json"))), title: heading(text(task.task)),
-				folder: text(task.cwdOnTaskInitialization), provider: text(task.apiProvider), model: text(task.modelId), begun: Number.parseInt(id),
+				id, parent: "", messages: list(await readJson(join(storage, "tasks", id, "api_conversation_history.json"))),
+				title: heading(text(task.task)), folder: text(task.cwdOnTaskInitialization),
+				provider: text(task.apiProvider), model: text(task.modelId), begun: Number.parseInt(id),
 			}, keep, provider),
 		});
 	}
 	return found.sort((a, b) => b.at - a.at);
 }
 
-interface Found { id: string; parent: string; messages: unknown[]; title: string; folder: string; provider: string; model: string; begun: number }
+type Found = Record<"id" | "parent" | "title" | "folder" | "provider" | "model", string> & { messages: unknown[]; begun: number };
 
 async function past(old: Found, keep: Keep, provider: (old: string) => string | null): Promise<PastSession> {
 	// What it ran on at its end counts, not what it began with.
@@ -167,7 +186,8 @@ async function past(old: Found, keep: Keep, provider: (old: string) => string | 
 	const created = old.begun || messages[0]?.at || 0;
 	return {
 		info: {
-			id: old.id, title: old.title || (first?.role === "user" ? heading(first.text) : ""), folder: old.folder, recorded: false,
+			id: old.id, folder: old.folder, recorded: false,
+			title: old.title || (first?.role === "user" ? heading(first.text) : ""),
 			created, updated: messages.at(-1)?.at || created, parent: old.parent || null, model: own && model.model ? model : null,
 		},
 		messages,

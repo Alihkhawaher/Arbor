@@ -1,6 +1,7 @@
 /** The rows of the Sessions view, worked out from the sessions and projects alone. */
 
 import type { Job, KnownProvider, Project, Provider, SessionInfo, State } from "../api";
+import { nearby } from "../net";
 
 export type Row =
 	| { type: "project"; id: string; project: Project; rows: Row[] }
@@ -29,7 +30,9 @@ export function rowsOf(sessions: Iterable<SessionInfo>, projects: Project[], now
 	const weigh = (row: Row): { rank: number; at: number } => {
 		const own = row.type === "session" ? { rank: RANK[row.info.state], at: row.info.updated } : { rank: -1, at: 0 };
 		const all = row.rows.map(weigh).filter(({ rank }) => rank >= 0);
-		const weight = { rank: Math.min(own.rank, ...all.map(({ rank }) => rank)), at: Math.max(own.at, ...all.map(({ at }) => at)) };
+		const weight = {
+			rank: Math.min(own.rank, ...all.map(({ rank }) => rank)), at: Math.max(own.at, ...all.map(({ at }) => at)),
+		};
 		place.set(row, weight);
 		row.rows.sort(order);
 		return weight;
@@ -51,8 +54,8 @@ export function rowsOf(sessions: Iterable<SessionInfo>, projects: Project[], now
 	for (const row of top) {
 		if (row.info.project !== null && known.has(row.info.project)) continue;
 		const { rank, at } = place.get(row)!;
-		const name =
-			rank < 2 ? "Now" : at >= today ? "Today" : at >= today - DAY ? "Yesterday" : at >= today - 7 * DAY ? "Last 7 Days" : "Older";
+		const days = (today - at) / DAY;
+		const name = rank < 2 ? "Now" : days <= 0 ? "Today" : days <= 1 ? "Yesterday" : days <= 7 ? "Last 7 Days" : "Older";
 		const last = rows.at(-1);
 		if (last?.type === "group" && last.name === name) last.rows.push(row);
 		else rows.push({ type: "group", id: `g:${name}`, name, rows: [row] });
@@ -82,15 +85,14 @@ export function ago(at: number, now = Date.now()): string {
 	return `${Math.floor(minutes / 60 / 24)} d`;
 }
 
-const LOCAL = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[|[^.]+$|.*\.(local|lan)$)/;
 const FAMILIES: [RegExp, string][] = [
-	[/omni/, "omni"], [/anthropic|claude/, "claude"], [/openrouter/, "openrouter"], [/openai|azure/, "openai"], [/google|gemini|vertex/, "gemini"],
+	[/omni/, "omni"], [/anthropic|claude/, "claude"], [/openrouter/, "openrouter"], [/openai|azure/, "openai"],
+	[/google|gemini|vertex/, "gemini"],
 ];
 
 /** The icon a provider is shown with: `icons/<name>.svg`. */
 export function iconOf(provider: Provider, known: KnownProvider | undefined): string {
 	const family = FAMILIES.find(([words]) => words.test(provider.known))?.[1];
 	if (family) return family;
-	const url = provider.values.url ?? "";
-	return known?.local || (URL.canParse(url) && LOCAL.test(new URL(url).hostname)) ? "local" : "cloud";
+	return known?.local || nearby(provider.values.url ?? "") ? "local" : "cloud";
 }

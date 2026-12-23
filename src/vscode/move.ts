@@ -4,7 +4,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { cp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fits, type KnownProvider, type Provider } from "../api";
 import { list, object, oldSessions, readJson, text } from "./old";
@@ -21,7 +21,9 @@ export interface Move {
 }
 
 /** Providers that have another name now. One that isn't known here is moved as a server of the user's own, if it has an address. */
-const NAMES: Record<string, string> = { "openai-compatible": "custom", openai: "custom", "openai-native": "openai", gemini: "google" };
+const NAMES: Record<string, string> = {
+	"openai-compatible": "custom", openai: "custom", "openai-native": "openai", gemini: "google",
+};
 /** The old Arbor's settings in VS Code, and what they are called here. One that isn't there any more stays behind. */
 const SETTINGS: [old: string, now: string][] = [];
 
@@ -113,9 +115,10 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 			if (existsSync(from) && from !== to) await cp(from, to, { recursive: true, force: false, errorOnExist: false });
 		});
 		const chats = await oldSessions(old, storage);
+		const keep = (name: string, base64: string) => backend.keepFile(name, base64);
 		for (const chat of chats) {
 			await attempt(`Session ${chat.id}`, async () => {
-				const past = await chat.read((name, base64) => backend.keepFile(name, base64), (name) => providers.get(name) ?? null);
+				const past = await chat.read(keep, (name) => providers.get(name) ?? null);
 				if (!past.messages.length) return;
 				past.info.parent ||= text(parents[chat.id]) || null;
 				past.info.project = members.get(chat.id) ?? members.get(past.info.parent ?? "") ?? null;
@@ -128,9 +131,10 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 	} finally {
 		await rm(lock, { force: true });
 	}
-	const missing = problems.length ? ` ${problems.length} thing${problems.length === 1 ? "" : "s"} could not be read; ${done} names them.` : "";
+	const count = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
+	const missing = problems.length ? ` ${count(problems.length, "thing")} could not be read; ${done} names them.` : "";
 	if (!sessions && !providers.size && !missing) return "";
-	return `Arbor moved ${sessions} session${sessions === 1 ? "" : "s"} over from the version before. The old files are still there.${missing}`;
+	return `Arbor moved ${count(sessions, "session")} over from the version before. The old files are still there.${missing}`;
 }
 
 function providerOf(id: string, saved: Record<string, unknown>, known: readonly KnownProvider[]) {
@@ -143,7 +147,8 @@ function providerOf(id: string, saved: Record<string, unknown>, known: readonly 
 	const provider: Provider = { id: id.replace(/[^\w.-]/g, "-"), name, known: kind.id, values: {}, secrets: [] };
 	const secrets: Record<string, string> = {};
 	for (const { key, secret } of kind.fields) {
-		const value = text(key === "url" ? url : key === "key" ? saved.apiKey : (saved[key] ?? object(saved.azure)[key] ?? object(saved.aws)[key]));
+		const own = saved[key] ?? object(saved.azure)[key] ?? object(saved.aws)[key];
+		const value = text(key === "url" ? url : key === "key" ? saved.apiKey : own);
 		if (value) (secret ? secrets : provider.values)[key] = value;
 	}
 	return { provider, secrets };
@@ -153,23 +158,25 @@ function providerOf(id: string, saved: Record<string, unknown>, known: readonly 
 async function take(lock: string): Promise<boolean> {
 	for (const again of [true, false]) {
 		try {
-			const file = await open(lock, "wx");
-			await file.writeFile(String(process.pid));
-			await file.close();
+			await writeFile(lock, String(process.pid), { flag: "wx" });
 			return true;
 		} catch {
-			const owner = Number(await readFile(lock, "utf8").catch(() => ""));
-			if (!again || lives(owner)) return false;
+			if (!again || (await held(lock))) return false;
 			await rm(lock, { force: true });
 		}
 	}
 	return false;
 }
 
-function lives(pid: number): boolean {
-	if (!pid || pid === process.pid) return false;
+/** After an hour it isn't: the number of a program that is gone is given to another one. */
+async function held(lock: string): Promise<boolean> {
+	const age = Date.now() - ((await stat(lock).catch(() => null))?.mtimeMs ?? 0);
+	if (age > 3_600_000) return false;
+	const owner = Number(await readFile(lock, "utf8").catch(() => ""));
+	// Its window has made it and not written into it yet.
+	if (!owner) return age < 10_000;
 	try {
-		process.kill(pid, 0);
+		process.kill(owner, 0);
 		return true;
 	} catch {
 		return false;

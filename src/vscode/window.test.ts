@@ -13,7 +13,9 @@ beforeEach(() => {
 	code.commands.clear();
 });
 
-type Item = { label: string; description?: string; iconPath?: Uri; contextValue?: string; command?: { command: string; arguments: unknown[] } };
+type Item = {
+	label: string; description?: string; iconPath?: Uri; contextValue?: string; command?: { command: string; arguments: unknown[] }
+};
 async function start(sessions: Parameters<typeof madeUpProgram>[0] = [], context = madeUpContext()) {
 	const made = madeUpProgram(sessions);
 	activate(context, async () => made.program);
@@ -34,7 +36,9 @@ async function start(sessions: Parameters<typeof madeUpProgram>[0] = [], context
 	await pause(5);
 	return { ...made, items, row: (id: string) => rows.find((row) => row.id === id)! };
 }
-const begin = (panel: Panel) => panel.ask("shell", "begin") as Promise<{ place: { page: string; session: string | null; under?: unknown }; kept: unknown; folders: string[]; version: string }>;
+const begin = (panel: Panel) => panel.ask("shell", "begin") as Promise<{
+	place: { page: string; session: string | null; under?: unknown }; kept: unknown; folders: string[]; version: string
+}>;
 
 // ---- The Sessions view
 
@@ -79,7 +83,8 @@ test("providers' icons show only where sessions run on more than one", async () 
 	const model = (provider: string) => ({ provider, model: `${provider}-model` });
 	const { items, made } = await start([{ id: "a", model: model("x") }, { id: "b", model: model("x") }]);
 	made.providers = [
-		{ id: "x", name: "", known: "anthropic", values: {}, secrets: [] }, { id: "y", name: "", known: "openrouter", values: {}, secrets: [] },
+		{ id: "x", name: "", known: "anthropic", values: {}, secrets: [] },
+		{ id: "y", name: "", known: "openrouter", values: {}, secrets: [] },
 	];
 	made.tell({ type: "changed", what: "providers" });
 	await pause(150);
@@ -173,7 +178,9 @@ test("settings are one tab, which goes to where they are asked for", async () =>
 	await panel.ask("shell", "openPlace", { page: "settings", at: "Models" });
 	expect(code.panels).toHaveLength(1);
 	expect(panel.loads).toHaveLength(2);
-	expect(await begin(panel)).toMatchObject({ place: { page: "settings", at: "Models" }, folders: [Uri.file("/work").fsPath], version: "9.9.9" });
+	expect(await begin(panel)).toMatchObject(
+		{ place: { page: "settings", at: "Models" }, folders: [Uri.file("/work").fsPath], version: "9.9.9" },
+	);
 });
 
 test("a hidden tab costs nothing, and finds its place and its words when it is shown again", async () => {
@@ -216,7 +223,8 @@ test("tabs come back after a restart, each with its own; a closed one is forgott
 	const second = await start([{ id: "a", title: "One" }], madeUpContext(memento(store.kept)));
 	const [chat2, memory2, lost] = [new Panel("arbor.page"), new Panel("arbor.page"), new Panel("arbor.page")];
 	chat2.title = "One";
-	await Promise.all([code.serializer!.deserializeWebviewPanel(chat2, ids[0]), code.serializer!.deserializeWebviewPanel(memory2, ids[1]), code.serializer!.deserializeWebviewPanel(lost, undefined)]);
+	const back = (panel: Panel, id?: string) => code.serializer!.deserializeWebviewPanel(panel, id);
+	await Promise.all([back(chat2, ids[0]), back(memory2, ids[1]), back(lost)]);
 	expect(await begin(chat2)).toMatchObject({ place: { page: "chat", session: "a" }, kept: "my words" });
 	expect((await begin(memory2)).place.page).toBe("memory");
 	expect((await begin(lost)).place).toEqual({ page: "chat", session: null });
@@ -252,7 +260,9 @@ test("files, changes, links and media", async () => {
 	await expect(panel.ask("shell", "openFile", file, 3)).rejects.toThrow("There is no");
 	writeFileSync(file, "one\n");
 	await panel.ask("shell", "openFile", file, 3);
-	expect(code.ran.at(-1)).toMatchObject(["vscode.open", { path: Uri.file(file).path }, { viewColumn: -2, selection: { start: { line: 2 } } }]);
+	expect(code.ran.at(-1)).toMatchObject(
+		["vscode.open", { path: Uri.file(file).path }, { viewColumn: -2, selection: { start: { line: 2 } } }],
+	);
 	code.groups.push({ activeTab: undefined, viewColumn: 2 });
 	await panel.ask("shell", "openChange", "a", file);
 	const [, before, after, , options] = code.ran.at(-1) as [string, Uri, Uri, string, object];
@@ -298,7 +308,10 @@ test("what is selected goes to the chat that was in front, also while its tab is
 	expect(chat.active).toBe(true);
 	await begin(chat);
 	const brought = (await chat.ask("shell", "brought")) as { text: string; files: string[] };
-	expect(brought.text).toBe(`${Uri.file("/work/a.ts").fsPath}:5-7\n\`\`\`\`ts\nconst a = \`\n\`\`\`\n\`;\n\`\`\`\`\n\n\nFrom the terminal:\n\`\`\`\nnpm ERR!\n\`\`\`\n`);
+	expect(brought.text).toBe(
+		`${Uri.file("/work/a.ts").fsPath}:5-7\n\`\`\`\`ts\nconst a = \`\n\`\`\`\n\`;\n\`\`\`\`\n\n` +
+			"\nFrom the terminal:\n```\nnpm ERR!\n```\n",
+	);
 	expect(brought.files).toEqual([Uri.file("/work/b").fsPath, Uri.file("/work/c.png").fsPath]);
 	expect(await chat.ask("shell", "brought")).toBeNull();
 	chat.got.length = 0;
@@ -310,7 +323,9 @@ test("a problem's light bulb offers to have it fixed", async () => {
 	const { fixes } = await import("./bring");
 	const range = { start: { line: 1, character: 2 }, end: { line: 1, character: 5 } };
 	const document = { uri: Uri.file("/a.ts"), lineAt: () => ({ text: "  let x: strin;" }) } as never;
-	const offer = (diagnostics: object[]) => fixes.provideCodeActions(document, range as never, { diagnostics } as never, {} as never) as unknown as { command: { arguments: [{ text: string }] } }[];
+	const offer = (diagnostics: object[]) => fixes.provideCodeActions(
+		document, range as never, { diagnostics } as never, {} as never,
+	) as unknown as { command: { arguments: [{ text: string }] } }[];
 	expect(offer([])).toEqual([]);
 	expect(offer([{ message: "Cannot find name 'strin'.", source: "ts", range }])[0].command.arguments[0].text).toBe(
 		`Fix this problem:\n- ${Uri.file("/a.ts").fsPath}:2 (ts): Cannot find name 'strin'.\n  The line: let x: strin;\n`,
@@ -318,6 +333,23 @@ test("a problem's light bulb offers to have it fixed", async () => {
 });
 
 // ---- The rest
+
+test("two windows on the same sessions: each shows what the other does", async () => {
+	const { made, program } = madeUpProgram([{ id: "a", title: "One" }]);
+	const views: NonNullable<typeof code.view>[] = [];
+	for (const context of [madeUpContext(), madeUpContext()]) {
+		activate(context, async () => program);
+		views.push(code.view!);
+		await pause(20);
+		await code.run("arbor.open", (await code.view!.treeDataProvider.getChildren())[0].rows[0]);
+	}
+	const [one, two] = code.panels;
+	made.change("a", { title: "Two", state: "waitsForYou" });
+	expect([one.title, two.title]).toEqual(["Two", "Two"]);
+	await until(() => views.every((view) => view.badge?.value === 1));
+	made.tell({ type: "sessionGone", session: "a" });
+	expect([one.disposed, two.disposed]).toEqual([true, true]);
+});
 
 test("the walkthrough opens once, and only for a new user", async () => {
 	const opened = () => code.ran.filter(([command]) => command === "workbench.action.openWalkthrough").length;
@@ -343,9 +375,13 @@ test("the end stops the program", async () => {
 test("package.json and the code offer the same commands, and its files are there", async () => {
 	await start();
 	const offered = about.contributes.commands.map(({ command }) => command);
-	const used = [...JSON.stringify(about.contributes).matchAll(/"command":"(arbor\.\w+)"|command:(arbor\.\w+)/g)].map((found) => found[1] ?? found[2]);
+	const names = JSON.stringify(about.contributes).matchAll(/"command":"(arbor\.\w+)"|command:(arbor\.\w+)/g);
+	const used = [...names].map((found) => found[1] ?? found[2]);
 	expect([...code.commands.keys()].filter((name) => name !== "arbor.bring").sort()).toEqual(offered.toSorted());
 	expect(used.filter((name) => !offered.includes(name))).toEqual([]);
-	const files = [about.icon, ...about.contributes.viewsContainers.activitybar.map(({ icon }) => icon), ...about.contributes.walkthroughs[0].steps.map(({ media }) => media.markdown)];
+	const files = [
+		about.icon, ...about.contributes.viewsContainers.activitybar.map(({ icon }) => icon),
+		...about.contributes.walkthroughs[0].steps.map(({ media }) => media.markdown),
+	];
 	for (const file of files) expect(readFileSync(join(import.meta.dirname, file)).length).toBeGreaterThan(100);
 });

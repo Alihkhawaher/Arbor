@@ -89,7 +89,8 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 		this.soon = undefined;
 		const all = [...this.sessions.values()];
 		const waiting = all.filter(({ state }) => state === "waitsForYou").length;
-		this.view.badge = waiting ? { value: waiting, tooltip: waiting === 1 ? "1 session waits for you" : `${waiting} sessions wait for you` } : undefined;
+		const tooltip = waiting === 1 ? "1 session waits for you" : `${waiting} sessions wait for you`;
+		this.view.badge = waiting ? { value: waiting, tooltip } : undefined;
 		this.differ = new Set(all.map((info) => this.icons.get(info.model?.provider ?? "")).filter(Boolean)).size > 1;
 		this.rows = rowsOf(all, this.projects);
 		this.parents.clear();
@@ -166,19 +167,21 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 			item.tooltip = row.project.folder;
 			item.contextValue = "project";
 		} else if (row.type === "job") {
-			const timer = row.job.kind === "timer";
-			item.label = row.job.title;
-			item.iconPath = new vscode.ThemeIcon(timer ? "watch" : "terminal");
-			item.description = row.job.until ? new Date(row.job.until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ago(row.job.since);
+			const { kind, title, since, until, log } = row.job;
+			item.label = title;
+			item.iconPath = new vscode.ThemeIcon(kind === "timer" ? "watch" : "terminal");
+			item.description = until ? new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ago(since);
 			item.contextValue = "job";
-			if (row.job.log) item.command = { command: "vscode.open", title: "Open its output", arguments: [vscode.Uri.file(row.job.log)] };
+			if (log) item.command = { command: "vscode.open", title: "Open its output", arguments: [vscode.Uri.file(log)] };
 		} else {
 			const { info } = row;
-			const words = [WORDS[info.state], this.differ && info.model?.model, info.asking === "bypass" && "bypass", ago(info.updated)];
+			const model = info.model?.model;
+			const words = [WORDS[info.state], this.differ && model, info.asking === "bypass" && "bypass", ago(info.updated)];
+			const used = `Last used ${new Date(info.updated).toLocaleString()}`;
 			if (info.state === "idle" && row.rows.length) item.collapsibleState = Collapsed;
 			item.label = this.title(info);
 			item.description = words.filter(Boolean).join(" · ");
-			item.tooltip = [this.title(info), info.folder, info.model?.model, `Last used ${new Date(info.updated).toLocaleString()}`].filter(Boolean).join("\n");
+			item.tooltip = [this.title(info), info.folder, model, used].filter(Boolean).join("\n");
 			item.iconPath = this.icon(info);
 			item.contextValue = `session.${info.recorded ? "recorded" : info.state === "working" ? "working" : "rests"}`;
 			item.command = { command: "arbor.open", title: "Open", arguments: [row] };

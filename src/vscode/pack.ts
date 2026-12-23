@@ -7,7 +7,8 @@ import { crc32, deflateRawSync } from "node:zlib";
 type File = [name: string, content: Buffer];
 
 const TYPES: Record<string, string> = {
-	css: "text/css", js: "application/javascript", cjs: "application/javascript", mjs: "application/javascript", json: "application/json",
+	css: "text/css", js: "application/javascript", cjs: "application/javascript", mjs: "application/javascript",
+	json: "application/json",
 	md: "text/markdown", png: "image/png", svg: "image/svg+xml", txt: "text/plain", html: "text/html", vsixmanifest: "text/xml",
 };
 const CODE = "Microsoft.VisualStudio.Code";
@@ -18,13 +19,16 @@ const xml = (words: unknown) =>
 
 function manifest(about: typeof import("./package.json")): string {
 	const properties = {
-		[`${CODE}.Engine`]: about.engines.vscode, [`${CODE}.ExtensionKind`]: about.extensionKind.join(","), [`${CODE}.ExecutesCode`]: "true",
+		[`${CODE}.Engine`]: about.engines.vscode, [`${CODE}.ExtensionKind`]: about.extensionKind.join(","),
+		[`${CODE}.ExecutesCode`]: "true",
 		[`${SERVICES}.Links.Source`]: about.repository.url, [`${SERVICES}.Links.Learn`]: about.homepage,
 	};
 	const assets = {
-		[`${CODE}.Manifest`]: "package.json", [`${SERVICES}.Content.Details`]: "readme.md", [`${SERVICES}.Content.License`]: "LICENSE.txt",
-		[`${SERVICES}.Icons.Default`]: about.icon,
+		[`${CODE}.Manifest`]: "package.json", [`${SERVICES}.Content.Details`]: "readme.md",
+		[`${SERVICES}.Content.License`]: "LICENSE.txt", [`${SERVICES}.Icons.Default`]: about.icon,
 	};
+	const property = ([id, value]: string[]) => `\t\t\t<Property Id="${id}" Value="${xml(value)}"/>`;
+	const asset = ([type, file]: string[]) => `\t\t<Asset Type="${type}" Path="extension/${xml(file)}" Addressable="true"/>`;
 	return `<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
 	<Metadata>
@@ -35,7 +39,7 @@ function manifest(about: typeof import("./package.json")): string {
 		<Categories>${xml(about.categories.join(","))}</Categories>
 		<GalleryFlags>Public</GalleryFlags>
 		<Properties>
-${Object.entries(properties).map(([id, value]) => `\t\t\t<Property Id="${id}" Value="${xml(value)}"/>`).join("\n")}
+${Object.entries(properties).map(property).join("\n")}
 		</Properties>
 		<License>extension/LICENSE.txt</License>
 		<Icon>extension/${xml(about.icon)}</Icon>
@@ -43,7 +47,7 @@ ${Object.entries(properties).map(([id, value]) => `\t\t\t<Property Id="${id}" Va
 	<Installation><InstallationTarget Id="${CODE}"/></Installation>
 	<Dependencies/>
 	<Assets>
-${Object.entries(assets).map(([type, file]) => `\t\t<Asset Type="${type}" Path="extension/${xml(file)}" Addressable="true"/>`).join("\n")}
+${Object.entries(assets).map(asset).join("\n")}
 	</Assets>
 </PackageManifest>
 `;
@@ -51,8 +55,10 @@ ${Object.entries(assets).map(([type, file]) => `\t\t<Asset Type="${type}" Path="
 
 function contentTypes(names: string[]): string {
 	const endings = [...new Set(names.map((name) => extname(name).slice(1)).filter(Boolean))].sort();
-	const lines = endings.map((ending) => `<Default Extension=".${ending}" ContentType="${TYPES[ending] ?? "application/octet-stream"}"/>`);
-	return `<?xml version="1.0" encoding="utf-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${lines.join("")}</Types>\n`;
+	const type = (ending: string) => TYPES[ending] ?? "application/octet-stream";
+	const lines = endings.map((ending) => `<Default Extension=".${ending}" ContentType="${type(ending)}"/>`);
+	const space = "http://schemas.openxmlformats.org/package/2006/content-types";
+	return `<?xml version="1.0" encoding="utf-8"?>\n<Types xmlns="${space}">${lines.join("")}</Types>\n`;
 }
 
 /** Every file has the same date, so the same files give the same package. */

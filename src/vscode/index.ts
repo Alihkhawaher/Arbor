@@ -67,7 +67,8 @@ async function welcome({ globalState, extension }: vscode.ExtensionContext, tree
 	if (moved) void vscode.window.showInformationMessage(moved);
 	if (globalState.get("welcomed")) return;
 	await globalState.update("welcomed", true);
-	if (tree.sessions.size === 0) await vscode.commands.executeCommand("workbench.action.openWalkthrough", `${extension.id}#example`);
+	if (tree.sessions.size) return;
+	await vscode.commands.executeCommand("workbench.action.openWalkthrough", `${extension.id}#example`);
 }
 
 /** What `package.json` offers, by its name without "arbor.". A row comes from the view's menus; else the selected one counts. */
@@ -90,8 +91,10 @@ function commands(program: Promise<Parts>, tree: SessionTree, tabs: Tabs) {
 		if (!found) throw new Error("The example is not there.");
 		chat((await engine.useTemplate(found.id, look)).id);
 	};
-	const askFolder = async (title: string) =>
-		(await vscode.window.showOpenDialog({ title, canSelectFolders: true, canSelectFiles: false, openLabel: "Use This Folder" }))?.[0]?.fsPath;
+	const askFolder = async (title: string) => {
+		const options = { title, canSelectFolders: true, canSelectFiles: false, openLabel: "Use This Folder" };
+		return (await vscode.window.showOpenDialog(options))?.[0]?.fsPath;
+	};
 	const askName = async (title: string, value: string) => (await vscode.window.showInputBox({ title, value }))?.trim();
 	const newProject = async (): Promise<Project | undefined> => {
 		const folder = await askFolder("The folder of the new project");
@@ -143,8 +146,9 @@ function commands(program: Promise<Parts>, tree: SessionTree, tabs: Tabs) {
 		async move(given?: Row) {
 			const row = at(given);
 			if (row?.type !== "session") return;
-			const items = [
-				...tree.projects.map((one) => ({ label: one.name, description: one.folder, go: async () => one as Project | null | undefined })),
+			type Go = () => Promise<Project | null | undefined>;
+			const items: { label: string; description: string; go: Go }[] = [
+				...tree.projects.map((one) => ({ label: one.name, description: one.folder, go: async () => one })),
 				{ label: "$(add) New Project...", description: "", go: newProject },
 				...(row.info.project ? [{ label: "$(close) No Project", description: "", go: async () => null }] : []),
 			];
@@ -157,7 +161,8 @@ function commands(program: Promise<Parts>, tree: SessionTree, tabs: Tabs) {
 			const row = at(given);
 			if (row?.type === "session") {
 				const under = tree.under(row);
-				const detail = `${under ? `Its ${under} sub session${under === 1 ? "" : "s"} too. ` : ""}What is deleted stays in the folder "trash" of Arbor's folder.`;
+				const more = under ? `Its ${under} sub session${under === 1 ? "" : "s"} too. ` : "";
+				const detail = `${more}What is deleted stays in the folder "trash" of Arbor's folder.`;
 				if (await sure(`Delete "${tree.title(row.info)}"?`, detail, "Delete")) await (await backend()).remove(row.info.id);
 			} else if (row?.type === "project") {
 				if (await sure(`Remove the project "${row.project.name}"?`, "Its sessions and its folder stay.", "Remove")) {
@@ -179,7 +184,7 @@ function commands(program: Promise<Parts>, tree: SessionTree, tabs: Tabs) {
 			if (!editor) throw new Error("No file is open in the editor.");
 			tabs.bring(ofEditor(editor));
 		},
-		addFiles: async (one: vscode.Uri, all?: vscode.Uri[]) => tabs.bring({ text: "", files: (all ?? [one]).map(({ fsPath }) => fsPath) }),
+		addFiles: async (one: vscode.Uri, all = [one]) => tabs.bring({ text: "", files: all.map(({ fsPath }) => fsPath) }),
 		addTerminal: async () => tabs.bring(await ofTerminal()),
 	};
 }

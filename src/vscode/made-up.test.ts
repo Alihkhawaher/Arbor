@@ -67,7 +67,8 @@ export class Panel {
 			cspSource: "https://made.up",
 			onDidReceiveMessage: this.messages.event,
 			asWebviewUri: (uri: Uri) => `https://made.up${uri.path}`,
-			postMessage: async (message: ToPage) => panel.visible && !panel.disposed && !!panel.got.push(JSON.parse(JSON.stringify(message))),
+			postMessage: async (message: ToPage) =>
+				panel.visible && !panel.disposed && !!panel.got.push(JSON.parse(JSON.stringify(message))),
 			set html(text: string) {
 				panel.loads.push(text);
 			},
@@ -197,7 +198,8 @@ export function memento(kept = new Map<string, string>()) {
 	return {
 		kept,
 		get: (key: string) => (kept.has(key) ? JSON.parse(kept.get(key)!) : undefined),
-		update: async (key: string, value: unknown) => void (value === undefined ? kept.delete(key) : kept.set(key, JSON.stringify(value))),
+		update: async (key: string, value: unknown) =>
+			void (value === undefined ? kept.delete(key) : kept.set(key, JSON.stringify(value))),
 	};
 }
 export function madeUpContext(workspaceState = memento(), globalState = memento()) {
@@ -209,7 +211,7 @@ export function madeUpContext(workspaceState = memento(), globalState = memento(
 }
 
 export const KNOWN: KnownProvider[] = [
-	{ id: "custom", name: "Your own server", about: "", local: true, keyPage: "", fields: [field("url", true), field("key", false, true)] },
+	{ id: "custom", name: "Own", about: "", local: true, keyPage: "", fields: [field("url", true), field("key", false, true)] },
 	{ id: "anthropic", name: "Anthropic", about: "", local: false, keyPage: "", fields: [field("key", true, true)] },
 ];
 function field(key: string, required: boolean, secret = false) {
@@ -268,12 +270,14 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 			return provider;
 		},
 		settings: async () => ({
-			table: [{ key: "model.default", page: "", label: "", help: "", kind: { type: "model" }, default: "" }], values: { "model.default": "" },
+			table: [{ key: "model.default", page: "", label: "", help: "", kind: { type: "model" }, default: "" }],
+			values: { "model.default": "" },
 		}),
 		set: async (key: string, value: unknown) => void (made.set[key] = value),
 		keepFile: async (name: string) => (made.files.push(name), `/kept/${made.files.length}-${name}`),
 		templates: async () => [{ id: "shop", title: "", about: "", recorded: true }],
-		useTemplate: async (id: string, look: boolean) => (made.called.push(["useTemplate", id, look]), madeUpSession({ id: "example" })),
+		useTemplate: async (id: string, look: boolean) =>
+			(made.called.push(["useTemplate", id, look]), madeUpSession({ id: "example" })),
 	} as unknown as Backend;
 	const program = {
 		backend, listen: (hear: (event: Event) => void) => (hearing.add(hear), () => void hearing.delete(hear)),
