@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { afterEach, expect, test } from "bun:test";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelError, type ModelMessage, type ModelRequest } from "../api";
-import type { madeUpModels } from "../testing";
-import { forever, kit, type Kit, sleep, tool, until } from "./kit.test";
+import { type madeUpModels, PROVIDER, tempFolder } from "../testing";
+import { end, forever, kit, type Kit, sleep, tool, until } from "./kit.test";
+
+afterEach(end);
 
 type Turns = Parameters<typeof madeUpModels>[0];
 const call = (name: string, args: object | string = {}) => ({ name, args });
@@ -245,6 +247,23 @@ test("what waited when it was stopped is in the chat, for the next turn", async 
 	expect((await it.rows(id)).slice(-2)).toEqual(["message: Two", "note: Stopped."]);
 });
 
+test("what is sent right after a stop gets a turn of its own, while the stopped one still ends", async () => {
+	const slow = tool("slow", { run: () => new Promise(() => {}), check: { changes: undefined } });
+	const it = await kit([{ calls: [call("slow")] }, { text: "Here I am." }], [slow]);
+	const id = await it.start("One");
+	await until(() => slow.ran.length);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await it.backend.stop(id);
+	const sent = it.backend.send(id, { text: "Three", files: [] });
+	await Promise.all([sent, it.backend.stop(id)]);
+	await until(async () => (await it.rows(id)).at(-1) === "text: Here I am.");
+	expect((await it.rests(id)).state).toBe("idle");
+	const rows = await it.rows(id);
+	expect(rows.filter((row) => !row.startsWith("slow"))).toEqual([
+		"message: One", "message: Two", "note: Stopped.", "message: Three", "text: Here I am.",
+	]);
+});
+
 test("a lost or busy server is tried again, also in the middle of an answer", async () => {
 	const lost = new ModelError("lost", "The connection broke.", 0, true);
 	const it = await kit([
@@ -319,10 +338,13 @@ test("ids that a server uses twice still find their results", async () => {
 	it.models.send = async (server, request, signal, piece) => {
 		const answer = await send(server, request, signal, (one) => piece("id" in one ? { ...one, id: "0" } : one));
 		for (const one of answer.calls) one.id = "0";
+		answer.sealed = { format: "made-up", data: "the id 0" };
 		return answer;
 	};
 	const id = await it.start("Go");
 	await it.rests(id);
+	const sealed = it.models.requests[2].messages.flatMap((message) => (message.role === "model" ? [message.answer.sealed] : []));
+	expect(sealed).toEqual([{ format: "made-up", data: "the id 0" }, null]);
 	expect((await it.tools(id)).map(({ output }) => output)).toEqual(["text of a", "text of b"]);
 	const results = it.models.requests[2].messages.flatMap((message) => (message.role === "results" ? message.results : []));
 	expect(results.map(({ text }) => text)).toEqual(["text of a", "text of b"]);
@@ -460,4 +482,115 @@ test("a part that breaks at a turn's end holds nothing up", async () => {
 		console.error = error;
 	}
 	expect(said).toEqual(Array(2).fill("A part of Arbor failed at a turn's end: Oh."));
+});
+
+test("a call that was cut at the longest answer never runs, one before it does", async () => {
+	const edit = tool("edit", { kind: "edit" });
+	const cuts = ['{"path":"a","old":"x","new":"y"', "", "{", '{"path":"a","old":"x"', '```json\n{"path":"a"}'];
+	for (const args of cuts) {
+		const calls = [call("edit", { path: "first" }), call("edit", args)];
+		const it = await kit([{ text: "I edit.", calls, end: "length" }, { text: "Done." }], [edit]);
+		const id = await it.start("Go");
+		expect((await it.rests(id)).state).toBe("idle");
+		expect(edit.ran.splice(0)).toEqual([{ path: "first" }]);
+		expect((await it.tools(id)).map(({ state }) => state)).toEqual(["done", "failed"]);
+		expect(said(it.models.requests[1])).toContain("Nothing was done: edit got arguments, but they end in the middle.");
+	}
+	// Whole as it is, it can run; and without "length" a bracket that is missing is still put there.
+	const turns: Turns = [{ calls: [call("edit", '{"path":"a"}')], end: "length" }, { calls: [call("edit", '{"path":"b"')] }, { text: "Done." }];
+	const it = await kit(turns, [edit]);
+	await it.rests(await it.start("Go"));
+	expect(edit.ran).toEqual([{ path: "a" }, { path: "b" }]);
+});
+
+test("no call of an answer runs that was refused, and the chat goes on", async () => {
+	const edit = tool("edit");
+	const calls = [call("edit", { path: "a" }), call("edit", { path: "b" })];
+	const it = await kit([{ text: "I", calls, end: "refused" }, { text: "Fine." }], [edit]);
+	const id = await it.start("Go");
+	expect((await it.rests(id)).state).toBe("failed");
+	expect(edit.ran).toEqual([]);
+	const ends = (await it.tools(id)).map(({ state, output }) => `${state}: ${output}`);
+	expect(ends).toEqual(Array(2).fill("stopped: Nothing was done: the answer was refused before its end."));
+	await it.backend.send(id, { text: "Again", files: [] });
+	await it.rests(id);
+	const [, , results] = it.models.requests[1].messages;
+	expect(results.role === "results" && results.results.length).toBe(2);
+	expect((await it.rows(id)).at(-1)).toBe("text: Fine.");
+});
+
+test("a picture that the provider refuses is left out from then on, and stays on the page", async () => {
+	const refuse = { fail: new ModelError("refused", "messages.3.image: at least one dimension is larger than allowed") };
+	const it = await kit([{ text: "A hat." }, refuse, { text: "I can't see the second." }, { text: "On." }, { text: "After a restart." }]);
+	const pictures = ["a.png", "b.png"].map((name) => join(it.folder, name));
+	for (const picture of pictures) writeFileSync(picture, picture);
+	const id = (await it.backend.create({ folder: it.folder })).id;
+	await it.backend.send(id, { text: "What is it?", files: [pictures[0]] });
+	await it.rests(id);
+	await it.backend.send(id, { text: "And this?", files: [pictures[1]] });
+	expect((await it.rests(id)).state).toBe("idle");
+	const { requests } = it.models;
+	const sent = (n: number) => requests[n].messages.flatMap((message) => (message.role === "user" ? message.files : [])).length;
+	expect([sent(0), sent(1), sent(2)]).toEqual([1, 2, 1]);
+	expect(said(requests[2])).toContain("[Left out, as the provider refused it: ");
+	expect((await it.rows(id)).some((row) => row.startsWith("note: The provider refused a picture or file"))).toBe(true);
+	const { items } = await it.backend.open(id);
+	expect(items.flatMap((item) => (item.type === "message" ? item.files : []))).toEqual(pictures);
+	await it.backend.send(id, { text: "Go on", files: [] });
+	await it.rests(id);
+	await it.engine.close();
+	const again = await kit([], [], { data: it.data, models: it.models });
+	await again.backend.send(id, { text: "Go on", files: [] });
+	await again.rests(id);
+	expect([sent(3), sent(4)]).toEqual([1, 1]);
+	const plain = (n: number) => requests[n].messages.map((message) => JSON.stringify(message));
+	expect(plain(4).slice(0, plain(3).length)).toEqual(plain(3));
+});
+
+test("a refusal that no picture is left to blame for ends the turn", async () => {
+	const refuse = { fail: new ModelError("refused", "Invalid image") };
+	const it = await kit([refuse, refuse]);
+	const picture = join(it.folder, "a.png");
+	writeFileSync(picture, "a");
+	const id = (await it.backend.create({ folder: it.folder })).id;
+	await it.backend.send(id, { text: "Look", files: [picture] });
+	expect((await it.rests(id)).state).toBe("failed");
+	expect((await it.rows(id)).at(-1)).toBe("note: Invalid image");
+});
+
+test("a picture that can't be read right now goes as its path, and doesn't stand in the way of the next message", async () => {
+	const it = await kit([{ text: "One." }, { text: "Two." }]);
+	// A folder of this name can't be copied, as little as a file that another program has locked.
+	const picture = join(it.folder, "a.png");
+	mkdirSync(picture);
+	const id = (await it.backend.create({ folder: it.folder })).id;
+	await it.backend.send(id, { text: "Look", files: [picture] });
+	expect((await it.rests(id)).state).toBe("idle");
+	const [message] = it.models.requests[0].messages;
+	expect(message.role === "user" && message.files).toEqual([]);
+	expect(message.role === "user" && message.text).toContain(`- ${picture}`);
+	expect((await it.rows(id))[1]).toBe(`note: The model gets only the path of what can't be read right now: ${picture}`);
+	await it.backend.send(id, { text: "Go on", files: [] });
+	await it.rests(id);
+	expect((await it.rows(id)).at(-1)).toBe("text: Two.");
+});
+
+test("a stop is heard while a part gives its words for the prompt, and while a key is read", async () => {
+	const never = new Promise<never>(() => {});
+	const slow = await kit([], [], { source: { prompt: () => never } });
+	let locked = false;
+	const secrets = { get: async () => (locked ? never : "key"), set: async () => {}, names: async () => [] };
+	const data = tempFolder();
+	writeFileSync(join(data, "providers.json"), JSON.stringify([{ ...PROVIDER, secrets: ["key"] }]));
+	const vault = await kit([], [], { secrets, data });
+	await vault.backend.models(PROVIDER.id, true);
+	locked = true;
+	for (const it of [slow, vault]) {
+		const id = await it.start("Go");
+		await sleep(30);
+		expect((await it.info(id)).state).toBe("working");
+		await it.backend.stop(id);
+		expect((await it.rests(id)).state).toBe("idle");
+		expect(await it.rows(id)).toEqual(["message: Go", "note: Stopped."]);
+	}
 });

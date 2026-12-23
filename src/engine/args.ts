@@ -8,7 +8,7 @@ import type { Args } from "../api";
 /** Its message goes to the model, after "its arguments can't be read:". */
 export class BadArgs extends Error {}
 
-const CUT = "they end in the middle. Send the call again, and long content in several smaller calls.";
+export const CUT = "they end in the middle. Send the call again, and long content in several smaller calls.";
 const NOT_JSON = 'they are not valid JSON. Inside a text, a quote is written \\" and a line end \\n.';
 const NO_OBJECT = 'they have to be one JSON object, like {"name": "value"}.';
 
@@ -53,6 +53,15 @@ export function fitArgs(value: unknown, schema: Schema | undefined): unknown {
 		return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, fitArgs(entry, schema.properties?.[key])]));
 	}
 	return value;
+}
+
+export function isObject(json: string): boolean {
+	try {
+		const value = JSON.parse(json);
+		return value !== null && typeof value === "object" && !Array.isArray(value);
+	} catch {
+		return false;
+	}
 }
 
 const ESCAPES: Record<string, string> = {

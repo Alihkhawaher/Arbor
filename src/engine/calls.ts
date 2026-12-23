@@ -271,7 +271,12 @@ export class Calls {
 		const files: string[] = [];
 		const media: string[] = [];
 		for (const file of end.files ?? []) {
-			const kept = turn.keepMedia(resolve(file));
+			let kept: string | null = null;
+			try {
+				kept = turn.keepMedia(resolve(file));
+			} catch {
+				// Another program has it open: its path stays.
+			}
 			files.push(kept ?? file);
 			if (kept) media.push(kept);
 		}

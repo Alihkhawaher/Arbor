@@ -1,9 +1,11 @@
 /** Two programs on one data folder, and what is left by one that died. */
 
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { always, fails, kit, tool, until, yes } from "./kit.test";
+import { always, end, fails, kit, type Kit, tool, until, yes } from "./kit.test";
+
+afterEach(end);
 
 test("two engines on one folder see each other's sessions, settings, projects and answers", async () => {
 	const act = tool("do", { check: { needs: [{ why: "It must", again: { keys: ["do"], label: "for this", until: "ever" } }] } });
@@ -83,4 +85,41 @@ test("the list is made again from the sessions when it is lost, and a broken fil
 	expect(await two.rows(id)).toEqual(["message: Hello", "text: a"]);
 	await two.backend.set("rules.own", "x");
 	expect(readdirSync(join(one.data, "settings.json.broken"))).toHaveLength(1);
+});
+
+test("what one window changes of a session, the other doesn't write back", async () => {
+	const one = await kit([{ text: "a" }]);
+	const two = await kit([], [], { data: one.data });
+	const id = await one.start("Hello");
+	await one.rests(id);
+	await until(async () => (await two.backend.sessions()).some((info) => info.id === id && info.state === "idle"), 5_000);
+	await two.backend.change(id, { mode: "plan" });
+	const job = { id: "one", kind: "command", title: "npm test", since: 1, until: null, log: null } as const;
+	const end = one.host.addJob(id, job, () => {});
+	expect((await one.info(id)).mode).toBe("plan");
+	await until(async () => (await two.info(id)).state === "waitsForOthers", 5_000);
+	expect((await two.info(id)).mode).toBe("plan");
+	end();
+}, 20_000);
+
+test("a note while a session's files are put back leaves its lock where it is", async () => {
+	const locked: boolean[] = [];
+	const it: Kit = await kit([{ text: "a" }], [], {
+		checkpoints: {
+			make: async () => null,
+			restore: async () => {
+				const lock = join(it.data, "sessions", id, "lock");
+				locked.push(existsSync(lock));
+				it.host.note(id, "I put them back.");
+				locked.push(existsSync(lock));
+			},
+			undo: async () => {},
+			forget: async () => {},
+		},
+	});
+	const id = await it.start("Hello");
+	await it.rests(id);
+	await it.backend.restore(id, 1, { files: true, chat: false });
+	expect(locked).toEqual([true, true]);
+	expect(existsSync(join(it.data, "sessions", id, "lock"))).toBe(false);
 });

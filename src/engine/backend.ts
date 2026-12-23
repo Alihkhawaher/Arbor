@@ -253,8 +253,9 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 	let next = 1;
 	const lines: object[] = [];
 	const add = (entry: Entry) => lines.push({ next, ...entry });
-	/** The calls of the last answer: their items, by their ids. */
-	let calls = new Map<string, { id: number; args: string }>();
+	/** The calls of the last answer that have no result yet. `was`: their id there; some servers give the same one again and again. */
+	let calls: { was: string; now: string; id: number; args: string }[] = [];
+	const taken = new Set<string>();
 	for (const { at, from, message } of messages) {
 		if (message.role === "user") {
 			const entry: MessageEntry = {
@@ -272,23 +273,32 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 			add(entry);
 			kept.title ||= titleOf(message.text, message.files);
 		} else if (message.role === "model") {
-			const { answer } = message;
+			const old = message.answer.calls;
+			calls = old.map(({ id: was, args }) => {
+				const now = was && !taken.has(was) ? was : `call-${newId()}`;
+				taken.add(now);
+				return { was, now, id: 0, args };
+			});
+			const same = calls.every(({ was, now }) => was === now);
+			const answer = same
+				? message.answer
+				: { ...message.answer, sealed: null, calls: old.map((call, n) => ({ ...call, id: calls[n].now })) };
 			const thinking = answer.thinking.trim() ? next++ : null;
 			const text = answer.text.trim() ? next++ : null;
-			const ids = answer.calls.map(() => next++);
-			calls = new Map(answer.calls.map((call, n) => [call.id, { id: ids[n], args: call.args }]));
+			const ids = calls.map((call) => (call.id = next++));
 			if (thinking !== null || text !== null || ids.length)
 				add({ t: "answer", at, answer, ids: { thinking, text, calls: ids }, took: null });
 		} else {
 			for (const { id, name, ok, text, files } of message.results) {
-				const call = calls.get(id);
-				if (!call) continue;
+				const found = calls.findIndex(({ was }) => was === id);
+				if (found < 0) continue;
+				const [call] = calls.splice(found, 1);
 				const tool = tools.get(name);
 				add({
 					t: "result",
 					id: call.id,
 					at,
-					call: id,
+					call: call.now,
 					tool: tool?.name ?? name,
 					kind: tool?.kind ?? "read",
 					state: ok ? "done" : "failed",
