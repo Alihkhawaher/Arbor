@@ -27,7 +27,7 @@ file of `src` is in the commit. A new work tree has its own packages: `bun insta
 | `view` | Draws: components with hooks. JSX is typed in `jsx.ts` | `createRoot`, `useState`, ... |
 | `page` | Every screen, for VS Code and the browser | `show`; `start.ts` finds the program behind it |
 | `vscode`, `cli` | Put the parts together | `activate`; `arbor` |
-| `testing` | Made-up models, engine and temp folders | `madeUpModels`, `madeUpHost`, `madeUpContext`, `tempFolder` |
+| `testing` | Made-up models, engine, program, terminal and temp folders | `madeUpModels`, `madeUpHost`, `madeUpContext`, `madeUpProgram`, `MadeUpScreen`, `tempFolder` |
 
 A part takes from another only through `api`. Besides: all but `api`, `view` and `page` may use `net`, `page` uses `view`, and `vscode`
 and `cli` take each part's `index.ts`. `check` holds everybody to it, and to each part's number of lines.
@@ -43,3 +43,6 @@ and `cli` take each part's `index.ts`. `check` holds everybody to it, and to eac
 
 Tabs, 132 columns, LF. Comments say what the code can't. No packages: `typescript` and two packages of types are for developing only. Types of
 Bun's test runner that are missing go into `testing/bun-test.d.ts`.
+
+To see the command line without the other parts: `bun testing/cli.ts`, with the same words after it as `arbor`. Its sessions are made up, and after
+`bun run build` its `web` has the page.

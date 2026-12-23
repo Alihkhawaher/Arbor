@@ -117,9 +117,11 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 			return say(302, "", { Location: newTab(known.place) });
 		}
 		if (url.pathname === "/page.js" || url.pathname === "/page.css") {
-			const text = await readFile(join(files, url.pathname), "utf8").catch(() => null);
-			if (text === null) return say(url.pathname === "/page.css" ? 200 : 404, "", { "Content-Type": "text/css; charset=utf-8" });
-			return say(200, text, { "Content-Type": `text/${url.pathname === "/page.js" ? "javascript" : "css"}; charset=utf-8` });
+			const css = url.pathname === "/page.css";
+			// The page may do without a stylesheet of its own, but not without its program.
+			const text = await readFile(join(files, url.pathname), "utf8").catch(() => (css ? "" : null));
+			if (text === null) return say(404, "Arbor's page is missing beside its program: install it anew.");
+			return say(200, text, { "Content-Type": `text/${css ? "css" : "javascript"}; charset=utf-8` });
 		}
 		if (url.pathname.startsWith("/file/")) return sendFile(request, response, media.get(url.pathname.slice(6)), say);
 		if (url.pathname !== "/") return say(404, "There is nothing here.");

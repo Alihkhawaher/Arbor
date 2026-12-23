@@ -52,7 +52,8 @@ export async function script(program: Core, options: Options, { piped, out, besi
 		const given: Answer = ask.type === "approval" ? { type: "approval", yes: allowed, again: false, words: allowed ? "" : `${NOBODY} Find a way that needs no yes, or say what is missing.` }
 			: ask.type === "question" ? { type: "question", text: `${NOBODY} Decide it yourself, and say in your answer what you decided.` }
 			: { type: "secret", value: null };
-		backend.answer(session, item.id, given).catch((error) => fail(error));
+		// Not from within the event: the engine may still be telling others of the question.
+		setImmediate(() => backend.answer(session, item.id, given).catch((error) => fail(error)));
 	};
 
 	const flow = new Flow();

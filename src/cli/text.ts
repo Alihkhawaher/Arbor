@@ -157,6 +157,9 @@ export class Prose {
 	#given = 0;
 	#width = 0;
 	#fence = "";
+	/** Empty rows are given only before another one: none stands at the end of a text. */
+	#empty = 0;
+	#begun = false;
 	/** The row that still grows. */
 	open: Span[] = [];
 
@@ -175,6 +178,8 @@ export class Prose {
 	end(): string[] {
 		const out = this.#line ? this.#rows(true) : [];
 		this.#line = this.#fence = "";
+		this.#empty = 0;
+		this.#begun = false;
 		return out;
 	}
 
@@ -193,6 +198,12 @@ export class Prose {
 		const done = rows.slice(this.#given, whole ? undefined : -1).map(paintAll);
 		this.#given = whole ? 0 : Math.max(this.#given, rows.length - 1);
 		this.open = whole ? [] : rows[rows.length - 1];
-		return done;
+		return done.flatMap((row) => {
+			if (!row.trim()) return this.#empty++, [];
+			const before = this.#begun ? Array<string>(this.#empty).fill("") : [];
+			this.#empty = 0;
+			this.#begun = true;
+			return [...before, row];
+		});
 	}
 }

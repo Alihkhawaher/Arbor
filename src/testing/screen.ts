@@ -58,7 +58,12 @@ export class MadeUpScreen extends EventEmitter {
 		const by = Number(number) || 1;
 		if (letter === "A") this.row = Math.max(this.#top, this.row - by);
 		else if (letter === "C") this.column += by;
-		else if (letter === "H") [this.row, this.column] = [this.#top, 0];
+		else if (letter === "H") {
+			const [row = 1, column = 1] = number.split(";").map(Number);
+			this.row = this.#top + (row || 1) - 1;
+			this.column = (column || 1) - 1;
+			while (this.lines.length <= this.row) this.lines.push([]);
+		} else if (letter === "K") this.lines[this.row].length = Math.min(this.column, this.lines[this.row].length);
 		else if (letter === "J" && number === "2") this.lines = this.lines.slice(0, this.#top).concat([[]]);
 		else if (letter === "J") {
 			this.lines.length = this.row + 1;

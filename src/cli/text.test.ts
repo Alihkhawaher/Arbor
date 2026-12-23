@@ -30,12 +30,13 @@ describe("text", () => {
 		expect(paintAll(cut([["", "abc"], ["", "def"]], 3))).toBe("ab…");
 	});
 	test("a row of a streamed text is given once and stays right, however it is cut into pieces", () => {
-		const text = "# Head of it\nSome **bold words that go on** and `code **x**` with 2 ** 3 and src/**/*.ts here.\n\n```ts\nconst  a = 1;\n```\n1. a list with a long line in it\nend";
+		const text = "\n# Head of it\nSome **bold words that go on** and `code **x**` with 2 ** 3 and src/**/*.ts here.\n\n```ts\nconst  a = 1;\n```\n1. a list with a long line in it\nend\n\n";
 		const whole = new Prose();
 		const wanted = [...whole.add(text, 30), ...whole.end()];
 		expect(wanted[0]).toBe("Head of it");
 		expect(wanted.join(" ")).toContain("bold words that go on and code **x** with 2 ** 3 and src/**/*.ts here.");
 		expect(wanted).toContain("const  a = 1;");
+		expect(wanted.at(-1)).toBe("end");
 		for (const size of [1, 2, 3, 5, 11]) {
 			const prose = new Prose();
 			const given: string[] = [];
