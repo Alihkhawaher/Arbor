@@ -39,6 +39,13 @@ and `cli` take each part's `index.ts`. `check` holds everybody to it, and to eac
 `program.backend.send(...)` as if it were beside it. A chat comes by `backend.open`, then follows the events with `applyChange`; when that says
 `false`, the page opens the chat again.
 
+`openConnect({ data, openLink, old? })` finds or makes the vault's key itself, in the system's own store, as the extension and the command line
+share the data folder; `old` is the extension's, to take an earlier vault over once.
+
+What a part brings along besides its code (`src/<part>/files/`, e.g. scripts and guides) is copied to `dist/files/<part>/` as it is. A part doesn't
+look for it: whoever opens the part gives it the path of its folder as `files`, `join(import.meta.dirname, "files", "<part>")` from `arbor.mjs`,
+`join(context.extensionPath, "dist", "files", "<part>")` from the extension, and `src/<part>/files` in a test.
+
 ## Ways of writing
 
 Tabs, 132 columns, LF. Comments say what the code can't. No packages: `typescript` and two packages of types are for developing only. Types of

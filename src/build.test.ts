@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { build } from "./build";
+import { build, bundleExtension, copyFiles } from "./build";
 import { version } from "./package.json";
+import { tempFolder } from "./testing";
 
 /** In Node, as in VS Code and for the user of the command line; Bun would forgive more. */
 const node = (...args: string[]) => execFileSync("node", args, { encoding: "utf8" }).trim();
@@ -21,4 +22,28 @@ test("the three bundles are built and work where they belong", async () => {
 	const page = readFileSync(join(dist, "page.js"), "utf8");
 	expect(page).toContain("acquireVsCodeApi");
 	expect(/\bnode:|\brequire\(/.test(page)).toBe(false);
+	expect(existsSync(join(dist, "page.css"))).toBe(true);
 }, 30_000);
+
+test("the extension asks for http, https, net and tls by their bare names, for VS Code's proxy", async () => {
+	const folder = tempFolder();
+	writeFileSync(join(folder, "one.ts"), `import { request } from "node:http"; import * as https from "node:https"; import net from "node:net";
+		import { readFileSync } from "node:fs"; import http2 from "node:http2";
+		export const all = async () => [request, https.request, net.connect, (await import("node:tls")).connect, readFileSync, http2.connect].map((one) => typeof one);`);
+	await bundleExtension(join(folder, "one.ts"), folder);
+	const made = readFileSync(join(folder, "extension.cjs"), "utf8");
+	expect(made.match(/["'\`]node:(https?|net|tls)["'\`]/g)).toBeNull();
+	for (const name of ["http", "https", "net", "tls", "node:fs", "node:http2"]) expect(made).toMatch(new RegExp(`["'\`]${name}["'\`]`));
+	expect(node("-e", "require(process.argv[1]).all().then((all) => console.log(all.join()))", join(folder, "extension.cjs"))).toBe(Array(6).fill("function").join());
+}, 30_000);
+
+test("what a part brings along goes out byte for byte", () => {
+	const [from, to] = [tempFolder(), tempFolder()];
+	mkdirSync(join(from, "tasks/files/deep"), { recursive: true });
+	mkdirSync(join(from, "engine"));
+	const bytes = Buffer.from("#!/bin/sh\necho one\r\n\0\xff", "latin1");
+	writeFileSync(join(from, "tasks/files/deep/look.sh"), bytes);
+	copyFiles(from, to);
+	expect(readFileSync(join(to, "files/tasks/deep/look.sh")).equals(bytes)).toBe(true);
+	expect(existsSync(join(to, "files/engine"))).toBe(false);
+});
