@@ -26,12 +26,14 @@ const FIELDS: { key: string; label: string; hint: string; isModel: boolean }[] =
 export function ForkMediaModels({ availableModels }: { availableModels: string[] }) {
 	const [values, setValues] = useState<Record<string, string>>()
 	const [server, setServer] = useState<Record<string, string>>({})
+	const [auto, setAuto] = useState(true)
 	const [saved, setSaved] = useState<string>()
 
 	useEffect(() => {
 		UiServiceClient.getMediaModels(EmptyRequest.create({}))
 			.then((answer) => {
-				const { server: found, ...chosen } = JSON.parse(answer.value || "{}")
+				const { server: found, auto: picks, ...chosen } = JSON.parse(answer.value || "{}")
+				setAuto(picks !== false)
 				setServer(found ?? {})
 				setValues(chosen)
 			})
@@ -86,7 +88,9 @@ export function ForkMediaModels({ availableModels }: { availableModels: string[]
 								: field.key === "imageEditModel"
 									? "the picture model"
 									: field.isModel
-										? "not offered: the server's list names none"
+										? auto
+											? "not offered: the server's list names none"
+											: "not offered: automatic models are off"
 										: "alloy"
 						}
 						style={{

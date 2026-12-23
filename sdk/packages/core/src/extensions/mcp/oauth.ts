@@ -163,6 +163,8 @@ export interface CreateMcpOAuthProviderContextOptions {
 	settingsPath?: string;
 	serverName: string;
 	redirectUrl: string;
+	/** Fork: the name a server's consent page shows. */
+	clientName?: string;
 	onAuthorizationUrl?: (url: string) => void | Promise<void>;
 	clientInformation?: OAuthClientInformationMixed;
 }
@@ -211,9 +213,12 @@ function toErrorMessage(error: unknown): string {
 	return String(error);
 }
 
-function createOAuthClientMetadata(redirectUrl: string): OAuthClientMetadata {
+function createOAuthClientMetadata(
+	redirectUrl: string,
+	clientName?: string,
+): OAuthClientMetadata {
 	return {
-		client_name: "Cline",
+		client_name: clientName?.trim() || "Cline", // Fork: the app's own name
 		redirect_uris: [redirectUrl],
 		grant_types: ["authorization_code", "refresh_token"],
 		response_types: ["code"],
@@ -319,6 +324,7 @@ export function createMcpOAuthProviderContext(
 		get clientMetadata() {
 			return createOAuthClientMetadata(
 				state.redirectUrl ?? options.redirectUrl,
+				options.clientName,
 			);
 		},
 		state: () => {
@@ -699,6 +705,7 @@ export async function authorizeMcpServerOAuth(
 		signal: options.signal,
 		expectedTransport: registration.transport,
 		redirectUrl: callbackServer.callbackUrl,
+		clientName: options.clientName,
 		clientInformation: createMcpOAuthClientInformation(
 			registration.oauthClient,
 		),

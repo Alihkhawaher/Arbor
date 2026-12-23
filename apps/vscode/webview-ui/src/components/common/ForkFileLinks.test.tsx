@@ -1,7 +1,7 @@
 // Fork: every file the chat's text names opens with a click.
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { fileOfLink, mayBeFilePath } from "./ForkFileLinks"
+import { fileOfLink, mayBeFilePath, wrapSpacedMedia } from "./ForkFileLinks"
 import MarkdownBlock from "./MarkdownBlock"
 
 const files = new Set([
@@ -42,11 +42,33 @@ describe("file names in the chat", () => {
 		opened.length = 0
 	})
 
+	it("leaves an example in code as it is written", () => {
+		const image = "![logo](my logo.png)"
+		const wrapped = "![logo](<my logo.png>)"
+		for (const code of [
+			"`" + image + "`",
+			"- x\n  ```md\n  " + image + "\n  ```\n",
+			"```\n" + image,
+			"~~~\n" + image + "\n~~~",
+		]) {
+			expect(wrapSpacedMedia(code)).toBe(code)
+			expect(wrapSpacedMedia(`${image}\n\n${code}`)).toBe(`${wrapped}\n\n${code}`)
+		}
+		expect(wrapSpacedMedia(`a \` b ${image}`)).toBe(`a \` b ${wrapped}`)
+	})
+
 	it("shows a picture on this computer inline, however its path is written; a web picture still asks", async () => {
 		URL.createObjectURL = vi.fn(() => "blob:made-up")
 		URL.revokeObjectURL = vi.fn()
 		shownMedia.length = 0
-		const paths = ["C:\\work\\photo.png", "C:\\work\\.out\\_1.png", "C:/work/a.jpg", "out/b.webp", "C:\\my folder\\c d.png"]
+		const paths = [
+			"C:\\work\\photo.png",
+			"C:\\work\\.out\\_1.png",
+			"C:/work/a.jpg",
+			"out/b.webp",
+			"C:\\my folder\\c d.png",
+			"C:\\out(1)\\g.png",
+		]
 		render(
 			<MarkdownBlock
 				markdown={[
@@ -57,7 +79,7 @@ describe("file names in the chat", () => {
 				].join("\n\n")}
 			/>,
 		)
-		await waitFor(() => expect(document.querySelectorAll('img[src="blob:made-up"]')).toHaveLength(7))
+		await waitFor(() => expect(document.querySelectorAll('img[src="blob:made-up"]')).toHaveLength(8))
 		expect([...shownMedia].sort()).toEqual([...paths, "C:\\my folder\\e.png", "C:/work/f.png"].sort())
 		expect(screen.getByText(/External image blocked/)).toBeTruthy()
 	})

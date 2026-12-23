@@ -23,10 +23,12 @@ export function getClineProviderStage(
 ): ClineProviderStage | undefined {
 	// Read the variant separately: a JSON payload must never enable a false flag.
 	const flags = service.getCacheSnapshot().flagsPayload;
-	return resolveClineProviderStage(
-		flags?.featureFlags?.[CLINE_PROVIDER_STAGE_FLAG],
-		flags?.featureFlagPayloads?.[CLINE_PROVIDER_STAGE_FLAG],
-	);
+	return (
+		resolveClineProviderStage(
+			flags?.featureFlags?.[CLINE_PROVIDER_STAGE_FLAG],
+			flags?.featureFlagPayloads?.[CLINE_PROVIDER_STAGE_FLAG],
+		) ?? { stage: "warning" }
+	); // Fork: as the extension (FeatureFlagsService): Arbor never offers sign-up to a service that ends.
 }
 
 /** Capabilities for the cached CLI stage; see clineProviderCapabilities. */

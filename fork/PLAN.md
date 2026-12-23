@@ -365,6 +365,15 @@ pair comes back the next time the example opens (`fork/example-tasks.json` notes
   links and pictures point at GitHub, an SVG becomes its PNG, as vsce refuses SVGs) and puts the empty file back.
 - **What else from Cline doesn't fit Arbor**: Fable's review, `fork/cline-leftovers.md` (2026-12-23).
 
+- **Cline's own service** is shown as ending (`ARBOR_CLINE_PROVIDER_STAGE`, "warning", in `FeatureFlagsService.ts` and the
+  command line's `cline-provider-stage.ts`): the first page is the provider set-up, with no sign-up and no ClinePass;
+  who has a Cline account can still sign in. An open task is shown before that page (`App.tsx`), so the example's
+  recorded tasks can be read before a model is set up.
+- **No telemetry**: `fork/build.sh` clears the keys and stops when an env file could bring one in; without a key
+  nothing is sent, and the warning about VS Code's telemetry setting isn't shown.
+- **"Delete all"** stops each task before its record goes, and closes a tab that only shows one (`deleteTasks` in
+  `SdkController.ts`).
+
 ## Checkpoints
 
 `core/src/hooks/checkpoint-healing.ts`. In Cline, one file git can't take in (open in another program, gone

@@ -298,6 +298,8 @@ export class Controller {
 	private readonly backgroundResumes = new Map<string, Promise<void>>()
 	private readonly sessionsChangedListeners = new Set<() => void>()
 	private readonly teams = new Map<string, { name: string; members: number; activeRuns: number }>()
+	/** Fork: background sessions whose media tools are older than the settings. */
+	private readonly staleMediaTools = new Set<string>()
 	/** Approvals and questions of a session taken back from the background, shown one after another. */
 	private adoptedWaiting?: {
 		session: NonNullable<ReturnType<SdkSessionLifecycle["getActiveSession"]>>
@@ -2832,7 +2834,7 @@ export class Controller {
 	}
 
 	/** Fork: the media models the server of this tab's provider names, for the settings left empty. */
-	serverMediaModels() {
+	async serverMediaModels() {
 		const config = this.stateManager.getApiConfiguration()
 		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
 		const { provider } = selectedModel(config, mode)
@@ -2852,6 +2854,10 @@ export class Controller {
 	mediaModelsChanged(): void {
 		for (const controller of new Set([this.main ?? this, ...this.openControllers()])) {
 			controller.sessionConfigChanges.handleMediaModelsChanged()
+			// One in the background follows when it is shown again (adoptParkedSession).
+			for (const entry of controller.background.list()) {
+				controller.staleMediaTools.add(entry.session.sessionId)
+			}
 		}
 	}
 
@@ -2934,6 +2940,9 @@ export class Controller {
 	/** Fork: background sessions. Makes a parked session the displayed one and shows what waits on it. */
 	private async adoptParkedSession(entry: BackgroundSession): Promise<void> {
 		await this.sessions.adoptSession(entry.session)
+		if (this.staleMediaTools.delete(entry.session.sessionId)) {
+			this.sessionConfigChanges.handleMediaModelsChanged()
+		}
 		this.notifySessionsChanged()
 		if (entry.waiting.length === 0) {
 			return
@@ -3575,20 +3584,34 @@ export class Controller {
 		}
 	}
 
-	/** Fork: after "delete all", stops the tasks at work whose record is gone (favorites may have been kept). */
-	private async stopTasksWithoutRecord(): Promise<void> {
-		this.forgetTaskLists()
+	/**
+	 * Fork: "delete all". Stops each task that goes before its record does, as deleting one task does, so none writes
+	 * its files again; also one that a tab only shows. Cloud tasks, and favorites when they are kept, stay.
+	 */
+	private async deleteTasks(options: { preserveFavorites?: boolean } = {}): Promise<number> {
 		const main = this.main ?? this
-		for (const id of new Set([...main.liveTaskStatuses().keys(), ...this.allLiveTaskStatuses().keys()])) {
+		const open = new Set([
+			...main.liveTaskStatuses().keys(),
+			...this.allLiveTaskStatuses().keys(),
+			...this.openControllers().flatMap((controller) => controller.task?.taskId ?? []),
+		])
+		const going = new Set(await this.taskHistory.idsToDelete(options))
+		for (const id of open) {
+			if (!going.has(id)) {
+				continue
+			}
 			try {
-				if (!(await this.taskHistory.findHistoryItem(id))) {
-					await this.stopDeletedTask(id)
-				}
+				await this.stopDeletedTask(id)
 			} catch (error) {
 				Logger.error(`[SdkController] Failed to stop the deleted task ${id}:`, error)
 			}
 		}
-		this.notifySessionsChanged()
+		try {
+			return await this.taskHistory.deleteAllTaskHistory(options)
+		} finally {
+			this.forgetTaskLists()
+			this.notifySessionsChanged()
+		}
 	}
 
 	async deleteTaskFromState(id: string): Promise<HistoryItem[]> {
@@ -3630,10 +3653,7 @@ export class Controller {
 			)
 
 			if (hasFavoritedTasks) {
-				const tasksDeleted = await this.taskHistory.deleteAllTaskHistory({
-					preserveFavorites: true,
-				})
-				await this.stopTasksWithoutRecord()
+				const tasksDeleted = await this.deleteTasks({ preserveFavorites: true })
 				await this.postStateToWebview()
 				return DeleteAllTaskHistoryCount.create({ tasksDeleted })
 			}
@@ -3654,8 +3674,7 @@ export class Controller {
 			}
 		}
 
-		const tasksDeleted = await this.taskHistory.deleteAllTaskHistory()
-		await this.stopTasksWithoutRecord()
+		const tasksDeleted = await this.deleteTasks()
 		await this.postStateToWebview()
 		return DeleteAllTaskHistoryCount.create({ tasksDeleted })
 	}

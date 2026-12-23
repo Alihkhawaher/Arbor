@@ -572,6 +572,8 @@ describe("SdkTaskHistory", () => {
 		]
 		const { history, deleteSession } = makeHistory([makeSessionRecord("sdk-task")])
 
+		// Fork: what goes is known before, so that it can be stopped first.
+		expect((await history.idsToDelete({ preserveFavorites: true })).sort()).toEqual(["legacy-task", "sdk-task"])
 		const deletedCount = await history.deleteAllTaskHistory({ preserveFavorites: true })
 
 		expect(deletedCount).toBe(2)

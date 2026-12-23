@@ -302,6 +302,8 @@ export class Vault {
 			from,
 		)
 		if (to !== from) {
+			// Its log goes with it, so "last used" and "who used it" stay right.
+			db.prepare("UPDATE access_log SET name = ? WHERE name = ?").run(to, from)
 			this.record(from, "change", { ...use, reason: `renamed to ${to}` })
 		}
 		this.record(to, "change", to === from ? use : { ...use, reason: `renamed from ${from}` })

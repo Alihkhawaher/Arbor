@@ -172,7 +172,8 @@ function html(): string {
 		$("form").hidden = current === undefined;
 		$("none").hidden = current !== undefined;
 		kept = { name: e ? e.name : "", kind: e ? e.kind : "api_key", label: e ? e.label : "" };
-		for (const f of fields) $(f).value = kept[f];
+		// A field may hold a value differently (one line, a known kind): compare with what it holds.
+		for (const f of fields) { $(f).value = kept[f]; kept[f] = $(f).value; }
 		$("value").value = "";
 		shown = "";
 		hideValue();

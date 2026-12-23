@@ -9,7 +9,14 @@ cd "$(dirname "$0")/.."
 source fork/env.sh
 # Never build with a telemetry key or collector from this shell: Cline's code puts them in the bundle, and the key's
 # address is Cline's.
-unset TELEMETRY_SERVICE_API_KEY ERROR_SERVICE_API_KEY ENABLE_ERROR_AUTOCAPTURE "${!OTEL_@}"
+unset TELEMETRY_SERVICE_API_KEY ERROR_SERVICE_API_KEY ENABLE_ERROR_AUTOCAPTURE CLINE_ENVIRONMENT "${!OTEL_@}"
+# Vite and Bun read apps/vscode/.env* by themselves, after the line above.
+for file in .env* apps/vscode/.env* apps/vscode/webview-ui/.env*; do
+  case "$file" in
+    *'*' | *.env.example) ;;
+    *) echo "Move $file away first: its values would go into the extension." >&2; exit 1 ;;
+  esac
+done
 bun install
 bun run build:sdk
 cd apps/vscode

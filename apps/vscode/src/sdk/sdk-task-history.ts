@@ -743,11 +743,16 @@ export class SdkTaskHistory {
 		return (await this.listHistory({ hydrate: false })).map(sessionHistoryRecordToHistoryItem)
 	}
 
-	async deleteAllTaskHistory(options: { preserveFavorites?: boolean } = {}): Promise<number> {
+	/** Fork: the tasks "delete all" takes, so that they can be stopped first. */
+	async idsToDelete(options: { preserveFavorites?: boolean } = {}): Promise<string[]> {
+		return (await this.tasksToDelete(options)).map((item) => item.sessionId)
+	}
+
+	private async tasksToDelete(options: { preserveFavorites?: boolean }) {
 		// Cloud sessions are account-wide control-plane records (possibly started from
 		// another client), so bulk-clearing local history must never delete them.
 		const history = (await this.listHistory({ hydrate: false })).filter((item) => !this.isCloudTask(item.sessionId))
-		const tasksToDelete = options.preserveFavorites
+		return options.preserveFavorites
 			? history.filter(
 					(item) =>
 						!(
@@ -757,9 +762,11 @@ export class SdkTaskHistory {
 						),
 				)
 			: history
+	}
 
+	async deleteAllTaskHistory(options: { preserveFavorites?: boolean } = {}): Promise<number> {
 		let deletedCount = 0
-		for (const item of tasksToDelete) {
+		for (const item of await this.tasksToDelete(options)) {
 			try {
 				await this.deleteSession(item.sessionId)
 				deletedCount += 1
