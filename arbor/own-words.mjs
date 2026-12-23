@@ -27,12 +27,12 @@ const CHANCE = [
 	/\bapi key not valid please pass a valid api key/g,
 	/\binput is too long for requested model/g,
 ];
-/** Where the name may stand, as users have files that are called so. Every such line is listed. */
+/** Where the name may stand, and nowhere else. Every such line is listed. */
 const NAMED = [
 	[/^arbor\/own-words\.mjs$/, "this search"],
 	[/^src\/vscode\/(old|move)[\w.-]*\.ts$/, "the reader of the old Arbor's data"],
+	[/^src\/engine\/oldnames\.ts$/, "the note about files that have it still"],
 ];
-const NAMES = /\.clinerules|\.clineignore|\.cline\/skills/gi;
 
 const all = process.argv.includes("--all");
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
@@ -153,9 +153,8 @@ for (const [file, { text, words, lines, flows, from }] of own) {
 	const reader = NAMED.find(([path]) => path.test(file))?.[1];
 	for (const [number, line] of text.split("\n").entries()) {
 		if (!/cline/i.test(line.replace(/\b(in|de|re)cline/gi, ""))) continue;
-		const reason = reader ?? (/cline/i.test(line.replace(NAMES, "")) ? "" : "a file that users have");
-		if (reason) {
-			named.set(`${file}: ${reason}`, [...(named.get(`${file}: ${reason}`) ?? []), number + 1]);
+		if (reader) {
+			named.set(`${file}: ${reader}`, [...(named.get(`${file}: ${reader}`) ?? []), number + 1]);
 			continue;
 		}
 		wrong++;

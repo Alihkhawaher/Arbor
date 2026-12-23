@@ -12,10 +12,13 @@ Programs on this computer, servers on the web (streamable HTTP and the older for
   that has ended is started again.
 - A tool's own word decides whether it asks: `readOnlyHint` runs, `destructiveHint` always asks, the others ask in Auto. In Plan
   mode only the first kind runs.
-- **Exa's web search** is there from the start, as it needs no key. Whoever removes it doesn't get it again.
+- **Exa's web search** is there from the start, as it needs no key. Its server is asked for its tools at the very first start, before the
+  user does anything (the owner, 2026-12-23), so that the first chat has a web search. It gets the program's name and version, no more.
+  Without a network that costs no time and shows no error. Whoever removes it doesn't get it again.
 
 ## Connectors
 
+Connectors are tools that the agent uses. They are no way to steer it from elsewhere ([README.md](README.md), "What Arbor wants to be").
 A connector is a folder of small actions that the model writes itself, for a service, a device or a calculation that will be needed
 again. It belongs to no project: every session can use it from its next step on. How one is built, with its rules and an example, is
 written for the model in `src/connect/files/BUILD.md`. What matters behind that:

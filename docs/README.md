@@ -1,7 +1,9 @@
 # Arbor
 
-A coding agent for VS Code, the browser and the terminal. It runs many sessions side by side, each with a model of its own, on any
-server or provider the user has. It is written without packages, and everything it knows stays on the user's computer.
+Arbor is a management interface: the user manages agents in it, in VS Code, in the browser and in the terminal. It shows the projects,
+the sessions in them and the sub sessions that those started; which model each one has, what it may do, what it did, and what waits for
+an answer. The agents work on any server or provider the user has. Arbor is written without packages, and everything it knows stays on
+the user's computer.
 
 These pages say how Arbor behaves and why, for people and models that work on it. How to build, test and find your way in the code:
 [src/README.md](../src/README.md).
@@ -23,6 +25,11 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 
 ## What Arbor wants to be
 
+- **A place to manage agents.** Whatever is built has to help with one of these: to give work, to see it, to limit it, to judge it, to take
+  it back. What only the agent needs (tools, connectors, its browser) serves that and doesn't lead.
+- **No chat bots** (the owner, 2026-12-23), as in Slack, Discord, Telegram, WhatsApp, Google Chat or Linear: an agent needs to be managed, and
+  a chat app is no good place for that. Who wants to reach Arbor from elsewhere builds an app of their own. Connectors are for what the
+  agent uses, not a way to steer it.
 - **Without friction.** Whoever uses it knows what they do. A question that is asked too often is answered without being read, so
   there are few, and each one counts. A net under a step (a checkpoint, the recycle bin) is better than a question before it.
 - **Safe against mistakes, not against attackers.** What can't be taken back asks, always. That a model which means harm finds a way
@@ -30,8 +37,8 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 - **Any model, the user's own first.** A small local model gets the same tools and the same care as the largest one. Its cache is
   worth minutes, so a chat's beginning stays the same byte for byte.
 - **Nothing hidden.** Every step stands in the chat, with what it did, how long it took and what it cost.
-- **Private.** Nothing is counted or sent. A model provider gets the chat, a server that the user added gets what is sent to it,
-  nobody else anything.
+- **Private.** Nothing is counted, nothing about the user is sent. A model provider gets the chat, a server that the user added gets what
+  is sent to it. Exa's search server, which comes along, is asked for its tools at the start and gets the program's name and version.
 
 ## The rules of the code
 

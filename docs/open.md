@@ -24,4 +24,3 @@ takes it out here and writes it into its page.
   without it.
 - Whether a connector asks before it reads one of the user's shared secrets for the first time, and again when its code has changed.
   Today it gets it.
-- Chat programs as a way into a session (such as Telegram or Slack): none is planned.

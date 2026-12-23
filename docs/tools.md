@@ -7,7 +7,7 @@ The texts that a model reads are in the code, beside each tool. Here is what is 
 | `read_file` | Text, in parts when it is long. Word, Excel, PowerPoint and PDF as their text, a picture as itself, a folder as its entries |
 | `write_file`, `edit` | A file that is there is written over only after it was read, and not when it has changed since. An edit fits exactly, or, where models are often wrong (spaces, line numbers copied along, quotes), in one single place |
 | `delete_file` | By the recycle bin ([asking.md](asking.md)) |
-| `grep_search`, `glob` | By the contents and by the names, without what `.gitignore` names. In threads of their own, so a large project stops nothing |
+| `grep_search`, `glob` | By the contents and by the names, without what `.gitignore` names (`read_file` still reads that). In threads of their own, so a large project stops nothing |
 | `run_shell_command` | One line in a new shell |
 | `web_fetch` | A page as text with its links. No sign-in goes along. It has no scripts: the browser is for that ([beside.md](beside.md)) |
 | `ask_user_question` | One question with answers to choose from |
@@ -41,5 +41,5 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
 ## Skills
 
 A folder with a `SKILL.md`: a name and a line about when to use it at the top, then the guide. The model sees the names and lines,
-and reads one when it fits. They are looked for, the nearest first, in the project's `.arbor/skills`, `.agents/skills`,
-`.claude/skills` and `.cline/skills`, then in `~/.arbor/skills`, then among those that come with Arbor.
+and reads one when it fits. They are looked for, the nearest first, in the project's `.arbor/skills`, `.agents/skills`
+and `.claude/skills`, then in `~/.arbor/skills`, then among those that come with Arbor.

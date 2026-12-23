@@ -1,7 +1,8 @@
 # Arbor
 
-A coding agent for VS Code and the command line, written without packages. What it is and how each part behaves:
-`docs/README.md`. How the code is laid out, built and tested: `src/README.md`. Read both first.
+A management interface for agents, in VS Code, the browser and the terminal, written without packages. The user manages agents in it:
+projects, sessions and sub sessions, which model each has, what it may do, what it did, what waits for an answer. What it is and how each
+part behaves: `docs/README.md`. How the code is laid out, built and tested: `src/README.md`. Read both first.
 
 ## Rules
 
@@ -29,4 +30,7 @@ A coding agent for VS Code and the command line, written without packages. What 
   users' settings, keys and data hang on them.
 - A change in behaviour changes its page in `docs/`, in the same commit.
 - License (the owner's decision, 2026-12-23): PolyForm Shield 1.0.0, `LICENSE`. What is from others stands in `NOTICE`.
-- Don't bring back an account, a marketplace, cloud sessions or usage tracking.
+- A project's rules are in `AGENTS.md` and `CLAUDE.md`, its skills in `.arbor/skills`. No other file of a project has a meaning of its own
+  for Arbor, and none keeps something from the agent (the owner, 2026-12-23). Searches leave out what `.gitignore` names.
+- Don't bring back an account, a marketplace, cloud sessions or usage tracking, and no chat bots: agents are managed in Arbor, and
+  connectors are tools that they use, not a way to steer them (the owner, 2026-12-23).

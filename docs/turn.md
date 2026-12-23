@@ -16,9 +16,9 @@ One and two are written into the chat's file at its first message and stay until
 them. A tool that comes later can be used all the same. What changes with the day or the mode stands in brackets before a message:
 "Today is 2026-12-31. The user switched to the mode "act"."
 
-**Rules** are the user's own from the settings, then `AGENTS.md`, `CLAUDE.md` and `.clinerules` (a file, or a folder of `.md` and
-`.txt`), from the repository's root down to the session's folder, so the nearest come last. The same text under two names counts
-once.
+**Rules** are the user's own from the settings, then `AGENTS.md` and `CLAUDE.md`, from the repository's root down to the
+session's folder, so the nearest come last. The same text under two names counts once. No other file of a project is read for rules. When
+one is still there that an Arbor before version 5 read, a new chat names it and says where its content belongs.
 
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
 tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.

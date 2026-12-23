@@ -64,16 +64,11 @@ command with more than 4,000 words always asks.
 that it is on, that there is room. If not, the user is asked whether it may be gone for good. Whole drives, the user's main folders,
 the system's folders and the session's own folder are never deleted.
 
-## `.arborignore`
-
-Files that a project keeps from the agent, written like `.gitignore`; `.clineignore` counts too. The files in the session's folder
-and in those above it count, up to the repository's. They are read at each call, so a change counts at once. The tools for files,
-search and media don't see such a file, and a command that names one doesn't run.
-
 ## What isn't covered
 
-- A program that opens files by itself (`node script.js`, `grep -r . `) can read what `.arborignore` keeps, and can change what it
-  likes. So can an MCP server.
+- **No file is kept from the agent** (the owner, 2026-12-23: "use .gitignore alone"). Searches leave out what `.gitignore` names, but the
+  agent can read such a file by its path, and what it reads goes to its model's provider. A secret belongs in the vault.
+- A program that opens files by itself (`node script.js`) can change what it likes. So can an MCP server.
 - A connector's code can do whatever Node can. Its kinds and guards are its author's word.
 - An alias, a git hook or a program of the same name earlier in `PATH` can make a known command do something else.
 - Builds and tests run the project's own code. That is what they are for.

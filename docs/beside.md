@@ -31,6 +31,8 @@ switched off.
   What it finds goes to its provider, like the rest of a chat.
 - Turns are written at their end, behind everybody's back. What was missed, by a crash or while it was off, is added later. A broken
   file stays, and a new one takes over all that can still be read.
+- **What the memory of an Arbor before version 5 has of deleted sessions** doesn't come over by itself (the owner, 2026-12-23). The memory's
+  page says how much there is, with a button that brings it over at any time. The old file is only read.
 
 ## Timers
 
