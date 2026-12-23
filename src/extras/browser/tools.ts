@@ -1,6 +1,6 @@
 /** The model's tools for the browser. What it does on the pages of others, signed in as the user, it asks for; its own work it doesn't. */
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Check, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { number, text } from "../args";
@@ -56,6 +56,17 @@ export class BrowserTools {
 	forget(session: string): void {
 		this.given.delete(session);
 		rmSync(join(this.pictures, session), { recursive: true, force: true });
+	}
+
+	/** Pictures that couldn't be deleted with their session. */
+	tidy(sessions: SessionInfo[]): void {
+		for (const name of existsSync(this.pictures) ? readdirSync(this.pictures) : []) {
+			try {
+				if (!sessions.some(({ id }) => id === name)) rmSync(join(this.pictures, name), { recursive: true, force: true });
+			} catch {
+				// Still held open: at the start after this one.
+			}
+		}
 	}
 
 	private page(context: ToolContext): Page {

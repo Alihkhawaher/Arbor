@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { tempFolder } from "../../testing";
+import { madeUpSession, tempFolder } from "../../testing";
 import { until } from "../testing.test";
 import { fault, Hand, inBrowser, web } from "./testing.test";
 
@@ -246,6 +246,12 @@ inBrowser("the user and the browser", () => {
 		expect((await hand.whole("read", { what: "full_screenshot" })).files?.length).toBe(1);
 		hand.tools.forget("one");
 		expect(existsSync(files[0])).toBe(false);
+		// What couldn't be deleted then goes at the next start; those of sessions that are there stay.
+		const kept = (await hand.whole("read", { what: "screenshot" })).files ?? [];
+		hand.tools.tidy([madeUpSession({ id: "one" })]);
+		expect(existsSync(kept[0])).toBe(true);
+		hand.tools.tidy([]);
+		expect(existsSync(kept[0])).toBe(false);
 	}, 40_000);
 
 	test("no picture is larger than services take: a long page comes in parts", async () => {
