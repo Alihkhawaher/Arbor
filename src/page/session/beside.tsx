@@ -1,0 +1,188 @@
+/** What stands around a session's text: what waits or runs beside it, how full its context is, and how fast it goes. */
+
+import type { ContextUse, Live, SessionInfo } from "../../api";
+import { ChevronRight, FileText, X } from "../../view/icons";
+import { Button, IconButton, Link } from "../parts/button";
+import { Dialog } from "../parts/dialog";
+import { Float } from "../parts/float";
+import { Mark, Progress } from "../parts/mark";
+import { Path } from "../parts/turn";
+import { arbor, begun, go, run, sessions, useAsked, useClock, useSession } from "../program";
+import { ago, lasted, many, money, short, since, speed } from "../say";
+import { compare, fold } from "../text/compare";
+import { Change } from "../text/text";
+import { type Child, useMemo, useRef, useState } from "../view";
+import { Counts, stateOf } from "./items";
+
+type Changes = Awaited<ReturnType<typeof arbor.workspace.changes>>;
+
+/** One line over the message box, which opens: messages that wait, sub sessions, commands and timers, changed files. */
+export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (text: string, files: string[]) => void }) {
+	const [open, setOpen] = useState(false);
+	const [shown, setShown] = useState("");
+	const subs = sessions.use().filter(({ parent }) => parent === info.id);
+	// Asked again at the end of each turn.
+	const [changes = []] = useAsked<Changes>(() => arbor.workspace.changes(info.id), [info.id, info.updated, info.state === "working"]);
+	const now = useClock(open && info.jobs.length > 0);
+	const parts = [
+		subs.length > 0 && many(subs.length, "sub session"),
+		info.jobs.length > 0 && many(info.jobs.length, "job"),
+		changes.length > 0 && many(changes.length, "changed file"),
+	].filter(Boolean);
+	const sum = { added: changes.reduce((all, { added }) => all + added, 0), removed: changes.reduce((all, { removed }) => all + removed, 0) };
+	const lead = subs.map(({ state }) => stateOf(state)).find((state) => state === "waits") ?? (subs.some(({ state }) => state === "working") || info.jobs.length ? "working" : undefined);
+	const unqueue = async (id: string) => {
+		const message = await arbor.backend.unqueue(info.id, id);
+		if (message) onTakeBack(message.text, message.files);
+	};
+	return (
+		<div className="column beside">
+			{info.queued.map(({ id, text }) => (
+				<div className="line-row" key={id}>
+					<span className="quiet">Next</span>
+					<bdi className="cut">{text}</bdi>
+					<span className="end"><IconButton icon={<X size={14} />} label="Take it back" onPress={() => void run(unqueue(id))} /></span>
+				</div>
+			))}
+			{parts.length > 0 && (
+				<button type="button" className="line-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+					<ChevronRight size={14} className="fold" />
+					{lead && <Mark state={lead} />}
+					<span className="cut">{parts.join(", ")}</span>
+					<span className="number end"><Counts {...sum} /></span>
+				</button>
+			)}
+			{open && parts.length > 0 && (
+				<div className="opened">
+					{subs.map((sub) => (
+						<div className="line-row" key={sub.id}>
+							<Mark state={stateOf(sub.state) ?? "done"} />
+							<span className="cut"><Link onPress={() => go({ page: "chat", session: sub.id })}><bdi>{sub.title}</bdi></Link></span>
+							<span className="number end">{ago(sub.updated)}</span>
+						</div>
+					))}
+					{info.jobs.map((job) => (
+						<div className="line-row" key={job.id}>
+							<Mark state={job.kind === "timer" ? "others" : "working"} />
+							<span className={job.kind === "command" ? "cut mono" : "cut"}>{job.title}</span>
+							<span className="number end">{job.until ? `in ${lasted(Math.max(0, job.until - now))}` : lasted(now - job.since)}</span>
+							{job.log && <IconButton icon={<FileText size={14} />} label="Open its output" onPress={() => void run(arbor.shell.openFile(job.log as string, null))} />}
+							<IconButton icon={<X size={14} />} label={job.kind === "timer" ? "Take the timer away" : "Stop the command"} onPress={() => void run(arbor.backend.stopJob(info.id, job.id))} />
+						</div>
+					))}
+					{changes.map((change) => (
+						<button
+							type="button" className="line-row" key={change.path}
+							onClick={() => (begun.where === "vscode" ? void run(arbor.shell.openChange(info.id, change.path)) : setShown(change.path))}
+						>
+							<Path>{change.path}</Path>
+							{change.state !== "changed" && <span className="quiet">{change.state === "new" ? "new" : "gone"}</span>}
+							<span className="number end"><Counts {...change} /></span>
+						</button>
+					))}
+				</div>
+			)}
+			{shown && <Compared session={info.id} path={shown} onClose={() => setShown("")} />}
+		</div>
+	);
+}
+
+/** A changed file, before and after. */
+function Compared({ session, path, onClose }: { session: string; path: string; onClose: () => void }) {
+	const [both] = useAsked(() => arbor.workspace.change(session, path), [session, path]);
+	const lines = useMemo(() => both && fold(compare(both.before ?? "", both.after ?? "")), [both]);
+	return (
+		<Dialog title={path} wide onClose={onClose} foot={<Button keys="Esc" onPress={onClose}>Close</Button>}>
+			{lines && <Change path={path} lines={lines} />}
+		</Dialog>
+	);
+}
+
+const PARTS: Record<keyof ContextUse["parts"], string> = {
+	system: "Arbor's own words", rules: "Your rules", tools: "Tools", user: "Your messages", answers: "Answers", results: "What tools gave", media: "Pictures and sound", summary: "The summary",
+};
+
+/** How full the context is; a press says of what, and makes it shorter. */
+export function Fill({ info }: { info: SessionInfo }) {
+	const [use] = useAsked(() => arbor.backend.context(info.id), [info.id, info.usage?.at, info.model?.model, info.state]);
+	const [open, setOpen] = useState(false);
+	const button = useRef<HTMLButtonElement | null>(null);
+	if (!use) return null;
+	const parts = (Object.keys(PARTS) as (keyof ContextUse["parts"])[]).map((name) => [name, use.parts[name]] as const).filter(([, tokens]) => tokens > 0);
+	const all = parts.reduce((sum, [, tokens]) => sum + tokens, 0);
+	const window = use.window || Math.max(all, 1);
+	return (
+		<>
+			<button
+				type="button" ref={button} className="fill" aria-expanded={open} aria-label={`Context: ${short(all)} of ${use.window ? short(use.window) : "an unknown number of"} tokens`}
+				onClick={() => setOpen(!open)}
+			>
+				<Progress value={all} max={window} line={use.compactAt || undefined} label="How full the context is" />
+				<span className="number">{short(all)}</span>
+			</button>
+			{open && button.current && (
+				<Float at={button.current} end onClose={() => setOpen(false)} onKeyDown={(event: KeyboardEvent) => event.key === "Escape" && setOpen(false)}>
+					<div className="uses">
+						<b>{short(all)}{use.window > 0 && ` of ${short(use.window)}`} tokens</b>
+						<table>
+							<tbody>
+								{parts.map(([name, tokens]) => (
+									<tr key={name}><td>{PARTS[name]}</td><td className="number">{short(tokens)}</td></tr>
+								))}
+							</tbody>
+						</table>
+						{use.compactAt > 0 && <p className="quiet">At {short(use.compactAt)} the older part is made shorter.</p>}
+						<Button autoFocus disabled={info.state === "working"} onPress={() => (setOpen(false), void run(arbor.backend.compact(info.id)))}>Make it shorter now</Button>
+					</div>
+				</Float>
+			)}
+		</>
+	);
+}
+
+const PHASES: Record<Live["phase"], string> = { waiting: "Waits for the server", reading: "Reads", thinking: "Thinks", writing: "Writes" };
+
+/** Under the message box: what goes on, and how fast the last request was. */
+export function Numbers({ info, live }: { info: SessionInfo; live: Live | null }) {
+	const { usage, state } = info;
+	const working = state === "working";
+	const status: Child = live ? (
+		<>
+			<span className="working">{PHASES[live.phase]}</span>
+			{live.phase === "reading" && live.toRead > 0 && ` ${short(live.read)} of ${short(live.toRead)}`}
+			{live.written > 0 && ` ${short(live.written)} tokens`}, {lasted(live.time)}, Esc stops
+		</>
+	) : (
+		<>
+			{working && <><span className="working">Works</span>, Esc stops</>}
+			{state === "waitsForYou" && <span className="waits">Waits for you</span>}
+			{state === "waitsForOthers" && "Waits for what runs beside it"}
+			{state === "failed" && <span className="less">Failed</span>}
+			{state === "idle" && usage && `Done ${since(info.updated)}`}
+		</>
+	);
+	const reads = live?.phase === "reading" ? live.speed : usage?.readSpeed;
+	const writes = live?.phase === "writing" || live?.phase === "thinking" ? live.speed : usage?.writeSpeed;
+	const cached = live?.toRead ? live.cached / live.toRead : usage?.prompt ? usage.cached / usage.prompt : 0;
+	return (
+		<div className="speeds">
+			<span className="status" role="status">{status}</span>
+			{Boolean(reads) && <span>Read <b>{speed(reads as number)}</b></span>}
+			{Boolean(writes) && <span>Write <b>{speed(writes as number)}</b></span>}
+			{cached > 0 && <span>Cached <b>{Math.round(cached * 100)}%</b></span>}
+			{Boolean(usage?.drafted) && <span>Guessed right <b>{Math.round((100 * (usage?.draftsKept ?? 0)) / (usage?.drafted ?? 1))}%</b></span>}
+			{Boolean(usage?.cost) && <span>Last <b>{money(usage?.cost as number)}</b></span>}
+		</div>
+	);
+}
+
+/** Over a sub session: where it hangs. */
+export function Parent({ id }: { id: string }) {
+	const parent = useSession(id);
+	return parent ? (
+		<>
+			<span className="quiet">Sub session of</span>
+			<span className="cut"><Link onPress={() => go({ page: "chat", session: id })}><bdi>{parent.title}</bdi></Link></span>
+		</>
+	) : null;
+}

@@ -1,0 +1,84 @@
+/** What reaches out: the vault, MCP servers, connectors, and media. */
+
+import { join } from "node:path";
+import type { Connectors, Host, McpServers, Secrets, SessionInfo, Setting, ToolSource, Vault } from "../api";
+import { ConnectorTools, FREE as CONNECTORS_FREE, TIME } from "./connectors/tools";
+import { FFMPEG } from "./media/ffmpeg";
+import { MADE, MediaTools } from "./media/make";
+import { SERVER } from "./media/offers";
+import { FREE as MCP_FREE, Servers } from "./mcp/servers";
+import { type OldVault, VaultStore } from "./vault/store";
+import { vaultTools } from "./vault/tools";
+
+export interface Given {
+	data: string; // Arbor's folder.
+	files: string; // `src/connect/files`, wherever it was put.
+	openLink(url: string): Promise<void>; // For signing in to MCP servers.
+	old?: OldVault; // The vault of the Arbor before this one, which is copied once.
+}
+
+/** Before a turn's tools are gathered `ready` is waited for, at most about 2 seconds; `changed` tells what the user changed. */
+export interface Early {
+	ready(session: SessionInfo): Promise<void>;
+	changed(what: "providers" | "settings"): void;
+}
+
+export interface Connect { source: ToolSource & Early; secrets: Secrets; vault: Vault; mcp: McpServers; connectors: Connectors }
+
+const line = (key: string, label: string, help: string, value = ""): Setting => ({
+	key, label, help, page: "Media", kind: { type: "text", lines: false }, default: value,
+});
+
+const SETTINGS: Setting[] = [
+	{
+		key: MCP_FREE, page: "Approvals", label: "Use MCP servers without asking", kind: { type: "switch" }, default: false,
+		help: "Their tools can do whatever the server can. Those that a server calls destructive still ask.",
+	},
+	{
+		key: CONNECTORS_FREE, page: "Approvals", label: "Use connectors without asking", kind: { type: "switch" }, default: false,
+		help: "Their actions that change something, and their tests. Destructive actions still ask.",
+	},
+	{
+		key: TIME, page: "Connectors", label: "Time for an action", default: 60,
+		kind: { type: "number", min: 1, max: 600, step: 1, unit: "seconds" },
+		help: "One that takes longer is stopped, unless it says itself that it needs more.",
+	},
+	line(SERVER, "Media server", "The address of a server with OpenAI's endpoints for pictures, speech and video, for sessions "
+		+ "whose own server has none. "
+		+ "Its key goes into the vault under the name media/key."),
+	line(MADE, "Folder for what is made", "Inside of the session's folder.", "media"),
+	line(FFMPEG, "ffmpeg", "Where the program is, if it isn't found by itself. Videos, most sounds and large pictures need it."),
+];
+
+export function openConnect({ data, files, openLink, old }: Given): Connect {
+	const own = join(data, "connect");
+	let host: Host | null = null;
+	const vault = new VaultStore(own, old, () => {
+		host?.tell({ type: "changed", what: "vault" });
+		if (host) media.renew(false); // It may be the key that was missing.
+	});
+	const mcp = new Servers(own, vault, openLink, join(data, "data", "settings"));
+	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
+	const media = new MediaTools(own, vault);
+	return {
+		secrets: vault, vault: vault.screen(), mcp, connectors,
+		source: {
+			settings: SETTINGS,
+			start(given) {
+				host = given;
+				for (const part of [mcp, connectors, media]) part.start(given);
+			},
+			ready: (session) => media.ready(session),
+			changed: (what) => media.renew(what === "providers"),
+			tools: (session) => [...connectors.tools(), ...vaultTools(vault), ...media.tools(session), ...mcp.tools(session)],
+			prompt: async () => connectors.prompt(),
+			sessionGone: (session) => connectors.forget(session),
+			async stop() {
+				media.stop();
+				connectors.stop();
+				await mcp.stop();
+				await vault.close();
+			},
+		},
+	};
+}

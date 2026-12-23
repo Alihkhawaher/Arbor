@@ -1,5 +1,5 @@
 {
 	"extends": "../tsconfig.page.json",
-	"include": ["**/*.ts", "**/*.tsx", "../testing/*.d.ts"],
+	"include": ["**/*.ts", "**/*.tsx", "../testing/*.d.ts", "../testing/*.tsx"],
 	"exclude": []
 }

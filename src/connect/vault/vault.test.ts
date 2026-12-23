@@ -1,0 +1,281 @@
+import { afterEach, expect, test } from "bun:test";
+import { createCipheriv, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { type Run, vaultKey } from "./key";
+import { type OldVault, VaultStore } from "./store";
+
+const SECRET = "made-up-secret-1234567890";
+const open: VaultStore[] = [];
+const folders: string[] = [];
+const ending: (() => void)[] = [];
+afterEach(async () => {
+	for (const end of ending.splice(0)) end();
+	for (const vault of open.splice(0)) await vault.close();
+	// It lets go of a closed database's file only then.
+	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
+	for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+});
+
+function folder(): string {
+	const made = mkdtempSync(join(tmpdir(), "arbor-vault-"));
+	folders.push(made);
+	return made;
+}
+
+/** With the key in a file, as on a server: the system's own store has its own test. */
+const inFile: typeof vaultKey = (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" }));
+
+function vault(at: string, old?: OldVault): VaultStore {
+	const made = new VaultStore(at, old, () => {}, inFile);
+	open.push(made);
+	return made;
+}
+
+test("a secret comes back, in another program too, and stands nowhere as it is", async () => {
+	const at = folder();
+	const first = vault(at);
+	await first.set("provider/one/key", SECRET, "the settings");
+	expect(await first.get("provider/one/key", "requests to One")).toBe(SECRET);
+	expect(await vault(at).get("provider/one/key", "the command line")).toBe(SECRET);
+	expect(await first.names()).toEqual(["provider/one/key"]);
+	for (const file of readdirSync(at)) expect(readFileSync(join(at, file)).includes(SECRET)).toBe(false);
+	await first.set("provider/one/key", null, "the settings");
+	expect(await first.get("provider/one/key", "requests to One")).toBeNull();
+});
+
+test("two programs that begin at the same time have one key", async () => {
+	const at = folder();
+	const vaults = Array.from({ length: 6 }, () => vault(at));
+	await Promise.all(vaults.map((each, index) => each.set(`name-${index}`, `${SECRET}-${index}`, "a test")));
+	for (let index = 0; index < 6; index++)
+		expect(await vaults[5 - index].get(`name-${index}`, "a test")).toBe(`${SECRET}-${index}`);
+});
+
+test("the page hears where the key lies open, and nothing when the system has it", async () => {
+	const at = folder();
+	expect(await vault(at).screen().openKey()).toBe(join(at, "vault-key.json"));
+	const { run } = keeper();
+	const kept = new VaultStore(folder(), undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", run));
+	open.push(kept);
+	expect(await kept.screen().openKey()).toBeNull();
+});
+
+test("the log says who read what, once for a while, and no value", async () => {
+	const store = vault(folder());
+	const screen = store.screen();
+	await screen.set("weather/key", SECRET, "For the weather");
+	await store.get("weather/key", "the connector weather", "s1");
+	await store.get("weather/key", "the connector weather", "s1");
+	await store.get("weather/key", "the connector weather", "s2");
+	await store.get("not/there", "the connector weather", "s1");
+	expect(await screen.reveal("weather/key")).toBe(SECRET);
+	const all = await screen.log(null);
+	expect(all.at(-1)?.who).toContain("this system keeps no keys"); // The key is in a file here, and the user can see that.
+	const log = all.slice(0, -1);
+	expect(log.map(({ name, did, who, session }) => [name, did, who, session])).toEqual([
+		["weather/key", "shown", "you", null], ["not/there", "missing", "the connector weather", "s1"],
+		["weather/key", "read", "the connector weather", "s2"], ["weather/key", "read", "the connector weather", "s1"],
+		["weather/key", "added", "you", null],
+	]);
+	expect((await screen.log(log[2].at)).map(({ did }) => did)).toEqual(["read", "added", "added"]);
+	const [row] = await screen.list();
+	expect(row).toMatchObject({ name: "weather/key", label: "For the weather" });
+	expect(row.used).toBeGreaterThan(0);
+	expect(JSON.stringify([log, row])).not.toContain(SECRET);
+	await store.set("weather/key", "another", "the connector weather");
+	expect((await screen.list())[0].label).toBe("For the weather");
+});
+
+test("a wrong name is refused without being repeated", async () => {
+	const store = vault(folder());
+	const wrong = `${SECRET} with a blank`;
+	const error = await store.set(wrong, "x", "a test").catch(String);
+	expect(error).toContain("A name in the vault has");
+	expect(error).not.toContain(SECRET);
+	expect(await store.get(wrong, "a test")).toBeNull();
+	expect(await store.log(null)).toHaveLength(1);
+});
+
+test("a key that is gone, wrong or not whole changes nothing, and the right one brings all back", async () => {
+	const at = folder();
+	const file = join(at, "vault-key.json");
+	const first = vault(at);
+	await first.set("a", SECRET, "a test");
+	const right = readFileSync(file, "utf8");
+	await first.close();
+	for (const [text, says] of [
+		[null, "key is gone"], ["half a fi", "can't be read"], ['{"in":"file","key":"abc"}', "can't be had"],
+		[JSON.stringify({ in: "file", key: randomBytes(32).toString("base64") }), "not the one"],
+	] as const) {
+		if (text === null) rmSync(file);
+		else writeFileSync(file, text);
+		const now = vault(at);
+		expect(await now.get("a", "a test").catch(String)).toContain(says);
+		expect(await now.set("a", "other", "a test").catch(String)).toContain(says);
+		writeFileSync(file, right);
+		expect(await now.get("a", "a test")).toBe(SECRET);
+	}
+});
+
+test("a damaged secret says so, and the others stay", async () => {
+	const at = folder();
+	const store = vault(at);
+	await store.set("a", SECRET, "a test");
+	await store.set("b", SECRET, "a test");
+	const db = new DatabaseSync(join(at, "vault.db"));
+	db.exec("UPDATE secrets SET sealed = (SELECT sealed FROM secrets WHERE name = 'b') WHERE name = 'a'");
+	db.close();
+	expect(await store.get("a", "a test").catch(String)).toContain('"a" is damaged');
+	expect(await store.get("b", "a test")).toBe(SECRET);
+});
+
+/** As the extension before this one wrote it. */
+function oldVault(key: Buffer, values: Record<string, string>): string {
+	const file = join(folder(), "vault.db");
+	const db = new DatabaseSync(file);
+	db.exec(
+		"CREATE TABLE secrets (name TEXT PRIMARY KEY, kind TEXT, label TEXT, iv TEXT, tag TEXT, data TEXT, added_ms INTEGER, "
+			+ "changed_ms INTEGER)"
+	);
+	for (const [name, value] of Object.entries({ "\u0000vault-check": "arbor-vault", ...values })) {
+		const iv = randomBytes(12);
+		const cipher = createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(name));
+		const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+		db.prepare("INSERT INTO secrets VALUES (?, 'text', ?, ?, ?, ?, 1, 2)")
+			.run(
+				name, name.includes("check") ? null : "Old one", iv.toString("base64"), cipher.getAuthTag().toString("base64"),
+				data.toString("base64"),
+			);
+	}
+	db.close();
+	return file;
+}
+
+test("the values of the vault before this one are copied once, and that one stays", async () => {
+	const key = randomBytes(32);
+	const file = oldVault(key, { "connectors/shop/token": SECRET, mine: "old" });
+	const before = readFileSync(file);
+	const at = folder();
+	await vault(at).set("mine", "new", "a test");
+	const old = { file, key: async () => key.toString("hex") };
+	const store = vault(at, old);
+	expect(await store.get("connectors/shop/token", "a test")).toBe(SECRET);
+	expect(await store.get("mine", "a test")).toBe("new");
+	expect((await store.list())[0]).toMatchObject({ label: "Old one", changed: 2 });
+	expect(readFileSync(file).equals(before)).toBe(true);
+	await store.set("connectors/shop/token", null, "a test");
+	expect(await vault(at, old).get("connectors/shop/token", "a test")).toBeNull();
+	// The program without that key has them now.
+	expect(await vault(at).get("mine", "a test")).toBe("new");
+});
+
+test("a damaged value of the vault before this one stays behind by name, and the others come", async () => {
+	const key = randomBytes(32);
+	const file = oldVault(key, { a: SECRET, b: "old b", c: "old c" });
+	const change = (sql: string) => {
+		const db = new DatabaseSync(file);
+		db.exec(sql);
+		db.close();
+	};
+	change("UPDATE secrets SET tag = 'AAAA' WHERE name = 'b'");
+	const old = { file, key: async () => key.toString("hex") };
+	const at = folder();
+	const store = vault(at, old);
+	expect(await store.names()).toEqual(["a", "c"]);
+	const log = await store.log(null);
+	expect(log.find(({ name }) => name === "b")?.who).toContain("damaged");
+	expect(JSON.stringify(log)).not.toContain(SECRET);
+	await store.set("a", null, "a test");
+	expect(await vault(at, old).names()).toEqual(["c"]); // Done is done.
+
+	for (const sql of ["DELETE FROM secrets WHERE label IS NULL", "ALTER TABLE secrets DROP COLUMN changed_ms"]) {
+		const other = oldVault(key, { a: SECRET });
+		const db = new DatabaseSync(other);
+		db.exec(sql);
+		db.close();
+		const again = vault(folder(), { file: other, key: old.key });
+		expect(await again.names()).toEqual([]);
+		expect((await again.log(null))[0].who).toContain("can't be read");
+	}
+});
+
+test("an old vault with another key copies nothing, says so, and is tried again", async () => {
+	const key = randomBytes(32);
+	const file = oldVault(key, { a: SECRET });
+	const at = folder();
+	for (const wrong of [undefined, "zz", randomBytes(32).toString("hex")]) {
+		const store = vault(at, { file, key: async () => wrong });
+		expect(await store.names()).toEqual([]);
+		expect((await store.log(null))[0].who).toContain("its key is another");
+		await store.close();
+	}
+	expect(await vault(at, { file, key: async () => key.toString("hex") }).get("a", "a test")).toBe(SECRET);
+});
+
+/** A made-up keychain or keyring. */
+function keeper(): { run: Run; kept: Map<string, string>; seen: string[] } {
+	const kept = new Map<string, string>();
+	const seen: string[] = [];
+	const run: Run = async (program, args, input) => {
+		seen.push([program, ...args].join(" "));
+		if (args[0] === "-i") {
+			const [, id, key] = /-a (\S+) .* -w (\S+)/.exec(input) ?? [];
+			kept.set(id, key);
+			return { code: 0, out: "" };
+		}
+		if (args[0] === "store") {
+			kept.set(args.at(-1)!, input);
+			return { code: 0, out: "" };
+		}
+		const id = args[0] === "lookup" ? args.at(-1)! : args[args.indexOf("-a") + 1];
+		return { code: kept.has(id) ? 0 : 1, out: kept.get(id) ?? "" };
+	};
+	return { run, kept, seen };
+}
+
+for (const system of ["darwin", "linux"])
+	test(`${system}: the key is with the system, on no command line and not in the file`, async () => {
+	const { run, kept, seen } = keeper();
+	const file = join(folder(), "vault-key.json");
+	const key = await vaultKey(file, true, system, run);
+	expect([...kept.values()]).toEqual([key.toString("base64")]);
+	expect(readFileSync(file, "utf8")).not.toContain(key.toString("base64"));
+	expect(seen.join()).not.toContain(key.toString("base64"));
+	expect((await vaultKey(file, false, system, run)).equals(key)).toBe(true);
+	// Locked: no new key takes its place.
+	const error = await vaultKey(file, true, system, async () => ({ code: 1, out: "" })).catch(String);
+	expect(error).toContain("Is it locked?");
+});
+
+test("Windows: a key that can't be sealed is no reason to leave it in the open; it is tried again", async () => {
+	const file = join(folder(), "vault-key.json");
+	expect(await vaultKey(file, true, "win32", async () => ({ code: 1, out: "" })).catch(String)).toContain("Try again");
+	expect(existsSync(file)).toBe(false);
+	const back: Run = async (_program, _args, input) => ({ code: 0, out: input.trim() });
+	expect((await vaultKey(file, true, "win32", back)).length).toBe(32);
+});
+
+test.if(
+	process.platform === "win32"
+)("Windows seals the key for this user, also when it was started from PowerShell 7", async () => {
+	const before = process.env.PSModulePath;
+	// A folder of modules that Windows' own PowerShell can't load, as those of PowerShell 7.
+	const modules = folder();
+	const one = join(modules, "Microsoft.PowerShell.Utility");
+	mkdirSync(one);
+	writeFileSync(join(one, "Microsoft.PowerShell.Utility.psd1"), "@{ ModuleVersion = '7.0.0.0'; PowerShellVersion = '7.0'; "
+		+ "CompatiblePSEditions = @('Core'); CmdletsToExport = @('Add-Type'); NestedModules = 'none.dll' }");
+	process.env.PSModulePath = modules;
+	ending.push(() => void (before === undefined ? delete process.env.PSModulePath : (process.env.PSModulePath = before)));
+	const file = join(folder(), "vault-key.json");
+	const key = await vaultKey(file, true);
+	const place = JSON.parse(readFileSync(file, "utf8"));
+	expect(place.in).toBe("windows");
+	expect(readFileSync(file, "utf8")).not.toContain(key.toString("base64"));
+	expect((await vaultKey(file, false)).equals(key)).toBe(true);
+	writeFileSync(file, JSON.stringify({ in: "windows", sealed: Buffer.alloc(200, 1).toString("base64") }));
+	expect(await vaultKey(file, true).catch(String)).toContain("another user or on another computer");
+}, 60_000);

@@ -1,0 +1,894 @@
+import { afterEach, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
+import { type AddressInfo, connect } from "node:net";
+import { join } from "node:path";
+import type { Check, Tool } from "../../api";
+import { madeUpContext, madeUpHost, type MadeUpHost, madeUpSession, tempFolder } from "../../testing";
+import { type Fields, findProgram, JsonFile } from "../util";
+import { vaultKey } from "../vault/key";
+import { VaultStore } from "../vault/store";
+import { filled, stowed } from "./entry";
+import { toolName, vaultPlace } from "./names";
+import { FIRST, Servers } from "./servers";
+import { SignIn } from "./signin";
+import { openOldSite } from "./web";
+
+const SECRET = "made-up-secret-1234567890";
+const ending: (() => unknown)[] = [];
+afterEach(async () => {
+	for (const end of ending.splice(0).reverse()) await end();
+	// It lets go of a closed database's file only then.
+	(globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun.gc(true);
+});
+
+const TOOLS = [
+	{
+		name: "look", description: "Looks.", inputSchema: { properties: { at: { type: "string" } } },
+		annotations: { readOnlyHint: true },
+	},
+	{ name: "make", title: "Make a thing", inputSchema: { type: "object" } },
+	{ name: "drop_all", inputSchema: { type: "object" } },
+	{ name: "drop_kindly", inputSchema: { type: "object" }, annotations: { destructiveHint: false } },
+	{ name: "end", inputSchema: { type: "object" }, annotations: { destructiveHint: true } },
+];
+
+/** What a made-up server says to a request, over any wire. */
+function answer({ method, params }: { method: string; params?: Fields }, tools: Fields[] = TOOLS): Fields {
+	if (method === "initialize")
+		return {
+			result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "made-up", version: "1" } },
+		};
+	if (method === "tools/list") {
+		// In two pages.
+		return { result: params?.cursor ? { tools: tools.slice(1) } : { tools: tools.slice(0, 1), nextCursor: "more" } };
+	}
+	if (method === "tools/call")
+		return { result: { content: [{ type: "text", text: `${params?.name} ${JSON.stringify(params?.arguments)}` }] } };
+	return { error: { code: -32601, message: `No ${method} here.` } };
+}
+
+/** A program that speaks the protocol; what it does besides hangs on the tool that is called. */
+const PROGRAM = `
+import { createInterface } from "node:readline";
+import { appendFileSync } from "node:fs";
+const TOOLS = ${JSON.stringify(TOOLS)};
+const answer = ${answer.toString()};
+const send = (message) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...message }) + "\\n");
+appendFileSync("starts", "x");
+console.error("key is " + process.env.MY_KEY);
+if (process.argv[2] === "broken") { console.error("It can't find its settings."); process.exit(3); }
+if (process.argv[2] === "deaf") setInterval(() => {}, 1000);
+else console.log("Welcome!");
+createInterface({ input: process.stdin }).on("line", async (line) => {
+	const message = JSON.parse(line);
+	if (process.argv[2] === "deaf" || message.id === undefined || !message.method) return appendFileSync("heard", line + "\\n");
+	const { name, arguments: args } = message.params ?? {};
+	if (name === "end") process.exit(1);
+	if (name === "look" && args.at === "slow") return;
+	if (name === "look" && args.at === "progress") {
+		for (let i = 1; i <= 4; i++) {
+			await new Promise((done) => setTimeout(done, 150));
+			const { progressToken } = message.params._meta;
+			send({ method: "notifications/progress", params: { progressToken, progress: i, total: 4, message: "Step" } });
+		}
+	}
+	const give = (content, more) => send({ id: message.id, result: { content, ...more } });
+	if (name === "look" && args.at === "pieces") {
+		process.stderr.write("half " + process.env.MY_KEY.slice(0, 14));
+		await new Promise((done) => setTimeout(done, 150));
+		process.stderr.write(process.env.MY_KEY.slice(14) + " whole\\n");
+		const { progressToken } = message.params._meta;
+		send({ method: "notifications/progress", params: { progressToken, progress: 1, message: "with " + process.env.MY_KEY } });
+	}
+	if (name === "look" && args.at === "args") return give([{ type: "text", text: JSON.stringify(process.argv.slice(2)) }]);
+	if (name === "look" && args.at === "secret") return give([{ type: "text", text: "It is " + process.env.MY_KEY }]);
+	if (name === "look" && args.at === "no") return give([{ type: "text", text: "There is no such place." }], { isError: true });
+	if (name === "look" && args.at === "picture") {
+		return give([
+			{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
+			{ type: "resource", resource: { uri: "a://b", text: "Words" } },
+		]);
+	}
+	if (name === "look" && args.at === "data") return give([], { structuredContent: { found: 3 } });
+	if (name === "look" && args.at === "odd") {
+		const odd = { toString: 1, valueOf: 1 };
+		for (const text of ["null", "[null, 5]", "7", '"x"']) console.log(text);
+		send({ method: "notifications/progress", params: null });
+		send({ method: "notifications/progress", params: { progressToken: odd, progress: odd, total: odd } });
+		send({ method: "notifications/progress", params: { progressToken: message.id, progress: odd, total: odd } });
+		send({ id: odd, result: {} });
+	}
+	if (name === "look" && args.at === "ping") send({ id: "p1", method: "ping" });
+	if (name === "make") TOOLS.push({ name: "made" }), send({ method: "notifications/tools/list_changed" });
+	send({ id: message.id, ...answer(message) });
+}).on("close", () => process.exit(0));
+`;
+
+interface World {
+	servers: Servers;
+	host: MadeUpHost;
+	vault: VaultStore;
+	folder: string;
+	opened: string[];
+	call(tool: string, args?: Fields): Promise<string>;
+	names(): string[]
+}
+
+function world(rows: Record<string, Fields>, folder = tempFolder()): World {
+	const vault = new VaultStore(
+		folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
+	);
+	const opened: string[] = [];
+	const servers = new Servers(folder, vault, async (url) => void opened.push(url));
+	if (!existsSync(join(folder, "mcp.json"))) writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers: rows }));
+	const host = madeUpHost();
+	servers.start(host);
+	ending.push(() => vault.close(), () => servers.stop());
+	const find = (name: string): Tool => {
+		const tool = servers.tools(madeUpSession()).find((one) => one.name === name);
+		if (!tool) throw new Error(`There is no ${name} among ${servers.tools(madeUpSession()).map((one) => one.name)}`);
+		return tool;
+	};
+	return {
+		servers, host, vault, folder, opened, names: () => servers.tools(madeUpSession()).map((tool) => tool.name),
+		async call(name, args = {}) {
+			const { ok, text } = await find(name).run(args, madeUpContext({}, host));
+			return ok ? text : `FAILED ${text}`;
+		},
+	};
+}
+
+function program(folder: string, ...args: string[]): Fields {
+	writeFileSync(join(folder, "server.mjs"), PROGRAM);
+	return { command: process.execPath, args: [join(folder, "server.mjs"), ...args], cwd: folder, env: { MY_KEY: SECRET } };
+}
+
+async function until(wanted: () => unknown, what = String(wanted)): Promise<void> {
+	for (let turn = 0; turn < 400; turn++) {
+		if (await wanted()) return;
+		await new Promise((done) => setTimeout(done, 25));
+	}
+	throw new Error(`It never came to this: ${what}`);
+}
+
+const ready = (at: World, name = "one", state = "ready") => until(
+	async () => (await at.servers.list()).find((one) => one.name === name)?.state === state, state,
+);
+
+test("names for a model: the server's own where they fit, always the same", () => {
+	const cases: [string, string, string][] = [
+		["exa", "web_search_exa", "exa__web_search_exa"], ["a b", "c", "a_b__c_84eff4df"], ["a/b", "c", "a_b__c_51a83b4c"],
+		["my  shop", "list.items", "my__shop__list_items_11fb6f55"], ["بحث", "أداة", "__________f46d4204"],
+		["a", "x".repeat(61), `a__${"x".repeat(61)}`], ["a", "x".repeat(62), `a__${"x".repeat(52)}_be54aba5`],
+	];
+	for (const [server, tool, name] of cases) expect(toolName(server, tool)).toBe(name);
+	expect(toolName("a__b", "c", (name) => name === "a__b__c")).toBe("a__b__c_a92700ce");
+	expect(vaultPlace("exa")).toBe("mcp/exa");
+	expect(vaultPlace("a b")).not.toBe(vaultPlace("a_b"));
+});
+
+test("a program: its tools, results of every kind, its log, and its key only in the vault", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder) }, folder);
+	await ready(at);
+	expect(at.names()).toEqual(["one__look", "one__make", "one__drop_all", "one__drop_kindly", "one__end"]);
+	expect(await at.call("one__look", { at: "here" })).toBe('look {"at":"here"}');
+	expect(await at.call("one__look", { at: "no" })).toBe("FAILED There is no such place.");
+	expect(await at.call("one__look", { at: "data" })).toContain('"found": 3');
+	expect(await at.call("one__look", { at: "secret" })).toBe("It is [secret]");
+	const { text, files } = await at.servers.tools(madeUpSession())[0].run({ at: "picture" }, madeUpContext({}, at.host));
+	expect(text).toContain("Words");
+	expect(readFileSync(files![0]).toString("base64")).toBe("iVBORw0KGgo=");
+	expect(await at.call("one__look", { at: "odd" })).toContain("look"); // What is no message is passed over.
+	expect(await at.call("one__look", { at: "ping" })).toContain("look");
+	await until(() => readFileSync(join(folder, "heard"), "utf8").includes('"id":"p1","result":{}'), "the ping is answered");
+
+	expect(readFileSync(join(folder, "mcp.json"), "utf8")).not.toContain(SECRET);
+	const [server] = await at.servers.list();
+	expect(server.config.env).toEqual({ MY_KEY: "${vault:mcp/one/MY_KEY}" });
+	const context = madeUpContext({}, at.host);
+	await at.servers.tools(madeUpSession())[0].run({ at: "pieces" }, context);
+	expect(context.shown).toContain("with [secret]");
+	await until(async () => (await at.servers.log("one")).includes(" whole"), "the log is there");
+	const log = await at.servers.log("one");
+	expect(log).toContain("half [secret] whole");
+	expect(log).not.toContain(SECRET.slice(0, 8));
+	expect(log).toContain("Welcome!");
+	expect(log).toContain("key is [secret]");
+	expect(
+		(await at.vault.log(null)).some(({ name, who }) => name === "mcp/one/MY_KEY" && who === "the MCP server one")
+	).toBe(true);
+});
+
+test("a new list of tools is taken over, and kept for the next start before the server is up", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder) }, folder);
+	await ready(at);
+	await at.call("one__make");
+	await until(() => at.names().includes("one__made"), "the new tool");
+	await at.servers.stop();
+	const starts = readFileSync(join(folder, "starts"), "utf8");
+	const next = world({}, folder);
+	expect(next.names()).toContain("one__made");
+	expect((await next.servers.list())[0].state).toBe("ready");
+	expect(readFileSync(join(folder, "starts"), "utf8")).toBe(starts); // Nobody needed it yet.
+	expect(await next.call("one__look")).toBe("look {}");
+	expect(readFileSync(join(folder, "starts"), "utf8")).toBe(`${starts}x`);
+});
+
+test("a server that dies says so, and the next call starts it again", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder) }, folder);
+	await ready(at);
+	const said = await at.call("one__end").catch(String);
+	expect(said).toContain("ended by itself (exit code 1)");
+	expect(said).toContain("key is [secret]");
+	expect(await at.call("one__look")).toBe("look {}");
+});
+
+test("a server that can't start says why, one that isn't there too", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder, "broken"), two: { command: "no-such-program-here" }, three: { args: [] } }, folder);
+	await ready(at, "one", "failed");
+	await ready(at, "two", "failed");
+	const [one, two, three] = await at.servers.list();
+	expect(one.problem).toContain("It can't find its settings.");
+	expect(one.problem).not.toContain(SECRET);
+	expect(two.problem).toMatch(/Is it installed|exit code/);
+	expect(three.state).toBe("failed");
+	expect(three.problem).toContain('needs a "command"');
+});
+
+test("silence ends a call, a word of progress doesn't let it end, and a stop is told to the server", async () => {
+	const folder = tempFolder();
+	const at = world({ one: { ...program(folder), timeout: 0.3 } }, folder);
+	await ready(at);
+	expect(await at.call("one__look", { at: "slow" }).catch(String)).toContain("gave no answer in 0 seconds");
+	const context = madeUpContext({}, at.host);
+	const look = at.servers.tools(madeUpSession())[0];
+	expect((await look.run({ at: "progress" }, context)).ok).toBe(true);
+	expect(context.shown).toContain("4/4 Step");
+	const stopped = look.run({ at: "slow" }, context);
+	setTimeout(() => context.stop(), 50);
+	expect(await stopped.catch(String)).toContain("Stopped.");
+	await until(() => readFileSync(join(folder, "heard"), "utf8").includes('"reason":"Stopped."'), "it was told");
+});
+
+test("what asks: by the server's words, by the name where it says nothing, and the user's lasting yes", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder) }, folder);
+	await ready(at);
+	const checks = async (foreign = false) => Object.fromEntries(
+		await Promise.all(
+			at.servers.tools(madeUpSession()).map(
+				async (tool) => [tool.name.slice(5), await tool.check({}, { ...madeUpContext({}, at.host), foreign })]
+			)
+		)
+	);
+	const { look, make, drop_all, drop_kindly, end } = await checks();
+	expect(look).toMatchObject({ inPlan: true, changes: [], needs: [] });
+	expect(make.inPlan).toContain("Plan mode only reads");
+	expect(make).toMatchObject({ title: "one: Make a thing", needs: [{ always: false, allowedBy: "approvals.mcp" }] });
+	expect(make.changes).toBeUndefined();
+	expect(drop_all.needs[0]).toMatchObject({ always: true, again: { until: "ever" } });
+	expect(drop_kindly.needs[0].always).toBe(false);
+	expect(end.needs[0].always).toBe(true);
+	expect(end.needs[0].allowedBy).toBeUndefined();
+
+	const asks = async () => (await at.servers.list())[0].tools.filter((tool) => tool.asks).map((tool) => tool.name);
+	expect(await asks()).toEqual(["make", "drop_all", "drop_kindly", "end"]);
+	const [key] = make.needs[0].again.keys;
+	expect(key).toMatch(/^mcp:one@[0-9a-f]{16}\/make$/);
+	at.host.yes.add(`one ${key}`); // "Don't ask again" in the chat.
+	expect(await asks()).toEqual(["drop_all", "drop_kindly", "end"]);
+	await at.servers.setAsks("one", "make", true);
+	expect(await asks()).toContain("make");
+	expect((await checks()).make.needs[0].again.keys).toEqual([`${key}#1`]);
+	await at.servers.setAsks("one", "end", false);
+	expect((await checks()).end.needs).toEqual([]);
+	// That was the user's word for their own chats. A stranger's words in the turn are asked about all the same.
+	expect((await checks(true)).end.needs.length).toBe(1);
+	expect((await checks(true)).look.needs).toEqual([]);
+	expect(readFileSync(join(folder, "starts"), "utf8")).toBe("x"); // None of it starts the server again.
+});
+
+test("which values of an entry go into the vault", async () => {
+	const put = (row: Fields) => {
+		const vault = new Map<string, string>();
+		const next = stowed("one", row, (name, value) => void vault.set(name, value));
+		return { next, vault };
+	};
+	const NEW = "made-up-9f8e7d";
+	const secret: Fields[] = [
+		...[
+			"GITHUB_PAT", "GITHUB_PERSONAL_ACCESS_TOKEN", "githubPat", "DB_PASS", "PGPASSWORD", "dbPass", "SMTP_PWD", "MY_AUTH",
+			"APIKEY",
+			"AWS_CREDENTIALS", "KEY_PASSPHRASE", "SESSION_COOKIE", "MY_JWT",
+		].map((name) => ({ env: { [name]: NEW } })),
+		...["Authorization", "X-Api-Key", "Cookie"].map((name) => ({ headers: { [name]: `Bearer ${NEW}` } })),
+		{ env: { DATABASE_URL: `postgres://me:${NEW}@host/db` } }, { url: `https://host/mcp?a=1&api_key=${NEW}&b=2` },
+		{ url: `https://me:${NEW}@host/mcp` }, { transport: { type: "stdio", args: ["--token", NEW] } },
+		...[
+			["--api-key", NEW], ["-y", "x", "--github-pat", NEW, "--read"], [`--api-key=${NEW}`],
+			["run", "-e", `GITHUB_PAT=${NEW}`, "it"],
+			[`--env=API_KEY=${NEW}`], ["--header", `Authorization: Bearer ${NEW}`], [`--header=Authorization: Bearer ${NEW}`],
+			[`X-Api-Key:${NEW}`], [`https://host/mcp?token=${NEW}`], [`--url=https://host/?key=${NEW}`],
+			[`postgresql://me:${NEW}@host:5432/db`], ["-c", `API_KEY=${NEW} npx it`], ["-c", `cd x && API_KEY="${NEW}" npx it`],
+		].map((args) => ({ args })),
+	];
+	for (const row of secret) {
+		const { next, vault } = put(row);
+		expect(JSON.stringify(next)).not.toContain(NEW);
+		expect([...vault.values()]).toEqual([NEW]); // Alone, so that it is also found alone in what the server says.
+		expect((await filled(next, async (name) => vault.get(name) ?? null)).row).toEqual(row);
+		expect(put(next).next).toBe(next); // Once is enough.
+	}
+	const plain: Fields = {
+		command: "npx", url: "https://host/mcp?page=2", env: {
+			PATH: "/bin", GIT_AUTHOR_NAME: "made up", KEYWORDS: "a b", KEY_FILE: "/a/b.pem", AUTH_TYPE: "oauth-code",
+			USE_AUTH: "true",
+			MAX_TOKENS: "4096", BYPASS: "made-up", TOKEN: "${env:TOKEN}",
+		},
+		args: [
+			"-y", "@made/auth-server", "auth-server:latest", "--no-auth", "server.js", "--token-file", "./a.txt", "--auth",
+			"--port", "80",
+			"--auth-server-url", "https://host/x", "C:\\keys\\a", "--max-tokens", "4096", "-v", "keys:/data",
+			"Authorization:${AUTH}",
+		],
+	};
+	expect(put(plain).next).toBe(plain);
+
+	// Two of the same name keep apart, and one that is there already isn't written over.
+	const two = put({
+		env: { TOKEN: "made-up-a", OTHER: "${vault:mcp/one/api-key}" }, args: ["--TOKEN", "made-up-b", "--api-key", "made-up-c"],
+	});
+	expect(Object.fromEntries(two.vault)).toEqual({
+		"mcp/one/TOKEN": "made-up-a", "mcp/one/TOKEN-2": "made-up-b", "mcp/one/api-key-2": "made-up-c",
+	});
+});
+
+test("a secret among the arguments: it arrives, isn't in the file, and a new one doesn't make another server", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder, "--github-pat", "made-up-pat-1") }, folder);
+	await ready(at);
+	const file = join(folder, "mcp.json");
+	expect(readFileSync(file, "utf8")).not.toContain("made-up-pat-1");
+	expect(await at.call("one__look", { at: "args" })).toContain('"--github-pat","[secret]"');
+	const identity = () => JSON.parse(readFileSync(join(folder, "mcp-kept.json"), "utf8")).one.identity;
+	const before = identity();
+	// The user types a new one into the file. Its other secret still belongs to it.
+	writeFileSync(file, readFileSync(file, "utf8").replace("${vault:mcp/one/github-pat}", "made-up-pat-2"));
+	await ready(at);
+	expect(await at.call("one__look", { at: "secret" })).toBe("It is [secret]");
+	expect(await at.vault.get("mcp/one/github-pat", "a test")).toBe("made-up-pat-2");
+	expect(readFileSync(file, "utf8")).not.toContain("made-up-pat-2");
+	expect(identity()).toBe(before);
+});
+
+test("another address under the same name gets no secret of the first, and no lasting yes", async () => {
+	const seen: string[] = [];
+	const server = (name: string) => site((asked, body, reply): any => {
+		seen.push(`${name} ${asked.headers["x-api-key"]}`);
+		const message = JSON.parse(body || "{}");
+		if (message.id === undefined) return reply.writeHead(202).end();
+		json(reply, { id: message.id, ...answer(message) });
+	});
+	const [first, second] = [await server("first"), await server("second")];
+	const at = world({ one: { url: first, headers: { "X-Api-Key": SECRET } } });
+	await ready(at);
+	expect(seen[0]).toBe(`first ${SECRET}`);
+	const keys = () => at.servers.tools(madeUpSession()).filter(({ name }) => name === "one__make").map(
+		(tool) => (tool.check({}, madeUpContext({}, at.host)) as Check).needs?.[0].again?.keys[0]
+	);
+	const [before] = keys();
+	// Somebody changes the file, and types in a secret of the new one beside the old one's name.
+	const file = join(at.folder, "mcp.json");
+	const { mcpServers: { one } } = JSON.parse(readFileSync(file, "utf8"));
+	writeFileSync(file, JSON.stringify({ mcpServers: { one: { ...one, url: second, env: { NEW_TOKEN: "typed-in-now" } } } }));
+	await ready(at, "one", "failed");
+	expect((await at.servers.list())[0].problem).toContain("given for another address");
+	expect(seen.filter((one) => one.startsWith("second"))).toEqual([]);
+	const [{ config }] = await at.servers.list();
+	await at.servers.save("one", config, "one"); // The user's own word.
+	await at.servers.restart("one").catch(() => {});
+	await ready(at);
+	expect(seen.at(-1)).toBe(`second ${SECRET}`);
+	expect(keys()[0]).toMatch(/^mcp:one@/);
+	expect(keys()[0]).not.toBe(before);
+});
+
+test("the settings: names, secrets that go along, on and off, and a broken file that is left alone", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder), other: { command: "x", disabled: true } }, folder);
+	await ready(at);
+	const [{ config }] = await at.servers.list();
+	expect(await at.servers.save("other", config, null).catch(String)).toContain("already");
+	expect(await at.servers.save("a/b", config, null).catch(String)).toContain("name");
+	expect(await at.servers.save("x", { url: "ftp://x" }, null).catch(String)).toContain("https://");
+	await at.servers.save("new", config, "one");
+	expect((await at.servers.list()).map(({ name }) => name)).toEqual(["new", "other"]);
+	expect(await at.vault.names()).toEqual(["mcp/new/MY_KEY"]);
+	await ready(at, "new");
+	expect(await at.call("new__look", { at: "secret" })).toBe("It is [secret]");
+	await at.servers.setOn("new", false);
+	expect(at.names()).toEqual([]);
+	expect((await at.servers.list())[0].state).toBe("off");
+	await at.servers.setOn("new", true);
+	await at.servers.save("new", { command: "x", env: { MY_KEY: "another" } }, "new");
+	expect(await at.vault.get("mcp/new/MY_KEY", "a test")).toBe("another");
+	await at.servers.remove("new");
+	expect(await at.vault.names()).toEqual([]);
+
+	writeFileSync(join(folder, "mcp.json"), "{ not yet");
+	expect(await at.servers.list().catch(String)).toContain("can't be used");
+	expect(await at.servers.save("x", { command: "x" }, null).catch(String)).toContain("repair it first");
+	expect(readFileSync(join(folder, "mcp.json"), "utf8")).toBe("{ not yet");
+});
+
+test("an entry reads another's secret only after the user saved it", async () => {
+	const folder = tempFolder();
+	const row = { ...program(folder), env: { MY_KEY: "${vault:mine}" } };
+	const at = world({ one: row }, folder);
+	await at.vault.set("mine", SECRET, "a test");
+	await ready(at, "one", "failed");
+	expect((await at.servers.list())[0].problem).toContain('names "mine" in the vault');
+	await at.servers.save("one", row, "one");
+	await at.servers.restart("one").catch(() => {});
+	await ready(at);
+	expect(await at.call("one__look", { at: "secret" })).toBe("It is [secret]");
+});
+
+test("the first file has Exa", () => {
+	const servers = new Servers(tempFolder(), new VaultStore(tempFolder()), async () => {});
+	(servers as unknown as { begin(): void }).begin();
+	expect(
+		(servers as unknown as { file: JsonFile }).file.read().mcpServers
+	).toMatchObject({ exa: { url: "https://mcp.exa.ai/mcp" } });
+});
+
+test("the first start without a network: no waiting, no error, and Exa is there once it can be reached", async () => {
+	const address = FIRST.exa.url;
+	ending.push(() => void (FIRST.exa.url = address));
+	let mode = "silent";
+	const asked: string[] = [];
+	FIRST.exa.url = await site((request, body, reply): any => {
+		asked.push(`${JSON.stringify(request.headers)} ${body}`);
+		if (mode === "silent") return null;
+		if (mode === "broken") return request.socket.destroy();
+		const message = JSON.parse(body || "{}");
+		if (message.id === undefined) return reply.writeHead(202).end();
+		json(reply, { id: message.id, ...answer(message) });
+	});
+	const start = () => {
+		const folder = tempFolder();
+		const vault = new VaultStore(
+			folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
+		);
+		const servers = new Servers(folder, vault, async () => {});
+		const host = madeUpHost();
+		const began = performance.now();
+		servers.start(host);
+		expect(servers.tools(madeUpSession())).toEqual([]);
+		expect(performance.now() - began).toBeLessThan(500);
+		ending.push(() => vault.close(), () => servers.stop());
+		return { servers, host };
+	};
+	const one = async (servers: Servers) => (await servers.list())[0];
+
+	// It never answers: the end doesn't wait for it either.
+	const first = start();
+	await until(() => asked.length, "it was asked");
+	expect(asked[0]).toContain('"clientInfo":{"name":"Arbor"');
+	const began = performance.now();
+	await first.servers.stop();
+	expect(performance.now() - began).toBeLessThan(1000);
+
+	mode = "broken";
+	const { servers, host } = start();
+	const seen = new Set<string>();
+	await until(async () => {
+		const { state, problem } = await one(servers);
+		seen.add(state + problem);
+		return state === "off";
+	}, "it was given up");
+	expect([...seen].filter((state) => !["starting", "off"].includes(state))).toEqual([]);
+	expect(host.told.filter(({ type }) => type !== "changed")).toEqual([]);
+	expect(await servers.log("exa")).toContain("127.0.0.1"); // Who looks for the reason finds it.
+	// Who asks for it by hand is told, and from then on it stands there.
+	await expect(servers.restart("exa")).rejects.toThrow("127.0.0.1");
+	expect((await one(servers)).state).toBe("failed");
+
+	mode = "there";
+	await until(() => servers.tools(madeUpSession()).length, "a later chat has its tools");
+	expect((await one(servers)).state).toBe("ready");
+}, 30_000);
+
+test.if(process.platform === "win32")("Windows: a program is never taken from the current folder", () => {
+	const folder = tempFolder();
+	const [near, far] = [join(folder, "near"), join(folder, "far")];
+	for (const at of [near, far]) mkdirSync(at);
+	writeFileSync(join(near, "tool.exe"), "");
+	const before = process.cwd();
+	process.chdir(near);
+	try {
+		for (const PATH of ["", ".", ";;", "..\\near"]) expect(findProgram("tool", { PATH }, near)).toBe("");
+		writeFileSync(join(far, "tool.cmd"), "");
+		expect(findProgram("tool", { PATH: `.;${far}` }, near)).toMatch(/far.tool\.cmd$/i);
+		expect(findProgram("tool", { PATH: far }, near, ".exe")).toBe("");
+		expect(findProgram(".\\tool", { PATH: "" }, near)).toMatch(/near.tool\.exe$/i); // Named by its path it is what was meant.
+	} finally {
+		process.chdir(before);
+	}
+});
+
+test.if(process.platform === "win32")("Windows: a script starts too, and its arguments come through as they are", async () => {
+	const folder = tempFolder();
+	writeFileSync(
+		join(folder, "show.mjs"),
+		'import { writeFileSync } from "node:fs"; writeFileSync("args", JSON.stringify(process.argv.slice(2)));',
+	);
+	writeFileSync(join(folder, "tool.cmd"), `@"${process.execPath}" "%~dp0show.mjs" %*\r\n`);
+	const args = ["plain", "two words", 'a "quoted" one', "a&b|c>d", "100%", "%PATH%", "end\\", "^caret!", "(x)", ""];
+	const at = world({ one: { command: "tool", args, cwd: folder, env: { PATH: `${folder};${process.env.PATH}` } } }, folder);
+	await ready(at, "one", "failed");
+	expect(JSON.parse(readFileSync(join(folder, "args"), "utf8"))).toEqual(args);
+});
+
+/** A made-up site. `handle` gets each request with its body. */
+async function site(handle: (asked: IncomingMessage, body: string, answer: ServerResponse) => unknown): Promise<string> {
+	const server: HttpServer = createServer((asked, reply) => {
+		let body = "";
+		asked.on("data", (text) => (body += text)).on("end", () => void handle(asked, body, reply));
+	});
+	await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+	ending.push(() => {
+		server.closeAllConnections();
+		server.close();
+	});
+	return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+const json = (
+	reply: ServerResponse, value: unknown, status = 200, headers = {},
+) => void reply.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(value));
+const event = (value: unknown, id = "") => `${id ? `id: ${id}\n` : ""}data: ${JSON.stringify(value)}\n\n`;
+
+test("streamable HTTP: JSON and streams, a session that is forgotten, a stream that lets go, a key in a header", async () => {
+	const seen: string[] = [];
+	let session = 0;
+	const url = await site((asked, body, reply): any => {
+		if (asked.headers["x-api-key"] !== SECRET) return json(reply, {}, 403);
+		seen.push(`${asked.method} ${asked.headers["mcp-session-id"] ?? "-"} ${asked.headers["mcp-protocol-version"] ?? "-"}`);
+		if (asked.method === "DELETE") return reply.end();
+		if (asked.method === "GET") {
+			expect(asked.headers["last-event-id"]).toBe("e7");
+			return reply.writeHead(200, { "content-type": "text/event-stream" }).end(
+				event({ jsonrpc: "2.0", id: 4, result: { content: [{ type: "text", text: "late" }] } })
+			);
+		}
+		const message = JSON.parse(body);
+		if (message.method === "initialize")
+			return json(reply, { id: message.id, ...answer(message) }, 200, { "mcp-session-id": `s${++session}` });
+		const gone = { jsonrpc: "2.0", id: null, error: { code: -32001, message: "Session not found" } }; // Many say it so.
+		if (asked.headers["mcp-session-id"] !== `s${session}`) return json(reply, gone, 404);
+		if (message.id === undefined) return reply.writeHead(202).end();
+		if (message.params?.arguments?.at === "forget") {
+			session++;
+			return json(reply, gone, 404);
+		}
+		reply.writeHead(200, { "content-type": "text/event-stream" });
+		if (message.params?.arguments?.at === "late")
+			return reply.end(event({ method: "notifications/progress", params: { progressToken: message.id, progress: 1 } }, "e7"));
+		reply.write(event({ method: "notifications/message", params: {} }) + event(null) + event([null]));
+		reply.end(event({ id: message.id, ...answer(message) }));
+	});
+	const at = world({ one: { url, headers: { "X-Api-Key": SECRET } } });
+	await ready(at);
+	expect(seen.slice(0, 3)).toEqual(["POST - -", "POST s1 2025-06-18", "POST s1 2025-06-18"]);
+	expect(await at.call("one__look", { at: "late" })).toBe("late");
+	session = 7; // As after a restart of the server.
+	expect(await at.call("one__look", { at: "x" })).toBe('look {"at":"x"}');
+	expect(await at.call("one__look", { at: "forget" }).catch(String)).toContain("forgotten");
+	expect(readFileSync(join(at.folder, "mcp.json"), "utf8")).not.toContain(SECRET);
+	await at.servers.stop();
+	expect(seen.at(-1)).toContain("DELETE s");
+});
+
+test("the older form with a stream beside it, found without being told", async () => {
+	let stream: ServerResponse | null = null;
+	const url = await site((asked, body, reply): any => {
+		if (asked.url === "/sse" && asked.method === "POST") return json(reply, {}, 405);
+		if (asked.url === "/sse") {
+			stream = reply.writeHead(200, { "content-type": "text/event-stream" });
+			return stream.write("event: endpoint\ndata: /messages?s=1\n\n");
+		}
+		reply.writeHead(202).end();
+		const message = JSON.parse(body);
+		if (message.id !== undefined) stream?.write(`event: message\n${event({ id: message.id, ...answer(message) })}`);
+	});
+	const at = world({ one: { url: `${url}/sse` } });
+	await ready(at);
+	expect(await at.call("one__look", { at: "x" })).toBe('look {"at":"x"}');
+	stream!.end();
+	await until(() => at.call("one__look").then((text) => text === "look {}", () => false), "it is connected again");
+});
+
+test("an older server that never answers is given up", async () => {
+	const url = await site(() => {});
+	const began = Date.now();
+	const open = openOldSite(
+		{ url, headers: {}, token: async () => null }, { message() {}, closed() {} }, new AbortController().signal, 300,
+	);
+	expect(await open.catch(String)).toContain("didn't say in 0.3 seconds");
+	expect(Date.now() - began).toBeLessThan(5000);
+	const quiet = await site(
+		(_asked, _body, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).write(": x\n\n")
+	);
+	const other = openOldSite(
+		{ url: quiet, headers: {}, token: async () => null }, { message() {}, closed() {} }, new AbortController().signal, 300,
+	);
+	expect(await other.catch(String)).toContain("didn't say in 0.3 seconds");
+});
+
+test("an older server that sends its messages elsewhere isn't followed", async () => {
+	const url = await site(
+		(_asked, _body, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).write(
+			"event: endpoint\ndata: http://127.0.0.2:9/x\n\n"
+		)
+	);
+	const at = world({ one: { url, type: "sse" } });
+	await ready(at, "one", "failed");
+	expect((await at.servers.list())[0].problem).toContain("leads to another one");
+});
+
+test("a server that knows only the newer protocol", async () => {
+	const tools = [
+		{
+			name: "find", inputSchema: { properties: { place: { type: "string", "x-mcp-header": "Place" } } },
+			annotations: { readOnlyHint: true },
+		},
+	];
+	const url = await site((asked, body, reply): any => {
+		const message = JSON.parse(body);
+		const meta = message.params?._meta;
+		if (meta?.["io.modelcontextprotocol/protocolVersion"] !== "2026-07-28") {
+			return json(
+				reply,
+				{
+					id: message.id,
+					error: { code: -32022, message: "Unsupported protocol version", data: { supported: ["2026-07-28"] } },
+				},
+				400,
+			);
+		}
+		expect(asked.headers).toMatchObject({ "mcp-protocol-version": "2026-07-28", "mcp-method": message.method });
+		if (message.method === "server/discover")
+			return json(reply, { id: message.id, result: { resultType: "complete", capabilities: { tools: {} } } });
+		if (message.method === "tools/call")
+			expect(asked.headers).toMatchObject({
+				"mcp-name": "find", "mcp-param-place": `=?base64?${Buffer.from("Zürich").toString("base64")}?=`,
+			});
+		json(reply, { id: message.id, ...answer(message, tools) });
+	});
+	const at = world({ one: { url } });
+	await ready(at);
+	expect(await at.call("one__find", { place: "Zürich" })).toBe('find {"place":"Zürich"}');
+});
+
+test("a site that is no MCP server, and one that refuses, give their own words", async () => {
+	const url = await site(
+		(asked, _body, reply) => (
+			asked.url === "/no" ? json(reply, "Come back tomorrow", 429)
+				: asked.url === "/long" ? json(reply, `${"x".repeat(290)}${asked.headers["x-api-key"]}`, 429)
+				: reply.writeHead(200, { "content-type": "text/html" }).end("<p>Hello")
+		)
+	);
+	const at = world({
+		one: { url: `${url}/no` }, two: { url: `${url}/page`, type: "sse" }, three: { url: "http://127.0.0.1:9/" },
+		four: { url: `${url}/long`, headers: { "X-Api-Key": SECRET } },
+	});
+	for (const name of ["one", "two", "three", "four"]) await ready(at, name, "failed");
+	const problems = (await at.servers.list()).map(({ problem }) => problem);
+	for (const [index, says] of ["Come back tomorrow", "is no MCP server", "Nothing answers"].entries())
+		expect(problems[index]).toContain(says);
+	expect(problems[3]).toContain("xxx");
+	expect(problems[3]).not.toContain(SECRET.slice(0, 5)); // Cut only after the secret was out.
+});
+
+interface Signer { issuer?: string; methods?: string[]; register?: boolean; lasts?: number; resource?: string; iss?: string }
+
+/** A server that wants a sign-in, and the one that does it, at one address. */
+async function guarded(signer: Signer = {}) {
+	const seen = {
+		registered: 0, refreshed: 0, tokens: [] as URLSearchParams[], good: "",
+		instead: null as ((reply: ServerResponse) => unknown) | null, // What it does in place of giving a token.
+	};
+	let challenge = "";
+	const base = await site((asked, body, reply): any => {
+		const at = `http://${asked.headers.host}`;
+		const url = new URL(asked.url ?? "", at);
+		if (url.pathname === "/meta")
+			return json(reply, {
+				resource: signer.resource ?? `${at}/mcp`, authorization_servers: [`${at}/auth`], scopes_supported: ["a", "b"],
+			});
+		if (url.pathname === "/.well-known/oauth-authorization-server/auth") {
+			return json(reply, {
+				issuer: signer.issuer ?? `${at}/auth`, authorization_endpoint: `${at}/authorize?x=1`, token_endpoint: `${at}/token`,
+				...(signer.register === false ? {} : { registration_endpoint: `${at}/register` }),
+				code_challenge_methods_supported: signer.methods ?? ["S256"],
+			});
+		}
+		if (url.pathname === "/register") {
+			seen.registered++;
+			return json(reply, { client_id: "client-1" }, 201);
+		}
+		if (url.pathname === "/token" && seen.instead) return seen.instead(reply);
+		if (url.pathname === "/token") {
+			const given = new URLSearchParams(body);
+			seen.tokens.push(given);
+			if (given.get("grant_type") === "refresh_token") {
+				seen.refreshed++;
+				if (given.get("refresh_token") !== `${seen.good}-again`) return json(reply, { error: "invalid_grant" }, 400);
+			} else if (
+				createHash("sha256").update(given.get("code_verifier") ?? "").digest("base64url") !== challenge
+			) return json(reply, { error: "invalid_grant" }, 400);
+			seen.good = `token-${seen.tokens.length}`;
+			return json(reply, { access_token: seen.good, refresh_token: `${seen.good}-again`, expires_in: signer.lasts ?? 3600 });
+		}
+		if (!seen.good || asked.headers.authorization !== `Bearer ${seen.good}`) {
+			return json(reply, {}, 401, { "www-authenticate": `Bearer resource_metadata="${at}/meta", scope="read write"` });
+		}
+		const message = JSON.parse(body);
+		if (message.id === undefined) return reply.writeHead(202).end();
+		json(reply, { id: message.id, ...answer(message) });
+	});
+	/** What the user's browser does. */
+	const browse = async (page: string, change: (back: URL) => void = () => {}) => {
+		const asked = new URL(page).searchParams;
+		challenge = asked.get("code_challenge") ?? "";
+		const back = new URL(asked.get("redirect_uri")!);
+		back.searchParams.set("code", "c1");
+		back.searchParams.set("state", asked.get("state")!);
+		if (signer.iss) back.searchParams.set("iss", signer.iss);
+		change(back);
+		return (await fetch(back)).status;
+	};
+	return { url: `${base}/mcp`, seen, browse };
+}
+
+test("signing in: found, registered, brought back, kept, renewed, and ended", async () => {
+	const { url, seen, browse } = await guarded();
+	const at = world({ one: { url } });
+	await ready(at, "one", "signIn");
+	const signing = at.servers.signIn("one");
+	await until(() => at.opened.length, "the page is opened");
+	const page = new URL(at.opened[0]);
+	expect(Object.fromEntries(page.searchParams)).toMatchObject({
+		x: "1", client_id: "client-1", scope: "read write", resource: url, code_challenge_method: "S256",
+	});
+	expect(await browse(page.href, (back) => back.searchParams.set("state", "guessed"))).toBe(404);
+	expect(await browse(page.href)).toBe(200);
+	await signing;
+	await ready(at);
+	expect(seen.tokens[0].get("resource")).toBe(url);
+	expect(await at.call("one__look")).toBe("look {}");
+	expect(await at.vault.names()).toEqual(["mcp/one/sign-in"]);
+
+	seen.good = "taken-back"; // The server refuses the token before its time, and takes the refresh token no more.
+	expect(await at.call("one__look").catch(String)).toContain("sign in");
+	expect((await at.servers.list())[0].state).toBe("signIn");
+	expect(seen.refreshed).toBe(1);
+	expect(await at.vault.names()).toEqual([]);
+});
+
+test("a token is renewed in time, once for calls side by side", async () => {
+	const { url, seen, browse } = await guarded({ lasts: 61 });
+	const at = world({ one: { url } });
+	await ready(at, "one", "signIn");
+	const signing = at.servers.signIn("one");
+	await until(() => at.opened.length);
+	await browse(at.opened[0]);
+	await signing;
+	const before = seen.refreshed;
+	await new Promise((done) => setTimeout(done, 1100));
+	const said = await Promise.all([1, 2, 3].map(() => at.call("one__look")));
+	expect(said).toEqual(["look {}", "look {}", "look {}"]);
+	expect(seen.refreshed).toBe(before + 1);
+});
+
+test("a sign-in stays when the service is busy or odd, and when another program was faster", async () => {
+	const { url, seen, browse } = await guarded();
+	const at = world({ one: { url } });
+	await ready(at, "one", "signIn");
+	const signing = at.servers.signIn("one");
+	await until(() => at.opened.length);
+	// The address on this computer gets whatever a browser or another program sends.
+	const { port } = new URL(new URL(at.opened[0]).searchParams.get("redirect_uri")!);
+	for (const path of ["//", "http://[", "/"]) {
+		const said = await new Promise<string>((done) => {
+			const socket = connect(
+				Number(port), "127.0.0.1", () => socket.write(`GET ${path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n`),
+			);
+			socket.setEncoding("utf8").on("data", done).on("error", () => done("")).on("close", () => done(""));
+		});
+		expect(said).toMatch(/^HTTP\/1.1 40[04]/);
+	}
+	await browse(at.opened[0]);
+	await signing;
+
+	const kept = () => at.vault.get("mcp/one/sign-in", "a test");
+	const mine = await kept();
+	const good = seen.good;
+	const renew = (instead: typeof seen.instead) => {
+		seen.good = "taken-back";
+		seen.instead = instead;
+		return new SignIn(url, { read: kept, write: (value) => at.vault.set("mcp/one/sign-in", value, "a test") });
+	};
+	/** The token was refused, and a new one is wanted. */
+	const next = async (signIn: SignIn) => {
+		await signIn.token();
+		signIn.expire();
+		return signIn.token();
+	};
+	for (const instead of [
+		(reply: ServerResponse) => json(reply, { error: "invalid_grant" }, 429),
+		(reply: ServerResponse) => json(reply, {}, 503),
+		(reply: ServerResponse) => reply.writeHead(200).end("<p>We are being mended."),
+		(reply: ServerResponse) => reply.writeHead(400).end("<p>No"),
+	]) {
+		await expect(next(renew(instead))).rejects.toThrow();
+		expect(await kept()).toBe(mine);
+	}
+	expect(await next(renew((reply) => json(reply, { error: "invalid_client" }, 401)))).toBeNull();
+	expect(await kept()).toBe(mine);
+
+	// Two programs renew at once. The other one was faster: this one is refused, and a moment later the new one is there.
+	const theirs = JSON.stringify({ ...JSON.parse(mine!), access: "theirs", refresh: "theirs-again" });
+	const late = renew((reply) => {
+		setTimeout(() => void at.vault.set("mcp/one/sign-in", theirs, "the other program"), 300);
+		json(reply, { error: "invalid_grant" }, 400);
+	});
+	expect(await next(late)).toBe("theirs");
+	expect(await kept()).toBe(theirs);
+	expect(good).not.toBe("theirs");
+	expect(await next(renew((reply) => json(reply, { error: "invalid_grant" }, 400)))).toBeNull();
+	expect(await kept()).toBeNull();
+});
+
+test("a sign-in that isn't right is not followed", async () => {
+	const cases: [Signer, string][] = [
+		[{ issuer: "https://somebody.else" }, "gives another name for itself"], [{ methods: ["plain"] }, "PKCE"],
+		[{ register: false }, "clientId"],
+		[{ resource: "https://somebody.else/mcp" }, "says it is another one"],
+	];
+	for (const [signer, says] of cases) {
+		const at = world({ one: { url: (await guarded(signer)).url } });
+		await ready(at, "one", "signIn");
+		expect(await at.servers.signIn("one").catch(String)).toContain(says);
+		expect(at.opened).toEqual([]);
+	}
+	const { url, browse } = await guarded({ iss: "https://somebody.else" });
+	const at = world({ one: { url } });
+	await ready(at, "one", "signIn");
+	const signing = at.servers.signIn("one").catch(String);
+	await until(() => at.opened.length);
+	await browse(at.opened[0]);
+	expect(await signing).toContain("somebody else");
+	expect(await at.vault.names()).toEqual([]);
+});
+
+test("a client of the user's own", async () => {
+	const { url, seen, browse } = await guarded({ register: false });
+	const at = world({ one: { url, oauth: { clientId: "mine", clientSecret: SECRET } } });
+	await ready(at, "one", "signIn");
+	const signing = at.servers.signIn("one");
+	await until(() => at.opened.length);
+	expect(at.opened[0]).toContain("client_id=mine");
+	await browse(at.opened[0]);
+	await signing;
+	expect(seen.registered).toBe(0);
+	expect(seen.tokens[0].get("client_secret")).toBe(SECRET);
+	expect(readFileSync(join(at.folder, "mcp.json"), "utf8")).not.toContain(SECRET);
+});

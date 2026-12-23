@@ -100,6 +100,24 @@ describe("arbor -p", () => {
 		expect((await run(madeUpProgram([]), ["-p", "go", "-r", "none"])).code).toBe(1);
 	});
 
+	test("a session whose message never got in doesn't stay, but one that was there before does", async () => {
+		const none = madeUpProgram([], { backend: { create: async () => {
+			const info = madeUpSession({ id: "empty", model: null });
+			none.list.push(info);
+			return info;
+		} } });
+		const { code, beside } = await run(none, ["-p", "go"]);
+		expect(code).toBe(1);
+		expect(beside).toContain("No model is set up yet");
+		expect(none.list).toEqual([]);
+
+		const unsent = madeUpProgram([]); // Without a turn it takes no message.
+		unsent.list.push(madeUpSession({ id: "before" }));
+		expect((await run(unsent, ["-p", "go"])).code).toBe(1);
+		expect((await run(unsent, ["-p", "go", "-r", "before"])).code).toBe(1);
+		expect(unsent.list.map(({ id }) => id)).toEqual(["before"]);
+	});
+
 	test("an open pipe that never says anything holds up nothing", async () => {
 		expect((await run(madeUpProgram([({ text }) => text("Yes.")]), ["-p", "go"], { piped: null })).out).toBe("Yes.\n");
 	});

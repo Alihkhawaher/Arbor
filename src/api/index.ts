@@ -5,6 +5,7 @@
 
 export * from "./channel";
 export * from "./chat";
+export * from "./honest";
 export * from "./models";
 export * from "./program";
 export * from "./session";

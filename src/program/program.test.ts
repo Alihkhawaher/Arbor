@@ -1,0 +1,213 @@
+import { afterAll, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import type { Engine, Event, ToolSource } from "../api";
+import { openConnect } from "../connect";
+import { openEngine } from "../engine";
+import { openExtras } from "../extras";
+import { madeUpModels, tempFolder } from "../testing";
+import { openTools } from "../tools";
+import { type Arbor, openArbor } from ".";
+
+/** A server as people run one at home. It answers with the last thing it was told. */
+const requests: { model: string; messages: { role: string; content: unknown }[]; tools?: unknown[] }[] = [];
+const keys: (string | undefined)[] = [];
+const server = createServer(async (request, response) => {
+	if (request.method === "GET") return void response.setHeader("content-type", "application/json").end('{"data":[{"id":"birch"}]}');
+	let text = "";
+	for await (const piece of request) text += piece;
+	const body = JSON.parse(text);
+	requests.push(body);
+	keys.push(request.headers.authorization);
+	response.setHeader("content-type", "text/event-stream");
+	for (const content of ["You ", `said message ${requests.length}.`]) response.write(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content } }] })}\n\n`);
+	response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+});
+await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+afterAll(() => server.close());
+
+/** Arbor's folder. The vault's key is in a file, as the system's place for keys is not for tests, and no MCP server is on the internet. */
+function folder() {
+	const data = join(tempFolder(), ".arbor");
+	mkdirSync(join(data, "connect"), { recursive: true });
+	writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+	writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+	return data;
+}
+const around = (data: string) => ({ data, files: (part: string) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} });
+
+async function say(arbor: Arbor, session: string, text: string) {
+	let leave = () => {};
+	const over = new Promise<void>((done, fail) => {
+		leave = arbor.listen((event: Event) => {
+			if (event.type !== "session" || event.info.id !== session) return;
+			if (event.info.state === "failed") fail(new Error("The turn failed."));
+			if (event.info.state === "idle") done();
+		});
+	});
+	await arbor.backend.send(session, { text, files: [] });
+	await over;
+	leave();
+}
+const texts = async ({ backend }: Arbor, session: string) =>
+	(await backend.open(session)).items.flatMap((item) => (item.type === "message" || item.type === "text" ? [item.text] : []));
+
+test("all of Arbor opens, talks, closes, and finds everything again", async () => {
+	const data = folder();
+	const first = await openArbor(around(data));
+	expect(first.problems).toEqual([]);
+	expect(await first.vault.openKey()).toBe(join(data, "connect", "vault-key.json"));
+	const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+	const provider = await first.backend.saveProvider({ id: "", name: "Mine", known: "custom", values: { url, format: "OpenAI chat" }, secrets: [] }, { key: "made-up-key" });
+	const { id } = await first.backend.create({ folder: tempFolder(), model: { provider: provider.id, model: "birch" } });
+	await say(first, id, "Hello");
+	expect(await texts(first, id)).toEqual(["Hello", "You said message 1."]);
+	const said = JSON.stringify(await first.vault.list());
+	expect(said).toContain(provider.id);
+	expect(said).not.toContain("made-up-key");
+	await Promise.all([first.close(), first.close()]);
+
+	const again = await openArbor(around(data));
+	try {
+		expect((await again.backend.sessions()).map((info) => [info.id, info.state])).toEqual([[id, "idle"]]);
+		expect(await texts(again, id)).toEqual(["Hello", "You said message 1."]);
+		await say(again, id, "And now?");
+		expect(await texts(again, id)).toEqual(["Hello", "You said message 1.", "And now?", "You said message 2."]);
+		expect(keys).toEqual(["Bearer made-up-key", "Bearer made-up-key"]);
+		// The server has read the beginning already, and finds it unchanged.
+		const [one, two] = requests;
+		expect(two.messages.slice(0, one.messages.length)).toEqual(one.messages);
+		expect(two.tools).toEqual(one.tools);
+		expect(JSON.stringify(one.tools)).toContain("browser_open");
+	} finally {
+		await again.close();
+	}
+}, 60_000);
+
+test("a session works on the files, and its checkpoint takes the work back", async () => {
+	const project = tempFolder();
+	const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=Made up", "-c", "user.email=made@up", "-c", "core.autocrlf=false", ...args], { cwd: project });
+	git("init", "-q");
+	writeFileSync(join(project, "due.txt"), "Monday\n");
+	git("add", "due.txt");
+	git("commit", "-q", "-m", "Begin");
+	const turns = [
+		{ calls: [{ name: "read_file", args: { file_path: "due.txt" } }] },
+		{ calls: [{ name: "write_file", args: { file_path: "due.txt", content: "Friday\n" } }] },
+		{ text: "It is Friday now." },
+	];
+	const arbor = await openArbor(around(folder()), { ...noted([]), models: () => madeUpModels(turns) });
+	try {
+		expect((await arbor.workspace.skills(project)).length).toBeGreaterThan(0); // Those that come along.
+		const provider = await arbor.backend.saveProvider({ id: "", name: "", known: "custom", values: {}, secrets: [] }, {});
+		const { id } = await arbor.backend.create({ folder: project, model: { provider: provider.id, model: "small" } });
+		const asked: string[] = [];
+		const leave = arbor.listen(async (event) => {
+			if (event.type !== "session" || event.info.state !== "waitsForYou") return;
+			for (const item of (await arbor.backend.open(id)).items) {
+				if (item.type !== "tool" || !item.ask || asked.includes(item.title)) continue;
+				asked.push(item.title);
+				await arbor.backend.answer(id, item.id, { type: "approval", yes: true, again: false, words: "" });
+			}
+		});
+		await say(arbor, id, "Make it Friday");
+		leave();
+		expect(asked).toEqual(["Edit due.txt"]);
+		expect(readFileSync(join(project, "due.txt"), "utf8")).toBe("Friday\n");
+		expect(await arbor.workspace.changes(id)).toEqual([{ path: "due.txt", state: "changed", added: 1, removed: 1 }]);
+		const { items } = await arbor.backend.open(id);
+		await arbor.backend.restore(id, items[0].id, { files: true, chat: false });
+		expect(readFileSync(join(project, "due.txt"), "utf8")).toBe("Monday\n");
+		await arbor.backend.undoRestore(id);
+		expect(readFileSync(join(project, "due.txt"), "utf8")).toBe("Friday\n");
+	} finally {
+		await arbor.close();
+	}
+}, 30_000);
+
+/** The parts, each of which writes down when it ends. */
+function noted(ends: string[], change: Partial<Record<"connect" | "tools" | "extras" | "engine", () => never>> = {}) {
+	const ending = <T extends { source: ToolSource }>(name: string, part: T): T => {
+		const { stop } = part.source;
+		part.source.stop = async () => {
+			await stop?.();
+			await new Promise((done) => setTimeout(done, 20));
+			ends.push(name);
+		};
+		return part;
+	};
+	return {
+		models: () => madeUpModels([{ text: "Done." }]),
+		openConnect: (given: Parameters<typeof openConnect>[0]) => change.connect?.() ?? ending("connect", openConnect(given)),
+		openTools: (given: Parameters<typeof openTools>[0]) => change.tools?.() ?? ending("tools", openTools(given)),
+		openExtras: (data: string) => change.extras?.() ?? ending("extras", openExtras(data)),
+		openEngine: async (given: Parameters<typeof openEngine>[0]): Promise<Engine> => change.engine?.() ?? openEngine(given),
+	};
+}
+const breaks = (words: string) => () => {
+	throw new Error(words);
+};
+
+test("the vault ends last, also when the engine can't be opened", async () => {
+	const ends: string[] = [];
+	await (await openArbor(around(folder()), noted(ends))).close();
+	expect(ends.toSorted()).toEqual(["connect", "extras", "tools"]);
+	expect(ends.at(-1)).toBe("connect");
+
+	ends.length = 0;
+	await expect(openArbor(around(folder()), noted(ends, { engine: breaks("the disk is full") }))).rejects.toThrow("The engine could not be opened: the disk is full");
+	expect(ends.at(-1)).toBe("connect");
+	expect(ends.length).toBe(3);
+	await expect(openArbor(around(folder()), noted(ends, { connect: breaks("no") }))).rejects.toThrow("The vault could not be opened: no");
+});
+
+test("without the browser and the files' tools the rest works, and says what is missing", async () => {
+	const arbor = await openArbor(around(folder()), noted([], { extras: breaks("no memory"), tools: breaks("no shell") }));
+	try {
+		expect(arbor.problems).toEqual([
+			"What works on files could not be opened: no shell", "The memory, the browser and the timers could not be opened: no memory",
+		]);
+		await expect(arbor.browser.pages()).rejects.toThrow("no memory");
+		await expect(arbor.workspace.find("", "", 1)).rejects.toThrow("no shell");
+		const provider = await arbor.backend.saveProvider({ id: "", name: "", known: "custom", values: {}, secrets: [] }, {});
+		const { id } = await arbor.backend.create({ folder: tempFolder(), model: { provider: provider.id, model: "small" } });
+		await say(arbor, id, "Work");
+		expect(await texts(arbor, id)).toEqual(["Work", "Done."]);
+		expect(JSON.stringify((await arbor.backend.open(id)).items)).toContain("No checkpoint was made. What works on files could not be opened: no shell");
+	} finally {
+		await arbor.close();
+	}
+}, 30_000);
+
+test("a part that fails later takes no turn along, and hears what it is told", async () => {
+	const parts = noted([]);
+	let sources: ToolSource[] = [];
+	const heard: string[] = [];
+	const failing: typeof parts = { ...parts,
+		openExtras(data) {
+			const extras = parts.openExtras(data);
+			extras.source.tools = extras.source.ready = breaks("it is gone");
+			extras.source.changed = (what) => void heard.push(what);
+			return extras;
+		},
+		openEngine: (given) => ((sources = given.sources), parts.openEngine(given)),
+	};
+	const arbor = await openArbor(around(folder()), failing);
+	try {
+		for (const source of sources) source.changed?.("providers");
+		expect(heard).toEqual(["providers"]);
+		const provider = await arbor.backend.saveProvider({ id: "", name: "", known: "custom", values: {}, secrets: [] }, {});
+		const info = await arbor.backend.create({ folder: tempFolder(), model: { provider: provider.id, model: "small" } });
+		const { id } = info;
+		for (const source of sources) await source.ready?.(info);
+		await say(arbor, id, "Work");
+		expect(await texts(arbor, id)).toEqual(["Work", "Done."]);
+		const said = JSON.stringify((await arbor.backend.open(id)).items).split("The memory, the browser or the timers can't be used: it is gone");
+		expect(said.length).toBe(2); // Once, though it failed twice.
+	} finally {
+		await arbor.close();
+	}
+}, 30_000);

@@ -1,0 +1,724 @@
+/** A turn: the waiting messages go in, the model answers, its calls run, and so on until it answers without a call. */
+
+import { copyFileSync, mkdirSync, renameSync, statSync } from "node:fs";
+import { basename, dirname, extname, join, resolve, sep } from "node:path";
+import {
+	type Item,
+	type Live,
+	type ModelAnswer,
+	ModelError,
+	type ModelInfo,
+	type ModelMessage,
+	type ModelRef,
+	type NoteItem,
+	type Piece,
+	type Server,
+	type Tool,
+	type ToolItem,
+	type ToolSpec,
+	type Usage,
+} from "../api";
+import { CUT, isObject, readArgs } from "./args";
+import { Calls } from "./calls";
+import { chatSize, Compactor, isFull } from "./compact";
+import { newId, reason } from "./disk";
+import type { Core, Source } from "./engine";
+import { type AnswerEntry, type Entry, INTERRUPTED, itemsOf, Log } from "./log";
+import { oldFiles, oldFilesNote } from "./oldnames";
+import { dayOf, messageText, readRules, systemPrompt, titleOf } from "./prompt";
+import { pause, toModelError, waitFor } from "./servers";
+import type { Queued, Talk } from "./talk";
+
+export type Outcome = "done" | "stopped" | { failed: string };
+/** The user's stop, on its way up. */
+export class Stopped extends Error {}
+
+const GO_ON =
+	"[Your answer reached the longest that is allowed and was cut there. Go on right after its last word. A long file goes in parts, one call for each.]";
+const SAY_SOMETHING = "[That answer was empty. Go on with the work, or say how it ended.]";
+const MOST_CUT = 5;
+const LIVE_EVERY = 200;
+const WRITTEN_EVERY = 100;
+/** Bigger ones go to no model. */
+const LARGEST_MEDIA = 50 << 20;
+const ABOUT_MEDIA = /\b(image|picture|photo|pixel|media|audio|video|pdf|document|attachment)/i;
+const MEDIA = /\.(png|jpe?g|gif|webp|bmp|wav|mp3|m4a|ogg|flac|mp4|webm|mov|pdf)$/i;
+
+/** Settles as `work` does, or at once when it is stopped. */
+export function untilStop<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+	return new Promise((done, fail) => {
+		const stop = () => fail(new Stopped());
+		if (signal.aborted) stop();
+		signal.addEventListener("abort", stop, { once: true });
+		work.then(done, fail).finally(() => signal.removeEventListener("abort", stop));
+	});
+}
+
+export class Turn {
+	done: Promise<void> = Promise.resolve();
+	outcome: Outcome = "done";
+	/** What came until its end is in the chat, so that whatever waits now is newer. */
+	settled = false;
+	log: Log | null = null;
+	/** The items it added, for whoever wants to know of a turn's end. */
+	readonly items: Item[] = [];
+	tools: Tool[] = [];
+	readonly calls: Calls;
+	/** Whether the server's count of the last request, with its answer, covers everything up to this entry. */
+	counted: { tokens: number; entries: number } | null = null;
+	#window = 0; // Of the model it asked last.
+	readonly #stopper = new AbortController();
+	#stopped: Set<Queued> | null = null; // What waited when the user stopped it.
+	readonly #compactor: Compactor;
+	#server: { of: string; server: Server } | null = null;
+	/** Notes that came while an answer was written: they stand behind it in the log. */
+	#notes: { level: NoteItem["level"]; text: string }[] | null = null;
+
+	constructor(readonly core: Core, readonly talk: Talk, public compact: boolean) {
+		this.calls = new Calls(this);
+		this.#compactor = new Compactor(this);
+	}
+
+	get signal() {
+		return this.#stopper.signal;
+	}
+
+	get folder() {
+		return this.core.store.folder(this.talk.id);
+	}
+
+	get chat(): Log {
+		if (!this.log) throw new Error("The chat isn't open.");
+		return this.log;
+	}
+
+	info() {
+		return this.core.info(this.talk.id);
+	}
+
+	stop() {
+		if (!this.#stopped) {
+			try {
+				this.core.collect(this.talk);
+			} catch {
+				// It comes with the next turn.
+			}
+			this.#stopped = new Set(this.talk.queue);
+		}
+		this.#stopper.abort();
+	}
+
+	check() {
+		if (this.signal.aborted) throw new Stopped();
+	}
+
+	// ---- The log and the page
+
+	/** Adds to the log, and to the page what isn't there yet. */
+	add(entry: Entry) {
+		this.chat.add(entry);
+		for (const item of itemsOf(entry)) {
+			this.talk.show(item);
+			this.items.push(item);
+		}
+	}
+
+	/** The most characters of one result: a quarter of the model's window. */
+	get roomForResult(): number {
+		return this.#window ? Math.max(2_000, (this.#window / 4) * 3) : Number.POSITIVE_INFINITY;
+	}
+
+	number(): number {
+		return this.chat.next++;
+	}
+
+	note(text: string, level: NoteItem["level"] = "info") {
+		if (this.#notes || !this.log) (this.#notes ??= []).push({ level, text });
+		else this.add({ t: "note", id: this.number(), at: Date.now(), level, text });
+	}
+
+	#tellNotes() {
+		const notes = this.#notes ?? [];
+		this.#notes = null;
+		for (const { text, level } of notes) this.note(text, level);
+	}
+
+	// ---- The turn
+
+	async run() {
+		try {
+			this.log = new Log(this.core.store.log(this.talk.id));
+			this.#tellNotes();
+			await this.#work();
+		} catch (error) {
+			if (this.signal.aborted) this.outcome = "stopped";
+			else this.outcome = { failed: reason(error) };
+		}
+		try {
+			this.#settle();
+		} catch (error) {
+			this.outcome = { failed: `The chat can't be saved: ${reason(error)}` };
+		}
+		for (const { id } of [...this.talk.live.items]) this.talk.settled(id);
+		this.log?.close();
+	}
+
+	/** However it ended, the conversation can go on: each call has a result, and what was said meanwhile stays said. */
+	#settle() {
+		if (!this.log) return;
+		this.#tellNotes();
+		this.calls.close(INTERRUPTED);
+		const { outcome } = this;
+		if (outcome === "done") {
+			this.settled = true;
+			return;
+		}
+		// What came for the turn that ended: without a new turn it would wait unseen. What the user sent after the stop gets one.
+		if (!this.#stopped) this.core.collect(this.talk);
+		const { queue } = this.talk;
+		while (queue.length && (!this.#stopped || this.#stopped.has(queue[0]))) this.#enter();
+		this.note(outcome === "stopped" ? "Stopped." : outcome.failed, outcome === "stopped" ? "info" : "error");
+		this.settled = true;
+	}
+
+	async #work() {
+		// Of a crash: without them no server takes the conversation.
+		this.calls.close(INTERRUPTED);
+		const { talk } = this;
+		const queue = talk.queue;
+		// Only the user's own message ends that: neither a wake nor a compaction, which puts the foreign words into its summary.
+		if (queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
+			talk.foreign = false;
+			talk.foreignYes.clear();
+		} else talk.foreign ||= this.chat.foreign;
+		const begin = this.compact ? "compact" : "answer";
+		await this.#take();
+		// The session was made before there was a model.
+		const first = this.info().model ? null : await untilStop(this.core.servers.find(), this.signal);
+		if (first) this.core.update(talk.id, { model: first });
+		await this.#prepare();
+		if (begin === "compact") {
+			this.compact = false;
+			await this.#compactor.run("asked");
+			if (!queue.length) return;
+			await this.#take();
+		}
+		let cut = 0;
+		let empty = 0;
+		for (;;) {
+			this.check();
+			if (this.compact) {
+				this.compact = false;
+				await this.#compactor.run("asked");
+			} else if (isFull(this, await this.model())) await this.#compactor.run("full");
+			const answer = await this.#answer();
+			if (answer.end === "refused") {
+				this.calls.close("Nothing was done: the answer was refused before its end.");
+				throw new Error("The model, or its provider's filter, declined to answer.");
+			} else if (answer.calls.length) {
+				[cut, empty] = [0, 0];
+				await this.calls.run(answer);
+				this.check();
+			} else if (answer.end === "length") {
+				if (++cut > MOST_CUT) throw new Error("The answer reached the longest that is allowed again and again.");
+				this.nudge(GO_ON);
+			} else if (!answer.text.trim()) {
+				if (++empty > 1) throw new Error("The model gave no answer.");
+				this.nudge(SAY_SOMETHING);
+			} else {
+				this.core.collect(talk);
+				if (!queue.length) return;
+			}
+			await this.#take();
+		}
+	}
+
+	/** A word of the engine's own to the model. The page doesn't show it. */
+	nudge(text: string) {
+		const { mode, day } = this.chat.lastMessage ?? { mode: this.info().mode, day: dayOf(Date.now()) };
+		this.chat.add({
+			t: "message",
+			id: this.number(),
+			at: Date.now(),
+			from: { by: "itself" },
+			text,
+			files: [],
+			sent: text,
+			media: [],
+			mode,
+			day,
+			own: true,
+			...(this.talk.foreign && { foreign: true }),
+		});
+	}
+
+	/** What waits goes into the conversation, and the files are kept as they are now. */
+	async #take() {
+		this.core.collect(this.talk);
+		while (this.talk.queue.length) {
+			const item = this.#enter();
+			const said = await untilStop(this.core.checkpoints.make(this.info(), item, this.signal), this.signal).catch((error) => {
+				this.check();
+				return `The files as they are now could not be kept: ${reason(error)}`;
+			});
+			if (said) this.note(said);
+		}
+	}
+
+	/** The first message that waits. Gives its number. */
+	#enter(): number {
+		const { talk, core } = this;
+		const { message, from, foreign, lead } = talk.queue[0];
+		const info = this.info();
+		const { files, media, missed } = this.#keep(message.files);
+		const before = this.chat.lastMessage ?? null;
+		const day = dayOf(Date.now());
+		const title = from.by === "session" && core.store.has(from.session) ? core.store.session(from.session).title : "";
+		talk.foreign ||= foreign;
+		const id = this.number();
+		this.add({
+			t: "message",
+			id,
+			at: Date.now(),
+			from,
+			text: message.text,
+			files,
+			media,
+			mode: info.mode,
+			day,
+			sent: messageText(message.text, files, { day, mode: info.mode, before, from, title, lead }),
+			...(talk.foreign && { foreign: true }),
+		});
+		talk.queue.shift();
+		if (missed.length) this.note(`The model gets only the path of what can't be read right now: ${missed.join(", ")}`);
+		core.update(talk.id, { updated: Date.now(), ...(!info.title && { title: titleOf(message.text, files) }) });
+		return id;
+	}
+
+	/** Media stay as they were when they were sent, in the session's own folder; what was pasted moves there. */
+	#keep(files: string[]): { files: string[]; media: string[]; missed: string[] } {
+		const pasted = join(this.core.store.data, "pasted") + sep;
+		const kept: string[] = [];
+		const media: string[] = [];
+		const missed: string[] = [];
+		for (const file of files) {
+			const path = resolve(file);
+			let mine: string | null = null;
+			try {
+				mine = this.keepMedia(path, path.startsWith(pasted));
+			} catch {
+				// Another program has it open. The message counts all the same.
+				missed.push(path);
+			}
+			kept.push(path.startsWith(pasted) && mine ? mine : path);
+			if (mine && MEDIA.test(path)) media.push(mine);
+		}
+		return { files: kept, media, missed };
+	}
+
+	/** A copy of a file for the model; null when it is none for it. */
+	keepMedia(path: string, move = false): string | null {
+		const size = statSync(path, { throwIfNoEntry: false })?.size;
+		if (size === undefined || (!move && (!MEDIA.test(path) || size > LARGEST_MEDIA))) return null;
+		const folder = join(this.folder, "files");
+		if (dirname(path) === folder) return path;
+		mkdirSync(folder, { recursive: true });
+		const to = join(folder, move ? `${newId()}-${basename(path)}` : newId() + extname(path).toLowerCase());
+		if (move) renameSync(path, to);
+		else copyFileSync(path, to);
+		return to;
+	}
+
+	/** One that fails here only lacks tools. */
+	async #ready(source: Source) {
+		try {
+			await source.ready?.(this.info());
+		} catch (error) {
+			console.error(`A part of Arbor could not get ready: ${reason(error)}`);
+		}
+	}
+
+	/** The tools there are now, and what every request begins with, if the chat has nothing yet. */
+	async #prepare() {
+		await untilStop(Promise.all(this.core.sources.map((source) => this.#ready(source))), this.signal);
+		const info = this.info();
+		const names = new Set<string>();
+		this.tools = this.core.sources
+			.flatMap((source) => source.tools(info))
+			.filter(({ name }) => !names.has(name) && names.add(name));
+		if (!this.chat.head) {
+			await this.newHead();
+			if (!info.parent) this.#tellOldNames(info.folder);
+			return;
+		}
+		const known = new Set(this.chat.head.tools.map(({ name }) => name));
+		const late = this.tools.filter(({ name }) => !known.has(name) && !this.talk.told.has(name)).map(({ name }) => name);
+		if (!late.length) return;
+		for (const name of late) this.talk.told.add(name);
+		this.note(
+			`New since this chat began: ${late.join(", ")}. This chat can use them after it is made shorter; a new one has them.`,
+		);
+	}
+
+	#tellOldNames(folder: string) {
+		try {
+			const { oldNames } = this.core.store;
+			const files = oldFiles(folder).filter(({ path }) => !oldNames.get().includes(path));
+			if (!files.length) return;
+			this.note(oldFilesNote(files));
+			oldNames.change((all) => [...new Set([...all, ...files.map(({ path }) => path)])]);
+		} catch {
+			// The disk is busy: the next session tells it.
+		}
+	}
+
+	async newHead() {
+		const info = this.info();
+		const rules = readRules(String(this.core.setting("rules.own")), info.folder);
+		const asked = this.core.sources.map(async (source) => (await source.prompt?.(info)) ?? "");
+		const more = await untilStop(Promise.all(asked), this.signal);
+		const tools: ToolSpec[] = this.tools.map(({ name, about, schema }) => ({ name, about, schema }));
+		this.chat.add({ t: "head", id: this.chat.next, system: systemPrompt(info.folder, rules, more), rules, tools });
+	}
+
+	// ---- A request
+
+	ref(): ModelRef {
+		const { model } = this.core.store.session(this.talk.id);
+		if (!model)
+			throw new Error("No model is set up yet. Add a provider in the settings, then choose a model below the message box.");
+		return model;
+	}
+
+	async model(): Promise<ModelInfo> {
+		return untilStop(this.core.servers.info(this.ref(), this.signal), this.signal);
+	}
+
+	/** One answer; when the conversation is too long for the model, after it was made shorter. */
+	async #answer(): Promise<ModelAnswer> {
+		for (let shorter = 0; ; shorter++) {
+			try {
+				return await this.#ask();
+			} catch (error) {
+				if (!(error instanceof ModelError) || error.kind !== "tooLong") throw error;
+				if (shorter === 2 || !(await this.#compactor.run("tooLong"))) {
+					throw new Error(
+						`${error.message}\n\nEven without its older part this chat is too long for the model. Begin a new session, or choose a model with a larger context.`,
+					);
+				}
+			}
+		}
+	}
+
+	async #ask(): Promise<ModelAnswer> {
+		const ref = this.ref();
+		const last = this.chat.lastAnswer?.answer.usage.model;
+		if (last && (last.model !== ref.model || last.provider !== ref.provider)) {
+			const told = this.chat.entries.findLast((entry) => entry.t === "note")?.text;
+			const text = `From here on the model is ${ref.model}.`;
+			if (told !== text) this.note(text);
+		}
+		const writer = new Writer(this);
+		this.#notes = [];
+		try {
+			const estimate = chatSize(this.chat);
+			const answer = await this.request(() => this.chat.messages(), null, (piece) => writer.take(piece), () => writer.drop());
+			this.measure(answer.usage, estimate);
+			writer.finish(answer);
+			return answer;
+		} catch (error) {
+			writer.breakOff();
+			throw error;
+		} finally {
+			this.#tellNotes();
+		}
+	}
+
+	/** Sends what `make` gives, again where that may help. `drop`: what came until now is void. */
+	async request(
+		make: () => ModelMessage[],
+		maxOutput: number | null,
+		take: (piece: Piece) => void,
+		drop: () => void,
+	): Promise<ModelAnswer> {
+		const { core, talk } = this;
+		const head = this.chat.head;
+		if (!head) throw new Error("The chat has no beginning.");
+		let retry: number | null = null; // The note about it.
+		for (let tries = 0; ; tries++) {
+			this.check();
+			// Asked anew each time: the user may have chosen another model while a server was down.
+			const ref = this.ref();
+			const model = await this.model();
+			if (this.#server?.of !== ref.provider)
+				this.#server = { of: ref.provider, server: await untilStop(core.servers.server(ref.provider), this.signal) };
+			this.#window = model.context;
+			const { thinking } = this.info();
+			const messages = make();
+			const wanted = maxOutput ?? (Number(core.setting("models.longestAnswer")) || null);
+			const request = {
+				model, system: head.system, tools: head.tools, messages, session: talk.id,
+				maxOutput: wanted && model.maxOutput ? Math.min(wanted, model.maxOutput) : wanted,
+				thinking: model.thinking.includes(thinking) ? thinking : ("default" as const),
+			};
+			let over = false;
+			let told = 0;
+			let phase: Live["phase"] | null = null;
+			const hear = (piece: Piece) => {
+				if (over) return;
+				if (piece.type !== "live") return take(piece);
+				if (piece.live.phase === phase && Date.now() - told < LIVE_EVERY) return;
+				[phase, told] = [piece.live.phase, Date.now()];
+				core.tell({ type: "live", session: talk.id, live: piece.live });
+			};
+			try {
+				const answer = await untilStop(core.models.send(this.#server.server, request, this.signal, hear), this.signal);
+				core.store.count(talk.id, answer.usage);
+				core.update(talk.id, { usage: answer.usage });
+				if (retry !== null) this.#retried(retry, "The model's server is back.");
+				return answer;
+			} catch (thrown) {
+				this.check();
+				const error = toModelError(thrown);
+				// What a provider sealed can lose its worth, e.g. with another key.
+				const sealed = messages.some((message) => message.role === "model" && message.answer.sealed);
+				if (error.kind === "refused" && sealed && /thinking|signature|reasoning|encrypted/i.test(error.message)) {
+					this.chat.add({ t: "bare", id: this.chat.next });
+					drop();
+					continue;
+				}
+				if (error.kind === "refused" && ABOUT_MEDIA.test(error.message) && this.#leaveOut(error.message)) {
+					drop();
+					continue;
+				}
+				const wait = waitFor(error, tries);
+				if (wait === null) {
+					if (retry !== null) this.#retried(retry, `It was tried ${tries + 1} times.`);
+					throw error;
+				}
+				drop();
+				const text = `${error.message}\nTrying again in ${Math.ceil(wait / 1000)} s.`;
+				if (retry === null) {
+					retry = this.number();
+					talk.change({ type: "add", item: { type: "note", id: retry, at: Date.now(), level: "info", text } });
+				} else talk.change({ type: "set", id: retry, fields: { text } });
+				await pause(wait, this.signal);
+			} finally {
+				over = true;
+				core.tell({ type: "live", session: talk.id, live: null });
+			}
+		}
+	}
+
+	/**
+	 * A picture that is refused would make every later request fail as well. First those go that no answer has covered yet, then
+	 * all. The page keeps them. False when there is none.
+	 */
+	#leaveOut(why: string): boolean {
+		const { chat } = this;
+		const media = (from: number) => {
+			const all = chat.entries.slice(from).flatMap((entry) => (entry.t === "message" || entry.t === "result" ? entry.media : []));
+			return [...new Set(all)].filter((file) => !chat.leftOut.has(file));
+		};
+		// The results of an answer stand behind it.
+		const newest = media(chat.entries.findLastIndex((entry) => entry.t === "answer") + 1);
+		const files = newest.length ? newest : media(0);
+		if (!files.length) return false;
+		chat.add({ t: "left", id: chat.next, files });
+		const [what, them] = files.length === 1 ? ["a picture or file", "it"] : [`${files.length} pictures or files`, "them"];
+		this.note(`The provider refused ${what} of this chat, so the model doesn't get ${them}: ${why}`);
+		return true;
+	}
+
+	#retried(id: number, text: string) {
+		this.add({ t: "note", id, at: Date.now(), level: "info", text });
+	}
+
+	/** Remembers how many of the server's tokens one of ours is. */
+	measure(usage: Usage, estimate: number) {
+		if (usage.prompt > 0 && estimate > 0) this.talk.scale = Math.min(4, Math.max(0.2, usage.prompt / estimate));
+	}
+}
+
+/** Shows an answer while it is written, and puts it into the log at its end. */
+class Writer {
+	#ids: AnswerEntry["ids"] = { thinking: null, text: null, calls: [] };
+	#text = { thinking: "", text: "" };
+	#began = 0;
+	#thinksSince = 0;
+	#took: number | null = null;
+	/** By the id its server gave it. */
+	#calls = new Map<string, { id: number; written: number; told: number }>();
+
+	constructor(private readonly turn: Turn) {}
+
+	#first(): number | null {
+		const ids = [this.#ids.thinking, this.#ids.text, ...[...this.#calls.values()].map(({ id }) => id)].filter(
+			(id) => id !== null,
+		);
+		return ids.length ? Math.min(...ids) : null;
+	}
+
+	#part(type: "thinking" | "text", text: string) {
+		const { talk } = this.turn;
+		if (type === "thinking" && this.#took === null) this.#thinksSince ||= Date.now();
+		let id = this.#ids[type];
+		if (id === null) {
+			id = this.#ids[type] = this.turn.number();
+			const base = { id, at: (this.#began ||= Date.now()), text: "" };
+			talk.change({ type: "add", item: type === "text" ? { type, ...base } : { type, ...base, took: null } });
+		}
+		this.#text[type] += text;
+		talk.more(id, text);
+	}
+
+	#thought() {
+		if (this.#ids.thinking === null || this.#took !== null) return;
+		this.#took = Date.now() - this.#thinksSince;
+		this.turn.talk.change({ type: "set", id: this.#ids.thinking, fields: { took: this.#took } });
+	}
+
+	#call(name: string): number {
+		const id = this.turn.number();
+		const tool = this.turn.calls.toolOf(name);
+		const item: ToolItem = {
+			type: "tool",
+			id,
+			at: Date.now(),
+			tool: tool?.name ?? name,
+			kind: tool?.kind ?? "read",
+			state: "writing",
+			title: tool?.name ?? name,
+			detail: "",
+			detailKind: "text",
+			written: 0,
+			ask: null,
+			output: "",
+			files: [],
+			session: null,
+			took: null,
+			cut: false,
+		};
+		this.turn.talk.change({ type: "add", item });
+		return id;
+	}
+
+	take(piece: Piece) {
+		if (piece.type === "live") return;
+		if (piece.type !== "thinking") this.#thought();
+		if (piece.type === "thinking" || piece.type === "text") {
+			if (piece.text) this.#part(piece.type, piece.text);
+		} else if (piece.type === "call") this.#calls.set(piece.id, { id: this.#call(piece.name), written: 0, told: 0 });
+		else if (piece.type === "args") {
+			const call = this.#calls.get(piece.id);
+			if (!call) return;
+			call.written += piece.text.length;
+			if (Date.now() - call.told < WRITTEN_EVERY) return;
+			call.told = Date.now();
+			this.turn.talk.change({ type: "set", id: call.id, fields: { written: call.written } });
+		}
+	}
+
+	/** The whole answer, in place of its pieces. */
+	finish(answer: ModelAnswer) {
+		const { turn } = this;
+		this.#thought();
+		for (const type of ["thinking", "text"] as const) {
+			const missing = answer[type].startsWith(this.#text[type]) ? answer[type].slice(this.#text[type].length) : "";
+			if (missing.trim() || (missing && this.#ids[type] !== null)) this.#part(type, missing);
+			else if (this.#ids[type] !== null && !answer[type].startsWith(this.#text[type])) {
+				turn.talk.change({ type: "set", id: this.#ids[type], fields: { text: answer[type] } });
+			}
+		}
+		const last = answer.calls.at(-1);
+		const taken = new Set(
+			turn.chat.entries.flatMap((entry) => (entry.t === "answer" ? entry.answer.calls.map(({ id }) => id) : [])),
+		);
+		for (const call of answer.calls) {
+			const shown = this.#calls.get(call.id)?.id ?? this.#call(call.name);
+			this.#ids.calls.push(shown);
+			// Some servers number the calls of each answer anew: a result would go to the wrong one.
+			if (!call.id || taken.has(call.id)) {
+				call.id = `call-${newId()}`;
+				answer.sealed = null; // It has the old ids in it.
+			}
+			taken.add(call.id);
+			// Cut at the longest length: what is there may look whole and mean something else.
+			const cut = answer.end === "length" && call === last && !isObject(call.args);
+			call.args = this.#sound(call.id, call.args, cut);
+		}
+		if (this.#first() === null && !this.#ids.calls.length) return;
+		this.#log({ t: "answer", at: this.#began || Date.now(), answer, ids: this.#ids, took: this.#took });
+		turn.counted =
+			answer.usage.prompt > 0
+				? { tokens: answer.usage.prompt + answer.usage.written, entries: turn.chat.entries.length }
+				: null;
+	}
+
+	#log(entry: AnswerEntry) {
+		const { chat, talk, items } = this.turn;
+		talk.flush();
+		chat.add(entry);
+		for (const item of itemsOf(entry)) {
+			talk.settled(item.id);
+			items.push(item);
+		}
+	}
+
+	/** Another try begins: nothing of this one stays. */
+	drop() {
+		const first = this.#first();
+		if (first !== null) this.turn.talk.change({ type: "cut", from: first });
+		this.#ids = { thinking: null, text: null, calls: [] };
+		this.#text = { thinking: "", text: "" };
+		this.#took = null;
+		this.#began = this.#thinksSince = 0;
+		this.#calls.clear();
+	}
+
+	/** Stopped or lost: what is there stays, but for calls that nobody will run. */
+	breakOff() {
+		const { talk } = this.turn;
+		this.#thought();
+		const calls = [...this.#calls.values()].map(({ id }) => id);
+		if (calls.length) talk.change({ type: "cut", from: Math.min(...calls) });
+		const { thinking, text } = this.#text;
+		const ids = { ...this.#ids, calls: [] };
+		if (ids.thinking === null && ids.text === null) return;
+		const usage: Usage = {
+			model: this.turn.ref(),
+			at: Date.now(),
+			prompt: 0,
+			cached: 0,
+			written: 0,
+			readSpeed: 0,
+			writeSpeed: 0,
+			measured: true,
+			firstPiece: 0,
+			time: 0,
+			drafted: 0,
+			draftsKept: 0,
+			cost: null,
+		};
+		this.#log({
+			t: "answer",
+			at: this.#began,
+			answer: { text, thinking, calls: [], sealed: null, end: "done", usage },
+			ids,
+			took: this.#took,
+			cut: true,
+		});
+	}
+
+	/** The arguments as they go back to the model: many servers fail on what is no JSON object. */
+	#sound(id: string, args: string, cut: boolean): string {
+		try {
+			if (cut) throw new Error(CUT);
+			const read = readArgs(args);
+			return isObject(args) ? args : JSON.stringify(read);
+		} catch (error) {
+			this.turn.calls.broken.set(id, reason(error));
+			return "{}";
+		}
+	}
+}

@@ -1,0 +1,135 @@
+/** The tool that runs a command line. */
+
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import type { Args, Message, Origin, SessionInfo, Tool, ToolContext, ToolResult } from "../api";
+import { count, isTrue, neededText, oneLine, schema, stopIfAsked } from "./args";
+import { lookAt, type Look } from "./guard";
+import type { Copies } from "./losses";
+import { Run } from "./run";
+import { shellFor, type ShellProgram } from "./shells";
+
+const EARLY = 3_000; // How long one that is to be left running is watched: most that fail do it at once.
+const TAIL = 2_000; // Characters of its output in the message at its end.
+
+interface Left { session: string; run: Run }
+
+export class Commands {
+	/** Why each command asked, by session and command: what is new when it runs wasn't seen by anybody. */
+	private readonly asked = new Map<string, Set<string>>();
+	private readonly left = new Set<Left>();
+
+	constructor(private readonly copies: Copies) {}
+
+	private shell = ({ host }: Pick<ToolContext, "host">) => shellFor(String(host.setting("commands.shell")));
+
+	tool(shell: ShellProgram, seconds: number): Tool {
+		return {
+			name: "run_shell_command",
+			about: `Runs one command line in ${shell.name}, in a new shell that starts in the session's folder: a \`cd\` or a variable ends with it. ${shell.hints}
+Nobody can type into it: a login or a prompt fails. One that takes longer than ${count(seconds, "second")} is left running,
+	and a message comes when it ends: don't wait for it or look after it.
+Read, search, change and delete files with the tools for that. Delete with delete_file, which keeps them in the recycle bin.`,
+			schema: schema({
+				command: ["string", "The command line."],
+				"run_in_background?": ["boolean", "True for what doesn't end by itself, such as a server: it is left running at once."],
+			}),
+			kind: "command",
+			also: ["run_commands", "bash", "shell", "shell_command", "exec_command", "execute_command", "execute_bash", "run",
+				"run_command", "run_terminal_cmd", "powershell"],
+			check: async (args, context) => {
+				const command = neededText(args, "command");
+				const { needs, inPlan, changes, undo: _, copy: __ } = await this.look(command, context);
+				const why = needs.filter((need) => need.always).map((need) => need.why);
+				this.asked.set(`${context.session.id} ${command}`, new Set(why));
+				return { title: oneLine(command), detail: command, detailKind: "command", needs, inPlan, changes };
+			},
+			run: (args, context) => this.run(args, context),
+		};
+	}
+
+	private look = (command: string, context: ToolContext): Promise<Look> =>
+		lookAt(command, this.shell(context).kind, context, this.copies);
+
+	private async run(args: Args, context: ToolContext): Promise<ToolResult> {
+		const { session, host, signal } = context;
+		const command = neededText(args, "command");
+		const look = await this.look(command, context);
+		const key = `${session.id} ${command}`;
+		const known = this.asked.get(key);
+		this.asked.delete(key);
+		// Files may have come or changed since the user said yes.
+		const fresh = look.needs.find((need) => need.always && !known?.has(need.why));
+		if (fresh) throw new Error(`Nothing was run, as something has changed since it was looked at: ${fresh.why}. Run it again if it is still right.`);
+		const undo = [...look.undo];
+		if (look.copy.length) {
+			const kept = await this.copies.now(session, look.copy, signal).catch((error: Error) => {
+				throw new Error(`Nothing was run: it may take away files, and no copy of them could be made: ${error.message}`);
+			});
+			undo.push(kept);
+		}
+		stopIfAsked(context);
+		const id = randomUUID().slice(0, 8);
+		const run = await Run.begin(this.shell(context), command, session, join(host.data, "commands", session.id, `${id}.log`),
+			look.inPlan === true);
+		const start = Date.now();
+		run.onOutput = context.output;
+		const stop = () => void run.stop();
+		signal.addEventListener("abort", stop, { once: true });
+		if (signal.aborted) stop();
+		const isLeft = isTrue(args, "run_in_background");
+		const most = isLeft ? EARLY : Number(host.setting("commands.timeout")) * 1000;
+		let timer: NodeJS.Timeout | undefined;
+		const isOver = await Promise.race([
+			run.over.then(() => true),
+			new Promise<false>((resolve) => {
+				timer = setTimeout(resolve, most, false);
+			}),
+		]);
+		clearTimeout(timer);
+		signal.removeEventListener("abort", stop);
+		run.onOutput = null;
+		const text = run.text().trimEnd();
+		if (!isOver) {
+			this.leave(run, id, command, session, context, start);
+			const why = isLeft ? "It is left running" : `It still runs after ${count(most / 1000, "second")} and is left running`;
+			return { ok: true, text: `${text}\n[${why}, as process ${run.pid}. All its output goes to ${run.log}. A message comes when it ends: go on with something else, or end your turn.]`.trimStart() };
+		}
+		if (run.stopped) return { ok: false, text: `${text}\n[${run.trouble || "The user stopped it."}]`.trimStart() };
+		const news = undo.filter((line) => !text.includes(/\b[0-9a-f]{40}\b/.exec(line)?.[0].slice(0, 7) ?? "\0"));
+		const notes = [run.code ? `Exit code ${run.code}.` : text ? "" : "It ended without output.", ...news].filter(Boolean);
+		return { ok: run.code === 0, text: [text, notes.length ? `[${notes.join(" ")}]` : ""].filter(Boolean).join("\n") };
+	}
+
+	/** It goes on without the call, and wakes the session at its end. */
+	private leave(run: Run, id: string, command: string, session: SessionInfo, { host, foreign }: ToolContext, start: number): void {
+		run.keep();
+		const left: Left = { session: session.id, run };
+		this.left.add(left);
+		const title = oneLine(command);
+		let isStopped = false;
+		const done = host.addJob(session.id, { id, kind: "command", title, since: start, until: null, log: run.log }, () => {
+			isStopped = true;
+			void run.stop();
+		});
+		void run.over.then(async () => {
+			done();
+			// Nobody is there to read it when the program ends or the session is gone.
+			if (!this.left.delete(left)) return;
+			const how = isStopped ? "was stopped by the user" : run.code === 0 ? "ended well" : run.code === null ? "was stopped"
+				: `failed with exit code ${run.code}`;
+			const tail = run.tail(TAIL).trim();
+			const text = `The command \`${title}\` that was left running ${how}, after ${count(Math.round((Date.now() - start) / 1000), "second")}. ${run.trouble && `${run.trouble} `}${tail ? `All its output is in ${run.log}; it ends so:\n${tail}` : "It had no output."}`;
+			const message: Message = { text, files: [] };
+			const from: Origin = foreign ? { by: "elsewhere", name: "a command left running" } : { by: "itself" };
+			await host.send(session.id, message, from).catch(() => {}); // The session is gone.
+		});
+	}
+
+	/** Ends all that a session left running, or all there is. */
+	async end(session?: string): Promise<void> {
+		const all = [...this.left].filter((left) => session === undefined || left.session === session);
+		for (const left of all) this.left.delete(left);
+		await Promise.all(all.map(({ run }) => run.stop()));
+	}
+}
