@@ -326,6 +326,25 @@ test("a restore takes nothing away that was there, whatever git ignored then or 
 	expect([p.text("note.txt")?.length, p.text("a.txt")]).toEqual([large.length, "1"]);
 });
 
+test("files that the user's own git doesn't look at", async () => {
+	const p = await made({ "a.txt": "1", "b.txt": "1", "c.txt": "1", ".gitignore": "*.key\n", "x.key": "1" });
+	await git(p.top, "update-index", "--assume-unchanged", "a.txt");
+	await git(p.top, "update-index", "--skip-worktree", "b.txt");
+	const marks = await git(p.top, "ls-files", "-v");
+	for (const name of ["a.txt", "b.txt"]) p.write(name, "2");
+	await p.points.make(p.session, 1, never);
+	await git(p.top, "add", "-f", "x.key");
+	expect(await p.points.without(p.session, [p.at("x.key")])).toEqual([null]);
+	const said = await p.points.now(p.session, [p.at("x.key")], never);
+	const [, tree] = /tree (\w+)/.exec(said) as RegExpExecArray;
+	const env = { ...process.env, GIT_ALTERNATE_OBJECT_DIRECTORIES: join(p.data, "checkpoints", "one", "objects") };
+	expect((await promisify(execFile)("git", ["ls-tree", "--name-only", tree], { cwd: p.top, env, encoding: "utf8" })).stdout).toContain("x.key");
+	for (const name of ["a.txt", "b.txt"]) p.write(name, "3");
+	await p.points.restore(p.session, 1);
+	expect(["a.txt", "b.txt", "x.key"].map(p.text)).toEqual(["2", "2", "1"]);
+	expect(await git(p.top, "ls-files", "-v", "a.txt", "b.txt", "c.txt", ".gitignore")).toBe(marks);
+});
+
 test("files for the screens", async () => {
 	const p = await made({ "src/main.ts": "", "src/domain.ts": "", "docs/main menu.md": "", "x.log": "", ".gitignore": "*.log\n" });
 	expect(await p.workspace.find(p.top, "main", 10)).toEqual(["src/main.ts", "docs/main menu.md", "src/domain.ts"]);

@@ -42,6 +42,15 @@ const SCREENS: Record<string, Screen> = {
 	recorded: { at: chat("done"), set: (made) => made.update("done", { recorded: true }) },
 	failed: { at: chat("late"), then: (_browser, made) => Promise.resolve(made.fails).then((fails) => void (fails["backend.answer"] = "The server at 127.0.0.1:8080 doesn't answer. Is it running?")).then(() => _browser.click(".ask .button.go")) },
 	new: { at: chat(null) },
+	loads: {
+		at: { page: "settings", at: "Models" }, set: (made) => void ((made.providersNow = []), (made.loads = 1e9)),
+		then: async (browser) => {
+			await browser.run("[...document.querySelectorAll('.settings button')].find((each) => each.textContent.trim() === 'Add one').click()");
+			await browser.until("document.querySelector('dialog button[type=submit]')");
+			await browser.click("dialog button[type=submit]");
+			await browser.until("document.querySelector('dialog [role=status]')");
+		},
+	},
 	first: { at: chat(null), set: (made) => void ((made.providersNow = []), (made.values = {}), (made.begins.folders = [])) },
 	second: { at: chat(null), set: (made) => void (made.values = {}) },
 	menu: { at: chat("winter"), then: (browser) => browser.click(".mine", "right") },

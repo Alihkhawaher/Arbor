@@ -37,7 +37,7 @@ async function beginTask(task: string, look: boolean): Promise<void> {
 function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFolder: () => void; model: string; onModel: (name: string) => void }) {
 	const [known] = useAsked(() => arbor.backend.knownProviders());
 	const offered = useOffered();
-	const options = useModelOptions(model);
+	const { options, notes } = useModelOptions(model);
 	const [other, setOther] = useState(false);
 	const there = (offered?.length ?? 0) > 0 && !other;
 	const [templates = []] = useAsked(() => arbor.backend.templates());
@@ -56,13 +56,13 @@ function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFo
 						<Button kind="plain" onPress={() => setOther(true)}>Another one</Button>
 					</div>
 				) : (
-					known && <ProviderForm known={known} begin="custom" label="Connect" onSaved={() => setOther(false)} />
+					known && <ProviderForm known={known} begin="custom" first onSaved={() => setOther(false)} />
 				)}
 			</Step>
 			<Step>
 				<Count count={2} state={!done ? undefined : model ? "done" : "now"} />
 				<h2>Model</h2>
-				{done ? <Choice label="Model" none="Choose a model" options={options} value={model || undefined} onChange={onModel} /> : <p className="quiet">What the server has, when it answers.</p>}
+				{done ? <Choice label="Model" none="Choose a model" options={options} notes={notes} value={model || undefined} onChange={onModel} /> : <p className="quiet">What the server has, when it answers.</p>}
 			</Step>
 			<Step last>
 				<Count count={3} state={folder ? "done" : done && model ? "now" : undefined} />

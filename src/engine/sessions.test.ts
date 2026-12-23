@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Job, ModelRequest, PastSession, SessionInfo } from "../api";
+import type { Job, ModelInfo, ModelRequest, PastSession, Server, SessionInfo } from "../api";
 import { madeUpModels, MODEL, PROVIDER } from "../testing";
 import { end, fails, kit, sleep, tool, until } from "./kit.test";
 
@@ -196,6 +196,46 @@ test("a provider's key goes to the vault, and to no other address than the one i
 	await backend.removeProvider("my-shop");
 	expect([...it.vault.values()]).toEqual(["k-2"]);
 	expect(JSON.stringify(it.events)).not.toContain("k-2");
+});
+
+test("an answer of the server that a provider had before counts for nothing", async () => {
+	const asked: { url: string; answer: () => void }[] = [];
+	const list = ({ provider: { values: { url } } }: Server) =>
+		url === PROVIDER.values.url
+			? Promise.resolve([MODEL])
+			: new Promise<ModelInfo[]>((done) => asked.push({ url, answer: () => done([{ ...MODEL, id: url }]) }));
+	const it = await kit([], [], { models: { ...madeUpModels([]), list } });
+	const saveAs = (url: string, { backend } = it) => backend.saveProvider({ ...PROVIDER, id: "mine", values: { url } }, {});
+	const ask = async () => (await it.backend.models("mine", true)).map(({ id }) => id);
+	const kept = () => it.backend.models("mine", false).then((models) => models.map(({ id }) => id));
+	await saveAs("old");
+	const before = ask();
+	await until(() => asked.length === 1);
+	await saveAs("new");
+	const after = ask();
+	await until(() => asked.length === 2);
+	asked[0].answer();
+	await before;
+	// The newer question is still out, and whoever asks now waits for it too.
+	const together = ask();
+	await sleep(20);
+	expect(asked.map(({ url }) => url)).toEqual(["old", "new"]);
+	asked[1].answer();
+	expect([await after, await together, await kept()]).toEqual([["new"], ["new"], ["new"]]);
+
+	// Another window saves it while this one asks.
+	const other = await kit([], [], { data: it.data });
+	const old = ask();
+	await until(() => asked.length === 3);
+	await saveAs("newest", other);
+	await until(async () => (await it.backend.providers()).some(({ values }) => values.url === "newest"));
+	asked[2].answer();
+	await old;
+	expect(readFileSync(join(it.data, "models.json"), "utf8")).not.toContain('"new"');
+	// It looks for what other windows wrote every half second.
+	await until(() => (void kept(), asked.length === 4));
+	asked[3].answer();
+	expect(await kept()).toEqual(["newest"]);
 });
 
 test("a chat of another program comes in as it was, and goes on", async () => {

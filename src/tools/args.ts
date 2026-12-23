@@ -3,7 +3,7 @@
 import type { Args, ToolContext } from "../api";
 
 /** What else a name is called by coding models and in chats of older versions. */
-const ALSO: Record<string, string[]> = {
+export const ALSO: Record<string, string[]> = {
 	file_path: ["path", "absolute_path", "file", "filename", "paths", "files"],
 	old_string: ["old_str", "old_text"],
 	new_string: ["new_str", "new_text"],
@@ -82,6 +82,20 @@ export function listOf(args: Args, name: string): string[] {
 	return (Array.isArray(list) ? list : list === undefined || list === null ? [] : [list]).map((one) =>
 		typeof one === "object" && one ? String(Object.values(one)[0]) : String(one),
 	);
+}
+
+/** The arguments as a tool with this schema reads them, under its own names. Those that it will refuse stay as they are. */
+export function namedBy(schema: Record<string, unknown>, args: Args): Args {
+	const out = { ...args };
+	for (const [name, { type }] of Object.entries(schema.properties as Record<string, { type: string }>)) {
+		try {
+			const isGiven = (type === "array" ? args[name] : find(args, name)) != null;
+			const read = type === "array" ? listOf : type === "integer" ? numberOf : type === "boolean" ? isTrue : textOf;
+			const value = isGiven ? read(args, name) : undefined;
+			if (value !== undefined) out[name] = value;
+		} catch {}
+	}
+	return out;
 }
 
 /** The schema of flat arguments: `[type, about]` by name; those whose name ends in "?" may be left out. */

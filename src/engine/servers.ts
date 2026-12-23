@@ -124,6 +124,7 @@ export class Servers {
 
 	#forget(id: string) {
 		this.#asked.delete(id);
+		this.#asking.delete(id);
 		if (this.store.models.get()[id]) this.store.models.change(({ [id]: _, ...others }) => others);
 	}
 
@@ -140,17 +141,22 @@ export class Servers {
 	}
 
 	#ask(id: string): Promise<ModelInfo[]> {
-		let asking = this.#asking.get(id);
-		if (!asking) {
-			this.#asked.set(id, Date.now());
-			const ask = async () => {
-				const models = await this.api.list(await this.server(id), AbortSignal.timeout(30_000));
+		const other = this.#asking.get(id);
+		if (other) return other;
+		this.#asked.set(id, Date.now());
+		const ask = async () => {
+			const server = await this.server(id);
+			const models = await this.api.list(server, AbortSignal.timeout(30_000));
+			// Saved anew or removed meanwhile, maybe in another window: this is what a server says that isn't the provider's any more.
+			const now = this.store.providers.get().find((one) => one.id === id);
+			if (this.#asking.get(id) === asking && JSON.stringify(now) === JSON.stringify(server.provider))
 				this.store.models.change((all) => ({ ...all, [id]: { at: Date.now(), models } }));
-				return models;
-			};
-			asking = ask().finally(() => this.#asking.delete(id));
-			this.#asking.set(id, asking);
-		}
+			return models;
+		};
+		const asking: Promise<ModelInfo[]> = ask().finally(() => {
+			if (this.#asking.get(id) === asking) this.#asking.delete(id);
+		});
+		this.#asking.set(id, asking);
 		return asking;
 	}
 

@@ -159,6 +159,8 @@ svg { flex: none; display: block; }
 }
 .field .icon-button { margin-inline-end: -8px; }
 .field-wrong { margin-top: 4px; color: var(--fail); }
+.with-mark { display: flex; align-items: baseline; gap: 8px; }
+.with-mark > .mark { flex: none; align-self: center; }
 .tick {
 	appearance: none; flex: none; width: 16px; height: 16px; margin: 1px 0; border: 1.5px solid var(--faint);
 	border-radius: 4px; background: var(--field);
