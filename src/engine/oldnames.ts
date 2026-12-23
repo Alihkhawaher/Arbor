@@ -1,16 +1,20 @@
-/** Files that were read under another name before. The user hears of them once; Arbor moves nothing by itself. */
+/** Files that were read under another name before. The user hears of each once; Arbor moves nothing by itself. */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { foldersOf, RULE_FILES, ruleText } from "./prompt";
 
-/** The name before, and the place now. */
+const RULES = ".clinerules";
+const SKILLS = "skills";
+/** The name before, and what to do about it. */
 export const OLD_NAMES = [
-	[".clinerules", "AGENTS.md"],
-	[".clineignore", ".arborignore"],
-	[".cline/skills", ".arbor/skills"],
+	[RULES, "Put its rules into AGENTS.md."],
+	[
+		".clineignore",
+		"Arbor no longer keeps the files it names from the agent. Searches leave out what .gitignore names, but the agent can read such a file.",
+	],
+	[`.cline/${SKILLS}`, `Move it to .arbor/${SKILLS}.`],
 ] as const;
-const [[RULES]] = OLD_NAMES;
 
 const read = (path: string) => {
 	try {
@@ -27,19 +31,19 @@ function oldRules(path: string): string[] {
 	return names.filter((name) => /\.(md|txt)$/i.test(name)).map((name) => read(join(path, name)));
 }
 
-/** Those from the repository's root down to this folder whose content isn't in the new place yet. */
-export function oldFiles(folder: string): { path: string; now: string }[] {
+/** Those from the repository's root down to this folder, but for what is in its new place already. */
+export function oldFiles(folder: string): { path: string; what: string }[] {
 	const folders = foldersOf(folder);
 	const rules = folders.flatMap((above) => RULE_FILES.map((name) => read(join(above, name))));
-	const isMoved = (above: string, old: string, now: string) =>
-		old === RULES
-			? oldRules(join(above, old)).every((text) => rules.some((rule) => rule.includes(text)))
-			: existsSync(join(above, now));
+	const isMoved = (above: string, old: string) => {
+		if (old === RULES) return oldRules(join(above, old)).every((text) => rules.some((rule) => rule.includes(text)));
+		return old.endsWith(SKILLS) && existsSync(join(above, ".arbor", SKILLS));
+	};
 	return folders.flatMap((above) =>
-		OLD_NAMES.filter(([old, now]) => existsSync(join(above, old)) && !isMoved(above, old, now))
-			.map(([old, now]) => ({ path: join(above, old), now })),
+		OLD_NAMES.filter(([old]) => existsSync(join(above, old)) && !isMoved(above, old))
+			.map(([old, what]) => ({ path: join(above, old), what })),
 	);
 }
 
-export const oldFilesNote = (files: { path: string; now: string }[]) =>
-	`Arbor no longer reads these. If they should go on to count, move what is in them:\n${files.map(({ path, now }) => `- ${path} → ${now}`).join("\n")}`;
+export const oldFilesNote = (files: { path: string; what: string }[]) =>
+	`Arbor no longer reads these:\n${files.map(({ path, what }) => `- ${path}: ${what}`).join("\n")}`;
