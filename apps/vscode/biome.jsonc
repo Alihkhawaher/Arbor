@@ -134,7 +134,6 @@
 			"!!**/webview-ui/build",
 			"!!**/generated",
 			"!!**/proto",
-			"!!**/tests/specs",
 			"!!assets/icons/*.svg"
 		]
 	},
