@@ -1,9 +1,11 @@
 /** Two programs on one data folder, and what is left by one that died. */
 
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { always, fails, kit, type Kit, tool, until, yes } from "./kit.test";
+import { always, end, fails, kit, type Kit, tool, until, yes } from "./kit.test";
+
+afterEach(end);
 
 test("two engines on one folder see each other's sessions, settings, projects and answers", async () => {
 	const act = tool("do", { check: { needs: [{ why: "It must", again: { keys: ["do"], label: "for this", until: "ever" } }] } });

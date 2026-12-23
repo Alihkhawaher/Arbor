@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import type { Check, Need, SessionChange } from "../api";
-import { always, kit, type Kit, tool, until, yes } from "./kit.test";
+import { always, end, kit, type Kit, tool, until, yes } from "./kit.test";
+
+afterEach(end);
 
 const again = (key: string, until: "ever" | "project" | "session" = "session") => ({ keys: [key], label: `for ${key}`, until });
 const ask: Need = { why: "It changes a file", again: again("edit") };

@@ -1,7 +1,9 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { ModelError, type ModelRequest } from "../api";
 import { madeUpModels, MODEL, PROVIDER } from "../testing";
-import { kit, type Kit, tool, until } from "./kit.test";
+import { end, kit, type Kit, tool, until } from "./kit.test";
+
+afterEach(end);
 
 type Turns = Parameters<typeof madeUpModels>[0];
 

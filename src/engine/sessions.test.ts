@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Job, ModelRequest, PastSession } from "../api";
 import { madeUpModels, MODEL, PROVIDER } from "../testing";
-import { fails, kit, tool, until } from "./kit.test";
+import { end, fails, kit, tool, until } from "./kit.test";
+
+afterEach(end);
 
 const words = ({ messages }: ModelRequest) => JSON.stringify(messages);
 const begin = (args: object) => ({ calls: [{ name: "start_session", args }] });

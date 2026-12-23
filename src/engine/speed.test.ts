@@ -1,10 +1,12 @@
 /** The times the plan asks for, on made-up chats. The limits leave room for a busy computer; the times are printed. */
 
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MODEL, PROVIDER } from "../testing";
-import { kit } from "./kit.test";
+import { end, kit } from "./kit.test";
+
+afterEach(end);
 
 const { gc } = (globalThis as unknown as { Bun: { gc(now: boolean): void } }).Bun;
 const middle = (times: number[]) => times.toSorted((a, b) => a - b)[times.length >> 1];

@@ -1,9 +1,11 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelError, type ModelMessage, type ModelRequest } from "../api";
 import { type madeUpModels, PROVIDER, tempFolder } from "../testing";
-import { forever, kit, type Kit, sleep, tool, until } from "./kit.test";
+import { end, forever, kit, type Kit, sleep, tool, until } from "./kit.test";
+
+afterEach(end);
 
 type Turns = Parameters<typeof madeUpModels>[0];
 const call = (name: string, args: object | string = {}) => ({ name, args });
