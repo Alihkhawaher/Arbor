@@ -1,0 +1,19 @@
+{
+	"name": "arbor",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"check": "bun check.ts",
+		"test": "bun test",
+		"build": "bun build.ts"
+	},
+	"imports": {
+		"#view/*": "./view/*.ts"
+	},
+	"devDependencies": {
+		"@types/node": "22.20.8",
+		"@types/vscode": "1.101.0",
+		"typescript": "7.1.2"
+	}
+}
