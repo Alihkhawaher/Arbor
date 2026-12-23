@@ -135,7 +135,8 @@ export async function moveOver({ data, storage, setting, parts: { backend, mcp, 
 	}
 	const count = (many: number, what: string) => `${many} ${what}${many === 1 ? "" : "s"}`;
 	const missing = problems.length ? ` ${count(problems.length, "thing")} could not be moved; ${done} names them.` : "";
-	const moved = [sessions && count(sessions, "session"), providers.size && count(providers.size, "provider")].filter(Boolean);
+	const servers = new Set(providers.values()).size; // One can stand there under two names.
+	const moved = [sessions && count(sessions, "session"), servers && count(servers, "provider")].filter(Boolean);
 	if (!moved.length && !missing) return "";
 	return `Arbor moved ${moved.join(" and ") || "nothing"} over from the version before. The old files are still there.${missing}`;
 }
