@@ -4,6 +4,7 @@
  */
 
 import type { Event } from "./chat";
+import { ModelError } from "./models";
 import type { Program } from "./program";
 
 export type Service = Exclude<keyof Program, "listen">;
@@ -11,7 +12,7 @@ export type Service = Exclude<keyof Program, "listen">;
 const SERVICES: readonly Service[] = ["backend", "shell", "workspace", "mcp", "vault", "connectors", "memory", "browser"];
 
 export type ToProgram = { ask: number; of: Service; call: string; args: unknown[] };
-export type ToPage = { answer: number; value: unknown } | { answer: number; error: string } | { event: Event };
+export type ToPage = { answer: number; value: unknown } | { answer: number; error: string; loads?: true } | { event: Event };
 
 /** One end of a connection. Messages arrive whole and in order, or the connection is lost. */
 export interface Port<Out, In> {
@@ -66,7 +67,7 @@ export function serve(program: Program, port: Port<ToPage, ToProgram>): () => vo
 			}
 			if (!gone) port.send({ answer: ask, value });
 		} catch (error) {
-			if (!gone) port.send({ answer: ask, error: error instanceof Error ? error.message : String(error) });
+			if (!gone) port.send({ answer: ask, error: error instanceof Error ? error.message : String(error), ...(error instanceof ModelError && error.loads && { loads: true as const }) });
 		}
 	};
 	return () => {
@@ -90,7 +91,7 @@ export function connect(port: Port<ToProgram, ToPage>): { program: Program; lost
 		}
 		const asked = waiting.get(message.answer);
 		waiting.delete(message.answer);
-		if ("error" in message) asked?.fail(new Error(message.error));
+		if ("error" in message) asked?.fail(message.loads ? new ModelError("busy", message.error, 0, false, true) : new Error(message.error));
 		else asked?.done(message.value);
 	};
 	const ask = (of: Service, call: string, args: unknown[]) =>
