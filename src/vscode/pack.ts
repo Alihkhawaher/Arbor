@@ -1,6 +1,6 @@
 /** `bun vscode/pack.ts`: puts what `bun run build` made into dist/arbor-<version>.vsix, which is a zip file with a list in it. */
 
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 
@@ -111,10 +111,12 @@ export function pack(dist: string): { name: string; bytes: Buffer } {
 	const read = (...path: string[]) => readFileSync(join(here, ...path));
 	const { version } = JSON.parse(String(read("../package.json"))) as { version: string };
 	const about = { ...(JSON.parse(String(read("package.json"))) as typeof import("./package.json")), version };
+	const notice = "../../NOTICE"; // What others made; the license names it.
 	const files: File[] = [
 		["extension/package.json", Buffer.from(JSON.stringify(about, null, "\t"))],
 		["extension/readme.md", read("README.md")],
 		["extension/LICENSE.txt", read("../../LICENSE")],
+		...(existsSync(join(here, notice)) ? [["extension/NOTICE.txt", read(notice)] as File] : []),
 		["extension/icons-license.txt", read("../view/icons/LICENSE")],
 		...filesOf(join(here, "icons"), "extension/icons"),
 		...filesOf(join(here, "walkthrough"), "extension/walkthrough"),
