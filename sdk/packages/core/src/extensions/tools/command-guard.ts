@@ -423,6 +423,8 @@ function checkTokens(tokens: readonly string[]): string | undefined {
 			if (nested) {
 				return nested;
 			}
+			// Arbor: what the nested check has seen isn't looked at again, or each `-exec find` doubles the work.
+			argIndex += tail.length;
 		}
 		return undefined;
 	}

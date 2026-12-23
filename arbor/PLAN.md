@@ -617,8 +617,7 @@ leaves this PC; a net under a step is better than a question before it. The same
   names, every word literal text (no variable, no code in quotes, no wrapper, no program by a path). All else is refused with one
   sentence that names what to use instead. The 53 lines become tests, and the harmless ones that are refused today
   (`rustc -V`, `tsc -v`, `go build ./...`) have to pass. One reader for plan mode, for Auto and for what may be lost.
-- **A hang there:** `find` with many `-exec find` doubles the work with each (24 of them: 42 seconds). An end at the next `-exec`
-  and a depth.
+  The list of programs and options, and the lines, come as data shared with the Rust Arbor: a change is made in both.
 
 ## Reading and writing speed
 

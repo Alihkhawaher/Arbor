@@ -276,20 +276,19 @@ function ofProgram(
 		return ofProgram(from === -1 ? [] : args.slice(from), given, depth);
 	}
 	if (name === "find") {
-		const unknown = firstOf([...args.keys()], (at) => {
+		for (let at = 0; at < args.length; at += 1) {
 			if (!/^-(?:exec|ok)(?:dir)?$/.test(args[at])) {
-				return undefined;
+				continue;
 			}
 			const tail = args.slice(at + 1);
 			const end = tail.findIndex((arg) => arg === ";" || arg === "+");
-			return ofProgram(
-				end === -1 ? tail : tail.slice(0, end),
-				{ piped: false },
-				depth,
-			);
-		});
-		if (unknown) {
-			return unknown;
+			const nested = end === -1 ? tail : tail.slice(0, end);
+			const unknown = ofProgram(nested, { piped: false }, depth);
+			if (unknown) {
+				return unknown;
+			}
+			// Seen by then: looked at twice, each `-exec find` would double the work.
+			at += nested.length;
 		}
 	}
 	const known = looks(name, args);

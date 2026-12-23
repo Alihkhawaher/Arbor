@@ -3,6 +3,7 @@ import {
 	findFileEditingCommand,
 	formatPlanModeBlockedCommandError,
 } from "./command-guard";
+import { findUnknownCommand } from "./command-reads";
 
 /** Convenience: true when the guard blocks the command. */
 function blocks(command: string): boolean {
@@ -422,6 +423,21 @@ describe("findFileEditingCommand — code in quotes, and PowerShell", () => {
 		"find . -type f -exec grep -l TODO {} +",
 	])("allows %s", (command) => {
 		expect(both(command)).toBeUndefined();
+	});
+});
+
+describe("find within find", () => {
+	const both = (command: string) =>
+		findFileEditingCommand(command) ?? findUnknownCommand(command, "bash");
+	const nested = (last: string) =>
+		`find . ${"-exec find . ".repeat(40)}-exec ${last} {} \\;`;
+
+	it("takes no longer with each one, and still sees the last", () => {
+		const started = performance.now();
+		expect(both(nested("cat"))).toBeUndefined();
+		expect(both(nested("rm"))).toBeDefined();
+		expect(both("find . -exec cat {} \\; -exec rm {} \\;")).toBeDefined();
+		expect(performance.now() - started).toBeLessThan(2_000);
 	});
 });
 
