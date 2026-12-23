@@ -18,6 +18,7 @@ let parts: Promise<Arbor> | undefined;
 export function activate(context: vscode.ExtensionContext, open = openArbor): void {
 	const { extensionUri, secrets, subscriptions } = context;
 	const data = join(homedir(), ".arbor");
+	const storage = context.globalStorageUri.fsPath;
 	const from = oldFolder();
 	const old = from ? { folder: from, vaultKey: async () => secrets.get("arbor.vault.key") } : undefined;
 	const files = (part: string) => join(extensionUri.fsPath, "dist", "files", part);
@@ -55,8 +56,7 @@ export function activate(context: vscode.ExtensionContext, open = openArbor): vo
 			for (const id of tree.sessions.keys()) tabs.redraw(id);
 			// The user's own only: a folder that is opened brings settings too.
 			const setting = (key: string) => vscode.workspace.getConfiguration("arbor").inspect(key)?.globalValue;
-			const storage = context.globalStorageUri.fsPath;
-			const move = () => moveOver({ data, storage, setting, documents: () => documentFolders(), parts });
+			const move = () => moveOver({ data, old: from, storage, setting, documents: () => documentFolders(), parts });
 			void tell(move)
 				.catch((error) => vscode.window.showErrorMessage(`Arbor could not move your old data over: ${words(error)}`))
 				.then(() => welcome(context, tree));
