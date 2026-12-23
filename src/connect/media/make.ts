@@ -174,6 +174,15 @@ export class MediaTools {
 		this.offers.start(host);
 	}
 
+	/** Before a turn's tools are gathered. */
+	ready(session: SessionInfo): Promise<void> {
+		return this.offers.ready(session);
+	}
+
+	renew(all: boolean): void {
+		this.offers.renew(all);
+	}
+
 	stop(): void {
 		this.offers.stop();
 	}

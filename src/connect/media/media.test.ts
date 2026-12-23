@@ -35,7 +35,7 @@ class MadeUpServer {
 	asked: Asked[] = [];
 	ways: {
 		plain?: boolean; link?: boolean; error?: string; noEvents?: boolean; fails?: boolean; hangs?: boolean; video?: Buffer;
-		unnamed?: boolean;
+		unnamed?: boolean; lists?: number | "never"; locked?: boolean;
 	} = {};
 	private readonly server = http.createServer((ask: any, answer: any) => void this.answer(ask, answer));
 	url = "";
@@ -70,6 +70,9 @@ class MadeUpServer {
 		};
 		const { ways } = this;
 		if (page === "models") {
+			if (ways.lists === "never") return;
+			if (ways.locked) return refuse(401, "Which key?");
+			if (ways.lists) await new Promise((done) => setTimeout(done, ways.lists as number));
 			const rows = [
 				{
 					id: "painter",
@@ -252,6 +255,78 @@ test("the tools are those the server has a model for, and the list is the server
 	expect(before).toContain(JSON.stringify(all().get("generate_image")));
 	host.providers = () => [];
 	expect(media.tools(context.session).map(({ name }) => name)).toEqual(["read_media"]);
+});
+
+test("the first turn with a new provider has its tools, and a server that says nothing costs a short time once", async () => {
+	const host = madeUpHost({ settings: { "media.server": "", "media.folder": "media", "media.ffmpeg": "" } });
+	const provider = { id: "mine", name: "Mine", known: "custom", values: { url: server.url }, secrets: ["key"] };
+	host.server = async () => ({ provider, secrets: { key: KEY } });
+	const { session } = madeUpContext({ model: { provider: "mine", model: "own" } }, host);
+	const open = () => {
+		const media = new MediaTools(tempFolder(), vault);
+		media.start(host);
+		return media;
+	};
+	/** How long a turn waits, and how many tools it has then. */
+	const turn = async (media: MediaTools) => {
+		const began = performance.now();
+		await media.ready(session);
+		return { time: performance.now() - began, tools: media.tools(session).length };
+	};
+
+	// Saved while Arbor runs, and the first message comes at once.
+	const first = open();
+	expect(await turn(first)).toMatchObject({ tools: 1 });
+	expect(server.asked).toEqual([]);
+	server.ways.lists = 300;
+	host.providers = () => [provider];
+	first.renew(true);
+	await wait(() => server.asked.length);
+	expect(server.asked.length).toBe(1); // Before anybody gathers tools.
+	const began = await turn(first);
+	expect(began.tools).toBe(7);
+	expect(began.time).toBeLessThan(1500);
+	expect((await turn(first)).time).toBeLessThan(100);
+	expect(server.asked.length).toBe(1);
+
+	// Asked when Arbor starts, without a word from anybody.
+	server.asked = [];
+	const second = open();
+	await wait(() => server.asked.length);
+	expect(server.asked.length).toBe(1);
+	expect((await turn(second)).tools).toBe(7);
+
+	server.ways.lists = "never";
+	const third = open();
+	const off = await turn(third);
+	expect(off.tools).toBe(1);
+	expect(off.time).toBeGreaterThan(1500);
+	expect(off.time).toBeLessThan(3000);
+	expect((await turn(third)).time).toBeLessThan(100);
+	// It is there now, and the user saves it again.
+	server.ways.lists = 0;
+	third.renew(true);
+	expect((await turn(third)).tools).toBe(7);
+	for (const media of [first, second, third]) media.stop();
+}, 20_000);
+
+test("a server that refused the key is asked again once there is another", async () => {
+	server.ways.locked = true;
+	const { media, context, all } = await open({ count: 1 });
+	await media.ready(context.session);
+	await wait(() => server.asked.length);
+	expect(all().size).toBe(1);
+	server.ways.locked = false;
+	await media.ready(context.session);
+	expect(all().size).toBe(1); // Not before something changed: it would be refused again.
+	media.renew(false);
+	await media.ready(context.session);
+	expect(all().size).toBe(7);
+	const { length } = server.asked;
+	media.renew(false); // What has answered isn't asked for every change of a setting.
+	await new Promise((done) => setTimeout(done, 100));
+	expect(server.asked.length).toBe(length);
+	media.stop();
 });
 
 test("a session whose server has nothing gets the one in the settings, with its key from the vault", async () => {
