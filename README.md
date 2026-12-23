@@ -183,6 +183,7 @@ With a server that draws, speaks or films, the model makes these too. You see an
 
 - **MCP servers**, on your computer and on the web, in the form that other programs use. Exa's web search comes along and needs no key; at the start Arbor asks its server for its tools and tells it nothing but its own name and version.
 - **Rules and skills:** a project's rules are in `AGENTS.md` and `CLAUDE.md`, its skills in `.arbor/skills`, a folder with a `SKILL.md` for each. Those in `.claude/skills` and `.agents/skills` are found too.
+- **Hooks:** commands of yours that run by themselves, such as a formatter after each edit, or a check that refuses a command: [docs/hooks.md](docs/hooks.md).
 - **Timers:** the model ends its turn and is woken at a time, or when a build, a file or an address changes.
 - **Office files and PDFs** are read as text.
 - **Every theme** of VS Code, high contrast too, and text from right to left.

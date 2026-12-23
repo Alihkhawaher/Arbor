@@ -31,6 +31,7 @@ const CHANCE = [
 const NAMED = [
 	[/^arbor\/own-words\.mjs$/, "this search"],
 	[/^src\/vscode\/(old|move[\w-]*|rules|documents)(\.test)?\.ts$/, "the reader of the old Arbor's data"],
+	[/^src\/program\/(old|program\.test)\.ts$/, "the one place that knows where its data is, and its test"],
 	[/^src\/engine\/oldnames\.ts$/, "the note about files that have it still"],
 ];
 

@@ -1,0 +1,129 @@
+# Hooks
+
+A hook is a command of yours that Arbor runs by itself at a set moment: before an agent uses a tool, after it did, when you send a
+message, and when the agent wants to end. With it you can format every file that was edited, refuse a command, or have the agent go on
+until the tests pass.
+
+Hooks can make Arbor stricter, never looser. No hook can answer a question for you.
+
+## Two examples
+
+All three files belong in `.arbor/` in your project. They need Node; a hook can be written in anything that your computer runs.
+
+`.arbor/hooks.json` says what runs when:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      { "matcher": "run_shell_command", "hooks": [{ "type": "command", "command": "node .arbor/no-force.mjs" }] }
+    ],
+    "PostToolUse": [
+      { "matcher": "edit|write", "hooks": [{ "type": "command", "command": "node .arbor/format.mjs", "timeout": 30 }] }
+    ]
+  }
+}
+```
+
+**Refuse a command.** `.arbor/no-force.mjs` stops a forced push. Exit code 2 says no, and the agent reads the reason:
+
+```js
+import { readFileSync } from "node:fs";
+
+const { tool_input } = JSON.parse(readFileSync(0, "utf8"));
+if (/\bgit\b.*\bpush\b.*(--force|-f\b)/.test(tool_input.command)) {
+	console.error("No forced push here: say what is wrong with the branch.");
+	process.exit(2);
+}
+```
+
+**Format a file after an edit.** `.arbor/format.mjs` runs the Prettier 3 that the project has installed:
+
+```js
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+const { tool_input } = JSON.parse(readFileSync(0, "utf8"));
+execFileSync(process.execPath, ["node_modules/prettier/bin/prettier.cjs", "--write", "--ignore-unknown", tool_input.file_path]);
+```
+
+With the next message Arbor shows you both commands and asks whether they may run.
+
+## Where the files are
+
+- `.arbor/hooks.json` in a project: in the session's folder, and in each folder above it up to the repository's root.
+- `~/.arbor/hooks.json`: your own, for every project.
+
+All that are there count, side by side. A turn uses them as they were when it began.
+
+A hook runs **in the session's folder**, also when its file is further up. If your sessions work in folders within the project, give the
+script's path so that it is found from there.
+
+## Your yes
+
+Nothing in such a file runs before you said yes to it. Arbor shows every command in full and asks: *Run them* or *Not now*. It asks again
+after every change of the file, for your own file too, and in Bypass as well. *Not now* counts for this session and those it starts.
+
+`arbor -p` has nobody to ask. There only those files run that you said yes to before.
+
+**The yes is to `hooks.json`, not to the scripts it calls.** When `no-force.mjs` changes, Arbor doesn't ask again. So look at the scripts
+of a project that isn't yours before you say yes, and after you fetch its changes.
+
+## The four moments
+
+| Event | Runs | Exit code 2 |
+|---|---|---|
+| `PreToolUse` | Before a tool is used, and before you are asked about it | It isn't used. The agent gets the reason |
+| `PostToolUse` | After a tool did its work, not when it failed | What was done stays. The reason stands beside the result |
+| `UserPromptSubmit` | With each message, before the model gets it | The model never gets it. You still see it in the chat |
+| `Stop` | When the agent wants to end | It goes on, with the reason. After three times in a row it ends all the same |
+
+`matcher` says for which tools the first two run:
+
+- Nothing, `""` or `"*"`: for every tool.
+- Names, with `|` or a comma between them: for exactly these.
+- Anything else is a regular expression that may fit anywhere in the name, such as `^browser_`.
+
+Tools have Arbor's own names: `read_file`, `edit`, `write_file`, `delete_file`, `run_shell_command`, `grep_search`, `glob`, `web_fetch`.
+Other names that a tool answers to fit as well, such as `write` or `bash`. Large and small letters count.
+
+`timeout` is in seconds. Without it a hook has 60. When its time is up, or when you stop the turn, it ends with all it started.
+
+## What a hook gets
+
+One JSON object on its standard input:
+
+| Field | |
+|---|---|
+| `session_id`, `cwd`, `hook_event_name` | The session, its folder, the event |
+| `permission_mode` | `default`, `plan` or `bypassPermissions` |
+| `tool_name`, `tool_input` | For the two about tools: the tool's own name, and its arguments as in `file_path` or `command` |
+| `tool_response` | For `PostToolUse`: `text` and `files` |
+| `prompt` | For `UserPromptSubmit`: the message |
+| `stop_hook_active` | For `Stop`: whether a hook had the agent go on just before |
+
+A `file_path` may count from the session's folder on. As the hook runs there, it can use it as it is.
+
+## What a hook answers
+
+- **Exit code 0:** go on. What a `UserPromptSubmit` hook prints goes to the model with the message, up to 10,000 characters.
+- **Exit code 2:** no, as in the table above. The reason is what it writes to its error output.
+- **Any other code**, or its time is up: the chat says so once, and **the work goes on as if the hook weren't there**. So a hook that is
+  broken, or whose script isn't found, refuses nothing.
+
+A `PreToolUse` hook can also end with 0 and print JSON. `deny` refuses the call; `ask` has Arbor ask you, in Bypass too. `allow` does
+nothing.
+
+```json
+{ "hookSpecificOutput": { "permissionDecision": "ask", "permissionDecisionReason": "This touches the customers' table." } }
+```
+
+## Good to know
+
+- The form is Claude Code's, but not all of it. What Arbor doesn't know it leaves out and names in the chat. A hook with `args`, `if` or
+  `shell` doesn't run at all, as it would do something else than was meant. Tools have other names here, so matchers and scripts need a
+  look.
+- Commands run in the shell that is set for the agents' commands: PowerShell on Windows, unless you chose another one. PowerShell only
+  prints a program's path in quotes; to run it, write `&` before it.
+- A hook is a program of yours and can do whatever a program can.
+- It is a guard against mistakes, not a lock. An agent can write the same command in a way that your pattern doesn't know.

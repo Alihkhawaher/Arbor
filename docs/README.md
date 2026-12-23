@@ -14,6 +14,7 @@ These pages say how Arbor behaves and why, for people and models that work on it
 | [turn.md](turn.md) | What a model is told, how a turn runs, long chats, failures, what lies on the disk |
 | [asking.md](asking.md) | Plan, Auto and Bypass, what asks and why, what is never done, what isn't covered |
 | [tools.md](tools.md) | Files, search, commands, web pages, skills, checkpoints |
+| [hooks.md](hooks.md) | The user's own commands before and after a call, with a message and at the end. Written for users, with two examples |
 | [connect.md](connect.md) | MCP servers, connectors, the vault, pictures, speech and video |
 | [media-api.md](media-api.md) | What a server for pictures, speech and video has to do, and what Arbor asks of it |
 | [beside.md](beside.md) | The browser, session memory, timers |
@@ -60,6 +61,7 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 |---|---|
 | `sessions/` | The list of all, and a folder for each: its chat, its numbers, the files that came with it, results too long for the chat |
 | `settings.json`, `projects.json`, `providers.json`, `allowed.json`, `models.json`, `sums.jsonl` | What their names say. No secret is in them |
+| `hooks.json`, `hooks-allowed.json` | The user's hooks for every project, and which files of hooks they said yes to |
 | `connect/` | The vault, MCP servers and what is kept of the connectors |
 | `connectors/`, `skills/` | The user's own, for every project |
 | `checkpoints/` | Copies of files from before each message |
