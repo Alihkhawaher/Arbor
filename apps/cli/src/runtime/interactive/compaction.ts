@@ -79,7 +79,7 @@ export async function compactInteractiveMessages(input: {
 			),
 			providerId: input.config.providerId,
 			modelId: input.config.modelId,
-			// Fork: with the fork's compaction settings, as VS Code's manual compact.
+			// Arbor: with Arbor's compaction settings, as VS Code's manual compact.
 			compaction: mergeForkCompactionSettings({
 				...input.config.compaction,
 				enabled: true,

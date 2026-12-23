@@ -10,7 +10,7 @@
 CLAUDE.local.md
 out/
 dist-standalone/
-# Fork: V8's compiled code, written by dist/start.js on each PC
+# Arbor: V8's compiled code, written by dist/start.js on each PC
 dist/*.cache
 node_modules/
 # Nested workspace-member node_modules (bun links these under each package).
@@ -80,7 +80,7 @@ old_docs/**
 !src/integrations/theme/default-themes/**
 
 # Include icons
-# Fork: Arbor's and the providers' only; Cline's logo, icon font and social icons stay out (vsce lets a "!" line win)
+# Arbor: its and the providers' only; Cline's logo, icon font and social icons stay out (vsce lets a "!" line win)
 assets/icons/**
 !assets/icons/arbor*
 !assets/icons/providers/**
@@ -95,6 +95,6 @@ coverage/**
 webview-ui/coverage/**
 webview-ui/.vite-port
 
-# Fork: webview build inputs
+# Arbor: webview build inputs
 webview-ui/*.json
 webview-ui/*.mjs

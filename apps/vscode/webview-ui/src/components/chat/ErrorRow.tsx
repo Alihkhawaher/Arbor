@@ -4,7 +4,7 @@ import { memo } from "react"
 import ClineFreeModelLimitError from "@/components/chat/ClineFreeModelLimitError"
 import ClineFreePromotionEndedError from "@/components/chat/ClineFreePromotionEndedError"
 import { Button } from "@/components/ui/button"
-import { useRowState } from "@/context/fork-row-state"
+import { useRowState } from "@/context/row-state"
 import { isRetiredProvider } from "@/utils/retiredProvider"
 import { ClineError, ClineErrorType, MODEL_NOT_FOUND_GUIDANCE } from "../../../../src/services/error/ClineError"
 

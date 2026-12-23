@@ -20,11 +20,11 @@ export interface ForegroundCommandHandle {
 	 * pending tool execution with the partial output. Idempotent.
 	 */
 	detach(): void
-	/** Fork: the session whose tool call runs the command, so another task's button never detaches it. */
+	/** Arbor: the session whose tool call runs the command, so another task's button never detaches it. */
 	sessionId?: string
 }
 
-/** Fork: a command that was left running and hasn't ended yet (for the Sessions view). */
+/** Arbor: a command that was left running and hasn't ended yet (for the Sessions view). */
 export interface LeftRunningCommand {
 	sessionId?: string
 	toolCallId?: string
@@ -33,7 +33,7 @@ export interface LeftRunningCommand {
 	sinceMs: number
 }
 
-/** Fork: continue triggers. A command that was left running ("Proceed While Running", or its time ran out) and has now ended. */
+/** Arbor: continue triggers. A command that was left running ("Proceed While Running", or its time ran out) and has now ended. */
 export interface EndedCommand {
 	sessionId?: string
 	toolCallId?: string
@@ -48,9 +48,9 @@ export interface EndedCommand {
 export interface SdkForegroundCommandCoordinatorOptions {
 	/** Called whenever isRunning flips; used to push the flag to the webview. */
 	onRunningChanged?: (running: boolean) => void
-	/** Fork: continue triggers. Called once when a command that was left running ends. */
+	/** Arbor: continue triggers. Called once when a command that was left running ends. */
 	onCommandEnded?: (ended: EndedCommand) => void
-	/** Fork: the list of commands left running changed. */
+	/** Arbor: the list of commands left running changed. */
 	onLeftRunningChanged?: () => void
 }
 
@@ -65,7 +65,7 @@ export class SdkForegroundCommandCoordinator {
 		return this.handles.size > 0
 	}
 
-	/** Fork: whether a command of this session is awaited by a tool call (a handle without a session counts for all). */
+	/** Arbor: whether a command of this session is awaited by a tool call (a handle without a session counts for all). */
 	isRunningFor(sessionId: string | undefined): boolean {
 		for (const handle of this.handles) {
 			if (!handle.sessionId || !sessionId || handle.sessionId === sessionId) {
@@ -100,7 +100,7 @@ export class SdkForegroundCommandCoordinator {
 	 * @returns the number of commands detached (0 when none were running).
 	 */
 	proceedWhileRunning(sessionId?: string): number {
-		// Fork: only the given session's commands (and those that don't say whose they are).
+		// Arbor: only the given session's commands (and those that don't say whose they are).
 		const handles = [...this.handles].filter((handle) => !sessionId || !handle.sessionId || handle.sessionId === sessionId)
 		for (const handle of handles) {
 			try {
@@ -112,18 +112,18 @@ export class SdkForegroundCommandCoordinator {
 		return handles.length
 	}
 
-	/** Fork: a command was left running; it's listed until it ends. Never throws. */
+	/** Arbor: a command was left running; it's listed until it ends. Never throws. */
 	commandDetached(command: Omit<LeftRunningCommand, "sinceMs"> & { sinceMs?: number }): void {
 		this.left.set(command.logPath, { ...command, sinceMs: command.sinceMs ?? Date.now() })
 		this.notifyLeftRunningChanged()
 	}
 
-	/** Fork: commands left running that haven't ended, oldest first; one session's when given. */
+	/** Arbor: commands left running that haven't ended, oldest first; one session's when given. */
 	leftRunning(sessionId?: string): LeftRunningCommand[] {
 		return [...this.left.values()].filter((command) => !sessionId || command.sessionId === sessionId)
 	}
 
-	/** Fork: continue triggers. A command that was left running has ended. Never throws. */
+	/** Arbor: continue triggers. A command that was left running has ended. Never throws. */
 	commandEnded(ended: EndedCommand): void {
 		if (this.left.delete(ended.logPath)) {
 			this.notifyLeftRunningChanged()
@@ -136,7 +136,7 @@ export class SdkForegroundCommandCoordinator {
 	}
 
 	/**
-	 * Fork: continue triggers. An execution controller for the SDK's background executor
+	 * Arbor: continue triggers. An execution controller for the SDK's background executor
 	 * (backgroundExec mode). Its commands can be detached like foreground ones: they show the
 	 * "Proceed While Running" button, and the executor leaves them running when their time is up.
 	 */

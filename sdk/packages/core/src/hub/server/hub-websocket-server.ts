@@ -27,8 +27,8 @@ import {
 	withHubStartupLock,
 	writeHubDiscovery,
 } from "../discovery";
+import { acquireHubLocks } from "../discovery/cline-hub-lock";
 import { resolveDefaultHubPort } from "../discovery/defaults";
-import { acquireHubLocks } from "../discovery/fork-cline-hub-lock";
 import { isHubLockHeldError } from "../discovery/instance-lock";
 import { BrowserWebSocketHubAdapter } from "./browser-websocket";
 import { logHubMessage } from "./hub-server-logging";
@@ -360,7 +360,7 @@ export async function startHubWebSocketServer(
 	// take it must connect to the running Hub or diagnose — never replace it.
 	// This removes kill-based build arbitration as the ownership mechanism:
 	// two live daemons for one owner are now structurally impossible.
-	// Fork: with Cline's lock too, for when both were given one folder.
+	// Arbor: with Cline's lock too, for when both were given one folder.
 	const instanceLock = acquireHubLocks(owner);
 	if (!instanceLock.held) {
 		// SQLite is unavailable in this runtime, so singleton enforcement is

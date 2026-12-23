@@ -1,4 +1,4 @@
-// Fork: background sessions. A task left while it works goes on; its approvals wait for the user.
+// Background sessions. A task left while it works goes on; its approvals wait for the user.
 import type { CoreSessionEvent } from "@cline/core"
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest"
 import type { ActiveSession } from "./cline-session-factory"

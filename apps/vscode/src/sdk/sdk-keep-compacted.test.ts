@@ -21,7 +21,7 @@ const compacted = createSessionCompactionState({
 	conversationId: "old",
 })
 
-describe("keep the compacted chat (fork keepCompacted)", () => {
+describe("keep the compacted chat (keepCompacted)", () => {
 	let dir: string
 	let previous: string | undefined
 	beforeEach(() => {

@@ -21,7 +21,7 @@ export class ClineFileStorage<T = any> extends ClineSyncStorage<T> {
 	private data: Record<string, T>
 	private readonly fsPath: string
 	private readonly fileMode?: number
-	/** Fork (live settings): the file's time when this store last read or wrote it. */
+	/** Arbor (live settings): the file's time when this store last read or wrote it. */
 	private seenMtimeMs = 0
 
 	constructor(filePath: string, name = "ClineFileStorage", options?: ClineFileStorageOptions) {
@@ -33,13 +33,13 @@ export class ClineFileStorage<T = any> extends ClineSyncStorage<T> {
 		this.noteSeen()
 	}
 
-	/** Fork (live settings): the file this store keeps. */
+	/** Arbor (live settings): the file this store keeps. */
 	get filePath(): string {
 		return this.fsPath
 	}
 
 	/**
-	 * Fork (live settings): reads the file again if it changed since this store last read or wrote it (another
+	 * Arbor (live settings): reads the file again if it changed since this store last read or wrote it (another
 	 * program wrote it). True when it did. Cline read the file once and wrote its whole copy back over it on every
 	 * save, so a change made outside VS Code was lost.
 	 */
@@ -92,7 +92,7 @@ export class ClineFileStorage<T = any> extends ClineSyncStorage<T> {
 	 * since it only writes to disk once.
 	 */
 	public setBatch(entries: Record<string, T | undefined>): Thenable<void> {
-		// Fork (live settings): what another program wrote since is kept.
+		// Arbor (live settings): what another program wrote since is kept.
 		this.reloadIfChanged()
 		const changedKeys: string[] = []
 		for (const [key, value] of Object.entries(entries)) {

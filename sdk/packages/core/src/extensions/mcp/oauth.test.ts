@@ -68,7 +68,7 @@ describe("mcp oauth", () => {
 			clientInformation: { client_id: "client" },
 			signal: signal.signal,
 		});
-		// Fork: the name a server's consent page shows.
+		// Arbor: the name a server's consent page shows.
 		expect(context.provider.clientMetadata.client_name).toBe("Made-up app");
 		const lock = `${settingsPath}.lock`;
 		await mkdir(lock);

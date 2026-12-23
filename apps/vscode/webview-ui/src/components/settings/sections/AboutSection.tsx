@@ -3,7 +3,7 @@ import { VSCodeLink } from "@vscode/webview-ui-toolkit/react"
 import { FileServiceClient } from "@/services/grpc-client"
 import Section from "../Section"
 
-// Fork: this page is about Arbor.
+// Arbor: this page is about Arbor.
 const ARBOR_REPOSITORY = "https://github.com/Alihkhawaher/Arbor"
 
 interface AboutSectionProps {

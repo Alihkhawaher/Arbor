@@ -49,7 +49,7 @@ export interface CompactionSummaryMetadata {
 	details: FileOperationSummary;
 	tokensBefore: number;
 	generatedAt: number;
-	/** Fork: what the user typed in the summarised part, word for word (capped), carried from summary to summary. */
+	/** Arbor: what the user typed in the summarised part, word for word (capped), carried from summary to summary. */
 	userMessages?: string[];
 }
 
@@ -299,7 +299,7 @@ export function getCompactionSummaryMetadata(
 		},
 		tokensBefore: Number(metadata.tokensBefore ?? 0),
 		generatedAt: Number(metadata.generatedAt ?? 0),
-		// Fork: the user's own words, carried from summary to summary.
+		// Arbor: the user's own words, carried from summary to summary.
 		...(Array.isArray(metadata.userMessages)
 			? {
 					userMessages: metadata.userMessages.filter(
@@ -332,7 +332,7 @@ export function isTurnStartMessage(message: MessageWithMetadata): boolean {
 }
 
 /**
- * Fork: a message the user typed while the model worked (the send-soon queue, or a steer) goes in with
+ * Arbor: a message the user typed while the model worked (the send-soon queue, or a steer) goes in with
  * `userRunSpan: 0`, like the messages the runtime adds itself, so Cline's isTurnStartMessage leaves it out. It
  * carries this marker as well, and compaction keeps it as typed.
  */
@@ -349,12 +349,12 @@ export function isTypedMidTurnMessage(message: MessageWithMetadata): boolean {
 	);
 }
 
-/** Fork: a message the user typed, at the start of a turn or while the model worked. */
+/** Arbor: a message the user typed, at the start of a turn or while the model worked. */
 export function isTypedUserMessage(message: MessageWithMetadata): boolean {
 	return isTurnStartMessage(message) || isTypedMidTurnMessage(message);
 }
 
-/** Fork: the text of a typed message, with its images and files named. */
+/** Arbor: the text of a typed message, with its images and files named. */
 export function typedMessageText(message: MessageWithMetadata): string {
 	if (typeof message.content === "string") {
 		return message.content.trim();
@@ -373,12 +373,12 @@ export function typedMessageText(message: MessageWithMetadata): string {
 		.join("\n");
 }
 
-/** Fork: the most of the user's verbatim messages a summary carries, and of any one of them. */
+/** Arbor: the most of the user's verbatim messages a summary carries, and of any one of them. */
 export const VERBATIM_USER_MESSAGES_CHAR_LIMIT = 16_000;
 export const VERBATIM_USER_MESSAGE_CHAR_LIMIT = 4_000;
 
 /**
- * Fork: the user's messages for a summary, within the limits. The first (the task) and the newest are kept first;
+ * Arbor: the user's messages for a summary, within the limits. The first (the task) and the newest are kept first;
  * the ones in between are left out from the oldest, with a note saying how many.
  */
 export function capVerbatimUserMessages(messages: string[]): string[] {
@@ -660,7 +660,7 @@ function formatReadFileEntry(
 
 /**
  * Pull the edited line range out of an editor tool result. Editor results
- * name their line span ("Edited /a.ts: lines 2-4 became line 2"; fork) or, for
+ * name their line span ("Edited /a.ts: lines 2-4 became line 2"; Arbor) or, for
  * a lenient match and older sessions, embed a numbered diff (`-467: ...` /
  * `+467: ...`), usually inside a
  * JSON-encoded payload's `result` field; the range is the min/max line
@@ -691,7 +691,7 @@ function extractDiffLineRange(
 	}
 	let start = Number.POSITIVE_INFINITY;
 	let end = Number.NEGATIVE_INFINITY;
-	// Fork: an exact edit replies with its line span only ("Edited /a.ts:
+	// Arbor: an exact edit replies with its line span only ("Edited /a.ts:
 	// lines 2-4 became line 2", "added line 7", "changed lines 3-5").
 	const span =
 		/: (?:added |removed |changed )?lines? (\d+)(?:-(\d+))?(?: became lines? (\d+)(?:-(\d+))?)?$/m.exec(
@@ -832,7 +832,7 @@ export function buildSummaryRequest(options: {
 	previousSummary?: string;
 	conversationText: string;
 	fileOps: FileOperationSummary;
-	/** Fork: the user's messages, word for word, to keep every requirement. */
+	/** Arbor: the user's messages, word for word, to keep every requirement. */
 	userMessages?: string[];
 }): string {
 	const parts: string[] = [
@@ -864,7 +864,7 @@ Edited: ${options.fileOps.modifiedFiles.join(", ") || "none"}`,
 		parts.push(`Previous summary:\n${options.previousSummary.trim()}`);
 	}
 
-	// Fork: the user's messages, whole, so the requirements survive even where the conversation is cut down.
+	// Arbor: the user's messages, whole, so the requirements survive even where the conversation is cut down.
 	if (options.userMessages && options.userMessages.length > 0) {
 		parts.push(
 			`User messages, verbatim:\n${options.userMessages.map((text) => `- ${text}`).join("\n")}`,
@@ -950,7 +950,7 @@ export function buildSummaryMessage(options: {
 	fileOps: FileOperationSummary;
 	tokensBefore: number;
 	userRunSpan: number;
-	/** Fork: the user's messages, word for word, shown after the summary. */
+	/** Arbor: the user's messages, word for word, shown after the summary. */
 	userMessages?: string[];
 }): MessageWithMetadata {
 	const userMessages = options.userMessages?.length

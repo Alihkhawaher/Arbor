@@ -35,7 +35,7 @@ vi.mock("@/services/grpc-client", () => ({
 	ModelsServiceClient: {
 		refreshOpenAiModels: mocks.refreshOpenAiModels,
 	},
-	// Fork: the media models section.
+	// Arbor: the media models section.
 	UiServiceClient: {
 		getMediaModels: mocks.getMediaModels,
 		setMediaModel: mocks.setMediaModel,
@@ -595,7 +595,7 @@ describe("OpenAICompatibleProvider", () => {
 		})
 	})
 
-	it("loads the model list again with the refresh button (fork)", async () => {
+	it("loads the model list again with the refresh button (Arbor)", async () => {
 		const refreshButton = () => document.querySelector(".codicon-refresh")?.closest("button") as HTMLButtonElement
 		mocks.refreshOpenAiModels.mockResolvedValueOnce({ values: ["old-model"] })
 		renderProvider()
@@ -609,15 +609,15 @@ describe("OpenAICompatibleProvider", () => {
 		expect((await screen.findByText(/No models came back/)).getAttribute("role")).toBe("status")
 	})
 
-	it("shows the media models, offers the server's list, and saves a change (fork)", async () => {
+	it("shows the media models, offers the server's list, and saves a change (Arbor)", async () => {
 		mocks.refreshOpenAiModels.mockResolvedValue({ values: ["made-up-image", "made-up-chat"] })
 		mocks.getMediaModels.mockResolvedValue({ value: JSON.stringify({ imageModel: "made-up-image", speechModel: "" }) })
 		render(<OpenAICompatibleProvider currentMode="act" providerId="openai" showModelOptions={false} />)
 		const pictures = (await screen.findByLabelText("Pictures")) as HTMLInputElement
 		expect(pictures.value).toBe("made-up-image")
-		expect(pictures.getAttribute("list")).toBe("fork-media-model-list")
+		expect(pictures.getAttribute("list")).toBe("media-model-list")
 		await screen.findByText("made-up-chat")
-		const listed = [...document.querySelectorAll("#fork-media-model-list option")].map((o) => o.getAttribute("value"))
+		const listed = [...document.querySelectorAll("#media-model-list option")].map((o) => o.getAttribute("value"))
 		expect(listed).toEqual(["made-up-image", "made-up-chat"])
 		const speech = screen.getByLabelText("Speech") as HTMLInputElement
 		fireEvent.change(speech, { target: { value: " made-up-speech " } })
@@ -628,7 +628,7 @@ describe("OpenAICompatibleProvider", () => {
 		expect(mocks.setMediaModel).toHaveBeenCalledTimes(1)
 	})
 
-	it("says the agent chooses from the server's list for a field left empty (fork)", async () => {
+	it("says the agent chooses from the server's list for a field left empty (Arbor)", async () => {
 		mocks.getMediaModels.mockResolvedValue({
 			value: JSON.stringify({ imageModel: "", videoModel: "", server: { imageModel: "their-picture" } }),
 		})
@@ -639,7 +639,7 @@ describe("OpenAICompatibleProvider", () => {
 		expect((screen.getByLabelText("Videos") as HTMLInputElement).placeholder).toContain("not offered")
 	})
 
-	it("leaves the media models out for a provider the media tools don't serve (fork)", async () => {
+	it("leaves the media models out for a provider the media tools don't serve (Arbor)", async () => {
 		renderProvider()
 		await act(async () => {})
 		expect(screen.queryByLabelText("Pictures")).toBeNull()

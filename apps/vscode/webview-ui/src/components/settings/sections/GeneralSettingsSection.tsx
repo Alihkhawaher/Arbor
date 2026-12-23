@@ -30,7 +30,7 @@ const GeneralSettingsSection = ({ renderSectionHeader }: GeneralSettingsSectionP
 					</div>
 
 					<p className="text-sm mt-[5px] text-description">
-						{/* Fork: Arbor's builds carry no telemetry key (fork/build.sh). */}
+						{/* Arbor: its builds carry no telemetry key (arbor/build.sh). */}
 						Arbor itself sends no usage data or error reports. This switch only matters if you or your organization
 						set up an OpenTelemetry collector. Cline has its own switch.
 					</p>

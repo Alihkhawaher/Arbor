@@ -12,13 +12,13 @@ A fork of <a href="https://github.com/cline/cline">Cline</a> that runs your agen
 <p align="center">
 <a href="https://github.com/Alihkhawaher/Arbor/releases/latest"><strong>Download the latest .vsix</strong></a>
 &nbsp;·&nbsp;
-<a href="fork/screenshots/arbor-showcase.mp4"><strong>Watch it work (4 min)</strong></a>
+<a href="arbor/screenshots/arbor-showcase.mp4"><strong>Watch it work (4 min)</strong></a>
 &nbsp;·&nbsp;
-<a href="fork/PLAN.md"><strong>How it works</strong></a>
+<a href="arbor/PLAN.md"><strong>How it works</strong></a>
 </p>
 
 <p align="center">
-  <img src="fork/screenshots/sessions.png" alt="The Sessions list: a project with its sessions, each with its provider's icon, and a badge counting the sub agents at work" />
+  <img src="arbor/screenshots/sessions.png" alt="The Sessions list: a project with its sessions, each with its provider's icon, and a badge counting the sub agents at work" />
 </p>
 
 ## Install
@@ -60,7 +60,7 @@ Give a project a name and a folder. Its sessions work in that folder and are lis
 - A number on a session counts its sub agents at work. Cline's sub agents are off by default; turn them on under *Features* in Settings.
 
 <p align="center">
-  <img src="fork/screenshots/sessions-list.png" width="720" alt="Close-up: a project with 1 working, a session with the badge 1, and Claude, Gemini and local icons" />
+  <img src="arbor/screenshots/sessions-list.png" width="720" alt="Close-up: a project with 1 working, a session with the badge 1, and Claude, Gemini and local icons" />
 </p>
 
 </details>
@@ -76,7 +76,7 @@ Click the model name in a chat to choose its provider and model. Only that sessi
 - Every session wears its provider's icon, in the list and on its tab: Claude, OpenRouter, OpenAI, Gemini, Cline, four tiles for an [Omni Server](#pictures-speech-and-video), a house for anything local (LM Studio, Ollama, or a server on your own network) and a cloud for the rest.
 
 <p align="center">
-  <img src="fork/screenshots/session-model.png" width="720" alt="Model for this session: the provider and model of one chat" />
+  <img src="arbor/screenshots/session-model.png" width="720" alt="Model for this session: the provider and model of one chat" />
 </p>
 
 </details>
@@ -100,7 +100,7 @@ Ask your Claude session for a second opinion from a local model, or to split a j
 The globe button (*Arbor: Open Browser*) opens a real Chrome or Edge page in a pane. The model opens your page, clicks through it, finds what broke and checks its fix.
 
 <p align="center">
-  <img src="fork/screenshots/browser-pane.png" width="620" alt="The Arbor Browser pane beside the chat, showing a made-up shop the model is testing" />
+  <img src="arbor/screenshots/browser-pane.png" width="620" alt="The Arbor Browser pane beside the chat, showing a made-up shop the model is testing" />
 </p>
 
 <details>
@@ -111,7 +111,7 @@ The globe button (*Arbor: Open Browser*) opens a real Chrome or Edge page in a p
 - **Errors:** each answer ends with the console errors and failed requests since the model last looked.
 - **Yours too:** click, type or go to an address in the pane at any time; the model sees what you did.
 - The tools follow the *Use the browser* auto-approve switch. The browser has its own profile, apart from yours.
-- Cline's old browser tool is archived in [`fork/archive/cline-browser`](fork/archive/cline-browser).
+- Cline's old browser tool is archived in [`arbor/archive/cline-browser`](arbor/archive/cline-browser).
 
 </details>
 
@@ -163,7 +163,7 @@ API keys, tokens and passwords are kept encrypted, and every use is logged. The 
 - Commands: *Arbor: Manage the Vault*, *Arbor: Add a Secret to the Vault*, *Arbor: Show the Vault's Log*.
 
 <p align="center">
-  <img src="fork/screenshots/vault.png" width="720" alt="The vault's tab: made-up secrets in a list, one open with its value hidden, and who used it" />
+  <img src="arbor/screenshots/vault.png" width="720" alt="The vault's tab: made-up secrets in a list, one open with its value hidden, and who used it" />
 </p>
 
 </details>
@@ -173,7 +173,7 @@ API keys, tokens and passwords are kept encrypted, and every use is logged. The 
 Point Arbor at a server that can draw, speak or film, and the results play in the chat. If it chats too, choose the provider *Omni Server*: one address for everything.
 
 <p align="center">
-  <a href="fork/screenshots/arbor-showcase.mp4"><img src="fork/screenshots/arbor-showcase.png" width="360" alt="Play the showcase: a fox put on a cabin's porch by an edit that took both pictures, shown in the chat (4:00, with sound)" /></a>
+  <a href="arbor/screenshots/arbor-showcase.mp4"><img src="arbor/screenshots/arbor-showcase.png" width="360" alt="Play the showcase: a fox put on a cabin's porch by an edit that took both pictures, shown in the chat (4:00, with sound)" /></a>
 </p>
 
 <details>
@@ -187,13 +187,13 @@ Point Arbor at a server that can draw, speak or film, and the results play in th
 - The showcase above ran against a real server, with sound; its waits play 8× faster.
 
 <p align="center">
-  <img src="fork/screenshots/media-picture.png" width="720" alt="The model changed a picture with edit_image; the chat draws it with a link to the file" />
+  <img src="arbor/screenshots/media-picture.png" width="720" alt="The model changed a picture with edit_image; the chat draws it with a link to the file" />
 </p>
 <p align="center">
-  <img src="fork/screenshots/media-sound-video.png" width="720" alt="Speech with its player, a transcript, and a made video with its player" />
+  <img src="arbor/screenshots/media-sound-video.png" width="720" alt="Speech with its player, a transcript, and a made video with its player" />
 </p>
 <p align="center">
-  <img src="fork/screenshots/media-settings.png" width="620" alt="The Media models settings: a picture model chosen from the server's list" />
+  <img src="arbor/screenshots/media-settings.png" width="620" alt="The Media models settings: a picture model chosen from the server's list" />
 </p>
 
 </details>
@@ -226,8 +226,8 @@ Point Arbor at a server that can draw, speak or film, and the results play in th
 Cline's CLI on Arbor's engine; its command is `arbor`. It is not on npm: `npm i -g cline` installs Cline's own. For Windows x64, download the `.exe` from the [latest release](https://github.com/Alihkhawaher/Arbor/releases/latest). Elsewhere, build it from this repository:
 
 ```
-bash fork/setup-toolchain.sh
-source fork/env.sh
+bash arbor/setup-toolchain.sh
+source arbor/env.sh
 bun install && bun run build:sdk
 cd apps/cli && bun script/build.ts --single
 ```
@@ -248,6 +248,6 @@ Arbor is not made by the Cline team. It installs next to Cline under its own nam
 - **Still shared:** your global rules, workflows and hooks in `Documents/Cline`, skills in `~/.agents`, and what a project keeps in `.cline/` and `.clinerules`.
 - **To choose another folder,** set the environment variable `CLINE_DIR` before you start VS Code or the CLI. Nothing is copied then. Don't give Arbor and Cline the same folder: only one of their Hubs can run there at a time. Variables for a single file or database (`CLINE_CRON_DB_PATH`, `CLINE_DB_DATA_DIR` and the like) count for both programs: what they point to stays shared, and nothing in it is paused.
 
-Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md). Cline's desktop app and JetBrains plugin are not part of Arbor, and neither is what needs Cline's own service: the account, ClinePass, cloud tasks and the Marketplace. They are archived in [`fork/archive`](fork/archive). Cline's models work with a Cline API key, for as long as Cline offers them.
+Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md). Cline's desktop app and JetBrains plugin are not part of Arbor, and neither is what needs Cline's own service: the account, ClinePass, cloud tasks and the Marketplace. They are archived in [`arbor/archive`](arbor/archive). Cline's models work with a Cline API key, for as long as Cline offers them.
 
 **License.** Use Arbor freely, at work too, and read, change and share its code. What you may not do is use Arbor's own part to offer a product that competes with it, even a free one: that part has the [PolyForm Shield License 1.0.0](LICENSE). Cline's part stays under the [Apache License 2.0](LICENSE), © 2026 Cline Bot Inc. Versions up to 4.1.3002 were published under Apache 2.0 as a whole and stay so.

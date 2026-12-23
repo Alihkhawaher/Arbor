@@ -41,7 +41,7 @@ describe("resolveStatusNoticeLabel", () => {
 		).toBe("context budget adjusted");
 	});
 
-	// Fork: a subagent compacts (review 2026-12-21, item 2); that is not the lead's compaction.
+	// Arbor: a subagent compacts (review 2026-12-21, item 2); that is not the lead's compaction.
 	it("shows the lead's compaction and not a subagent's", () => {
 		const notice = (parentAgentId?: string) =>
 			({

@@ -87,7 +87,11 @@ function readJsonFile<T>(filePath: string, fallback: T): T {
 		if (!fs.existsSync(filePath)) {
 			return fallback
 		}
-		const content = fs.readFileSync(filePath, "utf-8").trim()
+		// Arbor: the example tasks an older build wrote name their tool rows "forkBrowser", now "browser".
+		const content = fs
+			.readFileSync(filePath, "utf-8")
+			.trim()
+			.replace(/(\\"tool\\":\\")fork([A-Z])/g, (_, before, first) => before + first.toLowerCase())
 		if (!content || content === "{}") {
 			return fallback
 		}

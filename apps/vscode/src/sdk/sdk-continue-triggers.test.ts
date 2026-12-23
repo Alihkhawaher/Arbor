@@ -102,7 +102,7 @@ describe("SdkContinueTriggers", () => {
 	})
 })
 
-describe("SdkForegroundCommandCoordinator, fork additions", () => {
+describe("SdkForegroundCommandCoordinator, Arbor's additions", () => {
 	it("passes an ended command on, and survives a throwing listener", () => {
 		const onCommandEnded = vi.fn(() => {
 			throw new Error("boom")

@@ -8,11 +8,11 @@ import remarkGfm from "remark-gfm"
 import type { Node } from "unist"
 import { visit } from "unist-util-visit"
 import MermaidBlock from "@/components/common/MermaidBlock"
-import { useRowState } from "@/context/fork-row-state"
+import { useRowState } from "@/context/row-state"
 import { cn } from "@/lib/utils"
 import { StateServiceClient } from "@/services/grpc-client"
 import { WithCopyButton } from "./CopyButton"
-import { InlineCodeWithFileCheck, remarkFileLinks, SpanWithFileCheck, wrapSpacedMedia } from "./ForkFileLinks"
+import { InlineCodeWithFileCheck, remarkFileLinks, SpanWithFileCheck, wrapSpacedMedia } from "./FileLinks"
 import UnsafeImage from "./UnsafeImage"
 
 function parseMarkdownIntoBlocks(markdown: string): string[] {

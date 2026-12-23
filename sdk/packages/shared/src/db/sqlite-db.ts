@@ -130,7 +130,7 @@ function wrapNodeDb(db: {
 }
 
 /**
- * Fork: `readOnly` opens a file that exists without a way to change it, or fails.
+ * Arbor: `readOnly` opens a file that exists without a way to change it, or fails.
  * `waitWhenBusy: false` reports a locked database at once instead of blocking the
  * thread while it tries again.
  */

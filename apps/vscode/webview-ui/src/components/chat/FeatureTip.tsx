@@ -6,7 +6,7 @@ interface FeatureTipItem {
 	text: string
 }
 
-// Fork: Arbor's name, its Reply button, and tips for what it adds.
+// Arbor: its name, its Reply button, and tips for what it adds.
 const FEATURE_TIPS: FeatureTipItem[] = [
 	{
 		text: "Add a .clinerules file to your project root to give Arbor project-specific instructions.",

@@ -106,7 +106,7 @@ export function validateApiConfiguration(currentMode: Mode, apiConfiguration?: A
 					return "You must provide a valid model ID."
 				}
 				break
-			case "omni": // Fork
+			case "omni": // Arbor
 				if (!apiModelId) {
 					return "You must provide a valid model ID."
 				}

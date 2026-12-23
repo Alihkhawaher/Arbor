@@ -1,4 +1,4 @@
-import { isNetworkPath, locateChatFile } from "@integrations/misc/fork-chat-file"
+import { isNetworkPath, locateChatFile } from "@integrations/misc/chat-file"
 import { BooleanResponse, StringRequest } from "@shared/proto/cline/common"
 import { Controller } from ".."
 
@@ -9,7 +9,7 @@ import { Controller } from ".."
  * @returns BooleanResponse indicating whether the file exists
  */
 export async function ifFileExistsRelativePath(controller: Controller, request: StringRequest): Promise<BooleanResponse> {
-	// Fork: looked up as openFileRelativePath does, so what is shown as a link opens. The page asks this by itself for
+	// Arbor: looked up as openFileRelativePath does, so what is shown as a link opens. The page asks this by itself for
 	// any text in the chat, so it never reaches out to another computer.
 	if (!request.value || isNetworkPath(request.value)) {
 		return BooleanResponse.create({ value: false })

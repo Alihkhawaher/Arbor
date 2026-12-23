@@ -1,5 +1,5 @@
 /**
- * Fork: continue triggers.
+ * Continue triggers.
  *
  * A session goes on by itself when something it was waiting for is done. Today that is a command that was
  * left running (the user pressed "Proceed While Running", or its time ran out): when it ends, its task gets

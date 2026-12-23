@@ -117,8 +117,8 @@ if (!isMainThread) {
 	void (async () => {
 		let exitCode = 0;
 		try {
-			// Fork: Arbor's own folder, before anything reads or writes it.
-			const { setUpArborFolder } = await import("./utils/fork-first-run");
+			// Arbor: its own folder, before anything reads or writes it.
+			const { setUpArborFolder } = await import("./utils/first-run");
 			await setUpArborFolder(process.argv.slice(2));
 			const { runCli } = await import("./main");
 			await runCli();

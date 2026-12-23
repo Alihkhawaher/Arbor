@@ -1,4 +1,4 @@
-// Fork: the Sessions view's tree.
+// The Sessions view's tree.
 import { describe, expect, it } from "vitest"
 import { ago, buildSessionTree, groupSessionTree, nameOpenTasks, type SessionTreeInput } from "./sdk-session-tree"
 

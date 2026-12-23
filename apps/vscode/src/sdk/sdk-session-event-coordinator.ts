@@ -26,7 +26,7 @@ export interface SdkSessionEventCoordinatorOptions {
 	taskHistory: SdkTaskHistory
 	getTask: () => TaskProxy | undefined
 	postStateToWebview: () => Promise<void>
-	/** Fork: a state post for streamed text, which the partial-message stream already carries. */
+	/** Arbor: a state post for streamed text, which the partial-message stream already carries. */
 	postStreamingState?: () => void
 	stateManager?: StateManager
 	translateSessionEvent?: (event: CoreSessionEvent, state: MessageTranslatorState) => TranslationResult

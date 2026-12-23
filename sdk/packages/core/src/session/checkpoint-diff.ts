@@ -212,7 +212,7 @@ export async function buildCheckpointWorkspaceDiff(
 			...checkpointUntracked.keys(),
 		]),
 	]
-		// Fork: whether these changed isn't known, and they can be very large.
+		// Arbor: whether these changed isn't known, and they can be very large.
 		.filter((path) => !leftOut.has(path))
 		.sort((a, b) => a.localeCompare(b));
 	const checkpointOids = new Map<string, string>();

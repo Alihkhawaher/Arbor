@@ -3,7 +3,7 @@ import {
 	type AgentResult,
 	formatUserInputBlock,
 } from "@cline/shared";
-import { isForkSwitchOn } from "@cline/shared/storage";
+import { isArborSwitchOn } from "@cline/shared/storage";
 import type { TeamEvent } from "../../extensions/tools/team";
 import {
 	buildTeamProgressSummary,
@@ -308,8 +308,8 @@ export function formatModePrompt(
 	return formatUserInputBlock(
 		prompt,
 		mode === "plan" ? "plan" : mode === "yolo" ? "yolo" : "act",
-		// Fork (stablePrompt): each message carries its date, so the system prompt is the same every day.
-		isForkSwitchOn("stablePrompt")
+		// Arbor (stablePrompt): each message carries its date, so the system prompt is the same every day.
+		isArborSwitchOn("stablePrompt")
 			? new Date().toLocaleDateString("en-CA")
 			: undefined,
 	);

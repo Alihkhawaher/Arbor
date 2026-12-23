@@ -41,12 +41,12 @@ export async function resolveModelInfo(
 	const providerId = parseProviderIdRequest(request.providerId)
 	const requestedModelId = request.modelId?.trim() || ""
 
-	// Fork: what an Omni Server's list says of the model now (its context size), with the user's own values over it.
+	// Arbor: what an Omni Server's list says of the model now (its context size), with the user's own values over it.
 	if (providerId === "omni" && requestedModelId) {
 		const served = await controller.getProviderCatalog().resolveModels(providerId)
 		const listed = served.ok ? served.models.get(requestedModelId) : undefined
 		if (listed) {
-			const { omniModelSelection } = await import("@/sdk/fork-omni-server")
+			const { omniModelSelection } = await import("@/sdk/omni-server")
 			return ResolveModelInfoResponse.create({
 				providerId,
 				modelId: requestedModelId,

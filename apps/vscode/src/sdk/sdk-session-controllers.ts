@@ -1,5 +1,5 @@
 /**
- * Fork: a tab per session. One controller for each open session (no VS Code types here).
+ * A tab per session. One controller for each open session (no VS Code types here).
  *
  * Cline has one controller that shows one task. Arbor gives each session its own, and a tab is only a view of
  * it: a tab that is closed while its session works leaves the controller here, unseen, until the work is done.

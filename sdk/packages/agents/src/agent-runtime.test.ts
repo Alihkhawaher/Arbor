@@ -183,7 +183,7 @@ describe("AgentRuntime", () => {
 		const result = await resultPromise;
 		expect(result.status).toBe("completed");
 		expect(result.outputText).toBe("Steered response");
-		// Fork: marked as typed by the user, so compaction keeps it (it still counts no run for checkpoints).
+		// Arbor: marked as typed by the user, so compaction keeps it (it still counts no run for checkpoints).
 		expect(
 			result.messages.find(
 				(message) =>

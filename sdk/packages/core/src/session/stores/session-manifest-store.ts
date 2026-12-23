@@ -233,7 +233,7 @@ export class SessionManifestStore {
 			messages: messages as StoredMessageWithMetadata[],
 			systemPrompt,
 		});
-		// Fork: not indented. The whole transcript is written at every step, blocking the
+		// Arbor: not indented. The whole transcript is written at every step, blocking the
 		// process, and indenting makes a long one take about three times as long.
 		const contents = `${JSON.stringify(payload)}\n`;
 		mkdirSync(dirname(path), { recursive: true });
@@ -315,7 +315,7 @@ export class SessionManifestStore {
 	}
 
 	async deleteSessionCompactionState(sessionId: string): Promise<void> {
-		// Fork: a saved path outside the sessions folder isn't ours to delete.
+		// Arbor: a saved path outside the sessions folder isn't ours to delete.
 		const path = this.artifacts.ownPath(this.resolveCompactionPath(sessionId));
 		if (path) await rm(path, { force: true });
 		this.updateCompactionPath(sessionId, undefined);

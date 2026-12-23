@@ -1,4 +1,4 @@
-// Fork: Cline's file, moved here from its removed package `@cline/ui`.
+// Cline's file, moved here from its removed package `@cline/ui`.
 import type { MermaidConfig } from "mermaid";
 import type {
 	HighlighterCore,

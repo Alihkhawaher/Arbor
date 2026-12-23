@@ -14,7 +14,7 @@ import { normalizeOpenaiReasoningEffort } from "../state/reasoningEffort"
  * @returns Empty response
  */
 export async function newTask(controller: Controller, request: NewTaskRequest): Promise<String> {
-	// Fork: a tab per session. A task that still works goes on, and the tab's new controller takes this one.
+	// Arbor: a tab per session. A task that still works goes on, and the tab's new controller takes this one.
 	controller = (await controller.tabView?.leaveTask()) ?? controller
 	const convertPlanActMode = (mode: PlanActMode): string => {
 		return mode === PlanActMode.PLAN ? "plan" : "act"

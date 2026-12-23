@@ -32,7 +32,7 @@ export async function refreshOpenAiModels(controller: Controller, request: OpenA
 
 		const config: AxiosRequestConfig = {
 			headers: {
-				// Fork: a gateway or proxy must not answer with an old list.
+				// Arbor: a gateway or proxy must not answer with an old list.
 				"Cache-Control": "no-cache",
 				Pragma: "no-cache",
 				...(providerConfig.headers ?? {}),

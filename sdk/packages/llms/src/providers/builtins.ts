@@ -659,7 +659,7 @@ const cline: BuiltinSpec = {
 	name: "Cline",
 	description: "Cline API endpoint",
 	family: "cline",
-	popular: 90, // Fork: Cline's own service comes after the other popular ones.
+	popular: 90, // Arbor: Cline's own service comes after the other popular ones.
 	modelToolCapabilities: NATIVE_WEB_SEARCH_MODEL_TOOL_CAPABILITIES,
 	capabilities: ["reasoning", "prompt-cache", "tools"],
 	modelsFactory: buildClineModels,
@@ -1025,7 +1025,7 @@ const OPENAI_COMPATIBLE_SPEC_OVERRIDES: BuiltinSpecOverride[] = [
 		modelsSourceUrl: "http://localhost:1234/v1/models",
 		metadata: { apiKeyOptional: true },
 	},
-	// Fork: a server that does chat and media behind one OpenAI-style address.
+	// Arbor: a server that does chat and media behind one OpenAI-style address.
 	{
 		id: "omni",
 		name: "Omni Server",

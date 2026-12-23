@@ -1713,7 +1713,7 @@ describe("formatMessagesForAiSdk - models without image support", () => {
 	});
 });
 
-describe("renderToolOperationText (fork: tool results as plain text)", () => {
+describe("renderToolOperationText (Arbor: tool results as plain text)", () => {
 	const code = 'const s = "a\\\\b";\n\treturn s;';
 
 	it("sends one file read as the file's own text, not JSON", () => {

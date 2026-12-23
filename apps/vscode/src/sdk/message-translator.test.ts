@@ -2351,7 +2351,7 @@ describe("translateSessionEvent — agent_event content_update", () => {
 		expect(row.ts).toBe(initial.ts)
 		expect(row.partial).toBe(true)
 		expect(JSON.parse(row.text ?? "")).toMatchObject({
-			tool: "forkMedia",
+			tool: "media",
 			mediaTool: "generate_video",
 			content: "waves",
 			progress: "Video in_progress 50%, about 35 s left, 8 steps at ~2.1 s",

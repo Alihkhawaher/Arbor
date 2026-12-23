@@ -1,5 +1,5 @@
 {
-	"about": "Arbor's example tasks, recorded: what a run of the example looks like, so the project Arbor example has two tasks to open before any model runs. Arbor adds them to the Sessions view (fork-example.ts); {{...}} are filled in there. The page, script and results are made up.",
+	"about": "Arbor's example tasks, recorded: what a run of the example looks like, so the project Arbor example has two tasks to open before any model runs. Arbor adds them to the Sessions view (example.ts); {{...}} are filled in there. The page, script and results are made up.",
 	"tasks": [
 		{
 			"key": "fix",

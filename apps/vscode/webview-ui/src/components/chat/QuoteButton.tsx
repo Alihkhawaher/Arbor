@@ -39,7 +39,7 @@ const QuoteButton: React.FC<QuoteButtonProps> = ({ top, left, onClick }) => {
 	)
 }
 
-// Fork: SelectionReply shows one Reply button for any selected text in the chat, so a row's own button stays away.
+// Arbor: SelectionReply shows one Reply button for any selected text in the chat, so a row's own button stays away.
 // The original is kept here, unused, so Cline's changes to the rows merge without conflicts.
 export { QuoteButton as RowQuoteButton }
 const NoRowQuoteButton: React.FC<QuoteButtonProps> = () => null

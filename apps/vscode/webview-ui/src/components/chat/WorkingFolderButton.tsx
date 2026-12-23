@@ -1,4 +1,4 @@
-// Fork: the folder a new session will work in, above the message box; a click chooses another.
+// The folder a new session will work in, above the message box; a click chooses another.
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { ChevronDownIcon, FolderIcon } from "lucide-react"
 import { useExtensionState } from "@/context/ExtensionStateContext"

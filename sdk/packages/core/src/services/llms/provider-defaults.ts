@@ -2,13 +2,10 @@
 
 import * as Llms from "@cline/llms";
 import {
-	OMNI_PROVIDER_ID,
-	readOmniModels,
-} from "../providers/fork-omni-models";
-import {
 	fetchModelIdsFromSource,
 	resolveModelsSourceUrl,
 } from "../providers/model-source";
+import { OMNI_PROVIDER_ID, readOmniModels } from "../providers/omni-models";
 import type {
 	ModelCatalogConfig,
 	ModelInfo,
@@ -672,7 +669,7 @@ const PRIVATE_PROVIDER_MODEL_FETCHERS: Record<
 export function isPrivateModelCatalogProvider(providerId: string): boolean {
 	return (
 		Object.hasOwn(PRIVATE_PROVIDER_MODEL_FETCHERS, providerId) ||
-		providerId === OMNI_PROVIDER_ID // Fork
+		providerId === OMNI_PROVIDER_ID // Arbor
 	);
 }
 
@@ -726,7 +723,7 @@ async function getPublicProviderModels(
 		apiKey: resolveAuthToken(config),
 		headers: config.headers,
 	};
-	// Fork: an Omni Server's list says more than the ids.
+	// Arbor: an Omni Server's list says more than the ids.
 	const request = (
 		providerId === OMNI_PROVIDER_ID
 			? readOmniModels({ ...source, fetch: config.fetch })

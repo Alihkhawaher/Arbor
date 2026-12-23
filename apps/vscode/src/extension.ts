@@ -9,20 +9,20 @@ import { waitForStream } from "./core/controller/grpc-handler"
 import { sendHistoryButtonClickedEvent } from "./core/controller/ui/subscribeToHistoryButtonClicked"
 import { sendMcpButtonClickedEvent } from "./core/controller/ui/subscribeToMcpButtonClicked"
 import { sendWorktreesButtonClickedEvent } from "./core/controller/ui/subscribeToWorktreesButtonClicked"
-import { watchLiveSettings } from "./core/storage/fork-live-settings"
+import { watchLiveSettings } from "./core/storage/live-settings"
 import { StateManager } from "./core/storage/StateManager"
 import { WebviewProvider } from "./core/webview"
 import { createClineAPI } from "./exports"
-import { registerBrowserPanel } from "./hosts/vscode/fork-browser-panel"
-import { useBundledSkills } from "./hosts/vscode/fork-bundled-skills"
-import { ChatTabs } from "./hosts/vscode/fork-chat-tabs"
-import { registerExample } from "./hosts/vscode/fork-example"
-import { setUpArborFolder } from "./hosts/vscode/fork-first-run-host"
-import { onMediaModelsChanged } from "./hosts/vscode/fork-media-settings"
-import { registerSessionMemory } from "./hosts/vscode/fork-memory-host"
-import { registerSessionTree } from "./hosts/vscode/fork-session-tree"
-import { registerVault } from "./hosts/vscode/fork-vault-host"
-import { ensureDefaultMcpServers } from "./sdk/fork-default-mcp"
+import { registerBrowserPanel } from "./hosts/vscode/browser-panel"
+import { useBundledSkills } from "./hosts/vscode/bundled-skills"
+import { ChatTabs } from "./hosts/vscode/chat-tabs"
+import { registerExample } from "./hosts/vscode/example"
+import { setUpArborFolder } from "./hosts/vscode/first-run-host"
+import { onMediaModelsChanged } from "./hosts/vscode/media-settings"
+import { registerSessionMemory } from "./hosts/vscode/memory-host"
+import { registerSessionTree } from "./hosts/vscode/session-tree"
+import { registerVault } from "./hosts/vscode/vault-host"
+import { ensureDefaultMcpServers } from "./sdk/default-mcp"
 import { undoLastRestore } from "./sdk/restore-undo"
 import "./utils/path" // necessary to have access to String.prototype.toPosix
 import path from "node:path"
@@ -79,16 +79,16 @@ export async function activate(context: vscode.ExtensionContext) {
 	// Before anything spawns with the workspace as cwd (rg, git, hooks, MCP).
 	disableCurrentDirectoryExecutableSearch()
 
-	// Fork: Arbor's own folder (~/.arbor), before anything reads or writes it.
+	// Arbor: its own folder (~/.arbor), before anything reads or writes it.
 	await setUpArborFolder(context.extensionUri.fsPath)
 
 	// 1. Set up HostProvider for VSCode
 	// IMPORTANT: This must be done before any service can be registered
 	setupHostProvider(context)
 
-	// Fork: the skills that ship with Arbor (its `skills` folder), before any session looks for skills.
+	// Arbor: the skills that ship with Arbor (its `skills` folder), before any session looks for skills.
 	useBundledSkills(context.extensionUri.fsPath)
-	// Fork: Arbor's vault: secrets encrypted in SQLite, its key in VS Code's secret storage; connectors use it.
+	// Arbor: its vault: secrets encrypted in SQLite, its key in VS Code's secret storage; connectors use it.
 	registerVault(context)
 
 	// 2. Clean up legacy data patterns within VSCode's native storage.
@@ -137,7 +137,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		},
 	)
 
-	// Fork: live settings. A setting written outside VS Code is taken in and passed on to the open task.
+	// Arbor: live settings. A setting written outside VS Code is taken in and passed on to the open task.
 	context.subscriptions.push(
 		watchLiveSettings(
 			StateManager.get(),
@@ -149,7 +149,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	// A folder added to the window may not be trusted yet, so show the trust view for it.
 	context.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => webview.controller.postStateToWebview()))
 
-	// Fork: a tab per session. The main controller has no page; every chat is a tab with its own.
+	// Arbor: a tab per session. The main controller has no page; every chat is a tab with its own.
 	const chatTabs = new ChatTabs(context, webview.controller)
 	activeChatTabs = chatTabs
 	WebviewProvider.currentTab = () => chatTabs.current()
@@ -171,7 +171,7 @@ export async function activate(context: vscode.ExtensionContext) {
 		),
 	)
 	context.subscriptions.push(
-		// Fork: Settings open in their own tab.
+		// Arbor: Settings open in their own tab.
 		vscode.commands.registerCommand(commands.SettingsButton, () => chatTabs.openSettings()),
 	)
 	context.subscriptions.push(vscode.commands.registerCommand(commands.UndoRestore, () => undoLastRestore()))
@@ -186,21 +186,21 @@ export async function activate(context: vscode.ExtensionContext) {
 		),
 	)
 
-	// Fork: the Sessions view under the chat (background tasks, subagents, teammates, commands, timers).
+	// Arbor: the Sessions view under the chat (background tasks, subagents, teammates, commands, timers).
 	registerSessionTree(context, webview.controller, chatTabs)
-	// Fork: the browser pane beside the chat, for the model and the user.
+	// Arbor: the browser pane beside the chat, for the model and the user.
 	registerBrowserPanel(context)
-	// Fork: the session memory's tab.
+	// Arbor: the session memory's tab.
 	registerSessionMemory(context, (taskId) => webview.controller.openTask(taskId))
-	// Fork: open sessions follow the media models chosen in the settings.
+	// Arbor: open sessions follow the media models chosen in the settings.
 	context.subscriptions.push(onMediaModelsChanged(() => webview.controller.mediaModelsChanged()))
-	// Fork: the example project, and its walkthrough on a fresh install.
+	// Arbor: the example project, and its walkthrough on a fresh install.
 	registerExample(context, chatTabs, () => webview.controller.reloadSavedTasks())
-	// Fork: MCP servers Arbor ships with (Exa's keyless web search), added once.
+	// Arbor: MCP servers Arbor ships with (Exa's keyless web search), added once.
 	ensureDefaultMcpServers(webview.controller.mcpHub, HostProvider.get().globalStorageFsPath)
 		.then((added) => added.length > 0 && Logger.log(`[Arbor] Added the MCP servers Arbor ships with: ${added.join(", ")}`))
 		.catch((error) => Logger.warn(`[Arbor] The MCP servers Arbor ships with weren't added: ${error}`))
-	// Fork: whether fork-start.cjs had the bundle's compiled code ("cached") or not.
+	// Arbor: whether start.cjs had the bundle's compiled code ("cached") or not.
 	Logger.log(`[Arbor] Bundle loaded: ${Reflect.get(globalThis, Symbol.for("arbor.start")) ?? "directly"}`)
 
 	context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(DIFF_VIEW_URI_SCHEME, diffContentProvider))
@@ -324,7 +324,7 @@ export async function activate(context: vscode.ExtensionContext) {
 					// diagnostics themselves via getContextForCommand.
 					const actions: vscode.CodeAction[] = []
 
-					// Fork: Arbor's name in the four titles, as in package.json.
+					// Arbor: its name in the four titles, as in package.json.
 					// Add to Cline (Always available)
 					const addAction = new vscode.CodeAction("Add to Arbor", vscode.CodeActionKind.QuickFix)
 					addAction.command = {
@@ -412,7 +412,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.FocusChatInput, async (preserveEditorFocus = false) => {
-			// Fork: a tab per session. The current tab, or a new one, which needs a moment before it takes text.
+			// Arbor: a tab per session. The current tab, or a new one, which needs a moment before it takes text.
 			const webview = chatTabs.focus(preserveEditorFocus)
 			await waitForStream(webview.controller, "subscribeToAddToInput")
 
@@ -526,7 +526,7 @@ ${ctx.cellJson || "{}"}
 	// Register the openWalkthrough command handler
 	context.subscriptions.push(
 		vscode.commands.registerCommand(commands.Walkthrough, async () => {
-			await vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#ArborExample`) // Fork: Arbor's walkthrough
+			await vscode.commands.executeCommand("workbench.action.openWalkthrough", `${context.extension.id}#ArborExample`) // Arbor: its walkthrough
 			telemetryService.captureButtonClick("command_openWalkthrough")
 		}),
 	)
@@ -642,7 +642,7 @@ function getUriPath(url: string): string | undefined {
 let activeChatTabs: ChatTabs | undefined
 
 async function openClineSidebarForTaskUri(): Promise<void> {
-	// Fork: a tab per session.
+	// Arbor: a tab per session.
 	activeChatTabs?.openNew()
 }
 

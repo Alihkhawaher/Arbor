@@ -9,7 +9,7 @@ import { Controller } from ".."
  * @returns Empty response
  */
 export async function clearTask(controller: Controller, _request: EmptyRequest): Promise<Empty> {
-	// Fork: a tab per session. A task that still works goes on, and the tab starts afresh.
+	// Arbor: a tab per session. A task that still works goes on, and the tab starts afresh.
 	if (await controller.tabView?.leaveTask()) {
 		return Empty.create()
 	}

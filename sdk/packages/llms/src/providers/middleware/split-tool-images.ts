@@ -415,7 +415,7 @@ export function rewritePromptToolImages(
 export const splitToolImagesMiddleware: LanguageModelV4Middleware =
 	createSplitToolImagesMiddleware();
 
-/** Fork: the same with the model's own media limits. */
+/** Arbor: the same with the model's own media limits. */
 export function createSplitToolImagesMiddleware(
 	mediaBudget?: MediaBudgetOptions,
 ): LanguageModelV4Middleware {

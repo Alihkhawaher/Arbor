@@ -3,7 +3,7 @@ import { z } from "zod";
 export const IMAGE_OMITTED_PLACEHOLDER =
 	"[media omitted: invalid or exceeds size limit]";
 
-/** Fork: an older picture that made room for newer ones. */
+/** Arbor: an older picture that made room for newer ones. */
 export const IMAGE_MADE_ROOM_PLACEHOLDER =
 	"[An earlier picture was left out here to make room for newer ones. Read its file again if you need it.]";
 
@@ -87,7 +87,7 @@ export const DEFAULT_MAX_IMAGE_BASE64_BYTES = 5 * 1024 * 1024;
 export const DEFAULT_MAX_IMAGE_ENCODED_BYTES = DEFAULT_MAX_IMAGE_BASE64_BYTES;
 export const DEFAULT_MAX_IMAGE_DECODED_BYTES = 6 * 1024 * 1024;
 /**
- * Fork: 50 MB, was 8 MiB. Just under 50 MiB, a common limit for a whole request, so the text fits beside it.
+ * Arbor: 50 MB, was 8 MiB. Just under 50 MiB, a common limit for a whole request, so the text fits beside it.
  * A provider that takes less refuses a chat with more pictures than that.
  */
 export const DEFAULT_MAX_TOTAL_MEDIA_BYTES = 50_000_000;
@@ -126,9 +126,9 @@ export interface MediaBudgetOptions {
 	maxImageEncodedBytes?: number;
 	maxImageDecodedBytes?: number;
 	maxTotalMediaBytes?: number;
-	/** Fork: the picture types the model takes, when its server says so. */
+	/** Arbor: the picture types the model takes, when its server says so. */
 	imageMediaTypes?: readonly string[];
-	/** Fork: the video and sound types the model takes; none unless its server says so. */
+	/** Arbor: the video and sound types the model takes; none unless its server says so. */
 	extraMediaTypes?: readonly string[];
 }
 
@@ -145,7 +145,7 @@ export interface MediaBudgetState {
 	omittedReasons: Partial<
 		Record<ImageMediaValidationFailure["reason"], number>
 	>;
-	/** Fork: the model's own limits; they replace the limits a caller gives. */
+	/** Arbor: the model's own limits; they replace the limits a caller gives. */
 	limits?: MediaBudgetOptions;
 }
 
@@ -219,7 +219,7 @@ function recordOmittedImage(
 }
 
 /**
- * Fork: which pictures of a chat to leave out so the rest fit, given their sizes from oldest to newest.
+ * Arbor: which pictures of a chat to leave out so the rest fit, given their sizes from oldest to newest.
  *
  * The newest stay. When a picture doesn't fit, the oldest go until half the limit is free, not just enough for
  * the new one: leaving out one more with every new picture would change the start of the chat each time, and
@@ -252,7 +252,7 @@ export function selectMediaToLeaveOut(
 	return leftOut;
 }
 
-/** Fork: whether this is a video or sound the model takes. */
+/** Arbor: whether this is a video or sound the model takes. */
 export function isExtraMediaType(
 	mediaType: string | undefined,
 	limits: MediaBudgetOptions | undefined,
@@ -268,7 +268,7 @@ export function reserveImageMediaBytes(
 	decodedBytes: number,
 	budget: MediaBudgetOptions,
 	state: MediaBudgetState,
-	/** Fork: a video or sound, which only the total limits. */
+	/** Arbor: a video or sound, which only the total limits. */
 	isExtra = false,
 ): ImageMediaValidationFailure | null {
 	const resolved = resolveMediaBudget({ ...budget, ...state.limits });
@@ -549,7 +549,7 @@ export function validateAndReserveImageMedia(
 	budget: MediaBudgetOptions,
 	state: MediaBudgetState,
 ): ImageMediaValidationResult {
-	// Fork: the model's own limits first. A video or sound isn't held to a picture's size, only to the total.
+	// Arbor: the model's own limits first. A video or sound isn't held to a picture's size, only to the total.
 	const limits = { ...budget, ...state.limits };
 	const isExtra = isExtraMediaType(mediaType, limits);
 	const imageTypes = limits.imageMediaTypes;

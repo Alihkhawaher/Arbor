@@ -64,7 +64,7 @@ export interface DelegatedAgentRuntimeConfig
 	 * delegated-agent telemetry groups with it.
 	 */
 	sessionId?: string;
-	/** Fork: the session's compaction settings, so subagents and teammates compact as the lead does. */
+	/** Arbor: the session's compaction settings, so subagents and teammates compact as the lead does. */
 	compaction?: CoreCompactionConfig;
 }
 
@@ -137,7 +137,7 @@ export function buildDelegatedAgentConfig(
 			: buildSubAgentSystemPrompt(options.prompt, runtimeConfig);
 
 	const connection = options.configProvider.getConnectionConfig();
-	// Fork: compaction, with its state in memory (Cline gave delegated agents none).
+	// Arbor: compaction, with its state in memory (Cline gave delegated agents none).
 	const prepareTurn = createDelegatedCompactionPrepareTurn({
 		...connection,
 		// AgentConfig types it unknown; it is the session's ProviderConfig.

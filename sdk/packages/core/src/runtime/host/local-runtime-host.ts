@@ -20,7 +20,7 @@ import {
 	createContextCompactionPrepareTurn,
 	createImportedHistoryCompactionPrepareTurn,
 } from "../../extensions/context/compaction";
-import { mergeForkCompactionSettings } from "../../extensions/context/fork-compaction-settings";
+import { mergeArborCompactionSettings } from "../../extensions/context/compaction-settings";
 import type {
 	McpAppResourceReadRequest,
 	McpAppsRuntime,
@@ -178,7 +178,7 @@ const MAX_SCAN_LIMIT = 5000;
 // the same restart cleanup guarantee as the Hub daemon. A failed scan is
 // cleared so a later host construction can retry it.
 let detachedCommandLogRecovery: Promise<void> | undefined;
-/** Fork: the sessions whose row has this process's id (see updateStatus). */
+/** Arbor: the sessions whose row has this process's id (see updateStatus). */
 const pidRecorded = new WeakSet<object>();
 
 function recoverDetachedCommandLogsOnce(
@@ -750,7 +750,7 @@ export class LocalRuntimeHost implements RuntimeHost {
 					metadata: { pluginIssue: issue },
 				});
 			},
-			// Fork: shown in the chat, instead of only in the log.
+			// Arbor: shown in the chat, instead of only in the log.
 			onCheckpointProblem: (problem) => {
 				this.eventBridge.dispatchAgentEvent(sessionId, bootstrap.config, {
 					type: "notice",
@@ -850,10 +850,10 @@ export class LocalRuntimeHost implements RuntimeHost {
 		let activeSessionRef: ActiveSession | undefined;
 		const rawInitialCompactionState =
 			explicitInitialCompactionState ?? resumedCompactionState;
-		// Fork: the fork's compaction settings under the session's own, for the CLI as for VS Code.
+		// Arbor: its compaction settings under the session's own, for the CLI as for VS Code.
 		const autoCompact = createContextCompactionPrepareTurn({
 			...configWithProvider,
-			compaction: mergeForkCompactionSettings(configWithProvider.compaction),
+			compaction: mergeArborCompactionSettings(configWithProvider.compaction),
 		});
 		// Resuming an imported session summarizes the foreign transcript before
 		// the model sees it. The summary persists to the compaction sidecar and
@@ -2764,7 +2764,7 @@ export class LocalRuntimeHost implements RuntimeHost {
 		exitCode?: number | null,
 	): Promise<void> {
 		if (!session.artifacts) return;
-		// Fork: a session reopened after a restart runs in this process now: its row says so before its turn, or
+		// Arbor: a session reopened after a restart runs in this process now: its row says so before its turn, or
 		// the stale-session check takes it (and its subagents) for dead.
 		if (isNonTerminalSessionStatus(status) && !pidRecorded.has(session)) {
 			pidRecorded.add(session);

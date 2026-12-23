@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react"
 import Thumbnails from "@/components/common/Thumbnails"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useRowState } from "@/context/fork-row-state"
+import { useRowState } from "@/context/row-state"
 import { CheckpointsServiceClient, TaskServiceClient } from "@/services/grpc-client"
 import { highlightText } from "./task-header/Highlights"
 

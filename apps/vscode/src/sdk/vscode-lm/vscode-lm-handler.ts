@@ -117,7 +117,7 @@ export class VsCodeLmHandler implements ApiHandler {
 
 		try {
 			const requestOptions: vscode.LanguageModelChatRequestOptions = {
-				// Fork: Arbor's name.
+				// Arbor: its name.
 				justification: `Arbor would like to use '${client.name}' from '${client.vendor}', Click 'Allow' to proceed.`,
 			}
 

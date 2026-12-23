@@ -28,7 +28,7 @@ const ClineCommands = {
 	JupyterGenerateCell: prefix + ".jupyterGenerateCell",
 	JupyterExplainCell: prefix + ".jupyterExplainCell",
 	JupyterImproveCell: prefix + ".jupyterImproveCell",
-	// Fork: the Sessions view.
+	// Arbor: the Sessions view.
 	SessionsRefresh: prefix + ".sessions.refresh",
 	SessionsSearch: prefix + ".sessions.search",
 	SessionsNext: prefix + ".sessions.next",
@@ -47,7 +47,7 @@ const ClineCommands = {
 	SessionsStop: prefix + ".sessions.stop",
 	SessionsCancelTimer: prefix + ".sessions.cancelTimer",
 	SessionsOpenLog: prefix + ".sessions.openLog",
-	// Fork: the browser pane (hosts/vscode/fork-browser-panel.ts).
+	// Arbor: the browser pane (hosts/vscode/browser-panel.ts).
 	OpenBrowser: prefix + ".openBrowser",
 	UndoRestore: prefix + ".undoRestore",
 }
@@ -58,12 +58,12 @@ const ClineCommands = {
  */
 const ClineViewIds = {
 	Sidebar: name + ".SidebarProvider",
-	// Fork: the Sessions view, the whole side bar.
+	// Arbor: the Sessions view, the whole side bar.
 	SessionTree: prefix + ".sessionTree",
 }
 
 /**
- * Context keys the extension sets, used by when clauses in package.json (fork: under the extension's own prefix).
+ * Context keys the extension sets, used by when clauses in package.json (Arbor: under the extension's own prefix).
  */
 const ClineContextKeys = {
 	IsDevMode: prefix + ".isDevMode",

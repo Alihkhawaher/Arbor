@@ -1,6 +1,6 @@
 import * as fs from "node:fs/promises"
 import * as path from "node:path"
-import { isNetworkPath, locateChatFile } from "@integrations/misc/fork-chat-file"
+import { isNetworkPath, locateChatFile } from "@integrations/misc/chat-file"
 import { String as ProtoString, StringRequest } from "@shared/proto/cline/common"
 import { Controller } from ".."
 
@@ -26,7 +26,7 @@ export const SHOWN_MEDIA_TYPES: Record<string, string> = {
 }
 
 /**
- * Fork: a file a media tool made (sdk/fork-media-generate-tools.ts), for the chat to show. Only pictures, sound and
+ * A file a media tool made (sdk/media-generate-tools.ts), for the chat to show. Only pictures, sound and
  * videos, never from another computer; empty when it is too large to show.
  */
 export async function readMediaFile(controller: Controller, request: StringRequest): Promise<ProtoString> {

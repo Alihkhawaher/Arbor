@@ -240,7 +240,7 @@ const USER_SETTINGS_FIELDS = {
 	defaultTerminalProfile: { default: "default" as string },
 	hooksEnabled: { default: true as boolean },
 	useAutoCondense: { default: true as boolean },
-	subagentsEnabled: { default: false as boolean }, // Fork: off by default; start_session does this work
+	subagentsEnabled: { default: false as boolean }, // Arbor: off by default; start_session does this work
 	worktreesEnabled: { default: false as boolean },
 	preferredLanguage: { default: "English" as string },
 	mode: { default: "act" as Mode },

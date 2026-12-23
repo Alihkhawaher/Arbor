@@ -123,7 +123,7 @@ export class McpHub {
 	// Callback for notifying when the MCP tool list changes (servers added/removed/reconnected).
 	// Used by SdkController to restart the SDK session with updated tools.
 	private toolListChangeCallback?: () => void
-	// Fork: a tab per session. The other controllers that share this hub.
+	// Arbor: a tab per session. The other controllers that share this hub.
 	private toolListChangeListeners?: Set<() => void>
 	// Fingerprint of the last tool list snapshot, used to detect actual tool list changes
 	// vs. mere status updates (e.g., error messages appended).
@@ -384,7 +384,7 @@ export class McpHub {
 			// Each MCP server requires its own transport connection and has unique capabilities, configurations, and error handling. Having separate clients also allows proper scoping of resources/tools and independent server management like reconnection.
 			const client = new Client(
 				{
-					name: "Arbor", // Fork
+					name: "Arbor", // Arbor
 					version: this.clientVersion,
 				},
 				{
@@ -1964,7 +1964,7 @@ export class McpHub {
 		this.lastToolFingerprint = this.computeToolFingerprint()
 	}
 
-	/** Fork: a tab per session. Another controller follows the tool list too; returns how to stop. */
+	/** Arbor: a tab per session. Another controller follows the tool list too; returns how to stop. */
 	addToolListChangeListener(listener: () => void): () => void {
 		this.toolListChangeListeners ??= new Set()
 		this.toolListChangeListeners.add(listener)

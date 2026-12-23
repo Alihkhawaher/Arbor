@@ -59,7 +59,7 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
 
 	// Check if we're in a git repo and get current worktree info on mount
 	useEffect(() => {
-		// Fork: only when the button below can show; Cline's flag for it is never on in Arbor.
+		// Arbor: only when the button below can show; Cline's flag for it is never on in Arbor.
 		if (!usesWorktrees) {
 			return
 		}

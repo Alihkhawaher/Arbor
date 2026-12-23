@@ -1578,11 +1578,11 @@ describe("buildSessionConfig", () => {
 		expect(config.compaction).toEqual({
 			enabled: true,
 			strategy: "agentic",
-			realTokens: true, // Fork: on unless the fork's settings say false
+			realTokens: true, // Arbor: on unless Arbor's settings say false
 		})
 	})
 
-	it("fork: subagents and agent teams are off unless turned on, and the fork's compaction settings apply", async () => {
+	it("Arbor: subagents and agent teams are off unless turned on, and Arbor's compaction settings apply", async () => {
 		mocks.stateManager.getGlobalSettingsKey.mockImplementation((key: string) =>
 			key === "useAutoCondense" ? true : undefined,
 		)
@@ -1627,7 +1627,7 @@ describe("buildSessionConfig", () => {
 		expect(config.compaction).toEqual({
 			enabled: true,
 			strategy: "basic",
-			realTokens: true, // Fork: on unless the fork's settings say false
+			realTokens: true, // Arbor: on unless Arbor's settings say false
 		})
 	})
 
@@ -1648,7 +1648,7 @@ describe("buildSessionConfig", () => {
 		expect(config.compaction).toEqual({
 			enabled: true,
 			strategy: "agentic",
-			realTokens: true, // Fork: on unless the fork's settings say false
+			realTokens: true, // Arbor: on unless Arbor's settings say false
 		})
 	})
 
@@ -1687,11 +1687,11 @@ describe("buildSessionConfig", () => {
 		expect(enabledConfig.compaction).toEqual({
 			enabled: true,
 			strategy: "agentic",
-			realTokens: true, // Fork: on unless the fork's settings say false
+			realTokens: true, // Arbor: on unless Arbor's settings say false
 		})
 	})
 
-	it("fork: builds the same system prompt in act and plan mode, and uses the user's own prompt", async () => {
+	it("Arbor: builds the same system prompt in act and plan mode, and uses the user's own prompt", async () => {
 		mocks.stateManager.getApiConfiguration.mockReturnValue({} as any)
 		const act = await buildSessionConfig({ cwd: "/tmp/workspace", mode: "act" })
 		const plan = await buildSessionConfig({ cwd: "/tmp/workspace", mode: "plan" })
@@ -1708,7 +1708,7 @@ describe("buildSessionConfig", () => {
 
 	it("emits the shared mode-tag instructions in both act and plan system prompts", async () => {
 		mocks.stateManager.getApiConfiguration.mockReturnValue({} as any)
-		// Fork: Cline's prompts, so with the fork's stable prompt off.
+		// Arbor: Cline's prompts, so with Arbor's stable prompt off.
 		writeJson(path.join(process.env.CLINE_DATA_DIR!, "settings", "fix-cline-patches.json"), {
 			cache: { stablePrompt: false },
 		})

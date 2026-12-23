@@ -39,24 +39,23 @@ import Thumbnails from "@/components/common/Thumbnails"
 import McpResponseDisplay from "@/components/mcp/chat-display/McpResponseDisplay"
 import McpResourceRow from "@/components/mcp/configuration/tabs/installed/server-row/McpResourceRow"
 import McpToolRow from "@/components/mcp/configuration/tabs/installed/server-row/McpToolRow"
-import { useRowState } from "@/context/fork-row-state"
+import { useRowState } from "@/context/row-state"
 import { cn } from "@/lib/utils"
 import { FileServiceClient, UiServiceClient } from "@/services/grpc-client"
 import { findMatchingResourceOrTemplate } from "@/utils/mcp"
 import CodeAccordian, { cleanPathPrefix } from "../common/CodeAccordian"
+import { RequestStartRowWithChat, UserMessageWithRestore } from "./ChatRowParts"
 import { CommandOutputContent, CommandOutputRow } from "./CommandOutputRow"
 import CompactionRow from "./CompactionRow"
 import { CompletionOutputRow } from "./CompletionOutputRow"
+import { ConnectorRow } from "./ConnectorRow"
 import { DiffEditRow } from "./DiffEditRow"
 import ErrorRow from "./ErrorRow"
 import { FeatureTip } from "./FeatureTip"
-import { RequestStartRowWithChat, UserMessageWithRestore } from "./ForkChatRowParts"
-import { ForkConnectorRow } from "./ForkConnectorRow"
-import { ForkMediaRow } from "./ForkMediaRow"
-import { ForkToolRow } from "./ForkToolRow"
 import { GeneratedMediaContent } from "./generated-media"
 import HookMessage from "./HookMessage"
 import { MarkdownRow } from "./MarkdownRow"
+import { MediaRow } from "./MediaRow"
 import NewTaskPreview from "./NewTaskPreview"
 import PlanCompletionOutputRow from "./PlanCompletionOutputRow"
 import QuoteButton from "./QuoteButton"
@@ -64,6 +63,7 @@ import ReportBugPreview from "./ReportBugPreview"
 import SearchResultsDisplay from "./SearchResultsDisplay"
 import SubagentStatusRow from "./SubagentStatusRow"
 import { ThinkingRow } from "./ThinkingRow"
+import { ToolRow } from "./ToolRow"
 
 const HEADER_CLASSNAMES = "flex items-center gap-2.5 mb-3"
 
@@ -165,7 +165,7 @@ export const ChatRowContent = memo(
 			showFeatureTips,
 			enableCheckpointsSetting,
 			turnState,
-		} = useRowState() // Fork: not the chat, which changes with every streamed piece (fork-row-state.tsx)
+		} = useRowState() // Arbor: not the chat, which changes with every streamed piece (row-state.tsx)
 		const [quoteButtonState, setQuoteButtonState] = useState<QuoteButtonState>({
 			visible: false,
 			top: 0,
@@ -695,15 +695,15 @@ export const ChatRowContent = memo(
 							</div>
 						</div>
 					)
-				case "forkConnector": // Fork
-					return <ForkConnectorRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
-				case "forkBrowser": // Fork
-				case "forkMemory": // Fork
-				case "forkSession": // Fork
-				case "forkVault": // Fork
-					return <ForkToolRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
-				case "forkMedia": // Fork
-					return <ForkMediaRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
+				case "connector": // Arbor
+					return <ConnectorRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
+				case "browser": // Arbor
+				case "memory": // Arbor
+				case "session": // Arbor
+				case "vault": // Arbor
+					return <ToolRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
+				case "media": // Arbor
+					return <MediaRow headerClassName={HEADER_CLASSNAMES} isAsk={message.type === "ask"} tool={tool} />
 				case "useSkill":
 					return (
 						<div>

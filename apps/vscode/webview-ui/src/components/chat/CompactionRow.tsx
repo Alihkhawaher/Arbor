@@ -30,7 +30,7 @@ function parseCompactionInfo(text: string | undefined): ClineCompactionInfo | un
 
 /** Mirrors the CLI's formatCompactionDividerLabel wording for product consistency. */
 function formatCompactionLabel(info: ClineCompactionInfo): string {
-	// Fork: overflow recovery, the reason for a skip, and a basic fallback are shown.
+	// Arbor: overflow recovery, the reason for a skip, and a basic fallback are shown.
 	if (info.status === "started") {
 		return info.recovery
 			? "Context window exceeded: compacting"

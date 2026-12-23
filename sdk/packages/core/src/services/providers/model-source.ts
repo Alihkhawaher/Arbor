@@ -1,4 +1,4 @@
-import { OMNI_PROVIDER_ID, readOmniModels } from "./fork-omni-models";
+import { OMNI_PROVIDER_ID, readOmniModels } from "./omni-models";
 
 function parseModelIdList(input: unknown): string[] {
 	if (!Array.isArray(input)) return [];
@@ -65,7 +65,7 @@ export async function fetchModelIdsFromSource(
 	providerId: string,
 	auth: ModelSourceAuth = {},
 ): Promise<string[]> {
-	// Fork: an Omni Server's list also names its media models; only the chat ones are models to pick.
+	// Arbor: an Omni Server's list also names its media models; only the chat ones are models to pick.
 	if (providerId === OMNI_PROVIDER_ID) {
 		return Object.keys(await readOmniModels(auth));
 	}

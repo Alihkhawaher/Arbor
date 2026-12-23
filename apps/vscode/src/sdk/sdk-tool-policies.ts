@@ -24,19 +24,19 @@ export function buildToolPolicies(
 	}
 
 	set(["read_files", "read_file", "list_files", "list_code_definition_names", "search_codebase", "search_files", "read_media"])
-	// Fork: memory_search and memory_read read the session memory, so they are approved like reads.
+	// Arbor: memory_search and memory_read read the session memory, so they are approved like reads.
 	set(["memory_search", "memory_read"])
-	// Fork: the media tools make files on the media server, which may cost; they ask like edits (transcripts like reads).
+	// Arbor: the media tools make files on the media server, which may cost; they ask like edits (transcripts like reads).
 	set(["generate_image", "edit_image", "generate_speech", "generate_video", "transcribe_audio"])
 	set(["editor", "replace_in_file", "write_to_file", "apply_patch", "delete_file"])
 	set(["run_commands", "execute_command"])
 	set(["fetch_web_content", "web_fetch", "web_search"])
-	// Fork: Arbor's browser (fork-browser-tools.ts), under the same "Use the browser" switch.
+	// Arbor: its browser (browser-tools.ts), under the same "Use the browser" switch.
 	set(["browser_open", "browser_act", "browser_read", "browser_run", "browser_storage"])
-	// Fork: connectors. Reads go with read files, acts and tests with commands (a destructive act also asks in the tool).
+	// Arbor: connectors. Reads go with read files, acts and tests with commands (a destructive act also asks in the tool).
 	set(["connectors_find", "connectors_guide", "connectors_describe", "connectors_status", "connectors_read"])
 	set(["connectors_act", "connectors_test"])
-	// Fork: the vault. vault_list shows names only; vault_ask waits on the user's own password box.
+	// Arbor: the vault. vault_list shows names only; vault_ask waits on the user's own password box.
 	set(["vault_list", "vault_ask"])
 
 	if (mcpHub) {
@@ -111,21 +111,21 @@ function isReadTool(toolName: string): boolean {
 		"search_codebase",
 		"search_files",
 		"read_media",
-		"transcribe_audio", // Fork
-		"memory_search", // Fork
-		"memory_read", // Fork
-		// Fork: connectors that only look
+		"transcribe_audio", // Arbor
+		"memory_search", // Arbor
+		"memory_read", // Arbor
+		// Arbor: connectors that only look
 		"connectors_find",
 		"connectors_guide",
 		"connectors_describe",
 		"connectors_status",
 		"connectors_read",
-		"vault_list", // Fork
-		"vault_ask", // Fork
+		"vault_list", // Arbor
+		"vault_ask", // Arbor
 	].includes(toolName)
 }
 
-/** Fork: tools that save a new file made on the media server. */
+/** Arbor: tools that save a new file made on the media server. */
 function isMediaMakingTool(toolName: string): boolean {
 	return ["generate_image", "edit_image", "generate_speech", "generate_video"].includes(toolName)
 }
@@ -138,8 +138,8 @@ function isCommandTool(toolName: string): boolean {
 	return (
 		toolName === "run_commands" ||
 		toolName === "execute_command" ||
-		toolName === "connectors_act" || // Fork: connector actions that change something
-		toolName === "connectors_test" // Fork: runs a connector's tests
+		toolName === "connectors_act" || // Arbor: connector actions that change something
+		toolName === "connectors_test" // Arbor: runs a connector's tests
 	)
 }
 
@@ -148,7 +148,7 @@ function isBrowserTool(toolName: string): boolean {
 		toolName === "fetch_web_content" ||
 		toolName === "web_fetch" ||
 		toolName === "web_search" ||
-		// Fork: Arbor's browser.
+		// Arbor: its browser.
 		toolName.startsWith("browser_")
 	)
 }

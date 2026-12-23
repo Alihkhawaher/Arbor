@@ -367,7 +367,7 @@ export class TelemetryService {
 	 * @param didUserOptIn Whether the user has explicitly opted into telemetry
 	 */
 	public async updateTelemetryState(didUserOptIn: boolean): Promise<void> {
-		// Fork: Arbor is built without a telemetry key and sends nothing, so there is nothing to warn about.
+		// Arbor is built without a telemetry key and sends nothing, so there is nothing to warn about.
 		if (!isPostHogConfigValid(posthogConfig)) {
 			return
 		}
@@ -382,7 +382,7 @@ export class TelemetryService {
 					.showMessage({
 						type: ShowMessageType.WARNING,
 						message:
-							// Fork: Arbor's name.
+							// Arbor: its name.
 							"Arbor error and usage reporting is enabled, but IDE telemetry is disabled. To enable error and usage reporting for this extension, enable telemetry in IDE settings.",
 						options: {
 							items: ["Open Settings"],

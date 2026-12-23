@@ -121,7 +121,7 @@ export async function createVscodeExtraTools(mcpHub: McpHub, options: VscodeExtr
 	// tool executor capabilities in VscodeSessionHost.
 	if (options.getTerminalManager) {
 		const executionMode = options.vscodeTerminalExecutionMode ?? "vscodeTerminal"
-		// Fork: continue triggers. backgroundExec leaves long commands running, so its deadline is past the detach.
+		// Arbor: continue triggers. backgroundExec leaves long commands running, so its deadline is past the detach.
 		const bashTimeoutMs =
 			executionMode === "vscodeTerminal"
 				? VSCODE_FOREGROUND_RUN_COMMANDS_TIMEOUT_MS

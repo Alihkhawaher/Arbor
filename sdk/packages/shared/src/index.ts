@@ -154,13 +154,6 @@ export {
 	sanitizeSurrogates,
 	toAiSdkToolResultOutput,
 } from "./llms/ai-sdk-format";
-export {
-	AUDIO_MEDIA_TYPE,
-	type ModelMediaLimits,
-	mediaBudgetFromLimits,
-	parseMediaLimits,
-	VIDEO_MEDIA_TYPE,
-} from "./llms/fork-media-limits";
 export * from "./llms/gateway";
 export {
 	type Base64MediaValidationFailure,
@@ -204,6 +197,13 @@ export {
 	validateAndReserveImageMedia,
 	validateImageMedia,
 } from "./llms/media";
+export {
+	AUDIO_MEDIA_TYPE,
+	type ModelMediaLimits,
+	mediaBudgetFromLimits,
+	parseMediaLimits,
+	VIDEO_MEDIA_TYPE,
+} from "./llms/media-limits";
 export type {
 	ContentBlock,
 	FileContent,

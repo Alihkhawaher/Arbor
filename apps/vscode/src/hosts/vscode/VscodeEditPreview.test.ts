@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import * as vscode from "vscode"
-import { CHAT_VIEW_TYPE, EDIT_PREVIEW_URI_SCHEME } from "./fork-chat-column"
+import { CHAT_VIEW_TYPE, EDIT_PREVIEW_URI_SCHEME } from "./chat-column"
 import { VscodeEditPreview } from "./VscodeEditPreview"
 
 describe("VscodeEditPreview", () => {
@@ -31,7 +31,7 @@ describe("VscodeEditPreview", () => {
 		await preview.close()
 	})
 
-	// Fork: a tab per session. A diff must not cover the chat that asks for its approval.
+	// Arbor: a tab per session. A diff must not cover the chat that asks for its approval.
 	it.each([
 		["the active group when it is empty", { chatInFront: false, fileBeside: true }, {}],
 		["the group that shows a file", { chatInFront: true, fileBeside: true, file: true }, { viewColumn: 2 }],

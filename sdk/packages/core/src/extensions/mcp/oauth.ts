@@ -163,7 +163,7 @@ export interface CreateMcpOAuthProviderContextOptions {
 	settingsPath?: string;
 	serverName: string;
 	redirectUrl: string;
-	/** Fork: the name a server's consent page shows. */
+	/** Arbor: the name a server's consent page shows. */
 	clientName?: string;
 	onAuthorizationUrl?: (url: string) => void | Promise<void>;
 	clientInformation?: OAuthClientInformationMixed;
@@ -218,7 +218,7 @@ function createOAuthClientMetadata(
 	clientName?: string,
 ): OAuthClientMetadata {
 	return {
-		client_name: clientName?.trim() || "Cline", // Fork: the app's own name
+		client_name: clientName?.trim() || "Cline", // Arbor: the app's own name
 		redirect_uris: [redirectUrl],
 		grant_types: ["authorization_code", "refresh_token"],
 		response_types: ["code"],

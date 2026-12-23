@@ -54,11 +54,11 @@ import {
 	usesImageGenerationOperation,
 } from "@cline/shared";
 import { filterDisabledTools } from "../../services/global-settings";
-import { readModelMediaLimits } from "../../services/llms/fork-media-limits";
 import {
 	createAgentModelFromConfig,
 	resolveKnownModelsFromConfig,
 } from "../../services/llms/handler-factory";
+import { readModelMediaLimits } from "../../services/llms/media-limits";
 import {
 	captureAuthRunRetry,
 	captureMistakeLimitReached,
@@ -951,7 +951,7 @@ export class SessionRuntime {
 			});
 		}
 
-		// Fork: what the model loaded now takes, if its server says so.
+		// Arbor: what the model loaded now takes, if its server says so.
 		const mediaLimits = await readModelMediaLimits(this.config);
 		const mediaBudget = mediaBudgetFromLimits(mediaLimits);
 		this.messageBuilder.setMediaBudget(mediaBudget);

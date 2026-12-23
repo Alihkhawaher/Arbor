@@ -1,5 +1,5 @@
 import { type AgentMode, normalizeUserInput } from "@cline/shared";
-import { isForkSwitchOn } from "@cline/shared/storage";
+import { isArborSwitchOn } from "@cline/shared/storage";
 import { nanoid } from "nanoid";
 import type {
 	CoreSessionEvent,
@@ -23,7 +23,7 @@ export interface PendingPromptEntry {
 	userFiles?: string[];
 }
 
-/** Fork (sendSoon): whether a queued message can go in at the next model request. */
+/** Arbor (sendSoon): whether a queued message can go in at the next model request. */
 export function takesQueuedSoon(
 	entry: PendingPromptEntry | undefined,
 ): boolean {
@@ -33,7 +33,7 @@ export function takesQueuedSoon(
 		entry.prompt.trim().length > 0 &&
 		!entry.userImages?.length &&
 		!entry.userFiles?.length &&
-		isForkSwitchOn("sendSoon")
+		isArborSwitchOn("sendSoon")
 	);
 }
 
@@ -193,7 +193,7 @@ export class PendingPromptService {
 		let steerIndex = state.pendingPrompts.findIndex(
 			(entry) => entry.delivery === "steer",
 		);
-		// Fork (sendSoon): with no steer, the first queued message goes in at this model request, after the tool that
+		// Arbor (sendSoon): with no steer, the first queued message goes in at this model request, after the tool that
 		// ran, instead of when the whole turn is done. A steer cuts the answer being written; this doesn't, and it
 		// goes at the end of the chat, so the model server's cache holds everything before it. A message with images
 		// or files waits for its own turn, since a steer carries text only.

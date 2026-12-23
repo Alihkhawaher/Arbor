@@ -3,7 +3,7 @@ import type { Environment } from "../../../src/shared/config-types"
 import { getEnvironmentColor } from "../utils/environmentColors"
 
 /**
- * Fork: the Arbor logo, a small tree whose nodes are sessions. It takes the theme's icon colour, or the
+ * The Arbor logo, a small tree whose nodes are sessions. It takes the theme's icon colour, or the
  * environment's colour when one is given.
  */
 const ArborLogo = (props: SVGProps<SVGSVGElement> & { environment?: Environment }) => {

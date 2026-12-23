@@ -22,7 +22,7 @@ const HUB_STARTUP_LOCK_WAIT_MS = 15_000;
 const HUB_STARTUP_LOCK_POLL_MS = 100;
 
 /**
- * Fork: whose Hub it is. Cline's Hub speaks the same protocol but doesn't say
+ * Arbor: whose Hub it is. Cline's Hub speaks the same protocol but doesn't say
  * this, so a Hub without it is never attached to, drained or stopped by Arbor.
  */
 export const HUB_PRODUCT = "arbor";
@@ -393,7 +393,7 @@ export async function readHubDiscovery(
 		) {
 			throw new Error(`Invalid Hub discovery record: ${discoveryPath}`);
 		}
-		// Fork: a record of Cline's Hub (a shared CLINE_HUB_DISCOVERY_PATH) is
+		// Arbor: a record of Cline's Hub (a shared CLINE_HUB_DISCOVERY_PATH) is
 		// not ours to use.
 		if (!isOwnHub(parsed)) {
 			return undefined;

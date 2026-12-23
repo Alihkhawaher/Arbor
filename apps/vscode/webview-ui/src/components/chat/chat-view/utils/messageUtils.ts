@@ -29,7 +29,7 @@ export function isLowStakesTool(message: ClineMessage): boolean {
 	if (message.say !== "tool" && message.ask !== "tool") {
 		return false
 	}
-	// Fork: a message's object never changes (a changed message is a new one), so its tool text, often a whole
+	// Arbor: a message's object never changes (a changed message is a new one), so its tool text, often a whole
 	// file, is parsed once, not for every streamed piece of the chat.
 	const known = lowStakesByMessage.get(message)
 	if (known !== undefined) {

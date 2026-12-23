@@ -28,7 +28,6 @@ import {
 import simpleGit from "simple-git";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TeamEvent } from "../../extensions/tools/team";
-import { writeForkSettings } from "../../fork-test-settings";
 import { CORE_TELEMETRY_EVENTS } from "../../services/telemetry/core-events";
 import { TelemetryService } from "../../services/telemetry/TelemetryService";
 import {
@@ -37,6 +36,7 @@ import {
 } from "../../session/models/session-compaction";
 import type { SessionManifest } from "../../session/models/session-manifest";
 import { FileSessionService } from "../../session/services/file-session-service";
+import { writeArborSettings } from "../../test-settings";
 import { SessionSource } from "../../types/common";
 import type { CoreSessionConfig } from "../../types/config";
 import { LocalRuntimeHost as RuntimeHostUnderTest } from "./local-runtime-host";
@@ -188,8 +188,8 @@ describe("LocalRuntimeHost", () => {
 		delete process.env.CLINE_DATA_DIR;
 		setHomeDir(isolatedHomeDir);
 		setClineDir(process.env.CLINE_DIR);
-		// Fork: these are Cline's own tests, so Arbor's changes are off (a date on each message, for one).
-		writeForkSettings(join(process.env.CLINE_DIR, "data"));
+		// Arbor: these are Cline's own tests, so Arbor's changes are off (a date on each message, for one).
+		writeArborSettings(join(process.env.CLINE_DIR, "data"));
 	});
 
 	afterEach(() => {

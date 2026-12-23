@@ -610,7 +610,7 @@ function operationResultText(result: unknown): string | undefined {
 }
 
 /**
- * Fork: the built-in tools' `{query, result, success, error?}` records (one, or
+ * Arbor: the built-in tools' `{query, result, success, error?}` records (one, or
  * a list) as the text the model reads. Sent as JSON, every newline, quote and
  * backslash of a file read reached the model escaped: more prefill tokens, code
  * that looks unlike the code the model learned on, escaping mistakes in the
@@ -771,7 +771,7 @@ export function formatMessagesForAiSdk(
 		 * time only — stored conversation history is never mutated.
 		 */
 		supportedInputModalities?: readonly string[];
-		/** Fork: the model's own media limits. */
+		/** Arbor: the model's own media limits. */
 		mediaBudget?: MediaBudgetOptions;
 	},
 ): AiSdkMessage[] {

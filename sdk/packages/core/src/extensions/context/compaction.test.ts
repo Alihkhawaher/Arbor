@@ -1694,7 +1694,7 @@ describe("createContextCompactionPrepareTurn", () => {
 			emitStatusNotice,
 		});
 
-		// Fork: a declined summary falls back to basic compaction instead of skipping (review 2026-12-21, item 6).
+		// Arbor: a declined summary falls back to basic compaction instead of skipping (review 2026-12-21, item 6).
 		expect(result?.messages).toBeDefined();
 		expect(emitStatusNotice).toHaveBeenCalledWith(
 			"auto-compacted",

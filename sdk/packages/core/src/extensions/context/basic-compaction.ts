@@ -14,7 +14,7 @@ import {
 	formatToolActivitySummary,
 	hasToolActivity,
 	isCompactionSummaryMessage,
-	// Fork: typed messages include those typed while the model worked (Cline's isTurnStartMessage left them out).
+	// Arbor: typed messages include those typed while the model worked (Cline's isTurnStartMessage left them out).
 	isTypedUserMessage,
 	summarizeToolActivity,
 	type ToolActivitySummary,
@@ -129,7 +129,7 @@ function mergeAdjacentUserTurns(
 	originalMessages: MessageWithMetadata[],
 ): MessageWithMetadata[] {
 	const originalIndexById = new Map<string, number>();
-	// Fork: an agentic summary is built with no id; it is found by when it was made and what it says.
+	// Arbor: an agentic summary is built with no id; it is found by when it was made and what it says.
 	const summaryKey = (message: MessageWithMetadata) => {
 		const metadata = message.metadata as Record<string, unknown> | undefined;
 		return `${metadata?.generatedAt}|${metadata?.summary}`;
@@ -183,7 +183,7 @@ function mergeAdjacentUserTurns(
 		firstOriginalIndex: number | undefined;
 		lastOriginalIndex: number | undefined;
 		isTypedUser: boolean;
-		/** Fork: an earlier compaction's summary also takes the trace of the work dropped after it. */
+		/** Arbor: an earlier compaction's summary also takes the trace of the work dropped after it. */
 		isSummary?: boolean;
 	}
 
@@ -502,7 +502,7 @@ export function runBasicCompaction(options: {
 			sanitizedTypedByIndex.set(index, sanitized);
 		}
 	}
-	// Fork: an earlier agentic summary is kept as it is, like frozen output (Cline dropped it). With no typed
+	// Arbor: an earlier agentic summary is kept as it is, like frozen output (Cline dropped it). With no typed
 	// message left (a summary, then one long tool loop), the newest summary anchors the kept tail instead.
 	const summaryIndices: number[] = [];
 	for (let index = 0; index < originalMessages.length; index += 1) {

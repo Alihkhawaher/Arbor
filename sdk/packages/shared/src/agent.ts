@@ -282,7 +282,7 @@ export interface AgentRuntimePrepareTurnContext {
 	 */
 	previousRequestInputTokens?: number;
 	/**
-	 * Fork: the cached input tokens (read and written) of that same request. Some providers count them apart from
+	 * Arbor: the cached input tokens (read and written) of that same request. Some providers count them apart from
 	 * `inputTokens`, so the request's real size may be the sum.
 	 */
 	previousRequestCachedTokens?: number;

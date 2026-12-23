@@ -926,8 +926,8 @@ export {
 	createCompactionStateAwarePrepareTurn,
 	createContextCompactionPrepareTurn,
 } from "./extensions/context/compaction";
-// Fork: the fork's compaction settings over a session's own config (the CLI's manual compact).
-export { mergeForkCompactionSettings } from "./extensions/context/fork-compaction-settings";
+// Arbor: its compaction settings over a session's own config (the CLI's manual compact).
+export { mergeArborCompactionSettings } from "./extensions/context/compaction-settings";
 export { summarizeConversation } from "./extensions/context/summarize-conversation";
 export {
 	CLINE_PLUGIN_RUNTIME_DIR_ENV,
@@ -993,7 +993,7 @@ export {
 	ToolPresets,
 	truncateCommandOutput,
 } from "./extensions/tools";
-// Fork: the editor's forgiving replace (also used by the VS Code editor).
+// Arbor: the editor's forgiving replace (also used by the VS Code editor).
 export {
 	type LenientReplaceResult,
 	lenientReplace,
@@ -1089,12 +1089,12 @@ export type {
 	RegisterModelInput,
 	RegisterProviderInput,
 } from "./services/llms/runtime-types";
-// Fork: the Omni Server's model list.
+// Arbor: the Omni Server's model list.
 export {
 	connectionBaseUrl,
 	OMNI_PROVIDER_ID,
 	readOmniModels,
-} from "./services/providers/fork-omni-models";
+} from "./services/providers/omni-models";
 export { SKILLS_CLI_PACKAGE, SKILLS_CLI_VERSION } from "./services/skills-cli";
 export {
 	TelemetryService,

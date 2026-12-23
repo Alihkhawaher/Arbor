@@ -261,7 +261,7 @@ export const MessagesArea: React.FC<MessagesAreaProps> = ({
 					// increasing top by 3_000 to prevent jumping around when user collapses a row
 					increaseViewportBy={{
 						top: 3_000,
-						// Fork: was Number.MAX_SAFE_INTEGER. Scrolled up in a long chat, or in the moment after a jump
+						// Arbor: was Number.MAX_SAFE_INTEGER. Scrolled up in a long chat, or in the moment after a jump
 						// from the bottom to the top, it drew every row below the screen: some 2,000 rows, a
 						// 10-to-20-second freeze. At the bottom there is little below the screen, so a bound loses nothing.
 						bottom: scrollBehavior.isAtBottom ? 12_000 : 4_000,

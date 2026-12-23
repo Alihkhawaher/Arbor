@@ -126,7 +126,7 @@ export class SdkFollowupCoordinator {
 	}
 
 	/**
-	 * Fork: continue triggers. Delivers a message written by the host, not typed by the user, to the
+	 * Arbor: continue triggers. Delivers a message written by the host, not typed by the user, to the
 	 * displayed task: queued while a turn runs or waits on the user, a new turn when it's idle, and the
 	 * task resumed first when it has no live session. It never answers a pending approval or question.
 	 * Returns false, delivering nothing, when that task isn't the one displayed.

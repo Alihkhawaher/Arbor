@@ -10,7 +10,7 @@ export type SessionEventListener = (messages: ClineMessage[], event: CoreSession
 
 export interface SdkMessageCoordinatorOptions {
 	getTask: () => TaskProxy | undefined
-	/** Fork: whose page gets the messages. */
+	/** Arbor: whose page gets the messages. */
 	owner?: Controller
 	/**
 	 * The process-wide id/seq/epoch authority. When provided, every message flowing to the

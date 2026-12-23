@@ -16,7 +16,6 @@ import { BedrockProvider } from "./providers/BedrockProvider"
 import { ClaudeCodeProvider } from "./providers/ClaudeCodeProvider"
 import { ClineProvider } from "./providers/ClineProvider"
 import { DifyProvider } from "./providers/DifyProvider"
-import { ForkOmniProvider } from "./providers/ForkOmniProvider"
 import { GenericProviderSettings } from "./providers/GenericProviderSettings"
 import { GroqProvider } from "./providers/GroqProvider"
 import { HicapProvider } from "./providers/HicapProvider"
@@ -26,6 +25,7 @@ import { LMStudioProvider } from "./providers/LMStudioProvider"
 import { MoonshotProvider } from "./providers/MoonshotProvider"
 import { OcaProvider } from "./providers/OcaProvider"
 import { OllamaProvider } from "./providers/OllamaProvider"
+import { OmniProvider } from "./providers/OmniProvider"
 import { OpenAICompatibleProvider } from "./providers/OpenAICompatible"
 import { OpenAINativeProvider } from "./providers/OpenAINative"
 import { OpenAiCodexProvider } from "./providers/OpenAiCodexProvider"
@@ -422,9 +422,9 @@ const ApiOptions = ({
 				<LMStudioProvider currentMode={currentMode} isPopup={isPopup} showModelOptions={showModelOptions} />
 			)}
 
-			{/* Fork */}
+			{/* Arbor */}
 			{apiConfiguration && selectedProvider === "omni" && (
-				<ForkOmniProvider currentMode={currentMode} isPopup={isPopup} showModelOptions={showModelOptions} />
+				<OmniProvider currentMode={currentMode} isPopup={isPopup} showModelOptions={showModelOptions} />
 			)}
 
 			{apiConfiguration && selectedProvider === "ollama" && (

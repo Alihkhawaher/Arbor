@@ -19,7 +19,7 @@ const KNOWN_API_PROVIDERS = {
 	openai: true,
 	ollama: true,
 	lmstudio: true,
-	omni: true, // Fork
+	omni: true, // Arbor
 	gemini: true,
 	"openai-native": true,
 	"openai-codex": true,

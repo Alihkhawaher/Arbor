@@ -30,7 +30,7 @@ export function parseCompactionNoticeMetadata(
 		return undefined;
 	}
 	const kind = metadata.kind ?? metadata.reason;
-	// Fork: overflow recovery gets the divider too; a skip says why; a basic fallback is marked.
+	// Arbor: overflow recovery gets the divider too; a skip says why; a basic fallback is marked.
 	const recovery = kind === "overflow_recovery_compaction";
 	if (kind !== "auto_compaction" && kind !== "manual_compaction" && !recovery) {
 		return undefined;
@@ -73,7 +73,7 @@ export function formatTokenCount(count: number): string {
 export function formatCompactionDividerLabel(
 	entry: CompactionDividerEntry,
 ): string {
-	// Fork: overflow recovery, the reason for a skip, and a basic fallback are shown (as in VS Code's CompactionRow).
+	// Arbor: overflow recovery, the reason for a skip, and a basic fallback are shown (as in VS Code's CompactionRow).
 	if (entry.status === "started") {
 		return entry.recovery
 			? "Context window exceeded: compacting"

@@ -1,9 +1,9 @@
 /**
- * Fork: a forgiving replace for the editor tool, tried only where the exact match finds nothing.
+ * A forgiving replace for the editor tool, tried only where the exact match finds nothing.
  *
  * Cline replaces old_text only where it matches the file exactly, and its error says nothing more, so a local model
  * reads the file again and again. In order, and always in one place only:
- * 1. line numbers ("12 | ", as read_files showed them before the fork turned them off) are taken out of old_text and
+ * 1. line numbers ("12 | ", as read_files showed them before Arbor turned them off) are taken out of old_text and
  *    new_text when every line has one;
  * 2. spaces at line ends are ignored;
  * 3. indentation is ignored, and the new text is moved to the file's indentation.

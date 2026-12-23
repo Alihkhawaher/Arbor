@@ -46,7 +46,7 @@ import type { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTermin
 import { getDistinctId } from "@/services/logging/distinctId"
 import type { McpHub } from "@/services/mcp/McpHub"
 import { Logger } from "@/shared/services/Logger"
-import type { MediaSessionConfig } from "./fork-media-generate-tools"
+import type { MediaSessionConfig } from "./media-generate-tools"
 import type { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
 import type { SdkSessionHost } from "./session-host"
 import { createVscodeExtraTools } from "./vscode-runtime-builder"
@@ -92,8 +92,8 @@ export interface VscodeSessionHostOptions {
 	getTerminalManager?: () => VscodeTerminalManager
 	/** Registry of in-flight foreground executions for "Proceed While Running". */
 	foregroundCommands?: SdkForegroundCommandCoordinator
-	/** Fork: tools every session gets (session messaging, continue timers), and some by its provider (media). */
-	forkTools?: (session: MediaSessionConfig) => AgentTool[] | Promise<AgentTool[]>
+	/** Arbor: tools every session gets (session messaging, continue timers), and some by its provider (media). */
+	arborTools?: (session: MediaSessionConfig) => AgentTool[] | Promise<AgentTool[]>
 }
 
 export class VscodeSessionHost implements SdkSessionHost {
@@ -159,7 +159,7 @@ export class VscodeSessionHost implements SdkSessionHost {
 				extraTools: [
 					...(input.config.extraTools ?? []),
 					...extraTools,
-					...((await options.forkTools?.(input.config)) ?? []),
+					...((await options.arborTools?.(input.config)) ?? []),
 				],
 			}
 			return {
@@ -276,7 +276,7 @@ export class VscodeSessionHost implements SdkSessionHost {
 		return this.inner.updateSessionCompactionState(sessionId, state)
 	}
 
-	// Fork (keepCompacted)
+	// Arbor (keepCompacted)
 	async readSessionCompactionState(sessionId: string): Promise<SessionCompactionState | undefined> {
 		return this.inner.readSessionCompactionState(sessionId)
 	}

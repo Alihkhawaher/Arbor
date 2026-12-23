@@ -276,7 +276,7 @@ describe("SdkTaskControlCoordinator", () => {
 		])
 	})
 
-	it("shows a recorded example task as finished, without the legacy warning (fork)", async () => {
+	it("shows a recorded example task as finished, without the legacy warning (Arbor)", async () => {
 		const { coordinator, options, state } = makeCoordinator({
 			hasHistoryItem: true,
 			clineMessages: [{ ts: 1, type: "say", say: "task", text: "example" }],

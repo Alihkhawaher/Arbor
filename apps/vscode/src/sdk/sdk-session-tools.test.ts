@@ -1,4 +1,4 @@
-// Fork: session messaging and continue timers, as tools for the model.
+// Session messaging and continue timers, as tools for the model.
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"

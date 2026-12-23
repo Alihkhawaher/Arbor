@@ -1,4 +1,4 @@
-<!-- Fork: Arbor's own template. Pull requests go to the `fork` branch. Changes that belong in Cline go to cline/cline. -->
+<!-- Arbor: its own template. Pull requests go to the `fork` branch. Changes that belong in Cline go to cline/cline. -->
 
 ### Related Issue
 

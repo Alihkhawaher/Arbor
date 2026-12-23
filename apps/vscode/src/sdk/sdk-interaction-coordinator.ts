@@ -42,7 +42,7 @@ export interface ToolApprovalRequest {
 }
 
 /**
- * Fork: background sessions. An approval or question taken off the displayed task when its session went to
+ * Arbor: background sessions. An approval or question taken off the displayed task when its session went to
  * the background, still unanswered: shown again, and answered through resolve, when the task is opened.
  */
 export type DetachedInteraction =
@@ -93,7 +93,7 @@ export class SdkInteractionCoordinator {
 				toolName: string
 		  }
 		| undefined
-	// Fork: background sessions. What the pending approval and question asked, to show them again elsewhere.
+	// Arbor: background sessions. What the pending approval and question asked, to show them again elsewhere.
 	private pendingToolApprovalRequest: ToolApprovalRequest | undefined
 	private pendingAskQuestion: { question: string; options: string[] } | undefined
 
@@ -115,7 +115,7 @@ export class SdkInteractionCoordinator {
 			ts: this.nextMessageTs(),
 			type: "say",
 			say: "error",
-			// Fork: Arbor's name.
+			// Arbor: its name.
 			text: `Arbor ran into ${context.consecutiveMistakes} errors in a row and stopped the task.\n\nLatest: ${latest}\n\nSend a message to give Arbor guidance and continue the task.`,
 			partial: false,
 		}
@@ -129,13 +129,13 @@ export class SdkInteractionCoordinator {
 		return { action: "stop", reason: `mistake_limit_reached: ${latest}` }
 	}
 
-	/** Fork: whether the user's settings approve this tool call without asking. */
+	/** Arbor: whether the user's settings approve this tool call without asking. */
 	isAutoApproved(request: ToolApprovalRequest): boolean {
 		return request.policy.autoApprove === true || this.options.shouldAutoApproveTool?.(request) === true
 	}
 
 	/**
-	 * Fork: background sessions. Takes the pending approval or question off the displayed task without
+	 * Arbor: background sessions. Takes the pending approval or question off the displayed task without
 	 * answering it, so the agent keeps waiting; undefined when nothing waits. Its row stays in the old view only.
 	 */
 	detachPending(): DetachedInteraction | undefined {
@@ -329,7 +329,7 @@ export class SdkInteractionCoordinator {
 		return true
 	}
 
-	/** Fork: continue triggers. Whether a tool approval or a question waits for the user. */
+	/** Arbor: continue triggers. Whether a tool approval or a question waits for the user. */
 	hasPendingInteraction(): boolean {
 		return Boolean(this.pendingToolApprovalResolve || this.pendingAskResolve)
 	}

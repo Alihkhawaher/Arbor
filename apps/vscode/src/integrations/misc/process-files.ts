@@ -12,7 +12,7 @@ import { Logger } from "@/shared/services/Logger"
 export async function selectFiles(imagesAllowed: boolean): Promise<{ images: string[]; files: string[] }> {
 	const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "webp"] // supported by anthropic and openrouter
 	const OTHER_FILE_EXTENSIONS = ["xml", "json", "txt", "log", "md", "docx", "ipynb", "pdf", "xlsx", "csv"]
-	// Fork: sound and video go as files the model reads with read_media or transcribe_audio, not as text.
+	// Arbor: sound and video go as files the model reads with read_media or transcribe_audio, not as text.
 	const MEDIA_FILE_EXTENSIONS = ["mp3", "wav", "m4a", "ogg", "flac", "aac", "mp4", "mov", "webm", "mkv"]
 	OTHER_FILE_EXTENSIONS.push(...MEDIA_FILE_EXTENSIONS)
 

@@ -31,7 +31,7 @@ import {
 	isPendingResponseUnconfirmed,
 	withPendingUserMessage,
 } from "./chat-view/utils/pendingResponse"
-import { focusWhenHere } from "./fork-focus-input"
+import { focusWhenHere } from "./focus-input"
 
 interface ChatViewProps {
 	isHidden: boolean
@@ -306,7 +306,7 @@ const ChatView = ({ isHidden, showAnnouncement, hideAnnouncement, showHistoryVie
 		return cleanup
 	}, [])
 
-	// Fork: only while the user is on this page (fork-focus-input.ts); it took the keyboard from the editor.
+	// Arbor: only while the user is on this page (focus-input.ts); it took the keyboard from the editor.
 	useEffect(() => focusWhenHere(() => textAreaRef.current), [])
 
 	useEffect(() => {

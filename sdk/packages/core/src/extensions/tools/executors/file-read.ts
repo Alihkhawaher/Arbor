@@ -54,7 +54,7 @@ export interface FileReadExecutorOptions {
 
 	/**
 	 * Whether to include line numbers in output.
-	 * Fork: off. The model copies old_text from reads, and numbered lines make it
+	 * Arbor: off. The model copies old_text from reads, and numbered lines make it
 	 * strip "42 | " in its head (22% more read tokens, wrong edits, and no
 	 * verbatim run for the server's lookup drafts). Ranges are named in the query
 	 * header and the "Showing lines a-b of N" footer.
@@ -254,7 +254,7 @@ export function createFileReadExecutor(
 		}
 
 		if (imageMediaType) {
-			// Fork: not more than a request takes, or the model gets a placeholder. The model's server may say how much.
+			// Arbor: not more than a request takes, or the model gets a placeholder. The model's server may say how much.
 			const budget = mediaBudgetFromLimits(
 				context.metadata?.mediaLimits as ModelMediaLimits | undefined,
 			);

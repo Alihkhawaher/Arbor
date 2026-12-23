@@ -2,19 +2,6 @@ export {
 	ARBOR_HOME_DIRECTORY_NAME,
 	CLINE_HOME_DIRECTORY_NAME,
 } from "./arbor-home";
-export {
-	FORK_SETTINGS_FILE_NAME,
-	FORK_SWITCHES,
-	FORK_SYSTEM_PROMPT_FILE_NAME,
-	type ForkCompactionSettings,
-	type ForkSettings,
-	type ForkSwitch,
-	isForkSwitchOn,
-	parseForkSettings,
-	readForkSettings,
-	readForkSystemPrompt,
-	resolveForkSettingsPath,
-} from "./fork-settings";
 export { resolveExistingFilePath } from "./path-resolution";
 export {
 	AGENT_CONFIG_DIRECTORY_NAME,
@@ -86,6 +73,19 @@ export {
 	type TaskSpecsScope,
 	WORKFLOWS_CONFIG_DIRECTORY_NAME,
 } from "./paths";
+export {
+	ARBOR_SETTINGS_FILE_NAME,
+	ARBOR_SWITCHES,
+	ARBOR_SYSTEM_PROMPT_FILE_NAME,
+	type ArborCompactionSettings,
+	type ArborSettings,
+	type ArborSwitch,
+	isArborSwitchOn,
+	parseArborSettings,
+	readArborSettings,
+	readArborSystemPrompt,
+	resolveArborSettingsPath,
+} from "./settings";
 export {
 	isWorkspaceTrusted,
 	resolveTrustedWorkspacesPath,

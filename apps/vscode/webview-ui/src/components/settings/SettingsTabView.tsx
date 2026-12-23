@@ -1,4 +1,4 @@
-// Fork: the Settings tab. Settings are all it shows; Done closes it.
+// The Settings tab. Settings are all it shows; Done closes it.
 import { EmptyRequest } from "@shared/proto/cline/common"
 import { useEffect, useRef } from "react"
 import { useExtensionState } from "@/context/ExtensionStateContext"

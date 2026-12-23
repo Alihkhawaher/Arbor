@@ -2,7 +2,7 @@ import fs from "fs/promises"
 import os from "os"
 import path from "path"
 import { getCwd, getDesktopDir } from "@/utils/path"
-import { hookFolders } from "./fork-hook-folders"
+import { hookFolders } from "./hook-folders"
 
 /**
  * All valid hook types that can be created and executed by Cline.
@@ -58,7 +58,7 @@ export async function resolveHooksDirectory(
 	// For workspace hooks, find the correct workspace
 	if (workspaceName) {
 		// Multi-root workspace: find the workspace with this name
-		// Fork: the session's working folder counts too.
+		// Arbor: the session's working folder counts too.
 		const workspacePaths = { paths: await hookFolders(workingFolder) }
 		const targetWorkspace = workspacePaths.paths.find((p) => path.basename(p) === workspaceName)
 		if (!targetWorkspace) {

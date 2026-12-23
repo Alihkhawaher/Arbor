@@ -95,7 +95,7 @@ export class SessionArtifacts {
 	}
 
 	/**
-	 * Fork: a saved path, if it is really inside the sessions folder. A path that
+	 * Arbor: a saved path, if it is really inside the sessions folder. A path that
 	 * was saved elsewhere (Cline's folder, another PC) must never be deleted.
 	 */
 	public ownPath(path: string | null | undefined): string | undefined {

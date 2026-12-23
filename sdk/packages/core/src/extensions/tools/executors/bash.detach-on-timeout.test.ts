@@ -1,4 +1,4 @@
-// Fork: continue triggers. A command still running at its timeout can be left running instead of killed, and the
+// Continue triggers. A command still running at its timeout can be left running instead of killed, and the
 // host hears when a detached command ends (ShellExecutorOptions.detachOnTimeout and onDetachedExit).
 import { readFile, rm } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -62,7 +62,7 @@ describe("createShellExecutor detachOnTimeout and onDetachedExit", () => {
 			},
 		});
 		const result = await shell(slowCommand, process.cwd(), ctx);
-		// Fork: the host hears at once that it was left running, with its log.
+		// The host hears at once that it was left running, with its log.
 		expect(starts).toHaveLength(1);
 		expect(starts[0]).toMatchObject({
 			sessionId: "session-wake",

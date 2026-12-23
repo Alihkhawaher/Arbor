@@ -113,7 +113,7 @@ function resolveDefaultHomeDir(): string {
 let HOME_DIR = resolveDefaultHomeDir();
 let HOME_DIR_SET_EXPLICITLY = false;
 
-/** Fork: the home directory the default folders are built on. */
+/** Arbor: the home directory the default folders are built on. */
 export function resolveHomeDir(): string {
 	return HOME_DIR;
 }
@@ -169,7 +169,7 @@ export function resolveClineDir(): string {
 	if (envDir) {
 		return envDir;
 	}
-	// Fork: Arbor has its own folder (Cline: ".cline").
+	// Arbor has its own folder (Cline: ".cline").
 	return join(HOME_DIR, ARBOR_HOME_DIRECTORY_NAME);
 }
 
@@ -515,7 +515,7 @@ export function resolveHooksConfigSearchPaths(
 	return dedupePaths(hooks);
 }
 
-// Fork: skills that ship with the app (Arbor's own, in the extension's `skills` folder). They are searched first: a
+// Arbor: skills that ship with the app (Arbor's own, in the extension's `skills` folder). They are searched first: a
 // skill found later with the same name replaces the one found earlier, so the user's own copy wins.
 let bundledSkillsDirectories: string[] = [];
 

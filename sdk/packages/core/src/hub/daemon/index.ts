@@ -41,11 +41,11 @@ import {
 	withHubStartupLock,
 	writeHubDiscovery,
 } from "../discovery";
+import { assertClineHubNotInFolder } from "../discovery/cline-hub-lock";
 import {
 	type HubEndpointOverrides,
 	resolveHubEndpointOptions,
 } from "../discovery/defaults";
-import { assertClineHubNotInFolder } from "../discovery/fork-cline-hub-lock";
 import {
 	resolveProductionHubOwnerContext,
 	resolveSharedHubOwnerContext,
@@ -76,7 +76,7 @@ const HUB_STARTUP_POLL_MS = 200;
 const HUB_RETIRE_TIMEOUT_MS = 3_000;
 const HUB_RETIRE_POLL_MS = 100;
 const HUB_SPAWN_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000];
-// Fork: Arbor's own marker on every daemon it starts; `doctor` finds them by it
+// Arbor: its own marker on every daemon it starts; `doctor` finds them by it
 // and so never stops Cline's ("--cline-hub-daemon").
 const COMPILED_BUN_HUB_DAEMON_ARG = "--arbor-hub-daemon";
 const HUB_RETIRE_ATTEMPT_LIMIT = 3;
@@ -773,7 +773,7 @@ async function ensureDetachedHubServerLocked(
 		? { ...endpoint, port: 0 }
 		: endpoint;
 	await endpointOverrides.beforeSpawn?.();
-	assertClineHubNotInFolder(owner); // Fork
+	assertClineHubNotInFolder(owner); // Arbor
 	await spawnDetachedHubServerWithRetry(workspaceRoot, {
 		...spawnEndpoint,
 		manageConnectors: endpointOverrides.manageConnectors,

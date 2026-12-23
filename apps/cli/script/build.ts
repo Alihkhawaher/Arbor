@@ -171,7 +171,7 @@ for (const item of targets) {
 	const displayOs = item.os === "win32" ? "windows" : item.os;
 	const name = `@cline/cli-${displayOs}-${item.arch}`;
 	const dirName = `cli-${displayOs}-${item.arch}`;
-	// Fork: Arbor's CLI is the `arbor` command.
+	// Arbor: its CLI is the `arbor` command.
 	const binaryName = item.os === "win32" ? "arbor.exe" : "arbor";
 	const bunTarget = getBunTarget(item);
 

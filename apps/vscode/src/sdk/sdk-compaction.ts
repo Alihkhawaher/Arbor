@@ -17,7 +17,7 @@ import {
 	type SessionCompactionState,
 } from "@cline/core"
 import type { Message as SdkMessage, ModelInfo as SdkModelInfo } from "@cline/llms"
-import { readForkSettings } from "@cline/shared/storage"
+import { readArborSettings } from "@cline/shared/storage"
 import { Logger } from "@/shared/services/Logger"
 
 // When the active model does not declare a context window, fall back to a
@@ -77,9 +77,9 @@ export async function compactSessionMessages(input: CompactSessionMessagesInput)
 			modelId: input.config.modelId,
 			// Force-enable compaction for this manual request even when
 			// auto-condense is off — the user explicitly asked for it.
-			// Fork: with the fork's compaction settings, also when auto-condense is off.
+			// Arbor: with Arbor's compaction settings, also when auto-condense is off.
 			compaction: {
-				...readForkSettings().compaction,
+				...readArborSettings().compaction,
 				...input.config.compaction,
 				enabled: true,
 			},

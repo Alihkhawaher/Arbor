@@ -1,4 +1,4 @@
-// Fork: runs one connector module for Arbor, in a child process of its own (sdk/fork-connectors-runner.ts starts it).
+// Runs one connector module for Arbor, in a child process of its own (sdk/connectors-runner.ts starts it).
 // Each call gets a fresh process, so a connector that was just changed is read again, and one that hangs or crashes
 // takes nothing else down. The parent sends one request over IPC and kills the process when it ends or times out.
 //

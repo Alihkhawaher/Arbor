@@ -5,7 +5,7 @@ import { CommentReviewController, type ReviewComment } from "@/integrations/edit
 import { Logger } from "@/shared/services/Logger"
 import { DIFF_VIEW_URI_SCHEME } from "../VscodeDiffContentProvider"
 
-/** Fork: the comments are by Arbor, with its own icon. */
+/** Arbor: the comments are by Arbor, with its own icon. */
 const arborAuthor = (): vscode.CommentAuthorInformation => ({
 	name: "Arbor",
 	iconPath: vscode.Uri.file(path.join(HostProvider.get().extensionFsPath, "assets", "icons", "arbor.png")),

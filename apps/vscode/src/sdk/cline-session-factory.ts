@@ -30,7 +30,7 @@ import {
 	OLLAMA_DEFAULT_CONTEXT_WINDOW,
 } from "@cline/llms"
 import { buildClineSystemPrompt, isClineProvider } from "@cline/shared"
-import { readForkSettings, readForkSystemPrompt } from "@cline/shared/storage"
+import { readArborSettings, readArborSystemPrompt } from "@cline/shared/storage"
 import type { ApiConfiguration } from "@shared/api"
 import { ClineClient } from "@shared/cline"
 import type { HistoryItem } from "@shared/HistoryItem"
@@ -47,7 +47,6 @@ import { getDistinctId } from "@/services/logging/distinctId"
 import { fetch, fetchWithoutIdleTimeouts } from "@/shared/net"
 import { isOldClineSignInToken } from "@/shared/utils/cline"
 import { type BedrockProviderConfig, buildBedrockProviderConfig } from "./bedrock-config"
-import { listedOmniModel, omniModelSelection } from "./fork-omni-server"
 import { buildAgentHooks } from "./hooks-adapter"
 import { readTaskHistory, resolveDataDir } from "./legacy-state-reader"
 import type { ResolvedModelSelection } from "./model-catalog/contracts"
@@ -56,6 +55,7 @@ import { parseProviderId } from "./model-catalog/provider-id"
 import { toSdkProviderId } from "./model-catalog/sdk-provider-id"
 import { adaptSdkModelInfo } from "./model-catalog/shape-adapter"
 import { createProviderConfigStore, resolveRuntimeModelSelection } from "./model-catalog/store"
+import { listedOmniModel, omniModelSelection } from "./omni-server"
 import { getProviderSettingsManager } from "./provider-migration"
 import {
 	isReasoningEffort,
@@ -70,7 +70,7 @@ import type { SdkSessionHost } from "./session-host"
 // Types
 // ---------------------------------------------------------------------------
 
-/** Fork: the chat shows a picture, sound or video file named this way (webview: ForkFileLinks.tsx). */
+/** Arbor: the chat shows a picture, sound or video file named this way (webview: FileLinks.tsx). */
 export const SHOW_MEDIA_INSTRUCTIONS = `# Showing pictures, sound and video
 
 When you make a picture, sound or video file with a command or script, show it to the user in your answer: ![what it is](<full path of the file>). The chat displays it there. Files from the media tools are shown already.`
@@ -98,7 +98,7 @@ export interface SessionConfigInput {
 		modelSelection: { providerId: string; modelId: string }
 		platform: string
 	}
-	/** Fork: the settings of the session's tab (its own provider and model); else the shared ones. */
+	/** Arbor: the settings of the session's tab (its own provider and model); else the shared ones. */
 	stateManager?: StateManager
 }
 
@@ -812,7 +812,7 @@ export function resolveBaseUrl(providerId: string, config: ApiConfiguration): st
 		Logger.warn(`[SessionFactory] Failed to read ${providerId} base URL from providers.json`)
 	}
 
-	// Fork: an Omni Server without an address of its own is at the default one; the media tools need to know it.
+	// Arbor: an Omni Server without an address of its own is at the default one; the media tools need to know it.
 	return providerId === OMNI_PROVIDER_ID ? MODEL_COLLECTIONS_BY_PROVIDER_ID[providerId]?.provider.baseUrl : undefined
 }
 
@@ -1024,7 +1024,7 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 		apiKey = resolveApiKey(providerId, apiConfig)
 	}
 	apiKey = apiKey ?? ""
-	// Fork: what an Omni Server's list says of the model now (context size, what it takes); the user's own values win.
+	// Arbor: what an Omni Server's list says of the model now (context size, what it takes); the user's own values win.
 	const listedModel = providerId === OMNI_PROVIDER_ID ? await listedOmniModel({ baseUrl, apiKey, modelId }) : undefined
 	const committedRuntimeModel =
 		listedModel && modelId
@@ -1067,17 +1067,17 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 			// toggle themselves, so the plan contract must not tell the model to
 			// call a tool it does not have.
 			planModeSwitchTool: false,
-			// Fork: the same prompt every day and in plan and act mode, and the user's own prompt if there is one.
-			stablePrompt: readForkSettings().switches.stablePrompt,
-			customTemplate: readForkSystemPrompt(),
+			// Arbor: the same prompt every day and in plan and act mode, and the user's own prompt if there is one.
+			stablePrompt: readArborSettings().switches.stablePrompt,
+			customTemplate: readArborSystemPrompt(),
 		})
 		Logger.log(`[SessionFactory] Built system prompt: ${systemPrompt.length} chars`)
 	} catch (error) {
 		Logger.warn("[SessionFactory] Failed to build system prompt, using minimal fallback:", error)
-		systemPrompt = "You are Arbor, a highly skilled software engineer. Help the user with their request." // Fork: Arbor
+		systemPrompt = "You are Arbor, a highly skilled software engineer. Help the user with their request." // Arbor: Arbor
 	}
 
-	// Fork: how the chat shows what the model made; added here so it is there with the user's own prompt too.
+	// Arbor: how the chat shows what the model made; added here so it is there with the user's own prompt too.
 	systemPrompt = `${systemPrompt}\n\n${SHOW_MEDIA_INSTRUCTIONS}`
 
 	// Inject preferred language instructions when a non-default language is selected.
@@ -1099,10 +1099,10 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 	const compactionStrategy = readCompactionStrategyGlobally()
 	const enableCheckpoints = stateManager.getGlobalSettingsKey("enableCheckpointsSetting") ?? true
 	const useAutoCondense = input.taskSettings?.useAutoCondense ?? globalUseAutoCondense
-	// Fork: subagents (Settings) and agent teams (the fork's settings file) are off unless turned on: Arbor's
+	// Arbor: subagents (Settings) and agent teams (Arbor's settings file) are off unless turned on: Arbor's
 	// start_session does their work. Cline wrote both false whatever the setting said. The compaction settings and
-	// fixes come from the fork's settings file, read once per task.
-	const forkSettings = readForkSettings()
+	// fixes come from Arbor's settings file, read once per task.
+	const arborSettings = readArborSettings()
 	const enableSpawnAgent = stateManager.getGlobalSettingsKey("subagentsEnabled") === true
 
 	// Core resolves providers against the SDK registry, which uses the SDK's
@@ -1177,14 +1177,14 @@ export async function buildSessionConfig(input: SessionConfigInput): Promise<Cor
 			enabled: enableCheckpoints,
 		},
 		enableSpawnAgent,
-		enableAgentTeams: forkSettings.agentTeams,
+		enableAgentTeams: arborSettings.agentTeams,
 		...(useAutoCondense
 			? {
 					compaction: {
 						enabled: true,
 						strategy: compactionStrategy,
-						...forkSettings.compaction,
-						realTokens: forkSettings.switches.realTokens,
+						...arborSettings.compaction,
+						realTokens: arborSettings.switches.realTokens,
 					},
 				}
 			: {}),

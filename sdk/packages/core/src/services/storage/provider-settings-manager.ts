@@ -124,7 +124,7 @@ function inferLegacyDataDir(filePath: string): string | undefined {
 export class ProviderSettingsManager {
 	private readonly filePath: string;
 	private readonly dataDir?: string;
-	/** Fork: the last text read and what it parsed to. See read(). */
+	/** Arbor: the last text read and what it parsed to. See read(). */
 	private lastRead?: { raw: string; state: StoredProviderSettings };
 
 	constructor(options: ProviderSettingsManagerOptions = {}) {
@@ -160,7 +160,7 @@ export class ProviderSettingsManager {
 
 		try {
 			const raw = readFileSync(this.filePath, "utf8");
-			// Fork: read() is called for every provider in a listing and for every state post, so the
+			// Arbor: read() is called for every provider in a listing and for every state post, so the
 			// same text isn't validated, hashed and logged again. The file is still read each time, as
 			// other processes write it too, and callers get a copy, as some change what they get.
 			// The providers are still registered: a change in models.json can have removed one.

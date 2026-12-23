@@ -12,7 +12,7 @@ function formatDraftText(text: string, activeQuote: string | null): string {
 	if (!activeQuote) {
 		return text
 	}
-	// Fork: every line of the quote is marked, not only the first.
+	// Arbor: every line of the quote is marked, not only the first.
 	return `[context] \n>  ${activeQuote.replace(/\r?\n/g, "\n>  ")} \n[/context] \n\n ${text}`
 }
 

@@ -167,7 +167,7 @@ describe("formatCompactionDividerLabel", () => {
 	});
 });
 
-// Fork: the compaction review of 2026-12-21, item 9.
+// Arbor: the compaction review of 2026-12-21, item 9.
 describe("compaction divider: why it was skipped, fallback, overflow recovery", () => {
 	it("says why a compaction was skipped", () => {
 		const entry = parseCompactionNoticeMetadata({

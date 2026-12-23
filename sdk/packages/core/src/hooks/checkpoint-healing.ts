@@ -1,5 +1,5 @@
 /**
- * Fork: checkpoints that recover, and say so when they can't.
+ * Checkpoints that recover, and say so when they can't.
  *
  * One file git can't take in (held open by another program, gone again, a nested repository without a commit)
  * used to fail the snapshot of every file, and a large new file was copied into `.git` each time it changed.

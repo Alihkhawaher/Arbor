@@ -198,7 +198,7 @@ export function projectSessionCompactionState(
 }
 
 /**
- * Fork (keepCompacted): the compacted copy of a chat, made to fit a new session that starts from the first part of
+ * Arbor (keepCompacted): the compacted copy of a chat, made to fit a new session that starts from the first part of
  * that chat. Editing a message and sending it again, or restoring a checkpoint, starts a new session from the full
  * history without the copy, so everything ever sent went to the model again.
  *

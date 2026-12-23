@@ -1,5 +1,5 @@
 /**
- * Fork: session messaging and continue timers, as tools for the model.
+ * Session messaging and continue timers, as tools for the model.
  *
  * - list_sessions: the user's tasks (recent and live), with their status, so a session can find another.
  * - send_to_session: a message to another task. It is queued while that task works and starts a turn when it

@@ -1,4 +1,4 @@
-// Fork: Arbor's Hub has its own ports, so it runs beside Cline's (25463, 25466).
+// Arbor: its Hub has its own ports, so it runs beside Cline's (25463, 25466).
 export const CLINE_HUB_PORT = 25473;
 export const CLINE_HUB_DEV_PORT = 25476; // USED IN DEV ENV ONLY, to avoid conflicts with production CLINE HUB
 export const CLINE_DEFAULT_RPC_PORT = 4317;

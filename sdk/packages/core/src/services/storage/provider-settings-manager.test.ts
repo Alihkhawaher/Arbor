@@ -58,7 +58,7 @@ describe("ProviderSettingsManager", () => {
 		expect(reloaded.read().providers.anthropic?.tokenSource).toBe("manual");
 	});
 
-	it("reuses an unchanged file's settings, but sees other writers and gives out copies (fork)", () => {
+	it("reuses an unchanged file's settings, but sees other writers and gives out copies (Arbor)", () => {
 		const tempDir = mkdtempSync(
 			path.join(os.tmpdir(), "core-provider-settings-"),
 		);

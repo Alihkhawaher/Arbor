@@ -1,4 +1,4 @@
-// Fork: the About page is Arbor's.
+// The About page is Arbor's.
 import { render } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 import AboutSection from "./AboutSection"

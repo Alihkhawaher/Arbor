@@ -16,7 +16,7 @@ import type {
 	MediaBudgetOptions,
 	ModelInfo,
 } from "@cline/shared";
-import { connectionBaseUrl } from "../providers/fork-omni-models";
+import { connectionBaseUrl } from "../providers/omni-models";
 import { createAgentModelFromApiHandler } from "./apihandler-agent-model-adapter";
 import type { ProviderConfig } from "./provider-settings";
 
@@ -32,7 +32,7 @@ function compactOptions(
 export function usesOpenAICompatibleClient(config: ProviderConfig): boolean {
 	return (
 		config.providerId === "openai-compatible" ||
-		config.providerId === "omni" || // Fork
+		config.providerId === "omni" || // Arbor
 		config.clientType === "openai-compatible"
 	);
 }
@@ -203,7 +203,7 @@ export function resolveConnectionProviderConfig(
 		providerId: config.providerId,
 		modelId: config.modelId,
 		apiKey: config.apiKey ?? base?.apiKey,
-		// Fork: an Omni Server's address may be given without its /v1.
+		// Arbor: an Omni Server's address may be given without its /v1.
 		baseUrl: connectionBaseUrl(
 			config.providerId,
 			config.baseUrl ?? base?.baseUrl,
@@ -216,7 +216,7 @@ export function createAgentModelFromConfig(
 	config: AgentConfig,
 	logger: BasicLogger | undefined,
 	telemetry?: ITelemetryService,
-	/** Fork: the media limits the model's server reported. */
+	/** Arbor: the media limits the model's server reported. */
 	mediaBudget?: MediaBudgetOptions,
 ): AgentModel {
 	const normalizedProviderConfig: ProviderConfig = {

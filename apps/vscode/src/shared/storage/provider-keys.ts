@@ -50,7 +50,7 @@ const NON_SDK_PROVIDER_DEFAULTS: Partial<Record<ApiProvider, string>> = {
 	// Local-only providers have no remote default to nominate.
 	ollama: "",
 	lmstudio: "",
-	omni: "", // Fork
+	omni: "", // Arbor
 	hicap: "",
 }
 

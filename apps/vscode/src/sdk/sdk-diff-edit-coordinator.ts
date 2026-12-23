@@ -116,7 +116,7 @@ export class SdkDiffEditCoordinator {
 	 * with the preview visible around it. Auto-approved edits (no pre-approval preview)
 	 * get a brief preview that lingers shortly after the write so the user sees it land.
 	 */
-	/** Fork: quiet (a task working in the background) edits without opening anything in the editor. */
+	/** Arbor: quiet (a task working in the background) edits without opening anything in the editor. */
 	async executeEditorTool(input: EditFileInput, cwd: string, context: AgentToolContext, quiet = false): Promise<string> {
 		const toolCallId = context.toolCallId ?? ""
 		const hadPreApprovalPreview = this.sessions.has(toolCallId)
@@ -150,7 +150,7 @@ export class SdkDiffEditCoordinator {
 	 * approval preview before applying; auto-approved patches show a brief preview
 	 * around execution, matching the `editor` tool behavior.
 	 */
-	/** Fork: quiet (a task working in the background) patches without opening anything in the editor. */
+	/** Arbor: quiet (a task working in the background) patches without opening anything in the editor. */
 	async executeApplyPatchTool(input: ApplyPatchInput, cwd: string, context: AgentToolContext, quiet = false): Promise<string> {
 		const toolCallId = context.toolCallId ?? ""
 		const hadPreApprovalPreview = this.sessions.has(toolCallId)
@@ -331,7 +331,7 @@ export class SdkDiffEditCoordinator {
 		const title =
 			content.editType === "create"
 				? `${fileName}: New File (Preview)`
-				: `${fileName}: Original ↔ Arbor's Changes (Preview)` // Fork
+				: `${fileName}: Original ↔ Arbor's Changes (Preview)` // Arbor
 		// The preview is cosmetic, so a vscode.diff call that rejects or stalls must never
 		// block the approval ask or fail the edit: race the open against a timer and let
 		// callers catch the failure and proceed without a preview.
@@ -423,7 +423,7 @@ export function computeNewEditorContent(
 	const normalizedNewText = normalizeLineEndings(input.new_text ?? "", eol)
 	const occurrences = normalizedOldText.length === 0 ? 0 : originalContent.split(normalizedOldText).length - 1
 	if (occurrences === 0) {
-		// Fork: a forgiving match (line numbers, spaces at line ends, indentation), in one place only.
+		// Arbor: a forgiving match (line numbers, spaces at line ends, indentation), in one place only.
 		const lenient = lenientReplace(originalContent, input.old_text, input.new_text ?? "", eol, filePath)
 		if (lenient.text === undefined) {
 			throw new Error(lenient.error)

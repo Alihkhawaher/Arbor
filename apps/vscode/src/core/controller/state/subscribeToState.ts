@@ -2,7 +2,7 @@ import { EmptyRequest } from "@shared/proto/cline/common"
 import { State } from "@shared/proto/cline/state"
 import { telemetryService } from "@/services/telemetry"
 import { ExtensionState } from "@/shared/ExtensionMessage"
-import { encodeStatePost, MessageDeltaTracker } from "@/shared/fork-message-delta"
+import { encodeStatePost, MessageDeltaTracker } from "@/shared/message-delta"
 import { Logger } from "@/shared/services/Logger"
 import { getRequestRegistry, isStreamFor, StreamingResponseHandler } from "../grpc-handler"
 import { Controller } from "../index"
@@ -10,7 +10,7 @@ import { Controller } from "../index"
 // Keep track of active state subscriptions
 const activeStateSubscriptions = new Set<StreamingResponseHandler<State>>()
 
-/** Fork: what each page was last sent of the chat (`fork-message-delta.ts`). */
+/** Arbor: what each page was last sent of the chat (`message-delta.ts`). */
 const messageTrackers = new WeakMap<StreamingResponseHandler<State>, MessageDeltaTracker>()
 function trackerFor(stream: StreamingResponseHandler<State>): MessageDeltaTracker {
 	let tracker = messageTrackers.get(stream)
@@ -49,7 +49,7 @@ export async function subscribeToState(
 
 	// Send the initial state
 	const initialState = await controller.getStateToPostToWebview()
-	// Fork: whole the first time; later posts to this page carry only what changed.
+	// Arbor: whole the first time; later posts to this page carry only what changed.
 	const initialStateJson = encodeStatePost(initialState, trackerFor(responseStream))
 
 	recordStateSizeTelemetry(Buffer.byteLength(initialStateJson, "utf8"))
@@ -67,7 +67,7 @@ export async function subscribeToState(
 	}
 }
 
-/** Fork: whether a page listens, so a session without a tab builds no state for nobody. */
+/** Arbor: whether a page listens, so a session without a tab builds no state for nobody. */
 export function hasStateSubscribers(controller: Controller): boolean {
 	return [...activeStateSubscriptions].some((stream) => isStreamFor(stream, controller))
 }
@@ -84,7 +84,7 @@ export async function sendStateUpdate(state: ExtensionState, controller?: Contro
 		if (!isStreamFor(responseStream, controller)) {
 			continue
 		}
-		// Fork: each page gets only the chat messages that changed since its last post.
+		// Arbor: each page gets only the chat messages that changed since its last post.
 		let stateJson: string
 		try {
 			stateJson = encodeStatePost(state, trackerFor(responseStream))

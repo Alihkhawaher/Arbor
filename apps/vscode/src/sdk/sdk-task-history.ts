@@ -10,7 +10,6 @@ import getFolderSize from "get-folder-size"
 import type { McpHub } from "@/services/mcp/McpHub"
 import type { TelemetryService } from "@/services/telemetry/TelemetryService"
 import { Logger } from "@/shared/services/Logger"
-import { withoutSubtaskHeader } from "./fork-subtasks"
 import { deleteLegacyTask, readApiConversationHistory, readTaskHistory, readUiMessages, taskDirPath } from "./legacy-state-reader"
 import {
 	appendLegacyResumeWarning,
@@ -21,6 +20,7 @@ import type { MessageIdMinter } from "./message-id-minter"
 import { sdkMessagesToClineMessages } from "./message-translator"
 import type { SdkSessionLifecycle } from "./sdk-session-lifecycle"
 import { readCurrentMessages, type SdkSessionHost } from "./session-host"
+import { withoutSubtaskHeader } from "./subtasks"
 import type { VscodeSessionHost } from "./vscode-session-host"
 
 export interface TaskUsage {
@@ -191,7 +191,7 @@ export function sessionHistoryRecordToHistoryItem(item: SessionHistoryRecord): H
 	return {
 		id: item.sessionId,
 		ts: dateStringToTimestamp(item.updatedAt ?? item.endedAt ?? item.startedAt),
-		// Fork: a sub task is named without the line about its parent.
+		// Arbor: a sub task is named without the line about its parent.
 		task: withoutSubtaskHeader(formatDisplayUserInput(metadataString(metadata, "title") ?? item.prompt ?? "")),
 		tokensIn: metadataNumber(metadata, "tokensIn") ?? 0,
 		tokensOut: metadataNumber(metadata, "tokensOut") ?? 0,
@@ -218,7 +218,7 @@ export class SdkTaskHistory {
 		hostLimit: number
 		createdAt: number
 	}
-	private metadataHistoryCacheEpoch = 0 // Fork: a listing begun before the cache was cleared must not fill it again
+	private metadataHistoryCacheEpoch = 0 // Arbor: a listing begun before the cache was cleared must not fill it again
 	private disposed = false
 	private readonly cachedHistoryHostIdleMs = 30_000
 	private readonly metadataHistoryCacheTtlMs = 10_000
@@ -421,7 +421,7 @@ export class SdkTaskHistory {
 		const hostOptions: ClineCoreListHistoryOptions = { ...options }
 		delete (hostOptions as { offset?: number }).offset
 		if (options.hydrate === false) {
-			// Fork: these listings are made all through a turn, so they read no conversation at all.
+			// Arbor: these listings are made all through a turn, so they read no conversation at all.
 			hostOptions.projectRunning = false
 		}
 
@@ -432,7 +432,7 @@ export class SdkTaskHistory {
 				includeManifestFallback: true,
 			}),
 		)
-		// Fork: a subagent listed from its saved file says isSubagent false; its origin says what it is.
+		// Arbor: a subagent listed from its saved file says isSubagent false; its origin says what it is.
 		const visibleSdkHistory = sdkHistory.filter(
 			(item) =>
 				item.isSubagent !== true &&
@@ -475,7 +475,7 @@ export class SdkTaskHistory {
 		return result
 	}
 
-	/** Fork: the Sessions view. Subagent and teammate sessions, newest first; their parent is parentSessionId. */
+	/** Arbor: the Sessions view. Subagent and teammate sessions, newest first; their parent is parentSessionId. */
 	async listChildSessions(limit = 400): Promise<SessionHistoryRecord[]> {
 		// hydrate: false, or every listing reads each session's whole conversation. No manifest fallback: it
 		// parses every saved manifest, and child sessions are always in the session store.
@@ -490,7 +490,7 @@ export class SdkTaskHistory {
 	}
 
 	/**
-	 * The task's conversation as chat rows. Fork: background sessions. With liveHost (a session still running
+	 * The task's conversation as chat rows. Arbor: background sessions. With liveHost (a session still running
 	 * there), its live conversation is read, so the turn in progress is not missing.
 	 */
 	async getClineMessages(taskId: string, liveHost?: SdkSessionHost): Promise<ClineMessage[]> {
@@ -680,11 +680,11 @@ export class SdkTaskHistory {
 
 	async deleteTaskFromState(id: string): Promise<HistoryItem[]> {
 		await this.deleteSession(id)
-		// Fork: hydrate: false here and in updateTaskHistory, or each click reads every conversation.
+		// Arbor: hydrate: false here and in updateTaskHistory, or each click reads every conversation.
 		return (await this.listHistory({ hydrate: false })).map(sessionHistoryRecordToHistoryItem)
 	}
 
-	/** Fork: the tasks "delete all" takes, so that they can be stopped first. */
+	/** Arbor: the tasks "delete all" takes, so that they can be stopped first. */
 	async idsToDelete(options: { preserveFavorites?: boolean } = {}): Promise<string[]> {
 		return (await this.tasksToDelete(options)).map((item) => item.sessionId)
 	}

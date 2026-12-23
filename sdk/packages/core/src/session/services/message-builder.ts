@@ -26,7 +26,7 @@ import {
 	type ToolResultContent,
 	validateAndReserveImageMedia,
 } from "@cline/shared";
-import { isForkSwitchOn } from "@cline/shared/storage";
+import { isArborSwitchOn } from "@cline/shared/storage";
 import { prepareToolResultPreview } from "./tool-result-cache";
 
 export const DEFAULT_MAX_TOOL_RESULT_CHARS = 8_000;
@@ -184,7 +184,7 @@ export class MessageBuilder {
 				: Math.min(this.maxFileContentChars, this.maxToolResultChars);
 	}
 
-	/** Fork: the limits of the model the next requests go to; undefined: the defaults. */
+	/** Arbor: the limits of the model the next requests go to; undefined: the defaults. */
 	setMediaBudget(budget: MediaBudgetOptions | undefined): void {
 		this.mediaBudget = budget ?? {};
 	}
@@ -197,15 +197,15 @@ export class MessageBuilder {
 	buildForApi(messages: Message[]): Message[] {
 		this.recoveryNoticeBytes = 0;
 		this.reindex(messages);
-		// Fork (keepOldReads): old file reads stay as they were. Rewriting them to "[outdated ...]" changes the chat
+		// Arbor (keepOldReads): old file reads stay as they were. Rewriting them to "[outdated ...]" changes the chat
 		// far back, and the model server then reads everything after that point again.
-		if (!isForkSwitchOn("keepOldReads")) {
+		if (!isArborSwitchOn("keepOldReads")) {
 			this.commitOutdatedRewrites(messages);
 		}
 		const repairedMessages = this.addMissingToolResults(messages);
-		// Fork (stablePrompt): the <user_input mode=... date=...> tag stays on each user message, so the model sees
+		// Arbor (stablePrompt): the <user_input mode=... date=...> tag stays on each user message, so the model sees
 		// the mode and the date there instead of in the system prompt.
-		const keepUserInputTag = isForkSwitchOn("stablePrompt");
+		const keepUserInputTag = isArborSwitchOn("stablePrompt");
 
 		const prepared = repairedMessages.map((message) => {
 			if (!Array.isArray(message.content)) {
@@ -1446,7 +1446,7 @@ export class MessageBuilder {
 			return messages;
 		}
 
-		// Fork: first every picture is checked, then the oldest make room if they don't all fit.
+		// Arbor: first every picture is checked, then the oldest make room if they don't all fit.
 		const state: MediaPassState = {
 			...createMediaBudgetState(),
 			checked: [],
@@ -1615,7 +1615,7 @@ export class MessageBuilder {
 	}
 }
 
-/** Fork: the pictures found in a chat, oldest first, and then those to leave out. */
+/** Arbor: the pictures found in a chat, oldest first, and then those to leave out. */
 interface MediaPassState extends MediaBudgetState {
 	checked: { image: unknown; encodedBytes: number }[];
 	leaveOut?: Set<unknown>;

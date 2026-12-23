@@ -197,12 +197,12 @@ const extensionConfig = {
 	metafile: true,
 }
 
-// Fork: the first-run copy, which runs in a process of its own (src/sdk/fork-first-run-process.ts).
+// Arbor: the first-run copy, which runs in a process of its own (src/sdk/first-run-process.ts).
 const firstRunConfig = {
 	...baseConfig,
 	plugins: [aliasResolverPlugin, esbuildProblemMatcherPlugin],
-	entryPoints: ["src/sdk/fork-first-run-child.ts"],
-	outfile: `${destDir}/fork-first-run.js`,
+	entryPoints: ["src/sdk/first-run-child.ts"],
+	outfile: `${destDir}/first-run.js`,
 }
 
 // E2E build script configuration
@@ -229,9 +229,9 @@ function copyPluginRuntime() {
 async function main() {
 	const config = e2eBuild ? e2eBuildConfig : extensionConfig
 	if (!e2eBuild) copyPluginRuntime()
-	// Fork: package.json's "main"; it loads the bundle from V8's compiled code.
+	// Arbor: package.json's "main"; it loads the bundle from V8's compiled code.
 	if (config === extensionConfig) {
-		fs.copyFileSync("src/fork-start.cjs", path.join(destDir, "start.js"))
+		fs.copyFileSync("src/start.cjs", path.join(destDir, "start.js"))
 		await esbuild.build(firstRunConfig)
 	}
 	const extensionCtx = await esbuild.context(config)

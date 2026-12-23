@@ -684,7 +684,7 @@ export class CronRunner {
 		const additional = mergeRulesForSystemPrompt(undefined, notes);
 		const metadata = await buildWorkspaceMetadata(workspaceRoot);
 		const base = buildClineSystemPrompt({
-			ide: "Arbor Cron", // Fork
+			ide: "Arbor Cron", // Arbor
 			workspaceRoot,
 			workspaceName: basename(workspaceRoot),
 			metadata,

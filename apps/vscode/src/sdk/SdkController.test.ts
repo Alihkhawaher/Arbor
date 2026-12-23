@@ -41,7 +41,7 @@ describe("isClineManagedProvider", () => {
 	})
 })
 
-describe("Sessions view (fork)", () => {
+describe("Sessions view (Arbor)", () => {
 	it("is told at once when another task, or none, is shown", () => {
 		const controller = Object.assign(Object.create(SdkController.prototype), { sessionsChangedListeners: new Set() })
 		const changed = vi.fn()
@@ -59,7 +59,7 @@ describe("Sessions view (fork)", () => {
 	})
 })
 
-describe("deleting a task at work (fork)", () => {
+describe("deleting a task at work (Arbor)", () => {
 	const make = (parkedIn: Record<string, string[]>, going: string[] = [], shows: Record<string, string> = {}) => {
 		const released: string[] = []
 		const stopped: string[] = []

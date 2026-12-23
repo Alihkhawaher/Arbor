@@ -63,7 +63,7 @@ describe("normalizeProviderSwitchModel", () => {
 		expect(normalized.actModeApiModelId).toBe("deepseek-v4-pro")
 	})
 
-	it("Fork: leaves an Omni Server without a model rather than with the previous provider's", () => {
+	it("Arbor: leaves an Omni Server without a model rather than with the previous provider's", () => {
 		const providerId = parseProviderId("omni")
 		const store = makeStore({ providerId })
 		const change = () =>

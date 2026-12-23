@@ -1,7 +1,7 @@
 import { Logger } from "@/shared/services/Logger"
 import type { SdkSessionLifecycle } from "./sdk-session-lifecycle"
 
-export type SessionRebuildReason = "provider" | "mcpTools" | "terminalExecutionMode" | "checkpoints" | "mediaModels" // Fork: mediaModels
+export type SessionRebuildReason = "provider" | "mcpTools" | "terminalExecutionMode" | "checkpoints" | "mediaModels" // Arbor: mediaModels
 
 export interface SdkSessionRebuildSchedulerOptions {
 	sessions: Pick<SdkSessionLifecycle, "getActiveSession">

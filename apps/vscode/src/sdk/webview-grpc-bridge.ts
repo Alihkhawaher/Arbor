@@ -37,7 +37,7 @@ export class WebviewGrpcBridge {
 
 	constructor(
 		_translatorState: MessageTranslatorState,
-		/** Fork: whose page gets the events. */
+		/** Arbor: whose page gets the events. */
 		private readonly owner?: Controller,
 	) {
 		// translatorState is kept as a constructor param for API compatibility

@@ -291,22 +291,22 @@ service UiService {
   // Opens a URL in the default browser
   rpc openUrl(StringRequest) returns (Empty);
 
-  // Fork: opens Settings in their own tab; the value is JSON: {"target"?, "modelTab"?}
+  // Arbor: opens Settings in their own tab; the value is JSON: {"target"?, "modelTab"?}
   rpc openSettingsTab(StringRequest) returns (Empty);
 
-  // Fork: closes the Settings tab that asks
+  // Arbor: closes the Settings tab that asks
   rpc closeSettingsTab(EmptyRequest) returns (Empty);
 
-  // Fork: the media tools' models (arbor.media.*Model), as JSON
+  // Arbor: the media tools' models (arbor.media.*Model), as JSON
   rpc getMediaModels(EmptyRequest) returns (String);
 
-  // Fork: sets one of them; key is e.g. "imageModel"
+  // Arbor: sets one of them; key is e.g. "imageModel"
   rpc setMediaModel(KeyValuePair) returns (Empty);
 
-  // Fork: whether the session memory is on and what it holds, as JSON (shared/fork-memory-status.ts)
+  // Arbor: whether the session memory is on and what it holds, as JSON (shared/memory-status.ts)
   rpc getSessionMemory(EmptyRequest) returns (String);
 
-  // Fork: opens the session memory's tab; "settings": its settings in VS Code
+  // Arbor: opens the session memory's tab; "settings": its settings in VS Code
   rpc openSessionMemory(StringRequest) returns (Empty);
 
   // Tracks intent signals before task creation or first model activity

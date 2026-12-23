@@ -1,5 +1,5 @@
 /**
- * Fork: state posts while a reply streams.
+ * State posts while a reply streams.
  *
  * A state post builds and sends the whole chat, and one was made for every piece of streamed text, up to
  * 20 a second. The text itself reaches the chat by the partial-message stream, so in a long chat, where a

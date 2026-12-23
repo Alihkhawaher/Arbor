@@ -14,7 +14,7 @@ export interface SdkTaskControlCoordinatorOptions {
 	interactions: SdkInteractionCoordinator
 	messages: SdkMessageCoordinator
 	taskHistory: SdkTaskHistory
-	/** Fork: one of Arbor's recorded example tasks (fork-example-tasks.ts). */
+	/** Arbor: one of Arbor's recorded example tasks (example-tasks.ts). */
 	isExampleTask?: (taskId: string) => boolean
 	getTask: () => TaskProxy | undefined
 	setTask: (task: TaskProxy | undefined) => void
@@ -47,11 +47,11 @@ export interface SdkTaskControlCoordinatorOptions {
 	 * suppresses its remaining DISPLAY output (usage is still accounted).
 	 */
 	raiseCancelFence?: () => void
-	/** Fork: background sessions. A task left while it works goes on; opening it again attaches it. */
+	/** Arbor: background sessions. A task left while it works goes on; opening it again attaches it. */
 	background?: TaskControlBackgroundHooks
 }
 
-/** Fork: background sessions, as the task view uses them. */
+/** Arbor: background sessions, as the task view uses them. */
 export interface TaskControlBackgroundHooks {
 	/** Parks the active session when it still works and isn't the task about to be shown; true when parked. */
 	parkActive(nextTaskId: string | undefined): boolean
@@ -124,7 +124,7 @@ export class SdkTaskControlCoordinator {
 		// Supersede any in-flight showTaskWithId so it cannot re-install a task
 		// after the user cleared the view (e.g. clicked New Task).
 		const generation = ++this.taskViewGeneration
-		// Fork: background sessions. A task still working goes on in the background.
+		// Arbor: background sessions. A task still working goes on in the background.
 		this.options.background?.parkActive(undefined)
 		this.options.interactions.clearPending("Task cleared")
 		await this.options.rebuilds.runTaskTransition(async () => {
@@ -195,7 +195,7 @@ export class SdkTaskControlCoordinator {
 				// resolvers live on the shared interaction coordinator, so ending the session
 				// alone does not discard them; if one leaks across this task switch, the first
 				// message sent in the newly selected task is consumed as the old task's response.
-				// Fork: background sessions. A task still working goes on in the background, its approval or
+				// Arbor: background sessions. A task still working goes on in the background, its approval or
 				// question with it.
 				this.options.background?.parkActive(taskId)
 				this.options.interactions.clearPending("Task switched")
@@ -233,7 +233,7 @@ export class SdkTaskControlCoordinator {
 
 				// Load messages before installing the new task proxy so any concurrent
 				// postStateToWebview() caller never sees the new id with empty messages.
-				// Fork: background sessions. A task that went on in the background is attached again, live.
+				// Arbor: background sessions. A task that went on in the background is attached again, live.
 				const parked = await this.options.background?.take(taskId)
 				if (parked && isSuperseded()) {
 					this.options.background?.putBack(parked)
@@ -254,7 +254,7 @@ export class SdkTaskControlCoordinator {
 				const cleanedMessages = parked
 					? messages
 					: isLegacyTask
-						? this.options.isExampleTask?.(taskId) // Fork: Arbor's recorded example tasks are finished, not old
+						? this.options.isExampleTask?.(taskId) // Arbor: its recorded example tasks are finished, not old
 							? this.appendFreshResumeMessage(messages, "completed")
 							: this.appendLegacyTaskWarningAndResumeMessage(messages)
 						: messages.length > 0
@@ -277,7 +277,7 @@ export class SdkTaskControlCoordinator {
 				// hides the Resume button for interrupted/failed sessions.
 				const lastMessage = cleanedMessages.at(-1)
 				if (parked) {
-					// Fork: it's working (or waiting on the user, which adopt shows).
+					// Arbor: it's working (or waiting on the user, which adopt shows).
 					this.options.setTurnPhase("streaming")
 					await this.options.background!.adopt(parked)
 				} else if (lastMessage?.type === "ask" && lastMessage.ask === "resume_completed_task") {

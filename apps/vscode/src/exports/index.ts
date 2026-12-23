@@ -6,7 +6,7 @@ import { ClineAPI } from "./cline"
 export function createClineAPI(getController: () => Controller, openNew: () => Controller): ClineAPI {
 	const api: ClineAPI = {
 		startNewTask: async (task?: string, images?: string[]) => {
-			// Fork: a tab per session.
+			// Arbor: a tab per session.
 			const sidebarController = openNew()
 			await sendChatButtonClickedEvent(sidebarController)
 			await sidebarController.initTask(task, images)

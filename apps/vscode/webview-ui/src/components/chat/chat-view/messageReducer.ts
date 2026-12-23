@@ -125,7 +125,7 @@ export function applyMessage(state: ReplicaState, incoming: ClineMessage): Repli
 
 	// Same epoch: merge by ts, keep highest seq.
 	const existingSeq = state.seqByTs.get(incoming.ts)
-	// Fork: from the end, where streamed messages are.
+	// Arbor: from the end, where streamed messages are.
 	const index = lastIndexOfTs(state.messages, incoming.ts)
 
 	if (index !== -1) {
@@ -212,7 +212,7 @@ export function applyStateSnapshot(
 	return next
 }
 
-/** Fork: the index of the message with this ts, looked for from the end; -1 if none. */
+/** Arbor: the index of the message with this ts, looked for from the end; -1 if none. */
 function lastIndexOfTs(messages: ClineMessage[], ts: number): number {
 	for (let i = messages.length - 1; i >= 0; i--) {
 		if (messages[i].ts === ts) {
@@ -223,7 +223,7 @@ function lastIndexOfTs(messages: ClineMessage[], ts: number): number {
 }
 
 /**
- * Fork: `applyMessage` for each of `incoming` in turn, with the same result, but the transcript and its seqs are
+ * Arbor: `applyMessage` for each of `incoming` in turn, with the same result, but the transcript and its seqs are
  * copied once, not once a message: a whole chat of 2,000 messages took half a second to merge, and a state post
  * carried one two or more times a second while a reply streamed.
  */

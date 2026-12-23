@@ -7,7 +7,7 @@ import { useExtensionState } from "@/context/ExtensionStateContext"
 import Section from "../Section"
 import { featureSettingControlId, featureSettingElementId } from "../settingsTargets"
 import { updateSetting } from "../utils/settingsHandlers"
-import { ForkSessionMemory } from "./ForkSessionMemory"
+import { SessionMemory } from "./SessionMemory"
 
 // Reusable checkbox component for feature settings
 interface FeatureCheckboxProps {
@@ -37,7 +37,7 @@ const agentFeatures: FeatureToggle[] = [
 		stateKey: "useAutoCondense",
 		settingKey: "useAutoCondense",
 	},
-	// Fork: the switch Cline took off the page (its task builder ignored the setting too).
+	// Arbor: the switch Cline took off the page (its task builder ignored the setting too).
 	{
 		id: "subagents",
 		label: "Subagents",
@@ -225,8 +225,8 @@ const FeatureSettingsSection = ({ renderSectionHeader }: FeatureSettingsSectionP
 					</div>
 				</div>
 
-				{/* Fork */}
-				<ForkSessionMemory />
+				{/* Arbor */}
+				<SessionMemory />
 
 				{/* Advanced */}
 				<div>

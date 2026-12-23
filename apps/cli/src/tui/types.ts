@@ -57,7 +57,7 @@ export type ChatEntry = (
 			tokensAfter?: number;
 			messagesBefore?: number;
 			messagesAfter?: number;
-			/** Fork: why it was skipped; basic stood in for a failed summary; after a context overflow. */
+			/** Arbor: why it was skipped; basic stood in for a failed summary; after a context overflow. */
 			reason?: string;
 			fallback?: boolean;
 			recovery?: boolean;

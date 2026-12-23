@@ -242,7 +242,7 @@ function listStaleCliPids(): number[] {
 function listStaleHubPids(currentHubPids: number[]): number[] {
 	const current = new Set(currentHubPids.filter((pid) => pid > 0));
 	const patterns = [
-		// Fork: only the marker Arbor puts on its daemons; Cline's are not ours.
+		// Arbor: only the marker Arbor puts on its daemons; Cline's are not ours.
 		"--arbor-hub-daemon",
 	];
 	const records = new Map<number, ProcessRecord>();
@@ -261,7 +261,7 @@ function listStaleSidecarPids(): number[] {
 	const patterns = [
 		"/apps/examples/desktop-app/sidecar/index.ts",
 		"/apps/examples/desktop-app/dist/sidecar/index.js",
-		// Fork: Cline's packaged desktop app is not Arbor's to stop, so its
+		// Arbor: Cline's packaged desktop app is not Arbor's to stop, so its
 		// backends (desktop-backend, code-sidecar) are not listed here.
 		// Keep the pre-example-reorg paths so `doctor --fix` can still clean up
 		// stale sidecars that were launched from older checkouts.

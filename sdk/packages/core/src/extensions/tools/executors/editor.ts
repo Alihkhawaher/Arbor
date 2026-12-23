@@ -113,7 +113,7 @@ function lineSpan(from: number, to: number): string {
 }
 
 /**
- * Fork: the reply to an exact edit. The model has just written new_text, so a
+ * Arbor: the reply to an exact edit. The model has just written new_text, so a
  * diff that repeats it is pure prefill on every edit; the line span is enough
  * to read the result back with start_line/end_line.
  */
@@ -205,7 +205,7 @@ async function replaceInFile(
 	const occurrences = countOccurrences(content, normalizedOldStr);
 
 	if (occurrences === 0) {
-		// Fork: a forgiving match (line numbers, spaces at line ends, indentation), in one place only.
+		// Arbor: a forgiving match (line numbers, spaces at line ends, indentation), in one place only.
 		const lenient = lenientReplace(
 			content,
 			oldStr,

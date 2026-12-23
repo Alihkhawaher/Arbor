@@ -875,7 +875,7 @@ describe("UnifiedSessionPersistenceService", () => {
 		},
 	);
 
-	// Fork: a copied chat has the same id in Cline, and so the same refs.
+	// Arbor: a copied chat has the same id in Cline, and so the same refs.
 	sqliteIt("leaves the checkpoints of a chat that Cline has too", async () => {
 		const dataDir = mkdtempSync(join(tmpdir(), "delete-copied-"));
 		const project = mkdtempSync(join(tmpdir(), "delete-copied-project-"));
@@ -919,7 +919,7 @@ describe("UnifiedSessionPersistenceService", () => {
 		}
 	});
 
-	// Fork: a saved path can point into Cline's folder or come from another PC.
+	// Arbor: a saved path can point into Cline's folder or come from another PC.
 	sqliteIt("never deletes a file outside its sessions folder", async () => {
 		const dbDir = mkdtempSync(join(tmpdir(), "delete-outside-db-"));
 		const sessionsDir = mkdtempSync(join(tmpdir(), "delete-outside-own-"));

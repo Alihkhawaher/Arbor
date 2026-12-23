@@ -22,7 +22,7 @@ export interface SessionHistoryListOptions {
 	hydrate?: boolean;
 	includeSubagents?: boolean;
 	/**
-	 * Fork: false takes "running" rows as they are. Otherwise the whole transcript of each one is read,
+	 * Arbor: false takes "running" rows as they are. Otherwise the whole transcript of each one is read,
 	 * also with hydrate: false, to see whether an old version left it "running".
 	 */
 	projectRunning?: boolean;

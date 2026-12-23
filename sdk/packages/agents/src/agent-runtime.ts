@@ -578,7 +578,7 @@ export class AgentRuntime {
 		lastErrorClass: undefined as ProviderErrorClass | undefined,
 		/** Provider-reported input tokens for the most recent request this run. */
 		lastRequestInputTokens: 0,
-		/** Fork: the cached input tokens (read and written) of that request. */
+		/** Arbor: the cached input tokens (read and written) of that request. */
 		lastRequestCachedTokens: 0,
 		/**
 		 * Whether the last provider failure was transient and worth retrying,
@@ -2012,7 +2012,7 @@ export class AgentRuntime {
 						event.usage.inputTokens > 0
 					) {
 						this.state.lastRequestInputTokens = event.usage.inputTokens;
-						// Fork: and its cached tokens, which some providers count apart.
+						// Arbor: and its cached tokens, which some providers count apart.
 						this.state.lastRequestCachedTokens =
 							(event.usage.cacheReadTokens ?? 0) +
 							(event.usage.cacheWriteTokens ?? 0);
@@ -2349,7 +2349,7 @@ export class AgentRuntime {
 		}
 		const message = createMessage("user", [{ type: "text", text: pending }], {
 			userRunSpan: 0,
-			// Fork: typed by the user (not added by the runtime), so compaction keeps it.
+			// Arbor: typed by the user (not added by the runtime), so compaction keeps it.
 			typedMidTurn: true,
 		});
 		this.state.messages.push(message);

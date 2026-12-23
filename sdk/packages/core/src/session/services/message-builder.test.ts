@@ -6,11 +6,11 @@ import {
 } from "@cline/shared";
 import { describe, expect, it } from "vitest";
 import { MAX_READ_OUTPUT_CHARS } from "../../extensions/tools/executors/output-limits";
-import { useForkSettings } from "../../fork-test-settings";
 import {
 	agentMessagesToMessages,
 	messagesToAgentMessages,
 } from "../../runtime/config/agent-message-codec";
+import { useArborSettings } from "../../test-settings";
 import {
 	DEFAULT_MAX_FILE_CONTENT_CHARS,
 	DEFAULT_MAX_TOOL_RESULT_CHARS,
@@ -19,8 +19,8 @@ import {
 	MessageBuilder,
 } from "./message-builder";
 
-// Fork: Cline's tests, so they run with the fork's fixes off (see message-builder.fork.test.ts).
-useForkSettings();
+// Arbor: Cline's tests, so they run with Arbor's fixes off (see message-builder.arbor.test.ts).
+useArborSettings();
 
 describe("MessageBuilder", () => {
 	it("inserts an error tool result before a follow-up prompt when a prior tool call is missing a result", () => {
@@ -1150,7 +1150,7 @@ describe("MessageBuilder with structured ToolOperationResult content", () => {
 		const result = builder.buildForApi(messages);
 		const serialized = JSON.stringify(result);
 
-		// Fork: the newest picture is the one that is needed.
+		// Arbor: the newest picture is the one that is needed.
 		expect(serialized).toContain(secondImage);
 		expect(serialized).not.toContain(firstImage);
 		expect(serialized).toContain("make room for newer ones");

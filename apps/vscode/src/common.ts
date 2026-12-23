@@ -110,7 +110,7 @@ async function showVersionUpdateAnnouncement(stateManager: StateManager) {
 
 			if (lastShownAnnouncementId !== latestAnnouncementId) {
 				// Show notification when there's a new announcement (major/minor updates or fresh installs)
-				// Fork: Arbor's name.
+				// Arbor: its name.
 				const message = previousVersion
 					? `Arbor has been updated to v${currentVersion}`
 					: `Welcome to Arbor v${currentVersion}`
@@ -171,7 +171,7 @@ export async function tearDown(): Promise<void> {
 		ErrorService.get().dispose()
 		featureFlagsService.dispose()
 		// Dispose all webview instances
-		// Fork: a tab per session. The sessions first: they use what the main controller holds.
+		// Arbor: a tab per session. The sessions first: they use what the main controller holds.
 		await WebviewProvider.disposeTabs?.()
 		await WebviewProvider.disposeAllInstances()
 		syncWorker().dispose()

@@ -400,7 +400,7 @@ export interface DetachedCommandExit {
 	endedAtMs: number;
 }
 
-/** Fork: a command that was just left running (see ShellExecutorOptions.onDetached). */
+/** Arbor: a command that was just left running (see ShellExecutorOptions.onDetached). */
 export interface DetachedCommandStart {
 	executionId: string;
 	sessionId?: string;
@@ -477,7 +477,7 @@ export interface ShellExecutorOptions {
 	 */
 	onDetachedExit?: (exit: DetachedCommandExit) => void;
 
-	/** Fork: called once when a command is left running, so the host can list it until it ends. */
+	/** Arbor: called once when a command is left running, so the host can list it until it ends. */
 	onDetached?: (start: DetachedCommandStart) => void;
 
 	/**

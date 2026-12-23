@@ -189,7 +189,7 @@ const EDITABLE_BASE_URL_PROVIDER_IDS = new Set([
 	"lmstudio",
 	"litellm",
 	"openai-compatible",
-	"omni", // Fork
+	"omni", // Arbor
 ]);
 
 function shouldExposeBaseUrlField(

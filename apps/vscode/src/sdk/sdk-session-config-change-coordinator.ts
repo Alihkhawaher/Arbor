@@ -60,7 +60,7 @@ export class SdkSessionConfigChangeCoordinator {
 		})
 	}
 
-	/** Fork: the media tools follow their settings (fork-media-generate-tools.ts). */
+	/** Arbor: the media tools follow their settings (media-generate-tools.ts). */
 	handleMediaModelsChanged(): void {
 		this.requestRebuild({
 			reason: "mediaModels",

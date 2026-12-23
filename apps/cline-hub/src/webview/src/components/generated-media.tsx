@@ -1,4 +1,4 @@
-// Fork: Cline's file, from its removed package `@cline/ui`; the extension's chat page has a copy of its own.
+// Cline's file, from its removed package `@cline/ui`; the extension's chat page has a copy of its own.
 import {
 	DEFAULT_MAX_TOTAL_MEDIA_BYTES,
 	type GeneratedMedia,

@@ -222,7 +222,7 @@ Module.prototype.require = function (id) {
 			resolveProviderApiKeyFromSettings,
 			loginOcaOAuth: async () => undefined,
 			loginOpenAICodex: async () => undefined,
-			// Fork: continue triggers (SdkForegroundCommandCoordinator.executionController).
+			// Arbor: continue triggers (SdkForegroundCommandCoordinator.executionController).
 			RunCommandExecutionController: class {
 				register() {
 					return () => {}

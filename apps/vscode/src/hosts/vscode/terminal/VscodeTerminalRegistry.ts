@@ -25,7 +25,7 @@ export class TerminalRegistry {
 	static createTerminal(cwd?: string | vscode.Uri | undefined, shellPath?: string): TerminalInfo {
 		const terminalOptions: vscode.TerminalOptions = {
 			cwd,
-			name: "Arbor", // Fork
+			name: "Arbor", // Arbor
 			iconPath: new vscode.ThemeIcon("list-tree"),
 			env: {
 				CLINE_ACTIVE: "true",

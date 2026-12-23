@@ -27,7 +27,7 @@ service TaskService {
   rpc deleteTasksWithIds(StringArrayRequest) returns (Empty);
   // Creates a new task with the given text and optional images
   rpc newTask(NewTaskRequest) returns (String);
-  // Fork: asks for the folder a new task works in
+  // Arbor: asks for the folder a new task works in
   rpc chooseWorkingFolder(EmptyRequest) returns (Empty);
   // Shows a task with the specified ID
   rpc showTaskWithId(StringRequest) returns (TaskResponse);

@@ -93,7 +93,7 @@ describe("SdkTaskHistory", () => {
 		vi.restoreAllMocks()
 	})
 
-	// Fork: the Sessions view asks every few seconds, so this must never read whole conversations.
+	// Arbor: the Sessions view asks every few seconds, so this must never read whole conversations.
 	it("lists child sessions without reading any conversation", async () => {
 		const { history, listHistory, readMessages } = makeHistory([
 			makeSessionRecord("task-1"),
@@ -572,7 +572,7 @@ describe("SdkTaskHistory", () => {
 		]
 		const { history, deleteSession } = makeHistory([makeSessionRecord("sdk-task")])
 
-		// Fork: what goes is known before, so that it can be stopped first.
+		// Arbor: what goes is known before, so that it can be stopped first.
 		expect((await history.idsToDelete({ preserveFavorites: true })).sort()).toEqual(["legacy-task", "sdk-task"])
 		const deletedCount = await history.deleteAllTaskHistory({ preserveFavorites: true })
 

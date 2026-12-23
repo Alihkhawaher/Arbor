@@ -1,7 +1,7 @@
 // Sign-in for the providers that open the browser from the settings: ChatGPT (OpenAI Codex), and OpenRouter, Requesty
 // and Hicap, whose key comes back to the editor. Credentials are kept in providers.json.
 //
-// The sign-in to Cline's account that was here is in fork/archive/cline-account.
+// The sign-in to Cline's account that was here is in arbor/archive/cline-account.
 
 import type { OAuthCredentials } from "@cline/core"
 import { createOAuthClientCallbacks, loginOpenAICodex } from "@cline/core"

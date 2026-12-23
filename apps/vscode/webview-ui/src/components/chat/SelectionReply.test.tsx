@@ -1,4 +1,4 @@
-// Fork: select text in the chat and reply to it.
+// Select text in the chat and reply to it.
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { createRef } from "react"
 import { beforeAll, describe, expect, it, vi } from "vitest"

@@ -1,20 +1,20 @@
 /**
- * Fork: the Sessions view's tree, built from what the extension knows (no VS Code types here).
+ * The Sessions view's tree, built from what the extension knows (no VS Code types here).
  *
  * Rows are the user's tasks: every live one (open in a tab, working without one, waiting for the user) and the
  * most recent saved ones, grouped by what they need and when they were last used. Under a task: its agent team, its subagent and teammate sessions
  * (nested by parent), the commands it left running, and its continue_later timers.
  */
 
-import type { Project } from "./fork-projects"
-import type { ProviderFamily } from "./fork-session-models"
+import type { Project } from "./projects"
 import type { LeftRunningCommand } from "./sdk-foreground-command-coordinator"
 import type { ContinueTimer } from "./sdk-session-tools"
+import type { ProviderFamily } from "./session-models"
 
 export type SessionNodeStatus = "running" | "waiting" | "idle" | "saved" | "done" | "failed" | "cancelled"
 export type SessionNodeKind = "project" | "group" | "task" | "subagent" | "teammate" | "team" | "command" | "timer"
 
-/** Fork: the provider and model a session runs on. */
+/** The provider and model a session runs on. */
 export interface SessionModel {
 	family: ProviderFamily
 	/** The provider's name. */
@@ -40,11 +40,11 @@ export interface SessionTreeNode {
 	updatedMs?: number
 	logPath?: string
 	timerId?: string
-	/** Fork: a task's provider and model. */
+	/** A task's provider and model. */
 	model?: SessionModel
-	/** Fork: how many of a task's subagents and teammates work now. */
+	/** How many of a task's subagents and teammates work now. */
 	agentsWorking?: number
-	/** Fork: a project row's project. */
+	/** A project row's project. */
 	project?: Project
 	children: SessionTreeNode[]
 }
@@ -297,7 +297,7 @@ export function buildSessionTree(input: SessionTreeInput): SessionTreeNode[] {
 	})
 }
 
-/** Fork: the subagents and teammates under a task that work now, at any depth (sub tasks count for themselves). */
+/** The subagents and teammates under a task that work now, at any depth (sub tasks count for themselves). */
 export function countWorkingAgents(children: SessionTreeNode[]): number {
 	return children.reduce(
 		(sum, child) =>
@@ -309,7 +309,7 @@ export function countWorkingAgents(children: SessionTreeNode[]): number {
 }
 
 /**
- * Fork: projects. Each project is a row with its sessions under it (what waits or works first, then the newest);
+ * Projects. Each project is a row with its sessions under it (what waits or works first, then the newest);
  * the other sessions are returned to be grouped as before.
  */
 export function placeInProjects(

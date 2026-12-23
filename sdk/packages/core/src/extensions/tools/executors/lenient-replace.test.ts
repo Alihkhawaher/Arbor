@@ -1,4 +1,4 @@
-// Fork: the editor's forgiving replace.
+// The editor's forgiving replace.
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

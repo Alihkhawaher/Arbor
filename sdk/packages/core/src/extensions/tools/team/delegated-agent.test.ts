@@ -43,7 +43,7 @@ describe("buildDelegatedAgentConfig", () => {
 		expect(config.sessionId).toBeUndefined();
 	});
 
-	// Fork: review 2026-12-21 item 2, subagents and teammates compact as the lead does.
+	// Arbor: review 2026-12-21 item 2, subagents and teammates compact as the lead does.
 	it("gives a subagent the session's compaction, and none when it is off", () => {
 		const build = (enabled: boolean) =>
 			buildDelegatedAgentConfig({

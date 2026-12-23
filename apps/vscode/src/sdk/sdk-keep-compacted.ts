@@ -1,5 +1,5 @@
 /**
- * Fork (keepCompacted): the compacted chat goes on when an edited message is sent again or a checkpoint is
+ * KeepCompacted: the compacted chat goes on when an edited message is sent again or a checkpoint is
  * restored.
  *
  * After a compaction Cline works with a shortened copy of the chat and keeps the full history beside it. Both
@@ -10,7 +10,7 @@
  */
 
 import { fitSessionCompactionState, type SessionCompactionState } from "@cline/core"
-import { isForkSwitchOn } from "@cline/shared/storage"
+import { isArborSwitchOn } from "@cline/shared/storage"
 import { Logger } from "@/shared/services/Logger"
 import { readCurrentMessages, type SdkInitialMessages, type SdkSessionHost } from "./session-host"
 
@@ -27,7 +27,7 @@ export async function readKeptCompaction(
 	host: CompactionReader | undefined,
 	sessionId: string | undefined,
 ): Promise<KeptCompaction | undefined> {
-	if (!host?.readSessionCompactionState || !sessionId || !isForkSwitchOn("keepCompacted")) {
+	if (!host?.readSessionCompactionState || !sessionId || !isArborSwitchOn("keepCompacted")) {
 		return undefined
 	}
 	try {

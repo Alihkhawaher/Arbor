@@ -12,7 +12,7 @@ export abstract class WebviewProvider {
 	private static instance: WebviewProvider | null = null
 	controller: Controller
 
-	/** Fork: a tab per session. The tab commands act on; the instance itself is the main one, which has no page. */
+	/** Arbor: a tab per session. The tab commands act on; the instance itself is the main one, which has no page. */
 	static currentTab: (() => WebviewProvider | undefined) | undefined
 	static disposeTabs: (() => Promise<void>) | undefined
 
@@ -211,7 +211,7 @@ export abstract class WebviewProvider {
 			`font-src ${this.getCspSource()}`,
 			`style-src ${this.getCspSource()} 'unsafe-inline' https://* http://${localServerUrl} http://0.0.0.0:${localPort}`,
 			`img-src ${this.getCspSource()} https: data: blob:`,
-			// Fork: pictures, sound and video a media tool made, shown from blob: URLs.
+			// Arbor: pictures, sound and video a media tool made, shown from blob: URLs.
 			`media-src ${this.getCspSource()} blob: data:`,
 			`script-src 'unsafe-eval' https://* http://${localServerUrl} http://0.0.0.0:${localPort} 'nonce-${nonce}'`,
 			`connect-src https://* ws://${localServerUrl} ws://0.0.0.0:${localPort} http://${localServerUrl} http://0.0.0.0:${localPort}`,

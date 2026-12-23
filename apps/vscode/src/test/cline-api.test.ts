@@ -64,7 +64,7 @@ describe("ClineAPI Core Functionality", () => {
 
 			await api.startNewTask(taskDescription, images)
 
-			// Fork: a tab per session. It starts in a new tab, so no other task is cleared.
+			// Arbor: a tab per session. It starts in a new tab, so no other task is cleared.
 			sinon.assert.notCalled(mockController.clearTask)
 			sinon.assert.calledWith(mockController.initTask, taskDescription, images)
 		})

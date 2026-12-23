@@ -18,7 +18,7 @@ import ReasoningEffortSelector from "../ReasoningEffortSelector"
 import { reasoningEffortPatch } from "../utils/reasoningEffort"
 import { useApiConfigurationHandlers } from "../utils/useApiConfigurationHandlers"
 import { useProviderApiKeyField } from "../utils/useProviderApiKeyField"
-import { ForkMediaModels } from "./ForkMediaModels"
+import { MediaModels } from "./MediaModels"
 
 /**
  * Props for the OpenAICompatibleProvider component
@@ -48,7 +48,7 @@ export const OpenAICompatibleProvider = ({
 	const [availableOpenAiModels, setAvailableOpenAiModels] = useState<string[]>([])
 	const [isRefreshingOpenAiModels, setIsRefreshingOpenAiModels] = useState(false)
 	const [openAiModelsError, setOpenAiModelsError] = useState<string | undefined>(undefined)
-	// Fork: what the refresh button found.
+	// Arbor: what the refresh button found.
 	const [refreshNote, setRefreshNote] = useState<string>()
 	const [modelFieldErrors, setModelFieldErrors] = useState<Partial<Record<NumericModelOverrideKey, string>>>({})
 	// Only the built-in "openai" provider stores its API key in the legacy
@@ -339,7 +339,7 @@ export const OpenAICompatibleProvider = ({
 					<span style={{ fontWeight: 500 }}>Model ID</span>
 					{isRefreshingOpenAiModels && <span> Loading models…</span>}
 				</label>
-				{/* Fork: load the server's model list again, e.g. after a model was added to a gateway. */}
+				{/* Arbor: load the server's model list again, e.g. after a model was added to a gateway. */}
 				<VSCodeButton
 					appearance="icon"
 					aria-label="Refresh the model list"
@@ -630,8 +630,8 @@ export const OpenAICompatibleProvider = ({
 					<ModelInfoView isPopup={isPopup} modelInfo={selectedModelInfo} selectedModelId={selectedModelId} />
 				</>
 			)}
-			{/* Fork: the media tools' models. */}
-			{!isPopup && isOpenAiProvider && <ForkMediaModels availableModels={availableOpenAiModels} />}
+			{/* Arbor: the media tools' models. */}
+			{!isPopup && isOpenAiProvider && <MediaModels availableModels={availableOpenAiModels} />}
 		</div>
 	)
 }

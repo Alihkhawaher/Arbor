@@ -577,7 +577,7 @@ export function createWebFetchTool(
 		name: "fetch_web_content",
 		description:
 			"Fetch content from URLs and analyze them using the provided prompts. " +
-			// Fork: what it cannot read, so the model picks another tool for those pages.
+			// Arbor: what it cannot read, so the model picks another tool for those pages.
 			"It is a plain HTTP fetch: no JavaScript runs and no sign-in is used. " +
 			"Use for retrieving documentation, API references, or any web content. " +
 			"Each request includes a URL and a prompt describing what information to extract. Fetch independent URLs together in one call, and call this tool in the same response as other independent tool calls.",
@@ -779,7 +779,7 @@ export function createSkillsTool(
 ): AgentTool<SkillsInput, string> {
 	const timeoutMs = config.skillsTimeoutMs ?? 15000;
 
-	// Fork: a matching skill is loaded before the work it is for, not before any other response.
+	// Arbor: a matching skill is loaded before the work it is for, not before any other response.
 	const baseDescription =
 		"Execute a skill within the main conversation. " +
 		"When users ask you to perform tasks, check if any available skills match. " +

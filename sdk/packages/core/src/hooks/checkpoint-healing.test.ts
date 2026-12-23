@@ -1,4 +1,4 @@
-// Fork: checkpoints that recover from files git can't take in, and say so when they can't. Made-up repositories.
+// Checkpoints that recover from files git can't take in, and say so when they can't. Made-up repositories.
 import { execFile as execFileCallback } from "node:child_process";
 import {
 	mkdir,

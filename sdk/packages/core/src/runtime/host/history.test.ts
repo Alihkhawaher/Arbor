@@ -326,7 +326,7 @@ describe("session history", () => {
 		]);
 	});
 
-	it("reads no conversation, also of a running session, with projectRunning and hydrate off (fork)", async () => {
+	it("reads no conversation, also of a running session, with projectRunning and hydrate off (Arbor)", async () => {
 		const list = vi.fn().mockResolvedValue([
 			createRow({
 				sessionId: "sess_running",

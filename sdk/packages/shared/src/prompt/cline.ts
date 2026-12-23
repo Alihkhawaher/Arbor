@@ -148,23 +148,23 @@ export interface ClineSystemPromptOptions
 	 */
 	planModeSwitchTool?: boolean;
 	/**
-	 * Fork: the same system prompt every day and in plan and act mode, so the model server's prompt cache holds.
+	 * Arbor: the same system prompt every day and in plan and act mode, so the model server's prompt cache holds.
 	 * The act-mode prompt is used in plan mode too, with the plan rules in it as rules for messages sent in plan
 	 * mode, and the date is left to each user message (`<user_input mode="act" date="2026-12-16">`).
 	 */
 	stablePrompt?: boolean;
 	/**
-	 * Fork: the user's own system prompt (fix-cline-system-prompt.md), used in place of Cline's own, with the same
+	 * Arbor: the user's own system prompt (fix-cline-system-prompt.md), used in place of Cline's own, with the same
 	 * placeholders filled in. Keep {{CLINE_RULES}} in it, or the Plan / Act rules and the rules files drop out.
 	 */
 	customTemplate?: string;
 }
 
-/** Fork (stablePrompt): says when the plan rules apply, in place of "You are in Plan mode." */
+/** Arbor (stablePrompt): says when the plan rules apply, in place of "You are in Plan mode." */
 export const PLAN_RULES_WHEN =
 	'These rules apply only while the newest user message is wrapped in <user_input mode="plan">, or a <mode_notice> says the user switched to plan mode, until the user switches back to act mode. Then you are in Plan mode.';
 
-/** Fork (stablePrompt): what stands for {{CURRENT_DATE}}. */
+/** Arbor (stablePrompt): what stands for {{CURRENT_DATE}}. */
 export const DATE_WHERE =
 	"on each user message: the date attribute of its <user_input> tag";
 
@@ -184,7 +184,7 @@ export function buildClineSystemPrompt(
 		stablePrompt = false,
 		customTemplate,
 	} = options;
-	// Fork (stablePrompt): plan mode builds the act-mode prompt, with the plan rules made conditional below.
+	// Arbor (stablePrompt): plan mode builds the act-mode prompt, with the plan rules made conditional below.
 	const stable = stablePrompt && mode === "plan";
 	const promptMode = stable ? "act" : mode;
 	const workspaceRoot = options.workspaceRoot ?? options.rootPath ?? "";

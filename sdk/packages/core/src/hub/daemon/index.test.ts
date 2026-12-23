@@ -87,7 +87,7 @@ const {
 			(record.buildId === "current-build" ||
 				(record.buildEpochMs ?? 0) > 1_000_000),
 	),
-	// Fork: Arbor's own Hub unless a test says otherwise.
+	// Arbor: its own Hub unless a test says otherwise.
 	isOwnHub: vi.fn(() => true),
 	probeHubServer: vi.fn(),
 	requestHubShutdown: vi.fn(async () => true),

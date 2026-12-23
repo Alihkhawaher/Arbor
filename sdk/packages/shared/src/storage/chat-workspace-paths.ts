@@ -8,7 +8,7 @@ export const CLINE_CHAT_WORKSPACE_DIRECTORY_NAME = "chat";
 
 // Default data-dir anchors for the structural check below. The Node resolver
 // derives the real location from resolveClineDataDir(), which defaults to
-// `~/.arbor/data`. Fork: `.cline` counts too, for paths saved before Arbor had
+// `~/.arbor/data`. Arbor: `.cline` counts too, for paths saved before Arbor had
 // its own folder.
 const CONFIG_DIRECTORY_NAMES: readonly string[] = [
 	ARBOR_HOME_DIRECTORY_NAME,

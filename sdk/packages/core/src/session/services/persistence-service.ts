@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import type * as LlmsProviders from "@cline/llms";
 import type { AgentResult, BasicLogger } from "@cline/shared";
-import { isFromForkCopy } from "@cline/shared/db";
+import { isFromCopy } from "@cline/shared/db";
 import { resolveClineDataDir } from "@cline/shared/storage";
 import { nanoid } from "nanoid";
 import type {
@@ -186,7 +186,7 @@ export class UnifiedSessionPersistenceService {
 	}
 
 	/**
-	 * Fork: the process that runs a session now. A session reopened after a restart runs in a new process; with the
+	 * Arbor: the process that runs a session now. A session reopened after a restart runs in a new process; with the
 	 * old one's id, the stale-session check marked it (and the subagents it starts, which copy the id) failed
 	 * mid-turn.
 	 */
@@ -625,9 +625,9 @@ export class UnifiedSessionPersistenceService {
 					await deleteCheckpointRefs(
 						child.cwd,
 						child.sessionId,
-						isFromForkCopy(resolveClineDataDir(), child.startedAt),
+						isFromCopy(resolveClineDataDir(), child.startedAt),
 					);
-					// Fork: only files of Arbor's own (ownPath), here and below.
+					// Arbor: only files of Arbor's own (ownPath), here and below.
 					unlinkIfExists(
 						this.manifestStore.artifacts.ownPath(child.messagesPath),
 					);
@@ -653,7 +653,7 @@ export class UnifiedSessionPersistenceService {
 		await deleteCheckpointRefs(
 			row.cwd,
 			id,
-			isFromForkCopy(resolveClineDataDir(), row.startedAt), // Fork
+			isFromCopy(resolveClineDataDir(), row.startedAt), // Arbor
 		);
 		const messagesPath = this.manifestStore.artifacts.ownPath(row.messagesPath);
 		const messagesDir = messagesPath

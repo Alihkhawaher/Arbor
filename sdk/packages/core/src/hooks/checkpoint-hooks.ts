@@ -96,9 +96,9 @@ export interface CheckpointEntry {
 	createdAt: number;
 	runCount: number;
 	kind?: "stash" | "commit";
-	/** Fork: new files that aren't in it, which a restore leaves alone. */
+	/** Arbor: new files that aren't in it, which a restore leaves alone. */
 	leftOut?: CheckpointLeftOut;
-	/** Fork: no checkpoint could be made for this run (`ref` is empty). */
+	/** Arbor: no checkpoint could be made for this run (`ref` is empty). */
 	failed?: true;
 }
 
@@ -132,9 +132,9 @@ type CreateCheckpointHooksOptions = {
 	 * outcome and duration — never file paths or contents.
 	 */
 	telemetry?: Pick<ITelemetryService, "capture">;
-	/** Fork: something the user should know about their checkpoints; not repeated while it stays the same. */
+	/** Arbor: something the user should know about their checkpoints; not repeated while it stays the same. */
 	onProblem?: (problem: CheckpointProblem) => void;
-	/** Fork: new files larger than this are left out. */
+	/** Arbor: new files larger than this are left out. */
 	maxFileBytes?: number;
 };
 
@@ -176,11 +176,11 @@ function readCheckpointMetadata(
 }
 
 /**
- * Fork: git warns about the line endings of every changed file, which with many files overflowed the output limit
+ * Arbor: git warns about the line endings of every changed file, which with many files overflowed the output limit
  * and failed the snapshot.
  */
 const QUIET_GIT_CONFIG = ["-c", "core.safecrlf=false"];
-/** Fork: `commit-tree` fails without a name and e-mail; a checkpoint is private to this repository. */
+/** Arbor: `commit-tree` fails without a name and e-mail; a checkpoint is private to this repository. */
 const CHECKPOINT_IDENTITY = [
 	"-c",
 	"user.name=checkpoint",
@@ -284,7 +284,7 @@ function runGitWithIndexStdin(
  * records, which the plain `git stash create` used elsewhere omits. `commit` is
  * `undefined` when there are no untracked files to capture.
  *
- * Fork: leaves out large files and those git can't read, instead of failing.
+ * Arbor: leaves out large files and those git can't read, instead of failing.
  */
 async function createUntrackedParentCommit(
 	cwd: string,
@@ -325,7 +325,7 @@ async function createUntrackedParentCommit(
 	try {
 		await runGitWithIndex(cwd, indexFile, addArgs);
 	} catch (error) {
-		// Fork: a file git can't take in must not cost the others their snapshot.
+		// Arbor: a file git can't take in must not cost the others their snapshot.
 		// One that vanished or can't be read is no index damage, so the cache stays.
 		const stderr = String((error as { stderr?: unknown }).stderr ?? "");
 		if (!/did not match any files|unable to index|adding file/.test(stderr)) {
@@ -422,7 +422,7 @@ async function createUntrackedParentCommit(
  * no `ref` when there is nothing to snapshot (clean working tree with no
  * untracked files), letting the caller fall back to a HEAD commit checkpoint.
  *
- * Fork: when new files can't be captured, the tracked ones still are.
+ * Arbor: when new files can't be captured, the tracked ones still are.
  */
 async function createWorktreeStashCommit(
 	cwd: string,
@@ -459,7 +459,7 @@ async function createWorktreeStashCommit(
 	}
 }
 
-/** Fork: the tracked files' changes. Tried twice: another git command may hold the repository for a moment. */
+/** Arbor: the tracked files' changes. Tried twice: another git command may hold the repository for a moment. */
 async function createTrackedStash(
 	cwd: string,
 	message: string,
@@ -566,7 +566,7 @@ async function combineSnapshot(
 export async function deleteCheckpointRefs(
 	cwd: string | null | undefined,
 	sessionId: string,
-	/** Fork: of a chat that Cline has too, with the same refs. */
+	/** Arbor: of a chat that Cline has too, with the same refs. */
 	keepRefs = false,
 ): Promise<void> {
 	if (!cwd) return;
@@ -744,7 +744,7 @@ export function createCheckpointHooks(
 			}
 		};
 
-		// Fork: the run is recorded as failed. Taking HEAD for it, as before,
+		// Arbor: the run is recorded as failed. Taking HEAD for it, as before,
 		// made a restore throw away the edits that weren't committed.
 		const fail = (reason: string): CheckpointEntry => {
 			captureSnapshot("skipped");

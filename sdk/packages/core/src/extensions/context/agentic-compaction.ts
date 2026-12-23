@@ -59,7 +59,7 @@ export async function runAgenticCompaction(options: {
 	preserveRecentTokens: number;
 	estimateMessageTokens: EstimateMessageTokens;
 	logger?: BasicLogger;
-	/** Fork: called when a summary was due but none came (no budget, no text, cut off); compaction.ts then runs basic. */
+	/** Arbor: called when a summary was due but none came (no budget, no text, cut off); compaction.ts then runs basic. */
 	onSummaryDeclined?: () => void;
 }): Promise<CoreCompactionResult | undefined> {
 	const messages = options.context.messages;
@@ -91,7 +91,7 @@ export async function runAgenticCompaction(options: {
 		return undefined;
 	}
 
-	// Fork: the user's own words survive every summary: the earlier summary's, then each message typed since.
+	// Arbor: the user's own words survive every summary: the earlier summary's, then each message typed since.
 	const userMessages = capVerbatimUserMessages([
 		...((latestSummaryIndex >= 0
 			? getCompactionSummaryMetadata(messagesToSummarize[latestSummaryIndex])
@@ -236,7 +236,7 @@ export async function runAgenticCompaction(options: {
 		options.onSummaryDeclined?.();
 		return undefined;
 	}
-	// Fork: a summary cut off at the output limit, or from a failed request, is not taken (compaction.ts then
+	// Arbor: a summary cut off at the output limit, or from a failed request, is not taken (compaction.ts then
 	// falls back to basic compaction).
 	if (summaryResult.failed || summaryResult.incompleteReason) {
 		options.logger?.log(

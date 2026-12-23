@@ -1,4 +1,4 @@
-// Fork: subagents and teammates get the session's compaction, with its state in memory (review 2026-12-21, item 2).
+// Subagents and teammates get the session's compaction, with its state in memory (review 2026-12-21, item 2).
 import type { MessageWithMetadata } from "@cline/shared";
 import { describe, expect, it, vi } from "vitest";
 import type { CoreCompactionConfig } from "../../../types/config";

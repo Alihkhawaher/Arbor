@@ -52,8 +52,12 @@ import {
 	isClineFreePromotionEndedMessage,
 	MODEL_NOT_FOUND_GUIDANCE,
 } from "../services/error/ClineError"
-import { connectorSayTool, isConnectorTool } from "./fork-connectors-display"
-import { isMediaGenerationTool, mediaToolProgressSayTool, mediaToolSayTool } from "./fork-media-display"
+import { connectorSayTool, isConnectorTool } from "./connectors-display"
+import { isMediaGenerationTool, mediaToolProgressSayTool, mediaToolSayTool } from "./media-display"
+import { MessageIdMinter } from "./message-id-minter"
+import { describeCredentialRejectedError, describeMissingCredentialError } from "./provider-credential-error"
+import { extractPersistedHookContextChips, isSyntheticSdkUserMessage, isSyntheticUserPrompt } from "./sdk-user-message-mapping"
+import { isDeniedToolApprovalMistake, isKnownToolApprovalDenial } from "./tool-approval-denial"
 import {
 	browserSayTool,
 	isBrowserTool,
@@ -63,11 +67,7 @@ import {
 	memorySayTool,
 	sessionSayTool,
 	vaultSayTool,
-} from "./fork-tool-display"
-import { MessageIdMinter } from "./message-id-minter"
-import { describeCredentialRejectedError, describeMissingCredentialError } from "./provider-credential-error"
-import { extractPersistedHookContextChips, isSyntheticSdkUserMessage, isSyntheticUserPrompt } from "./sdk-user-message-mapping"
-import { isDeniedToolApprovalMistake, isKnownToolApprovalDenial } from "./tool-approval-denial"
+} from "./tool-display"
 
 // ---------------------------------------------------------------------------
 // Translation result
@@ -711,7 +711,7 @@ function sdkToolToClineSayTool(toolName: string, input?: unknown): ClineSayTool 
 
 	switch (toolName) {
 		case "read_files":
-		case "read_media": // Fork
+		case "read_media": // Arbor
 		case "read_file": {
 			const fileRead = extractFileReads(parsedInput)[0]
 			return {
@@ -871,27 +871,27 @@ function sdkToolToClineSayTool(toolName: string, input?: unknown): ClineSayTool 
 
 		default: {
 			if (isMediaGenerationTool(toolName)) {
-				// Fork: generate_image and the other media tools.
+				// Arbor: generate_image and the other media tools.
 				return mediaToolSayTool(toolName, parsedInput)
 			}
 			if (isConnectorTool(toolName)) {
-				// Fork: the connectors' tools.
+				// Arbor: the connectors' tools.
 				return connectorSayTool(toolName, parsedInput)
 			}
 			if (isBrowserTool(toolName)) {
-				// Fork: the browser pane's tools.
+				// Arbor: the browser pane's tools.
 				return browserSayTool(toolName, parsedInput)
 			}
 			if (isSessionTool(toolName)) {
-				// Fork: starting and messaging sessions.
+				// Arbor: starting and messaging sessions.
 				return sessionSayTool(toolName, parsedInput)
 			}
 			if (isVaultTool(toolName)) {
-				// Fork: the vault's tools.
+				// Arbor: the vault's tools.
 				return vaultSayTool(toolName, parsedInput)
 			}
 			if (isMemoryTool(toolName)) {
-				// Fork: the session memory's tools.
+				// Arbor: the session memory's tools.
 				return memorySayTool(toolName, parsedInput)
 			}
 			// MCP tools and unknown tools — pass through with the raw tool name.
@@ -1289,13 +1289,13 @@ export function parseCompactionNoticeMetadata(metadata: Record<string, unknown> 
 		return undefined
 	}
 	const kind = metadata.kind ?? metadata.reason
-	// Fork: overflow recovery gets the compaction row too (it showed as raw slugs such as overflow-recovery-compacted).
+	// Arbor: overflow recovery gets the compaction row too (it showed as raw slugs such as overflow-recovery-compacted).
 	const recovery = kind === "overflow_recovery_compaction"
 	if (kind !== "auto_compaction" && kind !== "manual_compaction" && !recovery) {
 		return undefined
 	}
 	const mode = kind === "manual_compaction" ? "manual" : "auto"
-	// Fork: why it was skipped, and whether basic compaction stood in for a failed summary.
+	// Arbor: why it was skipped, and whether basic compaction stood in for a failed summary.
 	const extra = {
 		...(recovery ? { recovery } : {}),
 		...(metadata.phase === "skipped" && typeof metadata.skipReason === "string" ? { reason: metadata.skipReason } : {}),
@@ -1621,7 +1621,7 @@ function translateAgentEvent(event: AgentEvent, state: MessageTranslatorState): 
 				break
 			}
 
-			// Fork: a media tool's progress note (a video's percent and the server's predicted wait) updates its row.
+			// Arbor: a media tool's progress note (a video's percent and the server's predicted wait) updates its row.
 			if (updateToolName && isMediaGenerationTool(updateToolName) && state.getStreamingToolName() === updateToolName) {
 				const sayTool = mediaToolProgressSayTool(updateToolName, state.getStreamingToolInput(), event.update)
 				if (sayTool) {
@@ -1913,7 +1913,7 @@ function translateAgentEvent(event: AgentEvent, state: MessageTranslatorState): 
 						}
 					}
 
-					// Fork: a media tool's row carries the files it made.
+					// Arbor: a media tool's row carries the files it made.
 					const sayTool =
 						isMediaGenerationTool(toolName) && !event.error
 							? mediaToolSayTool(toolName, parseToolInput(storedInput), extractToolOutputText(event.output))

@@ -243,7 +243,7 @@ export function splitCoreSessionConfig(config: ClineCoreStartConfig): {
 							enabled: compaction.enabled,
 							strategy: compaction.strategy,
 							preserveRecentTokens: compaction.preserveRecentTokens,
-							// Fork: the compaction settings
+							// Arbor: the compaction settings
 							thresholdRatio: compaction.thresholdRatio,
 							targetRatio: compaction.targetRatio,
 							manualTargetRatio: compaction.manualTargetRatio,

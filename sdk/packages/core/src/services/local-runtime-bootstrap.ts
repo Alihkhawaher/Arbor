@@ -291,7 +291,7 @@ export interface PrepareLocalRuntimeBootstrapOptions {
 	onPluginEvent: (event: { name: string; payload?: unknown }) => void;
 	/** A plugin this session uses became degraded or failed after start. */
 	onPluginIssue?: (issue: SessionPluginIssue) => void;
-	/** Fork: checkpoints that leave something out, or fail. */
+	/** Arbor: checkpoints that leave something out, or fail. */
 	onCheckpointProblem?: (problem: CheckpointProblem) => void;
 	onTeamEvent: (event: TeamEvent) => void;
 	createSubAgentLifecycleCallbacks?: (config: CoreSessionConfig) => {

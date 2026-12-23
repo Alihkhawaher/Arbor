@@ -273,7 +273,7 @@ export class AgentTeam {
 		};
 
 		const agent = new SessionRuntime(wrappedConfig);
-		// Fork: its compaction (when it was given one) estimates through this agent.
+		// Arbor: its compaction (when it was given one) estimates through this agent.
 		bindDelegatedCompactionAgent(wrappedConfig.prepareTurn, agent);
 		if (wrappedConfig.onEvent) {
 			agent.subscribeEvents(wrappedConfig.onEvent);
@@ -952,7 +952,7 @@ export class AgentTeamsRuntime {
 		};
 
 		const agent = new SessionRuntime(wrappedConfig);
-		// Fork: its compaction (when it was given one) estimates through this agent.
+		// Arbor: its compaction (when it was given one) estimates through this agent.
 		bindDelegatedCompactionAgent(wrappedConfig.prepareTurn, agent);
 		if (wrappedConfig.onEvent) {
 			agent.subscribeEvents(wrappedConfig.onEvent);

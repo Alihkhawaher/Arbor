@@ -30,8 +30,8 @@ import {
 	type SettingsNavigationTarget,
 } from "../components/settings/settingsTargets"
 import { McpServiceClient, ModelsServiceClient, StateServiceClient, UiServiceClient } from "../services/grpc-client"
-import { RowStateProvider } from "./fork-row-state"
-import { applyStateMessages, applyWholeStateMessages } from "./fork-state-messages"
+import { RowStateProvider } from "./row-state"
+import { applyStateMessages, applyWholeStateMessages } from "./state-messages"
 
 export type ProviderId = string
 
@@ -73,7 +73,7 @@ export interface ExtensionStateContextType extends ExtensionState {
 	showSettings: boolean
 	settingsNavigationRequest?: SettingsNavigationRequest
 	settingsInitialModelTab?: "recommended" | "free"
-	/** Fork: the settings shown are only this session's provider and model (in a chat's tab). */
+	/** Arbor: the settings shown are only this session's provider and model (in a chat's tab). */
 	sessionModelOnly: boolean
 	sessionModelLocal: boolean
 	showHistory: boolean
@@ -145,7 +145,7 @@ export const ExtensionStateContextProvider: React.FC<{
 	const [showSettings, setShowSettings] = useState(false)
 	const [settingsNavigationRequest, setSettingsNavigationRequest] = useState<SettingsNavigationRequest | undefined>(undefined)
 	const [settingsInitialModelTab, setSettingsInitialModelTab] = useState<"recommended" | "free" | undefined>(undefined)
-	// Fork: the settings shown are this session's provider and model only (local runtimes: their own list).
+	// Arbor: the settings shown are this session's provider and model only (local runtimes: their own list).
 	const [sessionModelOnly, setSessionModelOnly] = useState(false)
 	const [sessionModelLocal, setSessionModelLocal] = useState(false)
 	const [showHistory, setShowHistory] = useState(false)
@@ -184,7 +184,7 @@ export const ExtensionStateContextProvider: React.FC<{
 		[closeMcpView, setMcpTab, setShowSettings, setShowHistory, setShowWorktrees],
 	)
 
-	// Fork: a chat's Settings open in their own tab.
+	// Arbor: a chat's Settings open in their own tab.
 	const settingsInTabsRef = useRef(false)
 	const openSettingsTab = useCallback((target?: SettingsNavigationTarget, modelTab?: string) => {
 		UiServiceClient.openSettingsTab(StringRequest.create({ value: JSON.stringify({ target, modelTab }) })).catch((error) =>
@@ -216,7 +216,7 @@ export const ExtensionStateContextProvider: React.FC<{
 			setShowWorktrees(false)
 			setSettingsNavigationRequest(opts.targetSection ? createSettingsNavigationRequest(opts.targetSection) : undefined)
 			setSettingsInitialModelTab(opts.initialModelTab)
-			// Fork: in a chat's tab the model is the session's own, chosen right there.
+			// Arbor: in a chat's tab the model is the session's own, chosen right there.
 			setSessionModelOnly(settingsInTabsRef.current)
 			setSessionModelLocal(opts.targetSection === "local-models")
 			setShowSettings(true)
@@ -398,7 +398,7 @@ export const ExtensionStateContextProvider: React.FC<{
 	// snapshots both feed this reducer so the transcript converges correctly regardless of
 	// arrival order, duplication, or loss. See messageReducer.ts.
 	const replicaRef = useRef<ReplicaState>(createReplicaState())
-	// Fork: a post with only the changed messages found some missing: take the whole chat again, once at a time.
+	// Arbor: a post with only the changed messages found some missing: take the whole chat again, once at a time.
 	const resyncingRef = useRef(false)
 	const resyncState = useCallback(() => {
 		if (resyncingRef.current) {
@@ -437,7 +437,7 @@ export const ExtensionStateContextProvider: React.FC<{
 							// merge by ts/seq within the same epoch (never truncate), replace on a
 							// newer epoch, ignore stale/older snapshots. Unstamped (classic/legacy)
 							// state defaults to epoch 0 / version 0, which merges.
-							// Fork: a post may carry only the messages that changed (clineMessagesDelta).
+							// Arbor: a post may carry only the messages that changed (clineMessagesDelta).
 							const applied = applyStateMessages(replicaRef.current, stateData)
 							replicaRef.current = applied.replica
 							if (applied.missing) {
@@ -852,7 +852,7 @@ export const ExtensionStateContextProvider: React.FC<{
 		setExpandTaskHeader,
 	}
 
-	// Fork: chat rows read a state that does not change with every streamed piece of text (fork-row-state.tsx).
+	// Arbor: chat rows read a state that does not change with every streamed piece of text (row-state.tsx).
 	return (
 		<ExtensionStateContext.Provider value={contextValue}>
 			<RowStateProvider value={contextValue}>{children}</RowStateProvider>

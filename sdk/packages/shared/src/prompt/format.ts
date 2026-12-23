@@ -5,7 +5,7 @@ export function formatFileContentBlock(path: string, content: string): string {
 export function formatUserInputBlock(
 	input: string,
 	mode: "act" | "plan" | "yolo" = "act",
-	/** Fork (stablePrompt): the date the message was sent, which then isn't in the system prompt. */
+	/** Arbor (stablePrompt): the date the message was sent, which then isn't in the system prompt. */
 	date?: string,
 ): string {
 	const dated = date ? ` date="${date}"` : "";

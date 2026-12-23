@@ -96,7 +96,7 @@ export function normalizeProviderSwitchModel<T extends ProviderSwitchConfig>(
 
 		const currentModelId = (normalized[fields.modelId] ?? previous[fields.modelId]) as string | undefined
 		const resolvedModelId = resolveProviderSwitchModelId(store, providerId, mode, currentModelId)
-		// Fork: an Omni Server without a model yet mustn't be asked for the previous provider's.
+		// Arbor: an Omni Server without a model yet mustn't be asked for the previous provider's.
 		if (resolvedModelId || nextProvider === "omni") {
 			normalized[fields.modelId] = resolvedModelId
 		}

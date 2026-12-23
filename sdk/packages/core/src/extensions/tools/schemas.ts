@@ -195,7 +195,7 @@ export const FetchWebContentInputSchema = z.object({
 /**
  * Schema for editor tool input
  */
-// Fork: every token of old_text is written by the model, so the description asks
+// Arbor: every token of old_text is written by the model, so the description asks
 // for the smallest unique span; the size cap is enforced by getEditorSizeError.
 const EDIT_FILE_DESCRIPTION =
 	"Edit a text file by replacing old_text with new_text, or create the file with new_text if it does not exist.";

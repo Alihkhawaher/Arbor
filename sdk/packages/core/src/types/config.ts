@@ -160,7 +160,7 @@ export interface CoreCompactionConfig {
 	enabled?: boolean;
 	strategy?: CoreCompactionStrategy;
 	preserveRecentTokens?: number;
-	// Fork: compaction settings. fix-cline-model's Model tab writes them to settings/fix-cline-patches.json, and the
+	// Arbor: compaction settings. fix-cline-model's Model tab writes them to settings/fix-cline-patches.json, and the
 	// VS Code task builder passes them in. Unset means Cline's own rule.
 	/** Compact when a request reaches this share of the window (Cline: 0.9). */
 	thresholdRatio?: number;

@@ -11,7 +11,7 @@ import {
 	hasRuntimeConfigExtension,
 	resolveMcpTimeoutSeconds,
 } from "@cline/shared";
-import { isForkSwitchOn } from "@cline/shared/storage";
+import { isArborSwitchOn } from "@cline/shared/storage";
 import { nanoid } from "nanoid";
 import type { AgentPluginPackageMcpServer } from "../../extensions/agent-plugin";
 import {
@@ -19,7 +19,7 @@ import {
 	createUserInstructionConfigService,
 	type UserInstructionConfigService,
 } from "../../extensions/config";
-import { mergeForkCompactionSettings } from "../../extensions/context/fork-compaction-settings";
+import { mergeArborCompactionSettings } from "../../extensions/context/compaction-settings";
 import {
 	createDefaultMcpServerClientFactory,
 	createMcpAppsRuntime,
@@ -157,9 +157,9 @@ function createBuiltinToolsList(
 	telemetry?: ITelemetryService,
 	runCommandExecutionController?: RunCommandExecutionController,
 ): AgentTool[] {
-	// Fork (stablePrompt): the same tools in plan mode as in act mode, so a switch doesn't change the start of the
+	// Arbor (stablePrompt): the same tools in plan mode as in act mode, so a switch doesn't change the start of the
 	// request (plan mode left out the editor). The plan-mode guard refuses an edit instead.
-	if (mode === "plan" && isForkSwitchOn("stablePrompt")) {
+	if (mode === "plan" && isArborSwitchOn("stablePrompt")) {
 		mode = "act";
 	}
 	const preset = ToolPresets[resolveToolPresetName({ mode })];
@@ -697,8 +697,8 @@ export class DefaultRuntimeBuilder implements RuntimeBuilder {
 			logger: logger ?? config.logger,
 			telemetry: input.telemetry ?? config.telemetry,
 			workspaceMetadata: config.workspaceMetadata,
-			// Fork: subagents and teammates compact as the lead does.
-			compaction: mergeForkCompactionSettings(config.compaction),
+			// Arbor: subagents and teammates compact as the lead does.
+			compaction: mergeArborCompactionSettings(config.compaction),
 		});
 		if (normalized.enableSpawnAgent) {
 			if (configuredAgents.configs.length > 0) {

@@ -1,4 +1,4 @@
-// Fork: the provider and model of this session. The model button in a chat opens it in the chat's tab; what is
+// The provider and model of this session. The model button in a chat opens it in the chat's tab; what is
 // chosen here is this session's only. Settings (their own tab) set the one new sessions start with, the keys and the rest.
 import { useExtensionState } from "@/context/ExtensionStateContext"
 import { isRetiredProvider } from "@/utils/retiredProvider"

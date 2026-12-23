@@ -20,7 +20,7 @@ export class SdkSessionConfigBuilder {
 	constructor(private readonly options: SdkSessionConfigBuilderOptions) {}
 
 	async build(input: SessionConfigInput): Promise<Awaited<ReturnType<typeof buildSessionConfig>>> {
-		// Fork: the session runs on its own tab's provider and model.
+		// Arbor: the session runs on its own tab's provider and model.
 		const config = await buildSessionConfig({ ...input, stateManager: input.stateManager ?? this.options.stateManager })
 		if (this.options.onConsecutiveMistakeLimitReached) {
 			config.onConsecutiveMistakeLimitReached = this.options.onConsecutiveMistakeLimitReached

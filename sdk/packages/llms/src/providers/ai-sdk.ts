@@ -48,8 +48,8 @@ import {
 	classifyProviderError,
 	isRetryableBeyondSdkRetries,
 } from "./error-classification";
-import { readMediaBudget } from "./fork-media-budget";
 import { extractErrorMessage } from "./format";
+import { readMediaBudget } from "./media-budget";
 import { createRetryEmptyResponseMiddleware } from "./middleware/retry-empty-response";
 import {
 	isAnthropicCompatibleModel,

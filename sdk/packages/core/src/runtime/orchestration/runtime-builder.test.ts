@@ -19,8 +19,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createUserInstructionConfigService } from "../../extensions/config";
 import { PLAN_MODE_COMMAND_GUARD_EXTENSION_NAME } from "../../extensions/tools/command-guard-extension";
 import { IGNORE_EXTENSION_NAME } from "../../extensions/tools/ignore-extension";
-import { useForkSettings } from "../../fork-test-settings";
 import { TelemetryService } from "../../services/telemetry/TelemetryService";
+import { useArborSettings } from "../../test-settings";
 import type { CoreSessionConfig } from "../../types/config";
 import { DefaultRuntimeBuilder } from "./runtime-builder";
 
@@ -63,8 +63,8 @@ async function collectExtensionTools(
 	return registry.getRegisteredTools();
 }
 
-// Fork: Cline's tests, so they run with the fork's fixes off.
-useForkSettings();
+// Arbor: Cline's tests, so they run with Arbor's fixes off.
+useArborSettings();
 
 describe("DefaultRuntimeBuilder", () => {
 	const previousHome = process.env.HOME;

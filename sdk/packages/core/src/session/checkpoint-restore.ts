@@ -12,7 +12,7 @@ import { isCheckpointStashMessage } from "../hooks/checkpoint-hooks";
 import type { SessionRecord } from "../types/sessions";
 import { getUserRunSpan } from "./user-run-messages";
 
-/** Fork: git lists every file it restores; past the default 1 MB of output it was killed halfway. */
+/** Arbor: git lists every file it restores; past the default 1 MB of output it was killed halfway. */
 const execGit = promisify(execFileCallback);
 const execFile = (
 	command: "git",
@@ -70,7 +70,7 @@ async function resolveOptionalGitRef(
  * its object behind a private ref, and immediately remove it from the user's
  * visible stash list. The private ref remains only until commit or rollback.
  *
- * Fork: new files the checkpoint doesn't have stay where they are; stashed, nothing would bring them back.
+ * Arbor: new files the checkpoint doesn't have stay where they are; stashed, nothing would bring them back.
  */
 export async function beginWorktreeRestoreTransaction(
 	cwd: string,
@@ -380,7 +380,7 @@ export function findCheckpointForRun(
 		}
 		return best;
 	}, undefined);
-	// Fork: an earlier run's checkpoint would undo what was done in between.
+	// Arbor: an earlier run's checkpoint would undo what was done in between.
 	return found?.failed ? undefined : found;
 }
 

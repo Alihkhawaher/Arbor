@@ -15,7 +15,7 @@ export type StreamingResponseHandler<TResponse> = (
 ) => Promise<void>
 
 /**
- * Fork: a tab per session. Which controller's page opened a stream, so an event goes to that page only.
+ * Arbor: a tab per session. Which controller's page opened a stream, so an event goes to that page only.
  * A stream nobody registered (tests, other hosts) gets every event, as before.
  */
 const streamOwners = new WeakMap<object, Controller>()

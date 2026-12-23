@@ -1,5 +1,5 @@
 /**
- * Fork: background sessions.
+ * Background sessions.
  *
  * Cline's VS Code extension keeps one live session, the displayed task's, and stops it when another task is
  * opened. Arbor parks it instead: a task that is still working when the user leaves it goes on in the

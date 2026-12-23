@@ -34,7 +34,7 @@ export function resolveStatusNoticeLabel(
 		return undefined;
 	}
 	const compaction = parseCompactionNoticeMetadata(event.metadata);
-	// Fork: a subagent's compaction is not the lead's.
+	// Arbor: a subagent's compaction is not the lead's.
 	if (compaction && event.parentAgentId) {
 		return undefined;
 	}

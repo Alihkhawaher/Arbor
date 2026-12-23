@@ -26,15 +26,15 @@ export interface PersistenceErrorEvent {
 	error: Error
 }
 
-/** Fork: a tab per session. The settings each tab has for itself. */
+/** Arbor: a tab per session. The settings each tab has for itself. */
 const TAB_SETTINGS = ["mode", "autoApprovalSettings"] as const satisfies readonly SettingsKey[]
 
-/** Fork: a session's own provider and model: the settings named for Plan or Act mode (actModeApiProvider and so on). */
+/** Arbor: a session's own provider and model: the settings named for Plan or Act mode (actModeApiProvider and so on). */
 export function isModelSelectionKey(key: string): boolean {
 	return /^(plan|act)Mode[A-Z]/.test(key)
 }
 
-/** Fork: the state manager of the tab whose request runs now (StateManager.get() answers with it). */
+/** Arbor: the state manager of the tab whose request runs now (StateManager.get() answers with it). */
 const tabScope = new AsyncLocalStorage<StateManager>()
 
 /**
@@ -130,28 +130,28 @@ export class StateManager {
 		if (!StateManager.instance) {
 			throw new Error("StateManager has not been initialized")
 		}
-		// Fork: inside a tab's request, the tab's settings (its own model among them).
+		// Arbor: inside a tab's request, the tab's settings (its own model among them).
 		return tabScope.getStore() ?? StateManager.instance
 	}
 
-	/** Fork: runs a tab's request with the tab's settings as StateManager.get(). */
+	/** Arbor: runs a tab's request with the tab's settings as StateManager.get(). */
 	static runIn<T>(tab: StateManager, run: () => T): T {
 		return tabScope.run(tab, run)
 	}
 
-	/** Fork: the session's own provider and model (empty where the tab has none of its own). */
+	/** Arbor: the session's own provider and model (empty where the tab has none of its own). */
 	modelSelection(): Partial<Settings> {
 		return {}
 	}
 
-	/** Fork: gives the tab the provider and model a session was saved with. */
+	/** Arbor: gives the tab the provider and model a session was saved with. */
 	setModelSelection(_selection: Partial<Settings>): void {}
 
 	/** The mode of one tab, without making it the one new tabs start with. Only a tab has one of its own. */
 	setTabMode(_mode: Settings["mode"]): void {}
 
 	/**
-	 * Fork: a tab per session. The same settings, for one tab: the keys in TAB_SETTINGS and a task's own
+	 * Arbor: a tab per session. The same settings, for one tab: the keys in TAB_SETTINGS and a task's own
 	 * settings are the tab's, so turning auto-approve on in one tab doesn't turn it on in another. So are the
 	 * provider and model while ownsModel() says so (a chat's tab; the Settings tab shows and sets the shared ones,
 	 * which new tabs start with). A change of mode or auto-approve is also saved as the default new tabs start with;
@@ -770,7 +770,7 @@ export class StateManager {
 	}
 
 	/**
-	 * Fork (live settings): takes in what another program wrote to globalState.json since it was read (a key Cline
+	 * Arbor (live settings): takes in what another program wrote to globalState.json since it was read (a key Cline
 	 * is about to save itself is left alone). Returns the keys that changed. Cline read the file once at start.
 	 */
 	async syncGlobalStateFromDisk(): Promise<string[]> {

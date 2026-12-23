@@ -1,4 +1,4 @@
-// Fork: a tab per session. The tab keeps its task's id, so it shows the same session after VS Code reloads.
+// A tab per session. The tab keeps its task's id, so it shows the same session after VS Code reloads.
 import { useEffect, useRef } from "react"
 
 interface VsCodeApi {

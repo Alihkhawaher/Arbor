@@ -41,11 +41,11 @@ import { ensureMcpServersDirectoryExists, getWindowWorkspaceRoots } from "@/core
 import { StateManager } from "@/core/storage/StateManager"
 import { WorkspaceRootManager } from "@/core/workspace/WorkspaceRootManager"
 import { HostProvider } from "@/hosts/host-provider"
-import { arborBrowser, showBrowserPane } from "@/hosts/vscode/fork-browser-panel"
-import { createArborConnectorTools } from "@/hosts/vscode/fork-connectors-host"
-import { readMediaGenerationSettings, readMediaSettings } from "@/hosts/vscode/fork-media-settings"
-import { createArborVaultTools } from "@/hosts/vscode/fork-vault-host"
+import { arborBrowser, showBrowserPane } from "@/hosts/vscode/browser-panel"
+import { createArborConnectorTools } from "@/hosts/vscode/connectors-host"
+import { readMediaGenerationSettings, readMediaSettings } from "@/hosts/vscode/media-settings"
 import { VscodeTerminalManager } from "@/hosts/vscode/terminal/VscodeTerminalManager"
+import { createArborVaultTools } from "@/hosts/vscode/vault-host"
 import { ExtensionRegistryInfo } from "@/registry"
 import { OcaAuthService } from "@/services/auth/oca/OcaAuthService"
 import { LogoutReason } from "@/services/auth/types"
@@ -64,29 +64,25 @@ import { CLINE_API_KEY_NEEDED_MESSAGE, isClineManagedProvider } from "@/shared/u
 import { isDirectory } from "@/utils/fs"
 import { arePathsEqual, getDesktopDir } from "@/utils/path"
 import { AuthService } from "./auth-service"
+import { createBrowserTools } from "./browser-tools"
 import { BUILTIN_SLASH_COMMANDS } from "./builtin-slash-commands"
 import { assertNotClinePass } from "./cline-pass-gate"
 import { buildStartSessionInput, createHistoryItemFromSession, resolveApiKey, resolveBaseUrl } from "./cline-session-factory"
-import { createBrowserTools } from "./fork-browser-tools"
-import { isExampleTask } from "./fork-example-tasks"
+import { isExampleTask } from "./example-tasks"
 import {
 	createMediaGenerationTools,
 	forgetMediaCapabilities,
 	serverMediaModels,
 	withStoredProviderSettings,
-} from "./fork-media-generate-tools"
-import { createMediaTool } from "./fork-media-tool"
-import { memoryTools, observeMemoryEvent, recordBrowserRequests } from "./fork-memory"
-import { projects } from "./fork-projects"
-import { isLocalAddress, providerLook, selectedModel, sessionModels } from "./fork-session-models"
-import { createSessionStartTools, type ProviderSetUp, type StartSessionRequest } from "./fork-session-start"
-import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./fork-subtasks"
-import { searchFolders } from "./fork-working-folder"
+} from "./media-generate-tools"
+import { createMediaTool } from "./media-tool"
+import { memoryTools, observeMemoryEvent, recordBrowserRequests } from "./memory"
 import { MessageTranslatorState } from "./message-translator"
 import { createProviderCatalog } from "./model-catalog/catalog"
 import type { Disposable, ProviderCatalog, ProviderConfigChange, ProviderConfigStore } from "./model-catalog/contracts"
 import { parseProviderId } from "./model-catalog/provider-id"
 import { createProviderConfigStore } from "./model-catalog/store"
+import { projects } from "./projects"
 import {
 	PROVIDER_FAILURE_ERROR_TYPE,
 	PROVIDER_FAILURE_PHASE,
@@ -144,8 +140,11 @@ import {
 	type SdkUserMessage,
 } from "./sdk-user-message-mapping"
 import { readCurrentMessages } from "./session-host"
+import { isLocalAddress, providerLook, selectedModel, sessionModels } from "./session-models"
+import { createSessionStartTools, type ProviderSetUp, type StartSessionRequest } from "./session-start"
 import { buildDisabledWorkflowNames, expandSlashCommands } from "./slash-command-expansion"
 import { StatePostDebouncer } from "./state-post-debouncer"
+import { nestSubtasks, type ParentTask, subtaskHeader, subtaskLinks, withoutSubtaskHeader } from "./subtasks"
 import { createTaskProxy, type TaskProxy } from "./task-proxy"
 import { syncTelemetrySettingFromSharedGlobalSettings } from "./telemetry-settings-sync"
 import { TurnStateTracker } from "./turn-state-tracker"
@@ -153,6 +152,7 @@ import { createWorkspaceFileReadExecutor } from "./vscode-file-read-executor"
 import { VscodeSessionHost } from "./vscode-session-host"
 import type { VscodeTerminalExecutionMode } from "./vscode-terminal-execution-mode"
 import { WebviewGrpcBridge } from "./webview-grpc-bridge"
+import { searchFolders } from "./working-folder"
 import { resolveWorkspaceManagerPaths } from "./workspace-root"
 
 /**
@@ -218,7 +218,7 @@ interface StartRetry {
 	hasConversation: boolean
 }
 
-/** Fork: a tab per session. The other open sessions, as a controller sees them. */
+/** Arbor: a tab per session. The other open sessions, as a controller sees them. */
 export interface SessionRouter {
 	/** Every open session's controller, with or without a tab. */
 	controllers(): Controller[]
@@ -228,9 +228,9 @@ export interface SessionRouter {
 	deliver(taskId: string, text: string): Promise<string>
 	/** Closes a session and its tab (it is being deleted). `except` is the controller that asked. */
 	release(taskId: string, except?: Controller): Promise<void>
-	/** Fork: shows the Settings tab, at a section. */
+	/** Arbor: shows the Settings tab, at a section. */
 	openSettings(navigation?: Omit<SettingsNavigation, "seq">): Promise<void>
-	/** Fork: opens a new session in a tab of its own and gives it its first message; its id. */
+	/** Arbor: opens a new session in a tab of its own and gives it its first message; its id. */
 	startSession?(request: {
 		parent?: ParentTask
 		prompt: string
@@ -243,7 +243,7 @@ export interface SessionRouter {
 	}): Promise<string>
 }
 
-/** Fork: a tab per session. The tab a controller is shown in, if any. */
+/** Arbor: a tab per session. The tab a controller is shown in, if any. */
 export interface SessionTabView {
 	/** A session's chat, or the Settings tab. */
 	readonly kind: "chat" | "settings"
@@ -273,15 +273,15 @@ export class Controller {
 	private sessionConfigChanges: SdkSessionConfigChangeCoordinator
 	private providerChanges: SdkProviderChangeCoordinator
 	private followups: SdkFollowupCoordinator
-	// Fork: continue triggers (a left-running command's end continues its task).
+	// Arbor: continue triggers (a left-running command's end continues its task).
 	private continueTriggers?: SdkContinueTriggers
-	// Fork: background sessions, session messaging and continue timers (the Sessions view reads them).
+	// Arbor: background sessions, session messaging and continue timers (the Sessions view reads them).
 	private background!: SdkBackgroundSessions
 	private continueTimers!: SdkContinueTimers
 	private readonly backgroundResumes = new Map<string, Promise<void>>()
 	private readonly sessionsChangedListeners = new Set<() => void>()
 	private readonly teams = new Map<string, { name: string; members: number; activeRuns: number }>()
-	/** Fork: background sessions whose media tools are older than the settings. */
+	/** Arbor: background sessions whose media tools are older than the settings. */
 	private readonly staleMediaTools = new Set<string>()
 	/** Approvals and questions of a session taken back from the background, shown one after another. */
 	private adoptedWaiting?: {
@@ -302,7 +302,7 @@ export class Controller {
 	// Debounces/coalesces postStateToWebview() calls — see StatePostDebouncer.
 	private static readonly STATE_POST_DEBOUNCE_MS = 50
 	private readonly statePostDebouncer: StatePostDebouncer
-	// Fork: posts for streamed text wait longer when the chat is long.
+	// Arbor: posts for streamed text wait longer when the chat is long.
 	private readonly streamingStatePosts = new SdkStreamingStatePosts(() => {
 		this.postStateToWebview().catch((err) => {
 			Logger.error("[SdkController] Failed to post state after event:", err)
@@ -314,16 +314,16 @@ export class Controller {
 
 	// Presents the Task interface that gRPC handlers expect, delegating to the
 	// active SDK session.
-	/** Fork: a tab per session. Set on the main controller, and read by every tab's. */
+	/** Arbor: a tab per session. Set on the main controller, and read by every tab's. */
 	sessionRouter?: SessionRouter
-	/** Fork: a tab per session. The tab that shows this controller; none while its session works unseen. */
+	/** Arbor: a tab per session. The tab that shows this controller; none while its session works unseen. */
 	tabView?: SessionTabView
 	private stopFollowingTools?: () => void
 	private shownTask?: TaskProxy
 	get task(): TaskProxy | undefined {
 		return this.shownTask
 	}
-	// Fork: a setter, so the Sessions view learns at once that another task, or none, is shown.
+	// Arbor: a setter, so the Sessions view learns at once that another task, or none, is shown.
 	set task(task: TaskProxy | undefined) {
 		const changed = this.shownTask?.taskId !== task?.taskId
 		this.shownTask = task
@@ -376,20 +376,20 @@ export class Controller {
 	// the chat view). Warmed in the constructor and refreshed on every call.
 	private lastKnownWorkspaceRoot?: string
 
-	/** Fork: the folder this session works in, chosen by the user or kept from when it ran; else the window's first. */
+	/** Arbor: the folder this session works in, chosen by the user or kept from when it ran; else the window's first. */
 	private workingFolder?: { path: string; chosen: boolean }
 
 	get chosenFolder(): string | undefined {
 		return this.workingFolder?.path
 	}
 
-	/** Fork: the task this tab's next task is a sub task of ("New sub task" in the Sessions view). */
+	/** Arbor: the task this tab's next task is a sub task of ("New sub task" in the Sessions view). */
 	subtaskOf?: ParentTask
 
-	/** Fork: the project this tab's next task is started in ("New session" on a project in the Sessions view). */
+	/** Arbor: the project this tab's next task is started in ("New session" on a project in the Sessions view). */
 	projectId?: string
 
-	/** Fork: the provider and model this session runs on, as the Sessions view and the tab show them. */
+	/** Arbor: the provider and model this session runs on, as the Sessions view and the tab show them. */
 	sessionModel(): SessionModel | undefined {
 		const config = this.stateManager.getApiConfiguration()
 		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
@@ -397,7 +397,7 @@ export class Controller {
 		return provider ? { ...providerLook(provider, config), modelId } : undefined
 	}
 
-	/** Fork: keeps the provider and model the session runs on, so it runs on them when opened again. */
+	/** Arbor: keeps the provider and model the session runs on, so it runs on them when opened again. */
 	private keepSessionModel(): void {
 		const taskId = this.task?.taskId
 		if (taskId && this.main) {
@@ -405,28 +405,28 @@ export class Controller {
 		}
 	}
 
-	/** Fork: where the Settings tab is asked to go (this controller is the Settings tab's). */
+	/** Arbor: where the Settings tab is asked to go (this controller is the Settings tab's). */
 	settingsNavigation?: SettingsNavigation
 
-	/** Fork: Settings open in their own tab. */
+	/** Arbor: Settings open in their own tab. */
 	async openSettingsTab(navigation: Omit<SettingsNavigation, "seq"> = {}): Promise<void> {
 		await (this.main ?? this).sessionRouter?.openSettings(navigation)
 	}
 
-	/** Fork: the user chose the folder for the session that starts next. */
+	/** Arbor: the user chose the folder for the session that starts next. */
 	async setWorkingFolder(folder: string): Promise<void> {
 		this.workingFolder = { path: folder, chosen: true }
 		await this.getWorkspaceRoot()
 		await this.postStateToWebview()
 	}
 
-	/** Fork: the folder the chat's file paths are relative to (opening a file from the chat looks there first). */
+	/** Arbor: the folder the chat's file paths are relative to (opening a file from the chat looks there first). */
 	get chatPathsRoot(): string | undefined {
 		return this.lastKnownWorkspaceRoot
 	}
 
 	/**
-	 * Fork: a tab per session. With `main`, a controller for one tab: MCP servers, provider settings, sign-in
+	 * Arbor: a tab per session. With `main`, a controller for one tab: MCP servers, provider settings, sign-in
 	 * and timers stay the main controller's; the session and its settings are its own.
 	 */
 	constructor(
@@ -434,7 +434,7 @@ export class Controller {
 		private readonly main?: Controller,
 	) {
 		// StateManager must be initialized before creating the Controller
-		// Fork: a chat's tab has its own provider and model; the Settings tab shows and sets the shared ones.
+		// Arbor: a chat's tab has its own provider and model; the Settings tab shows and sets the shared ones.
 		this.stateManager = main
 			? StateManager.get().forTab(
 					() => main.postToOtherTabs(this),
@@ -556,7 +556,7 @@ export class Controller {
 			},
 			getCwd: () => this.lastKnownWorkspaceRoot,
 		})
-		// Fork: background sessions. Tasks left while they work go on; their approvals wait for the user.
+		// Arbor: background sessions. Tasks left while they work go on; their approvals wait for the user.
 		this.background = new SdkBackgroundSessions({
 			stop: (session, reason) => this.sessions.stopSession(session.sdkHost, session.sessionId, reason),
 			onUsage: (sessionId, usage) => {
@@ -567,7 +567,7 @@ export class Controller {
 			notifyWaiting: (sessionId, what) => this.notifyBackgroundWaiting(sessionId, what),
 			onChange: () => this.notifySessionsChanged(),
 		})
-		// Fork: continue timers (the continue_later tool).
+		// Arbor: continue timers (the continue_later tool).
 		this.continueTimers =
 			main?.continueTimers ??
 			new SdkContinueTimers({
@@ -581,7 +581,7 @@ export class Controller {
 			mcpHub: this.mcpHub,
 			stateManager: this.stateManager,
 			telemetry: this.sdkTelemetry.telemetry,
-			// Fork: background sessions. A parked task's approval or question waits for the user; its edits
+			// Arbor: background sessions. A parked task's approval or question waits for the user; its edits
 			// open nothing in the editor.
 			requestToolApproval: (request) => {
 				const sessionId = request.sessionId
@@ -598,8 +598,8 @@ export class Controller {
 				this.diffEdits.executeEditorTool(input, cwd, context, this.editsQuietly(context.sessionId)),
 			applyPatchExecutor: (input, cwd, context) =>
 				this.diffEdits.executeApplyPatchTool(input, cwd, context, this.editsQuietly(context.sessionId)),
-			// Fork: session messaging, continue timers and reading media, for every session.
-			forkTools: async (session) => [
+			// Arbor: session messaging, continue timers and reading media, for every session.
+			arborTools: async (session) => [
 				...createSessionTools({
 					listSessions: () => this.listSessionSummaries(),
 					sendToSession: (toSessionId, text) => this.deliverToTask(toSessionId, text),
@@ -614,7 +614,7 @@ export class Controller {
 					getSettings: readMediaGenerationSettings,
 					getWorkspaceRoot: () => this.getWorkspaceRoot(),
 				})),
-				// Fork: the browser pane, which the model and the user share; its requests go into the session memory.
+				// Arbor: the browser pane, which the model and the user share; its requests go into the session memory.
 				...createBrowserTools({
 					getBrowser: arborBrowser,
 					showPane: showBrowserPane,
@@ -634,17 +634,17 @@ export class Controller {
 							})),
 						),
 				}),
-				// Fork: session memory (memory_search, memory_read).
+				// Arbor: session memory (memory_search, memory_read).
 				...memoryTools(session),
-				// Fork: connectors. A destructive action asks the user like a question, also in a background task.
+				// Arbor: connectors. A destructive action asks the user like a question, also in a background task.
 				...createArborConnectorTools({
 					ask: (question, options, context) =>
 						(context.sessionId && this.background.askQuestion(context.sessionId, question, options)) ||
 						this.interactions.handleAskQuestion(question, options, context),
 				}),
-				// Fork: the vault's names, and asking the user for a secret (never its value).
+				// Arbor: the vault's names, and asking the user for a secret (never its value).
 				...createArborVaultTools(),
-				// Fork: a session starts another, on the provider and model it chooses.
+				// Arbor: a session starts another, on the provider and model it chooses.
 				...createSessionStartTools({
 					providers: () => this.providersSetUp(),
 					current: (callerId) => this.modelOf(callerId),
@@ -656,9 +656,9 @@ export class Controller {
 			// host's process.cwd() (usually "/"); resolve them against the workspace instead.
 			readFileExecutor: createWorkspaceFileReadExecutor(() => this.getWorkspaceRoot()),
 			onSessionEvent: (event) => {
-				// Fork: background sessions and the Sessions view follow every session's events.
+				// Arbor: background sessions and the Sessions view follow every session's events.
 				this.observeForSessionsView(event)
-				// Fork: session memory. A turn that ends is indexed, in background sessions too.
+				// Arbor: session memory. A turn that ends is indexed, in background sessions too.
 				observeMemoryEvent(event)
 				if (this.background.has(event.payload.sessionId)) {
 					// The displayed task's handler would only log each one as stale.
@@ -839,7 +839,7 @@ export class Controller {
 		this.continueTriggers =
 			main?.continueTriggers ??
 			new SdkContinueTriggers({
-				// Fork: to any task, displayed or not (one that isn't live is resumed in the background).
+				// Arbor: to any task, displayed or not (one that isn't live is resumed in the background).
 				deliver: (taskId, text) =>
 					this.deliverToTask(taskId, text).then(
 						() => true,
@@ -977,7 +977,7 @@ export class Controller {
 		// Register the bridge as a session event listener
 		this.onSessionEvent(this.grpcBridge.createListener())
 
-		// Fork: a tab per session. Feature flags and timers are the main controller's.
+		// Arbor: a tab per session. Feature flags and timers are the main controller's.
 		if (main) {
 			return
 		}
@@ -992,7 +992,7 @@ export class Controller {
 			.then(() => this.postStateToWebview())
 			.catch((err) => Logger.error("[SdkController] Initial feature flag refresh failed:", err))
 
-		// Fork: timers set before a reload; ones that came due meanwhile fire in a few seconds.
+		// Arbor: timers set before a reload; ones that came due meanwhile fire in a few seconds.
 		this.continueTimers.start()
 		Logger.log("[SdkController] Initialized with SDK adapter layer + gRPC bridge")
 	}
@@ -1020,7 +1020,7 @@ export class Controller {
 	}
 
 	handleApiConfigurationChanged(previous: ApiConfiguration, next: ApiConfiguration): void {
-		// Fork: a session in a chat's tab keeps its own provider and model; only the one changed here follows.
+		// Arbor: a session in a chat's tab keeps its own provider and model; only the one changed here follows.
 		for (const controller of this.openControllers()) {
 			if (controller === this || !controller.ownsModel()) {
 				controller.providerChanges.handleApiConfigurationChanged(previous, next)
@@ -1030,12 +1030,12 @@ export class Controller {
 		this.notifySessionsChanged()
 	}
 
-	/** Fork: this session has a provider and model of its own (a chat's tab). */
+	/** Arbor: this session has a provider and model of its own (a chat's tab). */
 	private ownsModel(): boolean {
 		return !!this.main && this.tabView?.kind !== "settings"
 	}
 
-	// ---- Fork: a tab per session ----
+	// ---- Arbor: a tab per session ----
 
 	/** The controllers of every open session; this one alone where there are no tabs. */
 	private openControllers(): Controller[] {
@@ -1092,7 +1092,7 @@ export class Controller {
 	}
 
 	/**
-	 * Fork (live settings): a setting changed on disk (fix-cline-model, another window). Passed on the way the
+	 * Arbor (live settings): a setting changed on disk (fix-cline-model, another window). Passed on the way the
 	 * settings page does: a new provider restarts the open task, a new model of the same provider is switched into
 	 * it, and the page is redrawn. previous is undefined when only models.json changed.
 	 */
@@ -1155,7 +1155,7 @@ export class Controller {
 			if (toLegacyApiProvider(activeProvider) !== toLegacyApiProvider(event.providerId.toString())) {
 				return false
 			}
-			// Fork: a model chosen in another session's tab isn't this session's.
+			// Arbor: a model chosen in another session's tab isn't this session's.
 			const { modelId } = selectedModel(apiConfig, mode)
 			return !this.ownsModel() || !modelId || modelId === event.selection.modelId
 		} catch {
@@ -1207,7 +1207,7 @@ export class Controller {
 		}
 		await this.diffEdits.discardAllPreviews("controller dispose")
 		await this.clearTask()
-		// Fork: the host stops every session below; timers wait in their file for the next start.
+		// Arbor: the host stops every session below; timers wait in their file for the next start.
 		if (!this.main) {
 			this.continueTimers.dispose()
 		}
@@ -1378,7 +1378,7 @@ export class Controller {
 	 * which produces invalid SDK workspace metadata with an empty hint.
 	 */
 	private async getWorkspaceRoot(): Promise<string> {
-		// Fork: the session's own folder.
+		// Arbor: the session's own folder.
 		if (this.workingFolder) {
 			this.lastKnownWorkspaceRoot = this.workingFolder.path
 			return this.workingFolder.path
@@ -1637,7 +1637,7 @@ export class Controller {
 		this.turnStateTracker.set("streaming")
 		// Clear the previous turn's completion signal so this turn's phase is computed fresh.
 		this.messageTranslatorState.clearTurnOutcome()
-		// Fork: a sub task is told whom to report to (after the message, which names the session), and is listed
+		// Arbor: a sub task is told whom to report to (after the message, which names the session), and is listed
 		// under its parent.
 		const parent = historyItem ? undefined : this.subtaskOf
 		const asked = parent ? `${prompt ?? ""}\n\n${subtaskHeader(parent)}` : prompt
@@ -1647,7 +1647,7 @@ export class Controller {
 			subtaskLinks().link(taskId, parent.id)
 			this.notifySessionsChanged()
 		}
-		// Fork: a session started in a project is listed under it; every session keeps its provider and model.
+		// Arbor: a session started in a project is listed under it; every session keeps its provider and model.
 		if (taskId && !historyItem) {
 			if (this.projectId) {
 				projects().assign(taskId, this.projectId)
@@ -1730,7 +1730,7 @@ export class Controller {
 
 	async clearTask(): Promise<void> {
 		this.pendingStartRetry = undefined
-		// Fork: the next session starts in the window's folder again, unless another one is chosen.
+		// Arbor: the next session starts in the window's folder again, unless another one is chosen.
 		const leavesFolder = !!this.task
 		// No active task — UI returns to idle (input enabled, no buttons/thinking).
 		this.turnStateTracker.set("idle")
@@ -1927,7 +1927,7 @@ export class Controller {
 			// resolve, and the stale parked resolver intercepts later responses.
 			this.interactions.clearPending("Superseded by an edited message")
 
-			// Fork (keepCompacted): the compacted chat, read before the old session ends.
+			// Arbor (keepCompacted): the compacted chat, read before the old session ends.
 			const keptCompaction = await readKeptCompaction(sessionHost, sourceSessionId)
 			const { startResult, sdkHost } = await this.sessions.startNewSession(startInput)
 			await carryKeptCompaction(keptCompaction, sdkHost, startResult.sessionId)
@@ -2026,7 +2026,7 @@ export class Controller {
 				}
 			: undefined
 
-		// Fork (keepCompacted): the compacted chat, read before the old session ends.
+		// Arbor (keepCompacted): the compacted chat, read before the old session ends.
 		const keptCompaction = restoreMessages
 			? await readKeptCompaction(activeSession.sdkHost, activeSession.sessionId)
 			: undefined
@@ -2128,7 +2128,7 @@ export class Controller {
 				(latest, entry) => (!latest || entry.runCount > latest.runCount ? entry : latest),
 				undefined as ReturnType<typeof readSessionCheckpointHistory>[number] | undefined,
 			)
-			// Fork: `failed`: no checkpoint could be made for that message.
+			// Arbor: `failed`: no checkpoint could be made for that message.
 			if (!latestCheckpoint || latestCheckpoint.failed) {
 				return undefined
 			}
@@ -2266,7 +2266,7 @@ export class Controller {
 	 * replace it.
 	 */
 	async showTaskWithId(taskId: string): Promise<TaskResponse> {
-		// Fork: a session opened again runs on the provider and model it had.
+		// Arbor: a session opened again runs on the provider and model it had.
 		const saved = this.ownsModel() ? sessionModels().get(taskId) : undefined
 		if (saved) {
 			this.stateManager.setModelSelection(saved as Partial<Settings>)
@@ -2276,12 +2276,12 @@ export class Controller {
 			throw new Error(`Task not found in history: ${taskId}`)
 		}
 		await this.keepFolderOf(taskId, historyItem.cwdOnTaskInitialization)
-		// Fork: continue triggers. Messages that waited for this task go in now.
+		// Arbor: continue triggers. Messages that waited for this task go in now.
 		void this.continueTriggers?.taskShown(taskId)
 		return historyItemToTaskResponse(historyItem)
 	}
 
-	/** Fork: a session that is opened again works on in its own folder, if that is still there. */
+	/** Arbor: a session that is opened again works on in its own folder, if that is still there. */
 	private async keepFolderOf(taskId: string, folder: string | undefined): Promise<void> {
 		const own = folder?.trim() && (await isDirectory(folder)) ? folder : undefined
 		if (this.task?.taskId !== taskId || own === this.workingFolder?.path) {
@@ -2293,7 +2293,7 @@ export class Controller {
 	}
 
 	/**
-	 * Fork: continue triggers. Gives the displayed task a message the host wrote (not the user): queued
+	 * Arbor: continue triggers. Gives the displayed task a message the host wrote (not the user): queued
 	 * while a turn runs, a new turn when idle. False, delivering nothing, when the task isn't displayed.
 	 */
 	private async deliverHostMessage(taskId: string, text: string): Promise<boolean> {
@@ -2318,9 +2318,9 @@ export class Controller {
 		return delivered
 	}
 
-	// ---- Fork: background sessions, session messaging, the Sessions view ----
+	// ---- Arbor: background sessions, session messaging, the Sessions view ----
 
-	/** Fork: the Sessions view listens here; called when a task, child session, command or timer changes. */
+	/** Arbor: the Sessions view listens here; called when a task, child session, command or timer changes. */
 	onSessionsChanged(listener: () => void): () => void {
 		this.sessionsChangedListeners.add(listener)
 		return () => {
@@ -2328,7 +2328,7 @@ export class Controller {
 		}
 	}
 
-	/** Fork: the media models the server of this tab's provider has for the settings left empty; the agent chooses there.
+	/** Arbor: the media models the server of this tab's provider has for the settings left empty; the agent chooses there.
 	 *  For an Omni Server's page, every media model of its list too (`listed`). */
 	async serverMediaModels() {
 		const config = this.stateManager.getApiConfiguration()
@@ -2354,7 +2354,7 @@ export class Controller {
 		}
 	}
 
-	/** Fork: the media models changed in the settings: every open session gets its tools again, once it is idle. */
+	/** Arbor: the media models changed in the settings: every open session gets its tools again, once it is idle. */
 	mediaModelsChanged(): void {
 		for (const controller of new Set([this.main ?? this, ...this.openControllers()])) {
 			controller.sessionConfigChanges.handleMediaModelsChanged()
@@ -2365,14 +2365,14 @@ export class Controller {
 		}
 	}
 
-	/** Fork: tasks were saved without a session running them (the example's recorded tasks): list them now. */
+	/** Arbor: tasks were saved without a session running them (the example's recorded tasks): list them now. */
 	reloadSavedTasks(): void {
 		this.taskHistory.invalidateCache()
 		this.notifySessionsChanged()
 	}
 
 	private notifySessionsChanged(): void {
-		// Fork: a tab per session. The Sessions view listens to the main controller.
+		// Arbor: a tab per session. The Sessions view listens to the main controller.
 		this.main?.notifySessionsChanged()
 		for (const listener of this.sessionsChangedListeners ?? []) {
 			try {
@@ -2399,7 +2399,7 @@ export class Controller {
 	}
 
 	/**
-	 * Fork: background sessions. Parks the active session when it still works (a turn, a queued message, an
+	 * Arbor: background sessions. Parks the active session when it still works (a turn, a queued message, an
 	 * approval or question, a command) and isn't the task about to be shown. True when parked.
 	 */
 	private parkActiveSession(nextTaskId: string | undefined): boolean {
@@ -2427,7 +2427,7 @@ export class Controller {
 		return true
 	}
 
-	/** Fork: background sessions. Takes a task's parked session back when it still works; an idle one is stopped. */
+	/** Arbor: background sessions. Takes a task's parked session back when it still works; an idle one is stopped. */
 	private async takeParkedSession(taskId: string): Promise<BackgroundSession | undefined> {
 		const entry = this.background.take(taskId)
 		if (!entry) {
@@ -2441,7 +2441,7 @@ export class Controller {
 		return entry
 	}
 
-	/** Fork: background sessions. Makes a parked session the displayed one and shows what waits on it. */
+	/** Arbor: background sessions. Makes a parked session the displayed one and shows what waits on it. */
 	private async adoptParkedSession(entry: BackgroundSession): Promise<void> {
 		await this.sessions.adoptSession(entry.session)
 		if (this.staleMediaTools.delete(entry.session.sessionId)) {
@@ -2496,7 +2496,7 @@ export class Controller {
 	}
 
 	/**
-	 * Fork: session messaging. Gives any task a message: the displayed one as a host message, a parked one
+	 * Arbor: session messaging. Gives any task a message: the displayed one as a host message, a parked one
 	 * queued or as a new turn, and one that isn't live is resumed in the background first. Says how.
 	 */
 	async deliverToTask(taskId: string, text: string): Promise<string> {
@@ -2505,7 +2505,7 @@ export class Controller {
 				? "given to the task shown in the chat"
 				: "given to the task working in the background"
 		}
-		// Fork: a tab per session. Another session has its own controller.
+		// Arbor: a tab per session. Another session has its own controller.
 		const router = (this.main ?? this).sessionRouter
 		if (router) {
 			if (this.task?.taskId === taskId) {
@@ -2535,7 +2535,7 @@ export class Controller {
 		throw new Error(`Task ${taskId} could not be resumed.`)
 	}
 
-	/** Fork: session messaging. Starts a saved task's session in the background, without displaying it. */
+	/** Arbor: session messaging. Starts a saved task's session in the background, without displaying it. */
 	private async resumeInBackground(taskId: string): Promise<void> {
 		const resumeStart = await prepareTaskResumeStartInput(
 			{
@@ -2564,7 +2564,7 @@ export class Controller {
 		}
 	}
 
-	/** Fork: the providers the user has set up (a key, a sign-in or an address, or one on this computer). */
+	/** Arbor: the providers the user has set up (a key, a sign-in or an address, or one on this computer). */
 	private providersSetUp(): ProviderSetUp[] {
 		let saved: Record<string, { settings?: Record<string, unknown> }> = {}
 		try {
@@ -2587,7 +2587,7 @@ export class Controller {
 		})
 	}
 
-	/** Fork: the provider and model a session runs on (its tab's; else this one's). */
+	/** Arbor: the provider and model a session runs on (its tab's; else this one's). */
 	private modelOf(sessionId: string): { provider?: string; model?: string } {
 		const controller = this.openControllers().find((c) => c.task?.taskId === sessionId) ?? this
 		const mode = controller.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
@@ -2595,7 +2595,7 @@ export class Controller {
 		return { provider, model: modelId }
 	}
 
-	/** Fork: a provider's models: an OpenAI Compatible server's own list, else the catalog's. */
+	/** Arbor: a provider's models: an OpenAI Compatible server's own list, else the catalog's. */
 	private async modelsOf(provider: string): Promise<Array<{ id: string; contextWindow?: number }>> {
 		if (toLegacyApiProvider(provider) === "openai") {
 			const served = await refreshOpenAiModels(this, OpenAiModelsRequest.create({ providerId: provider }))
@@ -2610,7 +2610,7 @@ export class Controller {
 		return [...result.models.entries()].map(([id, info]) => ({ id, contextWindow: info.contextWindow }))
 	}
 
-	/** Fork: start_session. A new session in a tab, a sub task of the caller, in its folder and project. */
+	/** Arbor: start_session. A new session in a tab, a sub task of the caller, in its folder and project. */
 	private async startSessionFor(request: StartSessionRequest & { selection?: Partial<Settings> }): Promise<string> {
 		const router = (this.main ?? this).sessionRouter
 		if (!router?.startSession) {
@@ -2633,7 +2633,7 @@ export class Controller {
 		return id
 	}
 
-	/** Fork: the live tasks (displayed and background) and how they are. */
+	/** Arbor: the live tasks (displayed and background) and how they are. */
 	private liveTaskStatuses(): Map<string, "running" | "waiting" | "idle"> {
 		const live = new Map<string, "running" | "waiting" | "idle">()
 		const active = this.sessions.getActiveSession()
@@ -2653,18 +2653,18 @@ export class Controller {
 		return live
 	}
 
-	/** Fork: a tab per session. The live tasks of every open session. */
+	/** Arbor: a tab per session. The live tasks of every open session. */
 	private allLiveTaskStatuses(): Map<string, "running" | "waiting" | "idle"> {
 		return new Map(this.openControllers().flatMap((controller) => [...controller.liveTaskStatuses()]))
 	}
 
-	/** Fork: a tab per session. The tasks that have a tab (or are in the one chat, without tabs). */
+	/** Arbor: a tab per session. The tasks that have a tab (or are in the one chat, without tabs). */
 	private shownTaskIds(): Set<string> {
 		const shown = this.openControllers().filter((controller) => controller.tabView || !controller.main)
 		return new Set(shown.map((controller) => controller.task?.taskId).filter((id): id is string => !!id))
 	}
 
-	/** Fork: session messaging. Recent and live tasks, for the list_sessions tool. */
+	/** Arbor: session messaging. Recent and live tasks, for the list_sessions tool. */
 	private async listSessionSummaries(): Promise<SessionSummary[]> {
 		const records = await this.taskHistory.listHistory({ limit: 30, hydrate: false })
 		const live = this.allLiveTaskStatuses()
@@ -2689,7 +2689,7 @@ export class Controller {
 		return summaries
 	}
 
-	/** Fork: the Sessions view's rows. Reloaded often, so it must never read whole conversations (hydrate: false). */
+	/** Arbor: the Sessions view's rows. Reloaded often, so it must never read whole conversations (hydrate: false). */
 	async getSessionTree(): Promise<SessionTreeNode[]> {
 		const [records, children] = await Promise.all([
 			this.taskHistory.listHistory({ limit: 100, hydrate: false }).catch((error) => {
@@ -2701,7 +2701,7 @@ export class Controller {
 				return []
 			}),
 		])
-		// Fork: each session's provider and model: what an open one runs on now, else what it was saved with.
+		// Arbor: each session's provider and model: what an open one runs on now, else what it was saved with.
 		const shared = this.stateManager.getApiConfiguration()
 		const mode = this.stateManager.getGlobalSettingsKey("mode") === "plan" ? "plan" : "act"
 		const liveModels = new Map(
@@ -2741,7 +2741,7 @@ export class Controller {
 			timers: this.continueTimers.list(),
 			teams: new Map(this.openControllers().flatMap((controller) => [...controller.teams])),
 		})
-		// Fork: sub tasks under the task they were started from; projects first, each with its sessions.
+		// Arbor: sub tasks under the task they were started from; projects first, each with its sessions.
 		const { projects: projectRows, rest } = placeInProjects(
 			nestSubtasks(rows, subtaskLinks().parentOf()),
 			projects().list(),
@@ -2750,7 +2750,7 @@ export class Controller {
 		return [...projectRows, ...groupSessionTree(rest)]
 	}
 
-	/** Fork: the Sessions view's search. Every saved task, newest first. */
+	/** Arbor: the Sessions view's search. Every saved task, newest first. */
 	async listTasks(): Promise<{ id: string; title: string; updatedMs: number; cwd?: string }[]> {
 		const records = await this.taskHistory.listHistory({ limit: 1_000, hydrate: false })
 		return records
@@ -2759,7 +2759,7 @@ export class Controller {
 			.map((item) => ({ id: item.id, title: item.task, updatedMs: item.ts, cwd: item.cwdOnTaskInitialization }))
 	}
 
-	/** Fork: the Sessions view. Shows a task in the chat. */
+	/** Arbor: the Sessions view. Shows a task in the chat. */
 	async openTask(taskId: string): Promise<void> {
 		const router = (this.main ?? this).sessionRouter
 		if (router) {
@@ -2774,14 +2774,14 @@ export class Controller {
 		this.notifySessionsChanged()
 	}
 
-	/** Fork: the Sessions view. The user's message for any task, displayed or not. */
+	/** Arbor: the Sessions view. The user's message for any task, displayed or not. */
 	async sendUserMessageToTask(taskId: string, text: string): Promise<string> {
 		const how = await this.deliverToTask(taskId, text)
 		this.notifySessionsChanged()
 		return how
 	}
 
-	/** Fork: the Sessions view. Stops a task's work: the displayed one is cancelled, a background one stopped. */
+	/** Arbor: the Sessions view. Stops a task's work: the displayed one is cancelled, a background one stopped. */
 	async stopTask(taskId: string): Promise<void> {
 		const owner = this.openControllers().find((controller) => controller !== this && controller.task?.taskId === taskId)
 		if (owner) {
@@ -2796,12 +2796,12 @@ export class Controller {
 		this.notifySessionsChanged()
 	}
 
-	/** Fork: the Sessions view. Cancels a continue timer. */
+	/** Arbor: the Sessions view. Cancels a continue timer. */
 	cancelContinueTimer(timerId: string): boolean {
 		return this.continueTimers.cancel(timerId)
 	}
 
-	/** Fork: the Sessions view. Gives a task another name. */
+	/** Arbor: the Sessions view. Gives a task another name. */
 	async renameTask(taskId: string, title: string): Promise<void> {
 		const item = await this.taskHistory.findHistoryItem(taskId)
 		if (!item) {
@@ -3004,7 +3004,7 @@ export class Controller {
 	}
 
 	/**
-	 * Fork: stops a task that is deleted, wherever it works: in a tab, or parked in the background, where this chat's
+	 * Arbor: stops a task that is deleted, wherever it works: in a tab, or parked in the background, where this chat's
 	 * own task goes when it is cleared. Else it works on with nothing to open and nowhere to save.
 	 */
 	private async stopDeletedTask(id: string): Promise<void> {
@@ -3014,7 +3014,7 @@ export class Controller {
 		}
 	}
 
-	/** Fork: every tab keeps its own copy of the task list, and the Sessions view reads the main one: read them again. */
+	/** Arbor: every tab keeps its own copy of the task list, and the Sessions view reads the main one: read them again. */
 	private forgetTaskLists(): void {
 		for (const controller of new Set([this.main ?? this, ...this.openControllers()])) {
 			controller.taskHistory.invalidateCache()
@@ -3022,7 +3022,7 @@ export class Controller {
 	}
 
 	/**
-	 * Fork: "delete all". Stops each task that goes before its record does, as deleting one task does, so none writes
+	 * Arbor: "delete all". Stops each task that goes before its record does, as deleting one task does, so none writes
 	 * its files again; also one that a tab only shows. Favorites, when they are kept, stay.
 	 */
 	private async deleteTasks(options: { preserveFavorites?: boolean } = {}): Promise<number> {
@@ -3157,7 +3157,7 @@ export class Controller {
 		if (this.isDisposed) {
 			return Promise.resolve()
 		}
-		// Fork: a tab per session. The main controller has no page; what it posts concerns the tabs on screen.
+		// Arbor: a tab per session. The main controller has no page; what it posts concerns the tabs on screen.
 		if (this.sessionRouter) {
 			this.postToOtherTabs(this)
 		}
@@ -3168,7 +3168,7 @@ export class Controller {
 	private async flushStateToWebview(): Promise<void> {
 		// Import dynamically to avoid circular deps
 		const { hasStateSubscribers, sendStateUpdate } = await import("@core/controller/state/subscribeToState")
-		// Fork: a session that works without a tab builds no state; a new tab asks for it when it opens.
+		// Arbor: a session that works without a tab builds no state; a new tab asks for it when it opens.
 		if ((this.main || this.sessionRouter) && !hasStateSubscribers(this)) {
 			return
 		}

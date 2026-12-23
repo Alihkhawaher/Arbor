@@ -6,11 +6,11 @@ import {
 	resolveHubBuildId,
 	resolveHubOwnerContext,
 } from ".";
-import { PRODUCTION_HUB_OWNER_ID } from "./fork-cline-hub-lock";
+import { PRODUCTION_HUB_OWNER_ID } from "./cline-hub-lock";
 
-// Fork: Arbor's own names (Cline: "shared:cline", "hub-production",
+// Arbor: its own names (Cline: "shared:cline", "hub-production",
 // "production.json"), so neither finds the other's Hub. In one folder only one of
-// the two runs (fork-cline-hub-lock.ts).
+// the two runs (cline-hub-lock.ts).
 const DEFAULT_SHARED_HUB_OWNER_LABEL = "shared:arbor";
 const HUB_DISCOVERY_ENV = "CLINE_HUB_DISCOVERY_PATH";
 

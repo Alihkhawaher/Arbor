@@ -34,7 +34,7 @@ export const DEFAULT_PLATFORM = "unknown"
 
 export const COMMAND_CANCEL_TOKEN = "__cline_command_cancel__"
 
-/** Fork: a section of Settings to show (a SettingsNavigationTarget) and the model list's tab. */
+/** Arbor: a section of Settings to show (a SettingsNavigationTarget) and the model list's tab. */
 export interface SettingsNavigation {
 	target?: string
 	modelTab?: string
@@ -84,10 +84,10 @@ export interface ExtensionState {
 	 */
 	epoch?: number
 	/**
-	 * Fork: set instead of a whole `clineMessages` when a post carries only the messages added or changed since
-	 * the last post to the page (`fork-message-delta.ts`).
+	 * Arbor: set instead of a whole `clineMessages` when a post carries only the messages added or changed since
+	 * the last post to the page (`message-delta.ts`).
 	 */
-	clineMessagesDelta?: import("./fork-message-delta").ClineMessagesDelta
+	clineMessagesDelta?: import("./message-delta").ClineMessagesDelta
 	currentTaskItem?: HistoryItem
 	mcpDisplayMode: McpDisplayMode
 	planActSeparateModelsSetting: boolean
@@ -132,19 +132,19 @@ export interface ExtensionState {
 	subagentsEnabled?: boolean
 	worktreesEnabled?: ClineFeatureSetting
 	favoritedModelIds: string[]
-	/** Fork: the title of the task this tab's next task is a sub task of. */
+	/** Arbor: the title of the task this tab's next task is a sub task of. */
 	subtaskOf?: string
-	/** Fork: the project this tab's session is in (or its next session is started in). */
+	/** Arbor: the project this tab's session is in (or its next session is started in). */
 	projectName?: string
-	/** Fork: the provider and model this tab's session runs on (a chat's tab has its own). */
+	/** Arbor: the provider and model this tab's session runs on (a chat's tab has its own). */
 	sessionModel?: { family: string; label: string; modelId?: string }
-	/** Fork: this page is the Settings tab. */
+	/** Arbor: this page is the Settings tab. */
 	settingsTab?: boolean
-	/** Fork: this page is a chat whose Settings open in their own tab. */
+	/** Arbor: this page is a chat whose Settings open in their own tab. */
 	settingsInTabs?: boolean
-	/** Fork: where the Settings tab is asked to go; a new `seq` each time. */
+	/** Arbor: where the Settings tab is asked to go; a new `seq` each time. */
 	settingsNavigation?: SettingsNavigation
-	/** Fork: the folder the session works in, or a new one will; unset without any folder. */
+	/** Arbor: the folder the session works in, or a new one will; unset without any folder. */
 	workingFolder?: string
 	// NEW: Add workspace information
 	workspaceRoots: WorkspaceRoot[]
@@ -297,20 +297,20 @@ export interface ClineSayTool {
 		| "webSearch"
 		| "summarizeTask"
 		| "useSkill"
-		| "forkMedia" // Fork: generate_image, edit_image, generate_speech, transcribe_audio, generate_video
-		| "forkConnector" // Fork: the connectors_* tools; path is the tool, content its connector, action and args
-		| "forkBrowser" // Fork: the browser_* tools; path is the tool, content what it is called on
-		| "forkMemory" // Fork: memory_search and memory_read; path is the tool, content the query or line
-		| "forkSession" // Fork: start_session, send_to_session, list_sessions, list_models, continue_later
-		| "forkVault" // Fork: vault_list and vault_ask; never a secret's value
+		| "media" // Arbor: generate_image, edit_image, generate_speech, transcribe_audio, generate_video
+		| "connector" // Arbor: the connectors_* tools; path is the tool, content its connector, action and args
+		| "browser" // Arbor: the browser_* tools; path is the tool, content what it is called on
+		| "memory" // Arbor: memory_search and memory_read; path is the tool, content the query or line
+		| "session" // Arbor: start_session, send_to_session, list_sessions, list_models, continue_later
+		| "vault" // Arbor: vault_list and vault_ask; never a secret's value
 	path?: string
-	/** Fork: which media tool, the files it made, and a transcript (sdk/fork-media-display.ts). */
+	/** Arbor: which media tool, the files it made, and a transcript (sdk/media-display.ts). */
 	mediaTool?: string
-	mediaFiles?: ForkMediaFileInfo[]
+	mediaFiles?: MediaFileInfo[]
 	transcript?: string
-	/** Fork: a media tool's latest progress note while it runs, such as a video's predicted wait. */
+	/** Arbor: a media tool's latest progress note while it runs, such as a video's predicted wait. */
 	progress?: string
-	/** Fork: the latest preview while it runs (a partial picture, a video's frame), as a data: URL. */
+	/** Arbor: the latest preview while it runs (a partial picture, a video's frame), as a data: URL. */
 	preview?: string
 	diff?: string
 	content?: string
@@ -324,8 +324,8 @@ export interface ClineSayTool {
 	readLineEnd?: number
 }
 
-/** Fork: a file a media tool made. */
-export interface ForkMediaFileInfo {
+/** Arbor: a file a media tool made. */
+export interface MediaFileInfo {
 	/** Absolute. */
 	path: string
 	mediaType: string
@@ -432,11 +432,11 @@ export interface ClineCompactionInfo {
 	tokensAfter?: number
 	messagesBefore?: number
 	messagesAfter?: number
-	/** Fork: why a compaction was skipped. */
+	/** Arbor: why a compaction was skipped. */
 	reason?: string
-	/** Fork: basic compaction stood in for a summary that failed. */
+	/** Arbor: basic compaction stood in for a summary that failed. */
 	fallback?: boolean
-	/** Fork: compacting after the provider refused the request as over the context window. */
+	/** Arbor: compacting after the provider refused the request as over the context window. */
 	recovery?: boolean
 }
 

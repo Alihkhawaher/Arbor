@@ -62,12 +62,12 @@ const AppContent = () => {
 		return null
 	}
 
-	// Fork: an open task can be read before a model is set up, such as the example's recorded ones.
+	// Arbor: an open task can be read before a model is set up, such as the example's recorded ones.
 	if (showWelcome && !currentTaskItem) {
 		return <ProviderSetupView />
 	}
 
-	// Fork: the Settings tab shows only Settings.
+	// Arbor: the Settings tab shows only Settings.
 	if (settingsTab) {
 		return <SettingsTabView />
 	}

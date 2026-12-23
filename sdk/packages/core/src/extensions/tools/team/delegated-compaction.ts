@@ -1,5 +1,5 @@
 /**
- * Fork: compaction for subagents and teammates. Cline gave them none, so a long delegated run failed at the
+ * Compaction for subagents and teammates. Cline gave them none, so a long delegated run failed at the
  * model's window. They get the session's own compaction, with its state kept in memory (a delegated run is not
  * saved as a session): each turn starts from the compacted chat plus what came after, as the lead's does, so a
  * summary is made once and not again on every turn.

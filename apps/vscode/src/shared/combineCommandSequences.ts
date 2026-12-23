@@ -60,7 +60,7 @@ export function combineCommandSequences(messages: ClineMessage[]): ClineMessage[
 	}
 
 	// Second pass: remove command_outputs and replace original commands with combined ones
-	// Fork: looked up by ts in a map, not searched for each command (a long chat has hundreds).
+	// Arbor: looked up by ts in a map, not searched for each command (a long chat has hundreds).
 	const combinedByTs = new Map<number, ClineMessage>()
 	for (const cmd of combinedCommands) {
 		if (!combinedByTs.has(cmd.ts)) {

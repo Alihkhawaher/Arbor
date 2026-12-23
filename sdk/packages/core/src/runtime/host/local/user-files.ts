@@ -3,7 +3,7 @@ import { basename, extname } from "node:path";
 
 const MAX_USER_FILE_BYTES = 20 * 1_000 * 1_024;
 
-/** Fork: attached files that are pictures, sound or video, which aren't read as text. */
+/** Arbor: attached files that are pictures, sound or video, which aren't read as text. */
 const MEDIA_FILES: Record<string, string> = {
 	".png": "picture",
 	".jpg": "picture",
@@ -30,7 +30,7 @@ export async function loadUserFileContent(path: string): Promise<string> {
 	if (!fileStat.isFile()) {
 		throw new Error("Path is not a file");
 	}
-	// Fork: a picture, sound or video is named, so a tool that reads media can read it, by its full path.
+	// Arbor: a picture, sound or video is named, so a tool that reads media can read it, by its full path.
 	const kind = MEDIA_FILES[extname(path).toLowerCase()];
 	if (kind) {
 		return `[${basename(path)} is a ${kind} (${Math.ceil(fileStat.size / 1024)} KB), not text. Its full path is ${path}. Read it with a tool that reads media, if you have one.]`;

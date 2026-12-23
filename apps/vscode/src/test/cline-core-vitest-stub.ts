@@ -64,24 +64,18 @@ export {
 	parseRuleConfigFromMarkdown,
 	parseSkillConfigFromMarkdown,
 } from "../../../../sdk/packages/core/src/extensions/config/user-instruction-config-loader"
-// Fork: the editor's forgiving replace (sdk-diff-edit-coordinator.ts).
+// Arbor: the editor's forgiving replace (sdk-diff-edit-coordinator.ts).
 export { lenientReplace } from "../../../../sdk/packages/core/src/extensions/tools/executors/lenient-replace"
-// Fork: continue triggers (SdkForegroundCommandCoordinator.executionController).
+// Arbor: continue triggers (SdkForegroundCommandCoordinator.executionController).
 export {
 	RunCommandExecutionController,
 	type RunningCommandRegistration,
 } from "../../../../sdk/packages/core/src/extensions/tools/executors/run-command-execution-controller"
 export {
 	isPrivateModelCatalogProvider,
-	// Fork: the real one, for the Omni Server's list (fork-omni-server.test.ts).
+	// Arbor: the real one, for the Omni Server's list (omni-server.test.ts).
 	resolveProviderConfig as resolveProviderConfigFromSource,
 } from "../../../../sdk/packages/core/src/services/llms/provider-defaults"
-// Fork: the Omni Server's model list.
-export {
-	connectionBaseUrl,
-	OMNI_PROVIDER_ID,
-	readOmniModels,
-} from "../../../../sdk/packages/core/src/services/providers/fork-omni-models"
 // Real implementation re-exported from the sdk source (same pattern as the
 // apply-patch executors below) so store writes are reflected in the live
 // @cline/llms registry exactly as in production. Tests that touch it must
@@ -90,8 +84,14 @@ export {
 	StoredModelEntrySchema,
 	syncStoredProviderRegistration,
 } from "../../../../sdk/packages/core/src/services/providers/local-provider-registry"
+// Arbor: the Omni Server's model list.
+export {
+	connectionBaseUrl,
+	OMNI_PROVIDER_ID,
+	readOmniModels,
+} from "../../../../sdk/packages/core/src/services/providers/omni-models"
 export { loadIgnoreRules } from "../../../../sdk/packages/core/src/services/workspace/ignore-rules"
-// Fork: keep the compacted chat (sdk-keep-compacted.ts).
+// Arbor: keep the compacted chat (sdk-keep-compacted.ts).
 export {
 	createSessionCompactionState,
 	fitSessionCompactionState,

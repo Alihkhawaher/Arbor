@@ -7,7 +7,7 @@ import { McpHub } from "@/services/mcp/McpHub"
 import { Logger } from "@/shared/services/Logger"
 import { assertNotClinePass } from "./cline-pass-gate"
 import type { ActiveSession } from "./cline-session-factory"
-import type { MediaSessionConfig } from "./fork-media-generate-tools"
+import type { MediaSessionConfig } from "./media-generate-tools"
 import type { SdkForegroundCommandCoordinator } from "./sdk-foreground-command-coordinator"
 import { buildToolPolicies } from "./sdk-tool-policies"
 import type { SdkSessionHost } from "./session-host"
@@ -47,10 +47,10 @@ export interface SdkSessionLifecycleOptions {
 	 */
 	consumeModeSwitchNotice?: (sessionId: string) => ModeSwitchNotice | null
 	onDidBecomeIdle?: () => void
-	/** Fork: a tab per session. The tab's own settings. */
+	/** Arbor: a tab per session. The tab's own settings. */
 	stateManager?: StateManager
-	/** Fork: tools every session gets (session messaging, continue timers), and some by its provider (media). */
-	forkTools?: (session: MediaSessionConfig) => AgentTool[] | Promise<AgentTool[]>
+	/** Arbor: tools every session gets (session messaging, continue timers), and some by its provider (media). */
+	arborTools?: (session: MediaSessionConfig) => AgentTool[] | Promise<AgentTool[]>
 }
 
 function toSessionMode(mode: string | undefined): Mode | undefined {
@@ -256,7 +256,7 @@ export class SdkSessionLifecycle {
 	}
 
 	/**
-	 * Fork: background sessions. Lets go of the active session without stopping it: it goes on on its host,
+	 * Arbor: background sessions. Lets go of the active session without stopping it: it goes on on its host,
 	 * and its events keep coming but are no longer displayed. The caller owns it from here.
 	 */
 	detachActiveSession(): ActiveSession | undefined {
@@ -267,7 +267,7 @@ export class SdkSessionLifecycle {
 		return session
 	}
 
-	/** Fork: background sessions. Makes a session that went on in the background the active one again. */
+	/** Arbor: background sessions. Makes a session that went on in the background the active one again. */
 	async adoptSession(session: ActiveSession): Promise<void> {
 		if (this.activeSession && this.activeSession !== session) {
 			await this.endActiveSession("adoptSession")
@@ -276,18 +276,18 @@ export class SdkSessionLifecycle {
 		this.turnGeneration += 1
 	}
 
-	/** Fork: background sessions. Whether the session runs on the shared host. */
+	/** Arbor: background sessions. Whether the session runs on the shared host. */
 	isOnSharedHost(session: Pick<ActiveSession, "sdkHost">): boolean {
 		return session.sdkHost === this.sharedHost
 	}
 
-	/** Fork: background sessions. The shared local host, created if there's none yet. */
+	/** Arbor: background sessions. The shared local host, created if there's none yet. */
 	getSharedHost(): Promise<SdkSessionHost> {
 		return this.getOrCreateSharedHost()
 	}
 
 	/**
-	 * Fork: background sessions. Starts a session on the shared host without displaying it (a message for a
+	 * Arbor: background sessions. Starts a session on the shared host without displaying it (a message for a
 	 * task that isn't open). The same checks and tool policies as startNewSession; the caller owns the session.
 	 */
 	async startBackgroundSession(startInput: Parameters<VscodeSessionHost["start"]>[0]): Promise<ActiveSession> {
@@ -319,7 +319,7 @@ export class SdkSessionLifecycle {
 		}
 	}
 
-	/** Fork: background sessions. Stops a session that isn't the active one; never rejects. */
+	/** Arbor: background sessions. Stops a session that isn't the active one; never rejects. */
 	stopSession(sdkHost: SdkSessionHost, sessionId: string, reason: string): Promise<void> {
 		return this.trackSessionStop(sdkHost, sessionId, reason)
 	}
@@ -496,7 +496,7 @@ export class SdkSessionLifecycle {
 				readFileExecutor: this.options.readFileExecutor,
 				getTerminalManager: this.options.getTerminalManager,
 				foregroundCommands: this.options.foregroundCommands,
-				forkTools: this.options.forkTools,
+				arborTools: this.options.arborTools,
 				telemetry: this.options.telemetry,
 			})
 				.then((sdkHost) => {

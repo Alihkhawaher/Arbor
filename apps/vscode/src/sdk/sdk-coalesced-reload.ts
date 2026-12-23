@@ -1,5 +1,5 @@
 /**
- * Fork: runs a reload that many events ask for, without letting the reloads pile up.
+ * Runs a reload that many events ask for, without letting the reloads pile up.
  *
  * Only one runs at a time. Requests that come while it runs lead to one more run after it, not one each,
  * and a slow reload makes the next one wait longer, so it can never keep the extension host busy.

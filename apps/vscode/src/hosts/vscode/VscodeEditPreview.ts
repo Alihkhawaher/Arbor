@@ -1,8 +1,8 @@
 import * as vscode from "vscode"
 import { buildEditPreviewAnimation, EditPreview, type EditPreviewContent } from "@/integrations/editor/EditPreview"
 import { Logger } from "@/shared/services/Logger"
+import { EDIT_PREVIEW_URI_SCHEME, placeForDiff } from "./chat-column"
 import { DecorationController } from "./DecorationController"
-import { EDIT_PREVIEW_URI_SCHEME, placeForDiff } from "./fork-chat-column"
 
 export { EDIT_PREVIEW_URI_SCHEME }
 
@@ -93,7 +93,7 @@ export class VscodeEditPreview extends EditPreview {
 		await vscode.commands.executeCommand("vscode.diff", this.leftUri, this.rightUri, content.title, {
 			preview: false,
 			preserveFocus: true,
-			// Fork: a tab per session. Not over the chat that asks for the approval, or the file the user is in.
+			// Arbor: a tab per session. Not over the chat that asks for the approval, or the file the user is in.
 			...placeForDiff(),
 		})
 

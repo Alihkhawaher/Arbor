@@ -31,7 +31,7 @@ export async function openImage(dataUri: string) {
 	}
 }
 
-// Fork: a binary file (an image, a PDF) opens in VS Code's own viewer. showTextDocument refuses one, so it showed
+// Arbor: a binary file (an image, a PDF) opens in VS Code's own viewer. showTextDocument refuses one, so it showed
 // "Could not open file!" even at the right path.
 const BINARY_FILE = /\.(png|jpe?g|gif|bmp|webp|ico|tiff?|pdf|mp[34]|wav|ogg|zip|7z|exe|dll|bin)$/i
 
@@ -58,7 +58,7 @@ export function isBinaryFile(filePath: string): boolean {
 }
 
 /**
- * Fork: where a path shown in the chat is. The chat shows paths relative to the folder the task works in, but a
+ * Arbor: where a path shown in the chat is. The chat shows paths relative to the folder the task works in, but a
  * click looked them up in the folder of whatever editor was active. Tried in order: the chat's folder, the place
  * Cline found, then every workspace folder; the first that exists, else Cline's.
  */

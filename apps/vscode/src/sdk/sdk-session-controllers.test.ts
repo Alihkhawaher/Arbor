@@ -1,4 +1,4 @@
-// Fork: one controller per open session.
+// One controller per open session.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SessionControllers, type SessionHome } from "./sdk-session-controllers"
 

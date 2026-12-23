@@ -24,6 +24,11 @@ import type { ProviderConfig } from "../../types/provider-settings";
 import { runAgenticCompaction } from "./agentic-compaction";
 import { runBasicCompaction } from "./basic-compaction";
 import {
+	describeCompactionSkip,
+	normalizeCompactionRatio,
+	resolvePreserveRecentTokens,
+} from "./compaction-settings";
+import {
 	COMPACTION_TRIGGER_RATIO,
 	createTokenEstimator,
 	DEFAULT_MAX_INPUT_TOKENS,
@@ -32,11 +37,6 @@ import {
 	MAX_INPUT_UNDERESTIMATE_FACTOR,
 	resolveEffectiveMaxInputTokens,
 } from "./compaction-shared";
-import {
-	describeCompactionSkip,
-	normalizeCompactionRatio,
-	resolvePreserveRecentTokens,
-} from "./fork-compaction-settings";
 
 export interface ContextPipelinePrepareTurnInput {
 	agentId: string;
@@ -63,7 +63,7 @@ export interface ContextPipelinePrepareTurnInput {
 	 * compaction. See AgentPrepareTurnContext.previousRequestInputTokens.
 	 */
 	previousRequestInputTokens?: number;
-	/** Fork: the cached input tokens of that request. See AgentPrepareTurnContext.previousRequestCachedTokens. */
+	/** Arbor: the cached input tokens of that request. See AgentPrepareTurnContext.previousRequestCachedTokens. */
 	previousRequestCachedTokens?: number;
 	emitStatusNotice?: (
 		message: string,
@@ -88,7 +88,7 @@ type BuiltinCompactionStrategyOptions = {
 	compaction: CoreCompactionConfig | undefined;
 	estimateMessageTokens: EstimateMessageTokens;
 	logger: Pick<CoreSessionConfig, "logger">["logger"];
-	/** Fork: the agentic strategy calls it when a summary was due but none came. */
+	/** Arbor: the agentic strategy calls it when a summary was due but none came. */
 	onSummaryDeclined?: () => void;
 };
 
@@ -105,7 +105,7 @@ export interface ContextCompactionPrepareTurnOptions {
 	/** Overrides layered over `config.compaction`. */
 	compaction?: Partial<CoreCompactionConfig>;
 	/**
-	 * Fork: when the agentic strategy declines (no summary, a cut-off one, no budget), basic compaction runs in its
+	 * Arbor: when the agentic strategy declines (no summary, a cut-off one, no budget), basic compaction runs in its
 	 * place. Set to keep the decline (the imported-history summary wants a summary or nothing).
 	 */
 	noBasicFallback?: boolean;
@@ -113,7 +113,7 @@ export interface ContextCompactionPrepareTurnOptions {
 
 const LONG_CONVERSATION_TARGET_RATIO = 0.5;
 
-/** Fork: a finite number above zero, or undefined. */
+/** Arbor: a finite number above zero, or undefined. */
 function positiveNumber(value: unknown): number | undefined {
 	return typeof value === "number" && Number.isFinite(value) && value > 0
 		? value
@@ -121,7 +121,7 @@ function positiveNumber(value: unknown): number | undefined {
 }
 
 /**
- * Fork (realTokens): what the window is divided by, from the server's count of the previous request set against
+ * Arbor (realTokens): what the window is divided by, from the server's count of the previous request set against
  * this code's guess of that same request (Cline sets it against its guess of the new, larger request, and never
  * lets the factor go below 1). The count is tried alone, then with its cached tokens, which some providers count
  * apart. A ratio outside 0.4..1.3 (the chat was just compacted, or the counts don't fit) gives undefined, and
@@ -230,7 +230,7 @@ const BUILTIN_COMPACTION_STRATEGIES = {
 			context,
 			providerConfig,
 			summarizer: compaction?.summarizer,
-			// Fork: unset, it grows with the window (Cline kept min(20k, target) on any window).
+			// Arbor: unset, it grows with the window (Cline kept min(20k, target) on any window).
 			preserveRecentTokens: resolvePreserveRecentTokens(
 				compaction?.preserveRecentTokens,
 				context.budget.messages.targetTokens,
@@ -267,7 +267,7 @@ function resolveAutoRequestTargetTokens(input: {
 	modelMaxTokens?: number;
 	triggerTokens: number;
 	messagePairCount: number;
-	/** Fork: a set share of the trigger point, in place of Cline's rule. */
+	/** Arbor: a set share of the trigger point, in place of Cline's rule. */
 	targetRatio?: number;
 }): number {
 	const targetTokens =
@@ -358,7 +358,7 @@ export function createContextCompactionPrepareTurn(
 	const telemetryStrategy: TelemetryCompactionStrategy = userCompaction?.compact
 		? "custom"
 		: strategy;
-	// Fork: the compaction settings, each Cline's own when unset; a ratio typed as a percent (90) is read as 0.9,
+	// Arbor: the compaction settings, each Cline's own when unset; a ratio typed as a percent (90) is read as 0.9,
 	// and each is kept to 0.1..0.98.
 	const triggerRatio =
 		normalizeCompactionRatio(userCompaction.thresholdRatio) ??
@@ -399,7 +399,7 @@ export function createContextCompactionPrepareTurn(
 		// can trigger compaction even on a new session's system prompt/tools.
 		// Manual compaction and provider-confirmed overflow recovery still need
 		// a working budget, so only those modes use the default.
-		// Fork: a model with no window in its record still compacts when fallbackWindow is set.
+		// Arbor: a model with no window in its record still compacts when fallbackWindow is set.
 		const fallbackWindow = positiveNumber(userCompaction.fallbackWindow);
 		if (
 			effectiveMode === "auto" &&
@@ -410,7 +410,7 @@ export function createContextCompactionPrepareTurn(
 		}
 		const rawMaxInputTokens =
 			modelMaxInputTokens ?? fallbackWindow ?? DEFAULT_MAX_INPUT_TOKENS;
-		// Fork (realTokens): remember this request's guess, to set the server's count of it against next time.
+		// Arbor (realTokens): remember this request's guess, to set the server's count of it against next time.
 		const estimateKey = `${context.agentId}|${context.conversationId}`;
 		const previousEstimate = previousEstimates.get(estimateKey);
 		previousEstimates.delete(estimateKey);
@@ -681,7 +681,7 @@ export function createContextCompactionPrepareTurn(
 					executedStrategy = "basic";
 					result = await BUILTIN_COMPACTION_STRATEGIES.basic(builtinOptions);
 				}
-				// Fork: a declined agentic compaction (no summary text, a cut-off summary, no budget for one) falls
+				// Arbor: a declined agentic compaction (no summary text, a cut-off summary, no budget for one) falls
 				// back to basic as a thrown error does. Cline skipped, and paid for the same attempt every turn.
 				// (Agentic finding nothing old enough to fold is not a decline: basic would find nothing either.)
 				if (
@@ -720,7 +720,7 @@ export function createContextCompactionPrepareTurn(
 				0,
 			);
 			const afterRequestTokens = requestOverheadTokens + afterMessageTokens;
-			// Fork (realTokens): the request sent is the compacted one, so the server's next count is set against
+			// Arbor (realTokens): the request sent is the compacted one, so the server's next count is set against
 			// the guess of that, not of the request before compacting (which made the window look larger).
 			previousEstimates.set(
 				estimateKey,
@@ -758,7 +758,7 @@ export function createContextCompactionPrepareTurn(
 				messagesBefore: beforeMessageCount,
 				messagesAfter: result.messages.length,
 				maxInputTokens,
-				// Fork: which strategy ran, and whether basic stood in for the one set.
+				// Arbor: which strategy ran, and whether basic stood in for the one set.
 				strategy: executedStrategy,
 				...(executedStrategy !== telemetryStrategy &&
 				effectiveMode !== "overflow_recovery"
@@ -817,7 +817,7 @@ export function createContextCompactionPrepareTurn(
 				phase: "skipped",
 				iteration: context.iteration,
 				maxInputTokens,
-				// Fork: why, for the compaction row.
+				// Arbor: why, for the compaction row.
 				skipReason: describeCompactionSkip(
 					context.messages.length < 2 ? "too_short" : "nothing_to_fold",
 				),
@@ -867,7 +867,7 @@ export function createImportedHistoryCompactionPrepareTurn(input: {
 	const summarize = createContextCompactionPrepareTurn(input.config, {
 		mode: "manual",
 		compaction: { enabled: true, strategy: "agentic", preserveRecentTokens: 0 },
-		// Fork: a summary or the raw transcript, as before the basic fallback.
+		// Arbor: a summary or the raw transcript, as before the basic fallback.
 		noBasicFallback: true,
 	});
 	let pending = summarize !== undefined;
@@ -956,7 +956,7 @@ export function createCompactionStateAwarePrepareTurn(input: {
 					...(systemPrompt !== undefined ? { systemPrompt } : {}),
 				};
 			}
-			// Fork: in overflow recovery, the projection already failed at the provider. Handing it back unchanged
+			// Arbor: in overflow recovery, the projection already failed at the provider. Handing it back unchanged
 			// passed the runtime's "did it shrink" check (made against the full transcript) and spent the one retry
 			// on the same request; nothing back lets the runtime say there was nothing to compact.
 			if (context.overflowRecovery) {

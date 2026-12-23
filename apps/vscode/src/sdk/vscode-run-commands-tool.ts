@@ -51,7 +51,7 @@ export const VSCODE_FOREGROUND_RUN_COMMANDS_TIMEOUT_MS = 60 * 60 * 1000
 export const FOREGROUND_COMMAND_AUTO_PROCEED_MS = 300 * 1000
 
 /**
- * Fork: continue triggers. In backgroundExec mode a command still running after this long is left
+ * Arbor: continue triggers. In backgroundExec mode a command still running after this long is left
  * running (its output goes to a log) instead of being killed, and its session hears when it ends.
  */
 export const BACKGROUND_COMMAND_DETACH_MS = 120 * 1000
@@ -170,7 +170,7 @@ function createDetachedCommandLog(
 		// the terminal status so a full log never hides completion or failure.
 		stream.write(`${message.slice(0, PROCEED_LOG_FINAL_MESSAGE_MAX_CHARS)}\n`)
 		stream.end()
-		// Fork: continue triggers. Reported once the log is closed, so its reader sees all of it.
+		// Arbor: continue triggers. Reported once the log is closed, so its reader sees all of it.
 		if (onEnd) {
 			stream.once("close", () => onEnd(logFilePath, message.replace(/^\[|\]$/g, "")))
 		}
@@ -246,7 +246,7 @@ export async function executeForeground(
 	toolContext?: { sessionId?: string; toolCallId?: string },
 ): Promise<string> {
 	const terminalCommand = formatCommandForTerminal(command)
-	// Fork: continue triggers. A detached command's end goes to its session.
+	// Arbor: continue triggers. A detached command's end goes to its session.
 	const reportEnd = (logPath: string, outcome: string): void =>
 		foregroundCommands?.commandEnded({
 			sessionId: toolContext?.sessionId,
@@ -256,7 +256,7 @@ export async function executeForeground(
 			outcome,
 		})
 
-	// Fork: the Sessions view lists a command left running until it ends.
+	// Arbor: the Sessions view lists a command left running until it ends.
 	const reportDetached = (logPath: string): void =>
 		foregroundCommands?.commandDetached({
 			sessionId: toolContext?.sessionId,
@@ -607,7 +607,7 @@ function createVscodeShellExecutor(options: VscodeRunCommandsToolOptions, state:
 					// Set SHELL env to match the shell we're spawning so child
 					// processes see the correct value instead of the inherited parent's.
 					env: { SHELL: shell },
-					// Fork: continue triggers. A long command is left running instead of killed; "Proceed
+					// Arbor: continue triggers. A long command is left running instead of killed; "Proceed
 					// While Running" works here too, and the session hears when the command ends.
 					...(foregroundCommands
 						? {

@@ -2,13 +2,13 @@ import type { ClineMessage } from "@shared/ExtensionMessage"
 import type React from "react"
 import { useCallback, useMemo, useRef } from "react"
 import ChatRow from "@/components/chat/ChatRow"
-import { useRowState } from "@/context/fork-row-state"
+import { useRowState } from "@/context/row-state"
 import { cn } from "@/lib/utils"
 import type { MessageHandlers } from "../../types/chatTypes"
 import { findReasoningForApiReq, isToolGroup } from "../../utils/messageUtils"
 import { ToolGroupRenderer } from "./ToolGroupRenderer"
 
-/** Fork: the rows whose options buttons send the typed text with the chosen option. */
+/** Arbor: the rows whose options buttons send the typed text with the chosen option. */
 function usesInputValue(message: ClineMessage): boolean {
 	return message.ask === "followup" || message.ask === "plan_mode_respond"
 }
@@ -50,7 +50,7 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 
 	const isLastMessage = useMemo(() => index === groupedMessages?.length - 1, [groupedMessages, index])
 
-	// Fork: a row's handlers keep one identity and call the newest, so ChatRow's memo holds while a reply streams.
+	// Arbor: a row's handlers keep one identity and call the newest, so ChatRow's memo holds while a reply streams.
 	const handlersRef = useRef(messageHandlers)
 	handlersRef.current = messageHandlers
 	const onCancelCommand = useCallback(() => handlersRef.current.executeButtonAction({ type: "cancel" }), [])
@@ -97,7 +97,7 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 		return <ToolGroupRenderer allMessages={modifiedMessages} isLastGroup={isLastToolGroup} messages={messageOrGroup} />
 	}
 
-	// Fork: a browser session from Cline's old browser tool (archived in fork/archive/cline-browser), in an old saved chat.
+	// Arbor: a browser session from Cline's old browser tool (archived in arbor/archive/cline-browser), in an old saved chat.
 	if (Array.isArray(messageOrGroup)) {
 		return (
 			<div
@@ -116,7 +116,7 @@ const MessageRenderer: React.FC<MessageRendererProps> = ({
 			})}
 			data-message-ts={messageOrGroup.ts}>
 			<ChatRow
-				// Fork: only the rows that read them get the typed text and the newest message.
+				// Arbor: only the rows that read them get the typed text and the newest message.
 				inputValue={usesInputValue(messageOrGroup) ? inputValue : undefined}
 				isExpanded={expandedRows[messageOrGroup.ts] || false}
 				isLast={isLastMessage}

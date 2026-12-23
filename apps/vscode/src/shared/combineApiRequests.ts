@@ -20,7 +20,7 @@ import { ClineMessage } from "./ExtensionMessage"
  */
 export function combineApiRequests(messages: ClineMessage[]): ClineMessage[] {
 	const combinedApiRequests: ClineMessage[] = []
-	// Fork: where the next api_req_finished is, found once from the end. Each api_req_started looked for it
+	// Arbor: where the next api_req_finished is, found once from the end. Each api_req_started looked for it
 	// to the end of the chat, and the SDK sends none, so a long chat took the square of its length.
 	const nextFinished = new Array<number>(messages.length + 1)
 	nextFinished[messages.length] = messages.length
@@ -77,7 +77,7 @@ export function combineApiRequests(messages: ClineMessage[]): ClineMessage[] {
 	}
 
 	// Replace original api_req_started and remove api_req_finished
-	// Fork: looked up by ts in a map, not searched for each request.
+	// Arbor: looked up by ts in a map, not searched for each request.
 	const combinedByTs = new Map<number, ClineMessage>()
 	for (const req of combinedApiRequests) {
 		if (!combinedByTs.has(req.ts)) {
