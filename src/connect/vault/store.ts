@@ -4,7 +4,7 @@
  */
 
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Secrets, Vault } from "../../api";
@@ -198,11 +198,13 @@ export class VaultStore implements Secrets {
 	private async copyOld(db: DatabaseSync, key: Buffer, Database: typeof DatabaseSync): Promise<void> {
 		if (!this.old || !existsSync(this.old.file) || db.prepare("SELECT 1 FROM meta WHERE name = 'old'").get()) return;
 		let from: DatabaseSync | null = null;
+		let copy = "";
 		let begun = false;
 		const busy = "it is damaged or another program holds it";
 		let problem = busy;
 		try {
-			from = new Database(this.old.file, { readOnly: true });
+			copy = mkdtempSync(join(this.folder, "vault-before-"));
+			from = new Database(takeCopy(this.old.file, copy));
 			// Nobody ever put something into it: then it may have no key either.
 			if (!from.prepare("SELECT 1 FROM sqlite_master WHERE name = 'secrets'").get()) return;
 			if (!from.prepare("SELECT 1 FROM secrets").get()) return;
@@ -244,6 +246,26 @@ export class VaultStore implements Secrets {
 			this.write(db, "", "missing", `Arbor: the vault before this one can't be read, ${problem}`, null);
 		} finally {
 			from?.close();
+			try {
+				if (copy) rmSync(copy, { recursive: true, force: true, maxRetries: 5 });
+			} catch {
+				// Another program looks at it. All in it is sealed.
+			}
 		}
 	}
+}
+
+/**
+ * Copies a database with what isn't in its main file yet. Where it stands it is never opened: even for reading that leaves files
+ * beside it, and the folder may be another program's, which may be writing there now.
+ */
+function takeCopy(file: string, folder: string): string {
+	const main = readFileSync(file);
+	const more = existsSync(`${file}-wal`) ? readFileSync(`${file}-wal`) : null;
+	// As long as the main file stays the same, what was added beside it fits, also when its last part is only half there.
+	if (existsSync(`${file}-journal`) || !readFileSync(file).equals(main)) throw new Error("It is being written to.");
+	const to = join(folder, "vault.db");
+	writeFileSync(to, main, { mode: 0o600 });
+	if (more) writeFileSync(`${to}-wal`, more, { mode: 0o600 });
+	return to;
 }
