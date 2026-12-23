@@ -141,7 +141,7 @@
 			},
 			{
 				"command": "arbor.accountButtonClicked",
-				"title": "Account",
+				"title": "Cline Account",
 				"icon": "$(account)"
 			},
 			{
@@ -482,6 +482,14 @@
 				}
 			],
 			"commandPalette": [
+				{
+					"command": "arbor.dev.createTestTasks",
+					"when": "arbor.isDevMode"
+				},
+				{
+					"command": "arbor.dev.expireMcpOAuthTokens",
+					"when": "arbor.isDevMode"
+				},
 				{
 					"command": "arbor.generateGitCommitMessage",
 					"when": "config.git.enabled && !arbor.isGeneratingCommit"

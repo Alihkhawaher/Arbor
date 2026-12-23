@@ -32,10 +32,12 @@ webview bundle.
 4. **The `.vsix` ships Cline's walkthrough, logo and unused files.** `walkthrough/step1-5.md` (Cline's text, pictures
    loaded from Cline's storage bucket), Cline's `icon.png`/`icon.svg`, the `cline-bot` icon font, five social icons,
    Storybook's README and five webview config files. All fixable in `.vscodeignore` alone.
+   **Done 2026-12-23:** see D1.
 5. **GitHub workflows and repository files still act for Cline.** A stale-issue cron, issue and PR automations and
    publish workflows are live in a public fork; the issue template sends people to Cline's Discord; `CODEOWNERS`
    names Cline's owner; `SECURITY.md` and `CODE_OF_CONDUCT.md` give Cline's contacts. Separately, `fork/build.sh:5`
    has a PC name and a local path in it, against the repo's own rule.
+   **Done 2026-12-23:** see D3, D4 and X1.
 
 ## 2. Findings
 
@@ -169,6 +171,7 @@ Where: `vscode/package.json:193-196,475,677` ("Account" in the Sessions view and
 `webview/components/account/AccountView.tsx:87`, `AccountWelcomeView.tsx:41-42` (Cline's terms and privacy links).
 Why: kept on purpose (see section 4), but it sits beside History and Customize as if it were Arbor's account.
 Fix: title it "Cline Account" in `package.json`. Size small, merge cost low.
+**Done 2026-12-23:** the title is "Cline Account".
 
 **O4. "Install CLI" installs Cline's CLI.**
 Where: `vscode/src/core/controller/state/installClineCli.ts:15` runs `npm install -g cline`;
@@ -190,6 +193,7 @@ Risk: `esbuild.mjs:108-112` and `webview-ui/vite.config.ts:146-147` take `TELEME
 shell. A build with that variable set would send Arbor's usage to Cline's PostHog.
 Fix: in `fork/build.sh`, unset `TELEMETRY_SERVICE_API_KEY`, `ERROR_SERVICE_API_KEY` and the `OTEL_*` variables before
 building (a fork file). Hide or reword the checkbox ("Arbor sends no usage data"). Size small, merge cost low.
+**Done 2026-12-23:** `fork/build.sh` unsets the variables; the checkbox says what it still does (your own collector, and Cline, which shares the setting).
 
 **T2. Calls to `api.cline.bot` that can still happen.**
 - Recommended models: `vscode/src/core/controller/models/refreshClineRecommendedModels.ts:65` (the SDK falls back to
@@ -266,6 +270,7 @@ Why: the feature needs a PostHog flag that Arbor never gets. The home page still
 mount (`WelcomeSection.tsx:69-80`). Arbor's own answer to parallel work is sessions with their own folders.
 Fix: decide. To drop it: hide the row (one line). To keep it: `featureFlag: true` in a fork line, as Cline did for
 multi-root at line 168. Size small, merge cost low.
+**Done 2026-12-23:** dropped. The row was already hidden by the flag; the home page no longer asks for the worktree list.
 
 **S2. Cloud sessions: a setting with no service behind it.**
 Where: `FeatureSettingsSection.tsx:232` ("Run Cline on your GitHub repositories in secure cloud sandboxes...");
@@ -281,6 +286,7 @@ Where: `vscode/package.json:270-273`; `vscode/src/extension.ts:527-531`;
 Why: part of the known `ClineWalkthrough` item. When that walkthrough goes, these two lines must point at
 `ArborExample`, or the command does nothing.
 Fix: change the id in both, or route both through `fork-example.ts`. Size small, merge cost low.
+**Done before:** both open `ArborExample`.
 
 **S4. Other settings worth one look.**
 - Remote config section (`webview/components/settings/sections/RemoteConfigSection.tsx:306`, link to Cline's
@@ -290,6 +296,7 @@ Fix: change the id in both, or route both through `fork-example.ts`. Size small,
   carry a `when` key on the command entry itself and have no `commandPalette` entry. Whether they show in the
   palette of a normal install was not checked.
 Fix: hide the remote config section unless signed in to an organization. Size small, merge cost low.
+**Done 2026-12-23:** the dev commands show in the palette only in dev mode. The remote config section was already hidden for all but an organization's admins (`SettingsView.tsx:93`).
 
 ### 2.6 Docs and packaging
 
@@ -312,6 +319,7 @@ Fix: for the icons, narrow the re-include in place: `!assets/icons/**` (line 95)
 line win whatever the order, but vsce is not installed in the repository, so this was not checked; `vsce ls` shows
 the result. For the rest, add lines at the end: `walkthrough/step*.md` (once the walkthrough is gone),
 `webview-ui/.storybook/**`, `webview-ui/*.json`, `webview-ui/*.mjs`, `skills-lock.json`. Size small, merge cost low.
+**Done 2026-12-23:** in `.vscodeignore`: 156 files listed by `vsce ls` before, 139 after. The icons are left out first, then Arbor's and the providers' named with `!`.
 
 **D2. The package is 14 MB, mostly Cline's.**
 `dist/extension.js` is 26 MB unpacked, the webview 10.7 MB, the plugin runtime about 25 MB (95 files, including the
@@ -332,6 +340,7 @@ Why: none test or publish Arbor. Some close or relabel Arbor's issues by Cline's
 Fix: turn Actions off for the repository, or delete the workflows on `fork` (deleted files merge cleanly until
 Cline edits one; then it is a one-key conflict). Replace `CODEOWNERS` and the issue template config.
 Size small, merge cost low.
+**Done 2026-12-23:** the workflows, `CODEOWNERS` and `dependabot.yml` are deleted; the issue form, its links and the pull request template are Arbor's. If a Cline merge changes a deleted file, keep it deleted (`git rm`).
 
 **D4. Repository documents speak for Cline.**
 Where: `SECURITY.md` (Cline's status and reporting), `CODE_OF_CONDUCT.md:58` (Cline's contact address),
@@ -343,6 +352,7 @@ Why: a visitor reads who to report a vulnerability to, and it is not the fork. `
 Fix: a short note at the top of `SECURITY.md` and `CONTRIBUTING.md` ("This is Arbor, a fork; report to this
 repository"), in place. Keep `CHANGELOG.md` as Cline's and keep Arbor's notes in `fork/releases/`. Leave `docs/`
 alone: deleting 173 files invites conflicts for no gain. Size small, merge cost low.
+**Done 2026-12-23:** notes at the top of `SECURITY.md` and `CONTRIBUTING.md`; `CODE_OF_CONDUCT.md` points to this repository.
 
 **D5. Parts of the monorepo Arbor does not build.**
 Where: `apps/examples` (797 files, Cline's desktop app and samples), `apps/vscode-rollout`, `evals/`,
@@ -359,6 +369,7 @@ What: a comment names the owner's PC and a local drive path.
 Why: `CLAUDE.md` forbids PC names and local paths in this public repository. Not a Cline leftover, but found on the
 way. It is in the history already.
 Fix: reword the comment ("run it from the folder's real path, not through a junction"). Size small.
+**Done before:** the comment no longer names them (still in the history).
 
 **X2. Bundled skills for tools most users lack.**
 Where: `vscode/skills/devbox-vms/SKILL.md`, `vscode/skills/windows-sandbox/SKILL.md` (Arbor's own, shipped in the
