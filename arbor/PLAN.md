@@ -618,7 +618,11 @@ The programs of Codex and Claude Code (700 MB) are replaced by an empty package 
 `package.json`): they never were in the `.vsix`, and both providers use the one the user has installed. In all, 1,829 packages (3.2 GB on disk) became
 about 1,260 (0.9 GB).
 
-### Next: the screens without React (the owner's wish, 2026-12-23)
+### The rewrite
+
+Since 2026-12-23 Arbor is written anew without anything of Cline's: [`REWRITE.md`](REWRITE.md). It takes the place of the steps below.
+
+### Before it: the screens without React (the owner's wish, 2026-12-23)
 
 The owner wants no dependencies: what Arbor uses is written here. Counted by `.tools/react-use.cjs` (not in the repo): the chat
 page is 250 files (33,000 lines of .tsx), the Hub page 60 (16,000), the command line program's screens 233 files (13,000). They

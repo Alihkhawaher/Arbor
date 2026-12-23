@@ -11,6 +11,8 @@ How the code is laid out, built and tested: `AGENTS.md`. Read both first.
 - Pushing to this repo's `fork` branch needs no asking: the owner gave standing approval (2026-12-20). Before each
   push, gitleaks must pass and the diff must have nothing personal in it. Tags and releases still need the
   owner's word.
+- **The rewrite** (the owner, 2026-12-23: "I do not want anything used in arbor from cline"): new code goes in `src/`, by the rules in
+  `arbor/REWRITE.md`; the old folders only get fixes that can't wait.
 - Work on the `fork` branch. Merge a Cline release by its tag (`git fetch upstream --tags`, `git merge vX.Y.Z`),
   never by `upstream/main`. Keep Cline's own code changes small and in place, so merges stay easy; new work goes
   in new files where it can.
