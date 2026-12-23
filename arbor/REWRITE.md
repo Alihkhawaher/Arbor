@@ -77,7 +77,8 @@ the owner's answer and are not begun.
 
 ## Added on the way
 
-- **Task templates that ship with Arbor** (the owner, 2026-12-23, through the Rust Arbor's session): "Check my PC" for Windows and "Check my Linux" (over
+- **Task templates that ship with Arbor** (the owner, 2026-12-23, through the Rust Arbor's session): one project, for now named "Health Check", with
+  two tasks, "Check my PC" for Windows and "Check my Linux" (over
   ssh, or WSL). Each is a small folder with a guide (what a finding means, the fix, its undo, what is never done), a script that only looks, and
   a first message. The agent looks, shows a table, asks which to fix, fixes one at a time and looks again. They start in Auto, never in Bypass. The
   files are the same in both Arbors and are taken over unchanged; `look.sh` keeps its LF in the package.
