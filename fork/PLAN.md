@@ -1,6 +1,6 @@
 # Arbor: plan
 
-Arbor is a public fork of [cline/cline](https://github.com/cline/cline) (Apache 2.0), built from the `v4.1.30` release.
+Arbor is a public fork of [cline/cline](https://github.com/cline/cline) (Apache 2.0), built from the `v4.1.30` release. Arbor's own files are under PolyForm Shield 1.0.0 since 4.1.3003 (`LICENSE`).
 It adds to the VS Code extension what Cline's engine half has and VS Code doesn't show, plus what neither has.
 
 Branches: `fork` is ours (based on the `v4.1.30` tag); `upstream/main` is Cline's. A Cline release is merged into

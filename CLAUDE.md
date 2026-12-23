@@ -32,7 +32,10 @@ Cline's own instructions for this monorepo: `AGENTS.md` (toolchain, build, tests
   (`fork/PLAN.md`, "Arbor's own folder"). A project's `.cline/` and `.clinerules` keep their names. In Cline's code
   use `resolveClineDir()` (SDK, CLI) or `resolveArborDir()` (extension), never `~/.cline`; comments of Cline's that
   still say `~/.cline` mean this folder. Never test against the real folders: set HOME and USERPROFILE to a made-up one.
-- Apache 2.0: keep `LICENSE` and the notices, and mark what we changed (this file, `fork/`, the commit log).
+- License (the owner's decision, 2026-12-23): files that aren't in Cline 4.1.30 are Arbor's, under PolyForm Shield 1.0.0;
+  Cline's files stay Apache 2.0, changed ones too. Root `LICENSE` says which is which and has both texts;
+  `apps/vscode/LICENSE` is a copy of it. Keep Cline's text and notices, and mark what we changed ("Fork:" comments,
+  `fork/`, the commit log).
   The Cline name and logo are not ours: the extension's name, icon and logos are Arbor's (`assets/icons/arbor*`,
   `webview-ui/src/assets/ArborLogo.tsx`). The chat's own wording still says "Cline" in places ("Cline wants to
   edit this file"); the sign-in to Cline's account keeps Cline's logo, as it is their service.

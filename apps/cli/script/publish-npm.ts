@@ -340,7 +340,7 @@ const wrapperPackageJson = {
 	name: wrapperPackageName,
 	version,
 	description: description || "Cline CLI",
-	license: license || "Apache-2.0",
+	license: license || "SEE LICENSE IN LICENSE",
 	...(keywords ? { keywords } : {}),
 	...(author ? { author } : {}),
 	...(homepage ? { homepage } : {}),

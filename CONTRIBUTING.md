@@ -210,6 +210,6 @@ Anyone can contribute code to Cline, but we ask that you follow these guidelines
 
 ## Contribution Agreement
 
-By submitting a pull request, you agree that your contributions will be licensed under the same license as the project ([Apache 2.0](LICENSE)).
+By submitting a pull request, you agree that your contributions have the license of the part they go into: PolyForm Shield 1.0.0 for Arbor's own files, Apache 2.0 for Cline's ([LICENSE](LICENSE)).
 
 Remember: Contributing to Cline isn't just about writing code - it's about being part of a community that's shaping the future of AI-assisted development. Let's build something amazing together! 🚀

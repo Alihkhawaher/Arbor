@@ -249,4 +249,4 @@ Arbor is not made by the Cline team. It installs next to Cline under its own nam
 
 Everything Cline 4.1.30 does (editing, commands, Plan and Act, rules, MCP servers) is described in [Cline's README](https://github.com/cline/cline/blob/v4.1.30/README.md) and [docs](https://docs.cline.bot). Cline's desktop app and JetBrains plugin are not part of Arbor.
 
-Licensed [Apache 2.0](LICENSE), like Cline. © 2026 Cline Bot Inc. for Cline's code.
+**License.** Use Arbor freely, at work too, and read, change and share its code. What you may not do is use Arbor's own part to offer a product that competes with it, even a free one: that part has the [PolyForm Shield License 1.0.0](LICENSE). Cline's part stays under the [Apache License 2.0](LICENSE), © 2026 Cline Bot Inc. Versions up to 4.1.3002 were published under Apache 2.0 as a whole and stay so.
