@@ -64,6 +64,76 @@ test("the vault: an old one, whose check row's name Node 22 gives back empty, an
 	`);
 }, 30_000);
 
+test("the vault: an old one stays as it is, with no file beside it, also while another program writes to it", async () => {
+	await onNode(`
+		import assert from "node:assert/strict";
+		import { createCipheriv, randomBytes } from "node:crypto";
+		import fs from "node:fs";
+		import { syncBuiltinESMExports } from "node:module";
+		import { DatabaseSync } from "node:sqlite";
+		import { VaultStore } from "./vault/store.ts";
+		import { vaultKey } from "./vault/key.ts";
+
+		const key = randomBytes(32);
+		const inFile = (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" }));
+		const { readFileSync } = fs;
+		fs.mkdirSync("there");
+		const db = new DatabaseSync("there/vault.db");
+		db.exec("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0");
+		db.exec("CREATE TABLE secrets (name TEXT PRIMARY KEY, label TEXT, iv TEXT, tag TEXT, data TEXT, changed_ms INTEGER)");
+		const put = (name, value) => {
+			const iv = randomBytes(12);
+			const cipher = createCipheriv("aes-256-gcm", key, iv).setAAD(Buffer.from(name));
+			const data = Buffer.concat([cipher.update(value), cipher.final()]);
+			const parts = [iv, cipher.getAuthTag(), data].map((part) => part.toString("base64"));
+			db.prepare("INSERT INTO secrets VALUES (?, '', ?, ?, ?, 1)").run(name, ...parts);
+		};
+		put("\\0vault-check", "arbor-vault");
+		put("one", "made-up-1");
+		const text = (name) => name + " " + readFileSync("there/" + name).toString("base64");
+		const state = () => fs.readdirSync("there").sort().map(text);
+		const names = async (folder) => {
+			const old = { file: "there/vault.db", key: async () => key.toString("hex") };
+			const vault = new VaultStore(folder, old, () => {}, inFile);
+			const all = await vault.names();
+			const log = (await vault.log(null)).map(({ who }) => who).join();
+			await vault.close();
+			assert.deepEqual(fs.readdirSync(folder).filter((name) => name.startsWith("vault-before")), []);
+			return [all, log];
+		};
+
+		// It is open there, and all in it is only beside its main file yet.
+		let before = state();
+		assert.equal(before.length, 3);
+		assert.deepEqual((await names("new"))[0], ["one"]);
+		assert.deepEqual(state(), before);
+
+		// Caught in the middle of a write: nothing is taken, and the next start does it.
+		let changes = true;
+		fs.readFileSync = (file, ...more) => {
+			const read = readFileSync(file, ...more);
+			if (changes && String(file) === "there/vault.db") {
+				changes = false;
+				put("two", "made-up-2");
+				db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+			}
+			return read;
+		};
+		syncBuiltinESMExports();
+		const [none, log] = await names("other");
+		assert.deepEqual(none, []);
+		assert.match(log, /can't be read/);
+		assert.deepEqual((await names("other"))[0], ["one", "two"]);
+
+		// Nobody has it open.
+		db.close();
+		before = state();
+		assert.equal(before.length, 1);
+		assert.deepEqual((await names("third"))[0], ["one", "two"]);
+		assert.deepEqual(state(), before);
+	`);
+}, 30_000);
+
 test.if(process.platform === "win32")("Windows: ffmpeg and taskkill in the current folder are left alone", async () => {
 	await onNode(`
 		import assert from "node:assert/strict";
