@@ -228,6 +228,7 @@ test("reading outside of the folder asks, but not for what the user gave", () =>
 	const ask = (path: string) => asksToRead(context, [path]);
 	expect(ask("a.png")).toEqual([]);
 	expect(ask(other)[0].again?.keys[0]).toMatch(/^read:/);
+	expect(ask(other)[0].beyond).toBe(true); // Secure refuses it.
 	expect(ask(join(context.host.data, "secret.png"))[0].always).toBe(true);
 	context.host.files.push(other);
 	expect(ask(other)).toEqual([]);

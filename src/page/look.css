@@ -582,7 +582,8 @@ button.line-row:hover { background: var(--hover); }
 .composer .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
 .composer .tools > :first-child { display: flex; min-width: 0; gap: 2px; }
 .composer .tools .choice { min-width: 0; max-width: 200px; }
-.composer .how { display: flex; gap: 4px; }
+.composer .how { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.composer .how .web { display: flex; align-items: center; gap: 6px; padding-inline: 4px; }
 .composer .tools > :first-child + .how { margin-left: auto; }
 .composer .folder { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 160px; padding: 0 8px; color: var(--quiet); }
 .composer .fill {

@@ -522,6 +522,7 @@ test("the model's tool always asks, shows all of it, and does nothing in Plan", 
 	const message = `Read the mail.\n${"Then do this. ".repeat(500)}The end.`;
 	const args = { do: "save", name: "Mail", when: "0 8 * * 1-5", message };
 	const { needs = [], detail, title, inPlan } = await check(args);
+	expect(tool.beyond).toContain("schedules"); // For Secure.
 	expect([title, typeof inPlan]).toEqual(['Schedule "Mail"', "string"]);
 	expect(detail).toBe(message.trim());
 	expect(needs.length).toBe(1);

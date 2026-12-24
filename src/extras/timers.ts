@@ -297,17 +297,19 @@ export class Timers {
 			const { watch } = timer;
 			const needs: Need[] = [];
 			// What a command does can't be known here, and it runs while nobody looks.
-			if (watch?.kind === "command") needs.push({ why: `Runs this command every ${watch.pause / SECOND} seconds until ${date(timer.until)}`, always: true });
+			if (watch?.kind === "command") needs.push({ beyond: true, why: `Runs this command every ${watch.pause / SECOND} seconds until ${date(timer.until)}`, always: true });
 			if (watch?.kind === "url") {
 				const place = await placeOf(watch.what);
+				// Else nobody asks about these: a need for Secure alone.
+				if (context.session.asking === "secure" && (place.kind !== "web" || !context.session.browser)) needs.push({ why: `Asks ${place.name} again and again`, beyond: true });
 				if (place.kind === "near") needs.push(forSite(place, `Asks ${place.name}, in your own network, again and again`));
 			}
 			const real = watch?.kind === "file" ? realOf(watch.what) : "";
+			const isOut = watch?.kind === "file" && outside(real, realOf(context.session.folder)) && !context.host.attached(context.session.id).includes(watch.what);
+			if (isOut && context.session.asking === "secure") needs.push({ why: `Looks again and again at ${watch.what}`, beyond: true });
 			if (isFar(real)) needs.push(forFar(real, "Looks again and again at"));
 			// Whether a text is in it tells what is in it.
-			else if (watch?.kind === "file" && watch.has && outside(real, realOf(context.session.folder)) && !context.host.attached(context.session.id).includes(watch.what)) {
-				needs.push({ why: `Looks for a text in ${watch.what}, outside of the session's folder` });
-			}
+			else if (isOut && watch.has) needs.push({ why: `Looks for a text in ${watch.what}, outside of the session's folder` });
 			return {
 				title: `Go on ${this.when(timer)}`, needs, inPlan: watch?.kind !== "command" || "In Plan mode a timer can't run a command.",
 				...(watch?.kind === "command" ? { detail: watch.what, detailKind: "command" as const } : { detail: timer.note }),

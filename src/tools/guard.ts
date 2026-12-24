@@ -6,7 +6,7 @@ import { ask } from "./git";
 import { oneLine } from "./args";
 import { farPaths, isCompared } from "./far";
 import { atOnce, isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath } from "./files";
-import { leavesOf } from "./leaves";
+import { addressesIn, leavesOf, SOMEWHERE } from "./leaves";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, namesArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
@@ -37,7 +37,7 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	}
 	if (known) {
 		const { paths } = known;
-		const reads = atOnce(() => asksOf(paths, shell, where));
+		const reads = [...atOnce(() => asksOf(paths, shell, where)), ...beyondOf(stepsOf(line, shell, folder).steps, [], where)];
 		if (known.does === "reads") return { ...free, needs: once(reads) };
 		const { steps } = stepsOf(line, shell, folder);
 		followPipes(steps, where);
@@ -56,18 +56,18 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	const messages = steps.filter(({ name }) => name === "git" || name === "gh")
 		.flatMap(({ args }) => args.filter((_, at) => /^(?:-[a-z]*m|--(?:message|body|title))$/.test(args[at - 1] ?? "")));
 	const own = atOnce(() => paths.find((path) => !isFar(path) && isArbors(where, path)));
-	if (own || namesArbors(line, messages, where.host.data)) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
+	if (own || namesArbors(line, messages, where.host.data)) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true, beyond: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);
 	// A link may lead there, too.
 	const linked = atOnce(() => paths.filter((path) => !isDevice(path) && (!isFar(path) || isInside(home, path)) && isStrange(path, home)));
 	const far = [...farPaths(steps), ...linked].map((path) => oneLine(path, 80));
 	const rest = far.length > 3 ? ` and ${far.length - 3} more` : "";
-	if (far.length) needs.push({ why: `Reaches for another computer, which may be told who the user is: ${far.slice(0, 3).join(", ")}${rest}`, always: true });
+	if (far.length) needs.push({ why: `Reaches for another computer, which may be told who the user is: ${far.slice(0, 3).join(", ")}${rest}`, always: true, beyond: true });
 	const started = steps.flatMap(withStarted);
 	const losses = await lossesOf(started, line, where, copies);
 	const { needs: leaving, to } = await leavesOf(started, where);
-	needs.push(...losses.needs, ...leaving);
+	needs.push(...losses.needs, ...leaving, ...beyondOf(started, to, where));
 	for (const step of steps) if (/^u?mount$/.test(step.name) && step.args.some((arg) => !arg.startsWith("-"))) {
 		needs.push({ why: `Puts another folder in the place of one, for later commands, too: ${shownStep(step)}`, always: true });
 	}
@@ -80,6 +80,15 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	needs.unshift(...asCommand(sure ? namesOf(steps, where) : null, where));
 	needs.push(...atOnce(() => steps.flatMap((step) => reads(step, where))));
 	return { needs: once(needs), inPlan, copy: losses.copy, undo: losses.undo, ...(to.length ? { to } : {}) };
+}
+
+/** What only Secure looks at: an address in the line, the folder that it works in, an Arbor of its own. */
+function beyondOf(steps: Step[], to: string[], where: Where): Need[] {
+	if (where.session.asking !== "secure") return [];
+	const places = [...to.filter((place) => place !== SOMEWHERE), ...addressesIn(steps)];
+	const folders = atOnce(() => steps.flatMap(({ at }) => at).flatMap((folder) => asksToRead(where, folder) ?? []));
+	return [...folders, ...places.map((place): Need => ({ why: `Names an address: ${place}`, beyond: true })),
+		...(steps.some(({ name }) => name === "arbor") ? [{ why: "Starts another Arbor, which isn't in Secure", beyond: true as const }] : [])];
 }
 
 /** Puts what an alias of git's stands for in its place: git tells it without running it. */
@@ -113,8 +122,9 @@ const ALL = "commands";
 
 function asCommand(names: string[] | null, { session, host, foreign }: Asker): Need[] {
 	const why = "Runs a command";
-	if (!foreign && host.allowed(session.id, ALL)) return [];
-	if (!names?.length) return [foreign ? { why } : { why,
+	const isStrict = foreign || session.asking === "secure"; // There each of them asks: nobody can say how far it reaches.
+	if (!isStrict && host.allowed(session.id, ALL)) return [];
+	if (!names?.length) return [isStrict ? { why } : { why,
 		again: { keys: [ALL], label: "in this session", until: "session" } }];
 	const label = `for ${names.map((name) => `\`${name}\``).join(", ")} in this project`;
 	return [{ why, again: { keys: names.map((name) => `command:${name}`), label, until: "project" } }];
@@ -128,17 +138,20 @@ function once(needs: Need[]): Need[] {
 
 /** Files outside the project that it names, so that the user sees them. */
 function reads(step: Step, where: Where): Need[] {
-	const isSeen = GOES.has(step.name) || DELETERS.has(step.name) || EMPTIERS.has(step.name) || onlyReads(step, where);
+	const isSecure = where.session.asking === "secure"; // There also what it would make or lose elsewhere, but not what `sed` looks for.
+	const isSeen = (!isSecure && (GOES.has(step.name) || DELETERS.has(step.name) || EMPTIERS.has(step.name))) || onlyReads(step, where);
+	const looksFor = isSecure && lists.PATTERNS.has(step.name) ? step.pieces.find(({ text }) => !text.startsWith("-")) : null;
 	const ofXargs = step.before.some(({ text }) => programName(text) === "xargs") ? step.before.flatMap((piece, at) => {
 		const [, text] = /^(?:-[0-9a-zA-Z]*?a|--arg-file(?:=|$))(.*)$/.exec(piece.text) ?? [];
 		return text === undefined ? [] : text ? { ...piece, text } : step.before[at + 1] ?? step.first ?? []; // After `-0a` it was taken for the program.
 	}) : [];
 	// What comes to its input no list of a program's words has.
-	const all = [...(isSeen ? [] : step.pieces.filter((_, at) => !isCompared(step, at))), ...step.command.reads, ...ofXargs];
+	const all = [...(isSeen ? [] : step.pieces.filter((piece, at) => piece !== looksFor && !isCompared(step, at))), ...step.command.reads, ...ofXargs,
+		...(isSecure ? step.command.writes.map(({ name }) => name) : [])].map((piece) => (isSecure ? { ...piece, text: piece.text.replace(/^--?[\w-]+[=:](?=[~.\\/]|[a-z]:)/i, "") } : piece));
 	// `/c del a.txt`, `/e/y`: options.
 	const isOption = (text: string) => /^\/[\w?]*(?::|$)|^\/\/\w$/.test(text) || (step.shell !== "bash" && /^(?:\/[\w?]{1,2}(?= |$)|(?:\/\w)+$)/.test(text));
 	// A pattern may go through a link, and a `..` up from where one leads.
-	const named = all.filter(({ text, stars }) => !NOWHERE.test(text) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
+	const named = all.filter(({ text, stars }) => !NOWHERE.test(text) && (stars || (isSecure && text === "~") || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
 	return named.flatMap((name) => {
 		const files = filesOf(name, step);
 		// What is too much to list here, or only the shell knows, may go through a link all the same.

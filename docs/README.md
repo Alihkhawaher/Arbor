@@ -12,7 +12,7 @@ These pages say how Arbor behaves and why, for people and models that work on it
 |---|---|
 | [sessions.md](sessions.md) | Sessions and projects, sub sessions, messages between them, what waits, going back, tasks that come along |
 | [turn.md](turn.md) | What a model is told, how a turn runs, long chats, failures, what lies on the disk |
-| [asking.md](asking.md) | Plan, Auto and Bypass, what asks and why, what is never done, what isn't covered |
+| [asking.md](asking.md) | Plan, Auto, Bypass and Secure, what asks and why, what is never done, what isn't covered |
 | [tools.md](tools.md) | Files, search, commands, web pages, skills, checkpoints |
 | [hooks.md](hooks.md) | The user's own commands before and after a call, with a message and at the end. Written for users, with two examples |
 | [connect.md](connect.md) | MCP servers, connectors, the vault, pictures, speech and video |

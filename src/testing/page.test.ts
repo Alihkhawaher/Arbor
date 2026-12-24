@@ -975,6 +975,28 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.carryOut")).toEqual(["done", { text: "", files: [] }]);
 	});
 
+	inPage("Secure has its two switches beside it, and only there", async () => {
+		await open("done");
+		const web = "document.querySelector('.how [role=switch][aria-label=\"Web search\"]')";
+		const other = "document.querySelector('.how [role=switch][aria-label=Browser]')";
+		expect(await run(web)).toBeNull();
+		await run("[...document.querySelectorAll('.how [role=radio]')].find((each) => each.textContent === 'Secure').click()");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { asking: "secure" }]);
+		expect(await run(`[${web}.getAttribute("aria-label"), ${web}.getAttribute("aria-checked")]`)).toEqual(["Web search", "true"]);
+		await run(`${web}.click()`);
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { web: false }]);
+		expect(await run(`${web}.getAttribute("aria-checked")`)).toBe("false");
+		await run(`${other}.click()`);
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { browser: false }]);
+		for (const width of [1000, 420]) {
+			await browser.size(width, 800);
+			expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector('.composer'))")).toBe(true);
+		}
+	});
+
 	inPage("back to a message, with its text to change, and Undo", async () => {
 		// As the engine does it: a note that says for how long it can be undone.
 		const NOTE = 900;

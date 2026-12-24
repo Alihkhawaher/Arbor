@@ -277,7 +277,7 @@ export class Timetable {
 	}
 
 	readonly tool: Tool = {
-		name: "schedule", kind: "session",
+		name: "schedule", kind: "session", beyond: "schedules, which begin sessions that aren't in Secure",
 		about: "Schedules of the user: each begins a new session with a message at its times, e.g. every morning. They go off only while Arbor is open in VS Code or as `arbor web`. To wake this session itself, use continue_later. The user is asked before one is made, changed or removed.",
 		schema: {
 			type: "object", additionalProperties: false, required: ["do"],

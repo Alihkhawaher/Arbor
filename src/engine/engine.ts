@@ -212,7 +212,9 @@ export class Core {
 			...kept,
 			limit: kept.limit ?? null, // One of an older Arbor says nothing of it.
 			state: this.#state(id, waiting),
-			asking: talk?.asking ?? "auto",
+			web: kept.web ?? true,
+			browser: kept.browser ?? true,
+			asking: kept.asking ?? talk?.asking ?? "auto",
 			commands: talk?.yes.has(COMMANDS) ?? false,
 			now: talk?.turn ? (talk.turn.calls.now ?? { asks: null, title: "", since: talk.turn.began }) : null,
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
@@ -232,7 +234,7 @@ export class Core {
 		const info = this.info(id);
 		this.store.keep({ ...this.store.session(id), ...fields }, info.state);
 		this.#told.set(id, info.state);
-		this.tell({ type: "session", info: { ...info, ...fields } });
+		this.tell({ type: "session", info: this.info(id) });
 	}
 
 	/** A request, with what it used in the sums. One that is stopped or breaks is paid for too, and its numbers come a moment later. */
@@ -295,6 +297,9 @@ export class Core {
 			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
 			limit: given.limit !== undefined ? given.limit : parent && sameModel ? parent.limit : null,
 			mode: given.mode ?? parent?.mode ?? "act",
+			web: given.web ?? parent?.web ?? true,
+			browser: given.browser ?? parent?.browser ?? true,
+			...((given.asking ?? parent?.asking) === "secure" && { asking: "secure" }),
 			created: now,
 			updated: now,
 			usage: null,
@@ -302,7 +307,7 @@ export class Core {
 		};
 		this.store.add(kept);
 		const talk = this.talk(kept.id);
-		talk.asking = given.asking ?? "auto";
+		talk.asking = given.asking === "bypass" ? "bypass" : "auto";
 		talk.owes = parent !== null;
 		const info = this.info(kept.id);
 		this.tell({ type: "session", info });
@@ -320,7 +325,7 @@ export class Core {
 		// but none gets done by a session in Bypass what it would have to ask for itself.
 		return (
 			this.store.session(session).parent === from &&
-			(this.talk(session).asking === "auto" || this.talk(from).asking === "bypass")
+			(this.info(session).asking !== "bypass" || this.info(from).asking === "bypass")
 		);
 	}
 
@@ -618,7 +623,7 @@ export class Core {
 		if (this.closing) throw new Error("Arbor is closing.");
 		const free = parent !== null && !this.talk(parent.id).foreign && from.by !== "elsewhere";
 		const info = this.create(
-			{ ...given, parent: parent?.id, model, asking: free ? parent.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
+			{ ...given, parent: parent?.id, model, asking: free || parent?.asking === "secure" ? parent?.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
 			from,
 		);
 		this.send(info.id, message, from);

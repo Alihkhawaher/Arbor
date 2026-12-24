@@ -11,7 +11,7 @@ export const isOpenName = (name: string) => !OWN.test(name);
 export function vaultTools(vault: VaultStore): Tool[] {
 	const check = (title: (args: Args) => string) => (args: Args): Check => ({ title: title(args), inPlan: true, changes: [] });
 	return [{
-		name: "vault_list", kind: "question",
+		name: "vault_list", kind: "question", beyond: "the vault",
 		about: "Lists the names of the secrets that the user keeps in Arbor's vault, never their values. A connector's code can "
 			+ "read one by its name.",
 		schema: { type: "object", properties: {}, additionalProperties: false },
@@ -25,7 +25,7 @@ export function vaultTools(vault: VaultStore): Tool[] {
 			};
 		},
 	}, {
-		name: "vault_ask", kind: "question",
+		name: "vault_ask", kind: "question", beyond: "the vault",
 		about: "Asks the user to type a secret (a key, a password, a token) into Arbor's vault, where a connector can read it. "
 			+ "You never see it. Never ask for a secret in the chat.",
 		schema: {

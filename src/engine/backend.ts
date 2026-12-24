@@ -82,12 +82,16 @@ export function makeBackend(core: Core): Backend {
 			// By its type it is false or missing, but what a page sends has no type.
 			if ((commands ?? false) !== false) throw new Error("Only your answer to a question allows all commands of a session.");
 			if (commands === false) talk.yes.delete(COMMANDS);
-			if (asking) talk.asking = asking;
+			if (asking) talk.asking = asking === "bypass" ? asking : "auto";
+			const secure = asking === "secure" ? asking : undefined;
 			// Too low or too high is no fault: what counts is worked out where it is used.
 			if (change.limit && !(change.limit > 0)) throw new Error("A limit is a number of tokens.");
 			if (change.project && !store.projects.get().some((project) => project.id === change.project))
 				throw new Error("This project is not there any more.");
-			const fields = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
+			const fields = {
+				...Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined)),
+				...(asking && store.session(id).asking !== secure && { asking: secure }),
+			};
 			if (Object.keys(fields).length) core.update(id, fields);
 			else core.touch(id);
 			if (change.model) servers.chose(change.model);
@@ -284,6 +288,8 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 		thinking: info.thinking ?? "default",
 		limit: info.limit ?? null,
 		mode: info.mode ?? "act",
+		web: true,
+		browser: true,
 		created: info.created,
 		updated: info.updated,
 		usage: info.usage ?? null,

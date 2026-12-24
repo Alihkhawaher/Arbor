@@ -11,13 +11,25 @@ import type { Step } from "./steps";
 import { deploys, has, hasLetter, lists, names, NOWHERE, ofGit, programName } from "./words";
 
 const UNKNOWN = "only the shell knows where that is";
-const SOMEWHERE = "a place only the shell knows";
+export const SOMEWHERE = "a place only the shell knows";
 const isOpen = (place: string) => /[$%`]/.test(place);
 
 export function isThisComputer(server: string): boolean {
 	const name = server.slice(server.lastIndexOf("@") + 1).toLowerCase();
 	return /^(?:localhost|[^:]*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[?::1\]?)(?::\d+)?$/.test(name);
 }
+
+/** An address: `https://...`, `ana@host:`, `localhost`, `10.0.0.7`. */
+const ADDRESS = /\b[a-z][\w+.-]*:\/\/[^\s"'`]+|\b[\w.-]+@[\w.-]+:|(?<![\w.-])(?:localhost|(?:\d{1,3}\.){3}\d{1,3})(?![\w-])|\[[\da-f]*:[\da-f:.]*:[\da-f:.]*\]/i;
+/** Their words are addresses, also without a sign of it: `curl example.com`. */
+const CALLERS = /^(?:curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod|ssh|plink|s?ftp|psftp|telnet|nc|ncat|netcat|socat|ping|tnc|test-(?:net)?connection|nslookup|dig|trace(?:rt|route))$/;
+/** Each address that a command names, for Secure. None: in a text that it only shows, looks for or gives to git. */
+export const addressesIn = (steps: Step[]): string[] => steps.flatMap(({ name, args, pieces, before, command }) => {
+	if (lists.SAYS.has(name) || lists.PATTERNS.has(name) || (name === "git" && !lists.GIT_PLACES.has(ofGit(args)[0]))) return [];
+	const texts = [...before, ...pieces].map(({ text }) => text).concat(lists.LANGUAGES.has(name) ? command.texts : []);
+	const bare = CALLERS.test(name) ? pieces.find(({ text, open }) => !open && !text.startsWith("-"))?.text : undefined;
+	return [...texts.flatMap((text) => ADDRESS.exec(text)?.[0] ?? []), ...(bare ? [bare] : [])].map((one) => oneLine(one, 80));
+});
 
 /** `to`: all places, as the user reads them, whether they ask or not. */
 export async function leavesOf(steps: Step[], where: Where): Promise<{ needs: Need[]; to: string[] }> {
