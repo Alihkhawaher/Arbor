@@ -12,6 +12,9 @@ dist/
 *.db-wal
 CLAUDE.local.md
 
+# Of one computer alone: work trees and settings of an agent's program. What this project gives its agents is in AGENTS.md and .arbor/
+.claude/
+
 # Left behind by systems and editors
 .DS_Store
 .idea/
