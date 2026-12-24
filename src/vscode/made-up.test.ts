@@ -143,7 +143,7 @@ export const code = {
 	serializer: null as null | { deserializeWebviewPanel(panel: Panel, state: unknown): Promise<void> },
 	texts: new Map<string, { provideTextDocumentContent(uri: Uri): Promise<string> }>(),
 	view: null as null | {
-		treeDataProvider: any; badge?: { value: number }; visible: boolean; selection: { id: string }[];
+		treeDataProvider: any; badge?: { value: number }; message?: string; visible: boolean; selection: { id: string }[];
 		has: { id: string; info?: { title: string } }[]; lost: number
 	},
 	editor: undefined as unknown,

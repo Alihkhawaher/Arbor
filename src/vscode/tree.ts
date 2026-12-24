@@ -23,6 +23,8 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 	projects: Project[] = [];
 	/** The icon of each provider, by its id. */
 	private icons = new Map<string, string>();
+	/** Why the projects or the providers can't be read now. What was read of them before counts on, and the sessions need neither. */
+	private readonly broken = new Map<"projects" | "providers", string>();
 	private rows: Row[] = [];
 	private parents = new Map<string, Row>();
 	private differ = false;
@@ -63,7 +65,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 			if (event.type === "sessionGone") newer.add(event.session);
 			this.hear(event, backend);
 		});
-		const [sessions] = await Promise.all([backend.sessions(), this.askProjects(backend), this.askProviders(backend)]);
+		const [sessions] = await Promise.all([backend.sessions(), this.ask("projects", backend), this.ask("providers", backend)]);
 		for (const info of sessions) if (!newer.has(info.id)) this.sessions.set(info.id, info);
 		this.draw();
 		this.listed = true;
@@ -75,20 +77,24 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 			this.sessions.set(event.info.id, event.info);
 			if (before && shown(before) === shown(event.info)) return;
 		} else if (event.type === "sessionGone") this.sessions.delete(event.session);
-		else if (event.type !== "changed") return;
-		else if (event.what === "projects") return void this.askProjects(backend).then(() => this.redraw(), () => {});
-		else if (event.what === "providers") return void this.askProviders(backend).then(() => this.redraw(), () => {});
-		else return;
+		else if (event.type !== "changed" || (event.what !== "projects" && event.what !== "providers")) return;
+		// A file that is mended is a change too.
+		else return void this.ask(event.what, backend).then(() => this.redraw());
 		this.redraw();
 	}
 
-	private async askProjects(backend: Program["backend"]): Promise<void> {
-		this.projects = await backend.projects();
-	}
-
-	private async askProviders(backend: Program["backend"]): Promise<void> {
-		const [known, providers] = await Promise.all([backend.knownProviders(), backend.providers()]);
-		this.icons = new Map(providers.map((one) => [one.id, iconOf(one, known.find(({ id }) => id === one.known))]));
+	/** Never fails: a broken file is named above the rows until it can be read again. */
+	private async ask(what: "projects" | "providers", backend: Program["backend"]): Promise<void> {
+		try {
+			if (what === "projects") this.projects = await backend.projects();
+			else {
+				const [known, providers] = await Promise.all([backend.knownProviders(), backend.providers()]);
+				this.icons = new Map(providers.map((one) => [one.id, iconOf(one, known.find(({ id }) => id === one.known))]));
+			}
+			this.broken.delete(what);
+		} catch (error) {
+			this.broken.set(what, error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	private redraw(): void {
@@ -101,6 +107,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 		const all = [...this.sessions.values()];
 		const waiting = all.filter(({ state }) => state === "waitsForYou").length;
 		const tooltip = waiting === 1 ? "1 session waits for you" : `${waiting} sessions wait for you`;
+		this.view.message = [...this.broken.values()].join("\n") || undefined;
 		this.view.badge = waiting ? { value: waiting, tooltip } : undefined;
 		this.differ = new Set(all.map((info) => this.icons.get(info.model?.provider ?? "")).filter(Boolean)).size > 1;
 		this.rows = rowsOf(all, this.projects);

@@ -24,6 +24,16 @@ const hello: Played = ({ text }) => text("Hello there.");
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 describe("a session in the terminal", () => {
+	test("begins although the settings and the providers can't be read, and names both files", async () => {
+		const program = madeUpProgram([hello]);
+		const fails = (file: string) => async () => Promise.reject(new Error(`Arbor can't read ${file}: a comma is missing.`));
+		Object.assign(program.backend, { settings: fails("settings.json"), providers: fails("providers.json") });
+		const screen = await start(program, ["Hi"]);
+		await screen.shows("Hello there.");
+		await screen.shows("can't read settings.json");
+		await screen.shows("can't read providers.json");
+	});
+
 	test("begins with the first message, streams, and leaves each line once", async () => {
 		const long = `${"many words that take more than a row ".repeat(8)}\n\nالسلام عليكم\n\n- a\n- b`;
 		const program = madeUpProgram([async ({ think, tool, text }) => {

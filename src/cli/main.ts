@@ -130,7 +130,11 @@ async function terminal({ program }: Arbor, options: Options, around: Around): P
 			if (Object.keys(change).length) await program.backend.change(past.id, change);
 			await chat.go(past.id);
 		}
-		if (!(await program.backend.providers()).length) chat.say("No provider of models is set up yet: /provider does it, /web has the page for it.");
+		// A broken file is named, and the session begins all the same.
+		await chat.run(() => program.backend.settings());
+		await chat.run(async () => {
+			if (!(await program.backend.providers()).length) chat.say("No provider of models is set up yet: /provider does it, /web has the page for it.");
+		});
 		const text = options.words.join(" ");
 		if (text || options.files.length) void chat.send(text, options.files);
 		await Promise.race([chat.over, aborted(around.signal).then(() => chat.end())]);

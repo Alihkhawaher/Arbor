@@ -91,37 +91,27 @@ async function leadsNowhere(link: string, top: string): Promise<boolean> {
 	}
 }
 
-/** So often a window that moves shows that it lives, in ms; one that hasn't for so long may be gone. */
-const BEAT = 1_000;
-const SILENT = 4_000;
+/** How often a window that moves shows that it lives, and how long one may be silent, in ms: a large chat keeps it busy for a while. */
+export const SIGNS = { beat: 1_000, silent: 15_000 };
 
 /** Runs `work` in one window; null in the others meanwhile. A lock whose window is gone counts for nothing. */
-export async function alone<T>(folder: string, work: () => Promise<T>): Promise<T | null> {
+export async function alone<T>(folder: string, work: () => Promise<T>, { beat, silent } = SIGNS): Promise<T | null> {
 	const lock = join(folder, "moving");
-	if (!(await take(lock)) && ((await held(lock)) || !(await takeOver(lock)))) return null;
-	const beat = setInterval(() => void utimes(lock, new Date(), new Date()).catch(() => {}), BEAT);
+	const mine = `${process.pid} ${randomUUID()}`;
+	if (!(await take(lock, mine)) && !(await takeOver(lock, mine, silent))) return null;
+	const signs = setInterval(() => void utimes(lock, new Date(), new Date()).catch(() => {}), beat);
 	try {
 		return await work();
 	} finally {
-		clearInterval(beat);
-		await rm(lock, { force: true });
+		clearInterval(signs);
+		// Another window may have taken it for gone after all: then it is that one's.
+		if ((await readFile(lock, "utf8").catch(() => "")) === mine) await rm(lock, { force: true });
 	}
 }
 
-/** After a crash all windows come back at once and find the same old lock: the last one that took it has it. */
-async function takeOver(lock: string): Promise<boolean> {
-	const mine = `${process.pid} ${randomUUID()}`;
-	const own = `${lock}.${mine.slice(-12)}`;
-	await writeFile(own, mine);
-	// Windows refuses it to one that comes while another one does the same.
-	await rename(own, lock).catch(() => rm(own, { force: true }));
-	await new Promise((done) => setTimeout(done, 300));
-	return (await readFile(lock, "utf8").catch(() => "")) === mine;
-}
-
-async function take(lock: string): Promise<boolean> {
+async function take(lock: string, mine: string): Promise<boolean> {
 	try {
-		await writeFile(lock, String(process.pid), { flag: "wx" });
+		await writeFile(lock, mine, { flag: "wx" });
 		return true;
 	} catch (error) {
 		if ((error as { code?: string }).code === "EEXIST") return false;
@@ -129,10 +119,28 @@ async function take(lock: string): Promise<boolean> {
 	}
 }
 
+/** When its window showed last that it lives; 0 when there is no lock any more. */
+const lastSign = async (lock: string) => (await stat(lock).catch(() => null))?.mtimeMs ?? 0;
+
+/** After a crash all windows come back at once and find the same old lock: the last one that took it has it. */
+async function takeOver(lock: string, mine: string, silent: number): Promise<boolean> {
+	const seen = await lastSign(lock);
+	if (await lives(lock, seen, silent)) return false;
+	const own = `${lock}.${mine.slice(-12)}`;
+	await writeFile(own, mine);
+	// Right before it: it may have been too busy for a sign until now, or the computer slept.
+	if ((await lastSign(lock)) !== seen) {
+		await rm(own, { force: true });
+		return false;
+	}
+	// Windows refuses it to one that comes while another one does the same.
+	await rename(own, lock).catch(() => rm(own, { force: true }));
+	await new Promise((done) => setTimeout(done, 300));
+	return (await readFile(lock, "utf8").catch(() => "")) === mine;
+}
+
 /** Its number alone doesn't say that a window lives: that of a program that is gone is given to another one. */
-async function held(lock: string): Promise<boolean> {
-	const last = async () => (await stat(lock).catch(() => null))?.mtimeMs ?? 0;
-	const seen = await last();
+async function lives(lock: string, seen: number, silent: number): Promise<boolean> {
 	const owner = Number.parseInt(await readFile(lock, "utf8").catch(() => ""));
 	try {
 		// Without a number: its window has made it and not written into it yet.
@@ -140,8 +148,10 @@ async function held(lock: string): Promise<boolean> {
 	} catch {
 		return false;
 	}
-	if (Math.abs(Date.now() - seen) < SILENT) return true;
-	// It may have been too busy for a sign, or the computer slept.
-	await new Promise((done) => setTimeout(done, SILENT));
-	return (await last()) !== seen;
+	if (Math.abs(Date.now() - seen) < silent) return true;
+	for (const until = Date.now() + silent; Date.now() < until;) {
+		await new Promise((done) => setTimeout(done, silent / 15));
+		if ((await lastSign(lock)) !== seen) return true;
+	}
+	return false;
 }
