@@ -106,9 +106,11 @@ export class Tabs implements vscode.Disposable {
 		for (const { tabs, viewColumn } of vscode.window.tabGroups.all) {
 			for (const [index, tab] of tabs.entries()) {
 				if (!isOurs(tab) || !names.includes(tab.label) || !GROUPS[viewColumn - 1]) continue;
+				const before = this.tabs.size;
 				await vscode.commands.executeCommand(`workbench.action.focus${GROUPS[viewColumn - 1]}EditorGroup`);
 				await vscode.commands.executeCommand("workbench.action.openEditorAtIndex", index);
-				for (const until = Date.now() + WAKES; !this.at(place) && Date.now() < until; ) await new Promise((done) => setTimeout(done, 20));
+				// One that comes back with another place ends the waiting too: the next may have it.
+				for (const until = Date.now() + WAKES; this.tabs.size === before && Date.now() < until; ) await new Promise((done) => setTimeout(done, 20));
 				if (this.at(place)) return this.at(place);
 			}
 		}
