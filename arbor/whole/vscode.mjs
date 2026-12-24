@@ -52,8 +52,8 @@ async function oldArbor() {
 	})
 	put("secrets.json", { openAiApiKey: w.server.key })
 	put("settings/models.json", { version: 1, providers: { "openai-compatible": { provider: { name: "Made up", baseUrl: w.server.url, defaultModelId: "birch-small" }, models: { "birch-small": made } } } })
-	// Without a list of its own it begins with a web search, a real service.
-	put("settings/cline_mcp_settings.json", { mcpServers: { resting: { type: "streamableHttp", url: "https://example.invalid/mcp", disabled: true } } })
+	// It adds a web search, a real service, when it finds none of that name.
+	put("settings/cline_mcp_settings.json", { mcpServers: { exa: { type: "streamableHttp", url: "https://example.invalid/mcp", disabled: true } } })
 	put("settings/trusted-workspaces.json", { trustedWorkspaces: [w.project] })
 	code.install(options.old)
 	await code.start(w.project)
@@ -205,12 +205,14 @@ try {
 		const page = await code.tab()
 		await page.fill(WORDS.message, "Not sent yet")
 		await wait(1000)
+		const stands = `[...document.querySelectorAll("textarea")].some((one) => one.value === "Not sent yet")`
+		must(await page.run(stands), "the message was gone before VS Code was closed")
 		const before = await code.tabs()
 		await code.quit()
 		await code.start()
 		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
 		const again = await code.shows("Done without anybody looking.")
-		must(await again.run(`[...document.querySelectorAll("textarea")].some((one) => one.value === "Not sent yet")`), "the message is gone")
+		must(await again.run(stands), "the message is gone")
 		must(!movedOnce || (record() === movedOnce && !/Arbor moved|don't run here/.test(await code.told())), "something was moved again")
 		if (options.old) untouched()
 		must(!old || old.same("after a second start of VS Code"), "old files are others now")
@@ -235,6 +237,8 @@ try {
 	})
 	await step("Nothing went wrong unseen", async () => {
 		must(!w.server.complaints.length && !w.server.breaks.length, [w.server.complaints, w.server.breaks])
+		const real = w.realServer() ?? (options.old && w.realServer(join(data(), "settings/cline_mcp_settings.json")))
+		must(!real, real)
 		const said = await code.told()
 		must(!/arbor/i.test(said) || options.old || old, said)
 		const logs = join(code.profile, "logs")

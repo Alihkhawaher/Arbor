@@ -214,6 +214,12 @@ export class World {
 		return Number(execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", windowsHide: true }))
 	}
 
+	/** What is wrong with the list of MCP servers, if anything: each has to be one of ours, or an address that leads nowhere. */
+	realServer(file = join(this.data, "connect/mcp.json")) {
+		if (!existsSync(file)) return `There is no ${file}.`
+		return /https?:\/\/(?!(127\.0\.0\.1|localhost|example\.invalid)[:/])[^"]*/.exec(readFileSync(file, "utf8"))?.[0] ?? null
+	}
+
 	/** What holds for every scenario. A chat made shorter begins anew. */
 	last({ complaints = 0, secrets = [], gaps = 0 } = {}) {
 		const { server } = this
@@ -228,8 +234,7 @@ export class World {
 			const open = files.filter((file) => { try { return readFileSync(file).includes(secret) } catch { return false } })
 			this.check("The secret is in no file of Arbor's", !open.length, open.join(", "))
 		}
-		const servers = join(this.data, "connect/mcp.json")
-		this.check("No MCP server is a real one", existsSync(servers) && !/https?:\/\/(?!(127\.0\.0\.1|localhost|[\w.]*example\.invalid)[:/])/.test(readFileSync(servers, "utf8")), existsSync(servers) ? readFileSync(servers, "utf8") : "There is no list.")
+		this.check("No MCP server is a real one", !this.realServer(), this.realServer())
 		for (const hand of this.hands) this.check("The page complained about nothing", !hand.page?.complaints.length, hand.page?.complaints.join("\n"))
 		this.check("A chat had no gap", this.hands.every((hand) => hand.gaps <= gaps), this.hands.map((hand) => hand.gaps))
 	}
