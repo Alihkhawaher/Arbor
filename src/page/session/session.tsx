@@ -58,7 +58,7 @@ export function SessionScreen({ id }: { id: string }) {
 		};
 		const menu = (item: MessageItem) => {
 			const { state, recorded } = latest.current ?? {};
-			return messageMenu(item, !recorded && (state === "idle" || state === "failed") && takeBack(item));
+			return messageMenu(!recorded && (state === "idle" || state === "failed") && takeBack(item));
 		};
 		const hand: Hand = { followed, leads, thinks, menu };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;

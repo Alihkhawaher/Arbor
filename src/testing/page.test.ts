@@ -773,6 +773,54 @@ describe("the page", () => {
 		expect(await run("(() => { const button = [...document.querySelectorAll('.long-row .button')].at(-1)?.getBoundingClientRect(); return Boolean(button) && button.top > 0 && button.bottom < document.querySelector('.composer').getBoundingClientRect().top; })()")).toBe(true);
 	});
 
+	/** A clipboard of the page's own: a test never touches the user's. */
+	const ownBoard = () => run(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+		write: async ([item]) => void (window.board = Object.fromEntries(await Promise.all(item.types.map(async (type) => [type, await (await item.getType(type)).text()])))),
+	} })`);
+	inPage("a whole message is copied in three ways, by the button under it and by the right mouse button", async () => {
+		await open("done");
+		await ownBoard();
+		const last = "[...document.querySelectorAll('.said')].at(-1)";
+		const board = () => run<Record<string, string>>("window.board");
+		expect(await run(`getComputedStyle(${last}.querySelector(".copying")).opacity`)).toBe("1");
+		await run(`${last}.querySelector("[aria-label='Copy the message']").click()`);
+		await browser.until(`${last}.querySelector("[aria-label=Copied]")`);
+		const both = await board();
+		expect([Object.keys(both), both["text/plain"]]).toEqual([["text/html", "text/plain"], ANSWER]);
+		expect(both["text/html"]).toContain('<table border="1"');
+		await run(`${last}.querySelector("[aria-label='Other ways to copy']").click()`);
+		await browser.until("document.querySelector('[role=menu]')");
+		expect(await run("[...document.querySelectorAll('[role=menu] .item .cut')].map((each) => each.textContent)")).toEqual(["Copy the message", "Copy as text", "Copy as HTML"]);
+		await browser.key("ArrowDown");
+		await browser.key("Enter");
+		await browser.rest();
+		expect((await board())["text/plain"]).toContain("31 January 2026\t3 March\t28 February\n");
+		await run(`${last}.querySelector("p").scrollIntoView({ block: "center" })`);
+		await browser.rest();
+		await browser.click(".said.ends p", "right");
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.key("End");
+		await browser.key("Enter");
+		await browser.rest();
+		expect((await board())["text/plain"]).toMatch(/^<p>Packets borrowed .*<strong>on the last day of the next one<\/strong>/);
+		// What the user typed goes as it was typed.
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.rest();
+		await browser.click(".mine", "right");
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.click("[role=menuitem]");
+		await browser.rest();
+		expect((await board())["text/plain"]).toMatch(/^Packets borrowed[^]*with a test\.$/);
+		// Where the browser's own menu has more to give it comes: over a link, and over what is marked.
+		await browser.click("[aria-label='To the end']");
+		await browser.rest();
+		const theirs = (at: string) => run(`${at}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 9, clientY: 9 }))`);
+		expect(await theirs(`${last}.querySelector("p")`)).toBe(false);
+		await browser.key("Escape");
+		await run(`getSelection().selectAllChildren(${last}.querySelector("p"))`);
+		expect(await theirs(`${last}.querySelector("p")`)).toBe(true);
+	});
+
 	inPage("the menu of a message has a button that is seen and that the keyboard reaches", async () => {
 		await open("done");
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
@@ -782,7 +830,7 @@ describe("the page", () => {
 		await run(`${more}.focus()`);
 		await browser.key("Enter");
 		await browser.until("document.querySelector('[role=menu]')");
-		expect(await focused()).toBe("Copy");
+		expect(await focused()).toBe("Copy the message");
 		// It knows how the session is now, not how it was when the row was drawn.
 		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(0);
 		await browser.key("Escape");
@@ -868,7 +916,7 @@ describe("the page", () => {
 			const { x, y, width, height } = await run<Record<string, number>>(`document.querySelector("${what}").getBoundingClientRect().toJSON()`);
 			return (await browser.send("Page.captureScreenshot", { format: "png", clip: { x, y, width, height, scale: 1 } })).data as string;
 		};
-		await run("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.board = text) } })");
+		await ownBoard();
 		const more = "document.querySelector('.mine [aria-label=\"This message\"]')";
 		for (const begin of [() => browser.click(".mine", "right"), () => run(`${more}.focus(); ${more}.click()`)]) {
 			const own = await select();
@@ -890,14 +938,14 @@ describe("the page", () => {
 			expect((await drawn(".float")) === menu).toBe(true);
 			await browser.key("Escape");
 		}
-		// A press in the menu leaves the selection, too. "Copy" there is the whole message.
+		// A press in the menu leaves the selection, too. "Copy the message" there is the whole of it.
 		const own = await select();
 		await browser.click(".mine", "right");
 		await browser.until("document.querySelector('[role=menu]')");
 		await browser.click("[role=menuitem]");
 		await browser.rest();
 		expect(await selected()).toBe(own);
-		expect(await run("window.board")).toMatch(/^Packets borrowed[^]*with a test\.$/);
+		expect(await run("window.board['text/plain']")).toMatch(/^Packets borrowed[^]*with a test\.$/);
 
 		// The same for a choice and a tip, but one can select in a field there, and in a dialog.
 		const all = () => run<string>("getSelection().selectAllChildren(document.body), String(getSelection())");

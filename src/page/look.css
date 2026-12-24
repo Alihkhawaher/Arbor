@@ -340,7 +340,15 @@ svg { flex: none; display: block; }
 .step-line[aria-expanded="true"] > .fold { transform: rotate(90deg); }
 button.step-line:hover > .verb { color: var(--text); }
 .step-inside { padding: 2px 0 8px; }
-.step-inside.said { padding: 4px 0 10px; }
+.step-inside.said { position: relative; padding: 4px 0 10px; }
+.mine { position: relative; }
+/* As high as the gap to the next row, so that nothing moves or is covered; under the last words of a turn it has a place of its own and stays. */
+.copying { position: absolute; inset-inline-end: 0; bottom: -8px; z-index: 1; display: flex; border-radius: 6px; background: var(--ground); font: 13px/18px var(--read); opacity: 0; }
+.copying > .icon-button { height: 18px; }
+.copying > .icon-button + .icon-button { width: 18px; }
+:is(.mine, .said):hover > .copying, .copying:focus-within, .copying:has([aria-expanded="true"]) { opacity: 1; }
+.said.ends > .copying { position: static; margin: 4px 0 -4px -6px; opacity: 1; }
+.said.ends > .copying > .icon-button { height: 24px; }
 .thinking { padding-left: 12px; border-left: 2px solid var(--line); color: var(--quiet); }
 .output {
 	max-height: 260px; padding: 8px 12px; overflow: auto; border: 1px solid transparent; border-radius: 8px;
@@ -436,7 +444,7 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 	mask-image: linear-gradient(to left, transparent, #000 var(--more));
 }
 @media (hover: none) {
-	.code > .acts, .row > .acts, .step-line > .fold { opacity: 1; }
+	.code > .acts, .row > .acts, .step-line > .fold, .copying { opacity: 1; }
 }
 .t-word { color: var(--code-word); }
 .t-string { color: var(--code-string); }
