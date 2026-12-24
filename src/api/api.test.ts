@@ -134,14 +134,17 @@ test("the history comes in pages, the newest first, and what can't be brought ba
 	const second = await program.history.list({}, first.rows[199].id);
 	expect([first.rows.length, first.more, second.rows.length > 0]).toEqual([200, true, true]);
 	expect(first.rows.every(({ at }, index) => !index || at <= first.rows[index - 1].at)).toBe(true);
-	const { rows } = await program.history.list({ only: "files", session: "late", words: "due.ts" }, null);
+	const { rows } = await program.history.list({ only: "changes", session: "late", words: "due.ts" }, null);
 	const [{ id }] = rows;
-	const { can, change } = await program.history.look(id, "src/due.ts");
+	const { can, change } = await program.history.look(id, 0);
 	expect([can, change.includes("@@")]).toEqual([true, true]);
-	await program.history.bringBack(id, "src/due.ts");
+	await program.history.bringBack(id, 0);
 	expect((await program.history.list({}, null)).rows[0]).toMatchObject({ kind: "back", by: "user" });
-	const [busy] = (await program.history.list({ session: "spring", only: "files" }, null)).rows;
-	await expect(program.history.bringBack(busy.id, busy.files[0].path)).rejects.toThrow("works just now");
+	const skills = (await program.history.list({ kind: "skill" }, null)).rows;
+	expect(skills.map(({ changed }) => changed.map(({ name }) => name))).toEqual([["release", "release"]]);
+	expect((await program.history.list({ who: "user" }, null)).rows.map(({ kind, session }) => [kind, session])).toEqual([["back", "late"], ["back", "slow"], ["own", null]]);
+	const [busy] = (await program.history.list({ session: "spring", kind: "file" }, null)).rows;
+	await expect(program.history.bringBack(busy.id, 0)).rejects.toThrow("works just now");
 });
 
 test("the sessions' order: what waits, what works, the newest; a parent counts as its most urgent, projects go by name", () => {

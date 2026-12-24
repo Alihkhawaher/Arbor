@@ -625,6 +625,7 @@ export class Core {
 			start: (session, message, from) => core.start(session, message, from),
 			addJob: (session, job, stop) => core.addJob(session, job, stop),
 			note: (session, text) => core.note(session, text),
+			userDid() {}, // The history isn't written yet.
 			allowed: (session, key) => core.isAllowed(session, key),
 			attached: (session) => core.attached(session),
 			async complete(model, message, signal, session) {

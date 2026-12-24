@@ -148,7 +148,7 @@ export function makeBackend(core: Core): Backend {
 			const stayed = await whileAtRest(id, async () => {
 				const message = findMessage(store.log(id), item);
 				if (!message) throw new Error("There is no such message in this chat.");
-				const stayed = files ? (await core.checkpoints.restore(core.info(id), item)).stayed : [];
+				const stayed = files ? ((await core.checkpoints.restore(core.info(id), item))?.stayed ?? []) : [];
 				const talk = core.talk(id);
 				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
 				const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...left(stayed)].join(". ");

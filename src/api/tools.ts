@@ -1,7 +1,8 @@
 /** Tools, and what they may ask of the engine. A tool never draws and never talks to a page. */
 
+import type { Changed, Told } from "./changed";
 import type { DetailKind, Event, Item } from "./chat";
-import type { FileChange, WayBack } from "./files";
+import type { WayBack } from "./files";
 import type { ModelInfo, ModelRef, Provider, Server, ToolSpec } from "./models";
 import type { Setting, SettingValue } from "./settings";
 import type { Job, Message, NewSession, Origin, Project, SessionInfo } from "./session";
@@ -77,7 +78,7 @@ export interface ToolContext {
 	 * For the history, as it happens and as often as it does: it counts also when the call fails or is stopped. `to`: what `Check` couldn't
 	 * know. `secret`: the entry's label.
 	 */
-	did(what: { changed?: FileChange[]; to?: string; secret?: string }): void;
+	did(what: { changed?: (Changed | Told)[]; to?: string; secret?: string }): void;
 }
 
 /** What a part may ask of the engine at any time. */
@@ -96,6 +97,8 @@ export interface Host {
 	/** Something runs beside the session, and will `send` at its end. `stop`: the user's stop. Call what this returns when it is over. */
 	addJob(session: string, job: Job, stop: () => void): () => void;
 	note(session: string, text: string): void; // A line in the chat for the user; the model doesn't read it.
+	/** For the history: what the user changed on a page of this part, "Changed the server tides". Not how things look, such as a width. */
+	userDid(what: string, changed: Told[]): void;
 
 	allowed(session: string, key: string): boolean; // Whether the user's lasting yes to this key counts in this session now.
 	attached(session: string): string[]; // The files the user gave the session with their messages: reading them asks nothing.
@@ -127,18 +130,18 @@ export interface ToolSource {
 /** A file, from the session's folder on, that a restore left as it is: something else changed it, or it is unclear who did. */
 export interface Stayed { path: string; why: "changed" | "unclear" }
 /** `mark`: for `bringBack`, to take back one file of it. */
-export interface Restored { stayed: Stayed[]; changed: FileChange[]; mark: string }
+export interface Restored { stayed: Stayed[]; changed: Changed[]; mark: string }
 
 /** The files as they were before each message. `src/tools` does it, the engine says when. */
 export interface Checkpoints {
 	/** Before the first request that answers this message. Gives what the user should know: a file left out, none possible. */
 	make(session: SessionInfo, item: number, signal: AbortSignal): Promise<string | null>;
-	/** Takes back what the session itself did to the files since then; gives what stayed. Fails when there is no copy. */
-	restore(session: SessionInfo, item: number): Promise<Restored>;
+	/** Takes back what the session itself did to the files since then; gives what stayed. Null: there is no copy from before this message. */
+	restore(session: SessionInfo, item: number): Promise<Restored | null>;
 	undo(session: SessionInfo): Promise<Restored>; // Takes the last restore back, once, by the same rule.
 	forget(session: string): Promise<void>;
 	/** What the turn after this message, which has ended, changed besides what its calls told by `did`. Null: nobody knows. */
-	changedIn(session: SessionInfo, item: number): Promise<FileChange[] | null>;
+	changedIn(session: SessionInfo, item: number): Promise<Changed[] | null>;
 	/**
 	 * One file as it was before this message, or before what gave this mark, by the rule of `restore`; one that was deleted out of the bin.
 	 * `does` false: only what it would mean. `mark`: it is done, and this takes it back. The last whole restore can be undone as before.

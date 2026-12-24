@@ -1,6 +1,6 @@
 /** What the made-up library has in its vault, its history and its folders. All of it can be worked with, as the real ones can. */
 
-import type { Event, FileEntry, Files, GitMark, History, HistoryRow, Moved, SecretKind, ToolKind, Vault, VaultEntry, VaultUse } from "../api";
+import type { Changed, Event, FileEntry, Files, GitMark, History, HistoryRow, Moved, SecretKind, Vault, VaultEntry, VaultUse } from "../api";
 import { SECRET_FIELDS } from "../api";
 
 const MINUTE = 60_000;
@@ -97,55 +97,64 @@ const DIFF = "--- a/src/due.ts\n+++ b/src/due.ts\n@@ -15,3 +15,3 @@\n \tconst du
 /** Today, yesterday and some weeks back: 420 rows of sessions that are there and of one that is gone. */
 export function madeUpHistory(tell: Tell, now = Date.now()): History {
 	const rows: HistoryRow[] = [];
-	const add = (minutes: number, session: string, title: string, kind: ToolKind | "back", what: string, more: Partial<HistoryRow> = {}) =>
-		void rows.push({ id: `h${rows.length}`, at: now - minutes * MINUTE, session, item: 8, title, project: "seeds", kind, what, state: "done", files: [], more: 0, to: [], secrets: [], by: "itself", ...more });
-	const file = (path: string, added: number, removed: number, state: "new" | "changed" | "gone" = "changed") => ({ path, state, added, removed });
+	const add = (minutes: number, session: string | null, title: string, kind: HistoryRow["kind"], what: string, more: Partial<HistoryRow> = {}) =>
+		void rows.push({ id: `h${rows.length}`, at: now - minutes * MINUTE, session, item: 8, title, project: "seeds", kind, what, state: "done", changed: [], more: 0, to: [], secrets: [], by: "itself", ...more });
+	const file = (path: string, added: number, removed: number, state: "new" | "changed" | "gone" = "changed"): Changed => ({ kind: "file", name: path, path, state, added, removed, kept: true });
+	const other = (kind: Changed["kind"], name: string, path: string | null, added: number, removed: number, state: Changed["state"] = "changed"): Changed => ({ kind, name, path, state, added, removed, kept: true });
 	const spring = ["spring", "Get the reminder ready for spring"] as const, late = ["late", "Loans end a day late"] as const;
 	const slow = ["slow", "Why the search is slow with umlauts"] as const, gone = ["gone", "Move the prices to one file"] as const;
-	add(1, ...spring, "edit", "Write reminder.ar.html", { files: [file("src/reminders/templates/reminder.ar.html", 64, 0, "new")], by: "bypass" });
+	add(1, ...spring, "edit", "Write reminder.ar.html", { changed: [file("src/reminders/templates/reminder.ar.html", 64, 0, "new")], by: "bypass" });
 	add(4, ...spring, "command", "npm run preview", { by: "bypass" });
-	add(6, ...late, "edit", "Edit test/due.test.ts", { files: [file("test/due.test.ts", 4, 0)] });
-	add(7, ...late, "edit", "Edit src/due.ts", { files: [file("src/due.ts", 1, 1)] });
-	add(9, ...late, "command", "Files that this turn's commands changed", { files: [file("package.json", 1, 0), file("package-lock.json", 212, 3)] });
+	add(6, ...late, "edit", "Edit test/due.test.ts", { changed: [file("test/due.test.ts", 4, 0)] });
+	add(7, ...late, "edit", "Edit src/due.ts", { changed: [file("src/due.ts", 1, 1)] });
+	add(9, ...late, "command", "Files that this turn's commands changed", { changed: [file("package.json", 1, 0), file("package-lock.json", 212, 3)] });
 	add(9, ...late, "command", "npm install --save-dev vitest", { by: "user", to: ["registry.example.org"] });
 	add(12, ...late, "command", "npm test -- --watch", { by: "earlier", state: "stopped" });
 	add(45, ...slow, "browser", "Sign in on harbour.example", { by: "user", to: ["harbour.example"], secrets: ["Harbour admin"] });
 	add(46, ...slow, "browser", "Upload tides-2027.csv to harbour.example", { by: "user", to: ["harbour.example"] });
-	add(50, ...slow, "back", "Brought back src/search.ts", { files: [file("src/search.ts", 12, 31)], by: "user" });
+	add(50, ...slow, "back", "Brought back src/search.ts", { changed: [file("src/search.ts", 12, 31)], by: "user" });
+	add(55, ...slow, "session", "Change your rules", { by: "bypass", changed: [other("rules", "Your rules", null, 2, 1)] });
+	add(56, ...slow, "edit", "Edit SKILL.md", { by: "bypass", changed: [other("skill", "release", "/made-up/home/.arbor/skills/release/SKILL.md", 9, 2), other("skill", "release", "/made-up/home/.arbor/skills/release/steps.md", 30, 0, "new")] });
+	add(57, ...slow, "connector", "Save the connector tides", { by: "user", changed: [other("connector", "tides", "/made-up/home/.arbor/connectors/tides/index.mjs", 14, 6), other("a later kind", "Something new", null, 1, 0)] });
+	add(58, null, "", "own", "Changed the server tides", { project: null, item: 0, by: "user", changed: [other("server", "tides", null, 1, 1), other("server", "The key of tides", null, 0, 0)] });
 	add(1500, ...gone, "command", "git push origin prices", { by: "user", to: ["git.example.org/seeds/library"] });
-	add(1504, ...gone, "edit", "Delete old/prices.csv", { by: "user", files: [file("old/prices.csv", 0, 310, "gone")] });
+	add(1504, ...gone, "edit", "Delete old/prices.csv", { by: "user", changed: [file("old/prices.csv", 0, 310, "gone")] });
 	add(1520, ...gone, "command", "npm run build", { by: "setting", state: "failed" });
-	add(1530, ...gone, "edit", "Edit 7 files", { files: Array.from({ length: 7 }, (_, at) => file(`src/prices/part-${at + 1}.ts`, 17 + at, 12)) });
-	add(1540, ...gone, "command", "Files that this turn's commands changed", { files: Array.from({ length: 100 }, (_, at) => file(`packages/part-${at}/index.ts`, 3, 1)), more: 2140 });
+	add(1530, ...gone, "edit", "Edit 7 files", { changed: Array.from({ length: 7 }, (_, at) => file(`src/prices/part-${at + 1}.ts`, 17 + at, 12)) });
+	add(1540, ...gone, "command", "Files that this turn's commands changed", { changed: Array.from({ length: 100 }, (_, at) => file(`packages/part-${at}/index.ts`, 3, 1)), more: 2140 });
 	add(3000, "catalogue", "Read the old catalogue", "mcp", "tides: note", { by: "earlier", project: null, to: ["the MCP server tides"] });
-	for (let at = 0; at < 405; at++) add(4000 + at * 90, (at % 3 ? late : slow)[0], (at % 3 ? late : slow)[1], at % 2 ? "edit" : "command", at % 2 ? `Edit src/part-${at}.ts` : `npm test ${at}`, at % 2 ? { files: [file(`src/part-${at}.ts`, at % 9, at % 4)] } : { by: "earlier" });
+	for (let at = 0; at < 405; at++) add(4000 + at * 90, (at % 3 ? late : slow)[0], (at % 3 ? late : slow)[1], at % 2 ? "edit" : "command", at % 2 ? `Edit src/part-${at}.ts` : `npm test ${at}`, at % 2 ? { changed: [file(`src/part-${at}.ts`, at % 9, at % 4)] } : { by: "earlier" });
 	const find = (id: string) => {
 		const row = rows.find((each) => each.id === id);
 		if (!row) throw new Error("This row is gone.");
 		return row;
 	};
-	const look = async (id: string, path: string) => {
-		const { session, files } = find(id);
-		const { state } = files.find((each) => each.path === path) ?? {};
+	const look = async (id: string, at: number) => {
+		const { session, changed } = find(id);
+		const one = changed[at];
+		if (!one) throw new Error("This change is gone.");
+		const { state, name, path } = one;
 		const says = session === "spring" ? "This session works just now. It can be brought back when it rests."
 			: path === "package-lock.json" ? "Something else has changed this file since, so it stays as it is."
-			: state === "gone" ? "It comes back out of the recycle bin." : `Back to how the file was before your message of 14:55. Its later changes in this session go too. You can undo it.`;
-		return { can: session !== "spring" && path !== "package-lock.json", says, change: state === "gone" ? "" : DIFF.replaceAll("src/due.ts", path) };
+			: state === "gone" ? "It comes back out of the recycle bin." : `Back to how it was before your message of 14:55. Its later changes in this session go too. You can undo it.`;
+		return { can: session !== "spring" && path !== "package-lock.json", says, change: state === "gone" ? "" : DIFF.replaceAll("src/due.ts", name) };
 	};
 	return {
-		async list({ words = "", project, session, only }, before) {
+		async list({ words = "", project, session, who, only, kind }, before) {
 			const found = rows.filter((row) => (!project || row.project === project) && (!session || row.session === session)
-				&& (only === "files" ? row.files.length : only === "commands" ? row.kind === "command" : only === "left" ? row.to.length : true)
-				&& [row.what, row.title, ...row.to, ...row.files.map(({ path }) => path)].join("\n").toLowerCase().includes(words.toLowerCase()));
+				&& (only === "changes" ? row.changed.length : only === "commands" ? row.kind === "command" : only === "left" ? row.to.length : true)
+				&& (!who || (who === "user") === (row.kind === "back" || row.kind === "own"))
+				&& (!kind || row.changed.some((one) => one.kind === kind))
+				&& [row.what, row.title, ...row.to, ...row.changed.map(({ name }) => name)].join("\n").toLowerCase().includes(words.toLowerCase()));
 			const from = before === null ? 0 : found.findIndex(({ id }) => id === before) + 1;
 			return { rows: structuredClone(found.slice(from, from + 200)), more: found.length > from + 200 };
 		},
 		look,
-		async bringBack(id, path) {
-			const { can, says } = await look(id, path);
+		async bringBack(id, at) {
+			const { can, says } = await look(id, at);
 			if (!can) throw new Error(says);
 			const row = find(id);
-			rows.unshift({ ...row, id: `b${rows.length}`, at: Date.now(), kind: "back", what: `Brought back ${path}`, state: "done", files: row.files.filter((each) => each.path === path), to: [], secrets: [], by: "user" });
+			rows.unshift({ ...row, id: `b${rows.length}`, at: Date.now(), kind: "back", what: `Brought back ${row.changed[at].name}`, state: "done", changed: [row.changed[at]], more: 0, to: [], secrets: [], by: "user" });
 			tell({ type: "changed", what: "history" });
 		},
 		async forget(session) {
