@@ -409,8 +409,8 @@ export function filesOf(word: Piece | string, step: Omit<Around, "drift"> & Pick
 }
 
 const MOST = 2_000;
-/** Git Bash shows these as other signs: a folder `K` with U+F03A is `K:` to it, the drive. */
-const TURNED = /[\uF000-\uF0FF]/;
+/** Git Bash shows these as other signs: a folder `K` with U+F03A is `K:` to it, the drive. And Windows leaves out a dot or a space at the end. */
+const TURNED = /[\uF000-\uF0FF]|[. ]$/;
 /** What is there by a pattern. Null when it is too much to look through, can't be read, or has names that Git Bash takes for others.
  * `links` gets those that it goes through or ends at, and the folder above where an older shell takes `.*` for `..`, too: for a look at
  * what is read, which may be much more. */

@@ -467,6 +467,13 @@ test.if(onWindows)("a pattern asks where Git Bash takes the name of a folder for
 	}
 	for (const line of ["rm -rf turned/*", "cd turned; rm */a/x", "cd turned && rm -rf *"]) expect(await always(line, "bash"), line).toContain("only the shell knows");
 	for (const line of ["cat turned/plain/*", "ls turned", "cat ./*/a.txt"]) expect(await asks(line), line).toBe("");
+	// Deeper, and each sign that a name in Windows can't have, or not at its end.
+	for (const [n, name] of [..."\uf03a\uf05c\uf02a\uf03f\uf022\uf03c\uf03e\uf07c\uf02e\uf020. "].map((sign) => `a${sign}`).entries()) {
+		mkdirSync(`\\\\?\\${join(own, `plain/${n}`)}\\${name}`, { recursive: true });
+		expect(await asks(`cat turned/plain/${n}/*/x`), `sign ${n}`).not.toBe("");
+		expect(await always(`rm -rf turned/plain/${n}/*`, "bash"), `sign ${n}`).toContain("only the shell knows");
+		rmSync(`\\\\?\\${join(own, `plain/${n}`)}\\${name}`, { recursive: true });
+	}
 	// PowerShell takes each name as it stands.
 	expect(await asks("Get-Content turned\\*\\a\\x", "powershell")).toBe("");
 	rmSync(own, { recursive: true });
