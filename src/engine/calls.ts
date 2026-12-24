@@ -138,6 +138,7 @@ export class Calls {
 			get foreign() {
 				return talk.foreign;
 			},
+			outside: true, // Not worked out yet: until then it asks too often, not too seldom.
 			signal,
 			host: core.host,
 			output: (text) => {
