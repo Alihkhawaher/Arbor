@@ -1,11 +1,11 @@
 /** The screen of one session. */
 
-import type { Message, MessageItem, NoteItem, Project, SessionChange, SessionInfo, SettingValue, State } from "../../api";
+import type { ChatForm, Message, MessageItem, NoteItem, Project, SessionChange, SessionInfo, SettingValue, State } from "../../api";
 import { FolderPlus, Lightbulb, MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
 import { Dialog } from "../parts/dialog";
-import { Field, Switch } from "../parts/field";
+import { Field, Segments, Switch } from "../parts/field";
 import { isEscOurs } from "../parts/keys";
 import { LongList, type LongListHold } from "../parts/long-list";
 import { Empty } from "../parts/mark";
@@ -234,13 +234,23 @@ function Head({ info }: { info: SessionInfo }) {
 	);
 }
 
-/** VS Code asks where to; a browser downloads it from the address that comes. */
-async function saveChat(id: string): Promise<void> {
-	const address = await arbor.shell.saveChat(id);
-	if (address) Object.assign(document.createElement("a"), { href: address, download: "" }).click();
+function SaveChat({ id, onClose }: { id: string; onClose: () => void }) {
+	const [as, setAs] = useState<ChatForm>("markdown");
+	const save = async () => {
+		onClose();
+		// VS Code asks where to; a browser downloads it from the address that comes.
+		const address = await arbor.shell.saveChat(id, as);
+		if (address) Object.assign(document.createElement("a"), { href: address, download: "" }).click();
+	};
+	return (
+		<FormDialog title="Save the chat as a file" changed={false} onClose={onClose} go={<Button kind="go" onPress={() => void run(save())}>Save</Button>}>
+			<Segments label="Form" value={as} onChange={setAs} options={[{ value: "markdown", label: "Markdown" }, { value: "html", label: "HTML" }, { value: "text", label: "Text" }]} />
+			<p className="quiet" style={{ marginTop: 12 }}>Everything but the thinking is in it. Secrets that stand in the chat aren't looked for.</p>
+		</FormDialog>
+	);
 }
 
-export type Asked = "name" | "remove" | "move";
+export type Asked = "name" | "remove" | "move" | "save";
 /** What can be done with a session, on its screen and in the side bar. `ask` opens the window for what needs one: `SessionAsked`. */
 export const sessionItems = (info: SessionInfo, ask: (what: Asked) => void): MenuItems => [
 	info.state === "working" && { label: "Stop", onPick: () => void run(arbor.backend.stop(info.id)) },
@@ -248,7 +258,7 @@ export const sessionItems = (info: SessionInfo, ask: (what: Asked) => void): Men
 	{ label: "Move to a project", onPick: () => ask("move") },
 	!info.recorded && { label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
 	{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
-	{ label: "Save as a file…", onPick: () => void run(saveChat(info.id)) },
+	{ label: "Save as a file…", onPick: () => ask("save") },
 	{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
 	"-",
 	{ label: "Delete", risky: true, onPick: () => ask("remove") },
@@ -256,6 +266,7 @@ export const sessionItems = (info: SessionInfo, ask: (what: Asked) => void): Men
 export function SessionAsked({ what, info, onClose }: { what: Asked; info: SessionInfo; onClose: () => void }) {
 	if (what === "name") return <Rename title="The session's name" name={info.title} onClose={onClose} onName={(title) => arbor.backend.change(info.id, { title })} />;
 	if (what === "move") return <Move info={info} onClose={onClose} />;
+	if (what === "save") return <SaveChat id={info.id} onClose={onClose} />;
 	return (
 		<Sure title={`Delete “${info.title}”?`} does="Delete" onClose={onClose} onYes={() => void run(arbor.backend.remove(info.id))}>
 			It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.

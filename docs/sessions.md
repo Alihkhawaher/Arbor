@@ -172,17 +172,23 @@ made, and whoever wanted it hears why. That goes for a sub session, too: the mod
 
 ## A chat as a file
 
-A chat can be saved as Markdown, all of it, also while the session works: then as it is at that moment.
+A chat can be saved in Markdown, as HTML or as text, by *Save as a file…* in the session's menu. It is all of it, the same in each form, also
+while the session works: then as it is at that moment.
 
 - **What is in it:** the name, folder, model and days at the top. Then each message with who wrote it and when, each answer, and each step
   as a row that opens to its detail and result. A result ends after 2,000 characters, and says so. Files stand there by their paths. It
   says where the chat went back to an earlier message, and where a summary took the place of the older part.
 - **What isn't:** the system prompt, the notes in brackets, the thinking, and what was taken back.
-- **What somebody wrote stays in its place.** HTML in it is shown and does nothing, a block of code that was left open is closed, its headings
+- **Secrets aren't looked for.** One that stands in the chat stands in the file too: read it before you give it away.
+- **HTML** is one file that needs nothing else. What a model, a tool or the user wrote is never a tag in it, only `http` and `https` addresses lead
+  somewhere, a picture is a link to it, and the file itself forbids that anything runs or is fetched.
+- **Text** has no marks. What somebody wrote is moved in by two spaces, so that only the file's own lines begin at the edge.
+- **In Markdown, too, what somebody wrote stays in its place.** HTML in it is shown and does nothing, a block of code that was left open is closed, its headings
   are lower than the file's own, and a picture is a link, so that opening the file loads nothing. For that a block of code inside a list
   moves to the start of the line. In a few places, as in code that stands in a quote, "<" is to be read as "&lt;".
 
-It is read from the disk once, from its end, and only what goes into the file is kept in memory. How: `engine/chatfile.ts`.
+It is read from the disk once, from its end, and only what goes into the file is kept in memory. How: `engine/chatfile.ts`, and
+`engine/chatforms.ts` for the forms.
 
 ## Several programs
 

@@ -20,6 +20,8 @@ export interface Program {
 	memory: Memory; browser: Browser; schedules: Schedules; // `src/extras`
 }
 
+/** Of a chat's file. HTML is one file that loads nothing. */
+export type ChatForm = "markdown" | "html" | "text";
 export interface Backend {
 	sessions(): Promise<SessionInfo[]>; // All of them, without reading any conversation.
 	create(session: NewSession): Promise<SessionInfo>;
@@ -47,10 +49,10 @@ export interface Backend {
 	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<string[]>; // Only while it rests. Gives the files that stayed as they are; the chat names them.
 	undoRestore(session: string): Promise<string[]>; // Takes the last `restore` back, once.
 	/**
-	 * The whole chat as Markdown, to keep outside of Arbor, as it is now; `name`: for its file, one that every system takes. Without the
-	 * system prompt and what the model thought, and with no secret that the chat doesn't show either.
+	 * The whole chat to keep outside of Arbor, as it is now, the same in each form; `name`: for its file, one that every system takes. Without
+	 * the system prompt and what the model thought, and with no secret that the chat doesn't show either.
 	 */
-	chatFile(session: string): Promise<{ name: string; text: string }>;
+	chatFile(session: string, as: ChatForm): Promise<{ name: string; text: string }>;
 	projects(): Promise<Project[]>;
 	saveProject(project: Project): Promise<Project>;
 	removeProject(id: string): Promise<void>; // Its sessions stay, outside any project.
@@ -120,7 +122,7 @@ export interface Shell extends Spelling {
 	brought(): Promise<Message | null>; // For the message box: what the user sent here from the editor, once. "changed" tells of it.
 	fileUrl(path: string): Promise<string>; // An address from which this page can load a picture, sound or video of the disk.
 	/** Saves `Backend.chatFile`, whole or not at all. VS Code asks where to and says that it is done: null. A browser downloads it from the address this gives. */
-	saveChat(session: string): Promise<string | null>;
+	saveChat(session: string, as: ChatForm): Promise<string | null>;
 }
 
 /** The files a session works on. */

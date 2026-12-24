@@ -99,7 +99,8 @@ export const HELP = `Arbor, a management interface for agents.
   arbor -p [message]     one turn for scripts: prints the answer and ends
   arbor web              the same as a page in the browser, of this computer only
   arbor sessions         all sessions, the newest first
-  arbor save <id> [file] a session's chat as a Markdown file; without a name in this folder, under the session's name
+  arbor save <id> [file] a session's chat as a file, by its ending in HTML (.html), as text (.txt) or in Markdown; without
+                         a name in Markdown in this folder. Secrets in the chat aren't looked for
   arbor providers        the providers that are set up; "arbor providers add" sets one up
 
 A session, with and without -p

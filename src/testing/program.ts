@@ -166,8 +166,8 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 				take(answer);
 				waiting.delete(`${id} ${item}`);
 			}),
-			chatFile: async (id: string) => ({
-				name: `${infoOf(id).title || "Session"}.md`, text: `# ${infoOf(id).title}\n\n${chatOf(id).items.map((item) => ("text" in item ? `${item.text}\n` : "")).join("\n")}`,
+			chatFile: async (id: string, as: "markdown" | "html" | "text") => ({
+				name: `${infoOf(id).title || "Session"}.${{ markdown: "md", html: "html", text: "txt" }[as]}`, text: `# ${infoOf(id).title}\n\n${chatOf(id).items.map((item) => ("text" in item ? `${item.text}\n` : "")).join("\n")}`,
 			}),
 			context: async () => ({ window: 32_000, compactAt: 28_000, least: 0, parts: { system: 3000, rules: 0, tools: 5000, user: 0, answers: 0, results: 0, media: 0, summary: 0 } }),
 			stats: async () => [MADE_UP_USAGE],

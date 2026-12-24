@@ -91,8 +91,8 @@ browser works once, but on Linux and macOS they can see it for a moment, and be 
   guard is held back or fails ([hooks](hooks.md)) is refused all the same. The number it ends with says how it went; `--json` gives
   every step.
 - **`arbor sessions`**, **`arbor providers`** list them.
-- **`arbor save <session> [file]`** writes a session's chat as Markdown: into this folder under the session's name, or where you say. It
-  never takes the place of a file that is there.
+- **`arbor save <session> [file]`** writes a session's chat as a file, by its ending as HTML (`.html`), as text (`.txt`) or in Markdown.
+  Without a name it is Markdown, in this folder under the session's name. It never takes the place of a file that is there.
 
 `arbor --help` has it all. The program is `dist/arbor.mjs` with the page and the folder `files` beside it, and needs Node 22.13 or
 later (of Node 23, the 23.4): an older one has no SQLite, and Arbor says so at once. The licenses that lie there go along with every copy.

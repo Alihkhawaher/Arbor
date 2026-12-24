@@ -1,15 +1,14 @@
 import { honest } from "../../api";
 import { type Child, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../view";
+import { type Block, filesIn, type Inline, leadsElsewhere, Reader, wordsOf } from "../../markdown";
 import { Check, ChevronDown, Copy, CornerDownLeft } from "../../view/icons";
 import { IconButton } from "../parts/button";
 import { MenuButton, type MenuItems } from "../parts/menu";
 import { run } from "../program";
 import { pathOf } from "../say";
-import { type Block, Reader } from "./blocks";
 import { Colored, languageOf, type Piece } from "./colors";
 import type { Hidden, Line } from "./compare";
 import { copyAs, type Way, WAYS } from "./copy";
-import { filesIn, type Inline, leadsElsewhere, wordsOf } from "./inline";
 
 /** What the text of a message leads to. Keep one object while it says the same: a new one draws all of the text again. */
 export interface Leads {

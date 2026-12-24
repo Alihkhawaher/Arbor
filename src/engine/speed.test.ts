@@ -133,16 +133,20 @@ test("a chat of 10,000 items opens, a list of 1,000 sessions loads, and a closed
 	const whole = performance.now() - began;
 	expect(parts.results).toBeGreaterThan(1_000);
 	began = performance.now();
-	const { text } = await it.backend.chatFile("long");
+	const { text } = await it.backend.chatFile("long", "markdown");
 	const saved = performance.now() - began;
 	expect(text.match(/^<details>$/gm)).toHaveLength(3_333);
 	expect(text).not.toContain("Hm. ");
+	began = performance.now();
+	expect((await it.backend.chatFile("long", "html")).text.match(/^<details>$/gm)).toHaveLength(3_333);
+	const page = performance.now() - began;
 	const size = statSync(join(folder, "log.jsonl")).size / 1e6;
 	console.log(
-		`A chat of 10,000 items (${size.toFixed(1)} MB) opens in ${middle(times).toFixed(1)} ms (first ${times[0].toFixed(1)}), a page from its middle in ${older.toFixed(1)} ms, all of it is read in ${whole.toFixed(0)} ms and saved in ${saved.toFixed(0)} ms; an engine with 1,001 sessions starts in ${start.toFixed(0)} ms; 50 times opened: ${grown.toFixed(2)} MB more`,
+		`A chat of 10,000 items (${size.toFixed(1)} MB) opens in ${middle(times).toFixed(1)} ms (first ${times[0].toFixed(1)}), a page from its middle in ${older.toFixed(1)} ms, all of it is read in ${whole.toFixed(0)} ms and saved in ${saved.toFixed(0)} ms, as HTML in ${page.toFixed(0)}; an engine with 1,001 sessions starts in ${start.toFixed(0)} ms; 50 times opened: ${grown.toFixed(2)} MB more`,
 	);
 	expect(middle(times)).toBeLessThan(50);
 	expect(saved).toBeLessThan(2_000);
+	expect(page).toBeLessThan(4_000);
 	expect(grown).toBeLessThan(3);
 }, 30_000);
 

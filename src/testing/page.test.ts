@@ -2758,15 +2758,24 @@ describe("the page", () => {
 	inPage("a session is saved as a file: a browser downloads it, and a failure is said", async () => {
 		await openAt({ page: "chat", session: "done" }, inBrowser);
 		await run("HTMLAnchorElement.prototype.click = function () { window.downloaded = [this.href.slice(0, 18), this.hasAttribute('download')]; }");
-		const save = async () => {
+		const save = async (as?: string) => {
 			await browser.click("[aria-label='This session']");
 			await browser.until("document.querySelector('[role=menu]')");
 			await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Save as a file…').click()");
+			await browser.until("document.querySelector('dialog')");
+			expect(await run("document.querySelector('dialog p').textContent")).toContain("Secrets that stand in the chat aren't looked for.");
+			if (as) await run(`[...document.querySelectorAll("dialog [role=radio]")].find((each) => each.textContent === "${as}").click()`);
+			await browser.click("dialog .foot button:last-child");
+			await browser.until("!document.querySelector('dialog')");
 			await browser.rest();
 		};
 		await save();
-		expect(lastCall(made, "shell.saveChat")).toEqual(["done"]);
+		expect(lastCall(made, "shell.saveChat")).toEqual(["done", "markdown"]);
 		expect(await run("window.downloaded")).toEqual(["data:text/markdown", true]);
+		for (const [name, as] of [["HTML", "html"], ["Text", "text"]]) {
+			await save(name);
+			expect(lastCall(made, "shell.saveChat")).toEqual(["done", as]);
+		}
 		await run("window.downloaded = null");
 		made.fails["shell.saveChat"] = "The disk is full.";
 		await save();

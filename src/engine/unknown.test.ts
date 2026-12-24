@@ -27,7 +27,7 @@ for (const behind of ["answer", "result", null]) test(`a line of a kind that thi
 	putIn(one.data, id, behind);
 	const it = await kit([{ text: "More." }, { text: "And more." }], [act], { data: one.data });
 	expect(await it.rows(id)).toEqual(rows);
-	expect((await it.backend.chatFile(id)).text).toContain("Did it.");
+	expect((await it.backend.chatFile(id, "markdown")).text).toContain("Did it.");
 	await it.backend.send(id, { text: "On", files: [] });
 	await until(async () => (await it.rows(id)).at(-1) === "text: More.");
 	await it.rests(id);
