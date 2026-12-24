@@ -271,7 +271,7 @@ export class Page {
 	/** The chat's list: the rows that are drawn, and how far its end is from being seen. */
 	list() {
 		return this.run(`(() => {
-			const log = document.querySelector("[role=log]")
+			const log = document.querySelector("[role=list][aria-label=Session]")
 			const box = log.scrollHeight > log.clientHeight + 1 ? log : [...log.querySelectorAll("*"), log.parentElement].find((one) => one.scrollHeight > one.clientHeight + 1 && getComputedStyle(one).overflowY !== "visible") ?? log;
 			return { rows: log.querySelectorAll("[role=listitem]").length, away: Math.round(box.scrollHeight - box.scrollTop - box.clientHeight), high: box.scrollHeight };
 		})()`)
