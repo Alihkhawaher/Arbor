@@ -1,19 +1,19 @@
 /** What a session is made of, a row each: messages, words, thoughts, and what was done, with its questions where they stand. */
 
-import { type Answer, type Ask as Asked, honest, type MessageItem, type NoteItem, type Origin, type Provider, type ToolItem } from "../../api";
+import { type Answer, type Ask as Asked, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
 import { RotateCcw } from "../../view/icons";
 import { titlesOf, useOffered } from "../models";
 import { ProviderDialog } from "../pages/providers";
 import { Button, Link } from "../parts/button";
 import { Field } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
-import type { MenuItems } from "../parts/menu";
+import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, run, useClock, useSession } from "../program";
 import { lasted, many, short } from "../say";
 import { count, isWhole, unified } from "../text/compare";
-import { Change, type Leads, Text } from "../text/text";
-import { type Child, memo, useEffect, useLayoutEffect, useMemo, useState } from "../view";
+import { Change, type Leads, Text, useCopying } from "../text/text";
+import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
 
@@ -46,12 +46,29 @@ const from = (origin: Origin): Child =>
 
 function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const own = item.from.by === "user";
+	const { entries, buttons } = useCopying(item.text, own);
 	return (
-		<Mine items={own ? () => hand.menu(item) : undefined}>
+		<Mine items={() => [...entries(), ...(own ? hand.menu(item) : [])]}>
 			{!own && <div className="from">{from(item.from)}</div>}
 			{own ? item.text : <Text text={item.text} leads={hand.leads} />}
 			<Attached files={item.files} />
+			{buttons}
 		</Mine>
+	);
+}
+
+/** The model's words. */
+function Said({ item, row, leads }: { item: TextItem; row: Shown; leads: Leads }) {
+	const { entries, buttons } = useCopying(item.text);
+	const { open, menu } = useMenu(entries, "This message");
+	return (
+		<Step first={row.first} last={row.last}>
+			<div className={names("step-inside said", row.last && "ends")} onContextMenu={(event) => row.grows || isTheirs(event) || open(event)}>
+				<Text text={item.text} streaming={row.grows} leads={leads} />
+				{!row.grows && buttons}
+			</div>
+			{menu}
+		</Step>
 	);
 }
 
@@ -260,11 +277,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 		case "message":
 			return <Message item={item} hand={hand} />;
 		case "text":
-			return (
-				<Step {...ends}>
-					<div className="step-inside said"><Text text={item.text} streaming={row.grows} leads={hand.leads} /></div>
-				</Step>
-			);
+			return <Said item={item} row={row} leads={hand.leads} />;
 		case "thinking":
 			return (
 				<Step {...ends} {...folds()} state={item.took === null ? "working" : "done"} verb={item.took === null ? "Thinks" : "Thought"} end={lasted(item.took ?? thinks - item.at)}>
@@ -291,11 +304,11 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 });
 
 /** The menu of a message of the user's. `back`: whether the session can be taken back now, which is only while it rests. */
-export function messageMenu(item: MessageItem, back: false | ((what: { files: boolean; chat: boolean }, edit?: boolean) => void)): MenuItems {
+export function messageMenu(back: false | ((what: { files: boolean; chat: boolean }, edit?: boolean) => void)): MenuItems {
 	const go = (what: { files: boolean; chat: boolean }, edit = false) => () => back && back(what, edit);
 	const icon = <RotateCcw size={16} />;
 	return [
-		{ label: "Copy", onPick: () => void navigator.clipboard.writeText(item.text) },
+		"-",
 		{ label: "Change and send again", disabled: !back, onPick: go({ files: true, chat: true }, true) },
 		"-",
 		{ label: "Restore the files", icon, disabled: !back, onPick: go({ files: true, chat: false }) },

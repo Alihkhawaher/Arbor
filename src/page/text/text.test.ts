@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Block, parse, Reader } from "./blocks";
 import { Colored, colorLine, languageOf, type Piece } from "./colors";
 import { compare, count, fold, isWhole, unified } from "./compare";
+import { kindsOf } from "./copy";
 import { directionOf, filesIn, type Inline, leadsElsewhere, parseInline, wordsOf } from "./inline";
 
 /** A short way to write down what was read. */
@@ -349,4 +350,31 @@ test("beside a link stands where it really leads, when its name says another add
 		["version 1.2.3, e.g.", "https://good.example/", null],
 	];
 	for (const [name, to, beside] of cases) expect([name, leadsElsewhere(name, to)]).toEqual([name, beside]);
+});
+
+describe("a whole message for the clipboard", () => {
+	const text = (words: string, own = false) => kindsOf("text", words, own)["text/plain"];
+	const html = (words: string, own = false) => kindsOf("html", words, own)["text/plain"];
+	test("as text: no marks, but points, numbers, lines of code and cells", () => {
+		expect(text("## The **cause**\n\nIn `a.ts` it is _so_, see [the notes](https://a.example/b) and https://b.example.")).toBe("The cause\n\nIn a.ts it is so, see the notes (https://a.example/b) and https://b.example.");
+		expect(text("3. One\n4. Two\n   - under it\n\n- [x] done\n- [ ] open")).toBe("3. One\n4. Two\n   • under it\n\n☑ done\n☐ open");
+		expect(text("```ts\nif (a) {\n\tgo();\n}\n```\n\n> Said\n\n---\n\n| A | B |\n|---|--:|\n| 1 | **2** |")).toBe("if (a) {\n    go();\n}\n\nSaid\n\nA\tB\n1\t2");
+	});
+	test("as HTML: what is in a message is never a tag, an address of its own or a picture that is fetched", () => {
+		expect(html("A <b onclick=x> & \"c\"\n\n[go](javascript:alert(1)) [on](https://a.example/?a=1&b=2)\n\n![shelf](https://a.example/s.png)"))
+			.toBe('<p>A &lt;b onclick=x&gt; &amp; &quot;c&quot;</p>\n<p>go <a href="https://a.example/?a=1&amp;b=2">on</a></p>\n<p>shelf</p>');
+		expect(html("```\n<script>\n```")).toBe("<pre><code>&lt;script&gt;</code></pre>");
+		expect(html("مرحبا\n\n2. a\n3. b\n\n| A |\n|--:|\n| 1 |")).toBe('<p dir="rtl">مرحبا</p>\n<ol start="2">\n<li>a</li>\n<li>b</li>\n</ol>\n<table>\n<thead><tr><th style="text-align: right">A</th></tr></thead>\n<tbody>\n<tr><td style="text-align: right">1</td></tr>\n</tbody>\n</table>');
+	});
+	test("formatted: HTML for Word and mail, and the Markdown as its plain text", () => {
+		const { "text/html": dressed, "text/plain": plain } = kindsOf("formatted", "`a`\n\n| A |\n|---|\n| 1 |", false);
+		expect(plain).toBe("`a`\n\n| A |\n|---|\n| 1 |");
+		expect(dressed).toContain('<code style="font-family: Consolas, monospace">a</code>');
+		expect(dressed).toContain('<table border="1"');
+	});
+	test("what the user typed stays as it was typed", () => {
+		const typed = "Look at **this**\n  and <that>\n\n1) x";
+		expect(text(typed, true)).toBe(typed);
+		expect(html(typed, true)).toBe("<p>Look at **this**<br>  and &lt;that&gt;</p>\n<p>1) x</p>");
+	});
 });

@@ -1,11 +1,14 @@
 import { honest } from "../../api";
 import { type Child, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../view";
-import { Check, Copy, CornerDownLeft } from "../../view/icons";
+import { Check, ChevronDown, Copy, CornerDownLeft } from "../../view/icons";
 import { IconButton } from "../parts/button";
+import { MenuButton, type MenuItems } from "../parts/menu";
+import { run } from "../program";
 import { pathOf } from "../say";
 import { type Block, Reader } from "./blocks";
 import { Colored, languageOf, type Piece } from "./colors";
 import type { Hidden, Line } from "./compare";
+import { copyAs, type Way, WAYS } from "./copy";
 import { filesIn, type Inline, leadsElsewhere, wordsOf } from "./inline";
 
 /** What the text of a message leads to. Keep one object while it says the same: a new one draws all of the text again. */
@@ -184,18 +187,40 @@ export const Text = memo(function Text(p: { text: string; streaming?: boolean; l
 	);
 });
 
-/** Copies, and says so for a moment. */
-export function CopyButton({ text }: { text: string }) {
+/** Whether something was copied just now. */
+function useDone(): [boolean, () => void] {
 	const [done, setDone] = useState(false);
 	useEffect(() => {
 		const timer = done && setTimeout(() => setDone(false), 1500);
 		return () => void (timer && clearTimeout(timer));
 	}, [done]);
+	return [done, () => setDone(true)];
+}
+
+/** What copies a whole message: its button with the menu beside it, and the entries for the right mouse button. */
+export function useCopying(text: string, own = false): { entries: () => MenuItems; buttons: Child } {
+	const [done, setDone] = useDone();
+	const copy = (way: Way) => void run(copyAs(way, text, own).then(setDone));
+	const entries = () => WAYS.map(([way, label]) => ({ label, onPick: () => copy(way) }));
+	return {
+		entries,
+		buttons: (
+			<div className="copying">
+				<IconButton icon={done ? <Check size={14} /> : <Copy size={14} />} label={done ? "Copied" : WAYS[0][1]} onPress={() => copy("formatted")} />
+				<MenuButton icon={<ChevronDown size={12} />} label="Other ways to copy" items={entries} />
+			</div>
+		),
+	};
+}
+
+/** Copies, and says so for a moment. */
+export function CopyButton({ text }: { text: string }) {
+	const [done, setDone] = useDone();
 	return (
 		<IconButton
 			icon={done ? <Check size={16} /> : <Copy size={16} />}
 			label={done ? "Copied" : "Copy"}
-			onPress={() => navigator.clipboard.writeText(text).then(() => setDone(true))}
+			onPress={() => navigator.clipboard.writeText(text).then(setDone)}
 		/>
 	);
 }

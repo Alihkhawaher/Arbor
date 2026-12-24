@@ -15,7 +15,7 @@ import { patience, pause, Servers } from "./servers";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
-import { BETWEEN, type Queued, Talk } from "./talk";
+import { BETWEEN, COMMANDS, type Queued, Talk } from "./talk";
 import { type How, type Outcome, Turn } from "./turn";
 
 /** How often it looks for what other programs did on this folder. */
@@ -205,6 +205,7 @@ export class Core {
 			...this.store.session(id),
 			state: this.#state(id, waiting),
 			asking: talk?.asking ?? "auto",
+			commands: talk?.yes.has(COMMANDS) ?? false,
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
 			queued: [...(talk?.queue ?? []), ...(talk?.left ?? [])].map(({ id, message }) => ({ id, text: message.text })),
 		};

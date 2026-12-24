@@ -19,6 +19,8 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 | **Motion** | Only the ring turns; nothing slides or fades. It stands still for who asked for less motion. |
 | **Bypass** | The one thing that is dark on light, or light on dark: its half of Auto \| Bypass, with a line round the message box. It has no colour, as amber is taken and nothing has failed. |
 | **Icons** | 16 (14 in a line), drawn in lines, from `view/icons`. One without a word has a `label`: tip and screen reader in one. |
+| **Copying a message** | A button, and an arrow for the other ways, 18 high in the gap under the message while the mouse or the keyboard is on it, so nothing moves. Under the last words of a turn it always stands. |
+| **The way to the end** | A round arrow at the lower edge as soon as the end is out of sight. A dot in the accent: something new is there. With the mark and the words *Waiting for you* while a question is below. |
 
 ## Words
 
