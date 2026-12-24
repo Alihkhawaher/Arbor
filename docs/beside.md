@@ -50,9 +50,10 @@ the user is at it, the model waits.
     out of the field and the requests. If the page still shows the field afterwards, it is emptied. A script of the model's and a
     password of the vault are never on the same page: whichever comes second waits until the page is loaded again. What the site itself
     shows once it has signed the user in, the name among it, the model reads as on any page.
-  - **Typed by hand:** Arbor offers to keep a sign-in only when the user's own hand wrote the password, on the page's own site, and the page
-    asks for none any more some seconds after it was sent. What the model types is never offered. Until the user answers, the password is
-    only in the program's memory, and it is gone with the page.
+- **A sign-in that you type into a page** is offered for the vault, in a line over the page *Browser*: *Keep*, *Not now* or *Never for this
+  site*, which the settings keep as a list. For another password than the vault has, *Update*. It comes only when your own hand wrote the
+  password, on the page's own site, and the page asks for none any more some seconds after it was sent. What the model types is never
+  offered, and it hears nothing of the offer. Until you answer, the password is only in the program's memory, and it is gone with the page.
 - **From the chat to the page:** a press on what a browser's step was about shows the page this session works on, on Arbor's page
   *Browser*. While the session works or waits for you, a line above the message box leads there as well.
 - Each session has a page of its own, sixteen at most at the same time. The browser starts with the first one and ends with the

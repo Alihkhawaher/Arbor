@@ -13,6 +13,23 @@ export function tokensOf(text: string, window: number): number | null {
 	return count > 0 && !(unit === "%" && Number(digits) > 100) ? Math.round(count) : null;
 }
 
+const HERE = /^(localhost|127(\.\d+){3}|\[::1\]|.+\.localhost)$/i;
+/** The site of an address as people type it, "shop.example/login" too: its whole origin. Null: it is none. */
+export function siteOf(typed: string): string | null {
+	const text = typed.trim();
+	// A browser takes a space into the name of a computer.
+	if (/\s/.test(text)) return null;
+	try {
+		const at = new URL(/^\w+:\/\//.test(text) ? text : `https://${text}`);
+		if (!/^https?:$/.test(at.protocol) || !at.hostname || at.username) return null;
+		return text.includes("://") || !HERE.test(at.hostname) ? at.origin : at.origin.replace("https:", "http:");
+	} catch {
+		return null;
+	}
+}
+/** Nobody on the way can read what is sent there. */
+export const isSafe = (typed: string): boolean => /^https:/.test(siteOf(typed) ?? "") || HERE.test(new URL(siteOf(typed) ?? "http://none").hostname);
+
 /** 0.1 s, 14 s, 1:10, 2:03:00 */
 export function lasted(ms: number): string {
 	const seconds = Math.round(ms / 1000);

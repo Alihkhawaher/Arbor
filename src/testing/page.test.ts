@@ -2182,28 +2182,120 @@ describe("the page", () => {
 		expect(await run("[document.querySelectorAll('.plot > div').length, document.querySelectorAll('tbody tr').length]")).toEqual([24, 24]);
 	});
 
-	inPage("the vault: a value is asked for only on a press, a secret goes only after a question", async () => {
+	const entry = (label: string) => `[...document.querySelectorAll("[aria-label=Secrets] .row")].find((each) => each.querySelector(".title").textContent === ${JSON.stringify(label)})`;
+	const inVault = (label: string) => `document.getElementById([...document.querySelectorAll("dialog label")].find((each) => each.textContent === "${label}").htmlFor)`;
+	const fillIn = async (fields: Record<string, string>) => {
+		for (const [label, value] of Object.entries(fields)) {
+			await run(`${inVault(label)}.focus(), ${inVault(label)}.select()`);
+			await browser.type(value);
+		}
+	};
+	const named = () => run<string[]>("[...document.querySelectorAll('[aria-label=Secrets] .row .title')].map((each) => each.textContent)");
+
+	inPage("the vault: a row for each entry with what stands open, found by its words and by its kind", async () => {
 		await openAt({ page: "vault" });
+		expect((await named()).length).toBe(11);
+		expect(await run(`${entry("Harbour admin")}.querySelector(".detail").textContent`)).toBe("harbour.example, mira@example.org");
+		expect(await run(`${entry("The library's card")}.querySelector(".detail").textContent`)).toBe("•••• 4242, Mira Holm, until 08/29, allowed on shop.example");
+		expect(await run(`${entry("The library's card")}.querySelector(".lead svg").ariaLabel`)).toBe("Card");
+		await press("Sign-ins");
+		expect((await named()).length).toBe(3);
+		await run("document.querySelector('[aria-label=\"Search in the vault\"]').focus()");
+		await browser.type("SHOP co-");
+		expect(await named()).toEqual(["Seed co-op"]);
+		await press("Notes");
+		expect([await named(), await run("document.body.textContent.includes('Nothing found.')")]).toEqual([[], true]);
+		await press("All");
+		expect(await named()).toEqual(["Seed co-op"]);
+		// To look at the list asks for no value.
 		expect(made.calls.some(([call]) => call === "vault.reveal")).toBe(false);
-		await browser.click("[aria-label='Show it']");
+	});
+
+	inPage("an entry of the vault is dots until its eye is pressed, and is removed only after a question", async () => {
+		await openAt({ page: "vault" });
+		const shown = () => run<string[]>("[...document.querySelectorAll('dialog code')].map((each) => each.textContent)");
+		await run(`${entry("The library's card")}.querySelector("button").click()`);
 		await browser.until("document.querySelector('dialog code')");
-		expect(await run("document.querySelector('dialog code').textContent")).toBe("made-up-secret");
-		await browser.key("Escape");
-		await press("Add one");
-		await browser.until("document.querySelector('dialog input')");
-		await browser.type("shop/key");
-		await browser.key("Tab");
-		await browser.type("made-up");
-		await browser.key("Enter");
+		expect(await shown()).toEqual(["••••••••", "Mira Holm", "08/29", "••••••••"]);
+		expect(made.calls.some(([call]) => call === "vault.reveal")).toBe(false);
+		await browser.click("dialog [aria-label='Show: Number']");
 		await browser.rest();
-		expect(lastCall(made, "vault.add")).toEqual([{ name: "shop/key", label: "", kind: "key", fields: { value: "made-up" } }]);
-		expect(await run("document.querySelectorAll('[aria-label=Secrets] .row').length")).toBe(12);
-		await browser.click("[aria-label='Remove it']");
+		expect([lastCall(made, "vault.reveal"), await shown()]).toEqual([["library/card", "number"], ["4000001234564242", "Mira Holm", "08/29", "••••••••"]]);
+		await browser.click("dialog [aria-label='Hide: Number']");
+		await browser.rest();
+		expect((await shown())[0]).toBe("••••••••");
+		await browser.key("Escape");
+		await run(`${entry("An old key")}.querySelector("[aria-label='Remove it']").click()`);
 		await browser.until("document.querySelector('dialog')");
 		expect(lastCall(made, "vault.remove")).toBeUndefined();
 		await press("Remove", "document.querySelector('dialog')");
 		await browser.rest();
-		expect(lastCall(made, "vault.remove")).toEqual(["broken/key"]);
+		expect([lastCall(made, "vault.remove"), (await named()).length]).toEqual([["broken/key"], 10]);
+	});
+
+	inPage("a new entry has the fields of its kind, a site is a whole origin, and what is wrong is said", async () => {
+		const begin = async (kind: string) => {
+			await press("New");
+			await browser.until("document.querySelector('dialog')");
+			await press(kind, "document.querySelector('dialog')");
+			await browser.rest();
+			expect(await run("document.querySelector('dialog .button.go').disabled")).toBe(true);
+		};
+		const save = async () => {
+			await press("Save", "document.querySelector('dialog')");
+			await browser.rest();
+		};
+		await openAt({ page: "vault" });
+		await begin("Sign-in");
+		await fillIn({ Name: "Seed shop", Site: "not a site", User: "mira", Password: " made up " });
+		await save();
+		expect([lastCall(made, "vault.add"), await run("document.querySelector('dialog .field-wrong').textContent")]).toEqual([undefined, "An address of a site, such as shop.example."]);
+		await fillIn({ Site: "seeds.example/login?a=b" });
+		expect(await run("document.querySelector('dialog').textContent")).toContain("For https://seeds.example alone");
+		await save();
+		// A password keeps its spaces.
+		expect(lastCall(made, "vault.add")).toEqual([{ label: "Seed shop", kind: "login", fields: { site: "https://seeds.example", user: "mira", password: " made up " } }]);
+		await begin("Card");
+		await fillIn({ Name: "Mine", Number: "4000 0012", "Valid until": "13/29" });
+		await save();
+		expect(await run("document.querySelectorAll('dialog .field-wrong').length")).toBe(2);
+		await fillIn({ Number: "4000 0012 3456 4242", "Valid until": "12/29" });
+		await save();
+		expect(lastCall(made, "vault.add")).toEqual([{ label: "Mine", kind: "card", fields: { number: "4000001234564242", until: "12/29" } }]);
+		await begin("Key");
+		await fillIn({ Name: "Shop", Value: "made-up", "Name for connectors and files": "shop/key" });
+		await save();
+		expect(lastCall(made, "vault.add")).toEqual([{ name: "shop/key", label: "Shop", kind: "key", fields: { value: "made-up" } }]);
+		await begin("Note");
+		await fillIn({ Name: "Gate", Text: "Left of the door" });
+		await save();
+		expect([lastCall(made, "vault.add"), (await named()).length]).toEqual([[{ label: "Gate", kind: "note", fields: { text: "Left of the door" } }], 15]);
+	});
+
+	inPage("a change sends only what is another, and a hidden field that is left empty stays", async () => {
+		await openAt({ page: "vault" });
+		const change = async (label: string) => {
+			await run(`${entry(label)}.querySelector("[aria-label='Change it']").click()`);
+			await browser.until("document.querySelector('dialog')");
+		};
+		const save = async () => {
+			await press("Save", "document.querySelector('dialog')");
+			await browser.rest();
+		};
+		await change("Harbour admin");
+		expect(await run(`[${inVault("Site")}.value, ${inVault("Password")}.value, ${inVault("Password")}.placeholder]`)).toEqual(["https://harbour.example", "", "Stays as it is"]);
+		await fillIn({ User: "ana" });
+		await save();
+		expect(lastCall(made, "vault.change")).toEqual(["harbour/admin", { label: "Harbour admin", fields: { user: "ana" } }]);
+		await change("Harbour admin");
+		await fillIn({ Password: "another" });
+		await run(`${inVault("User")}.focus(), ${inVault("User")}.select()`);
+		await browser.key("Backspace");
+		await save();
+		expect(lastCall(made, "vault.change")).toEqual(["harbour/admin", { label: "Harbour admin", fields: { user: "", password: "another" } }]);
+		// A note can only be gone on with when its words are there: that is a look at them, too.
+		await change("The alarm in the shed");
+		expect([lastCall(made, "vault.reveal"), await run(`${inVault("Text")}.value`)]).toEqual([["shed/alarm", "text"], "Left of the door,\nthe small key."]);
 	});
 
 	inPage("a secret that is shown goes after a while and with the page, and out of the clipboard too", async () => {
@@ -2219,29 +2311,31 @@ describe("the page", () => {
 				Object.defineProperty(navigator, "permissions", { value: { query: async () => ({ state: "${mayLook}" }) } });
 				document.hasFocus = () => true;
 			}`);
-			await browser.click("[aria-label='Show it']");
+			await run(`${entry("Weather")}.querySelector("button").click()`);
 			await browser.until("document.querySelector('dialog code')");
+			await browser.click("dialog [aria-label='Show: Value']");
+			await browser.until("document.querySelector('dialog code').textContent === 'made-up-secret'");
 		};
 		await show("granted");
-		await browser.click("dialog [aria-label=Copy]");
+		await browser.click("dialog [aria-label='Copy: Value']");
 		await browser.until("document.querySelector('dialog [role=status]')");
 		expect(await run("board")).toBe("made-up-secret");
 		expect(await run("document.querySelector('dialog [role=status]').textContent")).toContain("taken out of the clipboard after a minute");
-		await browser.until("!document.querySelector('dialog')");
+		await browser.until("document.querySelector('dialog code').textContent !== 'made-up-secret'");
 		await browser.until("board === ''");
 		// Something else was copied since: that stays.
 		await show("granted");
-		await browser.click("dialog [aria-label=Copy]");
+		await browser.click("dialog [aria-label='Copy: Value']");
 		await browser.until("document.querySelector('dialog [role=status]')");
 		await run("board = 'mine'");
 		await wait(1500);
 		expect(await run("board")).toBe("mine");
 		await show("prompt");
-		await browser.click("dialog [aria-label=Copy]");
+		await browser.click("dialog [aria-label='Copy: Value']");
 		await browser.until("document.querySelector('dialog [role=status]')?.textContent.includes('It stays in the clipboard')");
 		await run("{ Object.defineProperty(document, 'hidden', { value: true }); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); }");
 		await browser.frame();
-		expect(await shown()).toBeNull();
+		expect(await shown()).toBe("••••••••");
 	});
 
 	inPage("the session memory: found by words, page after page, and forgotten", async () => {
@@ -2653,7 +2747,7 @@ describe("the page", () => {
 		await browser.key("F2");
 		await typeAndLeave();
 		await openAt({ page: "vault" });
-		await press("Add one");
+		await press("New");
 		await typeAndLeave();
 		await openAt({ page: "settings", at: "models" });
 		await press("Add one");
@@ -2680,6 +2774,10 @@ describe("the page", () => {
 	inPage("the vault's log says in a sentence what was looked for and isn't there", async () => {
 		await openAt({ page: "vault" }, (program) => (program.vault = { ...program.vault, log: async (before) => (before ? [] : [{ at: Date.now(), name: "mcp/exa/sign-in", did: "missing", who: "the MCP server exa", to: "", session: null }]) }));
 		expect(await run("document.querySelector('.line-row > span').textContent")).toBe("The MCP server exa looked for mcp/exa/sign-in, which isn't there");
+		await openAt({ page: "vault" });
+		expect(await run("[...document.querySelectorAll('.line-row > span:first-child')].map((each) => each.textContent).slice(3, 5)")).toEqual([
+			"The browser was allowed harbour/admin on harbour.example for Why the search is slow with umlauts", "The browser was refused library/card on cards.example for Why the search is slow with umlauts",
+		]);
 	});
 
 	inPage("a connector says what it needs, and takes it", async () => {
@@ -2694,6 +2792,41 @@ describe("the page", () => {
 		await browser.click("[aria-label='shelves: on']");
 		await browser.rest();
 		expect(lastCall(made, "connectors.setOn")).toEqual(["shelves", true]);
+	});
+
+	inPage("a sign-in typed in the browser is offered for the vault: keep it, not now, or never for this site", async () => {
+		const offer = (more: object = {}) => async (program: MadeUpLibrary) => {
+			const [page] = await program.browser.pages();
+			page.offer = { site: "https://shop.example", user: "mira", changed: false, ...more };
+		};
+		const line = () => run<string | null>("document.querySelector('.offer > span')?.textContent ?? null");
+		const said = (call: string) => made.calls.filter(([name]) => name === call).map(([, ...given]) => given);
+		const at = async (more?: object) => {
+			await openAt({ page: "browser", id: "p1" }, (program) => void offer(more)(program));
+			await browser.until("document.querySelector('.offer')");
+		};
+		await at();
+		expect(await line()).toBe("Keep your sign-in mira for shop.example in your vault?");
+		// The keyboard stays in the page.
+		expect(await run("document.activeElement.tagName")).toBe("TEXTAREA");
+		await press("Keep");
+		await browser.rest();
+		expect([said("browser.offered"), await line()]).toEqual([[["p1", true]], null]);
+		await at();
+		await press("Not now");
+		await browser.rest();
+		expect([said("browser.offered"), said("backend.set"), await line()]).toEqual([[["p1", false]], [], null]);
+		await openAt({ page: "browser", id: "p1" }, (program) => (void offer()(program), void (program.backend.settings = async () => ({ table: [], values: { "browser.neverKept": ["https://old.example"] } }))));
+		await browser.until("document.querySelector('.offer')");
+		await press("Never for this site");
+		await browser.rest();
+		expect([said("backend.set"), said("browser.offered")]).toEqual([[["browser.neverKept", ["https://old.example", "https://shop.example"], ["https://old.example"]]], [["p1", false]]]);
+		// Signs that aren't seen are said by number: the name is from the page.
+		await at({ changed: true, user: "mi\u200bra" });
+		expect(await line()).toBe("Another password for mi\\u{200b}ra on shop.example. Update it in your vault?");
+		expect(await run("[...document.querySelectorAll('.offer .button')].map((each) => each.textContent)")).toEqual(["Update", "Not now"]);
+		await at({ user: "" });
+		expect(await line()).toBe("Keep your sign-in for shop.example in your vault?");
 	});
 
 	inPage("the browser pane: mouse and keys go to the page in its own pixels, Ctrl+L comes back", async () => {
