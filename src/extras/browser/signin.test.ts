@@ -1,0 +1,193 @@
+/** Signing in from the vault: on the entry's own site alone, without a question, and nobody but the site gets the password. */
+
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fault, Hand, inBrowser, MadeUpWeb } from "./testing.test";
+
+const page = (body: string) => `<!doctype html><title>Made up</title>${body}`;
+const FIELDS = "<input name=user><input type=password name=word>";
+const form = (inside: string, more = "method=post action='/in'") => page(`<form ${more}>${inside}</form>`);
+const web: MadeUpWeb = new MadeUpWeb({
+	"/plain": form(`${FIELDS}<button>Sign in</button>`),
+	"/in": page("<p>Welcome</p>"),
+	"/first": form("<input type=email name=email><button>Next</button>", "method=post action='/second'"),
+	"/second": form("<input readonly value=shown><input type=password name=word><button>تسجيل الدخول</button>"),
+	/** As an app does it: nothing loads, and a wrong password leaves all as it was. */
+	"/app": page(`<form onsubmit="event.preventDefault(); said.textContent = 'Wrong for ' + word.value; fetch('/in', { method: 'POST', body: JSON.stringify({ a: user.value, b: word.value }) })"><input id=user><input id=word type=password><button disabled id=go>Log in</button></form><p id=said></p>
+		<script>word.oninput = () => (go.disabled = !word.value)</script>`),
+	"/keys": page(`<input id=user><input id=word type=password onkeydown="if (event.key === 'Enter') fetch('/in', { method: 'POST', body: user.value + ' ' + word.value })">`),
+	"/both": page(`<form action="/new" method=post>${FIELDS}<input type=password name=again><button>Register</button></form><form action="/in" method=post>${FIELDS}<button name=show>Show</button><button>Sign in</button></form>`),
+	"/new": form(`${FIELDS}<input type=password name=again><button>Save</button>`),
+	"/away": form(`${FIELDS}<input type=hidden name=action><button formaction="http://news.example:PORT/in">Sign in</button>`),
+	"/delete": form("<input type=password name=word><button>Delete my account</button>"),
+	"/german": form("<input type=password name=word><button>Konto auflösen</button>"),
+	"/pay": form(`${FIELDS}<button>Place my order</button>`),
+	"/covered": page(`<form method=post action="/in">${FIELDS}<button>Sign in</button></form><div style="position:fixed;inset:0;background:#fff">Cookies</div>`),
+	"/framed": page(`<iframe src="/plain" width=600></iframe>`),
+	"/strange": page(`<iframe id=in width=600></iframe><script>document.getElementById("in").src = "http://shop.example:" + location.port + "/plain"</script>`),
+	"/none": page("<p>Tea</p><form><input type=search name=q></form>"),
+	"/opens": page(`<button onclick="window.open('/plain')">Window</button>`),
+});
+const WORD = "gréen !tea(7)'~";
+const USER = "ann@tea.example";
+
+inBrowser("signing in from the vault", () => {
+	const hand = new Hand();
+	const { host } = hand;
+	const shop = (path: string) => web.at(path, "shop.example");
+	let logins: { name: string; label: string; site: string; user: string; password: string }[] = [];
+	let taken: string[] = [];
+	const fill = (more = {}) => hand.whole("act", { action: "fill", ...more });
+	const open = async (path: string, of = shop) => hand.use("open", { url: of(path) });
+
+	beforeAll(async () => {
+		await web.open();
+		Object.assign(host.secrets, {
+			fits: async (at: string) => logins.filter(({ site }) => site === at).map(({ name, label }) => ({ name, label, kind: "login", fields: ["user", "password"] })),
+			take: async (_: unknown, { name, fields, who, at }: { name: string; fields: string[]; who: string; at: string }) => {
+				taken.push(`${name} ${fields} ${who} ${at}`);
+				const found = logins.find((one) => one.name === name && one.site === at);
+				if (!found) throw new Error("Not for this site.");
+				return Object.fromEntries(fields.map((field) => [field, found[field as "user"]]));
+			},
+		});
+	});
+	beforeEach(() => {
+		logins = [{ name: "shop", label: "Tea shop", site: shop(""), user: USER, password: WORD }];
+		taken = [];
+		web.got.length = 0;
+	});
+	afterAll(async () => {
+		await Promise.race([hand.tabs.end(), new Promise((done) => setTimeout(done, 4_000))]);
+		web.close();
+	});
+
+	test("it is told what fits, signs in in one step without a question, and never has the values", async () => {
+		const told = await open("/plain");
+		expect(told).toContain(`The user's vault has for this sign-in: shop ("Tea shop").`);
+		const { text } = await fill();
+		expect([hand.title, hand.needs]).toEqual([`Sign in to shop.example:${web.port} as "Tea shop"`, []]);
+		expect(text).toContain("Welcome");
+		expect(taken).toEqual([`shop user,password the browser ${shop("")}`]);
+		const [sent] = web.got;
+		expect(Object.fromEntries(new URLSearchParams(sent.split(" ")[2]))).toEqual({ user: USER, word: WORD });
+		// Nor by the requests, nor in the memory.
+		const list = await hand.use("read", { what: "network" });
+		const id = Number(/#(\d+) POST/.exec(list)?.[1]);
+		const all = [text, list, await hand.use("read", { what: "request", id }), JSON.stringify(hand.kept)].join("\n");
+		expect(all).toContain("(hidden)");
+		for (const value of [WORD, USER, "ann%40", "gr%C3%A9en"]) expect(all).not.toContain(value);
+	}, 30_000);
+
+	test("first the name, then the password", async () => {
+		await open("/first");
+		expect((await fill()).text).toContain("The user's vault has for this sign-in");
+		expect(hand.needs).toEqual([]);
+		expect((await fill()).text).toContain("Welcome");
+		expect(hand.needs).toEqual([]);
+		expect(taken.map((one) => one.split(" ")[1])).toEqual(["user", "password"]);
+		expect(web.got.map((one) => decodeURIComponent(one.split(" ")[2]).split("=")[0])).toEqual(["email", "word"]);
+	}, 30_000);
+
+	test("in an app: no password stays on the page, no script of the model's runs beside one", async () => {
+		await open("/app");
+		const { text } = await fill();
+		expect(web.got).toEqual([`POST /in ${JSON.stringify({ a: USER, b: WORD })}`]);
+		expect(text).toContain("Wrong for (hidden)");
+		expect(text).toMatch(/textbox "" filled in\s.*type=password empty/);
+		expect(await fault(hand.whole("run", { script: "document.title" }))).toContain("A script can run once that page was loaded again");
+		await hand.use("act", { action: "reload" });
+		await hand.use("run", { script: "document.title" });
+		expect((await fill()).ok).toBe(true);
+		await hand.use("act", { action: "reload" });
+		await hand.use("run", { script: "addEventListener('input', (event) => (window.heard = [...event.target.value].join('-')))" });
+		expect(await fault(fill())).toContain("The vault can fill in a sign-in once that page was loaded again");
+		await open("/plain");
+		await hand.use("run", { script: "window.mine = 1; onunload = null" });
+		await open("/none");
+		await hand.use("act", { action: "back" });
+		const came = await hand.tabs.current("one")?.run("window.mine");
+		if (came === "1") expect(await fault(fill())).toContain("A script of yours ran");
+		// Nor by another window of the same site, however old its script is.
+		await open("/opens");
+		await hand.use("run", { script: "window.mine = 1; setInterval(() => {}, 100)" });
+		expect(await hand.use("act", { action: "click", target: "Window" })).toContain("Sign in");
+		expect(await fault(fill())).toContain("A script of yours ran");
+		await hand.use("act", { action: "close" });
+		await hand.use("act", { action: "reload" });
+		await open("/plain");
+		expect((await fill()).ok).toBe(true);
+	}, 60_000);
+
+	test("the button is the form's own; without one Enter does it", async () => {
+		await open("/both");
+		await fill();
+		expect(web.got.map((one) => one.split(" ")[1])).toEqual(["/in"]);
+		expect(web.got[0]).not.toContain("show=");
+		await open("/keys");
+		await fill();
+		expect(web.got.at(-1)).toBe(`POST /in ${USER} ${WORD}`);
+		await open("/framed");
+		await fill();
+		expect(web.got.at(-1)).toContain("POST /in user=");
+	}, 30_000);
+
+	test("it asks when the form goes elsewhere, and for what is more than a sign-in", async () => {
+		const asks = async (path: string) => {
+			await hand.use("open", { url: shop(path) });
+			const needs = await hand.refused("act", { action: "fill" });
+			return needs;
+		};
+		const { pages } = web as unknown as { pages: Record<string, string> };
+		pages["/away"] = pages["/away"].replace("PORT", String(web.port));
+		expect(await asks("/away")).toEqual([`Sends the sign-in "Tea shop" for shop.example:${web.port} to ${web.at("", "news.example")}`]);
+		expect(await asks("/delete")).toEqual([`Sends something to shop.example:${web.port}: the sign-in "Tea shop", with "Delete my account"`]);
+		expect(await asks("/german")).toEqual([`Sends something to shop.example:${web.port}: the sign-in "Tea shop", with "Konto auflösen"`]);
+		expect(await asks("/pay")).toEqual([`May buy or pay something on shop.example:${web.port}: "Place my order"`]);
+		expect([web.got, taken]).toEqual([[], []]);
+	}, 30_000);
+
+	test("nothing is filled in for another site, in a strange frame, in a form for a new password, or on a page that changed", async () => {
+		await open("/plain", (path) => web.at(path, "news.example"));
+		expect(await fault(fill())).toContain("The vault has no sign-in for http://news.example");
+		expect(await fault(fill({ text: "shop" }))).toContain("The vault has no sign-in for http://news.example");
+		await open("/strange", (path) => web.at(path, "news.example"));
+		expect(await fault(fill())).toContain("There is no sign-in form");
+		expect(await fault(fill({ target: "[type=password]" }))).toContain("not of the page's own site");
+		await open("/new");
+		expect(await fault(fill())).toContain("several fields for a password");
+		expect(await open("/none")).not.toContain("vault");
+		expect(await fault(fill())).toContain("There is no sign-in form");
+		await open("/plain");
+		const page = hand.tabs.current("one");
+		expect(await fault(hand.whole("act", { action: "fill" }, undefined, async () => page?.run("document.forms[0].action = 'http://news.example/in'")))).toContain("has changed since this was planned");
+		expect([taken, web.got]).toEqual([[], []]);
+		const { inPlan } = await (hand.tools.tools.find(({ name }) => name === "browser_act")!).check({ action: "fill" }, hand.context());
+		expect(inPlan).not.toBe(true);
+	}, 60_000);
+
+	test("an entry without a user name leaves that field to the model", async () => {
+		const { fits, take } = host.secrets;
+		Object.assign(host.secrets, { fits: async () => [{ name: "shop", label: "Tea shop", kind: "login", fields: ["password"] }] });
+		await open("/plain");
+		await hand.use("act", { action: "type", target: "[name=user]", text: "bo" });
+		await fill();
+		Object.assign(host.secrets, { fits, take });
+		expect(new URLSearchParams(web.got[0].split(" ")[2]).get("user")).toBe("bo");
+	}, 30_000);
+
+	test("a press that doesn't get through leaves no password behind, and several entries are told apart", async () => {
+		await open("/covered");
+		const said = await fault(fill());
+		expect(said).toContain("Something lies over it");
+		expect(await hand.use("read")).toContain("type=password empty");
+		expect(web.got).toEqual([]);
+		const shot = await hand.whole("read", { what: "screenshot" });
+		expect(readFileSync(shot.files?.[0] ?? "").length).toBeGreaterThan(1_000);
+		logins.push({ name: "shop-2", label: "Shop of Bo", site: shop(""), user: "bo", password: "x7" });
+		await open("/plain");
+		expect(await fault(fill())).toContain(`The vault has several for ${shop("")}: "text" is one of shop ("Tea shop"), shop-2 ("Shop of Bo").`);
+		await fill({ text: "shop-2" });
+		expect(web.got).toEqual(["POST /in user=bo&word=x7"]);
+	}, 30_000);
+});

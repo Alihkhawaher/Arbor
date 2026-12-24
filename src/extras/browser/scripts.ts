@@ -10,6 +10,8 @@ export const WORLD = "arbor";
 /** Words on buttons. What they do can't be known; these are the ones that mostly send something, or cost money. */
 const SENDS = String.raw`\b(send|submit|post|publish|reply|comment|share|upload|apply|register|sign up|subscribe|invite|confirm|transfer|book|delete|remove)\b|إرسال|ارسال|أرسل|ارسل|نشر|انشر|تأكيد|تاكيد|حذف|احذف|تسجيل|اشترك|مشاركة|حجز|احجز`;
 const BUYS = String.raw`\b(buy|pay|purchase|check ?out|donate|(place|complete|confirm)( my| your| the)? order|order now)\b|شراء|اشتر|ادفع|الدفع|دفع|تبرع|(إتمام|اتمام|تأكيد|تاكيد) الطلب|اطلب الآن`;
+/** What stands on the button of a sign-in: these words alone send nothing else. */
+const SIGNS = String.raw`\b(log|sign)[ -]?(in|on)\b|\b(continue|next|submit|enter|go)\b|(تسجيل )?(ال)?دخول|متابعة|التالي`;
 export const buys = (script: string) => new RegExp(BUYS, "i").test(script);
 
 /** `arbor` in that world: `read` gives the text with marks, `find` an element, `about` what using it would do. */
@@ -17,13 +19,15 @@ export const SCRIPT = String.raw`(() => {
 	if (globalThis.arbor) return;
 	const USABLE = 'a[href],button,input:not([type=hidden]),select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=textbox],[role=combobox],[onclick],[contenteditable=""],[contenteditable=true]';
 	const MOST_MARKS = 2000, MOST_TEXT = 200000;
-	const SENDS = new RegExp(${JSON.stringify(SENDS)}, "i"), BUYS = new RegExp(${JSON.stringify(BUYS)}, "i");
+	const SENDS = new RegExp(${JSON.stringify(SENDS)}, "i"), BUYS = new RegExp(${JSON.stringify(BUYS)}, "i"), SIGNS = new RegExp(${JSON.stringify(SIGNS)}, "gi");
 	const SEARCH = /search|filter|find|query|^q$|بحث/i;
 	let marks = new Map();
 	const squeeze = (text) => (text || "").replace(/\s+/g, " ").trim();
 	const cut = (text, most) => (text.length > most ? text.slice(0, most) + "…" : text);
 	const secret = (el) => el.type === "password" || /cc-|password|one-time-code/.test(el.autocomplete || "")
 		|| /passw|passcode|secret|token|cvc|cvv|card.?num/i.test((el.name || "") + " " + (el.id || ""));
+	/** Fields that the vault filled in: what they hold is shown nowhere. */
+	const filled = new WeakSet();
 	const isButton = (el) => el.tagName === "BUTTON" || (el.tagName === "INPUT" && /^(submit|button|reset|image)$/.test(el.type));
 
 	function names(el) {
@@ -46,7 +50,7 @@ export const SCRIPT = String.raw`(() => {
 			line += ' value="' + squeeze(el.selectedOptions[0]?.text) + '" of: ' + cut([...el.options].slice(0, 30).map((option) => squeeze(option.text)).join(", "), 400);
 		} else if ((tag === "INPUT" && !isButton(el)) || tag === "TEXTAREA") {
 			if (tag === "INPUT" && type !== "text") line += " type=" + type;
-			line += secret(el) ? (el.value ? " filled in" : " empty") : ' value="' + cut(squeeze(el.value), 100) + '"';
+			line += secret(el) || filled.has(el) ? (el.value ? " filled in" : " empty") : ' value="' + cut(squeeze(el.value), 100) + '"';
 		} else if (el.isContentEditable) line += ' value="' + cut(squeeze(el.innerText), 100) + '"';
 		for (const state of ["checked", "selected", "expanded", "pressed"]) {
 			const value = el.getAttribute("aria-" + state);
@@ -279,10 +283,55 @@ export const SCRIPT = String.raw`(() => {
 		tellOf(el);
 	}
 
+	const isOff = (el) => el.disabled || el.readOnly;
+	/** The sign-in form that is seen on the page, or the one that this is in: its fields and its button. Asked by the browser's own ways, as a field named "action" would hide the form's. */
+	let signing = null;
+	function signs(el) {
+		const own = (el) => el.form ?? null, all = [...every(document)].filter((el) => el.matches("input,button") && el.checkVisibility({ visibilityProperty: true }));
+		if (el && !el.matches("input,button")) el = el.control ?? el.querySelector("input");
+		const secrets = all.filter((el) => el.type === "password"), alone = secrets.filter((el) => secrets.filter((other) => own(other) === own(el)).length === 1);
+		const called = (el) => (el.autocomplete || "") + " " + el.type + " " + (el.name || "") + " " + (el.id || "");
+		const isUser = (el) => el.tagName === "INPUT" && /^(text|email|tel)$/.test(el.type) && !isOff(el) && !SEARCH.test(called(el));
+		const isNamed = (el) => isUser(el) && /user|e-?mail|log-?in|account|identifier/i.test(called(el));
+		const from = el ?? alone.find((el) => /current/.test(el.autocomplete)) ?? alone[0] ?? secrets[0] ?? all.find(isNamed);
+		const mates = from ? all.filter((other) => own(other) === own(from)) : [], passwords = mates.filter((el) => secrets.includes(el));
+		if (passwords.length > 1) return { several: true };
+		const [password = null] = passwords;
+		const before = mates.filter((el) => isUser(el) && (!password || el.compareDocumentPosition(password) & 4));
+		const user = before.find((el) => /username/.test(el.autocomplete)) ?? before.findLast(isNamed) ?? (password ? before.at(-1) : from && isUser(from) ? from : null) ?? null;
+		if (!user && !password) return null;
+		const buttons = own(from) ? mates.filter(isButton) : [], sends = buttons.filter((el) => /^(submit|image)$/.test(el.type));
+		const word = (el) => squeeze(names(el)[0]), isSign = (el) => word(el).search(SIGNS) >= 0 && !/ with |باستخدام|عبر|بواسطة/i.test(word(el));
+		const button = sends.find(isSign) ?? sends[0] ?? buttons.find((el) => el.type === "button" && isSign(el)) ?? null;
+		const name = button ? word(button) : "", known = button && isSign(button);
+		const action = own(from) ? Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "action").get.call(own(from)) : location.href;
+		const { protocol, origin, href } = new URL(sends.includes(button) && button.hasAttribute("formaction") ? button.formAction : action, document.baseURI);
+		const does = button && about(button, false).does === "buys" ? "buys" : SENDS.test(name.replace(SIGNS, "")) || (!(user && password) && !known) ? "sends" : "";
+		signing = { user, password, button };
+		return { user: !!user, password: !!password, button: name, does, to: protocol === "javascript:" ? null : origin === "null" ? href : origin };
+	}
+	/** Fills it in, at once and without the keyboard: no letter goes elsewhere. */
+	function sign(values) {
+		for (const what of ["user", "password"].filter((what) => values[what] && signing[what])) {
+			const el = signing[what];
+			if (!el.isConnected || isOff(el)) throw new Error("The sign-in form has changed since this was planned, so it wasn't sent. Look at the page again with browser_read.");
+			el.focus();
+			filled.add(el);
+			el.value = values[what];
+			tellOf(el);
+		}
+		asked = focus();
+	}
+	/** A password that still stands on the page after it was sent goes away again. One that the page has hidden belongs to a next step. */
+	function unsign() {
+		const el = signing?.password;
+		if (el?.value && el.isConnected && el.checkVisibility()) el.value = "", tellOf(el);
+	}
+
 	const checked = (el) => (el.control ?? el).checked ?? el.getAttribute("aria-checked") === "true";
 	const has = (text) => squeeze(document.body?.innerText).toLowerCase().includes(squeeze(text).toLowerCase());
 
-	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed, put };
+	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed, put, signs, pressed: () => signing.button, sign, unsign };
 	addEventListener("input", (event) => {
 		const el = event.composedPath()[0];
 		if (el?.type === "password" && el.value) globalThis.${BINDING}?.("secret " + el.value);
