@@ -145,7 +145,7 @@ export function Fill({ info }: { info: SessionInfo }) {
 const PHASES: Record<Live["phase"], string> = { waiting: "Waits for the server", reading: "Reads", thinking: "Thinks", writing: "Writes" };
 
 /** Under the message box: what goes on, and how fast the last request was. */
-export function Numbers({ info, live }: { info: SessionInfo; live: Live | null }) {
+export function Numbers({ info, live, children }: { info: SessionInfo; live: Live | null; children?: Child }) {
 	const { usage, state } = info;
 	const working = state === "working";
 	const status: Child = live ? (
@@ -174,6 +174,7 @@ export function Numbers({ info, live }: { info: SessionInfo; live: Live | null }
 			{cached > 0 && <span>Cached <b>{Math.round(cached * 100)}%</b></span>}
 			{Boolean(usage?.drafted) && <span>Guessed right <b>{Math.round((100 * (usage?.draftsKept ?? 0)) / (usage?.drafted ?? 1))}%</b></span>}
 			{Boolean(usage?.cost) && <span>Last <b>{money(usage?.cost as number)}</b></span>}
+			{children}
 		</div>
 	);
 }

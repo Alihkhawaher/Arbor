@@ -2459,6 +2459,63 @@ describe("the page", () => {
 		expect(await run<number>(toEnd)).toBeLessThan(2);
 	});
 
+	inPage("Thinking: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {
+		const shows = "[role=switch][aria-label='Show what the model thinks']";
+		const open = () => run<string[]>("[...document.querySelectorAll('.step-line')].filter((line) => /^Th(ought|inks)/.test(line.textContent)).map((line) => line.ariaExpanded)");
+		await openAt({ page: "chat", session: "late" });
+		expect([await run(`document.querySelector("${shows}").ariaChecked`), new Set(await open())]).toEqual(["false", new Set(["false"])]);
+		await browser.click(shows);
+		await browser.rest();
+		expect(lastCall(made, "backend.set")).toEqual(["look.thinking", true]);
+		expect(new Set(await open())).toEqual(new Set(["true"]));
+		expect(await run<number>(toEnd)).toBeLessThan(2);
+		// Folded by hand it stays so, whatever the switch says.
+		await run("[...document.querySelectorAll('.step-line')].find((line) => line.textContent.startsWith('Thought')).click()");
+		await browser.rest();
+		expect(await open()).toContain("false");
+		await browser.click(shows);
+		await browser.rest();
+		await browser.click(shows);
+		await browser.rest();
+		expect(await open()).toContain("false");
+
+		// Another chat, while it thinks at length.
+		await openAt({ page: "chat", session: "done" }, (program) => {
+			program.values["look.thinking"] = true;
+			program.update("done", { state: "working" });
+		});
+		const at = Date.now();
+		made.change("done", { type: "add", item: { type: "thinking", id: 800, at, text: "First of all.\n\n", took: null } });
+		await browser.rest();
+		const grow = async (count: number) => {
+			for (let index = 0; index < count; index++) {
+				made.change("done", { type: "more", id: 800, text: index % 8 === 7 ? "that is so.\n\n" : "The month has no such day, " });
+				await browser.frame();
+			}
+		};
+		const length = () => run<number>("[...document.querySelectorAll('.thinking')].at(-1).textContent.length");
+		const short = await length();
+		await grow(100);
+		expect(await length()).toBeGreaterThan(short + 2000);
+		expect(await open()).toContain("true");
+		expect(await run<number>(toEnd)).toBeLessThan(2);
+		// What is finished isn't drawn again: only the last paragraph changes.
+		await run("drawn = new Set(), new MutationObserver((list) => list.forEach(({ target }) => drawn.add((target.nodeType === 1 ? target : target.parentElement).closest('.thinking p')))).observe([...document.querySelectorAll('.thinking')].at(-1), { subtree: true, childList: true, characterData: true })");
+		await grow(6);
+		expect(await run<number>("drawn.size")).toBeGreaterThan(0);
+		expect(await run<number>("drawn.size")).toBeLessThan(3);
+		// Who reads further up is left there, also when it ends.
+		await run(`${box}.scrollTop -= 200`);
+		await browser.frame();
+		const top = await run<number>(`${box}.scrollTop`);
+		await grow(30);
+		made.change("done", { type: "set", id: 800, fields: { took: 4000 } });
+		made.change("done", { type: "add", item: { type: "text", id: 801, at, text: "It is mended." } });
+		await browser.rest();
+		expect(Math.abs((await run<number>(`${box}.scrollTop`)) - top)).toBeLessThan(2);
+		expect(await open()).toContain("true");
+	});
+
 	inPage("scrolling up through rows nobody has seen never jumps", async () => {
 		await long(3000);
 		// By hand in steps: each must move what is seen by just as much.
