@@ -52,8 +52,8 @@ A session without a project works in the folder that is open in VS Code, or wher
     ended, not whether it was any good. What goes on and what went wrong stand first, as in "One command failed, 2 more ran after it";
     the rest in the order in which each thing happened last. "Without an error" is not said when a file was edited after the tests.
   - What leaves this computer is in that line, too: "sent data to example.com", or "may have sent data to ..." when the command failed,
-    was stopped, or could skip that part. Where Arbor sees no place, a few known programs are named where a command begins with them, as
-    "used ssh". When nothing of it is said, that doesn't mean that nothing left: what a script sends isn't seen.
+    was stopped, still runs beside the chat, or ended well without telling so of that part, as with a pipe or an "or" in it. Where Arbor sees no place, a few known programs are named where a command begins with them, as
+    "used ssh" or "may have used ssh". When nothing of it is said, that doesn't mean that nothing left: what a script sends isn't seen.
   - *Steps*: a line for each step, with the changes in files open. *Everything*: commands and what they said, all open.
   - *Commands and what they said*, *Changes in files* and *Times and speeds* can be turned on and off by themselves; the choice is then
     called *Own*. What the last request cost stands with the times and speeds, so *Simple* doesn't show it.

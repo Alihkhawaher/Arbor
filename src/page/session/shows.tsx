@@ -106,15 +106,16 @@ const isOver = ({ output }: ToolItem) => !/\bleft running, as process \d+\./.tes
 const isBegun = ({ state, took }: ToolItem) => state === "running" || state === "done" || state === "stopped" || (state === "failed" && took !== null);
 /** Programs that send something to another computer, by their names in the line. */
 const SENDS = /(?:^|[|;&(\n]|\bsudo\s)\s*(?:(git)\s+(?:-\S+\s+\S+\s+)*(push)|(npm|pnpm|yarn|bun|cargo)\s+(publish)|(docker)\s+(push)|(curl|wget|scp|sftp|ssh|rsync|gh|iwr|irm|Invoke-WebRequest|Invoke-RestMethod))(?=\s|$)/gi;
-/** With these in the line a part of it may have been left out, and still it ended well. */
-const MAY_SKIP = /\|\||[;\n{]|[^&>]&[^&>]|\bif\b/;
+/** With these in the line a part of it may have been left out or have failed, and still it ended well. */
+const MAY_SKIP = /[|;\n{]|[^&>]&[^&>]|\bif\b/;
+const isWhole = ({ kind, detail, left }: ToolItem) => !left && !(kind === "command" && MAY_SKIP.test(detail));
 
-/** What is said of the places that a call sends to. They are read from the line before it runs: only a good end tells that it got there. */
-const sends = ({ state, kind, detail }: ToolItem) =>
-	state === "running" ? "sending data to" : state === "done" && !(kind === "command" && MAY_SKIP.test(detail)) ? "sent data to" : "may have sent data to";
+/** One of three: it goes on, it was done, it may have been. What a call sends is read from the line before it runs: only a good end tells that it got there. */
+const sure = (item: ToolItem, now: string, past: string, perhaps: string) => (!isWhole(item) || !["running", "done"].includes(item.state) ? perhaps : item.state === "running" ? now : past);
+const sends = (item: ToolItem) => sure(item, "sending data to", "sent data to", "may have sent data to");
 /** For the opened row: all the places. */
 export const leaves = (item: ToolItem): string => (item.to?.length && isBegun(item) ? `${sentence(sends(item))} ${item.to.join(", ")}` : "");
-const few = (places: string[]) => (places.length > 2 ? `${places[0]} and ${places.length - 1} more` : places.join(" and "));
+const few = (places: string[]) => (places.length > 2 ? `${places[0]}, ${places[1]} and ${places.length - 2} more` : places.join(" and "));
 const sentence = (words: string) => words[0].toUpperCase() + words.slice(1);
 
 /**
@@ -133,8 +134,11 @@ export function plain(items: readonly Item[]): { words: string; state: "working"
 
 	const of = (state: ToolItem["state"]) => tools.filter((item) => item.state === state);
 	const one = (count: number) => (count === 1 ? "one" : String(count));
-	/** "one command", "2 steps". What never ran is no command. */
-	const many = (those: ToolItem[]) => `${one(those.length)} ${those.every((item) => item.kind === "command" && (isBegun(item) || item.state === "refused")) ? "command" : "step"}${those.length === 1 ? "" : "s"}`;
+	/** "one command", "2 changes". What never ran, as its arguments were wrong, is only a step. */
+	const many = (those: ToolItem[]) => {
+		const are = (kind: ToolItem["kind"]) => those.every((item) => item.kind === kind && (isBegun(item) || item.state === "refused"));
+		return `${one(those.length)} ${are("command") ? "command" : are("edit") ? "change" : "step"}${those.length === 1 ? "" : "s"}`;
+	};
 	const was = (those: ToolItem[], how: string) => those.length && front.push(`${many(those)} ${those.length === 1 ? "was" : "were"} ${how}`);
 	const failed = of("failed");
 	const lastFailed = failed.at(-1);
@@ -142,8 +146,9 @@ export function plain(items: readonly Item[]): { words: string; state: "working"
 	let commands = of("done").filter(({ kind }) => kind === "command");
 	if (lastFailed && failed.every((item) => item.kind === "command" && isBegun(item))) {
 		const after = commands.filter((item) => tools.indexOf(item) > tools.indexOf(lastFailed)).length;
-		if (after) front.push(`${one(after)} more ran after ${failed.length === 1 ? "it" : "them"}`);
-		if (commands.length > after) front.push(`${one(commands.length - after)} ran before`);
+		const those = failed.length === 1 ? "it" : "them";
+		if (after) front.push(`${one(after)} more ran after ${those}`);
+		if (commands.length > after) front.push(`${one(commands.length - after)} ran before ${those}`);
 		commands = commands.filter(({ left }) => left);
 	}
 	const yours = of("refused").filter(({ refusedBy }) => refusedBy === "user");
@@ -179,12 +184,13 @@ export function plain(items: readonly Item[]): { words: string; state: "working"
 		all.items.push(item);
 		for (const name of names) all.names.add(name);
 	};
-	for (const item of tools.filter((each) => isBegun(each) && !pageOf(each))) {
-		const { to = [], state } = item;
+	// While a line runs that may leave the sending out, nothing is said of it yet.
+	for (const item of tools.filter((each) => isBegun(each) && !pageOf(each) && (each.state !== "running" || isWhole(each)))) {
+		const { to = [] } = item;
 		if (to.length) put(sends(item), item, to, true);
 		const names = item.kind === "command" ? [...new Set([...item.detail.matchAll(SENDS)].map(([, ...parts]) => parts.filter(Boolean).join(" ")))] : [];
 		// More of them than places: one of them sends to where Arbor didn't see it.
-		if (names.length > to.length) put(state === "running" ? "using" : state === "done" ? "used" : "tried to use", item, names, false);
+		if (names.length > to.length) put(sure(item, "using", "used", "may have used"), item, names, false);
 	}
 	for (const [how, { items, names, isPlace }] of left) add(items, () => `${how} ${isPlace ? few([...names]) : [...names].join(", ")}`);
 	const words = [...front, ...rest.sort((a, b) => a.at - b.at).map(({ words }) => words)].join(", ") || "thought";
