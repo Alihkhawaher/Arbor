@@ -14,7 +14,7 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 | Messages | Anthropic, Claude at Amazon and Google, others that offer it |
 | `generateContent` | Google |
 | Amazon's frames | Messages in Bedrock's stream |
-| A program | The user's own Claude Code, see below |
+| A program | The user's own Claude Code or Codex, see below |
 
 - **An address** may be typed as people type it: `localhost:8080` is enough. A key goes into the vault.
   It goes to no other address than the one it was typed in for, also in the moments of a change: the old key goes first, then the
@@ -60,7 +60,7 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 
 ## Claude with one's own subscription
 
-*Claude, with your subscription* stands last in the list of providers. It is an option: nothing chooses it by itself, and Claude by the
+*Claude, with your subscription* stands at the end of the list of providers. It is an option: nothing chooses it by itself, and Claude by the
 key of its API stays beside it. Arbor runs the Claude Code that the user installed, unchanged, and that asks Claude. What is used counts
 for the plan's limits.
 
@@ -83,6 +83,26 @@ for the plan's limits.
   plan's limit is reached, the chat says until when.
 - **What isn't there**: the price of a request, as the plan pays it; the level "off" for thinking; how much of the plan is used, which
   `/usage` in Claude Code shows.
-- `src/models/program.ts` starts the program and speaks with it, `src/models/plan.ts` makes answers of what it says. A part of what the
-  two say to each other is in no page of its maker, so a new version may need a new Arbor. The tests have a made-up program; the real one,
-  2.1.355, was tried once against a made-up server, without an account.
+- `src/models/program.ts` finds and runs a program, `src/models/chats.ts` keeps one for each chat, `src/models/plan.ts` speaks with Claude
+  Code. A part of what the two say to each other is in no page of its maker, so a new version may need a new Arbor. The tests have a
+  made-up program; the real one, 2.1.355, was tried once against a made-up server, without an account.
+
+## ChatGPT with one's own subscription
+
+*ChatGPT, with your subscription* is the last in the list, and an option in the same way. Arbor runs OpenAI's Codex, which the user
+installed and signed in to. All that stands above holds for it too, but for this:
+
+- **Before the first use**: install Codex as its [page](https://developers.openai.com/codex/cli) says, type `codex` in a terminal and sign
+  in there with ChatGPT. When it isn't there, is too old (before 0.180.0), isn't signed in, or is signed in with a key, the form says so.
+- **Only Arbor's tools.** Arbor begins each chat in the way that Codex has for tools of another program alone: no commands, no changing of
+  files, no web search, no MCP servers, no `AGENTS.md`, no hooks but those that a company prescribes. Codex must answer that it did so,
+  or Arbor doesn't use it. The chat isn't kept among those of Codex.
+- **Beyond the plan.** When the plan's limit is reached and there are credits, ChatGPT takes those. Arbor stops the turn as soon as Codex
+  says that the limit is reached; *Beyond the plan: Go on* turns this off.
+- **How much a model holds** Codex doesn't say, so Arbor counts with 272,000 tokens for each, the least that they have there. If Codex
+  begins to shorten a chat by itself all the same, Arbor stops it and does so itself.
+- **What isn't there**: the price of a request; a limit for the length of an answer; PDFs as they are; how much of the plan is used, which
+  `/status` in Codex shows.
+- `src/models/chatgpt.ts` speaks with `codex app-server`. The part for tools of another program is marked as experimental by its maker, so a
+  new version may need a new Arbor. It was made after the source of Codex 0.180.0 and tried with a made-up program only, not yet with the
+  real one.

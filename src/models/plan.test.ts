@@ -188,7 +188,7 @@ test("the list: the plan's models, or what to do first", async () => {
 	expect((await why(begin({ auth: "api_key" }).list())).message).toContain("signed in with a key");
 	const none = models(() => null);
 	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Claude Code isn't on this computer, or Arbor doesn't find it. The one inside the Claude app doesn't count.");
-	expect(none.known.at(-1)).toMatchObject({ id: "claude-plan", local: false, fields: [{ key: "beyond", secret: false }] });
+	expect(none.known.at(-2)).toMatchObject({ id: "claude-plan", local: false, fields: [{ key: "beyond", secret: false }] });
 });
 
 test("the program is found where installers put it, and the Claude app of the same name isn't it", () => {

@@ -87,10 +87,12 @@ createInterface({ input: process.stdin }).on("line", async (text) => {
 }).on("close", () => process.exit(0));
 `;
 /** `how`: its version, account, models, its own tools, and which words fail. `heard`: how it was started, and each line that it got. */
-export function madeUpClaude(folder: string, how: object = {}) {
+export const madeUpClaude = (folder: string, how: object = {}) => madeUp(FAKE, folder, how);
+
+export function madeUp(program: string, folder: string, how: object) {
 	mkdirSync(folder, { recursive: true });
-	const [file, log] = [join(folder, "claude.mjs"), join(folder, "log")];
-	writeFileSync(file, FAKE);
+	const [file, log] = [join(folder, "program.mjs"), join(folder, "log")];
+	writeFileSync(file, program);
 	writeFileSync(`${log}.how`, JSON.stringify(how));
 	return {
 		command: [process.execPath, file, log],

@@ -11,7 +11,7 @@ import { openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { models } from "../models";
-import { madeUpClaude, madeUpModels, tempFolder } from "../testing";
+import { madeUpClaude, madeUpCodex, madeUpModels, tempFolder } from "../testing";
 import { openTools } from "../tools";
 import { type Arbor, openArbor } from ".";
 
@@ -171,19 +171,21 @@ for (const [version, done] of [
 	await third.close();
 }, 60_000);
 
-test("with the user's own subscription Arbor asks and does the work, the program only answers, and it ends with Arbor", async () => {
+for (const known of ["claude-plan", "chatgpt-plan"]) test(`${known}: with the user's own subscription Arbor asks and does the work, the program only answers, and it ends with Arbor`, async () => {
 	const note = join(tempFolder(), "note.txt"); // Outside of the session's folder Arbor asks.
-	const claude = madeUpClaude(join(tempFolder(), "claude"), {
-		tool: { name: "write_file", input: { file_path: note, content: "Hello" } },
-		models: [{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus" }],
-	});
-	const arbor = await openArbor(around(folder()), { models: () => models(() => claude.command), openConnect, openTools, openExtras, openEngine });
+	const [isClaude, input] = [known === "claude-plan", { file_path: note, content: "Hello" }];
+	const model = isClaude ? "claude-opus-5-6" : "gpt-6-astra";
+	const own = isClaude
+		? madeUpClaude(join(tempFolder(), "claude"), { tool: { name: "write_file", input }, models: [{ value: "opus", resolvedModel: model, displayName: "Opus" }] })
+		: madeUpCodex(join(tempFolder(), "codex"), { tool: "write_file", input, models: [{ model, displayName: "Astra", hidden: false }] });
+	const arbor = await openArbor(around(folder()), {
+		models: () => models(() => (isClaude ? own.command : null), () => (isClaude ? null : own.command)), openConnect, openTools, openExtras, openEngine });
 	const calls = async () => (await arbor.backend.open(id)).items.flatMap((item) => (item.type === "tool" ? [item] : []));
 	let id = "";
 	try {
-		const { id: provider } = await arbor.backend.saveProvider({ id: "", name: "Claude", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] }, {});
-		expect((await arbor.backend.models(provider, true)).map(({ id }) => id)).toEqual(["claude-opus-5-6"]);
-		({ id } = await arbor.backend.create({ folder: tempFolder(), model: { provider, model: "claude-opus-5-6" } }));
+		const { id: provider } = await arbor.backend.saveProvider({ id: "", name: "Mine", known, values: { beyond: "Stop" }, secrets: [] }, {});
+		expect((await arbor.backend.models(provider, true)).map(({ id }) => id)).toEqual([model]);
+		({ id } = await arbor.backend.create({ folder: tempFolder(), model: { provider, model } }));
 		const turn = say(arbor, id, "call 1");
 		const waits = await until(async () => (await calls()).find(({ state }) => state === "waits"));
 		expect(existsSync(note)).toBe(false);
@@ -196,7 +198,7 @@ test("with the user's own subscription Arbor asks and does the work, the program
 		await arbor.close();
 	}
 	// One program for the whole chat, and none after Arbor.
-	const chat = claude.heard().filter(({ line }) => line?.type === "user");
+	const chat = own.heard().filter(({ line }) => line?.type === "user" || line?.method === "turn/start");
 	expect(chat).toHaveLength(2);
 	expect(new Set(chat.map(({ pid }) => pid)).size).toBe(1);
 	const isGone = () => {
