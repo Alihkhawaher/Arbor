@@ -195,7 +195,7 @@ export class ChatScreen implements View {
 		const { ask } = what.item;
 		this.#ask = {
 			key: keyOf(what), what, since: Date.now(), why: false,
-			box: ask.type === "approval" ? null : new Box(ask.type === "secret"),
+			box: ask.type === "approval" || ask.type === "use" ? null : new Box(ask.type === "secret"),
 		};
 		const { width } = this.terminal;
 		this.#gap("step");
@@ -209,6 +209,11 @@ export class ChatScreen implements View {
 		} else if (ask.type === "question") {
 			print([["wait", `${MARKS.waits} `], ["strong", oneLine(ask.question)], ["quiet", of]]);
 			ask.options.forEach((option, at) => print([["good", `  ${at + 1} `], ["", oneLine(option)]], 4));
+		} else if (ask.type === "use") {
+			const what = [ask.label, ask.about].filter(Boolean).join(", ");
+			print([["wait", `${MARKS.waits} `], ["strong", `Use "${honest(what)}" from the vault${ask.at ? ` on ${honest(ask.at)}` : ""}?`], ["quiet", of]]);
+			this.terminal.print(...block(honest(`For ${ask.who}: ${ask.fields.join(", ")}.`), width, "", 2));
+			this.terminal.print(...block(ask.each ? "You chose in the vault to be asked each time, in Bypass too." : "It is the first time on this site.", width, "quiet", 2));
 		} else {
 			print([["wait", `${MARKS.waits} `], ["strong", `A secret for the vault: ${honest(ask.name)}`], ["quiet", of]]);
 			this.terminal.print(...block(honest(ask.why), width, "", 2));
@@ -249,10 +254,15 @@ export class ChatScreen implements View {
 			return true;
 		}
 		// What is being written goes on being written: only with an empty box are the keys an answer.
-		if (ask.type !== "approval" || this.box.text) return false;
+		if ((ask.type !== "approval" && ask.type !== "use") || this.box.text) return false;
 		const letter = key.name === "enter" ? "y" : key.name === "escape" ? "n" : key.name === "text" ? ARABIC[key.text] ?? key.text.toLowerCase() : "";
 		// Any other begins a message.
 		if (!["y", "n", "r", "v", "a"].includes(letter)) return false;
+		if (ask.type === "use") {
+			// A card asks for more than the key that is pressed for everything.
+			if (!early && (letter === "n" || (letter === "y" && !(ask.kind === "card" && key.name === "enter")))) void this.#answer({ type: "use", yes: letter === "y" });
+			return true;
+		}
 		if (early || (letter === "a" && ask.again === null)) return true;
 		if (letter === "v") void this.show(asked.what);
 		else if (letter === "r") Object.assign(asked, { box: new Box(), why: true });
@@ -314,7 +324,7 @@ export class ChatScreen implements View {
 			if (ask.type === "approval" && !asked.why) {
 				rows.push(keys(this.box.text ? "It asks: send or clear what you are writing, then answer" : `y yes · n no · r no, and why${ask.again === null ? "" : ` · a don't ask again ${honest(ask.again)}`}`));
 			} else {
-				rows.push(keys(asked.why ? "Why not? It goes to the model. Esc goes back" : ask.type === "secret" ? "Only the vault gets it. Esc: no" : "Your answer, in words or by its number"));
+				rows.push(keys(ask.type === "use" ? "y use it this time · n no" : asked.why ? "Why not? It goes to the model. Esc goes back" : ask.type === "secret" ? "Only the vault gets it. Esc: no" : "Your answer, in words or by its number"));
 			}
 		}
 		rows.push(status);

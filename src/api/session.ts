@@ -3,6 +3,7 @@
  * are milliseconds since 1970, paths absolute, sizes of text characters, counts of a model tokens.
  */
 
+import type { Ask } from "./chat";
 import type { ModelRef, Thinking, Usage } from "./models";
 
 /** The engine works it out. "waitsForOthers": it rests, and a sub session, a command left running or a timer will wake it. */
@@ -21,7 +22,7 @@ export type Origin =
 	/** Another session: what it wrote, its report at its end, or the task it gave when it started this one. */
 	| { by: "session"; session: string }
 	| { by: "itself" } // The session's own timer, or a command it left running.
-	/** `Schedule`: the user's own words, so what they allowed for good counts, but nobody looks on. It begins a session, always in Auto. */
+	/** `Schedule`: the user's own words, so what they allowed for good counts, but nobody looks on. It begins a session. */
 	| { by: "schedule"; id: string; name: string }
 	| { by: "elsewhere"; name: string }; // Outside: its turn asks as if the user had never said "Don't ask again".
 
@@ -35,7 +36,7 @@ export interface SessionChange {
 /** The engine fills in what is missing: the parent's, then the project's, then the settings'. */
 export interface NewSession extends SessionChange {
 	folder?: string; parent?: string;
-	/** Counts only from the page. A session that another starts has its parent's, or Auto when that turn is `foreign`. */
+	/** Counts only from the page, and from a schedule that has it from there. A session that another starts has its parent's, or Auto when that turn is `foreign`. */
 	asking?: Asking;
 }
 
@@ -47,9 +48,20 @@ export interface SessionInfo {
 	thinking: Thinking; mode: Mode; asking: Asking;
 	created: number; updated: number; // The second: its last message.
 	usage: Usage | null; // Of its last request to a model.
+	now: Now | null; // Null while it rests, or when another window has it.
 	jobs: Job[]; // What runs beside it and wakes it at its end.
 	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
 	recorded: boolean; // It came with Arbor (`Backend.templates`): to look at, not to go on with.
+}
+
+/**
+ * What a session does or wants right now, for a list of many: the question that waits longest, else the call that began first; one that is
+ * over at once isn't told. How many wait or work says `state`, as nobody knows this of another window's sessions.
+ */
+export interface Now {
+	asks: Ask["type"] | null; // Null: it works.
+	title: string; // One line, 200 characters at most: the call's; of a question its words, of the vault's own the entry's label. Empty: no call runs.
+	since: number; // The question's beginning, or the call's, or the turn's.
 }
 
 export interface Job {

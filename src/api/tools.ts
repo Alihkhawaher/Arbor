@@ -1,9 +1,11 @@
 /** Tools, and what they may ask of the engine. A tool never draws and never talks to a page. */
 
 import type { DetailKind, Event, Item } from "./chat";
+import type { FileChange, WayBack } from "./files";
 import type { ModelInfo, ModelRef, Provider, Server, ToolSpec } from "./models";
 import type { Setting, SettingValue } from "./settings";
 import type { Job, Message, NewSession, Origin, Project, SessionInfo } from "./session";
+import type { Secrets, SecretUse } from "./vault";
 
 /** What a tool does, for its mark in the chat. Whether it asks says `Check`, not this. */
 export type ToolKind =
@@ -60,7 +62,7 @@ export interface ToolResult {
 	session?: string; // The session it started or wrote to.
 }
 
-/** One call of a tool. */
+/** One call of a tool. What it asks comes one after the other, and waits without a limit. */
 export interface ToolContext {
 	session: SessionInfo; // As it is now: its folder, its mode.
 	foreign: boolean; // Words from elsewhere are in this turn: what a tool starts now wakes the session as "elsewhere", too.
@@ -69,6 +71,9 @@ export interface ToolContext {
 	output(text: string): void; // Shows more output while it runs.
 	ask(question: string, options: string[]): Promise<string | null>; // Asks the user and waits; null when the turn was stopped.
 	askSecret(name: string, why: string): Promise<boolean>; // The user types it into the vault, or not. No tool sees it.
+	askUse(use: SecretUse): Promise<boolean>; // For the vault alone, others call `Secrets.take`. False when the turn was stopped.
+	/** For the history, as it happens and as often as it does: it counts also when the call fails or is stopped. `secret`: the entry's label. */
+	did(what: { changed?: FileChange[]; to?: string; secret?: string }): void;
 }
 
 /** What a part may ask of the engine at any time. */
@@ -100,13 +105,6 @@ export interface Host {
 	tell(event: Event): void; // Tells the pages. Parts use "changed" and "frame"; the others are the engine's.
 }
 
-/** The vault, for the program itself; pages have `Vault`. `src/connect` does it. Every reading is in the vault's log, with `who`. */
-export interface Secrets {
-	get(name: string, who: string): Promise<string | null>;
-	set(name: string, value: string | null, who: string): Promise<void>; // Null removes it.
-	names(): Promise<string[]>;
-}
-
 /** What a part gives the engine: its tools, its settings, and what it wants to know. */
 export interface ToolSource {
 	settings?: Setting[];
@@ -133,6 +131,10 @@ export interface Checkpoints {
 	restore(session: SessionInfo, item: number): Promise<Stayed[]>;
 	undo(session: SessionInfo): Promise<Stayed[]>; // Takes the last restore back, once, by the same rule.
 	forget(session: string): Promise<void>;
+	/** What the turn after this message has changed until now, by calls and by commands; empty when there is no copy. */
+	changedSince(session: SessionInfo, item: number): Promise<FileChange[]>;
+	/** One file as it was before this message, by the rule of `restore`, or out of the bin. `does` false: only what it would mean. */
+	bringBack(session: SessionInfo, item: number, path: string, does: boolean): Promise<WayBack>;
 }
 
 export type ShellKind = "powershell" | "bash";

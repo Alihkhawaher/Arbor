@@ -150,6 +150,30 @@ describe("a session in the terminal", () => {
 		expect(screen.written).not.toContain("hunter7");
 	});
 
+	test("the vault's question: for a card Enter alone is no yes, and what is said is what the vault says", async () => {
+		const answers: unknown[] = [];
+		const use = { type: "use" as const, name: "card", label: "The library's card", about: "4242", fields: ["number"], who: "the browser", at: "https://shop.example" };
+		const program = madeUpProgram([async ({ ask, text }) => {
+			answers.push(await ask({ title: "one", ask: { ...use, kind: "card", each: true } }));
+			await text("Then.");
+			answers.push(await ask({ title: "two", ask: { ...use, kind: "login", each: false } }));
+			await text("Good.");
+		}]);
+		const screen = await start(program, ["begin"]);
+		await screen.shows("Use \"The library's card, 4242\" from the vault on https://shop.example?");
+		await screen.shows("in Bypass too");
+		await later(720);
+		screen.press("\r");
+		await later(50);
+		expect(answers).toEqual([]);
+		screen.press("y");
+		await screen.shows("the first time on this site");
+		await later(720);
+		screen.press("\x1b");
+		await screen.shows("Good.");
+		expect(answers).toEqual([{ type: "use", yes: true }, { type: "use", yes: false }]);
+	});
+
 	test("a step that asks twice is answered twice, and an answer that comes too late ends nothing", async () => {
 		const answers: string[] = [];
 		let taken = () => {};

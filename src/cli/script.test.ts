@@ -84,8 +84,9 @@ describe("arbor -p", () => {
 		const { code } = await run(madeUpProgram([async ({ sub, ask }) => {
 			answers.push(await ask({ title: "q", ask: { type: "question", question: "Which?", options: [] } }));
 			await sub("helper", async (its) => void answers.push(await its.ask({ title: "s", ask: { type: "secret", name: "k", why: "" } })));
-		}]), ["-p", "go"]);
-		expect(answers).toMatchObject([{ type: "question" }, { type: "secret", value: null }]);
+			answers.push(await ask({ title: "u", ask: { type: "use", name: "k", label: "Co-op", kind: "key", about: "", fields: ["value"], who: "the connector k", at: null, each: true } }));
+		}]), ["-p", "go", "--allow", "u"]);
+		expect(answers).toMatchObject([{ type: "question" }, { type: "secret", value: null }, { type: "use", yes: false }]);
 		expect(code).toBe(3);
 	});
 

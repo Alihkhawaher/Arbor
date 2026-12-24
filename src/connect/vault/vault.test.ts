@@ -69,12 +69,12 @@ test("the page hears where the key lies open, and nothing when the system has it
 test("the log says who read what, once for a while, and no value", async () => {
 	const store = vault(folder());
 	const screen = store.screen();
-	await screen.set("weather/key", SECRET, "For the weather");
+	await screen.add({ name: "weather/key", label: "For the weather", kind: "key", fields: { value: SECRET } });
 	await store.get("weather/key", "the connector weather", "s1");
 	await store.get("weather/key", "the connector weather", "s1");
 	await store.get("weather/key", "the connector weather", "s2");
 	await store.get("not/there", "the connector weather", "s1");
-	expect(await screen.reveal("weather/key")).toBe(SECRET);
+	expect(await screen.reveal("weather/key", "value")).toBe(SECRET);
 	const all = await screen.log(null);
 	expect(all.at(-1)?.who).toContain("this system keeps no keys"); // The key is in a file here, and the user can see that.
 	const log = all.slice(0, -1);

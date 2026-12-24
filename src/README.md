@@ -28,7 +28,7 @@ file of `src` is in the commit. A new work tree has its own packages: `bun insta
 | `page` | Every screen, for VS Code and the browser | `show`; `start.ts` finds the program behind it |
 | `program` | Puts the parts together, the same for both below | `openArbor` |
 | `vscode`, `cli` | Run the program: in VS Code, in a terminal | `activate`; `arbor` |
-| `testing` | Made-up models, engine, program, terminal and temp folders | `madeUpModels`, `madeUpHost`, `madeUpContext`, `madeUpProgram`, `madeUpLibrary`, `MadeUpScreen`, `tempFolder` |
+| `testing` | Made-up models, engine, program, terminal and temp folders | `madeUpModels`, `madeUpHost`, `madeUpSecrets`, `madeUpContext`, `madeUpProgram`, `madeUpLibrary`, `MadeUpScreen`, `tempFolder` |
 
 A part takes from another only through `api`. Besides: all but `api`, `view` and `page` may use `net`, `page` uses `view`, `program`
 takes each part's `index.ts`, and `vscode` and `cli` take `program`'s. `check` holds everybody to it, and to each part's number of lines.
