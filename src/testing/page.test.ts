@@ -1213,6 +1213,51 @@ describe("the page", () => {
 		}
 	}, 60_000);
 
+	inPage("with the real engine: a turn that failed is tried again from its failure, also after a new start", async () => {
+		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
+		mkdirSync(join(data, "connect"), { recursive: true });
+		// The system's place for keys is not for tests.
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		const start = (models: ReturnType<typeof madeUpModels>) =>
+			openArbor({ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} }, { models: () => models, openConnect, openTools, openExtras, openEngine });
+		const refuses = () => new ModelError("key", "Nothing answers at this address.");
+		const button = "[...document.querySelectorAll('.long-row .button')].filter((each) => each.textContent === 'Try again')";
+		const chat = "document.querySelector('.long-list').textContent";
+		let arbor = await start(madeUpModels([{ fail: refuses() }]));
+		let web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: null });
+		const look = async () => {
+			await browser.open(web.address, "document.querySelector('.sessions .row')");
+			await run("[...document.querySelectorAll('.sessions .row, .sessions .row *')].find((each) => each.textContent === 'Try it').click()");
+			await browser.until(`document.querySelector('.long-list') && ${button}.length === 1`);
+		};
+		try {
+			await arbor.backend.saveProvider({ ...PROVIDER, id: "" }, {});
+			await arbor.backend.models(PROVIDER.id, true);
+			const { id } = await arbor.backend.create({ folder, title: "Try it", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+			await arbor.backend.send(id, { text: "Say it", files: [] });
+			await look();
+			await browser.open("about:blank", "true");
+			await web.close();
+			await arbor.close();
+
+			arbor = await start(madeUpModels([{ fail: refuses() }, { text: "Said." }]));
+			web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: null });
+			await look();
+			// It fails once more: the button is at the new failure only. Then it goes well.
+			await run(`${button}[0].click()`);
+			await browser.until(`${chat}.split('Nothing answers at this address.').length === 3 && ${button}.length === 1`);
+			await run(`${button}[0].click()`);
+			await browser.until(`${chat}.includes('Said.') && !${button}.length`);
+			expect(await run("document.querySelectorAll('.mine').length")).toBe(1);
+			expect((await arbor.backend.sessions()).find((one) => one.id === id)?.state).toBe("idle");
+		} finally {
+			await browser.open("about:blank", "true");
+			await web.close().catch(() => {});
+			await arbor.close();
+		}
+	}, 60_000);
+
 	inPage("with two programs on one home: what one does with its providers shows in the other's page", async () => {
 		const data = join(tempFolder(), ".arbor");
 		mkdirSync(join(data, "connect"), { recursive: true });
