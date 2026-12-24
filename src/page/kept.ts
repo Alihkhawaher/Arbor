@@ -18,9 +18,13 @@ function read() {
 	return (all ??= { drafts: new Map(Object.entries(kept?.drafts ?? {})), forms: new Map(Object.entries(kept?.forms ?? {})) });
 }
 
-/** The first change at once, as a window that is closed takes the page with it, and what is typed on a little later together. */
+/** So many characters are given at every key: VS Code writes all of them anew each time. */
+const LIGHT = 20_000;
+
+/** At once, as a window that is closed takes the page with it and doesn't wait. Only where a lot was typed, what follows soon goes together. */
 function soon(): void {
-	if (!keeping && Date.now() - last >= 400) keepNow();
+	const heavy = [...read().drafts.values()].reduce((sum, { text }) => sum + text.length, 0) > LIGHT;
+	if (!heavy || (!keeping && Date.now() - last >= 400)) keepNow();
 	else keeping ??= setTimeout(keepNow, 400);
 	if (listens) return;
 	listens = true;
