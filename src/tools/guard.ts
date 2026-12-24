@@ -5,7 +5,7 @@ import { asksOf, followPipes, namesOf, onlyReads } from "./again";
 import { ask } from "./git";
 import { oneLine } from "./args";
 import { farPaths, isCompared } from "./far";
-import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath } from "./files";
+import { atOnce, isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath } from "./files";
 import { leavesOf } from "./leaves";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, namesArbors, type Where } from "./places";
@@ -36,7 +36,8 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 		unknown = error.message;
 	}
 	if (known) {
-		const reads = asksOf(known.paths, shell, where);
+		const { paths } = known;
+		const reads = atOnce(() => asksOf(paths, shell, where));
 		if (known.does === "reads") return { ...free, needs: once(reads) };
 		const { steps } = stepsOf(line, shell, folder);
 		followPipes(steps, where);
@@ -50,16 +51,16 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	}
 	await openAliases(steps);
 	followPipes(steps, where);
-	const paths = pathsIn(steps);
+	const paths = atOnce(() => pathsIn(steps));
 	const needs: Need[] = [];
 	const messages = steps.filter(({ name }) => name === "git" || name === "gh")
 		.flatMap(({ args }) => args.filter((_, at) => /^(?:-[a-z]*m|--(?:message|body|title))$/.test(args[at - 1] ?? "")));
-	const own = paths.find((path) => !isFar(path) && isArbors(where, path));
+	const own = atOnce(() => paths.find((path) => !isFar(path) && isArbors(where, path)));
 	if (own || namesArbors(line, messages, where.host.data)) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);
 	// A link may lead there, too.
-	const linked = paths.filter((path) => !isDevice(path) && (!isFar(path) || isInside(home, path)) && isStrange(path, home));
+	const linked = atOnce(() => paths.filter((path) => !isDevice(path) && (!isFar(path) || isInside(home, path)) && isStrange(path, home)));
 	const far = [...farPaths(steps), ...linked].map((path) => oneLine(path, 80));
 	const rest = far.length > 3 ? ` and ${far.length - 3} more` : "";
 	if (far.length) needs.push({ why: `Reaches for another computer, which may be told who the user is: ${far.slice(0, 3).join(", ")}${rest}`, always: true });
@@ -76,7 +77,7 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 		if (word) needs.push({ why: `The command can't be read for sure, and has \`${oneLine(word, 40)}\` in it`, always: true });
 	}
 	needs.unshift(...asCommand(sure ? namesOf(steps, where) : null, where));
-	for (const step of steps) needs.push(...reads(step, where));
+	needs.push(...atOnce(() => steps.flatMap((step) => reads(step, where))));
 	return { needs: once(needs), inPlan, copy: losses.copy, undo: losses.undo };
 }
 

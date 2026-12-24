@@ -224,9 +224,30 @@ test("a folder in a repository, and what git doesn't hold", async () => {
 	p.write(".gitignore", "*.log\ndist/\nprivate/\n");
 	expect(await without("sub/dist/assets/more/x.js", "sub/dist/assets/more", "sub/dist/assets/none/x.js")).toEqual([null, null, null]);
 	expect(await without("sub/private/many/more/1.txt", "sub/private/many/more", "sub/private")).toEqual(["git ignores it",
-		"git ignores sub/private/many/more/1.txt", "git ignores it"]);
+		"git ignores it", "git ignores it"]);
 	expect(await p.points.without(p.session, [outside])).toEqual(["it is outside the project"]);
 	expect(await p.points.now(p.session, [p.top], never)).toContain("git's tree");
+});
+
+test("many files are asked about together, with the same answers as one by one", async () => {
+	const p = await made({ "sub/a.txt": "1", ".gitignore": "*.log\ndist/\nprivate/\n", "sub/inner/x.txt": "", "top.txt": "" }, { sub: "sub" });
+	await git(p.at("sub/inner"), "init", "-q");
+	for (const name of ["sub/k.log", "sub/dist/x.js", "sub/private/deep/1.txt", "sub/new/n.txt", "sub/new/n.log", "b.txt"]) p.write(name, "");
+	const paths = ["sub", "sub/a.txt", "sub/k.log", "sub/none.txt", "sub/dist", "sub/dist/x.js", "sub/private", "sub/private/deep/1.txt", "sub/new", "sub/new/n.txt", "sub/inner", "sub/inner/x.txt",
+		"top.txt", "b.txt", "../elsewhere.txt"].map(p.at);
+	const alone: (string | null)[] = [];
+	for (const path of paths) alone.push(...await p.points.without(p.session, [path]));
+	expect(await p.points.without(p.session, paths)).toEqual(alone);
+	expect(alone.filter((one) => one === null)).toHaveLength(7);
+	const many = Array.from({ length: 700 }, (_, n) => `sub/many/a-file-with-a-rather-long-name-${n}.txt`);
+	for (const name of many) p.write(name, name);
+	const points = p.points as unknown as { run(...args: unknown[]): Promise<unknown> };
+	const run = points.run.bind(points);
+	let programs = 0;
+	points.run = (...args) => (programs++, run(...args));
+	expect(new Set(await p.points.without(p.session, many.map(p.at)))).toEqual(new Set([null]));
+	expect(programs).toBeLessThan(20);
+	expect(await p.points.now(p.session, many.map(p.at), never)).toContain("git's tree");
 });
 
 test("a command that deletes deep in a folder that git ignores", async () => {
