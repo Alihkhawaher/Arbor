@@ -1,5 +1,6 @@
 ---
 name: windows-sandbox
+platform: win32
 description: Run or test something in Windows Sandbox, a throwaway Windows desktop that forgets everything when it closes (an installer, a script, a program you don't trust, a clean-machine test). How to check it is there, start it with only the folders it needs, run commands, get the results back and close it.
 ---
 

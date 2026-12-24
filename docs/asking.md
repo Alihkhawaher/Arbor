@@ -54,8 +54,7 @@ A line is read as its shell would read it: PowerShell, Bash or cmd, with what st
 shell. Two readers look at it.
 
 - **Does it only read?** Only a plain form of known programs with known options passes; everything else is "not known". The list and
-  its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. It is shared with another
-  program, so a change is made in both.
+  its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
 

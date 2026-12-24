@@ -17,7 +17,7 @@ export interface Given {
 	old?: OldArbor; // Its vault is copied once.
 }
 
-export interface Connect { source: ToolSource; secrets: Secrets; vault: Vault; mcp: McpServers; connectors: Connectors }
+export interface Connect { source: ToolSource; secrets: Secrets; vault: Vault; mcp: McpServers; servers(): string[]; connectors: Connectors }
 
 const line = (key: string, label: string, help: string, value = ""): Setting => ({
 	key, label, help, page: "Media", kind: { type: "text", lines: false }, default: value,
@@ -56,7 +56,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
 	const media = new MediaTools(own, vault);
 	return {
-		secrets: vault, vault: vault.screen(), mcp, connectors,
+		secrets: vault, vault: vault.screen(), mcp, connectors, servers: () => mcp.on(),
 		source: {
 			settings: SETTINGS,
 			start(given) {

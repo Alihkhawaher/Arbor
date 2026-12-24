@@ -4,6 +4,9 @@ A provider is a line in one table (`src/models/table.ts`): its name, its address
 to have differently. No code elsewhere asks for a provider's name. Whatever speaks one of the formats and isn't in the table is
 added as *Another server*.
 
+*Omni Server* in that table is the line for a server of one's own that has chat, pictures, speech and video behind one address, whatever
+program it is, as long as it does what [media-api.md](media-api.md) says. The line begins with `http://localhost:8080/v1`.
+
 | Format | Who |
 |---|---|
 | Chat completions | llama.cpp, LM Studio, Ollama, vLLM and most others |
