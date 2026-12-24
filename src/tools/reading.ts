@@ -267,7 +267,7 @@ class Walk {
 		if (!["\n", ";"].includes(before) || ["|", "||"].includes(after) || to.more || to.blocks || to.text.startsWith("-")) {
 			throw new Unknown(`\`cd ${to.text}\` here`);
 		}
-		const [path, other] = this.pathsOf(to.text, false, true);
+		const [path, other] = this.pathsOf(to.text, false);
 		if (other || !isInside(this.root, path) || !isFolder(path)) throw new Unknown(`${quoted(to.text)}, no folder in the project,`);
 		this.known.paths.push(path);
 		this.at = path;
@@ -420,7 +420,7 @@ class Walk {
 		} else if (kind.fits && !kind.fits.test(word)) throw new Unknown(`${quoted(word)} for \`${name}\``);
 	}
 
-	private pathsOf(word: string, isObject: boolean, goes = false): string[] {
+	private pathsOf(word: string, isObject: boolean): string[] {
 		const home = /^~(?=$|[\\/])/.test(word);
 		const afterDrive = /^[A-Za-z]:[\\/]/.test(word) ? word.slice(2) : word;
 		// What is before a `..` may be a link.
@@ -430,7 +430,9 @@ class Walk {
 		}
 		// `/c/work` of Git Bash is `C:\work`.
 		if (this.shell !== "bash" && !/^\.\./.test(word)) return [normalize(home ? homedir() + word.slice(1) : resolve(this.at, word))];
-		return pathsFor(this.shell, this.at, word, goes).map(normalize);
+		const paths = pathsFor(this.at, word, this.root);
+		if (!paths) throw new Unknown(`the name ${quoted(word)}`);
+		return paths.map(normalize);
 	}
 }
 

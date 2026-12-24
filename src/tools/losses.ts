@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import { readdirSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
 import { count, oneLine } from "./args";
-import { entryAt, foundAt, isInside, isStrange, isFolder, isTop, leadsFar, pathOf, pathsFor, shown } from "./files";
+import { entryAt, foundAt, isInside, isStrange, isFolder, isTop, leadsFar, pathOf, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
 import { type Options, optionsOf } from "./options";
@@ -58,10 +58,8 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 		result.needs.push({ why, always: true, ...(plain
 			? { instead: "Use delete_file: it moves files to the recycle bin, where they can be got back." } : {}) });
 	let added = ""; // What `git add` before it in the line makes git know, a `reset` after it takes away: -f also what it ignores.
-	const made: string[] = [];
 	for (const [at, step] of steps.entries()) {
-		if (made.length && isIn(step, made)) found.push([step, { unseen: "the line itself gives that folder its name first", plain: true }]);
-		made.push(...namesMadeBy(step));
+		if (isIn(step)) found.push([step, { unseen: "the line itself gives that folder its name first", plain: true }]);
 		for (const loss of await lossesIn(step, steps[at - 1], text, where, added)) found.push([step, loss]);
 		const [sub, args] = step.name === "git" ? words.ofGit(step.args) : ["", []];
 		if (/^(?:add|stage)$/.test(sub)) added = added === "--ignored" || hasLetter(args, "f") || args.includes("--force") ? "--ignored" : "-uall";
@@ -102,18 +100,10 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 	return result;
 }
 
-/** New names for folders that are elsewhere: links and drives. What is by them isn't there yet at the look. */
-function namesMadeBy(step: Step): string[] {
-	const { name, args, pieces, at } = step;
-	const isLink = /^(?:new-item|ni)$/.test(name) && args.some((arg) => /^(?:junction|symboliclink)$/i.test(arg));
-	if (!isLink && !/^(?:ln|mklink|subst|new-psdrive|ndr|mount)$/.test(name) && !(name === "net" && args[0] === "use")) return [];
-	const paths = pieces.flatMap((piece) => [...(filesOf(piece, step) ?? []), ...at.map((folder) => join(folder, basename(piece.text)))]);
-	const drives = args.flatMap((arg) => /^([a-z]):?$/i.exec(arg)?.[1] ?? []).map((letter) => `${letter}:\\`);
-	return [...drives, ...paths.filter((path) => entryAt(path)?.isSymbolicLink() !== false)];
-}
-const isIn = (step: Step, made: string[]) => (words.DELETERS.has(step.name) || words.EMPTIERS.has(step.name))
+/** Whether it deletes by a name that the line itself gave a folder: it isn't there yet at the look. */
+const isIn = (step: Step) => step.linked.length > 0 && (words.DELETERS.has(step.name) || words.EMPTIERS.has(step.name))
 	&& step.pieces.filter(({ text }) => !text.startsWith("-")).flatMap((piece) => filesOf({ ...piece, text: piece.text.replace(/[*?[].*/s, "") || "." }, step) ?? [])
-		.some((path) => made.some((one) => isInside(one, path)));
+		.some((path) => step.linked.some((one) => isInside(one, path)));
 
 type Files = (names: (Piece | string)[], plain?: boolean, only?: (path: string) => boolean) => void;
 
@@ -385,9 +375,11 @@ function edited(step: Step): Loss[] {
 }
 
 /** Where git works. None: only the shell knows, or it is on another computer, where nothing is looked at without a yes. */
-export function foldersOfGit({ args, at, home, shell }: Step): string[] {
+export function foldersOfGit(step: Step): string[] {
+	const { args, home } = step;
+	let { at } = step;
 	for (let n = 0; args[n]?.startsWith("-"); n += /^-[cC]$/.test(args[n]) ? 2 : 1) {
-		if (args[n] === "-C") at = /[$%`]/.test(args[n + 1] ?? "$") ? [] : at.flatMap((folder) => pathsFor(shell, folder, args[n + 1]));
+		if (args[n] === "-C") at = /[$%`]/.test(args[n + 1] ?? "$") ? [] : filesOf({ text: args[n + 1], open: false, quoted: true }, { ...step, at }) ?? [];
 	}
 	return at.some((folder) => isStrange(folder, home)) ? [] : at;
 }

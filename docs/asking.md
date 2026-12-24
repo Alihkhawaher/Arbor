@@ -79,7 +79,8 @@ Only the session's own folder is free, when it is on such a computer itself. A n
 
 **Where a command works.** A `cd` is followed as each shell does it: alone it goes home in Bash and PowerShell 7, `cd -` and `popd` go
 back. When only the shell knows the folder, what deletes by a plain name there asks. In `link/../a` some programs go up from where the link
-leads, others from where it stands: both files are looked at, and one that asks is enough.
+leads, others from where it stands: both files are looked at, and one that asks is enough. In Bash `a/../b` is `b` only while `a` is an
+ordinary folder now, and nothing before it in the line can have put a link there. If not, or with a pattern before the `..`, a delete asks.
 
 **The folder for temporary files** is free to delete in, and only as long as the line can't have moved it: a line that sets `TMPDIR`, `TEMP`
 or `HOME`, takes names of variables from elsewhere (`export $(cat .env)`, `Set-Item "env:$k" $v`) or runs a script in the same shell asks

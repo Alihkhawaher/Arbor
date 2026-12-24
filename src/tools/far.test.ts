@@ -3,7 +3,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { madeUpContext, tempFolder } from "../testing";
 import { Skills } from "./ask";
 import { Changes } from "./changes";
@@ -200,25 +200,40 @@ test("up over a link both are looked at: from where it leads, and from where it 
 	writeFileSync(join(away, "b.txt"), "b");
 	symlinkSync(at("web/deep"), at("near"), "junction");
 	symlinkSync(join(away, "in"), at("away"), "junction");
-	const taken = async (line: string, shell: Shell) => (await lookAt(line, shell, own, copies)).copy.map((path) => realpathSync.native(path));
 	const real = (name: string) => realpathSync.native(at(name));
 	const [byName, byLink] = [real("b.txt"), real("web/b.txt")];
 	mkdirSync(at("web/more"));
 	writeFileSync(at("web/more/b.txt"), "b");
 	const cases: [string, Shell, string[]][] = [
 		// Which one it is depends on the program: `rm` of Unix or one of Windows.
-		["rm near/../b.txt", "bash", [byName, byLink]], ["rm n*r/../b.txt", "bash", [byName, byLink]], ["echo x > near/../b.txt", "bash", [byName, byLink]],
+		["rm near/../b.txt", "bash", [byName, byLink]], ["echo x > near/../b.txt", "bash", [byName, byLink]], ["cd near; rm ../b.txt", "bash", [byName, byLink]],
 		["rm near/../more/b.txt", "bash", [real("web/more/b.txt")]], ["Remove-Item near/../b.txt", "powershell", [byName, byLink]], ["del near\\..\\b.txt", "cmd", [byName, byLink]],
-		// Bash starts all of them where the link leads.
-		["cd near; rm ../b.txt", "bash", [byLink]], ["cd near && rm ../b.txt", "bash", [byLink]],
-		["cd near && echo x > ../b.txt", "bash", [byLink]], ["cd near && Remove-Item ../b.txt", "powershell", [byName, byLink]],
-		// `cd` goes by the name when there is such a folder, but for `-P`.
-		["cd near; cd ..; rm b.txt", "bash", [byName]], ["cd near/.. && rm b.txt", "bash", [byName]], ["cd near/../more && rm b.txt", "bash", [real("web/more/b.txt")]],
-		["cd -P near/.. && rm b.txt", "bash", [byName, byLink]],
+		["cd near && echo x > ../b.txt", "bash", [byName, byLink]], ["cd near && Remove-Item ../b.txt", "powershell", [byName, byLink]],
+		// `cd` goes by the name when there is such a folder, but for `-P`, `-eP` and `set -P`.
+		["cd near; cd ..; rm b.txt", "bash", [byName, byLink]], ["cd -LP near/.. && rm b.txt", "bash", [byName, byLink]], ["cd near/../more && rm b.txt", "bash", [real("web/more/b.txt")]],
+		// Over an ordinary folder there is one.
+		["rm web/../b.txt", "bash", [byName]], ["rm ./web/more/../../b.txt", "bash", [byName]], ["cd web/more; rm ../b.txt", "bash", [byLink]], ["cd web/../web && rm b.txt", "bash", [byLink]],
+		["cd web && npm run build && rm ../b.txt", "bash", [byName]], ["cd web; npm ci; cd ..; rm b.txt", "bash", [byName]], ["mkdir -p new/a && rm new/a/../../b.txt", "bash", [byName]],
+		["mkdir new && cd new && cmake .. && rm ../b.txt", "bash", [byName]], ["cd web && ln -s ../a c && cd .. && rm b.txt", "bash", [byName]],
+		["rm -f web/x && ln -s ../y web/x && ln -s ../z . && cd web && rm ../b.txt", "bash", [byName]],
+		["git clone https://example.com/hats.git && cd hats && npm ci && cd .. && rm b.txt", "bash", [byName]],
 	];
-	for (const [line, shell, files] of cases) if (onWindows || shell !== "cmd") expect((await taken(line, shell)).sort(), `${shell}: ${line}`).toEqual(files);
+	for (const [line, shell, files] of cases) if (onWindows || shell !== "cmd") {
+		const look = await lookAt(line, shell, own, copies);
+		expect(look.copy.map((path) => realpathSync.native(path)).sort(), `${shell}: ${line}`).toEqual(files);
+		expect(look.needs.some(({ always }) => always), `${shell}: ${line}`).toBe(false);
+	}
+	// Where a link may be that nobody sees yet, it asks.
+	for (const [line, shell] of [
+		["rm -rf n*r/../b.txt", "bash"], ["rm -rf none/../b.txt", "bash"], ["cd none && rm ../b.txt", "bash"], [`ln -s ${away} l && rm -rf l/../b.txt`, "bash"],
+		[`ln -s ${away} l && rm -rf l*/../b.txt`, "bash"], [`ln -s ${away} l; cd l; rm ../b.txt`, "bash"], [`rm -r web && ln -s ${away} web && cd web && rm ../b.txt`, "bash"],
+		["cmd //c 'mklink /J l C:\\other\\deep' && rm -rf l/../b.txt", "bash"], ["pwsh -c 'New-Item -ItemType Junction l -Target C:/other' && rm -rf l/../b.txt", "bash"],
+		[`ln -s ${away} web && rm -rf web/${basename(away)}/../b.txt`, "bash"], ["node make.js && rm -rf web/../b.txt", "bash"], ["node make.js && rm -rf l/../b.txt", "bash"], ["cd near; rm near/../../b.txt", "bash"],
+		["New-Item -ItemType Junction l -Target C:/other; Remove-Item l/../b.txt", "powershell"],
+	] as [string, Shell][]) expect((await lookAt(line, shell, own, copies)).needs.some(({ always }) => always), `${shell}: ${line}`).toBe(true);
 	const inGit = (line: string) => foldersOfGit(stepsOf(line, "bash", own.session.folder).steps.at(-1) as Step).map((path) => realpathSync.native(path));
-	expect(inGit("cd near && git -C .. push")).toEqual([real("web")]);
+	expect(inGit("cd near && git -C .. push")).toEqual([real("."), real("web")]);
+	expect(inGit("git -C web/.. push")).toEqual([real(".")]);
 	expect(inGit("git -C near/.. push")).toEqual([real("."), real("web")]);
 	// Lines that only read, too: from a link to the project itself it goes out of it.
 	symlinkSync(own.session.folder, at("self"), "junction");
@@ -234,7 +249,7 @@ test("up over a link both are looked at: from where it leads, and from where it 
 	for (const line of ["cd deep; rm ../c.txt", "rm deep/../c.txt"]) {
 		expect((await lookAt(line, "bash", own, some)).needs.some(({ why, always }) => always && why.includes("kept/c.txt")), line).toBe(true);
 	}
-	for (const line of ["cat away/../b.txt", "cd away && cat ../b.txt", "cat aw*/../b.txt"]) {
+	for (const line of ["cat away/../b.txt", "cd away && cat ../b.txt"]) {
 		expect((await lookAt(line, "bash", own, copies)).needs.map(({ why }) => why), line).toContain(`Reads outside this session's folder: ${realpathSync.native(join(away, "b.txt"))}`);
 	}
 });

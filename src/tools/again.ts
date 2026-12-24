@@ -4,10 +4,10 @@
  */
 
 import type { Need } from "../api";
-import { isFolder, isInside, pathsFor, realPath, shown, slashes } from "./files";
+import { isFolder, isInside, realPath, shown, slashes } from "./files";
 import { readWords, type Known, type Shell } from "./reading";
 import { asksToRead, type Where } from "./places";
-import { matching, type Step } from "./steps";
+import { filesOf, matching, type Step } from "./steps";
 import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, RUNS_OF, set, SHELLS, lists } from "./words";
 import WORDS from "./words.json";
 
@@ -55,10 +55,10 @@ export function asksOf(paths: string[], shell: Shell, where: Where): Need[] {
 }
 
 /** A file or folder of the project by its name in it; null when it is elsewhere, or only the shell knows. */
-function inside(name: string, { at, shell }: Step, { session }: Where): string | null {
-	if (!name || at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
-	const [path, other] = pathsFor(shell, at[0], name);
-	if (other) return null;
+function inside(name: string, step: Step, { session }: Where): string | null {
+	if (!name || step.at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
+	const [path, other] = filesOf(name, step) ?? [];
+	if (!path || other) return null;
 	const isThere = isInside(session.folder, path) && isInside(realPath(session.folder), realPath(path));
 	return isThere ? slashes(shown(session.folder, path)) : null;
 }
