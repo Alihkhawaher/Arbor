@@ -38,7 +38,7 @@ export interface Backend {
 	carryOut(session: string, message: Message): Promise<boolean>;
 	stop(session: string): Promise<void>; // At once; what is there stays, and the session can go on.
 	stopJob(session: string, job: string): Promise<void>;
-	answer(session: string, item: number, answer: Answer): Promise<void>; // To `ToolItem.ask`. One that comes too late does nothing.
+	answer(session: string, item: number, answer: Answer): Promise<void>; // To `ToolItem.ask`. One that comes too late fails.
 	compact(session: string): Promise<void>;
 	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<string[]>; // Only while it rests. Gives the files that stayed as they are; the chat names them.
 	undoRestore(session: string): Promise<string[]>; // Takes the last `restore` back, once.

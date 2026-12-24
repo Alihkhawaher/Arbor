@@ -150,6 +150,35 @@ describe("a session in the terminal", () => {
 		expect(screen.written).not.toContain("hunter7");
 	});
 
+	test("a step that asks twice is answered twice, and an answer that comes too late ends nothing", async () => {
+		const answers: string[] = [];
+		let taken = () => {};
+		const program = madeUpProgram([async ({ tool, text }) => {
+			const step = tool({ title: "a step" });
+			for (const question of ["The first?", "The second?"]) {
+				const answered = new Promise<void>((done) => (taken = done));
+				step.set({ state: "waits", ask: { type: "question", question, options: [] } });
+				await answered;
+				step.set({ state: "running", ask: null });
+			}
+			step.set({ state: "done" });
+			await text("Good.");
+		}], { backend: { answer: async (_: string, __: number, answer: { text: string }) => {
+			answers.push(answer.text);
+			taken();
+			if (answers.length === 2) throw new Error("Nothing waits for this answer any more.");
+		} } });
+		const screen = await start(program, ["begin"]);
+		for (const [question, answer] of [["The first?", "one"], ["The second?", "two"]]) {
+			await screen.shows(question);
+			await later(720);
+			screen.press(answer, "\r");
+		}
+		await screen.shows("Nothing waits for this answer");
+		await screen.shows("Good.");
+		expect(answers).toEqual(["one", "two"]);
+	});
+
 	test("Escape stops; Ctrl+C twice leaves", async () => {
 		const program = madeUpProgram([async ({ stopped, note }) => {
 			await new Promise((done) => stopped.addEventListener("abort", done));

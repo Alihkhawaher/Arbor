@@ -1,6 +1,6 @@
 /** `arbor -p`: one turn without anybody to ask. The answer goes to the output, everything else beside it. */
 
-import type { Answer, SessionInfo } from "../api";
+import type { Answer, Ask, SessionInfo } from "../api";
 import type { Options } from "./args";
 import { type Core, Flow, Following, messageOf, pastSession, rests, type Waiting, wanted } from "./follow";
 import { linesOf } from "./items";
@@ -39,12 +39,12 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const line = (data: object) => options.json && out(`${JSON.stringify(data)}\n`);
 
 	const refused: string[] = [];
-	const answered = new Set<string>();
+	/** The questions themselves: a step can ask more than once. */
+	const answered = new Set<Ask>();
 	const answer = ({ session, item }: Waiting) => {
-		const key = `${session} ${item.id}`;
-		if (answered.has(key)) return;
-		answered.add(key);
 		const { ask } = item;
+		// Gone since, as with a sub session that was stopped: nobody needs an answer any more.
+		if (!following.waiting.some((one) => one.item.ask === ask)) return;
 		const inPerson = ask.type === "approval" && !!ask.inPerson;
 		const allowed = ask.type === "approval" && !inPerson && options.allow.some((one) => one === item.title || (item.detailKind === "command" && one === item.detail.trim()));
 		if (!allowed) {
@@ -56,8 +56,7 @@ export async function script(program: Core, options: Options, { piped, out, besi
 		const given: Answer = ask.type === "approval" ? { type: "approval", yes: allowed, again: false, words: allowed ? "" : `${NOBODY} Find a way that needs no yes, or say what is missing.` }
 			: ask.type === "question" ? { type: "question", text: `${NOBODY} Decide it yourself, and say in your answer what you decided.` }
 			: { type: "secret", value: null };
-		// Not from within the event: the engine may still be telling others of the question.
-		setImmediate(() => backend.answer(session, item.id, given).catch((error) => fail(error)));
+		backend.answer(session, item.id, given).catch((error) => fail(error));
 	};
 
 	const flow = new Flow();
@@ -74,7 +73,12 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const look = () => {
 		// Before the message is in, a session that rests only hasn't begun.
 		if (!sent) return;
-		following.waiting.forEach(answer);
+		for (const one of following.waiting) {
+			if (answered.has(one.item.ask)) continue;
+			answered.add(one.item.ask);
+			// Not from within the event: the engine may still be telling others of the question.
+			setImmediate(answer, one);
+		}
 		const resting = rests(following.info);
 		for (const item of flow.next(following.chat.items, resting).done) {
 			line({ type: "item", item });
