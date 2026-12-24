@@ -55,6 +55,7 @@ export interface SessionInfo {
 	created: number; updated: number; // The second: its last message.
 	usage: Usage | null; // Of its last request to a model.
 	turn?: number; // How long its last turn took, in ms, without the time in which it waited for the user. Missing: not known.
+	ended?: number; // When that turn was over; the two are set together.
 	jobs: Job[]; // What runs beside it and wakes it at its end.
 	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
 	recorded: boolean; // It came with Arbor (`Backend.templates`): to look at, not to go on with.
