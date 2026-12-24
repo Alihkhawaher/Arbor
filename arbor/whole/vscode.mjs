@@ -15,7 +15,7 @@ import { edit } from "./calls.mjs"
 import { Code, must } from "./code.mjs"
 import { WORDS } from "./hand.mjs"
 import { until, wait } from "./page.mjs"
-import { home, tree } from "./scenarios/moved.mjs"
+import { home, oldSchedules, schedulesWrong, tree } from "./scenarios/moved.mjs"
 import { build, OUT, World } from "./world.mjs"
 
 const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, folder: { type: "string", default: ".arbor" }, moved: { type: "boolean" }, over: { type: "string" }, reloads: { type: "string", default: "1" }, hold: { type: "string" }, code: { type: "string" } } })
@@ -68,15 +68,16 @@ async function oldArbor() {
 	await code.shows("An answer from before.")
 	await wait(3000)
 	await code.quit()
+	oldSchedules(join(w.home, options.folder))
 	left = theirs()
 	return `${left.length} files and folders`
 }
 /** The files of the old Arbor's, in its own folder and where VS Code keeps things for it. Logs go on being written. */
-const theirs = () => [data(), code.storage].flatMap((folder) => tree(folder).map((line) => `${folder === code.storage ? "storage" : "data"} ${line}`)).filter((line) => !/^data logs\b/.test(line))
+const theirs = () => Object.entries({ data: data(), cron: join(data(), "../cron"), storage: code.storage }).flatMap(([name, folder]) => tree(folder).map((line) => `${name} ${line}`)).filter((line) => !/^data logs\b/.test(line))
 let left = []
 const untouched = () => {
-	const now = new Set(theirs())
-	const other = left.filter((line) => !now.has(line))
+	const now = theirs()
+	const other = [...left.filter((line) => !now.includes(line)), ...now.filter((line) => /^cron|^data db.cron/.test(line) && !left.includes(line))]
 	must(!other.length, ["old files are others now", other])
 }
 
@@ -102,12 +103,17 @@ try {
 		if (options.old) await until("the session from before", async () => (await code.rows()).some((row) => row.includes("Something from before")), 60_000)
 	})
 	const record = () => readFileSync(join(w.data, "moved.json"), "utf8")
+	const wellMoved = async () => {
+		const { finished, failed, left } = JSON.parse(record())
+		must(finished && !failed.length, failed)
+		must(!schedulesWrong(left), ["the schedules", schedulesWrong(left)])
+		must(/don't run here: .*"daily".*"By command"/.test(await code.told()), await code.told())
+	}
 	let movedOnce
 	if (options.old) await step("What the old Arbor really left comes over, the user is told, and its files stay as they were", async () => {
 		await until("the message about it", async () => /Arbor moved .*1 session\b.* over/.test(await code.told()), 60_000)
 		await code.window.picture(join(OUT, "pictures/vscode-told.png"))
-		const { finished, failed } = JSON.parse(record())
-		must(finished && !failed.length, failed)
+		await wellMoved()
 		await code.window.click(".sidebar [role=treeitem]", "Something from before")
 		await code.shows("An answer from before.")
 		await code.command("View: Close Editor")
@@ -121,8 +127,7 @@ try {
 		for (const name of ["Older", "Hat shop"]) await until(name, async () => (await code.rows()).some((row) => row.includes(name))), await code.group(name)
 		await until("a chat of the project", async () => (await code.rows()).some((row) => row.includes("Green hats")))
 		await until("an old session", async () => (await code.rows()).some((row) => row.includes("The oldest of all")), 30_000)
-		const { finished, failed } = JSON.parse(record())
-		must(finished && !failed.length, failed)
+		await wellMoved()
 		await code.command("Arbor: Vault")
 		await (await code.tab()).sees("old-shop/late", 30_000)
 		await code.command("View: Close Editor")
@@ -204,7 +209,7 @@ try {
 		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
 		const again = await code.shows("Done without anybody looking.")
 		must(await again.run(`[...document.querySelectorAll("textarea")].some((one) => one.value === "Not sent yet")`), "the message is gone")
-		must(!movedOnce || (record() === movedOnce && !/Arbor moved/.test(await code.told())), "something was moved again")
+		must(!movedOnce || (record() === movedOnce && !/Arbor moved|don't run here/.test(await code.told())), "something was moved again")
 		if (options.old) untouched()
 		must(!old || old.same("after a second start of VS Code"), "old files are others now")
 	})
