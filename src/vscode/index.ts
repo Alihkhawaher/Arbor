@@ -59,7 +59,7 @@ export function activate(context: vscode.ExtensionContext, open = openArbor): vo
 			// The user's own only: a folder that is opened brings settings too.
 			const setting = (key: string) => vscode.workspace.getConfiguration("arbor").inspect(key)?.globalValue;
 			const move = () => moveOver({ data, old: from, storage, setting, documents: () => documentFolders(), parts });
-			void tell(move)
+			void tell(move, () => tabs.open({ page: "schedules" }))
 				.catch((error) => vscode.window.showErrorMessage(`Arbor could not move your old data over: ${words(error)}`))
 				.then(() => welcome(context, tree));
 		})
@@ -124,6 +124,7 @@ function commands(program: Promise<Arbor>, tree: SessionTree, tabs: Tabs) {
 		vault: page({ page: "vault" }),
 		memory: page({ page: "memory" }),
 		connectors: page({ page: "connectors" }),
+		schedules: page({ page: "schedules" }),
 		browser: page({ page: "browser", id: null }),
 		stats: page({ page: "stats", session: null }),
 		lookAtExample: () => example(true),

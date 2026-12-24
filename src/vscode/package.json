@@ -36,6 +36,7 @@
 			{ "command": "arbor.vault", "category": "Arbor", "title": "Vault" },
 			{ "command": "arbor.memory", "category": "Arbor", "title": "Session Memory" },
 			{ "command": "arbor.connectors", "category": "Arbor", "title": "Connectors" },
+			{ "command": "arbor.schedules", "category": "Arbor", "title": "Schedules" },
 			{ "command": "arbor.browser", "category": "Arbor", "title": "Browser" },
 			{ "command": "arbor.stats", "category": "Arbor", "title": "Use of Models" },
 			{ "command": "arbor.lookAtExample", "category": "Arbor", "title": "Look at the Example" },
@@ -60,11 +61,12 @@
 				{ "command": "arbor.find", "when": "view == arbor.sessions", "group": "navigation@2" },
 				{ "command": "arbor.settings", "when": "view == arbor.sessions", "group": "navigation@3" },
 				{ "command": "arbor.newProject", "when": "view == arbor.sessions", "group": "1_new@1" },
-				{ "command": "arbor.browser", "when": "view == arbor.sessions", "group": "2_pages@1" },
-				{ "command": "arbor.memory", "when": "view == arbor.sessions", "group": "2_pages@2" },
-				{ "command": "arbor.connectors", "when": "view == arbor.sessions", "group": "2_pages@3" },
-				{ "command": "arbor.vault", "when": "view == arbor.sessions", "group": "2_pages@4" },
-				{ "command": "arbor.stats", "when": "view == arbor.sessions", "group": "2_pages@5" }
+				{ "command": "arbor.schedules", "when": "view == arbor.sessions", "group": "2_pages@1" },
+				{ "command": "arbor.browser", "when": "view == arbor.sessions", "group": "2_pages@2" },
+				{ "command": "arbor.memory", "when": "view == arbor.sessions", "group": "2_pages@3" },
+				{ "command": "arbor.connectors", "when": "view == arbor.sessions", "group": "2_pages@4" },
+				{ "command": "arbor.vault", "when": "view == arbor.sessions", "group": "2_pages@5" },
+				{ "command": "arbor.stats", "when": "view == arbor.sessions", "group": "2_pages@6" }
 			],
 			"view/item/context": [
 				{ "command": "arbor.stop", "when": "viewItem == session.working", "group": "inline" },

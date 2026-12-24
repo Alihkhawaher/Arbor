@@ -3,8 +3,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { type Message, type Place, type Program, serve, type Shell, type ToProgram } from "../api";
+import { writeWhole } from "./moving";
 
 export const TAB = "arbor.page";
 /** Before and after of a change: a text that is not a file. */
@@ -231,7 +234,21 @@ export class Tabs implements vscode.Disposable {
 				if (!MEDIA.test(path)) throw new Error("Only pictures, sound and video are shown here.");
 				return String(tab.panel.webview.asWebviewUri(vscode.Uri.file(path)));
 			},
-			saveChat: () => Promise.reject(new Error("A chat can't be saved from here yet.")),
+			saveChat: async (session) => {
+				const { name, text } = await (await this.program).backend.chatFile(session);
+				const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir();
+				const defaultUri = vscode.Uri.file(join(folder, name));
+				const to = await vscode.window.showSaveDialog({ title: "Save the Chat", defaultUri, filters: { Markdown: ["md"] } });
+				if (!to) return null;
+				await writeWhole(to.fsPath, text).catch((error) => {
+					throw new Error(`The chat could not be saved: ${error.message}`, { cause: error });
+				});
+				// The page doesn't wait until it is read.
+				void vscode.window.showInformationMessage(`The chat is saved in ${to.fsPath}.`, "Open").then((picked) =>
+					picked && vscode.commands.executeCommand("vscode.open", to, { viewColumn: beside() }),
+				);
+				return null;
+			},
 		};
 	}
 

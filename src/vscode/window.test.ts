@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempFolder } from "../testing";
 import { code, madeUpContext, madeUpProgram, memento, Panel, pause, until, Uri } from "./made-up.test";
@@ -9,7 +9,7 @@ const { activate, deactivate } = await import("./index");
 const { TabInputWebview } = (await import("vscode")) as unknown as { TabInputWebview: new (type: string) => object };
 
 beforeEach(() => {
-	Object.assign(code, { panels: [], ran: [], said: [], shown: [], answers: [], groups: [], editor: undefined, clipboard: "" });
+	Object.assign(code, { panels: [], ran: [], said: [], shown: [], saves: [], answers: [], groups: [], editor: undefined, clipboard: "" });
 	code.commands.clear();
 });
 
@@ -318,6 +318,34 @@ test("files, changes, links and media", async () => {
 	await expect(panel.ask("shell", "fileUrl", "/a/id_rsa")).rejects.toThrow("Only pictures");
 	code.answers = [undefined];
 	expect(await panel.ask("shell", "pickFolder")).toBeNull();
+});
+
+test("a chat is saved where the user says, whole or not at all, and can be opened", async () => {
+	await start([{ id: "a" }]);
+	await code.run("arbor.new");
+	const [panel] = code.panels;
+	await begin(panel);
+	const folder = tempFolder();
+	const file = join(folder, "hats.md");
+	writeFileSync(file, "What was there");
+	code.answers = [undefined];
+	expect(await panel.ask("shell", "saveChat", "a")).toBeNull();
+	expect((code.saves[0] as { defaultUri: Uri }).defaultUri.path).toBe("/work/Hats, 24 December.md");
+	expect([code.said, readFileSync(file, "utf8")]).toEqual([[], "What was there"]);
+
+	code.answers = [file, "Open"];
+	expect(await panel.ask("shell", "saveChat", "a")).toBeNull();
+	expect(readFileSync(file, "utf8")).toBe(`# Hats\n\n${"Green. قبعة\n".repeat(3)}`);
+	await until(() => code.ran.length);
+	expect(code.said).toEqual([`The chat is saved in ${Uri.file(file).fsPath}.`]);
+	expect(code.ran.at(-1)).toMatchObject(["vscode.open", { path: Uri.file(file).path }, { viewColumn: -2 }]);
+	expect(readdirSync(folder)).toEqual(["hats.md"]);
+
+	code.said = [];
+	code.answers = [join(folder, "gone", "hats.md")];
+	await expect(panel.ask("shell", "saveChat", "a")).rejects.toThrow("The chat could not be saved");
+	await expect(panel.ask("shell", "saveChat", "none")).rejects.toThrow("This session is gone.");
+	expect([code.said, readdirSync(folder), code.saves.length]).toEqual([[], ["hats.md"], 3]);
 });
 
 test("what is selected goes to the chat that was in front, also while its tab is hidden", async () => {

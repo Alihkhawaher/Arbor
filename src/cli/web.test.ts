@@ -186,8 +186,9 @@ describe("the page of arbor web", () => {
 		expect(await b.backend.sessions()).toHaveLength(1);
 	});
 
-	test("files: only media that a page asked for, whole or in part", async () => {
-		const { host, port, key, files } = await begin();
+	test("files: only media that a page asked for, whole or in part, and a chat to keep", async () => {
+		const program = madeUpProgram([]);
+		const { host, port, key, files } = await begin(program);
 		const { client } = await tab(host, port, key);
 		const { shell } = page(client);
 		const film = join(files, "film.mp4");
@@ -204,6 +205,16 @@ describe("the page of arbor web", () => {
 			await shell.fileUrl(wrong).then(() => expect(wrong).toBe("refused"), () => {});
 		}
 		expect((await get(port, "/file/none", { Host: host })).status).toBe(404);
+		program.list.push(madeUpSession({ id: "hats", title: "Bob's (green) قبعة" }));
+		const chat = String(await shell.saveChat("hats"));
+		const { status, headers, text } = await get(port, chat, { Host: host });
+		expect([status, headers["content-type"], text.startsWith("# Bob's (green) قبعة")]).toEqual([200, "text/markdown; charset=utf-8", true]);
+		const disposition = String(headers["content-disposition"]);
+		expect(disposition).toMatch(/^attachment; filename\*=UTF-8''[\w.%-]+$/);
+		expect(decodeURIComponent(disposition.split("''")[1])).toBe("Bob's (green) قبعة.md");
+		expect((await get(port, chat, { Host: "example.com" })).status).toBe(403);
+		expect((await get(port, "/chat/hats", { Host: host })).status).toBe(404);
+		await expect(shell.saveChat("none")).rejects.toThrow("There is no session none.");
 		for (const wrong of ["file:///etc/passwd", "javascript:alert(1)"]) await shell.openLink(wrong).then(() => expect(wrong).toBe("refused"), () => {});
 	});
 });

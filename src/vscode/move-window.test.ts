@@ -104,9 +104,11 @@ test("the move takes the user's settings, not those of the folder that is open",
 });
 
 test("one message names what didn't come over, and tries again", async () => {
-	const nothing: Moved = { moved: [], failed: [], left: [], news: false, busy: false };
-	await tell(async () => nothing);
-	await tell(async () => ({ ...nothing, busy: true }));
+	const opened: string[] = [];
+	const open = () => void opened.push("Schedules");
+	const nothing: Moved = { moved: [], schedules: [], failed: [], left: [], news: false, busy: false };
+	await tell(async () => nothing, open);
+	await tell(async () => ({ ...nothing, busy: true }), open);
 	expect(code.said).toEqual([]);
 
 	const failed = [..."abcdef"].map((name) => ({ what: `The provider ${name}`, why: "The keychain is locked." }));
@@ -116,7 +118,7 @@ test("one message names what didn't come over, and tries again", async () => {
 		nothing,
 	];
 	code.answers = ["Try Again", "Try Again"];
-	await tell(async () => tries.shift()!);
+	await tell(async () => tries.shift()!, open);
 	expect(code.said).toEqual([
 		"Arbor moved 2 sessions and 1 project over from the version before. The old files are still there. "
 			+ "Not moved yet: The provider a, The provider b, The provider c, The provider d and 2 more. "
@@ -125,16 +127,33 @@ test("one message names what didn't come over, and tries again", async () => {
 	]);
 
 	code.answers = ["Show All"];
-	await tell(async () => ({ ...nothing, failed, left, news: true }));
+	await tell(async () => ({ ...nothing, failed, left, news: true }), open);
 	expect(code.shown[0]).toContain("- The provider f: The keychain is locked.\n");
 	expect(code.shown[0]).toContain('- the voice for speech: It was "x".\n');
 
 	// What was on and is off now stands in the message itself, however long the list is.
 	code.said = [];
-	const on = { what: 'the schedule "Daily"', why: "Its first message: \"Hello\".", stopped: true };
-	await tell(async () => ({ ...nothing, left: [...failed, on], news: true }));
+	const push = { what: 'the schedule "push"', why: "It ran at an event.", stopped: true };
+	const prompt = { what: "your own system prompt", why: "It stayed in /old/prompt.md.", atOnce: true };
+	await tell(async () => ({ ...nothing, left: [...failed, push, prompt], news: true }), open);
 	expect(code.said).toEqual([
-		'Nothing in this Arbor starts sessions by itself yet, so these don\'t run here: the schedule "Daily". '
+		'These began sessions by themselves, and can\'t here: the schedule "push". '
+			+ "Left behind: your own system prompt. It stayed in /old/prompt.md. "
 			+ "Left behind: The provider a, The provider b, The provider c, The provider d and 2 more.",
 	]);
+	expect(opened).toEqual([]);
+
+	// Schedules that came over are off: the message says so, and leads to them.
+	const daily = { what: 'the schedule "Daily"', why: "Each day at 08:00. It was on.", stopped: true };
+	for (const answer of ["Schedules", "Show All"]) {
+		Object.assign(code, { said: [], answers: [answer] });
+		await tell(async () => ({ ...nothing, moved: ["1 schedule"], schedules: [daily], news: true }), open);
+		expect(code.said).toEqual([
+			"Arbor moved 1 schedule over from the version before. The old files are still there. "
+				+ "Every schedule is switched off now, as the old Arbor may still run and would start it too: "
+				+ "switch on what you want on the page Schedules.",
+		]);
+	}
+	expect(opened).toEqual(["Schedules"]);
+	expect(code.shown.at(-1)).toContain('## Schedules, all switched off now\n\n- the schedule "Daily": Each day at 08:00. It was on.\n');
 });
