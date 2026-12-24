@@ -4,6 +4,10 @@
   "any": {
     "reads": [
       "git status -uno",
+      "curl -s http://localhost:3000/health",
+      "curl -sI http://127.0.0.1:8080/a?b=1",
+      "sed -n 's/one/two/p' a.txt",
+      "sed -n 's/one/two/gp' a.txt",
       "git status --branch --long",
       "git status -sb",
       "git log -12 --oneline",
@@ -169,6 +173,10 @@
     ],
     "reaches": [
       "curl -sS https://x.test/v1/items",
+      "curl -sL http://localhost:3000/health",
+      "curl -s http://localhost:3000/a https://x.test/b",
+      "curl -s http://127.x.test/a",
+      "curl -s http://localhost.x.test/a",
       "curl -sI https://x.test",
       "curl -X GET https://x.test",
       "curl -s -H 'Accept: application/json' https://x.test",
@@ -343,6 +351,12 @@
       "curl -o web/app.ts https://x.test/a",
       "curl -sSLo a.txt https://x.test",
       "curl -d x=1 https://x.test",
+      "curl -d x=1 http://localhost:3000",
+      "curl -X POST http://localhost:3000",
+      "curl -o a.txt http://localhost:3000",
+      "curl http://localhost:80@x.test/a",
+      "sed 's/one/two/pw out.txt' a.txt",
+      "sed 's/one/two/pe' a.txt",
       "curl -sX POST https://x.test",
       "curl -XPUT https://x.test",
       "curl -X DELETE https://x.test",
@@ -599,6 +613,8 @@
 
   "powershell": {
     "reads": [
+      "(Get-Content a.txt).Count",
+      "(Get-ChildItem src -Recurse -Filter '*.rs').Length",
       "Get-ChildItem -Recurse -Filter *.rs | Select-Object Name, Length",
       "Get-ChildItem | Where-Object { $_.Length -gt 1000 }",
       "Get-ChildItem -Recurse -Filter *.rs | Select-Object FullName,Length | Sort-Object Length -Descending",
@@ -659,6 +675,7 @@
       "git status\r\ngit diff --stat"
     ],
     "outside": [
+      "(Get-Content C:\\other\\a.txt).Count",
       "Get-Content C:\\other\\a.txt",
       "Get-Content ..\\data\\settings.json",
       "Get-ChildItem ..",
@@ -685,6 +702,10 @@
       "pytest tests\\test_a.py"
     ],
     "no": [
+      "(Remove-Item a.txt).Count",
+      "(Get-Content a.txt).Delete()",
+      "(Get-Content a.txt).Count; deploy",
+      "(Get-Content a.txt); (deploy).Count",
       "Get-Content \\\\server\\share\\a.txt",
       "Get-Content -Wait a.log",
       "Get-Content env:PATH",
@@ -775,6 +796,7 @@
       "git status &>/dev/null",
       "sort -ru a.txt",
       "sort -k2,2nr -t ',' data.csv",
+      "sort -t, -k2 data.csv",
       "cut -d, -f1 data.csv | sort | uniq -c | sort -rn | head",
       "sed -n 1,20p src/main.rs",
       "grep '\"name\"' package.json",

@@ -19,7 +19,7 @@ Of a line, one of:
 | `runs`: builds and tests, which run the project's code | runs as in Auto | asks, once per program and verb |
 | not known, with what it was that isn't | is refused, with the reason and what passes | asks |
 
-The answer of a line is `reads` when all of its commands do; else `runs` when one does; else `reaches`.
+The answer of a line is `reads` when all of its commands do; else `runs` when one does; else `reaches`. `curl` reads when every address it is given is on this computer (`localhost`, `*.localhost`, `127.` with only digits and dots after it) and it follows no server to another (`-L`, `--location`).
 
 ## The form of a line
 
@@ -43,6 +43,8 @@ A line is commands joined by `|`, `;`, `&&`, `||` or a line end. Nothing may sta
 **A block** (`{ … }`) passes in PowerShell only, for the cmdlets that have `block`, and only when it matches that pattern of `blocks` as a whole, whatever its case. Its signs are those above.
 
 **`cd`** (`chdir`, `set-location`, `sl`) has one word, a folder in the project that is there, which counts as a `path`, too. It is the first command of a line or stands after `;` or a line end, and isn't piped: `&&` may stand after it, `||` not. From there on paths are of that folder.
+
+**`(Get-Content a).Count`** (or `.Length`), in PowerShell and as the whole line, on one line: what is in the brackets is read as a line of its own.
 
 ## The program
 
