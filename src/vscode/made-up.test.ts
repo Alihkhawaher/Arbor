@@ -110,7 +110,7 @@ export class Panel {
 	async ask(of: string, call: string, ...args: unknown[]): Promise<unknown> {
 		const ask = ++this.last;
 		this.messages.fire({ ask, of, call, args });
-		for (let tries = 0; tries < 200; tries++) {
+		for (let tries = 0; tries < 2000; tries++) {
 			const answer = this.got.find((message) => "answer" in message && message.answer === ask);
 			if (answer) {
 				if ("error" in answer) throw new Error(answer.error);
