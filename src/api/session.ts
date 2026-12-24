@@ -54,6 +54,8 @@ export interface SessionInfo {
 	commands: boolean;
 	created: number; updated: number; // The second: its last message.
 	usage: Usage | null; // Of its last request to a model.
+	turn?: number; // How long its last turn took, in ms, without the time in which it waited for the user. Missing: not known.
+	ended?: number; // When that turn was over; the two are set together.
 	jobs: Job[]; // What runs beside it and wakes it at its end.
 	queued: { id: string; text: string }[]; // Messages that wait for the running turn's next step.
 	recorded: boolean; // It came with Arbor (`Backend.templates`): to look at, not to go on with.
@@ -64,6 +66,8 @@ export interface Job {
 	title: string; // The command's line, the timer's note.
 	since: number; until: number | null; // The second: when a timer goes off.
 	log: string | null; // The file with a command's output.
+	/** A timer whose file Arbor didn't write, or that was changed since: nothing of it runs before the user allows it. `whole`: all that it would do. */
+	waits?: { why: string; whole: string };
 }
 
 /** A name and a working folder; its sessions are listed under it. An empty id: it is new. */

@@ -1,18 +1,19 @@
 /** What stands around a session's text: what waits or runs beside it, how full its context is, and how fast it goes. */
 
 import type { ContextUse, Live, SessionInfo } from "../../api";
-import { ChevronRight, FileText, X } from "../../view/icons";
+import { ChevronRight, FileText, Globe, X } from "../../view/icons";
 import { Button, IconButton, Link } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Float } from "../parts/float";
 import { Mark, Progress } from "../parts/mark";
 import { Path } from "../parts/turn";
+import { Waiting } from "../parts/waiting";
 import { arbor, begun, go, run, sessions, useAsked, useClock, useSession } from "../program";
-import { ago, lasted, many, money, short, since, speed } from "../say";
+import { ago, lasted, many, money, seen, short, since, speed } from "../say";
 import { compare, fold } from "../text/compare";
 import { Change } from "../text/text";
 import { type Child, useMemo, useRef, useState } from "../view";
-import { Counts, stateOf } from "./items";
+import { Counts, pageOf, stateOf } from "./items";
 
 type Changes = Awaited<ReturnType<typeof arbor.workspace.changes>>;
 
@@ -23,14 +24,18 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 	const subs = sessions.use().filter(({ parent }) => parent === info.id);
 	// Asked again at the end of each turn.
 	const [changes = []] = useAsked<Changes>(() => arbor.workspace.changes(info.id), [info.id, info.updated, info.state === "working"]);
+	const [pages = []] = useAsked(() => arbor.browser.pages(), [], "browser");
+	const page = info.state === "working" || info.state === "waitsForYou" ? pageOf(pages, info.id) : undefined;
 	const now = useClock(open && info.jobs.length > 0);
+	const [strange, jobs] = [info.jobs.filter(({ waits }) => waits), info.jobs.filter(({ waits }) => !waits)];
 	const parts = [
+		strange.length > 0 && `${many(strange.length, "timer")} ${strange.length === 1 ? "waits" : "wait"} for your yes`,
 		subs.length > 0 && many(subs.length, "sub session"),
-		info.jobs.length > 0 && many(info.jobs.length, "job"),
+		jobs.length > 0 && many(jobs.length, "job"),
 		changes.length > 0 && many(changes.length, "changed file"),
 	].filter(Boolean);
 	const sum = { added: changes.reduce((all, { added }) => all + added, 0), removed: changes.reduce((all, { removed }) => all + removed, 0) };
-	const lead = subs.map(({ state }) => stateOf(state)).find((state) => state === "waits") ?? (subs.some(({ state }) => state === "working") || info.jobs.length ? "working" : undefined);
+	const lead = strange.length > 0 ? "waits" : subs.map(({ state }) => stateOf(state)).find((state) => state === "waits") ?? (subs.some(({ state }) => state === "working") || jobs.length ? "working" : undefined);
 	const unqueue = async (id: string) => {
 		const message = await arbor.backend.unqueue(info.id, id);
 		if (message) onTakeBack(message.text, message.files);
@@ -44,6 +49,13 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 					<span className="end"><IconButton icon={<X size={14} />} label="Take it back" onPress={() => void run(unqueue(id))} /></span>
 				</div>
 			))}
+			{page && (
+				<button type="button" className="line-row" data-tip="Show it in Arbor's browser" onClick={() => go({ page: "browser", id: page.id })}>
+					<Globe size={14} />
+					<span className="quiet">In the browser</span>
+					<bdi className="cut">{page.title || page.url}</bdi>
+				</button>
+			)}
 			{parts.length > 0 && (
 				<button type="button" className="line-row" aria-expanded={open} onClick={() => setOpen(!open)}>
 					<ChevronRight size={14} className="fold" />
@@ -54,6 +66,15 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 			)}
 			{open && parts.length > 0 && (
 				<div className="opened">
+					{strange.map(({ id, title, waits }) => waits && (
+						<div key={id}>
+							<div className="line-row"><Mark state="waits" /><bdi className="cut">{seen(title)}</bdi></div>
+							<Waiting
+								why={waits.why} careful="Allow it only if you know where it comes from: what it runs or looks at, it does by itself, again and again, without asking you."
+								text={waits.whole} onAllow={() => void run(arbor.backend.allowJob(info.id, id, waits.whole))} onRemove={() => void run(arbor.backend.stopJob(info.id, id))}
+							/>
+						</div>
+					))}
 					{subs.map((sub) => (
 						<div className="line-row" key={sub.id}>
 							<Mark state={stateOf(sub.state) ?? "done"} />
@@ -61,7 +82,7 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 							<span className="number end">{ago(sub.updated)}</span>
 						</div>
 					))}
-					{info.jobs.map((job) => (
+					{jobs.map((job) => (
 						<div className="line-row" key={job.id}>
 							<Mark state={job.kind === "timer" ? "others" : "working"} />
 							<span className={job.kind === "command" ? "cut mono" : "cut"}>{job.title}</span>
@@ -102,8 +123,8 @@ const PARTS: Record<keyof ContextUse["parts"], string> = {
 	system: "Arbor's own words", rules: "Your rules", tools: "Tools", user: "Your messages", answers: "Answers", results: "What tools gave", media: "Pictures and sound", summary: "The summary",
 };
 
-/** How full the context is; a press says of what, and makes it shorter. */
-export function Fill({ info }: { info: SessionInfo }) {
+/** How full the context is; a press says of what, and makes it shorter. Not `always`: only a bar, and only when it is nearly full. */
+export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
 	const [use] = useAsked(() => arbor.backend.context(info.id), [info.id, info.usage?.at, info.model?.model, info.state]);
 	const [open, setOpen] = useState(false);
 	const button = useRef<HTMLButtonElement | null>(null);
@@ -111,6 +132,8 @@ export function Fill({ info }: { info: SessionInfo }) {
 	const parts = (Object.keys(PARTS) as (keyof ContextUse["parts"])[]).map((name) => [name, use.parts[name]] as const).filter(([, tokens]) => tokens > 0);
 	const all = parts.reduce((sum, [, tokens]) => sum + tokens, 0);
 	const window = use.window || Math.max(all, 1);
+	const isNear = use.window > 0 && all >= (use.compactAt || window) - 0.05 * window;
+	if (!always && !isNear && !open) return null;
 	return (
 		<>
 			<button
@@ -118,7 +141,7 @@ export function Fill({ info }: { info: SessionInfo }) {
 				onClick={() => setOpen(!open)}
 			>
 				<Progress value={all} max={window} line={use.compactAt || undefined} label="How full the context is" />
-				<span className="number">{short(all)}</span>
+				{always && <span className="number">{short(all)}</span>}
 			</button>
 			{open && button.current && (
 				<Float at={button.current} end onClose={() => setOpen(false)} onKeyDown={(event: KeyboardEvent) => event.key === "Escape" && setOpen(false)}>
@@ -154,14 +177,14 @@ const Allowed = ({ id }: { id: string }) => (
 );
 
 /** Under the message box: what goes on, and how fast the last request was. */
-export function Numbers({ info, live, children }: { info: SessionInfo; live: Live | null; children?: Child }) {
+export function Numbers({ info, live, numbers, children }: { info: SessionInfo; live: Live | null; /** Times and speeds, too. */ numbers: boolean; children?: Child }) {
 	const { usage, state } = info;
 	const working = state === "working";
 	const status: Child = live ? (
 		<>
 			<span className="working">{PHASES[live.phase]}</span>
-			{live.phase === "reading" && live.toRead > 0 && ` ${short(live.read)} of ${short(live.toRead)}`}
-			{live.written > 0 && ` ${short(live.written)} tokens`}, {lasted(live.time)}, Esc stops
+			{numbers && live.phase === "reading" && live.toRead > 0 && ` ${short(live.read)} of ${short(live.toRead)}`}
+			{numbers && live.written > 0 && ` ${short(live.written)} tokens`}{numbers && `, ${lasted(live.time)}`}, Esc stops
 		</>
 	) : (
 		<>
@@ -169,7 +192,8 @@ export function Numbers({ info, live, children }: { info: SessionInfo; live: Liv
 			{state === "waitsForYou" && <span className="waits">Waits for you</span>}
 			{state === "waitsForOthers" && "Waits for what runs beside it"}
 			{state === "failed" && <span className="less">Failed</span>}
-			{state === "idle" && usage && `Done ${since(info.updated)}`}
+			{state === "idle" && usage && `Done ${since(info.ended ?? info.updated)}`}
+			{numbers && info.turn && (state === "failed" || (state === "idle" && usage)) && `, took ${lasted(info.turn)}`}
 		</>
 	);
 	const reads = live?.phase === "reading" ? live.speed : usage?.readSpeed;
@@ -179,11 +203,15 @@ export function Numbers({ info, live, children }: { info: SessionInfo; live: Liv
 		<div className="speeds">
 			<span className="status" role="status">{status}</span>
 			{info.commands && info.asking !== "bypass" && <Allowed id={info.id} />}
-			{Boolean(reads) && <span>Read <b>{speed(reads as number)}</b></span>}
-			{Boolean(writes) && <span>Write <b>{speed(writes as number)}</b></span>}
-			{cached > 0 && <span>Cached <b>{Math.round(cached * 100)}%</b></span>}
-			{Boolean(usage?.drafted) && <span>Guessed right <b>{Math.round((100 * (usage?.draftsKept ?? 0)) / (usage?.drafted ?? 1))}%</b></span>}
-			{Boolean(usage?.cost) && <span>Last <b>{money(usage?.cost as number)}</b></span>}
+			{numbers && (
+				<>
+					{Boolean(reads) && <span>Read <b>{speed(reads as number)}</b></span>}
+					{Boolean(writes) && <span>Write <b>{speed(writes as number)}</b></span>}
+					{cached > 0 && <span>Cached <b>{Math.round(cached * 100)}%</b></span>}
+					{Boolean(usage?.drafted) && <span>Guessed right <b>{Math.round((100 * (usage?.draftsKept ?? 0)) / (usage?.drafted ?? 1))}%</b></span>}
+					{Boolean(usage?.cost) && <span>Last <b>{money(usage?.cost as number)}</b></span>}
+				</>
+			)}
 			{children}
 		</div>
 	);

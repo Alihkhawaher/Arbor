@@ -1,6 +1,6 @@
 /** What a session is made of, a row each: messages, words, thoughts, and what was done, with its questions where they stand. */
 
-import { type Answer, type Ask as Asked, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
+import { type Answer, type Ask as Asked, type BrowserPage, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
 import { RotateCcw } from "../../view/icons";
 import { titlesOf, useOffered } from "../models";
 import { ProviderDialog } from "../pages/providers";
@@ -9,21 +9,22 @@ import { Field } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
-import { arbor, go, run, useClock, useSession } from "../program";
-import { lasted, many, short } from "../say";
+import { arbor, go, notice, run, useClock, useSession } from "../program";
+import { lasted, short } from "../say";
 import { count, isWhole, unified } from "../text/compare";
 import { Change, type Leads, Text, useCopying } from "../text/text";
 import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
 import { partsOf } from "./pieces";
+import { leaves, plain, type Shows } from "./shows";
 
 /** What a row may do. The same object as long as the leads are the same. */
 export interface Hand {
 	followed: Followed;
 	leads: Leads;
-	/** What the model thinks is open, but for what was folded by hand. */
-	thinks: boolean;
+	/** What stands in the chat, and what of it is open but for what was folded by hand. */
+	shows: Shows;
 	/** The menu of a message of the user's. */
 	menu: (item: MessageItem) => MenuItems;
 	/** Shows where a piece that this message quotes stands in the chat. */
@@ -42,6 +43,14 @@ export function SessionLink({ id }: { id: string }) {
 		<span className="quiet">A session that is gone</span>
 	);
 }
+
+/** The browser's page that a session works on: the last one it opened, as the pages stand in the order in which they were opened. */
+export const pageOf = (pages: readonly BrowserPage[], session: string): BrowserPage | undefined => pages.filter((page) => page.session === session).at(-1);
+const showPage = (session: string) => void run(arbor.browser.pages().then((pages) => {
+	const page = pageOf(pages, session);
+	if (page) go({ page: "browser", id: page.id });
+	else notice.set({ text: "The page that this session used in the browser is closed.", bad: false });
+}));
 
 const from = (origin: Origin): Child =>
 	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command"
@@ -94,10 +103,12 @@ const TITLES: Partial<Record<ToolItem["kind"], string>> = { command: "Run this c
 function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; hand: Hand; active: boolean }) {
 	const [secret, setSecret] = useState("");
 	const [sent, setSent] = useState(false);
+	/** Enter was pressed where it isn't enough. */
+	const [short, setShort] = useState(false);
 	const seen = useSeen(ask);
 	const missing = useMemo(() => item.detailKind === "diff" && !isWhole(item.detail), [item.detailKind, item.detail]);
 	// Something else is asked: nothing of the answer before counts for it.
-	useLayoutEffect(() => (setSecret(""), setSent(false)), [ask]);
+	useLayoutEffect(() => (setSecret(""), setSent(false), setShort(false)), [ask]);
 	useEffect(() => void (item.cut && ask.type === "approval" && hand.followed.whole(item.id)), [item.cut, ask]);
 	const answer = (given: Answer) => {
 		if (sent) return;
@@ -142,13 +153,20 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 	const ready = active && !item.cut && !missing;
 	const allow = (again: boolean) => seen.seen() && decide(true, again);
 	const hint = (keys: string) => (ready ? keys : undefined);
+	/** What can't be undone or leaves this computer isn't allowed by Enter alone, which one also presses without looking. */
+	const { warns } = ask;
 	const again = ask.again === null ? null : honest(ask.again);
 	return (
 		<Ask
 			title={TITLES[item.kind] ?? "Allow this?"}
 			what={ask}
 			seen={seen}
-			keys={ready ? (key) => (key === "always" ? ask.again !== null && decide(true, true) : decide(key === "yes")) : undefined}
+			keys={ready ? (key) => {
+				if (key === "no") decide(false);
+				else if (warns) key === "yes" ? setShort(true) : decide(true);
+				else if (key === "yes" || ask.again !== null) decide(true, key === "always");
+			} : undefined}
+			notByEnter={warns ? () => setShort(true) : undefined}
 		>
 			{item.detailKind !== "command" && <div className="what">{honest(item.title)}</div>}
 			<Long {...seen.long}>{item.detailKind === "command" ? <div className="command mono" dir="ltr">{honest(item.detail)}</div> : <Detail item={item} whole />}</Long>
@@ -165,12 +183,13 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 				);
 			})}
 			<div className="buttons">
-				<Button kind="go" keys={hint("Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
+				<Button kind="go" keys={hint(warns ? "Ctrl Enter" : "Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
 				{again !== null && (
-					<Button keys={hint("Ctrl Enter")} disabled={sent || item.cut || missing} describedBy={ask.commands && COMMANDS} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
+					<Button keys={warns ? undefined : hint("Ctrl Enter")} disabled={sent || item.cut || missing} describedBy={ask.commands && COMMANDS} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
 				)}
 				<Button kind="plain" keys={hint("Esc")} disabled={sent} onPress={() => decide(false)}>Reject</Button>
 			</div>
+			{short && <p className="short" role="status">Enter alone isn't enough for this. Press Ctrl+Enter, or the button.</p>}
 			{ask.commands && <p className="why" id={COMMANDS}>“Don't ask again” lets commands run without a question, but for what can't be undone or leaves this computer.</p>}
 		</Ask>
 	);
@@ -211,23 +230,28 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 	if (item.state === "waits" && item.ask) {
 		return <Step {...ends} state="waits"><Question item={item} ask={item.ask} hand={hand} active={row.asks} /></Step>;
 	}
+	const { parts } = hand.shows;
 	const [verb, what] = titleOf(item);
-	const words = { writing: `${short(item.written)} letters`, refused: "Refused", stopped: "Stopped" } as Record<string, string>;
-	const end = words[item.state] ?? (runs ? lasted(now - item.at) : changed ? null : item.took !== null && item.took >= 50 && lasted(item.took));
+	const words = { ...(parts.has("numbers") && { writing: `${short(item.written)} letters` }), refused: "Refused", stopped: "Stopped" } as Record<string, string>;
+	const end = words[item.state] ?? (parts.has("numbers") && (runs ? lasted(now - item.at) : changed ? null : item.took !== null && item.took >= 50 && lasted(item.took)));
 	const long = item.kind === "command" && item.title.trim() !== item.detail.trim();
 	const inside = [
 		(long || item.kind !== "command") && item.detail && <Detail key="detail" item={item} />,
+		leaves(item) && <div key="to" className="quiet"><bdi>{honest(leaves(item))}</bdi></div>,
 		item.output && <pre key="output" className="output">{item.output.trimEnd()}</pre>,
 		item.cut && <Link key="cut" onPress={() => void hand.followed.whole(item.id)}>Show all of it</Link>,
 	].filter(Boolean);
-	const open = hand.followed.opened.get(row.key) ?? (runs || item.state === "failed" || (item.kind === "edit" && item.state === "done"));
+	const open = hand.followed.opened.get(row.key) ??
+		(runs || item.state === "failed" || (item.state === "done" && ((item.kind === "edit" && parts.has("changes")) || (item.kind === "command" && parts.has("commands")))));
 	const media = item.files.length > 0 && <div className="media">{item.files.map((path) => <Media key={path} path={path} />)}</div>;
 	return (
 		<Step
 			{...ends}
 			state={(item.state === "done" && other && stateOf(other.state)) || MARKS[item.state]}
 			verb={verb}
-			what={item.session ? <SessionLink id={item.session} /> : what}
+			what={item.session ? <SessionLink id={item.session} /> : item.kind === "browser" && what ? (
+				<Link tip="Show it in Arbor's browser" onPress={(event) => (event.stopPropagation(), showPage(hand.followed.session))}>{what}</Link>
+			) : what}
 			end={<>{changed && <Counts {...changed} />} {end}</>}
 			open={open || Boolean(media)}
 			onOpen={inside.length ? () => hand.followed.fold(row.key, !open) : undefined}
@@ -279,11 +303,17 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 	const [item] = row.items;
 	const ends = { first: row.first, last: row.last };
 	const { followed } = hand;
-	const folds = (open = followed.opened.get(row.key) ?? (item.type === "thinking" && hand.thinks)) => ({ open, onOpen: () => followed.fold(row.key, !open) });
-	const thinks = useClock(item.type === "thinking" && item.took === null);
+	const folds = (open = followed.opened.get(row.key) ?? (item.type === "thinking" && hand.shows.thinks)) => ({ open, onOpen: () => followed.fold(row.key, !open) });
+	const numbers = hand.shows.parts.has("numbers");
+	const thinks = useClock(numbers && item.type === "thinking" && item.took === null);
+	if (row.line) {
+		const { words, state } = plain(row.items);
+		return <Step {...ends} state={state} verb={<span className="summed">{honest(words)}</span>} open={followed.opened.get(row.key) ?? false} onOpen={() => followed.fold(row.key, !followed.opened.get(row.key))} />;
+	}
 	if (row.items.length > 1) {
+		const [, verb, what] = /^(\S+) (.+)$/.exec(plain(row.items).words) ?? [];
 		return (
-			<Step {...ends} {...folds()} state="done" verb="Read" what={many(row.items.length, "file")}>
+			<Step {...ends} {...folds()} state="done" verb={verb} what={what}>
 				{row.items.map((each) => each.type === "tool" && <div key={each.id}>{titleOf(each)[1]}</div>)}
 			</Step>
 		);
@@ -295,13 +325,13 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 			return <Said item={item} row={row} leads={hand.leads} />;
 		case "thinking":
 			return (
-				<Step {...ends} {...folds()} state={item.took === null ? "working" : "done"} verb={item.took === null ? "Thinks" : "Thought"} end={lasted(item.took ?? thinks - item.at)}>
+				<Step {...ends} {...folds()} state={item.took === null ? "working" : "done"} verb={item.took === null ? "Thinks" : "Thought"} end={numbers && lasted(item.took ?? thinks - item.at)}>
 					<div className="thinking"><Text text={item.text} streaming={item.took === null} /></div>
 				</Step>
 			);
 		case "compacted":
 			return (
-				<Step {...ends} {...folds()} state="done" verb="Made shorter" end={item.after ? `${short(item.before)} to ${short(item.after)}` : undefined}>
+				<Step {...ends} {...folds()} state="done" verb="Made shorter" end={numbers && item.after ? `${short(item.before)} to ${short(item.after)}` : undefined}>
 					<div className="thinking"><Text text={item.summary} /></div>
 				</Step>
 			);

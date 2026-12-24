@@ -44,7 +44,26 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.
-- **What the model thinks** is folded to one line. The switch *Thinking* under the chat opens it in every chat, while it is written and
+- **How much the chat shows** is chosen under it, for all chats at once: *Simple*, *Steps* or *Everything*. Who begins with Arbor has
+  *Simple*, who had sessions before there was this choice has *Steps*. It changes only what you see: the model gets the same, and the
+  chat keeps all. Your place in the chat stays when you change it.
+  - *Simple*: the answers, and between them one line in plain words for the work, as "Changed 2 files, ran the test command, it ended
+    without an error". A click opens it to its steps, at its place. It says only what Arbor knows: what was called, how often and how it
+    ended, not whether it was any good. What goes on and what went wrong stand first, as in "One command failed, 2 more ran after it";
+    the rest in the order in which each thing happened last. "Without an error" is not said when a file was edited after the tests.
+  - What leaves this computer is in that line, too: "sent data to example.com", or "may have sent data to ..." when the command failed,
+    was stopped, still runs beside the chat, or ended well without telling so of that part, as with a pipe or an "or" in it. Where Arbor sees no place, a few known programs are named where a command begins with them, as
+    "used ssh" or "may have used ssh". When nothing of it is said, that doesn't mean that nothing left: what a script sends isn't seen.
+  - *Steps*: a line for each step, with the changes in files open. *Everything*: commands and what they said, all open.
+  - *Commands and what they said*, *Changes in files* and *Times and speeds* can be turned on and off by themselves; the choice is then
+    called *Own*. With the times and speeds stands also how long the last turn took, without the time in which it
+    waited for you, and what the last request cost: *Simple* doesn't show them.
+  - *Context: how full it is* is a switch of its own, on from the start, which no view changes: the bar and the number beside the
+    button that sends. Switched off, a bar without the number still comes when only 5 % of the window are left before the older part is
+    made shorter.
+  - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
+    shows the whole command.
+- **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
   after; what you fold or open by hand stays so. It changes only what you see, not how much the model thinks.
 - **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: once
   the next turn has begun, it is gone when the page is loaded again.

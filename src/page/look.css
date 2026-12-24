@@ -211,6 +211,7 @@ svg { flex: none; display: block; }
 	color: var(--text); cursor: pointer;
 }
 .item > svg { color: var(--quiet); }
+.item small { display: block; white-space: normal; font-size: 12px; line-height: 16px; color: var(--quiet); }
 .item > .end { margin-inline-start: auto; padding-inline-start: 12px; }
 .item:hover, .item:focus, .item.on { background: var(--hover); outline: none; }
 .item.on { background: var(--soft); }
@@ -522,6 +523,8 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .ask .why + .long { margin-top: 4px; }
 .ask .buttons { margin-top: 12px; }
 .ask .buttons .cut { white-space: normal; }
+.ask .short { margin: 8px 0 0; font-weight: 600; }
+.ask .buttons:has(+ .short) .go { outline: 2px solid var(--wait); outline-offset: 2px; }
 .ask .secret { max-width: 420px; margin: 8px 0; }
 
 /* ---- Around a session ---- */
@@ -587,6 +590,12 @@ button.line-row:hover { background: var(--hover); }
 .speeds > .allowed { display: inline-flex; align-items: center; gap: 4px; margin: -1px auto -1px -6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--quiet); }
 .speeds > .allowed:hover { background: var(--hover); color: var(--text); }
 .speeds b { font-weight: 600; color: var(--quiet); }
+button.shows { font: inherit; }
+button.shows:hover, button.shows[aria-expanded="true"] { color: var(--text); }
+.shows-control { display: grid; justify-items: start; gap: 10px; }
+.shows-control > label { display: flex; align-items: center; gap: 10px; font-weight: 400; }
+.large .value:has(> .shows-control) { flex-direction: row; }
+.step-line > .verb:has(.summed) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shows { display: flex; align-items: center; gap: 6px; color: var(--quiet); }
 .shows > .switch { width: 28px; height: 16px; padding: 2px; }
 .shows > .switch[aria-checked="true"]::after { margin-inline-start: 12px; }
@@ -657,8 +666,16 @@ button.line-row:hover { background: var(--hover); }
 .opened-row > p { margin-bottom: 10px; }
 .schedule { padding: 4px 0 12px; border-bottom: 1px solid var(--line); }
 .schedule > .title-line { min-height: 32px; }
+.schedule > .with-mark:first-child { padding-block: 6px; }
 .schedule .acts { display: flex; flex: none; }
 .schedule > p { overflow-wrap: anywhere; }
+/* All of it is to be read, so nothing of it scrolls away in a box of its own. */
+.strange { padding: 4px 0 10px; overflow-wrap: anywhere; }
+.strange > .output { max-height: none; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.strange > .facts { margin: 8px 0; border-collapse: collapse; }
+.facts :is(th, td) { padding: 2px 16px 2px 0; text-align: start; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.facts th { font-weight: inherit; color: var(--quiet); white-space: nowrap; }
+.opened .strange { padding-inline: 26px 6px; }
 .when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .when > .choice { width: auto; }
 .when > .field { flex: 0 1 auto; }

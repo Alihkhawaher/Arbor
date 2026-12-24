@@ -29,6 +29,10 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 - What one works in is a "session", and one it starts a "sub session": never chat, task or conversation.
 - A button says what happens: "Delete", not "OK". The way out is "Cancel" and changes nothing.
 - An empty place says what will be there and has the one button that begins it. A failure says what happened and what to do.
+- A line for several steps says in plain words what the rows know. First what goes on ("Running a command") and what went wrong ("One
+  command failed, 2 more ran after it"), then the rest in past tense, each thing where it happened last. "One" is a word, from two on it is
+  a figure. Never whether it was any good, and never more than is known: "may have sent data to", "it ended without an error".
+  It is one line high, always; what doesn't fit is cut at its end. The words are in `session/shows.tsx`.
 - Numbers have their unit: `6 s`, `31.9 t/s`, `66k`.
 
 ## Direction
@@ -53,6 +57,7 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 - **A `Choice`** with `groups` shows each of them, with a word on one that has nothing; a big one opens in place. What can't be used any more is said at the choice (`wrong`).
 - **An `Ask`** hears no key in the half second after the keys became its own, so that what was being typed doesn't answer it, and
   shows none while something is written in the message box. Enter allows nothing that is folded or out of sight: the first press opens and brings it, the button too.
+  Where it warns (`warns`) Enter allows nothing, not on the button either: Ctrl+Enter does, or a press, and the key stands on the button.
   All of what is asked for can be seen: letters that hide are shown by number (`honest`), long lines go on in the next one, and
   what is below is counted (`Long`).
 - **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until
@@ -60,6 +65,8 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
   once, in a few words, apart from it (`Told`); of a failure also why.
 - **Try again** stands under the last failure of a chat for as long as its session is failed. A press shows at once that it goes on, a second one does nothing.
   Beside it is the way to the settings of the provider that was the reason (`NoteItem.provider`), while there is one.
+- **What a strange hand wrote** and waits for a yes (`parts/waiting.tsx`) stands whole, with the reason above it and *Allow* and *Remove* below, so
+  that one passes by all of it. Signs that nobody sees stand in it by their number (`seen` in `say.ts`).
 - **What is too wide** (code, changes, output) fades out at its right edge until one has scrolled there; code has a button to wrap it.
 - **`Sheet`** is a screen that is read from the top (vault, memory, use of models). `Sure` asks before what can't be taken back, `Some` shows the first of many.
 - **`Bars`**: amounts in one colour, at most two parts of it, its numbers in a table under it and in the tip of each bar.

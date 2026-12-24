@@ -51,6 +51,8 @@ class Scroll {
 	top = 0;
 	/** The row at the upper edge, and how far into it the edge is: this stays where it is when anything else changes. */
 	anchor = { key: "", into: 0 };
+	/** The rows are other ones: the edge is held by the one that stayed until all that is drawn was measured. */
+	held = false;
 	drawn: number[] = [];
 	/** The keys of those that are always drawn. */
 	kept: string[] = [];
@@ -101,12 +103,32 @@ class Scroll {
 			box.scrollTop = top;
 		}
 		this.top = box.scrollTop;
-		this.remember();
+		if (!this.held) this.remember();
 	}
 
 	remember(): void {
+		this.held = false;
 		const index = this.heights.find(this.top);
 		this.anchor = { key: this.heights.key(index) ?? "", into: this.top - this.heights.top(index) };
+	}
+
+	/** Other rows. When the one at the edge is gone, as in another view of the same, the nearest that stays holds the place: one in sight, else the last before. */
+	change(keys: string[], height: number): void {
+		const { heights, anchor } = this;
+		const edge = heights.index(anchor.key);
+		// Nearly always it is where it was: with ten thousand rows nothing more may be asked at each piece of an answer.
+		if (edge >= 0 && keys[edge] !== anchor.key && !keys.includes(anchor.key)) {
+			const there = new Set(keys);
+			let next = edge;
+			while (next < heights.count && heights.top(next) < this.top + height && !there.has(heights.key(next) ?? "")) next++;
+			const inSight = next < heights.count && heights.top(next) < this.top + height;
+			if (!inSight) for (next = edge; next >= 0 && !there.has(heights.key(next) ?? ""); ) next--;
+			// After one that is above comes what took the place of the rest.
+			if ((this.held = next >= 0)) this.anchor = { key: heights.key(next) as string, into: inSight ? this.top - heights.top(next) : heights.top(next + 1) - heights.top(next) };
+		}
+		heights.setKeys(keys);
+		const now = heights.index(this.anchor.key);
+		if (now >= 0) this.top = Math.max(0, heights.top(now) + this.anchor.into);
 	}
 
 	/** The reader has scrolled. */
@@ -142,7 +164,7 @@ export function LongList<T>(p: LongListProps<T>) {
 	const { heights, rows } = scroll;
 	if (scroll.items !== p.items) {
 		scroll.items = p.items;
-		heights.setKeys(p.items.map(p.keyOf));
+		scroll.change(p.items.map(p.keyOf), box.current?.clientHeight ?? 0);
 		scroll.kept = p.keep ? p.items.filter(p.keep).map(p.keyOf) : [];
 	}
 	scroll.drawn = scroll.wanted(box.current);
@@ -152,7 +174,7 @@ export function LongList<T>(p: LongListProps<T>) {
 		const wanted = scroll.wanted(box.current);
 		if (wanted.length !== scroll.drawn.length || wanted.some((index, at) => index !== scroll.drawn[at])) {
 			again((count) => count + 1);
-		}
+		} else if (scroll.held) scroll.remember();
 		setAway(Boolean(p.follow) && !scroll.following);
 		const asks = p.asks === undefined ? -1 : heights.index(p.asks);
 		// Its first line in sight is enough to see it.

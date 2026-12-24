@@ -133,6 +133,30 @@ describe("a session in the terminal", () => {
 		]);
 	});
 
+	test("Enter is a yes where nothing warns; where something does it says that it is none, and the letter is", async () => {
+		const answers: unknown[] = [];
+		const program = madeUpProgram([async ({ ask, text }) => {
+			answers.push(await ask({ title: "first", ask: { type: "approval", why: ["Runs a command"], again: null } }));
+			answers.push(await ask({ title: "second", ask: { type: "approval", why: ["No copy"], again: null, warns: true } }));
+			await text("After all.");
+		}]);
+		const screen = await start(program, ["begin"]);
+		await screen.shows(/♦ first/);
+		await later(720);
+		screen.press("\r");
+		await screen.shows(/♦ second/);
+		expect(screen.text).not.toContain("Enter is no yes");
+		await later(720);
+		screen.press("\r");
+		await screen.shows("Enter is no yes to this: y yes");
+		screen.press("\r");
+		await later(30);
+		expect(answers).toHaveLength(1);
+		screen.press("y");
+		await screen.shows("After all.");
+		expect(answers).toEqual(Array(2).fill({ type: "approval", yes: true, again: false, words: "" }));
+	});
+
 	test("questions and secrets, also of a sub session; a secret is never on the screen", async () => {
 		const answers: unknown[] = [];
 		const program = madeUpProgram([async ({ ask, sub, text }) => {
@@ -237,6 +261,30 @@ describe("a session in the terminal", () => {
 		screen.press("go", "\r");
 		await screen.shows("lets commands run");
 		expect(screen.text).not.toContain("/auto takes it back");
+	});
+
+	test("a timer that Arbor didn't write is shown whole by /jobs, and only a yes to it lets it go off", async () => {
+		const program = madeUpProgram([]);
+		const did: unknown[] = [];
+		Object.assign(program.backend, {
+			allowJob: async (...what: unknown[]) => void did.push(["allow", ...what]), stopJob: async (...what: unknown[]) => void did.push(["stop", ...what]),
+		});
+		const whole = "Each night at 02:00\nnpm \u202epublish";
+		const job = { id: "one", kind: "timer" as const, title: "At night", since: 0, until: null, log: null, waits: { why: "Arbor didn't write its file.", whole } };
+		program.list.push(madeUpSession({ id: "was", title: "Was", state: "waitsForOthers", folder: WORK, jobs: [job] }));
+		const screen = await start(program, ["-r", "was"]);
+		await screen.shows("a timer waits for your yes: /jobs");
+		for (const keys of [["\r"], ["take", "\r"], ["allow", "\r"]]) {
+			screen.press("/jobs", "\r");
+			await screen.shows("Which?");
+			screen.press("\r");
+			await screen.shows("Allow what stands above?");
+			for (const key of keys) screen.press(key);
+			await later(60);
+		}
+		expect(screen.text).toContain("Each night at 02:00");
+		expect(screen.text).not.toContain("\u202e");
+		expect(did).toEqual([["stop", "was", "one"], ["allow", "was", "one", whole]]);
 	});
 
 	test("/settings names a long text by its first line, and shows all of it only to change it", async () => {

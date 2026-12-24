@@ -48,6 +48,11 @@ A question names its reasons. *Allow*, *Don't ask again for ...* (it says for wh
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
 all connectors through, but for what destroys.
 
+**Where a question warns**, a plain Enter is no yes: a hand presses it by habit. That is every question that comes in Bypass too, as
+something may be lost for good or goes out, or the browser may buy something. On the page Ctrl+Enter or a press on *Allow* is the yes
+there, and *Don't ask again* has no key; in the terminal it is the letter `y`. Enter then only says so. Where nothing warns Enter is a yes
+as before. No question tells of the costs of a picture, a video or speech that a paid server makes.
+
 **A yes for all commands of a session.** Where a command has no name that a yes could be for, "Don't ask again" is for any command, until the
 session ends or Arbor is started again. That session then asks about commands as Bypass does: before what can't be undone, and before what
 leaves this computer. Reading outside of the session's folder still asks, for that folder, where Arbor can read the path in the command:

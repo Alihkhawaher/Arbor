@@ -26,6 +26,15 @@ export const SETTINGS: Setting[] = [
 		help: "How a model is to work. New sessions take a change, and others when they are made shorter. Arbor adds what it needs, and your rules.",
 	},
 	{
+		// Its parts, "steps", "commands", "changes" and "numbers": all that isn't there is folded, so none is the simplest view.
+		key: "look.shows", page: "Look", label: "How much a chat shows", kind: { type: "list" }, default: [],
+		help: "Simple: the answers, and one line for the work between them. Steps: a row for each step. Everything: commands and their output are open, too.",
+	},
+	{
+		key: "look.context", page: "Look", label: "Context: how full it is", kind: { type: "switch" }, default: true,
+		help: "Beside the button that sends. Switched off, a bar still comes once it is nearly full.",
+	},
+	{
 		key: "look.thinking", page: "Look", label: "Show what the model thinks", kind: { type: "switch" }, default: false,
 		help: "In every chat it is open while it is written, and stays open. The switch \"Thinking\" under a chat is the same one.",
 	},

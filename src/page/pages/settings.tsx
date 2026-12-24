@@ -13,6 +13,7 @@ import { List, Row } from "../parts/row";
 import { Sure } from "../parts/sheet";
 import { arbor, go, run, useAsked } from "../program";
 import { withCode } from "../session/items";
+import { ShowsControl, SHOWS } from "../session/shows";
 import { type Child, useEffect, useMemo, useRef, useState } from "../view";
 import { McpServers } from "./mcp";
 import { Providers } from "./providers";
@@ -77,13 +78,14 @@ function Value({ line, value }: { line: Line; value: SettingValue }) {
 	const [back, setBack] = useState(false);
 	const [typed, setTyped] = useState(() => formOf<string>(`setting ${key}`) ?? null);
 	const reset = () => (setTyped(null), void set(null));
-	const large = kind.type === "list" || (kind.type === "text" && kind.lines);
+	const shows = key === SHOWS;
+	const large = shows || kind.type === "list" || (kind.type === "text" && kind.lines);
 	return (
 		<div className={large ? "large" : undefined}>
 			<Setting title={label} about={help}>
 				{(id) => (
 					<div className="value">
-						{!same(value, usual) && <IconButton icon={<RotateCcw size={16} />} label="Back to what it was at first" onPress={() => (large ? setBack(true) : reset())} />}
+						{!shows && !same(value, usual) && <IconButton icon={<RotateCcw size={16} />} label="Back to what it was at first" onPress={() => (large ? setBack(true) : reset())} />}
 						<Control id={id} line={line} value={value} set={set} typed={typed} onType={setTyped} />
 					</div>
 				)}
@@ -162,6 +164,7 @@ function Control({ id, line: { key, kind, label }, value, set, typed, onType }: 
 		case "model":
 			return <ModelChoice id={id} label={label} value={String(value)} set={set} />;
 		case "list":
+			if (key === SHOWS) return <ShowsControl value={value} />;
 			return text((value as string[]).join("\n"), (all) => all.split("\n").map((one) => one.trim()).filter(Boolean), { lines: 3, mono: true, placeholder: "One on a line" });
 		case "folder":
 			return (

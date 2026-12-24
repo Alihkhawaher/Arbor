@@ -4,11 +4,14 @@ import { applyChange, type Chat, type Event, type Item, type Live, type NoteItem
 import { arbor, say } from "../program";
 import { useEffect, useMemo, useStore } from "../view";
 import { holderOf } from "./pieces";
+import { isFolded, type Shows } from "./shows";
 
-/** One row: an item, or several reads in a row. */
+/** One row: an item, several reads in a row, or the line for several steps. */
 export interface Shown {
 	key: string;
 	items: Item[];
+	/** One line in plain words for all of them. Opened, their own rows come after it. */
+	line: boolean;
 	/** The trunk begins, or ends, here. */
 	first: boolean;
 	last: boolean;
@@ -30,25 +33,34 @@ const isRead = (item: Item) => item.type === "tool" && item.kind === "read" && i
 /** What stands on the trunk; a message stands between two of them. */
 const isStep = (item: Item | undefined) => item !== undefined && item.type !== "message";
 
+const LINE = "line ";
+
 /**
  * The rows for these items. A row that says the same as before is the same object, so it isn't drawn again. `keys`: whether the
- * keys are for the question now.
+ * keys are for the question now. `opened`: by its key, whether a line was opened.
  */
-export function rowsOf(items: readonly Item[], working: boolean, before: Map<string, Shown>, keys = true): Shown[] {
+export function rowsOf(items: readonly Item[], working: boolean, before: Map<string, Shown>, keys = true, shows?: Shows, opened?: Map<string, boolean>): Shown[] {
 	const rows: Shown[] = [];
 	const asking = items.find(waiting);
 	const failure = failureOf(items);
+	let unfolded = 0; // Up to here the steps of an opened line have rows of their own.
 	for (let at = 0; at < items.length; at++) {
 		const from = at;
-		if (isRead(items[at])) while (at + 1 < items.length && isRead(items[at + 1])) at++;
+		const line = at >= unfolded && shows !== undefined && isFolded(items[at], shows);
+		if (line) while (at + 1 < items.length && isFolded(items[at + 1], shows)) at++;
+		else if (isRead(items[at])) while (at + 1 < items.length && isRead(items[at + 1])) at++;
 		const own = items.slice(from, at + 1);
-		const grows = working && at === items.length - 1;
+		const start = line ? LINE : "";
+		// Older steps may join a row at its beginning: it stays the same row, where the reader sees it.
+		const key = start + (own.find(({ id }) => before.has(start + id))?.id ?? own[0].id);
+		const isOpen = line && opened?.get(key) === true;
+		const grows = working && at === items.length - 1 && !isOpen;
 		const row: Shown = {
-			// Older reads may join a row at its beginning: it stays the same row, where the reader sees it.
-			key: String(own.find(({ id }) => before.has(String(id)))?.id ?? own[0].id),
+			key,
 			items: own,
-			first: isStep(own[0]) && !isStep(items[from - 1]),
-			last: isStep(own[0]) && !isStep(items[at + 1]) && !grows,
+			line,
+			first: isStep(own[0]) && !isStep(items[from - 1]) && from >= unfolded,
+			last: isStep(own[0]) && !isStep(items[at + 1]) && !grows && !isOpen,
 			grows,
 			asks: keys && own[0] === asking,
 			fails: own[0] === failure,
@@ -58,6 +70,10 @@ export function rowsOf(items: readonly Item[], working: boolean, before: Map<str
 			old && old.first === row.first && old.last === row.last && old.grows === grows && old.asks === row.asks && old.fails === row.fails &&
 			old.items.length === own.length && old.items.every((item, index) => item === own[index]);
 		rows.push(same ? old : row);
+		if (isOpen) {
+			unfolded = at + 1;
+			at = from - 1;
+		}
 	}
 	return rows;
 }
@@ -147,8 +163,14 @@ export class Followed {
 			const items = this.chat?.items ?? [];
 			const found = holderOf(items.filter(({ id }) => id < before), quote);
 			if (found) {
-				await new Promise(requestAnimationFrame);
-				const key = [...this.rows.values()].find((row) => row.items.some(({ id }) => id === found.id))?.key;
+				const rowOf = async () => {
+					await new Promise(requestAnimationFrame);
+					return [...this.rows.values()].findLast((row) => row.items.some(({ id }) => id === found.id));
+				};
+				let row = await rowOf();
+				// Folded into a line with others: that one first.
+				if (row?.line) this.fold(row.key, true), (row = await rowOf());
+				const key = row?.key;
 				if (key && found.type !== "message" && found.type !== "text") this.fold(key, true);
 				return key;
 			}
@@ -179,8 +201,8 @@ export class Followed {
 		this.draw();
 	}
 
-	shown(working: boolean, keys: boolean): Shown[] {
-		const rows = rowsOf(this.chat?.items ?? [], working, this.rows, keys);
+	shown(working: boolean, keys: boolean, shows: Shows): Shown[] {
+		const rows = rowsOf(this.chat?.items ?? [], working, this.rows, keys, shows, this.opened);
 		this.rows = new Map(rows.map((row) => [row.key, row]));
 		return rows;
 	}
