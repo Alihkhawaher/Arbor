@@ -69,7 +69,7 @@ body[data-place="side"][class*="vscode-"] {
 body.vscode-high-contrast {
 	--raised: var(--ground); --field: var(--ground); --hover: var(--ground); --soft: var(--ground);
 	--wait-ground: var(--ground); --wait-line: var(--amber); --line: var(--vscode-contrastBorder, var(--text));
-	--trunk: color-mix(in srgb, var(--text) 55%, var(--ground)); --shadow: none;
+	--trunk: color-mix(in srgb, var(--text) 55%, var(--ground)); --shadow: none; --focus: var(--vscode-focusBorder, var(--text));
 	--quiet: color-mix(in srgb, var(--text) 88%, var(--ground)); --faint: color-mix(in srgb, var(--text) 78%, var(--ground));
 }
 
@@ -77,6 +77,8 @@ body.vscode-high-contrast {
 .vscode-high-contrast :is(.row.on, .row:hover, .item.on, .item:hover, .item:focus, .icon-button:hover, .icon-button[aria-current], .waiting > button:hover) {
 	outline: 1px solid var(--line); outline-offset: -1px;
 }
+/* What has the keyboard has VS Code's own frame for it, also where it is the chosen one. */
+.vscode-high-contrast :is(.row.on, .row, .item, .icon-button, .waiting > button):focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .vscode-high-contrast .text code { padding: 0; }
 
 /* ---- The page ---- */
@@ -95,7 +97,7 @@ button { background: none; border: 0; padding: 0; text-align: start; cursor: poi
 button:disabled { cursor: default; }
 svg { flex: none; display: block; }
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+:focus-visible { outline: 2px solid var(--focus, var(--accent)); outline-offset: 1px; }
 ::selection { background: color-mix(in srgb, var(--leaf) 35%, transparent); }
 ::placeholder { color: var(--faint); opacity: 1; }
 .number { font: 12px/18px var(--head); font-variant-numeric: tabular-nums; color: var(--faint); white-space: nowrap; }

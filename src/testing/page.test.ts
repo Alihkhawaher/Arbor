@@ -2014,6 +2014,22 @@ describe("the page", () => {
 		}
 	});
 
+	inPage("in high contrast what has the keyboard has VS Code's own frame, the chosen row too", async () => {
+		for (const [theme, color] of [["contrast", "rgb(243, 133, 24)"], ["contrast-light", "rgb(0, 107, 189)"]]) {
+			await openAt({ page: "chat", session: "late" }, inBrowser, theme);
+			await run("document.querySelector('.tree > .row.on').focus()");
+			const frame = () => run<string>("(({ outlineColor, outlineWidth, outlineStyle }) => [outlineWidth, outlineStyle, outlineColor].join(' '))(getComputedStyle(document.activeElement))");
+			await browser.key("ArrowDown");
+			expect(await run("document.activeElement.matches('.tree > .row:not(.on)')")).toBe(true);
+			expect(await frame()).toBe(`2px solid ${color}`);
+			await browser.key("ArrowUp");
+			expect(await run("document.activeElement.matches('.tree > .row.on')")).toBe(true);
+			expect(await frame()).toBe(`2px solid ${color}`);
+			await browser.key("Tab");
+			expect(await frame()).toContain(color);
+		}
+	});
+
 	inPage("in VS Code the side bar opens tabs and marks the one in front", async () => {
 		await openAt({ page: "sessions" }, (program) => void (program.begins.where = "vscode"));
 		expect(await run("document.body.dataset.place")).toBe("side");

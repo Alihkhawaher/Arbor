@@ -11,7 +11,7 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 |---|---|
 | **Colours** | In VS Code the ground and the text are the theme's, in a browser our own, light and dark. Fills, lines and quiet text are mixed from the two. Ours are only three: **leaf** (goes on, chosen, a link), **amber** (waits for you), **red** (failed, deletes). Code has four more. |
 | **Contrast** | All text has at least 4.5 : 1, in every theme: `look.ts` moves a colour that has less. A new text colour, or a new ground under text, goes into its table. |
-| **High contrast** | Lines in place of tints. What is chosen or pointed at gets an outline. |
+| **High contrast** | Lines in place of tints. What is chosen or pointed at gets an outline; what has the keyboard, VS Code's own frame for it. |
 | **Type** | `--head` for names, titles and numbers; `--read` for what is read; `--mono` for code, paths typed by hand, commands. 14/22 for messages, 13/18 for everything else, 12 for what stands beside. Titles 15 and 20. Bold (600) for what is chosen, a title, the main button. |
 | **Room** | Steps of 2 up to 8, then 12, 16, 20, 24. A line is 28 high, a row of the side bar 30, a button and a field 32. The column that is read is 736 wide at most. Below 520 px (`.narrow-aware`, a container and not the window) the margins shrink and key hints go. |
 | **Corners** | 6 for what is pressed or typed in, 8 for code and pictures, 10 for boxes and what floats, 12 for a dialog. |
