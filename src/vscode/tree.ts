@@ -11,6 +11,11 @@ const WORDS: Record<State, string> = {
 const REST = 100;
 /** How long VS Code may take from the top rows to asking for what is under the open ones. */
 const FETCH = 300;
+/**
+ * VS Code takes a change at once, but one that comes within 200 ms of another only when there was none for so long. Told more often,
+ * it would never draw the rows while sessions go on changing.
+ */
+const GATHERS = 250;
 /** "5 min" gets older although nothing happens. */
 const MINUTE = 60_000;
 
@@ -40,10 +45,12 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 	private listed = false;
 	/** Whether VS Code was given the rows as they are now. Until then it can't find the one to be marked. */
 	private given = false;
-	/** Runs while VS Code is fetching. Told of a change now, it would forget the rows and then ask for what is under them. */
+	/** Runs while VS Code is fetching, or was told just now. Told of a change while it fetches, it would forget the rows and then ask for
+	 * what is under them. */
 	private fetching: NodeJS.Timeout | undefined;
 	/** It is to be told as soon as it is done. */
 	private late = false;
+	private told = Number.NEGATIVE_INFINITY;
 
 	constructor(private readonly folder: vscode.Uri, private readonly program: Promise<Pick<Program, "backend" | "listen">>) {
 		this.view = vscode.window.createTreeView("arbor.sessions", { treeDataProvider: this, showCollapseAll: true });
@@ -123,17 +130,20 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 
 	private tell(): void {
 		this.late = this.fetching !== undefined;
-		if (!this.late) this.changed.fire();
+		if (this.late) return;
+		this.told = performance.now();
+		this.rest(GATHERS);
+		this.changed.fire();
 	}
 
-	/** VS Code was given rows, and may ask for more within this time. */
-	private gave(time: number): void {
+	/** VS Code is told of nothing for this time: it was given rows and may ask for more, or it was told just now. */
+	private rest(time: number): void {
 		clearTimeout(this.fetching);
 		this.fetching = setTimeout(() => {
 			this.fetching = undefined;
 			if (this.late) this.tell();
 			else this.mark(this.shown);
-		}, time);
+		}, Math.max(time, this.told + GATHERS - performance.now()));
 	}
 
 	/** Marks the row of the session whose tab is in front, once VS Code has it; the keyboard stays where it is. */
@@ -179,7 +189,7 @@ export class SessionTree implements vscode.TreeDataProvider<Row>, vscode.Disposa
 
 	async getChildren(row?: Row): Promise<Row[]> {
 		if (!row) await this.ready;
-		this.gave(row ? REST : FETCH);
+		this.rest(row ? REST : FETCH);
 		if (row) return row.rows;
 		this.given = true;
 		this.late = false;
