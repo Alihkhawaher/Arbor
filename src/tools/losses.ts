@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import { readdirSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
 import { count, oneLine } from "./args";
-import { entryAt, foundAt, isInside, isStrange, isFolder, isTop, leadsFar, pathOf, shown } from "./files";
+import { atOnce, entryAt, foundAt, isInside, isStrange, isFolder, isTop, leadsFar, pathOf, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
 import { type Options, optionsOf } from "./options";
@@ -77,15 +77,17 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 			else if (why) add(`${what} may write over files that have no copy: ${why}`);
 			else result.copy.push(...folders);
 		} else {
-			const files = [...new Set(loss.files)].filter((path) => !isTemporary(where, path));
-			const guarded = files.find((path) => isGuarded(where, path));
+			const files = atOnce(() => [...new Set(loss.files)].filter((path) => !isTemporary(where, path)));
+			const guarded = atOnce(() => files.find((path) => isGuarded(where, path)));
 			if (guarded) {
 				add(asksToEdit(where, guarded).why);
 				continue;
 			}
 			const why = await copies.without(where.session, files);
 			// Checkpoints are built on what is in there.
-			for (const [at, path] of files.entries()) if (!leadsFar(path) && isTop(path)) why[at] = "a git repository is in it";
+			atOnce(() => files.forEach((path, at) => {
+				if (!leadsFar(path) && isTop(path)) why[at] = "a git repository is in it";
+			}));
 			const gone = files.filter((_, at) => why[at] !== null).sort();
 			result.copy.push(...files.filter((_, at) => why[at] === null));
 			if (!gone.length) continue;
@@ -114,7 +116,7 @@ async function lossesIn(step: Step, last: Step | undefined, text: string, where:
 		const all = names.map((name) => filesOf(name, step));
 		if (all.includes(null) && only !== NONE) losses.push({ unseen: SHELL_ONLY, plain });
 		// A new file of git's own counts, too: it may start a program.
-		const found = all.flatMap((some) => some ?? []).filter((path) => only(path) || isGuarded(where, path));
+		const found = atOnce(() => all.flatMap((some) => some ?? []).filter((path) => only(path) || isGuarded(where, path)));
 		if (found.length) losses.push({ files: found, plain });
 	};
 	const { command, name, args } = step;
@@ -135,7 +137,7 @@ async function lossesIn(step: Step, last: Step | undefined, text: string, where:
 	}
 	if (!name || words.SHELLS.has(name)) return losses;
 	if (!has(args, "-WhatIf -whatif")) losses.push(...written(step, files));
-	if (words.DELETERS.has(name)) losses.push(...deleted(step));
+	if (words.DELETERS.has(name)) losses.push(...atOnce(() => deleted(step)));
 	else if (words.EMPTIERS.has(name)) {
 		const named = step.pieces.filter((piece) => !piece.text.startsWith("-"));
 		if (!named.length || step.given) losses.push({ unseen: SHELL_ONLY });

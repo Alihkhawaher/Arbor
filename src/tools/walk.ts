@@ -2,7 +2,7 @@
 
 import { readdir, stat } from "node:fs/promises";
 import { basename, dirname } from "node:path";
-import { isInside, isTop, realPath, slashes, upFrom } from "./files";
+import { atOnce, isInside, isTop, realPath, slashes, upFrom } from "./files";
 import { globPattern, isLeftOut, projectFolders, rulesIn, type Rules } from "./ignore";
 
 const NEVER = new Set([".git", ".hg", ".svn", "node_modules"]);
@@ -23,16 +23,16 @@ export async function walk(folder: string, session: string, signal: AbortSignal,
 		if (signal.aborted) throw new Error("The user stopped this call.");
 		const here = entries.some(({ name }) => name === ".gitignore") ? [...rules, rulesIn(at)].filter((one) => one !== null) : rules;
 		const inner: Promise<void>[] = [];
-		for (const entry of entries) {
+		atOnce(() => entries.forEach((entry) => {
 			const path = `${at}/${entry.name}`;
 			const isFolder = entry.isDirectory();
-			if (!isMeant && ((isFolder && NEVER.has(entry.name)) || isLeftOut(here, path, entry.name, isFolder))) continue;
+			if (!isMeant && ((isFolder && NEVER.has(entry.name)) || isLeftOut(here, path, entry.name, isFolder))) return;
 			if (isFolder) {
 				if (folders) found.push(`${path}/`);
 				inner.push(go(path, here));
 			} else if (entry.isFile()) found.push(path);
 			else if (entry.isSymbolicLink() && isOwn(path)) inner.push(stat(path).then((there) => void (there.isFile() && found.push(path)), () => {}));
-		}
+		}));
 		await Promise.all(inner);
 	};
 	await go(slashes(folder).replace(/\/$/, ""), rules);

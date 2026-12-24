@@ -15,6 +15,8 @@ export interface LongListHold {
 	toEnd: () => void;
 	/** Brings a row to the top. */
 	show: (key: string) => void;
+	/** A row that is drawn. */
+	row: (key: string) => HTMLElement | undefined;
 }
 export interface LongListProps<T> {
 	items: readonly T[];
@@ -211,6 +213,7 @@ export function LongList<T>(p: LongListProps<T>) {
 				scroll.following = false;
 				scroll.anchor = { key, into: 0 };
 			}),
+		row: (key) => rows.get(key),
 	};
 	if (p.hold) {
 		p.hold.current = hold;

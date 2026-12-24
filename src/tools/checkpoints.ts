@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Checkpoints, Host, SessionInfo, Stayed } from "../api";
 import { count } from "./args";
 import { LARGE, print, printOf, type Before, type Changes } from "./changes";
-import { entryAt, foundAt, isFar, isInside, isTop, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
+import { atOnce, entryAt, foundAt, isFar, isInside, isTop, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
 import { ask, git, type Answer } from "./git";
 import { ByPath, isBusy, neighbours, openIn, verdict, type Side, type Step, type Turn } from "./history";
 import type { Copies } from "./losses";
@@ -41,15 +41,32 @@ interface Repository {
 	exact: { settings: string[]; env: Record<string, string> };
 	env: Record<string, string>;
 	how?: string[]; // More settings.
+	anyCase: boolean; // `core.ignorecase`: a folder may be `up` on the disk and `UP` in git's list, and is the same.
 }
+/** Before a name, that git finds it in any case. Without it, it does so only for a file that is asked about alone. */
+const ANY_CASE = ":(icase,literal)";
+const caseless = ({ anyCase }: Repository) => (name: string) => (anyCase ? name.toLowerCase() : name);
 
 const exactly = (repository: Repository): Repository =>
 	({ ...repository, env: { ...repository.env, ...repository.exact.env }, how: repository.exact.settings });
 /** Whether a name is one of these, or lies in a folder of them. */
-const among = (some: string[]) => {
-	const all = new Set(some);
-	return (name: string) => all.has(name) || [...name.matchAll(/\//g)].some(({ index }) => all.has(name.slice(0, index + 1)));
+const among = (some: string[], as = (name: string) => name) => {
+	const all = new Set(some.map(as));
+	return (name: string) => all.has(as(name)) || [...name.matchAll(/\//g)].some(({ index }) => all.has(as(name.slice(0, index + 1))));
 };
+/** The folder that both are in, or one of them if the other is in it. */
+const shared = (one: string, other: string): string =>
+	(!one || `${other}/`.startsWith(`${one}/`) ? one : shared(one.slice(0, Math.max(0, one.lastIndexOf("/"))), other));
+/** Names for one command line of git's each: Windows takes 32,767 signs. */
+function inParts(all: string[]): string[][] {
+	const parts: string[][] = [];
+	let size = Infinity;
+	for (const name of all) {
+		if ((size += name.length + 3 + ANY_CASE.length) > 20_000) size = parts.push([]) && name.length;
+		parts.at(-1)?.push(name);
+	}
+	return parts;
+}
 /** What git named there: only a link may lead elsewhere. */
 function listedAt(path: string) {
 	const found = lstatSync(path, { throwIfNoEntry: false });
@@ -95,8 +112,8 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 	/** Null: the folder is in no repository, git isn't there, or the user wants no checkpoints. */
 	async repository({ id, folder }: SessionInfo): Promise<Repository | null> {
 		if (isFar(folder) || this.host?.setting("checkpoints.on") === false) return null;
-		const asked = await ask(folder, "rev-parse", "--show-toplevel", "--git-path", "objects", "--git-path", "index",
-			"--show-object-format");
+		const [asked, anyCase] = await Promise.all([ask(folder, "rev-parse", "--show-toplevel", "--git-path", "objects", "--git-path", "index",
+			"--show-object-format"), ask(folder, "config", "--type=bool", "--get", "core.ignorecase")]);
 		const [top, objects, index, format] = asked?.trim().split("\n") ?? [];
 		if (!top || !objects) return null;
 		const whole = (path: string) => (isAbsolute(path) ? path : join(folder, path));
@@ -104,6 +121,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		return {
 			top: realPath(top),
 			index: whole(index),
+			anyCase: anyCase?.trim() === "true",
 			exact: { settings: ["-c", "core.autocrlf=false"], env: { GIT_ATTR_SOURCE: NOTHING[format] ?? NOTHING.sha1 } },
 			env: {
 				GIT_INDEX_FILE: this.file(id, "index"), GIT_OBJECT_DIRECTORY: this.file(id, "objects"),
@@ -112,10 +130,12 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		};
 	}
 
-	private async run({ top, env, how = [] }: Repository, args: string[], input?: string, signal?: AbortSignal): Promise<Answer> {
+	private async run({ top, env, how = [], anyCase }: Repository, args: string[], input?: string, signal?: AbortSignal): Promise<Answer> {
 		const settings = ["-c", "core.safecrlf=false", "-c", "core.longpaths=true", "-c", "core.quotePath=false", "-c",
 			"core.splitIndex=false", "-c", "advice.addEmbeddedRepo=false"];
-		return git(top, [...settings, ...how, ...args], { env, input, signal, seconds: 300 });
+		const names = anyCase ? args.lastIndexOf("--") : -1;
+		const all = names < 0 ? args : args.map((arg, at) => (at > names && arg !== "." ? ANY_CASE + arg : arg));
+		return git(top, [...settings, ...how, ...all], { env: names < 0 ? env : { ...env, GIT_LITERAL_PATHSPECS: "0" }, input, signal, seconds: 300 });
 	}
 	private async need(repository: Repository, args: string[], input?: string, signal?: AbortSignal): Promise<Answer> {
 		const answer = await this.run(repository, args, input, signal);
@@ -160,7 +180,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			const [seen, hidden] = await Promise.all([listed("--modified"), listed("--ignored", "--directory").catch(() => listed("--ignored"))]);
 			// Git lists a folder too when only all in it is ignored: what comes into it later may not be.
 			const ignored = hidden.filter((name, at) => !name.endsWith("/") || !hidden[at + 1]?.startsWith(name));
-			const isIgnored = among(ignored);
+			const isIgnored = among(ignored, caseless(repository));
 			const wanted = [...seen, ...odd, ...also.filter((name) => isIgnored(name) && existsSync(join(repository.top, name)))];
 			const left = new Set<string>();
 			const others: string[] = [];
@@ -289,47 +309,82 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			const repository = await this.repository(session);
 			if (!repository) throw new Error("there is no git repository here");
 			const wanted = paths.map((path) => slashes(relative(repository.top, realPath(path))));
-			const under = wanted.length ? ["--", ...new Set(wanted.map((one) => one || "."))] : [];
+			// Too many for one command line: then the folder that they are all in.
+			const named = inParts(wanted).length > 1 ? [wanted.reduce(shared)] : wanted;
+			const under = named.length ? ["--", ...new Set(named.map((one) => one || "."))] : [];
 			// What was added with -f is in the user's index only, and git ignores it.
 			const also = names(await this.need({ ...repository, env: {} }, ["ls-files", "-z", ...under]));
-			const { tree, left } = await this.take(session, repository, signal, also, wanted.map((one) => one || "."));
+			const { tree, left } = await this.take(session, repository, signal, also, named.map((one) => one || "."));
 			const open = names(await this.need(exactly(repository), ["ls-files", "-z", "--modified", "--others", "--exclude-standard", ...under]));
+			const as = caseless(repository);
+			const all = wanted.map(as);
 			const missing = [...new Set([...left, ...open])].filter((name) => !name.endsWith("/") && existsSync(join(repository.top, name))
-				&& wanted.some((one) => !one || name === one || name.startsWith(`${one}/`)));
+				&& all.some((one) => !one || as(name) === one || as(name).startsWith(`${one}/`)));
 			if (missing.length) throw new Error(`${missing.slice(0, 3).join(", ")}${missing.length > 3 ? ` and ${count(missing.length - 3, "other")}` : ""} can't be read, or there is too much that is new for one checkpoint`);
 			return `The files as they were before it are in git's tree ${tree}, with GIT_ALTERNATE_OBJECT_DIRECTORIES=${slashes(repository.env.GIT_OBJECT_DIRECTORY)}: git restore --source=<tree> -- <file>`;
 		});
 	}
 
+	/** What git lists of each of these names; null where it can't say. Many at a time: each question is a program started, and a thousand of
+	 * them stop the computer. */
+	private async ofEach(all: string[], as: (name: string) => string, list: (names: string[]) => Promise<string[]>): Promise<(name: string) => string[] | null | undefined> {
+		const found = new Map<string, string[] | null>();
+		let failed = 0;
+		const go = async (some: string[]): Promise<void> => {
+			const listed = await list(some.map((name) => name || ".")).catch(() => null);
+			if (!listed && some.length > 1 && ++failed < 50) { // It may be for one of them alone.
+				const half = some.length >> 1;
+				await go(some.slice(0, half));
+				return go(some.slice(half));
+			}
+			for (const name of some) found.set(as(name), listed && []);
+			const folders = new Set(listed?.filter((one) => one.endsWith("/")).map(as));
+			for (const one of listed ?? []) for (let up = as(one).replace(/\/$/, ""); ; up = up.includes("/") ? up.slice(0, up.lastIndexOf("/")) : "") {
+				found.get(up)?.push(one);
+				if (!up) break;
+			}
+			// Of a folder that is ignored as a whole it gives no more than that.
+			if (folders.size) for (const name of some) for (const { index } of name.matchAll(/\//g)) if (folders.has(as(name.slice(0, index + 1)))) found.get(as(name))?.push(name.slice(0, index + 1));
+		};
+		for (const some of inParts([...new Set(all)])) await go(some);
+		return (name) => found.get(as(name));
+	}
+
 	async without(session: SessionInfo, paths: string[]): Promise<(string | null)[]> {
 		const repository = paths.length ? await this.repository(session).catch(() => null) : null;
 		if (!repository) return paths.map(() => "no checkpoint can be made here");
-		return Promise.all(paths.map(async (path) => {
+		const { top } = repository;
+		const users = { ...repository, env: {} };
+		const all = atOnce(() => paths.map((path) => {
 			const real = realPath(path);
-			if (!isInside(repository.top, real)) return "it is outside the project";
-			if (!isInside(realPath(session.folder), real)) {
-				// No restore brings it back, but git does what is committed.
-				const open = await this.run({ ...repository, env: {} }, ["ls-files", "-z", "--modified", "--others", "--", slashes(relative(repository.top, real))]);
-				if (!open.ok || names(open).length) return "it is outside this session's folder, and has changes that git doesn't hold";
-			}
-			const isOther = (folder: string) => folder !== repository.top && isInside(repository.top, folder) && isTop(folder);
-			if (upFrom(dirname(real)).some(isOther)) return "it is in another repository";
-			const name = slashes(relative(repository.top, real));
-			const isBuilt = (name: string) => name.split("/").some((part) => BUILT.has(part));
-			const list = (...more: string[]) => this.need({ ...repository, env: {} },
-				["ls-files", "-z", ...more, "--", name || "."]).then(names);
-			const hidden = ["--others", "--ignored", "--exclude-standard"];
-			// `--directory` spares the names in a large folder, but is an error of git's two folders deep in an ignored one.
-			const lists = await Promise.all([list(...hidden, "--directory").catch(() => list(...hidden)),
-				list("--others", "--exclude-standard"), list("--stage")]).catch(() => null);
-			if (!lists) return "git can't say what is in it";
-			const [ignored, fresh, known] = lists;
-			const lost = ignored.find((one) => !isBuilt(one));
-			if (lost) return lost.replace(/\/$/, "") === name ? "git ignores it" : `git ignores ${lost}`;
+			const isOther = (folder: string) => folder !== top && isInside(top, folder) && isTop(folder);
+			return { real, name: slashes(relative(top, real)), isOut: !isInside(top, real), isElsewhere: !isInside(realPath(session.folder), real),
+				isOther: isInside(top, real) && upFrom(dirname(real)).some(isOther) };
+		}));
+		// No restore brings back what is elsewhere, but git does what is committed.
+		const as = caseless(repository);
+		const open = await this.ofEach(all.filter((one) => !one.isOut && one.isElsewhere).map(({ name }) => name), as,
+			async (some) => names(await this.need(users, ["ls-files", "-z", "--modified", "--others", "--", ...some])));
+		const asked = all.filter((one) => !one.isOut && !one.isOther && !(one.isElsewhere && open(one.name)?.length !== 0)).map(({ name }) => name);
+		const list = (...more: string[]) => (some: string[]) => this.need(users, ["ls-files", "-z", ...more, "--", ...some]).then(names);
+		const hidden = ["--others", "--ignored", "--exclude-standard"];
+		// `--directory` spares the names in a large folder, but is an error of git's two folders deep in an ignored one.
+		const [ignored, fresh, known] = await Promise.all([this.ofEach(asked, as, (some) => list(...hidden, "--directory")(some).catch(() => list(...hidden)(some))),
+			this.ofEach(asked, as, list("--others", "--exclude-standard")),
 			// 160000: a submodule, of which git holds only a commit's name.
-			if (fresh.some((one) => one.endsWith("/")) || known.some((one) => one.startsWith("160000 "))) return "there is another repository in it";
-			const files = foundAt(real)?.isFile() ? [name] : fresh;
-			const large = files.find((one) => (listedAt(join(repository.top, one))?.size ?? 0) > LARGE);
+			this.ofEach(asked, as, async (some) => (await list("--stage")(some)).filter((one) => one.startsWith("160000 ")).map((one) => one.slice(one.indexOf("\t") + 1)))]);
+		const isBuilt = (name: string) => name.split("/").some((part) => BUILT.has(part));
+		return atOnce(() => all.map(({ real, name, isOut, isElsewhere, isOther }) => {
+			if (isOut) return "it is outside the project";
+			if (isElsewhere && open(name)?.length !== 0) return "it is outside this session's folder, and has changes that git doesn't hold";
+			if (isOther) return "it is in another repository";
+			const [out, others, inner] = [ignored, fresh, known].map((some) => some(name));
+			if (!out || !others || !inner) return "git can't say what is in it";
+			const lost = out.find((one) => !isBuilt(one));
+			if (lost) return `${name}/`.startsWith(lost) || lost === name || lost === `${name}/` ? "git ignores it" : `git ignores ${lost}`;
+			if (inner.length || others.some((one) => one.endsWith("/"))) return "there is another repository in it";
+			const files = foundAt(real)?.isFile() ? [name] : others;
+			const large = files.find((one) => (listedAt(join(top, one))?.size ?? 0) > LARGE);
 			return large ? `${large} is too large for a checkpoint` : null;
 		}));
 	}
