@@ -201,8 +201,10 @@ export class Core {
 
 	info(id: string, waiting = this.#waiting()): SessionInfo {
 		const talk = this.#talks.get(id);
+		const kept = this.store.session(id);
 		return {
-			...this.store.session(id),
+			...kept,
+			limit: kept.limit ?? null, // One of an older Arbor says nothing of it.
 			state: this.#state(id, waiting),
 			asking: talk?.asking ?? "auto",
 			commands: talk?.yes.has(COMMANDS) ?? false,
@@ -284,6 +286,7 @@ export class Core {
 			parent: parent?.id ?? null,
 			model,
 			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
+			limit: given.limit !== undefined ? given.limit : parent && sameModel ? parent.limit : null,
 			mode: given.mode ?? parent?.mode ?? "act",
 			created: now,
 			updated: now,

@@ -83,6 +83,8 @@ export function makeBackend(core: Core): Backend {
 			if ((commands ?? false) !== false) throw new Error("Only your answer to a question allows all commands of a session.");
 			if (commands === false) talk.yes.delete(COMMANDS);
 			if (asking) talk.asking = asking;
+			// Too low or too high is no fault: what counts is worked out where it is used.
+			if (change.limit && !(change.limit > 0)) throw new Error("A limit is a number of tokens.");
 			if (change.project && !store.projects.get().some((project) => project.id === change.project))
 				throw new Error("This project is not there any more.");
 			const fields = Object.fromEntries(Object.entries(change).filter(([, value]) => value !== undefined));
@@ -226,7 +228,7 @@ export function makeBackend(core: Core): Backend {
 			const { model } = store.session(id);
 			const window = (model && store.model(model)?.info.context) || 0;
 			const log = talk.turn?.log ?? new Log(store.log(id));
-			return contextUse(log, talk.scale, window, (window * Number(core.setting("chat.compactAt"))) / 100);
+			return contextUse(core, talk, log, window);
 		},
 		totals: async (since) => store.totals(since),
 
@@ -275,6 +277,7 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 		parent: info.parent ?? null,
 		model: info.model ?? null,
 		thinking: info.thinking ?? "default",
+		limit: info.limit ?? null,
 		mode: info.mode ?? "act",
 		created: info.created,
 		updated: info.updated,

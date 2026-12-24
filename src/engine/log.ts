@@ -211,9 +211,9 @@ export class Log extends LogFile {
 		return last.answer.calls.map((call, n) => ({ id: last.ids.calls[n], call })).filter(({ call }) => !done.has(call.id));
 	}
 
-	/** Whether the last thing that happened is a finished plan. */
+	/** Whether the last thing that happened is a finished plan. A later Arbor may have written lines that this one doesn't know. */
 	restsOnPlan(): boolean {
-		const last = this.entries.findLast((entry) => entry.t !== "note");
+		const last = this.entries.findLast(({ t }) => ["message", "answer", "result"].includes(t));
 		return last?.t === "answer" && !last.cut && !last.answer.calls.length && this.lastMessage?.mode === "plan";
 	}
 
