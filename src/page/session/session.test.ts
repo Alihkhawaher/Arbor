@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Item } from "../../api";
-import { ago, lasted, many, money, nameOf, short, size, speed } from "../say";
+import { ago, lasted, many, money, nameOf, pathOf, short, size, speed } from "../say";
 import { nameOfRef, refOf } from "../models";
-import { pathOf, wantedAt } from "./box";
+import { wantedAt } from "./box";
 import { rowsOf, type Shown } from "./follow";
 
 const tool = (id: number, fields: object = {}): Item => ({

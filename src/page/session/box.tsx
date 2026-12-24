@@ -10,7 +10,7 @@ import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
 import { draftOf, isKept, keepDraft } from "../kept";
 import { arbor, run } from "../program";
-import { nameOf } from "../say";
+import { nameOf, pathOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
 
@@ -184,13 +184,6 @@ export function MessageBox(p: BoxProps) {
 			</div>
 		</div>
 	);
-}
-
-/** file:///C:/a%20b.png is C:/a b.png, and file://server/a.png is //server/a.png. */
-export function pathOf(url: string): string {
-	const { host, pathname } = new URL(url);
-	const path = decodeURIComponent(pathname);
-	return host ? `//${host}${path}` : /^\/[a-z]:/i.test(path) ? path.slice(1) : path;
 }
 
 /** What is being written right before the caret: "@" and a part of a file's name, or "/" and one of a skill's at the very beginning. */
