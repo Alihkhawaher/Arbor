@@ -152,6 +152,7 @@ nothing.
   before every call that its matcher fits. So give a matcher where you can. Hooks for the same moment run side by side.
 - A hook is a program of yours and can do whatever a program can.
 - An agent that writes, moves or deletes `.arbor/hooks.json` has to ask you, in Bypass too.
-- When an agent changes a file that your yes covers, that call runs alone, and no hook runs meanwhile, in no session. That holds for changes
-  that Arbor knows of beforehand: not for those of a script that the agent runs, nor for those of another program.
+- When an agent changes a file that your yes covers, that call runs alone, and no hook of any session in the same window runs meanwhile.
+  That holds for changes that Arbor knows of beforehand. It doesn't for those of a script that the agent runs, of another program, or of
+  a session in a second window: a hook that begins at that very moment may run the changed file without your yes.
 - It is a guard against mistakes, not a lock. An agent can write the same command in a way that your pattern doesn't know.
