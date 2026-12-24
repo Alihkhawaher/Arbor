@@ -104,6 +104,7 @@ export default {
 		async run(w, h) {
 			const { before, all } = await together(w, h)
 			const { session } = h
+			await wait(2000) // After its last turn it writes down what a command changed; cut off before that, nobody could say whose it is.
 			await w.kill()
 			const terminal = open(w, session)
 			try {
