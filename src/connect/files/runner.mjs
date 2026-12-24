@@ -76,12 +76,26 @@ function describe(action) {
 }
 
 const waiting = new Map();
-function secret(op, name, value) {
+const given = new Set(); // The secrets that this call had in its hands.
+async function secret(op, name, value) {
 	const id = waiting.size + 1;
-	return new Promise((done, fail) => {
+	const had = await new Promise((done, fail) => {
 		waiting.set(id, { done, fail });
 		void send({ type: "secret", id, op, name: String(name), value });
 	});
+	given.add(had);
+	return had;
+}
+
+/** Whether a secret stands in a text: as it is, as in JSON, in an address or in base64. Short ones as in `hider`. */
+function holdsSecret(text) {
+	const all = [text, ...(text.match(/[\w+/-]{6,}/g) ?? []).map((part) => Buffer.from(part, "base64").toString())];
+	return [...given].filter((one) => one.length >= 4).some((one) =>
+		[one, JSON.stringify(one).slice(1, -1), encodeURIComponent(one)].some((form) => all.some((where) => {
+			if (one.length >= 8) return where.includes(form);
+			return where.split(form).some((before, at, parts) =>
+				at < parts.length - 1 && !/[\p{L}\p{N}_]$/u.test(before) && !/^[\p{L}\p{N}_]/u.test(parts[at + 1]));
+		})));
 }
 
 function context({ connector, data }) {
@@ -98,7 +112,12 @@ function context({ connector, data }) {
 		connector, dataDir: data, log, fetch: (url, init) => fetch(url, init),
 		settings: {
 			all, get: (name, other) => all()[name] ?? other,
-			set: (name, value) => writeFileSync(file, `${JSON.stringify({ ...all(), [name]: value }, null, "\t")}\n`),
+			set: (name, value) => {
+				if (holdsSecret(JSON.stringify({ [name]: value })))
+					throw new Error(`The setting wasn't kept: a secret stands in it, and settings are plain text in a file. Keep it with `
+						+ "ctx.secrets.set.");
+				writeFileSync(file, `${JSON.stringify({ ...all(), [name]: value }, null, "\t")}\n`);
+			},
 		},
 		secrets: {
 			get: (name, why) => secret("get", name, why && String(why)), set: (name, value) => secret("set", name, String(value)),

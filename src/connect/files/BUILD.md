@@ -154,9 +154,11 @@ guard: "It pays out real money. The user does this by hand.",
 - `ctx.secrets.get(name, why)`: a secret out of Arbor's vault. A plain name (`api_key`) is this connector's own. One with a slash
   (`weather/api_key`) is one that the user keeps for any connector. When it is missing the user is asked for it with your `why`, and you never
   see it. `ctx.secrets.set(name, value)` keeps one that the action got, such as a new token, under a plain name. Never return one, log it or
-  put it in an error. Arbor cuts them out of results as they are, in base64 and as in an address, but not one that was cut up, and
-  one of fewer than eight characters only as a whole word.
-- `ctx.settings.get(name, other)`, `.set(name, value)`, `.all()`: plain settings, such as a default place. Not for secrets.
+  put it in an error. Arbor cuts them out of results, errors and the log: as they are, in base64 (as in a Basic header), as in an
+  address and as in JSON. It doesn't find one that was cut up, one of fewer than eight characters only as a whole word, and one of
+  fewer than four not at all.
+- `ctx.settings.get(name, other)`, `.set(name, value)`, `.all()`: plain settings, such as a default place. They are plain text
+  in a file, so `set` throws when a secret that this call got stands in the value.
 - `ctx.dataDir`: a folder of the connector's own for files, outside its code.
 - `ctx.log(...)`: shows a line to the user while the action runs. `console.log` does the same.
 

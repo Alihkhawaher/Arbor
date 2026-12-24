@@ -402,6 +402,33 @@ test("code that the tests don't count for isn't loaded, however it is asked for"
 	expect(await at.call("read", show("five"))).toContain("own code");
 }, 60_000);
 
+test("a secret that a call got is in none of its plain settings", async () => {
+	const at = world();
+	await at.vault.set("connectors/one/key", 'made-up "secret"/9', "a test");
+	await at.vault.set("connectors/one/pin", "root", "a test");
+	at.put(small(`async (_args, ctx) => {
+		const [key, pin] = [await ctx.secrets.get("key"), await ctx.secrets.get("pin")];
+		await ctx.secrets.set("token", "made-up-new-token");
+		const tried = {
+			plain: { a: ["is " + key] }, base64: "Basic " + Buffer.from("me:" + key).toString("base64"), name: { [key]: 1 },
+			address: "https://x/?k=" + encodeURIComponent(key), word: "it is root", own: "made-up-new-token",
+			part: "rootPath", other: { place: "Paris", days: 3 },
+		};
+		return Object.entries(tried).filter(([name, value]) => {
+			try {
+				ctx.settings.set(name, value);
+				return true;
+			} catch (error) {
+				if (!error.message.includes("ctx.secrets.set")) throw error;
+			}
+		}).map(([name]) => name).join(" ");
+	}`), "one");
+	await at.call("test", { name: "one" });
+	expect(await at.call("read", show("one"))).toMatch(/^part other/);
+	const kept = JSON.parse(readFileSync(join(at.data, "connectors-data/one/settings.json"), "utf8"));
+	expect(kept).toEqual({ part: "rootPath", other: { place: "Paris", days: 3 } });
+}, 30_000);
+
 test("a message that is none of the known is an error of the connector, and ends nothing else", async () => {
 	const at = world();
 	const send = (what: string) => `async () => { process.send(${what}); await new Promise((done) => setTimeout(done, 5000)); }`;
