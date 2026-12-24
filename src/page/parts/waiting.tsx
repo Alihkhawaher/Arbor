@@ -7,7 +7,7 @@ import { Button } from "./button";
 /** `text`: all that it would do or say. `children`: what else counts. The buttons stand below, so that one passes by all of it. */
 export function Waiting(p: { why: string; careful: string; text: string; onAllow: () => void; onRemove: () => void; children?: Child }) {
 	return (
-		<div className="waiting">
+		<div className="strange">
 			<p>{p.why} Nothing of it begins before your yes. {p.careful}</p>
 			<pre className="output" dir="auto">{seen(p.text)}</pre>
 			{p.children}

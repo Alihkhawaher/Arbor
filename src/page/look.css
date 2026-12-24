@@ -670,12 +670,12 @@ button.shows:hover, button.shows[aria-expanded="true"] { color: var(--text); }
 .schedule .acts { display: flex; flex: none; }
 .schedule > p { overflow-wrap: anywhere; }
 /* All of it is to be read, so nothing of it scrolls away in a box of its own. */
-.waiting { padding: 4px 0 10px; overflow-wrap: anywhere; }
-.waiting > .output { max-height: none; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.waiting > .facts { margin: 8px 0; border-collapse: collapse; }
+.strange { padding: 4px 0 10px; overflow-wrap: anywhere; }
+.strange > .output { max-height: none; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.strange > .facts { margin: 8px 0; border-collapse: collapse; }
 .facts :is(th, td) { padding: 2px 16px 2px 0; text-align: start; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
 .facts th { font-weight: inherit; color: var(--quiet); white-space: nowrap; }
-.opened .waiting { padding-inline: 26px 6px; }
+.opened .strange { padding-inline: 26px 6px; }
 .when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .when > .choice { width: auto; }
 .when > .field { flex: 0 1 auto; }

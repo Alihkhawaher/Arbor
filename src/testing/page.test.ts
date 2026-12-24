@@ -2055,21 +2055,21 @@ describe("the page", () => {
 		expect(await run(`document.querySelector("${line} .mark").getAttribute("aria-label")`)).toBe("Waits for you");
 		await browser.click(line);
 		await browser.rest();
-		const text = await run<string>("document.querySelector('.waiting').textContent");
+		const text = await run<string>("document.querySelector('.strange').textContent");
 		for (const part of ["wasn't written by Arbor", "every 60 seconds", "&& node tools/more.mjs", "Go\\u{202e}no"]) expect(text).toContain(part);
-		expect(await run("(({ scrollHeight, clientHeight, scrollWidth, clientWidth }) => [scrollHeight - clientHeight, scrollWidth - clientWidth])(document.querySelector('.waiting .output'))")).toEqual([0, 0]);
+		expect(await run("(({ scrollHeight, clientHeight, scrollWidth, clientWidth }) => [scrollHeight - clientHeight, scrollWidth - clientWidth])(document.querySelector('.strange .output'))")).toEqual([0, 0]);
 		const { waits } = made.list.find(({ id }) => id === "spring")!.jobs.find(({ id }) => id === "strange")!;
-		await press("Allow", "document.querySelector('.waiting')");
+		await press("Allow", "document.querySelector('.strange')");
 		await browser.rest();
 		// The yes is for the text as it came, not for the one with the numbers.
 		expect(lastCall(made, "backend.allowJob")).toEqual(["spring", "strange", waits!.whole]);
-		expect(await run("document.querySelector('.waiting')")).toBeNull();
+		expect(await run("document.querySelector('.strange')")).toBeNull();
 		expect(await run(`document.querySelector("${line}").textContent`)).toContain("1 sub session, 3 jobs");
 
 		await open("spring", strangeTimer);
 		await browser.click(line);
 		await browser.rest();
-		await press("Remove", "document.querySelector('.waiting')");
+		await press("Remove", "document.querySelector('.strange')");
 		await browser.rest();
 		expect(lastCall(made, "backend.stopJob")).toEqual(["spring", "strange"]);
 	});
