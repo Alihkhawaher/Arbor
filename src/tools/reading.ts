@@ -3,6 +3,7 @@
 import { homedir } from "node:os";
 import { normalize, resolve } from "node:path";
 import { isInside, pathsFor } from "./files";
+import { ofGitBash } from "./shells";
 import list from "./reading/commands.json";
 
 export type Shell = "powershell" | "bash" | "cmd";
@@ -20,7 +21,7 @@ export class Unknown extends Error {}
 
 type Raw = Record<string, unknown>;
 type Kind = { name: string; fits: RegExp | null };
-type Takes = { value: "none" | "attached" | "needed" | "maybe"; kind?: Kind };
+type Takes = { value: "none" | "attached" | "needed" | "maybe" | "two"; kind?: Kind };
 
 interface Entry {
 	cmdlet: boolean;
@@ -75,7 +76,7 @@ export function entryOf(of: Raw, cmdlet: boolean, does: Does): Entry {
 	const options = new Map<string, Takes>();
 	for (const option of words("flags")) options.set(option, { value: "none" });
 	for (const option of words("attached")) options.set(option, { value: "attached" });
-	for (const [key, value] of [["values", "needed"], ["optional", "maybe"]] as const) {
+	for (const [key, value] of [["values", "needed"], ["optional", "maybe"], ["pairs", "two"]] as const) {
 		for (const one of all) {
 			for (const [name, text] of Object.entries((one[key] ?? {}) as Raw)) {
 				for (const option of split(text)) options.set(anyCase ? option.toLowerCase() : option,
@@ -385,7 +386,11 @@ class Walk {
 				&& (!isDashed(entry, following) || (takes.kind.name === "number" && isNumber(following.text)));
 			if (isValue) {
 				this.value(entry, takes.kind, following, name);
-				return next + 1;
+				if (takes.value !== "two") return next + 1;
+				const second = words[next + 1];
+				if (!second || second.blocks || isDashed(entry, second)) throw new Unknown(`${quoted(word.text)} without two values`);
+				this.value(entry, takes.kind, second, name);
+				return next + 2;
 			}
 			if (takes.value === "maybe") return next;
 			throw new Unknown(`${quoted(word.text)} without a value`);
@@ -430,7 +435,8 @@ class Walk {
 		}
 		// `/c/work` of Git Bash is `C:\work`.
 		if (this.shell !== "bash" && !/^\.\./.test(word)) return [normalize(home ? homedir() + word.slice(1) : resolve(this.at, word))];
-		const paths = pathsFor(this.at, word, this.root);
+		// Of Git Bash's own folders only this one: a project's drive may have the others.
+		const paths = pathsFor(this.at, this.shell === "bash" && /^\/tmp(?:\/|$)/.test(word) ? ofGitBash(word) : word, this.root);
 		if (!paths) throw new Unknown(`the name ${quoted(word)}`);
 		return paths.map(normalize);
 	}

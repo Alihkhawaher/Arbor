@@ -167,6 +167,8 @@ function targets(name: string, args: string[]): string[] | null {
 
 function runsCode(name: string, args: string[]): boolean {
 	const own = RUNS_OF[name === "git" ? `git ${ofGit(args)[0]}` : name] ?? "";
+	// `gh auth status -t` shows the token, as `gh auth token` does.
+	if (name === "gh" && args[0] === "auth" && (args[1] === "token" || args.some((arg) => /^-\w*t|^--show-t/.test(arg)))) return true;
 	return has(args, own) || args.some((arg) => {
 		const [flag] = arg.split("=");
 		return flag.length > 4 && [...RUNS].some((whole) => whole.startsWith(flag));

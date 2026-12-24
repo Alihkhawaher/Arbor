@@ -1,5 +1,5 @@
 import { expect, test as one } from "bun:test";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -8,6 +8,7 @@ import { Skills } from "./ask";
 import { Changes } from "./changes";
 import { OwnCheckpoints } from "./checkpoints";
 import { Commands } from "./commands";
+import { onWindows } from "./files";
 import { shellFor } from "./shells";
 import { OwnWorkspace } from "./workspace";
 
@@ -290,6 +291,72 @@ test("a restore that fails halfway, many files, and submodules", async () => {
 		"there is another repository in it", "it is in another repository", null]);
 });
 
+test("a restore that the program didn't live to end can be done again, and undone", async () => {
+	for (const undoes of [false, true]) {
+		const p = await made({ "a.txt": "1", "b.txt": "1", "c.txt": "1", "d.txt": "1" });
+		await p.points.make(p.session, 1, never);
+		for (const name of ["a.txt", "b.txt", "c.txt", "made.txt"]) p.write(name, "2");
+		p.points.ended(p.session, true);
+		await p.points.rest();
+		await p.points.make(p.session, 2, never);
+		p.tool("d.txt", "2");
+		p.points.ended(p.session, false);
+		await p.points.rest();
+		const all = () => ["a.txt", "b.txt", "c.txt", "made.txt", "d.txt"].map(p.text);
+		(p.points as unknown as { put: () => Promise<void> }).put = () => {
+			p.write("a.txt", "1");
+			return new Promise(() => {});
+		};
+		void p.points.restore(p.session, 1);
+		while (p.text("a.txt") !== "1") await new Promise((done) => setTimeout(done, 20));
+		// The next program knows only what is on the disk. Meanwhile the user changed one.
+		p.write("c.txt", "mine");
+		const next = new OwnCheckpoints(join(p.data, "checkpoints"), new Changes(join(p.data, "checkpoints")));
+		next.host = p.host;
+		const mine = [{ path: "c.txt", why: "changed" as const }];
+		if (undoes) expect(await next.undo(p.session)).toEqual(mine);
+		else {
+			expect(await next.restore(p.session, 1)).toEqual(mine);
+			expect(all()).toEqual(["1", "1", "mine", null, "1"]);
+			await next.undo(p.session);
+		}
+		expect(all()).toEqual(["2", "2", "mine", "2", "2"]);
+		await expect(next.undo(p.session)).rejects.toThrow("no restore");
+	}
+});
+
+one.if(onWindows)("a file that another program has open is named, and comes back when the restore is done again", async () => {
+	for (const share of ["None", "Read"]) {
+		const p = await made({ "a.txt": "1", "b.txt": "1" });
+		await p.points.make(p.session, 1, never);
+		for (const name of ["a.txt", "b.txt", "made.txt"]) p.write(name, "2");
+		p.points.ended(p.session, true);
+		await p.points.rest();
+		const holds = async (...names: string[]) => {
+			const child = spawn("powershell", ["-NoProfile", "-Command", `${names.map((name) => `$x += ,[IO.File]::Open('${p.at(name)}', 'Open', 'Read', '${share}')`).join("; ")}; 'held'; Start-Sleep 60`], { windowsHide: true });
+			await new Promise((done) => child.stdout.once("data", done));
+			return () => new Promise((done) => {
+				child.once("exit", done);
+				child.kill();
+			});
+		};
+		const all = () => ["a.txt", "b.txt", "made.txt"].map(p.text);
+		let free = await holds("a.txt", "made.txt");
+		for (let n = 0; n < 2; n++) await expect(p.points.restore(p.session, 1)).rejects.toThrow(/^Not back yet.*: (?:a\.txt, made|made\.txt, a)\.txt/);
+		await free();
+		expect(all()).toEqual(["2", "1", "2"]);
+		expect(await p.points.restore(p.session, 1)).toEqual([]);
+		expect(all()).toEqual(["1", "1", null]);
+		// One Undo for all of them; held, it can be done again as well.
+		free = await holds("b.txt");
+		await expect(p.points.undo(p.session)).rejects.toThrow("Not back yet");
+		await free();
+		expect(all()).toEqual(["2", "1", "2"]);
+		expect(await p.points.undo(p.session)).toEqual([]);
+		expect(all()).toEqual(["2", "2", "2"]);
+	}
+}, 120_000);
+
 test("line ends that git would turn", async () => {
 	const p = await made({ "a.txt": "1\n2\r\n" });
 	p.write("crlf.txt", "a\r\nb\r\n");
@@ -317,6 +384,14 @@ test("line ends that git would turn", async () => {
 	p.tool("a.txt", "by a tool");
 	await p.points.restore(p.session, 2);
 	expect(p.text("a.txt")?.trim()).toBe("3");
+});
+
+test("what lies beside the session's folder has a copy only in git", async () => {
+	const p = await made({ "app/a.txt": "1", "lib/b.txt": "1", "lib/c.txt": "1" }, { sub: "app" });
+	p.write("lib/c.txt", "2");
+	p.write("lib/new.txt", "1");
+	const none = "it is outside this session's folder, and has changes that git doesn't hold";
+	expect(await p.points.without(p.session, ["app/a.txt", "lib/b.txt", "lib/c.txt", "lib/new.txt", "lib"].map(p.at))).toEqual([null, null, none, none, none]);
 });
 
 for (const how of ["false", "true", "input"]) test(`a restore gives back the very bytes, autocrlf ${how}`, async () => {

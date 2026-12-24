@@ -12,6 +12,7 @@ export interface Turn {
 	turned?: string | null; turnedTo?: string | null; // Those with the names whose bytes git holds otherwise, before and after it.
 	plain: boolean; // Only Arbor's own tools changed files, and they wrote down which.
 	alone: boolean; // No other session was at work in the folder.
+	part?: "open" | "some"; // A restore that isn't through. "open": `to` says what it was to do, and nobody looked yet what it did.
 }
 
 /** What a file is: not there, an object of git's, a content by its print (`copy`: it is in `Changes`), or what nobody can say. */

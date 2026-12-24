@@ -105,6 +105,8 @@
       "jq 'to_entries[] | .key' package.json",
       "jq '[inputs | .a] | index(1)' package.json",
       "jq -r .version package.json",
+      "jq --arg a b '.x' package.json",
+      "jq -r --argjson n 5 --arg a env '.items[] | select(.size > $n) | .name' package.json",
       "sha256sum a.bin",
       "tar -tzf a.tgz",
       "tar tf a.tar",
@@ -483,6 +485,9 @@
       "git ls-remote 'ext::sh -c deploy'",
       "where.exe /r",
       "jq env package.json",
+      "jq --arg a b env package.json",
+      "jq --arg a",
+      "jq --arg a -n '.x' package.json",
       "jq '$ENV' package.json",
       "jq '.a | $ENV.PATH' package.json",
       "jq '{env}' package.json",
@@ -806,6 +811,8 @@
 
   "posix": {
     "reads": [
+      "jq -r '\"\\(.name)@\\(.version)\"' package.json",
+      "jq -r '.items[] | \"\\(.a): \\(.b.c | length) of \\(.d[0])\\n\"' package.json",
       "find web -name '*.css' -not -path '*/dist/*'",
       "find src -type f -name '*.rs' -mtime -7 | head -20",
       "find . -maxdepth 2 -type d",
@@ -848,6 +855,11 @@
       "cd /work/app/web && npm test"
     ],
     "no": [
+      "jq '\"\\(env)\"' package.json",
+      "jq '\"\\(.a) \\(.b, $ENV.PATH)\"' package.json",
+      "jq '\"\\\\\\(env)\"' package.json",
+      "jq '\"\\(\"\\(env)\")\"' package.json",
+      "jq '\"\\(.a | input_filename)\"' package.json",
       "ls *",
       "cat *.md",
       "cat [ab].txt",

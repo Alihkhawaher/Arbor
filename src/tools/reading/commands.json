@@ -11,7 +11,9 @@
     "compare": "(?:\\( *)?(?:(?:-not|!) *(?:\\( *)?)?<it>(?: +<operator> +(?:<literal>(?: *, *<literal>)*|<it>))?(?: *\\))?",
     "field": "\\.[A-Za-z_][A-Za-z0-9_]*",
     "term": "(?:[A-Za-df-hj-z_][A-Za-z0-9_]*|e(?:[A-Za-mo-z0-9_][A-Za-z0-9_]*|n(?:[A-Za-uw-z0-9_][A-Za-z0-9_]*)?)?|i(?:[A-Za-lo-z0-9_][A-Za-z0-9_]*|n(?:[A-Za-bd-oq-z0-9_][A-Za-z0-9_]*|puts?)?)?|[0-9]+(?:\\.[0-9]+)?|\\$[a-z][A-Za-z0-9_]*)",
-    "sign": "(?:[^A-Za-z0-9_$\".\\\\]|\"(?:[^\"\\\\]|\\\\[^(])*\")"
+    "mark": "[^A-Za-z0-9_$\".\\\\()]",
+    "within": "(?:\\.*<mark>)*(?:(?:<term>(?:<field>)*|(?:<field>)+)(?:\\.*<mark>)+)*(?:<term>(?:<field>)*|(?:<field>)+)?\\.*",
+    "sign": "(?:[^A-Za-z0-9_$\".\\\\]|\"(?:[^\"\\\\]|\\\\[^(]|\\\\\\(<within>\\))*\")"
   },
 
   "kinds": {
@@ -203,7 +205,7 @@
     { "name": "readlink", "is": "exe", "flags": "-f -e -m -n", "words": "path…" },
     { "name": "sed", "also": "gsed", "is": "exe", "joined": true, "flags": "-n -E -r --quiet --silent --regexp-extended", "values": { "lines": "-e --expression" }, "instead": "-e --expression", "words": "lines path…" },
     { "name": "awk", "also": "gawk nawk mawk", "is": "exe", "flags": "-F: -F, -F/ -F= -F.", "values": { "text": "-F" }, "words": "columns path…" },
-    { "name": "jq", "is": "exe", "joined": true, "flags": "-r -c -S -e -s -C -M -j -a --raw-output --compact-output --sort-keys --exit-status --slurp --tab --color-output --monochrome-output --join-output", "values": { "number": "--indent" }, "words": "jq-filter path…", "alone": "--version" },
+    { "name": "jq", "is": "exe", "joined": true, "flags": "-r -c -S -e -s -C -M -j -a --raw-output --compact-output --sort-keys --exit-status --slurp --tab --color-output --monochrome-output --join-output", "values": { "number": "--indent" }, "pairs": { "text": "--arg --argjson" }, "words": "jq-filter path…", "alone": "--version" },
     { "name": "md5sum", "also": "sha1sum sha224sum sha256sum sha384sum sha512sum b2sum cksum sum", "is": "exe", "with": "sums" },
     { "name": "shasum", "is": "exe", "with": "sums", "values": { "number": "-a --algorithm" } },
     { "name": "base64", "is": "exe", "flags": "-d -D --decode", "values": { "number": "-w --wrap" }, "words": "path" },

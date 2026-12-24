@@ -24,8 +24,8 @@ import { OwnWorkspace } from "./workspace";
 
 const LEADS: Partial<Record<Shell, string[]>> = {
 	bash: [
-		"cat //h1/s/a", "cat \\\\\\\\h1\\\\s", "cat '\\\\h1\\s\\a'", "A=//h1/s cat a", "cat < //h1/s/a", "ls > //h1/s/a",
-		"node -e \"x('\\\\\\\\\\\\\\\\h1\\\\\\\\s')\"", "python - <<E\nopen(r'\\\\h1\\s')\nE", "for f in //h1/s/*; do cat $f; done",
+		"cat //h1/s/a", "cat \\\\\\\\h1\\\\s", "cat '\\\\h1\\s\\a'", "cat < //h1/s/a", "ls > //h1/s/a",
+		"python x.py < //h1/s/a", "python //h1/s/a.py", "node -e \"fs.readFileSync('//h1/s/a')\"", "docker exec web cat //h1/s/*", "find //h1/s -name a", "xmllint --xpath //a/b \\\\\\\\h1\\\\s", "node -e \"x('\\\\\\\\\\\\\\\\h1\\\\\\\\s')\"", "python - <<E\nopen(r'\\\\h1\\s')\nE", "for f in //h1/s/*; do cat $f; done",
 		"ls //h1", "cd //h1/s && ls", "curl file://h1/s/a", "curl file:////h1/s/a", "grep x //h1/s/a", "grep -f //h1/s/a b",
 		"grep --exclude-from //h1/s/a b c", "git -C //h1/s status", "git clone file://h1/s/a", "git clone //h1/s/a",
 		"foo --file=//h1/s/a", "gcc -I//h1/s a.c", "cat '\\\\?\\UNC\\h1\\s\\a'", "bash -c 'cat //h1/s/a'", "curl -T a @//h1/s",
@@ -34,14 +34,19 @@ const LEADS: Partial<Record<Shell, string[]>> = {
 		"type \\\\h1\\s\\a", "dir \\\\h1", "findstr /g:\\\\h1\\s\\a x b.txt", "findstr x \\\\h1\\s\\a",
 	],
 	powershell: [
-		"gc \\\\h1\\s\\a", "[IO.File]::ReadAllText('\\\\h1\\s\\a')", "$x='\\\\h1\\s'", "gc FileSystem::\\\\h1\\s\\a",
+		"gc -LiteralPath //h1/s/a", "foo -Path //h1/s/a", "gc \\\\h1\\s\\a", "[IO.File]::ReadAllText('\\\\h1\\s\\a')", "$x='\\\\h1\\s'", "gc FileSystem::\\\\h1\\s\\a",
 		"sls -Path \\\\h1\\s\\a x", "sls x \\\\h1\\s\\a", "gc -Path:\\\\h1\\s\\a", "gc \"\\\\$server\\c$\\a\"", "dir a,\\\\h1\\s",
 		"& '\\\\h1\\s\\a.exe'", "gc //h1/s/a",
 	],
 };
 const STAYS: Partial<Record<Shell, string[]>> = {
 	bash: [
-		"curl https://example.com/a//b/c", "cmd //c dir", "taskkill //F //PID 12", "xcopy //e/y a b", "docker run -v //c/work:/app x",
+		// What is only spelled like it: a path for the other side, an XPath, a text.
+		"docker exec -it web //bin/bash", "docker exec web ls //app/src", "docker run --rm -v \"$PWD\":/w -w //w/x node:22 npm test", "kubectl exec pod -- //bin/sh -c 'ls'",
+		"adb shell ls //sdcard/Download", "ssh ana@example.com ls //srv/www", "xmllint --xpath '//project/version' pom.xml", "xmlstarlet sel -t -v \"//dependency/artifactId\" pom.xml",
+		"git log -S'//server/api' --oneline", "git log -G '//server/api'", "git grep //server/api", "find . -name '*.ts' -exec grep -l '//TODO/later' {} +",
+		"npm run test -- --grep \"//api/users\"", "pants test //src/x", "p4 sync //depot/main/...", "A=//h1/s/x", "x='//a/b'; echo $x", "node -e \"fetch('//cdn.x.test/a.js')\"",
+		"python -c \"print(tree.xpath('//project/version'))\"", "jq -r '\"//a/b\"' a.json", "curl https://example.com/a//b/c", "cmd //c dir", "taskkill //F //PID 12", "xcopy //e/y a b", "docker run -v //c/work:/app x",
 		"rg \"//nolint\" src", "grep -rn \"//foo/bar\" src", "grep -e '//foo/bar' src", "bazel build //src/main:app",
 		"echo '//foo/bar'", "git commit -m '//foo/bar x'", "sed 's//foo/g' a", "git clone https://x.com/a.git",
 		"findstr //s //i foo a", "node -e 'a.split(\"\\\\n\\\\n\")'", "awk '//foo/ {print}' a",
@@ -51,6 +56,8 @@ const STAYS: Partial<Record<Shell, string[]>> = {
 		"type a > nul",
 	],
 	powershell: [
+		"Select-Xml -Path pom.xml -XPath '//project/version'", "[xml](gc pom.xml) | Select-Xml '//dependency/artifactId'", "$x = '//a/b'", "\"//comment/x\" | Out-File -Append a.txt",
+		"'\\\\server\\share' -match 'x'", "$a -replace '//a/b','/'", "docker exec web ls //app/src",
 		"ls | ? { $_.FullName -notmatch '\\\\node_modules\\\\bin' }", "gc a | sls '\\\\bin\\\\Debug'",
 		"$a -replace '\\\\xx\\\\yy','\\\\zz\\\\y'", "gc 'C:\\\\work\\\\a'", "gc HKLM:\\\\Software\\\\a",
 		"[IO.Directory]::GetFiles('\\\\.\\pipe\\')", "$a.Split('\\\\')", "gc '\\\\?\\C:\\work\\a'",
@@ -174,6 +181,13 @@ test.skipIf(!onWindows)("nobody touches what a link leads to, however it is writ
 				expect((await lookAt(line, "bash", own, copies)).needs.some((need) => need.always), line).toBe(true);
 			}
 		}
+		// By a pattern, too, however deep it goes.
+		mkdirSync(at("web"));
+		symlinkSync(FAR, at("web/away"), "dir");
+		for (const line of ["cat */*/secret.txt", "ls */*", "head */*/*", "wc -l */*.txt", "cat **/secret.txt", "ls **", "ls */* | sort"]) {
+			expect((await lookAt(line, "bash", own, copies)).needs.some(({ why, always }) => always && why.includes("another computer")), line).toBe(true);
+		}
+		expect((await lookAt("cat **/*.ts", "bash", own, copies)).needs.length).toBeGreaterThan(0);
 		expect(realPath(at("long/a"))).toBe(`${FAR}\\a`);
 		mkdirSync(at("other"));
 		symlinkSync(pipe, at("other/.git"), "dir");

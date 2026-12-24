@@ -62,6 +62,7 @@ The first word, bare, never in quotes, without a path. Case doesn't count, nor d
 | `attached` | Options with nothing after them, or a text after `=` |
 | `values` | Options with a value, by its kind: the next word, or after `=` |
 | `optional` | The same, where the value may be left out: the next word is it when there is one that isn't an option |
+| `pairs` | Options with two values, both of this kind: `--arg a b` |
 | `alone` | Options that pass only as the one word there is, letter by letter; then it `reads`, whatever `does` says |
 | `joined` | One-letter options without a value may stand together: `-rn` |
 | `numbers` | `-20` is an option |

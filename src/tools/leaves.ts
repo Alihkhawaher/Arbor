@@ -56,7 +56,7 @@ export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
 			}
 		} else if (deploys(name, args)) add(deployed(step, where), `\`${shownStep(step)}\` puts something where others use it`);
 		else {
-			const place = sentTo(name, args) ?? (sendsWhatIsRead(steps, at) ? webPlace(args) : undefined);
+			const place = sentTo(name, args) ?? (sendsWhatIsRead(steps, at) ? (name === "gh" ? "api.github.com" : webPlace(args)) : undefined);
 			if (place !== undefined) add(place, `\`${shownStep(step)}\` sends something out`);
 		}
 	}
@@ -124,27 +124,34 @@ function curlSends(args: string[]): boolean {
 const isReading = ({ name, args, command: { calls, texts } }: Step) =>
 	calls.some((call) => /read|getenv/.test(call)) || (name !== "" && !lists.MAKES.has(name) && !(name === "jq" && hasLetter(args, "n")) && !(texts.length && !args.length));
 
+/** What gives a file's content. In a header stands rather a token by a program that is there for it: `$(gh auth token)`. */
+const givesFile = (step: Step) => isReading(step) && (step.name === "" || [lists.FILES, lists.FETCHES, lists.PATTERNS].some((names) => names.has(step.name)));
+
 /** Whether a word gives away what a command in the same line gives: `$(cat a)`, `(gc a)`, or a variable with that in it. */
-function isRead(steps: Step[], at: number, text: string): boolean {
+function isRead(steps: Step[], at: number, text: string, isReading: (step: Step) => boolean): boolean {
 	const { depth } = steps[at].command;
 	const within = (at: number) => {
 		for (let n = at - 1; n >= 0 && steps[n].command.depth > depth; n--) if (isReading(steps[n])) return true;
 		return false;
 	};
-	if (text.includes("()") && within(at)) return true;
+	if (/\(\)|@\{\}/.test(text) && within(at)) return true;
 	return [...text.matchAll(/\$\{?(\w+)/g)].some(([, name]) => steps.slice(0, at).some((step, n) =>
 		(step.command.sets.toLowerCase() === `$${name}`.toLowerCase() && (isReading(step) || within(n)))
 			|| (step.before.some((word) => word.open && word.text.startsWith(`${name}=`)) && within(n))));
 }
 
-/** Whether the body of a web request is what another command of the line read. */
+/** Whether the body, a header or the sign-in of a web request is what another command of the line read. */
 function sendsWhatIsRead(steps: Step[], at: number): boolean {
 	const { name, pieces, args, command } = steps[at];
 	const isCmdlet = /^(?:iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(name);
-	if (!isCmdlet && !/^(?:curl|wget)$/.test(name)) return false;
-	const flag = isCmdlet ? /^-(?:b(?:o(?:d|dy)?)?|form)(?::|$)/i : /^(?:-[A-Za-z]*[dF]|--(?:data|json|form|post-data|body-data).*)/;
-	const isBody = (n: number) => flag.test(args[n] ?? "");
-	if (pieces.some(({ open, text }, n) => open && (isBody(n) || isBody(n - 1)) && isRead(steps, at, text))) return true;
+	const isApi = name === "gh" && args[0] === "api";
+	if (!isCmdlet && !isApi && !/^(?:curl|wget)$/.test(name)) return false;
+	const body = isCmdlet ? /^-(?:b(?:o(?:d|dy)?)?|form)(?::|$)/i : isApi ? /^(?:-[fF]|--(?:raw-)?field|--input)/
+		: /^(?:-[A-Za-z]*[dF]|--(?:data|json|form|post-data|body-data).*)/;
+	const head = isCmdlet ? /^-he\w*(?::|$)/i : /^(?:-[A-Za-z]*[Hu]|--(?:proxy-)?(?:header|user)(?:=.*)?)$|^-[Hu]/;
+	const isAfter = (flag: RegExp, n: number) => [args[n], args[n - 1]].some((arg) => flag.test(arg ?? ""));
+	if (pieces.some(({ open, text }, n) => open && ((isAfter(body, n) && isRead(steps, at, text, isReading))
+		|| (isAfter(head, n) && isRead(steps, at, text, givesFile))))) return true;
 	if (!isCmdlet || !command.fed || !args.some((arg) => /^(?:post|put|patch)$/i.test(arg))) return false;
 	for (let n = at; n > 0 && steps[n].command.before === "|"; n--) if (isReading(steps[n - 1])) return true;
 	return false;

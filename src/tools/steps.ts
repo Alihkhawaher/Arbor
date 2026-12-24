@@ -105,26 +105,35 @@ function codeOf({ name, args, shell, pieces }: Step): [code: string, shell: Shel
 	return code === undefined ? null : [code, "bash"];
 }
 
-/** Whether a shell gets code that isn't in the line: from a pipe, out of another command, or packed up. */
-function isBlind({ name, args, pieces, command, shell }: Step, code: string | undefined, earlier: Step[]): boolean {
+/** Whether a shell gets code that isn't in the line: from a pipe, out of another command, or packed up. It is the last of these steps. */
+function isBlind({ name, args, pieces, command, shell }: Step, code: string | undefined, steps: Step[]): boolean {
+	const earlier = () => steps.slice(0, -1); // Without itself.
+	// `& ([scriptblock]::Create((irm ...)))`, `bash <(curl ...)`.
+	if (command.calls.includes("[scriptblock]::create") && fetches(earlier(), command.depth)) return true;
+	if (command.fromInner && (SHELLS.has(name) || /^(?:source|\.)$/.test(name)) && fetches(earlier(), command.depth)) return true;
 	const isPower = name === "powershell" || name === "pwsh";
 	const runs = name === "iex" || name === "invoke-expression";
 	if (!SHELLS.has(name) && !runs && name !== "eval") return false;
 	if (isPower && args.some((arg) => /^[-/]e(?:nc?|c|nco\w*)?$/i.test(arg))) return true;
 	const isPiped = command.fed && !command.reads.length && !command.texts.length;
-	if (code === undefined || code === "-") return isPiped && (runs || code === "-" || !args.some((arg) => !/^[-/+]./.test(arg)) || (!isPower && hasLetter(args, "s")));
+	if (code === undefined || code === "-") return isPiped && (runs || code === "-" || !args.some((arg) => !/^[-/+]/.test(arg)) || (!isPower && hasLetter(args, "s")));
 	if (!pieces.some(({ open }) => open)) return false;
 	if (runs) return /^\s*["'&.{]*\s*[$(@]|\$?\(\)/.test(code);
 	// `eval "$(ssh-agent)"` is how a program sets itself up.
-	return shell !== "cmd" && code.includes("$()") && earlier.some((step) => step.command.depth > command.depth && FETCHES.has(step.name));
+	if (shell !== "cmd" && code.includes("$()") && fetches(earlier(), command.depth)) return true;
+	// `x=$(curl ...); eval "$x"`.
+	return [...code.matchAll(/\$\{?(\w+)/g)].some(([, name]) => steps.some((step, n) =>
+		step.before.some(({ text, open }) => open && text.startsWith(`${name}=`)) && fetches(steps.slice(0, n), step.command.depth)));
 }
 
+/** Options of every cmdlet that have a value: `-ErrorAction Stop`, `-ea 0`; and `-StackName`. */
+const OF_CMDLET = /^-(?:e(?:a|v|rror\w*)|w(?:a|v|arning\w*)|i(?:nfa|v|nformation\w*)|o(?:v|b|ut\w*)|p(?:v|ipeline\w*)|st\w*)$/i;
 /** Where a `cd` or `popd` leads. `been`: the folders the line was in before. */
 function goesTo(step: Step, been: string[]): string[] | null {
 	const { shell, pieces, args, at, name, first } = step;
 	const back = been.length ? [...new Set([...been, ...at])] : null;
 	if (name.startsWith("pop")) return back ?? at;
-	const to = pieces.findLast((piece) => !/^-.|^\/d$/i.test(piece.text));
+	const to = pieces.findLast((piece, n) => !/^-.|^\/d$/i.test(piece.text) && !(shell === "powershell" && OF_CMDLET.test(args[n - 1] ?? "")));
 	if (args.some((arg) => /^(?:[-+]|[-+]\d+)$/.test(arg)) && shell !== "cmd") return back;
 	if (!to && name.startsWith("push")) return shell === "bash" ? back : at;
 	// In quotes `cd` is none of cmd's own: it stays where it is.
@@ -186,6 +195,11 @@ function read(line: string, shell: Shell, folders: string[], depth: number, all:
 
 function add(command: Command, shell: Shell, at: string[], all: Steps, given: Step["given"]): Step {
 	const step = stepOf(command, shell, at, all, given);
+	const inner = step.name === "git" && ofGit(step.args)[0] === "push" ? within(all.steps, command.depth) : [];
+	if (inner.length && inner.every(({ name, args }) => name === "git" && ASKS_BRANCH.test(args.join(" ")))) {
+		step.pieces = step.pieces.map((piece) => (/^(?:HEAD:)?\$\(\)$/.test(piece.text) ? { ...piece, open: false, text: piece.text.replace("$()", () => OPEN_BRANCH) } : piece));
+		step.args = step.pieces.map(({ text }) => text);
+	}
 	all.steps.push(step);
 	all.drift = driftOf(step);
 	const [sub, rest] = step.name === "git" ? ofGit(step.args) : ["", []];
@@ -212,7 +226,7 @@ function namesMadeBy(step: Step, isFree: boolean): string[] {
 
 const SETS = /^(?:push|remote|branch|url|include\w*|core\.(?:worktree|bare|sshcommand))\b/i;
 /** What git's settings and the open branch are after this step. */
-function driftOf({ name, args, before, pieces, command, drift }: Step): Drift {
+export function driftOf({ name, args, before, pieces, command, drift }: Step): Drift {
 	if (drift === "settings" || command.sets.toLowerCase().startsWith("$env:git_")
 		|| (/^(?:|export|set|env)$/.test(name) && [...before, ...pieces].some(({ text }) => /^GIT_\w+=/.test(text)))) return "settings";
 	if (name === "gh") return /\b(?:checkout|clone|fork)\b/.test(args.slice(0, 2).join(" ")) ? "branch" : drift;
@@ -231,6 +245,11 @@ function stepOf(command: Command, shell: Shell, at: string[], { changed, home, d
 	const program = programIn(command.words, shell);
 	const [first = null, ...pieces] = command.words.slice(program);
 	const before = command.words.slice(0, program);
+	// `env -C web rm a`, `sudo -D web rm a`.
+	const isEnv = before.some(({ text }) => programName(text) === "env");
+	const to = before.findIndex(({ text }) => /^--chdir(?:=|$)/.test(text) || text === (isEnv ? "-C" : "-D"));
+	const [option, folder] = [before[to], before[to + 1]];
+	if (option) at = filesOf(option.text.includes("=") ? { ...option, text: option.text.slice(8) } : folder ?? "", { changed, home, dirs, linked, ran, at, shell }) ?? [];
 	const isFed = before.some((word) => programName(word.text) === "xargs") || (command.fed && shell === "powershell");
 	return {
 		name: first && !command.value ? nameOf(first.text, shell) : "", first, pieces, args: pieces.map((piece) => piece.text), before,
@@ -287,6 +306,17 @@ function readInside(step: Step, depth: number, all: Steps): void {
 		from = end < 0 ? -1 : args.findIndex((arg, n) => n > end && isExec(arg));
 	}
 }
+
+/** The open branch, by its own command: `git push origin "$(git branch --show-current)"`. It stands in a step as this, not as something unknown. */
+export const OPEN_BRANCH = "$(git branch --show-current)";
+const ASKS_BRANCH = /^(?:branch --show-current|rev-parse --abbrev-ref (?:HEAD|@)|symbolic-ref (?:-q |--quiet )?--short (?:-q |--quiet )?HEAD)$/;
+
+/** The commands whose results stand in the words of the next one. */
+function within(steps: Step[], depth: number): Step[] {
+	const from = steps.findLastIndex(({ command }) => command.depth <= depth);
+	return steps.slice(from + 1);
+}
+const fetches = (steps: Step[], depth: number) => within(steps, depth).some(({ name }) => FETCHES.has(name));
 
 const isExec = (arg: string) => /^(?:-exec|-execdir|-ok|-okdir|-x|-X|--exec|--exec-batch)$/.test(arg);
 
@@ -401,7 +431,10 @@ export function matching(path: string, shell: Shell, links?: string[]): string[]
 		const next = part.includes("[") ? found.map((folder) => join(folder, part)).filter((one) => entryAt(one)) : [];
 		const isShown = (name: string) => shell !== "bash" || part.startsWith(".") || !name.startsWith(".");
 		for (const folder of found) {
-			if (leadsFar(folder)) return null;
+			if (leadsFar(folder)) {
+				links?.push(folder);
+				return null;
+			}
 			try {
 				for (const entry of readdirSync(folder, { withFileTypes: true })) {
 					if (!isShown(entry.name) || !fits.test(entry.name)) continue;
