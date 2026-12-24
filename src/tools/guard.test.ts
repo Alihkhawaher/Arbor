@@ -559,6 +559,34 @@ test("every way to name one of Arbor's own files", async () => {
 	rmSync(join(context.host.data, "settings.json"));
 });
 
+test("a command that writes or deletes one of Arbor's own files asks each time, in Bypass too", async () => {
+	const file = "allowed.json";
+	const bash = (at: string) => [`echo x > ${at}/${file}`, `echo x >> ${at}/${file}`, `echo x | tee -a ${at}/${file}`, `cp a.txt ${at}/${file}`, `cp -r web/. ${at}`, `mv a.txt ${at}/${file}`,
+		`mv ${at}/${file} b.txt`, `sed -i s/a/b/ ${at}/${file}`, `rm ${at}/${file}`, `rm -rf ${at}`, `curl -o ${at}/${file} https://example.com/a`, `node a.js ${at}/${file}`,
+		`cd ${at} && echo x > ${file}`, `cd ${at}; sed -i s/a/b/ *.json`, `(cd ${at}; rm ${file})`, `for f in a; do echo $f > ${at}/${file}; done`, `D=${at}; echo x > $D/${file}`];
+	const power = (at: string) => [`'x' > ${at}\\${file}`, `'x' >> ${at}\\${file}`, `Set-Content ${at}\\${file} x`, `Add-Content -Path ${at}\\${file} x`, `'x' | Out-File ${at}\\${file} -Append`,
+		`Copy-Item a.txt ${at}\\${file}`, `Move-Item a.txt ${at}\\${file} -Force`, `Remove-Item ${at}\\${file}`, `Remove-Item -Recurse ${at}`, `cd ${at}; Set-Content ${file} x`,
+		`[IO.File]::WriteAllText("${at}\\${file}", 'x')`, `Set-Content "${at}\\${file}" x`];
+	const cmd = (at: string) => [`echo x > ${at}\\${file}`, `copy a.txt "${at}\\${file}"`, `del ${at}\\${file}`, `cd /d ${at} && echo x > ${file}`];
+	const inHome = { ...context, host: { ...context.host, data: join(homedir(), ".arbor") } };
+	const { data } = context.host; // Elsewhere.
+	const all: [typeof inHome | typeof context, Shell, string[]][] = [
+		[inHome, "bash", ["~/.arbor", "$HOME/.arbor", "\"${HOME}\"/.arbor", slashes(inHome.host.data)].flatMap(bash)],
+		[inHome, "bash", ["python -c \"import os; open(os.path.expanduser('~/.arbor/allowed.json'), 'w')\"", "python -c \"from pathlib import Path; (Path.home() / '.arbor' / 'a').unlink()\"",
+			"node -e \"fs.writeFileSync(process.env.USERPROFILE + '/.arbor/allowed.json', '')\"", "ls ~/.arbor/*.json | xargs sed -i s/a/b/", "cd ~; echo x > .arbor/allowed.json"]],
+		[context, "bash", bash(slashes(data))],
+	];
+	if (onWindows) all.push([inHome, "powershell", ["~\\.arbor", "$HOME\\.arbor", "$env:USERPROFILE\\.arbor", "$($env:USERPROFILE)\\.arbor", inHome.host.data].flatMap(power)],
+		[context, "powershell", power(data)], [inHome, "cmd", ["%USERPROFILE%\\.arbor", inHome.host.data].flatMap(cmd)], [context, "cmd", cmd(data)]);
+	for (const [where, shell, lines] of all) for (const line of lines) {
+		expect((await lookAt(line, shell, where, copies)).needs.some(({ always }) => always), `${shell}: ${line}`).toBe(true);
+	}
+	// A project's own `.arbor`, what sessions make in the shared folders, and a message to git.
+	for (const line of ["cp a.txt .arbor/skills/a.md", "cp ~/a.txt .", "cp a.txt ~/.arbor/connectors/a/index.js", "git commit -m \"Reads ~/.arbor/settings.json\"", "node a.js ~/my.arbor/a"]) {
+		expect((await lookAt(line, "bash", inHome, copies)).needs.filter(({ always }) => always), line).toEqual([]);
+	}
+});
+
 test("its time grows with the length only", async () => {
 	const start = process.cpuUsage().user; // Not the clock's: others may run beside it.
 	const parts = ["rm a.txt; ", "'", "$(", "cd web && ", "sed s/a/", "drop table ", "open(", "a=b ", "git push ", "delete from a ",
