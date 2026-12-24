@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 /** Every part, with the lines it may have, tests apart. */
 const LIMITS: Record<string, number> = {
-	api: 1270, "net+models": 3500, engine: 6460, tools: 8500, connect: 5560, extras: 4960, view: 2800, page: 10400, vscode: 3000, cli: 2600, program: 210,
+	api: 1270, "net+models": 3500, engine: 6560, tools: 8500, connect: 5560, extras: 4960, view: 2800, page: 10400, vscode: 3000, cli: 2600, program: 210,
 };
 /** Besides `api`, what a part may take from others, always from their `index.ts`. `program` puts them together, and these two run it. */
 const RUNNERS = ["vscode", "cli"];
@@ -18,7 +18,7 @@ export function refusal(file: string, wanted: string): string | null {
 	if (!file.includes("/")) return null;
 	if (wanted === "vscode" || wanted.startsWith("node:")) {
 		if (wanted === "vscode" && part !== "vscode") return "only src/vscode knows VS Code";
-		return ["api", "page", "view"].includes(part) ? "a page has neither Node nor VS Code" : null;
+		return ["api", "page", "view", "markdown"].includes(part) ? "a page has neither Node nor VS Code" : null;
 	}
 	if (!wanted.startsWith(".")) return "no packages";
 	const path = join(file, "..", wanted).replaceAll("\\", "/").replace(/\/index(\.ts)?$/, "");
@@ -29,7 +29,8 @@ export function refusal(file: string, wanted: string): string | null {
 	if (other === "api" || (part === "program" && !RUNNERS.includes(other))) return null;
 	if (RUNNERS.includes(part) && ["program", "package.json"].includes(other)) return null;
 	if (other === "view" && part === "page") return null;
-	if (other === "net" && !["api", "page", "view"].includes(part)) return null;
+	if (other === "markdown" && ["engine", "page"].includes(part)) return null;
+	if (other === "net" && !["api", "page", "view", "markdown"].includes(part)) return null;
 	return "parts meet only in src/api";
 }
 

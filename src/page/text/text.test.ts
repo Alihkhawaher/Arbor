@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { type Block, parse, Reader } from "./blocks";
+import { type Block, directionOf, filesIn, type Inline, leadsElsewhere, parse, parseInline, Reader, wordsOf } from "../../markdown";
 import { Colored, colorLine, languageOf, type Piece } from "./colors";
 import { compare, count, fold, isWhole, unified } from "./compare";
 import { kindsOf } from "./copy";
-import { directionOf, filesIn, type Inline, leadsElsewhere, parseInline, wordsOf } from "./inline";
 
 /** A short way to write down what was read. */
 const line = (list: Inline[]): string =>

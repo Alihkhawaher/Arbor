@@ -48,6 +48,7 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 2. **Lean.** Lines are a cost. Each part has a number of lines it may have (`src/check.ts`); who needs more says why first. No
    setting, option or layer that nobody asked for. One way to do a thing. A table in place of forty files. Take away before you add.
 3. **Parts meet only in `src/api`.** None knows another one's inside, so each can be read, tested and replaced by itself.
+   What several need, such as reading Markdown, is a small part of its own (`src/README.md`).
 4. **Tested where it counts:** what it does, its edges, what broke before. No test needs the network, the real home folder or a
    window.
 5. **Simple words**, in the code as on the screen. A comment says what the code can't.

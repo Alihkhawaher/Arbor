@@ -116,10 +116,10 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 				media.set(id, path);
 				return `/file/${id}`;
 			},
-			async saveChat(session) {
+			async saveChat(session, as) {
 				const id = word();
 				// Made now, so that the page hears what goes wrong with it.
-				chats.set(id, await program.backend.chatFile(session));
+				chats.set(id, await program.backend.chatFile(session, as));
 				setTimeout(() => chats.delete(id), ONCE).unref();
 				return `/chat/${id}`;
 			},
@@ -159,7 +159,7 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 			const chat = chats.get(url.pathname.slice(6));
 			if (!chat) return say(404, "This address worked for a minute: save the chat again.");
 			const name = encodeURIComponent(chat.name).replace(/['()*]/g, (sign) => `%${sign.charCodeAt(0).toString(16).toUpperCase()}`);
-			return say(200, chat.text, { "Content-Type": "text/markdown; charset=utf-8", "Content-Disposition": `attachment; filename*=UTF-8''${name}` });
+			return say(200, chat.text, { "Content-Type": `text/${extname(chat.name) === ".txt" ? "plain" : extname(chat.name) === ".md" ? "markdown" : "html"}; charset=utf-8`, "Content-Security-Policy": "sandbox", "Content-Disposition": `attachment; filename*=UTF-8''${name}` });
 		}
 		if (url.pathname.startsWith("/file/")) return sendFile(request, response, media.get(url.pathname.slice(6)), say);
 		if (url.pathname !== "/") return say(404, "There is nothing here.");

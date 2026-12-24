@@ -5,9 +5,10 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type Core, sessionNamed } from "./follow";
 
-/** Gives the file's path. What is there already stays: a chat never takes another file's place. */
+/** Gives the file's path; how it ends says the form. What is there already stays: a chat never takes another file's place. */
 export async function save({ backend }: Core, session: string, file: string | undefined, folder: string): Promise<string> {
-	const { name, text } = await backend.chatFile(sessionNamed(await backend.sessions(), session).id);
+	const as = /\.html?$/i.test(file ?? "") ? "html" : /\.txt$/i.test(file ?? "") ? "text" : "markdown";
+	const { name, text } = await backend.chatFile(sessionNamed(await backend.sessions(), session).id, as);
 	const given = resolve(folder, file ?? name);
 	const path = file && statSync(given, { throwIfNoEntry: false })?.isDirectory() ? join(given, name) : given;
 	if (existsSync(path)) throw new Error(`There is a ${path} already: give another name.`);

@@ -193,7 +193,7 @@ export function makeBackend(core: Core): Backend {
 			return stayed;
 		},
 
-		chatFile: async (id) => chatFile(core, id),
+		chatFile: async (id, as) => chatFile(core, id, as),
 		projects: async () => store.projects.whole(),
 		async saveProject({ id, name, folder }) {
 			if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);

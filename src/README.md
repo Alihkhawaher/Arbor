@@ -25,12 +25,13 @@ file of `src` is in the commit. A new work tree has its own packages: `bun insta
 | `engine` | The loop, sessions, projects, settings | `openEngine` |
 | `tools`, `connect`, `extras` | What a model can use, and the screens' side of it | `openTools`, `openConnect`, `openExtras` |
 | `view` | Draws: components with hooks. JSX is typed in `jsx.ts` | `createRoot`, `useState`, ... |
+| `markdown` | Markdown, read and written out as HTML and as text, for `engine` and `page` | `parse`, `htmlOf`, `textOf` |
 | `page` | Every screen, for VS Code and the browser | `show`; `start.ts` finds the program behind it |
 | `program` | Puts the parts together, the same for both below | `openArbor` |
 | `vscode`, `cli` | Run the program: in VS Code, in a terminal | `activate`; `arbor` |
 | `testing` | Made-up models, engine, program, terminal and temp folders | `madeUpModels`, `madeUpHost`, `madeUpSecrets`, `madeUpContext`, `madeUpProgram`, `madeUpLibrary`, `MadeUpScreen`, `tempFolder` |
 
-A part takes from another only through `api`. Besides: all but `api`, `view` and `page` may use `net`, `page` uses `view`, `program`
+A part takes from another only through `api`. Besides: all but `api`, `view`, `page` and `markdown` may use `net`, `engine` and `page` use `markdown`, `page` uses `view`, `program`
 takes each part's `index.ts`, and `vscode` and `cli` take `program`'s. `check` holds everybody to it, and to each part's number of lines.
 
 ## How it fits together
