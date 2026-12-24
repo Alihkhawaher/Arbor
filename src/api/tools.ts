@@ -15,8 +15,7 @@ export type Args = Record<string, unknown>;
 export interface Tool extends ToolSpec {
 	kind: ToolKind;
 	also?: string[]; // Names of older chats and of other programs' tools that mean this one. They are offered to no model.
-	/** What it gives comes from outside: the web, the browser, an MCP server, a connector. `ToolContext.outside` has what follows. */
-	outside?: true;
+	outside?: boolean; // Whether what it gives comes from outside, where its kind says it wrongly: ask `isOutside`. `ToolContext.outside` has what follows.
 	mostChars?: number; // What the model reads of a result, 8,000 when missing: its start and end, and the file with the rest.
 	/** The arguments as the tool will take them, under its schema's own names: for a hook, which looks for these. Missing: they are so already. */
 	named?(args: Args): Args;
@@ -62,13 +61,18 @@ export interface ToolResult {
 	session?: string; // The session it started or wrote to.
 }
 
+const OUTSIDE: ToolKind[] = ["web", "browser", "mcp", "connector"];
+/** Whether what this tool gives comes from outside. By its kind, so that no part can forget to say it. */
+export const isOutside = ({ kind, outside }: Pick<Tool, "kind" | "outside">) => outside ?? OUTSIDE.includes(kind);
+
 /** One call of a tool. */
 export interface ToolContext {
 	session: SessionInfo; // As it is now: its folder, its mode.
 	foreign: boolean; // Words from elsewhere are in this turn: what a tool starts now wakes the session as "elsewhere", too.
 	/**
-	 * A result of a tool that is `outside` came in since the user's last message, here or in a session whose words are in this turn; making the
-	 * chat shorter doesn't end it. What lasts for other sessions, the user's rules and the shared skills, then asks in Bypass, too.
+	 * A result from outside (`isOutside`) came in since the user's last message that began a turn, here or in a session whose words are in this
+	 * one. Neither what they write while it runs ends that, nor a chat made shorter, nor a message after a failed turn in which no answer had
+	 * dealt with the result yet. What lasts for other sessions, the user's rules and the shared skills, then asks in Bypass, too.
 	 */
 	outside: boolean;
 	signal: AbortSignal; // The user's stop.
