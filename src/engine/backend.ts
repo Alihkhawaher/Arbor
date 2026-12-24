@@ -127,9 +127,7 @@ export function makeBackend(core: Core): Backend {
 				throw new Error("This session works in another window of Arbor. Stop it there.");
 			talk.turn?.stop();
 		},
-		async again() {
-			throw new Error("This comes with the next change.");
-		},
+		again: async (id) => core.again(id),
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();
 		},
@@ -142,7 +140,7 @@ export function makeBackend(core: Core): Backend {
 			const talk = core.talk(id);
 			if (store.session(id).recorded) throw new Error("This session is a recording, only to look at.");
 			if (talk.turn) talk.turn.compact = true;
-			else core.begin(talk, true);
+			else core.begin(talk, "compact");
 		},
 
 		async restore(id, item, { files, chat }) {
@@ -159,7 +157,10 @@ export function makeBackend(core: Core): Backend {
 					const note = { id: log.next++, at: Date.now(), text };
 					log.add({ t: "back", to: chat ? item : null, files, note });
 					core.canUndo(talk, last, false);
-					if (chat) talk.change({ type: "cut", from: item });
+					if (chat) {
+						talk.change({ type: "cut", from: item });
+						talk.hadFailed = store.failed.delete(id);
+					}
 					talk.show({ type: "note", level: "info", ...note, undo: true });
 				});
 				return stayed.map(({ path }) => path);
@@ -179,7 +180,10 @@ export function makeBackend(core: Core): Backend {
 				core.write(talk, (log) => log.add({ t: "forth" }));
 				const { note } = last;
 				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
-				if (last.to !== null) talk.anew();
+				if (last.to !== null) {
+					talk.anew();
+					if (talk.hadFailed) store.failed.add(id);
+				}
 				for (const text of left(stayed)) core.note(id, text);
 				return stayed.map(({ path }) => path);
 			});

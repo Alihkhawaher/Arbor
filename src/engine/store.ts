@@ -34,6 +34,8 @@ export class Store {
 	readonly oldNames: Shared<string[]>;
 	/** What sessions do that work in another program. */
 	readonly elsewhere = new Map<string, State>();
+	/** The sessions whose last turn failed, in whichever program, also before a start: it can still go on. */
+	readonly failed = new Set<string>();
 	readonly #owners = new Map<string, string>();
 	readonly #sessions = new Map<string, Kept>();
 	readonly #list: Lines;
@@ -87,7 +89,7 @@ export class Store {
 		if (!this.programs.alone()) return;
 		// Nobody else reads or writes them now, so they can be made short.
 		if (lines.length > 2 * this.#sessions.size + 200) {
-			const text = [...this.#sessions.values()].map((kept) => `${JSON.stringify({ kept })}\n`).join("");
+			const text = [...this.#sessions.values()].map((kept) => `${JSON.stringify({ kept, ...(this.failed.has(kept.id) && { state: "failed" }) })}\n`).join("");
 			writeWhole(this.#list.path, text);
 			this.#read = Buffer.byteLength(text);
 		}
@@ -104,7 +106,9 @@ export class Store {
 		else this.#sessions.delete(id);
 		if (line.kept && !line.state) return id;
 		this.elsewhere.delete(id);
-		if (line.state && line.state !== "idle" && line.by && line.by !== this.programs.id && lives(line.by)) {
+		this.failed.delete(id);
+		if (line.state === "failed") this.failed.add(id);
+		else if (line.state && line.state !== "idle" && line.by && line.by !== this.programs.id && lives(line.by)) {
 			this.elsewhere.set(id, line.state);
 			this.#owners.set(id, line.by);
 		}
