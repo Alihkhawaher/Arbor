@@ -127,6 +127,9 @@ export function makeBackend(core: Core): Backend {
 				throw new Error("This session works in another window of Arbor. Stop it there.");
 			talk.turn?.stop();
 		},
+		async again() {
+			throw new Error("This comes with the next change.");
+		},
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();
 		},

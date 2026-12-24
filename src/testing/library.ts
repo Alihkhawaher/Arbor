@@ -265,6 +265,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		},
 		carryOut: async (id) => (made.update(id, { mode: "act", state: "working" }), true),
 		stop: async (id) => made.update(id, { state: "idle" }),
+		again: async (id) => made.update(id, { state: "working" }),
 		stopJob: async (id, job) => made.update(id, { jobs: info(id).jobs.filter((each) => each.id !== job) }),
 		async answer(id, item, answer) {
 			const yes = answer.type !== "approval" || answer.yes;
