@@ -155,6 +155,8 @@ export const code = {
 	/** From the opened folder's own .vscode/settings.json. */
 	folderSettings: {} as Record<string, unknown>,
 	groups: [] as unknown[],
+	/** What VS Code's own commands do, where a test needs it. */
+	does: {} as Record<string, (...args: never[]) => unknown>,
 	run: (name: string, ...args: unknown[]) => Promise.resolve(code.commands.get(name)?.(...args)),
 };
 
@@ -260,6 +262,7 @@ mock.module("vscode", () => ({
 		registerCommand: (name: string, run: never) => (code.commands.set(name, run), nothing),
 		executeCommand: async (...all: unknown[]) => {
 			code.ran.push(all);
+			await code.does[String(all[0])]?.(...(all.slice(1) as never[]));
 			if (all[0] === "workbench.action.terminal.copySelection") code.clipboard = code.selectedInTerminal;
 		},
 	},
@@ -270,6 +273,7 @@ mock.module("vscode", () => ({
 export function memento(kept = new Map<string, string>()) {
 	return {
 		kept,
+		keys: () => [...kept.keys()],
 		get: (key: string) => (kept.has(key) ? JSON.parse(kept.get(key)!) : undefined),
 		update: async (key: string, value: unknown) =>
 			void (value === undefined ? kept.delete(key) : kept.set(key, JSON.stringify(value))),
