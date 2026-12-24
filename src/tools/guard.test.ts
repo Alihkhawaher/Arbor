@@ -364,11 +364,12 @@ test("PowerShell takes a file from `|`, too", async () => {
 	// Nobody looked at the file: it asks, no yes for it lasts, and in Plan mode it doesn't run.
 	for (const line of ["echo ..\\a.txt | Get-Content", "Write-Output C:\\other | Where-Object { $_ } | Get-ChildItem", "Get-Content list.txt | Get-Item",
 		"Import-Csv a.csv | Get-Content", "Get-Item . | ForEach-Object { $_.Parent } | Get-ChildItem", "git diff --name-only | Get-Content",
+		"Get-ChildItem -Name | Get-Content", "gci -Recurse -Name | gc", "gci web -Name | sort | gi", "gci -N | gi", "gci -Name | Copy-Item -Destination web",
 		"npm test; Get-Content list.txt | Copy-Item -Destination web", "Import-Csv a.csv | Move-Item -Destination web", "gc list.txt | Rename-Item -NewName x"]) {
 		const { needs, inPlan } = await look(line, "powershell");
 		expect([needs.some(({ why }) => why === "Runs a command"), await keys(line), inPlan !== true], line).toEqual([true, "", true]);
 	}
-	for (const line of ["Get-ChildItem web | Get-Content", "Get-Content a.txt | Select-String x", "git log | Select-String x", "gci web | sort Length | select -First 2 | gc"]) {
+	for (const line of ["Get-ChildItem web | Get-Content", "Get-Content a.txt | Select-String x", "git log | Select-String x", "gci -Name | sls x", "gci web -Name | sort | measure", "gci web | sort Length | select -First 2 | gc"]) {
 		expect(await look(line, "powershell"), line).toEqual({ needs: [], inPlan: true, changes: [], copy: [], undo: [] });
 	}
 	for (const [line, wanted] of [["npm test | Select-String fail", "npm test"], ["npm test | Tee-Object -Variable x", "npm test, tee-object"],
