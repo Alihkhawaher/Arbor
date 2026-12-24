@@ -603,16 +603,21 @@ test("a command that writes or deletes one of Arbor's own files asks each time, 
 	const all: [typeof inHome | typeof context, Shell, string[]][] = [
 		[inHome, "bash", ["~/.arbor", "$HOME/.arbor", "\"${HOME}\"/.arbor", slashes(inHome.host.data)].flatMap(bash)],
 		[inHome, "bash", ["python -c \"import os; open(os.path.expanduser('~/.arbor/allowed.json'), 'w')\"", "python -c \"from pathlib import Path; (Path.home() / '.arbor' / 'a').unlink()\"",
-			"node -e \"fs.writeFileSync(process.env.USERPROFILE + '/.arbor/allowed.json', '')\"", "ls ~/.arbor/*.json | xargs sed -i s/a/b/", "cd ~; echo x > .arbor/allowed.json"]],
+			"node -e \"fs.writeFileSync(process.env.USERPROFILE + '/.arbor/allowed.json', '')\"", "ls ~/.arbor/*.json | xargs sed -i s/a/b/",
+			...["git add .", "git commit -m arbor", "git commit -m .arbor", "git commit -m '~/.arbor/allowed.json'", "git commit -m '/.arbor' -m '~'", "git push origin a"].flatMap((git) =>
+				[`node -e "writeFileSync(homedir()+'/.arbor/allowed.json',1)"; ${git}`, `${git}; python -c "x('~/.arbor/allowed.json')"`, `python -c "x('~/.arbor/allowed.json')" && ${git}`]),
+			"git commit -m \"$(python -c \"x('~/.arbor/allowed.json')\")\"", "node -e \"x(process.env.UserProfile + '/.arbor/allowed.json')\"", "python -c \"x(os.environ['HOME'] + '/.arbor/a')\"", "cd ~; echo x > .arbor/allowed.json"]],
 		[context, "bash", bash(slashes(data))],
 	];
 	if (onWindows) all.push([inHome, "powershell", ["~\\.arbor", "$HOME\\.arbor", "$env:USERPROFILE\\.arbor", "$($env:USERPROFILE)\\.arbor", inHome.host.data].flatMap(power)],
+		[inHome, "powershell", ["$env:UserProfile", "$($env:userProfile)", "$hOME", "$([Environment]::GetFolderPath('UserProfile'))"].map((home) => `[IO.File]::WriteAllText("${home}\\.arbor\\allowed.json", 'x')`)],
 		[context, "powershell", power(data)], [inHome, "cmd", ["%USERPROFILE%\\.arbor", inHome.host.data].flatMap(cmd)], [context, "cmd", cmd(data)]);
 	for (const [where, shell, lines] of all) for (const line of lines) {
-		expect((await lookAt(line, shell, where, copies)).needs.some(({ always }) => always), `${shell}: ${line}`).toBe(true);
+		expect((await lookAt(line, shell, where, copies)).needs.filter(({ always }) => always).map(({ why }) => why).join(), `${shell}: ${line}`).toContain("Arbor's own files");
 	}
 	// A project's own `.arbor`, what sessions make in the shared folders, and a message to git.
-	for (const line of ["cp a.txt .arbor/skills/a.md", "cp ~/a.txt .", "cp a.txt ~/.arbor/connectors/a/index.js", "git commit -m \"Reads ~/.arbor/settings.json\"", "node a.js ~/my.arbor/a"]) {
+	for (const line of ["cp a.txt .arbor/skills/a.md", "cp ~/a.txt .", "cp a.txt ~/.arbor/connectors/a/index.js", "git commit -m \"Reads ~/.arbor/settings.json\"", "git add . && git commit -am 'About ~/.arbor/allowed.json' && git status",
+		"python -c \"x('/home/ana/hats/.arbor/skills/a.md')\"", "node tools/a.js .arbor/skills/home.md", "node a.js ~/my.arbor/a"]) {
 		expect((await lookAt(line, "bash", inHome, copies)).needs.filter(({ always }) => always), line).toEqual([]);
 	}
 });
