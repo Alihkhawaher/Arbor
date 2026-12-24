@@ -616,7 +616,7 @@ test("a chat is saved where the user says, whole or not at all, and can be opene
 	expect(await panel.ask("shell", "saveChat", "a", "markdown")).toBeNull();
 	expect((code.saves[0] as { defaultUri: Uri }).defaultUri.path).toBe("/work/Hats, 24 December.md");
 	expect([code.said, readFileSync(file, "utf8")]).toEqual([[], "What was there"]);
-	expect(code.saves.map((each) => (each as { filters: unknown }).filters)).toEqual([{ markdown: ["md"] }]);
+	expect(code.saves.map((each) => (each as { filters: unknown }).filters)).toEqual([{ Markdown: ["md"] }]);
 
 	code.answers = [file, "Open"];
 	expect(await panel.ask("shell", "saveChat", "a", "markdown")).toBeNull();

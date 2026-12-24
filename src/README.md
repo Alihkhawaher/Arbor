@@ -31,7 +31,7 @@ file of `src` is in the commit. A new work tree has its own packages: `bun insta
 | `vscode`, `cli` | Run the program: in VS Code, in a terminal | `activate`; `arbor` |
 | `testing` | Made-up models, engine, program, terminal and temp folders | `madeUpModels`, `madeUpHost`, `madeUpSecrets`, `madeUpContext`, `madeUpProgram`, `madeUpLibrary`, `MadeUpScreen`, `tempFolder` |
 
-A part takes from another only through `api`. Besides: all but `api`, `view` and `page` may use `net`, `engine` and `page` use `markdown`, `page` uses `view`, `program`
+A part takes from another only through `api`. Besides: all but `api`, `view`, `page` and `markdown` may use `net`, `engine` and `page` use `markdown`, `page` uses `view`, `program`
 takes each part's `index.ts`, and `vscode` and `cli` take `program`'s. `check` holds everybody to it, and to each part's number of lines.
 
 ## How it fits together

@@ -113,7 +113,7 @@ export function shellOf(
 			const { name, text } = await (await program).backend.chatFile(session, as);
 			const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir();
 			const defaultUri = vscode.Uri.file(join(folder, name));
-			const to = await vscode.window.showSaveDialog({ title: "Save the Chat", defaultUri, filters: { [as]: [name.split(".").at(-1)!] } });
+			const to = await vscode.window.showSaveDialog({ title: "Save the Chat", defaultUri, filters: { [{ markdown: "Markdown", html: "HTML", text: "Text" }[as]]: [name.split(".").at(-1)!] } });
 			if (!to) return null;
 			await writeWhole(to.fsPath, text).catch((error) => {
 				throw new Error(`The chat could not be saved: ${error.message}`, { cause: error });

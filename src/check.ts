@@ -30,7 +30,7 @@ export function refusal(file: string, wanted: string): string | null {
 	if (RUNNERS.includes(part) && ["program", "package.json"].includes(other)) return null;
 	if (other === "view" && part === "page") return null;
 	if (other === "markdown" && ["engine", "page"].includes(part)) return null;
-	if (other === "net" && !["api", "page", "view"].includes(part)) return null;
+	if (other === "net" && !["api", "page", "view", "markdown"].includes(part)) return null;
 	return "parts meet only in src/api";
 }
 
