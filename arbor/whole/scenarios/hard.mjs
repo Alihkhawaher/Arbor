@@ -33,10 +33,10 @@ async function streams(w, h) {
 }
 
 export default {
-	streaming: { about: "An answer streams in, in a short chat: frames, long tasks, bytes", page: true, run: streams },
+	streaming: { about: "An answer streams in, in a short chat: frames, long tasks, bytes", page: true, run: streams }, alone: true,
 
 	"long-yes": {
-		about: "Something to allow that is longer than the page shows at once: a change of 900 lines, one of 420, and a command of 450", needs: ["tools"],
+		about: "Something to allow that is longer than the page shows at once: a change of 900 lines, one of 420, and a command of 450", needs: ["tools"], alone: true,
 		async run(w, h) {
 			const lines = (many, words) => Array.from({ length: many }, (_, n) => `exports.a${n + 1} = "${words} ${n + 1}"`).join("\n") + "\n"
 			w.write("many.js", lines(900, "old"))
