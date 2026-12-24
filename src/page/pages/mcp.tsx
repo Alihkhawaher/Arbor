@@ -12,14 +12,14 @@ import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
 import { useId, useState } from "../view";
 
-const MARKS: Record<McpServer["state"], MarkState | null> = { off: null, starting: "working", ready: "done", failed: "failed", signIn: "waits" };
+const MARKS: Record<McpServer["state"], MarkState | null> = { off: null, starting: "working", ready: "done", failed: "failed", signIn: "waits", waits: "waits" };
 
 export function McpServers() {
 	const [servers] = useAsked(() => arbor.mcp.list(), [], "mcp");
 	const [open, setOpen] = useState("");
 	const [form, setForm] = useState<McpServer | "new" | null>(null);
 	const about = ({ state, problem, tools, on }: McpServer) =>
-		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "starting" ? "Starts" : many(tools.length, "tool");
+		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "waits" ? "New, or changed in the file: waits for your yes" : state === "starting" ? "Starts" : many(tools.length, "tool");
 	return (
 		<>
 			<div className="title-line">
@@ -45,15 +45,22 @@ export function McpServers() {
 	);
 }
 
-function Opened({ server: { name, state, on, tools }, onEdit }: { server: McpServer; onEdit: () => void }) {
+function Opened({ server: { name, config, state, on, tools }, onEdit }: { server: McpServer; onEdit: () => void }) {
 	const [log, setLog] = useState<string | null>(null);
 	const [removing, setRemoving] = useState(false);
 	return (
 		<div className="opened-row">
+			{state === "waits" && (
+				<>
+					<p>It stands like this in the file mcp.json. Start it only if you know where it comes from: a program can do here whatever you can.</p>
+					<pre className="output">{shown(config)}</pre>
+				</>
+			)}
 			<div className="buttons">
+				{state === "waits" && <Button kind="go" onPress={() => void run(arbor.mcp.save(name, config, name))}>Start</Button>}
 				{state === "signIn" && <Button kind="go" onPress={() => void run(arbor.mcp.signIn(name))}>Sign in</Button>}
 				<Button onPress={onEdit}>Change</Button>
-				{on && <Button onPress={() => void run(arbor.mcp.restart(name))}>Start again</Button>}
+				{on && state !== "waits" && <Button onPress={() => void run(arbor.mcp.restart(name))}>Start again</Button>}
 				<Button onPress={() => (log === null ? void run(arbor.mcp.log(name).then(setLog)) : setLog(null))}>{log === null ? "Show its log" : "Hide its log"}</Button>
 				<Button kind="risky" onPress={() => setRemoving(true)}>Remove</Button>
 			</div>
@@ -83,6 +90,10 @@ function Opened({ server: { name, state, on, tools }, onEdit }: { server: McpSer
 		</div>
 	);
 }
+
+/** The whole entry. Signs that nobody sees, or that turn the text around, stand there by their number. */
+const shown = (config: Config) =>
+	JSON.stringify(config, null, 2).replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu, (one) => `\\u{${one.codePointAt(0)!.toString(16)}}`);
 
 type Config = Record<string, unknown>;
 const isObject = (value: unknown): value is Config => typeof value === "object" && value !== null && !Array.isArray(value);

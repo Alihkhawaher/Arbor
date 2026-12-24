@@ -49,6 +49,33 @@ test("a secret comes back, in another program too, and stands nowhere as it is",
 	expect(await first.get("provider/one/key", "requests to One")).toBeNull();
 });
 
+test("a sealed text opens only by its own name, and no secret passes for one", async () => {
+	const at = folder();
+	const one = vault(at);
+	const text = await one.sealed("mcp one", SECRET);
+	expect(Buffer.from(text, "base64").includes(SECRET)).toBe(false);
+	expect(await vault(at).unsealed("mcp one", text)).toBe(SECRET);
+	for (const [name, wrong] of [["mcp two", text], ["mcp one", text.slice(4)], ["mcp one", "?"], ["mcp one", ""]])
+		expect(await one.unsealed(name, wrong)).toBeNull();
+	await one.set("mcp", SECRET, "a test");
+	const db = new DatabaseSync(join(at, "vault.db"));
+	const { sealed } = db.prepare("SELECT sealed FROM secrets").get() as { sealed: Uint8Array };
+	db.close();
+	expect(await one.unsealed("mcp", Buffer.from(sealed).toString("base64"))).toBeNull();
+	await expect(one.set(":mcp", SECRET, "a test")).rejects.toThrow("begins with a letter");
+});
+
+test("what is done once is tried again as long as it fails, and has one time for all", async () => {
+	const at = folder();
+	let times = 0;
+	const work = async () => void times++;
+	await expect(vault(at).once("x", () => work().then(() => Promise.reject(new Error("No."))))).rejects.toThrow("No.");
+	const when = await vault(at).once("x", work);
+	expect(Math.abs(Date.now() - when)).toBeLessThan(10_000);
+	expect(await vault(at).once("x", work)).toBe(when);
+	expect(times).toBe(2);
+});
+
 test("two programs that begin at the same time have one key", async () => {
 	const at = folder();
 	const vaults = Array.from({ length: 6 }, () => vault(at));

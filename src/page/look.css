@@ -626,7 +626,7 @@ button.line-row:hover { background: var(--hover); }
 /* A long text scrolls in itself, so that what follows it is not far away. */
 .large textarea { max-height: min(480px, 60vh); }
 .opened-row { padding: 6px 0 16px 22px; }
-.opened-row > .output { margin-top: 10px; }
+.opened-row > .output { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .table { width: 100%; margin-top: 10px; border-collapse: collapse; }
 .table :is(th, td) { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 .table th { font: 600 13px/18px var(--head); color: var(--quiet); }

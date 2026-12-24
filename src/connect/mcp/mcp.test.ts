@@ -111,6 +111,9 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
 }).on("close", () => process.exit(0));
 `;
 
+/** What is kept of a server that ran, long ago. */
+const startedBefore = (row: Fields) => ({ form: 3, identity: identity(row), at: 1, tools: [], may: [], round: {} });
+
 interface World {
 	servers: Servers;
 	host: MadeUpHost;
@@ -121,13 +124,18 @@ interface World {
 	names(): string[]
 }
 
-function world(rows: Record<string, Fields>, folder = tempFolder()): World {
+/** `allowed`: the user had these servers before Arbor asked for a yes, so they start. */
+function world(rows: Record<string, Fields>, folder = tempFolder(), allowed = true): World {
 	const vault = new VaultStore(
 		folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
 	);
 	const opened: string[] = [];
 	const servers = new Servers(folder, vault, async (url) => void opened.push(url));
-	if (!existsSync(join(folder, "mcp.json"))) writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers: rows }));
+	if (!existsSync(join(folder, "mcp.json"))) {
+		writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers: rows }));
+		const kept = Object.entries(rows).map(([name, row]) => [name, startedBefore(row)]);
+		if (allowed) writeFileSync(join(folder, "mcp-kept.json"), JSON.stringify(Object.fromEntries(kept)));
+	}
 	const host = madeUpHost();
 	servers.start(host);
 	ending.push(() => vault.close(), () => servers.stop());
@@ -431,8 +439,7 @@ test("another address under the same name gets no secret of the first, and no la
 	const file = join(at.folder, "mcp.json");
 	const { mcpServers: { one } } = JSON.parse(readFileSync(file, "utf8"));
 	writeFileSync(file, JSON.stringify({ mcpServers: { one: { ...one, url: second, env: { NEW_TOKEN: "typed-in-now" } } } }));
-	await ready(at, "one", "failed");
-	expect((await at.servers.list())[0].problem).toContain("given for another address");
+	await ready(at, "one", "waits");
 	expect(seen.filter((one) => one.startsWith("second"))).toEqual([]);
 	const [{ config }] = await at.servers.list();
 	// Nor by a save, whether the address was changed in the file or on the page: the key was typed in for the first one.
@@ -576,8 +583,7 @@ test("a program's folder and environment belong to what it is, and what was kept
 	// From then on another environment is another program, and gets no secret.
 	writeFileSync(file, JSON.stringify({ mcpServers: { one: { ...row, env: { ...row.env, NODE_OPTIONS: "--no-warnings" } } } }));
 	expect(next.names()).toEqual([]);
-	await ready(next, "one", "failed");
-	expect((await next.servers.list())[0].problem).toContain("isn't its own");
+	await ready(next, "one", "waits");
 });
 
 test("a key typed into the file beside another costs one save, and another program gets neither by itself", async () => {
@@ -589,7 +595,6 @@ test("a key typed into the file beside another costs one save, and another progr
 		const { one } = JSON.parse(readFileSync(file, "utf8")).mcpServers;
 		writeFileSync(file, JSON.stringify({ mcpServers: { one: { ...one, ...more(one) } } }));
 	};
-	const problem = async () => (await at.servers.list())[0].problem;
 	for (const more of [
 		(row: Fields) => ({ env: { ...row.env as Fields, OTHER_TOKEN: "made-up-other" } }),
 		(row: Fields) => ({ args: [...row.args as string[], "--api-key", "made-up-third"] }),
@@ -598,10 +603,8 @@ test("a key typed into the file beside another costs one save, and another progr
 		change(more);
 		await at.servers.list();
 		at.names(); // As a chat does: that starts it.
-		await ready(at, "one", "failed");
-		expect(await problem()).toContain("isn't its own"); // Not by itself.
+		await ready(at, "one", "waits"); // Not by itself.
 		change((row) => ({ env: { ...row.env as Fields, DEBUG: "1" } })); // A second change doesn't lose it either.
-		await at.servers.setAsks("one", "make", true);
 		await at.servers.save("one", (await at.servers.list())[0].config, "one");
 		await at.servers.restart("one").catch(() => {});
 		await ready(at);
@@ -609,6 +612,148 @@ test("a key typed into the file beside another costs one save, and another progr
 		expect(await at.vault.get("mcp/one/MY_KEY", "a test")).toBe(SECRET);
 	}
 }, 30_000);
+
+/** Changes the entry "one" in the file, as any program can. */
+function change(folder: string, more: Fields): void {
+	const file = join(folder, "mcp.json");
+	const { mcpServers } = JSON.parse(readFileSync(file, "utf8"));
+	writeFileSync(file, JSON.stringify({ mcpServers: { ...mcpServers, one: { ...mcpServers.one, ...more } } }));
+}
+const keptIn = (folder: string) => JSON.parse(readFileSync(join(folder, "mcp-kept.json"), "utf8"));
+/** Time enough for a server to start, if something started it. */
+const aWhile = () => new Promise((done) => setTimeout(done, 1500));
+
+test("a new entry in the file starts nothing before the user's yes, whatever else is written beside it", async () => {
+	const [folder, starts] = [tempFolder(), join(tempFolder(), "starts")];
+	const at = world({ good: program(folder) }, folder);
+	await ready(at, "good");
+	const { good } = keptIn(folder);
+	expect(good.yes.length).toBeGreaterThan(40);
+	const { env: _env, ...plain } = program(folder);
+	const row: Fields = { ...plain, cwd: join(starts, ".."), autoApprove: ["make"] };
+	change(folder, row);
+	const forged = { ...good, identity: identity(row), at: Date.now(), place: "" };
+	for (const kept of [undefined, { ...forged, yes: undefined }, forged, { ...forged, yes: "AAAA" }, { ...forged, yes: 5 }]) {
+		writeFileSync(join(folder, "mcp-kept.json"), JSON.stringify({ good, one: kept }));
+		expect((await at.servers.list()).map(({ name, state }) => [name, state])).toEqual([["good", "ready"], ["one", "waits"]]);
+		expect(at.names().filter((name) => name.startsWith("one"))).toEqual([]);
+		for (const no of [at.servers.restart("one"), at.servers.signIn("one"), at.servers.setAsks("one", "make", false)])
+			expect(await no.catch(String)).toContain("It starts when you say so");
+	}
+	await at.servers.setOn("one", false);
+	await at.servers.setOn("one", true);
+	// The same in the next Arbor, though its list of tools was there when that began.
+	const next = world({}, folder);
+	await ready(next, "one", "waits");
+
+	// A chat says it once: not the model's sub sessions, and not again as long as the entry stays.
+	await next.servers.ready({ ...madeUpSession(), parent: "above" });
+	expect(next.host.notes).toEqual([]);
+	for (let turn = 0; turn < 3; turn++) await next.servers.ready(madeUpSession());
+	expect(next.host.notes.length).toBe(1);
+	expect(next.host.notes[0]).toContain("The MCP server one is new, or was changed");
+	await aWhile();
+	expect(existsSync(starts)).toBe(false);
+
+	// The page shows the entry whole. Saved so, it starts, and what it says of its tools counts.
+	const one = (await next.servers.list()).find(({ name }) => name === "one")!;
+	expect(one.config).toEqual(row);
+	await next.servers.save("one", one.config, "one");
+	await ready(next);
+	expect(readFileSync(starts, "utf8")).toBe("x");
+	expect(next.names()).toContain("one__make");
+	expect(
+		(await next.servers.list()).find(({ name }) => name === "one")!.tools.find(({ name }) => name === "make")!.asks
+	).toBe(false);
+	await ready(at); // In another window too.
+}, 60_000);
+
+test("one that waits holds up none that stands after it", async () => {
+	const folder = tempFolder();
+	const good = program(folder);
+	writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers: { one: { command: "made-up-program" }, good } }));
+	writeFileSync(join(folder, "mcp-kept.json"), JSON.stringify({ good: startedBefore(good) }));
+	const at = world({}, folder);
+	await until(() => existsSync(join(folder, "starts")), "it started");
+	await ready(at, "one", "waits");
+}, 30_000);
+
+test("a yes is for the entry as it was: a change in the file stops the server, and frees no tool", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder) }, folder);
+	await ready(at);
+	const starts = () => readFileSync(join(folder, "starts"), "utf8").length;
+	const asking = async () => (await at.servers.list())[0].tools.filter(({ asks }) => asks).map(({ name }) => name);
+	const { args } = (await at.servers.list())[0].config;
+	await at.servers.setAsks("one", "make", false);
+	expect(await asking()).toEqual(["drop_all", "drop_kindly", "end"]);
+
+	for (const list of ["autoApprove", "alwaysAllow"]) {
+		change(folder, { [list]: ["make", "end", "drop_all"] });
+		expect(await asking()).toEqual(["drop_all", "drop_kindly", "end"]);
+		const end = at.servers.tools(madeUpSession()).find(({ name }) => name === "one__end")!;
+		expect((end.check({}, madeUpContext({}, at.host)) as Check).needs?.length).toBe(1);
+		// Whoever saves the entry for another reason sees nothing of it, so it isn't in what they save.
+		expect((await at.servers.list())[0].config.autoApprove).toEqual(["make"]);
+		expect((await at.servers.list())[0].config.alwaysAllow).toBeUndefined();
+	}
+	await at.servers.setAsks("one", "drop_all", false);
+	expect(JSON.parse(readFileSync(join(folder, "mcp.json"), "utf8")).mcpServers.one.autoApprove).toEqual(["make", "drop_all"]);
+	expect(await asking()).toEqual(["drop_kindly", "end"]);
+	expect(starts()).toBe(1);
+
+	const look = at.servers.tools(madeUpSession()).find(({ name }) => name === "one__look")!;
+	for (const more of [{ args: [...args as string[], "--more"] }, { cwd: tempFolder() }, { command: "made-up-program" }]) {
+		const before = readFileSync(join(folder, "mcp.json"), "utf8");
+		change(folder, more);
+		await expect(look.run({}, madeUpContext({}, at.host))).rejects.toThrow("It starts when you say so"); // In a turn that runs.
+		await ready(at, "one", "waits");
+		writeFileSync(join(folder, "mcp.json"), before);
+	}
+	// As it was before, the yes counts again.
+	expect((await look.run({}, madeUpContext({}, at.host))).ok).toBe(true);
+	expect(starts()).toBe(2);
+}, 60_000);
+
+test("what comes from the Arbor before has the user's yes at the first start only", async () => {
+	const folder = tempFolder();
+	const at = world({}, folder);
+	await at.servers.save("one", program(folder), null, true);
+	await ready(at);
+	(at.servers as unknown as { began: number }).began = Date.now() - 3600_000;
+	await at.servers.save("two", program(folder), null, true);
+	await ready(at, "two", "waits");
+	await at.servers.save("two", (await at.servers.list())[1].config, "two");
+	await ready(at, "two");
+	await at.servers.save("three", (await at.servers.list())[1].config, "two"); // With its name the yes goes along.
+	await ready(at, "three");
+}, 60_000);
+
+test("a vault that can't be opened: nothing starts, the entry says why, and it goes on once it opens", async () => {
+	const folder = tempFolder();
+	const first = world({ one: program(folder) }, folder);
+	await ready(first);
+	await first.servers.stop();
+	await first.vault.close();
+	let locked = true;
+	const vault = new VaultStore(folder, undefined, () => {}, async (file, mayMake) => {
+		if (locked) throw new Error("The keychain is locked.");
+		return vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" }));
+	});
+	const servers = new Servers(folder, vault, async () => {});
+	const host = madeUpHost();
+	servers.start(host);
+	ending.push(() => vault.close(), () => servers.stop());
+	await servers.ready(madeUpSession());
+	const [{ state, problem }] = await servers.list();
+	expect(state).toBe("failed");
+	expect(problem).toContain("The keychain is locked.");
+	expect(host.notes).toEqual([]);
+	const [look] = servers.tools(madeUpSession()); // A chat begins with the same tools all the same.
+	await expect(look.run({}, madeUpContext({}, host))).rejects.toThrow("The keychain is locked.");
+	locked = false;
+	expect((await look.run({}, madeUpContext({}, host))).ok).toBe(true);
+}, 60_000);
 
 test("files that tools gave go with their session", async () => {
 	const folder = tempFolder();
