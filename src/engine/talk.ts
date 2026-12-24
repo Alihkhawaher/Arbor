@@ -12,6 +12,7 @@ import {
 	type Item,
 	type Job,
 	type Message,
+	type NoteItem,
 	type Origin,
 	type ToolItem,
 } from "../api";
@@ -21,7 +22,7 @@ import type { Turn } from "./turn";
 /** A streamed piece waits so long for the next ones, in ms. */
 const GATHER = 30;
 /** From one such note's number to the next. */
-const BETWEEN = 1e-6;
+export const BETWEEN = 1e-6;
 
 export interface Queued {
 	id: string; message: Message; from: Origin;
@@ -63,12 +64,16 @@ export class Talk {
 	readonly uncopied: number[] = [];
 	/** Those that lie in the session's folder, from another window or from before a start. They go in with the next turn. */
 	left: Queued[] = [];
+	/** Those of them that lay there when the chat was only to be made shorter: they go on waiting. */
+	readonly stays = new Set<string>();
+	/** Why the last turn couldn't be saved, until the next one begins. Beside the items, as the chat's file doesn't have it. */
+	trouble: NoteItem | null = null;
 	/** How many requests began, and the latest of them whose numbers the session shows. */
 	asked = 0;
 	shown = 0;
-	/** The highest number of an item that a page may have, also of one that couldn't be saved. */
-	last = 0;
-	readonly #waiting = new Map<number, (answer: Answer) => void>();
+	/** The highest number of an item that a page may have, also of one that couldn't be saved. Below 0: no page has had this chat yet. */
+	last = -1;
+	readonly #waiting = new Map<number, { type: Ask["type"]; end: (answer: Answer) => void }>();
 	#more: { id: number; text: string } | null = null;
 	#timer: NodeJS.Timeout | null = null;
 
@@ -101,11 +106,14 @@ export class Talk {
 
 	/** An error that the chat's file can't take. Its number is one that no other item ever gets, and the next whole one stays free. */
 	unsaved(text: string) {
-		this.change({ type: "add", item: { type: "note", id: this.last + BETWEEN, at: Date.now(), level: "error", text } });
+		this.trouble = { type: "note", id: this.last + BETWEEN, at: Date.now(), level: "error", text };
+		this.change({ type: "add", item: this.trouble });
+		this.settled(this.trouble.id);
 	}
 
 	#say(change: Change) {
 		if (change.type === "add") this.last = Math.max(this.last, change.item.id);
+		if (change.type === "cut" && this.trouble && this.trouble.id >= change.from) this.trouble = null;
 		applyChange(this.live, this.live.rev + 1, change);
 		this.tell({ type: "chat", session: this.id, rev: this.live.rev, change });
 	}
@@ -187,7 +195,7 @@ export class Talk {
 			const stop = () => end(null);
 			if (signal.aborted) return done(null);
 			signal.addEventListener("abort", stop, { once: true });
-			this.#waiting.set(id, end);
+			this.#waiting.set(id, { type: ask.type, end });
 			if (ask.type === "approval") this.#again.set(id, stop);
 			this.change({ type: "set", id, fields: { ask, state: "waits" } });
 		});
@@ -200,7 +208,8 @@ export class Talk {
 	}
 
 	answer(id: number, answer: Answer) {
-		const item = this.item(id);
-		if (item?.type === "tool" && item.ask?.type === answer.type) this.#waiting.get(id)?.(answer);
+		const waiting = this.#waiting.get(id);
+		if (waiting?.type !== answer.type) throw new Error("Nothing waits for this answer any more: there was one already, or the turn is over.");
+		waiting.end(answer);
 	}
 }

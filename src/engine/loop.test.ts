@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSy
 import { join } from "node:path";
 import { applyChange, ModelError, type ModelMessage, type ModelRequest } from "../api";
 import { type madeUpModels, PROVIDER, tempFolder } from "../testing";
-import { end, forever, kit, type Kit, sleep, tool, until } from "./kit.test";
+import { end, fails, forever, kit, type Kit, sleep, tool, until } from "./kit.test";
 
 afterEach(end);
 
@@ -311,6 +311,53 @@ test("errors that the chat's file can't take never get the number of a real item
 	expect(Number.isInteger(seen.items.at(-1)?.id)).toBe(true);
 	expect(seen.items.map(({ id }) => id)).toEqual(seen.items.map(({ id }) => id).toSorted((a, b) => a - b));
 	expect(new Set(seen.items.map(({ id }) => id)).size).toBe(seen.items.length);
+});
+
+test("after a turn that couldn't be saved, a chat opened at any step is in order, keeps each number, and a yes counts", async () => {
+	const act = tool("do", { check: { needs: [{ why: "It must" }] }, kind: "edit" });
+	const read = tool("read", { run: async () => ({ ok: true, text: "read" }) });
+	const calls = [{ name: "do", args: {} }, { name: "read", args: {} }];
+	const it = await kit([{ text: "a" }, { text: "Now.", calls }, { text: "End." }], [act, read]);
+	const { id } = await it.backend.create({ folder: it.folder });
+	await it.backend.send(id, { text: "One", files: [] });
+	await it.rests(id);
+	const known = new Map<number, string>();
+	const opened: Promise<void>[] = [];
+	const look = async () => {
+		const { items } = await it.backend.open(id);
+		const ids = items.map((item) => item.id);
+		expect(ids).toEqual([...new Set(ids)].sort((a, b) => a - b));
+		for (const item of items) {
+			const what = `${item.type} ${item.at}`;
+			expect(known.get(item.id) ?? what).toBe(what);
+			known.set(item.id, what);
+		}
+		return items;
+	};
+	it.engine.listen((event) => void (event.type === "chat" && opened.push(look().then(() => {}))));
+	const path = join(it.data, "sessions", id, "log.jsonl");
+	const kept = readFileSync(path);
+	rmSync(path);
+	mkdirSync(path);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await until(async () => (await it.info(id)).state === "failed");
+	// Those looks read a file that can't be read.
+	await Promise.allSettled(opened.splice(0));
+	rmdirSync(path);
+	writeFileSync(path, kept);
+	const note = (await look()).at(-1);
+	expect(note).toMatchObject({ type: "note", level: "error" });
+	expect((await look()).at(-1)?.id).toBe(note!.id);
+	await it.backend.send(id, { text: "Three", files: [] });
+	const asks = await it.waits(id);
+	for (let n = 0; n < 3; n++) await look();
+	await it.backend.answer(id, asks.id, { type: "approval", yes: true, again: false, words: "" });
+	await fails(it.backend.answer(id, asks.id, { type: "approval", yes: true, again: false, words: "" }), "Nothing waits");
+	expect((await it.rests(id)).state).toBe("idle");
+	expect(act.ran).toHaveLength(1);
+	expect(opened.length).toBeGreaterThan(5);
+	await Promise.all(opened);
+	expect((await look()).filter(({ type }) => type === "tool")).toHaveLength(2);
 });
 
 test("an error that the chat's file couldn't take stands at the end of a chat that is opened only then", async () => {

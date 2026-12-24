@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { Check, Need, SessionChange } from "../api";
-import { always, end, kit, type Kit, tool, until, yes } from "./kit.test";
+import { always, end, fails, kit, type Kit, tool, until, yes } from "./kit.test";
 
 afterEach(end);
 
@@ -237,9 +237,10 @@ test("a tool can ask a question and for a secret, which goes to the vault and no
 	expect(first.ask).toEqual({ type: "question", question: "Which?", options: ["a", "b"] });
 	await it.backend.answer(id, first.id, { type: "question", text: "b" });
 	await until(async () => (await it.waits(id)).ask?.type === "secret");
-	// An answer of another kind changes nothing.
-	await it.backend.answer(id, first.id, yes);
+	// An answer of another kind, or one that comes too late, changes nothing and says so.
+	await fails(it.backend.answer(id, first.id, yes), "Nothing waits");
 	await it.backend.answer(id, first.id, { type: "secret", value: "s3cret-value" });
+	await fails(it.backend.answer(id, first.id, { type: "secret", value: "other" }), "Nothing waits");
 	await it.rests(id);
 	expect((await it.tools(id))[0].output).toBe("b true");
 	expect(it.vault.get("shop.key")).toBe("s3cret-value");
