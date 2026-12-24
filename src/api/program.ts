@@ -87,15 +87,20 @@ export type Place =
 	| { page: "files"; folder: string | null } // Null: the folder that is open.
 	| { page: "browser"; id: string | null };
 
+/** `kept`: what the page gave to `keep` before it was loaded again. `front`: as the event of that name, for VS Code's side bar only. */
+export interface Begun { where: "vscode" | "browser"; version: string; place: Place; kept: unknown; folders: string[]; front?: Place | null }
+/** What VS Code may write into a page, to draw before anything has answered. What `begin`, `sessions` and `projects` give afterwards counts. */
+export interface First { begun: Begun; sessions: SessionInfo[]; projects: Project[] }
+
 /** What is around a page: VS Code's window, or the program behind a browser. */
 export interface Shell {
-	/** A page's first question. `kept`: what it gave to `keep` before it was loaded again. */
-	begin(): Promise<{ where: "vscode" | "browser"; version: string; place: Place; kept: unknown; folders: string[] }>;
+	begin(): Promise<Begun>; // A page's first question.
 	shows(place: Place): Promise<void>; // The page shows this now: its tab takes the name and the mark, and comes back to it.
 	keep(state: unknown): Promise<void>; // A few KB of the page's own, e.g. a message that is not sent yet.
 	openPlace(place: Place): Promise<void>; // In a tab: the one that shows it already, else a new one.
 	openFile(path: string, line: number | null): Promise<void>; // In VS Code's editor, else with the system's program.
-	showFile(path: string): Promise<void>; // Chosen in the system's own explorer.
+	/** Chosen in the system's own explorer. On another computer, here and with `openFile`: VS Code asks first, a browser refuses. */
+	showFile(path: string): Promise<void>;
 	openChange(session: string, path: string): Promise<void>; // Before and after, side by side.
 	openLink(url: string): Promise<void>; // http and https only.
 	pickFolder(): Promise<string | null>;

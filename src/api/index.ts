@@ -8,6 +8,7 @@ export * from "./chat";
 export * from "./files";
 export * from "./honest";
 export * from "./models";
+export * from "./order";
 export * from "./program";
 export * from "./session";
 export * from "./settings";

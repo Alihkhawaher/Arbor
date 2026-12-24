@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, type History, honest, type Item, ModelError, OUTPUT_KEPT, type Port,
-	type Program, type Schedules, serve, type Setting, type ToPage, type ToProgram,
+	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, groupsOf, type History, honest, inOrder, type Item, ModelError, OUTPUT_KEPT, type Port,
+	type Program, type Schedules, serve, type SessionInfo, type Setting, type ToPage, type ToProgram,
 } from "./index";
+import { madeUpSession } from "../testing/host";
 import { madeUpFiles, madeUpHistory } from "../testing/shelves";
 
 const text = (id: number, words = ""): Item => ({ type: "text", id, at: 0, text: words });
@@ -141,6 +142,18 @@ test("the history comes in pages, the newest first, and what can't be brought ba
 	expect((await program.history.list({}, null)).rows[0]).toMatchObject({ kind: "back", by: "user" });
 	const [busy] = (await program.history.list({ session: "spring", only: "files" }, null)).rows;
 	await expect(program.history.bringBack(busy.id, busy.files[0].path)).rejects.toThrow("works just now");
+});
+
+test("the sessions' order: what waits, what works, the newest; a parent counts as its most urgent, projects go by name", () => {
+	const session = (id: string, updated: number, more: Partial<SessionInfo> = {}) => madeUpSession({ id, updated, state: "idle", ...more });
+	const all = [
+		session("old", 1), session("new", 9), session("works", 2, { state: "working" }), session("parent", 1), session("child", 3, { parent: "parent", state: "waitsForYou" }),
+		session("b", 5, { project: "b" }), session("a", 1, { project: "a" }), session("lost", 4, { project: "gone", parent: "gone" }),
+		session("one", 0, { parent: "two" }), session("two", 0, { parent: "one" }),
+	];
+	const projects = [{ id: "b", name: "Bees", folder: "" }, { id: "a", name: "Ants", folder: "" }, { id: "c", name: "Cats", folder: "" }];
+	expect(inOrder(all, projects).map(({ id }) => id)).toEqual(["a", "b", "parent", "child", "works", "new", "lost", "old", "one", "two"]);
+	expect(groupsOf(all, projects).map(({ project, families }) => [project?.id, families.length])).toEqual([["a", 1], ["b", 1], ["c", 0], [undefined, 7]]);
 });
 
 test("files: what is done and what couldn't be, with the new paths and git's marks", async () => {

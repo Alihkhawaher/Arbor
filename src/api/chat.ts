@@ -84,7 +84,7 @@ export type Event =
 	| { type: "sessionGone"; session: string }
 	/** Ask again for what you show of it. */
 	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "history" | "brought" }
-	| { type: "front"; place: Place | null } // VS Code's side bar only, also right after its `begin`: what the tab in front shows.
+	| { type: "front"; place: Place | null } // VS Code's side bar only: what the tab in front shows now, null when it is none of Arbor's. First: `Begun.front`.
 	| { type: "frame"; page: string }; // `Browser.frame` has a newer picture of this page.
 
 /** What a page holds of a chat: its end, and what it has fetched before that. */
