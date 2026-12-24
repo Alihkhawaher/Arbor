@@ -179,7 +179,7 @@ export default {
 				await terminal.sees("/redo takes this back")
 				same(w, "/undo: the session's own files are as before it", pick(before, OWN))
 				same(w, "/undo: what the others changed stays", pick(all, OTHERS))
-				await w.comes("/undo: the terminal names what stays of its own", () => isNamed(/Left as .*/.exec(terminal.since("Files and chat"))?.[0] ?? ""), 3000)
+				await w.comes("/undo: the terminal names what stays of its own", () => isNamed(/Left as [^]*?(?=\/redo)/.exec(terminal.since("Files and chat"))?.[0] ?? ""), 3000)
 				const theirs = await goOn(w)
 				terminal.type("\x7f".repeat(FIRST.length))
 				await terminal.enter("/redo")
@@ -196,10 +196,10 @@ export default {
 	},
 }
 
-/** Arbor in a terminal that is only two pipes: a few words before it starts say that they are one. */
-function open(w, session) {
+/** Arbor in a terminal that is only two pipes: a few words before it starts say that they are one. Without a session it begins a new one. */
+export function open(w, session) {
 	const such = "Object.assign(process.stdin, { isTTY: true, setRawMode() {} }); Object.assign(process.stdout, { isTTY: true, columns: 120, rows: 40 })"
-	const child = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(such)}`, w.built.command[0], "-r", session],
+	const child = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(such)}`, w.built.command[0], ...(session ? ["-r", session] : [])],
 		{ cwd: w.project, env: { ...w.env(), TERM: "xterm" }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
 	let all = ""
 	for (const stream of [child.stdout, child.stderr]) stream.on("data", (text) => (all += text))
