@@ -37,6 +37,11 @@ const SCREENS: Record<string, Screen> = {
 	busy: { at: chat("spring"), then: async (_browser, made) => live(made, "spring") },
 	beside: { at: chat("spring"), then: (browser) => browser.click(".beside button[aria-expanded]") },
 	question: { at: chat("winter") },
+	unsaved: {
+		at: chat("done"),
+		then: async (browser) => (await browser.key("F2"), await browser.until("document.querySelector('dialog input')"), await browser.type("Pictures"), await browser.key("Escape")),
+	},
+	toolong: { at: chat("done"), then: async (browser) => (await browser.run("document.querySelector('.composer textarea').focus()"), await browser.type("A log. ".repeat(80_000))) },
 	secret: { at: chat("key") },
 	answer: { at: chat("done") },
 	arabic: { at: chat("arabic") },

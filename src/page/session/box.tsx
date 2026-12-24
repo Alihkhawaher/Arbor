@@ -8,7 +8,7 @@ import { Choice } from "../parts/choice";
 import { Field, Segments } from "../parts/field";
 import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
-import { draftOf, keepDraft } from "../kept";
+import { draftOf, isKept, keepDraft } from "../kept";
 import { arbor, run } from "../program";
 import { nameOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
@@ -147,19 +147,24 @@ export function MessageBox(p: BoxProps) {
 			if (latest.current === sent) change(NOTHING);
 		}
 	};
+	// Dropped anywhere on the page it is meant for the message, but for a window over it.
+	const drop = useRef(take);
+	drop.current = take;
+	useEffect(() => {
+		const listen = (event: DragEvent) => void (document.querySelector("dialog[open]") || drop.current(event, event.dataTransfer));
+		addEventListener("drop", listen);
+		return () => removeEventListener("drop", listen);
+	}, []);
 	const { suggested, onKeyDown } = useSuggestions(p.folder, field, (text) => change({ text }));
 	return (
-		<div
-			className={names("composer", p.chosen.asking === "bypass" && "free")}
-			onDragOver={(event) => event.preventDefault()}
-			onDrop={(event) => take(event, event.nativeEvent.dataTransfer)}
-		>
+		<div className={names("composer", p.chosen.asking === "bypass" && "free")}>
 			<Attached files={message.files} onRemove={(path) => change({ files: latest.current.files.filter((each) => each !== path) })} />
 			<Field
 				value={message.text} onChange={(text) => change({ text })} lines={1} label="Message" placeholder={p.placeholder} hold={field}
 				onEnter={() => void send()} onKeyDown={onKeyDown} onPaste={(event) => take(event, event.nativeEvent.clipboardData)}
 			/>
 			{suggested}
+			{!isKept(p.draft) && <p className="quiet" role="status">This text is too long to be kept: it is gone when you leave this page.</p>}
 			<div className="tools">
 				<div>
 					<IconButton icon={<Plus size={16} />} label="Add files or pictures" onPress={() => void run(arbor.shell.pickFiles().then(addFiles))} />
@@ -181,10 +186,11 @@ export function MessageBox(p: BoxProps) {
 	);
 }
 
-/** file:///C:/a%20b.png is C:/a b.png. */
+/** file:///C:/a%20b.png is C:/a b.png, and file://server/a.png is //server/a.png. */
 export function pathOf(url: string): string {
-	const path = decodeURIComponent(new URL(url).pathname);
-	return /^\/[a-z]:/i.test(path) ? path.slice(1) : path;
+	const { host, pathname } = new URL(url);
+	const path = decodeURIComponent(pathname);
+	return host ? `//${host}${path}` : /^\/[a-z]:/i.test(path) ? path.slice(1) : path;
 }
 
 /** What is being written right before the caret: "@" and a part of a file's name, or "/" and one of a skill's at the very beginning. */

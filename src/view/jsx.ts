@@ -34,7 +34,7 @@ export type Attributes<D = Element> = Handlers<D> & {
 
 export namespace JSX {
 	export type Element = ViewElement;
-	/** Functions, what `memo` gives, contexts, and the page's own elements. */
+	/** Functions, what `memo` gives, and the page's own elements. */
 	export type ElementType = any;
 	export interface ElementChildrenAttribute {
 		children: unknown;

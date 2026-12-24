@@ -80,7 +80,7 @@ function Part({ part, leads }: { part: Inline; leads: Leads }): Child {
 			const link = (
 				<a
 					href={part.to}
-					data-tip={part.to}
+					data-tip={honest(part.to)}
 					target="_blank"
 					rel="noreferrer"
 					onClick={(event) => {

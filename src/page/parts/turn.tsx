@@ -1,14 +1,23 @@
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
-import { ChevronRight } from "../../view/icons";
+import { ChevronRight, MoreHorizontal } from "../../view/icons";
 import { Button } from "./button";
+import { isEscOurs } from "./keys";
 import { Mark, type MarkState } from "./mark";
+import { MenuButton, type MenuItems, useMenu } from "./menu";
 
-/** Your message. */
-export const Mine = ({ children, onMenu }: { children?: Child; onMenu?: (event: Happening<MouseEvent>) => void }) => (
-	<div className="mine" onContextMenu={onMenu}>
-		{children}
-	</div>
-);
+/** Your message, or one from elsewhere. `items`: what can be done with it, by its button and by the right mouse button. */
+export function Mine({ children, items }: { children?: Child; items?: () => MenuItems }) {
+	const { open, menu } = useMenu(items ?? (() => []), "This message");
+	return (
+		<>
+			<div className="mine" onContextMenu={items && open}>
+				{items && <MenuButton icon={<MoreHorizontal size={16} />} label="This message" items={items} />}
+				{children}
+			</div>
+			{menu}
+		</>
+	);
+}
 
 /** A path, cut in its folders and not in its name when there is no room. */
 export function Path({ children }: { children: string }) {
@@ -128,7 +137,7 @@ export function Ask(p: { title: string; about?: Child; what?: unknown; seen?: Re
 			// A field with text in it, or a button that has the keyboard, takes Enter for itself.
 			const busy = at.matches?.("button, a, [role=menu] *, [role=listbox], input") || Boolean((at as HTMLTextAreaElement).value);
 			const floats = document.querySelector("dialog[open], :popover-open:not(.tip)");
-			if (!keys.current || !key || event.defaultPrevented || event.repeat || floats || (key !== "no" && busy)) {
+			if (!keys.current || !key || event.defaultPrevented || event.repeat || floats || (key === "no" ? !isEscOurs(event) : busy)) {
 				return;
 			}
 			event.preventDefault();

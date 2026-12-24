@@ -332,6 +332,19 @@ test("beside a link stands where it really leads, when its name says another add
 		["www.good.example", "https://good.example/deep/page", null],
 		["the notes", "https://a.example", null],
 		["g\u043e\u043ed.example", "https://good.example", "good.example"],
+		["Sign in at good.example", "https://evil.example/", "evil.example"],
+		["good.example.", "https://evil.example/", "evil.example"],
+		["good.example \u2014 docs", "https://evil.example/", "evil.example"],
+		["good.example\u200b", "https://evil.example/", "evil.example"],
+		["good\u2024example", "https://evil.example/", "evil.example"],
+		["good\u3002example/a.html now", "https://evil.example/", "evil.example"],
+		["10.0.0.1", "https://evil.example/", "evil.example"],
+		["https://good.example/a and evil.example", "https://good.example/a", "good.example"],
+		["the notes", "https://good.example@evil.example/", "evil.example"],
+		["https://good.example@evil.example/", "https://good.example@evil.example/", "evil.example"],
+		["http://localhost:3000/a/b.html", "http://localhost:3000/a/b.html", null],
+		["good.example/a/b.html", "https://good.example/a/b.html", null],
+		["version 1.2.3, e.g.", "https://good.example/", null],
 	];
 	for (const [name, to, beside] of cases) expect([name, leadsElsewhere(name, to)]).toEqual([name, beside]);
 });

@@ -16,7 +16,7 @@ const PROPERTIES = words("multiple muted selected");
 const SPELLED = words("contentEditable draggable spellCheck value autoReverse externalResourcesRequired focusable preserveAlpha");
 /** Not attributes: dealt with elsewhere, or for the component only. */
 const OWN = words(
-	"children dangerouslySetInnerHTML key ref style autoFocus defaultValue defaultChecked checked innerHTML suppressContentEditableWarning suppressHydrationWarning",
+	"children key ref style autoFocus defaultValue defaultChecked checked suppressContentEditableWarning suppressHydrationWarning",
 );
 const UNITLESS = words(
 	"animationIterationCount aspectRatio borderImageOutset borderImageSlice borderImageWidth boxFlex boxFlexGroup boxOrdinalGroup columnCount columns fillOpacity flex flexGrow flexShrink floodOpacity fontWeight gridArea gridColumn gridColumnEnd gridColumnStart gridRow gridRowEnd gridRowStart lineClamp lineHeight opacity order orphans scale stopOpacity strokeDasharray strokeDashoffset strokeMiterlimit strokeOpacity strokeWidth tabSize widows WebkitLineClamp WebkitBoxFlex zIndex zoom",
@@ -42,11 +42,8 @@ export const asked = new Set<string>();
 
 const isHandler = (name: string) => name.length > 2 && name[0] === "o" && name[1] === "n" && name[2] >= "A" && name[2] <= "Z";
 
-export function createHost(type: string, props: Props, svg: boolean): Element {
-	if (svg) {
-		return document.createElementNS(SVG, type);
-	}
-	return props.is ? document.createElement(type, { is: props.is }) : document.createElement(type);
+export function createHost(type: string, svg: boolean): Element {
+	return svg ? document.createElementNS(SVG, type) : document.createElement(type);
 }
 
 function setAttribute(dom: Element, type: string, name: string, value: any): void {
@@ -132,11 +129,6 @@ export function applyProps(dom: any, type: string, before: Props | null, next: P
 			}
 		}
 		applyStyle(dom, before?.style, next.style);
-		const html = next.dangerouslySetInnerHTML?.__html;
-		const old = before?.dangerouslySetInnerHTML?.__html;
-		if (html != null && html !== old) {
-			dom.innerHTML = html;
-		}
 	}
 	if (field) {
 		if (!before) {

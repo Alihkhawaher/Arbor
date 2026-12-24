@@ -126,6 +126,7 @@ describe("the page", () => {
 	});
 
 	const wait = (ms: number) => run(`new Promise((done) => setTimeout(done, ${ms}))`);
+	const inBrowser = (program: MadeUpLibrary) => void (program.begins.where = "browser");
 	const type = async (text: string) => {
 		await run("document.querySelector('.composer textarea').focus()");
 		await browser.type(text);
@@ -419,6 +420,86 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.stop")).toEqual(["done"]);
 	});
 
+	inPage("Esc stops or says no only from the session, and never when it closes something else first", async () => {
+		await open("late", inBrowser);
+		await browser.until("document.querySelector('.ask')");
+		await wait(550);
+		const find = "document.querySelector('.sessions input')";
+		await run(`${find}.focus()`);
+		await browser.type("loa");
+		await browser.key("Escape");
+		await browser.rest();
+		expect(lastCall(made, "backend.answer")).toBeUndefined();
+		// A press on the question gives the keyboard to the session.
+		await browser.click(".ask h3");
+		await browser.key("Escape");
+		await browser.rest();
+		expect(lastCall(made, "backend.answer")).toEqual(["late", 9, { type: "approval", yes: false, again: false, words: "" }]);
+
+		await open("spring", inBrowser);
+		await run(`${find}.focus()`);
+		await browser.key("Escape");
+		await run("document.querySelector('[aria-label=\"Add files or pictures\"]').focus()");
+		await browser.key("Tab");
+		await browser.key("Shift+Tab");
+		await browser.until("document.querySelector('.tip')");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('.tip')");
+		expect(lastCall(made, "backend.stop")).toBeUndefined();
+		// The mouse rests on the button while the keyboard is in the message box: first the tip goes, then the turn.
+		await browser.hover(".send.stop");
+		await browser.until("document.querySelector('.tip')");
+		await run("document.querySelector('.composer textarea').focus()");
+		if (await run("Boolean(document.querySelector('.tip'))")) {
+			await browser.key("Escape");
+			await browser.until("!document.querySelector('.tip')");
+			expect(lastCall(made, "backend.stop")).toBeUndefined();
+		}
+		await browser.key("Escape");
+		await browser.rest();
+		expect(lastCall(made, "backend.stop")).toEqual(["spring"]);
+	});
+
+	inPage("a screen reader hears a list of rows, and in a few words what the session has come to", async () => {
+		await open("spring");
+		expect(await run("[document.querySelector('.long-list > [tabindex]').role, document.querySelectorAll('[role=log]').length]")).toEqual(["list", 0]);
+		const said = () => run("document.querySelector('.unseen[role=status]').textContent");
+		expect(await said()).toBe("");
+		made.update("spring", { state: "waitsForYou" });
+		await browser.rest();
+		expect(await said()).toBe("A question waits for you.");
+		made.update("spring", { state: "working" });
+		await browser.rest();
+		expect(await said()).toBe("");
+		made.update("spring", { state: "idle" });
+		await browser.rest();
+		expect(await said()).toBe("The turn is over.");
+	});
+
+	inPage("a file goes along wherever on the page it is dropped, and never opens in its place", async () => {
+		const drop = (at: string) => run(`(() => { const data = new DataTransfer(); data.items.add(new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" }));
+			return ["dragover", "drop"].map((what) => { const event = new DragEvent(what, { dataTransfer: data, bubbles: true, cancelable: true }); document.querySelector("${at}").dispatchEvent(event); return event.defaultPrevented; }); })()`);
+		await open("done");
+		expect(await drop(".long-list > [tabindex]")).toEqual([true, true]);
+		await browser.until("document.querySelectorAll('.composer .file-chip').length === 1");
+		expect(await drop(".composer textarea")).toEqual([true, true]);
+		await browser.rest();
+		expect(made.calls.filter(([call]) => call === "backend.keepFile")).toHaveLength(2);
+		await openAt({ page: "settings", at: "models" });
+		expect(await drop(".settings h1")).toEqual([true, true]);
+	});
+
+	inPage("a message that is too long to be kept says so, and takes no other with it", async () => {
+		await open("done");
+		await type("x".repeat(500_001));
+		await browser.until("document.querySelector('.composer')?.textContent.includes('too long to be kept')");
+		await run("document.querySelector('.composer textarea').select()");
+		await browser.type("Short again");
+		await browser.rest();
+		expect(await run("document.querySelector('.composer').textContent.includes('too long to be kept')")).toBe(false);
+		expect(JSON.stringify(made.begins.kept)).toContain("Short again");
+	});
+
 	inPage("a message that didn't go stays in the box, and why is said", async () => {
 		await open("done", (program) => (program.fails["backend.send"] = "The server doesn't answer."));
 		await type("Once more");
@@ -619,6 +700,27 @@ describe("the page", () => {
 		expect(await run("document.querySelectorAll('.long-row').length")).toBe(0);
 		await browser.click(".notice .button");
 		expect(lastCall(made, "backend.undoRestore")).toEqual(["done"]);
+	});
+
+	inPage("the menu of a message has a button that is seen and that the keyboard reaches", async () => {
+		await open("done");
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.rest();
+		const more = "document.querySelector('.mine [aria-label=\"This message\"]')";
+		expect(await run(`[${more}.checkVisibility({ opacityProperty: true, visibilityProperty: true }), ${more}.tabIndex]`)).toEqual([true, 0]);
+		await run(`${more}.focus()`);
+		await browser.key("Enter");
+		await browser.until("document.querySelector('[role=menu]')");
+		expect(await focused()).toBe("Copy");
+		// It knows how the session is now, not how it was when the row was drawn.
+		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(0);
+		await browser.key("Escape");
+		made.update("done", { state: "working" });
+		await browser.rest();
+		await run(`${more}.focus()`);
+		await browser.key("Enter");
+		await browser.until("document.querySelector('[role=menu]')");
+		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(4);
 	});
 
 	inPage("a new session is made with its first message, and is shown", async () => {
@@ -849,7 +951,6 @@ describe("the page", () => {
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});
 
-	const inBrowser = (program: MadeUpLibrary) => void (program.begins.where = "browser");
 	/** The rows of the list of sessions, a sub session with a dash before it. */
 	const listed = () => run<string[]>("[...document.querySelectorAll('.sessions > .scrolls .row')].map((row) => (row.matches('.sub') ? '- ' : '') + row.querySelector('.title').textContent)");
 	const press = (words: string, within = "document") => run(`[...${within}.querySelectorAll("button")].find((each) => each.textContent.trim() === ${JSON.stringify(words)}).click()`);
@@ -868,10 +969,13 @@ describe("the page", () => {
 		await browser.type('{"mcpServers": {"tides": {"command": "node", "args": ["tides.mjs"], "env": {"TIDES_PASS": "hush-hush"}}}}');
 		await browser.rest();
 		await begin("MCP servers");
-		expect(JSON.stringify(made.begins.kept)).not.toContain("hush-hush");
-		expect(await values()).toEqual(["node tides.mjs", "tides", "TIDES_PASS="]);
+		expect(JSON.stringify(made.begins.kept)).not.toMatch(/hush-hush|tides\.mjs/);
+		expect(await values()).toEqual(["", "tides", "TIDES_PASS="]);
 		expect(await run("document.querySelector('dialog').textContent")).toContain("wasn't kept");
 		await browser.key("Escape");
+		await browser.until("document.querySelectorAll('dialog').length === 2");
+		await press("Throw it away");
+		await browser.until("!document.querySelector('dialog')");
 		await begin("MCP servers");
 		expect(await values()).toEqual(["", "", ""]);
 
@@ -1228,6 +1332,96 @@ describe("the page", () => {
 		expect(await run(`${field}.value.split("\\n")[0]`)).toBe("You work for the user.");
 	});
 
+	inPage("a long text counts a moment after the last key, is kept until then, and nobody eats what is typed on", async () => {
+		await openAt({ page: "settings", at: "rules.prompt" });
+		const field = control("System prompt");
+		await run(`${field}.focus(); ${field}.setSelectionRange(0, 0)`);
+		await browser.type("Be kind. ");
+		await browser.rest();
+		expect(values()).toEqual([]);
+		expect(JSON.stringify(made.begins.kept)).toContain("Be kind.");
+		await wait(2300);
+		expect(String(values().at(-1)?.[1])).toMatch(/^Be kind\. You work/);
+		await browser.type("Be brief. ");
+		// Another window changes it meanwhile.
+		await made.backend.set("rules.prompt", "From elsewhere");
+		await browser.rest();
+		expect(await run(`${field}.value.startsWith("Be kind. Be brief. You work")`)).toBe(true);
+		await loadAgain();
+		expect(await run(`${field}.value.startsWith("Be kind. Be brief. You work")`)).toBe(true);
+		await browser.rest();
+		expect(String(values().at(-1)?.[1])).toMatch(/^Be kind\. Be brief\. You work/);
+		await browser.rest();
+		expect(JSON.stringify(made.begins.kept)).not.toContain("Be brief.");
+	});
+
+	inPage("a form with something typed in it asks before it goes, by whichever way; one without goes", async () => {
+		const asks = "[...document.querySelectorAll('dialog h2')].some((each) => each.textContent === 'Throw away what you typed?')";
+		await openAt({ page: "schedules" });
+		await press("New schedule");
+		await browser.until("document.querySelector('dialog')");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('dialog')");
+		await press("New schedule");
+		await browser.until("document.querySelector('dialog')");
+		await run(`${inForm("Name")}.focus()`);
+		await browser.type("Nightly");
+		// Again and again: a browser closes a window by itself when it was held back too often.
+		for (let time = 0; time < 3; time++) {
+			await browser.key("Escape");
+			await browser.until(asks);
+			await browser.key("Escape");
+			await browser.until(`!${asks}`);
+			expect(await run(`[${inForm("Name")}.value, ${inForm("Name")}.checkVisibility()]`)).toEqual(["Nightly", true]);
+		}
+		await press("CancelEsc", "document.querySelector('dialog')");
+		await browser.until(asks);
+		await browser.key("Escape");
+		await browser.until(`!${asks}`);
+		for (const type of ["mousePressed", "mouseReleased"]) await browser.send("Input.dispatchMouseEvent", { type, x: 5, y: 5, button: "left", clickCount: 1 });
+		await browser.until(asks);
+		await press("Throw it away");
+		await browser.until("!document.querySelector('dialog')");
+		await press("New schedule");
+		await browser.until("document.querySelector('dialog')");
+		expect(await run(`${inForm("Name")}.value`)).toBe("");
+
+		// The same for a name, a secret and a provider.
+		const typeAndLeave = async () => {
+			await browser.until("document.querySelector('dialog input')");
+			await run("document.querySelector('dialog input').focus()");
+			await browser.type("made-up");
+			await browser.key("Escape");
+			await browser.until(asks);
+		};
+		await open("done");
+		await browser.key("F2");
+		await typeAndLeave();
+		await openAt({ page: "vault" });
+		await press("Add one");
+		await typeAndLeave();
+		await openAt({ page: "settings", at: "models" });
+		await press("Add one");
+		await typeAndLeave();
+	});
+
+	inPage("the five fields that were typed are there again after a look at another way", async () => {
+		await openAt({ page: "schedules" });
+		await press("New schedule");
+		await browser.until("document.querySelector('dialog')");
+		const fields = "document.querySelector('dialog input.mono')";
+		await choose(inForm("When"), "By the five");
+		expect(await run(`${fields}.value`)).toBe("0 8 * * *");
+		await choose(inForm("When"), "Every so often");
+		await choose(inForm("When"), "By the five");
+		expect(await run(`${fields}.value`)).toBe("0 * * * *");
+		await run(`${fields}.select()`);
+		await browser.type("7 3 1 * *");
+		await choose(inForm("When"), "Each day");
+		await choose(inForm("When"), "By the five");
+		expect(await run(`${fields}.value`)).toBe("7 3 1 * *");
+	});
+
 	inPage("the vault's log says in a sentence what was looked for and isn't there", async () => {
 		await openAt({ page: "vault" }, (program) => (program.vault = { ...program.vault, log: async (before) => (before ? [] : [{ at: Date.now(), name: "mcp/exa/sign-in", did: "missing", who: "the MCP server exa", session: null }]) }));
 		expect(await run("document.querySelector('.line-row > span').textContent")).toBe("The MCP server exa looked for mcp/exa/sign-in, which isn't there");
@@ -1336,6 +1530,13 @@ describe("the page", () => {
 			expect(await run("heldBack")).toEqual([]);
 			await run("window.before = true; channel.close()");
 			await browser.until("!window.before && document.querySelector('.plot > div')");
+			// What is typed while nobody hears it is there again as well.
+			await press("New session", "document.querySelector('.sessions')");
+			await browser.until("document.querySelector('.composer textarea')");
+			await run(`window.before = true; channel.close();
+				document.querySelector(".composer textarea").focus(); document.execCommand("insertText", false, "Typed in the break")`);
+			await browser.until("!window.before && document.querySelector('.composer textarea')?.value === 'Typed in the break'");
+			expect(await run("sessionStorage.length")).toBe(0);
 			await web.close();
 			await browser.until("document.querySelector('.notice.bad')?.textContent.includes('Arbor can\\'t be reached')");
 			// What is asked now fails at once, and the notice with its button stays.

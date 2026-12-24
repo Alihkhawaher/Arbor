@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Program } from "../api";
-import { draftOf, keepDraft } from "./kept";
+import { draftOf, isKept, keepDraft, ROOM } from "./kept";
 import { begin } from "./program";
 
 /** What VS Code was given of the message, one after the other. */
@@ -58,4 +58,21 @@ test("the last of it is given when the page goes before its time, and only once"
 		leaves.get(what)!();
 		expect(given).toHaveLength(times + 1);
 	}
+});
+
+test("a message that is too long isn't kept, and takes no other with it", async () => {
+	keepDraft("c", { text: "Of another session", files: [] });
+	await pause(450);
+	type("x".repeat(ROOM + 1));
+	expect(given.at(-1)).toBe("From before + Of another session");
+	expect(["a", "b", "c"].map(isKept)).toEqual([false, true, true]);
+	expect(draftOf("a").text.length).toBe(ROOM + 1);
+	// Nor does one that would fit by itself push out the shorter ones.
+	await pause(450);
+	type("x".repeat(ROOM - 20));
+	expect(given.at(-1)).toBe("From before + Of another session");
+	expect(isKept("a")).toBe(false);
+	type("Short");
+	expect(given.at(-1)).toBe("From before + Of another session + Short");
+	expect(isKept("a")).toBe(true);
 });

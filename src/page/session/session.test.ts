@@ -50,6 +50,7 @@ test("what is written before the caret asks for a file or a skill", () => {
 test("a dropped file's address is its path", () => {
 	expect(pathOf("file:///C:/made%20up/a.png")).toBe("C:/made up/a.png");
 	expect(pathOf("file:///home/made-up/a.png")).toBe("/home/made-up/a.png");
+	expect(pathOf("file://server/share/a%20b.png")).toBe("//server/share/a b.png");
 });
 
 test("a model's name keeps the slashes that are its own", () => {

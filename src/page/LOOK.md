@@ -36,7 +36,12 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 ## Parts
 
 - **Keys.** A group (menu, tabs, segments, rows) is one stop for Tab; arrows, Home, End and letters go through it (`useArrows`). Esc closes
-  the topmost thing only, and the keyboard goes back to where it was.
+  the topmost thing only, and the keyboard goes back to where it was. It stops a turn or rejects a question only while the keyboard is in
+  the message box, on the question or on the chat itself (`isEscOurs`).
+- **What is typed** outlives a page that is loaded again (`kept.ts`), but for what a secret may be in: a password, an MCP server's command.
+  A window with a form (`FormDialog`) asks before it throws away what was typed. A setting counts when its field is left, a long text also
+  two seconds after the last key. A message too long to be kept says so under it.
+- **A menu of the right mouse button** has a button too, always in sight: the keyboard and a finger have no right button.
 - **Go, plain, risky.** One `go` button on a screen. `risky` only for what cannot be taken back.
 - **Switch or tick.** A switch acts at once; a tick is part of a form that is sent. Two to four short values: `Segments`; more: `Choice`.
 - **A time** is typed into the browser's own field, which shows it as the system does; under it stands in words how Arbor reads it.
@@ -46,11 +51,13 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
   All of what is asked for can be seen: letters that hide are shown by number (`honest`), long lines go on in the next one, and
   what is below is counted (`Long`).
 - **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until
-  the reader scrolls up; nothing above moves what is being read.
+  the reader scrolls up; nothing above moves what is being read. For a screen reader it is a list; what a session has come to is said
+  once, in a few words, apart from it (`Told`).
 - **What is too wide** (code, changes, output) fades out at its right edge until one has scrolled there; code has a button to wrap it.
 - **`Sheet`** is a screen that is read from the top (vault, memory, use of models). `Sure` asks before what can't be taken back, `Some` shows the first of many.
 - **`Bars`**: amounts in one colour, at most two parts of it, its numbers in a table under it and in the tip of each bar.
-- **`Text`** never makes HTML of a message. Links, files and pictures go through the functions given to it.
+- **`Text`** never makes HTML of a message, and `view` can't. Links, files and pictures go through the functions given to it. Where a
+  link's words look like an address and it leads elsewhere, or a name stands before its host, the real host stands beside it.
 
 ## The style sheet
 
