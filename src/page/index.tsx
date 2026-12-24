@@ -37,6 +37,8 @@ function Screen({ at }: { at: Place }): Child {
 			return <VaultScreen />;
 		case "connectors":
 			return <ConnectorsScreen />;
+		case "schedules":
+			return <Empty title="Schedules">They can't be used yet.</Empty>;
 	}
 }
 

@@ -41,6 +41,7 @@ export interface Need {
 	/** As the user reads it: "Changes files", "Pushes to github.com/a/b, which is public". What it names may follow, one in a line. */
 	why: string;
 	always?: boolean; // It asks in Bypass too: what is lost has no copy, or something leaves this computer.
+	inPerson?: true; // Only whoever looks at it now can say yes, no answer given beforehand (`arbor -p --allow`): a guard of theirs doesn't run.
 	allowedBy?: string; // The key of a switch in the settings which, when on, is the yes.
 	/** What a lasting yes is for. Missing: it asks each time. */
 	again?: {
@@ -81,7 +82,7 @@ export interface Host {
 	items(session: string): Promise<Item[]>; // All of its chat, whole, read from the disk; no page gets it by this. One at a time.
 	/** Gives a session a message that its user didn't write: at the running turn's next step, else in a new turn. */
 	send(session: string, message: Message, from: Origin): Promise<void>;
-	/** Starts a session with its first message. It reports back to its parent by a tool, not by this. */
+	/** Starts a session with its first message. It reports back to its parent by a tool, not by this. Fails, and leaves none, without a folder or a model. */
 	start(session: NewSession, message: Message, from: Origin): Promise<SessionInfo>;
 	/** Something runs beside the session, and will `send` at its end. `stop`: the user's stop. Call what this returns when it is over. */
 	addJob(session: string, job: Job, stop: () => void): () => void;

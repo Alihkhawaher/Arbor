@@ -93,6 +93,7 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 				media.set(id, path);
 				return `/file/${id}`;
 			},
+			saveChat: () => Promise.reject(new Error("A chat can't be saved from here yet.")),
 		};
 	};
 

@@ -88,7 +88,8 @@ When a `hooks.json` that you said yes to is gone, can't be read or has no hooks 
 The same goes for a single hook that is taken out of the file, but the chat doesn't name it: Arbor shows you the file as it is now.
 
 `arbor -p` has nobody to ask. There only those run that you said yes to before, as they were then. When a `PreToolUse` hook with a yes was
-changed since, the calls that it is for are refused, except those that `--allow` names.
+changed since, the calls that it is for are refused, also those that `--allow` names, and Arbor says which hook it is. Say yes to it in
+a session where you can be asked, and the script goes as before.
 
 ## The four moments
 

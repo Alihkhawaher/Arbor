@@ -9,6 +9,7 @@ import { addProvider } from "./commands";
 import { pastSession, wanted } from "./follow";
 import { providers, sessions } from "./lists";
 import type { Arbor } from "./open";
+import { save } from "./save";
 import { EXIT, script } from "./script";
 import { type Input, type Output, Terminal } from "./terminal";
 import { oneLine, useColours } from "./text";
@@ -46,6 +47,7 @@ export async function main(args: string[], open: (once: boolean) => Promise<Arbo
 		const { program } = arbor;
 		for (const problem of arbor.problems ?? []) errors.write(`${problem}\n`);
 		if (options.command === "sessions") return say(await sessions(program, options.json)), EXIT.good;
+		if (options.command === "save") return say(await save(program, options.words[0], options.words[1], options.folder)), EXIT.good;
 		if (options.command === "providers" && !talks) return say(await providers(program, options.json)), EXIT.good;
 		if (options.command === "script") {
 			return await script(program, options, { piped, out: (text) => output.write(text), beside: (text) => errors.write(text), signal: around.signal });

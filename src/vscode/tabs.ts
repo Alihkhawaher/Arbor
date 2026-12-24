@@ -14,7 +14,7 @@ const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|ogg|opus|flac|m4a|
 
 const TITLES: Record<Place["page"], string> = {
 	chat: "New session", stats: "Use of models", settings: "Arbor Settings", vault: "Vault", memory: "Session Memory",
-	connectors: "Connectors", sessions: "Sessions", browser: "Browser",
+	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser",
 };
 
 /** What a tab keeps in VS Code's store of this window, to come back to after a restart. */
@@ -231,6 +231,7 @@ export class Tabs implements vscode.Disposable {
 				if (!MEDIA.test(path)) throw new Error("Only pictures, sound and video are shown here.");
 				return String(tab.panel.webview.asWebviewUri(vscode.Uri.file(path)));
 			},
+			saveChat: () => Promise.reject(new Error("A chat can't be saved from here yet.")),
 		};
 	}
 

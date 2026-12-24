@@ -175,6 +175,7 @@ export function makeBackend(core: Core): Backend {
 				return tell(id, stayed);
 			}),
 
+		chatFile: () => Promise.reject(new Error("A chat can't be saved as a file yet.")),
 		projects: async () => store.projects.get(),
 		async saveProject({ id, name, folder }) {
 			if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);

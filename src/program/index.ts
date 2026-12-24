@@ -3,7 +3,7 @@
  * that can't be opened leaves a gap that says why; without the vault or the engine there is nothing to open.
  */
 
-import type { Browser, Checkpoints, CommandRunner, Engine, Host, Memory, Program, SessionInfo, ToolSource, Workspace } from "../api";
+import type { Browser, Checkpoints, CommandRunner, Engine, Host, Memory, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
 import { type Given as ConnectGiven, openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
@@ -80,6 +80,7 @@ export async function openArbor({ data, files, openLink, old, once }: Given, par
 		workspace: typeof tools === "string" ? gap<Workspace>(tools) : tools.workspace,
 		memory: typeof extras === "string" ? gap<Memory>(extras) : extras.memory,
 		browser: typeof extras === "string" ? gap<Browser>(extras) : extras.browser,
+		schedules: typeof extras === "string" ? gap<Schedules>(extras) : extras.schedules,
 		close: () => (closed ??= engine.close().finally(endConnect)),
 	};
 }

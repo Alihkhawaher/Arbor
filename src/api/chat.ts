@@ -44,8 +44,8 @@ export type DetailKind = "text" | "command" | "diff";
 
 /** What a call waits for. It is answered with `Backend.answer`. */
 export type Ask =
-	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. */
-	| { type: "approval"; why: string[]; again: string | null }
+	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. `inPerson`: as in `Need`. */
+	| { type: "approval"; why: string[]; again: string | null; inPerson?: true }
 	| { type: "question"; question: string; options: string[] } // The user can always type an answer, also where there are options.
 	/** A password box. What is typed goes to the vault under this name: no chat, model or tool ever has it. */
 	| { type: "secret"; name: string; why: string };
@@ -71,7 +71,7 @@ export type Event =
 	| { type: "session"; info: SessionInfo } // A session is new, or something of it changed: its state, name, model, numbers.
 	| { type: "sessionGone"; session: string }
 	/** Ask again for what you show of it. */
-	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "brought" }
+	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "brought" }
 	| { type: "frame"; page: string }; // `Browser.frame` has a newer picture of this page.
 
 /** What a page holds of a chat: its end, and what it has fetched before that. */

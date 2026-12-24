@@ -432,7 +432,7 @@ export class Hooks {
 		for (const { hook, code, out } of ends) {
 			if (code === null) {
 				const why = `A guard you agreed to doesn't run: it, or a file it names, was changed or is gone since your yes.\n${visible(hook.command)}`;
-				needs.push({ why, always: true });
+				needs.push({ why, always: true, inPerson: true });
 			}
 			if (code !== 0 || !out.startsWith("{")) continue;
 			let said: unknown;

@@ -137,12 +137,18 @@ function over(item: Item, last: boolean): boolean {
 	return item.type !== "text" || !last;
 }
 
+/** The session with this id, or with the only one that begins so. */
+export function sessionNamed(sessions: SessionInfo[], id: string): SessionInfo {
+	const found = sessions.filter((one) => one.id.startsWith(id));
+	const exact = found.find((one) => one.id === id) ?? (found.length === 1 ? found[0] : null);
+	if (!exact) throw new Error(found.length ? `Several sessions begin with "${id}": give more of it.` : `There is no session "${id}". See: arbor sessions`);
+	return exact;
+}
+
 /** A session to go on with, by the options: the folder's last one, or one by its id or the beginning of that. */
 export function pastSession(sessions: SessionInfo[], options: Options): SessionInfo | null {
 	if (options.resume) {
-		const found = sessions.filter(({ id }) => id.startsWith(options.resume!));
-		const exact = found.find(({ id }) => id === options.resume) ?? (found.length === 1 ? found[0] : null);
-		if (!exact) throw new Error(found.length ? `Several sessions begin with "${options.resume}": give more of it.` : `There is no session "${options.resume}". See: arbor sessions`);
+		const exact = sessionNamed(sessions, options.resume);
 		if (exact.recorded) throw new Error("This session came with Arbor: it is there to look at, not to go on with.");
 		return exact;
 	}
