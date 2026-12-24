@@ -2,16 +2,17 @@
  * hooks are never touched. A restore takes back only what the session itself did, see `history.ts`. */
 
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Checkpoints, Host, SessionInfo, Stayed } from "../api";
 import { count } from "./args";
 import { LARGE, print, printOf, type Before, type Changes } from "./changes";
-import { entryAt, isFar, isInside, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
+import { entryAt, foundAt, isFar, isInside, isTop, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
 import { ask, git, type Answer } from "./git";
 import { ByPath, isBusy, neighbours, openIn, verdict, type Side, type Step, type Turn } from "./history";
 import type { Copies } from "./losses";
 import { isAlive } from "./processes";
+import { isPointer, lookForTurned, names, objectOf, withReturns } from "./turned";
 import { set } from "./words";
 
 /** So many files go into one pack: a file for each is some ms of a virus scanner's time. */
@@ -31,8 +32,8 @@ interface State {
 	told: string[]; // What the user was told: once is enough.
 }
 const DAY = 24 * 3600 * 1000;
-/** `left`: too large, too many, or not to be read. `out`: all that isn't in the tree, also what git ignores; a folder ends with a slash. */
-interface Taken { tree: string; left: string[]; out: string[] }
+/** `turned`: by their objects these files have other line ends, or are only a pointer. `left`: too large, too many, or not to be read. `out`: all that isn't in the tree, also what git ignores; a folder ends with a slash. */
+interface Taken { tree: string; left: string[]; out: string[]; turned: string[] }
 interface Repository {
 	top: string;
 	index: string; // The user's own.
@@ -44,12 +45,16 @@ interface Repository {
 
 const exactly = (repository: Repository): Repository =>
 	({ ...repository, env: { ...repository.env, ...repository.exact.env }, how: repository.exact.settings });
-const names = (answer: Answer) => answer.out.toString().split("\0").filter(Boolean);
 /** Whether a name is one of these, or lies in a folder of them. */
 const among = (some: string[]) => {
 	const all = new Set(some);
 	return (name: string) => all.has(name) || [...name.matchAll(/\//g)].some(({ index }) => all.has(name.slice(0, index + 1)));
 };
+/** What git named there: only a link may lead elsewhere. */
+function listedAt(path: string) {
+	const found = lstatSync(path, { throwIfNoEntry: false });
+	return found?.isSymbolicLink() ? foundAt(path) : found;
+}
 const isRule = (name: string) => /(?:^|\/)\.gitignore$/.test(name);
 
 export class OwnCheckpoints implements Checkpoints, Copies {
@@ -109,12 +114,19 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		return answer;
 	}
 
-	/** All files as they are now, as a tree, and what is left out of it. `also`: names that git may ignore by now. */
-	private async take(session: SessionInfo, repository: Repository, signal?: AbortSignal, also: string[] = [], again = true): Promise<Taken> {
-		const index = this.file(session.id, "index");
+	/** The session's folder by its name in the repository. */
+	private ownIn = ({ top }: Repository, { folder }: SessionInfo) => slashes(relative(top, realPath(folder))) || ".";
+
+	/** The files of the session's folder and `more` as they are now, as a tree, and what is left out of it. `also`: names that git may
+	 * ignore by now. */
+	private async take(session: SessionInfo, repository: Repository, signal?: AbortSignal, also: string[] = [], more: string[] = [], again = true): Promise<Taken> {
+		const [index, list] = ["index", "turned"].map((name) => this.file(session.id, name));
+		const under = ["--", ...new Set([this.ownIn(repository, session), ...more])];
+		const odd: string[] = [];
 		rmSync(`${index}.lock`, { force: true }); // Of a run that was killed: nobody else uses this index.
 		try {
-			if (!existsSync(index)) {
+			if (!existsSync(index) || !existsSync(list)) {
+				rmSync(index, { force: true });
 				// The user's own knows the time of every file, so that only what is new has to be read.
 				if (existsSync(repository.index)) {
 					copyFileSync(repository.index, index);
@@ -123,26 +135,37 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 					for (const mark of marked.length ? ["--no-assume-unchanged", "--no-skip-worktree"] : [])
 						await this.need(repository, ["update-index", mark, "-z", "--stdin"], marked.join("\0"));
 				} else await this.run(repository, ["read-tree", "HEAD"]); // Without a commit it stays empty.
+				const found = await lookForTurned((args, input) => this.run({ ...repository, env: {} }, args, input, signal), under[1]);
+				odd.push(...found.odd);
+				// Else git takes them for known.
+				if (odd.length) await this.need(repository, ["update-index", "--force-remove", "-z", "--stdin"], odd.join("\0"));
+				writeWhole(list, found.turned.join("\0"));
 			}
 			const exact = exactly(repository);
-			const list = async (...what: string[]) =>
-				names(await this.need(exact, ["ls-files", "-z", ...what, "--others", "--exclude-standard"], undefined, signal));
-			const [seen, hidden] = await Promise.all([list("--modified"), list("--ignored", "--directory")]);
+			const listed = async (...what: string[]) =>
+				names(await this.need(exact, ["ls-files", "-z", ...what, "--others", "--exclude-standard", ...under], undefined, signal));
+			// `--directory` is an error of git's two folders deep in an ignored one.
+			const [seen, hidden] = await Promise.all([listed("--modified"), listed("--ignored", "--directory").catch(() => listed("--ignored"))]);
 			// Git lists a folder too when only all in it is ignored: what comes into it later may not be.
 			const ignored = hidden.filter((name, at) => !name.endsWith("/") || !hidden[at + 1]?.startsWith(name));
 			const isIgnored = among(ignored);
-			const listed = [...seen, ...also.filter((name) => isIgnored(name) && existsSync(join(repository.top, name)))];
+			const wanted = [...seen, ...odd, ...also.filter((name) => isIgnored(name) && existsSync(join(repository.top, name)))];
 			const left = new Set<string>();
 			const others: string[] = [];
 			let [all, bytes] = [0, 0];
-			const paths = [...new Set(listed)].filter((name) => {
-				const found = statSync(join(repository.top, name), { throwIfNoEntry: false });
+			const paths = [...new Set(wanted)].filter((name) => {
+				const found = listedAt(join(repository.top, name));
 				// Another repository in this one has its own history.
 				if (found?.isDirectory()) return others.push(name) < 0;
 				if (!found || (found.size <= LARGE && ++all <= MOST_NEW && (bytes += found.size) <= MOST_BYTES)) return true;
 				left.add(name);
 				return false;
 			});
+			// From here on they are held as they stand.
+			const known = readFileSync(list, "utf8").split("\0").filter(Boolean);
+			const anew = new Set(paths);
+			const turned = known.filter((name) => !anew.has(name));
+			if (turned.length < known.length) writeWhole(list, turned.join("\0"));
 			if (paths.length) {
 				const [input, each] = [paths.join("\0"), ["add", "-A", "-f", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"]];
 				const many = ["-c", "core.bigFileThreshold=1", "update-index", "--add", "--remove", "--replace", "-z", "--stdin"];
@@ -156,11 +179,11 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 				}
 			}
 			return { tree: (await this.need(repository, ["write-tree"], undefined, signal)).out.toString().trim(),
-				left: [...left], out: [...left, ...others, ...ignored] };
+				left: [...left], out: [...left, ...others, ...ignored], turned };
 		} catch (error) {
 			if (signal?.aborted || !again) throw error;
 			rmSync(index, { force: true }); // It may be damaged. From the user's own once more.
-			return this.take(session, repository, signal, also, false);
+			return this.take(session, repository, signal, also, more, false);
 		}
 	}
 
@@ -180,6 +203,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			if (last) last.ended = began;
 			const turn: Turn = { item, began, ended: null, by: process.pid, from: null, to: null, out: null, plain: false,
 				alone: !this.isCrowded(session, began) };
+			this.changes.unseen.delete(session.id); // What a hook did before is in the files as they are now.
 			this.open.set(session.id, state.turns.push(turn) - 1);
 			this.changes.begin(session.id, state.turns.length - 1);
 			this.save(session.id, state); // At once: other sessions look whether this one works.
@@ -188,10 +212,10 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			try {
 				const repository = await this.repository(session);
 				if (repository) {
-					const { tree, left, out } = await this.take(session, repository, signal);
-					[turn.from, turn.out] = [tree, this.list(session.id, out)];
-					if (last?.from) [last.to, last.alone] = [tree, last.alone && !this.isCrowded(session, last.began)];
-					said = left.length ? `Not in the checkpoints, as they are too large or can't be read: ${left.slice(0, 5).join(", ")}${left.length > 5 ? ` and ${count(left.length - 5, "other")}` : ""}.` : null;
+					const { tree, left, out, turned } = await this.take(session, repository, signal);
+					[turn.from, turn.out, turn.turned] = [tree, this.list(session.id, out), this.list(session.id, turned)];
+					if (last?.from) [last.to, last.turnedTo, last.alone] = [tree, turn.turned, last.alone && !this.isCrowded(session, last.began)];
+					said = left.length ? `Not in the checkpoints, as they are too large, too many or can't be read: ${left.slice(0, 5).join(", ")}${left.length > 5 ? ` and ${count(left.length - 5, "other")}` : ""}.` : null;
 				}
 			} catch (error) {
 				if (signal.aborted) return null;
@@ -241,7 +265,8 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		if (!repository || !turn.from) return;
 		// What git ignores by now was changed all the same.
 		const also = names(await this.need(repository, ["ls-tree", "-r", "-z", "--name-only", turn.from]));
-		turn.to = (await this.take(session, repository, undefined, also)).tree;
+		const { tree, turned } = await this.take(session, repository, undefined, also);
+		[turn.to, turn.turnedTo] = [tree, this.list(session.id, turned)];
 		turn.alone &&= !this.isCrowded(session, turn.began);
 		this.save(session.id, state);
 	}
@@ -254,7 +279,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			const under = wanted.length ? ["--", ...new Set(wanted.map((one) => one || "."))] : [];
 			// What was added with -f is in the user's index only, and git ignores it.
 			const also = names(await this.need({ ...repository, env: {} }, ["ls-files", "-z", ...under]));
-			const { tree, left } = await this.take(session, repository, signal, also);
+			const { tree, left } = await this.take(session, repository, signal, also, wanted.map((one) => one || "."));
 			const open = names(await this.need(exactly(repository), ["ls-files", "-z", "--modified", "--others", "--exclude-standard", ...under]));
 			const missing = [...new Set([...left, ...open])].filter((name) => !name.endsWith("/") && existsSync(join(repository.top, name))
 				&& wanted.some((one) => !one || name === one || name.startsWith(`${one}/`)));
@@ -269,7 +294,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		return Promise.all(paths.map(async (path) => {
 			const real = realPath(path);
 			if (!isInside(repository.top, real)) return "it is outside the project";
-			const isOther = (folder: string) => folder !== repository.top && isInside(repository.top, folder) && existsSync(join(folder, ".git"));
+			const isOther = (folder: string) => folder !== repository.top && isInside(repository.top, folder) && isTop(folder);
 			if (upFrom(dirname(real)).some(isOther)) return "it is in another repository";
 			const name = slashes(relative(repository.top, real));
 			const isBuilt = (name: string) => name.split("/").some((part) => BUILT.has(part));
@@ -285,8 +310,8 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			if (lost) return lost.replace(/\/$/, "") === name ? "git ignores it" : `git ignores ${lost}`;
 			// 160000: a submodule, of which git holds only a commit's name.
 			if (fresh.some((one) => one.endsWith("/")) || known.some((one) => one.startsWith("160000 "))) return "there is another repository in it";
-			const files = statSync(real, { throwIfNoEntry: false })?.isFile() ? [name] : fresh;
-			const large = files.find((one) => (statSync(join(repository.top, one), { throwIfNoEntry: false })?.size ?? 0) > LARGE);
+			const files = foundAt(real)?.isFile() ? [name] : fresh;
+			const large = files.find((one) => (listedAt(join(repository.top, one))?.size ?? 0) > LARGE);
 			return large ? `${large} is too large for a checkpoint` : null;
 		}));
 	}
@@ -307,33 +332,26 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 
 	/** Makes the session's folder as a tree has it. What is in neither stays, and what git ignored by its rules, and what there is no
 	 * copy of now. */
-	private async put(session: SessionInfo, repository: Repository, { tree: from, left }: Taken, to: string): Promise<void> {
+	private async put(session: SessionInfo, repository: Repository, { tree: from, left }: Taken, to: string, pointers: Set<string>): Promise<void> {
 		const { top } = repository;
-		const own = relative(top, realPath(session.folder)) || ".";
-		const changed = names(await this.need(repository, ["diff-tree", "-r", "-z", "--no-renames", from, to, "--", slashes(own)]));
+		const changed = names(await this.need(repository, ["diff-tree", "-r", "-z", "--no-renames", from, to, "--", this.ownIn(repository, session)]));
 		const gone: string[] = [];
-		const back: { id: string; name: string }[] = [];
+		const back: string[] = [];
 		for (let at = 0; at + 1 < changed.length; at += 2) {
-			const [, , , id, state] = changed[at].split(" ");
-			if (state === "D") gone.push(changed[at + 1]);
-			else if (!left.includes(changed[at + 1])) back.push({ id, name: changed[at + 1] });
+			if (changed[at].endsWith(" D")) gone.push(changed[at + 1]);
+			else if (!left.includes(changed[at + 1])) back.push(changed[at + 1]);
 		}
 		await this.need(repository, ["read-tree", "-m", "-i", to]);
 		const remove = (name: string) => this.remove(session, join(top, name));
-		// Files of our own store are there as they were. The user's store has them as git turned them, so git turns them back.
-		const alone = { ...repository, env: { ...repository.env, GIT_ALTERNATE_OBJECT_DIRECTORIES: "" } };
-		const write = async (files: typeof back) => {
-			if (!files.length) return;
-			const found = (await this.need(alone, ["cat-file", "--batch-check"],
-				files.map(({ id }) => `${id}\n`).join(""))).out.toString().split("\n");
+		// Every byte as the tree has it. Only for a pointer the user's git has to find the file.
+		const write = async (files: string[]) => {
 			for (const isOwn of [true, false]) {
-				const some = files.filter((_, at) => isOwn !== found[at].endsWith("missing"));
-				if (some.length) await this.need(isOwn ? exactly(repository) : repository, ["checkout-index", "-f", "-u", "-z", "--stdin"],
-					some.map(({ name }) => name).join("\0"));
+				const some = files.filter((name) => isOwn !== pointers.has(name));
+				if (some.length) await this.need(isOwn ? exactly(repository) : repository, ["checkout-index", "-f", "-u", "-z", "--stdin"], some.join("\0"));
 			}
 		};
 		// Git's rules first: what they ignore again was never in a tree.
-		await write(back.filter(({ name }) => isRule(name)));
+		await write(back.filter(isRule));
 		gone.filter(isRule).forEach(remove);
 		const rest = gone.filter((name) => !isRule(name));
 		// It takes no literal names, and fails when it ignores none.
@@ -342,7 +360,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		if (/^fatal/m.test(answer.error)) throw new Error(answer.error);
 		const ignored = new Set(names(answer).map((name) => name.slice(2)));
 		rest.filter((name) => !ignored.has(name)).forEach(remove);
-		await write(back.filter(({ name }) => !isRule(name)));
+		await write(back.filter((name) => !isRule(name)));
 	}
 
 	/** The objects that git has under these names, `<tree>:<path>` or an id. */
@@ -379,7 +397,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		}) : [];
 		const diffs = new Map<string, string[]>();
 		if (repository && inGit.some(Boolean)) {
-			const own = slashes(relative(repository.top, realPath(session.folder))) || ".";
+			const own = this.ownIn(repository, session);
 			let rows: string[] = [];
 			for (const part of names(await this.need(repository, ["diff-tree", "-r", "-z", "--no-renames", "--stdin", "--", own],
 				inGit.filter(Boolean).map((pair) => `${pair}\n`).join("")))) {
@@ -388,6 +406,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 				rows.push(row);
 			}
 		}
+		const listed = (name?: string | null) => (name && existsSync(this.file(session.id, name)) ? readFileSync(this.file(session.id, name), "utf8").split("\0").filter(Boolean) : []);
 		const [copies, folder] = [this.changes.of(session.id), realPath(session.folder)];
 		for (let at = first; at < turns.length; at++) {
 			const { item, to, alone, plain, out } = turns[at];
@@ -396,8 +415,16 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			const byTool = ({ path, copy, mode, after, mixed }: Before) => add(found.nameOf(realPath(path)), {
 				before: copy === null ? null : { print: print(this.changes.content(session.id, copy)), copy, mode },
 				after: after === undefined || after === "?" ? "?" : after === null ? null : { print: after }, sure: !mixed && after !== undefined, own: true });
-			const rows = diffs.get(inGit[at] ?? "") ?? [];
-			const wasThere = rows.length && out && existsSync(this.file(session.id, out)) ? among(readFileSync(this.file(session.id, out), "utf8").split("\0")) : () => false;
+			const rows = [...diffs.get(inGit[at] ?? "") ?? []];
+			const wasThere = rows.length ? among(listed(out)) : () => false;
+			const turned = new Set(inGit[at] || (repository && item === null) ? listed(turns[at].turned) : []);
+			if (repository && turned.size && turns[at].turnedTo && turns[at].turnedTo !== turns[at].turned) {
+				// Only its line ends are others: for git it is the same file.
+				const [still, seen] = [new Set(listed(turns[at].turnedTo)), new Set(rows)];
+				const ends = [...turned].filter((name) => !still.has(name) && !seen.has(name));
+				const ids = await this.objects(repository, ends.flatMap((name) => [`${turns[at].from}:${name}`, `${to}:${name}`]));
+				for (const [n, name] of ends.entries()) if (ids[2 * n] && ids[2 * n] === ids[2 * n + 1]) rows.push(`:100644 100644 ${ids[2 * n]} ${ids[2 * n]} M`, name);
+			}
 			for (let row = 0; row + 1 < rows.length; row += 2) {
 				const [old, mode, was, id] = rows[row].slice(1).split(" ");
 				const path = join(repository?.top ?? "", rows[row + 1]);
@@ -407,7 +434,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 				if (one && !isClear) continue;
 				written.delete(spelled(path));
 				found.nameOf(path);
-				add(path, { before: /^0+$/.test(old) ? null : { id: was, mode: old }, after: /^0+$/.test(mode) ? null : { id, mode }, sure: isClear, own: false });
+				add(path, { before: /^0+$/.test(old) ? null : { id: was, mode: old, turned: turned.has(rows[row + 1]) }, after: /^0+$/.test(mode) ? null : { id, mode }, sure: isClear, own: false });
 			}
 			const rest = [...written.values()];
 			// Where a tree says all, a file that is in it and not among the rows is as it was. A restore writes down the others.
@@ -481,10 +508,27 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		const prints = new Map(repository && open.length ? [...(await this.contents(repository, open))].map(([id, bytes]) => [id, print(bytes)]) : []);
 		const stayed: Stayed[] = [];
 		const files = new Map<string, Side>();
+		const pointers = new Set<string>();
+		/** As it stood, byte for byte: also a file that git holds otherwise. */
+		const whole = async (name: string, side: Side): Promise<Side> => {
+			if (!repository || side === null || side === "?" || !("id" in side) || !side.turned) return side;
+			const bytes = (await this.contents(repository, [side.id])).get(side.id) as Buffer;
+			if (isPointer(bytes)) return pointers.add(name) && side;
+			const { id, packed } = objectOf(withReturns(bytes), side.id);
+			const place = this.file(session.id, join("objects", id.slice(0, 2), id.slice(2)));
+			mkdirSync(dirname(place), { recursive: true });
+			if (!existsSync(place)) writeWhole(place, packed);
+			return { id, mode: side.mode };
+		};
 		let copies: Before[] = [];
 		for (const [at, path] of paths.entries()) {
-			const [{ before, own }] = steps.get(path) as Step[];
-			const said = verdict(steps.get(path) as Step[], now[at], prints);
+			const [{ before: held, own }] = steps.get(path) as Step[];
+			let said = verdict(steps.get(path) as Step[], now[at], prints);
+			const before = said === "back" || said === "ends" ? await whole(nameOf(path), held) : held;
+			if (said === "ends") {
+				const bytes = !pointers.has(nameOf(path)) && foundAt(path)?.isFile() ? await this.content(session, path, before) : null;
+				said = bytes && !bytes.equals(readFileSync(path)) ? "back" : "same";
+			}
 			if (said === "changed" || said === "unclear") stayed.push({ path: shown(realPath(session.folder), path), why: said });
 			if (said !== "back" || before === "?") continue;
 			if (!own) files.set(nameOf(path), before);
@@ -513,7 +557,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		const time = Date.now();
 		const turn: Turn = { item: null, began: time, ended: time, by: process.pid, from: taken?.tree ?? null,
 			to: repository && taken ? await this.treeOf(session, repository, taken.tree, files) : null,
-			out: taken && this.list(session.id, taken.out), plain: !taken, alone: true };
+			out: taken && this.list(session.id, taken.out), turned: taken && this.list(session.id, taken.turned), plain: !taken, alone: true };
 		const own = copies.map(({ path, copy }): Before => ({ ...this.changes.copyOf(session.id, turns.length, path),
 			after: copy && print(this.changes.content(session.id, copy)) }));
 		if (!isUndo) state.undo = turns.length;
@@ -524,7 +568,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			.forEach((one) => (one.copy ? this.changes.restore(session.id, one) : this.remove(session, one.path)));
 		try {
 			rules(true);
-			if (repository && taken && turn.to) await this.put(session, repository, taken, turn.to);
+			if (repository && taken && turn.to) await this.put(session, repository, taken, turn.to, pointers);
 			rules(false);
 		} catch (error) {
 			// What was done of it can still be taken back.
@@ -607,6 +651,6 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			return (repository && (await this.contents(repository, [side.id])).get(side.id)) ?? null;
 		}
 		if (side !== "?" && side.copy) return this.changes.content(session.id, side.copy);
-		return statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path) : null;
+		return foundAt(path)?.isFile() ? readFileSync(path) : null;
 	}
 }

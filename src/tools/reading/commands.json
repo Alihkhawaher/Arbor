@@ -8,7 +8,10 @@
     "it": "\\$_(?:\\.[a-z][a-z0-9_]*)*",
     "literal": "(?:'[^']*'|\"[^\"$`]*\"|-?[0-9]+(?:\\.[0-9]+)?(?:[kmgt]b)?|\\$true|\\$false|\\$null)",
     "operator": "-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin)",
-    "compare": "(?:\\( *)?(?:(?:-not|!) *(?:\\( *)?)?<it>(?: +<operator> +(?:<literal>(?: *, *<literal>)*|<it>))?(?: *\\))?"
+    "compare": "(?:\\( *)?(?:(?:-not|!) *(?:\\( *)?)?<it>(?: +<operator> +(?:<literal>(?: *, *<literal>)*|<it>))?(?: *\\))?",
+    "field": "\\.[A-Za-z_][A-Za-z0-9_]*",
+    "term": "(?:[A-Za-df-hj-z_][A-Za-z0-9_]*|e(?:[A-Za-mo-z0-9_][A-Za-z0-9_]*|n(?:[A-Za-uw-z0-9_][A-Za-z0-9_]*)?)?|i(?:[A-Za-lo-z0-9_][A-Za-z0-9_]*|n(?:[A-Za-bd-oq-z0-9_][A-Za-z0-9_]*|puts?)?)?|[0-9]+(?:\\.[0-9]+)?|\\$[a-z][A-Za-z0-9_]*)",
+    "sign": "(?:[^A-Za-z0-9_$\".\\\\]|\"(?:[^\"\\\\]|\\\\[^(])*\")"
   },
 
   "kinds": {
@@ -30,6 +33,7 @@
     "lines": "<some>(?:; ?<some>)*|s/[^/\\\\]*/[^/\\\\]*/[gI]?p?",
     "columns": "<count>(?: ?&& ?<count>)?|(?:<count> ?)?<print>",
     "member": "Name|FullName|BaseName|Extension|Length|Count|Directory|DirectoryName|LastWriteTime|CreationTime|Line|LineNumber|Path|Filename|Value|Key|Id|ProcessName|Version|Source|Status|Definition|Matches|Parent",
+    "jq-filter": "(?:\\.*<sign>)*(?:(?:<term>(?:<field>)*|(?:<field>)+)(?:\\.*<sign>)+)*(?:<term>(?:<field>)*|(?:<field>)+)?\\.*",
     "script": "(?:<check>|tsc)(?:[-_:]<part>)*",
     "target": "(?:<check>|all|debug|unit)(?:[-_:]<part>)*",
     "task": "(?::?[A-Za-z0-9_-]+:)*(?:build|test|check|classes|testClasses|assemble|compile|compileJava|compileKotlin|test-compile|package|verify|lint|tasks|projects|dependencies|dependency:tree)"
@@ -90,7 +94,8 @@
     "gh": {
       "flags": "--comments --log --log-failed --name-only --patch --draft --exclude-drafts",
       "values": {
-        "text": "-q -t -S -l -s -a -A -B -H -e --json --jq --template --search --label --state --assignee --author --base --head --workflow --event --status --owner --language --sort --order --milestone --color",
+        "jq-filter": "-q --jq",
+        "text": "-t -S -l -s -a -A -B -H -e --json --template --search --label --state --assignee --author --base --head --workflow --event --status --owner --language --sort --order --milestone --color",
         "name": "-R -r -b -j --repo --ref --branch --job --user",
         "number": "-L --limit"
       },
@@ -198,7 +203,7 @@
     { "name": "readlink", "is": "exe", "flags": "-f -e -m -n", "words": "path…" },
     { "name": "sed", "also": "gsed", "is": "exe", "joined": true, "flags": "-n -E -r --quiet --silent --regexp-extended", "values": { "lines": "-e --expression" }, "instead": "-e --expression", "words": "lines path…" },
     { "name": "awk", "also": "gawk nawk mawk", "is": "exe", "flags": "-F: -F, -F/ -F= -F.", "values": { "text": "-F" }, "words": "columns path…" },
-    { "name": "jq", "is": "exe", "joined": true, "flags": "-r -c -S -e -s -C -M -j -a --raw-output --compact-output --sort-keys --exit-status --slurp --tab --color-output --monochrome-output --join-output", "values": { "number": "--indent" }, "words": "text path…", "alone": "--version" },
+    { "name": "jq", "is": "exe", "joined": true, "flags": "-r -c -S -e -s -C -M -j -a --raw-output --compact-output --sort-keys --exit-status --slurp --tab --color-output --monochrome-output --join-output", "values": { "number": "--indent" }, "words": "jq-filter path…", "alone": "--version" },
     { "name": "md5sum", "also": "sha1sum sha224sum sha256sum sha384sum sha512sum b2sum cksum sum", "is": "exe", "with": "sums" },
     { "name": "shasum", "is": "exe", "with": "sums", "values": { "number": "-a --algorithm" } },
     { "name": "base64", "is": "exe", "flags": "-d -D --decode", "values": { "number": "-w --wrap" }, "words": "path" },
@@ -221,7 +226,7 @@
     { "name": "which", "is": "exe", "flags": "-a", "words": "name…" },
     { "name": "type", "shell": "posix", "is": "exe", "flags": "-a -t -p", "words": "name…" },
     { "name": "command", "shell": "posix", "is": "exe", "commands": { "-v|-V": { "words": "name…" } } },
-    { "name": "where", "is": "exe", "flags": "/r /q", "slash": true, "words": "name…" },
+    { "name": "where", "is": "exe", "flags": "/q", "values": { "path": "/r" }, "slash": true, "words": "name…" },
     { "name": "whoami", "is": "exe" },
     { "name": "hostname", "is": "exe" },
     { "name": "id", "is": "exe", "flags": "-u -g -n -un -gn -Gn", "words": "name" },
@@ -442,7 +447,8 @@
         "top pod|top pods|top node|top nodes|explain|api-resources|version|cluster-info": { "flags": "-A --client", "values": { "name": "-n --namespace" }, "words": "name" },
         "config current-context|config get-contexts": { "does": "reads" } } },
     { "name": "gh", "is": "exe", "does": "reaches", "alone": "--version", "commands": {
-        "pr view|pr list|pr diff|pr checks|pr status|issue view|issue list|issue status|run view|run list|release view|release list|repo view|repo list|workflow view|workflow list|label list|search code|search issues|search prs|search repos|search commits|status|auth status": { "with": "gh" } } },
+        "pr view|pr list|pr diff|pr checks|pr status|issue view|issue list|issue status|run view|run list|release view|release list|repo view|repo list|workflow view|workflow list|label list|search code|search issues|search prs|search repos|search commits|status": { "with": "gh" },
+        "auth status": { "flags": "-a --active", "values": { "name": "-h --hostname" } } } },
     { "name": "ollama", "is": "exe", "alone": "--version -v", "commands": { "list|ls|ps": {}, "show": { "flags": "--modelfile --parameters --template --system --license", "words": "name" } } },
     { "name": "winget", "is": "exe", "commands": { "list": { "values": { "name": "--id --name -q" }, "words": "name" }, "search|show": { "does": "reaches", "values": { "name": "--id --name -q" }, "words": "name" } }, "alone": "--version -v" },
     { "name": "brew", "commands": { "list|ls|deps|leaves": { "flags": "--versions --formula --cask --tree", "words": "name…" }, "info|search|outdated": { "does": "reaches", "words": "name…" } }, "alone": "--version" }

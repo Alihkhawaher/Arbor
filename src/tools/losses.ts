@@ -4,15 +4,15 @@
  */
 
 import { basename, join } from "node:path";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
 import { count, oneLine } from "./args";
-import { entryAt, isFar, isInside, pathOf, shown } from "./files";
+import { entryAt, foundAt, isInside, isStrange, isTop, leadsFar, pathOf, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
 import { type Options, optionsOf } from "./options";
 import { asksToEdit, isGuarded, isTemporary, isTemporaryFolder, type Where } from "./places";
-import { branchesOf, defaultBranch, known, remoteOf } from "./push";
+import { defaultBranch, known, pushOf, read } from "./push";
 import { filesOf, isFolder, type Step } from "./steps";
 import * as words from "./words";
 import { has, hasLetter, NOWHERE } from "./words";
@@ -41,8 +41,8 @@ type Loss =
 const SHELL_ONLY = "only the shell knows which files that is";
 const HISTORY = "git forgets commits that nothing else names";
 
-const isFile = (path: string) => !isFar(path) && (statSync(path, { throwIfNoEntry: false })?.isFile() ?? false);
-const isThere = (path: string) => isFar(path) || entryAt(path) !== undefined;
+const isFile = (path: string) => foundAt(path)?.isFile() ?? false;
+const isThere = (path: string) => leadsFar(path) || entryAt(path) !== undefined;
 /** What only adds to a file, or makes a new one, takes nothing away. */
 const NONE = () => false;
 const isFilled = (folder: string) => isFolder(folder) && readdirSync(folder).length > 0;
@@ -84,7 +84,7 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 			}
 			const why = await copies.without(where.session, files);
 			// Checkpoints are built on what is in there.
-			for (const [at, path] of files.entries()) if (!isFar(path) && existsSync(join(path, ".git"))) why[at] = "a git repository is in it";
+			for (const [at, path] of files.entries()) if (!leadsFar(path) && isTop(path)) why[at] = "a git repository is in it";
 			const gone = files.filter((_, at) => why[at] !== null).sort();
 			result.copy.push(...files.filter((_, at) => why[at] === null));
 			if (!gone.length) continue;
@@ -114,7 +114,7 @@ async function lossesIn(step: Step, last: Step | undefined, text: string, where:
 	const { command, name, args } = step;
 	for (const isAdded of [false, true]) {
 		files(command.writes.filter(({ name, adds }) => adds === isAdded && !NOWHERE.test(name.text)).map(({ name }) => name), false,
-			isAdded ? NONE : (path) => isFar(path) || isFile(path));
+			isAdded ? NONE : (path) => leadsFar(path) || isFile(path));
 	}
 	for (const whole of command.calls) {
 		const [type, call] = whole.includes("::") ? whole.split("::") : ["", whole];
@@ -188,6 +188,7 @@ function written(step: Step, files: Files): Loss[] {
 	if (name === "find") write(pieces.filter((_, at) => /^-f(?:print[0f]?|ls)$/.test(args[at - 1] ?? "")));
 	if (/^(?:iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)$/.test(name)) write(own.of("outfile"));
 	if (name === "sort") write(own.of("o"));
+	if (name === "uniq") write(pieces.filter(({ text }, at) => (!text.startsWith("-") || text === "-") && !/^-[fsw]$/.test(args[at - 1] ?? "")).slice(1));
 	if (name === "wget") write([...own.of("O"), ...own.of("o")]);
 	if (name === "curl") {
 		const folder = own.of("output-dir").at(-1);
@@ -329,13 +330,14 @@ function into(step: Step, to: Piece | string | undefined): Loss[] {
 	if (!found?.length) return [{ over: [] }];
 	const files = found.filter(isFile);
 	if (files.length) return [{ files }];
-	const folders = found.filter((path) => isFar(path) || isFilled(path));
+	const folders = found.filter((path) => leadsFar(path) || isFilled(path));
 	return folders.length ? [{ over: folders }] : [];
 }
 
 /** The files of `sed -i`, `perl -pi -e` and `ruby -i`. */
 function edited(step: Step): Loss[] {
-	const ofValue = step.name.endsWith("sed") ? "efl" : "eEIMmrFx0";
+	const isSed = step.name.endsWith("sed");
+	const ofValue = isSed ? "efl" : "eEIMmrFx0";
 	let [inPlace, hasCode] = [false, false];
 	const named: Piece[] = [];
 	for (let at = 0; at < step.args.length; at++) {
@@ -356,20 +358,22 @@ function edited(step: Step): Loss[] {
 			}
 		}
 	}
-	if (!inPlace) return [];
+	// `w file` in the code, up to its line's end.
+	const kept = isSed ? step.args.flatMap((arg) => [...arg.matchAll(/(?:^|[;{}\s\d$/gpI])w[ \t]+(\S.*)$/gm)].flatMap(([, name]) => filesOf(name, step) ?? [])).filter(isFile) : [];
+	if (!inPlace) return kept.length ? [{ files: kept }] : [];
 	const files = named.slice(hasCode ? 0 : 1).map((name) => filesOf(name, step));
 	if (step.given) return step.given.length ? [{ over: step.given }] : [{ unseen: SHELL_ONLY }];
 	if (!files.length || files.includes(null)) return [{ over: [] }];
-	const there = files.flatMap((some) => some ?? []).filter(isFile);
+	const there = [...files.flatMap((some) => some ?? []).filter(isFile), ...kept];
 	return there.length ? [{ files: there }] : [];
 }
 
-/** Where git works: `-C` leads it elsewhere. */
-export function foldersOfGit({ args, at }: Pick<Step, "args" | "at">): string[] {
+/** Where git works. None: only the shell knows, or it is on another computer, where nothing is looked at without a yes. */
+export function foldersOfGit({ args, at, home }: Step): string[] {
 	for (let n = 0; args[n]?.startsWith("-"); n += /^-[cC]$/.test(args[n]) ? 2 : 1) {
 		if (args[n] === "-C") at = /[$%`]/.test(args[n + 1] ?? "$") ? [] : at.map((folder) => pathOf(folder, args[n + 1]));
 	}
-	return at;
+	return at.some((folder) => isStrange(folder, home)) ? [] : at;
 }
 
 async function ofGit(step: Step, added: string): Promise<Loss[]> {
@@ -420,10 +424,10 @@ async function ofGit(step: Step, added: string): Promise<Loss[]> {
 		case "prune": case "filter-branch": case "filter-repo": return history;
 		case "update-ref": return deletes ? history : [];
 		case "push": {
-			if (letter("n") || any("--dry-run")) return [];
+			if (read(args).dry) return [];
 			if (words.isForced(args)) return ["final"];
 			if (!args.some((arg) => arg.startsWith("--force-with-lease"))) return [];
-			const leased = at && (await leasedTo(at, args));
+			const leased = at && (await leasedTo(at, args, step));
 			return leased ? [{ undo: leased }] : ["final"];
 		}
 		// `git rebase -x 'rm a'`.
@@ -477,9 +481,8 @@ async function refs(at: string, names: string[], what: string, folder: string): 
 }
 
 /** With a lease, and not to the branch others start from, what was there still has a name. */
-async function leasedTo(at: string, args: string[]): Promise<string[] | null> {
-	const remote = await remoteOf(at, args);
-	const branches = remote && (await branchesOf(at, args, remote));
+async function leasedTo(at: string, args: string[], step: Step): Promise<string[] | null> {
+	const { remote, branches } = await pushOf(at, args, step);
 	const main = remote && (await defaultBranch(at, remote));
 	if (!remote || !branches || !main || branches.includes(main)) return null;
 	const all = await Promise.all(branches.map(async (branch) => {

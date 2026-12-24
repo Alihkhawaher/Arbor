@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Tool } from "../api";
 import { listOf, neededText, oneLine, schema } from "./args";
-import { slashes } from "./files";
+import { leadsFar, slashes } from "./files";
 import { projectFolders } from "./ignore";
 
 export const askTool: Tool = {
@@ -61,9 +61,9 @@ export class Skills {
 		const [users, ...ofArbor] = this.own;
 		const trusted = new Set<Skill>();
 		for (const place of [...(users ? [users] : []), ...ofProject, ...ofArbor]) {
-			for (const entry of existsSync(place) ? readdirSync(place).sort() : []) {
+			for (const entry of !leadsFar(place) && existsSync(place) ? readdirSync(place).sort() : []) {
 				const file = join(place, entry, "SKILL.md");
-				if (!existsSync(file)) continue;
+				if (leadsFar(file) || !existsSync(file)) continue;
 				const top = heading(readFileSync(file, "utf8"));
 				if (ofArbor.includes(place) && !this.fits(top)) continue;
 				const { name = entry, description = "" } = top;

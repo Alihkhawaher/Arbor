@@ -229,6 +229,8 @@ class Reader {
 				this.at += 2;
 			} else if (c === "`") this.backtick(open);
 			else if (c === "$" && shell !== "cmd") this.variable(open);
+			// `ri('a')` is `ri ('a')`.
+			else if (isPower && c === "(" && !command.words.length && !command.value && /^[a-z][\w-]*$/i.test(word.text)) break;
 			else if (isPower && "({".includes(c)) {
 				const [, call] = c === "(" ? (/((?:\[[\w.]+\]::|(?<=\.|::))\w+)$/.exec(word.text.slice(-120)) ?? []) : [];
 				if (call) command.calls.push(call.toLowerCase());

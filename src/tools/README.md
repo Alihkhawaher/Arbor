@@ -28,6 +28,9 @@ A restore, its undo and the list of changed files go by one rule (`history.ts`):
 | `EMPTIERS` | They empty the files they are given |
 | `FORGETS` | `Remove-` of something of the shell's own |
 | `COPIES`, `WRITES`, `GOES` | They copy or move, write, change the folder |
+| `LABELS`, `PATTERNS`, `SAYS` | `//a/b` is no other computer for them: a name of their own, a pattern in their first word, text they only show |
+| `FETCHES` | Between `$(` and `)` for a shell to run, what they give is code from elsewhere, not a program that sets itself up |
+| `MAKES` | What they give is made as they run, or is in the line already: sent out, it gives no file away |
 | `LOSING` | Words that lose or publish something, for a line that couldn't be read to its end. The deleters and emptiers belong to it |
 | `DATABASES`, `EMPTIES` | Whatever text reaches the first, they do; the second empty a database by their name |
 | `VALUED` | Options with a value that may stand before a subcommand |

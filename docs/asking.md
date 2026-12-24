@@ -32,9 +32,9 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
 | **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
-| **What goes out**: a push, a deploy, an upload | asks once in a session for each place | the same |
+| **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
 | Arbor's own files, git's own (`.git`), the editor's settings | asks each time | asks each time |
-| Another computer's files (`\\server\...`), also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
+| Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |
 | Loading a page again that a form led to | asks as the form did | asks as the form did |
@@ -63,20 +63,54 @@ shell. Two readers look at it.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
 
+**Where a push goes.** The question names the repository and the branch that git would move there, by the settings that decide it
+(`push.default`, `remote.pushDefault`, `branch.<name>.pushRemote`, a remote's `push`, `git -c`): on a branch made from `origin/main`, a
+plain `git push` may go to `main`. A yes for one branch is none for another. When only git knows the branch, or the line changes branch
+or settings before it pushes, it asks each time.
+
+**Another computer.** On Windows a mere look at `\\server\share`, `//server/share` or `file://server/...` signs in there as the user. So a
+command with such a name in it asks, whatever it does, and Arbor doesn't look there before the yes, nor follow a link that leads there.
+Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, one that a pattern
+finds, and `link/..`, which Bash takes from where the link leads.
+Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
+
+**What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
+`Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it.
+
+**Where a command works.** A `cd` is followed as each shell does it: alone it goes home in Bash and PowerShell 7, `cd -` and `popd` go
+back. When only the shell knows the folder, what deletes by a plain name there asks.
+
+**A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
+is before Bash 5.2 and in other shells.
+
+**Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`. A program
+that sets itself up by `eval "$(ssh-agent)"` doesn't.
+
 The look is taken again right before the command runs. If a reason came up meanwhile that the user didn't see, it doesn't run. A
 command with more than 4,000 words always asks.
 
 ## Deleting
 
 `delete_file` moves to the recycle bin and never past it. Before that it checks that the bin can take it: that the drive has one,
-that it is on, that there is room. If not, the user is asked whether it may be gone for good. Whole drives, the user's main folders,
+that it is on, that there is room. If not, the user is asked whether it may be gone for good. When the look at the bin itself fails, the
+question says so; after a yes the file is moved there all the same, or stays where it is. Whole drives, the user's main folders,
 the system's folders and the session's own folder are never deleted.
 
 ## What isn't covered
 
 - **No file is kept from the agent** (the owner, 2026-12-23: "use .gitignore alone"). Searches leave out what `.gitignore` names, but the
   agent can read such a file by its path, and what it reads goes to its model's provider. A secret belongs in the vault.
+- **`web_fetch` asks nothing for an address outside of the user's network, in Plan mode either.** An address can carry something along
+  (`https://.../?a=...`), so a model that was talked into it by a page or a file could send out what it has read that way. The same holds
+  for a command that only gets something: `curl "https://.../$(...)"`.
+- **A command that goes through a folder may look at where the links in it lead, on another computer, too:** `ls -la`, `rg word`, `grep -r`,
+  `cp -r`. Arbor's own search and patterns don't. The same holds for git, when a folder's `.git` stands on another computer.
+- A drive letter that stands for a share (`Z:`) is taken for a drive of this computer: the user connected it, and is signed in there. Outside
+  the session's folder it asks as any folder does.
 - A program that opens files by itself (`node script.js`) can change what it likes. So can an MCP server.
+- Bypass stops mistakes, not a model that hides what it does. Not seen: a new alias (`Set-Alias r Remove-Item; r a`), a program's name out
+  of a variable that wasn't given in the same line, `cmd /c start /b del a`, a file that `awk`, `perl` or `php` code names
+  (`awk '{print > "a"}'`), and code for a language from a pipe (`... | python`).
 - A hook ([hooks.md](hooks.md)) can only make Arbor stricter. The user's yes is to `hooks.json` and
   the project's files that its commands name, as they are, in the shell that is set, not to what those load. One that looks at
   calls is never off without a word: when it can't do its work, or it or the shell was changed since the yes, each call that it is for

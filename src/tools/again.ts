@@ -3,10 +3,11 @@
  * don't tell what runs: code in quotes, a program that starts another, a file that is written, a folder outside the project.
  */
 
-import { isInside, pathOf, realPath, shown, slashes } from "./files";
-import { readWords, type Known } from "./reading";
+import type { Need } from "../api";
+import { isInside, pathFor, realPath, shown, slashes } from "./files";
+import { readWords, type Known, type Shell } from "./reading";
 import { asksToRead, type Where } from "./places";
-import { filesOf, isFolder, type Step } from "./steps";
+import { isFolder, matching, type Step } from "./steps";
 import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, RUNS_OF, set, SHELLS, lists } from "./words";
 import WORDS from "./words.json";
 
@@ -40,13 +41,23 @@ function knownOf({ command, before, pieces, first, shell, at }: Step, { session 
 /** Whether this part is known to only read, and only what may be read without a question. */
 export function onlyReads(step: Step, where: Where): boolean {
 	const known = knownOf(step, where);
-	return known?.does === "reads" && [...known.paths, step.at[0]].every((path) => asksToRead(where, path) === null);
+	return known?.does === "reads" && !asksOf([...known.paths, step.at[0]], step.shell, where).length;
+}
+
+/** Why reading these asks, for a pattern also what it finds behind a link: its name doesn't show where that leads. */
+export function asksOf(paths: string[], shell: Shell, where: Where): Need[] {
+	return paths.flatMap((path) => {
+		const links: string[] = [];
+		const isMuch = /[*?[]/.test(path) && !matching(path, shell, links);
+		const needs = [path, ...links].flatMap((one) => asksToRead(where, one) ?? []);
+		return isMuch && !needs.length ? { why: `Reads what fits ${path}, more than Arbor looks through` } : needs;
+	});
 }
 
 /** A file or folder of the project by its name in it; null when it is elsewhere, or only the shell knows. */
-function inside(name: string, { at }: Step, { session }: Where): string | null {
+function inside(name: string, { at, shell }: Step, { session }: Where): string | null {
 	if (!name || at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
-	const path = pathOf(at[0], name);
+	const path = pathFor(shell, at[0], name);
 	const isThere = isInside(session.folder, path) && isInside(realPath(session.folder), realPath(path));
 	return isThere ? slashes(shown(session.folder, path)) : null;
 }
@@ -67,10 +78,8 @@ function named(step: Step, where: Where): string[] | null {
 	if (!first || command.value) return before.some((word) => STEERS.test(word.text)) ? null : [];
 	if (first.open || before.some(({ text }) => /^(?:sudo|doas|xargs)$/.test(programName(text))
 		|| /^(?:-S|--split-string|-C|--chdir)/.test(text) || STEERS.test(text))) return null;
-	if (GOES.has(name) || /^pop(?:d|-location)$/.test(name)) {
-		const to = pieces.findLast((piece) => !/^-|^\/d$/i.test(piece.text));
-		const there = to ? filesOf(to, step) : [];
-		return there?.every((path) => isFolder(path) && isInside(realPath(where.session.folder), realPath(path))) && step.at.length
+	if (GOES.has(name)) {
+		return step.goes?.every((path) => isFolder(path) && isInside(realPath(where.session.folder), realPath(path))) && step.at.length
 			? [] : null;
 	}
 	const isOpen = pieces.some((piece) => piece.open);

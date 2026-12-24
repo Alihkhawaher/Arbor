@@ -1,60 +1,118 @@
 /** Where a `git push` goes, and which branches it moves there, as far as its words and the repository's settings tell. */
 
 import { ask } from "./git";
+import type { Step } from "./steps";
 
+export interface Push {
+	remote: string | null; // Its name, or the address given instead of one.
+	addresses: string[] | null; // All that it sends to. None: there is no such remote.
+	branches: string[] | null; // As they are called there. Null: more than one can name, or only git knows.
+	own: string | null; // The branch that is open.
+}
+
+const NOTHING: Push = { remote: null, addresses: null, branches: null, own: null };
 const isOpen = (name: string) => /[$%`]/.test(name);
-const line = async (at: string, ...args: string[]) => (await ask(at, ...args))?.split("\n")[0].trim() || null;
-const branchAt = (at: string) => line(at, "symbolic-ref", "--short", "--quiet", "HEAD");
-const setting = (at: string, name: string) => line(at, "config", "--get", name);
+const lines = async (at: string, ...args: string[]) => (await ask(at, ...args))?.split("\n").map((line) => line.trim()).filter(Boolean) ?? [];
+const line = async (at: string, ...args: string[]) => (await lines(at, ...args))[0] ?? null;
+const plain = (ref: string) => ref.replace(/^\+/, "").replace(/^(?:refs\/)?heads\//, "").replace(/^refs\/tags\//, "tag ");
 
-/** Of what follows `git push`: where to, which refs, and whether it sends more than it names. */
-function read(args: string[]): { to: string | null; specs: string[]; wide: boolean } {
-	const push = { to: null as string | null, specs: [] as string[], wide: false };
+/** Of what follows `git push`: where to, which refs, whether it sends more than it names, and whether it only tells. */
+export function read(args: string[]) {
+	const push = { wide: false, dry: false, deletes: false };
+	const words: string[] = [];
+	let to: string | null = null;
 	for (let at = 0; at < args.length; at++) {
 		const arg = args[at];
-		if (/^(?:-o|--push-option|--receive-pack|--exec)$/.test(arg)) at++;
-		else if (arg === "--repo") push.to = args[++at] ?? null;
-		else if (arg.startsWith("--repo=")) push.to = arg.slice(7);
+		if (arg === "--") {
+			words.push(...args.slice(at + 1));
+			break;
+		}
+		if (!/^-./.test(arg)) words.push(arg);
+		else if (/^--(?:push-option|receive-pack|exec|recurse-submodules)$/.test(arg)) at++;
+		else if (arg === "--repo") to = args[++at] ?? null;
+		else if (arg.startsWith("--repo=")) to = arg.slice(7);
 		else if (/^--(?:all|branches|mirror|tags)$/.test(arg)) push.wide = true;
-		else if (arg.startsWith("-")) continue;
-		else if (push.to === null) push.to = arg;
-		else push.specs.push(arg);
+		else if (/^--(?:no-)?dry-run$/.test(arg)) push.dry = arg === "--dry-run";
+		else if (arg === "--delete") push.deletes = true;
+		else if (!arg.startsWith("--")) {
+			// `-o` takes the rest, or the next word: `-on` is no dry run.
+			const [, letters, takes, rest] = /^-([^o]*)(o?)(.*)$/s.exec(arg) as RegExpExecArray;
+			push.dry ||= letters.includes("n");
+			push.deletes ||= letters.includes("d");
+			if (takes && !rest) at++;
+		}
 	}
-	return push;
+	const specs = words.slice(1).flatMap((word, n, all) => (all[n - 1] === "tag" ? [`refs/tags/${word}`] : word === "tag" && n + 1 < all.length ? [] : [word]));
+	return { ...push, to: words[0] ?? to, specs };
 }
 
-/** The remote's name, or the address given instead of one. */
-export async function remoteOf(at: string, args: string[]): Promise<string | null> {
-	const { to } = read(args);
-	if (to !== null) return isOpen(to) ? null : to;
-	const branch = await branchAt(at);
-	const ofBranch = (key: string) => (branch ? setting(at, `branch.${branch}.${key}`) : null);
-	return (await ofBranch("pushRemote")) ?? (await setting(at, "remote.pushDefault")) ?? (await ofBranch("remote")) ?? "origin";
-}
-
-/** All the addresses it sends to; none when there is no such remote. Null: nobody knows. */
-export async function addressesOf(at: string, args: string[]): Promise<string[] | null> {
-	const remote = await remoteOf(at, args);
-	if (remote === null) return null;
-	const answer = await ask(at, "remote", "get-url", "--push", "--all", remote);
-	if (answer) return answer.split("\n").map((line) => line.trim()).filter(Boolean);
-	return /[:/\\]/.test(remote) ? [remote] : [];
-}
-
-/** The branches it moves there; null when nobody knows which. */
-export async function branchesOf(at: string, args: string[], remote: string): Promise<string[] | null> {
-	const { specs, wide } = read(args);
-	if (wide || specs.some((spec) => isOpen(spec) || spec.includes("*"))) return null;
-	const own = await branchAt(at);
-	if (!specs.length) {
-		if ((await setting(at, `remote.${remote}.push`)) || (await setting(at, "push.default")) === "matching") return null;
-		const there = await line(at, "rev-parse", "--abbrev-ref", "@{push}");
-		const branch = there?.startsWith(`${remote}/`) ? there.slice(remote.length + 1) : own;
-		return branch ? [branch] : null;
+/** What `git -c` sets for this one command, as words for git; null when it can't be told. */
+function settingsIn(args: string[]): string[] | null {
+	const all: string[] = [];
+	for (let at = 0; args[at]?.startsWith("-"); at++) {
+		if (/^--(?:git-dir|namespace|config-env)/.test(args[at])) return null;
+		if (args[at] === "-C") at++;
+		if (args[at] !== "-c") continue;
+		const setting = args[++at] ?? "";
+		if (isOpen(setting) || /^include/i.test(setting)) return null;
+		if (/^(?:push|remote|branch|url)\./i.test(setting)) all.push("-c", setting);
 	}
-	const all = specs.map((spec) => spec.slice(spec.lastIndexOf(":") + 1))
-		.map((to) => (to === "HEAD" || to === "@" ? own : to.replace(/^refs\/heads\//, "")));
-	return all.includes(null) ? null : (all as string[]);
+	return all;
+}
+
+/** `args`: what follows `push` in this step. */
+export async function pushOf(at: string, args: string[], step: Pick<Step, "args" | "before" | "drift">): Promise<Push> {
+	const { to, specs, wide, deletes } = read(args);
+	const given = settingsIn(step.args);
+	if (!given || step.drift === "settings" || step.before.some(({ text }) => /^GIT_/.test(text)) || isOpen(to ?? "")) return NOTHING;
+	const settings = (name: string) => lines(at, ...given, "config", "--get-all", name);
+	const setting = async (name: string) => (await settings(name)).at(-1) ?? null; // The last one counts.
+	const own = step.drift ? null : await line(at, "symbolic-ref", "--short", "--quiet", "HEAD");
+	const ofOwn = async (key: string) => (own ? setting(`branch.${own}.${key}`) : null);
+	const remote = to ?? (await ofOwn("pushRemote")) ?? (await setting("remote.pushDefault")) ?? (await ofOwn("remote"))
+		?? (step.drift ? null : "origin");
+	if (!remote) return NOTHING;
+
+	const addressesOf = async () => {
+		const known = await lines(at, ...given, "remote", "get-url", "--push", "--all", remote);
+		if (known.length) return known;
+		// `remote` knows only those of the repository itself.
+		const [push, plain] = [await settings(`remote.${remote}.pushurl`), await settings(`remote.${remote}.url`)];
+		const all = push.length ? push : plain.length ? plain : /[:/\\]/.test(remote) ? [remote] : [];
+		return Promise.all(all.map(async (url) => (await line(at, ...given, "ls-remote", "--get-url", url)) ?? url));
+	};
+	const kind = await setting("push.default");
+	const rules = await settings(`remote.${remote}.push`);
+	const follows = async (branch: string) => {
+		if (!/^(?:upstream|tracking)$/.test(kind ?? "")) return branch;
+		if (step.drift) return null; // `git checkout -b a origin/main` says it only as it runs.
+		const there = await setting(`branch.${branch}.merge`);
+		return there ? plain(there) : branch;
+	};
+	/** Where a ref goes; `rules`: those of the settings that say where one without a ":" does. */
+	const target = async (spec: string, rules: string[]): Promise<string | null> => {
+		if (isOpen(spec) || /[*^]/.test(spec)) return null;
+		const [from, to] = spec.split(/:(?=[^:]*$)/);
+		// `a:HEAD` is whatever branch is open there.
+		if (to !== undefined) return !to || /^(?:HEAD|@)$/.test(to) ? null : plain(to);
+		const name = plain(from);
+		if (deletes) return name;
+		const isHead = /^(?:HEAD|@)$/.test(name);
+		for (const rule of rules) {
+			const [source] = rule.split(":");
+			if (source.includes("*")) return null;
+			if (plain(source) === name && rule.includes(":")) return target(rule, []);
+		}
+		return isHead ? own : follows(name);
+	};
+	const branchesOf = async () => {
+		if (wide || (!specs.length && kind === "matching" && !rules.length) || (await setting(`remote.${remote}.mirror`)) === "true") return null;
+		const all = specs.length ? await Promise.all(specs.map((spec) => target(spec, rules)))
+			: rules.length ? await Promise.all(rules.map((rule) => target(rule, []))) : [own && (await follows(own))];
+		return all.includes(null) ? null : [...new Set(all as string[])];
+	};
+	const [addresses, branches] = await Promise.all([addressesOf(), branchesOf()]);
+	return { remote, addresses, branches, own };
 }
 
 /** The commit a branch had there when this repository last heard of it. */

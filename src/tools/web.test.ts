@@ -1,5 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import dns from "node:dns/promises";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
@@ -10,6 +11,8 @@ import { askTool, heading, Skills } from "./ask";
 import { openTools } from "./index";
 import { pageText } from "./page";
 import { webTool } from "./web";
+
+const wait = (time: number) => new Promise((done) => setTimeout(done, time));
 
 test("the text of a page", () => {
 	const page = `<!DOCTYPE html><html><head><title>Fish &amp; chips</title><style>p > a { }</style></head><body class="[&>p]:x"><!-- <p>no</p> -->
@@ -81,6 +84,30 @@ test("web_fetch", async () => {
 	expect(await needs(top)).toEqual([]);
 	for (const url of ["ftp://a.example", "", "https://a:b@a.example/"]) expect(webTool.check({ url }, context) as Promise<unknown>,
 		url).rejects.toThrow();
+});
+
+test("a page is asked for at the addresses that were looked at, whatever the name says later", async () => {
+	const top = await listening;
+	const { port } = new URL(top);
+	const context = madeUpContext();
+	const says: string[] = ["127.0.0.1", "93.184.215.14"]; // What the name leads to, one time after the other.
+	const { lookup } = dns;
+	dns.lookup = (async () => [{ address: says.shift(), family: 4 }]) as unknown as typeof lookup;
+	try {
+		// It was near when the user was asked, and that is where it goes.
+		const url = `http://made-up.example:${port}`;
+		expect((await webTool.check({ url: `${url}/json` }, context)).needs?.[0].why).toContain("this computer or its network");
+		expect((await webTool.run({ url: `${url}/json` }, context)).text).toBe(`[${url}/json]\n{"a": "<b>"}`);
+		expect((await webTool.run({ url: `${url}/moved` }, context)).text).toContain('{"a": "<b>"}');
+		expect(says).toEqual(["93.184.215.14"]);
+		// Another name is looked at by itself.
+		says[0] = "127.0.0.1";
+		pages["/other"] = (_, answer) => answer.writeHead(302, { location: `http://made-up-too.example:${port}/json` }).end();
+		const why = await webTool.run({ url: `${url}/other` }, context).then(() => "", (error: Error) => error.message);
+		expect(why).toContain("It wasn't opened");
+	} finally {
+		dns.lookup = lookup;
+	}
 });
 
 test("ask_user_question", async () => {
@@ -179,7 +206,16 @@ test("skills, and all tools together", async () => {
 	expect(await source.prompt?.(session)).not.toContain("deploy");
 	expect(new Skills([]).prompt(tempFolder())).toBe("");
 	expect(await checkpoints.make(session, 1, context.signal)).toContain("no git repository");
-	source.sessionGone?.("one");
+	// Logs and pictures go with their session, and with no other.
+	const kept = ["one", "other"].flatMap((id) => ["commands", "web"].map((name) => join(data, name, id)));
+	for (const place of kept) {
+		mkdirSync(place, { recursive: true });
+		writeFileSync(join(place, "a.log"), "");
+	}
+	for (const id of ["one", "", ".", ".."]) source.sessionGone?.(id);
+	while (kept.slice(0, 2).some((place) => existsSync(place))) await wait(20);
+	await wait(100);
+	expect(kept.map((place) => existsSync(join(place, "a.log")))).toEqual([false, false, true, true]);
 	await source.stop?.();
 });
 

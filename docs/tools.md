@@ -24,13 +24,21 @@ running is listed under it and can be stopped there. It ends with Arbor.
 
 Nobody can type into a command. Programs that would open an editor or ask for a password fail at once instead of waiting.
 
+The whole output of a command that is left running, or that writes much, is in `~/.arbor/commands/<session>`, pictures of `web_fetch` are in
+`~/.arbor/web/<session>`. Both go when the session is deleted.
+
 ## Checkpoints
 
 Before each message the project's files are kept as a tree of git's, in a store and with an index of the session's own. The user's
 index, commits, stashes and hooks are never touched, and nothing appears in the repository.
 
+- What is in the session's folder is kept, not the rest of the repository around it.
 - Left out: what `.gitignore` names, single files over 100 MB, a repository inside the repository, and what another program holds
-  open. The chat names them, once. A restore leaves them as they are.
+  open; and of files that are new or changed since the last checkpoint, those after the first 20,000 or the first GB. The chat names
+  what is left out for its size, its number or as it can't be read, once. A restore leaves all of these as they are.
+- A file comes back with the bytes it had, whatever git's settings make of line ends (`core.autocrlf`, `.gitattributes`) and
+  whatever filter a file goes through. Only for a large file that git holds as a pointer (Git LFS), and that wasn't changed, the user's own git
+  has to find the content.
 - Files that Arbor's own tools change get a copy of their own besides. So those can be put back where there is no git, too, or
   outside the project.
 - A restore takes back only what the session itself did since that message, in its folder: what it changed is as before, what it made is
@@ -46,7 +54,8 @@ Several sessions and the user may work in one folder. So a file stays as it is, 
   known. Sessions that this one started count as this one.
 
 One thing can't be told apart: what the user changes by hand while a turn with commands runs counts as the session's. A restore takes
-that back too, and *Undo* brings it again.
+that back too, and *Undo* brings it again. A hook ([hooks.md](hooks.md)) is a command here: a turn in which one ran is such a turn, as nobody
+knows what it changed.
 
 ## Skills
 

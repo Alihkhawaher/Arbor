@@ -117,10 +117,10 @@ export function optionsOf(step: Step): Options {
 			isOver = true;
 			continue;
 		} else if (cmdlet && !isOver && !quoted && /^-[a-z]/i.test(text)) {
-			const [, given, sign, value] = /^-([^:]*)(:?)(.*)$/s.exec(text.toLowerCase()) as RegExpExecArray;
+			const [, given, , value] = /^-([^:]*)(:?)(.*)$/s.exec(text.toLowerCase()) as RegExpExecArray;
 			const key = SHORT[given] ?? parameters.find((one) => one === given) ?? parameters.find((one) => one.startsWith(given)) ?? given;
 			if (values.includes(key)) take(key, value ? rest(piece, text.indexOf(":") + 1) : null);
-			else if (!sign || value !== "$false") add(key);
+			else if (/^(?:|\$true|1)$/.test(value) || (key !== "whatif" && !/^(?:\$false|\$null|0)$/.test(value))) add(key);
 			continue;
 		} else if (!cmdlet && !isOver && /^--./.test(text)) {
 			const end = text.indexOf("=");
