@@ -373,6 +373,7 @@ export class Core {
 		talk.stays.clear();
 		const turn = new Turn(this, talk, how, failed.delete(talk.id));
 		talk.turn = turn;
+		talk.clock = Date.now();
 		this.touch(talk.id);
 		turn.done = turn
 			.run()
@@ -462,6 +463,7 @@ export class Core {
 		} catch {
 			// They stay in the folder for the next turn.
 		}
+		if (!turn.isAside && turn.items.length) this.update(talk.id, { turn: Date.now() - talk.clock });
 		this.touch(talk.id);
 		// What the crash of an earlier turn left open comes before the message, but not for them.
 		const first = turn.items.findIndex(({ type }) => type === "message");

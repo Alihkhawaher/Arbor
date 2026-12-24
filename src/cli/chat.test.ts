@@ -133,6 +133,30 @@ describe("a session in the terminal", () => {
 		]);
 	});
 
+	test("Enter is a yes where nothing warns; where something does it says that it is none, and the letter is", async () => {
+		const answers: unknown[] = [];
+		const program = madeUpProgram([async ({ ask, text }) => {
+			answers.push(await ask({ title: "first", ask: { type: "approval", why: ["Runs a command"], again: null } }));
+			answers.push(await ask({ title: "second", ask: { type: "approval", why: ["No copy"], again: null, warns: true } }));
+			await text("After all.");
+		}]);
+		const screen = await start(program, ["begin"]);
+		await screen.shows(/♦ first/);
+		await later(720);
+		screen.press("\r");
+		await screen.shows(/♦ second/);
+		expect(screen.text).not.toContain("Enter is no yes");
+		await later(720);
+		screen.press("\r");
+		await screen.shows("Enter is no yes to this: y yes");
+		screen.press("\r");
+		await later(30);
+		expect(answers).toHaveLength(1);
+		screen.press("y");
+		await screen.shows("After all.");
+		expect(answers).toEqual(Array(2).fill({ type: "approval", yes: true, again: false, words: "" }));
+	});
+
 	test("questions and secrets, also of a sub session; a secret is never on the screen", async () => {
 		const answers: unknown[] = [];
 		const program = madeUpProgram([async ({ ask, sub, text }) => {
@@ -152,7 +176,7 @@ describe("a session in the terminal", () => {
 		expect(screen.written).not.toContain("hunter7");
 	});
 
-	test("the vault's question: for a card Enter alone is no yes, and what is said is what the vault says", async () => {
+	test("the vault's question: Enter is no yes, for a card or a sign-in, and what is said is what the vault says", async () => {
 		const answers: unknown[] = [];
 		const use = { type: "use" as const, name: "card", label: "The library's card", about: "4242", fields: ["number"], who: "the browser", at: "https://shop.example" };
 		const program = madeUpProgram([async ({ ask, text }) => {
@@ -166,11 +190,14 @@ describe("a session in the terminal", () => {
 		await screen.shows("in Bypass too");
 		await later(720);
 		screen.press("\r");
-		await later(50);
+		await screen.shows("Enter is no yes to this: y use it this time");
 		expect(answers).toEqual([]);
 		screen.press("y");
 		await screen.shows("the first time on this site");
 		await later(720);
+		screen.press("\r");
+		await later(50);
+		expect(answers).toHaveLength(1);
 		screen.press("\x1b");
 		await screen.shows("Good.");
 		expect(answers).toEqual([{ type: "use", yes: true }, { type: "use", yes: false }]);

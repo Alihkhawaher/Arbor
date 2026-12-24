@@ -62,6 +62,8 @@ describe("arbor -p", () => {
 		const refused = await run(madeUpProgram([asks]), ["-p", "go"]);
 		expect([refused.code, refused.out]).toEqual([3, "It did not run.\n"]);
 		expect(refused.beside).toContain('--allow "npm test"');
+		const { out } = await run(madeUpProgram([asks]), ["-p", "go", "--json"]);
+		expect(out).toContain('"refusedBy":"nobody"');
 		expect((await run(madeUpProgram([asks]), ["-p", "go", "--allow", "npm"])).code).toBe(3);
 		const allowed = await run(madeUpProgram([asks]), ["-p", "go", "--allow", "npm test"]);
 		expect([allowed.code, allowed.out]).toEqual([0, "It ran.\n"]);

@@ -53,7 +53,7 @@ export async function script(program: Core, options: Options, { piped, out, besi
 			if (inPerson) beside(`Refused, as only somebody who looks at it can say yes, --allow can't: ${oneLine(what)}\n${ask.why.map((why) => `  ${oneLine(why)}\n`).join("")}`);
 			else beside(`Refused, as nobody can be asked: ${oneLine(what)}${ask.type === "approval" ? `  (--allow ${JSON.stringify(what)} says yes to it)` : ""}\n`);
 		}
-		const given: Answer = ask.type === "approval" ? { type: "approval", yes: allowed, again: false, words: allowed ? "" : `${NOBODY} Find a way that needs no yes, or say what is missing.` }
+		const given: Answer = ask.type === "approval" ? { type: "approval", yes: allowed, again: false, ...(allowed ? { words: "" } : { words: `${NOBODY} Find a way that needs no yes, or say what is missing.`, nobody: true }) }
 			: ask.type === "question" ? { type: "question", text: `${NOBODY} Decide it yourself, and say in your answer what you decided.` }
 			: ask.type === "use" ? { type: "use", yes: false } : { type: "secret", value: null };
 		backend.answer(session, item.id, given).catch((error) => fail(error));
