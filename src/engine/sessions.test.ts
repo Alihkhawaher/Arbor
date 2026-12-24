@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Job, ModelInfo, ModelRequest, PastSession, Server, SessionInfo } from "../api";
+import type { Job, ModelInfo, ModelRequest, PastSession, Server, SessionInfo, Stayed } from "../api";
 import { madeUpModels, MODEL, PROVIDER } from "../testing";
 import { end, fails, kit, sleep, tool, until } from "./kit.test";
 
@@ -145,6 +145,25 @@ test("back to a message and forth again, with the files and without", async () =
 	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Three", "text: c"]);
 	expect(words(it.models.requests[2])).not.toContain("Two");
 	expect(it.copies.filter((what) => !what.startsWith("make"))).toEqual([`restore ${second}`, "undo"]);
+});
+
+test("the chat names the files that a restore left as they are, and the restore can still be undone", async () => {
+	const stayed: Stayed[] = [{ path: "a.ts", why: "changed" }, { path: "b.ts", why: "changed" }, { path: "c.ts", why: "unclear" }];
+	const it = await kit([{ text: "a" }, { text: "b" }], [], {
+		checkpoints: { make: async () => null, restore: async () => stayed, undo: async () => stayed.slice(0, 1), forget: async () => {} },
+	});
+	const id = await it.start("One");
+	await it.rests(id);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await it.rests(id);
+	const second = (await it.backend.open(id)).items[2].id;
+	const said = ["note: Left as they are, since something else changed them: a.ts, b.ts", "note: Left as it is, since something else may have changed it: c.ts"];
+	expect(await it.backend.restore(id, second, { files: true, chat: true })).toEqual(["a.ts", "b.ts", "c.ts"]);
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", ...said]);
+	expect(await it.backend.undoRestore(id)).toEqual(["a.ts"]);
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", ...said, "note: Left as it is, since something else changed it: a.ts"]);
+	await fails(it.backend.undoRestore(id), "nothing to take back");
+	expect(await it.backend.restore(id, second, { files: false, chat: true })).toEqual([]);
 });
 
 test("a session that is taken away lies in the trash with its sub sessions", async () => {

@@ -61,6 +61,7 @@ function tool(changes: Changes, given: (args: Args) => [old: string, now: string
 				throw new Error(`${slashes(path)} can't be written: ${reason(error)}.`);
 			}
 			changes.saw(id, path);
+			changes.wrote(id, path);
 			return { ok: true, text: done(change, shown(context.session.folder, path)) };
 		},
 	};
