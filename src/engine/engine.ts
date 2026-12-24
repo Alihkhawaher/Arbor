@@ -91,6 +91,12 @@ export class Core {
 			(key) => this.setting(key),
 			() => this.changed("providers"),
 		);
+		// The simplest view is for who begins with Arbor. Who has sessions already keeps what they know.
+		try {
+			if (this.store.setting("look.shows") === undefined) this.store.set("look.shows", this.store.sessions().length ? ["steps", "changes", "numbers"] : []);
+		} catch {
+			// The file is broken or the disk full, which is told where it matters more.
+		}
 		this.host = this.#makeHost();
 		this.#seen = this.#files();
 		this.#timer = setInterval(() => this.follow(), FOLLOW);

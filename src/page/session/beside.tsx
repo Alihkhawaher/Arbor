@@ -154,14 +154,14 @@ const Allowed = ({ id }: { id: string }) => (
 );
 
 /** Under the message box: what goes on, and how fast the last request was. */
-export function Numbers({ info, live, children }: { info: SessionInfo; live: Live | null; children?: Child }) {
+export function Numbers({ info, live, numbers, children }: { info: SessionInfo; live: Live | null; /** Times and speeds, too. */ numbers: boolean; children?: Child }) {
 	const { usage, state } = info;
 	const working = state === "working";
 	const status: Child = live ? (
 		<>
 			<span className="working">{PHASES[live.phase]}</span>
-			{live.phase === "reading" && live.toRead > 0 && ` ${short(live.read)} of ${short(live.toRead)}`}
-			{live.written > 0 && ` ${short(live.written)} tokens`}, {lasted(live.time)}, Esc stops
+			{numbers && live.phase === "reading" && live.toRead > 0 && ` ${short(live.read)} of ${short(live.toRead)}`}
+			{numbers && live.written > 0 && ` ${short(live.written)} tokens`}{numbers && `, ${lasted(live.time)}`}, Esc stops
 		</>
 	) : (
 		<>
@@ -179,11 +179,15 @@ export function Numbers({ info, live, children }: { info: SessionInfo; live: Liv
 		<div className="speeds">
 			<span className="status" role="status">{status}</span>
 			{info.commands && info.asking !== "bypass" && <Allowed id={info.id} />}
-			{Boolean(reads) && <span>Read <b>{speed(reads as number)}</b></span>}
-			{Boolean(writes) && <span>Write <b>{speed(writes as number)}</b></span>}
-			{cached > 0 && <span>Cached <b>{Math.round(cached * 100)}%</b></span>}
-			{Boolean(usage?.drafted) && <span>Guessed right <b>{Math.round((100 * (usage?.draftsKept ?? 0)) / (usage?.drafted ?? 1))}%</b></span>}
-			{Boolean(usage?.cost) && <span>Last <b>{money(usage?.cost as number)}</b></span>}
+			{numbers && (
+				<>
+					{Boolean(reads) && <span>Read <b>{speed(reads as number)}</b></span>}
+					{Boolean(writes) && <span>Write <b>{speed(writes as number)}</b></span>}
+					{cached > 0 && <span>Cached <b>{Math.round(cached * 100)}%</b></span>}
+					{Boolean(usage?.drafted) && <span>Guessed right <b>{Math.round((100 * (usage?.draftsKept ?? 0)) / (usage?.drafted ?? 1))}%</b></span>}
+					{Boolean(usage?.cost) && <span>Last <b>{money(usage?.cost as number)}</b></span>}
+				</>
+			)}
 			{children}
 		</div>
 	);

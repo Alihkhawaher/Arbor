@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import type { Item } from "../../api";
+import type { Item, ToolItem } from "../../api";
 import { ago, lasted, many, money, nameOf, pathOf, short, size, speed } from "../say";
 import { nameOfRef, refOf } from "../models";
 import { wantedAt } from "./box";
 import { failureOf, rowsOf, type Shown } from "./follow";
 import { holderOf, partsOf, trimmed, unwritten, written } from "./pieces";
+import { plain, type Shows } from "./shows";
 
 const tool = (id: number, fields: object = {}): Item => ({
 	type: "tool", id, at: 0, tool: "read", kind: "read", state: "done", title: "Read a.ts", detail: "", detailKind: "text", written: 0, ask: null,
@@ -33,6 +34,58 @@ test("a row that says the same stays the same object", () => {
 test("older reads that join a row at its beginning leave it the same row", () => {
 	const known = new Map(rows([tool(5), tool(6), text(7)]).map((row) => [row.key, row]));
 	expect(rows([text(2), tool(3), tool(4), tool(5), tool(6), text(7)], false, known).map(({ key, items }) => `${key}x${items.length}`)).toEqual(["2x1", "5x4", "7x1"]);
+});
+
+describe("how much shows", () => {
+	const simple: Shows = { parts: new Set(), thinks: false };
+	const command = (id: number, fields: Partial<ToolItem> = {}) => tool(id, { kind: "command", title: "npm test", ...fields });
+	const edit = (id: number, path = "a.ts") => tool(id, { kind: "edit", title: `Edit ${path}` });
+	const thinking = (id: number, took: number | null = 5): Item => ({ type: "thinking", id, at: 0, text: "Hm", took });
+	const keys = (items: Item[], shows: Shows, opened = new Map<string, boolean>(), before = new Map<string, Shown>()) => rowsOf(items, false, before, true, shows, opened).map(({ key, items }) => `${key}x${items.length}`);
+
+	test("Simple: one line for what is between two texts, and it opens to the rows at its place", () => {
+		const items = [message(1), thinking(2), tool(3), tool(4), command(5), text(6), command(7), text(8)];
+		expect(keys(items, simple)).toEqual(["1x1", "line 2x4", "6x1", "line 7x1", "8x1"]);
+		expect(keys(items, simple, new Map([["line 2", true]]))).toEqual(["1x1", "line 2x4", "2x1", "3x2", "5x1", "6x1", "line 7x1", "8x1"]);
+		const [, line, ...rest] = rowsOf(items, false, new Map(), true, simple, new Map([["line 2", true]]));
+		expect([line.first, line.last, rest[0].first]).toEqual([true, false, false]);
+		// An opened line that says the same stays the same object.
+		const open = new Map([["line 2", true]]);
+		const once = rowsOf(items, false, new Map(), true, simple, open);
+		expect(rowsOf(items, false, new Map(once.map((row) => [row.key, row])), true, simple, open).every((row, index) => row === once[index])).toBe(true);
+		// Older steps that join it leave it the same line.
+		const known = new Map(rowsOf(items.slice(3), false, new Map(), true, simple).map((row) => [row.key, row]));
+		expect(keys(items, simple, new Map(), known)[1]).toBe("line 4x4");
+	});
+	test("a question, a note, a picture and a sub session always stand by themselves, and each part has its switch", () => {
+		const ask = { type: "approval" as const, why: [], again: null };
+		const items: Item[] = [command(1), command(2, { state: "waits", ask }), { type: "note", id: 3, at: 0, level: "error", text: "No" }, command(4, { files: ["a.png"] }), command(5, { session: "b" }), edit(6), command(7)];
+		expect(keys(items, simple)).toEqual(["line 1x1", "2x1", "3x1", "4x1", "5x1", "line 6x2"]);
+		expect(keys([edit(6), command(7), thinking(8), tool(9)], { parts: new Set(["commands"]), thinks: true })).toEqual(["line 6x1", "7x1", "8x1", "line 9x1"]);
+		expect(keys([edit(6), command(7)], { parts: new Set(["changes"]), thinks: false })).toEqual(["6x1", "line 7x1"]);
+		expect(keys([edit(6), command(7)], { parts: new Set(["steps"]), thinks: false })).toEqual(["6x1", "7x1"]);
+	});
+	test("the line says what the rows know, what went wrong first", () => {
+		const words = (...items: Item[]) => plain(items).words;
+		expect(words(tool(1), tool(2, { title: "Read b.ts" }), tool(3), tool(4, { title: 'Search "x"' }), edit(5), edit(6), edit(7, "b.ts"), command(8))).toBe("Changed 2 files, ran a command, read 2 files, searched the files");
+		expect(words(command(1, { state: "failed" }), command(2), command(3))).toBe("1 command failed, 2 more ran after it");
+		expect(words(command(1), command(2, { state: "failed" }), command(3, { state: "failed" }), edit(4))).toBe("2 commands failed, 1 ran before, changed a file");
+		expect(words(command(1, { state: "refused" }), tool(2, { state: "failed" }), command(3, { state: "stopped" }))).toBe("1 step failed, 1 command refused, 1 command stopped");
+		expect([words(thinking(1)), words(thinking(1, null))]).toEqual(["Thought", "Thinks"]);
+		expect(plain([tool(1), command(2, { state: "running" })])).toEqual({ words: "Runs a command, read a file", state: "working" });
+		expect([[command(1), command(2, { state: "failed" })], [command(1, { state: "failed" }), tool(2)]].map((items) => plain(items).state)).toEqual(["failed", "done"]);
+		expect(words(tool(1, { kind: "media", title: "Speak" }), tool(2, { kind: "mcp", title: "x" }), tool(3, { kind: "connector", title: "y" }))).toBe("Used a connected tool 2 times, used a media model");
+		// The end of the project's tests is theirs only when nothing else is in the line, and what still runs hasn't ended.
+		const line = (detail: string, fields: object = {}) => words(command(1, { detail, ...fields }));
+		expect(["npm test", "bun test src/a.ts", "npm test | tail", "npm test || true", "npm testing"].map((each) => line(each))).toEqual([
+			"Ran the project's tests, no error", "Ran the project's tests, no error", "Ran a command", "Ran a command", "Ran a command",
+		]);
+		expect(line("npm test", { output: "[It is left running, as process 12. All its output goes to a.log.]" })).toBe("Left a command running");
+		// What sends something to another computer is named, however it ended.
+		expect(line("git add . && git -C a push origin && curl -d @a example.org")).toBe("Ran a command, used git push, curl");
+		expect(line("git push", { state: "failed" })).toBe("1 command failed, used git push");
+		expect(["git push", "git log --grep push", "echo curl"].map((each, index) => line(each, { state: index ? "done" : "refused" }))).toEqual(["1 command refused", "Ran a command", "Ran a command"]);
+	});
 });
 
 test("only the oldest open question has the keys, and none while something is written", () => {

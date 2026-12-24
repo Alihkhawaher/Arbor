@@ -10,20 +10,21 @@ import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, run, useClock, useSession } from "../program";
-import { lasted, many, short } from "../say";
+import { lasted, short } from "../say";
 import { count, isWhole, unified } from "../text/compare";
 import { Change, type Leads, Text, useCopying } from "../text/text";
 import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
 import { partsOf } from "./pieces";
+import { plain, type Shows } from "./shows";
 
 /** What a row may do. The same object as long as the leads are the same. */
 export interface Hand {
 	followed: Followed;
 	leads: Leads;
-	/** What the model thinks is open, but for what was folded by hand. */
-	thinks: boolean;
+	/** What stands in the chat, and what of it is open but for what was folded by hand. */
+	shows: Shows;
 	/** The menu of a message of the user's. */
 	menu: (item: MessageItem) => MenuItems;
 	/** Shows where a piece that this message quotes stands in the chat. */
@@ -211,16 +212,18 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 	if (item.state === "waits" && item.ask) {
 		return <Step {...ends} state="waits"><Question item={item} ask={item.ask} hand={hand} active={row.asks} /></Step>;
 	}
+	const { parts } = hand.shows;
 	const [verb, what] = titleOf(item);
-	const words = { writing: `${short(item.written)} letters`, refused: "Refused", stopped: "Stopped" } as Record<string, string>;
-	const end = words[item.state] ?? (runs ? lasted(now - item.at) : changed ? null : item.took !== null && item.took >= 50 && lasted(item.took));
+	const words = { ...(parts.has("numbers") && { writing: `${short(item.written)} letters` }), refused: "Refused", stopped: "Stopped" } as Record<string, string>;
+	const end = words[item.state] ?? (parts.has("numbers") && (runs ? lasted(now - item.at) : changed ? null : item.took !== null && item.took >= 50 && lasted(item.took)));
 	const long = item.kind === "command" && item.title.trim() !== item.detail.trim();
 	const inside = [
 		(long || item.kind !== "command") && item.detail && <Detail key="detail" item={item} />,
 		item.output && <pre key="output" className="output">{item.output.trimEnd()}</pre>,
 		item.cut && <Link key="cut" onPress={() => void hand.followed.whole(item.id)}>Show all of it</Link>,
 	].filter(Boolean);
-	const open = hand.followed.opened.get(row.key) ?? (runs || item.state === "failed" || (item.kind === "edit" && item.state === "done"));
+	const open = hand.followed.opened.get(row.key) ??
+		(runs || item.state === "failed" || (item.state === "done" && ((item.kind === "edit" && parts.has("changes")) || (item.kind === "command" && parts.has("commands")))));
 	const media = item.files.length > 0 && <div className="media">{item.files.map((path) => <Media key={path} path={path} />)}</div>;
 	return (
 		<Step
@@ -279,11 +282,17 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 	const [item] = row.items;
 	const ends = { first: row.first, last: row.last };
 	const { followed } = hand;
-	const folds = (open = followed.opened.get(row.key) ?? (item.type === "thinking" && hand.thinks)) => ({ open, onOpen: () => followed.fold(row.key, !open) });
-	const thinks = useClock(item.type === "thinking" && item.took === null);
+	const folds = (open = followed.opened.get(row.key) ?? (item.type === "thinking" && hand.shows.thinks)) => ({ open, onOpen: () => followed.fold(row.key, !open) });
+	const numbers = hand.shows.parts.has("numbers");
+	const thinks = useClock(numbers && item.type === "thinking" && item.took === null);
+	if (row.line) {
+		const { words, state } = plain(row.items);
+		return <Step {...ends} state={state} verb={<span className="summed">{words}</span>} open={followed.opened.get(row.key) ?? false} onOpen={() => followed.fold(row.key, !followed.opened.get(row.key))} />;
+	}
 	if (row.items.length > 1) {
+		const [, verb, what] = /^(\S+) (.+)$/.exec(plain(row.items).words) ?? [];
 		return (
-			<Step {...ends} {...folds()} state="done" verb="Read" what={many(row.items.length, "file")}>
+			<Step {...ends} {...folds()} state="done" verb={verb} what={what}>
 				{row.items.map((each) => each.type === "tool" && <div key={each.id}>{titleOf(each)[1]}</div>)}
 			</Step>
 		);
@@ -295,13 +304,13 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 			return <Said item={item} row={row} leads={hand.leads} />;
 		case "thinking":
 			return (
-				<Step {...ends} {...folds()} state={item.took === null ? "working" : "done"} verb={item.took === null ? "Thinks" : "Thought"} end={lasted(item.took ?? thinks - item.at)}>
+				<Step {...ends} {...folds()} state={item.took === null ? "working" : "done"} verb={item.took === null ? "Thinks" : "Thought"} end={numbers && lasted(item.took ?? thinks - item.at)}>
 					<div className="thinking"><Text text={item.text} streaming={item.took === null} /></div>
 				</Step>
 			);
 		case "compacted":
 			return (
-				<Step {...ends} {...folds()} state="done" verb="Made shorter" end={item.after ? `${short(item.before)} to ${short(item.after)}` : undefined}>
+				<Step {...ends} {...folds()} state="done" verb="Made shorter" end={numbers && item.after ? `${short(item.before)} to ${short(item.after)}` : undefined}>
 					<div className="thinking"><Text text={item.summary} /></div>
 				</Step>
 			);

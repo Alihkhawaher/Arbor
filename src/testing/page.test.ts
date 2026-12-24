@@ -2592,6 +2592,58 @@ describe("the page", () => {
 		expect(await run<number>(toEnd)).toBeLessThan(2);
 	});
 
+	inPage("how much the chat shows: chosen under it, one line for several steps, and what a question asks is never folded", async () => {
+		const lines = () => run<string[]>("[...document.querySelectorAll('.summed')].map((each) => each.textContent)");
+		const name = () => run<string>("document.querySelector('button.shows').textContent");
+		const pick = async (label: string) => {
+			await browser.click("button.shows");
+			await browser.until("document.querySelector('[role=menu]')");
+			await run(`[...document.querySelectorAll('[role=menu] .item .cut')].find((each) => each.firstChild.textContent === ${JSON.stringify(label)}).closest("button").click()`);
+			await browser.rest();
+		};
+		await open("late");
+		expect([await name(), await lines()]).toEqual(["Steps", []]);
+		await pick("Simple");
+		expect(lastCall(made, "backend.set")).toEqual(["look.shows", []]);
+		expect([await name(), await lines()]).toEqual(["Simple", ["Read 3 files, searched the files", "Changed a file"]]);
+		// The command that waits for a yes stands there as it is, and the speeds are gone.
+		expect(await run("document.querySelector('.ask .command').textContent")).toBe("npm test -- test/due.test.ts");
+		expect(await run("document.querySelector('.speeds b')")).toBeNull();
+		expect(await run<number>(toEnd)).toBeLessThan(2);
+		// By the keyboard it opens at its place, and what comes stays beside it.
+		await run("document.querySelector('.summed').closest('button').focus()");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await run("[...document.querySelectorAll('.step-line .verb')].map((each) => each.textContent)")).toEqual(["Read 3 files, searched the files", "Thought", "Read", "Changed a file"]);
+		expect(await run("[...document.querySelectorAll('.step-line')][2].textContent")).toBe("Read3 files, searched the files");
+		expect(await run("document.activeElement.ariaExpanded")).toBe("true");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await run("document.querySelectorAll('.step-line').length")).toBe(2);
+		// One part more is a choice of one's own.
+		await pick("Changes in files");
+		expect([await name(), lastCall(made, "backend.set"), await run("document.querySelectorAll('.change').length > 0")]).toEqual(["Own", ["look.shows", ["changes"]], true]);
+		await pick("Everything");
+		expect([await name(), await lines()]).toEqual(["Everything", []]);
+
+		await open("done", (program) => (program.values["look.shows"] = []));
+		made.update("done", { state: "working" });
+		made.change("done", { type: "add", item: { ...command("npm test", { state: "running" }), id: 800, at: Date.now() } as Item });
+		await browser.rest();
+		expect((await lines()).at(-1)).toBe("Runs a command");
+		made.change("done", { type: "set", id: 800, fields: { state: "failed" } });
+		await browser.rest();
+		expect((await lines()).at(-1)).toBe("1 command failed");
+
+		// The same in the settings.
+		await openAt({ page: "settings", at: "Look" });
+		expect(await run("document.querySelector('.shows-control [aria-checked=true]').textContent")).toBe("Steps");
+		await run("document.querySelector('.shows-control [role=radio]').click()");
+		await browser.rest();
+		expect(lastCall(made, "backend.set")).toEqual(["look.shows", []]);
+		expect(await run("[...document.querySelectorAll('.shows-control [role=switch]')].map((each) => each.ariaChecked)")).toEqual(["false", "false", "false"]);
+	});
+
 	inPage("Thinking: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {
 		const shows = "[role=switch][aria-label='Show what the model thinks']";
 		const open = () => run<string[]>("[...document.querySelectorAll('.step-line')].filter((line) => /^Th(ought|inks)/.test(line.textContent)).map((line) => line.ariaExpanded)");

@@ -838,7 +838,7 @@ test("the user's own system prompt takes the place of Arbor's, and no more; what
 	expect(kept()["rules.prompt"]).toBe("");
 	// Typed or pasted back to what it was.
 	await backend.set("rules.prompt", `${WORK.replaceAll("\n", "\r\n")}\r\n`);
-	expect(kept()).toEqual({ "rules.own": "Say please." });
+	expect(kept()).toEqual({ "look.shows": [], "rules.own": "Say please." });
 	expect(await system()).toBe(usual);
 });
 

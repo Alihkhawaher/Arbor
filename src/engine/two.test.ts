@@ -336,3 +336,14 @@ test("the parts hear of changed providers and settings, from their own window an
 	expect(heard.two).not.toContain("projects");
 	expect(two.events.some((event) => event.type === "changed" && event.what === "settings")).toBe(true);
 }, 20_000);
+
+test("who begins with Arbor has the simplest view, who has sessions already keeps the steps, and what was chosen stays", async () => {
+	const shows = async (it: { backend: { settings(): Promise<{ values: Record<string, unknown> }> } }) => (await it.backend.settings()).values["look.shows"];
+	const one = await kit([{ text: "a" }], []);
+	expect(await shows(one)).toEqual([]);
+	await one.rests(await one.start("Hello"));
+	expect(await shows(await kit([], [], { data: one.data }))).toEqual([]);
+	// As a version before this one left it.
+	await one.backend.set("look.shows", null);
+	expect(await shows(await kit([], [], { data: one.data }))).toEqual(["steps", "changes", "numbers"]);
+});

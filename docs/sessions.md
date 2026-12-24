@@ -40,7 +40,19 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.
-- **What the model thinks** is folded to one line. The switch *Thinking* under the chat opens it in every chat, while it is written and
+- **How much the chat shows** is chosen under it, for all chats at once: *Simple*, *Steps* or *Everything*. Who begins with Arbor has
+  *Simple*, who had sessions before there was this choice has *Steps*. It changes only what you see: the model gets the same, and the
+  chat keeps all.
+  - *Simple*: the answers, and between them one line in plain words for the work, as "Changed 2 files, ran the project's tests, no
+    error". A click opens it to its steps, at its place. It says only what Arbor knows: what was called, how often and how it ended,
+    not whether it was any good. A failure comes first in it, then what ran after it. A command that still runs is said to run, and
+    known programs that send something to another computer are named, as `git push`. One inside of a script isn't seen.
+  - *Steps*: a row for each step, with the changes in files open. *Everything*: commands and their output are open, too.
+  - *Commands and output*, *Changes in files* and *Times and speeds* can be turned on and off by themselves; the choice is then
+    called *Own*.
+  - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
+    shows the whole command.
+- **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
   after; what you fold or open by hand stays so. It changes only what you see, not how much the model thinks.
 - **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: once
   the next turn has begun, it is gone when the page is loaded again.

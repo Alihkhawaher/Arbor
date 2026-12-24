@@ -100,7 +100,7 @@ const BEGIN: Bare[] = [
 	ask("Packets borrowed on 31 January are due on 3 March. They should be due on 28 February. Find out why, fix it, and cover it with a test."),
 	{ type: "thinking", took: 6200, text: "31 January plus one month: setMonth keeps the 31, February has no 31, so the date runs over into March. The question is where the month is added, and whether anything relies on it." },
 	tool("read", "Read src/due.ts"), tool("read", "Read src/loan.ts"), tool("read", "Read test/due.test.ts"),
-	tool("read", "Search setMonth\\(", { output: "src/due.ts:4: due.setMonth(due.getMonth() + months);\nsrc/report.ts:31: start.setMonth(0, 1);", state: "done", kind: "web" }),
+	tool("read", "Search setMonth\\(", { output: "src/due.ts:4: due.setMonth(due.getMonth() + months);\nsrc/report.ts:31: start.setMonth(0, 1);", state: "done" }),
 	say("`setMonth` keeps the day, and February has no 31, so the date runs over into March. Only `src/due.ts` adds months, so the fix belongs there."),
 	tool("edit", "Edit src/due.ts", { detail: EDIT, detailKind: "diff" }),
 ];
@@ -193,6 +193,7 @@ const SETTINGS: Setting[] = [
 	setting("asks.web", "Approvals", "Open web pages", "Read a page or search the web.", { type: "switch" }, true),
 	setting("rules.own", "Rules", "Your rules", "Every session reads them first.", { type: "text", lines: true }, "Write dates as 31 January."),
 	setting("rules.prompt", "Rules", "System prompt", "What every model is told about its work, in place of Arbor's own. New sessions take a change.", { type: "text", lines: true }, "You work for the user.\n\n# Work\n\nLook before you change something.\n\n# Answers\n\nSay what you did, in a few words."),
+	setting("look.shows", "Look", "How much a chat shows", "Simple: the answers, and one line for the work between them. Steps: a row for each step. Everything: commands and their output are open, too.", { type: "list" }, []),
 	setting("look.thinking", "Look", "Show what the model thinks", "In every chat it is open while it is written, and stays open.", { type: "switch" }, false),
 	setting("commands.shell", "Commands", "Shell", "What commands are typed into.", { type: "choice", choices: [{ value: "auto", label: "The best that is there" }, { value: "powershell", label: "PowerShell" }] }, "auto"),
 	setting("commands.never", "Commands", "Never run", "Commands that begin so are refused.", { type: "list" }, ["shutdown", "format"]),
@@ -470,7 +471,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		} satisfies Program["schedules"],
 	};
 	const made: MadeUpLibrary = {
-		calls: [], brought: [], fails: {}, loads: 0, values: { "models.default": "workshop/birch-coder-30b" },
+		calls: [], brought: [], fails: {}, loads: 0, values: { "models.default": "workshop/birch-coder-30b", "look.shows": ["steps", "changes", "numbers"] },
 		chats: Object.fromEntries(Object.entries(CHATS).map(([id, items]) => [id, numbered(items)])),
 		list: [
 			session("late", "Loans end a day late", 1, { state: "waitsForYou" }), session("winter", "Longer loans in winter", 6, { state: "waitsForYou" }),

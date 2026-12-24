@@ -1,6 +1,6 @@
 /** The screen of one session. */
 
-import type { Message, MessageItem, SessionChange, SessionInfo, State } from "../../api";
+import type { Message, MessageItem, SessionChange, SessionInfo, SettingValue, State } from "../../api";
 import { Lightbulb, MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
@@ -20,6 +20,7 @@ import { FolderName, MessageBox } from "./box";
 import { failureOf, type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
 import { Marking, type Piece, point, unwritten } from "./pieces";
+import { partsOf, SHOWS, type Shows, ShowsMenu } from "./shows";
 
 export function SessionScreen({ id }: { id: string }) {
 	const info = useSession(id);
@@ -54,8 +55,11 @@ export function SessionScreen({ id }: { id: string }) {
 		setAgain((count) => count + 1);
 	};
 	const list = useRef<LongListHold | null>(null);
-	const [settings] = useAsked(() => arbor.backend.settings(), [], "settings");
-	const thinks = settings?.values[THINKS] === true;
+	const [values = known] = useAsked(() => arbor.backend.settings().then(({ values }) => values, (error): Record<string, SettingValue> => (say(error), {})), [], "settings");
+	known = values;
+	const thinks = values?.[THINKS] === true;
+	const wanted = JSON.stringify(values?.[SHOWS]);
+	const shows = useMemo<Shows>(() => ({ parts: partsOf(values?.[SHOWS]), thinks }), [wanted, thinks]);
 	/** Another item at the end, or more of it. Not that it ended or was opened. */
 	const end = followed.chat?.items.at(-1);
 	const news = end && `${end.id} ${end.type === "tool" ? end.output.length : end.type === "compacted" ? 0 : end.text.length}`;
@@ -79,9 +83,9 @@ export function SessionScreen({ id }: { id: string }) {
 			const row = list.current?.row(key);
 			if (row) point(row, quote);
 		};
-		const hand: Hand = { followed, leads, thinks, menu, lead: (item, quote) => void lead(item, quote) };
+		const hand: Hand = { followed, leads, shows, menu, lead: (item, quote) => void lead(item, quote) };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
-	}, [followed, leads, thinks]);
+	}, [followed, leads, shows]);
 
 	const stop = () => void run(arbor.backend.stop(id));
 	useEffect(() => {
@@ -98,7 +102,8 @@ export function SessionScreen({ id }: { id: string }) {
 
 	if (!info) return <div className="screen"><Empty title="This session is gone"><Button onPress={() => go({ page: "chat", session: null }, true)}>New session</Button></Empty></div>;
 
-	const rows = followed.shown(working, !writes);
+	// Until it is known how much is to show, nothing does: else rows would come and go again.
+	const rows = values ? followed.shown(working, !writes, shows) : [];
 	const asked = followed.chat?.items.find(waiting);
 	const send = async (message: Message): Promise<boolean> => {
 		// Words that were begun while something waits are the answer to it, and to nothing else. What waits now, not at the last drawing.
@@ -136,7 +141,7 @@ export function SessionScreen({ id }: { id: string }) {
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
 				{info.recorded ? (
-					<><Recorded /><div className="speeds"><span /><Thinking on={thinks} /></div></>
+					<><Recorded /><div className="speeds"><span /><ShowsMenu parts={shows.parts} /><Thinking on={thinks} /></div></>
 				) : (
 					<>
 						<MessageBox
@@ -150,7 +155,7 @@ export function SessionScreen({ id }: { id: string }) {
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
 						/>
-						<Numbers info={info} live={followed.live}><Thinking on={thinks} /></Numbers>
+						<Numbers info={info} live={followed.live} numbers={shows.parts.has("numbers")}><ShowsMenu parts={shows.parts} /><Thinking on={thinks} /></Numbers>
 					</>
 				)}
 			</div>
@@ -159,6 +164,8 @@ export function SessionScreen({ id }: { id: string }) {
 }
 
 const THINKS = "look.thinking";
+/** The settings as they were last: the next chat is drawn by them at once. */
+let known: Record<string, SettingValue> | undefined;
 /** For all chats at once. How much the model thinks is chosen with it, in the message box. */
 const Thinking = ({ on }: { on: boolean }) => (
 	<span className="shows" data-tip="Show what the model thinks">

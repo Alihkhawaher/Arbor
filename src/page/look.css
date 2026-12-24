@@ -211,6 +211,7 @@ svg { flex: none; display: block; }
 	color: var(--text); cursor: pointer;
 }
 .item > svg { color: var(--quiet); }
+.item small { display: block; white-space: normal; font-size: 12px; line-height: 16px; color: var(--quiet); }
 .item > .end { margin-inline-start: auto; padding-inline-start: 12px; }
 .item:hover, .item:focus, .item.on { background: var(--hover); outline: none; }
 .item.on { background: var(--soft); }
@@ -587,6 +588,12 @@ button.line-row:hover { background: var(--hover); }
 .speeds > .allowed { display: inline-flex; align-items: center; gap: 4px; margin: -1px auto -1px -6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--quiet); }
 .speeds > .allowed:hover { background: var(--hover); color: var(--text); }
 .speeds b { font-weight: 600; color: var(--quiet); }
+button.shows { font: inherit; }
+button.shows:hover, button.shows[aria-expanded="true"] { color: var(--text); }
+.shows-control { display: grid; justify-items: start; gap: 10px; }
+.shows-control > label { display: flex; align-items: center; gap: 10px; font-weight: 400; }
+.large .value:has(> .shows-control) { flex-direction: row; }
+.step-line > .verb:has(.summed) { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shows { display: flex; align-items: center; gap: 6px; color: var(--quiet); }
 .shows > .switch { width: 28px; height: 16px; padding: 2px; }
 .shows > .switch[aria-checked="true"]::after { margin-inline-start: 12px; }
