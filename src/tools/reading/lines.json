@@ -825,7 +825,9 @@
       "cat C:a.txt",
       "ls -la --dired=x",
       "git status 2 > a.txt",
-      "ls -l,a"
+      "ls -l,a",
+      "uniq src/*",
+      "xxd src/*"
     ]
   }
 }

@@ -9,6 +9,7 @@ export interface Piece {
 	text: string; // Without its quotes. A bracket is `()` in it, a block `{}`, a variable its name.
 	open: boolean; // Something in it is only known when it runs.
 	quoted: boolean; // It began with a quote.
+	stars?: boolean; // A `*`, `?` or `[` outside of quotes is in it.
 }
 
 export interface Command {
@@ -229,6 +230,7 @@ class Reader {
 				open(c === "(" ? "()" : "{}");
 			} else {
 				if (c === "%" && shell === "cmd") word.open = true;
+				if ("*?[".includes(c)) word.stars = true;
 				word.text += c;
 				this.at++;
 			}

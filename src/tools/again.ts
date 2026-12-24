@@ -31,7 +31,7 @@ function knownOf({ command, before, pieces, first, shell, at }: Step, { session 
 	if (before.length || !first || writes || command.calls.length || at.length !== 1
 		|| [first, ...pieces].some((piece) => piece.open)) return null;
 	try {
-		return readWords([first, ...pieces].map(({ text, quoted }) => ({ text, quoted })), shell, session.folder, at[0]);
+		return readWords([first, ...pieces], shell, session.folder, at[0]);
 	} catch {
 		return null;
 	}
