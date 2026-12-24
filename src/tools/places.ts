@@ -33,7 +33,7 @@ function isGiven({ session, host }: Where, path: string): boolean {
 /** Where programs keep what is private: `~/.ssh`, `AppData`; not the folder for temporary files, which is in there on Windows. */
 function isPrivate(folder: string): boolean {
 	const [home, all] = [realPath(homedir()), realPath(tmpdir())];
-	const isPassing = isInside(home, all) && isInside(all, folder) && folder !== all;
+	const isPassing = isInside(home, all) && isInside(all, folder);
 	return !isPassing && isInside(home, folder) && /^(?:\.|appdata(?:[\\/]|$))/i.test(relative(home, folder));
 }
 

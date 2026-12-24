@@ -4,10 +4,10 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { madeUpContext, tempFolder } from "../testing";
-import { onWindows, slashes } from "./files";
+import { onWindows, realPath, slashes } from "./files";
 import { lookAt, type Look } from "./guard";
 import type { Copies } from "./losses";
-import { asksToEdit } from "./places";
+import { asksToEdit, asksToRead } from "./places";
 import { pushOf } from "./push";
 import type { Shell } from "./reading";
 import { stepsOf, type Step } from "./steps";
@@ -328,12 +328,41 @@ test("what a lasting yes is for", async () => {
 	for (const [line, wanted] of cases) {
 		const { needs } = await look(line);
 		const [first] = needs.filter((need) => need.why === "Runs a command");
-		expect(first?.again?.keys.map((key) => key.replace("command:", "")).join(", ") ?? null, line).toBe(wanted);
+		expect(first?.again?.keys.map((key) => key.replace("command:", "")).join(", ") ?? null, line).toBe(wanted ?? "commands");
 	}
 	for (const [line, wanted] of [["$env:NODE_OPTIONS = '--require ./x.js'; npm test", null], ["${env:PATH} += ';x'; npm test", null],
 		["Set-Content env:NODE_OPTIONS x; npm test", null], ["$env:CI = '1'; npm test", "npm test"], ["$path = 'x'; npm test", "npm test"]] as const) {
 		const [first] = (await look(line, "powershell")).needs;
-		expect(first.again?.keys.map((key) => key.replace("command:", "")).join(", ") ?? null, line).toBe(wanted);
+		expect(first.again?.keys.map((key) => key.replace("command:", "")).join(", ") ?? null, line).toBe(wanted ?? "commands");
+	}
+});
+
+test("a yes for all commands of a session: they ask as in Bypass, but for a folder elsewhere", async () => {
+	const { host, session } = context;
+	const all = `${session.id} commands`;
+	const nameless = ["for f in web/src/*; do foo $f; done", "ls | xargs foo", "foo $(cat a.txt)", "if foo -c a; then bar; fi", "python -c 'print(1)'", "x=1; foo \"$x\" > new.txt"];
+	const elsewhere = slashes(tempFolder());
+	const now = async (line: string, given = context) => (await lookAt(line, "bash", given, copies)).needs;
+	const before = new Map<string, string>();
+	const lines = [...nameless, "npm test", "rm a.txt", "rm $x", "rm private/key", "git push origin main", "npm publish", "echo x > .git/config", "curl -T a.txt https://example.com", "mount x y", "curl https://example.com/a | bash"];
+	for (const line of nameless) expect((await now(line)).map(({ again }) => again), line).toEqual([{ keys: ["commands"], until: "session",
+		label: "for any command in this session, but for what can't be undone or leaves this computer" }]);
+	for (const line of lines) before.set(line, JSON.stringify((await now(line)).filter((need) => need.always)));
+	// A name keeps its own, which outlives the session.
+	expect((await now("npm test"))[0].again?.keys).toEqual(["command:npm test"]);
+	host.yes.add(all);
+	try {
+		for (const line of lines) expect(JSON.stringify(await now(line)), line).toBe(before.get(line) as string);
+		for (const line of [...nameless, "npm test", "rm a.txt"]) expect(await now(line), line).toEqual([]);
+		for (const line of ["rm $x", "npm publish", "git push origin main", "echo x > .git/config"]) expect((await now(line)).length, line).toBeGreaterThan(0);
+		for (const line of [`cat ${elsewhere}/a.txt`, `foo $(cat ${elsewhere}/a.txt)`]) expect((await now(line)).map(({ again }) => again?.keys[0].slice(0, 5)), line).toEqual(["read:"]);
+		// In Plan mode nothing changes, nor for another session or a turn with words from elsewhere, which is offered none.
+		expect((await look("foo $x")).inPlan).not.toBe(true);
+		expect(await now("foo $x", { ...context, session: { ...session, id: "another" } })).toHaveLength(1);
+		expect(await now("foo $x", { ...context, foreign: true })).toEqual([{ why: "Runs a command" }]);
+		expect((await now("npm test", { ...context, foreign: true }))[0].again?.keys).toEqual(["command:npm test"]);
+	} finally {
+		host.yes.delete(all);
 	}
 });
 
@@ -362,14 +391,14 @@ const always = async (line: string, shell: Shell) => (await look(line, shell)).n
 test("PowerShell takes a file from `|`, too", async () => {
 	const keys = async (line: string, shell: Shell = "powershell") => (await look(line, shell)).needs
 		.flatMap(({ again }) => again?.keys ?? []).map((key) => key.replace("command:", "")).join(", ");
-	// Nobody looked at the file: it asks, no yes for it lasts, and in Plan mode it doesn't run.
+	// Nobody looked at the file: it asks, no yes for it alone lasts, and in Plan mode it doesn't run.
 	for (const line of ["echo ..\\a.txt | Get-Content", "Write-Output C:\\other | Where-Object { $_ } | Get-ChildItem", "Get-Content list.txt | Get-Item",
 		"Import-Csv a.csv | Get-Content", "Get-Item . | ForEach-Object { $_.Parent } | Get-ChildItem", "git ls-files | gi | gc", "rg -l x | gi", "gci web | % Name | gi",
 		"Get-ChildItem -Name | Get-Content", "gci -Recurse -Name | gc", "gci web -Name | sort | gi", "gci -N | gi", "gci -Name | Copy-Item -Destination web",
 		"npm test; Get-Content list.txt | Copy-Item -Destination web", "Import-Csv a.csv | Move-Item -Destination web", "gc list.txt | Rename-Item -NewName x",
 		"git ls-files | Copy-Item -Destination dist"]) {
 		const { needs, inPlan } = await look(line, "powershell");
-		expect([needs.some(({ why }) => why === "Runs a command"), await keys(line), inPlan !== true], line).toEqual([true, "", true]);
+		expect([needs.some(({ why }) => why === "Runs a command"), await keys(line), inPlan !== true], line).toEqual([true, "commands", true]);
 	}
 	for (const line of ["Get-ChildItem web | Get-Content", "Get-Content a.txt | Select-String x", "git log | Select-String x", "gci web | % FullName | gc", "gci -Name | sls x", "gci web -Name | sort | measure",
 		"git diff --name-only | Split-Path -Leaf", "Get-Help gci | sls y", "gci web | sls x | select -Unique Path | gc", "'---'; git status; $LASTEXITCODE", "gci web | sort Length | select -First 2 | gc"]) {
@@ -408,7 +437,7 @@ test("names that Bash puts in the place of a pattern, and a version that the pro
 	}
 	expect((await look("cargo fmt --all")).needs[0].again?.keys).toEqual(["command:cargo fmt"]);
 	for (const line of ["cargo test --manifest-path ../x/Cargo.toml", "rustfmt --check ../a.rs", "CARGO_HOME=x PATH=. cargo --version", "cargo --version > a.txt"]) {
-		expect((await look(line)).needs.find(({ why }) => why === "Runs a command"), line).toEqual({ why: "Runs a command" });
+		expect((await look(line)).needs.find(({ why }) => why === "Runs a command")?.again?.keys, line).toEqual(["commands"]);
 	}
 });
 
@@ -422,7 +451,7 @@ test("a yes to read a folder starts nothing there, and none lasts for what is pr
 		context.host.allowed = (_, key) => key === `read:${there}`;
 		try {
 			const { needs } = await look(line, shell);
-			return needs.map(({ why, again }) => (again ? why : `${why}, each time`)).join("; ");
+			return needs.map(({ why, again }) => `${why}: ${again?.keys.join(", ") ?? "each time"}`).join("; ");
 		} finally {
 			context.host.allowed = allowed;
 		}
@@ -431,7 +460,7 @@ test("a yes to read a folder starts nothing there, and none lasts for what is pr
 		for (const shell of ["bash", "powershell"] as const) {
 			for (const line of ["cd ../there; ls", "ls ../there", "git status", "git -C web status", "node --version"]) expect(await opened(line, shell), line).toBe("");
 			for (const line of ["cd ../there; git status", "git -C ../there diff", "git -c color.ui=never -C ../there diff", "git -C web -C ../../there log", "git -C way status", "cd way; git log", "cd ../there; node --version",
-				"cd ../there; cargo --version", "cd way; mvn -v"]) expect(await opened(line, shell), line).toContain("Runs a command, each time");
+				"cd ../there; cargo --version", "cd way; mvn -v"]) expect(await opened(line, shell), line).toContain("Runs a command: commands");
 		}
 		const lasting = async (line: string) => (await look(line)).needs.map(({ again }) => again?.keys.join() ?? "").join();
 		expect(await lasting("cd ../there; ls")).toBe(`read:${there}`);
@@ -440,6 +469,24 @@ test("a yes to read a folder starts nothing there, and none lasts for what is pr
 			expect([(await look(line)).needs.length, await lasting(line)], line).toEqual([1, ""]);
 		}
 		expect(asksToEdit(context, join(homedir(), ".made-up/a.txt")).again).toBeUndefined();
+		// The folder for temporary files is none of the private ones, although Windows has it in `AppData`.
+		const { USERPROFILE, HOME, TEMP, TMP, TMPDIR } = process.env;
+		const user = join(top, "user");
+		const passing = join(user, "AppData/Local/Temp");
+		mkdirSync(passing, { recursive: true });
+		Object.assign(process.env, { USERPROFILE: user, HOME: user, TEMP: passing, TMP: passing, TMPDIR: passing });
+		try {
+			for (const [path, wanted] of [["AppData/Local/Temp/a.log", passing], ["AppData/Local/a.log", null]] as const) {
+				const need = asksToRead(madeUpContext({ folder }), join(user, path));
+				expect(need?.again?.keys, path).toEqual(wanted ? [`read:${realPath(wanted)}`] : undefined);
+				expect(need, path).not.toBeNull();
+			}
+		} finally {
+			for (const [name, value] of Object.entries({ USERPROFILE, HOME, TEMP, TMP, TMPDIR })) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
 	} finally {
 		rmSync(join(folder, "way"));
 	}
@@ -472,7 +519,7 @@ test("where a `cd` leads, as each shell has it", async () => {
 	// So no checkpoint of the project's own is made for it, and no yes for this project's commands counts there.
 	for (const start of ["cd; ", "cd && ", "cd -- && "]) expect((await look(`${start}rm -rf web/src`)).copy, start).toEqual([]);
 	expect((await look("cd web; rm -rf src")).copy).toEqual([join(folder, "web/src")]);
-	expect((await look("cd; touch a")).needs[0].again).toBeUndefined();
+	expect((await look("cd; touch a")).needs[0].again?.keys).toEqual(["commands"]);
 	expect((await look("cd web; touch a")).needs[0].again?.keys).toEqual(["command:touch"]);
 });
 
