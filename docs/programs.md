@@ -7,20 +7,25 @@ One page and one engine, put together in two ways. Both work on the same folder,
 - **The side bar** has the sessions: projects by name, then the others by when they were used last. What waits for you or works
   stands at the top, also for the sake of a sub session, so nothing waits unseen in a closed row. Under a session are its sub
   sessions and what it left running. A number on Arbor's icon counts those that wait for you.
-- **A tab** for each session, and for the settings, the vault, the memory, the connectors, the browser and the use of models. After
-  a restart they are there again. The one in front is marked in the side bar.
+- **A tab** for each session, and for the settings, the schedules, the vault, the memory, the connectors, the browser and the use of
+  models. After a restart they are there again, with what was typed and not sent. The one in front is marked in the side bar.
 - **From the editor:** selected text, files, a problem ("Fix with Arbor") and the terminal's text go into the message box of the
   session that was in front last.
 - **Files** named in a chat open beside it. What a session changed is shown as before and after in VS Code's own view.
+- **A chat is saved as a file** where VS Code's own box says, whole or not at all.
 - **The first start** opens a short walkthrough around the example. Who had an Arbor before version 5 finds its sessions, projects,
-  providers, MCP servers, connectors and secrets here; the old files stay where they are, unchanged.
+  providers, MCP servers, connectors, schedules and secrets here; the old files stay where they are, unchanged. One message says what
+  came, what stayed behind and why.
+- **Schedules of that Arbor** come over switched off, as it may still run beside this one and would start them too. Those that ran at
+  an event, or say no time or folder that can be used, stay. A system prompt of one's own stays too, as it speaks of tools that are gone:
+  the message says where it is. Who came with 5.0.0 or 5.0.1 gets the schedules and this word once, and nothing they have deleted since.
 - A page gets nothing from the internet and runs no code but Arbor's.
 
 ## `arbor web`
 
 The same page in a browser, served by the command line program. Only this computer reaches it, by an address with a secret word in
-it that changes at every start. Other sites that are open in the same browser get nothing. It ends with the program; sessions that
-work are stopped.
+it that changes at every start. Other sites that are open in the same browser get nothing. A chat to be saved is a download, from an
+address of its own that works for a minute. It ends with the program; sessions that work are stopped.
 
 ## `arbor` in the terminal
 

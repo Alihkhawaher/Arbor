@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { openArbor } from "../program";
 import { tempFolder } from "../testing";
 import { documentFolders, home, madeUpProgram, pause } from "./made-up.test";
@@ -386,10 +386,10 @@ test("what failed is tried again, and only that: what the user deleted meanwhile
 
 test("where the list can't be written, nothing is begun", async () => {
 	const it = old(session("a", [user("Hello")]));
-	mkdirSync(join(it.data, "moved.json.new"));
+	mkdirSync(join(it.data, "moved.json.arbor-new"));
 	await it.move().catch(() => {});
 	expect(it.made.adopted).toEqual([]);
-	rmdirSync(join(it.data, "moved.json.new"));
+	rmdirSync(join(it.data, "moved.json.arbor-new"));
 	await it.move();
 	expect(it.made.adopted).toHaveLength(1);
 });
@@ -607,62 +607,142 @@ test("all of it comes from Cline's folder when the old Arbor had none of its own
 	expect(readdirSync(cline).sort()).toEqual(["data", "hooks", "rules", "skills", "workflows"]);
 });
 
-test("the old schedules are named, also those that stand only in the database, and what was on has stopped", async () => {
-	const it = old({ "db/sessions.db": "" });
+/** The old database of schedules, with the columns that count here: what isn't given is null. */
+async function scheduled(data: string, rows: Record<string, string | number>[]) {
+	const { DatabaseSync } = await import("node:sqlite");
+	mkdirSync(join(data, "data/db"), { recursive: true });
+	const db = new DatabaseSync(join(data, "data/db/cron.db"));
+	db.exec(`PRAGMA journal_mode = WAL; CREATE TABLE cron_specs (
+		spec_id TEXT, source_path TEXT, title TEXT, prompt TEXT, enabled INTEGER DEFAULT 1, removed INTEGER DEFAULT 0,
+		trigger_kind TEXT DEFAULT 'schedule', schedule_expr TEXT, event_type TEXT, last_run_at TEXT, next_run_at TEXT, workspace_root TEXT,
+		model_id TEXT, provider_id TEXT, system_prompt TEXT, timezone TEXT, mode TEXT)`);
+	for (const row of rows) {
+		const names = Object.keys(row);
+		db.prepare(`INSERT INTO cron_specs (${names}) VALUES (${names.map(() => "?")})`).run(...Object.values(row));
+	}
+	db.close();
+}
+const WORK = resolve("/work");
+
+test("the old schedules come over switched off, once, and what can't come is named with its reason", async () => {
+	const it = old({ "settings/providers.json": PROVIDERS });
 	write(it.data, {
-		"cron/daily.cron.md":
-			'---\r\ntitle: "Morning round"\r\nschedule: "0 9 * * *"\r\n---\r\nLook at the builds.\r\nThen write to me.\r\n',
-		"cron/off.cron.md": "---\nenabled: false\nschedule: 0 10 * * 1\n---\nTidy up",
-		"cron/paused.cron.md": "---\nschedule: 0 11 * * *\n---\nPaused elsewhere",
-		"cron/deep/push.event.md": "---\nevent: github.push\n---\nReview it",
-		"cron/mail.event.md": "---\non: mail\n---\nRead it", "cron/broken.cron.md": "no head at all",
-		"cron/reports/r.cron.md": "---\nschedule: x\n---\nDone", "cron/notes.md": "Mine",
+		"cron/daily.cron.md": `---\r\ntitle: "Morning round"\r\nschedule: "0 9 * * *"\r\nworkspaceRoot: ${WORK}\r\n---\r\nLook at the builds.\r\nThen write to me.\r\n`,
+		"cron/off.cron.md": `---\nenabled: false\nschedule: 0 10 * * 1\nworkspaceRoot: "${WORK}"\n---\nTidy up`,
+		"cron/deep/paused.cron.md": "---\nschedule: 0 11 * * *\n---\nPaused elsewhere",
+		"cron/deep/push.event.md": "---\nevent: github.push\n---\nReview it", "cron/mail.event.md": "---\non: mail\n---\nRead it",
+		"cron/broken.cron.md": "no head at all", "cron/nowhere.cron.md": "---\nschedule: 0 1 * * *\n---\nHello",
+		"cron/odd.cron.md": `---\nschedule: "@daily"\nworkspaceRoot: ${WORK}\n---\nHello`,
+		"cron/silent.cron.md": `---\nschedule: 0 1 * * *\nworkspaceRoot: ${WORK}\n---\n`,
+		"cron/reports/r.cron.md": "---\nschedule: 0 1 * * *\n---\nDone", "cron/notes.md": "Mine",
 	});
 	mkdirSync(join(it.data, "cron/folder.cron.md"));
-	const { DatabaseSync } = await import("node:sqlite");
-	const db = new DatabaseSync(join(it.data, "data/db/cron.db"));
-	db.exec(`PRAGMA journal_mode = WAL;
-		CREATE TABLE cron_specs (
-			spec_id TEXT, source_path TEXT, title TEXT, prompt TEXT, enabled INTEGER, removed INTEGER, trigger_kind TEXT,
-			schedule_expr TEXT, event_type TEXT, last_run_at TEXT
-		);
-		INSERT INTO cron_specs VALUES
-			('0', 'notdaily.cron.md', 'Gone file', 'x', 0, 0, 'schedule', '1 1 1 1 *', NULL, NULL),
-			('1', 'daily.cron.md', 'Morning round', 'x', 1, 0, 'schedule', '0 9 * * *', NULL, 't'),
-			('2', 'paused.cron.md', 'paused', 'x', 0, 0, 'schedule', '0 11 * * *', NULL, NULL),
-			('3', 'hub/schedules/off.cron.md.cron.md', 'By command', 'Count the ${"very ".repeat(30)}many', 1, 0,
-				'schedule', '*/5 * * * *', NULL, NULL),
-			('4', NULL, 'Removed', 'x', 1, 1, 'schedule', '* * * * *', NULL, NULL),
-			('5', NULL, 'Done', 'x', 1, 0, 'one_off', NULL, NULL, 't'),
-			('6', NULL, 'Once', 'x', 1, 0, 'one_off', NULL, NULL, NULL);`);
-	db.close();
-	const [before, folder] = [hash(join(it.data, "cron")), readdirSync(join(it.data, "data/db"))];
-	const { left, failed, news } = await it.move();
-	expect([failed, news]).toEqual([[], true]);
-	const none = "This Arbor has no schedules that start sessions yet.";
-	const file = (name: string) => `It is still in ${join(it.data, "cron", name)}. ${none}`;
-	expect(left.map(({ what, why, stopped }) => [what.slice(14, -1), why, !!stopped])).toEqual([
-		["broken", `It doesn't say when it runs. ${file("broken.cron.md")}`, false],
-		["Morning round", `It ran by "0 9 * * *". Its first message: "Look at the builds. …". ${file("daily.cron.md")}`, true],
-		["push", `It ran by "github.push". Its first message: "Review it". ${file("deep/push.event.md")}`, true],
-		["folder", `It can't be read. ${file("folder.cron.md")}`, false],
-		["mail", `It ran by "an event". Its first message: "Read it". ${file("mail.event.md")}`, true],
-		["off", `It was off. It ran by "0 10 * * 1". Its first message: "Tidy up". ${file("off.cron.md")}`, false],
-		["paused", `It was off. It ran by "0 11 * * *". Its first message: "Paused elsewhere". ${file("paused.cron.md")}`, false],
-		["Gone file", `It was off. It ran by "1 1 1 1 *". Its first message: "x". ${none}`, false],
-		["By command", `It ran by "*/5 * * * *". Its first message: "Count the ${"very ".repeat(18)}…". ${none}`, true],
-		["Once", `It ran by "once". Its first message: "x". ${none}`, true],
+	const work = { workspace_root: WORK, prompt: "Hello" };
+	await scheduled(it.data, [
+		{ spec_id: "1", source_path: "daily.cron.md", title: "Older name", prompt: "Older", schedule_expr: "0 9 * * *", workspace_root: WORK, provider_id: "openai", model_id: "m-9", mode: "plan" },
+		{ spec_id: "2", source_path: "deep/paused.cron.md", title: "paused", enabled: 0, schedule_expr: "0 11 * * *", workspace_root: WORK, provider_id: "nobody", model_id: "m" },
+		{ ...work, spec_id: "3", source_path: "hub/schedules/off.cron.md.cron.md", title: "By command", schedule_expr: "*/5 * * * *", timezone: "Asia/Kathmandu", system_prompt: "Be brief", mode: "act" },
+		{ ...work, spec_id: "4", title: "Removed", removed: 1, schedule_expr: "* * * * *" },
+		{ ...work, spec_id: "5", title: "Done", trigger_kind: "one_off", last_run_at: "2026-01-02T03:04:05.000Z", next_run_at: "2026-01-02T03:04:05.000Z" },
+		{ ...work, spec_id: "6", title: "Some time", trigger_kind: "one_off" },
+		{ ...work, spec_id: "7", title: "Once", trigger_kind: "one_off", next_run_at: "2036-01-02T03:04:05.000Z" },
+		{ ...work, spec_id: "8", title: "At a push", trigger_kind: "event", event_type: "git.push" },
 	]);
+	const [before, folder] = [hash(join(it.data, "cron")), readdirSync(join(it.data, "data/db"))];
+	const { moved, schedules, left, failed, news } = await it.move();
+	expect([failed, news, moved.at(-1)]).toEqual([[], true, "5 schedules"]);
+	const { made } = it;
+	const came = (name: string) => {
+		const { id, ...rest } = made.schedules.find((one) => one.name === name)!;
+		expect(id).toMatch(/^[a-z\d]+$/);
+		return rest;
+	};
+	const all = { on: false, folder: WORK, message: { text: "Hello", files: [] } };
+	const model = { provider: "openai-compatible", model: "m-9" };
+	const morning = { text: "Look at the builds.\r\nThen write to me.", files: [] };
+	expect(made.schedules).toHaveLength(5);
+	expect(came("Morning round")).toEqual({ ...all, name: "Morning round", when: "0 9 * * *", message: morning, mode: "plan", model });
+	expect(came("off")).toEqual({ ...all, name: "off", when: "0 10 * * 1", message: { text: "Tidy up", files: [] } });
+	expect(came("paused")).toEqual({ ...all, name: "paused", when: "0 11 * * *", message: { text: "Paused elsewhere", files: [] } });
+	expect(came("By command")).toEqual({ ...all, name: "By command", when: "*/5 * * * *" });
+	expect(came("Once")).toEqual({ ...all, name: "Once", when: Date.UTC(2036, 0, 2, 3, 4, 5) });
+	expect(schedules.map(({ what, why, stopped }) => [what.slice(14, -1), why.replace(/^.*\d\. /, ""), !!stopped])).toEqual([
+		["Morning round", "By 0 9 * * *. It was on.", true], ["paused", "By 0 11 * * *. It was off.", false],
+		["off", "It was off.", false], ["By command", "By */5 * * * *. It was on.", true], ["Once", "It was on.", true],
+	]);
+
+	const file = (name: string) => `It is still in ${join(it.data, "cron", name)}.`;
+	const named = left.filter(({ what }) => what.startsWith("the schedule"));
+	expect(named.map(({ what, why, stopped }) => [what.slice(14, -1), why, !!stopped])).toEqual([
+		["broken", `It doesn't say when it runs. Its message: "no head at all". ${file("broken.cron.md")}`, false],
+		["push", `It ran at an event (github.push), and here a schedule has times. Its message: "Review it". ${file("deep/push.event.md")}`, true],
+		["folder", `It can't be read. ${file("folder.cron.md")}`, false],
+		["mail", `It ran at an event (something), and here a schedule has times. Its message: "Read it". ${file("mail.event.md")}`, true],
+		["nowhere", `It doesn't say in which folder it works. Its message: "Hello". ${file("nowhere.cron.md")}`, true],
+		["odd", `Its times "@daily" can't be read: Five fields are needed. Its message: "Hello". ${file("odd.cron.md")}`, true],
+		["silent", `It has no message. ${file("silent.cron.md")}`, true],
+		["Done", 'It was for a single time, and that is over. Its message: "Hello".', false],
+		["Some time", 'It was for a single time, and doesn\'t say which. Its message: "Hello".', true],
+		["At a push", 'It ran at an event (git.push), and here a schedule has times. Its message: "Hello".', true],
+	]);
+	const lost = left.filter(({ what }) => what === 'something of the schedule "By command"').map(({ why }) => why);
+	expect([lost.length, lost[0].includes("Asia/Kathmandu"), lost[1].includes("system prompt")]).toEqual([2, true, true]);
 	expect([hash(join(it.data, "cron")), readdirSync(join(it.data, "data/db"))]).toEqual([before, folder]);
-	expect((await it.move()).left).toEqual([]);
+
+	// The user deletes one: it stays deleted.
+	made.schedules.pop();
+	expect((await it.move()).news).toBe(false);
+	expect(made.schedules).toHaveLength(4);
 });
 
-test("a broken list of schedules is named, and the move goes on", async () => {
-	const it = old({ "db/cron.db": "no database at all ".repeat(99), ...session("a", [user("Hello")]) });
-	write(it.data, { "cron/daily.cron.md": "---\nschedule: 0 9 * * *\n---\nHello" });
+test("a move that 5.0.0 or 5.0.1 finished gets the schedules and the word on the system prompt, once, and nothing else", async () => {
+	const it = old({ "settings/providers.json": PROVIDERS, ...session("late", [user("Hello")]), "settings/fix-cline-system-prompt.md": "\uFEFFYou are mine.\n" });
+	write(it.data, {
+		"cron/daily.cron.md": `---\nschedule: 0 9 * * *\nworkspaceRoot: ${WORK}\n---\nHello`,
+		"moved.json": { from: it.data, finished: true, did: ["schedule daily.cron.md", "session a"], failed: [], left: [{ what: "x", why: "y" }], pictures: {} },
+	});
+	await scheduled(it.data, [{ spec_id: "1", source_path: "daily.cron.md", title: "daily", schedule_expr: "0 9 * * *", provider_id: "anthropic", model_id: "m" }]);
+	it.made.providers.push({ id: "anthropic", name: "", known: "anthropic", values: {}, secrets: [] });
+	it.made.locked = true;
+	const first = await it.move();
+	expect([first.failed, first.moved, first.news]).toEqual([[{ what: 'the schedule "daily"', why: "The disk is full." }], [], true]);
+	expect(first.left.map(({ what, atOnce }) => [what, atOnce])).toEqual([["your own system prompt", true]]);
+	expect(first.left[0].why).toContain(join(it.data, "data/settings/fix-cline-system-prompt.md"));
+	it.made.locked = false;
 	const { moved, failed, left } = await it.move();
-	expect([moved, failed]).toEqual([["1 session"], []]);
-	expect(left.map(({ what }) => what)).toEqual(["the list of schedules", 'the schedule "daily"']);
+	expect([moved, failed, left]).toEqual([["1 schedule"], [], []]);
+	expect(it.made.schedules[0]).toMatchObject({ name: "daily", on: false, model: { provider: "anthropic", model: "m" } });
+	expect([it.made.adopted, it.made.providers.length, (await it.move()).news]).toEqual([[], 1, false]);
+	const { finished, later, did, left: kept } = JSON.parse(readFileSync(join(it.data, "moved.json"), "utf8"));
+	expect([finished, later, did.includes("session a"), kept.length]).toEqual([true, true, true, 2]);
+});
+
+test("one that came before the move was called off isn't made again, and is told all the same", async () => {
+	const it = old({ "arbor/x": "" });
+	write(it.data, { "cron/daily.cron.md": `---\nschedule: 0 9 * * *\nworkspaceRoot: ${WORK}\n---\nHello` });
+	await it.move();
+	// The user has switched it on since, and what was written down is lost.
+	it.made.schedules[0].on = true;
+	rmSync(join(it.data, "moved.json"));
+	const { moved, schedules } = await it.move();
+	expect([moved, schedules.length, it.made.schedules.length, it.made.schedules[0].on]).toEqual([["1 schedule"], 1, 1, true]);
+});
+
+test("a broken list of schedules is named, and the move goes on; without the schedules' part they come later", async () => {
+	const it = old({ "db/cron.db": "no database at all ".repeat(99), ...session("a", [user("Hello")]) });
+	write(it.data, { "cron/daily.cron.md": `---\nschedule: 0 9 * * *\nworkspaceRoot: ${WORK}\n---\nHello` });
+	const list = it.program.schedules.list;
+	it.program.schedules.list = () => Promise.reject(new Error("The timers could not be opened."));
+	const first = await it.move();
+	expect([first.moved, first.failed.map(({ what }) => what), first.left]).toEqual([["1 session"], ["The schedules"], []]);
+	it.program.schedules.list = list;
+	const { moved, failed, left } = await it.move();
+	expect([moved, failed]).toEqual([["1 schedule"], []]);
+	expect(left.map(({ what }) => what)).toEqual(["the list of schedules"]);
+});
+
+test("no word on a system prompt that was never written", async () => {
+	expect((await old({ "arbor/x": "", "settings/fix-cline-system-prompt.md": " \n" }).move()).left).toEqual([]);
 });
 
 test("timers and settings without a place are named once", async () => {
