@@ -71,7 +71,7 @@ export function asksOf(paths: string[], shell: Shell, where: Where): Need[] {
 		const links: string[] = [];
 		const isMuch = /[*?[]/.test(path) && !matching(path, shell, links);
 		const needs = [path, ...links].flatMap((one) => asksToRead(where, one) ?? []);
-		return isMuch && !needs.length ? { why: `Reads what fits ${path}, more than Arbor looks through` } : needs;
+		return isMuch && !needs.length ? { why: `Reads what fits ${path}, and Arbor can't look through that` } : needs;
 	});
 }
 

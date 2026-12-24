@@ -457,6 +457,28 @@ test("a pattern that goes through a link asks for where the link leads", async (
 	rmSync(own, { recursive: true });
 });
 
+test.if(onWindows)("a pattern asks where Git Bash takes the name of a folder for a drive", async () => {
+	const own = join(folder, "turned");
+	mkdirSync(join(own, "K\uf03a/a"), { recursive: true });
+	mkdirSync(join(own, "plain/a"), { recursive: true });
+	const asks = async (line: string, shell: Shell = "bash") => (await look(line, shell)).needs.map(({ why }) => why).join("; ");
+	for (const line of ["cat turned/*/a/x", "cd turned; cat */a/x", "cd turned && cat ./*/a/x", "ls turned/*", "cat turned/?*/a/x", "cat turned/*.txt", "cat */*/a/x", "echo turned/*", "cat turned/K\uf03a/a/x"]) {
+		expect(await asks(line), line).not.toBe("");
+	}
+	for (const line of ["rm -rf turned/*", "cd turned; rm */a/x", "cd turned && rm -rf *"]) expect(await always(line, "bash"), line).toContain("only the shell knows");
+	for (const line of ["cat turned/plain/*", "ls turned", "cat ./*/a.txt"]) expect(await asks(line), line).toBe("");
+	// Deeper, and each sign that a name in Windows can't have, or not at its end.
+	for (const [n, name] of [..."\uf03a\uf05c\uf02a\uf03f\uf022\uf03c\uf03e\uf07c\uf02e\uf020. "].map((sign) => `a${sign}`).entries()) {
+		mkdirSync(`\\\\?\\${join(own, `plain/${n}`)}\\${name}`, { recursive: true });
+		expect(await asks(`cat turned/plain/${n}/*/x`), `sign ${n}`).not.toBe("");
+		expect(await always(`rm -rf turned/plain/${n}/*`, "bash"), `sign ${n}`).toContain("only the shell knows");
+		rmSync(`\\\\?\\${join(own, `plain/${n}`)}\\${name}`, { recursive: true });
+	}
+	// PowerShell takes each name as it stands.
+	expect(await asks("Get-Content turned\\*\\a\\x", "powershell")).toBe("");
+	rmSync(own, { recursive: true });
+});
+
 test("code that a shell gets unseen asks", async () => {
 	const asks: [Shell, string][] = [
 		["bash", "powershell -EncodedCommand cgBpAA=="], ["powershell", "pwsh -e cgBpAA=="], ["powershell", "pwsh -NoProfile -enc cgBpAA=="], ["powershell", "powershell -ec cgBpAA=="],
