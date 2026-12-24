@@ -85,6 +85,7 @@
 		"winpty": ["", 0],
 		"env": ["-u --unset -C --chdir", 0],
 		"nice": ["-n --adjustment", 0],
+		"sshpass": ["-f -d -p -P", 0],
 		"ionice": ["-c --class -n --classdata", 0],
 		"stdbuf": ["-i --input -o --output -e --error", 0],
 		"timeout": ["-k --kill-after -s --signal", 1],

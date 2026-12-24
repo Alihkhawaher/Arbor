@@ -4,21 +4,15 @@
 import type { Need } from "../api";
 import { oneLine } from "./args";
 import { isFolder, leadsFar, pathOf, shown } from "./files";
+import { byCmdlet, givenTo, givesFile, givesRead, hostOf, isOpen, isRead, isReading, isThisComputer, placeBy } from "./given";
 import { foldersOfGit, sharesOf, shownStep } from "./losses";
 import type { Where } from "./places";
 import { pushOf, read } from "./push";
 import type { Step } from "./steps";
-import { deploys, has, hasLetter, lists, names, NOWHERE, ofGit, programName } from "./words";
+import { deploys, has, lists, names, ofGit } from "./words";
 
 const UNKNOWN = "only the shell knows where that is";
 const SOMEWHERE = "a place only the shell knows";
-const isOpen = (place: string) => /[$%`]/.test(place);
-
-export function isThisComputer(server: string): boolean {
-	const name = server.slice(server.lastIndexOf("@") + 1).toLowerCase();
-	return /^(?:localhost|[^:]*\.localhost|127\.[\d.]+|0\.0\.0\.0|\[?::1\]?)(?::\d+)?$/.test(name);
-}
-
 /** `to`: all places, as the user reads them, whether they ask or not. */
 export async function leavesOf(steps: Step[], where: Where): Promise<{ needs: Need[]; to: string[] }> {
 	const places = new Map<string, [to: string, why: string]>();
@@ -73,6 +67,7 @@ export async function leavesOf(steps: Step[], where: Where): Promise<{ needs: Ne
 		} else {
 			let place = sentTo(name, args);
 			if (place === undefined) place = givenTo(steps, at);
+			if (place === undefined) place = byCmdlet(steps, at);
 			if (place === undefined && sendsWhatIsRead(steps, at)) place = name === "gh" ? "api.github.com" : webPlace(args);
 			if (place !== undefined) add(place, `\`${shownStep(step)}\` sends something out`);
 			else if ((place = published(name, args) ?? saidTo(steps, at)) !== undefined) tell(place);
@@ -80,10 +75,10 @@ export async function leavesOf(steps: Step[], where: Where): Promise<{ needs: Ne
 	}
 	// Bash's own way to do what `nc` does.
 	for (const step of steps) for (const share of sharesOf(step)) tell(share);
-	for (const step of steps) for (const { name } of step.command.writes) {
+	for (const [at, step] of steps.entries()) for (const { name } of step.command.writes) {
 		const [, server] = /^\/dev\/(?:tcp|udp)\/([^/]+)\//.exec(name.text) ?? [];
 		if (server && !isThisComputer(server)) tell(server.toLowerCase());
-		if (server && !isThisComputer(server) && isReading(step)) add(server.toLowerCase(), `\`${shownStep(step)} > ${name.text}\` sends something out`);
+		if (server && !isThisComputer(server) && givesRead(steps, at)) add(server.toLowerCase(), `\`${shownStep(step)} > ${name.text}\` sends something out`);
 	}
 	for (const [branches, own] of pushed) for (const address of moved) push(address, branches, own);
 	const again = (place: string, to: string): Need["again"] =>
@@ -147,25 +142,6 @@ function curlSends(args: string[], isAny = false): boolean {
 	});
 }
 
-const isReading = ({ name, args, command: { calls, texts } }: Step) =>
-	calls.some((call) => /read|getenv/.test(call)) || (name !== "" && !lists.MAKES.has(name) && !(name === "jq" && hasLetter(args, "n")) && !(texts.length && !args.length));
-
-/** What gives a file's content. In a header stands rather a token by a program that is there for it: `$(gh auth token)`. */
-const givesFile = (step: Step) => isReading(step) && (step.name === "" || [lists.FILES, lists.FETCHES, lists.PATTERNS].some((names) => names.has(step.name)));
-
-/** Whether a word gives away what a command in the same line gives: `$(cat a)`, `(gc a)`, or a variable with that in it. */
-function isRead(steps: Step[], at: number, text: string, isReading: (step: Step) => boolean): boolean {
-	const { depth } = steps[at].command;
-	const within = (at: number) => {
-		for (let n = at - 1; n >= 0 && steps[n].command.depth > depth; n--) if (isReading(steps[n])) return true;
-		return false;
-	};
-	if (/\(\)|@\{\}/.test(text) && within(at)) return true;
-	return [...text.matchAll(/\$\{?(\w+)/g)].some(([, name]) => steps.slice(0, at).some((step, n) =>
-		(step.command.sets.toLowerCase() === `$${name}`.toLowerCase() && (isReading(step) || within(n)))
-			|| (step.before.some((word) => word.open && word.text.startsWith(`${name}=`)) && within(n))));
-}
-
 /** Whether the body, a header or the sign-in of a web request is what another command of the line read. */
 function sendsWhatIsRead(steps: Step[], at: number): boolean {
 	const { name, pieces, args, command } = steps[at];
@@ -181,42 +157,6 @@ function sendsWhatIsRead(steps: Step[], at: number): boolean {
 	if (!isCmdlet || !command.fed || !args.some((arg) => /^(?:post|put|patch)$/i.test(arg))) return false;
 	for (let n = at; n > 0 && steps[n].command.before === "|"; n--) if (isReading(steps[n - 1])) return true;
 	return false;
-}
-
-/** The options of these that take a value, by their letters. */
-const VALUED: Record<string, string> = { ssh: "BbcDEeFIiJLlmOopPQRSWw", nc: "eIiOPpqsTVwXx" };
-const wordOf = ({ command }: Step) => command.words[0]?.text ?? "";
-/** Whether what comes through a `|` was read, by any part before it: `cat a | gzip | ssh ...`, `echo "$(cat a)" | ssh ...`, `(cat a; ls) | ssh ...`. */
-function isPiped(steps: Step[], at: number): boolean {
-	const reads = (step: Step, n: number) => (isReading(step) && step.name !== "yes" && wordOf(step) !== "for")
-		|| step.pieces.some(({ open, text }) => open && isRead(steps, n, text, isReading));
-	for (let n = at; n > 0 && steps[n].command.before === "|"; n--) {
-		// Where a loop or a `{` began isn't known here.
-		const from = /^(?:\}|done|fi|esac)$/.test(wordOf(steps[n - 1])) ? 0 : steps.findLastIndex(({ command }, k) => k < n && command.depth <= steps[n].command.depth) + 1;
-		if (steps.slice(Math.min(from, n - 1), n).some((step, k) => reads(step, Math.min(from, n - 1) + k))) return true;
-	}
-	return false;
-}
-
-/** The computer that `ssh` or `nc` gives a file to: from its input, or with `ssh` in the words of the command there. Undefined when it gives none. `isAny`: also what is no file, such as a script in the line. */
-function givenTo(steps: Step[], at: number, isAny = false): string | null | undefined {
-	const { name, args, pieces, command, before } = steps[at];
-	const kind = /^(?:ssh|plink)$/.test(name) ? "ssh" : /^(?:nc|ncat|netcat)$/.test(name) ? "nc" : "";
-	if (!kind) return undefined;
-	let to = 0;
-	let flags = "";
-	for (; /^-./.test(args[to] ?? ""); to++) {
-		const [, letters, value, rest] = new RegExp(`^-(?!-)([^${VALUED[kind]}]*)([${VALUED[kind]}]?)(.*)$`, "s").exec(args[to]) ?? [];
-		flags += letters ?? (args[to] === "--listen" ? "l" : "");
-		if (value && !rest) to++;
-	}
-	const isXargs = before.some(({ text }) => programName(text) === "xargs"); // It gets the input, and makes words of it.
-	const isGiven = !(kind === "ssh" && flags.includes("n")) && ((command.fromInner && isRead(steps, at, "()", isReading)) || command.reads.some(({ text }) => !NOWHERE.test(text)) || (!isXargs && isPiped(steps, at)));
-	const isFed = isAny && !flags.includes("n") && !isXargs && !command.reads.some(({ text }) => NOWHERE.test(text)) && (command.before === "|" || command.texts.length > 0 || command.fed);
-	if (!isGiven && !isFed && !(kind === "ssh" && pieces.slice(to + 1).some(({ open, text }) => open && isRead(steps, at, text, givesFile)))) return undefined;
-	if (kind === "nc" && /[lUz]/.test(flags)) return flags.includes("l") ? "whoever connects to this computer" : undefined;
-	const server = args[to];
-	return server === undefined || isThisComputer(server) ? undefined : isOpen(server) ? null : hostOf(server);
 }
 
 /** Where a program puts something for others to read or take, which asks for another reason or not at all: undefined when it doesn't. */
@@ -242,8 +182,6 @@ function saidTo(steps: Step[], at: number): string | null | undefined {
 	return givenTo(steps, at, true);
 }
 
-const hostOf = (name: string) => name.replace(/^[a-z]+:\/\//i, "").split(/[:/]/)[0].replace(/^.*@/, "").toLowerCase();
-
 /** Where a program sends files: null when nobody knows, undefined when it sends none. */
 function sentTo(name: string, args: string[]): string | null | undefined {
 	if (has(args, "--dry-run --help")) return undefined;
@@ -256,9 +194,8 @@ function sentTo(name: string, args: string[]): string | null | undefined {
 		case "wget": return args.some((arg) => /^--(?:post|body)-file/.test(arg)) ? webPlace(args) : undefined;
 		case "iwr": case "irm": case "invoke-webrequest": case "invoke-restmethod":
 			return args.some((arg) => /^-(?:inf|form)/i.test(arg)) ? webPlace(args) : undefined;
-		case "scp": case "pscp": case "rsync": return isOpen(last) ? null : isElsewhere(last) ? hostOf(last) : undefined;
-		case "sftp": case "psftp": return words.length && !isThisComputer(hostOf(words.at(-1) as string))
-			? hostOf(words.at(-1) as string) : undefined;
+		case "scp": case "pscp": case "rsync": return isOpen(last) ? null : /^[^/\\:]{2,}:/.test(last) ? placeBy(name, args, last) : undefined;
+		case "sftp": case "psftp": return words.length ? placeBy(name, args, words.at(-1) as string) : undefined;
 		case "rclone": return /^(?:copy|copyto|sync|move|moveto|rcat)$/.test(one) && isElsewhere(last) ? last : undefined;
 		case "aws": case "gsutil": case "gcloud":
 			return words.slice(0, 3).some((word) => /^(?:cp|mv|r?sync)$/.test(word)) ? /^(?:s3|gs):\/\/[^/]+/.exec(last)?.[0] : undefined;

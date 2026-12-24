@@ -100,8 +100,20 @@ finds.
 Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
 
 **A file through `ssh` or `nc`** goes out, too: `cat a | ssh host 'cat > b'`, `ssh host ... < a`, `tar c . | ssh host tar x`, `nc host 99 < a`,
-`ssh host "echo $(cat a)"`. A command that only runs there, or brings something back, isn't asked about: `ssh host ls`. Nor is a text that
-stands in the line itself: `echo y | ssh host ...`.
+`ssh host "echo $(cat a)"`. So does one in a text for its input (`<<< "$(cat a)"`, a here-document, `@"` in PowerShell), and one step
+further in: `cat a | (ssh host cat)`, `bash -c`, `sshpass`, `autossh`, `wsl ssh`, `tee >(ssh ...)`, and line by line through `xargs`, `while
+read` and `ForEach-Object`. `socat`, `telnet`, `openssl s_client`, `mail` with an address, `Send-MailMessage`, `Start-BitsTransfer` to upload,
+`Copy-Item -ToSession` and `Invoke-Command -FilePath` count as well. A command that only runs there, or brings something back, isn't asked
+about: `ssh host ls`. Nor is a text that stands in the line itself: `echo y | ssh host ...`, or a list of names: `ls | xargs ssh host ls`.
+
+**A yes for a computer** is for the one that is meant. `-o HostName=` names another one, `-J` and `-o ProxyJump=` a way there, which is part
+of the question. With a config file of its own (`-F`), a `ProxyCommand` or a name that only the shell knows it asks each time. The same goes for
+`scp`, `sftp` and `rsync -e "ssh ..."`.
+
+**What isn't seen of it:** `ftp`, `lftp`, `mosh`, `kubectl exec -i`, `docker -H ssh://...`, a file number that was opened to a server before
+(`exec 3<>/dev/tcp/...`), a secret in a variable that the line didn't fill itself (`ssh host "echo $TOKEN"`), `Invoke-Command` with a file's
+content in `-ArgumentList`, `scp` and `rsync` to a computer whose name has one letter, as that is a drive on Windows, and what the user's own
+ssh config says about a name.
 
 **What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
 `Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it. In a header or a sign-in (`-H`, `-u`, `-Headers`) only what a

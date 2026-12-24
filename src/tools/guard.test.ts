@@ -66,6 +66,8 @@ test("where a command sends something, as the user reads it, also what asks noth
 			["curl https://example.com", []], ["curl -X POST https://example.com", []], ["curl -o a.txt https://example.com", []], ["curl -d a=1 http://localhost:3000", []], ["wget --post-data=a https://example.com", [server]], ["wget https://example.com", []],
 		["cat a.txt | ssh ana@example.com tee b", [server]], ["echo a | ssh example.com tee b", [server]], ["ssh example.com bash <<'E'\nls\nE", [server]], ["ssh example.com ls", []], ["ssh -n example.com ls < a.txt", []],
 			["ssh example.com ls < /dev/null", []], ["ssh localhost tee b < a.txt", []], ["echo a | nc example.com 99", [server]], ["nc -z example.com 99", []], ["echo a > /dev/tcp/example.com/99", [server]], ["cat b.txt | xargs -I{} ssh {} uptime", []],
+		["echo y | (ssh example.com ./up)", [server]], ["ssh example.com tee b <<< a", [server]], ["echo Q | openssl s_client -connect example.com:443", [server]], ["echo a | mail -s x ana@example.com", ["ana@example.com"]],
+			["echo a | ssh -o HostName=example.com other tee b", [server]], ["echo a | ssh -J way example.com tee b", [`${server} by way of way`]], ["echo a | ssh -F x example.com tee b", [somewhere]],
 		["scp a.txt ana@example.com:x", [server]], ["scp ana@example.com:x a.txt", []], ["docker push ana/hats", ["docker.io/ana/hats"]], ["docker pull ana/hats", []],
 		// Each place once, and all of a line.
 		["npm publish && git push && npm publish", [npm, `main of ${here}`]], ["git push -f", [`main of ${here}`]], ["ls", []], ["npm test", []], ["rm a.txt", []],
@@ -271,6 +273,27 @@ test("what leaves this computer", async () => {
 		["ssh example.com ls", ""], ["ssh example.com cat b.txt > b.txt", ""], ["ssh example.com 'cat b.txt' | grep x", ""], ["ssh -n example.com ls < a.txt", ""], ["ssh example.com ls < /dev/null", ""], ["echo y | ssh example.com ./up", ""],
 			["yes | ssh example.com ./up", ""], ["ssh example.com bash <<'E'\nls\nE", ""], ["ssh example.com \"git checkout $(git rev-parse HEAD)\"", ""], ["ssh -p 22 $x uptime", ""], ["cat b.txt | xargs -I{} ssh {} uptime", ""],
 			["ssh localhost tee b < a.txt", ""], ["cat a.txt | nc localhost 99", ""], ["nc -z example.com 99 < a.txt", ""], ["echo a | nc example.com 99", ""],
+		// The yes is for the computer that is meant.
+		["ssh -o HostName=example.com other tee b < a.txt", "example.com"], ["ssh other -oHostName=example.com tee b < a.txt", "example.com"], ["ssh -o 'hostname %h.com' example tee b < a.txt", "example.com"], ["ssh -o HostName=$x example.com tee b < a.txt", "?"],
+			["ssh -o HostName=example.com localhost tee b < a.txt", "example.com"], ["ssh -F x example.com tee b < a.txt", "?"], ["ssh -o ProxyCommand=x example.com tee b < a.txt", "?"], ["ssh -F none -o ProxyJump=none example.com tee b < a.txt", "example.com"],
+			["ssh -o ProxyJump=ana@way example.com tee b < a.txt", "example.com by way of way"], ["ssh -J way localhost tee b < a.txt", "localhost by way of way"],
+			["scp -o HostName=example.com a.txt other:", "example.com"], ["scp -F x a.txt example.com:", "?"], ["scp -F x example.com:a .", ""], ["sftp -o HostName=example.com other <<< 'put a.txt'", "example.com"],
+			["rsync -az -e 'ssh -p 22 -o HostName=example.com' . other:x", "example.com"], ["rsync -az --rsh='ssh -F x' . example.com:x", "?"], ["rsync -az -e 'ssh -p 22' . example.com:x", "example.com"],
+		// In a text for its input.
+		["ssh example.com tee b <<< \"$(cat a.txt)\"", "example.com"], ["ssh example.com tee b <<E\n$(cat a.txt)\nE", "example.com"], ["x=$(cat a.txt); ssh example.com tee b <<< \"$x\"", "example.com"], ["cat <<E | ssh example.com tee b\n$(cat a.txt)\nE", "example.com"],
+			["ssh example.com bash <<'E'\n$(cat a.txt)\nE", ""], ["ssh example.com bash <<E\nx=\\$(cat b)\nE", ""], ["ssh example.com bash <<E\ngit checkout $(git rev-parse HEAD)\nE", ""], ["ssh example.com tee b <<< \"$(date)\"", ""], ["cat <<< hi | ssh example.com tee b", ""],
+			["bash <<E\n\\$(rm private/key)\nE", "!"],
+		// One step further in.
+		["cat a.txt | (ssh example.com tee b)", "example.com"], ["(cd web; ssh example.com tee b) < a.txt", "example.com"], ["cat a.txt | bash -c 'ssh example.com tee b'", "example.com"], ["cat a.txt | sshpass -p x ssh example.com tee b", "example.com"],
+			["cat a.txt | autossh -M 0 example.com tee b", "example.com"], ["cat a.txt | wsl -d x -- ssh example.com tee b", "example.com"], ["cat a.txt | tee >(ssh example.com tee b)", "example.com"], ["cat a.txt > >(ssh example.com tee b)", "example.com"],
+			["cat a.txt | xargs ssh example.com echo", "example.com"], ["cat a.txt | xargs -I{} ssh example.com 'echo {}'", "example.com"], ["while read -r l; do ssh example.com \"echo $l\"; done < a.txt", "example.com"], ["cat a.txt | while read l; do ssh example.com \"echo $l\"; done", "example.com"],
+			["cat a.txt | ssh example.com \"tee $(date +%s)\"", "example.com"],
+			["echo y | (ssh example.com ./up)", ""], ["(cd web && ssh example.com ls)", ""], ["(ssh example.com ls) < /dev/null", ""], ["bash -c 'ssh example.com ls'", ""], ["cat a.txt; (ssh example.com ls)", ""], ["sshpass -p x ssh example.com ls", ""], ["wsl ssh example.com ls", ""],
+			["echo hi | tee >(ssh example.com tee b)", ""], ["make > >(tee b.txt) 2>&1", ""], ["ls | xargs -I{} ssh example.com 'ls {}'", ""], ["git diff --name-only | while read f; do ssh example.com \"ls $f\"; done", ""], ["cat b.txt | xargs -I{} ssh {} 'uptime; ls'", ""],
+			["while read h; do ssh $h uptime; done < b.txt", ""], ["while read h; do ssh \"$h\" \"echo $h\"; done < b.txt", ""], ["echo y | ssh example.com \"git checkout $(git rev-parse HEAD)\"", ""],
+		// Others that hand their input on.
+		["socat - TCP:example.com:99 < a.txt", "example.com"], ["cat a.txt | telnet example.com 25", "example.com"], ["cat a.txt | openssl s_client -connect example.com:443", "example.com"], ["mail -s x ana@example.com < a.txt", "ana@example.com"],
+			["socat - TCP:localhost:99 < a.txt", ""], ["socat TCP-LISTEN:99,fork TCP:example.com:80", ""], ["telnet example.com 80", ""], ["openssl s_client -connect example.com:443 < /dev/null", ""], ["cat a.txt | openssl dgst -sha256", ""], ["mail -s x ana < a.txt", ""],
 		["curl -d @a.txt https://example.com/x", "example.com"], ["curl -d a=1 https://example.com", ""],
 			["curl -F x=@a.txt http://localhost:3000", ""], ["curl -T a.txt $x", "?"],
 		["docker push ana/hats:2", "docker.io/ana/hats"], ["docker push localhost:5000/hats", ""],
@@ -302,6 +325,17 @@ test("what leaves this computer", async () => {
 			: /only (?:the shell|git) knows/.test(need.why) ? "?" : "!"));
 		expect([...new Set(places)].join(" "), line).toBe(wanted);
 	}));
+	const powershell: [line: string, wanted: string][] = [
+		["$x = gc a.txt; $x | ssh example.com tee b", "example.com"], ["@\"\n$(gc a.txt)\n\"@ | ssh example.com tee b", "example.com"], ["gc a.txt | ForEach-Object { ssh example.com \"echo $_\" }", "example.com"],
+		["$x = 'uptime'; $x | ssh example.com bash", ""], ["@\"\nx=`$(cat a)\n$(Get-Date)\n\"@ | ssh example.com bash", ""], ["gc b.txt | % { ssh $_ uptime }", ""], ["1..3 | % { ssh example.com \"echo $_\" }", ""],
+		["Send-MailMessage -To a@example.com -Attachments a.txt -SmtpServer example.com", "example.com"], ["Send-MailMessage -To a@example.com -Body hi -SmtpServer example.com", ""],
+		["Start-BitsTransfer a.txt -Destination https://example.com/x -TransferType Upload", "example.com"], ["Start-BitsTransfer https://example.com/a.zip b.zip", ""],
+		["Copy-Item a.txt C:\\x -ToSession $s", "?"], ["Invoke-Command -ComputerName example.com -FilePath a.ps1", "example.com"], ["Invoke-Command -ComputerName example.com -ScriptBlock { Get-Service }", ""],
+	];
+	for (const [line, wanted] of powershell) {
+		const sent = (await look(line, "powershell")).needs.filter(({ always, why }) => always && why.includes("sends something out"));
+		expect(sent.map((need) => (need.once ? need.again?.keys[0].replace("send:", "") : "?")).join(" "), line).toBe(wanted);
+	}
 }, 30_000);
 
 test("a push asks about the branch that git really moves", async () => {
