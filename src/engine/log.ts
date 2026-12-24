@@ -33,7 +33,7 @@ export type ResultEntry = Omit<ToolItem, "type" | "ask" | "output" | "written" |
 	t: "result"; call: string; text: string; media: string[]; whole?: Whole;
 };
 export type Whole = { detail?: string; output?: string };
-export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; undo?: boolean }; // `undo`: only as `walk` gives it.
+export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; provider?: string; undo?: boolean }; // `undo`: only as `walk` gives it.
 export type CompactedEntry = {
 	t: "compacted"; id: number; at: number;
 	from: number; // The first item that is still sent word for word.
@@ -311,8 +311,8 @@ export function itemsOf(entry: Entry): Item[] {
 	}
 	if (entry.t === "result") return [toolItem(entry)];
 	if (entry.t === "note") {
-		const { id, at, level, text, undo } = entry;
-		return [{ type: "note", id, at, level, text, ...(undo !== undefined && { undo }) }];
+		const { id, at, level, text, undo, provider } = entry;
+		return [{ type: "note", id, at, level, text, ...(undo !== undefined && { undo }), ...(provider && { provider }) }];
 	}
 	if (entry.t === "compacted") {
 		const { id, at, before, after, summary } = entry;

@@ -19,6 +19,34 @@ const lastOf = ({ messages }: ModelRequest) => {
 };
 const made = (it: Kit) => it.copies.filter((what) => what.startsWith("make"));
 
+test("the note of a failed turn names the provider that was asked last, if its server or settings were the reason", async () => {
+	const named = async (it: Kit, id: string) => {
+		const last = (await it.backend.open(id)).items.at(-1);
+		return last?.type === "note" && last.level === "error" ? (last.provider ?? "none") : "no error";
+	};
+	for (const [kind, provider] of [["lost", PROVIDER.id], ["busy", PROVIDER.id], ["key", PROVIDER.id], ["credit", PROVIDER.id], ["refused", "none"], ["tooLong", "none"]] as const) {
+		const it = await kit(Array(30).fill({ fail: new ModelError(kind, "It fails.", 1) }));
+		const id = await it.start("Go");
+		expect((await it.rests(id)).state).toBe("failed");
+		expect([kind, await named(it, id)]).toEqual([kind, provider]);
+		await it.engine.close();
+		const later = await kit([], [], { data: it.data });
+		expect(await named(later, id)).toBe(provider);
+	}
+	const fault = await kit([], [], { source: { tools: () => { throw new Error("No tools today."); } } });
+	const broken = await fault.start("Go");
+	await fault.rests(broken);
+	expect(await named(fault, broken)).toBe("none");
+	// Another one is chosen between two tries.
+	const it = await kit([{ fail: new ModelError("lost", "Nothing answers.", 300) }, { fail: new ModelError("key", "A wrong key.") }]);
+	await it.backend.saveProvider({ ...PROVIDER, id: "other" }, {});
+	const id = await it.start("Go");
+	await until(() => it.models.requests.length === 1);
+	await it.backend.change(id, { model: { provider: "other", model: MODEL.id } });
+	await it.rests(id);
+	expect(await named(it, id)).toBe("other");
+});
+
 test("a failed turn goes on with the same request, without a message, and only while it is failed", async () => {
 	const it = await kit([done, down(), done, done]);
 	const id = await it.start("One");
