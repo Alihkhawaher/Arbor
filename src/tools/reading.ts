@@ -289,7 +289,8 @@ class Walk {
 			if (unclear) throw new Unknown(`${quoted(one.text)} for \`${names[0]}\``);
 			return one;
 		});
-		const does = this.command(entry, words, names[0]);
+		let does = this.command(entry, words, names[0]);
+		if (names[0] === "curl" && asksHere(words)) does = "reads";
 		const order: Does[] = ["reads", "reaches", "runs"];
 		if (order.indexOf(does) > order.indexOf(this.known.does)) this.known.does = does;
 	}
@@ -431,8 +432,17 @@ class Walk {
 	}
 }
 
+/** Whether `curl` asks only this computer. A server may send it on to another one, and with `-L` it goes there. */
+function asksHere(words: Word[]): boolean {
+	const servers = words.flatMap(({ text }) => /:\/\/([^/?]*)/.exec(text)?.[1] ?? []);
+	return servers.length > 0 && servers.every((server) => /^(?:(?:[a-z0-9-]+\.)*localhost|127\.[0-9.]+)(?::[0-9]+)?$/i.test(server))
+		&& !words.some(({ text }) => /^(?:--location|-[^-]*L)/.test(text));
+}
+
 /** What a whole line does. Fails with an `Unknown`. */
-export function readLine(line: string, shell: Plain, root: string, isFolder: (path: string) => boolean): Known {
+export function readLine(whole: string, shell: Plain, root: string, isFolder: (path: string) => boolean): Known {
+	// `(Get-Content a).Count`: no other bracket passes, so what is between these two is one line.
+	const line = (shell === "powershell" && /^[ \t\n]*\(([^\n]*)\)\.(?:Count|Length)[ \t\n]*$/i.exec(whole)?.[1]) || whole;
 	const walk = new Walk(normalize(root), normalize(root), shell);
 	const goes = shell === "powershell" ? ["cd", "chdir", "set-location", "sl"] : ["cd"];
 	for (const part of partsOf(line, shell)) {
