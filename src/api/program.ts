@@ -220,6 +220,8 @@ export interface BrowserPage {
 	id: string; session: string | null; url: string; title: string;
 	loading: boolean; back: boolean; forward: boolean;
 	ads?: { count: number; names: string[]; shown: boolean }; // What was left out of it, and whether the user lets ads in here. Missing: neither.
+	/** A sign-in that the user typed and sent on this page, and the vault doesn't have so. `site`: its origin. `changed`: it has another password for this user. */
+	offer?: { site: string; user: string; changed: boolean };
 }
 
 /** The user's hand on a page, in the page's own pixels. */
@@ -237,6 +239,8 @@ export interface Browser {
 	go(id: string, to: { url: string } | "back" | "forward" | "reload" | "stop"): Promise<void>;
 	input(id: string, input: BrowserInput): Promise<void>;
 	size(id: string, width: number, height: number, scale: number): Promise<void>; // The size it is shown in.
+	/** The user's answer to `BrowserPage.offer`: into the vault with it, or not now. "Never for this site" puts its origin into the setting "browser.neverKept", too. */
+	offered(id: string, keep: boolean): Promise<void>;
 	/** The newest picture when it is newer than `after`, else null: a slow page skips pictures. `jpeg` is base64. */
 	frame(id: string, after: number): Promise<{ version: number; width: number; height: number; jpeg: string } | null>;
 }

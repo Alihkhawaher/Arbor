@@ -229,5 +229,6 @@ export class Tabs {
 		input: async (id, input) => this.page(id).input(input),
 		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
 		frame: async (id, after) => this.page(id).frame(after),
+		offered: async () => {},
 	};
 }
