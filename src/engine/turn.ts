@@ -70,6 +70,7 @@ export class Turn {
 	readonly items: Item[] = [];
 	tools: Tool[] = [];
 	readonly calls: Calls;
+	readonly began = Date.now();
 	readonly hooks: Hooks;
 	/** Whether the server's count of the last request, with its answer, covers everything up to this entry. */
 	counted: { tokens: number; entries: number } | null = null;
