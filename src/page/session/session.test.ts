@@ -102,7 +102,7 @@ describe("how much shows", () => {
 	test("what left this computer is said, and no more than is known", () => {
 		const line = (detail: string, fields: object = {}) => words(command(1, { detail, ...fields }));
 		// Without a place the known programs are named.
-		expect(line("git add . && git -C a push origin && curl -d @a example.org")).toBe("Ran a command, used git push, curl");
+		expect(line("git add . && git -C a push origin && curl -d @a example.org")).toBe("Used git push, curl, ran a command");
 		expect((["failed", "stopped", "running", "refused"] as const).map((state) => line("ssh a make", { state }))).toEqual([
 			"One command failed, may have used ssh", "One command was stopped, may have used ssh", "Running a command, using ssh", "One command was refused",
 		]);
@@ -110,21 +110,23 @@ describe("how much shows", () => {
 		expect(["git log --grep push", "echo curl"].map((each) => line(each))).toEqual(["Ran a command", "Ran a command"]);
 		const to = ["example.com"];
 		expect((["done", "running", "failed", "stopped"] as const).map((state) => line("curl -T a example.com", { to, state }))).toEqual([
-			"Ran a command, sent data to example.com", "Running a command, sending data to example.com", "One command failed, may have sent data to example.com", "One command was stopped, may have sent data to example.com",
+			"Sent data to example.com, ran a command", "Running a command, sending data to example.com", "One command failed, may have sent data to example.com", "One command was stopped, may have sent data to example.com",
 		]);
 		// The good end of these lines isn't that of the part that sends, or it may have been left out.
-		for (const each of ["true || curl -T a example.com", "test -e a; curl -T a example.com", "curl -T a example.com | tail", "if test -e a\nthen curl -T a example.com\nfi"]) {
-			expect(line(each, { to })).toBe("Ran a command, may have sent data to example.com");
-			expect(line(each)).toMatch(/^Ran a command(, may have used curl)?$/);
+		for (const each of ["true || curl -T a example.com", "test -e a; curl -T a example.com", "curl -T a example.com | tail", "if test -e a\nthen curl -T a example.com\nfi", "echo $(curl -T a example.com)", "echo `curl -T a example.com`"]) {
+			expect(line(each, { to })).toBe("May have sent data to example.com, ran a command");
+			expect(line(each)).toMatch(/^(May have used curl, r|R)an a command$/);
 			expect(line(each, { to, state: "running" })).toBe("Running a command");
 		}
-		expect(line("make && curl -T a example.com 2>&1", { to })).toBe("Ran a command, sent data to example.com");
-		expect(line("curl -T a example.com", { to, left: true })).toBe("Left a command running, may have sent data to example.com");
+		// Behind what went wrong, before all the rest: the end of the line may be cut.
+		expect(words(tool(1), edit(2), command(3, { state: "failed" }), command(4, { detail: "curl -T a example.com", to }))).toBe("One command failed, one more ran after it, sent data to example.com, read a file, changed a file");
+		expect(line("make && curl -T a example.com 2>&1", { to })).toBe("Sent data to example.com, ran a command");
+		expect(line("curl -T a example.com", { to, left: true })).toBe("May have sent data to example.com, left a command running");
 		// One more program than places: it sends to where Arbor didn't see it.
-		expect(line("git push && ssh a make", { to: ["main of example.com/ana/hats"] })).toBe("Ran a command, sent data to main of example.com/ana/hats, used git push, ssh");
+		expect(line("git push && ssh a make", { to: ["main of example.com/ana/hats"] })).toBe("Sent data to main of example.com/ana/hats, used git push, ssh, ran a command");
 		const mcp = (id: number, ...to: string[]) => tool(id, { kind: "mcp", title: "x", to });
 		expect([words(mcp(1, "a.example"), mcp(2, "b.example", "a.example")), words(mcp(1, "a.example", "b.example"), mcp(2, "c.example"))]).toEqual([
-			"Used a connected tool 2 times, sent data to a.example and b.example", "Used a connected tool 2 times, sent data to a.example, b.example and 1 more",
+			"Sent data to a.example and b.example, used a connected tool 2 times", "Sent data to a.example, b.example and 1 more, used a connected tool 2 times",
 		]);
 		expect(leaves(mcp(1, "a.example", "b.example", "c.example") as ToolItem)).toBe("Sent data to a.example, b.example, c.example");
 		expect([leaves(tool(1) as ToolItem), leaves(command(1, { to, state: "refused" }) as ToolItem)]).toEqual(["", ""]);

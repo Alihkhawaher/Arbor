@@ -172,7 +172,36 @@ describe("the page", () => {
 		await browser.key("Enter");
 		await browser.rest();
 		expect(answers()).toEqual([]);
-		await run("document.activeElement.blur()");
+		// Nor on the one for good, which says yes to more; Shift+Enter neither.
+		const focus = (index: number) => run(`document.querySelectorAll(".ask .buttons > .button")[${index}].focus()`);
+		for (const index of [0, 1]) {
+			await open("late", warns);
+			await wait(550);
+			await focus(index);
+			for (const key of ["Enter", "Shift+Enter"]) await browser.key(key);
+			await browser.rest();
+			expect([answers(), await short()]).toEqual([[], "Enter alone isn't enough for this. Press Ctrl+Enter, or the button."]);
+			// Space is the key for a button, and no habit.
+			await browser.key(" ");
+			await browser.rest();
+			expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "approval", yes: true, again: index === 1, words: "" });
+		}
+		// "Reject" is no yes: Enter presses it.
+		await open("late", warns);
+		await wait(550);
+		await focus(2);
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "approval", yes: false, again: false, words: "" });
+		// What only opens the lines that are folded opens them.
+		await open("late", (program) => void (program.chats.late = numbered([command(Array(60).fill("rm notes.txt").join("\n"), { state: "waits", ask: { type: "approval", why: ["Gone for good"], again: null, warns: true } })])));
+		await browser.until("document.querySelector('.ask .more-lines button')");
+		await run("document.querySelector('.ask .more-lines button').focus()");
+		await browser.key("Enter");
+		await browser.rest();
+		expect([answers(), await short(), await run("document.querySelector('.ask .more-lines')")]).toEqual([[], null, null]);
+		await open("late", warns);
+		await wait(550);
 		await browser.key("Ctrl+Enter");
 		await browser.rest();
 		expect(lastCall(made, "backend.answer")).toEqual(["late", 1, { type: "approval", yes: true, again: false, words: "" }]);
@@ -2795,6 +2824,23 @@ describe("the page", () => {
 		expect([await name(), lastCall(made, "backend.set"), await run("document.querySelectorAll('.change').length > 0")]).toEqual(["Own", ["look.shows", ["changes"]], true]);
 		await pick("Everything");
 		expect([await name(), await lines()]).toEqual(["Everything", []]);
+
+		// A line that is cut has all its words in a tip, also for the keyboard; one that isn't has none. What was sent stands in front.
+		const tip = async (sent: string) => {
+			await open("late", (program) => {
+				program.values["look.shows"] = [];
+				program.chats.late = numbered([command("make"), command(`curl -T a ${sent}`, { to: [sent] }), command("npm test")]);
+			});
+			const line = "document.querySelector('.summed').closest('button')";
+			await browser.key("Tab");
+			await run(`${line}.focus()`);
+			await browser.rest();
+			return [await run(`${line}.textContent`), await run("document.querySelector('.tip')?.textContent ?? null")];
+		};
+		const long = `${"a-long-name.".repeat(20)}example.com`;
+		expect(await tip("example.com")).toEqual(["Sent data to example.com, ran 2 commands, ran the test command, it ended without an error", null]);
+		const whole = `Sent data to ${long}, ran 2 commands, ran the test command, it ended without an error`;
+		expect(await tip(long)).toEqual([whole, whole]);
 
 		await open("done", (program) => (program.values["look.shows"] = []));
 		made.update("done", { state: "working" });
