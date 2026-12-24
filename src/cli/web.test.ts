@@ -8,6 +8,9 @@ import { connect, type Port, type ToPage, type ToProgram } from "../api";
 import { madeUpProgram, madeUpSession, tempFolder } from "../testing";
 import { startWeb, type Web } from "./web";
 
+/** The same place, named as one of another computer is; no network is asked for it. */
+const far = (path: string) => (process.platform === "win32" ? `\\\\?\\${path}` : `/${path}`);
+
 let web: Web;
 let opened: string[] = [];
 afterEach(() => web.close());
@@ -216,6 +219,25 @@ describe("the page of arbor web", () => {
 		expect((await get(port, "/chat/hats", { Host: host })).status).toBe(404);
 		await expect(shell.saveChat("none")).rejects.toThrow("There is no session none.");
 		for (const wrong of ["file:///etc/passwd", "javascript:alert(1)"]) await shell.openLink(wrong).then(() => expect(wrong).toBe("refused"), () => {});
+	});
+
+	test("a file on another computer is never looked at, but for the user's own folders there", async () => {
+		const program = madeUpProgram([], { backend: { projects: async () => [{ id: "p", name: "P", folder: far(project) }] } });
+		const { host, port, key } = await begin(program);
+		const { shell } = page((await tab(host, port, key)).client);
+		const [mine, project, other] = [tempFolder(), tempFolder(), tempFolder()];
+		for (const folder of [mine, project, other]) writeFileSync(join(folder, "a.png"), "picture");
+		program.list.push(madeUpSession({ id: "there", folder: far(mine) }));
+		// It would be found: only its name keeps it out. One that isn't there gets the same word, so nobody looked.
+		for (const path of [far(join(other, "a.png")), far(join(other, "none.png")), far(join(mine, "a.png")), "\\\\made-up.invalid\\share\\a.png", "file://made-up.invalid/a.png"]) {
+			for (const call of ["fileUrl", "openFile"] as const) await expect(shell[call](path, null)).rejects.toThrow(`${path} is on another computer`);
+		}
+		const url = await shell.fileUrl(far(join(project, "a.png")));
+		expect((await get(port, url, { Host: host })).text).toBe("picture");
+		await shell.shows({ page: "chat", session: "there" });
+		expect((await get(port, await shell.fileUrl(far(join(mine, "a.png"))), { Host: host })).text).toBe("picture");
+		await expect(shell.openFile(far(join(mine, "none.png")), null)).rejects.toThrow("There is no file");
+		await expect(shell.fileUrl(far(join(other, "a.png")))).rejects.toThrow("another computer");
 	});
 });
 

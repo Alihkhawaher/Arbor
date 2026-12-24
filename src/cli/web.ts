@@ -10,9 +10,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
 import { type Place, serve, type Shell, type ToPage, type ToProgram, type Port } from "../api";
+import { isStrange } from "../net";
 import type { Core } from "./follow";
 import { Socket } from "./socket";
-import { openFile, openLink, ownFile, pick } from "./system";
+import { openFile, openLink, pick, wholeFile } from "./system";
 
 /** What a page may load by `Shell.fileUrl`. */
 const MEDIA: Record<string, string> = {
@@ -75,12 +76,21 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 
 	const shellFor = (tab: string): Shell => {
 		const own = tabs.get(tab)!;
+		/** Before anything looks at the file. A browser has no box to ask in, so a click is refused too, with the whole path. */
+		const stay = async (path: string) => {
+			const { place } = own;
+			const session = place.page === "chat" || place.page === "stats" ? place.session : null;
+			if (await isStrange(path, program, session, [folder])) throw new Error(`${path} is on another computer: Arbor opens only what is in your own folders there.`);
+		};
 		return {
 			begin: async () => ({ where: "browser", version, place: own.place, kept: own.kept, folders: [folder] }),
 			shows: async (place) => void (own.place = place),
 			keep: async (state) => void (own.kept = state),
 			openPlace: open,
-			openFile: (path) => openFile(path),
+			openFile: async (path) => {
+				await stay(path);
+				await openFile(path);
+			},
 			openChange: () => Promise.reject(new Error("There is no editor beside a browser: the change is shown in the page.")),
 			openLink,
 			pickFolder: async () => (await pick(true))[0] ?? null,
@@ -88,7 +98,8 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 			brought: async () => null,
 			async fileUrl(path) {
 				if (!MEDIA[extname(path).toLowerCase()]) throw new Error("The page shows only pictures, sound, video and PDF.");
-				await ownFile(path);
+				await stay(path);
+				await wholeFile(path);
 				const id = byPath.get(path) ?? word();
 				byPath.set(path, id);
 				media.set(id, path);

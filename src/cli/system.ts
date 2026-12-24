@@ -30,9 +30,9 @@ const SHOWN = new Set([
 	".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp",
 ]);
 
-/** The path of a file on this computer. One of another computer would send the user's sign-in there on Windows. */
-export async function ownFile(path: string): Promise<string> {
-	if (!isAbsolute(path) || /^[\\/]{2}/.test(path)) throw new Error("Only files of this computer are opened, by their whole path.");
+/** The path of a file that is there. Whoever asks has looked at whether it is on another computer (`isStrange`): this one goes there. */
+export async function wholeFile(path: string): Promise<string> {
+	if (!isAbsolute(path)) throw new Error("Files are opened by their whole path.");
 	const found = await stat(path).catch(() => null);
 	if (!found?.isFile()) throw new Error(`There is no file ${path}.`);
 	return path;
@@ -40,7 +40,7 @@ export async function ownFile(path: string): Promise<string> {
 
 /** With the program for its kind, or in a text editor: a link in a chat must not start a script. */
 export async function openFile(path: string): Promise<void> {
-	const file = await ownFile(path);
+	const file = await wholeFile(path);
 	const shown = SHOWN.has(extname(file).toLowerCase());
 	if (system === "win32") await (shown ? start("rundll32.exe", ["url.dll,FileProtocolHandler", file]) : start("notepad.exe", [file]));
 	else if (system === "darwin") await start("open", shown ? [file] : ["-t", file]);

@@ -12,6 +12,9 @@ One page and one engine, put together in two ways. Both work on the same folder,
 - **From the editor:** selected text, files, a problem ("Fix with Arbor") and the terminal's text go into the message box of the
   session that was in front last.
 - **Files** named in a chat open beside it. What a session changed is shown as before and after in VS Code's own view.
+- **A file on another computer** (`\\server\...`) that a chat names is never looked at by itself, as Windows would sign the user in there.
+  A click on one asks first and names the whole path. The user's own folders there, a session's, a project's or one that is open, work
+  like any other.
 - **A chat is saved as a file** where VS Code's own box says, whole or not at all.
 - **The first start** opens a short walkthrough around the example. Who had an Arbor before version 5 finds its sessions, projects,
   providers, MCP servers, connectors, schedules and secrets here; the old files stay where they are, unchanged. One message says what
@@ -25,7 +28,8 @@ One page and one engine, put together in two ways. Both work on the same folder,
 
 The same page in a browser, served by the command line program. Only this computer reaches it, by an address with a secret word in
 it that changes at every start. Other sites that are open in the same browser get nothing. A chat to be saved is a download, from an
-address of its own that works for a minute. It ends with the program; sessions that work are stopped.
+address of its own that works for a minute. A file on another computer isn't opened at all, but in
+the user's own folders there. It ends with the program; sessions that work are stopped.
 
 ## `arbor` in the terminal
 
