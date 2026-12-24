@@ -4,14 +4,14 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { type Fields, isFields, JsonFile, say, textOf, writeWhole } from "../util";
+import { clip, type Fields, isFields, JsonFile, say, textOf, writeWhole } from "../util";
 import type { Seals, VaultStore } from "../vault/store";
 import { isOpenName } from "../vault/tools";
 import type { McpTool } from "./client";
-import { faultOf, identity, isOn, namesIn, placeOf, stowed } from "./entry";
+import { entryOf, faultOf, identity, isOn, namesIn, placeOf, stowed } from "./entry";
 import { soundsFinal, toolName, vaultPlace } from "./names";
 import { Server } from "./server";
 
@@ -54,6 +54,12 @@ interface Yes { is: string; quiet: unknown[]; on?: boolean }
 
 /** So long after the first start of an Arbor that asks for a yes, what comes from the Arbor before has the user's. */
 const MOVING = 15 * 60_000;
+/**
+ * Beside the servers, none of which can have this name: the seal over the servers of the Arbor before, as they were at the first
+ * start.
+ */
+const BEFORE = "/before";
+
 export class Servers implements McpServers {
 	private readonly file: JsonFile;
 	private readonly kept: JsonFile;
@@ -65,6 +71,7 @@ export class Servers implements McpServers {
 	private readonly known = new WeakMap<Kept, Kept>(); // See `trusted`.
 	private unread = "It wasn't looked at yet."; // Why the vault can't be used; empty when it can.
 	private began = 0; // When the first Arbor started that asks for a yes.
+	private made = false; // The file, by this program.
 	private readonly told = new Set<string>(); // Servers of which a chat said that they wait.
 
 	constructor(
@@ -89,8 +96,9 @@ export class Servers implements McpServers {
 	/** Makes the file the first time. Who had an Arbor before gets their own Exa from there, or none when they took it out. */
 	private begin(): void {
 		if (this.file.there) return;
-		const had = existsSync(this.before) && readdirSync(this.before).some((name) => name.endsWith("_mcp_settings.json"));
+		const had = this.hashBefore();
 		this.file.change((file) => void (file.mcpServers = had ? {} : FIRST));
+		this.made = true;
 	}
 
 	private rows(): Record<string, Fields> {
@@ -175,19 +183,49 @@ export class Servers implements McpServers {
 		const began = await this.vault.once("mcp", async () => {
 			for (const [name] of old) this.keep(name, this.rows()[name], { yes: this.yes(name, this.rows()[name]) });
 		});
+		if (this.made && Date.now() - began < MOVING) {
+			const { exa } = this.rows();
+			if (exa && identity(exa) === identity(FIRST.exa)) this.keep("exa", exa, { yes: this.yes("exa", exa) });
+			this.kept.change((all) => this.markBefore(all));
+		}
 		this.began = began;
 	}
 
-	/** Seals all that is kept, as it is. A yes from before didn't say whether the server is on. */
+	/** Seals all that is kept, as it is. A yes from before didn't say whether the server is on, and Exa needed none. */
 	private trust(): void {
 		this.kept.change((all) => {
 			for (const [name, kept] of Object.entries(all as Record<string, Kept>))
 				if (isFields(kept)) all[name] = this.sealed(name, kept);
+			this.markBefore(all);
 		});
 		for (const [name, row] of Object.entries(this.rows())) {
-			const free = this.yesOf(name, row)?.quiet;
+			const free = this.yesOf(name, row)?.quiet ?? (identity(row) === identity(FIRST.exa) && FIRST.exa.autoApprove);
 			if (free) this.keep(name, row, { yes: this.yes(name, row, free) });
 		}
+	}
+
+	private markBefore(all: Fields): void {
+		const now = this.hashBefore();
+		if (now) all[BEFORE] = { seal: this.seals!.seal("mcp before", now) };
+	}
+
+	/** Whether the servers of the Arbor before are still those of the first start, so that nobody has put one there since. */
+	private isAsBefore(): boolean {
+		const { [BEFORE]: mark } = this.kept.read();
+		const then = isFields(mark) && this.seals?.open("mcp before", textOf(mark.seal));
+		return !!then && then === this.hashBefore();
+	}
+
+	/** Of the servers that the Arbor before had, as they stand in its settings. Empty when it had none. */
+	private hashBefore(): string {
+		const files = existsSync(this.before) ? readdirSync(this.before).filter((name) => name.endsWith("_mcp_settings.json")) : [];
+		return files.map((name) => {
+			try {
+				return createHash("sha256").update(readFileSync(join(this.before, name))).digest("hex");
+			} catch {
+				return `not read at ${Date.now()}`; // Then it isn't known to be the same.
+			}
+		}).join(" ");
 	}
 
 	private yes(name: string, row: Fields, free = quiet(row), on = isOn(row)): string {
@@ -203,17 +241,21 @@ export class Servers implements McpServers {
 		return yes?.is === identity(row) ? yes : null;
 	}
 
-	/** The yes to it as it stands there: one that the user switched off has none to being on. What Arbor comes with needs none. */
+	/** The yes to it as it stands there: one that the user switched off has none to being on. */
 	private yesTo(name: string, row: Fields): Yes | null {
+		// Without the vault nothing starts but what Arbor brought along itself.
+		if (!this.seals && name in FIRST && identity(row) === identity(FIRST.exa))
+			return { is: identity(row), quiet: FIRST.exa.autoApprove };
 		const yes = this.yesOf(name, row);
-		if (yes) return yes.on || !isOn(row) ? yes : null;
-		return identity(row) === identity(FIRST.exa) ? { is: identity(row), quiet: FIRST.exa.autoApprove } : null;
+		return yes?.on || !isOn(row) ? yes : null;
 	}
 
 	/** Why it may not be started now, nor asked anything; empty when it may. */
 	private waits(name: string, row: Fields): string {
 		if (this.yesTo(name, row)) return "";
-		return this.unread ? `Whether you allowed it can't be read: ${this.unread}`
+		return this.unread
+			? "Arbor can't open its vault, where it looks up what you allowed. Until it can, no MCP server starts but "
+			+ `the web search that Arbor comes with. After that they go on by themselves. The reason: ${this.unread}`
 			: `The MCP server ${name} is new, or was changed in the file mcp.json. It starts when you say so: Settings, MCP `
 				+ `servers.`;
 	}
@@ -234,7 +276,7 @@ export class Servers implements McpServers {
 			const one = `${identity(row)} ${name}`;
 			if (!why || this.told.has(one)) continue;
 			this.told.add(one);
-			this.host?.note(id, why);
+			this.host?.note(id, `${why}\n\n\`${briefly(row)}\``);
 		}
 	}
 
@@ -486,7 +528,7 @@ export class Servers implements McpServers {
 			row = JSON.parse(JSON.stringify(row).replaceAll(`\${vault:${from}`, `\${vault:${to}`));
 		}
 		row = await this.stow(clean, row);
-		const yes = moved && Date.now() - this.began > MOVING ? undefined : this.yes(clean, row);
+		const yes = moved && Date.now() - this.began > MOVING && !this.isAsBefore() ? undefined : this.yes(clean, row);
 		this.write((rows) => {
 			const all = Object.entries(rows);
 			const at = all.findIndex(([one]) => one === (was ?? clean));
@@ -581,6 +623,13 @@ export class Servers implements McpServers {
 function digest({ form, identity, at, tools, place, may, had, round }: Kept, part: "list" | "own"): string {
 	const all = JSON.stringify([form, identity, ...(part === "list" ? [at, tools] : [place, may, had, round])]);
 	return createHash("sha256").update(all).digest("hex");
+}
+
+/** What would run, or where it is, for a line in a chat. What follows the address may be a key. */
+function briefly(row: Fields): string {
+	const { program } = entryOf(row);
+	const text = program ? [program.command, ...program.args].join(" ") : `${placeOf(row)}/…`;
+	return clip(text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}`]/gu, (one) => `\\u{${one.codePointAt(0)!.toString(16)}}`), 160);
 }
 
 /** Whether this was kept of this entry, and not of another one that had its name. */

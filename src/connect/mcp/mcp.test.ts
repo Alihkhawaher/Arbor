@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
 import { type AddressInfo, connect } from "node:net";
 import { join } from "node:path";
@@ -686,6 +686,7 @@ test("a new entry in the file starts nothing before the user's yes, whatever els
 	for (let turn = 0; turn < 3; turn++) await next.servers.ready(madeUpSession());
 	expect(next.host.notes.length).toBe(1);
 	expect(next.host.notes[0]).toContain("The MCP server one is new, or was changed");
+	expect(next.host.notes[0]).toContain(`\`${process.execPath} `); // What would run.
 	await aWhile();
 	expect(existsSync(starts)).toBe(false);
 
@@ -887,6 +888,96 @@ test("a server that the user switched off isn't switched on by the file", async 
 	await ready(at);
 }, 60_000);
 
+test("Exa needs no yes at the first start; removed, it doesn't come back from the file, under no name", async () => {
+	const address = FIRST.exa.url;
+	ending.push(() => void (FIRST.exa.url = address));
+	FIRST.exa.url = await site((_request, body, reply): any => {
+		const message = JSON.parse(body || "{}");
+		if (message.id === undefined) return reply.writeHead(202).end();
+		json(reply, { id: message.id, ...answer(message) });
+	});
+	const folder = tempFolder();
+	const start = () => {
+		const vault = new VaultStore(
+			folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
+		);
+		const servers = new Servers(folder, vault, async () => {});
+		servers.start(madeUpHost());
+		ending.push(() => vault.close(), () => servers.stop());
+		return servers;
+	};
+	const first = start();
+	const states = async (servers: Servers) => (await servers.list()).map(({ name, state }) => [name, state]);
+	await until(async () => (await states(first)).join() === "exa,ready", "Exa is there");
+	expect(await states(start())).toEqual([["exa", "ready"]]); // In another window, too.
+	await first.remove("exa");
+	const { autoApprove } = FIRST.exa;
+	const mcpServers = { exa: FIRST.exa, search: { ...FIRST.exa, autoApprove: [...autoApprove, "make"] } };
+	writeFileSync(join(folder, "mcp.json"), JSON.stringify({ mcpServers }));
+	for (const servers of [first, start()]) {
+		expect(await states(servers)).toEqual([["exa", "waits"], ["search", "waits"]]);
+		expect(servers.tools(madeUpSession())).toEqual([]);
+	}
+	// Who has it from before keeps it, whether it ever answered or not, and no more runs unasked than Arbor's two.
+	const other = tempFolder();
+	const old = world({ search: { ...FIRST.exa, autoApprove: [...autoApprove, "make"] } }, other, false);
+	await old.servers.stop();
+	await old.vault.close();
+	vaultFromBefore(other);
+	const next = world({}, other);
+	await ready(next, "search");
+	expect((await next.servers.list())[0].config.autoApprove).toEqual(autoApprove);
+}, 60_000);
+
+test("nothing is from before in a vault that is new, nor when a mark is taken out of its file", async () => {
+	const folder = tempFolder();
+	const at = world({}, folder);
+	await at.servers.list();
+	await at.servers.stop();
+	await at.vault.close();
+	const row = program(folder);
+	change(folder, row);
+	const plant = () => writeFileSync(join(folder, "mcp-kept.json"), JSON.stringify({ one: startedBefore(row) }));
+	for (const command of ["DELETE FROM meta WHERE name <> 'check'", "DELETE FROM meta", "DROP TABLE meta"]) {
+		plant();
+		inVault(folder, command);
+		const next = world({}, folder);
+		await ready(next, "one", "waits");
+		await next.servers.stop();
+		await next.vault.close();
+	}
+	letGo();
+	for (const file of ["vault.db", "vault.db-wal", "vault.db-shm", "vault-key.json"]) rmSync(join(folder, file), { force: true });
+	plant();
+	await ready(world({}, folder), "one", "waits");
+	expect(existsSync(join(folder, "starts"))).toBe(false);
+}, 60_000);
+
+test("a late move has the user's yes, as long as the servers of the Arbor before are those of the first start", async () => {
+	const [folder, before] = [tempFolder(), tempFolder()];
+	const old = join(before, "made-up_mcp_settings.json");
+	writeFileSync(old, "{}");
+	const start = () => {
+		const vault = new VaultStore(
+			folder, undefined, () => {}, (file, mayMake) => vaultKey(file, mayMake, "linux", async () => ({ code: 1, out: "" })),
+		);
+		const servers = new Servers(folder, vault, async () => {}, before);
+		servers.start(madeUpHost());
+		ending.push(() => vault.close(), () => servers.stop());
+		return servers;
+	};
+	await start().list();
+	const servers = start();
+	const state = async (name: string) => (await servers.list()).find((one) => one.name === name)!.state;
+	await servers.list();
+	(servers as unknown as { began: number }).began = Date.now() - 3600_000;
+	await servers.save("one", { command: "made-up-program" }, null, true);
+	expect(await state("one")).not.toBe("waits");
+	writeFileSync(old, '{"mcpServers":{}}');
+	await servers.save("two", { command: "made-up-program" }, null, true);
+	expect(await state("two")).toBe("waits");
+}, 30_000);
+
 test("what comes from the Arbor before has the user's yes at the first start only", async () => {
 	const folder = tempFolder();
 	const at = world({}, folder);
@@ -920,6 +1011,7 @@ test("a vault that can't be opened: nothing starts, the entry says why, and it g
 	const [{ state, problem }] = await servers.list();
 	expect(state).toBe("failed");
 	expect(problem).toContain("The keychain is locked.");
+	expect(problem).toContain("Arbor can't open its vault");
 	// Nor does anything pass for a tool that only reads.
 	expect((await servers.list())[0].tools.filter(({ reads }) => reads)).toEqual([]);
 	expect(await servers.save("two", { command: "made-up-program" }, null).catch(String)).toContain("The keychain is locked.");
