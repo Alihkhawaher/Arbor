@@ -11,7 +11,7 @@ import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, namesArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
-import { DELETERS, EMPTIERS, GOES, lists, LOSING, ofGit, programName } from "./words";
+import { DELETERS, EMPTIERS, GOES, lists, LOSING, NOWHERE, ofGit, programName } from "./words";
 
 export interface Look extends Pick<Check, "inPlan" | "changes"> {
 	needs: Need[];
@@ -113,7 +113,7 @@ function asCommand(names: string[] | null, { session, host, foreign }: Asker): N
 	const why = "Runs a command";
 	if (!foreign && host.allowed(session.id, ALL)) return [];
 	if (!names?.length) return [foreign ? { why } : { why,
-		again: { keys: [ALL], label: "for any command in this session, but for what can't be undone or leaves this computer", until: "session" } }];
+		again: { keys: [ALL], label: "in this session", until: "session" } }];
 	const label = `for ${names.map((name) => `\`${name}\``).join(", ")} in this project`;
 	return [{ why, again: { keys: names.map((name) => `command:${name}`), label, until: "project" } }];
 }
@@ -130,7 +130,7 @@ function reads(step: Step, where: Where): Need[] {
 	// `/c del a.txt`, `/e/y`: options.
 	const isOption = (text: string) => /^\/[\w?]*(?::|$)|^\/\/\w$/.test(text) || (step.shell !== "bash" && /^(?:\/[\w?]{1,2}(?= |$)|(?:\/\w)+$)/.test(text));
 	// A pattern may go through a link, and a `..` up from where one leads.
-	const named = step.pieces.filter(({ text, stars }, at) => !isCompared(step, at) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
+	const named = [...step.pieces, ...step.command.reads].filter(({ text, stars }, at) => !isCompared(step, at) && !NOWHERE.test(text) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
 	return named.flatMap((name) => {
 		const files = filesOf(name, step);
 		// What is too much to list here, or only the shell knows, may go through a link all the same.

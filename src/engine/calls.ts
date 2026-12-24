@@ -235,13 +235,14 @@ export class Calls {
 			if (!left.length) return null;
 			const instead = bypass && left.find((need) => need.instead)?.instead;
 			if (instead) return instead;
-			const again = left.every((need) => need.again)
-				? [...new Set(left.map((need) => need.again?.label))].join(" and ")
-				: null;
+			const labels = left.every((need) => need.again) ? [...new Set(left.map((need) => need.again?.label))].join(" and ") : null;
+			const commands = labels !== null && left.some((need) => need.again?.keys.includes(COMMANDS));
+			const again = commands ? labels.replaceAll(", until this session ends", "") : labels; // "in this session and in C:\work" says it.
 			const answer = await this.wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
 				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
+				...(commands && { commands: true as const }),
 			});
 			if (signal.aborted) return INTERRUPTED;
 			if (answer?.type !== "approval") continue;

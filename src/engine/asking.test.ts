@@ -212,9 +212,19 @@ test("a turn from elsewhere asks as if nothing had been allowed, until the user 
 	expect(act.ran).toHaveLength(4);
 });
 
+test("the button of a yes to any command stays short beside another reason, and says that it is one", async () => {
+	const every: Need = { why: "Runs a command", again: { keys: ["commands"], label: "in this session", until: "session" } };
+	const there: Need = { why: "Reads there", again: { keys: ["read:there"], label: "in /there, until this session ends", until: "session" } };
+	expect((await asks([every])).item.ask).toEqual({ type: "approval", why: ["Runs a command"], again: "in this session", commands: true });
+	expect((await asks([every, there])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "Reads there"], again: "in this session and in /there", commands: true });
+	expect((await asks([there])).item.ask).toEqual({ type: "approval", why: ["Reads there"], again: "in /there, until this session ends" });
+	// Where there is no such button, nothing says what it would do.
+	expect((await asks([every, { why: "No copy", always: true }])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "No copy"], again: null });
+});
+
 /** As a command without a name asks: `lost` is what always asks. */
 function shell() {
-	const every: Need = { why: "Runs a command", again: { keys: ["commands"], label: "for any command in this session", until: "session" } };
+	const every: Need = { why: "Runs a command", again: { keys: ["commands"], label: "in this session", until: "session" } };
 	return tool("sh", {
 		kind: "command",
 		check: ({ path }, { host, foreign, session }) => ({
