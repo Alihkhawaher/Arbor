@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { round } from "../parts/bars";
 import type { SessionInfo } from "../../api";
-import { since } from "../say";
+import { ahead, since } from "../say";
 import { marked } from "./memory";
+import { timesOf, whenOf } from "./schedules";
 import { inOrder } from "./sessions";
 import { dayOf, daysUntil, sum } from "./stats";
 
@@ -40,4 +41,31 @@ test("ago is said only of minutes and hours", () => {
 	expect(since(now)).toBe("now");
 	expect(since(now - 5 * 60_000)).toBe("5 min ago");
 	expect(since(now - 3 * 24 * 3_600_000)).not.toContain("ago");
+});
+
+test("a time to come has its day in words as long as the day is near", () => {
+	const now = new Date(2026, 11, 24, 23, 30).getTime();
+	const on = (day: number, hour = 8, month = 11) => ahead(new Date(2026, month, day, hour).getTime(), now);
+	expect([on(24, 23), on(25, 0), on(26), on(30), on(31), on(2, 8, 12)]).toEqual([
+		"today at 23:00", "tomorrow at 00:00", "Saturday at 08:00", "Wednesday at 08:00", "31 Dec at 08:00", "2 Jan 2027 at 08:00",
+	]);
+});
+
+test("a schedule's times come back out of the form as they went in", () => {
+	for (const when of ["0 8 * * 1-5", "5 0 * * *", "*/15 * * * *", "0 * * * *", "0 */6 * * *", "30 22 * * 0", "0 9 * * 0,6", "0 9 1 */3 *", "0 8 * * mon-fri", "0 8-18 * * *", "61 8 * * *", new Date(2027, 1, 22, 8, 15).getTime()]) {
+		expect(whenOf(timesOf(when))).toBe(when);
+	}
+	expect(["0 8 * * 1-5", "5 0 * * *", "*/15 * * * *", "0 8 * * mon-fri", "0 8 1 * *", 1e12].map((when) => timesOf(when).how)).toEqual(["week", "day", "often", "fields", "fields", "once"]);
+	// The same days, written otherwise.
+	expect(whenOf(timesOf(" 0  8 * * 5-7 "))).toBe("0 8 * * 0,5,6");
+	expect(whenOf(timesOf("0 8 * * 1,2,3"))).toBe("0 8 * * 1-3");
+	expect(timesOf("0 8 * * 5-1").how).toBe("fields");
+});
+
+test("a time that isn't whole yet is none", () => {
+	const times = timesOf("0 8 * * 1-5");
+	expect(whenOf({ ...times, time: "" })).toBeNull();
+	expect(whenOf({ ...times, days: [] })).toBeNull();
+	expect(whenOf({ ...times, how: "once", once: "" })).toBeNull();
+	expect(whenOf({ ...times, how: "fields", fields: " " })).toBeNull();
 });

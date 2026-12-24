@@ -15,6 +15,8 @@ export interface FieldProps {
 	lines?: number;
 	/** Dots in place of letters, until the eye is pressed. */
 	secret?: boolean;
+	/** A time, or a day and a time: the browser's own field for it. */
+	type?: "time" | "datetime-local";
 	/** A path, an address, a command: the code's letters, left to right. */
 	mono?: boolean;
 	disabled?: boolean;
@@ -74,7 +76,7 @@ export function Field(p: FieldProps) {
 				{p.lines ? (
 					<textarea {...shared} rows={p.lines} style={{ minHeight: `calc(${p.lines}lh + 12px)` }} />
 				) : (
-					<input {...shared} type={p.secret && !seen ? "password" : "text"} autoComplete="off" />
+					<input {...shared} type={p.secret && !seen ? "password" : (p.type ?? "text")} autoComplete="off" />
 				)}
 				{p.secret && (
 					<IconButton

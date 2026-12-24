@@ -1,7 +1,7 @@
 /** All sessions by project, and the ways to the other screens: beside every screen in a browser, or a screen of its own. */
 
 import type { Place, Project, SessionInfo } from "../../api";
-import { Activity, Brain, FolderOpen, FolderLock, Globe, MoreHorizontal, Plug, Plus, Search, Settings } from "../../view/icons";
+import { Activity, Brain, Clock, FolderOpen, FolderLock, Globe, MoreHorizontal, Plug, Plus, Search, Settings } from "../../view/icons";
 import { Finder } from "../../view/search";
 import { Button, IconButton } from "../parts/button";
 import { Field } from "../parts/field";
@@ -17,6 +17,7 @@ import { type Child, useMemo, useState } from "../view";
 
 const WAYS: [name: string, icon: Child, to: Place][] = [
 	["Use of models", <Activity size={16} />, { page: "stats", session: null }],
+	["Schedules", <Clock size={16} />, { page: "schedules" }],
 	["Session memory", <Brain size={16} />, { page: "memory" }],
 	["Browser", <Globe size={16} />, { page: "browser", id: null }],
 	["Connectors", <Plug size={16} />, { page: "connectors" }],

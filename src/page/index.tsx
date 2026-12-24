@@ -9,6 +9,7 @@ import { Tips } from "./parts/tip";
 import { BrowserScreen } from "./pages/browser";
 import { ConnectorsScreen } from "./pages/connectors";
 import { MemoryScreen } from "./pages/memory";
+import { SchedulesScreen } from "./pages/schedules";
 import { Sessions } from "./pages/sessions";
 import { SettingsScreen } from "./pages/settings";
 import { NewSessionScreen } from "./pages/start";
@@ -38,7 +39,7 @@ function Screen({ at }: { at: Place }): Child {
 		case "connectors":
 			return <ConnectorsScreen />;
 		case "schedules":
-			return <Empty title="Schedules">They can't be used yet.</Empty>;
+			return <SchedulesScreen />;
 	}
 }
 

@@ -162,6 +162,12 @@ function Head({ info }: { info: SessionInfo }) {
 	);
 }
 
+/** VS Code asks where to; a browser downloads it from the address that comes. */
+async function saveChat(id: string): Promise<void> {
+	const address = await arbor.shell.saveChat(id);
+	if (address) Object.assign(document.createElement("a"), { href: address, download: "" }).click();
+}
+
 /** What can be done with a session, on its screen and in the list. `asked`: the window that asks before something is done. */
 export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Child; rename: () => void } {
 	const [open, setOpen] = useState<"" | "name" | "remove" | "move">("");
@@ -172,6 +178,7 @@ export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Ch
 		{ label: "Move to a project", onPick: () => setOpen("move") },
 		{ label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
 		{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
+		{ label: "Save as a file…", onPick: () => void run(saveChat(info.id)) },
 		{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
 		"-",
 		{ label: "Delete", risky: true, onPick: () => setOpen("remove") },

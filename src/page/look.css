@@ -595,6 +595,8 @@ button.line-row:hover { background: var(--hover); }
 .large .setting > :first-child { flex: none; }
 .large .value { flex-direction: row-reverse; align-items: flex-start; }
 .large .value > .field { flex: 1; }
+/* A long text scrolls in itself, so that what follows it is not far away. */
+.large textarea { max-height: min(480px, 60vh); }
 .opened-row { padding: 6px 0 16px 22px; }
 .opened-row > .output { margin-top: 10px; }
 .table { width: 100%; margin-top: 10px; border-collapse: collapse; }
@@ -608,8 +610,21 @@ button.line-row:hover { background: var(--hover); }
 .sheet [role="list"] .row { margin-inline: -10px; }
 .sheet section { padding-top: 12px; }
 .sheet .line-row { padding-inline: 0; }
+.sheet .line-row > :first-child { min-width: 0; overflow-wrap: anywhere; }
 .opened-row > ul { margin-top: 10px; padding-inline-start: 18px; }
 .opened-row > p { margin-bottom: 10px; }
+.schedule { padding: 4px 0 12px; border-bottom: 1px solid var(--line); }
+.schedule > .title-line { min-height: 32px; }
+.schedule .acts { display: flex; flex: none; }
+.schedule > p { overflow-wrap: anywhere; }
+.when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.when > .choice { width: auto; }
+.when > .field { flex: 0 1 auto; }
+.when > .field:has(.mono) { flex: 1 1 140px; }
+.when > .field-wrong { flex-basis: 100%; margin: 0; }
+.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 4px; margin-top: 8px; }
+.form .days label { display: flex; gap: 6px; margin: 0; font-weight: 400; }
+.form b { display: block; margin-bottom: 4px; }
 .look-for { display: flex; flex-wrap: wrap; gap: 8px; }
 .look-for > .field { flex: 1 1 240px; }
 .memo { padding: 6px 0 12px; border-bottom: 1px solid var(--line); }

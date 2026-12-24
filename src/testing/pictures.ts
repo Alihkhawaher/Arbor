@@ -69,7 +69,35 @@ const SCREENS: Record<string, Screen> = {
 	sessions: { at: { page: "sessions" }, set: (made) => void (made.begins.where = "browser") },
 	totals: { at: { page: "stats", session: null }, then: (browser) => browser.hover(".plot > div:nth-last-child(3)").then(() => browser.until("document.querySelector('.tip')")) },
 	stats: { at: { page: "stats", session: "late" } },
-	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key" }) },
+	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", session: at ? null : "late" })) }) },
+	schedules: { at: { page: "schedules" } },
+	unplanned: { at: { page: "schedules" }, set: (made) => void (made.schedules = { ...made.schedules, list: async () => [] }) },
+	plan: { at: { page: "schedules" }, then: async (browser) => (await browser.click(".schedule:nth-of-type(3) [aria-label='Change it']"), await browser.until("document.querySelector('dialog [role=status]')?.textContent")) },
+	weekly: { at: { page: "schedules" }, then: async (browser) => (await browser.click(".schedule:nth-of-type(4) [aria-label='Change it']"), await browser.until("document.querySelector('dialog [role=status]')?.textContent")) },
+	fields: {
+		at: { page: "schedules" },
+		then: async (browser) => {
+			await browser.click(".sheet > .title-line .button");
+			await browser.until("document.querySelector('dialog [aria-label^=\"When\"]')");
+			await browser.run("document.querySelector('dialog [aria-label^=\"When\"]').focus()");
+			await browser.key("ArrowDown");
+			await browser.until("document.querySelector('[role=listbox]')");
+			await browser.key("End");
+			await browser.key("Enter");
+			await browser.until("document.querySelector('dialog input.mono')");
+			await browser.run("(document.querySelector('dialog input.mono').focus(), document.querySelector('dialog input.mono').select())");
+			await browser.type("0 8 *");
+			await browser.until("document.querySelector('dialog .field-wrong')");
+		},
+	},
+	prompt: {
+		at: { page: "settings", at: "Rules" },
+		set: (made) => void (made.values = { ...made.values, "rules.prompt": Array.from({ length: 12 }, (_, at) => `# Part ${at + 1}\n\nLook before you change something, and say what you will do when it takes more than a few steps.\n\n- Small steps\n- No more than was asked for`).join("\n\n") }),
+	},
+	scheduled: {
+		at: chat("late"),
+		set: (made) => void (made.chats.late = numbered([{ type: "message", from: { by: "schedule", id: "due", name: "What is due today" }, text: "List the packets that are due today, and those that are late.", files: [] }])),
+	},
 	memory: { at: { page: "memory" }, then: async (browser) => (await browser.type("umlaut"), await browser.until("document.querySelector('mark')")) },
 	old: { at: { page: "memory" }, set: (made) => void (made.memory = { ...made.memory, old: async () => ({ sessions: 214, entries: 48_300, taking: false }) }) },
 	connectors: { at: { page: "connectors" }, then: (browser) => browser.click(".row > button") },

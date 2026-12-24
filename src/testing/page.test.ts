@@ -1077,6 +1077,162 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.careful').textContent")).toContain("lies open in /made-up/key.");
 	});
 
+	const schedule = (name: string) => `[...document.querySelectorAll(".schedule")].find((each) => each.ariaLabel === ${JSON.stringify(name)})`;
+	const inForm = (label: string) => `document.getElementById([...document.querySelectorAll("dialog label")].find((each) => each.textContent === "${label}").htmlFor)`;
+	/** Chooses in the list that opens. */
+	const choose = async (at: string, words: string) => {
+		await run(`${at}.focus()`);
+		await browser.key("ArrowDown");
+		await browser.until("document.querySelector('[role=listbox]')");
+		await run(`[...document.querySelectorAll("[role=option]")].find((each) => each.textContent.startsWith(${JSON.stringify(words)})).click()`);
+		await browser.rest();
+	};
+	const status = "document.querySelector('dialog [role=status]').textContent";
+
+	inPage("the schedules: when, what came of the last time and the way there; a switch, a start, and gone only after a question", async () => {
+		await openAt({ page: "schedules" }, inBrowser);
+		const text = (name: string) => run<string>(`${schedule(name)}.textContent`);
+		expect(await run("document.querySelector('.sheet').textContent")).toContain("They only go off while Arbor runs");
+		expect(await text("Read the old catalogue")).toMatch(/Every 6 hours, next (today|tomorrow) at .*Didn't begin 1 h ago: There is no folder/);
+		expect(await text("Speed of the search")).toMatch(/Passed over \d+ min ago, as Longer loans in winter wasn't done/);
+		expect(await text("Spring letter")).not.toContain("next");
+		await run(`${schedule("Spring letter")}.querySelector("[role=switch]").click()`);
+		await browser.rest();
+		const saved = lastCall(made, "schedules.save")?.[0] as Record<string, unknown>;
+		expect(saved).toMatchObject({ id: "spring", on: true, project: "seeds" });
+		expect(["words", "next", "last"].filter((each) => each in saved)).toEqual([]);
+		expect(await run(`${schedule("Spring letter")}.querySelector("[role=switch]").ariaChecked`)).toBe("true");
+		// Pressed twice it begins once.
+		await run(`(${schedule("Spring letter")}.querySelector("[aria-label='Run it now']").click(), ${schedule("Spring letter")}.querySelector("[aria-label='Run it now']").click())`);
+		await browser.rest();
+		expect(made.calls.filter(([call]) => call === "schedules.run")).toEqual([["schedules.run", "spring"]]);
+		expect(await run(`${schedule("Spring letter")}.querySelector(".mark").getAttribute("aria-label")`)).toBe("Working");
+		await run(`${schedule("Spring letter")}.querySelector(".link").click()`);
+		await browser.until("document.querySelector('.mine .from')");
+		expect(await run("document.querySelector('.mine .from').textContent")).toBe("From the schedule Spring letter");
+		await browser.click(".mine .from .link");
+		await browser.until("document.querySelector('.schedule')");
+		await run(`${schedule("Spring letter")}.querySelector("[aria-label='Delete it']").click()`);
+		await browser.until("document.querySelector('dialog')");
+		expect(lastCall(made, "schedules.remove")).toBeUndefined();
+		await press("Delete", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(lastCall(made, "schedules.remove")).toEqual(["spring"]);
+		expect(await run("document.querySelectorAll('.schedule').length")).toBe(3);
+	});
+
+	inPage("a schedule is made by the keyboard: plain times, days, or five fields that say what is wrong with them", async () => {
+		await openAt({ page: "schedules" }, (program) => (program.schedules = { ...program.schedules, list: async () => [] }));
+		await press("New schedule");
+		await browser.until("document.querySelector('dialog')");
+		const go = "document.querySelector('dialog .button.go')";
+		expect(await run(`${go}.disabled`)).toBe(true);
+		await run(`${inForm("Name")}.focus()`);
+		await browser.type("Tests");
+		await browser.key("Tab");
+		await browser.type("Run all tests");
+		await browser.until(`${status}.includes("Next")`);
+		await choose(inForm("When"), "On days");
+		await run(`document.querySelector("dialog [type=time]").focus()`);
+		// One part of it empty is no time yet, and leaves the other parts alone.
+		for (const key of ["Backspace", "0", "7", "3", "0", "a"]) await browser.key(key);
+		for (const day of ["Wed", "Thu", "Fri"]) await run(`[...document.querySelectorAll(".days label")].find((each) => each.textContent === "${day}").click()`);
+		await browser.until(`${status}.includes('By "30 7 * * 1,2"')`);
+		await choose(inForm("When"), "By the");
+		const fields = "document.querySelector('dialog input.mono')";
+		// What was chosen stands there, to go on with.
+		expect(await run(`${fields}.value`)).toBe("30 7 * * 1,2");
+		await run(`${fields}.select()`);
+		await browser.type("0 8 *");
+		await browser.until("document.querySelector('dialog .field-wrong')?.textContent.startsWith('Five fields')");
+		expect(await run(`[${fields}.ariaInvalid, ${go}.disabled]`)).toEqual(["true", true]);
+		await browser.type(" * 1-5");
+		await browser.until(`${status}.startsWith("Monday to Friday at 08:00")`);
+		expect(await run(`${status}.match(/ at \\d\\d:\\d\\d/g).length`)).toBe(4);
+		made.fails["schedules.save"] = "This name is taken.";
+		await run(`${go}.click()`);
+		await browser.until("document.querySelector('dialog [role=alert]')?.textContent === 'This name is taken.'");
+		await run(`${go}.click()`);
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "schedules.save")?.[0]).toMatchObject({ id: "", name: "Tests", on: true, when: "0 8 * * 1-5", project: "seeds", message: { text: "Run all tests", files: [] } });
+	});
+
+	inPage("a schedule is changed: another folder and model, once at a time; what isn't shown of it stays, and what was typed is kept", async () => {
+		await openAt({ page: "schedules" }, (program) => (program.shell = { ...program.shell, pickFolder: async () => "/made-up/other" }));
+		const change = async (name: string) => {
+			await run(`${schedule(name)}.querySelector("[aria-label='Change it']").click()`);
+			await browser.until(`document.querySelector('dialog [role=status]')?.textContent`);
+		};
+		await change("Speed of the search");
+		expect(await run("document.querySelector('dialog [role=radio][aria-checked=true]').textContent")).toBe("Plan");
+		await choose(inForm("Project or folder"), "Another");
+		await choose(inForm("When"), "Once");
+		await run(`${inForm("Name")}.select()`);
+		await browser.type("Speed");
+		await wait(600);
+		made.begins.kept = JSON.parse(JSON.stringify(made.begins.kept));
+		await loadAgain();
+		await change("Speed of the search");
+		expect(await run(`${inForm("Name")}.value`)).toBe("Speed");
+		await press("Save", "document.querySelector('dialog')");
+		await browser.until("!document.querySelector('dialog')");
+		// In the browser's own hours: the tests have others.
+		const eight = await run("(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 8).getTime(); })()");
+		expect(lastCall(made, "schedules.save")?.[0]).toMatchObject({
+			id: "bench", name: "Speed", folder: "/made-up/other", mode: "plan", model: { provider: "workshop", model: "birch-coder-30b" },
+			when: eight,
+		});
+		expect("project" in (lastCall(made, "schedules.save")?.[0] as object)).toBe(false);
+	});
+
+	inPage("a session is saved as a file: a browser downloads it, and a failure is said", async () => {
+		await openAt({ page: "chat", session: "done" }, inBrowser);
+		await run("HTMLAnchorElement.prototype.click = function () { window.downloaded = [this.href.slice(0, 18), this.hasAttribute('download')]; }");
+		const save = async () => {
+			await browser.click("[aria-label='This session']");
+			await browser.until("document.querySelector('[role=menu]')");
+			await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Save as a file…').click()");
+			await browser.rest();
+		};
+		await save();
+		expect(lastCall(made, "shell.saveChat")).toEqual(["done"]);
+		expect(await run("window.downloaded")).toEqual(["data:text/markdown", true]);
+		await run("window.downloaded = null");
+		made.fails["shell.saveChat"] = "The disk is full.";
+		await save();
+		expect(await run("[window.downloaded, document.querySelector('.notice.bad').textContent]")).toEqual([null, "The disk is full."]);
+	});
+
+	inPage("the system prompt: changed line by line, and back to Arbor's own only after a question", async () => {
+		await openAt({ page: "settings", at: "rules.prompt" });
+		const field = control("System prompt");
+		const back = `${field}.closest(".value").querySelector("[aria-label^='Back to']")`;
+		expect(await run(`[${field}.value.split("\\n")[0], Boolean(${back})]`)).toEqual(["You work for the user.", false]);
+		await run(`${field}.focus(); ${field}.setSelectionRange(0, 0)`);
+		await browser.type("Be kind.");
+		await browser.key("Enter");
+		await run(`${field}.blur()`);
+		await browser.rest();
+		const [key, text] = values().at(-1) as [string, string];
+		expect([key, text.split("\n").slice(0, 2)]).toEqual(["rules.prompt", ["Be kind.", "You work for the user."]]);
+		await run(`${back}.click()`);
+		await browser.until("document.querySelector('dialog')");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('dialog')");
+		expect(values().length).toBe(1);
+		await run(`${back}.click()`);
+		await browser.until("document.querySelector('dialog')");
+		await press("Put it back", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(values().at(-1)).toEqual(["rules.prompt", null]);
+		expect(await run(`${field}.value.split("\\n")[0]`)).toBe("You work for the user.");
+	});
+
+	inPage("the vault's log says in a sentence what was looked for and isn't there", async () => {
+		await openAt({ page: "vault" }, (program) => (program.vault = { ...program.vault, log: async (before) => (before ? [] : [{ at: Date.now(), name: "mcp/exa/sign-in", did: "missing", who: "the MCP server exa", session: null }]) }));
+		expect(await run("document.querySelector('.line-row > span').textContent")).toBe("The MCP server exa looked for mcp/exa/sign-in, which isn't there");
+	});
+
 	inPage("a connector says what it needs, and takes it", async () => {
 		await openAt({ page: "connectors" });
 		await browser.click(".row > button");
@@ -1214,7 +1370,7 @@ describe("the page", () => {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
 				...["Models", "Approvals", "MCP servers"].map((at): Place => ({ page: "settings", at })),
-				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "browser", id: null },
+				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null },
 			];
 			for (const place of [null, ...places]) {
 				await (place ? openAt(place, undefined, theme) : parts(theme));
