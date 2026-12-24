@@ -164,12 +164,13 @@ export function makeBackend(core: Core): Backend {
 				const message = findMessage(store.log(id), item);
 				if (!message) throw new Error("There is no such message in this chat.");
 				const stayed = files ? await core.checkpoints.restore(core.info(id), item) : [];
+				const clean = await core.rules.ready(id, item);
 				const talk = core.talk(id);
 				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
 				core.write(talk, (log) => {
 					const { last } = log;
 					const number = log.next++;
-					const rules = ofRules(() => core.rules.back(id, item, number, files));
+					const rules = ofRules(() => core.rules.back(id, item, number, files, clean));
 					const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...rules, ...left(stayed)].join(". ");
 					const note = { id: number, at: Date.now(), text };
 					const failed = chat && store.failed.has(id);
@@ -195,6 +196,7 @@ export function makeBackend(core: Core): Backend {
 						"There is nothing to take back: the last restore was undone already, or the chat went on after it.",
 					);
 				const stayed = last.files ? await core.checkpoints.undo(core.info(id)) : [];
+				const clean = await core.rules.ready(id, last.note?.id ?? Infinity);
 				core.write(talk, (log) => log.add({ t: "forth" }));
 				const { note } = last;
 				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
@@ -202,7 +204,7 @@ export function makeBackend(core: Core): Backend {
 					talk.anew();
 					if (last.failed) store.failed.add(id);
 				}
-				const rules = last.files && note ? ofRules(() => core.rules.forth(id, note.id)) : [];
+				const rules = last.files && note ? ofRules(() => core.rules.forth(id, note.id, clean)) : [];
 				for (const text of [...rules, ...left(stayed)]) core.note(id, text);
 				return stayed.map(({ path }) => path);
 			});
