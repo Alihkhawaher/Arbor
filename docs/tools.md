@@ -39,11 +39,16 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
 - A file comes back with the bytes it had, whatever git's settings make of line ends (`core.autocrlf`, `.gitattributes`) and
   whatever filter a file goes through. Only for a large file that git holds as a pointer (Git LFS), and that wasn't changed, the user's own git
   has to find the content.
+  The checkpoints of 5.0.1 don't say how each file's lines ended. Where the size that git noted doesn't tell it either, a file keeps the line
+  ends that it has at the restore, and one that is gone comes back as git gives it.
 - Files that Arbor's own tools change get a copy of their own besides. So those can be put back where there is no git, too, or
   outside the project.
 - A restore takes back only what the session itself did since that message, in its folder: what it changed is as before, what it made is
   gone. The files at the end of each turn are written down for this too. What it replaces has a copy first, for *Undo*, which goes by
   the same rule.
+- A restore that didn't get through names the files that aren't back yet: another program has them open, or they can't be written. The others are.
+  Done again, it goes on with those, also after Arbor ended in the middle of it, and one *Undo* takes all of it back. The same holds for *Undo*
+  itself.
 - When no checkpoint can be made, the chat says why. Then a restore brings back only what Arbor's own tools changed, and never takes
   an older state for that message's.
 

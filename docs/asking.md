@@ -66,25 +66,38 @@ shell. Two readers look at it.
 **Where a push goes.** The question names the repository and the branch that git would move there, by the settings that decide it
 (`push.default`, `remote.pushDefault`, `branch.<name>.pushRemote`, a remote's `push`, `git -c`): on a branch made from `origin/main`, a
 plain `git push` may go to `main`. A yes for one branch is none for another. When only git knows the branch, or the line changes branch
-or settings before it pushes, it asks each time.
+or settings before it pushes, it asks each time. `"$(git branch --show-current)"` is the open branch. An alias of git's (`git p`) is looked up and
+counts as what it stands for.
 
 **Another computer.** On Windows a mere look at `\\server\share`, `//server/share` or `file://server/...` signs in there as the user. So a
-command with such a name in it asks, whatever it does, and Arbor doesn't look there before the yes, nor follow a link that leads there.
-Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, one that a pattern
-finds, and `link/..`, which Bash takes from where the link leads.
+command with such a name in it asks, and Arbor doesn't look there before the yes, nor follow a link that leads there.
+With slashes such a name counts only where a file is taken: by a program known for that, after an option like `--file`, by `>`. Elsewhere
+`//a/b` is an XPath, a remark or a path in a container (`docker exec web ls //app`). With backslashes it always counts, but for a pattern
+or a text.
+Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, and one that a pattern
+finds.
 Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
 
 **What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
-`Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it.
+`Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it. In a header or a sign-in (`-H`, `-u`, `-Headers`) only what a
+file gives counts: `$(gh auth token)` is what it is there for.
 
 **Where a command works.** A `cd` is followed as each shell does it: alone it goes home in Bash and PowerShell 7, `cd -` and `popd` go
-back. When only the shell knows the folder, what deletes by a plain name there asks.
+back. When only the shell knows the folder, what deletes by a plain name there asks. In `link/../a` some programs go up from where the link
+leads, others from where it stands: both files are looked at, and one that asks is enough. In Bash `a/../b` is `b` only while `a` is an
+ordinary folder now, and nothing before it in the line can have put a link there. If not, or with a pattern before the `..`, a delete asks.
+
+**The folder for temporary files** is free to delete in, and only as long as the line can't have moved it: a line that sets `TMPDIR`, `TEMP`
+or `HOME`, takes names of variables from elsewhere (`export $(cat .env)`, `Set-Item "env:$k" $v`) or runs a script in the same shell asks
+before a delete by such a variable. A `TEMP` that is a whole drive, the user's own folder or `Documents` isn't taken for one. `mount` asks
+each time, as later commands may see it. A delete by a name that the line itself gave a folder (`ln -s ~/Documents x; rm -rf x/*`,
+`subst`, a junction) asks, too.
 
 **A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
 is before Bash 5.2 and in other shells.
 
-**Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`. A program
-that sets itself up by `eval "$(ssh-agent)"` doesn't.
+**Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
+`bash <(curl ...)`, `x=$(curl ...); eval "$x"`, `[scriptblock]::Create((irm ...))`. A program that sets itself up by `eval "$(ssh-agent)"` doesn't.
 
 The look is taken again right before the command runs. If a reason came up meanwhile that the user didn't see, it doesn't run. A
 command with more than 4,000 words always asks.
@@ -103,13 +116,16 @@ the system's folders and the session's own folder are never deleted.
 - **`web_fetch` asks nothing for an address outside of the user's network, in Plan mode either.** An address can carry something along
   (`https://.../?a=...`), so a model that was talked into it by a page or a file could send out what it has read that way. The same holds
   for a command that only gets something: `curl "https://.../$(...)"`.
+- `web_fetch` holds a request to the addresses that it found when it looked whether to ask. When the name couldn't be found then, as behind a
+  proxy that looks names up itself, the request looks it up anew, and a name that leads to the user's own network only then isn't noticed.
 - **A command that goes through a folder may look at where the links in it lead, on another computer, too:** `ls -la`, `rg word`, `grep -r`,
   `cp -r`. Arbor's own search and patterns don't. The same holds for git, when a folder's `.git` stands on another computer.
 - A drive letter that stands for a share (`Z:`) is taken for a drive of this computer: the user connected it, and is signed in there. Outside
   the session's folder it asks as any folder does.
 - A program that opens files by itself (`node script.js`) can change what it likes. So can an MCP server.
 - Bypass stops mistakes, not a model that hides what it does. Not seen: a new alias (`Set-Alias r Remove-Item; r a`), a program's name out
-  of a variable that wasn't given in the same line, `cmd /c start /b del a`, a file that `awk`, `perl` or `php` code names
+  of a variable that wasn't given in the same line, a `TEMP` that a function of a module moves, or a line that puts
+  that name together outside of the ways above (`Set-Item "en$('v'):TE$x"`), `cmd /c start /b del a`, a file that `awk`, `perl` or `php` code names
   (`awk '{print > "a"}'`), and code for a language from a pipe (`... | python`).
 - A hook ([hooks.md](hooks.md)) can only make Arbor stricter. The user's yes is to `hooks.json` and
   the project's files that its commands name, as they are, in the shell that is set, not to what those load. One that looks at

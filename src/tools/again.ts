@@ -4,10 +4,10 @@
  */
 
 import type { Need } from "../api";
-import { isInside, pathFor, realPath, shown, slashes } from "./files";
+import { isFolder, isInside, realPath, shown, slashes } from "./files";
 import { readWords, type Known, type Shell } from "./reading";
 import { asksToRead, type Where } from "./places";
-import { isFolder, matching, type Step } from "./steps";
+import { filesOf, matching, type Step } from "./steps";
 import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, RUNS_OF, set, SHELLS, lists } from "./words";
 import WORDS from "./words.json";
 
@@ -55,9 +55,10 @@ export function asksOf(paths: string[], shell: Shell, where: Where): Need[] {
 }
 
 /** A file or folder of the project by its name in it; null when it is elsewhere, or only the shell knows. */
-function inside(name: string, { at, shell }: Step, { session }: Where): string | null {
-	if (!name || at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
-	const path = pathFor(shell, at[0], name);
+function inside(name: string, step: Step, { session }: Where): string | null {
+	if (!name || step.at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
+	const [path, other] = filesOf(name, step) ?? [];
+	if (!path || other) return null;
 	const isThere = isInside(session.folder, path) && isInside(realPath(session.folder), realPath(path));
 	return isThere ? slashes(shown(session.folder, path)) : null;
 }
@@ -166,6 +167,8 @@ function targets(name: string, args: string[]): string[] | null {
 
 function runsCode(name: string, args: string[]): boolean {
 	const own = RUNS_OF[name === "git" ? `git ${ofGit(args)[0]}` : name] ?? "";
+	// `gh auth status -t` shows the token, as `gh auth token` does.
+	if (name === "gh" && args[0] === "auth" && (args[1] === "token" || args.some((arg) => /^-\w*t|^--show-t/.test(arg)))) return true;
 	return has(args, own) || args.some((arg) => {
 		const [flag] = arg.split("=");
 		return flag.length > 4 && [...RUNS].some((whole) => whole.startsWith(flag));

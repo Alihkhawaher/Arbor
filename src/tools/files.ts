@@ -1,7 +1,7 @@
 /** Paths as models write them, where they lead, and how they are shown. */
 
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, type Stats, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
@@ -31,11 +31,22 @@ export function pathOf(folder: string, name: string): string {
 	return resolve(folder, path);
 }
 
-/** The same as a program in this shell has it. One of Unix goes up from where a link leads: `link/../a` is beside what `link` stands for. */
-export function pathFor(shell: string, folder: string, name: string): string {
-	const [first, ...rest] = shell === "bash" ? name.split(/(?:^|[\\/]+)\.\.(?=[\\/]|$)/) : [name];
-	const start = pathOf(folder, first || (/^[\\/]/.test(name) ? "/" : "."));
-	return rest.reduce((path, one) => join(dirname(entryAt(path)?.isSymbolicLink() ? realPath(path) : path), one), start);
+/**
+ * The same as programs have it, which is not one: in `link/../a` those of Unix go up from where the link leads, those of Windows from where
+ * it stands. Then both are given. Null: more than one link is in it, or `isKnown` says no of a folder that it goes up from.
+ */
+export function pathsFor(folder: string, name: string, own: string, isKnown: (path: string, found?: Stats) => boolean = () => true): string[] | null {
+	const named = pathOf(folder, name);
+	const [first, ...rest] = name.split(/(?:^|[\\/]+)\.\.(?=[\\/]|$)/);
+	let up = rest.length ? pathOf(folder, first || (/^[\\/]/.test(name) ? "/" : ".")) : named;
+	let links = 0;
+	for (const one of rest) {
+		const found = entryAt(up, own);
+		if (!isKnown(up, found)) return null;
+		if (found?.isSymbolicLink()) links++;
+		up = resolve(join(dirname(found?.isSymbolicLink() ? realPath(up, own) : up), one));
+	}
+	return links > 1 ? null : links ? [named, up] : [named];
 }
 
 /** Whether `path` is `folder` or in it, by their names. */
@@ -104,9 +115,18 @@ export function realPath(name: string, own = ""): string {
 export const itselfAt = (path: string) => (parse(path).root === path ? path : join(realPath(dirname(path)), basename(path)));
 
 /** What stands there; a link is one, wherever it leads. */
-export const entryAt = (path: string) => (isFar(path) || leadsFar(dirname(path)) ? undefined : lstatSync(path, { throwIfNoEntry: false }));
+export const entryAt = (path: string, own = "") => ((own && isInside(own, path) ? isStrange(dirname(path), own) : isFar(path) || leadsFar(dirname(path)))
+	? undefined : lstatSync(path, { throwIfNoEntry: false }));
 /** What it leads to, unless that is far. */
 export const foundAt = (path: string) => (leadsFar(path) ? undefined : statSync(path, { throwIfNoEntry: false }));
+
+export function isFolder(path: string): boolean {
+	try {
+		return !leadsFar(path) && statSync(path).isDirectory();
+	} catch {
+		return false;
+	}
+}
 
 /** Whether a repository is in this very folder. One that a link has on another computer counts, without a look there. */
 export function isTop(folder: string): boolean {

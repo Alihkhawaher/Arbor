@@ -20,6 +20,7 @@ export interface Command {
 	texts: string[]; // Here-documents it reads.
 	reads: Piece[]; // Files that come to its input.
 	fed: boolean; // It reads a file by `<`, or stands behind a pipe.
+	fromInner?: boolean; // It gets what another command gives as a file: `<(...)`.
 	before: string; // The sign before it: "", ";", "|", "&&", "||", "&".
 	depth: number;
 	value: boolean; // PowerShell: a value, not a command.
@@ -138,6 +139,7 @@ class Reader {
 		if (inner) {
 			this.at++;
 			this.code(")");
+			command.fromInner ||= sign === "<";
 			return true;
 		}
 		const same = this.match(/&?[ ]?(?:\d+|-)(?=$|[\s;|&)}])/y);
