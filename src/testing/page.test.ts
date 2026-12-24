@@ -2980,6 +2980,14 @@ describe("the page", () => {
 
 	inPage("300 pieces of an answer at the end of 10,000 rows: no frame takes long", async () => {
 		await long(10_000);
+		// A browser makes a program for its graphics card when it first draws something of a kind, such as the soft edge of a block of code, and the
+		// frame waits up to a quarter of a second for it. A user's browser keeps them on the disk, so that is once and for all; this one began with an
+		// empty folder. So all that an answer has is drawn once before.
+		made.change("done", { type: "add", item: { ...say(""), id: 999_999, at: 0 } as Item });
+		for (let from = 0; from < ANSWER.length; from += size) {
+			made.change("done", { type: "more", id: 999_999, text: ANSWER.slice(from, from + size) });
+			await browser.frame();
+		}
 		await run("new Promise((done) => setTimeout(done, 500))");
 		const watched = run<{ longest: number; middle: number }>(`(async () => {
 			const frames = [];
