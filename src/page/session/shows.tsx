@@ -107,7 +107,7 @@ const isBegun = ({ state, took }: ToolItem) => state === "running" || state === 
 /** Programs that send something to another computer, by their names in the line. */
 const SENDS = /(?:^|[|;&(\n]|\bsudo\s)\s*(?:(git)\s+(?:-\S+\s+\S+\s+)*(push)|(npm|pnpm|yarn|bun|cargo)\s+(publish)|(docker)\s+(push)|(curl|wget|scp|sftp|ssh|rsync|gh|iwr|irm|Invoke-WebRequest|Invoke-RestMethod))(?=\s|$)/gi;
 /** With these in the line a part of it may have been left out or have failed, and still it ended well. */
-const MAY_SKIP = /[|;\n{]|[^&>]&[^&>]|\bif\b/;
+const MAY_SKIP = /[|;\n{`]|\$\(|[^&>]&[^&>]|\bif\b/;
 const isWhole = ({ kind, detail, left }: ToolItem) => !left && !(kind === "command" && MAY_SKIP.test(detail));
 
 /** One of three: it goes on, it was done, it may have been. What a call sends is read from the line before it runs: only a good end tells that it got there. */
@@ -120,7 +120,7 @@ const sentence = (words: string) => words[0].toUpperCase() + words.slice(1);
 
 /**
  * What these steps did, in plain words. It says only what the rows know: what was called, how often, and how each ended; never what it
- * was good for. In front stands what goes on and what went wrong, as the end may be cut; the rest stands in the order in which each
+ * was good for. In front stand what goes on, what went wrong and what left this computer, as the end may be cut; the rest stands in the order in which each
  * thing happened last. `state`: "failed" when nothing came after a failure.
  */
 export function plain(items: readonly Item[]): { words: string; state: "working" | "failed" | "done" } {
@@ -176,23 +176,22 @@ export function plain(items: readonly Item[]): { words: string; state: "working"
 	add(done.filter(isLook), times("searched the files"));
 	const pages = done.filter(pageOf);
 	add(pages, () => `read from ${few([...new Set(pages.map(pageOf))])}`);
-	// What left this computer: the places where Arbor knows them, else the programs that send.
-	const left = new Map<string, { items: ToolItem[]; names: Set<string>; isPlace: boolean }>();
-	const put = (how: string, item: ToolItem, names: string[], isPlace: boolean) => {
-		const all = left.get(how) ?? { items: [], names: new Set(), isPlace };
+	// What left this computer, in front too: the places where Arbor knows them, else the programs that send.
+	const left = new Map<string, { names: Set<string>; isPlace: boolean }>();
+	const put = (how: string, names: string[], isPlace: boolean) => {
+		const all = left.get(how) ?? { names: new Set(), isPlace };
 		left.set(how, all);
-		all.items.push(item);
 		for (const name of names) all.names.add(name);
 	};
 	// While a line runs that may leave the sending out, nothing is said of it yet.
 	for (const item of tools.filter((each) => isBegun(each) && !pageOf(each) && (each.state !== "running" || isWhole(each)))) {
 		const { to = [] } = item;
-		if (to.length) put(sends(item), item, to, true);
+		if (to.length) put(sends(item), to, true);
 		const names = item.kind === "command" ? [...new Set([...item.detail.matchAll(SENDS)].map(([, ...parts]) => parts.filter(Boolean).join(" ")))] : [];
 		// More of them than places: one of them sends to where Arbor didn't see it.
-		if (names.length > to.length) put(sure(item, "using", "used", "may have used"), item, names, false);
+		if (names.length > to.length) put(sure(item, "using", "used", "may have used"), names, false);
 	}
-	for (const [how, { items, names, isPlace }] of left) add(items, () => `${how} ${isPlace ? few([...names]) : [...names].join(", ")}`);
+	for (const [how, { names, isPlace }] of left) front.push(`${how} ${isPlace ? few([...names]) : [...names].join(", ")}`);
 	const words = [...front, ...rest.sort((a, b) => a.at - b.at).map(({ words }) => words)].join(", ") || "thought";
 	return { words: sentence(words), state: running || thinks ? "working" : lastFailed && lastFailed === tools.at(-1) ? "failed" : "done" };
 }

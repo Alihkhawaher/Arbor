@@ -30,9 +30,9 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 - A button says what happens: "Delete", not "OK". The way out is "Cancel" and changes nothing.
 - An empty place says what will be there and has the one button that begins it. A failure says what happened and what to do.
 - A line for several steps says in plain words what the rows know. First what goes on ("Running a command") and what went wrong ("One
-  command failed, 2 more ran after it"), then the rest in past tense, each thing where it happened last. "One" is a word, from two on it is
+  command failed, 2 more ran after it"), then what left this computer, then the rest in past tense, each thing where it happened last. "One" is a word, from two on it is
   a figure. Never whether it was any good, and never more than is known: "may have sent data to", "it ended without an error".
-  It is one line high, always; what doesn't fit is cut at its end. The words are in `session/shows.tsx`.
+  It is one line high, always; what doesn't fit is cut at its end, and a tip has all of it (`tip` of a `Step`). The words are in `session/shows.tsx`.
 - Numbers have their unit: `6 s`, `31.9 t/s`, `66k`.
 
 ## Direction
@@ -53,11 +53,11 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 - **Go, plain, risky.** One `go` button on a screen. `risky` only for what cannot be taken back.
 - **Switch or tick.** A switch acts at once; a tick is part of a form that is sent. Two to four short values: `Segments`; more: `Choice`.
 - **A time** is typed into the browser's own field, which shows it as the system does; under it stands in words how Arbor reads it.
-- **Tips** are for icons and keys. What one has to know stands on the page.
+- **Tips** are for icons and keys, and for words that are cut: where the same words can be read in full, none comes. What one has to know stands on the page.
 - **A `Choice`** with `groups` shows each of them, with a word on one that has nothing; a big one opens in place. What can't be used any more is said at the choice (`wrong`).
 - **An `Ask`** hears no key in the half second after the keys became its own, so that what was being typed doesn't answer it, and
   shows none while something is written in the message box. Enter allows nothing that is folded or out of sight: the first press opens and brings it, the button too.
-  Where it warns (`warns`) Enter allows nothing, not on the button either: Ctrl+Enter does, or a press, and the key stands on the button.
+  Where it warns (`warns`) Enter allows nothing, not on a button that says yes either, for once or for good: Ctrl+Enter does, or a press, by Space too, and the key stands on the button.
   All of what is asked for can be seen: letters that hide are shown by number (`honest`), long lines go on in the next one, and
   what is below is counted (`Long`).
 - **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until

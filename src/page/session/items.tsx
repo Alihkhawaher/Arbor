@@ -308,7 +308,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 	const thinks = useClock(numbers && item.type === "thinking" && item.took === null);
 	if (row.line) {
 		const { words, state } = plain(row.items);
-		return <Step {...ends} state={state} verb={<span className="summed">{honest(words)}</span>} open={followed.opened.get(row.key) ?? false} onOpen={() => followed.fold(row.key, !followed.opened.get(row.key))} />;
+		return <Step {...ends} state={state} verb={<span className="summed">{honest(words)}</span>} tip={honest(words)} open={followed.opened.get(row.key) ?? false} onOpen={() => followed.fold(row.key, !followed.opened.get(row.key))} />;
 	}
 	if (row.items.length > 1) {
 		const [, verb, what] = /^(\S+) (.+)$/.exec(plain(row.items).words) ?? [];

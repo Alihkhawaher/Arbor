@@ -36,6 +36,8 @@ export interface StepProps {
 	verb?: Child;
 	/** To what. */
 	what?: Child;
+	/** All of the line, for when it is cut. */
+	tip?: string;
 	/** At the end of the line: how long, how many, how much changed. */
 	end?: Child;
 	/** Under the line. With `onOpen` it opens and closes. */
@@ -64,7 +66,7 @@ export function Step(p: StepProps) {
 			{p.state && <Mark state={p.state} />}
 			{p.verb &&
 				(folds ? (
-					<button type="button" className="step-line" aria-expanded={open} onClick={() => p.onOpen?.(!open)}>
+					<button type="button" className="step-line" data-tip={p.tip} aria-expanded={open} onClick={() => p.onOpen?.(!open)}>
 						{line}
 					</button>
 				) : (
@@ -119,7 +121,7 @@ export function useSeen(what: unknown) {
  * Something waits for you, answered where it stands. `keys` are called for Enter, Ctrl+Enter and Esc on the page; while another
  * card has them, or none, there are none here. `what` is another object when something else is asked.
  */
-export function Ask(p: { title: string; about?: Child; what?: unknown; seen?: ReturnType<typeof useSeen>; keys?: (key: "yes" | "always" | "no") => void; /** Called in place of a yes when Enter is pressed on the button that allows. */ notByEnter?: () => void; children?: Child }) {
+export function Ask(p: { title: string; about?: Child; what?: unknown; seen?: ReturnType<typeof useSeen>; keys?: (key: "yes" | "always" | "no") => void; /** Called in place of a yes when Enter alone is pressed on a button that allows. */ notByEnter?: () => void; children?: Child }) {
 	const keys = useRef(p.keys);
 	keys.current = p.keys;
 	const seen = useRef(p.seen);
@@ -154,7 +156,9 @@ export function Ask(p: { title: string; about?: Child; what?: unknown; seen?: Re
 		<div ref={card} className="ask" role="group" aria-label={p.title} onKeyDown={(event) => {
 			onlyBare(event);
 			const { key, ctrlKey, metaKey } = event.nativeEvent;
-			if (!p.notByEnter || key !== "Enter" || ctrlKey || metaKey || !(event.target as HTMLElement).matches(".button.go")) return;
+			// Any button that says yes, for once or for good; not "Reject", nor what only opens more lines. Space presses them as ever: nobody
+			// sends a message with it, so it is no habit, and it is the key for a button.
+			if (!p.notByEnter || key !== "Enter" || ctrlKey || metaKey || !(event.target as HTMLElement).matches(".buttons > .button:not(.plain)")) return;
 			event.preventDefault();
 			p.notByEnter();
 		}}>
