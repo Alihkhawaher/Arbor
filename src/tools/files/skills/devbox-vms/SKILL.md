@@ -1,5 +1,6 @@
 ---
 name: devbox-vms
+server: devbox-vms
 description: Run Docker images and Linux boxes on this PC with devbox VM Manager (QEMU, no Docker Desktop, WSL or Hyper-V) through its devbox-vms MCP tools - to run or test an image, build and test code in a clean Linux, run a compose stack, or share a project folder live with a sandbox - and clean up after.
 ---
 
@@ -12,11 +13,8 @@ Arbor reaches it through its MCP server, `devbox-vms`; its tools appear as `devb
 
 ## If the tools aren't there
 
-The user hasn't added the MCP server to Arbor. Tell them how, and don't work around it with scripts:
-
-1. In devbox VM Manager's page: the gear, then **Connect Claude (MCP)**. It shows the server's settings with the
-   real paths of their install.
-2. In Arbor: Settings, MCP servers, and add it there as `devbox-vms` with those values.
+The MCP server is set up in Arbor but gives no tools. Tell the user to look at Settings, MCP servers: what is wrong stands beside
+`devbox-vms` there, and its log too. Don't work around it with scripts.
 
 ## Pick the kind of sandbox by the job
 

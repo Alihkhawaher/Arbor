@@ -1,13 +1,14 @@
 /** `bun run build`: the extension, the page and the command line program, each one file in `dist/`, and what the parts bring along. */
 
 import { spawn } from "node:child_process";
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { LICENSES } from "./vscode/pack";
 
 const root = import.meta.dirname;
 const dist = join(root, "dist");
 
-/** `.cjs` and `.mjs` say what they are wherever they are put. Bun leaves the code as new as it is: Node 22 and Chromium 134 run it. */
+/** `.cjs` and `.mjs` say what they are wherever they are put. Bun leaves the code as new as it is: Node 22.13 and Chromium 134 run it. */
 const BUNDLES = [
 	["cli/index.ts", "--target=node", "--format=esm", "--entry-naming=arbor.mjs"],
 	["page/start.ts", "--target=browser", "--format=iife", "--loader=.css:text", "--entry-naming=page.js"],
@@ -61,6 +62,7 @@ export async function build(): Promise<string> {
 	await Promise.all([bundleExtension("vscode/index.ts", dist), ...BUNDLES.map((args) => bundle(args, dist))]);
 	copyFiles(root, dist);
 	writeFileSync(join(dist, "page.css"), styles(join(root, "page")));
+	for (const [name, from] of Object.entries(LICENSES)) copyFileSync(join(root, from), join(dist, name));
 	refusePaths(dist);
 	return dist;
 }

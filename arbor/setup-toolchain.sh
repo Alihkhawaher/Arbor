@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Puts what Arbor is built and tested with into .tools/, apart from what the computer has: Bun, Node and gitleaks, for Windows
-# (Git Bash), Linux and macOS. Each file is checked against its maker's list of sums. What is there already stays; to renew a
-# tool, delete its folder. Then: source arbor/env.sh
+# Puts what Arbor is built and tested with into .tools/, apart from what the computer has: Bun and Node, for Windows (Git Bash),
+# Linux and macOS. In a clone, not in GitHub's ZIP, also what a commit needs: gitleaks, and Git is told of the hook in .husky.
+# Each file is checked against its maker's list of sums. What is there already stays; to renew a tool, delete its folder.
+# Then: source arbor/env.sh
 set -euo pipefail
 BUN=1.4.2 NODE=24.24.0 GITLEAKS=8.30.1
 cd "$(dirname "$0")/.."
-git config core.hooksPath .husky
+for program in curl unzip; do
+	command -v $program >/dev/null || { echo "This needs $program: install it first." >&2; exit 1; }
+done
 
 case "$(uname -s)" in
 	Linux) system=linux ;;
@@ -42,7 +45,12 @@ get() {
 
 get bun "https://github.com/oven-sh/bun/releases/download/bun-v$BUN" "bun-$system-${chip/arm64/aarch64}.zip" SHASUMS256.txt
 get node "https://nodejs.org/dist/v$NODE" "node-v$NODE-${system/windows/win}-$chip.$packed" SHASUMS256.txt
-get gitleaks "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS" "gitleaks_${GITLEAKS}_${system}_$chip.$packed" "gitleaks_${GITLEAKS}_checksums.txt"
-
 source arbor/env.sh
-echo "Bun $(bun --version), Node $(node --version), gitleaks $(gitleaks version)"
+echo "Bun $(bun --version) and Node $(node --version): enough to build Arbor."
+
+# By .git at this very place: the ZIP's folder may lie in somebody's repository of something else.
+if [ -e .git ]; then
+	get gitleaks "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS" "gitleaks_${GITLEAKS}_${system}_$chip.$packed" "gitleaks_${GITLEAKS}_checksums.txt"
+	git config core.hooksPath .husky
+	echo "gitleaks $(gitleaks version): from now on it looks for secrets before each commit here."
+fi

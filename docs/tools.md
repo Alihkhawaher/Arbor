@@ -54,3 +54,10 @@ A folder with a `SKILL.md`: a name and a line about when to use it at the top, t
 and reads one when it fits. They are looked for in `~/.arbor/skills` first, then in the
 project's `.arbor/skills`, `.agents/skills` and `.claude/skills`, then among those that come with Arbor. So a project can't put its own in
 the place of one that the user has; where one of the same name is passed over, the list says that this is the user's.
+
+Three come with Arbor, and a chat hears only of those that are of use to it:
+
+- `arbor-media`: how to make pictures, speech and videos well with the media tools ([connect.md](connect.md)).
+- `windows-sandbox`: how to try something in Windows Sandbox, a Windows that forgets all when it closes. On Windows alone.
+- `devbox-vms`: how to work with devbox VM Manager, a program that runs Docker images and Linux in small virtual machines. Only while an
+  MCP server named `devbox-vms`, its own, is on in the settings: Arbor neither has that program nor gets it.

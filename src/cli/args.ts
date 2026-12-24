@@ -93,7 +93,7 @@ export function read(args: string[], here = process.cwd()): Options {
 	return options;
 }
 
-export const HELP = `Arbor, a coding agent.
+export const HELP = `Arbor, a management interface for agents.
 
   arbor [message]        a session in this folder
   arbor -p [message]     one turn for scripts: prints the answer and ends

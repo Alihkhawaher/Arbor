@@ -86,6 +86,11 @@ export class Servers implements McpServers {
 		});
 	}
 
+	/** The names of those that are on, at once: whether they answer is another matter. */
+	on(): string[] {
+		return Object.entries(this.rows()).filter(([, row]) => isOn(row)).map(([name]) => name);
+	}
+
 	/** Brings what runs in line with the file, which another program or the user may have changed. */
 	private async look(): Promise<void> {
 		this.begin();

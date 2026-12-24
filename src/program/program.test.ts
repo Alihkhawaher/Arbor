@@ -73,6 +73,13 @@ test("all of Arbor opens, talks, closes, and finds everything again", async () =
 	const again = await openArbor(around(data));
 	try {
 		expect((await again.backend.sessions()).map((info) => [info.id, info.state])).toEqual([[id, "idle"]]);
+		// The guide to the tools of a server is there while the server is on.
+		const hasGuide = async () => (await again.workspace.skills(tempFolder())).some(({ name }) => name === "devbox-vms");
+		expect(await hasGuide()).toBe(false);
+		await again.mcp.save("devbox-vms", { command: "made-up-program" }, null);
+		expect(await hasGuide()).toBe(true);
+		await again.mcp.setOn("devbox-vms", false);
+		expect(await hasGuide()).toBe(false);
 		expect(await texts(again, id)).toEqual(["Hello", "You said message 1."]);
 		await say(again, id, "And now?");
 		expect(await texts(again, id)).toEqual(["Hello", "You said message 1.", "And now?", "You said message 2."]);
