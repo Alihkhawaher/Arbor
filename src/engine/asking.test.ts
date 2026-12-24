@@ -92,20 +92,23 @@ test("a turn's time is kept without the waits for the user, however many wait at
 	await it.backend.answer(id, first.id, yes);
 	await sleep(700);
 	await it.backend.answer(id, second.id, yes);
-	const { turn } = await it.rests(id);
+	const { turn, ended, updated } = await it.rests(id);
+	expect(ended! - updated).toBeGreaterThan(1_400); // With the waits, unlike `turn`.
+	expect(ended).toBeLessThan(Date.now() + 1);
 	expect(turn).toBeGreaterThan(139);
 	expect(turn).toBeLessThan(1100);
 	await it.backend.send(id, { text: "More", files: [] });
 	await it.waits(id);
-	expect((await it.info(id)).turn).toBe(turn);
+	expect(await it.info(id)).toMatchObject({ turn: turn!, ended: ended! });
 	await sleep(700);
 	await it.backend.stop(id);
-	const stopped = (await it.rests(id)).turn;
+	const { turn: stopped, ended: last } = await it.rests(id);
+	expect(last).toBeGreaterThan(ended!);
 	expect(stopped).toBeLessThan(650);
 	expect(stopped).not.toBe(turn);
 	await it.engine.close();
 	const later = await kit([], [], { data: it.data });
-	expect((await later.info(id)).turn).toBe(stopped);
+	expect(await later.info(id)).toMatchObject({ turn: stopped!, ended: last! });
 });
 
 test("lasting answers: for the session, the project's folder, or ever, until the user takes them back", async () => {
