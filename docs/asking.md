@@ -54,7 +54,8 @@ leaves this computer. Reading outside of the session's folder still asks, for th
 `foo < ~/notes.txt`, a loop over `~/.ssh/*`. Where only the shell or a program knows the path, it doesn't ask, as in Bypass: `cat $(...)`,
 `f=~/notes.txt; cat $f`, `python -c "open(...)"`; nor before it writes a new file there. File tools and all others ask as before. Only the
 answer to such a question gives it. A session that this one starts begins without it, it changes nothing in Plan mode, and a turn with words
-from elsewhere asks in spite of it and doesn't offer it. The user can take it back at any time. Another window doesn't have it.
+from elsewhere asks in spite of it and doesn't offer it. The user can take it back at any time: in the terminal the line above the message
+box says "Auto, commands run" as long as it counts, and `/auto` takes it back. Another window doesn't have it.
 
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
