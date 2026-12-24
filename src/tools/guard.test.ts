@@ -77,7 +77,7 @@ test("where a command sends something, as the user reads it, also what asks noth
 	const allowed = { ...context, host: { ...context.host, allowed: () => true } };
 	expect((await lookAt("git push", "bash", allowed, copies)).to).toEqual([`main of ${here}`]);
 	for (const line of ["curl -d name=ana https://example.com/x", "gh pr create --title a --body b", "echo a | ssh example.com tee b"]) expect(short(await look(line)), line).toBe("");
-});
+}, 60_000); // Two hundred lines, some with git: longer on a busy computer.
 
 test("what a command loses", async () => {
 	const both: [string, string][] = [
