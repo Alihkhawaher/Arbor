@@ -106,6 +106,15 @@ test("after something from outside Bypass asks, too, until the user writes again
 	expect(await rules(later)).toBe("Good.");
 });
 
+test("a timer or a command that wakes the session after something from outside doesn't end the mark", async () => {
+	const it = await kit([web, { text: "I look again later." }, change("", "Bad."), { text: "ok" }], [page]);
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	await it.host.send(id, { text: "It is time", files: [] }, { by: "itself" });
+	expect((await waits(it, id))?.why[0]).toContain("from outside");
+	expect(await rules(it)).toBe("");
+});
+
 test("a yes after something from outside is the user's, also in Bypass", async () => {
 	const it = await kit([web, change("", "Fine."), { text: "ok" }], [page]);
 	const id = await it.start("Go", { asking: "bypass" });
