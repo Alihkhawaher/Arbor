@@ -12,14 +12,14 @@ import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
 import { useId, useState } from "../view";
 
-const MARKS: Record<McpServer["state"], MarkState | null> = { off: null, waits: null, starting: "working", ready: "done", failed: "failed", signIn: "waits" };
+const MARKS: Record<McpServer["state"], MarkState | null> = { off: null, rests: null, starting: "working", ready: "done", failed: "failed", signIn: "waits" };
 
 export function McpServers() {
 	const [servers] = useAsked(() => arbor.mcp.list(), [], "mcp");
 	const [open, setOpen] = useState("");
 	const [form, setForm] = useState<McpServer | "new" | null>(null);
 	const about = ({ state, problem, tools, on }: McpServer) =>
-		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "waits" ? "Starts when it is needed" : state === "starting" ? "Starts" : many(tools.length, "tool");
+		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "rests" ? "Starts when it is needed" : state === "starting" ? "Starts" : many(tools.length, "tool");
 	return (
 		<>
 			<div className="title-line">
