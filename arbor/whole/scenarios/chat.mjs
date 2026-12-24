@@ -553,6 +553,49 @@ export default {
 		last: { secrets: ["made-up-secret-1414"] },
 	},
 
+	letters: {
+		about: "What is typed by hand into the message box stands there, also while the list of files or skills comes and goes", page: true,
+		async run(w, h) {
+			const { page } = h
+			await h.begin()
+			const box = () => page.look("textbox", WORDS.message, "([one]) => one.element.value")
+			const type = async (keys, pause) => { for (const key of keys) await page.key(key), await wait(pause) }
+			const clean = async () => { await page.key("Escape"); await page.key("Control+a"); await page.key("Backspace"); await wait(150) }
+			await page.click("textbox", WORDS.message)
+			for (const pause of [0, 40, 120]) {
+				for (const text of ["@src and @greet too", "/arbor or not", "\u0627\u0646\u0638\u0631 @src \u0647\u0646\u0627"]) {
+					await type(text, pause)
+					await wait(200)
+					const got = await box()
+					w.check(`"${text}" with ${pause} ms between the keys`, got === text, got)
+					await type([...text].map(() => "Backspace"), pause)
+					await wait(200)
+					const left = await box()
+					w.check("Backspace takes all of it away again", left === "", left)
+					await clean()
+				}
+			}
+			for (const key of ["Enter", "Tab"]) {
+				await type("see @src", 40)
+				await wait(300)
+				await type("/gre", 0)
+				await page.key(key) // At once: the list on the page may still be the one for "@src".
+				await wait(300)
+				if ((await box()) === "see @src/gre") await page.key(key)
+				await wait(200)
+				const got = await box()
+				w.check(`${key} picks what was written, not what was in the list before`, got === "see @src/greet.js ", got)
+				await clean()
+			}
+			w.server.script("Look at @src", { say: "Looked at it." })
+			await type("Look at @src", 40)
+			await wait(300)
+			await type([" ", "Enter"], 0) // The list is still there for a moment.
+			await page.sees("Looked at it.")
+			w.check("Enter right after the space sends the message", true)
+		},
+	},
+
 	compaction: {
 		about: "A chat that grows beyond the window is made shorter, by itself and when the server says so", needs: ["tools"], server: { context: 40_000 },
 		async run(w, h) {
