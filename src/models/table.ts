@@ -368,11 +368,17 @@ const TABLE: Line[] = [
 		format: "chat", details: true,
 		think: [[/./, reasoning, LEVELS]], session: "session_id", extra: { providerOptions: { gateway: { caching: "auto" } } }
 	},
-	// The last one: only for who looks for it.
+	// The last two: only for who looks for them.
 	{
 		id: "claude-plan", name: "Claude, with your subscription", base: "", format: "program",
 		about: "Runs Claude Code, which you install and sign in to yourself. It counts for your plan's limits",
 		fields: [field(BEYOND, "Beyond the plan", "What to do when Claude bills extra usage beside your plan",
+			{ default: "Stop", choices: ["Stop", GO_ON] })],
+	},
+	{
+		id: "chatgpt-plan", name: "ChatGPT, with your subscription", base: "", format: "program", think: GPT.think,
+		about: "Runs OpenAI's Codex, which you install and sign in to yourself. It counts for your plan's limits",
+		fields: [field(BEYOND, "Beyond the plan", "What to do when ChatGPT takes credits beside your plan",
 			{ default: "Stop", choices: ["Stop", GO_ON] })],
 	},
 ];

@@ -1,7 +1,7 @@
 /**
  * Every model provider: a table (`table.ts`) over five formats, one file each. A request goes through `send` below: the files
- * are read, the format says what to ask, and each event of the answer goes to its reader. The user's own Claude Code is no server and
- * has its own way (`plan.ts`).
+ * are read, the format says what to ask, and each event of the answer goes to its reader. The user's own Claude Code and Codex are no
+ * servers and have their own way (`chats.ts`).
  */
 
 import { type ModelAnswer, ModelError, type ModelInfo, type ModelRequest, type Models, type Piece, type Server } from "../api";
@@ -9,6 +9,7 @@ import { eventsOf, NetError } from "../net";
 import { Out } from "./answer";
 import { FRAMES, framesOf } from "./bedrock";
 import { chat } from "./chat";
+import { chatgpt } from "./chatgpt";
 import { type Json, parse } from "./common";
 import { priceAt } from "./families";
 import { OF_A_FILE, OF_SIZE } from "./fail";
@@ -19,7 +20,7 @@ import { isLlama, listOf } from "./list";
 import { claudeOf, messages } from "./messages";
 import { plan } from "./plan";
 import { responses } from "./responses";
-import { KEY, known, lineOf, nearest } from "./table";
+import { KEY, known, nearest } from "./table";
 import type { Talk } from "./talk";
 import { Target } from "./target";
 
@@ -39,10 +40,10 @@ function limitsOf({ line, near }: Target, { id, context }: ModelInfo): Limits {
 const priced = (at: Target, model: ModelInfo, { said }: Out): ModelInfo =>
 	({ ...model, price: priceAt(at.line.id, model, said.prompt) });
 
-/** `claude`: the program for the user's subscription; the tests have a made-up one. */
-export function models(claude?: () => string[] | null): Models {
-	const own = plan(claude);
-	const isPlan = ({ provider }: Server) => lineOf(provider)?.format === "program";
+/** `claude` and `codex`: the programs for the user's subscriptions; the tests have made-up ones. */
+export function models(claude?: () => string[] | null, codex?: () => string[] | null): Models {
+	const plans = { "claude-plan": plan(claude), "chatgpt-plan": chatgpt(codex) };
+	const planOf = ({ provider }: Server) => plans[provider.known as keyof typeof plans];
 	const tokens: Tokens = new Map();
 	const llamas = new Map<string, boolean>(); // By address and key: asked once, so that a conversation's requests stay alike.
 	const noSummary = new Set<string>(); // The addresses that refuse a summary of the thinking.
@@ -113,10 +114,11 @@ export function models(claude?: () => string[] | null): Models {
 	}
 
 	return {
-		known, close: own.close,
-		list: (server, signal): Promise<ModelInfo[]> => isPlan(server) ? own.list(server, signal) : asked(server, signal, listOf),
+		known, close: () => Object.values(plans).forEach(({ close }) => close()),
+		list: (server, signal): Promise<ModelInfo[]> => planOf(server)?.list(server, signal) ?? asked(server, signal, listOf),
 		async send(server, request, signal, piece: (piece: Piece) => void) {
-			if (isPlan(server)) return own.send(server, request, signal, piece);
+			const own = planOf(server);
+			if (own) return own.send(server, request, signal, piece);
 			const out = new Out(piece);
 			let [messages, body]: [Loaded[], Json] = [[], null];
 			const sent = (...went: [Loaded[], Json]) => ([messages, body] = went);
