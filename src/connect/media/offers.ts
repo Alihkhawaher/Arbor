@@ -1,12 +1,13 @@
 /**
- * Which server makes and hears things for a session, and what its models can do: the session's own server when it lists such
- * models, else the media server in the settings. No model is ever chosen here: the chat's model reads the list and names one.
+ * Which servers make and hear things for a session, and what their models can do: the media server in the settings, the
+ * session's own server, and every other provider that says it can. No model is ever chosen here: the chat's model reads the
+ * list and names one.
  */
 
 import { dirname, join } from "node:path";
 import type { Host, Provider, SessionInfo } from "../../api";
 import { webAddress } from "../../net";
-import { clip, type Fields, isFields, JsonFile, textOf, within } from "../util";
+import { clip, type Fields, JsonFile, say, textOf, within } from "../util";
 import type { VaultStore } from "../vault/store";
 import { MediaServer, type Place, Refused } from "./server";
 
@@ -16,10 +17,18 @@ const FRESH = 5 * 60_000;
 const REST = 60_000; // A server that didn't answer is left alone for so long,
 const LONG_REST = 60 * 60_000; // and one that has no such list, or not for this key, for longer.
 const LONGEST_LIST = 45_000;
+const LIST_WAITS = 8000; // For one server, when there are others.
 const PATIENCE = 2000; // So long a turn waits for a server's first list, once.
 
 export type Job = "picture" | "change" | "speech" | "transcript" | "video";
 type Known = { at: number; models: Record<string, Fields | null> };
+/**
+ * `provider`: whose key it gets, unless it has one of its own from the settings. `name`: before its models where there are several
+ * servers. `isOther`: neither the session's own nor the one in the settings. `where`: for the user, unless it is the session's own.
+ */
+type Offer = { url: string; provider: string; name: string; isOther: boolean; where: string; models: Known["models"] };
+/** `model`: its own name, without the server's. `about`: what the server said of it, or null. */
+type Found = { url: string; provider: string; where: string; model: string; about: Fields | null };
 
 const PAGES: Record<Job, RegExp> = {
 	picture: /^images\/generations$/, change: /^images\/edits$/, speech: /^audio\/speech$/, transcript: /^audio\/transcriptions$/,
@@ -50,6 +59,12 @@ function does(job: Job, id: string, media: Fields | null): boolean {
 	return PAGES[job].test(page) || (job === "change" && page.startsWith("images/") && media.edits !== false);
 }
 
+const isNamed = (id: string) => (Object.keys(NAMES) as Job[]).some((job) => NAMES[job].test(id));
+/** Of a provider that isn't the session's own only what it says itself that it does: work and costs go nowhere by a guess. */
+const told = (isOther: boolean, models: Known["models"]) => (
+	isOther ? Object.fromEntries(Object.entries(models).filter(([, media]) => media)) : models
+);
+
 /** As a server's address is typed: with or without its protocol, its `/v1` and a slash at the end. */
 function addressOf(typed: string): string {
 	const url = webAddress(typed);
@@ -79,7 +94,7 @@ export class Offers {
 		this.host = host;
 		this.setting = this.ofSettings();
 		void this.ownerOf(this.setting).catch(() => {}); // Now, as the address may be another one when the key is needed.
-		for (const url of this.all()) this.look(url);
+		for (const [url, provider] of this.all()) this.look(url, provider);
 	}
 
 	/**
@@ -90,34 +105,33 @@ export class Offers {
 		if (!this.host) return;
 		const now = this.ofSettings();
 		if (what === "vault") void this.ownerOf(now).catch(() => {});
-		const urls = what === "providers" ? this.all()
-			: what === "vault" ? this.all().filter((url) => this.refused.has(url)) // It may be the key that was missing.
-			: now === this.setting ? [] : [now];
-		this.setting = now;
-		for (const url of urls) {
+		const isMeant = (url: string) => (what === "providers"
+			|| (what === "vault" ? this.refused.has(url) // It may be the key that was missing.
+				: url === now && now !== this.setting));
+		for (const [url, provider] of this.all().filter(([url]) => isMeant(url))) {
 			this.waited.delete(url);
-			this.look(url, true);
+			this.look(url, provider, true);
 		}
+		this.setting = now;
 	}
 
-	private all(): string[] {
-		return [...new Set([...this.host!.providers().map((provider) => this.ofProvider(provider)), this.ofSettings()])];
+	/** Every address, with the first provider that has it. */
+	private all(): [url: string, provider: string][] {
+		const all = new Map([[this.ofSettings(), ""]]);
+		for (const one of this.host!.providers()) all.set(this.ofProvider(one), all.get(this.ofProvider(one)) || one.id);
+		return [...all];
 	}
 
 	/**
-	 * Ends once it is known what there is for this session. For a server that doesn't answer it waits a short time, and only once.
+	 * Ends once it is known what there is for this session. For servers that don't answer it waits a short time, and only once.
 	 */
 	async ready(session: SessionInfo): Promise<void> {
 		this.jobs(session); // Asks for what is missing.
-		const end = Date.now() + PATIENCE;
-		for (const url of this.addresses(session)) {
-			const asking = this.asking.get(url);
-			if (asking && !this.isKnown(url) && !this.waited.has(url)) {
-				await within(asking, end - Date.now(), "").catch(() => {});
-				this.waited.add(url);
-			}
-			if (Object.keys(this.models(url)).length) return;
-		}
+		const open = this.servers(session).map(({ url }) => url)
+			.filter((url) => this.asking.has(url) && !this.isKnown(url) && !this.waited.has(url));
+		if (!open.length) return;
+		await within(Promise.all(open.map((url) => this.asking.get(url))), PATIENCE, "").catch(() => {});
+		for (const url of open) this.waited.add(url);
 	}
 
 	stop(): void {
@@ -141,32 +155,65 @@ export class Offers {
 		return url in this.kept.read();
 	}
 
-	/** The session's own server, and the one in the settings. */
-	private addresses(session: SessionInfo): string[] {
-		const own = this.host?.providers().find(({ id }) => id === session.model?.provider);
-		return [own ? this.ofProvider(own) : "", this.ofSettings()].filter(Boolean);
+	/** The servers for a session, each address once, with what is known of them: the user's choice first, then its own. */
+	private servers(session: SessionInfo): Offer[] {
+		const own = session.model?.provider;
+		const providers = (this.host?.providers() ?? []).map((one) => ({
+			url: this.ofProvider(one), provider: one.id, name: one.id, isOther: one.id !== own, where: one.id === own ? "" : one.name,
+		})).sort((a, b) => Number(a.isOther) - Number(b.isOther));
+		const url = this.ofSettings();
+		const same = providers.find((one) => one.url === url);
+		const where = same ? same.where : url && new URL(url).host;
+		const all = [{ url, provider: same?.provider ?? "", name: "media", isOther: false, where }, ...providers];
+		return all.filter(({ url }, at) => url && all.findIndex((one) => one.url === url) === at)
+			.map((one) => ({ ...one, models: told(one.isOther, this.models(one.url)) }));
 	}
 
-	/** The address of the server for a session: the first of both that has something to offer. */
-	private address(session: SessionInfo): string {
-		const both = this.addresses(session);
-		return both.find((url) => Object.keys(this.models(url)).length) ?? both.at(-1) ?? "";
+	/** Those that have something to offer; without any, the first that could have. */
+	private offers(session: SessionInfo): Offer[] {
+		const all = this.servers(session);
+		const some = all.filter(({ models }) => Object.keys(models).length);
+		return some.length ? some : all.filter(({ isOther }) => !isOther).slice(0, 1);
 	}
 
 	/** What there is a model for, as far as is known now. What is old is asked for again meanwhile. */
 	jobs(session: SessionInfo): Job[] {
-		for (const url of this.addresses(session)) this.look(url);
-		const models = Object.entries(this.models(this.address(session)));
+		const all = this.servers(session);
+		// One of the others that had nothing is asked again at the next start, or when a provider changes.
+		for (const { url, provider, isOther, models } of all)
+			if (!isOther || !this.isKnown(url) || Object.keys(models).length) this.look(url, provider);
+		const models = this.offers(session).flatMap(({ models }) => Object.entries(models));
 		return (Object.keys(KINDS) as Job[]).filter((job) => models.some(([id, media]) => does(job, id, media)));
 	}
 
+	/**
+	 * Where a model is that was named as the list has it: with several servers the name before the slash says which, and an id
+	 * alone, which may have a slash too, means the first that has it. One that nobody has goes to the server that was named with
+	 * it, else to the first, which says what is wrong.
+	 */
+	private find(session: SessionInfo, named: string): Found {
+		const all = this.offers(session);
+		const rest = ({ name }: Offer) => (named.startsWith(`${name}/`) ? named.slice(name.length + 1) : "");
+		const has = (one: Offer, model: string) => Object.hasOwn(one.models, model);
+		const isAlone = all.length === 1 && has(all[0], named);
+		const meant = isAlone ? undefined : all.find((one) => has(one, rest(one)));
+		const bare = meant ? undefined : all.find((one) => has(one, named));
+		const found = meant ?? bare ?? all.find(rest) ?? all[0];
+		if (!found)
+			throw new Error(
+				"This session has no server for pictures, speech and video. The user can set one in the settings, under Media."
+			);
+		const model = (!bare && rest(found)) || named;
+		return { url: found.url, provider: found.provider, where: found.where, model, about: found.models[model] ?? null };
+	}
+
 	/** Asks for the list behind everybody's back when it is old, or `now`. */
-	private look(url: string, now = false): void {
+	private look(url: string, provider: string, now = false): void {
 		const { [url]: known } = this.kept.read() as Record<string, Known>;
 		if (!url || (!now && Date.now() < (this.resting.get(url) ?? (known?.at ?? 0) + FRESH))) return;
 		this.resting.set(url, Date.now() + REST); // Nobody else asks until then.
 		this.refused.delete(url);
-		const asking: Promise<void> = this.place(url).then(
+		const asking: Promise<void> = this.place(url, provider).then(
 			(place) => this.read(new MediaServer(place, this.leaving.signal), url)
 		).then(() => {}, (error: unknown) => {
 			// Unless it was asked anew meanwhile, with another key.
@@ -181,9 +228,7 @@ export class Offers {
 
 	private async read(server: MediaServer, url: string): Promise<Known["models"]> {
 		const models = await server.models();
-		const useful = Object.entries(models).filter(
-			([id, media]) => media || (Object.keys(NAMES) as Job[]).some((job) => NAMES[job].test(id))
-		);
+		const useful = Object.entries(models).filter(([id, media]) => media || isNamed(id));
 		this.kept.change((all) => void (all[url] = { at: Date.now(), models: Object.fromEntries(useful) }));
 		this.resting.delete(url);
 		return models;
@@ -205,48 +250,66 @@ export class Offers {
 	}
 
 	/** With the key only when it still is this address's once the vault has answered: both may be changed meanwhile. */
-	private async place(url: string): Promise<Place> {
+	private async place(url: string, provider: string): Promise<Place> {
+		let why = "";
 		if (url === this.ofSettings()) {
 			const owner = await this.ownerOf(url);
-			if (owner && owner !== new URL(url).origin)
-				return { url, key: "", why: `The key ${KEY} in the vault was given for ${owner}, so it wasn't sent. The user has `
-					+ `to type `
-					+ `in the one for this server.` };
-			const key = owner && ((await this.vault.get(KEY, "media")) ?? "");
-			return { url, key: url === this.ofSettings() ? key : "" };
+			const isIts = owner === new URL(url).origin;
+			const key = isIts && ((await this.vault.get(KEY, "media")) ?? "");
+			if (key) return { url, key: url === this.ofSettings() ? key : "" };
+			if (owner && !isIts)
+				why = `The key ${KEY} in the vault was given for ${owner}, so it wasn't sent. The user has to type in the one for this `
+					+ "server.";
 		}
-		const own = this.host?.providers().find((provider) => this.ofProvider(provider) === url);
-		const server = own && await this.host?.server(own.id);
-		return { url, key: (server && this.ofProvider(server.provider) === url && server.secrets.key) || "" };
+		const server = provider && await this.host?.server(provider);
+		return { url, key: (server && this.ofProvider(server.provider) === url && server.secrets.key) || "", why };
 	}
 
-	/** The server for one call. */
-	async server(session: SessionInfo, signal: AbortSignal, show: (text: string) => void): Promise<MediaServer> {
+	/** The server for one call, chosen once by the model that was named, with the rest that belongs to that choice. */
+	async server(
+		session: SessionInfo, signal: AbortSignal, show: (text: string) => void, named = "",
+	): Promise<Found & { server: MediaServer }> {
 		for (;;) {
-			const url = this.address(session);
-			if (!url)
-				throw new Error(
-					"This session has no server for pictures, speech and video. The user can set one in the settings, under Media."
-				);
-			const place = await this.place(url);
-			if (url === this.address(session)) return new MediaServer(place, signal, show);
+			const found = this.find(session, named);
+			const place = await this.place(found.url, found.provider);
+			const { url, provider } = this.find(session, named);
+			if (url === found.url && provider === found.provider) return { ...found, server: new MediaServer(place, signal, show) };
 		}
 	}
 
-	/** What the server said of a model; null when it said nothing. */
-	about(session: SessionInfo, model: string): Fields | null {
-		return this.models(this.address(session))[model] ?? null;
+	/** Where a call goes to that isn't the session's own server, for the user. */
+	where(session: SessionInfo, named: string): string {
+		return this.offers(session).length ? this.find(session, named).where : "";
 	}
 
-	/** The list as the server gives it now, as what is loaded changes all the time: a line for each model that does the work. */
-	async list(session: SessionInfo, server: MediaServer, job?: Job): Promise<string> {
-		const all = Object.entries(await this.read(server, this.address(session)));
-		const media = all.filter(([id, media]) => (job ? does(job, id, media) : isFields(media)));
-		const shown = media.length ? media : all.filter(([, media]) => media);
-		if (!shown.some(([, media]) => media)) {
-			return "The server doesn't say what its models do. Its models: "
-				+ `${clip((media.length ? media : all).map(([id]) => id).join(", "), LONGEST_LIST) || "none"}`;
-		}
-		return clip(shown.map(([id, media]) => (media ? `${id}: ${JSON.stringify(media)}` : id)).join("\n"), LONGEST_LIST);
+	/**
+	 * The lists as the servers give them now, as what is loaded changes all the time: a line for each model that does the work,
+	 * with its server's name before it when there are several.
+	 */
+	async list(session: SessionInfo, signal: AbortSignal, job?: Job): Promise<string> {
+		this.find(session, ""); // Fails when there is none.
+		const offers = this.offers(session);
+		const failed: string[] = [];
+		const lists = await Promise.all(offers.map(async ({ url, provider, name, isOther }) => {
+			try {
+				const asking = this.place(url, provider).then((place) => this.read(new MediaServer(place, signal), url));
+				const isOne = offers.length === 1;
+				const models = Object.entries(told(isOther, await (isOne ? asking : within(asking, LIST_WAITS, "it doesn't answer"))));
+				return models.map(([id, media]) => [isOne ? id : `${name}/${id}`, id, media] as const);
+			} catch (error) {
+				signal.throwIfAborted();
+				if (offers.length === 1) throw error;
+				failed.push(`${name} can't be asked now: ${say(error)}`);
+				return [];
+			}
+		}));
+		const all = lists.flat();
+		const media = all.filter(([, id, media]) => (job ? does(job, id, media) : media || isNamed(id)));
+		const shown = media.length ? media : all.filter(([, , media]) => media);
+		const lines = shown.some(([, , media]) => media)
+			? shown.map(([name, , media]) => (media ? `${name}: ${JSON.stringify(media)}` : name))
+			: ["The server doesn't say what its models do. Its models: "
+				+ `${clip((job && media.length ? media : all).map(([name]) => name).join(", "), LONGEST_LIST) || "none"}`];
+		return clip([...failed, ...lines].join("\n"), LONGEST_LIST);
 	}
 }

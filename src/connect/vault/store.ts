@@ -20,9 +20,10 @@ const AGAIN = 10 * 60_000; // Reading the same again within this time is no new 
 const CHECK = "arbor-vault";
 /**
  * What is done once, for who had an Arbor before it did that. A new vault has nothing from before: there all of it counts as done,
- * also when it is only new because somebody took the old one away.
+ * also when it is only new because somebody took the old one away. Nothing may be named "providers": a vault that 5.0.8 made counts
+ * that as done, though it did nothing.
  */
-const ONCE = ["mcp", "mcp lists", "providers", "timers", "schedules"];
+const ONCE = ["mcp", "mcp lists", "provider keys", "timers", "schedules"];
 const OLD_CHECK = "\u0000vault-check"; // The row with the same text, in the vault before this one.
 
 type Row = Record<string, string | number | null | Uint8Array>;

@@ -1485,6 +1485,18 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
 	}, 30_000);
 
+	inPage("what is wrong with a provider stands in its form as well, whole, until something is tried there", async () => {
+		const why = "The key of Workshop was given for https://one.example, so it wasn't sent to https://two.example. Type it in again.";
+		let models = () => Promise.reject<ModelInfo[]>(new ModelError("key", why));
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.backend = { ...program.backend, models: () => models() }));
+		await browser.click(".settings [aria-label=Providers] .row button");
+		await browser.until("document.querySelector('dialog .field-wrong')");
+		expect(await run("document.querySelector('dialog .field-wrong').textContent")).toBe(why);
+		models = () => new Promise(() => {});
+		await browser.click("dialog button[type=submit]");
+		await browser.until("!document.querySelector('dialog .field-wrong')");
+	});
+
 	inPage("a second provider of one name gets another one as a proposal, and those that have the same are told apart", async () => {
 		const at = (id: string, port: number) => ({ id, name: "Your own server", known: "custom", values: { url: `http://127.0.0.1:${port}/v1` }, secrets: [] });
 		const names = "[...document.querySelectorAll('dialog label')].map((each) => each.textContent)";
