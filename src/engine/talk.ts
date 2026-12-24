@@ -29,6 +29,7 @@ export const COMMANDS = "commands";
 export interface Queued {
 	id: string; message: Message; from: Origin;
 	foreign: boolean; // Words from elsewhere led to it.
+	outside?: boolean; // The session it is from had read something from outside.
 	lead: string; // For the model alone, before the message.
 	rests?: boolean; // It begins no turn, and goes in with the next one.
 }
@@ -45,6 +46,7 @@ export class Talk {
 	readonly yes = new Set<string>();
 	readonly foreignYes = new Set<string>();
 	foreign = false;
+	outside = false; // As `ToolContext.outside`.
 	/** The session that started this one waits for its report. */
 	owes = false;
 	/** That one was told only of a failure: if this session goes on after all, it hears how it ended. */

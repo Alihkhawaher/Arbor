@@ -153,8 +153,8 @@ files, skills, rules, hooks, connectors, MCP servers, memory, schedules, setting
 - **It stays when its session is deleted**, until the user has it forgotten, for one session or all. Of the oldest some go when there are more
   than 100,000.
 - **What it doesn't know:** where a program sends something by itself, what was done before there was a history, and which files a
-  command changed, unless the checkpoints say so at the turn's end. A value that a model wrote into a command stands in the row as it does in
-  the chat; as soon as the vault can find its own values in a text they are taken out.
+  command changed, unless the checkpoints say so at the turn's end. The vault's own values are taken
+  out of the words of a row; when the vault can't be opened, the words are left out.
 
 **Before and after.** Each change can be opened: it shows what the call did to it, else what the turn did, and whether it can be brought back.
 

@@ -29,6 +29,13 @@ export const front = new Store<Place | null>(null);
 /** Said over the page until it is taken away: what failed, or what one should know. `stays`: what fails after it is only its result. */
 export const notice = new Store<{ text: string; bad: boolean; stays?: boolean; act?: { label: string; run: () => void } } | null>(null);
 
+/** An agent changed the user's rules or skills: a line in the corner, which goes by itself. Several that come close together are one. */
+export const news = new Store<{ text: string; count: number; to: Place } | null>(null);
+function hearNews({ session, text, item }: Extract<Event, { type: "notice" }>) {
+	const count = (news.value?.count ?? 0) + 1;
+	news.set(count === 1 ? { text, count, to: { page: "chat", session, item } } : { text: `${count} changes to your rules and skills.`, count, to: { page: "history" } });
+}
+
 export const say = (error: unknown) => notice.value?.stays || notice.set({ text: error instanceof Error ? error.message : String(error), bad: true });
 /** Does something that can fail, says why, and gives whether it went well. */
 export const run = (doing: Promise<unknown>): Promise<boolean> => doing.then(() => true, (error) => (say(error), false));
@@ -60,7 +67,7 @@ export async function begin(program: Program): Promise<() => void> {
 		hear = (event) => {
 			if (event.type === "session") known.set(event.info.id, event.info);
 			else if (event.type === "sessionGone") known.delete(event.session);
-			else return void (event.type === "front" && front.set(event.place));
+			else return void (event.type === "front" ? front.set(event.place) : event.type === "notice" && hearNews(event));
 			sessions.set([...known.values()]);
 		};
 		take(now, list);

@@ -14,6 +14,8 @@ export interface EngineParts {
 	checkpoints: Checkpoints;
 	/** For hooks. Without it none runs. */
 	commands?: CommandRunner;
+	/** The program ends after one turn, as a script's does: a message is no sign that the user is there. */
+	once?: boolean;
 }
 
 export async function openEngine(parts: EngineParts): Promise<Engine> {

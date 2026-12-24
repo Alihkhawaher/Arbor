@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fits } from "../api";
+import { fits, isOutside } from "../api";
 import { madeUpContext, madeUpHost, tempFolder } from "../testing";
 import { openConnect } from "./index";
 
@@ -38,6 +38,8 @@ test("the parts together: their settings, their tools, and an end", async () => 
 		"read_media",
 	]);
 	expect(tools.filter(({ beyond }) => beyond).map(({ name }) => name)).toEqual(["vault_list", "vault_ask"]); // Secure has none of them.
+	// What they say of themselves is no word from outside; what a connector answers is, and what its tests print.
+	expect(tools.filter(isOutside).map(({ name }) => name)).toEqual(["connectors_read", "connectors_act", "connectors_test"]);
 	const names = tools.flatMap(({ name, also = [] }) => [name, ...also]);
 	expect(new Set(names).size).toBe(names.length);
 	expect(

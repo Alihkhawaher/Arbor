@@ -27,6 +27,8 @@ export class Changes {
 	private readonly seen = new Map<string, string>(); // By session and path: when it was read, as time and size.
 	private readonly known = new Map<string, Before[]>();
 	private readonly turns = new Map<string, number>();
+	/** What tools made of each file last, of whatever session: by its path. */
+	private readonly last = new Map<string, { at: number; after: string | null }>();
 	/** Sessions in whose turn something ran that doesn't say which files it changed. */
 	readonly unseen = new Set<string>();
 
@@ -72,9 +74,27 @@ export class Changes {
 	/** After it was changed. Whether it can be taken back. */
 	wrote(session: string, path: string): boolean {
 		const one = this.now(session, path);
-		if (one) one.after = printOf(path);
+		if (one) this.last.set(spelled(path), { at: Date.now(), after: one.after = printOf(path) });
 		this.add(session, []);
 		return one !== undefined && !one.mixed;
+	}
+
+	/**
+	 * What a command made of a file, once it is through. `was`: from before it, `since` then. Null: a tool did it meanwhile, here or in another
+	 * session, and it is on that one's list. The list is written by `add`, and has what this gives.
+	 */
+	did(session: string, was: Before, since: number, isMixed: boolean): Before | null {
+		const { path, copy } = was;
+		const [key, after, last] = [spelled(path), printOf(path), this.last.get(spelled(path))];
+		const isBetween = last !== undefined && last.at >= since;
+		if (isBetween && last.after === after) return null;
+		let one = this.now(session, path);
+		if (one && one.after !== undefined && one.after !== (copy && print(this.content(session, copy)))) one.mixed = true;
+		if (!one) this.of(session).push(one = { ...was, turn: this.turns.get(session) ?? 0 });
+		if (isMixed || isBetween) one.mixed = true;
+		one.after = after;
+		this.last.set(key, { at: Date.now(), after });
+		return one;
 	}
 
 	private now = (session: string, path: string) =>
@@ -86,14 +106,15 @@ export class Changes {
 		writeWhole(join(this.folder, session, "before.json"), JSON.stringify(all));
 	}
 
-	copyOf(session: string, turn: number, path: string): Before {
+	/** `stores`: else it only tells what its copy would be called. */
+	copyOf(session: string, turn: number, path: string, stores = true): Before {
 		const folder = join(this.folder, session, "copies");
-		mkdirSync(folder, { recursive: true });
+		if (stores) mkdirSync(folder, { recursive: true });
 		const found = statSync(path, { throwIfNoEntry: false });
 		if (!found?.isFile()) return { turn, path, copy: null };
 		const bytes = readFileSync(path);
 		const copy = createHash("sha256").update(bytes).digest("hex");
-		if (!existsSync(join(folder, copy))) writeWhole(join(folder, copy), bytes);
+		if (stores && !existsSync(join(folder, copy))) writeWhole(join(folder, copy), bytes);
 		return { turn, path, copy, mode: found.mode };
 	}
 

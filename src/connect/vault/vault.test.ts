@@ -97,6 +97,38 @@ test("what is done once is tried again as long as it fails, has one time for all
 	expect(times).toBe(2);
 });
 
+test("every value goes out of a text, those inside of a longer one too, and the log says nothing of it", async () => {
+	const at = folder();
+	const store = vault(at);
+	const grant = {
+		server: "https://mcp.example.com/a1b2c3d4e5", scope: "read write", access: "made-up-access-word",
+		refresh: "made-up-refresh-5678",
+	};
+	const key = "== A made-up key ==\nMIIEmadeupmadeup0123\nabcdmadeupmadeup4567\n== Its end ==";
+	await store.set("shop/token", SECRET, "a test");
+	await store.set("mcp/one/sign-in", JSON.stringify(grant), "a test");
+	await store.set("account", JSON.stringify({ private_key: key, type: "service" }), "a test");
+	await store.set("short", "root", "a test");
+	await store.set("code", "123", "a test");
+	const before = await store.log(null);
+	const text = `Use ${SECRET} as root in rootPath, code 123.\n`
+		+ `Then ${grant.access} at ${grant.server} to read write; ${grant.refresh}\n${key}\nservice`;
+	expect(await store.hide(text)).toBe("Use [secret] as [secret] in rootPath, code 123.\n"
+		+ `Then [secret] at ${grant.server} to read write; [secret]\n== A made-up key ==\n[secret]\n[secret]\n`
+		+ "== Its end ==\nservice");
+	expect(await store.hide("Nothing of it.")).toBe("Nothing of it.");
+	expect(await store.log(null)).toEqual(before);
+	expect((await store.list()).every(({ used }) => used === null)).toBe(true);
+
+	const db = new DatabaseSync(join(at, "vault.db"));
+	db.exec("UPDATE secrets SET sealed = x'00' WHERE name = 'code'");
+	db.close();
+	await expect(store.hide("Nothing of it.")).rejects.toThrow("damaged");
+	const locked = new VaultStore(at, undefined, () => {}, async () => Promise.reject(new Error("The keychain is locked.")));
+	open.push(locked);
+	await expect(locked.hide("Nothing of it.")).rejects.toThrow("locked");
+});
+
 test("two programs that begin at the same time have one key", async () => {
 	const at = folder();
 	const vaults = Array.from({ length: 6 }, () => vault(at));

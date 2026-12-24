@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import http, { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
-import type { ModelInfo, Tool, ToolContext, ToolResult } from "../../api";
+import { isOutside, type ModelInfo, type Tool, type ToolContext, type ToolResult } from "../../api";
 import { MODEL, madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../../testing";
 import type { Fields } from "../util";
 import { VaultStore } from "../vault/store";
@@ -240,6 +240,8 @@ test("the tools are those the server has a model for, and the list is the server
 	expect([...all().keys()]).toEqual([
 		"read_media", "list_media_models", "generate_image", "edit_image", "generate_speech", "transcribe_audio", "generate_video",
 	]);
+	// What a server says is a word from outside, a file of the user's isn't.
+	expect([...all().values()].filter((tool) => !isOutside(tool)).map(({ name }) => name)).toEqual(["read_media"]);
 	const { text } = await call("list_media_models", {});
 	expect(text.split("\n")).toHaveLength(4);
 	expect(text).toContain(

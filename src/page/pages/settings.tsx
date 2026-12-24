@@ -74,9 +74,21 @@ const SOON = 2000;
 /** A setting with the control that its kind has. A switch or a choice counts at once, what is typed when the field is left. */
 function Value({ line, value }: { line: Line; value: SettingValue }) {
 	const { key, kind, label, help, default: usual } = line;
-	const set = (next: SettingValue | null) => run(arbor.backend.set(key, next));
+	/** What was there when the user began to type. An agent may write the user's rules meanwhile: then the first try to save only says so. */
+	const began = useRef(value);
+	const set = async (next: SettingValue | null) => {
+		const well = await run(key === "rules.own" && typed !== null ? arbor.backend.set(key, next, began.current) : arbor.backend.set(key, next));
+		began.current = well && next !== null ? next : now.current;
+		return well;
+	};
+	const now = useRef(value);
+	now.current = value;
 	const [back, setBack] = useState(false);
 	const [typed, setTyped] = useState(() => formOf<string>(`setting ${key}`) ?? null);
+	const type = (next: string | null) => {
+		if (typed === null) began.current = value;
+		setTyped(next);
+	};
 	const reset = () => (setTyped(null), void set(null));
 	const shows = key === SHOWS;
 	const large = shows || kind.type === "list" || (kind.type === "text" && kind.lines);
@@ -86,7 +98,7 @@ function Value({ line, value }: { line: Line; value: SettingValue }) {
 				{(id) => (
 					<div className="value">
 						{!shows && !same(value, usual) && <IconButton icon={<RotateCcw size={16} />} label="Back to what it was at first" onPress={() => (large ? setBack(true) : reset())} />}
-						<Control id={id} line={line} value={value} set={set} typed={typed} onType={setTyped} />
+						<Control id={id} line={line} value={value} set={set} typed={typed} onType={type} />
 					</div>
 				)}
 			</Setting>

@@ -130,7 +130,7 @@ const COMMANDS: Record<string, Command> = {
 			const { window, compactAt, parts } = await chat.program.backend.context(session(chat));
 			const all = Object.values(parts).reduce((sum, part) => sum + part, 0);
 			const lines = Object.entries(parts).filter(([, tokens]) => tokens).map(([name, tokens]) => `${count(tokens).padStart(7)}  ${name}`);
-			chat.say([...lines, `${count(all).padStart(7)}  in all${window ? `, of ${count(window)}; made shorter at ${count(compactAt)}` : ""}`].join("\n"));
+			chat.say([...lines, `${count(all).padStart(7)}  in all${window ? `, of ${count(window)}` : ""}${compactAt ? `; made shorter at ${count(compactAt)}` : ""}`].join("\n"));
 		},
 	},
 	jobs: {

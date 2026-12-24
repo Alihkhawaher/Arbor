@@ -154,13 +154,15 @@ export function makeBackend(core: Core): Backend {
 				const stayed = back?.stayed ?? [];
 				const talk = core.talk(id);
 				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
-				const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...left(stayed)].join(". ");
-				if (back) core.history.back(id, item, `Brought back the files from before "${titleOf(message.text, message.files)}"`, back);
+				const rules = await core.history.rulesBefore(id, item, files);
+				if (back) core.history.back(id, item, `Brought back the files from before "${titleOf(message.text, message.files)}"`, { ...back, changed: [...back.changed, ...rules.changed] });
 				core.write(talk, (log) => {
 					const { last } = log;
-					const note = { id: log.next++, at: Date.now(), text };
+					const number = log.next++;
+					const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...rules.says, ...left(stayed)].join(". ");
+					const note = { id: number, at: Date.now(), text };
 					const failed = chat && store.failed.has(id);
-					log.add({ t: "back", to: chat ? item : null, files, ...(failed && { failed }), note });
+					log.add({ t: "back", to: chat ? item : null, files, ...(failed && { failed }), ...(rules.set && { rules: rules.set }), note });
 					core.canUndo(talk, last, false);
 					if (chat) {
 						talk.change({ type: "cut", from: item });
@@ -183,7 +185,8 @@ export function makeBackend(core: Core): Backend {
 					);
 				const back = last.files ? await core.checkpoints.undo(core.info(id)) : null;
 				const stayed = back?.stayed ?? [];
-				if (back) core.history.back(id, last.note?.id ?? 0, "Took back the last restore of the files", back);
+				const rules = await core.history.rulesAgain(last.rules);
+				if (back) core.history.back(id, last.note?.id ?? 0, "Took back the last restore of the files", { ...back, changed: [...back.changed, ...rules.changed] });
 				core.write(talk, (log) => log.add({ t: "forth" }));
 				const { note } = last;
 				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
@@ -191,7 +194,7 @@ export function makeBackend(core: Core): Backend {
 					talk.anew();
 					if (last.failed) store.failed.add(id);
 				}
-				for (const text of left(stayed)) core.note(id, text);
+				for (const text of [...rules.says, ...left(stayed)]) core.note(id, text);
 				return stayed.map(({ path }) => path);
 			});
 			core.update(id, {});
@@ -247,15 +250,19 @@ export function makeBackend(core: Core): Backend {
 			store.settings.whole(); // Fails with what is wrong in it.
 			return { table: core.settings, values: Object.fromEntries(core.settings.map(({ key }) => [key, core.setting(key)])) };
 		},
-		async set(key, value) {
+		async set(key, value, was) {
 			const setting = core.settings.find((one) => one.key === key);
 			if (!setting) throw new Error(`There is no setting "${key}".`);
 			if (value !== null && !fits(setting, value)) throw new Error(`"${setting.label}" can't have this value.`);
 			// What is the same as the default isn't kept, so that a later version's text comes by itself.
 			const same = setting.kind.type === "text" && bare(value) === bare(setting.default);
-			const was = core.setting(key);
-			store.set(key, same ? null : value);
-			core.history.set(setting, was);
+			const before = core.setting(key);
+			store.set(key, same ? null : value, (kept) => {
+				const now = fits(setting, kept) ? kept : setting.default;
+				if (was !== undefined && (typeof now === "string" ? bare(now) !== bare(was) : JSON.stringify(now) !== JSON.stringify(was)))
+					throw new Error(`"${setting.label}" was changed meanwhile, so nothing was saved. Look at it again.`);
+			});
+			core.history.set(setting, before);
 			core.changed("settings");
 			core.lookAgain();
 		},

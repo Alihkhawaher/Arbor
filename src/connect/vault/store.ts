@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Host, SecretKind, Secrets, ToolContext, Vault, VaultEntry, VaultUse } from "../../api";
 import { type Entry, fieldsAfter, isHidden, isSafe, KINDS, labelOf, nameFor, openOf, ownerOf, siteOf } from "./entries";
-import { toldOf } from "../util";
+import { hider, toldOf } from "../util";
 import { isOpen, vaultKey } from "./key";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
@@ -71,6 +71,8 @@ function alone(db: DatabaseSync, work: () => void): void {
 		throw error;
 	}
 }
+/** The long words of a longer value, as the tokens of a sign-in or the lines of a private key. Plain addresses are no secret. */
+const inside = (value: string) => value.split(/\\n|[\s"',;=]+/).filter((one) => one.length >= 16 && !/^\w+:\/\/[^@]*$/.test(one));
 
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
@@ -124,6 +126,17 @@ export class VaultStore implements Secrets {
 	async names(): Promise<string[]> {
 		const { db } = await this.ready();
 		return db.prepare("SELECT name FROM secrets UNION SELECT name FROM entries ORDER BY name").all().map(({ name }) => String(name));
+	}
+
+	/** One that is damaged makes it fail as well: nobody knows whether it stands in the text. */
+	async hide(text: string): Promise<string> {
+		const { db, key } = await this.ready();
+		const keys = (db.prepare("SELECT name, label, sealed FROM secrets").all() as Row[]).map((row) => this.unseal(key, String(row.name), row));
+		const fields = db.prepare("SELECT name FROM entries").all().flatMap(({ name }) => {
+			const { kind, fields } = this.entry(db, key, String(name))!;
+			return Object.entries(fields).flatMap(([field, value]) => (isHidden(kind, field) ? [value] : []));
+		});
+		return hider([...keys, ...fields].flatMap((value) => [value, ...inside(value)]))(text);
 	}
 
 	async list(): Promise<VaultEntry[]> {
