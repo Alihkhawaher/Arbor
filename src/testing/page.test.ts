@@ -841,7 +841,7 @@ describe("the page", () => {
 		const told = () => run<string | undefined>("[...document.querySelectorAll('.ask button')].map((each) => document.getElementById(each.getAttribute('aria-describedby'))?.textContent).find(Boolean)");
 		await asks({ commands: true });
 		expect(await run("[...document.querySelectorAll('.ask button .cut')].map((each) => each.textContent)")).toEqual(["Allow", "Allow, and don't ask again in this session", "Reject"]);
-		expect(await told()).toBe("After “don't ask again” Arbor asks only for what can't be undone or leaves this computer.");
+		expect(await told()).toBe("“Don't ask again” lets commands run without a question, but for what can't be undone or leaves this computer.");
 		await asks({});
 		expect(await told()).toBeUndefined();
 	});

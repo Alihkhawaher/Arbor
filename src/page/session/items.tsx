@@ -160,7 +160,7 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 				)}
 				<Button kind="plain" keys={hint("Esc")} disabled={sent} onPress={() => decide(false)}>Reject</Button>
 			</div>
-			{ask.commands && <p className="why" id={COMMANDS}>After “don't ask again” Arbor asks only for what can't be undone or leaves this computer.</p>}
+			{ask.commands && <p className="why" id={COMMANDS}>“Don't ask again” lets commands run without a question, but for what can't be undone or leaves this computer.</p>}
 		</Ask>
 	);
 }
