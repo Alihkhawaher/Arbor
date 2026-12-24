@@ -70,7 +70,8 @@ A session without a project works in the folder that is open in VS Code, or wher
   - A press on the bar says what fills the context, and from where on the older part is made shorter. There a session gets **a limit of its
     own**: by a press on a quarter, half or three quarters of the window, or typed, `120k` or `60%`. *Default* takes it away. Nothing leaves by the
     change alone: the card says whether the older part goes with your next message or at the next step, and when a limit is too low
-    or too high to count as it stands. More in [turn.md](turn.md).
+    or too high to count as it stands. Below it stands what becomes of the older part in this session: *Summary*, which the model writes, or
+    *Slide*, where it is taken out at once and the model can look it up. More in [turn.md](turn.md).
   - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
     shows the whole command.
 - **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
@@ -152,8 +153,8 @@ files, skills, rules, hooks, connectors, MCP servers, memory, schedules, setting
 - **It stays when its session is deleted**, until the user has it forgotten, for one session or all. Of the oldest some go when there are more
   than 100,000.
 - **What it doesn't know:** where a program sends something by itself, what was done before there was a history, and which files a
-  command changed, unless the checkpoints say so at the turn's end. A value that a model wrote into a command stands in the row as it does in
-  the chat; as soon as the vault can find its own values in a text they are taken out.
+  command changed, unless the checkpoints say so at the turn's end. The vault's own values are taken
+  out of the words of a row; when the vault can't be opened, the words are left out.
 
 **Before and after.** Each change can be opened: it shows what the call did to it, else what the turn did, and whether it can be brought back.
 

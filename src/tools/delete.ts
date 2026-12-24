@@ -8,7 +8,8 @@ import { reason, schema, stopIfAsked } from "./args";
 import { LARGE, type Changes } from "./changes";
 import { NOT_IN_PLAN } from "./edit";
 import { entryAt, isFar, isInside, itselfAt, onWindows, realPath, shown, slashes } from "./files";
-import { asksToEdit } from "./places";
+import { keepFolder, notKept, settle } from "./kept";
+import { asksToEdit, isSkill } from "./places";
 import { pathIn } from "./read";
 import { decode } from "./text";
 import { toldOf } from "./told";
@@ -57,6 +58,8 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 		return trash.refuses(path).then((refusal) => ({ refusal, trouble: null }), (error) => ({ refusal: null, trouble: reason(error) }));
 	};
 
+	const isSkillFolder = (path: string, context: ToolContext) => !isFar(path) && entryAt(path)?.isDirectory() === true && isSkill(context, path);
+
 	return {
 		name: "delete_file",
 		about: "Deletes a file, or a folder with all that is in it, by moving it to the recycle bin, where the user can get it back. Use this for every delete, not a command. Delete only what the task calls for or what you made yourself.",
@@ -68,6 +71,8 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			const name = shown(context.session.folder, path);
 			const { refusal, trouble } = await lookAtBin(path);
 			const needs = [asksToEdit(context, path)];
+			const loose = isSkillFolder(path, context) ? notKept(path, [path]) : null;
+			if (loose) needs.push({ why: `Deletes skills of which no copy can be kept: ${loose}`, always: true });
 			if (refusal) {
 				told.add(`${context.session.id} ${path}`);
 				needs.push({ why: `Deletes ${name} for good: ${refusal}`, always: true });
@@ -89,18 +94,18 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			const gone = (kept: boolean) => context.did({ changed: toldOf(path, context.session, context.host.data, text, null, kept) });
 			if (found?.isFile() && found.size <= LARGE) changes.keep(id, path);
 			else changes.unseen.add(id);
-			if (why) {
-				rmSync(path, { recursive: true });
-				gone(changes.wrote(id, path));
-				return { ok: true, text: `Deleted ${name} for good, as the user agreed.` };
-			}
+			const kept = isSkillFolder(path, context) && !notKept(path, [path]) ? await keepFolder(changes, id, path) : null;
 			try {
-				await trash.take(path);
-			} catch (error) {
-				throw new Error(stuck(name, error));
+				if (why) rmSync(path, { recursive: true });
+				else await trash.take(path).catch((error) => {
+					throw new Error(stuck(name, error));
+				});
+			} finally {
+				if (kept) await settle(changes, kept, context);
 			}
-			changes.wrote(id, path);
-			gone(true);
+			const isKept = changes.wrote(id, path);
+			if (!kept) gone(isKept || !why);
+			if (why) return { ok: true, text: `Deleted ${name} for good, as the user agreed.` };
 			return { ok: true, text: `Moved ${name} to the recycle bin.` };
 		},
 	};

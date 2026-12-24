@@ -64,6 +64,12 @@ export interface Secrets {
 	get(name: string, who: string): Promise<string | null>;
 	set(name: string, value: string | null, who: string): Promise<void>; // A key; its switch stays. Null removes it. Fails for another kind.
 	names(): Promise<string[]>;
+	/**
+	 * The text with a mark in place of every hidden value of the vault. Fewer than four characters stay, as a card's code, and fewer than eight go
+	 * only as a whole word. It is no reading: the log has nothing of it. Fails when not all can be read. No model hears whether something was
+	 * found: it could try its guesses.
+	 */
+	hide(text: string): Promise<string>;
 	/** A text for a file that other programs can write to: only what Arbor sealed under this name is given back, null for any other. */
 	sealed(name: string, value: string): Promise<string>;
 	unsealed(name: string, sealed: string): Promise<string | null>;

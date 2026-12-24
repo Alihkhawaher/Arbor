@@ -17,9 +17,9 @@ import { SettingsScreen } from "./pages/settings";
 import { NewSessionScreen } from "./pages/start";
 import { AllStats, SessionStats } from "./pages/stats";
 import { VaultScreen } from "./pages/vault";
-import { begin, begun, go, notice, place } from "./program";
+import { begin, begun, go, news, notice, place } from "./program";
 import { SessionScreen } from "./session/session";
-import { type Child, createRoot, Guard } from "./view";
+import { type Child, createRoot, Guard, useEffect } from "./view";
 
 /** The screen of a place. */
 function Screen({ at }: { at: Place }): Child {
@@ -61,6 +61,21 @@ function Notice() {
 	);
 }
 
+/** It takes no keyboard, neither when it comes nor by the click that takes it away. */
+function News() {
+	const said = news.use();
+	useEffect(() => {
+		const timer = said && setTimeout(() => news.set(null), 8_000);
+		return () => void (timer && clearTimeout(timer));
+	}, [said]);
+	return said && (
+		<div className="notice news" role="status" onMouseDown={(event) => event.preventDefault()} onClick={() => news.set(null)}>
+			<span dir="auto">{said.text}</span>
+			<Button onPress={() => go(said.to)}>Show</Button>
+		</div>
+	);
+}
+
 const Broken = ({ error }: { error: unknown }) => (
 	<Empty title="This page has a fault">
 		<span>{error instanceof Error ? error.message : String(error)}</span>
@@ -79,6 +94,7 @@ function Page() {
 			{beside && <div className="way-back"><Button icon={<FolderOpen size={16} />} kind="plain" onPress={() => go({ page: "sessions" })}>Sessions</Button></div>}
 			<Guard key={page === "settings" || page === "browser" || page === "files" ? page : JSON.stringify(at)} instead={(error: unknown) => <Broken error={error} />}><Screen at={at} /></Guard>
 			<Notice />
+			{page !== "sessions" && <News />}
 			<Tips />
 		</main>
 	);

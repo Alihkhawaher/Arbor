@@ -3,7 +3,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Args, type Ask, type Asking, type Check, type HistoryRow, type ModelAnswer, type Need, type Now, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
+	type Args, type Ask, type Asking, type Check, type HistoryRow, isOutside, type ModelAnswer, type Need, type Now, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
 	type ToolResult,
 } from "../api";
 import { fitArgs, readArgs } from "./args";
@@ -26,7 +26,7 @@ interface Call {
 	detail: string;
 	since: number | null;
 	over?(): void; // It runs no more, for `Calls.now`.
-	did?(what: Did): void; // For the history, from when it runs.
+	did?(what: Did): string | null; // For the history, from when it runs: gives the row.
 	by: HistoryRow["by"]; // Who let it.
 	free: boolean; // It was looked at while the user's yes to any command counted.
 	asking?: Asking; // As it was then.
@@ -136,7 +136,10 @@ export class Calls {
 		}
 		const broken = this.broken.get(id);
 		if (broken) return fail(`Nothing was done: ${tool.name} got arguments, but ${broken}`);
-		const call: Call = { ...base, tool, args: fitArgs(readArgs(text), tool.schema) as Args, context: this.#context(item, (what) => call.did?.(what)) };
+		const call: Call = { ...base, tool, args: fitArgs(readArgs(text), tool.schema) as Args, context: this.#context(item, (what) => {
+			const row = call.did?.(what);
+			turn.core.rules.did(turn.talk.id, item, call.by, what.changed ?? [], row ?? undefined);
+		}) };
 		return call;
 	}
 
@@ -150,7 +153,9 @@ export class Calls {
 			get foreign() {
 				return talk.foreign;
 			},
-			outside: true, // Not worked out yet: until then it asks too often, not too seldom.
+			get outside() {
+				return talk.outside;
+			},
 			signal,
 			host: core.host,
 			output: (text) => {
@@ -372,12 +377,15 @@ export class Calls {
 		}
 		this.#details.delete(call.item);
 		const { at, title, detail, detailKind, to } = shown;
+		// Also when it failed or was stopped: what it had until then may be from there.
+		if (isOutside(call.tool) && call.since !== null) turn.talk.outside = true;
 		turn.add({
 			t: "result", id: call.item, at, call: call.id, tool: call.tool.name || call.name, kind: call.tool.kind, state: end.state,
 			title, detail, detailKind, text: text + more, media, files, session: end.session ?? null,
 			...(to && { to }), ...(end.left && { left: end.left }), ...(end.refusedBy && { refusedBy: end.refusedBy }),
 			took: call.since === null ? null : Date.now() - call.since,
 			...(whole && { whole }),
+			...(turn.talk.outside && { outside: true }),
 		});
 	}
 

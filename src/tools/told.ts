@@ -20,7 +20,10 @@ export function kindOf(path: string, { folder }: Pick<SessionInfo, "folder">, da
 
 /** One file as a tool changed it; none when it is as it was. Null: it isn't there. */
 export function toldOf(path: string, session: Pick<SessionInfo, "folder">, data: string, before: string | null, after: string | null, kept: boolean): Changed[] {
-	if (before === after) return [];
-	return [{ ...kindOf(path, session, data), state: before === null ? "new" : after === null ? "gone" : "changed",
-		...sizeOf(compare(linesOf(before ?? ""), linesOf(after ?? ""))), kept }];
+	return before === after ? [] : [told(path, session, data, before, after, kept)];
 }
+
+/** The same of one that is known to be another now. A file that is no text is an empty one here. */
+export const told = (path: string, session: Pick<SessionInfo, "folder">, data: string, before: string | null, after: string | null, kept: boolean): Changed => ({
+	...kindOf(path, session, data), state: before === null ? "new" : after === null ? "gone" : "changed", ...sizeOf(compare(linesOf(before ?? ""), linesOf(after ?? ""))), kept,
+});

@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import type { Item, ModelAnswer, ModelMessage, Mode, Origin, ToolItem, ToolSpec } from "../api";
 import { Lines, readBack } from "./disk";
+import type { Way } from "./rules";
 
 export type MessageEntry = {
 	t: "message"; id: number; at: number; from: Origin;
@@ -17,6 +18,7 @@ export type MessageEntry = {
 	sent: string; media: string[]; // As the model reads it.
 	mode: Mode; day: string;
 	foreign?: true; // Words from elsewhere were in its turn.
+	outside?: true; // As `ToolContext.outside`, when it was written.
 	unsure?: true; // It says that it is the user's, but came through a file that any program could have written.
 	own?: true; // The engine's own words to the model: no item.
 	blocked?: true; // The model never got it: a hook said no.
@@ -30,10 +32,12 @@ export type AnswerEntry = {
 };
 /** `text` is what the model reads and the item shows. `whole`: files with all of what is cut in the item. */
 export type ResultEntry = Omit<ToolItem, "type" | "ask" | "output" | "written" | "cut"> & {
-	t: "result"; call: string; text: string; media: string[]; whole?: Whole;
+	t: "result"; call: string; text: string; media: string[]; whole?: Whole; outside?: true;
 };
 export type Whole = { detail?: string; output?: string };
-export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; provider?: string; undo?: boolean }; // `undo`: only as `walk` gives it.
+export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; provider?: string; undo?: boolean } & Way; // `undo`: only as `walk` gives it.
+/** One thing of what was put away, by its number. */
+export type Row = { id: number; as: "summary" | "plan" | "report" | "told" | "file" | "answer" | "step"; text: string };
 export type CompactedEntry = {
 	t: "compacted"; id: number; at: number;
 	from: number; // The first item that is still sent word for word.
@@ -42,6 +46,10 @@ export type CompactedEntry = {
 	given: string[]; // The files they gave.
 	before: number; after: number;
 	foreign?: true; // Words from elsewhere were in the turn before it, and may be in the summary.
+	outside?: true;
+	way?: "slide"; // Taken out: the model has a note of Arbor's, and no summary.
+	/** For the next one: how many there were, the mode then, and what is carried on. Arbor before 5.0.11 wrote none of it. */
+	cuts?: number; mode?: Mode; rows?: Row[];
 };
 /** What each request begins with. It stays until a compaction, whatever changes around it. */
 export type Head = { system: string; rules: string; tools: ToolSpec[] };
@@ -52,8 +60,8 @@ export type Entry =
 	| ({ t: "head"; id: number } & Head)
 	| { t: "left"; id: number; files: string[] } // Media that a provider refused: the model gets a line in their place.
 	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
-	/** Taken back to before this item; null: only the files. `failed`: a failed turn went with it. `note`: what the page shows of it; Arbor 5.0 wrote none. */
-	| { t: "back"; to: number | null; files: boolean; failed?: boolean; note?: { id: number; at: number; text: string } }
+	/** Taken back to before this item; null: only the files. `failed`: a failed turn went with it. `rules`: the user's own that it put back, and what they were until then. `note`: what the page shows of it; Arbor 5.0 wrote none. */
+	| { t: "back"; to: number | null; files: boolean; failed?: boolean; rules?: [now: string, was: string]; note?: { id: number; at: number; text: string } }
 	| { t: "forth" }; // Takes the `back` before it back.
 type Line = Entry & { next: number };
 type Back = Extract<Line, { t: "back" }>;
@@ -190,6 +198,12 @@ export class Log extends LogFile {
 		return (this.lastSent ?? this.compacted)?.foreign === true;
 	}
 
+	/** Whether something from outside came in since the user's last message, also when it is put away. */
+	get outside(): boolean {
+		const last = this.entries.findLast((entry) => (entry.t === "message" && !entry.blocked) || (entry.t === "result" && entry.outside));
+		return ((last ?? this.compacted) as MessageEntry | undefined)?.outside === true;
+	}
+
 	/** Whether there is something that the model hasn't answered, or an answer of its that isn't at its end. */
 	get isOpen(): boolean {
 		const last = this.entries.findLast((entry) => entry.t === "answer" || (entry.t === "message" && !entry.blocked) || (entry.t === "result" && entry.call));
@@ -214,7 +228,7 @@ export class Log extends LogFile {
 	/** Whether the last thing that happened is a finished plan. A later Arbor may have written lines that this one doesn't know. */
 	restsOnPlan(): boolean {
 		const last = this.entries.findLast(({ t }) => ["message", "answer", "result"].includes(t));
-		return last?.t === "answer" && !last.cut && !last.answer.calls.length && this.lastMessage?.mode === "plan";
+		return last?.t === "answer" && !last.cut && !last.answer.calls.length && (this.lastMessage ?? this.compacted)?.mode === "plan";
 	}
 
 	/** The files the user gave, also before the last summary. */
@@ -232,8 +246,7 @@ export class Log extends LogFile {
 	}
 
 	#withoutLeft(text: string, media: string[]): string {
-		const lines = media.filter((file) => this.isOut(file)).map((file) => `[Left out, as the provider refused it: ${file}]`);
-		return [text, ...lines].join("\n");
+		return withoutLeft(text, media, (file) => this.isOut(file));
 	}
 
 	/** The conversation as the model gets it. Neighbouring messages are one: many servers want the roles to take turns. */
@@ -275,6 +288,39 @@ export class Log extends LogFile {
 	}
 }
 
+function withoutLeft(text: string, media: string[], isOut: (file: string) => boolean): string {
+	return [text, ...media.filter(isOut).map((file) => `[Left out, as the provider refused it: ${file}]`)].join("\n");
+}
+
+/**
+ * What the model was sent under this number, on the line of the chat that still stands. Null: nothing, as it was taken back, a hook
+ * kept it from the model, or only the page has it.
+ */
+export function sentAs(path: string, id: number): { text: string; files: string[] } | null {
+	const out = new Set<string>();
+	let result: ResultEntry | undefined;
+	let sent: { text: string; files: string[] } | null = null;
+	const give = (text: string, media: string[] = []) => {
+		sent = { text: withoutLeft(text, media, (file) => out.has(file)), files: media.filter((file) => !out.has(file)) };
+		return true;
+	};
+	walk(path, (entry) => {
+		if (entry.t === "left") for (const file of entry.files) out.add(file);
+		else if (entry.t === "result" && entry.id === id && entry.call) result = entry;
+		else if (entry.t === "message" && entry.id === id) return entry.blocked || give(entry.sent, entry.media);
+		else if (entry.t === "compacted" && entry.id === id) return give(entry.text);
+		else if (entry.t === "answer") {
+			const { answer, ids } = entry;
+			const call = answer.calls[ids.calls.indexOf(id)];
+			if (call) return give(`You called ${call.name} with ${call.args}\n\nIt gave:\n${result?.text ?? INTERRUPTED}`, result?.media);
+			const calls = answer.calls.map(({ name, args }, n) => `[${ids.calls[n]}] ${name} ${args.slice(0, 200)}`);
+			if ([ids.text, ids.thinking].includes(id)) return give([answer.text, ...calls].join("\n"));
+		}
+		return entry.t !== "result" && entry.t !== "note" && idOf(entry) < id;
+	});
+	return sent;
+}
+
 function toolItem({ id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole, to, left, refusedBy }: ResultEntry): ToolItem {
 	const shown = { id, at, tool, kind, state, title, detail, detailKind, files, session, took, ...(to && { to }), ...(left && { left }), ...(refusedBy && { refusedBy }) };
 	return { type: "tool", ...shown, written: 0, ask: null, output: text, cut: whole !== undefined };
@@ -311,12 +357,12 @@ export function itemsOf(entry: Entry): Item[] {
 	}
 	if (entry.t === "result") return [toolItem(entry)];
 	if (entry.t === "note") {
-		const { id, at, level, text, undo, provider } = entry;
-		return [{ type: "note", id, at, level, text, ...(undo !== undefined && { undo }), ...(provider && { provider }) }];
+		const { t, next, ...note } = entry as typeof entry & { next?: number };
+		return [{ type: "note", ...note }];
 	}
 	if (entry.t === "compacted") {
-		const { id, at, before, after, summary } = entry;
-		return [{ type: "compacted", id, at, before, after, summary }];
+		const { id, at, before, after, summary, way } = entry;
+		return [{ type: "compacted", id, at, before, after, summary, ...(way && { way }) }];
 	}
 	return [];
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, groupsOf, type History, honest, inOrder, type Item, ModelError, OUTPUT_KEPT, type Port,
+	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, groupsOf, type History, honest, inOrder, isOutside, type Item, ModelError, OUTPUT_KEPT, type Port,
 	type Program, type Schedules, serve, type SessionInfo, type Setting, type ToPage, type ToProgram,
 } from "./index";
 import { madeUpSession } from "../testing/host";
@@ -261,4 +261,10 @@ test("a service can go through a promise", async () => {
 	const { program } = pair({ sessions: async () => [] });
 	const backend = await Promise.resolve(program.backend);
 	expect(await backend.sessions()).toEqual([]);
+});
+
+test("what comes from outside is known by a tool's kind, unless the tool says it itself", () => {
+	expect((["web", "browser", "mcp", "connector"] as const).every((kind) => isOutside({ kind }))).toBe(true);
+	expect((["read", "edit", "command", "media", "memory", "session", "question"] as const).some((kind) => isOutside({ kind }))).toBe(false);
+	expect([isOutside({ kind: "connector", outside: false }), isOutside({ kind: "media", outside: true })]).toEqual([false, true]);
 });

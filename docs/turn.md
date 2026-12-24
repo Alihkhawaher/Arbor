@@ -21,6 +21,25 @@ session, the session's own timer or command, a program, or a schedule of the use
 session's folder, so the nearest come last. The same text under two names counts once. No other file of a project is read for rules. When
 one is still there that an Arbor before version 5 read, a new chat names it and says where its content belongs.
 
+**The agent can change the user's own rules** (`change_rules`), when the user wants something to hold from now on. New sessions follow the
+change, and one that is there from when its chat is made shorter. It takes out and puts in one place of the text, as it is at that moment, 20,000
+characters at most. When it asks stands in [asking.md](asking.md). In Bypass it doesn't, so the user is told:
+
+- a line in the chat, "Your rules were changed.", in every view, which leads to its row in the history;
+- **a small notice** in the corner of each open page of Arbor, with a way to the step. It goes by itself after some seconds, or by a click, and takes no
+  keyboard. Changes that come close together are one notice. It makes no sound, and nothing comes up outside of Arbor's own page;
+- **who wasn't there** gets a line in the chat they write in next, in any window: "While you were away your rules were changed, in "Night
+  check"." It counts only when the user writes: not a script (`arbor -p`), a schedule or another session. Who only runs those is never told;
+- **going back to before a message** with the files takes the rules back, too, when nothing else changed them since; its undo puts them forth.
+  Going back in the chat only leaves them, and the note says so.
+
+A changed **shared skill** is told the same way, "Your skill "deploy" was changed.", once for each call, also when the call failed, and again when
+a command that was left running changed more. Skills are files: they go back with the files, not with the rules.
+
+Each change is in [the history](sessions.md#the-history), of the rules with the text before and after, and can be brought back there. Where a secret of
+the vault stood in them, or the vault can't be opened, that text isn't kept, and neither the history nor a restore can put it back. A restore says so. When the
+history was forgotten, a restore leaves the rules, too. The settings page doesn't save the rules over what an agent wrote while the user typed: it says so first.
+
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
 tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
 
@@ -60,7 +79,28 @@ rest it counts with the next message, in a turn at its next step. What counts is
 - not above 95 % of the window. Where the window is too small for both, the setting counts;
 - a model whose window nobody knows can have one, too. Without it such a chat is made shorter only when the server refuses it.
 
-What has to hold there, as each of these once went wrong:
+**Sliding** is the other way, chosen for a session in the card about the context (*Slide*), and handed to a sub session on the same model. The
+older part is taken out at once, and no model is asked for a summary. It is meant for long work on a server that reads or writes slowly: the summary
+costs such a server minutes. In its place stands a note of Arbor's, a third of the room at most:
+
+- the user's own words, as beside a summary, and the newest plan, whole up to 12,000 characters where there is room. One that is cut ends with the
+  number that has all of it;
+- the reports of sub sessions while others still work, or until the user's next message: the newest up to 8,000 characters, the others 1,500. Then a line each;
+- a summary that stood there before, for one cut. Then its number;
+- in a line each, as far as there is room: files changed, messages from others, the last answers and steps.
+
+Each has its number, and `look_back` gives the model all of a number: a message, an answer, a call with its result. It reads this chat alone, as it
+still stands: nothing that was taken back, nothing that a hook kept from the model. A word where the model was says that the cut was made just
+now; after *Make it shorter now* it stands in the next message. What the model doesn't have is why something was decided and what failed
+already, unless it looks: that is what a summary is better at, so it stays the default.
+
+- **Between two cuts nothing changes**: each request is the one before with more at its end, byte for byte, also after a restart. So a server that keeps
+  what it has read only reads what is new. After a cut it reads anew what stands behind the system prompt and the tools: the note and the newest part,
+  as a rule less than two thirds of the room.
+- The exceptions are those of every chat: a picture that the provider refuses, and thinking that another model has sealed.
+- A cut that would free less than about a seventh of the room isn't made, as the next one would soon follow. The chat says so, as below.
+
+What has to hold in both ways, as each of these once went wrong:
 
 - The user's first task and every later wish outlive any number of summaries. They are carried on as they were typed (4,000
   characters of each, 16,000 of all, or a quarter of the room beside the beginning where that is less), never summed up again.

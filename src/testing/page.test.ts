@@ -400,6 +400,44 @@ describe("the page", () => {
 		}
 	});
 
+	inPage("a change to the user's rules is a line in the corner that takes no keyboard and goes by itself; its line in the chat leads on", async () => {
+		await open("late", (program) => (program.chats.late = numbered([
+			command("npm test", {}), { type: "note", level: "info", text: "Your rules were changed.", item: 1, change: "c1" } as never,
+			{ type: "note", level: "info", text: "While you were away your rules were changed, in \"Night\".", session: "tests", item: 2 } as never,
+		])));
+		await type("I ty");
+		const news = () => run<string | null>("document.querySelector('.news')?.textContent ?? null");
+		made.tell({ type: "notice", session: "tests", text: "Your rules were changed.", item: 2 });
+		await browser.until("document.querySelector('.news')");
+		await browser.type("pe on");
+		expect([await inBox(), await news()]).toEqual(["I type on", "Your rules were changed.Show"]);
+		// In the corner, over nothing one needs: a click takes it away, and the keyboard stays where it was.
+		expect(await run("(({ right, top }) => [innerWidth - right, top < 100])(document.querySelector('.news').getBoundingClientRect())")).toEqual([12, true]);
+		await browser.click(".news > span");
+		await browser.type("!");
+		expect([await inBox(), await news()]).toEqual(["I type on!", null]);
+		for (const text of ["Your rules were changed.", 'Your skill "deploy" was changed.']) made.tell({ type: "notice", session: "tests", text });
+		await browser.until("document.querySelector('.news')?.textContent === '2 changes to your rules and skills.Show'");
+		await browser.until("!document.querySelector('.news')", 10_000);
+		for (const at of [0, 1]) await run(`document.querySelectorAll('.note .link')[${at}].click()`);
+		expect(made.calls.filter(([call]) => call === "shell.openPlace").map(([, to]) => to)).toEqual([{ page: "history", session: "late" }, { page: "chat", session: "tests", item: 2 }]);
+	});
+
+	inPage("the user's rules are saved over what an agent wrote meanwhile only once the user was told of it", async () => {
+		await openAt({ page: "settings", at: "Rules" });
+		const said = () => made.calls.filter(([call, key]) => call === "backend.set" && key === "rules.own").map(([, , ...given]) => given);
+		await made.backend.set("rules.own", "Mine.");
+		await browser.rest();
+		const field = await run<string>("[...document.querySelectorAll('textarea')].find((each) => each.value === 'Mine.').id");
+		await browser.click(`[id="${field}"]`);
+		await browser.type("A ");
+		await made.backend.set("rules.own", "Mine.\nThe agent's.");
+		made.calls.length = 0;
+		await run("document.activeElement.blur()");
+		await browser.rest();
+		expect(said().map(([, was]) => was)).toEqual(["Mine."]);
+	});
+
 	inPage("letters that hide something are shown by number wherever something is allowed", async () => {
 		const turned = "a\u202eb";
 		const ask = { ...ALLOW, why: [`Why ${turned}`], again: `for ${turned}` };
@@ -4063,7 +4101,7 @@ describe("the page", () => {
 			await browser.key("Enter");
 			await browser.rest();
 		};
-		const picked = () => run<string[]>("[...document.querySelectorAll('.uses [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
+		const picked = () => run<string[]>("[...document.querySelectorAll('.own-limit [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
 		await browser.click(".fill");
 		expect(await picked()).toEqual(["+Default", "50k", "100k", "150k"]);
 		expect(await card()).toContain("At 180k the older part is made shorter.");
@@ -4083,6 +4121,14 @@ describe("the page", () => {
 		await press("Default", "document.querySelector('.uses')");
 		await browser.rest();
 		expect([lastCall(made, "backend.change"), await picked()]).toEqual([["done", { limit: null }], ["+Default", "50k", "100k", "150k"]]);
+
+		// What becomes of the older part is a choice of its own, and this session's alone.
+		const ways = () => run<string[]>("[...document.querySelectorAll('.own-way [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
+		expect([await ways(), (await card()).includes("The model writes a summary of it")]).toEqual([["+Summary", "Slide"], true]);
+		await press("Slide", "document.querySelector('.uses')");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { whenFull: "slide" }]);
+		expect([await ways(), (await card()).includes("the model can look it up")]).toEqual([["Summary", "+Slide"], true]);
 
 		// A window that is too small for one: nothing to choose, but one from before can be taken away.
 		const small = (limit: number | null) => open("done", (program) => {

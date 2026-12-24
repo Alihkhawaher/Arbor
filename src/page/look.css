@@ -575,6 +575,10 @@ button.line-row:hover { background: var(--hover); }
 .notice.bad { border-color: var(--fail); }
 .notice > span { overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; }
 
+/* In the corner, under what failed. */
+.notice.news { inset: 40px 12px auto auto; margin: 0; }
+.notice + .news { top: 92px; }
+
 /* ---- The message box ---- */
 
 .composer { padding: 4px 8px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
@@ -885,12 +889,13 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .stage > img { display: block; width: 100%; height: auto; }
 .stage > textarea { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; resize: none; opacity: 0; cursor: default; }
 .stage:has(:focus-visible) { box-shadow: 0 -2px var(--accent); }
+.float:has(> .uses) { max-height: min(600px, calc(100vh - 16px)); }
 .uses { padding: 8px 10px; }
 .uses table { width: 100%; margin: 8px 0; border-collapse: collapse; }
 .uses td { padding: 2px 0; color: var(--quiet); }
 .uses td + td { text-align: end; }
 .uses .button { margin-top: 10px; }
-.own-limit { display: grid; gap: 6px; justify-items: start; margin-top: 10px; }
+.own-limit, .own-way { display: grid; gap: 6px; justify-items: start; margin-top: 10px; }
 .own-limit > .field { width: 100%; }
 .start { width: 100%; max-width: 560px; margin: auto; padding: 32px 20px; }
 .start > .quiet { margin: 4px 0 24px; }

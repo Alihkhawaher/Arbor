@@ -123,7 +123,7 @@ function Compared({ session, path, onClose }: { session: string; path: string; o
 }
 
 const PARTS: Record<keyof ContextUse["parts"], string> = {
-	system: "Arbor's own words", rules: "Your rules", tools: "Tools", user: "Your messages", answers: "Answers", results: "What tools gave", media: "Pictures and sound", summary: "The summary",
+	system: "Arbor's own words", rules: "Your rules", tools: "Tools", user: "Your messages", answers: "Answers", results: "What tools gave", media: "Pictures and sound", summary: "In place of the older part",
 };
 
 /** From where on the older part is made shorter, and a limit of this session's own: some to press, any other typed. */
@@ -161,6 +161,20 @@ function Limit({ info: { id, limit, state }, use: { window, compactAt, least }, 
 	);
 }
 
+const WAYS = [{ value: "summary", label: "Summary" }, { value: "slide", label: "Slide" }] as const;
+/** What becomes of the older part, for this session alone. */
+const Way = ({ info: { id, whenFull } }: { info: SessionInfo }) => (
+	<div className="own-way">
+		<b>The older part</b>
+		<Segments label="The older part" value={whenFull} onChange={(whenFull) => void run(arbor.backend.change(id, { whenFull }))} options={[...WAYS]} />
+		<p className="quiet">
+			{whenFull === "slide"
+				? "It is taken out at once, with a note of what was in it, and the model can look it up. Quicker where a server reads or writes slowly."
+				: "The model writes a summary of it, which stands in its place."}
+		</p>
+	</div>
+);
+
 /** How full the context is; a press says of what, and makes it shorter. Not `always`: only a bar, and only when it is nearly full. */
 export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
 	const [use] = useAsked(() => arbor.backend.context(info.id), [info.id, info.usage?.at, info.model?.model, info.state, info.limit]);
@@ -193,6 +207,7 @@ export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
 							</tbody>
 						</table>
 						<Limit info={info} use={use} all={all} />
+						<Way info={info} />
 						<Button autoFocus disabled={info.state === "working"} onPress={() => (setOpen(false), void run(arbor.backend.compact(info.id)))}>Make it shorter now</Button>
 					</div>
 				</Float>
