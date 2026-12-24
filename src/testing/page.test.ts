@@ -1426,6 +1426,73 @@ describe("the page", () => {
 		expect(JSON.stringify(made.begins.kept)).not.toContain("Be brief.");
 	});
 
+	inPage("a setting typed the same again after it was put back, or changed elsewhere, is saved again", async () => {
+		await openAt({ page: "settings", at: "models.longestAnswer" });
+		const field = control("Longest answer");
+		const enter = async () => {
+			await run(`${field}.focus(); ${field}.select()`);
+			await browser.type("5000");
+			await browser.key("Enter");
+			await browser.rest();
+			expect([values().at(-1), await run(`${field}.value`)]).toEqual([["models.longestAnswer", 5000], "5,000"]);
+		};
+		await enter();
+		await run(`${field}.closest(".value").querySelector("[aria-label='Back to what it was at first']").click()`);
+		await browser.rest();
+		expect([values().at(-1), await run(`${field}.value`)]).toEqual([["models.longestAnswer", null], "0"]);
+		await enter();
+		await made.backend.set("models.longestAnswer", 7000);
+		await browser.rest();
+		expect(await run(`${field}.value`)).toBe("7,000");
+		await enter();
+	});
+
+	inPage("a long text whose save fails after its field, or the page, was left is still there, and one hears of it", async () => {
+		const at = { page: "settings", at: "rules.prompt" } as const;
+		const field = control("System prompt");
+		let fail = () => {};
+		const late = (program: MadeUpLibrary) => {
+			const { set } = program.backend;
+			let fails = true;
+			const failing = (key: string, value: unknown) => {
+				program.calls.push(["backend.set", key, value]);
+				return new Promise<void>((_, no) => (fail = () => ((fails = false), no(new Error("The disk is full.")))));
+			};
+			program.backend = { ...program.backend, set: (key, value) => (fails ? failing(key, value) : set(key, value)) };
+		};
+		const begin = async () => {
+			await openAt(at, late);
+			await run(`${field}.focus(); ${field}.setSelectionRange(0, 0)`);
+			await browser.type("Be kind. ");
+		};
+		const has = () => run(`${field}.value.startsWith("Be kind. You work")`);
+		// Saved by the time that went by, and the field is left before that has failed.
+		await begin();
+		await wait(2300);
+		expect(values()).toHaveLength(1);
+		await run(`${field}.blur()`);
+		await wait(200); // Not until it rests: that waits for the save.
+		expect(await has()).toBe(true);
+		fail();
+		await browser.until("document.querySelector('.notice.bad')?.textContent.includes('The disk is full.')");
+		expect(await has()).toBe(true);
+		expect(JSON.stringify(made.begins.kept)).toContain("Be kind.");
+
+		// Gone from the page before it has failed: there again, and saved now, when one comes back.
+		await begin();
+		await press("Memory", "document.querySelector('.settings nav')");
+		await wait(200);
+		expect(await run(`Boolean(${field})`).catch(() => false)).toBe(false);
+		fail();
+		await browser.until("document.querySelector('.notice.bad')?.textContent.includes('The disk is full.')");
+		expect(JSON.stringify(made.begins.kept)).toContain("Be kind.");
+		await press("Rules", "document.querySelector('.settings nav')");
+		await browser.rest();
+		expect([await has(), String(values().at(-1)?.[1]).slice(0, 18)]).toEqual([true, "Be kind. You work "]);
+		await browser.rest();
+		expect(JSON.stringify(made.begins.kept)).not.toContain("Be kind.");
+	});
+
 	inPage("a form with something typed in it asks before it goes, by whichever way; one without goes", async () => {
 		const asks = "[...document.querySelectorAll('dialog h2')].some((each) => each.textContent === 'Throw away what you typed?')";
 		await openAt({ page: "schedules" });

@@ -3,7 +3,7 @@
 import type { Setting as Line, SettingValue } from "../../api";
 import { RotateCcw, Search, X } from "../../view/icons";
 import { Finder } from "../../view/search";
-import { formOf, useKept } from "../kept";
+import { formOf, keepForm } from "../kept";
 import { nameOfRef, refOf, useModelOptions } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
@@ -76,7 +76,6 @@ function Value({ line, value }: { line: Line; value: SettingValue }) {
 	const set = (next: SettingValue | null) => run(arbor.backend.set(key, next));
 	const [back, setBack] = useState(false);
 	const [typed, setTyped] = useState(() => formOf<string>(`setting ${key}`) ?? null);
-	useKept(`setting ${key}`, typed);
 	const reset = () => (setTyped(null), void set(null));
 	const large = kind.type === "list" || (kind.type === "text" && kind.lines);
 	return (
@@ -95,11 +94,13 @@ function Value({ line, value }: { line: Line; value: SettingValue }) {
 }
 
 interface ControlProps { id: string; line: Line; value: SettingValue; set: (value: SettingValue) => Promise<boolean>; typed: string | null; onType: (typed: string | null) => void }
-function Control({ id, line: { kind, label }, value, set, typed, onType }: ControlProps): Child {
-	/** What was typed when it was saved last, and whether the field was left since. */
-	const saved = useRef<{ text: string | null; left: boolean }>({ text: null, left: false }).current;
+function Control({ id, line: { key, kind, label }, value, set, typed, onType }: ControlProps): Child {
+	const form = `setting ${key}`;
+	/** What was saved last, until the value has changed. `out`: whether that went well isn't known yet. */
+	const saved = useRef<{ text: string; out: boolean } | null>(null);
+	const left = useRef(false);
 	/** For a field with text: saves it, as it is when the field is left, or while it still has the keyboard. */
-	const save = useRef((_left: boolean) => {});
+	const save = useRef((_leaves: boolean) => {});
 	// The value is what was typed: then it is shown again. What was typed since stays, whoever changed the value.
 	const settled = useRef(() => {});
 	useEffect(() => settled.current(), [JSON.stringify(value)]);
@@ -109,16 +110,36 @@ function Control({ id, line: { kind, label }, value, set, typed, onType }: Contr
 		const timer = setTimeout(() => save.current(false), SOON);
 		return () => clearTimeout(timer);
 	}, [typed]);
-	// The page went before the field was left.
-	useEffect(() => save.current(true), []);
+	useEffect(() => keepForm(form, typed), [typed]);
+	useEffect(() => {
+		// The page went before the field was left.
+		save.current(true);
+		return () => {
+			save.current(true);
+			// Until it is saved it stays kept: when that fails it is in the field the next time.
+			if (!saved.current?.out) keepForm(form, null);
+		};
+	}, []);
 	const text = (now: string, read: (text: string) => SettingValue, more: object = {}, wrong = "") => {
-		settled.current = () => typed !== null && (same(read(typed), value) || (saved.left && saved.text === typed)) && onType(null);
-		save.current = (left) => {
+		settled.current = () => {
+			const last = saved.current;
+			if (typed !== null && (same(read(typed), value) || (left.current && last?.text === typed && !last.out))) onType(null);
+			// From now on the same words are something new.
+			if (!last?.out) saved.current = null;
+		};
+		save.current = (leaves) => {
 			if (typed === null || wrong) return;
-			saved.left = left;
-			if (same(read(typed), value) || saved.text === typed) return void (left && onType(null));
-			saved.text = typed;
-			void set(read(typed)).then((well) => well || (saved.text = null));
+			left.current = leaves;
+			const last = saved.current;
+			if (last?.out && last.text === typed) return;
+			if (last?.text === typed || (!last?.out && same(read(typed), value))) return void (leaves && onType(null));
+			const now = { text: typed, out: true };
+			saved.current = now;
+			void set(read(typed)).then((well) => {
+				now.out = false;
+				if (!well && saved.current === now) saved.current = null;
+				if (well && formOf(form) === now.text) keepForm(form, null);
+			});
 		};
 		const leave = () => save.current(true);
 		return <Field id={id} value={typed ?? now} onChange={onType} onLeave={leave} onEnter={"lines" in more ? undefined : leave} wrong={wrong || undefined} {...more} />;
