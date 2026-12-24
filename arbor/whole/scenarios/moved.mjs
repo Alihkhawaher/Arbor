@@ -124,7 +124,7 @@ function oldData(w, old, storage, documents) {
 }
 
 /** Every file and folder in it, with the size and hash of the files. */
-const tree = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }) : []).map((one) => {
+export const tree = (folder) => (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }) : []).map((one) => {
 	const path = join(one.parentPath, one.name)
 	const bytes = one.isFile() && readFileSync(path)
 	return `${path.slice(folder.length + 1)} ${bytes ? `${bytes.length} ${createHash("sha256").update(bytes).digest("hex").slice(0, 12)}` : "a folder"}`

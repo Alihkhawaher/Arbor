@@ -47,6 +47,8 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		pace, context, key, models, down: false,
 		/** "all": it answers nothing while it loads its model, as llama.cpp; "list": but for its list, as an older one. */
 		loads: "",
+		/** What is drawn and spoken, as files; else a small green square and a short tone. */
+		drawn: null, spoken: null,
 		script: (words, turns) => void scripts.set(words, { turns: [turns].flat(), at: 0, turn: null }),
 		/** Lets every answer that is held go on. */
 		release: () => holds.forEach((go) => go()),
@@ -230,9 +232,9 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 	function media(request, response, path, raw) {
 		server.media.push({ path, body: raw.toString("latin1"), type: request.headers["content-type"] })
 		const send = (type, data) => response.writeHead(200, { "Content-Type": type, "X-Media-Model": "made-up" }).end(data)
-		if (path.endsWith("/speech")) return send("audio/wav", sound())
+		if (path.endsWith("/speech")) return send("audio/wav", server.spoken ?? sound())
 		if (/transcriptions|translations/.test(path)) return send("application/json", JSON.stringify({ text: "What was said in the made-up sound." }))
-		if (path.includes("/images/")) return send("application/json", JSON.stringify({ created: 1, data: [{ b64_json: picture().toString("base64") }] }))
+		if (path.includes("/images/")) return send("application/json", JSON.stringify({ created: 1, data: [{ b64_json: (server.drawn ?? picture()).toString("base64") }] }))
 		response.writeHead(400, { "Content-Type": "application/json" }).end(JSON.stringify({ error: { message: "No model for video is loaded" } }))
 	}
 
@@ -344,10 +346,10 @@ export function picture([red, green, blue] = [70, 150, 90]) {
 	return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", head), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))])
 }
 
-/** A tone of a tenth of a second. */
-function sound() {
-	const data = Buffer.alloc(1600)
-	for (let at = 0; at < 800; at++) data.writeInt16LE(Math.round(Math.sin(at / 3) * 8000), at * 2)
+/** A tone. */
+export function sound(seconds = 0.1) {
+	const data = Buffer.alloc(Math.round(seconds * 8000) * 2)
+	for (let at = 0; at < data.length / 2; at++) data.writeInt16LE(Math.round(Math.sin(at / 3) * 8000), at * 2)
 	const head = Buffer.alloc(44)
 	head.write("RIFF")
 	head.writeUInt32LE(36 + data.length, 4)

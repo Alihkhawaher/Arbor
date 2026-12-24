@@ -1,216 +1,32 @@
 /**
  * The package in the installed VS Code, with a profile, extensions, home and project of its own: what VS Code adds to the page.
- * It opens windows, so only when nobody works at the computer: node arbor/whole/vscode.mjs <new.vsix> [--moved | --old <vsix>] [--over <vsix>] [--hold file]
+ * It opens windows, so only when nobody works at the computer: node arbor/whole/vscode.mjs <new.vsix> [--moved | --old <vsix>] [--over <vsix>] [--reloads n] [--hold file]
  * With `--moved` a made-up old Arbor's data is in `.cline` of the home, with its vault's key where VS Code keeps such. With `--old` the
  * Arbor before this one really runs first; `--folder .cline` when it is one that had its data there (up to 4.1.3001).
+ * `--reloads`: how often the window is loaded again, each time with a look at the mark on the open session's row.
  * `--over`: this package is installed before, without being started, and the new one is installed over it.
  */
 
-import { execFileSync, spawn } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { constants, setPriority, userInfo } from "node:os"
-import { dirname, join, relative, resolve } from "node:path"
+import { constants, setPriority } from "node:os"
+import { dirname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { edit } from "./calls.mjs"
-import { PageHand, WORDS } from "./hand.mjs"
-import { Devtools, Page, until, wait } from "./page.mjs"
-import { home } from "./scenarios/moved.mjs"
+import { Code, must } from "./code.mjs"
+import { WORDS } from "./hand.mjs"
+import { until, wait } from "./page.mjs"
+import { home, tree } from "./scenarios/moved.mjs"
 import { build, OUT, World } from "./world.mjs"
 
-const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, folder: { type: "string", default: ".arbor" }, moved: { type: "boolean" }, over: { type: "string" }, hold: { type: "string" }, code: { type: "string", default: "C:/Program Files/Microsoft VS Code" } } })
+const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, folder: { type: "string", default: ".arbor" }, moved: { type: "boolean" }, over: { type: "string" }, reloads: { type: "string", default: "1" }, hold: { type: "string" }, code: { type: "string" } } })
 if (!vsix) throw new Error("Which package? node arbor/whole/vscode.mjs <file.vsix>")
 setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
 while (options.hold && existsSync(options.hold)) await wait(5000)
 
-/** Arbor's page in a tab: a frame in a frame of VS Code's window, which has the mouse and the keys. */
-class TabPage extends Page {
-	contexts = new Map()
-
-	heard(method, params) {
-		if (method === "Runtime.executionContextCreated") this.contexts.set(params.context.auxData.frameId, params.context.id)
-		if (method === "Runtime.executionContextsCleared") this.contexts.clear()
-		super.heard(method, params)
-	}
-	async run(expression) {
-		const { frameTree: { childFrames = [] } } = await this.send("Page.getFrameTree")
-		const contextId = this.contexts.get(childFrames[0]?.frame.id)
-		if (!contextId) throw new Error("The tab's page isn't there yet.")
-		const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, contextId, awaitPromise: true, returnByValue: true })
-		if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
-		return result.value
-	}
-	async shift({ x, y }) {
-		const corner = await this.window.run(`(() => { const at = document.querySelector('iframe[name="${this.id}"]').getBoundingClientRect(); return { x: at.left, y: at.top } })()`)
-		return { x: x + corner.x, y: y + corner.y }
-	}
-	input(what, params) {
-		return this.window.input(what, params)
-	}
-	send(method, params) {
-		return method === "Input.insertText" || method === "Page.captureScreenshot" ? this.window.send(method, params) : super.send(method, params)
-	}
-}
-
-const QUIET = ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter"]
-
-class Code {
-	constructor(world) {
-		this.world = world
-		this.profile = join(world.folder, "vscode")
-		this.extensions = join(world.folder, "extensions")
-		mkdirSync(join(this.profile, "User"), { recursive: true })
-		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
-			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
-			"window.dialogStyle": "custom", "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all", "workbench.secondarySideBar.defaultVisibility": "hidden",
-		}))
-		this.storage = join(this.profile, "User/globalStorage/arbor.arbor")
-		this.place = [`--user-data-dir=${this.profile}`, `--extensions-dir=${this.extensions}`]
-	}
-
-	/** Every place it works in is in this try-out's own folder, and none is one of the user's. */
-	apart() {
-		const { folder, home, data, project, env } = { ...this.world, env: this.world.env() }
-		const places = [this.profile, this.extensions, this.storage, home, data, project, join(home, ".cline"), env.USERPROFILE, env.HOME, env.APPDATA, env.LOCALAPPDATA, env.TEMP]
-		const inside = (place, one) => `${resolve(place)}\\`.toLowerCase().startsWith(`${resolve(one)}\\`.toLowerCase())
-		const theirs = [".arbor", ".cline", ".vscode", "AppData"].map((name) => join(userInfo().homedir, name))
-		for (const place of places) must(inside(place, folder) && inside(folder, OUT) && !theirs.some((one) => inside(place, one)), place)
-		must(!Object.keys(env).some((name) => /^(ARBOR|CLINE|VSCODE)/i.test(name)), "the environment names something of the user's")
-		return `All in ${relative(process.cwd(), folder)}`
-	}
-
-	/** VS Code's own command line. It opens no window. */
-	ask(...words) {
-		// cmd.exe takes the outer quotes away, and what is in them as it stands.
-		const line = [join(options.code, "bin/code.cmd"), ...words, ...this.place].map((word) => `"${word}"`).join(" ")
-		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", windowsHide: true, windowsVerbatimArguments: true })
-	}
-	install(file) {
-		const { version } = /-(?<version>\d+\.\d+\.\d+)\.vsix$/.exec(file)?.groups ?? {}
-		const said = this.ask("--install-extension", resolve(file), "--force")
-		must(/successfully installed/.test(said), said)
-		const all = this.ask("--list-extensions", "--show-versions").split(/\s+/).filter((line) => /^arbor\./i.test(line))
-		must(all.length === 1 && (!version || all[0] === `arbor.arbor@${version}`), all)
-		return all[0]
-	}
-
-	/**
-	 * A small extension with Arbor's name says which home and folder VS Code gives it, and puts `key` where the old Arbor had its vault's.
-	 * Nothing of Arbor's may run before: with the real home it would work on the user's own data.
-	 */
-	async standIn(key) {
-		const [folder, said] = [join(this.world.folder, "stand-in"), join(this.world.folder, "stand-in.json")]
-		mkdirSync(folder)
-		writeFileSync(join(folder, "package.json"), JSON.stringify({ name: "arbor", publisher: "arbor", version: "4.1.2999", engines: { vscode: "^1.101.0" }, main: "./index.js", activationEvents: ["onStartupFinished"] }))
-		writeFileSync(join(folder, "index.js"), `exports.activate = async ({ secrets, globalStorageUri }) => {
-			const key = ${JSON.stringify(key ?? null)}
-			if (key) await secrets.store("arbor.vault.key", key)
-			const said = { home: require("os").homedir(), storage: globalStorageUri.fsPath, kept: !key || (await secrets.get("arbor.vault.key")) === key }
-			require("fs").writeFileSync(${JSON.stringify(said)}, JSON.stringify(said))
-		}`)
-		await this.start(`--extensionDevelopmentPath=${folder}`)
-		const { home, storage, kept } = await until("the stand-in's word", () => existsSync(said) && JSON.parse(readFileSync(said, "utf8")), 60_000)
-		await this.quit()
-		const same = (one, other) => one.toLowerCase() === other.toLowerCase()
-		must(same(home, this.world.home) && same(storage, this.storage) && kept, { home, storage, kept })
-	}
-
-	/** Without folders it opens what was open. */
-	async start(...folders) {
-		const begun = Date.now()
-		this.child = spawn(join(options.code, "Code.exe"), [...this.place, ...QUIET, "--remote-debugging-port=0", ...folders], { env: this.world.env(), stdio: "ignore" })
-		this.devtools = await until("VS Code's debugging port", () => Devtools.of(this.profile, 1000).catch(() => null), 60_000)
-		this.window = await this.windowOf()
-		return Date.now() - begun
-	}
-
-	async windowOf(not = []) {
-		const target = await until("a window of VS Code", async () => (await this.devtools.send("Target.getTargets")).targetInfos
-			.find(({ type, url, targetId }) => type === "page" && url.includes("workbench") && !not.includes(targetId)), 60_000)
-		const window = await this.devtools.attach(target.targetId)
-		await until("its side bar's icons", () => window.run("Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
-		return window
-	}
-
-	async command(title, window = this.window) {
-		await window.key("F1")
-		await until("the command palette", () => window.run("Boolean(document.querySelector('.quick-input-widget input')?.checkVisibility())"))
-		await window.send("Input.insertText", { text: title })
-		await until(`the command "${title}"`, () => window.run(`[...document.querySelectorAll(".quick-input-list .monaco-list-row")].some((row) => row.ariaLabel?.includes(${JSON.stringify(title)}))`))
-		await window.key("Enter")
-	}
-
-	/** Types into VS Code's own box. */
-	async enter(text, window = this.window) {
-		await until("a box to type in", () => window.run("Boolean(document.querySelector('.quick-input-widget input, .monaco-inputbox input')?.checkVisibility())"))
-		await window.key("Control+a")
-		await window.send("Input.insertText", { text })
-		await window.key("Enter")
-	}
-
-	/** Arbor's page in the tab that is in front; `not`: the page that is there until now. */
-	async tab(window = this.window, not = null) {
-		const id = await until("a tab with a page", () => window.run(`[...document.querySelectorAll("iframe.webview.ready")].find((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50 && one.name !== ${JSON.stringify(not?.id ?? "")})?.name`), 20_000)
-		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)))
-		const { sessionId } = await this.devtools.send("Target.attachToTarget", { targetId: target.targetId, flatten: true })
-		const page = Object.assign(new TabPage(this.devtools, sessionId, target.targetId), { window, id })
-		await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")])
-		await page.loaded()
-		return page
-	}
-
-	/** A user at this tab, who knows nothing but what stands on the page. */
-	async user(not) {
-		const user = new PageHand(this.world)
-		user.page = await this.tab(this.window, not)
-		return user
-	}
-
-	/** The tab in front, once it has this. */
-	shows(text) {
-		return until(`a tab with "${text}"`, async () => {
-			const page = await this.tab()
-			return (await page.text()).includes(text) && page
-		}, 30_000)
-	}
-
-	/** Opens a closed group in the side bar. */
-	async group(name, window = this.window) {
-		const closed = `[...document.querySelectorAll(".sidebar [role=treeitem][aria-expanded=false]")].some((row) => row.textContent.includes(${JSON.stringify(name)}))`
-		if (await window.run(closed)) await window.click(".sidebar [role=treeitem] .label-name", name)
-	}
-
-	rows(window = this.window) {
-		return window.run(`[...document.querySelectorAll(".sidebar [role=treeitem]")].map((row) => row.ariaLabel + " | " + row.textContent)`)
-	}
-	tabs(window = this.window) {
-		return window.run(`[...document.querySelectorAll(".tabs-container [role=tab]")].map((tab) => tab.ariaLabel)`)
-	}
-
-	async quit() {
-		const gone = new Promise((done) => this.child.once("exit", done))
-		this.devtools.send("Browser.close").catch(() => {})
-		await Promise.race([gone, wait(15_000)])
-		this.end()
-	}
-
-	/** Ends what is left of it: programs begun since, with this try-out's own folder in their command line. Nothing else is touched. */
-	end() {
-		const script = `Get-CimInstance Win32_Process -Filter "Name = 'Code.exe' or Name = 'node.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${this.world.folder}\\') -and ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() -ge ${begun} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
-		execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { windowsHide: true })
-	}
-
-	/** What VS Code's messages say right now. */
-	told() {
-		return this.window.run(`[...document.querySelectorAll(".notification-list-item-message")].map((one) => one.textContent).join(" | ")`)
-	}
-}
-
-const begun = Date.now()
-const must = (ok, what) => { if (!ok) throw new Error(typeof what === "string" ? what : JSON.stringify(what)) }
 mkdirSync(OUT, { recursive: true })
 const built = await build(resolve(import.meta.dirname, "../../src"))
 const w = await new World("vscode", built, { server: { key: "made-up-key-1123" } }).make({ start: false })
-const code = new Code(w)
+const code = new Code(w, { exe: options.code })
 let number = 0
 const step = async (name, work) => {
 	const begun = Date.now()
@@ -223,11 +39,11 @@ const step = async (name, work) => {
 const old = options.moved ? home(w, ".cline", code.storage, true) : null
 
 /** The Arbor before this one, set up as its own files say, does a small task. What it writes is what the new one finds. */
+const data = () => join(w.home, options.folder, "data")
 async function oldArbor() {
-	const data = join(w.home, options.folder, "data")
 	const put = (file, value) => {
-		mkdirSync(dirname(join(data, file)), { recursive: true })
-		writeFileSync(join(data, file), JSON.stringify(value))
+		mkdirSync(dirname(join(data(), file)), { recursive: true })
+		writeFileSync(join(data(), file), JSON.stringify(value))
 	}
 	const made = { id: "birch-small", name: "birch-small", contextWindow: 200_000, maxInputTokens: 190_000, maxTokens: 8000, capabilities: ["tools", "streaming"] }
 	put("globalState.json", {
@@ -246,9 +62,22 @@ async function oldArbor() {
 	await page.click('[data-testid="chat-input"]', undefined, { most: 30_000 })
 	await code.window.send("Input.insertText", { text: "Something from before" })
 	await page.click('[data-testid="send-button"]')
-	await page.sees("An answer from before.", 30_000)
+	// At its first start it lays a page of its own over the session.
+	await until("its row at rest", async () => (await code.rows()).some((row) => /Something from before.*idle/.test(row)), 30_000)
+	await code.window.click(".sidebar [role=treeitem]", "Something from before")
+	await code.shows("An answer from before.")
 	await wait(3000)
 	await code.quit()
+	left = theirs()
+	return `${left.length} files and folders`
+}
+/** The files of the old Arbor's, in its own folder and where VS Code keeps things for it. Logs go on being written. */
+const theirs = () => [data(), code.storage].flatMap((folder) => tree(folder).map((line) => `${folder === code.storage ? "storage" : "data"} ${line}`)).filter((line) => !/^data logs\b/.test(line))
+let left = []
+const untouched = () => {
+	const now = new Set(theirs())
+	const other = left.filter((line) => !now.has(line))
+	must(!other.length, ["old files are others now", other])
 }
 
 try {
@@ -257,6 +86,7 @@ try {
 	await step("VS Code gives an extension the made-up home, and keeps its secrets", () => code.standIn(old?.key.toString("hex")))
 	if (!w.checks.at(-1).ok) throw new Error("Nothing of Arbor's is started without that.")
 	if (options.old) await step("The old Arbor does a task and leaves its data", oldArbor)
+	if (options.old && !w.checks.at(-1).ok) throw new Error("There is nothing to take over without that.")
 	if (options.over) await step("The Arbor before this one is installed", () => code.install(options.over))
 	// Its first start was called off: it left nothing but a log.
 	if (old) mkdirSync(join(w.data, "data/logs"), { recursive: true }), writeFileSync(join(w.data, "data/logs/arbor.log"), "Begun, and ended.\n")
@@ -273,6 +103,18 @@ try {
 	})
 	const record = () => readFileSync(join(w.data, "moved.json"), "utf8")
 	let movedOnce
+	if (options.old) await step("What the old Arbor really left comes over, the user is told, and its files stay as they were", async () => {
+		await until("the message about it", async () => /Arbor moved .*1 session\b.* over/.test(await code.told()), 60_000)
+		await code.window.picture(join(OUT, "pictures/vscode-told.png"))
+		const { finished, failed } = JSON.parse(record())
+		must(finished && !failed.length, failed)
+		await code.window.click(".sidebar [role=treeitem]", "Something from before")
+		await code.shows("An answer from before.")
+		await code.command("View: Close Editor")
+		untouched()
+		movedOnce = record()
+		return await code.told()
+	})
 	if (old) await step("All of the old Arbor's comes over, the user is told, and the old files stay as they were", async () => {
 		await until("the message about it", async () => /Arbor moved .*3 sessions.* over/.test(await code.told()), 60_000)
 		await code.window.picture(join(OUT, "pictures/vscode-told.png"))
@@ -341,11 +183,16 @@ try {
 	})
 	await step("After the window is loaded again its tabs are there", async () => {
 		const before = await code.tabs()
-		await code.window.run("window.arborOld = true")
-		await code.command("Developer: Reload Window")
-		await until("the window loaded again", () => code.window.run("!window.arborOld && Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
-		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
-		await code.shows("Done without anybody looking.")
+		const marked = `document.querySelector(".sidebar [role=treeitem][aria-selected=true]")?.textContent ?? ""`
+		let unmarked = 0
+		for (let time = 0; time < Number(options.reloads); time++) {
+			await code.reload()
+			await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
+			await code.shows("Done without anybody looking.")
+			await until("the mark", async () => (await code.window.run(marked)).includes("Another name"), 5000).catch(() => unmarked++)
+		}
+		must(!unmarked, `The open session's row had no mark after ${unmarked} of ${options.reloads} times`)
+		return `${options.reloads} times, the open session's row marked each time`
 	})
 	await step("After a restart the tabs come back with what was not sent", async () => {
 		const page = await code.tab()
@@ -357,15 +204,14 @@ try {
 		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
 		const again = await code.shows("Done without anybody looking.")
 		must(await again.run(`[...document.querySelectorAll("textarea")].some((one) => one.value === "Not sent yet")`), "the message is gone")
-		must(!old || (record() === movedOnce && !/Arbor moved/.test(await code.told())), "something was moved again")
+		must(!movedOnce || (record() === movedOnce && !/Arbor moved/.test(await code.told())), "something was moved again")
+		if (options.old) untouched()
 		must(!old || old.same("after a second start of VS Code"), "old files are others now")
 	})
 	await step("A second window sees the same sessions, and what is said there is in the first one too", async () => {
 		const other = join(w.folder, "other")
 		mkdirSync(other, { recursive: true })
-		const first = code.window
-		spawn(join(options.code, "Code.exe"), [...code.place, ...QUIET, "--new-window", other], { env: w.env(), stdio: "ignore" })
-		const second = await code.windowOf([first.targetId])
+		const second = await code.another(other)
 		await second.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
 		const seen = await until("the sessions in it", async () => (await code.rows(second)).some((row) => row.includes("Another name")), 20_000).catch(() => null)
 		await second.picture(join(OUT, "pictures/vscode-second-window.png"))
