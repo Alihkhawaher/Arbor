@@ -213,7 +213,6 @@ export class Turn {
 		}
 		let cut = 0;
 		let empty = 0;
-		let ends = 0; // How often in a row a hook kept it from ending.
 		for (;;) {
 			this.check();
 			if (this.compact) {
@@ -235,19 +234,13 @@ export class Turn {
 				if (++empty > 1) throw new Error("The model gave no answer.");
 				this.nudge(SAY_SOMETHING);
 			} else {
-				if (await this.#take()) {
-					ends = 0;
-					continue;
-				}
-				const why = await this.hooks.end(ends);
-				if (why !== null) {
-					ends++;
-					this.nudge(`[A hook says that the work isn't at its end: ${why}]`);
-				} else if (await this.#take()) ends = 0;
-				else return;
+				if (await this.#take()) continue;
+				const why = await this.hooks.end();
+				if (why !== null) this.nudge(`[A hook says that the work isn't at its end: ${why}]`);
+				else if (!(await this.#take())) return;
 				continue;
 			}
-			if (await this.#take()) ends = 0;
+			await this.#take();
 		}
 	}
 
@@ -280,7 +273,8 @@ export class Turn {
 		this.core.collect(this.talk);
 		if (queue.length) await this.hooks.load();
 		while (queue.length) {
-			const { no, more } = await this.hooks.submit(queue[0].message.text);
+			const { message, from, foreign } = queue[0];
+			const { no, more } = await this.hooks.submit(message.text);
 			const item = this.#enter({ blocked: no !== null, more });
 			if (no !== null) {
 				const text = `A hook stopped this message, and the model doesn't get it: ${no}`;
@@ -289,6 +283,7 @@ export class Turn {
 				continue;
 			}
 			got = true;
+			if (from.by === "user" && !foreign) this.talk.keptOn = 0;
 			const said = await untilStop(this.core.checkpoints.make(this.info(), item, this.signal), this.signal).catch((error) => {
 				this.check();
 				return `The files as they are now could not be kept: ${reason(error)}`;

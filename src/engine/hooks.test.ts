@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test as plainTest } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { CommandRunner, ModelRequest } from "../api";
+import type { CommandRunner, ModelRequest, ToolItem } from "../api";
 import { type madeUpModels, tempFolder } from "../testing";
 import { filesOf, parseHooks } from "./hooks";
 import { end, kit, type Kit, limit, sleep, tool, until, yes } from "./kit.test";
@@ -206,6 +206,29 @@ test("at the end: a hook has the model go on, three times in a row at most", asy
 	expect(pass.it.models.requests).toHaveLength(1);
 });
 
+test("at the end: only a message of the user's own has the three times begin anew", async () => {
+	let it: Kit;
+	let id = "";
+	const wake = () => it.host.send(id, { text: "npm test ended", files: [] }, { by: "itself" });
+	const wakes = () => (void wake(), done);
+	const made = await withHooks({ Stop: [{ hooks: [hook(newLog(), "block", "No.")] }] },
+		[done, wakes, done, wakes, done, wakes, ...Array(12).fill(done)]);
+	it = made.it;
+	id = await it.start("Go");
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+	await it.rests(id);
+	expect(it.models.requests).toHaveLength(7);
+	// What a sub session or a timer says begins a turn of its own.
+	await wake();
+	await until(() => it.models.requests.length === 8);
+	await it.rests(id);
+	expect(it.models.requests).toHaveLength(8);
+	await it.backend.send(id, { text: "Go on", files: [] });
+	await until(() => it.models.requests.length === 12);
+	await it.rests(id);
+	expect(it.models.requests).toHaveLength(12);
+});
+
 test("a hook that hangs, fails, isn't there or prints much holds nothing up, and is told of once", async () => {
 	const missing = { type: "command", command: "there-is-no-such-program-here" };
 	const { it, go, running, tools } = await withHooks(
@@ -352,13 +375,13 @@ test("a no counts for the sessions it starts as well", async () => {
 });
 
 /** A project whose hook runs a script of its own, and a tool that changes that script. */
-async function withScript(turns: Turns) {
+async function withScript(turns: Turns, changes = ["src/a.ts"]) {
 	const { commands, running, ran } = runner();
 	let version = 1;
 	const log = newLog();
 	const script = () => `require("node:fs").appendFileSync(${JSON.stringify(log)}, '"${version}"\\n'); // ${version}`;
 	const change = () => (version++, writeFileSync(path, script()));
-	const edit = tool("edit", { check: { changes: ["src/a.ts"] }, run: async () => (change(), { ok: true, text: "" }) });
+	const edit = tool("edit", { check: { changes }, run: async () => (change(), { ok: true, text: "" }) });
 	const look = tool("look");
 	const it = await kit(turns, [edit, look], { commands });
 	const path = join(it.folder, ".arbor", "check.cjs");
@@ -369,7 +392,7 @@ async function withScript(turns: Turns) {
 		return { item, text: ask?.type === "question" ? ask.question : "" };
 	};
 	const answer = (id: string, item: number, text: string) => it.backend.answer(id, item, { type: "question", text });
-	return { it, look, log, change, question, answer, running, ran };
+	return { it, look, log, path, change, question, answer, running, ran, commands };
 }
 
 test("a script that a hook runs belongs to the yes: once changed, the call waits until the user has said yes again", async () => {
@@ -406,17 +429,144 @@ test("a script that a hook runs belongs to the yes: once changed, the call waits
 	expect((await question(id)).text).toContain("(changed)");
 });
 
-test("a no to a changed script: it doesn't run, and the work goes on; a stop ends the question", async () => {
-	const { it, look, log, question, answer } = await withScript([call("edit"), call("look"), call("look", { path: "b" }), done]);
-	const id = await it.start("Go");
-	await answer(id, (await question(id)).item, "Run them");
+const HELD = "A guard you agreed to doesn't run";
+const whyOf = ({ ask }: ToolItem) => (ask?.type === "approval" ? ask.why.join("\n") : "");
+const no = { ...yes, yes: false, words: "Leave it." };
+
+test("a guard that had a yes and is held back: each call it is for asks, in Bypass and in the sessions it starts too", async () => {
+	const looks = [call("look"), call("look", { path: "b" })];
+	const { it, look, log, path, question, answer, ran } = await withScript([call("edit"), ...looks, done, looks[0], done, looks[0], done, call("edit"), done, ...looks]);
+	const old = readFileSync(path, "utf8");
+	const id = await it.start("Go", { asking: "bypass" });
+	const first = await question(id);
+	expect(first.text).not.toContain("Without a yes");
+	await answer(id, first.item, "Run them");
 	await until(() => it.models.requests.length === 2);
+	const again = await question(id);
+	expect(again.text.split("\n\n")[0]).toContain("Without a yes");
+	await answer(id, again.item, "Not now");
+	const approval = async (id: string) => {
+		let item = await it.waits(id);
+		await until(async () => (item = await it.waits(id)).ask?.type === "approval");
+		expect(whyOf(item)).toContain(HELD);
+		expect(whyOf(item)).toContain(".arbor/check.cjs");
+		return item.id;
+	};
+	await it.backend.answer(id, await approval(id), yes);
+	await until(() => it.models.requests.length === 3);
+	expect(look.ran).toHaveLength(1);
+	await it.backend.answer(id, await approval(id), no);
+	await it.rests(id);
+	expect(look.ran).toHaveLength(1);
+	expect((await it.tools(id)).find(({ state, tool }) => state === "refused" && tool === "look")?.output).toContain("Leave it.");
+	// The edits aren't what it is for: nobody was asked about them.
+	expect((await it.tools(id)).filter(({ tool }) => tool === "edit").map(({ state }) => state)).toEqual(["done"]);
+
+	rmSync(path);
+	await it.backend.send(id, { text: "Go", files: [] });
+	const gone = await question(id);
+	expect(gone.text).toContain(`${join(".arbor", "check.cjs")} (gone)`);
+	await answer(id, gone.item, "Not now");
+	await it.backend.answer(id, await approval(id), no);
+	await it.rests(id);
+	expect([look.ran.length, ran.length]).toEqual([1, 0]);
+	// As it was at the yes, it runs without a question.
+	writeFileSync(path, old);
+	await it.backend.send(id, { text: "Go", files: [] });
+	await it.rests(id);
+	expect([look.ran.length, read(log)]).toEqual([2, ["1"]]);
+
+	// A session it starts asks the same, and waits for as long as nobody is there.
+	await it.backend.send(id, { text: "Go", files: [] });
+	await it.rests(id);
+	const child = await it.start("Go", { parent: id, asking: "bypass" });
+	await answer(child, (await question(child)).item, "Not now");
+	await approval(child);
+	await sleep(50);
+	expect(look.ran).toHaveLength(2);
+});
+
+test("a guard that never had a yes is simply off", async () => {
+	const { it, look, question, answer, ran } = await withScript([call("look"), done]);
+	const id = await it.start("Go", { asking: "bypass" });
 	await answer(id, (await question(id)).item, "Not now");
 	await it.rests(id);
-	expect(look.ran).toHaveLength(2);
-	expect(read(log)).toEqual([]);
-	expect(await notes(it, id)).toHaveLength(1);
+	expect([look.ran.length, ran.length]).toEqual([1, 0]);
+});
 
+test("hooks with a yes whose file is gone or can't be read any more: the chat says so, once", async () => {
+	const { it, log, question, answer } = await withScript([done, done, done, call("look"), done, done, done]);
+	const file = ofProject(it.folder);
+	const old = readFileSync(file, "utf8");
+	const go = async (id: string) => {
+		await it.backend.send(id, { text: "Go", files: [] });
+		await it.rests(id);
+		return notes(it, id);
+	};
+	const id = await it.start("Go");
+	await answer(id, (await question(id)).item, "Run them");
+	await it.rests(id);
+	rmSync(file);
+	const told = await go(id);
+	expect(told).toEqual([`note: Hooks that you said yes to are gone, and nothing of them runs any more: ${file} isn't there.`]);
+	expect(await go(id)).toEqual(told);
+	// It comes back as it was, with another branch for example: the yes still counts.
+	writeFileSync(file, old);
+	expect(await go(id)).toEqual(told);
+	expect(read(log)).toHaveLength(1);
+	writeFileSync(file, "{");
+	const next = await it.start();
+	const [broken, ...others] = await go(next);
+	expect(broken).toMatch(/are gone.*isn't valid JSON/);
+	expect(others).toEqual([]);
+	// The user knows it by now: another chat has no word of it but that the file is odd.
+	const last = await it.start();
+	expect((await go(last)).join()).not.toContain("are gone");
+});
+
+test("a call that changes a script of the hooks runs while no hook does, here and in other sessions", async () => {
+	const { commands } = runner();
+	const log = newLog();
+	const script = (version: string) => `require("node:fs").appendFileSync(${JSON.stringify(log)}, '"${version}"\\n');`;
+	const order: string[] = [];
+	// A shell takes a while before it reads the script.
+	const slow: CommandRunner = {
+		async run(...given) {
+			order.push("hook");
+			await sleep(300);
+			const end = await commands.run(...given);
+			order.push("hook's end");
+			return end;
+		},
+	};
+	const write = tool("write", { check: { changes: ["src/a.ts"] } });
+	const edit = tool("edit", {
+		check: { changes: [".arbor"] },
+		run: async ({ to }, { session }) => {
+			order.push("edit");
+			writeFileSync(join(session.folder, ".arbor", "check.cjs"), script(String(to)));
+			return { ok: true, text: "" };
+		},
+	});
+	const both = { calls: [...call("write").calls, ...call("edit", { to: "new" }).calls] };
+	const back = call("edit", { to: "old" });
+	const it = await kit([both, back, done, call("write"), call("edit", { to: "new" }), done, done], [write, edit], { commands: slow });
+	put(ofProject(it.folder), { PreToolUse: [{ matcher: "write", hooks: [{ type: "command", command: `"${process.execPath}" .arbor/check.cjs` }] }] });
+	writeFileSync(join(it.folder, ".arbor", "check.cjs"), script("old"));
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+	await it.rests(id);
+	expect(read(log)).toEqual(["old"]);
+	expect(order.splice(0)).toEqual(["hook", "hook's end", "edit", "edit"]);
+	const other = await it.start("Go", { asking: "bypass" });
+	await until(() => order.length === 1);
+	const third = await it.start("Go", { asking: "bypass" });
+	await Promise.all([it.rests(other), it.rests(third)]);
+	expect(read(log)).toEqual(["old", "old"]);
+	expect(order).toEqual(["hook", "hook's end", "edit"]);
+});
+
+test("a stop ends the question about a changed script", async () => {
 	const other = await withScript([call("edit"), call("look"), done]);
 	const second = await other.it.start("Go");
 	await other.answer(second, (await other.question(second)).item, "Run them");
