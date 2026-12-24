@@ -78,6 +78,20 @@ again. A row that says the same as before is the same object and isn't drawn aga
 
 What was written until a break stays in the chat.
 
+**Try again** goes on with a turn that failed, from where the chat stands and without a new message: after the server was started, or
+with another model. It can be done as long as the session is shown as failed, also after Arbor was closed, and in one window only.
+
+- The model, the thinking and the mode are those that are chosen now. The model hears of another mode or day, and that its answer was cut
+  off if it was. It doesn't hear that a request failed.
+- Nothing runs again: the results that are there stay, and a call that was cut off has one that says so.
+- What waits goes in as in any turn. A hook looks at each message once, so not again at one that is in the chat.
+- Words from elsewhere still count as that ([sessions.md](sessions.md)).
+- The message keeps its copy of the files. A restore to it also takes back what the session did after *Try again*.
+- When the model has nothing to answer, as a hook stopped the only message, Arbor says so.
+
+A new message goes on in the same way, with its own words added. Making the chat shorter changes nothing about a failure: it can still
+be tried again.
+
 ## On the disk
 
 A chat is one file of lines that only grows, `log.jsonl`. So a crash costs a line at most, a long chat is never written again, and

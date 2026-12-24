@@ -20,6 +20,8 @@ export interface ButtonProps {
 	autoFocus?: boolean;
 	submit?: boolean;
 	tip?: string;
+	/** The `id` of the text that it is about, read out with it. */
+	describedBy?: string;
 	onPress?: Press;
 	children?: Child;
 }
@@ -30,6 +32,7 @@ export const Button = (p: ButtonProps) => (
 		disabled={p.disabled}
 		autoFocus={p.autoFocus}
 		data-tip={p.tip}
+		aria-describedby={p.describedBy}
 		aria-keyshortcuts={p.keys?.replace(/ /g, "+").replace("Ctrl", "Control")}
 		onClick={p.onPress}
 	>

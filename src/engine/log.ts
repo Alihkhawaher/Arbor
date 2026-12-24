@@ -190,6 +190,14 @@ export class Log extends LogFile {
 		return (this.lastSent ?? this.compacted)?.foreign === true;
 	}
 
+	/** Whether there is something that the model hasn't answered, or an answer of its that isn't at its end. */
+	get isOpen(): boolean {
+		const last = this.entries.findLast((entry) => entry.t === "answer" || (entry.t === "message" && !entry.blocked) || (entry.t === "result" && entry.call));
+		if (last?.t !== "answer") return last !== undefined;
+		const { text, calls, end } = last.answer;
+		return last.cut === true || end !== "done" || calls.length > 0 || !text.trim();
+	}
+
 	get lastAnswer() {
 		return this.#lastWhere("answer");
 	}
