@@ -317,6 +317,7 @@ test("which values of an entry go into the vault", async () => {
 		...["Authorization", "X-Api-Key", "Cookie"].map((name) => ({ headers: { [name]: `Bearer ${NEW}` } })),
 		{ env: { OPENAPI_MCP_HEADERS: `{"Authorization": "Bearer ${NEW}", "Made-Version": "2022-06-28"}` } },
 		{ env: { CONNECTION_STRING: `Server=x;Database=y;User Id=z;Password=${NEW};` } },
+		{ env: { LOGIN: `password=${NEW};page=2` } }, { args: ["-c", `LEVEL=1; MADE_API_KEY=${NEW} npx it`] },
 		{ env: { STORAGE: `AccountName=x; AccountKey=${NEW}` } },
 		{ env: { DATABASE_URL: `postgres://me:${NEW}@host/db` } }, { url: `https://host/mcp?a=1&api_key=${NEW}&b=2` },
 		{ url: `https://me:${NEW}@host/mcp` }, { transport: { type: "stdio", args: ["--token", NEW] } },
@@ -342,6 +343,7 @@ test("which values of an entry go into the vault", async () => {
 			USE_AUTH: "made-up", AUTH_USER: "admin",
 			AUTH_PROVIDER: "google", SORT_KEY: "name", TOKENIZER: "plain", SECRET_NAME: "one", PUBLIC_KEY: "ssh-made-up",
 			CONNECTION_STRING: "Server=x;Database=y;Integrated Security=true;", OPTIONS: '{"token": "${env:TOKEN}", "page": "2"}',
+			CSP: "default-src=self; key=value", LOOK: "token=next; sort=name;", ROWS: "Host=x;Key=name;Page=2",
 			MAX_TOKENS: "4096", BYPASS: "made-up", TOKEN: "${env:TOKEN}",
 		},
 		args: [
@@ -536,6 +538,36 @@ test("a program's folder and environment belong to what it is, and what was kept
 	await ready(next, "one", "failed");
 	expect((await next.servers.list())[0].problem).toContain("isn't its own");
 });
+
+test("a key typed into the file beside another costs one save, and another program gets neither by itself", async () => {
+	const folder = tempFolder();
+	const at = world({ one: program(folder) }, folder);
+	await ready(at);
+	const file = join(folder, "mcp.json");
+	const change = (more: (row: Fields) => Fields) => {
+		const { one } = JSON.parse(readFileSync(file, "utf8")).mcpServers;
+		writeFileSync(file, JSON.stringify({ mcpServers: { one: { ...one, ...more(one) } } }));
+	};
+	const problem = async () => (await at.servers.list())[0].problem;
+	for (const more of [
+		(row: Fields) => ({ env: { ...row.env as Fields, OTHER_TOKEN: "made-up-other" } }),
+		(row: Fields) => ({ args: [...row.args as string[], "--api-key", "made-up-third"] }),
+		(row: Fields) => ({ env: { ...row.env as Fields, MORE_TOKEN: "made-up-more" }, cwd: tempFolder() }),
+	]) {
+		change(more);
+		await at.servers.list();
+		at.names(); // As a chat does: that starts it.
+		await ready(at, "one", "failed");
+		expect(await problem()).toContain("isn't its own"); // Not by itself.
+		change((row) => ({ env: { ...row.env as Fields, DEBUG: "1" } })); // A second change doesn't lose it either.
+		await at.servers.setAsks("one", "make", true);
+		await at.servers.save("one", (await at.servers.list())[0].config, "one");
+		await at.servers.restart("one").catch(() => {});
+		await ready(at);
+		expect(await at.call("one__look", { at: "secret" })).toBe("It is [secret]");
+		expect(await at.vault.get("mcp/one/MY_KEY", "a test")).toBe(SECRET);
+	}
+}, 30_000);
 
 test("files that tools gave go with their session", async () => {
 	const folder = tempFolder();
