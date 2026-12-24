@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** The command line program, and the page in a browser. */
 
+import "./node";
 import { type Around, main } from "./main";
 import { openArbor } from "./open";
 

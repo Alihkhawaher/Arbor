@@ -6,7 +6,7 @@ What others made and Arbor contains:
 
 Icons (src/view/icons): the drawings are from Lucide (https://lucide.dev), ISC License, Copyright (c) Lucide Contributors 2026. Some
 of them come from Feather (https://feathericons.com), MIT License, Copyright (c) 2013-2026 Cole Bemis. Both texts are in
-src/view/icons/LICENSE, and in the extension's package as icons-license.txt.
+src/view/icons/LICENSE, and beside the built programs as icons-license.txt.
 
 Nothing else of others is in the source or in the built programs. The services that Arbor can talk to are named, and marked by a small
 sign drawn for Arbor; their names belong to their owners, who have nothing to do with Arbor.
