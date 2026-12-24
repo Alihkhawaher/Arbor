@@ -85,6 +85,9 @@ export class Panel {
 			},
 		};
 	}
+	/** The side bar's page: whether VS Code has it on the screen. */
+	readonly onDidChangeVisibility = this.state.event;
+	badge: { value: number; tooltip: string } | undefined;
 	/** What the page keeps to tell which tab it is. */
 	get id() {
 		return /setState\("([^"]+)"\)/.exec(this.loads.at(-1) ?? "")![1];
@@ -142,12 +145,14 @@ export const code = {
 	commands: new Map<string, (...args: unknown[]) => unknown>(),
 	serializer: null as null | { deserializeWebviewPanel(panel: Panel, state: unknown): Promise<void> },
 	texts: new Map<string, { provideTextDocumentContent(uri: Uri): Promise<string> }>(),
-	view: null as null | {
-		treeDataProvider: any; badge?: { value: number }; message?: string; visible: boolean; selection: { id: string }[];
-		has: { id: string; info?: { title: string } }[]; lost: number
+	/** The side bar, once the test has opened it, and what stands for the number at the icon until then. */
+	side: null as null | { provider: { resolveWebviewView(view: Panel): void }; options: { webviewOptions: { retainContextWhenHidden: boolean } } },
+	count: { badge: undefined } as { badge?: { value: number; tooltip: string } },
+	openSide() {
+		const view = new Panel("arbor.sessions");
+		code.side!.provider.resolveWebviewView(view);
+		return view;
 	},
-	/** How many ms it takes from the top rows to what is under them. */
-	fetches: 90,
 	editor: undefined as unknown,
 	clipboard: "",
 	selectedInTerminal: "",
@@ -158,71 +163,19 @@ export const code = {
 	run: (name: string, ...args: unknown[]) => Promise.resolve(code.commands.get(name)?.(...args)),
 };
 
-class TreeItem {
-	constructor(public label: string, public collapsibleState: number) {}
-}
 const nothing = { dispose() {} };
 const answer = async () => code.answers.shift();
 mock.module("vscode", () => ({
-	Uri, TreeItem, EventEmitter: Emitter,
-	ThemeIcon: class { constructor(readonly id: string) {} },
+	Uri,
 	Position: class { constructor(readonly line: number, readonly character: number) {} },
 	Range: class { constructor(readonly start: unknown, readonly end: unknown) {} },
 	TabInputWebview: class { constructor(readonly viewType: string) {} },
 	CodeAction: class { constructor(readonly title: string, readonly kind: unknown) {} },
 	CodeActionKind: { QuickFix: "quickfix" },
-	TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
 	ViewColumn: { Active: -1, Beside: -2 },
 	window: {
-		/**
-		 * As VS Code does it: the first change counts at once, and those within 200 ms of another when none has come for so long. It
-		 * throws away the rows, fetches the top ones a little later and then what is under the open ones, and it marks only one that
-		 * it has. `lost`: how often it was asked for one that was thrown away.
-		 */
-		createTreeView: (_: string, options: { treeDataProvider: any }) => {
-			const { treeDataProvider: rows } = options;
-			const under = async (row: unknown): Promise<void> => {
-				if (rows.getTreeItem(row).collapsibleState !== 2) return;
-				if (!view.has.includes(row)) return void view.lost++;
-				const more = await rows.getChildren(row);
-				view.has.push(...more);
-				await Promise.all(more.map(under));
-			};
-			const fetch = async () => {
-				const top = (view.has = [...(await rows.getChildren())]);
-				await pause(code.fetches);
-				await Promise.all(top.map(under));
-			};
-			let quiet: NodeJS.Timeout | undefined;
-			let more = false;
-			const anew = () => {
-				view.has = [];
-				setTimeout(fetch, 20);
-			};
-			rows.onDidChangeTreeData(() => {
-				if (quiet) more = true;
-				else anew();
-				clearTimeout(quiet);
-				quiet = setTimeout(() => {
-					quiet = undefined;
-					if (more) anew();
-					more = false;
-				}, 200);
-			});
-			const view = {
-				...options, visible: true, has: [] as unknown[], selection: [] as unknown[], lost: 0,
-				onDidChangeVisibility: new Emitter().event, dispose() {},
-				async reveal(row: unknown) {
-					let top = row;
-					for (let over = row; over; over = rows.getParent(over)) top = over;
-					if (view.has.includes(top)) return void (view.selection = [row]);
-					view.lost++;
-					throw new Error("Cannot resolve tree item");
-				},
-			};
-			setTimeout(() => fetch().catch(() => {}));
-			return (code.view = view as never);
-		},
+		createTreeView: () => (code.count = { badge: undefined, dispose() {} } as never),
+		registerWebviewViewProvider: (_: string, provider: never, options: never) => ((code.side = { provider, options }), nothing),
 		createWebviewPanel: (type: string) => {
 			const panel = new Panel(type);
 			code.panels.push(panel);
