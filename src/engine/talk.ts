@@ -46,6 +46,8 @@ export class Talk {
 	readonly told = new Set<string>();
 	/** What the user was told about hooks, and the files they said no to. */
 	readonly toldOfHooks = new Set<string>();
+	/** How often in a row a hook had the model go on at its end. A wake doesn't begin that anew, only the user's own message. */
+	keptOn = 0;
 	/** Files are written back, or the session is taken away: nothing may begin. */
 	held = false;
 	readonly #waiting = new Map<number, (answer: Answer) => void>();
