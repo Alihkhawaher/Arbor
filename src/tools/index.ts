@@ -42,15 +42,15 @@ const SETTINGS: Setting[] = [
 
 const withNames = (tool: Tool): Tool => ({ ...tool, named: (args) => namedBy(tool.schema, args) });
 
-/** `files`: the folder of what comes with this part, its skills. */
-export function openTools({ data, files }: { data: string; files: string }): { source: ToolSource; workspace: Workspace;
+/** `files`: the folder of what comes with this part, its skills. `servers`: the names of the MCP servers that are on. */
+export function openTools({ data, files, servers }: { data: string; files: string; servers?: () => string[] }): { source: ToolSource; workspace: Workspace;
 	checkpoints: Checkpoints; commands: CommandRunner } {
 	const kept = join(data, "checkpoints");
 	const changes = new Changes(kept);
 	const checkpoints = new OwnCheckpoints(kept, changes);
 	const commands = new Commands(checkpoints);
 	let host: Host | null = null;
-	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[]);
+	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[], servers);
 	const workspace = new OwnWorkspace(checkpoints, skills);
 	const plain = [readTool(changes), writeTool(changes), editTool(changes), deleteTool(changes, ownTrash()), searchTool, findTool,
 		webTool, askTool, skills.tool].map(withNames);

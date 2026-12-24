@@ -43,4 +43,5 @@ the user's own folders there. It ends with the program; sessions that work are s
 - **`arbor save <session> [file]`** writes a session's chat as Markdown: into this folder under the session's name, or where you say. It
   never takes the place of a file that is there.
 
-`arbor --help` has it all. The program is `dist/arbor.mjs` with the page and the folder `files` beside it, and needs Node 22 or later.
+`arbor --help` has it all. The program is `dist/arbor.mjs` with the page and the folder `files` beside it, and needs Node 22.13 or
+later (of Node 23, the 23.4): an older one has no SQLite, and Arbor says so at once. The licenses that lie there go along with every copy.

@@ -204,19 +204,24 @@ There are no bots for Slack, Telegram or other chat apps, on purpose. Agents nee
 code --install-extension arbor-VERSION.vsix
 ```
 
-**From the source**, on Windows, Linux or macOS. The first line loads Bun, Node and gitleaks into the folder `.tools` and nowhere else:
+**From the source**, on Windows, Linux or macOS: clone it or unpack GitHub's ZIP, and in its folder:
 
 ```sh
 bash arbor/setup-toolchain.sh
-source arbor/env.sh && cd src && bun install
+source arbor/env.sh && cd src
 bun run build && bun vscode/pack.ts
 ```
 
 `src/dist` then has the `.vsix` and the command line program.
 
+- On Windows, do this in Git Bash, which comes with [Git](https://git-scm.com/downloads/win), not in PowerShell. Elsewhere, bash or zsh
+  will do. It needs `curl` and `unzip`, which a bare Linux may not have.
+- The first line loads Bun and Node into the folder `.tools`, and changes nothing else on your computer. In a clone it gets gitleaks
+  too and sets that clone's `core.hooksPath`: from then on each commit there is looked through for secrets, and `src` for its rules.
+
 ## First start
 
-1. Click Arbor's icon in the side bar. *Try Arbor's example* shows a finished piece of work: a made-up hat shop with two bugs. It needs no model.
+1. Click Arbor's icon in the side bar. *Look at the Example*, there or in the command palette, shows a finished piece of work: a made-up hat shop with two bugs. It needs no model.
 2. In *Settings*, add a provider: choose its name and paste your key, or type the address of your own server.
 3. Click **+**, choose the model under the message box, and write what you want done.
 
@@ -229,7 +234,7 @@ Your sessions, projects, providers, MCP servers, connectors and secrets come ove
 
 ## Command line
 
-`arbor.mjs`, in `src/dist` after a build, needs Node 22 or later and the files beside it. It shares sessions, providers and memory with the extension.
+The release has the extension alone; the command line program comes from a [build](#install). It is `arbor.mjs` in `src/dist`, and needs the files beside it and Node 22.13 or later (of Node 23, the 23.4). It shares sessions, providers and memory with the extension.
 
 ```sh
 node arbor.mjs providers add              # once, unless the extension has done it
