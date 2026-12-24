@@ -179,6 +179,25 @@ describe("a session in the terminal", () => {
 		]);
 	});
 
+	test("/settings names a long text by its first line, and shows all of it only to change it", async () => {
+		const values: Record<string, unknown> = {};
+		const prompt = { key: "rules.prompt", page: "Rules", label: "System prompt", help: "For new sessions.", kind: { type: "text", lines: true }, default: "You work for the user.\n\n# Work\n\nLook first.\n" };
+		const screen = await start(madeUpProgram([], { backend: { settings: async () => ({ table: [prompt], values }), set: async (key: string, value: unknown) => void (values[key] = value) } }));
+		screen.press("/settings", "\r");
+		await screen.shows("Rules: System prompt  Arbor's own text · For new sessions.");
+		expect(screen.text).not.toContain("You work");
+		screen.press("\r");
+		await screen.shows("Look first.");
+		expect(screen.text).toContain("You work for the user.");
+		screen.press("\x1b[200~ And ask.\x1b[201~", "\r");
+		await screen.shows("System prompt: You work for the user. …");
+		expect(values["rules.prompt"]).toMatch(/Look first\.\n And ask\.$/);
+		expect(screen.text).not.toContain("Look first.");
+		screen.press("/settings", "\r");
+		await screen.shows("Rules: System prompt  You work for the user. … · For new sessions.");
+		screen.press("\x1b");
+	});
+
 	test("a message that fails to go comes back into the box", async () => {
 		const screen = await start(madeUpProgram([]));
 		screen.press("precious words", "\r");
