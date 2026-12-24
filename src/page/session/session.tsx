@@ -1,7 +1,7 @@
 /** The screen of one session. */
 
-import type { Message, MessageItem, NoteItem, SessionChange, SessionInfo, SettingValue, State } from "../../api";
-import { Lightbulb, MoreHorizontal } from "../../view/icons";
+import type { Message, MessageItem, NoteItem, Project, SessionChange, SessionInfo, SettingValue, State } from "../../api";
+import { FolderPlus, Lightbulb, MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
 import { Dialog } from "../parts/dialog";
@@ -13,6 +13,7 @@ import { MenuButton, type MenuItems } from "../parts/menu";
 import { FormDialog, Sure } from "../parts/sheet";
 import { draftOf, keepDraft } from "../kept";
 import { arbor, begun, go, notice, run, say, useAsked, useSession } from "../program";
+import { nameOf } from "../say";
 import type { Child } from "../view";
 import { useEffect, useMemo, useRef, useState } from "../view";
 import { Beside, Fill, Numbers, Parent } from "./beside";
@@ -254,15 +255,26 @@ export function Rename({ title, name, onClose, onName }: { title: string; name: 
 	);
 }
 
+/** `then`: what is done with it once it is there. */
+export function NewProject({ folder, onClose, then }: { folder: string; onClose: () => void; then?: (project: Project) => Promise<unknown> }) {
+	const add = async (name: string) => {
+		const project = await arbor.backend.saveProject({ id: "", name, folder });
+		await then?.(project);
+	};
+	return <Rename title="The new project's name" name={nameOf(folder)} onClose={onClose} onName={add} />;
+}
+
 function Move({ info, onClose }: { info: SessionInfo; onClose: () => void }) {
 	const [projects = []] = useAsked(() => arbor.backend.projects());
+	const [folder, setFolder] = useState<string | null>(null);
+	if (folder) return <NewProject folder={folder} onClose={onClose} then={({ id }) => arbor.backend.change(info.id, { project: id })} />;
 	const move = (project: string | null) => (onClose(), void run(arbor.backend.change(info.id, { project })));
 	return (
 		<Dialog title="Move to a project" onClose={onClose} foot={<Button kind="plain" keys="Esc" onPress={onClose}>Cancel</Button>}>
 			<div className="answers">
 				{projects.filter(({ id }) => id !== info.project).map(({ id, name }) => <Button key={id} onPress={() => move(id)}><bdi>{name}</bdi></Button>)}
 				{info.project && <Button onPress={() => move(null)}>Out of its project</Button>}
-				{!projects.length && !info.project && <p className="quiet">There is no project yet.</p>}
+				<Button icon={<FolderPlus size={16} />} onPress={() => void run(arbor.shell.pickFolder().then(setFolder))}>A new project…</Button>
 			</div>
 		</Dialog>
 	);

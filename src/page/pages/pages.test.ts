@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { round } from "../parts/bars";
-import type { Project, Provider, ScheduleInfo, SessionInfo } from "../../api";
+import { familiesOf, type Project, type Provider, type ScheduleInfo, type SessionInfo } from "../../api";
 import { nameFor, titlesOf } from "../models";
 import { ahead, since, soon } from "../say";
 import { marked } from "./memory";
 import { timesOf, whenOf } from "./schedules";
-import { familiesOf, foundRows, iconOf, rowsOf, sameRows } from "./rows";
+import { foundRows, iconOf, rowsOf, sameRows } from "./rows";
 import { dayOf, daysUntil, sum } from "./stats";
 import { dueOf } from "./top";
 
@@ -106,7 +106,7 @@ describe("the rows of the side bar", () => {
 		const list = [some("a", "idle", 0, { model: { provider: "x", model: "oak-7b" }, asking: "bypass" } as never), some("b", "working", 0, { parent: "a" }), some("c", "waitsForYou", 0, { parent: "b" })];
 		const titles = new Map([["x", "Workshop"]]);
 		const of = (hand: Record<string, boolean>) => rowsOf(list, [], { hand, titles, now: NOW })[1];
-		expect(of({})).toMatchObject({ waits: 0, works: 1, bypass: true, tip: "a\nshop\noak-7b, Workshop\nBypass: it asks for nothing", words: "a, bypass, 1 inside working, now" });
+		expect(of({})).toMatchObject({ waits: 0, works: 1, bypass: true, tip: `a\n/work/shop\noak-7b, Workshop\nBypass: it asks for nothing\nLast used ${new Date(NOW).toLocaleString()}`, words: "a, bypass, 1 inside working, now" });
 		expect(of({ "s:a": false })).toMatchObject({ waits: 1, works: 1, words: "a, bypass, 1 inside waiting for you, 1 inside working, now" });
 	});
 	test("a row that says the same stays the same, so it isn't drawn again", () => {

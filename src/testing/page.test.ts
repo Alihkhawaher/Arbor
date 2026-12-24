@@ -640,7 +640,7 @@ describe("the page", () => {
 		await browser.key("Escape");
 		await browser.rest();
 		expect([await run("document.querySelector('.marking')"), lastCall(made, "backend.stop")]).toEqual([null, undefined]);
-		await browser.click("[aria-label='Edit']");
+		await press("Edit");
 		await browser.rest();
 		expect([await drafted(), await run("document.querySelector('[aria-label=Message]').value")]).toEqual([[["The picture", "Smaller, please."]], "Then the sound."]);
 		// In what is typed nothing is marked for a reply.
@@ -1879,6 +1879,96 @@ describe("the page", () => {
 		await browser.rest();
 		expect(lastCall(made, "shell.shows")).toEqual([{ page: "chat", session: null, under: { project: "seeds" } }]);
 		await run("localStorage.clear()");
+	});
+
+	inPage("a file that can't be read takes no session away: it is named over the rows until it is mended", async () => {
+		await openAt({ page: "sessions" }, (program) => void (program.fails["backend.projects"] = "Arbor can't read projects.json."));
+		expect(await run("[...document.querySelectorAll('.trouble')].map((each) => each.textContent)")).toEqual(["Arbor can't read projects.json."]);
+		expect((await listed()).slice(0, 2)).toEqual(["Sessions", "-Loans end a day late"]);
+		expect(await run("document.querySelector('.notice')")).toBeNull();
+		made.tell({ type: "changed", what: "projects" });
+		await browser.rest();
+		expect([await run("document.querySelector('.trouble')"), (await listed())[0]]).toEqual([null, "Seed library"]);
+		// Broken later on: the projects that were known stay.
+		made.fails["backend.projects"] = "Arbor can't read projects.json.";
+		made.tell({ type: "changed", what: "projects" });
+		await browser.rest();
+		expect([await run("document.querySelectorAll('.trouble').length"), (await listed())[0]]).toEqual([1, "Seed library"]);
+	});
+
+	inPage("before the first session: a new one, and the example", async () => {
+		await openAt({ page: "sessions" }, (program) => {
+			inBrowser(program);
+			program.list = [];
+		});
+		await press("Look at the example", "document.querySelector('.none')");
+		await browser.rest();
+		expect(lastCall(made, "backend.useTemplate")?.[1]).toBe(true);
+		expect(await run("document.querySelector('.none')")).toBeNull();
+	});
+
+	inPage("a project gets a name when it is made, another folder, and is made where a session is moved", async () => {
+		await openAt({ page: "sessions" });
+		const menu = async (of: string, item: string) => {
+			await browser.click(`[aria-label='More for ${of}']`);
+			await browser.until("document.querySelector('[role=menu]')");
+			await press(item, "document.querySelector('[role=menu]')");
+			await browser.rest();
+		};
+		const named = async (name: string) => {
+			await browser.until("document.querySelector('dialog input')");
+			expect(await run("document.querySelector('dialog input').value")).toBe("seed-library");
+			await run("document.querySelector('dialog input').select()");
+			await browser.type(name);
+			await browser.key("Enter");
+			await browser.rest();
+			expect(await run("document.querySelector('dialog')")).toBeNull();
+			return lastCall(made, "backend.saveProject")?.[0];
+		};
+		await browser.click("[aria-label='New project']");
+		expect(await named("Shelves")).toMatchObject({ id: "", name: "Shelves" });
+		await menu("Seed library", "Change its folder…");
+		expect(lastCall(made, "backend.saveProject")?.[0]).toMatchObject({ id: "seeds", name: "Seed library" });
+		await menu("Longer loans in winter", "Move to a project");
+		await press("A new project…", "document.querySelector('dialog')");
+		expect(await named("Winter")).toMatchObject({ id: "", name: "Winter" });
+		const [session, change] = lastCall(made, "backend.change") as [string, { project: string }];
+		expect([session, (await made.backend.projects()).find(({ id }) => id === change.project)?.name]).toEqual(["winter", "Winter"]);
+	});
+
+	inPage("in VS Code the window's keyboard goes to the row in front, but not when it came by a press", async () => {
+		await openAt({ page: "sessions" }, (program) => void (program.begins = { ...program.begins, where: "vscode", front: { page: "chat", session: "winter" } }));
+		await run("document.activeElement.blur(); dispatchEvent(new Event('focus')); dispatchEvent(new Event('pointerdown'))");
+		await wait(200);
+		expect(await run("document.activeElement === document.body")).toBe(true);
+		await run("dispatchEvent(new Event('focus'))");
+		await wait(200);
+		expect(await atRow()).toBe("Longer loans in winter");
+	});
+
+	inPage("the list that VS Code writes into the page is drawn before the program has answered, and what that says then counts", async () => {
+		made = madeUpLibrary({ page: "sessions" });
+		const begun = { ...made.begins, where: "vscode" as const, front: { page: "chat" as const, session: "winter" } };
+		const projects = await made.backend.projects();
+		const sessions = made.list.filter(({ id }) => id !== "done").map((info) => (info.id === "winter" ? { ...info, title: "As it was" } : info));
+		const { identifier } = (await browser.send("Page.addScriptToEvaluateOnNewDocument", { source: `globalThis.arborFirst = ${JSON.stringify({ begun, sessions, projects })}` })) as { identifier: string };
+		try {
+			let answer = () => {};
+			const held = new Promise<void>((done) => (answer = done));
+			made.backend.sessions = async () => (await held, made.list);
+			made.backend.projects = async () => (await held, projects);
+			made.begins = begun;
+			await openPage(browser, made);
+			expect((await listed()).slice(0, 3)).toEqual(["Seed library", "-Loans end a day late", "-As it was"]);
+			expect(await run("[document.querySelector('.row.on .title').textContent, 'arborFirst' in globalThis]")).toEqual(["As it was", false]);
+			made.update("late", { title: "Meanwhile" });
+			answer();
+			await browser.rest();
+			expect((await listed()).slice(0, 3)).toEqual(["Seed library", "-Meanwhile", "-Longer loans in winter"]);
+			expect(await listed()).toContain("-Smaller pictures for the app");
+		} finally {
+			await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+		}
 	});
 
 	inPage("in VS Code the side bar opens tabs and marks the one in front", async () => {

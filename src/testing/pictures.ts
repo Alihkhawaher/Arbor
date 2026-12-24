@@ -121,6 +121,17 @@ const SCREENS: Record<string, Screen> = {
 	provider: { at: { page: "settings", at: "Models" }, then: (browser) => browser.click(".settings .scrolls .row > button") },
 	list: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
 	sessions: { at: { page: "sessions" }, set: (made) => void (made.begins.where = "browser") },
+	broken: { at: { page: "sessions" }, set: (made) => (SCREENS.sessions.set?.(made), void (made.fails["backend.projects"] = "Arbor can't read /made-up/projects.json: Unexpected end of JSON input. Mend it, or move it away. Until then nothing of it counts that wasn't read before, and Arbor changes nothing in it.")) },
+	begin: { at: { page: "sessions" }, set: (made) => (SCREENS.sessions.set?.(made), void (made.list = [])) },
+	moving: {
+		at: { page: "sessions" }, set: (made) => SCREENS.sessions.set?.(made),
+		then: async (browser) => {
+			await browser.click("[aria-label='More for Longer loans in winter']");
+			await browser.until("document.querySelector('[role=menu]')");
+			await browser.run("[...document.querySelectorAll('[role=menu] button')].find((each) => each.textContent === 'Move to a project').click()");
+			await browser.until("document.querySelector('dialog')");
+		},
+	},
 	totals: { at: { page: "stats", session: null }, then: (browser) => browser.hover(".plot > div:nth-last-child(3)").then(() => browser.until("document.querySelector('.tip')")) },
 	stats: { at: { page: "stats", session: "late" } },
 	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", to: "", session: at ? null : "late" })) }) },

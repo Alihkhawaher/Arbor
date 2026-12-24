@@ -40,7 +40,7 @@ One page and one engine, put together in two ways. Both work on the same folder,
 
 `arbor web` has it beside every page.
 
-- **One thing that scrolls:** New session, Schedules, Browser, Files and History, then the projects with their sessions. The field that
+- **One thing that scrolls:** New session, Schedules and Browser, then the projects with their sessions. The field that
   finds a session stays above it, and the small icons stay under it: settings, vault, connectors, session memory, use of models.
 - **Under Schedules** stand four at most: those that run now, then the next ones with their times. The arrow folds them.
 - **Under Projects** a line says how many sessions wait for you and how many work. A press goes to the one; of several it lists what each
@@ -49,13 +49,19 @@ One page and one engine, put together in two ways. Both work on the same folder,
   others. A session counts as the most urgent of its sub sessions. At its end a row says what is wanted (Allow, Asks, Needs), how fast it
   writes, or when it was used last.
 - **Small before the time** stand how many sub sessions work inside, a flash for Bypass, and the provider's icon where you have several. What waits inside of a folded one takes
-  the place of the time. In a narrow side bar the last two go. The hint on a name says its folder, its model and the provider.
+  the place of the time. In a narrow side bar the last two go. The hint on a name says its whole folder, its model with the
+  provider, and when it was used last; on a project, its folder.
+- **A project** is made by the button at *Projects*: first its folder, then its name. Its menu renames it and gives it another folder for
+  its new sessions. *Move to a project* in a session's menu makes a new one, too.
+- **Before the first session** there are *New session* and *Look at the example*, a finished one that needs no model.
+- **When `projects.json` or `providers.json` can't be read,** a line over the rows names the file until it is mended. All sessions still stand there.
 - **Sub sessions and jobs** (commands left running, timers) stand under their session, open while one of them has something to say.
 - **A folded project** still says how many wait and work in it, and shows the session in front.
 - **Nothing folds by itself.** What you fold or open stays so, also after a restart.
 - **The session in front** is brought into sight when it opens, and not again while you scroll elsewhere.
 - **Keys:** up, down, Home, End, a page and the first letters of a name go through the rows; left and right fold and open, or go to the parent; Enter
-  opens, F2 renames, Delete deletes after a question. The menu key has everything else.
+  opens, F2 renames, Delete deletes after a question. The menu key has everything else. In VS Code *Focus on Arbor View* puts the keyboard on a row,
+  the one of the session in front at first.
 
 ## `arbor web`
 

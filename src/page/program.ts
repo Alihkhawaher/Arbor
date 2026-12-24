@@ -1,6 +1,6 @@
 /** What every screen has: the program behind the page, the sessions, the place that is shown, and a line for what failed. */
 
-import type { Event, Place, Program, SessionInfo } from "../api";
+import type { Event, First, Place, Program, Project, SessionInfo } from "../api";
 import { useEffect, useRef, useState, useStore } from "./view";
 
 /** A value that several parts show. */
@@ -33,24 +33,42 @@ export const say = (error: unknown) => notice.value?.stays || notice.set({ text:
 /** Does something that can fail, says why, and gives whether it went well. */
 export const run = (doing: Promise<unknown>): Promise<boolean> => doing.then(() => true, (error) => (say(error), false));
 
-/** Takes a program into use. Gives what ends it. */
+/** The projects as they came with the page, until the program has told them. */
+export let firstProjects: Project[] | undefined;
+
+/** Takes a program into use. Gives what ends it. With a list in the page it doesn't wait for the program: what that says then counts. */
 export async function begin(program: Program): Promise<() => void> {
 	arbor = program;
 	const early: Event[] = [];
 	let hear = (event: Event) => void early.push(event);
 	const leave = program.listen((event) => hear(event));
-	const [first, list] = await Promise.all([program.shell.begin(), program.backend.sessions()]);
-	begun = first;
-	const known = new Map(list.map((info) => [info.id, info]));
-	hear = (event) => {
-		if (event.type === "session") known.set(event.info.id, event.info);
-		else if (event.type === "sessionGone") known.delete(event.session);
-		else return void (event.type === "front" && front.set(event.place));
-		sessions.set([...known.values()]);
+	const page = globalThis as { arborFirst?: First };
+	const { arborFirst: written } = page;
+	delete page.arborFirst;
+	const take = (now: Begun, list: SessionInfo[]) => {
+		begun = now;
+		sessions.set(list);
+		if (now.front !== undefined) front.set(now.front);
 	};
-	sessions.set(list);
-	early.forEach(hear);
-	place.set(first.place);
+	if (written) {
+		take(written.begun, written.sessions);
+		firstProjects = written.projects;
+		place.set(written.begun.place);
+	}
+	const told = Promise.all([program.shell.begin(), program.backend.sessions()]).then(([now, list]) => {
+		const known = new Map(list.map((info) => [info.id, info]));
+		hear = (event) => {
+			if (event.type === "session") known.set(event.info.id, event.info);
+			else if (event.type === "sessionGone") known.delete(event.session);
+			else return void (event.type === "front" && front.set(event.place));
+			sessions.set([...known.values()]);
+		};
+		take(now, list);
+		early.forEach(hear);
+		if (!written) place.set(now.place);
+	});
+	if (written) told.catch(say);
+	else await told;
 	return leave;
 }
 

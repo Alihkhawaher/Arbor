@@ -12,11 +12,10 @@ import { Menu, MenuButton, type MenuItems } from "../parts/menu";
 import { ProviderIcon } from "../parts/provider-icon";
 import { Sure } from "../parts/sheet";
 import { Tree } from "../parts/tree";
-import { arbor, begun, front, go, place, run, sessions, useAsked, useClock } from "../program";
-import { nameOf } from "../say";
+import { arbor, begun, firstProjects, front, go, place, run, sessions, useAsked, useClock } from "../program";
 import { stateOf } from "../session/items";
-import { type Asked, Rename, SessionAsked, sessionItems } from "../session/session";
-import { type Child, useLayoutEffect, useMemo, useRef, useState } from "../view";
+import { type Asked, NewProject, Rename, SessionAsked, sessionItems } from "../session/session";
+import { type Child, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../view";
 import { foundRows, type Hand, iconOf, rowsOf, sameRows, type SideRow } from "./rows";
 import { Small, Top, Waiting } from "./top";
 
@@ -41,7 +40,21 @@ const DUE = "due";
 const infoOf = (id: string) => sessions.value.find((info) => info.id === id);
 /** All sub sessions of one, also theirs. */
 const insideOf = (id: string): SessionInfo[] => sessions.value.filter(({ parent }) => parent === id).flatMap((info) => [info, ...insideOf(info.id)]);
+/** What was given, or why nothing was: a file that can't be read is named over the rows until it is mended, and takes no session away. */
+const told = <T,>(asking: Promise<T>) => asking.then((value) => ({ value, why: "" }), (error) => ({ value: undefined, why: error instanceof Error ? error.message : String(error) }));
+async function lookAtExample(): Promise<void> {
+	const found = (await arbor.backend.templates()).find(({ recorded }) => recorded);
+	if (!found) throw new Error("The example isn't there.");
+	go({ page: "chat", session: (await arbor.backend.useTemplate(found.id, true)).id });
+}
 const openLog = (path: string) => void run(arbor.shell.openFile(path, null));
+
+/** The last one that was there. */
+function useLast<T>(value: T | undefined): T | undefined {
+	const last = useRef(value);
+	if (value !== undefined) last.current = value;
+	return last.current;
+}
 
 export function Sessions() {
 	const all = sessions.use();
@@ -49,14 +62,17 @@ export function Sessions() {
 	const here = place.use();
 	const before = front.use();
 	const at = begun.where === "browser" ? here : before;
-	const [projects] = useAsked(() => arbor.backend.projects(), [], "projects");
-	const [providers] = useAsked(() => Promise.all([arbor.backend.providers(), arbor.backend.knownProviders()]), [], "providers");
+	const [asked1] = useAsked(() => told(arbor.backend.projects()), [], "projects");
+	const [asked2] = useAsked(() => told(Promise.all([arbor.backend.providers(), arbor.backend.knownProviders()])), [], "providers");
+	// Those that were known stay while their file can't be read.
+	const projects = useLast(asked1?.value) ?? firstProjects;
+	const providers = useLast(asked2?.value);
 	const icons = useMemo(() => new Map(providers?.[0].map((one) => [one.id, iconOf(one, providers[1])])), [providers]);
 	const titles = useMemo(() => titlesOf(providers?.[0] ?? []), [providers]);
 	const [words, setWords] = useState("");
 	const [hand, setHand] = useState(handOf);
 	const [menu, setMenu] = useState<{ row: SideRow; at: Element | { x: number; y: number } } | null>(null);
-	const [asked, setAsked] = useState<{ what: Asked; info: SessionInfo } | { what: "rename" | "remove"; project: Project } | null>(null);
+	const [asked, setAsked] = useState<{ what: Asked; info: SessionInfo } | { what: "rename" | "remove"; project: Project } | { folder: string } | null>(null);
 	const close = () => setAsked(null);
 	const finder = useMemo(() => new Finder(all, ({ title }) => title), [all]);
 	const found = words.trim() ? finder.search(words).map(({ item }) => item) : null;
@@ -66,8 +82,8 @@ export function Sessions() {
 
 	const fold = (id: string, open: boolean) => {
 		// What is again as it was at first goes by itself from then on. What is gone needs no place.
-		const lives = new Set(["", DUE, ...all.map((info) => info.id), ...(projects ?? []).map((project) => project.id)]);
-		const rest = Object.entries(hand).filter(([key]) => key !== id && lives.has(key.slice(key.lastIndexOf(":") + 1)));
+		const lives = projects && new Set(["", DUE, ...all.map((info) => info.id), ...projects.map((project) => project.id)]);
+		const rest = Object.entries(hand).filter(([key]) => key !== id && (!lives || lives.has(key.slice(key.lastIndexOf(":") + 1))));
 		const next = Object.fromEntries(id in hand ? rest : [...rest, [id, open]]);
 		setHand(next);
 		keepHand(next);
@@ -97,6 +113,7 @@ export function Sessions() {
 			{ label: "New session", onPick: () => go({ page: "chat", session: null, under: { project: project.id } }) },
 			{ label: "Rename", keys: "F2", onPick: () => setAsked({ what: "rename", project }) },
 			{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(project.folder, null)) },
+			{ label: "Change its folder…", onPick: () => void run(arbor.shell.pickFolder().then((folder) => (folder ? arbor.backend.saveProject({ ...project, folder }) : null))) },
 			"-",
 			{ label: "Remove the project", keys: "Del", risky: true, onPick: () => setAsked({ what: "remove", project }) },
 		];
@@ -116,12 +133,31 @@ export function Sessions() {
 	useLayoutEffect(() => {
 		if (begun.where === "vscode") document.body.dataset.place = "side";
 	}, []);
+	// VS Code's "Focus on Arbor" gives the window the keyboard, and no element of it. A press gives it to what is pressed, and nothing may move before.
+	useEffect(() => {
+		if (begun.where !== "vscode") return;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const pressed = () => clearTimeout(timer);
+		const came = () => {
+			pressed();
+			timer = setTimeout(() => {
+				if (document.activeElement === document.body) (document.querySelector<HTMLElement>('.tree > [tabindex="0"]') ?? document.querySelector<HTMLElement>(".sessions > .field input"))?.focus();
+			}, 100);
+		};
+		addEventListener("focus", came);
+		addEventListener("pointerdown", pressed, true);
+		return () => {
+			pressed();
+			removeEventListener("focus", came);
+			removeEventListener("pointerdown", pressed, true);
+		};
+	}, []);
 	const latest = useRef(items);
 	latest.current = items;
 	const draw = useRef((row: SideRow): Child => {
 		const more = <MenuButton icon={<MoreHorizontal size={16} />} label={`More for ${row.name}`} items={() => latest.current(row)} />;
 		const folds = row.open !== undefined && <span className={row.open ? "fold" : "fold closed"}>{row.open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>;
-		const title = <bdi className="title cut" data-tip={row.type === "session" ? row.tip : undefined}>{row.name}</bdi>;
+		const title = <bdi className="title cut" data-tip={"tip" in row ? row.tip : undefined}>{row.name}</bdi>;
 		if (row.type === "older") return <><span className="lead" /><span className="quiet">{row.name}</span></>;
 		if (row.type === "project") {
 			return (
@@ -157,7 +193,7 @@ export function Sessions() {
 
 	const add = async () => {
 		const folder = await arbor.shell.pickFolder();
-		if (folder) await arbor.backend.saveProject({ id: "", name: nameOf(folder), folder });
+		if (folder) setAsked({ folder });
 	};
 	const count = (state: SessionInfo["state"]) => all.filter((info) => info.state === state).length;
 	return (
@@ -171,7 +207,8 @@ export function Sessions() {
 						<Waiting waits={count("waitsForYou")} works={count("working")} among={() => sessions.value} />
 					</>
 				)}
-				{projects && (
+				{[asked1?.why, asked2?.why].filter(Boolean).map((why) => <p key={why} className="trouble" role="alert">{why}</p>)}
+				{(projects || asked1) && (
 					<Tree
 						rows={rows} label={found ? "Found sessions" : "Projects and sessions"} on={on && `s:${on}`} draw={draw} onPress={press} onFold={(row) => fold(row.id, !row.open)} onKey={key}
 						onMenu={(row, event) => {
@@ -180,11 +217,18 @@ export function Sessions() {
 						}}
 					/>
 				)}
-				{!all.length && <p className="quiet">Your sessions will be here.</p>}
+				{!all.length && (
+					<div className="none">
+						<p className="quiet">No session yet. Before a model is set up, a finished one can be read.</p>
+						<Button onPress={() => go({ page: "chat", session: null })}>New session</Button>
+						<Button kind="plain" onPress={() => void run(lookAtExample())}>Look at the example</Button>
+					</div>
+				)}
 				{found?.length === 0 && all.length > 0 && <p className="quiet">No session has this name. <Button kind="plain" onPress={() => go({ page: "memory" })}>Look inside them</Button></p>}
 			</div>
 			<Small at={at} />
 			{menu && items(menu.row).length > 0 && <Menu items={items(menu.row)} at={menu.at} label={menu.row.name} onClose={() => setMenu(null)} />}
+			{asked && "folder" in asked && <NewProject folder={asked.folder} onClose={close} />}
 			{asked && "info" in asked && <SessionAsked {...asked} onClose={close} />}
 			{asked && "project" in asked && (asked.what === "rename" ? (
 				<Rename title="The project's name" name={asked.project.name} onClose={close} onName={(name) => arbor.backend.saveProject({ ...asked.project, name })} />

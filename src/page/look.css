@@ -722,6 +722,8 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .sessions > .scrolls { padding: 2px 8px 12px; }
 .sessions > .scrolls > * { flex: none; }
 .sessions > .scrolls > .quiet { padding: 12px 10px; }
+.sessions .trouble { margin: 4px 0 8px; padding: 8px 10px; border-left: 2px solid var(--fail); overflow-wrap: anywhere; }
+.sessions .none { display: grid; justify-items: start; gap: 8px; padding: 12px 10px; }
 .sessions .title-line { height: 28px; margin-top: 14px; padding-inline: 10px 4px; }
 .top .row { height: 28px; }
 .top .row > button:first-child { grid-template-columns: 16px minmax(0, 1fr); padding-block: 5px; }
