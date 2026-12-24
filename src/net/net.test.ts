@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { type AddressInfo, createServer as createSocketServer } from "node:net";
 import { gzipSync } from "node:zlib";
-import { type Ask, eventsOf, linesOf, NetError, nearby, request } from ".";
+import { type Ask, eventsOf, linesOf, NetError, nearby, request, webAddress } from ".";
 
 type Answer = (got: IncomingMessage & { body: string }, reply: ServerResponse) => void;
 const pages: Record<string, Answer> = {};
@@ -292,4 +292,14 @@ test("one's own network is told from everything that only looks like it", () => 
 		"", "http://", "box", "http://localhost:x@made-up.example/", "http://localhost.made-up.example", "http://172.32.0.1", "http://16843009/",
 		"http://0x01010101", "http://[2001:db8::1]", "http://8.8.8.8", "http://100.1.1.1", "http://10.0.0.1.example.com", "http://[::ffff:8.8.8.8]",
 	]) expect(nearby(other), other).toBe(false);
+});
+
+test("an address is read as people type it, and nothing but the web counts as one", () => {
+	const read = (typed: string) => webAddress(typed)?.href ?? null;
+	for (const [typed, whole] of [
+		["localhost:1234", "http://localhost:1234/"], [" 192.168.1.5:1234/v1 ", "http://192.168.1.5:1234/v1"],
+		["one.example:8443/v1", "https://one.example:8443/v1"], ["One.Example/V1", "https://one.example/V1"],
+		["HTTP://one.example", "http://one.example/"], ["[::1]:8080", "http://[::1]:8080/"],
+		["", null], ["file:///etc", null], ["odd://one.example", null], ["one example", null],
+	] as const) expect(read(typed), typed).toBe(whole);
 });
