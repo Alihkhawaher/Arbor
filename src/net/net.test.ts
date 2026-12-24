@@ -236,6 +236,44 @@ test("https for a server that speaks plain http is said so, and isn't tried agai
 	expect(error.kind).toBe("address");
 });
 
+test("with its addresses given, nobody is asked for the name, and no other connection is used", async () => {
+	const hosts: (string | undefined)[] = [];
+	const ports = new Set<number | undefined>();
+	pages["/given"] = (got, reply) => {
+		hosts.push(got.headers.host);
+		ports.add(got.socket.remotePort);
+		reply.end("here");
+	};
+	const own = { address: "127.0.0.1", family: 4 };
+	const given = (name: string, ...at: NonNullable<Ask["at"]>) => drain(`http://${name}:${port}/given`, { at, redirects: false, connect: 2000 });
+	expect(await given("made-up.example", own)).toBe("here");
+	// Any of them will do, also when one of another family comes first.
+	expect(await given("made-up.example", { address: "::1", family: 6 }, own)).toBe("here");
+	// A connection to the same name is kept from before: these don't use it, nor is theirs kept.
+	expect(await drain(`http://localhost:${port}/given`)).toBe("here");
+	expect(await given("localhost", own)).toBe("here");
+	expect(await given("localhost", own)).toBe("here");
+	expect(hosts).toEqual([...Array(2).fill(`made-up.example:${port}`), ...Array(3).fill(`localhost:${port}`)]);
+	expect(ports.size).toBe(5);
+	// The name leads to this server, and nobody is at the address that was given.
+	const elsewhere = { at: [{ address: "127.0.0.2", family: 4 }], redirects: false };
+	expect((await failure(drain(`http://localhost:${port}/given`, elsewhere))).kind).toBe("unreached");
+	for (const ask of [{ at: [own] }, { at: [], redirects: false }]) {
+		expect(await request(`${at}/given`, ask).catch(({ message }) => message)).toContain("redirects: false");
+	}
+
+	// With https the server is asked for the name, too, and has to prove it.
+	let hello = "";
+	const secure = createSocketServer((socket) => socket.on("error", () => {}).once("data", (data) => {
+		hello = data.toString("latin1");
+		socket.destroy();
+	}));
+	await new Promise<void>((ready) => secure.listen(0, "127.0.0.1", ready));
+	await failure(drain(`https://made-up.example:${(secure.address() as AddressInfo).port}/`, { at: [own], redirects: false }));
+	expect(hello).toContain("made-up.example");
+	secure.close();
+});
+
 test("only a web address will do", async () => {
 	for (const bad of ["", "made-up", "ftp://a.b", "file:///etc/passwd", "http://", "http://u:p@a.b/"]) {
 		const error = await failure(request(bad));
