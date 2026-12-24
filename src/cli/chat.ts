@@ -298,6 +298,7 @@ export class ChatScreen implements View {
 		const { info, following } = this;
 		if (!info || !following || rests(info)) return [];
 		if (info.state === "waitsForOthers") {
+			if (info.jobs.some(({ waits }) => waits)) return [["wait", `${MARKS.waits} a timer waits for your yes: /jobs · `]];
 			return [["wait", `${MARKS.waits} `], ["quiet", `waits for ${info.jobs.map(({ title }) => oneLine(title)).join(", ") || "its sub sessions"} · `]];
 		}
 		const { live } = following;
