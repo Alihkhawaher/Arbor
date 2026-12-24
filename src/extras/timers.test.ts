@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -37,9 +37,9 @@ afterEach(() => {
 });
 
 /** A program with timers, whose clock the test moves. */
-function program(folder = tempFolder(), mark = "one", clock = { now: Date.now() }, once = false) {
+function program(folder = tempFolder(), mark = "one", clock = { now: Date.now() }, once = false, chat = false) {
 	const host = madeUpHost({ list: [madeUpSession({ id: "a", state: "idle" })] });
-	const timers = new Timers(folder, once, () => clock.now, mark);
+	const timers = new Timers(folder, once, chat, () => clock.now, mark);
 	timers.source.start?.(host);
 	const context = (more = {}) => madeUpContext({ id: "a", folder, ...more }, host);
 	return {
@@ -297,4 +297,32 @@ test("whether a text is in a file outside of the folder is asked for", async () 
 	expect(await needs(join(tempFolder(), "x"), "key")).toBe(1);
 	expect(await needs(join(tempFolder(), "x"))).toBe(0);
 	expect(await needs("x", "key")).toBe(0);
+	const far = (asking: "auto" | "bypass") => timers.tool.check({ note: "x", file: "//server.example/share/x" }, context({ asking }));
+	for (const asking of ["auto", "bypass"] as const) expect((await far(asking)).needs).toMatchObject([{ always: true }]);
+});
+
+test("in the plain terminal only the timers of the sessions that are open in it go off", async () => {
+	const { set, folder, clock, timers } = program();
+	await set({ note: "Mine", minutes: 10 });
+	await timers.source.stop?.();
+	const chat = program(folder, "999999", clock, false, true);
+	expect(await chat.pass(20)).toEqual([]);
+	expect(readdirSync(folder)[0]).toContain(".one.");
+	expect(chat.host.jobs).toEqual([]);
+	// With its first turn there the session is open.
+	chat.timers.source.tools(chat.host.list[0]);
+	expect((await chat.pass(0))[0]).toContain("went off: Mine");
+	await chat.set({ note: "Another", minutes: 1 });
+	expect((await chat.pass(1))[0]).toContain("went off: Another");
+	await chat.timers.source.stop?.();
+});
+
+test("one that can't be saved doesn't go off again and again", async () => {
+	const { set, pass, folder, timers } = program();
+	await set({ note: "Look", every: 5 });
+	mkdirSync(join(folder, `${readdirSync(folder)[0]}.${process.pid}.new`));
+	expect((await pass(5)).length).toBe(1);
+	expect(await pass(0)).toEqual([]);
+	expect((await pass(5)).length).toBe(1);
+	await timers.source.stop?.();
 });

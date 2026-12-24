@@ -17,6 +17,8 @@ export interface Given extends Omit<ConnectGiven, "files"> {
 	files(part: string): string;
 	/** It ends after one turn or less, so the user's timers aren't its to take. */
 	once?: boolean;
+	/** The plain terminal: it shows only the sessions that are open in it, so it begins and wakes no others. */
+	chat?: boolean;
 }
 
 export interface Arbor extends Omit<Program, "shell">, Pick<Engine, "adopt"> {
@@ -29,7 +31,7 @@ export interface Arbor extends Omit<Program, "shell">, Pick<Engine, "adopt"> {
 const PARTS = { models, openConnect, openTools, openExtras, openEngine };
 
 /** `parts` is for tests. */
-export async function openArbor({ data, files, openLink, old, once }: Given, parts = PARTS): Promise<Arbor> {
+export async function openArbor({ data, files, openLink, old, once, chat }: Given, parts = PARTS): Promise<Arbor> {
 	const problems: string[] = [];
 	const tryTo = <T>(name: string, open: () => T): T | string => {
 		try {
@@ -50,7 +52,7 @@ export async function openArbor({ data, files, openLink, old, once }: Given, par
 
 	const connect = await need("The vault", () => parts.openConnect({ data, files: files("connect"), openLink, old }));
 	const tools = tryTo("What works on files", () => parts.openTools({ data, files: files("tools") }));
-	const extras = tryTo("The memory, the browser and the timers", () => parts.openExtras(data, old, once));
+	const extras = tryTo("The memory, the browser and the timers", () => parts.openExtras(data, old, once, chat));
 
 	// A chat's tools begin with those that are always the same, so that a server's cache holds longest.
 	const sources = [

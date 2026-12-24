@@ -8,12 +8,12 @@ import { SessionMemory } from "./memory";
 import { Timetable } from "./schedules";
 import { Timers } from "./timers";
 
-/** `data`: Arbor's folder. This part keeps to `extras` in it. `old`: its memory is only read. `once`: the program ends after one turn. */
-export function openExtras(data: string, old?: OldArbor, once = false): { source: ToolSource; memory: Memory; browser: Browser; schedules: Schedules } {
+/** `data`: Arbor's folder. This part keeps to `extras` in it. `old`: its memory is only read. `once`: the program ends after one turn. `chat`: it shows only the sessions that are open in it. */
+export function openExtras(data: string, old?: OldArbor, once = false, chat = false): { source: ToolSource; memory: Memory; browser: Browser; schedules: Schedules } {
 	const folder = join(data, "extras");
 	const memory = new SessionMemory(join(folder, "memory"), old && join(old.folder, "data"));
-	const timers = new Timers(join(folder, "timers"), once);
-	const timetable = new Timetable(join(folder, "schedules"), once);
+	const timers = new Timers(join(folder, "timers"), once, chat);
+	const timetable = new Timetable(join(folder, "schedules"), once || chat);
 	const tabs = new Tabs(join(folder, "browser"));
 	const browser = new BrowserTools(tabs, join(folder, "browser", "pictures"), (session, lines) => memory.add(session, lines));
 	return {
@@ -30,7 +30,11 @@ export function openExtras(data: string, old?: OldArbor, once = false): { source
 				timetable.start(host);
 			},
 			tools: (session) => [...memory.source.tools(session), ...browser.tools, timers.tool, timetable.tool],
-			turnEnded: (session, items) => memory.source.turnEnded?.(session, items),
+			turnEnded: (session, items) => {
+				memory.source.turnEnded?.(session, items);
+				browser.turnEnded(session.id, items);
+			},
+			changed: (what) => memory.source.changed?.(what),
 			sessionGone: (session) => {
 				// A picture that another program holds open can't be deleted: it goes at the next start. The timers must go all the same.
 				for (const forget of [() => timers.source.sessionGone?.(session), () => tabs.forget(session), () => browser.forget(session)]) {

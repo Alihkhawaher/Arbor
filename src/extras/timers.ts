@@ -14,7 +14,7 @@ import { NetError, request } from "../net";
 import { date, number, text } from "./args";
 import { writeWhole } from "./disk";
 import { clip } from "./memory/text";
-import { forSite, outside, placeOf } from "./place";
+import { forFar, forSite, isFar, outside, placeOf, realOf } from "./place";
 import { endAll } from "./process";
 
 const SECOND = 1_000;
@@ -56,9 +56,14 @@ export class Timers {
 	private readonly busy = new Map<string, AbortController>();
 	private started = 0;
 	private ended = false;
+	/** The sessions that had a turn in this program. */
+	private readonly open = new Set<string>();
 
-	/** `once`: the program ends after one turn, so no timer goes off in it. `now` and `mark` are for tests: another clock, another program. */
-	constructor(private readonly folder: string, private readonly once = false, private readonly now = Date.now, private readonly mark = `${process.pid}`) {}
+	/**
+	 * `once`: the program ends after one turn, so no timer goes off in it. `chat`: only those of the sessions that are open in it, as
+	 * nobody would see the others. `now` and `mark` are for tests: another clock, another program.
+	 */
+	constructor(private readonly folder: string, private readonly once = false, private readonly chat = false, private readonly now = Date.now, private readonly mark = `${process.pid}`) {}
 
 	private file = (id: string) => join(this.folder, `${id}.${this.mark}.json`);
 
@@ -79,10 +84,12 @@ export class Timers {
 		for (const name of names) {
 			const [, id, mark] = /^(\w+)\.(\w+)\.json$/.exec(name) ?? [];
 			if (!id) continue;
+			const path = join(this.folder, name);
 			try {
+				if (this.chat && !this.known.has(id) && !this.open.has(JSON.parse(readFileSync(path, "utf8")).session)) continue;
 				if (mark !== this.mark) {
-					if (isAlive(mark) && this.now() - statSync(join(this.folder, name)).mtimeMs < SILENT) continue;
-					renameSync(join(this.folder, name), this.file(id));
+					if (isAlive(mark) && this.now() - statSync(path).mtimeMs < SILENT) continue;
+					renameSync(path, this.file(id));
 				}
 				utimesSync(this.file(id), now, now);
 				if (!this.known.has(id)) this.show(JSON.parse(readFileSync(this.file(id), "utf8")));
@@ -133,8 +140,14 @@ export class Timers {
 		}
 	}
 
-	private put(timer: Timer): void {
-		this.save(timer);
+	/** `known`: its next time counts here also when the disk doesn't take it, or the one before would go off again and again. */
+	private put(timer: Timer, known = true): void {
+		try {
+			this.save(timer);
+		} catch (error) {
+			if (!known) throw error;
+			console.error(`A timer couldn't be saved: ${error instanceof Error ? error.message : error}`);
+		}
 		this.show(timer);
 		this.wait();
 	}
@@ -206,7 +219,7 @@ export class Timers {
 			// The user sees them at once; what was missed goes off a little later.
 			if (!this.once) setImmediate(() => !this.ended && (this.load(), this.wait()));
 		},
-		tools: () => [this.tool],
+		tools: ({ id }) => (this.open.add(id), [this.tool]),
 		sessionGone: (session) => {
 			for (const { id } of this.of(session)) this.remove(id);
 			this.clear(session);
@@ -279,8 +292,10 @@ export class Timers {
 				const place = await placeOf(watch.what);
 				if (place.kind === "near") needs.push(forSite(place, `Asks ${place.name}, in your own network, again and again`));
 			}
+			const real = watch?.kind === "file" ? realOf(watch.what) : "";
+			if (isFar(real)) needs.push(forFar(real, "Looks again and again at"));
 			// Whether a text is in it tells what is in it.
-			if (watch?.kind === "file" && watch.has && outside(watch.what, context.session.folder) && !context.host.attached(context.session.id).includes(watch.what)) {
+			else if (watch?.kind === "file" && watch.has && outside(real, realOf(context.session.folder)) && !context.host.attached(context.session.id).includes(watch.what)) {
 				needs.push({ why: `Looks for a text in ${watch.what}, outside of the session's folder` });
 			}
 			return {
@@ -304,7 +319,7 @@ export class Timers {
 				if (timer.watch.has && seen.has) return { ok: true, text: `"${timer.watch.has}" is there already, so no timer was set.` };
 				timer.watch.seen = seen.hash;
 			}
-			this.put(timer);
+			this.put(timer, false);
 			return { ok: true, text: `Set. You are woken ${this.when(timer)}. End your turn when nothing else is left to do. ${this.list(id)}` };
 		},
 	};

@@ -21,7 +21,7 @@ const SAME: Record<string, string> = {
 const HELD: Record<string, number> = { Alt: ALT, Control: CONTROL, Meta: META, Shift: SHIFT };
 
 /** The parameters of `Input.dispatchKeyEvent`. With Control or Alt held a letter is a command, not text; both together are AltGr. */
-export function keyEvent(what: "down" | "up", key: string, code: string, keys: number): object {
+export function keyEvent(what: "down" | "up", key: string, code: string, keys: number) {
 	const letter = /^(?:Key([A-Z])|(?:Digit|Numpad)(\d))$/.exec(code);
 	const number = NAMED[key] ?? SIGNS[code] ?? (letter?.[1] ?? letter?.[2] ?? "").charCodeAt(0);
 	const command = keys & META || (keys & (ALT | CONTROL)) % 3 !== 0;
@@ -33,7 +33,7 @@ export function keyEvent(what: "down" | "up", key: string, code: string, keys: n
 }
 
 /** The events of "Enter" or "Control+Shift+K". */
-export function press(combination: string): object[] {
+export function press(combination: string): ReturnType<typeof keyEvent>[] {
 	const names = combination.trim().split(/\s*\+\s*(?=.)/).map((name) => {
 		const known = [...Object.keys(NAMED)].find((known) => known.toLowerCase() === name.toLowerCase());
 		return SAME[name.toLowerCase()] ?? known ?? name;

@@ -2,6 +2,7 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserInput, BrowserPage } from "../../api";
+import { fileOf, siteOf, UNKNOWN } from "../place";
 import { type Hidden, isSecret } from "../secrets";
 import { BUSY, type Connection, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
@@ -29,11 +30,13 @@ export interface Request {
 /** `from`: where the page was then. */
 export interface Said { kind: string; text: string; where: string; from: string }
 export interface Reading { title: string; url: string; text: string; top: number; height: number; view: number }
-/** One frame of the page, and the world in it where our scripts are. */
-interface Frame { id: string; session: string; world: string }
+/** One frame of the page, and the world in it where our scripts are. `origin`: whose the browser says it is; "://" when it doesn't. */
+interface Frame { id: string; session: string; world: string; origin: string }
+/** Where a frame is, the one around it, and where it was before. */
+interface Stand { url: string; parent: string; last: string }
 export interface Element { frame: Frame; object: string }
-/** `does`: what a click on it, or Enter in it, seems to do. `url`: of the frame that it is in. */
-export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean; url: string }
+/** `does`: what a click on it, or Enter in it, seems to do. `frame`: the id of the frame that it is in. */
+export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean; frame: string }
 interface Picture { version: number; width: number; height: number; jpeg: string }
 
 /** What a page needs of the browser around it. */
@@ -66,14 +69,28 @@ export class Page {
 	private readonly frames = new Map<string, Frame>();
 	/** The page's own session and those of frames that run apart, with the one each hangs on. */
 	private readonly sessions = new Map<string, { parent: string; frame: string }>();
-	/** The address of each frame with the one around it, and the files that the page took pictures and the like from. */
-	private readonly places = new Map<string, { url: string; parent: string }>();
+	/** Each frame, the page itself first; and the files that the page took pictures and the like from. */
+	private readonly places = new Map<string, Stand>();
 	private readonly taken = new Set<string>();
+	/** The browser gives each page that comes a number: that of the one here, and of the last that Arbor itself opened. */
+	private loader = "";
+	private ours = "";
+	/** The numbers of pages that answered a form; what the last deed on the page did; and what led to the page here, if that was a form. */
+	private readonly forms = new Set<string>();
+	deed: About["does"] = "";
+	resends: About["does"] = "";
+	/** The other computer that the user let this page read files of. */
+	private server = "";
+	/** While a deed is done: fails when the page went elsewhere since it was judged, so that nothing meant for one page reaches another. */
+	private sure = () => {};
+	private meant = "";
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
-	/** `target` is also the id of its main frame. */
-	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, private readonly maker = "") {
+	/** `target` is also the id of its main frame. `maker`: whose page opened it; "" for one that Arbor opened. */
+	constructor(readonly id: string, readonly target: string, readonly main: string, private readonly browser: Connection, private readonly around: Around, public owner: string | null, maker = "") {
+		if (maker) this.ours = "none";
+		this.places.set(target, { url: this.url, parent: "", last: maker });
 		this.begin(main, "", target);
 	}
 
@@ -90,6 +107,7 @@ export class Page {
 		const tell = (method: string, params?: object) => this.browser.tell(session, method, params);
 		for (const part of ["Page", "Runtime", "Log"]) tell(`${part}.enable`);
 		tell("Network.enable", { maxPostDataSize: 65_536 });
+		tell("Fetch.enable", { patterns: [{ urlPattern: "file:*" }] });
 		tell("Runtime.addBinding", { name: BINDING, executionContextName: WORLD });
 		tell("Page.addScriptToEvaluateOnNewDocument", { source: SCRIPT, worldName: WORLD, runImmediately: true });
 		tell("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] });
@@ -120,7 +138,7 @@ export class Page {
 		},
 		"Runtime.executionContextCreated": ({ context }, session) => {
 			const id = context.auxData?.frameId;
-			if (context.name === WORLD && id) this.frames.set(id, { id, session, world: context.uniqueId });
+			if (context.name === WORLD && id) this.frames.set(id, { id, session, world: context.uniqueId, origin: context.origin });
 		},
 		"Runtime.executionContextDestroyed": ({ executionContextUniqueId }) => this.drop((frame) => frame.world === executionContextUniqueId),
 		"Runtime.executionContextsCleared": (_, session) => this.drop((frame) => frame.session === session),
@@ -141,17 +159,32 @@ export class Page {
 		"Page.frameStartedLoading": ({ frameId }) => frameId === this.target && this.load(true),
 		"Page.frameStoppedLoading": ({ frameId }) => frameId === this.target && this.load(false),
 		"Page.frameNavigated": ({ frame }) => {
-			const url = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
-			if (frame.id === this.target) {
-				this.places.clear();
-				this.taken.clear();
-				this.went(url);
-			} else this.places.set(frame.id, { url, parent: frame.parentId ?? this.places.get(frame.id)?.parent ?? "" });
+			const url: string = frame.unreachableUrl ?? frame.url + (frame.urlFragment ?? "");
+			const parent = frame.parentId ?? this.places.get(frame.id)?.parent ?? "";
+			// Of a file that wasn't let through nothing is there.
+			const stand = { url: frame.unreachableUrl && !this.opens(url) ? "about:blank" : url, parent, last: this.whose(frame.id) };
+			if (frame.id !== this.target) return void this.places.set(frame.id, stand);
+			this.places.clear();
+			this.places.set(frame.id, stand);
+			this.taken.clear();
+			this.loader = frame.loaderId;
+			this.resends = this.forms.has(this.loader) ? this.deed || "sends" : "";
+			this.went(url);
 		},
 		// An empty one goes nowhere: a page can write into it all the same.
-		"Page.frameAttached": ({ frameId, parentFrameId }) => this.places.has(frameId) || this.places.set(frameId, { url: "about:blank", parent: parentFrameId }),
+		"Page.frameAttached": ({ frameId, parentFrameId }) => this.places.has(frameId) || this.places.set(frameId, { url: "about:blank", parent: parentFrameId, last: "" }),
 		"Page.frameDetached": ({ frameId, reason }) => reason === "remove" && this.places.delete(frameId),
-		"Page.navigatedWithinDocument": ({ frameId, url }) => frameId === this.target && this.went(url),
+		"Page.navigatedWithinDocument": ({ frameId, url }) => {
+			const stand = this.places.get(frameId);
+			if (stand) stand.url = url;
+			if (frameId === this.target) this.went(url);
+		},
+		"Fetch.requestPaused": ({ requestId, request }, session) => {
+			if (this.opens(request.url)) return this.browser.tell(session, "Fetch.continueRequest", { requestId });
+			this.browser.tell(session, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+			const word = "The page wanted a file that leads to another computer. It wasn't fetched: that needs the user's yes, for which browser_open asks.";
+			if (!this.news.includes(word)) this.news.push(word);
+		},
 		"Page.javascriptDialogOpening": ({ type, message }, session) => {
 			const yes = this.accept || type === "alert" || type === "beforeunload";
 			this.browser.tell(session, "Page.handleJavaScriptDialog", { accept: yes });
@@ -165,7 +198,9 @@ export class Page {
 			this.load(false);
 			this.drop(() => true);
 		},
-		"Network.requestWillBeSent": ({ requestId, request, type, timestamp, redirectResponse }, session) => {
+		"Network.requestWillBeSent": ({ requestId, loaderId, request, type, timestamp, redirectResponse }, session) => {
+			// A redirect can make a plain request of a form.
+			if (requestId === loaderId) this.forms[request.method === "GET" ? "delete" : "add"](loaderId);
 			const before = redirectResponse && this.request(session, requestId);
 			if (before) this.answered(before, redirectResponse, timestamp);
 			if (/^(data|blob):/.test(request.url)) return;
@@ -227,7 +262,7 @@ export class Page {
 
 	private say(kind: string, text: string, at?: { url?: string; lineNumber?: number }): void {
 		const where = at?.url ? `${at.url}:${(at.lineNumber ?? 0) + 1}` : "";
-		this.said.push({ kind, text: this.around.hidden.clean(text).slice(0, 4_000), where, from: this.url });
+		this.said.push({ kind, text: this.around.hidden.clean(text.slice(0, 20_000)).slice(0, 4_000), where, from: this.whose() });
 		if (this.said.length > KEPT) this.told.said = Math.max(0, this.told.said - this.said.splice(0, KEPT / 10).length);
 	}
 
@@ -257,14 +292,37 @@ export class Page {
 	}
 
 	/** The addresses of all that it shows: its own, those of its frames, and for a picture of it those of its pictures from files. */
-	shows = (pictures: boolean): string[] => [this.target, ...this.places.keys()].map((id) => this.whose(id)).concat(pictures ? [...this.taken] : []);
+	shows = (pictures: boolean): string[] => [...this.places.keys()].map((id) => this.whose(id)).concat(pictures ? [...this.taken] : []);
 
-	/** The address that a frame counts as, without one the page itself: what a page writes into a frame or a window of its own is that page's. */
+	/**
+	 * The address that a frame counts as, without one the page itself. One without an address of its own is of whoever made it, and that
+	 * is what the browser says. Where it doesn't, as of `data:` or in a sandbox, only a page that Arbor itself opened is no stranger's.
+	 */
 	whose(id = this.target): string {
-		const { url, parent } = this.places.get(id) ?? { url: this.url, parent: "" };
-		const maker = /^blob:(https?:.*)/.exec(url)?.[1];
-		if (maker || !/^(about|data|blob):/.test(url)) return maker ?? url;
-		return id === this.target ? this.maker || url : this.whose(parent || this.target);
+		const { url, parent, last } = this.places.get(id) ?? { url: UNKNOWN, parent: "", last: "" };
+		if (!/^(about|data|blob):/.test(url)) return url;
+		const { origin = "" } = this.frames.get(id) ?? {};
+		if (/^https?:/.test(origin)) return origin;
+		if (id === this.target && this.loader === this.ours) return url;
+		const file = origin === "file://" ? (parent ? this.whose(parent) : last) : "";
+		return file.startsWith("file:") ? file : UNKNOWN;
+	}
+
+	/** Whether the page may have this file: what leads to another computer only from the one that the user said yes to. */
+	private opens = (url: string) => ["", this.server].includes(serverOf(url));
+
+	/** From here on, until it is `done`, a deed is meant for the page as it is now. */
+	mean(frame = this.target): () => void {
+		const at = () => [this.target, frame].map((id) => siteOf(this.whose(id))).join(" ");
+		const before = at();
+		this.meant = this.loader;
+		return (this.sure = () => {
+			if (at() !== before) throw new Error(`The page has changed since this was planned, so nothing more was done. It is at ${this.url} now; look at it with browser_read.`);
+		});
+	}
+
+	done(): void {
+		[this.accept, this.meant, this.sure] = [false, "", () => {}];
 	}
 
 	/** What went wrong since the model last looked, and what else it should know. */
@@ -362,11 +420,10 @@ export class Page {
 
 	/** What using it would do. Null: what has the focus. */
 	async about(element: Element | null, enter: boolean): Promise<About | null> {
-		const of = ({ id }: Frame) => ({ url: this.whose(id) });
-		if (element) return { ...(await this.inside(element.frame, "(el, enter) => arbor.about(el, enter)", [element, enter])), ...of(element.frame) };
+		if (element) return { ...(await this.inside(element.frame, "(el, enter) => arbor.about(el, enter)", [element, enter])), frame: element.frame.id };
 		for (const frame of await this.all()) {
 			const about = await this.inside(frame, "(enter) => arbor.about(null, enter)", [enter]).catch(() => null);
-			if (about) return { ...about, ...of(frame) };
+			if (about) return { ...about, frame: frame.id };
 		}
 		return null;
 	}
@@ -394,7 +451,11 @@ export class Page {
 		return at;
 	}
 
-	private mouse = (type: string, x: number, y: number, more: object = {}) => this.answers(this.call("Input.dispatchMouseEvent", { type, x, y, ...more }));
+	private async mouse(type: string, x: number, y: number, more: object = {}): Promise<void> {
+		// A button that is down is let go of in any case.
+		if (type !== "mouseReleased") this.sure();
+		await this.answers(this.call("Input.dispatchMouseEvent", { type, x, y, ...more }));
+	}
 
 	async click(element: Element, button: "left" | "right" = "left", times = 1): Promise<void> {
 		const over = await this.inside(element.frame, "(el) => arbor.over(el)", [element]);
@@ -424,14 +485,18 @@ export class Page {
 			if (!text) return this.press("Delete");
 		}
 		// Letter by letter, as pages listen to keys; a long text at once.
+		this.sure();
 		if (text.length > 200 || /[\r\n]/.test(text)) return void (await this.answers(this.call("Input.insertText", { text })));
 		for (const letter of text) await this.keys([keyEvent("down", letter, "", 0), keyEvent("up", letter, "", 0)]);
 	}
 
 	press = (combination: string) => this.keys(press(combination));
 
-	private async keys(events: object[]): Promise<void> {
-		for (const event of events) await this.answers(this.call("Input.dispatchKeyEvent", event));
+	private async keys(events: ReturnType<typeof press>): Promise<void> {
+		for (const event of events) {
+			if (event.type !== "keyUp") this.sure();
+			await this.answers(this.call("Input.dispatchKeyEvent", event));
+		}
 	}
 
 	choose = (element: Element, option: string): Promise<void> => this.inside(element.frame, "(el, option) => arbor.choose(el, option)", [element, option]);
@@ -468,13 +533,15 @@ export class Page {
 		return typeof result.value === "string" ? result.value : (JSON.stringify(result.value, null, 1) ?? result.description ?? "undefined");
 	}
 
-	/** Goes to an address and waits until it is there. Gives the status of the answer. */
+	/** Goes to an address, which the user chose or said yes to, and waits until it is there. Gives the status of the answer. */
 	async go(url: string, signal?: AbortSignal): Promise<number | undefined> {
 		const before = this.counted;
-		const { errorText, isDownload } = await this.call("Page.navigate", { url }, COMES).catch((error: Error) => {
+		this.server = serverOf(url);
+		const { errorText, isDownload, loaderId } = await this.call("Page.navigate", { url }, COMES).catch((error: Error) => {
 			this.browser.tell(this.main, "Page.stopLoading");
 			throw error.message === BUSY ? new Error(`${url} didn't answer within ${COMES / 1_000} seconds.`) : error;
 		});
+		if (loaderId) this.ours = loaderId;
 		// A download is no page: the one before stays.
 		if (errorText && !isDownload && !(errorText === "net::ERR_ABORTED" && this.loads)) throw new Error(`${url} didn't open: ${WHY[errorText] ?? errorText}.`);
 		await this.settle(signal);
@@ -490,7 +557,8 @@ export class Page {
 		await this.call("Page.navigateToHistoryEntry", { entryId: entry.id });
 	}
 
-	reload = () => this.call("Page.reload");
+	/** Not one that came just now, which may send a form. */
+	reload = () => this.call("Page.reload", { loaderId: this.meant || this.loader || undefined });
 	stop = () => this.call("Page.stopLoading");
 	close = () => this.browser.tell("", "Target.closeTarget", { targetId: this.target });
 
@@ -612,6 +680,14 @@ const WHY: Record<string, string> = {
 	"net::ERR_INTERNET_DISCONNECTED": "this computer is offline", "net::ERR_CONNECTION_TIMED_OUT": "it doesn't answer", "net::ERR_FILE_NOT_FOUND": "there is no such file",
 	"net::ERR_CERT_AUTHORITY_INVALID": "its certificate isn't from an authority that is trusted", "net::ERR_CERT_DATE_INVALID": "its certificate has run out",
 };
+
+function serverOf(url: string): string {
+	try {
+		return /^file:/i.test(url) ? fileOf(url).server : "";
+	} catch {
+		return url; // No path of this system: who knows where the browser would look.
+	}
+}
 
 /** An object in the console, as far as DevTools gives it along. */
 function preview(arg: Told): string {

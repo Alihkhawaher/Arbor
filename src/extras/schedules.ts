@@ -11,6 +11,7 @@ import type { Args, Host, Need, Schedule, ScheduleInfo, Schedules, SessionInfo, 
 import { date, text } from "./args";
 import { claim, readText, writeWhole } from "./disk";
 import { clock } from "./timers";
+import { forFar, isFar, realOf } from "./place";
 import { latest, next, read, words } from "./times";
 
 const MINUTE = 60_000;
@@ -32,8 +33,10 @@ export class Timetable {
 	private ended = false;
 	/** What the pages were last told of. */
 	private told = "";
+	/** What came of a schedule when the disk didn't take that. */
+	private readonly unsaved = new Map<string, Last>();
 
-	/** `once`: the program ends after one turn, so none goes off in it. `now` is for tests. */
+	/** `once`: the program doesn't stay, or shows only its own sessions, so none goes off in it. `now` is for tests. */
 	constructor(private readonly folder: string, private readonly once = false, private readonly now = Date.now) {}
 
 	private path = (id: string, what = "json") => join(this.folder, `${id}.${what}`);
@@ -77,18 +80,27 @@ export class Timetable {
 	}
 
 	private last(id: string): Last | null {
+		const unsaved = this.unsaved.get(id);
 		try {
 			const last: Last | null = JSON.parse(readText(this.path(id, "last")) ?? "null");
+			if (unsaved && !(last && last.at > unsaved.at)) return unsaved;
 			// The program ended after the session had begun, and before that was written down.
 			const began = last?.what === "failed" ? this.newest(id) : undefined;
 			return last && began && began.created >= last.at ? { ...last, what: "began", session: began.id, why: "" } : last;
 		} catch {
-			return null;
+			return unsaved ?? null;
 		}
 	}
 
 	private setLast(id: string, what: Last["what"], session: string | null, why = ""): void {
-		if (this.get(id)) writeWhole(this.path(id, "last"), JSON.stringify({ at: this.now(), what, session, why } satisfies Last));
+		const last: Last = { at: this.now(), what, session, why };
+		this.unsaved.delete(id);
+		if (!this.get(id)) return;
+		try {
+			writeWhole(this.path(id, "last"), JSON.stringify(last));
+		} catch {
+			this.unsaved.set(id, last);
+		}
 	}
 
 	/** The last session that it began. */
@@ -136,7 +148,14 @@ export class Timetable {
 			return this.tell();
 		}
 		const due = kept.on ? latest(when, done, now) : null;
-		if (due === null || !claim(this.path(id, `${due}.went`))) return;
+		if (due === null) return;
+		try {
+			if (!claim(this.path(id, `${due}.went`))) return void this.unsaved.delete(id);
+		} catch (error) {
+			// Without the file two programs could begin it. It is tried again at each look.
+			this.unsaved.set(id, { at: due, what: "failed", session: null, why: `Arbor can't write in ${this.folder}, so it didn't begin. ${(error as Error).message}` });
+			return this.tell();
+		}
 		// Meanwhile the user may have changed it, or another program was at a later time already.
 		const still = this.get(id);
 		if (!still?.on || still.when !== when || this.done(still) !== due) return rmSync(this.path(id, `${due}.went`), { force: true });
@@ -228,14 +247,14 @@ export class Timetable {
 		if (when) all.when = when.includes(":") ? clock(when, this.now()) : when;
 		if (words) all.message = { ...all.message, text: words };
 		if (folder) Object.assign(all, { folder: resolve(session.folder, folder), project: undefined });
-		if (folder && !existsSync(all.folder ?? "")) throw new Error(`There is no folder ${all.folder}.`);
+		if (folder && !isFar(realOf(all.folder ?? "")) && !existsSync(all.folder ?? "")) throw new Error(`There is no folder ${all.folder}.`);
 		if (typeof args.on === "boolean" || text(args, "on")) all.on = /^(true|yes|on)$/i.test(String(args.on));
 		return { was, will: this.checked(all) };
 	}
 
 	readonly tool: Tool = {
 		name: "schedule", kind: "session",
-		about: "Schedules of the user: each begins a new session with a message at its times, e.g. every morning. They go off only while Arbor runs. To wake this session itself, use continue_later. The user is asked before one is made, changed or removed.",
+		about: "Schedules of the user: each begins a new session with a message at its times, e.g. every morning. They go off only while Arbor is open in VS Code or as `arbor web`. To wake this session itself, use continue_later. The user is asked before one is made, changed or removed.",
 		schema: {
 			type: "object", additionalProperties: false, required: ["do"],
 			properties: {
@@ -270,7 +289,8 @@ export class Timetable {
 				was && on && !this.info(was).on && "It was off: this switches it on",
 				was && was.when !== when && `Until now: ${words(was.when)}`,
 			].filter((line) => typeof line === "string");
-			return { title: `${was ? "Change the schedule" : "Schedule"} "${name}"`, detail: message.text, inPlan, needs: needs(...lines) };
+			const real = realOf(folder ?? "");
+			return { title: `${was ? "Change the schedule" : "Schedule"} "${name}"`, detail: message.text, inPlan, needs: [...needs(...lines), ...(isFar(real) ? [forFar(real, "Works in")] : [])] };
 		},
 		run: async (args, context) => {
 			const what = text(args, "do");
