@@ -2363,6 +2363,65 @@ describe("the page", () => {
 		expect([lastCall(made, "vault.reveal"), await run(`${inVault("Text")}.value`)]).toEqual([["shed/alarm", "text"], "Left of the door,\nthe small key."]);
 	});
 
+	inPage("with the real vault: each kind is kept, seen, changed and removed, and its log says so", async () => {
+		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
+		mkdirSync(join(data, "connect"), { recursive: true });
+		// The system's place for keys is not for tests.
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		const arbor = await openArbor({ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} }, { models: () => madeUpModels([]), openConnect, openTools, openExtras, openEngine });
+		const web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: null });
+		const save = async () => {
+			await press("Save", "document.querySelector('dialog')");
+			await browser.until("!document.querySelector('dialog') || document.querySelector('.notice')");
+			expect(await run("document.querySelector('.notice')?.textContent ?? null")).toBeNull();
+		};
+		const add = async (kind: string, fields: Record<string, string>) => {
+			await press("New");
+			await browser.until("document.querySelector('dialog')");
+			await press(kind, "document.querySelector('dialog')");
+			await browser.rest();
+			await fillIn(fields);
+			await save();
+			await browser.until(entry(fields.Name));
+		};
+		const detail = (label: string) => run<string>(`${entry(label)}.textContent`);
+		try {
+			await browser.open(web.address, "document.querySelector('[aria-label=Vault]')");
+			await run("document.querySelector('[aria-label=Vault]').click()");
+			await browser.until("document.body.textContent.includes('None yet.')");
+			await add("Sign-in", { Name: "Seed shop", Site: "seeds.example/login", User: "mira", Password: " made up " });
+			await add("Card", { Name: "Mine", Number: "4000 0012 3456 4242", Holder: "Mira Holm", "Valid until": "12/29" });
+			await add("Key", { Name: "Shop", Value: "made-up-key", "Name for connectors and files": "shop/key" });
+			await add("Note", { Name: "Gate", Text: "Left of the door" });
+			expect(await named()).toEqual(["Gate", "Mine", "Seed shop", "Shop"]);
+			expect(await detail("Seed shop")).toContain("seeds.example, mira");
+			expect(await detail("Mine")).toContain("•••• 4242");
+			// Only the user is another: the password stays as it was.
+			await run(`${entry("Seed shop")}.querySelector("[aria-label='Change it']").click()`);
+			await browser.until("document.querySelector('dialog')");
+			await fillIn({ User: "ana" });
+			await save();
+			await browser.until(`${entry("Seed shop")}.textContent.includes("ana")`);
+			await run(`${entry("Seed shop")}.querySelector("button").click()`);
+			await browser.until("document.querySelector('dialog code')");
+			await browser.click("dialog [aria-label='Show: Password']");
+			await browser.until("[...document.querySelectorAll('dialog code')].at(-1).textContent === ' made up '");
+			await browser.key("Escape");
+			await run(`${entry("Shop")}.querySelector("[aria-label='Remove it']").click()`);
+			await browser.until("document.querySelector('dialog')");
+			await press("Remove", "document.querySelector('dialog')");
+			await browser.until(`!${entry("Shop")}`);
+			const log = "document.querySelector('[aria-label=\"Its log\"]').textContent";
+			await browser.until(`${log}.includes("removed shop/key")`);
+			expect(await run(log)).toMatch(/removed shop\/key[^]*looked at seed-shop[^]*changed seed-shop[^]*added gate/);
+		} finally {
+			await browser.open("about:blank", "true");
+			await web.close().catch(() => {});
+			await arbor.close();
+		}
+	}, 60_000);
+
 	describe("the spelling in the message box", () => {
 		const BOX = ".composer textarea";
 		const wavy = () => run<string[]>("[...document.querySelectorAll('.composer .wavy u')].map((each) => each.textContent)");
