@@ -54,7 +54,7 @@ const SCREENS: Record<string, Screen> = {
 	again: {
 		at: chat("done"),
 		set: (made) => {
-			made.chats.done = [...made.chats.done, { type: "note", id: 900, at: Date.now(), level: "error", text: "Nothing answers at localhost:8090. Is the server running, and is the address right?" }];
+			made.chats.done = [...made.chats.done, { type: "note", id: 900, at: Date.now(), level: "error", text: "Nothing answers at localhost:8090. Is the server running, and is the address right?", provider: "workshop" }];
 			made.update("done", { state: "failed" });
 		},
 	},

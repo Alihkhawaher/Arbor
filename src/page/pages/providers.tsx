@@ -12,7 +12,7 @@ import { List, Row } from "../parts/row";
 import { FormDialog, Sure } from "../parts/sheet";
 import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
-import { useEffect, useId, useRef, useState } from "../view";
+import { type Child, useEffect, useId, useRef, useState } from "../view";
 
 /** The fields of one provider, filled in, tried and saved. `first`: there was none before. `onSaved`: it has models, too. `onChanged`: something is typed that isn't saved, or no more. */
 export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; first?: boolean; onSaved: () => void; onChanged?: (changed: boolean) => void }) {
@@ -94,14 +94,24 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 	);
 }
 
+/** The form in a window of its own. `provider`: null for a new one. */
+export function ProviderDialog(p: { provider: Provider | null; title: string; end?: Child; onClose: () => void }) {
+	const [known] = useAsked(() => arbor.backend.knownProviders());
+	const [changed, setChanged] = useState(false);
+	return known && (
+		<FormDialog title={p.title} onClose={p.onClose} changed={changed} out="Close" end={p.end}>
+			<ProviderForm known={known} provider={p.provider ?? undefined} onSaved={p.onClose} onChanged={setChanged} />
+		</FormDialog>
+	);
+}
+
 /** The part of the settings with all of them. */
 export function Providers() {
 	const [known] = useAsked(() => arbor.backend.knownProviders());
 	const offered = useOffered();
 	const [open, setOpen] = useState<Provider | "new" | null>(null);
 	const [removing, setRemoving] = useState<Provider | null>(null);
-	const [changed, setChanged] = useState(false);
-	const close = () => (setOpen(null), setChanged(false));
+	const close = () => setOpen(null);
 	const titles = titlesOf((offered ?? []).map(({ provider }) => provider));
 	const titleOf = ({ id, name }: Provider) => titles.get(id) ?? name;
 	return (
@@ -120,13 +130,11 @@ export function Providers() {
 				))}
 			</List>
 			{offered?.length === 0 && <p className="quiet">None yet: add the server your models run on.</p>}
-			{open && known && (
-				<FormDialog
-					title={open === "new" ? "Add a provider" : titleOf(open)} onClose={close} changed={changed} out="Close"
+			{open && (
+				<ProviderDialog
+					provider={open === "new" ? null : open} title={open === "new" ? "Add a provider" : titleOf(open)} onClose={close}
 					end={open !== "new" && <Button kind="risky" onPress={() => (setRemoving(open), close())}>Remove</Button>}
-				>
-					<ProviderForm known={known} provider={open === "new" ? undefined : open} onSaved={close} onChanged={setChanged} />
-				</FormDialog>
+				/>
 			)}
 			{removing && (
 				<Sure title={`Remove “${titleOf(removing)}”?`} does="Remove" onClose={() => setRemoving(null)} onYes={() => void run(arbor.backend.removeProvider(removing.id))}>
