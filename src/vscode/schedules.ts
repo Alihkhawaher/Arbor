@@ -41,41 +41,82 @@ export async function oldSchedules(old: string, half: string, broken: (why: stri
 	for (const name of names) {
 		if (!/\.(cron|event)\.md$/.test(name) || name.split("/").includes("reports")) continue;
 		const file = join(folder, name);
-		const row = rows.find((one) => `/${text(one.source_path).replaceAll("\\", "/")}`.endsWith(`/${name}`));
+		const row = rows.find((one) => text(one.source_path).replaceAll("\\", "/") === name);
 		rows = rows.filter((one) => one !== row);
 		const title = basename(name).replace(/\.(cron|event)\.md$/, "");
 		const content = await readFile(file, "utf8").catch(() => null);
 		const { head, words } = parts(content ?? "");
-		const field = (key: string) => new RegExp(`^${key}:[ \\t]*(["']?)(.*?)\\1[ \\t]*\\r?$`, "m").exec(head)?.[2] ?? "";
+		const field = (key: string) => valueOf(head, key);
 		const event = field("event") || (head && name.endsWith(".event.md") ? "something" : "");
+		const ran = (what: string) => new RegExp(`\\b${what}(?:Id)?["']?\\s*:\\s*["']?([^"',}\\s]+)`).exec(field("modelSelection"))?.[1];
 		const one = schedule({
-			...row, title: field("title") || title, prompt: words, schedule_expr: field("schedule"), event_type: event,
+			...row, title: field("title") || title, schedule_expr: field("schedule"), event_type: event,
+			// What stands below the head is only the message when none is in it.
+			prompt: field("prompt") || words || row?.prompt, system_prompt: field("systemPrompt") || row?.system_prompt,
+			mode: field("mode") || row?.mode, provider_id: ran("provider") || row?.provider_id, model_id: ran("model") || row?.model_id,
 			workspace_root: text(row?.workspace_root) || field("workspaceRoot"), timezone: text(row?.timezone) || field("timezone"),
 			enabled: Number(!/^false$/i.test(field("enabled")) && (!row || isOn(row))),
-		}, name, file);
+		}, name, file, !row);
 		found.push(content === null ? { ...one, on: false, stays: "It can't be read." } : one);
 	}
 	return [...found, ...rows.filter(({ removed }) => !Number(removed)).map((row) => schedule(row, text(row.spec_id)))];
 }
 
+/** One of a head's values: on its line, in quotes or not, or in the lines below it that stand further in. */
+function valueOf(head: string, key: string): string {
+	const lines = head.split(/\r?\n/);
+	const at = lines.findIndex((line) => line.startsWith(`${key}:`));
+	if (at < 0) return "";
+	const value = lines[at].slice(key.length + 1).trim();
+	const end = lines.findIndex((line, n) => n > at && /^\S/.test(line));
+	const below = lines.slice(at + 1, end < 0 ? undefined : end);
+	const depth = Math.min(...below.filter((line) => line.trim()).map((line) => line.search(/\S/)));
+	const deeper = below.map((line) => line.slice(depth));
+	if (!value || value.startsWith("|")) return deeper.join("\n").trim();
+	if (value.startsWith(">")) return deeper.join("\n").replace(/(\S)\n(?=\S)/g, "$1 ").trim();
+	const whole = [value, ...below.map((line) => line.trim())].join(" ").trim();
+	const [, double, single] = /^(?:("(?:[^"\\]|\\.)*")|'((?:[^']|'')*)')\s*(?:#.*)?$/.exec(whole) ?? [];
+	if (single !== undefined) return single.replaceAll("''", "'");
+	try {
+		return double ? text(JSON.parse(double)) : whole.replace(/(^|\s)#.*$/, "").trim();
+	} catch {
+		// Such as a Windows path in quotes, whose signs should have been doubled.
+		return double.slice(1, -1);
+	}
+}
+
 const isOn = (row: Row) => Number(row.enabled) === 1 && !Number(row.removed);
 
-function schedule(row: Row, id: string, file = ""): OldSchedule {
+/** `alone`: the database doesn't know it, so its file says all there is. */
+function schedule(row: Row, id: string, file = "", alone = false): OldSchedule {
 	const single = row.trigger_kind === "one_off";
 	const when = text(row.schedule_expr).trim() || (single && Date.parse(text(row.next_run_at))) || "";
 	const folder = text(row.workspace_root);
 	const message = text(row.prompt).trim();
 	const event = !when && text(row.event_type);
 	const over = single && !!row.last_run_at;
+	const passed = typeof when === "number" && when <= Date.now();
 	const zone = text(row.timezone);
+	const [, , days, , week] = typeof when === "string" ? when.split(/\s+/) : [];
+	const mode = text(row.mode);
+	const unknown = [!/^(act|plan|yolo)$/.test(mode) && "mode", alone && !row.model_id && "model"].filter(Boolean);
 	return {
-		id, file, message, when, folder, name: text(row.title) || id, on: isOn(row) && !over && !!(when || event || single),
-		plan: row.mode === "plan", provider: text(row.provider_id), model: text(row.model_id),
+		id, file, message, when, folder, name: text(row.title) || id, on: isOn(row) && !over && !passed && !!(when || event || single),
+		// One that only planned must not begin to change files.
+		plan: !/^(act|yolo)$/.test(mode), provider: text(row.provider_id), model: text(row.model_id),
 		lost: [
 			zone && zone !== Intl.DateTimeFormat().resolvedOptions().timeZone && `Its times were those of ${zone}, and here they are this computer's.`,
+			week && !days.startsWith("*") && !week.startsWith("*")
+				&& "It ran on days that fitted both its day of the month and its day of the week. "
+					+ "Here one of them is enough: look at its times.",
+			unknown.length && [
+				`Which ${unknown.join(" and which ")} it had can't be told.`, unknown.includes("mode") && "It is in Plan mode here.",
+				unknown.includes("model") && "It takes the model for new sessions.",
+			].filter(Boolean).join(" "),
 			row.system_prompt && "It had a system prompt of its own, and here all sessions have the same.",
 		].filter((why) => typeof why === "string" && why !== "") as string[],
 		stays: over ? "It was for a single time, and that is over."
+			: passed ? `It was for a single time, ${new Date(when).toLocaleString()}, and that passed without a run.`
 			: event ? `It ran at an event (${event}), and here a schedule has times.`
 			: !when ? (single ? "It was for a single time, and doesn't say which." : "It doesn't say when it runs.")
 			: !message ? "It has no message."

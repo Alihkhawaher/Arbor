@@ -241,6 +241,42 @@ describe("the page of arbor web", () => {
 	});
 });
 
+/** What comes back for these bytes, until the server closes or says no more. */
+const raw = (port: number, bytes: string) => new Promise<string>((done) => {
+	let got = "";
+	const tcp = dial(port, "127.0.0.1", () => tcp.write(bytes));
+	tcp.on("data", (chunk) => (got += chunk));
+	tcp.on("error", () => {});
+	tcp.on("close", () => done(got));
+	tcp.setTimeout(500, () => tcp.destroy());
+});
+
+test("nothing that anybody sends ends the program or gets past the door", async () => {
+	const { host, port, key } = await begin();
+	const thrown: unknown[] = [];
+	const hear = (error: unknown) => void thrown.push(error);
+	process.on("uncaughtException", hear).on("unhandledRejection", hear);
+	try {
+		const socketHead = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n";
+		const paths = ["//", "///", "//evil.example/channel", "http://[", `http://evil.example/?key=${key}`, "*", "/%", "/%zz?key=%", "/channel?tab=%ff&key=%", "/\\\\", "/file/%00", "/chat/..", "/open?once=%"];
+		for (const path of paths) {
+			for (const head of [`Host: ${host}\r\nOrigin: http://${host}\r\n`, "Host: evil.example\r\nOrigin: http://evil.example\r\n", "Host:\r\n"]) {
+				for (const more of ["Connection: close\r\n", socketHead]) {
+					const answer = await raw(port, `GET ${path} HTTP/1.1\r\n${head}${more}\r\n`);
+					expect([path, head, /^HTTP\/1\.1 40[034] /.test(answer) || answer]).toEqual([path, head, true]);
+				}
+			}
+		}
+		for (const bytes of ["\r\n\r\n", "GET\r\n\r\n", "nonsense \0 \xff\r\n\r\n", `GET / HTTP/1.1\r\nHost: ${host}\r\nX: ${"x".repeat(200_000)}\r\n\r\n`, "CONNECT evil.example:443 HTTP/1.1\r\nHost: evil.example\r\n\r\n"]) {
+			expect(await raw(port, bytes)).not.toContain(" 200 ");
+		}
+		expect((await get(port, `/?key=${key}`, { Host: host })).status).toBe(302);
+		expect(thrown).toEqual([]);
+	} finally {
+		process.off("uncaughtException", hear).off("unhandledRejection", hear);
+	}
+});
+
 describe("the socket", () => {
 	const ask = (ask: number, more = "") => JSON.stringify({ ask, of: "shell", call: "keep", args: [more] });
 	const answered = (client: Client, id: number) => client.until(() => client.frames.some(({ kind, content }) => kind === 1 && JSON.parse(content.toString()).answer === id));

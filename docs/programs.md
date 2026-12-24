@@ -21,7 +21,12 @@ One page and one engine, put together in two ways. Both work on the same folder,
   came, what stayed behind and why.
 - **Schedules of that Arbor** come over switched off, as it may still run beside this one and would start them too. Those that ran at
   an event, or say no time or folder that can be used, stay. A system prompt of one's own stays too, as it speaks of tools that are gone:
-  the message says where it is. Who came with 5.0.0 or 5.0.1 gets the schedules and this word once, and nothing they have deleted since.
+  the message says where it is. One whose mode nobody can tell comes in Plan mode. Who came with 5.0.0 or 5.0.1 gets the schedules and
+  this word once, and nothing they have deleted since.
+- **What is broken or gone for good**, such as a chat that was cut off or a project without its folder, is named once and stays behind. What
+  may work later, such as a file that is in use, is tried again at each start.
+- **Connectors** are copied, each folder with a `connector.json`, and the old folder is no longer read. A `.env`, `node_modules` and a Python
+  environment in them stay behind; the message says so and what to do.
 - A page gets nothing from the internet and runs no code but Arbor's.
 
 ## `arbor web`
@@ -30,6 +35,9 @@ The same page in a browser, served by the command line program. Only this comput
 it that changes at every start. Other sites that are open in the same browser get nothing. A chat to be saved is a download, from an
 address of its own that works for a minute. A file on another computer isn't opened at all, but in
 the user's own folders there. It ends with the program; sessions that work are stopped.
+
+Where other users work on the same computer, start it with `--no-open` and open the address yourself: the one that is handed to the
+browser works once, but on Linux and macOS they can see it for a moment, and be faster.
 
 ## `arbor` in the terminal
 
