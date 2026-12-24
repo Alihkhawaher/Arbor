@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import { readdirSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
 import { count, oneLine } from "./args";
-import { atOnce, entryAt, foundAt, isInside, isStrange, isFolder, isTop, leadsFar, pathOf, shown } from "./files";
+import { atOnce, entryAt, foundAt, isDevice, isFar, isInside, isStrange, isFolder, isTop, leadsFar, pathOf, shown, slashes } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
 import { type Options, optionsOf } from "./options";
@@ -187,6 +187,21 @@ const joined = (folder: Piece | undefined, name: Piece): Piece =>
 	folder ? { text: join(folder.text, name.text), open: folder.open || name.open, quoted: name.quoted } : name;
 
 /** What `Set-Content`, `cp`, `curl -o` and their kin write over. */
+/** The folders of other computers (`//server/share`) that a step writes to, by its words alone: nothing is looked at there. */
+export function sharesOf(step: Step): string[] {
+	const { name, command } = step;
+	const found: string[] = [];
+	const files = (names: (Piece | string)[]) => names.forEach((name) => found.push(...filesOf(name, step) ?? []));
+	files(command.writes.map(({ name }) => name));
+	// Of what is moved away this names the source, too.
+	written(step, (names, _, only) => (only === NONE && /^(?:mv|mi|move|move-item)$/.test(name) ? undefined : files(names)));
+	// `/E` and, in Git Bash, `//E` are options.
+	const plain = /^(?:robocopy|xcopy|rsync)$/.test(name) ? step.pieces.filter(({ text }) => !/^(?:-|\/{1,2}[^\\/]*$)/.test(text)) : [];
+	if (plain.length > 1) files([name === "rsync" ? plain.at(-1) as Piece : plain[1]]);
+	return found.filter((path) => isFar(path) && !isDevice(path) && isStrange(path, step.home))
+		.map((path) => /^\/\/[^/]+(?:\/[^/]+)?/.exec(slashes(path))?.[0] ?? slashes(path));
+}
+
 function written(step: Step, files: Files): Loss[] {
 	const { name, args, pieces } = step;
 	const own = optionsOf(step);

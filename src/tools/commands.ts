@@ -43,10 +43,10 @@ Read, search, change and delete files with the tools for that. Delete with delet
 				"run_command", "run_terminal_cmd", "powershell"],
 			check: async (args, context) => {
 				const command = neededText(args, "command");
-				const { needs, inPlan, changes } = await this.look(command, args, context);
+				const { needs, inPlan, changes, to } = await this.look(command, args, context);
 				const why = needs.filter((need) => need.always).map((need) => need.why);
 				this.asked.set(`${context.session.id} ${command}`, new Set(why));
-				return { title: oneLine(command), detail: command, detailKind: "command", needs, inPlan, changes };
+				return { title: oneLine(command), detail: command, detailKind: "command", needs, inPlan, changes, to };
 			},
 			run: (args, context) => this.run(args, context),
 		};
@@ -110,7 +110,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			const changed = kept && await settle(this.changes, kept, true);
 			this.leave(run, id, command, session, context, start, kept);
 			const why = isLeft ? "It is left running" : `It still runs after ${count(most / 1000, "second")} and is left running`;
-			return { ok: true, text: `${text}\n[${changed ? `${changed} ` : ""}${why}, as process ${run.pid}. All its output goes to ${run.log}. A message comes when it ends: go on with something else, or end your turn.]`.trimStart() };
+			return { ok: true, left: true, text: `${text}\n[${changed ? `${changed} ` : ""}${why}, as process ${run.pid}. All its output goes to ${run.log}. A message comes when it ends: go on with something else, or end your turn.]`.trimStart() };
 		}
 		const changed = kept ? await settle(this.changes, kept) : "";
 		if (run.stopped) return { ok: false, text: `${text}\n[${[run.trouble || "The user stopped it.", changed].filter(Boolean).join(" ")}]`.trimStart() };

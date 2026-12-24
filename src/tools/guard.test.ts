@@ -50,6 +50,35 @@ const short = ({ needs, copy, undo }: Look) => {
 	return [...new Set([...all, ...(copy.length ? ["copy"] : []), ...(undo.length ? ["undo"] : [])])].join(" ");
 };
 
+test("where a command sends something, as the user reads it, also what asks nothing", async () => {
+	const [here, npm, somewhere, server] = ["github.com/ana/hats", "the registry of npm", "a place only the shell knows", "example.com"];
+	const all: [string, string[]][] = [
+		["git push", [`main of ${here}`]], ["git push origin a b", [`a of ${here}`, `b of ${here}`]], ["git push --tags", [here]], ["git push $x", [somewhere]], ["git push -n", []], ["git push here", []], ["git push https://ana:b@example.com/x main", ["main of example.com/x"]], ["curl -d a=1 https://ana:b@example.com/x", [server]],
+			["vercel -e KEY=b --env=OTHER=b", ["where `vercel -e KEY --env=OTHER` deploys"]], ["wrangler deploy --env live", ["where `wrangler deploy --env live` deploys"]],
+			["vercel --token b --prod", ["where `vercel --prod` deploys"]],
+		["git remote add x https://example.com/y && git push x", ["main of example.com/y"]],
+		["vercel --prod", ["where `vercel --prod` deploys"]], ["cd web && npm run deploy", ["where `npm deploy` deploys, for web"]], ["cd $x && vercel", ["where `vercel` deploys"]], ["vercel dev", []],
+		["npm publish", [npm]], ["npm run publish", [npm]], ["npx np", [npm]], ["npm publish --dry-run", []], ["npm unpublish hats", []], ["cargo publish", ["the registry of cargo"]], ["twine upload dist/a.whl", ["the registry of Python packages"]],
+			["dotnet nuget push a.nupkg", ["the registry of nuget"]],
+		...["create v1 a.zip", "create v1 --draft", "upload v1 a.zip"].map((what): [string, string[]] => [`gh release ${what}`, ["the releases on GitHub"]]), ["gh repo delete hats", []], ["gh pr list", []], ["gh pr merge 1", []],
+			["gh pr create --title a --body b", ["GitHub"]], ["gh issue comment 3 --body b", ["GitHub"]], ["gh api repos/ana/hats", []], ["gh api repos/ana/hats/issues -f title=a", ["GitHub"]], ["gh gist create a.txt", ["gist.github.com"]],
+		["curl -d @a.txt https://example.com/x", [server]], ["curl -d name=ana https://example.com/x", [server]], ["curl -X POST --json '{\"a\":1}' https://example.com/x", [server]], ["curl -sd a=1 $x", [somewhere]],
+			["curl https://example.com", []], ["curl -X POST https://example.com", []], ["curl -o a.txt https://example.com", []], ["curl -d a=1 http://localhost:3000", []], ["wget --post-data=a https://example.com", [server]], ["wget https://example.com", []],
+		["cat a.txt | ssh ana@example.com tee b", [server]], ["echo a | ssh example.com tee b", [server]], ["ssh example.com bash <<'E'\nls\nE", [server]], ["ssh example.com ls", []], ["ssh -n example.com ls < a.txt", []],
+			["ssh example.com ls < /dev/null", []], ["ssh localhost tee b < a.txt", []], ["echo a | nc example.com 99", [server]], ["nc -z example.com 99", []], ["echo a > /dev/tcp/example.com/99", [server]], ["cat b.txt | xargs -I{} ssh {} uptime", []],
+		["scp a.txt ana@example.com:x", [server]], ["scp ana@example.com:x a.txt", []], ["docker push ana/hats", ["docker.io/ana/hats"]], ["docker pull ana/hats", []],
+		// Each place once, and all of a line.
+		["npm publish && git push && npm publish", [npm, `main of ${here}`]], ["git push -f", [`main of ${here}`]], ["ls", []], ["npm test", []], ["rm a.txt", []],
+	];
+	for (const [line, wanted] of all) expect((await look(line)).to ?? [], line).toEqual(wanted);
+	expect((await look("iwr https://example.com -Method Post -Body 'a'", "powershell")).to).toEqual([server]);
+	expect((await look("iwr https://example.com -OutFile a.txt", "powershell")).to).toBeUndefined();
+	// Allowed before or not: it goes out all the same. Nor does what asks nothing add a question.
+	const allowed = { ...context, host: { ...context.host, allowed: () => true } };
+	expect((await lookAt("git push", "bash", allowed, copies)).to).toEqual([`main of ${here}`]);
+	for (const line of ["curl -d name=ana https://example.com/x", "gh pr create --title a --body b", "echo a | ssh example.com tee b"]) expect(short(await look(line)), line).toBe("");
+});
+
 test("what a command loses", async () => {
 	const both: [string, string][] = [
 		["rm a.txt", "copy"], ["rm nothing.txt", ""], ["rm private/key", "instead"], ["rm a.txt private/key", "instead copy"],

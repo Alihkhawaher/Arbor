@@ -546,6 +546,178 @@ describe("the page", () => {
 		await browser.rest();
 	};
 
+	/** Marks what stands from one text to another in the chat, as the mouse or the keyboard does. */
+	const mark = async (from: string, to = from) => {
+		await run(`(() => {
+			const find = (text, end) => {
+				const walk = document.createTreeWalker(document.querySelector(".long-rows"), NodeFilter.SHOW_TEXT);
+				for (let node = walk.nextNode(); node; node = walk.nextNode()) if (node.nodeValue.includes(text)) return [node, node.nodeValue.indexOf(text) + (end ? text.length : 0)];
+				throw new Error("not there: " + text);
+			};
+			const [first, last] = [find(${JSON.stringify(from)}, false), find(${JSON.stringify(to)}, true)];
+			first[0].parentElement.scrollIntoView({ block: "center" });
+			getSelection().setBaseAndExtent(...first, ...last);
+		})()`);
+		await browser.rest();
+	};
+	const drafted = () => run<string[][]>("[...document.querySelectorAll('.piece')].map((each) => [each.querySelector('blockquote').textContent, each.querySelector('textarea').value])");
+
+	inPage("replies to pieces: several are marked, answered, kept, and go out as one message; a quotation leads to its place", async () => {
+		await open("done");
+		await mark("keeps the day");
+		await browser.until("document.querySelector('.marking')");
+		await browser.click(".marking button");
+		await browser.rest();
+		expect([await focused(), await run("document.querySelector('.marking')")]).toEqual(["Reply to: keeps the day", null]);
+		await browser.type("And in a leap year?");
+		// By the key, over two paragraphs: the lines stay.
+		await mark("What I did:", "beyond the month's last");
+		await browser.until("document.querySelector('.marking')");
+		await run("document.querySelector('.long-list > [tabindex]').focus()");
+		await browser.key("r");
+		await browser.rest();
+		await browser.type("Yes");
+		await mark("Only");
+		const at = await run<{ x: number; y: number }>("(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(getSelection().getRangeAt(0).getBoundingClientRect())");
+		for (const type of ["mousePressed", "mouseReleased"]) await browser.send("Input.dispatchMouseEvent", { type, ...at, button: "right", clickCount: 1 });
+		await browser.until("document.querySelector('[role=menu]')");
+		expect(await run("[...document.querySelectorAll('[role=menu] .item .cut')].map((each) => each.textContent)")).toEqual(["Reply", "Copy"]);
+		await browser.click("[role=menu] .item");
+		await browser.rest();
+		expect((await drafted()).map(([, says]) => says)).toEqual(["And in a leap year?", "Yes", ""]);
+		await browser.click(".piece:last-child [aria-label='Take this piece out']");
+		await browser.rest();
+		expect(await focused()).toBe("Message");
+		await browser.type("Go on.");
+		await loadAgain();
+		const kept = await drafted();
+		expect(kept.map(([, says]) => says)).toEqual(["And in a leap year?", "Yes"]);
+		expect(kept[1][0]).toMatch(/^What I did:\n+The month is added .* beyond the month's last$/);
+		// Enter in a reply goes on to the box, and there it sends.
+		await run("document.querySelector('.piece textarea').focus()");
+		await browser.key("Enter");
+		expect([await focused(), lastCall(made, "backend.send")]).toEqual(["Message", undefined]);
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.send")).toEqual(["done", { text: `> keeps the day\n\nAnd in a leap year?\n\n> What I did:\n>\n> ${kept[1][0].split("\n").at(-1)}\n\nYes\n\nGo on.`, files: [] }]);
+		expect(await drafted()).toEqual([]);
+
+		made.change("done", { type: "add", item: { type: "message", id: 900, at: Date.now(), from: { by: "user" }, files: [], text: "> keeps the day\n\nAnd in a leap year?\n\n> nowhere in it\n\nGo on." } });
+		await browser.rest();
+		await run("[...document.querySelectorAll('.quoted')].find((each) => each.textContent === 'keeps the day').click()");
+		await browser.until("CSS.highlights.get('piece')");
+		const [words, sight] = await run<[string, boolean]>(`(() => {
+			const [range] = CSS.highlights.get("piece"), box = document.querySelector(".long-list > [tabindex]").getBoundingClientRect(), { top, bottom } = range.getBoundingClientRect();
+			return [range.toString(), top >= box.top && bottom <= box.bottom];
+		})()`);
+		expect([words, sight]).toEqual(["keeps the day", true]);
+		await browser.click("[aria-label='To the end']");
+		await browser.rest();
+		await run("[...document.querySelectorAll('.quoted')].find((each) => each.textContent === 'nowhere in it').click()");
+		await browser.until("document.body.textContent.includes(\"This piece isn't in the chat any more.\")");
+	});
+
+	inPage("while something waits the box says what sending does, with a piece and without one; R is for the chat alone", async () => {
+		const effect = () => run<string | null>("document.querySelector('.composer > p')?.textContent ?? null");
+		await open("late");
+		expect(await effect()).toBeNull();
+		await browser.click("[aria-label=Message]");
+		await browser.type("a");
+		await browser.rest();
+		expect(await effect()).toBe("Enter rejects the command and sends this.");
+		await browser.key("Backspace");
+		await browser.rest();
+		expect(await effect()).toBeNull();
+		await mark("keeps the day");
+		// A button beside the chat has the keyboard: its letters aren't for the chat.
+		await run("document.querySelector('.composer .tools button').focus()");
+		await browser.key("r");
+		await browser.rest();
+		expect(await drafted()).toEqual([]);
+		await run("document.querySelector('.long-list > [tabindex]').focus()");
+		await browser.key("r");
+		await browser.rest();
+		expect([(await drafted()).length, await effect()]).toEqual([1, "Enter rejects the command and sends this."]);
+		made.change("late", { type: "set", id: 9, fields: { state: "running", ask: null } });
+		await browser.rest();
+		expect(await effect()).toBeNull();
+	});
+
+	inPage("a quotation that was never in the chat fetches a few parts of it, and not all", async () => {
+		let fetched = 0;
+		await open("done", (program) => {
+			program.backend.open = async (id) => ({ session: id, rev: 0, items: [...program.chats[id]], more: true });
+			program.backend.older = async () => ({ items: [{ type: "text", id: --fetched, at: 0, text: fetched === -8 ? "Far up it stands." : "Before.\n\n".repeat(80) }], more: true });
+		});
+		made.change("done", { type: "add", item: { type: "message", id: 900, at: Date.now(), from: { by: "user" }, files: [], text: "> Far up it stands\n\nIs it so?" } });
+		await browser.rest();
+		const asked = () => made.calls.filter(([call]) => call === "backend.older").length;
+		const before = asked();
+		await run("document.querySelector('.quoted').click()");
+		await browser.until("document.body.textContent.includes('Press it again to look further up.')");
+		expect(asked() - before).toBeLessThan(6);
+		await run("document.querySelector('.quoted').click()");
+		await browser.until("CSS.highlights.get('piece')");
+	});
+
+	inPage("a queued message with quotations comes back in its pieces; Esc takes Reply away and doesn't stop the turn", async () => {
+		await open("spring");
+		made.update("spring", { queued: [{ id: "q", text: "> The picture\n\nSmaller, please.\n\nThen the sound." }] });
+		await browser.rest();
+		await mark("While the translation");
+		await browser.until("document.querySelector('.marking')");
+		await browser.key("Escape");
+		await browser.rest();
+		expect([await run("document.querySelector('.marking')"), lastCall(made, "backend.stop")]).toEqual([null, undefined]);
+		await browser.click("[aria-label='Take it back']");
+		await browser.rest();
+		expect([await drafted(), await run("document.querySelector('[aria-label=Message]').value")]).toEqual([[["The picture", "Smaller, please."]], "Then the sound."]);
+		// In what is typed nothing is marked for a reply.
+		await run("document.querySelector('[aria-label=Message]').select()");
+		await browser.rest();
+		await wait(150);
+		expect(await run("document.querySelector('.marking')")).toBeNull();
+	});
+
+	inPage("replies to code, a table and Arabic keep their lines; a message with them is changed in its pieces", async () => {
+		const arabic = "\u0633\u0637\u0631 \u0623\u0648\u0644\n\n\u0633\u0637\u0631 \u062b\u0627\u0646";
+		const code = "if (a) {\n    go(\"x > y\");\n}";
+		await open("done", (program) => {
+			program.chats.done = numbered([ask("Begin"), say(`${arabic}\n\n\`\`\`ts\n${code}\n\`\`\`\n\n| A | B |\n|---|---|\n| 1 | 2 |`), ...longChat(60)]);
+			program.backend.restore = async (...how) => (program.calls.push(["backend.restore", ...how]), []);
+		});
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.rest();
+		for (const what of ["pre", "table", "p"]) {
+			// For the last the end of what is marked is far out of sight: there is no button, but the key.
+			await run(what === "p" ? "getSelection().selectAllChildren(document.querySelector('.long-rows'))" : `getSelection().selectAllChildren(document.querySelector(".said ${what}"))`);
+			await wait(150);
+			await run("document.querySelector('.long-list > [tabindex]').focus({ preventScroll: true })");
+			await browser.key("r");
+			await browser.rest();
+			await browser.type("So?");
+		}
+		const quotes = (await drafted()).map(([quote]) => quote);
+		expect(quotes.slice(0, 2)).toEqual([code, "A\tB\n1\t2"]);
+		expect(quotes[2]).toContain(arabic);
+		await run("document.querySelector('[aria-label=Message]').focus()");
+		await browser.key("Enter");
+		await browser.rest();
+		const text = (lastCall(made, "backend.send")?.[1] as { text: string }).text;
+		expect(text.startsWith(`> if (a) {\n>     go("x > y");\n> }\n\nSo?\n\n> A\tB\n> 1\t2\n\nSo?`)).toBe(true);
+		// Changed, it is in the box as it was written.
+		made.change("done", { type: "add", item: { ...ask(text), id: 2_000_000, at: 0 } as Item });
+		made.update("done", { state: "idle" });
+		await browser.rest();
+		// It is seen, though one was far up when it was sent.
+		expect(await run<number>(toEnd)).toBeLessThan(2);
+		await run("[...document.querySelectorAll('.mine')].at(-1).querySelector('[aria-label=\"This message\"]').click()");
+		await browser.until("document.querySelector('[role=menu]')");
+		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Change and send again').click()");
+		await browser.rest();
+		expect(await drafted()).toEqual(quotes.map((quote) => [quote, "So?"]));
+	});
+
 	inPage("what was chosen for a new session is kept with its text, and gone when it began", async () => {
 		await open(null);
 		const mode = () => run("document.querySelector('[aria-label=Mode] [aria-checked=true]').textContent");
@@ -811,23 +983,34 @@ describe("the page", () => {
 		await browser.click("[role=menuitem]");
 		await browser.rest();
 		expect((await board())["text/plain"]).toMatch(/^Packets borrowed[^]*with a test\.$/);
-		// Where the browser's own menu has more to give it comes: over a link, and over what is marked.
+		// Over a link the browser's own menu has more to give; over what is marked stands the one with "Reply".
 		await browser.click("[aria-label='To the end']");
 		await browser.rest();
 		const theirs = (at: string) => run(`${at}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 9, clientY: 9 }))`);
 		expect(await theirs(`${last}.querySelector("p")`)).toBe(false);
 		await browser.key("Escape");
+		made.change("done", { type: "add", item: { ...say("See [the seeds](https://seeds.example.org/spring)."), id: 901, at: 0 } as Item });
+		await browser.rest();
+		expect(await theirs(`${last}.querySelector("a")`)).toBe(true);
 		await run(`getSelection().selectAllChildren(${last}.querySelector("p"))`);
-		expect(await theirs(`${last}.querySelector("p")`)).toBe(true);
+		expect(await theirs(`${last}.querySelector("p")`)).toBe(false);
+		await browser.until("document.querySelector('[role=menu]')");
+		expect(await run("[...document.querySelectorAll('[role=menu] .item .cut')].map((each) => each.textContent)")).toEqual(["Reply", "Copy"]);
+		// The browser copies what is marked, so that has to be marked still and the keyboard in no field.
+		await run("document.execCommand = (what) => void (window.board = [what, String(getSelection()), document.activeElement.matches('input, textarea')])");
+		await browser.key("End");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await run("window.board")).toEqual(["copy", "See the seeds.", false]);
 		// What is marked elsewhere changes nothing here; in the user's own message it is the same.
-		expect(await theirs(`${last}.querySelector("li")`)).toBe(false);
-		await browser.key("Escape");
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
 		await browser.rest();
 		expect(await theirs("document.querySelector('.mine')")).toBe(false);
 		await browser.key("Escape");
 		await run("getSelection().selectAllChildren(document.querySelector('.mine'))");
-		expect(await theirs("document.querySelector('.mine')")).toBe(true);
+		expect(await theirs("document.querySelector('.mine')")).toBe(false);
+		await browser.until("document.querySelector('[role=menu] .item .cut')?.textContent === 'Reply'");
+		await browser.key("Escape");
 		// Where the browser lets no page copy, that is said.
 		await run("getSelection().removeAllRanges(), Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })");
 		await run("document.querySelector('.mine .copying button').click()");
@@ -963,7 +1146,7 @@ describe("the page", () => {
 		};
 		await ownBoard();
 		const more = "document.querySelector('.mine [aria-label=\"This message\"]')";
-		// By its button: over what is marked the right mouse button brings the browser's own.
+		// By its button: over what is marked the right mouse button brings the one with "Reply".
 		const begin = () => run(`${more}.focus(); ${more}.click()`);
 		const own = await select();
 		expect(own).toContain("cover it with a test.");
@@ -1552,6 +1735,23 @@ describe("the page", () => {
 		await browser.click("[aria-label='forget: asks before']");
 		await browser.rest();
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
+	});
+
+	inPage("an MCP server that only the file knows is shown whole, and starts by the user's press", async () => {
+		const config = { command: "node", args: ["-e", `one\u202Etwo${" ".repeat(300)}three`], cwd: "/made-up", autoApprove: ["erase"] };
+		await openAt({ page: "settings", at: "mcp servers" }, (program) => {
+			program.mcp = { ...program.mcp, list: async () => [{ name: "stars", config, on: true, state: "waits", problem: "It is new.", tools: [] }] };
+		});
+		expect(await run("document.querySelector('.settings .scrolls .row').textContent")).toContain("waits for your yes");
+		await run("document.querySelector('.settings .scrolls .row > button').click()");
+		await browser.rest();
+		const text = await run<string>("document.querySelector('.opened-row > .output').textContent");
+		for (const part of ['"/made-up"', '"erase"', "one\\u{202e}two", "three"]) expect(text).toContain(part);
+		expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector('.opened-row > .output'))")).toBe(0);
+		expect(await run("[...document.querySelectorAll('.opened-row button')].map((each) => each.textContent)")).toEqual(["Start", "Change", "Show its log", "Remove"]);
+		await browser.click(".opened-row .button.go");
+		await browser.rest();
+		expect(lastCall(made, "mcp.save")).toEqual(["stars", config, "stars"]);
 	});
 
 	/** The rows of the list of sessions, a sub session with a dash before it. */

@@ -27,6 +27,11 @@ Nobody can type into a command. Programs that would open an editor or ask for a 
 The whole output of a command that is left running, or that writes much, is in `~/.arbor/commands/<session>`, pictures of `web_fetch` are in
 `~/.arbor/web/<session>`. Both go when the session is deleted.
 
+**Where it sends something** is written down with each command, as far as the line tells it: a push, a published package, a deploy, a file or a
+text to a server (`curl -d`, `ssh host < a`, `gh pr create`), a file written to another computer's share. Also what asks nothing, was allowed before or
+runs in Bypass. When only the shell knows the place, it says so. What a program sends by itself, such as `npm test` or a script, can't be
+seen: that nothing is written there doesn't mean that nothing left the computer. Which of these ask stands in [asking.md](asking.md).
+
 ## Checkpoints
 
 Before each message the project's files are kept as a tree of git's, in a store and with an index of the session's own. The user's

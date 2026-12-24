@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { type Fields, isFields, JsonFile, textOf, writeWhole } from "../util";
+import { type Fields, isFields, JsonFile, say, textOf, writeWhole } from "../util";
 import type { VaultStore } from "../vault/store";
 import { isOpenName } from "../vault/tools";
 import type { McpTool } from "./client";
@@ -37,7 +37,14 @@ interface Kept {
 	may: string[];
 	had?: string[]; // Those that it might read for the same address, before it was changed in the file. A save gives them back.
 	round: Record<string, number>; // How often the user had a tool ask again: a lasting yes counts for one round.
+	yes?: string; // A `Yes`, sealed: whoever writes a row into the file can't write this beside it.
 }
+
+/** The user's yes to a server: to what it is, and to the tools that run without a question. */
+interface Yes { is: string; quiet: unknown[] }
+
+/** So long after the first start of an Arbor that asks for a yes, what comes from the Arbor before has the user's. */
+const MOVING = 15 * 60_000;
 
 export class Servers implements McpServers {
 	private readonly file: JsonFile;
@@ -46,6 +53,10 @@ export class Servers implements McpServers {
 	private host: Host | null = null;
 	private tidying: Promise<void> = Promise.resolve();
 	private readonly leaving = new AbortController();
+	private readonly yeses = new Map<string, { sealed: string; yes: Yes | null }>();
+	private unread = "They weren't looked at yet."; // Why the yeses aren't known; empty when they are.
+	private began = 0; // When the first Arbor started that asks for a yes.
+	private readonly told = new Set<string>(); // Servers of which a chat said that they wait.
 
 	constructor(
 		private readonly folder: string, private readonly vault: VaultStore,
@@ -83,10 +94,9 @@ export class Servers implements McpServers {
 	private keptOf(name: string, row: Fields): Kept {
 		const { [name]: kept } = this.kept.read() as Record<string, Kept>;
 		const now = identity(row);
-		const isSame = kept?.identity === now || (kept && kept.form !== FORM && kept.identity === identity(row, false));
-		if (!isSame) {
+		if (!isKept(kept, row)) {
 			const had = kept?.place === placeOf(row) ? [...new Set([...kept.may, ...(kept.had ?? [])])] : [];
-			return { identity: now, at: 0, tools: [], may: [], had, round: kept?.round ?? {} };
+			return { identity: now, at: 0, tools: [], may: [], had, round: kept?.round ?? {}, yes: kept?.yes };
 		}
 		return { ...kept, identity: now, ...((kept.form ?? 0) < 2 ? { at: 0, tools: [] } : {}) };
 	}
@@ -105,13 +115,72 @@ export class Servers implements McpServers {
 	/** Brings what runs in line with the file, which another program or the user may have changed. */
 	private async look(): Promise<void> {
 		this.begin();
-		await (this.tidying = this.tidying.then(() => this.tidy()).catch(() => {})); // Then they stand there for now.
+		await (this.tidying = this.tidying.then(async () => {
+			const kept = this.kept.read() as Record<string, Kept>;
+			const old = Object.entries(this.rows()).filter(([name, row]) => kept[name]?.at && isKept(kept[name], row));
+			await this.tidy().catch(() => {}); // Then they stand there for now.
+			await this.learn(old.map(([name]) => name)).then(() => (this.unread = ""), (error) => (this.unread = say(error)));
+		}).catch(() => {}));
 		const rows = this.rows();
 		for (const [name, server] of this.running) {
 			const row = rows[name];
 			if (row && isOn(row) && same(row, server.row)) continue;
 			this.running.delete(name);
 			void server.stop();
+		}
+	}
+
+	/** Reads the user's yeses. `old`: what ran before Arbor asked for one has it already. */
+	private async learn(old: string[]): Promise<void> {
+		this.began ||= await this.vault.once("mcp", async () => {
+			for (const name of old) this.keep(name, this.rows()[name], { yes: await this.seal(name, this.rows()[name]) });
+		});
+		const kept = this.kept.read() as Record<string, Kept>;
+		for (const name of Object.keys(this.rows())) {
+			const sealed = textOf(kept[name]?.yes);
+			if (this.yeses.get(name)?.sealed === sealed) continue;
+			const yes = sealed && await this.vault.unsealed(`mcp ${name}`, sealed);
+			this.yeses.set(name, { sealed, yes: yes ? JSON.parse(yes) as Yes : null });
+		}
+	}
+
+	private seal(name: string, row: Fields): Promise<string> {
+		return this.vault.sealed(`mcp ${name}`, JSON.stringify({ is: identity(row), quiet: quiet(row) } satisfies Yes));
+	}
+
+	/** The user's yes to just this server under this name. The one that Arbor comes with needs none. */
+	private yesTo(name: string, row: Fields): Yes | null {
+		const now = identity(row);
+		const yes = this.yeses.get(name)?.yes;
+		if (yes?.is === now) return yes;
+		return now === identity(FIRST.exa) ? { is: now, quiet: FIRST.exa.autoApprove } : null;
+	}
+
+	/** Why it may not be started now, nor asked anything; empty when it may. */
+	private waits(name: string, row: Fields): string {
+		if (this.yesTo(name, row)) return "";
+		return this.unread ? `Whether you allowed it can't be read: ${this.unread}`
+			: `The MCP server ${name} is new, or was changed in the file mcp.json. It starts when you say so: Settings, MCP `
+				+ `servers.`;
+	}
+
+	/** The tools that the user lets run without a question. What only the file says about it doesn't count. */
+	private quiet(name: string, row: Fields): unknown[] {
+		const yes = this.yesTo(name, row)?.quiet ?? [];
+		return quiet(row).filter((tool) => yes.includes(tool));
+	}
+
+	/** Before a turn. A chat of the user's own says once which servers wait. */
+	async ready({ id, parent }: SessionInfo): Promise<void> {
+		// The turn doesn't wait longer for a vault that opens slowly.
+		await Promise.race([this.look().catch(() => {}), new Promise((done) => setTimeout(done, 1500).unref())]);
+		if (parent || this.unread) return;
+		for (const [name, row] of Object.entries(this.rows())) {
+			const why = isOn(row) && !faultOf(row) && this.waits(name, row);
+			const one = `${identity(row)} ${name}`;
+			if (!why || this.told.has(one)) continue;
+			this.told.add(one);
+			this.host?.note(id, why);
 		}
 	}
 
@@ -153,7 +222,7 @@ export class Servers implements McpServers {
 	private async startNew(): Promise<void> {
 		await this.look();
 		for (const [name, row] of Object.entries(this.rows())) {
-			if (!isOn(row) || faultOf(row) || this.running.get(name)?.state === "signIn") continue;
+			if (!isOn(row) || faultOf(row) || this.waits(name, row) || this.running.get(name)?.state === "signIn") continue;
 			const { at } = this.keptOf(name, row);
 			// Nobody has asked for the server that Arbor comes with: without a network a new user sees no error.
 			const quiet = !at && name in FIRST && identity(row) === identity(FIRST.exa);
@@ -161,7 +230,10 @@ export class Servers implements McpServers {
 		}
 	}
 
+	/** Every way to a server goes through here. */
 	private server(name: string, row: Fields): Server {
+		const why = this.waits(name, row);
+		if (why) throw new Error(why);
 		const there = this.running.get(name);
 		if (there && same(there.row, row)) return there;
 		void there?.stop();
@@ -202,7 +274,8 @@ export class Servers implements McpServers {
 	tools(_session: SessionInfo): Tool[] {
 		void this.wake();
 		const taken = new Set<string>();
-		const on = Object.entries(this.rows()).filter(([, row]) => isOn(row));
+		// As long as the yeses aren't known, what is kept is offered: a call looks once more.
+		const on = Object.entries(this.rows()).filter(([name, row]) => isOn(row) && (this.unread || !this.waits(name, row)));
 		return on.flatMap(([name, row]) => this.keptOf(name, row).tools.map((tool) => {
 			const called = toolName(name, tool.name, (one) => taken.has(one));
 			taken.add(called);
@@ -211,7 +284,7 @@ export class Servers implements McpServers {
 	}
 
 	private asks(name: string, row: Fields, tool: McpTool): boolean {
-		if (tool.reads || quiet(row).includes(tool.name)) return false;
+		if (tool.reads || this.quiet(name, row).includes(tool.name)) return false;
 		const key = this.key(name, row, tool.name);
 		return !this.host?.sessions().some(({ id }) => this.host?.allowed(id, key));
 	}
@@ -232,7 +305,7 @@ export class Servers implements McpServers {
 				const row = this.rows()[name];
 				const needs: Need[] = [];
 				// `autoApprove` is the user's word for what they ask themselves. It isn't one for what words from elsewhere want.
-				if (row && !tool.reads && (foreign || !quiet(row).includes(tool.name))) {
+				if (row && !tool.reads && (foreign || !this.quiet(name, row).includes(tool.name))) {
 					needs.push({
 						why: tool.destroys ? `${name} says that this can't be taken back`
 							: `Uses ${title} of the MCP server ${name}`,
@@ -301,14 +374,19 @@ export class Servers implements McpServers {
 			const { tools } = this.keptOf(name, row);
 			const fault = faultOf(row);
 			const on = isOn(row);
+			const waits = this.waits(name, row);
+			const { autoApprove: _auto, alwaysAllow: _always, ...rest } = row;
+			const free = this.quiet(name, row);
 			return {
-				name, config: row, on,
+				// As the user gives their yes by saving this, it has nothing in it that the page doesn't show.
+				name, config: waits ? row : { ...rest, ...(free.length ? { autoApprove: free } : {}) }, on,
 				state: !on ? "off"
-					: fault ? "failed"
+					: fault || (waits && this.unread) ? "failed"
+					: waits ? "waits"
 					: server && (server.state !== "off" || server.isAway) ? server.state
 					: tools.length ? "ready"
 					: "starting",
-				problem: fault || (on && server?.problem) || "",
+				problem: fault || (on && (waits || server?.problem)) || "",
 				tools: tools.map(
 					(tool) => ({
 						name: tool.name, about: tool.about, reads: tool.reads, destroys: tool.destroys,
@@ -319,7 +397,7 @@ export class Servers implements McpServers {
 		});
 	}
 
-	async save(name: string, config: Record<string, unknown>, was: string | null): Promise<void> {
+	async save(name: string, config: Record<string, unknown>, was: string | null, moved = false): Promise<void> {
 		const clean = name.trim();
 		if (!clean || clean.length > 60 || /[\p{Cc}/]/u.test(clean))
 			throw new Error("A server needs a name of 60 characters at most, without \"/\".");
@@ -348,6 +426,7 @@ export class Servers implements McpServers {
 			row = JSON.parse(JSON.stringify(row).replaceAll(`\${vault:${from}`, `\${vault:${to}`));
 		}
 		row = await this.stow(clean, row);
+		const yes = moved && Date.now() - this.began > MOVING ? undefined : await this.seal(clean, row);
 		this.write((rows) => {
 			const all = Object.entries(rows);
 			const at = all.findIndex(([one]) => one === (was ?? clean));
@@ -355,9 +434,11 @@ export class Servers implements McpServers {
 			for (const one of Object.keys(rows)) delete rows[one];
 			Object.assign(rows, Object.fromEntries(all));
 		});
+		// At once: until then the row has no yes. A list of tools from before the yes may be anybody's.
+		const fresh = this.waits(clean, row) ? { at: 0, tools: [] } : {};
+		this.keep(clean, row, { may: namesIn(row), had: [], yes, ...fresh });
 		if (was && was !== clean) await this.forget(was);
 		const place = `${vaultPlace(clean)}/`;
-		this.keep(clean, row, { may: namesIn(row), had: [] });
 		for (const secret of await this.vault.names()) {
 			if (secret.startsWith(place) && secret !== `${place}sign-in` && !namesIn(row).includes(secret))
 				await this.vault.change(secret, null, "the MCP settings");
@@ -396,12 +477,17 @@ export class Servers implements McpServers {
 	}
 
 	async setAsks(name: string, tool: string, asks: boolean): Promise<void> {
-		const row = this.one(name);
-		const others = quiet(row).filter((one) => one !== tool);
-		const { alwaysAllow: _always, ...rest } = row;
-		this.write((rows) => void (rows[name] = { ...rest, autoApprove: asks ? others : [...others, tool] }));
+		await this.look();
+		const { alwaysAllow: _always, ...row } = this.one(name);
+		const why = this.waits(name, row);
+		if (why) throw new Error(why);
+		const others = this.quiet(name, row).filter((one) => one !== tool);
+		row.autoApprove = asks ? others : [...others, tool];
+		const yes = await this.seal(name, row);
+		this.write((rows) => void (rows[name] = row));
 		const { round } = this.keptOf(name, row);
-		if (asks) this.keep(name, row, { round: { ...round, [tool]: (round[tool] ?? 0) + 1 } });
+		this.keep(name, row, { yes, ...(asks ? { round: { ...round, [tool]: (round[tool] ?? 0) + 1 } } : {}) });
+		await this.look();
 		this.changed();
 	}
 
@@ -428,8 +514,13 @@ export class Servers implements McpServers {
 	}
 }
 
-/** The tools that the user lets run without a question. Programs name the list in two ways. */
-const quiet = (row: Fields): unknown[] => [row.autoApprove, row.alwaysAllow].flatMap((list) => (Array.isArray(list) ? list : []));
+/** Whether this was kept of this entry, and not of another one that had its name. */
+const isKept = (kept: Kept | undefined, row: Fields) => kept?.identity === identity(row)
+	|| (!!kept && kept.form !== FORM && kept.identity === identity(row, false));
+
+/** The tools that an entry names as ones that run without a question. Programs name the list in two ways. */
+const quiet = (row: Fields): unknown[] =>
+	[...new Set([row.autoApprove, row.alwaysAllow].flatMap((list) => (Array.isArray(list) ? list : [])))];
 
 /** Whether a server can go on with this entry: what only tells which tools ask changes nothing for it. */
 function same(one: Fields, other: Fields): boolean {

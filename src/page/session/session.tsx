@@ -19,6 +19,7 @@ import { Beside, Fill, Numbers, Parent } from "./beside";
 import { FolderName, MessageBox } from "./box";
 import { failureOf, type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
+import { Marking, type Piece, point, unwritten } from "./pieces";
 
 export function SessionScreen({ id }: { id: string }) {
 	const info = useSession(id);
@@ -32,7 +33,7 @@ export function SessionScreen({ id }: { id: string }) {
 	const latest = useRef(info);
 	latest.current = info;
 	/** Whether something stands in the message box, and which question waited when it was begun. */
-	const [writes, setWrites] = useState(() => draftOf(id).text !== "");
+	const [writes, setWrites] = useState(() => draftOf(id).text !== "" || Boolean(draftOf(id).pieces?.length));
 	const onWrites = (on: boolean) => {
 		const draft = draftOf(id);
 		// Kept with the text: it is still the answer when the page was loaded again meanwhile.
@@ -42,8 +43,14 @@ export function SessionScreen({ id }: { id: string }) {
 
 	/** Puts a text into the message box, in front of what is there. */
 	const putBack = (text: string, own: string[]) => {
-		const { text: typed, files: with_, ...draft } = draftOf(id);
-		keepDraft(id, { ...draft, text: [text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])] });
+		const { text: typed, files: with_, pieces = [], ...draft } = draftOf(id);
+		const back = unwritten(text);
+		keepDraft(id, { ...draft, text: [back.text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])], pieces: [...back.pieces, ...pieces] });
+		setAgain((count) => count + 1);
+	};
+	const reply = (quote: string) => {
+		const draft = draftOf(id);
+		keepDraft(id, { ...draft, pieces: [...(draft.pieces ?? []), { quote, says: "" } satisfies Piece] });
 		setAgain((count) => count + 1);
 	};
 	const list = useRef<LongListHold | null>(null);
@@ -63,7 +70,16 @@ export function SessionScreen({ id }: { id: string }) {
 			const { state, recorded } = latest.current ?? {};
 			return messageMenu(!recorded && (state === "idle" || state === "failed") && takeBack(item));
 		};
-		const hand: Hand = { followed, leads, thinks, menu };
+		const lead = async (item: MessageItem, quote: string) => {
+			const key = await followed.holder(quote, item.id);
+			if (!key) return notice.set({ text: key === false ? "This piece wasn't found yet. Press it again to look further up." : "This piece isn't in the chat any more.", bad: false });
+			list.current?.show(key);
+			// Rows that come into sight are measured first.
+			for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+			const row = list.current?.row(key);
+			if (row) point(row, quote);
+		};
+		const hand: Hand = { followed, leads, thinks, menu, lead: (item, quote) => void lead(item, quote) };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
 	}, [followed, leads, thinks]);
 
@@ -108,6 +124,9 @@ export function SessionScreen({ id }: { id: string }) {
 		}
 	};
 	const placeholder = asked?.ask?.type === "question" ? "Or type your own answer" : asked?.ask?.type === "approval" ? "Or say what to do instead" : working ? "Say more: it is read at the next step" : "Say what to do next";
+	// What was begun while something waited is the answer to it.
+	const answers = asked?.ask && draftOf(id).asked === asked.id ? asked.ask.type : null;
+	const effect = answers === "approval" ? `Enter rejects the ${asked?.kind === "command" ? "command" : "step"} and sends this.` : answers === "question" ? "Enter sends this as your answer." : undefined;
 	return (
 		<div className="screen narrow-aware">
 			<Head info={info} />
@@ -115,6 +134,7 @@ export function SessionScreen({ id }: { id: string }) {
 				key={id} items={rows} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
 				onStart={() => void followed.older()} news={news} asks={info.state === "waitsForYou" ? rows.findLast(({ items }) => items.some(waiting))?.key : undefined}
 			/>
+			{!info.recorded && <Marking onReply={reply} />}
 			<Beside info={info} onTakeBack={putBack} />
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
@@ -123,8 +143,13 @@ export function SessionScreen({ id }: { id: string }) {
 				) : (
 					<>
 						<MessageBox
-							draft={id} folder={info.folder} placeholder={placeholder} chosen={info} again={again}
-							onChange={(next, message) => void change(next, message)} onSend={send} onWrites={onWrites}
+							draft={id} folder={info.folder} placeholder={placeholder} effect={effect} chosen={info} again={again}
+							onChange={(next, message) => void change(next, message)} onSend={async (message) => {
+								const went = await send(message);
+								// Who read further up, as one does for a reply, sees it arrive.
+								if (went) list.current?.toEnd();
+								return went;
+							}} onWrites={onWrites}
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
 						/>

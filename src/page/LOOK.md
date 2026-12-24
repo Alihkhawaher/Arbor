@@ -21,6 +21,7 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 | **Icons** | 16 (14 in a line), drawn in lines, from `view/icons`. One without a word has a `label`: tip and screen reader in one. |
 | **Copying a message** | A button, and an arrow for the other ways, 18 high in the gap under the message while the mouse or the keyboard is on it, so nothing moves. Under the last words of a turn it always stands. |
 | **The way to the end** | A round arrow at the lower edge as soon as the end is out of sight. A dot in the accent: something new is there. With the mark and the words *Waiting for you* while a question is below. |
+| **Quotations** | A line of 2 at the side where its text begins, the text quiet and one size smaller; the reply under it as any other text. The place one leads to lights up for three seconds. |
 
 ## Words
 

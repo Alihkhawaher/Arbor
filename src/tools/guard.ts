@@ -15,7 +15,7 @@ import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
 import { DELETERS, EMPTIERS, GOES, hasLetter, LANGUAGES, lists, LOSING, NOWHERE, ofGit, programName, RUNNERS, SHELLS } from "./words";
 
-export interface Look extends Pick<Check, "inPlan" | "changes"> {
+export interface Look extends Pick<Check, "inPlan" | "changes" | "to"> {
 	needs: Need[];
 	copy: string[]; // The files and folders that it may take away or write over: a checkpoint of them has to be made before it runs.
 	undo: string[]; // How to get back what git forgets the name of, for the model.
@@ -80,7 +80,8 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	if (far.length) needs.push({ why: `Reaches for another computer, which may be told who the user is: ${far.slice(0, 3).join(", ")}${rest}`, always: true });
 	const started = steps.flatMap(withStarted);
 	const losses = await lossesOf(started, line, where, keeps ? besides(copies, where) : copies);
-	needs.push(...losses.needs, ...(await leavesOf(started, where)));
+	const { needs: leaving, to } = await leavesOf(started, where);
+	needs.push(...losses.needs, ...leaving);
 	for (const step of steps) if (/^u?mount$/.test(step.name) && step.args.some((arg) => !arg.startsWith("-"))) {
 		needs.push({ why: `Puts another folder in the place of one, for later commands, too: ${shownStep(step)}`, always: true });
 	}
@@ -93,7 +94,7 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	needs.unshift(...asCommand(sure ? namesOf(steps, where) : null, where));
 	needs.push(...atOnce(() => steps.flatMap((step) => reads(step, where))));
 	const copy = keeps ? losses.copy.filter((path) => isFar(path) || !isSkill(where, path)) : losses.copy;
-	return { needs: once(needs), inPlan, copy, undo: losses.undo, keeps };
+	return { needs: once(needs), inPlan, copy, undo: losses.undo, keeps, ...(to.length ? { to } : {}) };
 }
 
 /** What the copy of the skills holds needs no checkpoint. */

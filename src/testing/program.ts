@@ -101,7 +101,7 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 					const { item, set: changed } = tool({ state: "waits", ...fields });
 					set(id, { state: "waitsForYou" });
 					const answer = await new Promise<Answer>((done) => waiting.set(`${id} ${item.id}`, done));
-					changed({ ask: null, state: answer.type === "approval" && !answer.yes ? "refused" : "done", took: 5 });
+					changed({ ask: null, took: 5, ...(answer.type === "approval" && !answer.yes ? { state: "refused", refusedBy: answer.nobody ? "nobody" : "user" } : { state: "done" }) });
 					set(id, { state: "working" });
 					return answer;
 				},
