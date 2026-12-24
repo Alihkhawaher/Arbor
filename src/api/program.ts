@@ -124,8 +124,8 @@ export interface McpServer {
 	name: string;
 	/** Its entry in the settings file: `command`, `args`, `env`, or `url`, `headers`. Secrets are names in the vault, never values. */
 	config: Record<string, unknown>;
-	/** "waits": it starts when it is needed, as a key of it asks each time. The user's own `restart` or `signIn` is the yes for that start. */
-	on: boolean; state: "off" | "waits" | "starting" | "ready" | "failed" | "signIn";
+	/** "rests": it starts when it is needed, as a key of it asks each time. The user's own `restart` or `signIn` is the yes for that start. */
+	on: boolean; state: "off" | "rests" | "starting" | "ready" | "failed" | "signIn";
 	problem: string; // Why it failed.
 	/** `reads`, `destroys`: the server's own word. `asks`: false after the user's "Don't ask again". */
 	tools: { name: string; about: string; reads: boolean; destroys: boolean; asks: boolean }[];
