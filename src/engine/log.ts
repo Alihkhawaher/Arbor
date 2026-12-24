@@ -83,13 +83,16 @@ function walk(path: string, take: (entry: Entry) => boolean | void) {
 /** Only to add to: it knows the next number and the last line, no more. */
 export class LogFile {
 	next = 1;
-	last: Entry | null = null;
+	last: Entry | null = null; // Notes don't count: they are for the user only.
 	readonly #lines: Lines;
 
 	constructor(readonly path: string) {
 		this.#lines = new Lines(path);
+		let known = false;
 		readBack(path, (line: Line) => {
-			this.next = line.next ?? 1;
+			if (!known) this.next = line.next ?? 1;
+			known = true;
+			if (line.t === "note") return false;
 			this.last = line;
 			return true;
 		});
@@ -97,7 +100,7 @@ export class LogFile {
 
 	add(entry: Entry) {
 		this.#lines.add({ next: this.next, ...entry });
-		this.last = entry;
+		if (entry.t !== "note") this.last = entry;
 	}
 
 	close() {

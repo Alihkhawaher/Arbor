@@ -271,8 +271,9 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		compact: async () => {},
 		async restore(id, item, what) {
 			if (what.chat) made.change(id, { type: "cut", from: item });
+			return [];
 		},
-		undoRestore: async () => {},
+		undoRestore: async () => [],
 		projects: async () => projects,
 		async saveProject(project) {
 			const saved = { ...project, id: project.id || `project-${projects.length}` };

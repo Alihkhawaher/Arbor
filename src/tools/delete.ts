@@ -80,8 +80,10 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			// Its content is kept for the list of what this session changed, unless it is too much, as it may be in a folder.
 			const found = entryAt(path);
 			if (found?.isFile() && found.size <= LARGE) changes.keep(id, path);
+			else changes.unseen.add(id);
 			if (why) {
 				rmSync(path, { recursive: true });
+				changes.wrote(id, path);
 				return { ok: true, text: `Deleted ${name} for good, as the user agreed.` };
 			}
 			try {
@@ -89,6 +91,7 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			} catch (error) {
 				throw new Error(stuck(name, error));
 			}
+			changes.wrote(id, path);
 			return { ok: true, text: `Moved ${name} to the recycle bin.` };
 		},
 	};
