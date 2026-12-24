@@ -1,4 +1,4 @@
-import type { Event, Host, Item, Job, Message, NewSession, Origin, SessionInfo, SettingValue, ToolContext } from "../api";
+import type { Event, Host, Item, Job, Message, NewSession, Origin, Secrets, SessionInfo, SettingValue, ToolContext } from "../api";
 import { tempFolder } from "./folder";
 import { MODEL, PROVIDER } from "./models";
 
@@ -30,6 +30,23 @@ export interface MadeUpHost extends Host {
 	told: Event[];
 }
 
+/** What a vault does besides its secrets: texts that open only by the name they were sealed with, and what is done once. */
+export function madeUpSeals(): Pick<Secrets, "sealed" | "unsealed" | "once"> {
+	const done = new Map<string, number>();
+	return {
+		sealed: async (name, value) => `sealed ${JSON.stringify([name, value])}`,
+		unsealed: async (name, sealed) => {
+			const [of, value] = sealed.startsWith("sealed ") ? JSON.parse(sealed.slice(7)) : [];
+			return of === name ? value : null;
+		},
+		async once(name, work) {
+			if (!done.has(name)) await work();
+			done.set(name, done.get(name) ?? Date.now());
+			return done.get(name)!;
+		},
+	};
+}
+
 /** An engine for tests of one part: it keeps what is asked of it and does nothing else. */
 export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" | "answers" | "data">> = {}): MadeUpHost {
 	const vault = new Map<string, string>();
@@ -51,6 +68,7 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 			get: async (name) => vault.get(name) ?? null,
 			set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 			names: async () => [...vault.keys()],
+			...madeUpSeals(),
 		},
 		setting(key) {
 			if (!(key in host.settings)) throw new Error(`The test gives no setting "${key}".`);

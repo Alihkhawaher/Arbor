@@ -105,6 +105,10 @@ export interface Secrets {
 	get(name: string, who: string): Promise<string | null>;
 	set(name: string, value: string | null, who: string): Promise<void>; // Null removes it.
 	names(): Promise<string[]>;
+	/** A text for a file that other programs can write to: only what Arbor sealed under this name is given back, null for any other. */
+	sealed(name: string, value: string): Promise<string>;
+	unsealed(name: string, sealed: string): Promise<string | null>;
+	once(name: string, work: () => Promise<void>): Promise<number>; // Does it once in the life of the vault, and says when that was.
 }
 
 /** What a part gives the engine: its tools, its settings, and what it wants to know. */
