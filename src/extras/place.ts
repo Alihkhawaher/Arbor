@@ -1,4 +1,3 @@
-import { lookup } from "node:dns/promises";
 import { rmSync } from "node:fs";
 import { isIP } from "node:net";
 import { isAbsolute, relative } from "node:path";
@@ -19,6 +18,7 @@ export async function placeOf(url: string): Promise<Place> {
 	if (nearby(url)) return { kind: "near", name: host };
 	if (isIP(hostname)) return { kind: "web", name: host };
 	// A name of the internet can lead into this network all the same.
+	const { lookup } = await import("node:dns/promises"); // Only here: loading it takes 45 ms, too long for the start.
 	const late = new Promise<[]>((done) => setTimeout(done, 3_000, []).unref());
 	const found = await Promise.race([lookup(hostname, { all: true }).catch(() => []), late]);
 	const inside = found.some(({ address, family }) => nearby(`http://${family === 6 ? `[${address}]` : address}`));

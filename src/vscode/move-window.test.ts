@@ -128,4 +128,13 @@ test("one message names what didn't come over, and tries again", async () => {
 	await tell(async () => ({ ...nothing, failed, left, news: true }));
 	expect(code.shown[0]).toContain("- The provider f: The keychain is locked.\n");
 	expect(code.shown[0]).toContain('- the voice for speech: It was "x".\n');
+
+	// What was on and is off now stands in the message itself, however long the list is.
+	code.said = [];
+	const on = { what: 'the schedule "Daily"', why: "Its first message: \"Hello\".", stopped: true };
+	await tell(async () => ({ ...nothing, left: [...failed, on], news: true }));
+	expect(code.said).toEqual([
+		'Nothing in this Arbor starts sessions by itself yet, so these don\'t run here: the schedule "Daily". '
+			+ "Left behind: The provider a, The provider b, The provider c, The provider d and 2 more.",
+	]);
 });

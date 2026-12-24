@@ -14,6 +14,7 @@ import type { Arbor } from "../program";
 import { alone, Broken, copyWhole, entries, ifThere, readJson, writeWhole } from "./moving";
 import { list, object, oldSessions, text } from "./old";
 import { goneFolders, oldRules } from "./rules";
+import { oldSchedules } from "./schedules";
 
 export interface Move {
 	/** Arbor's folder. */
@@ -29,8 +30,8 @@ export interface Move {
 	parts: Pick<Arbor, "backend" | "mcp" | "adopt">;
 }
 
-/** Something that didn't come over, in the user's words. */
-export interface Rest { what: string; why: string }
+/** Something that didn't come over, in the user's words. `stopped`: it did something by itself, and doesn't any more. */
+export interface Rest { what: string; why: string; stopped?: boolean }
 export interface Moved {
 	/** "4 sessions", "1 provider". */
 	moved: string[];
@@ -122,6 +123,7 @@ class Round {
 		await this.group("The MCP servers", () => this.moveServers());
 		await this.group("The connectors", () => this.moveConnectors());
 		await this.group("The timers", () => this.nameTimers());
+		await this.group("The schedules", () => this.nameSchedules());
 		await this.group("The sessions", () => this.moveSessions());
 		await browser;
 		await rm(join(this.move.data, "moved.half"), { recursive: true, force: true }).catch(() => {});
@@ -347,6 +349,13 @@ class Round {
 				this.left.push({ what: `the timer for ${at}`, why: `It was to go on with: ${text(timer.note) || "its session"}` });
 				return false;
 			});
+		}
+	}
+
+	private async nameSchedules(): Promise<void> {
+		const half = join(this.move.data, "moved.half", "schedules");
+		for (const { id, rest } of await oldSchedules(this.from, half, (error) => this.fail("The schedules", error))) {
+			await this.once("schedule", id, rest.what, async () => (this.left.push(rest), false));
 		}
 	}
 

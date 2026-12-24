@@ -140,7 +140,9 @@ export const code = {
 	commands: new Map<string, (...args: unknown[]) => unknown>(),
 	serializer: null as null | { deserializeWebviewPanel(panel: Panel, state: unknown): Promise<void> },
 	texts: new Map<string, { provideTextDocumentContent(uri: Uri): Promise<string> }>(),
-	view: null as null | { treeDataProvider: any; badge?: { value: number }; visible: boolean; selection: { id: string }[] },
+	view: null as null | {
+		treeDataProvider: any; badge?: { value: number }; visible: boolean; selection: { id: string }[]; lost: number
+	},
 	editor: undefined as unknown,
 	clipboard: "",
 	selectedInTerminal: "",
@@ -167,11 +169,29 @@ mock.module("vscode", () => ({
 	TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
 	ViewColumn: { Active: -1, Beside: -2 },
 	window: {
-		createTreeView: (_: string, options: { treeDataProvider: unknown }) =>
-			(code.view = {
-				...options, visible: true, selection: [], onDidChangeVisibility: new Emitter().event, dispose() {},
-				async reveal(row: { id: string }) { code.view!.selection = [row]; },
-			} as never),
+		/** As VS Code does it: a change throws away the rows, it fetches them a little later, and marks only one that it has. */
+		createTreeView: (_: string, options: { treeDataProvider: any }) => {
+			let has: unknown[] = [];
+			const { treeDataProvider: rows } = options;
+			const fetch = async () => void (has = await rows.getChildren());
+			rows.onDidChangeTreeData(() => {
+				has = [];
+				setTimeout(fetch, 20);
+			});
+			const view = {
+				...options, visible: true, selection: [] as unknown[], lost: 0,
+				onDidChangeVisibility: new Emitter().event, dispose() {},
+				async reveal(row: unknown) {
+					let top = row;
+					for (let over = row; over; over = rows.getParent(over)) top = over;
+					if (has.includes(top)) return void (view.selection = [row]);
+					view.lost++;
+					throw new Error("Cannot resolve tree item");
+				},
+			};
+			setTimeout(() => fetch().catch(() => {}));
+			return (code.view = view as never);
+		},
 		createWebviewPanel: (type: string) => {
 			const panel = new Panel(type);
 			code.panels.push(panel);

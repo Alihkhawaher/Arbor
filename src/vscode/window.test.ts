@@ -14,7 +14,8 @@ beforeEach(() => {
 });
 
 type Item = {
-	label: string; description?: string; iconPath?: Uri; contextValue?: string; command?: { command: string; arguments: unknown[] }
+	label: string; description?: string; iconPath?: Uri; contextValue?: string; command?: { command: string; arguments: unknown[] };
+	accessibilityInformation?: { label: string }
 };
 async function start(sessions: Parameters<typeof madeUpProgram>[0] = [], context = madeUpContext()) {
 	const made = madeUpProgram(sessions);
@@ -72,11 +73,29 @@ test("rows follow the sessions, and the icon in the bar counts what waits", asyn
 	const rows = await items();
 	expect(rows["s:a"].label).toBe("Named");
 	expect(rows["s:a"].description).toContain("waits for you");
+	expect(rows["s:a"].accessibilityInformation!.label).toMatch(/^Named, waits for you/);
 	expect(String(rows["s:a"].iconPath)).toContain("waitsForYou.svg");
 	expect(rows["s:b"].contextValue).toBe("session.working");
 	made.tell({ type: "sessionGone", session: "a" });
 	await until(() => !code.view!.badge);
 	expect("s:a" in (await items())).toBe(false);
+});
+
+test("the row of the tab in front is marked, but only once VS Code has the rows", async () => {
+	const { made, row } = await start([{ id: "a", title: "One" }, { id: "b", title: "Two" }]);
+	const marked = (id: string) => until(() => code.view!.selection[0]?.id === id);
+	await code.run("arbor.open", row("s:a"));
+	await marked("s:a");
+	// The rows are drawn anew, and the tab changes before VS Code has fetched them.
+	made.change("b", { state: "working" });
+	await pause(105);
+	await code.run("arbor.open", row("s:b"));
+	await marked("s:b");
+	// A mark that got lost comes back with the next change.
+	code.view!.selection = [];
+	made.change("a", { title: "Three" });
+	await marked("s:b");
+	expect(code.view!.lost).toBe(0);
 });
 
 test("providers' icons show only where sessions run on more than one", async () => {
@@ -111,7 +130,7 @@ test("the menus: names, projects, deleting only after a yes", async () => {
 	code.answers = ["Shop"];
 	await code.run("arbor.move", row("s:a"));
 	expect(made.sessions.get("a")!.project).toBe("p1");
-	await items();
+	expect((await items())["p:p1"].accessibilityInformation).toEqual({ label: "Shop" });
 	await code.run("arbor.newIn", row("p:p1"));
 	expect((await begin(code.panels[0])).place).toEqual({ page: "chat", session: null, under: { project: "p1" } });
 	code.answers = ["Remove"];
