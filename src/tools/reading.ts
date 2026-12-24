@@ -2,7 +2,8 @@
 
 import { homedir } from "node:os";
 import { normalize, resolve } from "node:path";
-import { isInside, pathFor } from "./files";
+import { isInside, pathsFor } from "./files";
+import { ofGitBash } from "./shells";
 import list from "./reading/commands.json";
 
 export type Shell = "powershell" | "bash" | "cmd";
@@ -13,14 +14,17 @@ export interface Known {
 	does: Does;
 	paths: string[]; // Every file and folder it names, and what may be one.
 	starts: string | null; // "npx tsc", of a program that is known only for what it starts.
+	hands: Hands;
 }
+/** What the last command hands on through `|`: files that it was told to look at, text, or what may name any file. */
+export type Hands = "files" | "text" | "any";
 
 /** What in a line isn't known, in words for the model. */
 export class Unknown extends Error {}
 
 type Raw = Record<string, unknown>;
 type Kind = { name: string; fits: RegExp | null };
-type Takes = { value: "none" | "attached" | "needed" | "maybe"; kind?: Kind };
+type Takes = { value: "none" | "attached" | "needed" | "maybe" | "two"; kind?: Kind };
 
 interface Entry {
 	cmdlet: boolean;
@@ -30,7 +34,7 @@ interface Entry {
 	joined: boolean; numbers: boolean; slash: boolean;
 	words: { kind: Kind; many: boolean }[];
 	after: Entry | null;
-	block: string;
+	block: string; pipe: string;
 	commands: { phrase: string[]; entry: Entry }[] | null;
 }
 
@@ -75,7 +79,7 @@ export function entryOf(of: Raw, cmdlet: boolean, does: Does): Entry {
 	const options = new Map<string, Takes>();
 	for (const option of words("flags")) options.set(option, { value: "none" });
 	for (const option of words("attached")) options.set(option, { value: "attached" });
-	for (const [key, value] of [["values", "needed"], ["optional", "maybe"]] as const) {
+	for (const [key, value] of [["values", "needed"], ["optional", "maybe"], ["pairs", "two"]] as const) {
 		for (const one of all) {
 			for (const [name, text] of Object.entries((one[key] ?? {}) as Raw)) {
 				for (const option of split(text)) options.set(anyCase ? option.toLowerCase() : option,
@@ -91,7 +95,7 @@ export function entryOf(of: Raw, cmdlet: boolean, does: Does): Entry {
 		starts: words("starts"), joined: first("joined") === true, numbers: first("numbers") === true, slash: first("slash") === true,
 		words: split(first("words")).map((name) => ({ kind: kindOf(name.replace("…", ""), cmdlet), many: name.endsWith("…") })),
 		after: after ? entryOf(after, cmdlet, own) : null,
-		block: String(first("block") ?? ""),
+		block: String(first("block") ?? ""), pipe: String(first("pipe") ?? ""),
 		commands: commands
 			? Object.entries(commands).flatMap(([names, sub]) => {
 					const entry = entryOf(sub, cmdlet, own);
@@ -257,8 +261,9 @@ function hasNeeded(entry: Entry, seen: string[], name: string): void {
 
 /** Goes through the commands of a line, and knows in which folder they run. */
 class Walk {
-	readonly known: Known = { does: "reads", paths: [], starts: null };
-	constructor(readonly root: string, public at: string, readonly shell: Shell) {}
+	readonly known: Known = { does: "reads", paths: [], starts: null, hands: "any" };
+	/** `comes`: what the next command gets through `|`. */
+	constructor(readonly root: string, public at: string, readonly shell: Shell, public comes: Hands | null = null) {}
 
 	/** `cd`, to a folder that is there: else the shell stays where it is, and goes on. */
 	goes({ words, before, after }: Part, isFolder: (path: string) => boolean): void {
@@ -267,8 +272,8 @@ class Walk {
 		if (!["\n", ";"].includes(before) || ["|", "||"].includes(after) || to.more || to.blocks || to.text.startsWith("-")) {
 			throw new Unknown(`\`cd ${to.text}\` here`);
 		}
-		const path = this.path(to.text, false);
-		if (!isInside(this.root, path) || !isFolder(path)) throw new Unknown(`${quoted(to.text)}, no folder in the project,`);
+		const [path, other] = this.pathsOf(to.text, false);
+		if (other || !isInside(this.root, path) || !isFolder(path)) throw new Unknown(`${quoted(to.text)}, no folder in the project,`);
 		this.known.paths.push(path);
 		this.at = path;
 	}
@@ -278,6 +283,7 @@ class Walk {
 		const program = first && !first.more && !first.blocks ? programOf(first.text, this.shell) : undefined;
 		if (!program) throw new Unknown(quoted(first?.text ?? ""));
 		const { entry, is, names } = program;
+		const [comes, before] = [this.comes, this.known.paths.length];
 		// PowerShell hands `10,20` on in one piece, and a quote without what it means; cmd reads the words of a script again.
 		const words = given.slice(1).map((word) => {
 			if (entry.cmdlet) return word;
@@ -293,6 +299,13 @@ class Walk {
 		if (names[0] === "curl" && asksHere(words)) does = "reads";
 		const order: Does[] = ["reads", "reaches", "runs"];
 		if (order.indexOf(does) > order.indexOf(this.known.does)) this.known.does = does;
+		const takesPath = [...entry.words, ...entry.options.values()].some(({ kind }) => kind?.name === "path");
+		const isGiven = comes === "files" || (comes === "text" && entry.pipe === "search");
+		// `Import-Csv a.csv | Get-Content` reads what the column `Path` names.
+		if (entry.cmdlet && comes && takesPath && !isGiven && this.known.paths.length === before) {
+			throw new Unknown(`\`${names[0]}\` with files that only \`|\` names`);
+		}
+		this.known.hands = entry.cmdlet ? handsOn(entry.pipe, comes, words) : "text";
 	}
 
 	/** What follows a program's name. */
@@ -385,7 +398,11 @@ class Walk {
 				&& (!isDashed(entry, following) || (takes.kind.name === "number" && isNumber(following.text)));
 			if (isValue) {
 				this.value(entry, takes.kind, following, name);
-				return next + 1;
+				if (takes.value !== "two") return next + 1;
+				const second = words[next + 1];
+				if (!second || second.blocks || isDashed(entry, second)) throw new Unknown(`${quoted(word.text)} without two values`);
+				this.value(entry, takes.kind, second, name);
+				return next + 2;
 			}
 			if (takes.value === "maybe") return next;
 			throw new Unknown(`${quoted(word.text)} without a value`);
@@ -407,6 +424,10 @@ class Walk {
 			? !entry.cmdlet && ["path", "object", "inside"].includes(kind.name) && STARS.test(word.text) : word.stars;
 		if (isMany && !many) throw new Unknown(`${quoted(word.text)} for \`${name}\``);
 		this.is(kind, word.text, name);
+		// `echo ~/.ssh/*`: names of files come in its place, whatever it is.
+		if (this.shell === "bash" && word.stars && !["path", "object"].includes(kind.name) && !word.text.includes("://")) {
+			this.known.paths.push(...this.pathsOf(word.text, false));
+		}
 		for (const more of word.more ?? []) {
 			if (more.startsWith("-")) throw new Unknown(`${quoted(more)} in a list`);
 			this.is(kind, more, name);
@@ -414,13 +435,13 @@ class Walk {
 	}
 
 	private is(kind: Kind, word: string, name: string): void {
-		if (kind.name === "path" || kind.name === "object") this.known.paths.push(this.path(word, kind.name === "object"));
+		if (kind.name === "path" || kind.name === "object") this.known.paths.push(...this.pathsOf(word, kind.name === "object"));
 		else if (kind.name === "inside") {
-			if (!isInside(this.root, this.path(word.split("::")[0], false))) throw new Unknown(`${quoted(word)}, outside the project,`);
+			if (this.pathsOf(word.split("::")[0], false).some((path) => !isInside(this.root, path))) throw new Unknown(`${quoted(word)}, outside the project,`);
 		} else if (kind.fits && !kind.fits.test(word)) throw new Unknown(`${quoted(word)} for \`${name}\``);
 	}
 
-	private path(word: string, isObject: boolean): string {
+	private pathsOf(word: string, isObject: boolean): string[] {
 		const home = /^~(?=$|[\\/])/.test(word);
 		const afterDrive = /^[A-Za-z]:[\\/]/.test(word) ? word.slice(2) : word;
 		// What is before a `..` may be a link.
@@ -429,8 +450,20 @@ class Walk {
 			throw new Unknown(`the name ${quoted(word)}`);
 		}
 		// `/c/work` of Git Bash is `C:\work`.
-		return normalize(home ? homedir() + word.slice(1) : this.shell === "bash" ? pathFor("bash", this.at, word) : resolve(this.at, word));
+		if (this.shell !== "bash" && !/^\.\./.test(word)) return [normalize(home ? homedir() + word.slice(1) : resolve(this.at, word))];
+		// Of Git Bash's own folders only this one: a project's drive may have the others.
+		const paths = pathsFor(this.at, this.shell === "bash" && /^\/tmp(?:\/|$)/.test(word) ? ofGitBash(word) : word, this.root);
+		if (!paths) throw new Unknown(`the name ${quoted(word)}`);
+		return paths.map(normalize);
 	}
+}
+
+/** What a cmdlet hands on of what it got. The part of a file may be the folder it is in: that nobody looked at. */
+function handsOn(pipe: string, comes: Hands | null, words: Word[]): Hands {
+	if (pipe === "files" || pipe === "text") return pipe;
+	if (pipe === "search") return "text";
+	if (!pipe || !comes || comes === "any") return "any";
+	return pipe === "part" || words.some(({ text }) => /^-expandproperty$/i.test(text)) ? "text" : comes;
 }
 
 /** Whether `curl` asks only this computer. A server may send it on to another one, and with `-L` it goes there. */
@@ -450,14 +483,17 @@ export function readLine(whole: string, shell: Plain, root: string, isFolder: (p
 		const [first] = part.words;
 		if (first.quoted) throw new Unknown(`${quoted(first.text)} in quotes`);
 		if (!first.blocks && goes.includes(first.text.toLowerCase())) walk.goes(part, isFolder);
-		else walk.program(part.words);
+		else {
+			walk.comes = part.before === "|" ? walk.known.hands : null;
+			walk.program(part.words);
+		}
 	}
 	return walk.known;
 }
 
 /** One command out of a longer line, in this folder. */
-export function readWords(words: Word[], shell: Shell, root: string, at: string): Known {
-	const walk = new Walk(normalize(root), at, shell);
+export function readWords(words: Word[], shell: Shell, root: string, at: string, comes: Hands | null): Known {
+	const walk = new Walk(normalize(root), at, shell, comes);
 	walk.program(words);
 	return walk.known;
 }

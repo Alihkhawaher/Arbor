@@ -4,7 +4,7 @@
  * apart (`NetError`). And which paths of files lead over the network (`isStrange`).
  */
 
-export { nearby } from "./address";
+export { nearby, webAddress } from "./address";
 export { NetError, type NetFail } from "./error";
 export { type Ask, type Reply, request } from "./request";
 export { isStrange } from "./strange";

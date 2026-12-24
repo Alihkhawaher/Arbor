@@ -7,13 +7,16 @@ import type { Answer } from "./git";
 export const names = (answer: Answer) => answer.out.toString().split("\0").filter(Boolean);
 type Git = (args: string[], input?: string) => Promise<Answer>;
 
+/** The files in an index with the size that each had on the disk when git last saw it. */
+export const indexed = async (git: Git, own: string) => [...(await git(["ls-files", "-s", "-z", "--debug", "--", own])).out.toString()
+	.matchAll(/(100\d{3}) (\w{40,}) 0\t([^\0]+)\0[^]*?\n +size: (\d+)\t.*\n/g)].map(([, , id, name, size]) => ({ id, name, size: Number(size) })).filter(({ size }) => size);
+
 /**
  * Of the files in an index as git last saw them, without reading them: `turned` can be made again from git's object, the `odd` ones,
  * with line ends of both kinds or through a filter, only from a copy. The size tells: turned line ends change it.
  */
 export async function lookForTurned(git: Git, own: string): Promise<{ turned: string[]; odd: string[] }> {
-	const all = [...(await git(["ls-files", "-s", "-z", "--debug", "--", own])).out.toString()
-		.matchAll(/(100\d{3}) (\w{40,}) 0\t([^\0]+)\0[^]*?\n +size: (\d+)\t.*\n/g)].map(([, , id, name, size]) => ({ id, name, size: Number(size) })).filter(({ size }) => size);
+	const all = await indexed(git, own);
 	if (!all.length) return { turned: [], odd: [] };
 	const [sizes, filters] = await Promise.all([git(["cat-file", "--batch-check=%(objectsize)"], all.map(({ id }) => `${id}\n`).join("")),
 		git(["check-attr", "-z", "--stdin", "filter"], all.map(({ name }) => name).join("\0"))]);

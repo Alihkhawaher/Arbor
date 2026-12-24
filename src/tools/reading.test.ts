@@ -71,7 +71,7 @@ test("curl that asks this computer only, and what is counted", () => {
 });
 
 test("the list is whole", () => {
-	const keys = `name also shell is does flags attached values optional alone joined numbers slash words instead named needs after block
+	const keys = `name also shell is does flags attached values optional pairs alone joined numbers slash words instead named needs after block pipe
 		starts commands with`.split(/\s+/);
 	const wrong: string[] = [];
 	const names = new Set<string>();

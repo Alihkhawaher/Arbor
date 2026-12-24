@@ -9,6 +9,7 @@ export interface Piece {
 	text: string; // Without its quotes. A bracket is `()` in it, a block `{}`, a variable its name.
 	open: boolean; // Something in it is only known when it runs.
 	quoted: boolean; // It began with a quote.
+	quote?: number; // How much of it stands before its first quote.
 	listed?: boolean; // PowerShell: a comma stands before it.
 	stars?: boolean; // A `*`, `?` or `[` outside of quotes is in it.
 }
@@ -17,9 +18,11 @@ export interface Command {
 	words: Piece[];
 	writes: { name: Piece; adds: boolean }[]; // By `>` and `>>`.
 	calls: string[]; // Methods it calls, in small letters: `[io.file]::delete`, `replace`.
+	of?: string; // The method between whose brackets it stands.
 	texts: string[]; // Here-documents it reads.
 	reads: Piece[]; // Files that come to its input.
 	fed: boolean; // It reads a file by `<`, or stands behind a pipe.
+	fromInner?: boolean; // It gets what another command gives as a file: `<(...)`.
 	before: string; // The sign before it: "", ";", "|", "&&", "||", "&".
 	depth: number;
 	value: boolean; // PowerShell: a value, not a command.
@@ -138,6 +141,7 @@ class Reader {
 		if (inner) {
 			this.at++;
 			this.code(")");
+			command.fromInner ||= sign === "<";
 			return true;
 		}
 		const same = this.match(/&?[ ]?(?:\d+|-)(?=$|[\s;|&)}])/y);
@@ -217,6 +221,7 @@ class Reader {
 				word.text += inside.replace(/^\r?\n/, "");
 				if (next === '"') this.within(inside);
 			} else if (c === "'" && shell !== "cmd") {
+				word.quote ??= word.text.length;
 				this.at++;
 				word.text += this.until("'");
 				while (isPower && text[this.at] === "'") {
@@ -235,7 +240,9 @@ class Reader {
 				const [, call] = c === "(" ? (/((?:\[[\w.]+\]::|(?<=\.|::))\w+)$/.exec(word.text.slice(-120)) ?? []) : [];
 				if (call) command.calls.push(call.toLowerCase());
 				this.at++;
+				const inner = this.commands.length;
 				this.code(c === "(" ? ")" : "}");
+				if (call) for (const one of this.commands.slice(inner)) one.of ??= call;
 				open(c === "(" ? "()" : "{}");
 			} else {
 				if (c === "%" && shell === "cmd") word.open = true;
@@ -250,6 +257,7 @@ class Reader {
 
 	private doubled(word: Piece, open: (as: string) => void): void {
 		const { text, shell } = this;
+		word.quote ??= word.text.length;
 		this.at++;
 		for (;;) {
 			const c = text[this.at];

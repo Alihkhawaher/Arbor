@@ -27,7 +27,7 @@ A line is commands joined by `|`, `;`, `&&`, `||` or a line end. Nothing may sta
 
 **Signs.** Control characters but tab and line end aren't read, nor is a line end (`\r`) without its `\n`. Beyond ASCII only letters, marks and digits (`\p{L}\p{M}\p{N}`), without U+02B0 to U+036F and U+FF00 to U+FFEF: PowerShell takes some of the others for quotes and dashes, and Windows turns some into them on the way to a program.
 
-**A bare word** is of letters, digits and `_ - . / : = + ^ % ~ @ # * ? [ ]`; in PowerShell also `\`, in the others also `,`. It doesn't begin with `@`. For a POSIX shell it doesn't begin with `*`, `?` or `[`, as a file's name may begin with `-` (`./*.rs` passes). There a bare word with one of the three in it stands for any number of files: it passes only where the entry takes any number of words, never as an option's value (`uniq src/*` would write the second file).
+**A bare word** is of letters, digits and `_ - . / : = + ^ % ~ @ # * ? [ ]`; in PowerShell also `\`, in the others also `,`. It doesn't begin with `@`. For a POSIX shell it doesn't begin with `*`, `?` or `[`, as a file's name may begin with `-` (`./*.rs` passes). There a bare word with one of the three in it stands for any number of files: it passes only where the entry takes any number of words, never as an option's value (`uniq src/*` would write the second file). As names of files come in its place, it counts as a `path`, whatever kind of word it is, after `echo`, too (`echo ~/.ssh/*`), but not one with `://` in it.
 
 **A quoted word** is `'…'` or `"…"`, whole: it begins and ends the word, and isn't empty. The other places for a quote are right after `--name=` or `--name=word:` (`--format="%h %s"`, `--pretty=format:'%h'`) and after `/x:` with one letter (`/c:"two words"`), up to the word's end; there it may be empty. In it:
 
@@ -41,6 +41,8 @@ A line is commands joined by `|`, `;`, `&&`, `||` or a line end. Nothing may sta
 **A comma** outside quotes makes a list in PowerShell. It passes between two words of a cmdlet, spaces around it or not; each of them is looked at by itself, as what the first one is. A program gets the list in one piece, so there it is one word with commas in it (`-L 10,20`): only without spaces and quotes, and not in a word that begins with a single `-`, where PowerShell knows no list. No block stands after a comma.
 
 **A block** (`{ … }`) passes in PowerShell only, for the cmdlets that have `block`, and only when it matches that pattern of `blocks` as a whole, whatever its case. Its signs are those above.
+
+**What goes through `|`** in PowerShell. A cmdlet that takes a `path` takes one from there, too: `echo C:\other\a.txt | Get-Content` reads that file, `Import-Csv a.csv | Get-Content` the ones in the column `Path`. So a cmdlet with a `path` among its `words` or `values` that is given none and stands after `|` is known only when it gets files (`pipe`); one with `search` also when it gets text. A program hands on text. `same` hands on what it got, but with `-ExpandProperty` it is as `part`: of files and of text that hands on text, as the part of a file may be the folder it is in; of anything else, anything.
 
 **`cd`** (`chdir`, `set-location`, `sl`) has one word, a folder in the project that is there, which counts as a `path`, too. It is the first command of a line or stands after `;` or a line end, and isn't piped: `&&` may stand after it, `||` not. From there on paths are of that folder.
 
@@ -62,7 +64,8 @@ The first word, bare, never in quotes, without a path. Case doesn't count, nor d
 | `attached` | Options with nothing after them, or a text after `=` |
 | `values` | Options with a value, by its kind: the next word, or after `=` |
 | `optional` | The same, where the value may be left out: the next word is it when there is one that isn't an option |
-| `alone` | Options that pass only as the one word there is, letter by letter; then it `reads`, whatever `does` says |
+| `pairs` | Options with two values, both of this kind: `--arg a b` |
+| `alone` | Options that pass only as the one word there is, letter by letter; then it `reads`, whatever `does` says. Only where no file of the project can say which program that is, or have it run something: `cargo --version` starts what `rust-toolchain.toml` names, so there it is a subcommand or a flag |
 | `joined` | One-letter options without a value may stand together: `-rn` |
 | `numbers` | `-20` is an option |
 | `slash` | Options begin with `/` too, in any case, and each word that does is one. Git Bash makes a path of such a word, so there it isn't known. A value stands after `:` (`/c:x`) or is the next word |
@@ -72,6 +75,7 @@ The first word, bare, never in quotes, without a path. Case doesn't count, nor d
 | `needs` | One of these options has to be there; what stands after `--` counts, where that has an entry. With `starts` it has to stand before that program |
 | `after` | An entry for what stands after `--`. Not there: `--` passes, and changes nothing |
 | `block` | The kind of block it takes |
+| `pipe` | Of a cmdlet, what it hands on through `|`: `files` it was told to look at; `text`; `search`: text, and it takes text for what to look in; `same`: what it got; `part`: a part of what it got, or a text about it. Not there: anything |
 | `starts` | Of a program or a subcommand. The next word is one of these programs, in any case but without an ending, and it and the rest are read by that one's entry. What it does is said here, not there |
 | `commands` | Subcommands, by all their words (`stash list`), `|` between two names. The longest that fits is taken. Before one only the options of the program itself. A program with `commands` and none of them passes only by `alone` or `starts` |
 | `with` | Shared options, from `groups`; what is there and here is put together |

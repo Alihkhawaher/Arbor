@@ -16,12 +16,21 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 | Amazon's frames | Messages in Bedrock's stream |
 
 - **An address** may be typed as people type it: `localhost:8080` is enough. A key goes into the vault.
+  It goes to no other address than the one it was typed in for, also in the moments of a change: the old key goes first, then the
+  address changes, then the new key comes. A change that breaks off leaves a key missing, never one at the wrong address: it has to be
+  typed again then. Another region, or another resource in Azure, is another address. Another path, or the
+  same address with or without its `http://`, keeps the key.
 - **The list of models** comes from the server. What it doesn't say (window, prices, whether it sees) is filled in from Arbor's own
-  table of the big families, or stays unknown and shows as such.
+  table of the big families, or stays unknown and shows as such. It counts for the provider as it is now: after a change of its address
+  or its key, in this window or another one, or in a terminal, its server is asked anew.
 - **Where a model is chosen** every provider is in sight, however many models another one has: of each the first few and the chosen one,
   then a line that opens the others. One that doesn't answer or has no models is there with the reason. In a search each hit says whose it
   is. A provider that is added, changed or removed shows at once in every open page, whoever did it. When a chosen model's provider was
-  removed, the choice says so; no new session is made with it, and the setting stays as it is until another one is chosen.
+  removed, the choice says so, and the setting stays as it is until another one is chosen. The page makes no new session with it. One that
+  is made in another way has the model that was chosen last, else the first one that is known, else none until there is a provider, and
+  its chat says so.
+- **A provider's name** is that of its kind. When there is one of that name already, the form proposes another with its address, to be changed
+  as one likes. Those that have the same name all the same are shown with their address beside it.
 - **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Each is said in the server's words, and a
   level that a model doesn't have becomes the nearest one that isn't more. Thinking that a provider sealed goes back to it as it
   came, as long as the chat before it hasn't changed. Behind vLLM, and at a server that isn't in the table, the models whose

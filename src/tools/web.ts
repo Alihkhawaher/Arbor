@@ -115,6 +115,7 @@ export const webTool: Tool = {
 		const url = addressIn(args);
 		const place = await placeOf(url);
 		seen.set(`${session.id} ${url.host}`, place);
+		if (seen.size > 1_000) seen.delete(seen.keys().next().value as string);
 		const isAsked = !host.allowed(session.id, keyOf(url)) && place.isNear;
 		return { title: `Get ${oneLine(url.href, 120)}`, ...wholeOf(url.href, 120), inPlan: true, changes: [], needs: isAsked ? [asksFor(url)] : [] };
 	},

@@ -1,7 +1,7 @@
 /** Where a `git push` goes, and which branches it moves there, as far as its words and the repository's settings tell. */
 
 import { ask } from "./git";
-import type { Step } from "./steps";
+import { OPEN_BRANCH, type Step } from "./steps";
 
 export interface Push {
 	remote: string | null; // Its name, or the address given instead of one.
@@ -86,11 +86,13 @@ export async function pushOf(at: string, args: string[], step: Pick<Step, "args"
 	const follows = async (branch: string) => {
 		if (!/^(?:upstream|tracking)$/.test(kind ?? "")) return branch;
 		if (step.drift) return null; // `git checkout -b a origin/main` says it only as it runs.
-		const there = await setting(`branch.${branch}.merge`);
-		return there ? plain(there) : branch;
+		// Only with a remote of its own, whichever that is, and only when it is one.
+		const [there, ...more] = (await setting(`branch.${branch}.remote`)) ? await settings(`branch.${branch}.merge`) : [];
+		return there && !more.length ? plain(there) : branch;
 	};
 	/** Where a ref goes; `rules`: those of the settings that say where one without a ":" does. */
-	const target = async (spec: string, rules: string[]): Promise<string | null> => {
+	const target = async (given: string, rules: string[]): Promise<string | null> => {
+		const spec = own ? given.replace(OPEN_BRANCH, () => own) : given;
 		if (isOpen(spec) || /[*^]/.test(spec)) return null;
 		const [from, to] = spec.split(/:(?=[^:]*$)/);
 		// `a:HEAD` is whatever branch is open there.
@@ -103,7 +105,10 @@ export async function pushOf(at: string, args: string[], step: Pick<Step, "args"
 			if (source.includes("*")) return null;
 			if (plain(source) === name && rule.includes(":")) return target(rule, []);
 		}
-		return isHead ? own : follows(name);
+		if (isHead || name.startsWith("tag ")) return isHead ? own : name;
+		const isThere = async (kind: string) => (await line(at, "rev-parse", "--verify", "--quiet", `refs/${kind}/${name}`)) !== null;
+		if (!(await isThere("heads")) && (await isThere("tags"))) return `tag ${name}`;
+		return spec.startsWith("+") ? name : follows(name);
 	};
 	const branchesOf = async () => {
 		if (wide || (!specs.length && kind === "matching" && !rules.length) || (await setting(`remote.${remote}.mirror`)) === "true") return null;

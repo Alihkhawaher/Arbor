@@ -33,7 +33,7 @@ export type ResultEntry = Omit<ToolItem, "type" | "ask" | "output" | "written" |
 	t: "result"; call: string; text: string; media: string[]; whole?: Whole;
 };
 export type Whole = { detail?: string; output?: string };
-export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; undo?: boolean }; // `undo`: only as `walk` gives it.
+export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; provider?: string; undo?: boolean }; // `undo`: only as `walk` gives it.
 export type CompactedEntry = {
 	t: "compacted"; id: number; at: number;
 	from: number; // The first item that is still sent word for word.
@@ -52,8 +52,8 @@ export type Entry =
 	| ({ t: "head"; id: number } & Head)
 	| { t: "left"; id: number; files: string[] } // Media that a provider refused: the model gets a line in their place.
 	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
-	/** Taken back to before this item; null: only the files. `note`: what the page shows of it; Arbor 5.0 wrote none. */
-	| { t: "back"; to: number | null; files: boolean; note?: { id: number; at: number; text: string } }
+	/** Taken back to before this item; null: only the files. `failed`: a failed turn went with it. `note`: what the page shows of it; Arbor 5.0 wrote none. */
+	| { t: "back"; to: number | null; files: boolean; failed?: boolean; note?: { id: number; at: number; text: string } }
 	| { t: "forth" }; // Takes the `back` before it back.
 type Line = Entry & { next: number };
 type Back = Extract<Line, { t: "back" }>;
@@ -311,8 +311,8 @@ export function itemsOf(entry: Entry): Item[] {
 	}
 	if (entry.t === "result") return [toolItem(entry)];
 	if (entry.t === "note") {
-		const { id, at, level, text, undo } = entry;
-		return [{ type: "note", id, at, level, text, ...(undo !== undefined && { undo }) }];
+		const { id, at, level, text, undo, provider } = entry;
+		return [{ type: "note", id, at, level, text, ...(undo !== undefined && { undo }), ...(provider && { provider }) }];
 	}
 	if (entry.t === "compacted") {
 		const { id, at, before, after, summary } = entry;

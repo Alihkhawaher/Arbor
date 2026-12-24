@@ -3,7 +3,7 @@
 import { beforeAll, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { madeUpContext, tempFolder } from "../testing";
 import { Skills } from "./ask";
 import { Changes } from "./changes";
@@ -11,38 +11,48 @@ import { OwnCheckpoints } from "./checkpoints";
 import { deleteTool } from "./delete";
 import { editTool } from "./edit";
 import { farPaths } from "./far";
-import { entryAt, foundAt, onWindows, pathOf, realPath } from "./files";
+import { entryAt, foundAt, isFolder, onWindows, pathOf, realPath } from "./files";
 import { lookAt } from "./guard";
 import { projectFolders, rulesIn } from "./ignore";
-import type { Copies } from "./losses";
+import { type Copies, foldersOfGit } from "./losses";
 import { asksToEdit, asksToRead, isGuarded } from "./places";
 import { readTool } from "./read";
 import type { Shell } from "./reading";
 import { endWorkers, findTool, searchTool } from "./search";
-import { isFolder, stepsOf } from "./steps";
+import { type Step, stepsOf } from "./steps";
 import { OwnWorkspace } from "./workspace";
 
 const LEADS: Partial<Record<Shell, string[]>> = {
 	bash: [
-		"cat //h1/s/a", "cat \\\\\\\\h1\\\\s", "cat '\\\\h1\\s\\a'", "A=//h1/s cat a", "cat < //h1/s/a", "ls > //h1/s/a",
-		"node -e \"x('\\\\\\\\\\\\\\\\h1\\\\\\\\s')\"", "python - <<E\nopen(r'\\\\h1\\s')\nE", "for f in //h1/s/*; do cat $f; done",
+		"cat //h1/s/a", "cat \\\\\\\\h1\\\\s", "cat '\\\\h1\\s\\a'", "cat < //h1/s/a", "ls > //h1/s/a",
+		"python x.py < //h1/s/a", "python //h1/s/a.py", "node -e \"fs.readFileSync('//h1/s/a')\"", "docker exec web cat //h1/s/*", "find //h1/s -name a", "xmllint --xpath //a/b \\\\\\\\h1\\\\s", "node -e \"x('\\\\\\\\\\\\\\\\h1\\\\\\\\s')\"", "python - <<E\nopen(r'\\\\h1\\s')\nE", "for f in //h1/s/*; do cat $f; done",
 		"ls //h1", "cd //h1/s && ls", "curl file://h1/s/a", "curl file:////h1/s/a", "grep x //h1/s/a", "grep -f //h1/s/a b",
 		"grep --exclude-from //h1/s/a b c", "git -C //h1/s status", "git clone file://h1/s/a", "git clone //h1/s/a",
 		"foo --file=//h1/s/a", "gcc -I//h1/s a.c", "cat '\\\\?\\UNC\\h1\\s\\a'", "bash -c 'cat //h1/s/a'", "curl -T a @//h1/s",
+		// Without quotes for any program, git too.
+		"python x.py //h1/s/a", "foo --config //h1/s/a", "openssl x509 -in //h1/s/a", "npm install //h1/s/a", "jq . //h1/s/a", "test -f //h1/s/a", "A=//h1/s/x", "GIT_DIR=//h1/s git log", "find . -newer //h1/s/a", "docker build //h1/s/a",
+		"git add //h1/s/a", "git --git-dir=//h1/s log", "git diff --no-index a //h1/s/b", "git -c core.hooksPath=//h1/s commit -m x", "git --git-dir='\\\\h1\\s' log", "git status '\\\\h1\\s'", "foo //h1/\"s s\"/a", "cat '//home/s/a'",
+		"node -e \"import('//h1/s/a.js')\"", "python -c \"sqlite3.connect('//h1/s/a.db')\"",
 	],
 	cmd: [
 		"type \\\\h1\\s\\a", "dir \\\\h1", "findstr /g:\\\\h1\\s\\a x b.txt", "findstr x \\\\h1\\s\\a",
 	],
 	powershell: [
-		"gc \\\\h1\\s\\a", "[IO.File]::ReadAllText('\\\\h1\\s\\a')", "$x='\\\\h1\\s'", "gc FileSystem::\\\\h1\\s\\a",
+		"gc -LiteralPath //h1/s/a", "foo -Path //h1/s/a", "gc \\\\h1\\s\\a", "[IO.File]::ReadAllText('\\\\h1\\s\\a')", "$x='\\\\h1\\s'", "gc FileSystem::\\\\h1\\s\\a",
 		"sls -Path \\\\h1\\s\\a x", "sls x \\\\h1\\s\\a", "gc -Path:\\\\h1\\s\\a", "gc \"\\\\$server\\c$\\a\"", "dir a,\\\\h1\\s",
-		"& '\\\\h1\\s\\a.exe'", "gc //h1/s/a",
+		"& '\\\\h1\\s\\a.exe'", "gc //h1/s/a", "& '//h1/s/a.exe'", "foo //h1/s/a", "git add \\\\h1\\s\\a", "git --git-dir=\\\\h1\\s log", "git diff --no-index a \\\\h1\\s\\b",
+		"[IO.File]::ReadAllText('//h1/s/a')", "[System.IO.Directory]::GetFiles(\"//h1/s\")", "New-Object System.IO.StreamReader('//h1/s/a')", "[Reflection.Assembly]::LoadFrom('//h1/s/a.dll')", "[IO.File]::Copy('a', '//h1/s/a')",
 	],
 };
 const STAYS: Partial<Record<Shell, string[]>> = {
 	bash: [
-		"curl https://example.com/a//b/c", "cmd //c dir", "taskkill //F //PID 12", "xcopy //e/y a b", "docker run -v //c/work:/app x",
-		"rg \"//nolint\" src", "grep -rn \"//foo/bar\" src", "grep -e '//foo/bar' src", "bazel build //src/main:app",
+		// What is only spelled like it: a path for the other side, an XPath, a text.
+		"docker exec -it web //bin/bash", "docker exec web ls //app/src", "docker run --rm -v \"$PWD\":/w -w //w/x node:22 npm test", "kubectl exec pod -- //bin/sh -c 'ls'",
+		"ssh ana@example.com ls //srv/www", "docker exec web cat //etc/hosts", "ssh ana@example.com tail //var/log/a", "xmllint --xpath '//project/version' pom.xml", "xmlstarlet sel -t -v \"//dependency/artifactId\" pom.xml",
+		"git log -S'//server/api' --oneline", "git log -G '//server/api'", "git grep '//server/api'", "find . -name '*.ts' -exec grep -l '//TODO/later' {} +",
+		"npm run test -- --grep \"//api/users\"", "x='//a/b'; echo $x", "node -e \"fetch('//cdn.x.test/a.js')\"",
+		"python -c \"print(tree.xpath('//project/version'))\"", "jq -r '\"//a/b\"' a.json", "curl https://example.com/a//b/c", "cmd //c dir", "taskkill //F //PID 12", "xcopy //e/y a b", "docker run -v //c/work:/app x",
+		"rg \"//nolint\" src", "grep -rn \"//foo/bar\" src", "grep -e '//foo/bar' src", "foo --xpath='//a/b'",
 		"echo '//foo/bar'", "git commit -m '//foo/bar x'", "sed 's//foo/g' a", "git clone https://x.com/a.git",
 		"findstr //s //i foo a", "node -e 'a.split(\"\\\\n\\\\n\")'", "awk '//foo/ {print}' a",
 		"curl file://localhost/c:/a file:///c:/a", "ls C://work/a", "foo > /dev/null", "cat <<E > a.md\n//foo/bar \\\\h\\s\nE",
@@ -51,6 +61,8 @@ const STAYS: Partial<Record<Shell, string[]>> = {
 		"type a > nul",
 	],
 	powershell: [
+		"Select-Xml -Path pom.xml -XPath '//project/version'", "[xml](gc pom.xml) | Select-Xml '//dependency/artifactId'", "$x = '//a/b'", "$doc.SelectNodes('//a/b')", "foo '//a/b'", "\"//comment/x\" | Out-File -Append a.txt",
+		"'\\\\server\\share' -match 'x'", "$a -replace '//a/b','/'", "docker exec web ls //app/src",
 		"ls | ? { $_.FullName -notmatch '\\\\node_modules\\\\bin' }", "gc a | sls '\\\\bin\\\\Debug'",
 		"$a -replace '\\\\xx\\\\yy','\\\\zz\\\\y'", "gc 'C:\\\\work\\\\a'", "gc HKLM:\\\\Software\\\\a",
 		"[IO.Directory]::GetFiles('\\\\.\\pipe\\')", "$a.Split('\\\\')", "gc '\\\\?\\C:\\work\\a'",
@@ -174,6 +186,13 @@ test.skipIf(!onWindows)("nobody touches what a link leads to, however it is writ
 				expect((await lookAt(line, "bash", own, copies)).needs.some((need) => need.always), line).toBe(true);
 			}
 		}
+		// By a pattern, too, however deep it goes.
+		mkdirSync(at("web"));
+		symlinkSync(FAR, at("web/away"), "dir");
+		for (const line of ["cat */*/secret.txt", "ls */*", "head */*/*", "wc -l */*.txt", "cat **/secret.txt", "ls **", "ls */* | sort"]) {
+			expect((await lookAt(line, "bash", own, copies)).needs.some(({ why, always }) => always && why.includes("another computer")), line).toBe(true);
+		}
+		expect((await lookAt("cat **/*.ts", "bash", own, copies)).needs.length).toBeGreaterThan(0);
 		expect(realPath(at("long/a"))).toBe(`${FAR}\\a`);
 		mkdirSync(at("other"));
 		symlinkSync(pipe, at("other/.git"), "dir");
@@ -189,7 +208,7 @@ test.skipIf(!onWindows)("nobody touches what a link leads to, however it is writ
 	}
 }, 30_000);
 
-test("bash goes up from where a link leads, the others from where it stands", async () => {
+test("up over a link both are looked at: from where it leads, and from where it stands", async () => {
 	if (!hasLinks && onWindows) return;
 	const own = madeUpContext();
 	const at = (name: string) => join(own.session.folder, name);
@@ -200,15 +219,56 @@ test("bash goes up from where a link leads, the others from where it stands", as
 	writeFileSync(join(away, "b.txt"), "b");
 	symlinkSync(at("web/deep"), at("near"), "junction");
 	symlinkSync(join(away, "in"), at("away"), "junction");
-	const taken = async (line: string, shell: Shell) => (await lookAt(line, shell, own, copies)).copy.map((path) => realpathSync.native(path));
 	const real = (name: string) => realpathSync.native(at(name));
-	for (const line of ["rm near/../b.txt", "cd near && rm ../b.txt", "rm n*r/../b.txt", "rm near/../../web/b.txt", "echo x > near/../b.txt"]) {
-		expect(await taken(line, "bash"), line).toEqual([real("web/b.txt")]);
+	const [byName, byLink] = [real("b.txt"), real("web/b.txt")];
+	mkdirSync(at("web/more"));
+	writeFileSync(at("web/more/b.txt"), "b");
+	const cases: [string, Shell, string[]][] = [
+		// Which one it is depends on the program: `rm` of Unix or one of Windows.
+		["rm near/../b.txt", "bash", [byName, byLink]], ["echo x > near/../b.txt", "bash", [byName, byLink]], ["cd near; rm ../b.txt", "bash", [byName, byLink]],
+		["rm near/../more/b.txt", "bash", [real("web/more/b.txt")]], ["Remove-Item near/../b.txt", "powershell", [byName, byLink]], ["del near\\..\\b.txt", "cmd", [byName, byLink]],
+		["cd near && echo x > ../b.txt", "bash", [byName, byLink]], ["cd near && Remove-Item ../b.txt", "powershell", [byName, byLink]],
+		// `cd` goes by the name when there is such a folder, but for `-P`, `-eP` and `set -P`.
+		["cd near; cd ..; rm b.txt", "bash", [byName, byLink]], ["cd -LP near/.. && rm b.txt", "bash", [byName, byLink]], ["cd near/../more && rm b.txt", "bash", [real("web/more/b.txt")]],
+		// Over an ordinary folder there is one.
+		["rm web/../b.txt", "bash", [byName]], ["rm ./web/more/../../b.txt", "bash", [byName]], ["cd web/more; rm ../b.txt", "bash", [byLink]], ["cd web/../web && rm b.txt", "bash", [byLink]],
+		["cd web && npm run build && rm ../b.txt", "bash", [byName]], ["cd web; npm ci; cd ..; rm b.txt", "bash", [byName]], ["mkdir -p new/a && rm new/a/../../b.txt", "bash", [byName]],
+		["mkdir new && cd new && cmake .. && rm ../b.txt", "bash", [byName]], ["cd web && ln -s ../a c && cd .. && rm b.txt", "bash", [byName]],
+		["rm -f web/x && ln -s ../y web/x && ln -s ../z . && cd web && rm ../b.txt", "bash", [byName]],
+		["git clone https://example.com/hats.git && cd hats && npm ci && cd .. && rm b.txt", "bash", [byName]],
+	];
+	for (const [line, shell, files] of cases) if (onWindows || shell !== "cmd") {
+		const look = await lookAt(line, shell, own, copies);
+		expect(look.copy.map((path) => realpathSync.native(path)).sort(), `${shell}: ${line}`).toEqual(files);
+		expect(look.needs.some(({ always }) => always), `${shell}: ${line}`).toBe(false);
 	}
-	// `cd` itself goes back to where the link stands.
-	for (const line of ["cd near; cd ..; rm b.txt", "cd near/.. && rm b.txt"]) expect(await taken(line, "bash"), line).toEqual([real("b.txt")]);
-	expect(await taken("Remove-Item near/../b.txt", "powershell")).toEqual([real("b.txt")]);
-	for (const line of ["cat away/../b.txt", "cd away && cat ../b.txt", "cat aw*/../b.txt"]) {
+	// Where a link may be that nobody sees yet, it asks.
+	for (const [line, shell] of [
+		["rm -rf n*r/../b.txt", "bash"], ["rm -rf none/../b.txt", "bash"], ["cd none && rm ../b.txt", "bash"], [`ln -s ${away} l && rm -rf l/../b.txt`, "bash"],
+		[`ln -s ${away} l && rm -rf l*/../b.txt`, "bash"], [`ln -s ${away} l; cd l; rm ../b.txt`, "bash"], [`rm -r web && ln -s ${away} web && cd web && rm ../b.txt`, "bash"],
+		["cmd //c 'mklink /J l C:\\other\\deep' && rm -rf l/../b.txt", "bash"], ["pwsh -c 'New-Item -ItemType Junction l -Target C:/other' && rm -rf l/../b.txt", "bash"],
+		[`ln -s ${away} web && rm -rf web/${basename(away)}/../b.txt`, "bash"], ["node make.js && rm -rf web/../b.txt", "bash"], ["node make.js && rm -rf l/../b.txt", "bash"], ["cd near; rm near/../../b.txt", "bash"],
+		["New-Item -ItemType Junction l -Target C:/other; Remove-Item l/../b.txt", "powershell"],
+	] as [string, Shell][]) expect((await lookAt(line, shell, own, copies)).needs.some(({ always }) => always), `${shell}: ${line}`).toBe(true);
+	const inGit = (line: string) => foldersOfGit(stepsOf(line, "bash", own.session.folder).steps.at(-1) as Step).map((path) => realpathSync.native(path));
+	expect(inGit("cd near && git -C .. push")).toEqual([real("."), real("web")]);
+	expect(inGit("git -C web/.. push")).toEqual([real(".")]);
+	expect(inGit("git -C near/.. push")).toEqual([real("."), real("web")]);
+	// Lines that only read, too: from a link to the project itself it goes out of it.
+	symlinkSync(own.session.folder, at("self"), "junction");
+	const asks = async (line: string) => (await lookAt(line, "bash", own, copies)).needs.map(({ why }) => why);
+	expect(await asks("cd web; cat ../b.txt")).toEqual([]);
+	expect((await asks("cd self; cat ../b.txt")).join()).toContain("Reads outside");
+	expect((await asks("cd near; cd ..; cat ../b.txt")).join()).toContain("Reads outside");
+	// One that must not go counts, whichever of the two it is.
+	mkdirSync(at("kept/deep"), { recursive: true });
+	writeFileSync(at("kept/c.txt"), "c");
+	symlinkSync(at("kept/deep"), at("deep"), "junction");
+	const some: Copies = { ...copies, without: async (_, paths) => paths.map((path) => (path.includes("kept") ? "git ignores it" : null)) };
+	for (const line of ["cd deep; rm ../c.txt", "rm deep/../c.txt"]) {
+		expect((await lookAt(line, "bash", own, some)).needs.some(({ why, always }) => always && why.includes("kept/c.txt")), line).toBe(true);
+	}
+	for (const line of ["cat away/../b.txt", "cd away && cat ../b.txt"]) {
 		expect((await lookAt(line, "bash", own, copies)).needs.map(({ why }) => why), line).toContain(`Reads outside this session's folder: ${realpathSync.native(join(away, "b.txt"))}`);
 	}
 });

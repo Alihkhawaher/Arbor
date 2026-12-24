@@ -1,13 +1,14 @@
 /** The commands of a line as programs that run: without what stands before them, with those in a shell's own text, and where. */
 
 import { homedir } from "node:os";
-import { readdirSync, statSync } from "node:fs";
-import { join, parse, resolve } from "node:path";
-import { entryAt, isFar, leadsFar, onWindows, pathFor, realPath } from "./files";
+import { readdirSync, type Stats } from "node:fs";
+import { basename, join, parse, resolve } from "node:path";
+import { entryAt, isFar, isFolder, isInside, leadsFar, onWindows, pathsFor, realPath } from "./files";
+import { ofGitBash } from "./shells";
 import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
-import type { Shell } from "./reading";
-import { FETCHES, GOES, has, hasLetter, isKnown, LEADS, ofGit, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
+import type { Hands, Shell } from "./reading";
+import { DELETERS, FETCHES, GOES, has, hasLetter, isKnown, LEADS, ofGit, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
 
 export interface Step {
 	name: string; // The program, as `programName` gives it. Empty: only something is written.
@@ -20,17 +21,23 @@ export interface Step {
 	at: string[]; // The folders it may run in. None: only the shell knows.
 	/** Something else gives it more files, as `xargs` and `find` do: the folders they are in, none when only the shell knows. */
 	given: string[] | null;
+	comes?: Hands; // Behind `|` in PowerShell: what that gives it.
 	inner: boolean; // It is a shell whose code was read, and its commands follow.
 	blind: boolean; // It is a shell with code that can't be read here.
 	goes: string[] | null; // Of a `cd`: the folders it may lead to, null when only the shell knows.
 	changed: Set<string>; // Variables that have another value here than outside.
 	home: string; // The session's folder, which may be on another computer.
 	drift: Drift; // What the line did to git before.
+	/** Folders that the line made before, and the names it gave to some that are elsewhere: links and drives. */
+	dirs: string[];
+	linked: string[];
+	ran: boolean; // Something ran before that may have made a link that isn't seen.
 }
 
 /** Another branch may be open than now, or git may have other settings. */
 export type Drift = "" | "branch" | "settings";
-export interface Steps { steps: Step[]; sure: boolean; words: number; changed: Set<string>; home: string; drift: Drift }
+type Around = Pick<Step, "changed" | "home" | "drift" | "dirs" | "linked" | "ran">;
+export interface Steps extends Around { steps: Step[]; sure: boolean; words: number }
 
 const DEEPEST = 5; // Code within code within code.
 /** More than that nobody writes, and Arbor doesn't look through: it asks. */
@@ -99,32 +106,41 @@ function codeOf({ name, args, shell, pieces }: Step): [code: string, shell: Shel
 	return code === undefined ? null : [code, "bash"];
 }
 
-/** Whether a shell gets code that isn't in the line: from a pipe, out of another command, or packed up. */
-function isBlind({ name, args, pieces, command, shell }: Step, code: string | undefined, earlier: Step[]): boolean {
+/** Whether a shell gets code that isn't in the line: from a pipe, out of another command, or packed up. It is the last of these steps. */
+function isBlind({ name, args, pieces, command, shell }: Step, code: string | undefined, steps: Step[]): boolean {
+	const earlier = () => steps.slice(0, -1); // Without itself.
+	// `& ([scriptblock]::Create((irm ...)))`, `bash <(curl ...)`.
+	if (command.calls.includes("[scriptblock]::create") && fetches(earlier(), command.depth)) return true;
+	if (command.fromInner && (SHELLS.has(name) || /^(?:source|\.)$/.test(name)) && fetches(earlier(), command.depth)) return true;
 	const isPower = name === "powershell" || name === "pwsh";
 	const runs = name === "iex" || name === "invoke-expression";
 	if (!SHELLS.has(name) && !runs && name !== "eval") return false;
 	if (isPower && args.some((arg) => /^[-/]e(?:nc?|c|nco\w*)?$/i.test(arg))) return true;
 	const isPiped = command.fed && !command.reads.length && !command.texts.length;
-	if (code === undefined || code === "-") return isPiped && (runs || code === "-" || !args.some((arg) => !/^[-/+]./.test(arg)) || (!isPower && hasLetter(args, "s")));
+	if (code === undefined || code === "-") return isPiped && (runs || code === "-" || !args.some((arg) => !/^[-/+]/.test(arg)) || (!isPower && hasLetter(args, "s")));
 	if (!pieces.some(({ open }) => open)) return false;
 	if (runs) return /^\s*["'&.{]*\s*[$(@]|\$?\(\)/.test(code);
 	// `eval "$(ssh-agent)"` is how a program sets itself up.
-	return shell !== "cmd" && code.includes("$()") && earlier.some((step) => step.command.depth > command.depth && FETCHES.has(step.name));
+	if (shell !== "cmd" && code.includes("$()") && fetches(earlier(), command.depth)) return true;
+	// `x=$(curl ...); eval "$x"`.
+	return [...code.matchAll(/\$\{?(\w+)/g)].some(([, name]) => steps.some((step, n) =>
+		step.before.some(({ text, open }) => open && text.startsWith(`${name}=`)) && fetches(steps.slice(0, n), step.command.depth)));
 }
 
+/** Options of every cmdlet that have a value: `-ErrorAction Stop`, `-ea 0`; and `-StackName`. */
+const OF_CMDLET = /^-(?:e(?:a|v|rror\w*)|w(?:a|v|arning\w*)|i(?:nfa|v|nformation\w*)|o(?:v|b|ut\w*)|p(?:v|ipeline\w*)|st\w*)$/i;
 /** Where a `cd` or `popd` leads. `been`: the folders the line was in before. */
 function goesTo(step: Step, been: string[]): string[] | null {
 	const { shell, pieces, args, at, name, first } = step;
 	const back = been.length ? [...new Set([...been, ...at])] : null;
 	if (name.startsWith("pop")) return back ?? at;
-	const to = pieces.findLast((piece) => !/^-.|^\/d$/i.test(piece.text));
+	const to = pieces.findLast((piece, n) => !/^-.|^\/d$/i.test(piece.text) && !(shell === "powershell" && OF_CMDLET.test(args[n - 1] ?? "")));
 	if (args.some((arg) => /^(?:[-+]|[-+]\d+)$/.test(arg)) && shell !== "cmd") return back;
 	if (!to && name.startsWith("push")) return shell === "bash" ? back : at;
 	// In quotes `cd` is none of cmd's own: it stays where it is.
 	if (shell === "cmd" && (!to || first?.quoted)) return at;
 	// Windows PowerShell stays, PowerShell 7 goes home.
-	const there = filesOf(to ?? "~", step, true);
+	const there = filesOf(to ?? "~", step);
 	const mayStay = (shell === "powershell" && !to) || (shell === "cmd" && /^[a-z]:/i.test(to?.text ?? "") && !has(args, "/d /D"));
 	return there && mayStay ? [...new Set([...there, ...at])] : there;
 }
@@ -143,7 +159,7 @@ function saidBefore(command: Command, shell: Shell, steps: Step[]): Command {
 }
 
 export function stepsOf(line: string, shell: Shell, folder: string): Steps {
-	const all: Steps = { steps: [], sure: true, words: 0, changed: changedIn(line, shell), home: realPath(folder), drift: "" };
+	const all: Steps = { steps: [], sure: true, words: 0, changed: changedIn(line, shell), home: realPath(folder), drift: "", dirs: [], linked: [], ran: false };
 	read(line, shell, [folder], 0, all, null);
 	return all;
 }
@@ -180,14 +196,38 @@ function read(line: string, shell: Shell, folders: string[], depth: number, all:
 
 function add(command: Command, shell: Shell, at: string[], all: Steps, given: Step["given"]): Step {
 	const step = stepOf(command, shell, at, all, given);
+	const inner = step.name === "git" && ofGit(step.args)[0] === "push" ? within(all.steps, command.depth) : [];
+	if (inner.length && inner.every(({ name, args }) => name === "git" && ASKS_BRANCH.test(args.join(" ")))) {
+		step.pieces = step.pieces.map((piece) => (/^(?:HEAD:)?\$\(\)$/.test(piece.text) ? { ...piece, open: false, text: piece.text.replace("$()", () => OPEN_BRANCH) } : piece));
+		step.args = step.pieces.map(({ text }) => text);
+	}
 	all.steps.push(step);
 	all.drift = driftOf(step);
+	const [sub, rest] = step.name === "git" ? ofGit(step.args) : ["", []];
+	const cloned = sub === "clone" ? [basename(rest.at(-1) ?? "", ".git")] : [];
+	const made = /^(?:mkdir|md)$/.test(step.name) ? step.pieces : cloned;
+	all.dirs = [...all.dirs, ...made.flatMap((piece) => filesOf(piece, step) ?? [])];
+	all.linked = [...all.linked, ...namesMadeBy(step, all.steps.some(({ name }) => DELETERS.has(name)))];
+	all.ran ||= !!step.first && !GOES.has(step.name) && !MAKES_NONE.test(step.name);
 	return step;
+}
+
+const MAKES_NONE = /^(?:echo|printf|mkdir|md|touch|rm|rmdir|rd|del|cat|ls|dir|pwd|test|true|sleep|export|set|grep|rg|head|tail|wc)$/;
+/** `isFree`: something was deleted before, so that a link may take the place of a folder that is there now. */
+function namesMadeBy(step: Step, isFree: boolean): string[] {
+	const { name, args, pieces, at } = step;
+	const isLink = /^(?:new-item|ni)$/.test(name) && args.some((arg) => /^(?:junction|symboliclink)$/i.test(arg));
+	if (!isLink && !/^(?:ln|mklink|subst|new-psdrive|ndr|mount)$/.test(name) && !(name === "net" && args[0] === "use")) return [];
+	const named = pieces.flatMap((piece) => filesOf(piece, step) ?? []);
+	const paths = [...named, ...[...at, ...named.filter(isFolder)].flatMap((folder) => pieces.map(({ text }) => join(folder, basename(text))))]
+		.filter((path) => !at.some((folder) => isInside(path, folder)));
+	const drives = (/^(?:subst|new-psdrive|ndr|net|mount)$/.test(name) ? args : []).flatMap((arg) => /^([a-z]):?$/i.exec(arg)?.[1] ?? []).map((letter) => `${letter}:\\`);
+	return [...drives, ...paths.filter((path) => isFree || entryAt(path)?.isSymbolicLink() !== false)];
 }
 
 const SETS = /^(?:push|remote|branch|url|include\w*|core\.(?:worktree|bare|sshcommand))\b/i;
 /** What git's settings and the open branch are after this step. */
-function driftOf({ name, args, before, pieces, command, drift }: Step): Drift {
+export function driftOf({ name, args, before, pieces, command, drift }: Step): Drift {
 	if (drift === "settings" || command.sets.toLowerCase().startsWith("$env:git_")
 		|| (/^(?:|export|set|env)$/.test(name) && [...before, ...pieces].some(({ text }) => /^GIT_\w+=/.test(text)))) return "settings";
 	if (name === "gh") return /\b(?:checkout|clone|fork)\b/.test(args.slice(0, 2).join(" ")) ? "branch" : drift;
@@ -202,15 +242,19 @@ function driftOf({ name, args, before, pieces, command, drift }: Step): Drift {
 	return moves ? "branch" : drift;
 }
 
-type Around = Pick<Step, "changed" | "home" | "drift">;
-function stepOf(command: Command, shell: Shell, at: string[], { changed, home, drift }: Around, given: Step["given"]): Step {
+function stepOf(command: Command, shell: Shell, at: string[], { changed, home, drift, dirs, linked, ran }: Around, given: Step["given"]): Step {
 	const program = programIn(command.words, shell);
 	const [first = null, ...pieces] = command.words.slice(program);
 	const before = command.words.slice(0, program);
+	// `env -C web rm a`, `sudo -D web rm a`.
+	const isEnv = before.some(({ text }) => programName(text) === "env");
+	const to = before.findIndex(({ text }) => /^--chdir(?:=|$)/.test(text) || text === (isEnv ? "-C" : "-D"));
+	const [option, folder] = [before[to], before[to + 1]];
+	if (option) at = filesOf(option.text.includes("=") ? { ...option, text: option.text.slice(8) } : folder ?? "", { changed, home, dirs, linked, ran, at, shell }) ?? [];
 	const isFed = before.some((word) => programName(word.text) === "xargs") || (command.fed && shell === "powershell");
 	return {
 		name: first && !command.value ? nameOf(first.text, shell) : "", first, pieces, args: pieces.map((piece) => piece.text), before,
-		command, shell, at, given: given ?? (isFed ? at : null), inner: false, blind: false, goes: null, changed, home, drift,
+		command, shell, at, given: given ?? (isFed ? at : null), inner: false, blind: false, goes: null, changed, home, drift, dirs, linked, ran,
 	};
 }
 
@@ -264,6 +308,17 @@ function readInside(step: Step, depth: number, all: Steps): void {
 	}
 }
 
+/** The open branch, by its own command: `git push origin "$(git branch --show-current)"`. It stands in a step as this, not as something unknown. */
+export const OPEN_BRANCH = "$(git branch --show-current)";
+const ASKS_BRANCH = /^(?:branch --show-current|rev-parse --abbrev-ref (?:HEAD|@)|symbolic-ref (?:-q |--quiet )?--short (?:-q |--quiet )?HEAD)$/;
+
+/** The commands whose results stand in the words of the next one. */
+function within(steps: Step[], depth: number): Step[] {
+	const from = steps.findLastIndex(({ command }) => command.depth <= depth);
+	return steps.slice(from + 1);
+}
+const fetches = (steps: Step[], depth: number) => within(steps, depth).some(({ name }) => FETCHES.has(name));
+
 const isExec = (arg: string) => /^(?:-exec|-execdir|-ok|-okdir|-x|-X|--exec|--exec-batch)$/.test(arg);
 
 /** Where `find` looks. None: only the shell knows. */
@@ -276,24 +331,24 @@ function lookedIn(step: Step): string[] {
 	return there.length ? there : step.at;
 }
 
-export function isFolder(path: string): boolean {
-	try {
-		return !leadsFar(path) && statSync(path).isDirectory();
-	} catch {
-		return false;
-	}
-}
-
 /** Variables whose value is known before the command runs. */
 const KNOWN = ["HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "PWD", "CD"];
-const USED = new RegExp("(?:\\$(?:env:)?<>\\b|\\$\\{(?:env:)?<>\\}|%<>%)(?!\\s*(?:[-+*/%]|\\?\\?)?=(?!=))"
+const USED = new RegExp("(?:\\$(?:env:)?<>\\b|\\$\\{(?:env:)?<>\\}|%<>%)(?!(?:\\s*,\\s*\\$[\\w:]+){0,5}\\s*(?:[-+*/%]|\\?\\?)?=(?!=)|\\s+in\\b)"
 	.replaceAll("<>", `(?:${KNOWN.join("|")})`), "gi");
 
-/** Those of them that a line may change: it names them where it doesn't read them, or runs a file in the same shell. */
+/** What may give any variable a value: a file that runs in the same shell, and a name that isn't written out, as when `.env` is read. */
+const SETS_ANY = [
+	/(?:^|[;&|({\n])[ \t]*(?:source|\.|call)[ \t]/i, /\.(?:ps1|psm1|bat|cmd)\b/i, /\benv[ \t]+-i\b/,
+	/\b(?:export|declare|typeset|readonly|local|read|unset|eval|mapfile|readarray|printf[ \t]+-v)\b(?:[ \t]+[^\s;&|=$`"']+(?:=(?:"[^"]*"|'[^']*'|[^\s"';&|]*))?){0,50}[ \t]+["']?[^\s=;&|]*[$`]/,
+	/(?<!\$\{?)\benv:[\\/]?(?=["'\s;)]|$|\w*[$*?`({])/i, /SetEnvironmentVariable\(\s*(?!["']\w+["']\s*,)/i, /\bset\s+"?[^\s=&|]*[%!]/i,
+];
+
+/** Those of them that a line may change: it names them where it doesn't read them, also in quotes or with signs that say nothing there. */
 function changedIn(line: string, shell: Shell): Set<string> {
-	if (/(?:^|[;&|({\n])[ \t]*(?:source|\.|call)[ \t]/i.test(line)) return new Set(KNOWN);
+	if (SETS_ANY.some((sets) => sets.test(line))) return new Set(KNOWN);
 	const rest = line.replace(USED, " ");
-	return new Set(KNOWN.filter((name) => new RegExp(`\\b${name}\\b`, shell === "bash" ? "" : "i").test(rest)));
+	const bare = rest.replace(/[\\`^]\r?\n|[\\`^'"]/g, "");
+	return new Set(KNOWN.filter((name) => [rest, bare].some((text) => new RegExp(`\\b${name}\\b`, shell === "bash" ? "" : "i").test(text))));
 }
 
 /** What a variable at a word's beginning stands for. Null: only the shell knows, or it is empty. */
@@ -310,10 +365,9 @@ function valueOf(sign: string, { shell, changed }: Pick<Step, "shell" | "changed
 
 const LONGEST = 4_000; // No path is longer.
 
-/** The files that a word may mean, by a pattern those that are there. Null: only the shell knows. `goes`: it is for `cd`, which goes back
- * from a link to where that stands. */
-export function filesOf(word: Piece | string, step: Pick<Step, "at" | "shell" | "changed">, goes = false): string[] | null {
-	const { at, shell } = step;
+/** The files that a word may mean, by a pattern those that are there. Null: only the shell knows. */
+export function filesOf(word: Piece | string, step: Omit<Around, "drift"> & Pick<Step, "at" | "shell">): string[] | null {
+	const { at, shell, dirs, linked, ran, home } = step;
 	const piece = typeof word === "string" ? { text: word, open: /[$`]|%\w+%/.test(word), quoted: false } : word;
 	let name = piece.text;
 	if (name.length > LONGEST) return null;
@@ -327,23 +381,25 @@ export function filesOf(word: Piece | string, step: Pick<Step, "at" | "shell" | 
 		name = value + rest;
 	}
 	name = name.replace(/^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::/i, "");
+	if (shell === "bash") name = ofGitBash(name);
 	if (/^~(?=$|[\\/])/.test(name)) {
 		if (step.changed.has("HOME")) return null;
 		name = homedir() + name.slice(1);
 	}
 	if (!at.length && !parse(name).root) return null;
-	// What a pattern finds may be a link, and Bash goes up from where that leads.
-	const [, folders, rest] = (shell === "bash" && !isText && /^(.*?[*?[].*?)[\\/]+(\.\.(?:[\\/].*)?)$/s.exec(name)) || [];
-	if (rest) {
-		const there = filesOf({ ...piece, open: false, text: folders }, step);
-		return there && filesOf({ ...piece, open: false, text: rest }, { ...step, at: there });
-	}
+	// What a pattern finds may be a link.
+	if (!isText && /[*?[].*[\\/]\.\.(?:[\\/]|$)/s.test(name)) return null;
 	const isPattern = (/[*?]/.test(name) && !(isText && !onWindows)) || (shell !== "cmd" && !isText && /\[.+\]/.test(name));
 	// `{}` of `xargs` and `find`, and `~ana`: something else is meant, unless there is such a file.
 	const isOther = shell !== "cmd" && /\{\}|^~/.test(name);
 	const all = new Set<string>();
-	for (const folder of at.length ? at : [homedir()]) {
-		const path = pathFor(goes ? "" : shell, folder, name);
+	/** Up from a folder it goes by the name only when that is an ordinary one now, which nothing before in the line can have put a link in place
+	 * of. The one that the shell is in already can't be gone. */
+	const isKnownFrom = (folder: string) => (path: string, found?: Stats) => !linked.some((one) => isInside(one, path)) && (shell !== "bash"
+		|| ((!ran || isInside(path, folder)) && (found?.isDirectory() || found?.isSymbolicLink() || dirs.some((one) => isInside(path, one)))));
+	const paths = (at.length ? at : [homedir()]).map((folder) => pathsFor(folder, name, home, isKnownFrom(folder)));
+	if (paths.includes(null)) return null;
+	for (const path of paths.flatMap((some) => some ?? [])) {
 		const found = isPattern ? matching(path, shell) : [path];
 		if (!found || (isOther && !isFar(path) && !entryAt(path))) return null;
 		// What a pattern with brackets doesn't fit, the shell takes as it stands: `app/[id]/new.ts`.
@@ -373,10 +429,13 @@ export function matching(path: string, shell: Shell, links?: string[]): string[]
 		}
 		if (/\[\[[:.=]/.test(part)) return null; // `[[:digit:]]`.
 		// A folder's own name may have brackets.
-		const next = part.includes("[") ? found.map((folder) => join(folder, part)).filter(entryAt) : [];
+		const next = part.includes("[") ? found.map((folder) => join(folder, part)).filter((one) => entryAt(one)) : [];
 		const isShown = (name: string) => shell !== "bash" || part.startsWith(".") || !name.startsWith(".");
 		for (const folder of found) {
-			if (leadsFar(folder)) return null;
+			if (leadsFar(folder)) {
+				links?.push(folder);
+				return null;
+			}
 			try {
 				for (const entry of readdirSync(folder, { withFileTypes: true })) {
 					if (!isShown(entry.name) || !fits.test(entry.name)) continue;

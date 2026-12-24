@@ -5,7 +5,7 @@
 
 import { dirname, join } from "node:path";
 import type { Host, Provider, SessionInfo } from "../../api";
-import { nearby } from "../../net";
+import { webAddress } from "../../net";
 import { clip, type Fields, isFields, JsonFile, textOf, within } from "../util";
 import type { VaultStore } from "../vault/store";
 import { MediaServer, type Place, Refused } from "./server";
@@ -52,9 +52,9 @@ function does(job: Job, id: string, media: Fields | null): boolean {
 
 /** As a server's address is typed: with or without its protocol, its `/v1` and a slash at the end. */
 function addressOf(typed: string): string {
-	const full = /^\w+:\/\//.test(typed) ? typed : `${nearby(`http://${typed}`) ? "http" : "https"}://${typed}`;
-	if (!typed || !URL.canParse(full)) return "";
-	const { origin, pathname } = new URL(full);
+	const url = webAddress(typed);
+	if (!url) return "";
+	const { origin, pathname } = url;
 	return `${origin}${pathname.replace(/\/+$/, "").replace(/\/(chat\/completions|responses|models)$/, "") || "/v1"}`;
 }
 
@@ -129,7 +129,7 @@ export class Offers {
 	}
 
 	private ofSettings(): string {
-		return addressOf(String(this.host?.setting(SERVER) ?? "").trim());
+		return addressOf(String(this.host?.setting(SERVER) ?? ""));
 	}
 
 	private models(url: string): Known["models"] {
@@ -189,15 +189,22 @@ export class Offers {
 		return models;
 	}
 
-	/** For which server the vault's key is: the one that stood in the settings when it was typed in. Empty: there is no key. */
+	/**
+	 * For which server the vault's key is: the one that stood in the settings when it was typed in. Empty: there is no key. When
+	 * the
+	 * address changes in the moment of the first look, nobody can tell, and the key is for none.
+	 */
 	private async ownerOf(url: string): Promise<string> {
 		const { changed } = (url ? await this.vault.list() : []).find(({ name }) => name === KEY) ?? {};
 		if (!changed) return "";
 		if (this.bound.read().changed !== changed)
-			this.bound.change((all) => void Object.assign(all, { server: new URL(url).origin, changed }));
+			this.bound.change((all) => void Object.assign(all, {
+				server: url === this.ofSettings() ? new URL(url).origin : "another address", changed,
+			}));
 		return textOf(this.bound.read().server);
 	}
 
+	/** With the key only when it still is this address's once the vault has answered: both may be changed meanwhile. */
 	private async place(url: string): Promise<Place> {
 		if (url === this.ofSettings()) {
 			const owner = await this.ownerOf(url);
@@ -205,20 +212,25 @@ export class Offers {
 				return { url, key: "", why: `The key ${KEY} in the vault was given for ${owner}, so it wasn't sent. The user has `
 					+ `to type `
 					+ `in the one for this server.` };
-			return { url, key: owner && ((await this.vault.get(KEY, "media")) ?? "") };
+			const key = owner && ((await this.vault.get(KEY, "media")) ?? "");
+			return { url, key: url === this.ofSettings() ? key : "" };
 		}
 		const own = this.host?.providers().find((provider) => this.ofProvider(provider) === url);
-		return { url, key: (own && (await this.host?.server(own.id))?.secrets.key) ?? "" };
+		const server = own && await this.host?.server(own.id);
+		return { url, key: (server && this.ofProvider(server.provider) === url && server.secrets.key) || "" };
 	}
 
 	/** The server for one call. */
 	async server(session: SessionInfo, signal: AbortSignal, show: (text: string) => void): Promise<MediaServer> {
-		const url = this.address(session);
-		if (!url)
-			throw new Error(
-				"This session has no server for pictures, speech and video. The user can set one in the settings, under Media."
-			);
-		return new MediaServer(await this.place(url), signal, show);
+		for (;;) {
+			const url = this.address(session);
+			if (!url)
+				throw new Error(
+					"This session has no server for pictures, speech and video. The user can set one in the settings, under Media."
+				);
+			const place = await this.place(url);
+			if (url === this.address(session)) return new MediaServer(place, signal, show);
+		}
 	}
 
 	/** What the server said of a model; null when it said nothing. */

@@ -4,6 +4,7 @@
  */
 
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { onWindows } from "./files";
 import { programAt } from "./git";
@@ -69,12 +70,28 @@ function windowsPowershell(): ShellProgram | null {
 		`Write PowerShell, not bash. It has no \`&&\` and no \`||\`: join with \`;\`. ${QUOTES}`);
 }
 
-/** The one that comes with Git: never that of WSL, which sees other paths. */
-function gitBash(): ShellProgram | null {
+/** The folder that Git Bash has as `/`. */
+function gitTop(): string | undefined {
 	const git = programAt("git");
 	const tops = [...(git ? [dirname(dirname(git)), dirname(dirname(dirname(git)))] : []),
 		join(process.env.ProgramFiles ?? "C:\\Program Files", "Git")];
-	const top = onWindows ? tops.find((top) => existsSync(join(top, "usr", "bin", "bash.exe"))) : undefined;
+	return onWindows ? tops.find((top) => existsSync(join(top, "usr", "bin", "bash.exe"))) : undefined;
+}
+
+let root: string | undefined;
+/** `/tmp/a` and `/usr/a` of Git Bash as Windows has them. Drives, `/dev` and all else stay as they are. */
+export function ofGitBash(name: string): string {
+	if (onWindows) name = name.replace(/^\/(?:proc\/)?cygdrive(?=\/[a-z](?:\/|$))/i, "");
+	const [, first, rest] = (onWindows && /^\/(?!mnt\/|dev\/)(\w[\w.+-]+)(?=\/|$)(.*)$/s.exec(name)) || [];
+	if (!first) return name;
+	if (first === "tmp") return tmpdir() + rest;
+	root ??= gitTop() ?? "";
+	return root ? join(root, first === "bin" ? "usr/bin" : first) + rest : name;
+}
+
+/** The one that comes with Git: never that of WSL, which sees other paths. */
+function gitBash(): ShellProgram | null {
+	const top = gitTop();
 	if (!top) return null;
 	const system = existsSync(join(top, "mingw64")) ? "mingw64" : "clangarm64";
 	const path = [join(top, system, "bin"), join(top, "usr", "bin"), process.env.PATH ?? ""].join(delimiter);

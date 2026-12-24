@@ -7,13 +7,13 @@ import { basename, join } from "node:path";
 import { readdirSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
 import { count, oneLine } from "./args";
-import { entryAt, foundAt, isInside, isStrange, isTop, leadsFar, pathOf, shown } from "./files";
+import { entryAt, foundAt, isInside, isStrange, isFolder, isTop, leadsFar, pathOf, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
 import { type Options, optionsOf } from "./options";
 import { asksToEdit, isGuarded, isTemporary, isTemporaryFolder, type Where } from "./places";
 import { defaultBranch, known, pushOf, read } from "./push";
-import { filesOf, isFolder, type Step } from "./steps";
+import { filesOf, type Step } from "./steps";
 import * as words from "./words";
 import { has, hasLetter, NOWHERE } from "./words";
 
@@ -59,6 +59,7 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 			? { instead: "Use delete_file: it moves files to the recycle bin, where they can be got back." } : {}) });
 	let added = ""; // What `git add` before it in the line makes git know, a `reset` after it takes away: -f also what it ignores.
 	for (const [at, step] of steps.entries()) {
+		if (isIn(step)) found.push([step, { unseen: "the line itself gives that folder its name first", plain: true }]);
 		for (const loss of await lossesIn(step, steps[at - 1], text, where, added)) found.push([step, loss]);
 		const [sub, args] = step.name === "git" ? words.ofGit(step.args) : ["", []];
 		if (/^(?:add|stage)$/.test(sub)) added = added === "--ignored" || hasLetter(args, "f") || args.includes("--force") ? "--ignored" : "-uall";
@@ -98,6 +99,11 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 	}
 	return result;
 }
+
+/** Whether it deletes by a name that the line itself gave a folder: it isn't there yet at the look. */
+const isIn = (step: Step) => step.linked.length > 0 && (words.DELETERS.has(step.name) || words.EMPTIERS.has(step.name))
+	&& step.pieces.filter(({ text }) => !text.startsWith("-")).flatMap((piece) => filesOf({ ...piece, text: piece.text.replace(/[*?[].*/s, "") || "." }, step) ?? [])
+		.some((path) => step.linked.some((one) => isInside(one, path)));
 
 type Files = (names: (Piece | string)[], plain?: boolean, only?: (path: string) => boolean) => void;
 
@@ -210,6 +216,8 @@ function written(step: Step, files: Files): Loss[] {
 		|| ["append", "noclobber", "nooverwrite"].some(own.has) || own.isAfter("n", "f");
 	if (words.WRITES.has(name)) {
 		const named = own.of("filepath", "path", "literalpath");
+		// `gci src | Set-Content -Value x` writes into each of them.
+		if (/^(?:set-content|sc)$/.test(name) && step.given && !named.length && !own.lists.length) return [{ unseen: SHELL_ONLY }];
 		write(own.style !== "cmdlet" ? own.plain : named.length ? named : own.lists[0] ?? [], isAdded);
 	}
 	return words.COPIES.has(name) ? overwritten(step, own, files, isAdded) : [];
@@ -369,9 +377,11 @@ function edited(step: Step): Loss[] {
 }
 
 /** Where git works. None: only the shell knows, or it is on another computer, where nothing is looked at without a yes. */
-export function foldersOfGit({ args, at, home }: Step): string[] {
+export function foldersOfGit(step: Step): string[] {
+	const { args, home } = step;
+	let { at } = step;
 	for (let n = 0; args[n]?.startsWith("-"); n += /^-[cC]$/.test(args[n]) ? 2 : 1) {
-		if (args[n] === "-C") at = /[$%`]/.test(args[n + 1] ?? "$") ? [] : at.map((folder) => pathOf(folder, args[n + 1]));
+		if (args[n] === "-C") at = /[$%`]/.test(args[n + 1] ?? "$") ? [] : filesOf({ text: args[n + 1], open: false, quoted: true }, { ...step, at }) ?? [];
 	}
 	return at.some((folder) => isStrange(folder, home)) ? [] : at;
 }

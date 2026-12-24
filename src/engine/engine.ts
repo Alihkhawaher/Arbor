@@ -269,7 +269,9 @@ export class Core {
 		const folder = given.folder || parent?.folder || project?.folder;
 		if (!folder) throw new Error(given.project ? "This project is not there any more." : "Choose the folder that the session works in.");
 		if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
-		const model = given.model ?? parent?.model ?? this.servers.usual();
+		// A page can still have one whose provider was removed in another window: that is no reason to have no session.
+		const wanted = given.model ?? parent?.model;
+		const model = [wanted, parent?.model].find((ref) => ref && this.servers.has(ref.provider)) ?? this.servers.usual();
 		const now = Date.now();
 		const sameModel = JSON.stringify(parent?.model) === JSON.stringify(model);
 		const kept: Kept = {
@@ -293,6 +295,8 @@ export class Core {
 		talk.owes = parent !== null;
 		const info = this.info(kept.id);
 		this.tell({ type: "session", info });
+		if (wanted && model !== wanted)
+			this.note(kept.id, `The provider "${wanted.provider}" is not set up any more. ${model ? `So this session has the model ${model.model} of "${model.provider}".` : "Add one in the settings, or choose a model below the message box."}`);
 		return info;
 	}
 

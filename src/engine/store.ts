@@ -9,7 +9,10 @@ import { dayOf } from "./prompt";
 /** What is kept of a session. The rest of `SessionInfo` is only known to the program it works in. */
 export type Kept = Omit<SessionInfo, "state" | "asking" | "jobs" | "queued">;
 export type Allowed = { key: string; label: string; folder: string | null };
-type Known = Record<string, { at: number; models: ModelInfo[] }>;
+/** `of`: the provider as it was when its server said this. */
+type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;
+/** `saved` is another one each time, as a new key changes nothing else that is kept here. */
+export type Saved = Provider & { saved?: string };
 
 /** One folder in two spellings is one folder. */
 export function samePath(path: string): string {
@@ -25,7 +28,7 @@ export class Store {
 	readonly programs: Programs;
 	readonly settings: Shared<Record<string, unknown>>;
 	readonly projects: Shared<Project[]>;
-	readonly providers: Shared<Provider[]>;
+	readonly providers: Shared<Saved[]>;
 	readonly allowed: Shared<Allowed[]>;
 	readonly models: Shared<Known>;
 	/** The hooks the user said yes to, and the files their commands name: the hash of each, by its path. */
@@ -239,11 +242,26 @@ export class Store {
 
 	// ---- Models
 
+	/** A provider as it was saved last, in whichever window. Null: it is gone. */
+	markOf(id: string): string | null {
+		const provider = this.providers.get().find((one) => one.id === id);
+		return provider ? JSON.stringify(provider) : null;
+	}
+
+	/** What a provider offers, as far as its server said it since the provider was saved last. */
+	offers(id: string): { at: number; models: ModelInfo[] } | null {
+		const known = this.models.get()[id];
+		if (!known) return null;
+		// An older Arbor didn't write down of what it was.
+		const isOfNow = known.of === undefined ? !this.providers.get().some((one) => one.id === id && one.saved) : known.of === this.markOf(id);
+		return isOfNow ? known : null;
+	}
+
 	/** What is known of a model, and since when. */
 	model({ provider, model }: ModelRef): { info: ModelInfo; at: number } | null {
-		const known = this.models.get()[provider];
+		const known = this.offers(provider);
 		const info = known?.models.find(({ id }) => id === model);
-		return info ? { info, at: known.at } : null;
+		return known && info ? { info, at: known.at } : null;
 	}
 
 	close() {

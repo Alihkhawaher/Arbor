@@ -486,6 +486,256 @@ test("a new session has the model the user chose last, else the first that can u
 	expect(Object.keys((await it.backend.settings()).values)).not.toContain("models.chosen");
 });
 
+/** Two windows, and a vault that takes its time: it looks at once and answers late (`early`), or looks only then. */
+async function slowVault(early: boolean) {
+	const field = { help: "", default: "", choices: [], required: false };
+	const fields = [{ ...field, key: "url", label: "Address", secret: false }, ...["key", "more"].map((key) => ({ ...field, key, label: key, secret: true }))];
+	const made = madeUpModels([]);
+	const models = { ...made, known: [...made.known, { id: "shop", name: "Shop", about: "", local: false, keyPage: "", fields }] };
+	const vault = new Map<string, string>();
+	const it = { slow: 0, breaks: "", held: new Map<string | null, Promise<void>>() };
+	const secrets = {
+		names: async () => [...vault.keys()],
+		get: async (name: string) => {
+			const then = vault.get(name) ?? null;
+			await sleep(it.slow * 3);
+			return early ? then : (vault.get(name) ?? null);
+		},
+		set: async (name: string, value: string | null) => {
+			await sleep(it.slow);
+			await it.held.get(value);
+			if (value !== null && value === it.breaks) throw new Error("The vault broke.");
+			if (value === null) vault.delete(name);
+			else vault.set(name, value);
+		},
+	};
+	const here = await kit([], [], { models, secrets });
+	const there = await kit([], [], { models, secrets, data: here.data });
+	const save = ({ backend }: Kit, host: string, key?: string, more?: string) =>
+		backend.saveProvider({ id: "mine", name: "", known: "shop", values: { url: `https://${host}.example/v1` }, secrets: [] }, { ...(key && { key }), ...(more && { more }) });
+	/** What a request would take now, such as "one key-of-one". */
+	const pair = async ({ host }: Kit) => {
+		const server = await host.server("mine");
+		return `${new URL(server!.provider.values.url).host.split(".")[0]} ${Object.values(server!.secrets).join(" ") || "-"}`;
+	};
+	await save(here, "one", "key-of-one");
+	await until(async () => (await there.host.server("mine")) !== null);
+	return Object.assign(it, { here, there, vault, save, pair });
+}
+
+for (const early of [true, false])
+	test(`no address ever gets the key of another, whenever a request begins and whichever window saves; the vault looks ${early ? "early" : "late"}`, async () => {
+		const it = await slowVault(early);
+		const { here, there, save, pair } = it;
+		it.slow = 10;
+		let [from, to] = ["one", "two"];
+		for (const window of [here, there, here]) {
+			let isSaved = false;
+			const pairs = [pair(here), pair(there)];
+			await sleep(2);
+			const saving = save(window, to, `key-of-${to}`).finally(() => (isSaved = true));
+			while (!isSaved) {
+				pairs.push(pair(here), pair(there));
+				await sleep(3);
+			}
+			await saving;
+			const right = [`${from} key-of-${from}`, `${from} -`, `${to} -`, `${to} key-of-${to}`];
+			expect((await Promise.all(pairs)).filter((one) => !right.includes(one))).toEqual([]);
+			expect([await pair(here), await pair(there)]).toEqual([right[3], right[3]]);
+			[from, to] = [to, from];
+		}
+	}, 20_000);
+
+test("a save that breaks off leaves a provider without a key, never one with the key of another address", async () => {
+	const it = await slowVault(false);
+	const { here, there, vault, save, pair } = it;
+	it.breaks = "key-of-two";
+	await fails(save(here, "two", "key-of-two"), "The vault broke");
+	expect([await pair(here), await pair(there), vault.size]).toEqual(["two -", "two -", 0]);
+	expect((await here.backend.providers()).find(({ id }) => id === "mine")!.secrets).toEqual([]);
+	it.breaks = "";
+	await save(here, "two", "key-of-two");
+	expect(await pair(there)).toBe("two key-of-two");
+	// Nothing goes when the change can't be saved.
+	writeFileSync(join(here.data, "providers.json"), "[ {");
+	await fails(save(here, "three", "key-of-three"), "can't read");
+	expect([...vault.values()]).toEqual(["key-of-two"]);
+});
+
+test("a window that hasn't heard yet of another address doesn't take its key back to the old one", async () => {
+	const { here, there, vault, save, pair } = await slowVault(false);
+	await sleep(600);
+	await here.backend.providers(); // It looked just now, so for half a second it doesn't by itself.
+	await save(there, "two", "key-of-two");
+	await save(here, "one");
+	expect([await pair(here), await pair(there), vault.size]).toEqual(["one -", "one -", 0]);
+});
+
+test("two windows that give a provider another address at once don't mix their keys", async () => {
+	const it = await slowVault(false);
+	const { here, there, save, pair } = it;
+	for (const wait of [0, 5, 15, 25]) {
+		it.slow = 0;
+		await save(here, "one", "key-of-one");
+		it.slow = 10;
+		const first = save(here, "two", "key-of-two").catch(({ message }) => message);
+		await sleep(wait);
+		const second = save(there, "three", "key-of-three").catch(({ message }) => message);
+		for (const end of await Promise.all([first, second])) if (typeof end === "string") expect(end).toContain("at the same time");
+		expect(["two key-of-two", "two -", "three key-of-three", "three -"]).toContain(await pair(here));
+	}
+}, 20_000);
+
+test("an address without its protocol is read as the models read it: another computer doesn't get the key, another path keeps it", async () => {
+	const { here, vault } = await slowVault(false);
+	const move = async (url: string, key?: string) => {
+		await here.backend.saveProvider({ id: "mine", name: "", known: "shop", values: { url }, secrets: [] }, key ? { key } : {});
+		return (await here.host.server("mine"))!.secrets.key ?? "-";
+	};
+	for (const [from, ...others] of [
+		["localhost:1234", "other:1234", "localhost:1235", "http://other:1234", "https://localhost:1234"],
+		["one.example:8443/v1", "two.example:8443/v1", "one.example/v1", "http://one.example:8443/v1"],
+		["one.example/v1", "two.example/v1"],
+		["odd://one.example/v1", "odd://two.example/v1"],
+	])
+		for (const to of others) {
+			expect([from, await move(from, "k-1")]).toEqual([from, "k-1"]);
+			expect([from, to, await move(to), vault.size]).toEqual([from, to, "-", 0]);
+		}
+	for (const [from, ...others] of [
+		["localhost:1234", "localhost:1234/v2", " LocalHost:1234/V2/ ", "http://localhost:1234/v1"],
+		["one.example:8443/v1", "ONE.example:8443", "https://one.example:8443/v2"],
+		["one.example/v1", "One.Example/v2", "https://one.example:443"],
+	]) {
+		await move(from, "k-1");
+		for (const to of others) expect([to, await move(to)]).toEqual([to, "k-1"]);
+	}
+});
+
+test("where a field makes the address, another region or resource doesn't get the key, and another project keeps it", async () => {
+	const { here, vault } = await slowVault(false);
+	const move = async (values: Record<string, string>, key?: string) => {
+		await here.backend.saveProvider({ id: "mine", name: "", known: "shop", values, secrets: [] }, key ? { key } : {});
+		return (await here.host.server("mine"))!.secrets.key ?? "-";
+	};
+	for (const field of ["resource", "region"])
+		for (const url of [undefined, `https://{${field}}.example/v1`]) {
+			const at = (value: string, project: string) => ({ ...(url && { url }), [field]: value, project });
+			expect(await move(at("first", "a"), "k-1")).toBe("k-1");
+			expect([field, url, await move(at("first", "b"))]).toEqual([field, url, "k-1"]);
+			expect([field, url, await move(at("second", "b")), vault.size]).toEqual([field, url, "-", 0]);
+		}
+});
+
+test("a save that another window overtakes with another address leaves nothing of its own there, and brings nothing back from it", async () => {
+	const { here, there, held, save, pair } = await slowVault(false);
+	await save(here, "one", "key-of-one", "more-of-one");
+	let go = () => {};
+	held.set("new-of-one", new Promise((done) => (go = done)));
+	const late = save(here, "one", "new-of-one").catch(({ message }) => message);
+	await save(there, "two", "key-of-two", "more-of-two");
+	go();
+	expect(await late).toContain("at the same time");
+	expect([await pair(here), await pair(there)]).toEqual(["two more-of-two", "two more-of-two"]);
+});
+
+test("a model that its server names twice is there once, as it was named first", async () => {
+	const list = async () => [MODEL, { ...MODEL, id: "large" }, { ...MODEL, name: "Again" }];
+	const it = await kit([], [], { models: { ...madeUpModels([]), list } });
+	const models = await it.backend.models(PROVIDER.id, true);
+	expect(models.map(({ id, name }) => [id, name])).toEqual([[MODEL.id, MODEL.name], ["large", MODEL.name]]);
+	expect(await it.backend.models(PROVIDER.id, false)).toEqual(models);
+});
+
+/** Two windows on one folder. Each server lists one model, with its address and the key it got as its name; `held` keeps an answer back. */
+async function twoWindows() {
+	const held = new Map<string, Promise<void>>();
+	const field = { help: "", default: "", choices: [], required: false };
+	const fields = [{ ...field, key: "url", label: "Address", secret: false }, { ...field, key: "key", label: "Key", secret: true }];
+	const made = madeUpModels([]);
+	const vault = new Map<string, string>();
+	const secrets = {
+		get: async (name: string) => vault.get(name) ?? null, names: async () => [...vault.keys()],
+		set: async (name: string, value: string | null) => void (value === null ? vault.delete(name) : vault.set(name, value)),
+	};
+	const list = async ({ provider: { values }, secrets }: Server) => {
+		await held.get(values.url);
+		return [{ ...MODEL, id: `${values.url} ${secrets.key ?? "-"}` }];
+	};
+	const models = { ...made, known: [...made.known, { id: "shop", name: "Shop", about: "", local: false, keyPage: "", fields }], list };
+	const here = await kit([], [], { models, secrets });
+	const there = await kit([], [], { models, secrets, data: here.data });
+	const save = (url: string, key?: string) => there.backend.saveProvider({ id: "mine", name: "", known: "shop", values: { url }, secrets: [] }, key ? { key } : {});
+	const names = async () => (await here.backend.models("mine", false)).map(({ id }) => id);
+	/** What a page here gets that asks as soon as it hears of the change. */
+	const heard = () => new Promise<string[]>((done, fail) => {
+		const leave = here.engine.listen((event) => {
+			if (event.type !== "changed" || event.what !== "providers") return;
+			leave();
+			names().then(done, fail);
+		});
+	});
+	return { here, there, held, save, names, heard };
+}
+
+test("the models of a provider that another window changed are asked for anew, whatever was known, also when only its key is new", async () => {
+	const { here, save, names, heard } = await twoWindows();
+	const file = join(here.data, "models.json");
+	let next = heard();
+	await save("one", "k-1");
+	expect(await next).toEqual(["one k-1"]);
+	for (const [url, key, name] of [["two", "k-1", "two k-1"], ["two", "k-2", "two k-2"]]) {
+		const before = readFileSync(file);
+		next = heard();
+		await save(url, key);
+		// As long as the other window hasn't taken the old list away, or when a third one just wrote it.
+		writeFileSync(file, before);
+		expect(await next).toEqual([name]);
+	}
+	// What is known is of this provider now: nobody asks again.
+	const { mine } = JSON.parse(readFileSync(file, "utf8"));
+	await names();
+	expect(JSON.parse(readFileSync(file, "utf8")).mine).toEqual(mine);
+	expect(Object.keys((await here.backend.providers())[0]).sort()).toEqual(["id", "known", "name", "secrets", "values"]);
+}, 20_000);
+
+test("a page that asks after a change in another window doesn't wait for the server of before", async () => {
+	const { held, save, names, heard } = await twoWindows();
+	let answer = () => {};
+	held.set("one", new Promise((done) => (answer = done)));
+	let next = heard();
+	await save("one");
+	await Promise.race([next, sleep(3_000)]);
+	next = heard();
+	await save("two");
+	expect(await Promise.race([next, sleep(4_000)])).toEqual(["two -"]);
+	answer();
+	await sleep(50);
+	expect(await names()).toEqual(["two -"]);
+}, 20_000);
+
+test("a new session never fails for a model whose provider is gone: it has the one chosen last, or none", async () => {
+	const it = await kit();
+	const { backend } = it;
+	await backend.saveProvider({ ...PROVIDER, id: "other" }, {});
+	const gone = { provider: "gone", model: "x" };
+	const chosen = { provider: "other", model: "large" };
+	const parent = await backend.create({ folder: it.folder, model: { provider: PROVIDER.id, model: "small" } });
+	await backend.change(parent.id, { model: gone });
+	await backend.set("models.default", "gone/x");
+	await backend.create({ folder: it.folder, model: chosen });
+	expect((await backend.create({ folder: it.folder })).model).toEqual(chosen);
+	const other = await backend.create({ folder: it.folder, model: gone });
+	expect(other.model).toEqual(chosen);
+	expect(await it.rows(other.id)).toEqual(['note: The provider "gone" is not set up any more. So this session has the model large of "other".']);
+	expect(await it.rows((await backend.create({ folder: it.folder, model: chosen })).id)).toEqual([]);
+	expect((await backend.create({ folder: it.folder, parent: parent.id })).model).toEqual(chosen);
+	// That somebody tried the one that is gone changes nothing of what was chosen last.
+	expect((await backend.create({ folder: it.folder })).model).toEqual(chosen);
+	for (const { id } of await backend.providers()) await backend.removeProvider(id);
+	expect((await backend.create({ folder: it.folder, model: chosen })).model).toBeNull();
+});
+
 test("a session made before there was a provider begins when there is one", async () => {
 	const it = await kit([{ text: "a" }]);
 	await it.backend.removeProvider(PROVIDER.id);

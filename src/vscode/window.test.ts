@@ -9,7 +9,7 @@ const { activate, deactivate } = await import("./index");
 const { TabInputWebview } = (await import("vscode")) as unknown as { TabInputWebview: new (type: string) => object };
 
 beforeEach(() => {
-	Object.assign(code, { panels: [], ran: [], said: [], shown: [], saves: [], answers: [], groups: [], editor: undefined, clipboard: "" });
+	Object.assign(code, { panels: [], ran: [], said: [], shown: [], saves: [], answers: [], groups: [], editor: undefined, clipboard: "", fetches: 90 });
 	code.commands.clear();
 });
 
@@ -141,6 +141,26 @@ test("a change waits while VS Code is still fetching: what is under a row isn't 
 	}
 	await until(() => code.view!.has.find(({ id }) => id === "s:a")?.info?.title === "Name 39");
 	await until(() => code.view!.selection[0]?.id === "s:a");
+	expect(code.view!.lost).toBe(0);
+});
+
+test("a row says soon how its session ended, also while others change all the time", async () => {
+	code.fetches = 5;
+	const now = { updated: Date.now() };
+	const { made } = await start([{ id: "a", title: "One", ...now }, { id: "b", title: "Two", ...now }]);
+	let changes = 0;
+	const busy = setInterval(() => made.change("b", { title: `Two, ${changes++}` }), 60);
+	try {
+		await pause(500);
+		for (const state of ["working", "failed", "working", "idle"] as const) {
+			made.change("a", { state });
+			const begun = performance.now();
+			await until(() => (code.view!.has as { id: string; info?: { state: string } }[]).find(({ id }) => id === "s:a")?.info?.state === state);
+			expect(performance.now() - begun).toBeLessThan(1000);
+		}
+	} finally {
+		clearInterval(busy);
+	}
 	expect(code.view!.lost).toBe(0);
 });
 

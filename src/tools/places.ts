@@ -3,8 +3,7 @@
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse } from "node:path";
 import type { Need, ToolContext } from "../api";
-import { isInside, isStrange, realPath, shown, upFrom } from "./files";
-import { isFolder } from "./steps";
+import { isFolder, isInside, isStrange, realPath, shown, spelled, upFrom } from "./files";
 
 export type Where = Pick<ToolContext, "session" | "host">;
 
@@ -89,9 +88,16 @@ export function isGuarded(where: Where, path: string): boolean {
 }
 
 export const isTemporaryFolder = (path: string) => realPath(path) === realPath(tmpdir());
+/** `TEMP` may have been set to a folder that holds more than that: a drive, the users' folder, `Documents`. */
+function isWide(folder: string): boolean {
+	const home = realPath(homedir());
+	return [parse(folder).root, dirname(home), home].some((one) => spelled(one) === spelled(folder))
+		|| (spelled(dirname(folder)) === spelled(home) && !/te?mp/i.test(basename(folder)));
+}
 /** Temporary files, but for a project that somebody keeps there, and for all of them at once. */
 export function isTemporary({ session }: Where, path: string): boolean {
 	const real = realPath(path);
 	const folder = realPath(session.folder);
-	return isInside(realPath(tmpdir()), real) && !isTemporaryFolder(real) && !isInside(folder, real) && !isInside(real, folder);
+	const all = realPath(tmpdir());
+	return isInside(all, real) && !isWide(all) && !isTemporaryFolder(real) && !isInside(folder, real) && !isInside(real, folder);
 }

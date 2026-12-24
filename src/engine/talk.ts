@@ -46,8 +46,6 @@ export class Talk {
 	owes = false;
 	/** That one was told only of a failure: if this session goes on after all, it hears how it ended. */
 	owed = false;
-	/** A restore took a failed turn out of the chat, and may be undone. */
-	hadFailed = false;
 	/** The server's tokens for one of ours. */
 	scale = 1;
 	/** Tools the user was told about: they came after this chat began. */
