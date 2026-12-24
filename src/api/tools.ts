@@ -135,13 +135,15 @@ export interface Checkpoints {
 	forget(session: string): Promise<void>;
 }
 
-/** Commands that no model wrote: the user's hooks. `src/tools` runs them in the shell that its own tool uses, with the same environment. */
+export type ShellKind = "powershell" | "bash";
+/** Commands that no model wrote: the user's hooks. `src/tools` runs them with the environment that its own tool gives. */
 export interface CommandRunner {
+	shell(): Promise<ShellKind>; // What the setting for commands means now. Fails when there is no shell.
 	/**
-	 * Runs it in the session's folder with `input` on its stdin. Ends with all it started: at its end, when its time is up, and at the
-	 * stop. Fails only when no shell can be started.
+	 * Runs it in this shell and the session's folder, with `input` on its stdin. Ends with all it started: at its end, when its time is
+	 * up, and at the stop. Fails only when this shell isn't there or can't be started.
 	 */
-	run(command: string, how: { session: SessionInfo; input: string; seconds: number; most: number; signal: AbortSignal }): Promise<{
+	run(command: string, how: { shell: ShellKind; session: SessionInfo; input: string; seconds: number; most: number; signal: AbortSignal }): Promise<{
 		code: number | null; // Null: it was ended, by the signal or as its time was up.
 		late: boolean; // Its time was up.
 		out: string; error: string; // At most `most` characters of each; the rest is read and dropped.
