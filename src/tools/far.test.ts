@@ -208,6 +208,20 @@ test.skipIf(!onWindows)("nobody touches what a link leads to, however it is writ
 	}
 }, 30_000);
 
+if (onWindows) test("what a command writes to a share goes out, what it reads or deletes there doesn't", async () => {
+	const at = "//made-up.invalid/share";
+	const lines: [Shell, string[], string[]][] = [
+		["bash", [`cp a.txt ${at}/x`, `cp -r . ${at}`, `cp -t ${at} a.txt`, `mv a.txt ${at}/x`, `ls > ${at}/x`, `ls >> ${at}/x`, `echo a | tee ${at}/x`, `curl -o ${at}/x https://example.com`, `robocopy web ${at}/web /E`, `rsync -a web/ ${at}/web`],
+			[`cat ${at}/x`, `cp ${at}/x .`, `mv ${at}/x .`, `rm ${at}/x`, `grep a ${at}/x > b.txt`, `robocopy ${at}/web web /E`, `ls ${at}`, "cp a.txt b.txt"]],
+		["powershell", [`Copy-Item a.txt ${at}/x`, `Copy-Item a.txt -Destination ${at}`, `Set-Content ${at}/x a`, `'a' | Out-File ${at}/x -Append`, `Move-Item a.txt ${at}`], [`Get-Content ${at}/x`, `Copy-Item ${at}/x .`, `Remove-Item ${at}/x`]],
+	];
+	for (const [shell, sent, others] of lines) for (const line of [...sent, ...others])
+		expect((await lookAt(line, shell, context, copies)).to ?? [], line).toEqual(sent.includes(line) ? [at] : []);
+	// In a session that is there itself it goes nowhere.
+	const own = { ...context, session: { ...context.session, folder: `${FAR}\\hats` } };
+	expect((await lookAt("cp a.txt b.txt", "bash", own, copies)).to).toBeUndefined();
+});
+
 test("up over a link both are looked at: from where it leads, and from where it stands", async () => {
 	if (!hasLinks && onWindows) return;
 	const own = madeUpContext();

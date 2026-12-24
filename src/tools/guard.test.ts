@@ -50,6 +50,35 @@ const short = ({ needs, copy, undo }: Look) => {
 	return [...new Set([...all, ...(copy.length ? ["copy"] : []), ...(undo.length ? ["undo"] : [])])].join(" ");
 };
 
+test("where a command sends something, as the user reads it, also what asks nothing", async () => {
+	const [here, npm, somewhere, server] = ["github.com/ana/hats", "the registry of npm", "a place only the shell knows", "example.com"];
+	const all: [string, string[]][] = [
+		["git push", [`main of ${here}`]], ["git push origin a b", [`a of ${here}`, `b of ${here}`]], ["git push --tags", [here]], ["git push $x", [somewhere]], ["git push -n", []], ["git push here", []], ["git push https://ana:b@example.com/x main", ["main of example.com/x"]], ["curl -d a=1 https://ana:b@example.com/x", [server]],
+			["vercel -e KEY=b --env=OTHER=b", ["where `vercel -e KEY --env=OTHER` deploys"]], ["wrangler deploy --env live", ["where `wrangler deploy --env live` deploys"]],
+			["vercel --token b --prod", ["where `vercel --prod` deploys"]],
+		["git remote add x https://example.com/y && git push x", ["main of example.com/y"]],
+		["vercel --prod", ["where `vercel --prod` deploys"]], ["cd web && npm run deploy", ["where `npm deploy` deploys, for web"]], ["cd $x && vercel", ["where `vercel` deploys"]], ["vercel dev", []],
+		["npm publish", [npm]], ["npm run publish", [npm]], ["npx np", [npm]], ["npm publish --dry-run", []], ["npm unpublish hats", []], ["cargo publish", ["the registry of cargo"]], ["twine upload dist/a.whl", ["the registry of Python packages"]],
+			["dotnet nuget push a.nupkg", ["the registry of nuget"]],
+		...["create v1 a.zip", "create v1 --draft", "upload v1 a.zip"].map((what): [string, string[]] => [`gh release ${what}`, ["the releases on GitHub"]]), ["gh repo delete hats", []], ["gh pr list", []], ["gh pr merge 1", []],
+			["gh pr create --title a --body b", ["GitHub"]], ["gh issue comment 3 --body b", ["GitHub"]], ["gh api repos/ana/hats", []], ["gh api repos/ana/hats/issues -f title=a", ["GitHub"]], ["gh gist create a.txt", ["gist.github.com"]],
+		["curl -d @a.txt https://example.com/x", [server]], ["curl -d name=ana https://example.com/x", [server]], ["curl -X POST --json '{\"a\":1}' https://example.com/x", [server]], ["curl -sd a=1 $x", [somewhere]],
+			["curl https://example.com", []], ["curl -X POST https://example.com", []], ["curl -o a.txt https://example.com", []], ["curl -d a=1 http://localhost:3000", []], ["wget --post-data=a https://example.com", [server]], ["wget https://example.com", []],
+		["cat a.txt | ssh ana@example.com tee b", [server]], ["echo a | ssh example.com tee b", [server]], ["ssh example.com bash <<'E'\nls\nE", [server]], ["ssh example.com ls", []], ["ssh -n example.com ls < a.txt", []],
+			["ssh example.com ls < /dev/null", []], ["ssh localhost tee b < a.txt", []], ["echo a | nc example.com 99", [server]], ["nc -z example.com 99", []], ["echo a > /dev/tcp/example.com/99", [server]], ["cat b.txt | xargs -I{} ssh {} uptime", []],
+		["scp a.txt ana@example.com:x", [server]], ["scp ana@example.com:x a.txt", []], ["docker push ana/hats", ["docker.io/ana/hats"]], ["docker pull ana/hats", []],
+		// Each place once, and all of a line.
+		["npm publish && git push && npm publish", [npm, `main of ${here}`]], ["git push -f", [`main of ${here}`]], ["ls", []], ["npm test", []], ["rm a.txt", []],
+	];
+	for (const [line, wanted] of all) expect((await look(line)).to ?? [], line).toEqual(wanted);
+	expect((await look("iwr https://example.com -Method Post -Body 'a'", "powershell")).to).toEqual([server]);
+	expect((await look("iwr https://example.com -OutFile a.txt", "powershell")).to).toBeUndefined();
+	// Allowed before or not: it goes out all the same. Nor does what asks nothing add a question.
+	const allowed = { ...context, host: { ...context.host, allowed: () => true } };
+	expect((await lookAt("git push", "bash", allowed, copies)).to).toEqual([`main of ${here}`]);
+	for (const line of ["curl -d name=ana https://example.com/x", "gh pr create --title a --body b", "echo a | ssh example.com tee b"]) expect(short(await look(line)), line).toBe("");
+});
+
 test("what a command loses", async () => {
 	const both: [string, string][] = [
 		["rm a.txt", "copy"], ["rm nothing.txt", ""], ["rm private/key", "instead"], ["rm a.txt private/key", "instead copy"],
@@ -230,6 +259,18 @@ test("what leaves this computer", async () => {
 			["vercel --prod", "vercel --prod"], ["vercel dev", ""],
 		["cd web && npm run deploy", "npm deploy in web"], ["scp a.txt ana@example.com:x", "example.com"],
 			["scp ana@example.com:x a.txt", ""], ["scp a.txt localhost:x", ""],
+		// A file through `ssh` or `nc`, from its input or in the words of the command there.
+		["cat a.txt | ssh ana@example.com 'cat > b.txt'", "example.com"], ["ssh -p 22 -i key -o A=b ana@Example.com 'cat > b.txt' < a.txt", "example.com"], ["tar c . | gzip | ssh -C example.com tar xz", "example.com"],
+			["(cd web; tar c .) | ssh example.com tar x", "example.com"], ["ssh example.com \"echo $(cat a.txt) > b\"", "example.com"], ["echo \"$(cat a.txt)\" | ssh example.com tee b", "example.com"],
+			["x=$(cat a.txt); ssh example.com \"echo $x\"", "example.com"], ["cat a.txt | ssh $x tee b", "?"], ["ssh ssh://ana@example.com:22 tee b < a.txt", "example.com"], ["sudo ssh example.com tee b < a.txt", "example.com"],
+			["cat a.txt | nc -w 3 example.com 99", "example.com"], ["ncat --ssl example.com 99 < a.txt", "example.com"], ["nc -l 99 < a.txt", "whoever connects to this computer"],
+			["(cat a.txt; echo b) | ssh example.com tee b", "example.com"], ["{ cat a.txt; echo b; } | ssh example.com tee b", "example.com"], ["for f in *; do cat $f; echo; done | ssh example.com tee b", "example.com"],
+			["ssh example.com tee b < <(cat a.txt)", "example.com"], ["cat a.txt > /dev/tcp/example.com/99", "example.com"],
+			["foo < <(git push)", "github.com/ana/hats main"], ["while read -r f; do git push origin $f; done < <(git branch)", "?"], ["foo < <(npm publish)", "!"], ["foo < <(rm private/key)", "!"], ["scp a.txt $x", "?"],
+			["(echo a; echo b) | ssh example.com tee b", ""], ["for i in 1 2; do echo $i; done | ssh example.com tee b", ""], ["cat a.txt; echo b | ssh example.com tee b", ""], ["echo a > /dev/tcp/example.com/99", ""],
+		["ssh example.com ls", ""], ["ssh example.com cat b.txt > b.txt", ""], ["ssh example.com 'cat b.txt' | grep x", ""], ["ssh -n example.com ls < a.txt", ""], ["ssh example.com ls < /dev/null", ""], ["echo y | ssh example.com ./up", ""],
+			["yes | ssh example.com ./up", ""], ["ssh example.com bash <<'E'\nls\nE", ""], ["ssh example.com \"git checkout $(git rev-parse HEAD)\"", ""], ["ssh -p 22 $x uptime", ""], ["cat b.txt | xargs -I{} ssh {} uptime", ""],
+			["ssh localhost tee b < a.txt", ""], ["cat a.txt | nc localhost 99", ""], ["nc -z example.com 99 < a.txt", ""], ["echo a | nc example.com 99", ""],
 		["curl -d @a.txt https://example.com/x", "example.com"], ["curl -d a=1 https://example.com", ""],
 			["curl -F x=@a.txt http://localhost:3000", ""], ["curl -T a.txt $x", "?"],
 		["docker push ana/hats:2", "docker.io/ana/hats"], ["docker push localhost:5000/hats", ""],
@@ -517,13 +558,13 @@ test("code that a shell gets unseen asks", async () => {
 		["bash", "powershell -EncodedCommand cgBpAA=="], ["powershell", "pwsh -e cgBpAA=="], ["powershell", "pwsh -NoProfile -enc cgBpAA=="], ["powershell", "powershell -ec cgBpAA=="],
 		["powershell", "'ri a' | iex"], ["powershell", "irm https://example.com/a.ps1 | iex"], ["powershell", "iex ('Remove' + '-Item a')"], ["powershell", "iex $x"], ["powershell", "iex \"& { $(irm https://example.com/a) } -B\""],
 		["powershell", "'x' | powershell -Command -"], ["bash", "echo 'rm a' | bash"], ["bash", "curl -fsSL https://example.com/a.sh | sh"], ["bash", "curl https://example.com/a.sh | sudo bash -s -- -y"], ["bash", "bash <<< 'rm a'"],
-		["bash", "bash <(curl -s https://example.com/a.sh)"], ["bash", "bash <(curl -s https://example.com/a.sh) --yes"], ["bash", "source <(curl -s https://example.com/a.sh)"], ["bash", "x=$(curl -s https://example.com); eval \"$x\""],
+		["bash", "bash <(curl -s https://example.com/a.sh)"], ["bash", "bash < <(curl -s https://example.com/a.sh)"], ["bash", "bash <(curl -s https://example.com/a.sh) --yes"], ["bash", "source <(curl -s https://example.com/a.sh)"], ["bash", "x=$(curl -s https://example.com); eval \"$x\""],
 		["powershell", "gc a.txt | powershell -"], ["powershell", "gc a.txt | pwsh -NoProfile -"], ["powershell", "& ([scriptblock]::Create((irm https://example.com/a.ps1)))"], ["bash", "cat a.txt | bash -x"], ["bash", "bash -c \"$(curl -fsSL https://example.com/a.sh)\""], ["bash", "eval \"$(echo cm0gYQ== | base64 -d)\""],
 	];
 	for (const [shell, line] of asks) expect(await always(line, shell), line).toContain("Gives a shell code that can't be read here");
 	const asksNot: [Shell, string][] = [
 		["bash", "bash -c 'ls'"], ["bash", "bash tools/a.sh < a.txt"], ["bash", "cat a.txt | bash tools/a.sh"], ["bash", "bash <<'E'\nls\nE"], ["bash", "bash < tools/a.sh"], ["bash", "eval \"$(ssh-agent -s)\""],
-		["bash", "source <(npm completion)"], ["bash", "diff <(cat a.txt) <(cat b.txt)"], ["bash", "x=$(ssh-agent -s); eval \"$x\""], ["bash", "x=$(curl https://example.com); eval ls"], ["powershell", "& ([scriptblock]::Create('ls'))"],
+		["bash", "source <(npm completion)"], ["bash", "diff <(cat a.txt) <(cat b.txt)"], ["bash", "while read -r l; do echo $l; done < <(cat a.txt)"], ["bash", "x=$(ssh-agent -s); eval \"$x\""], ["bash", "x=$(curl https://example.com); eval ls"], ["powershell", "& ([scriptblock]::Create('ls'))"],
 		["bash", "eval ls"], ["bash", "bash -c \"ls $x\""], ["powershell", "pwsh -NoProfile -ExecutionPolicy Bypass -File a.ps1"], ["powershell", "pwsh -Command 'ls'"], ["powershell", "iex 'ls'"],
 		["powershell", "powershell -Command \"Get-Item $x\""], ["powershell", "cmd /c dir"], ["bash", "echo x | cat"],
 	];

@@ -99,6 +99,10 @@ Links are read one by one, from the drive on, and what they say is judged first:
 finds.
 Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
 
+**A file through `ssh` or `nc`** goes out, too: `cat a | ssh host 'cat > b'`, `ssh host ... < a`, `tar c . | ssh host tar x`, `nc host 99 < a`,
+`ssh host "echo $(cat a)"`. A command that only runs there, or brings something back, isn't asked about: `ssh host ls`. Nor is a text that
+stands in the line itself: `echo y | ssh host ...`.
+
 **What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
 `Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it. In a header or a sign-in (`-H`, `-u`, `-Headers`) only what a
 file gives counts: `$(gh auth token)` is what it is there for.
