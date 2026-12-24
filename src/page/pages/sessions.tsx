@@ -171,7 +171,7 @@ export function Sessions() {
 		const state = row.type === "session" ? stateOf(row.state) : undefined;
 		return (
 			<>
-				<span className="lead">{row.type === "job" ? (row.kind === "timer" ? <Clock size={14} /> : <Terminal size={14} />) : state && <Mark state={state} />}</span>{title}{folds}
+				<span className="lead">{row.type === "job" ? (row.waits ? <Mark state="waits" /> : row.kind === "timer" ? <Clock size={14} /> : <Terminal size={14} />) : state && <Mark state={state} />}</span>{title}{folds}
 				<span className="end">
 					{row.type === "session" && (
 						<>

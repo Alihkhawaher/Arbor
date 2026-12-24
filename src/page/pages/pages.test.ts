@@ -116,6 +116,10 @@ describe("the rows of the side bar", () => {
 		const kept = (id: string) => first.find((row) => row.id === id) === next.find((row) => row.id === id);
 		expect([kept("s:a"), kept("s:b")]).toEqual([true, false]);
 	});
+	test("a timer that Arbor didn't write says that it waits, not when it goes off", () => {
+		const jobs = [{ id: "j", kind: "timer" as const, title: "Waits for your yes: Go\u202Eno", since: NOW, until: NOW + 120_000, log: null, waits: { why: "", whole: "" } }];
+		expect(rowsOf([some("a", "idle", 0, { jobs })], [], { now: NOW }).at(-1)).toMatchObject({ level: 3, waits: true, words: "Waits for your yes: Go\\u{202e}no, waits for you" });
+	});
 	test("what was found stands without its projects, its jobs and its sub sessions", () => {
 		expect(foundRows([some("a", "working", 0, { ...inShop, parent: "x" }), some("b")]).map(({ level, name, at, of }) => [level, name, at, of])).toEqual([[1, "a", 1, 2], [1, "b", 2, 2]]);
 	});

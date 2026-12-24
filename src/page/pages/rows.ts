@@ -2,14 +2,14 @@
 
 import { type Family, groupsOf, type Job, type KnownProvider, membersOf, type Project, type Provider, type SessionInfo } from "../../api";
 import type { Twig } from "../parts/tree";
-import { ago, soon } from "../say";
+import { ago, seen, soon } from "../say";
 
 /** All that is drawn of a row, and nothing else: a session that works changes many times a second, its row hardly ever. */
 export type SideRow = Twig & (
 	| { type: "project"; project: string | null; waits: number; works: number; tip?: string }
 	/** `waits`: sub sessions that wait and aren't in sight. `works`: all that work. `tip`: what there is no room for. */
 	| { type: "session"; session: string; state: SessionInfo["state"]; want: string; end: string; icon: string; bypass: boolean; waits: number; works: number; tip: string }
-	| { type: "job"; session: string; job: string; kind: Job["kind"]; end: string }
+	| { type: "job"; session: string; job: string; kind: Job["kind"]; end: string; waits: boolean }
 	| { type: "older" }
 );
 /** What was opened (true) or folded (false) by hand, by the row's id. */
@@ -31,9 +31,9 @@ export function rowsOf(all: readonly SessionInfo[], projects: readonly Project[]
 	const differ = new Set(all.map(iconOf).filter(Boolean)).size > 1;
 	type Part = { id: string; name: string; open?: boolean; says: (string | false)[]; own: object; under: () => Part[] };
 
-	const job = (info: SessionInfo, { id, kind, title, since, until }: Job): Part => {
-		const end = until ? soon(until, now) : ago(since, now);
-		return { id: `j:${info.id}:${id}`, name: title, says: [kind === "timer" ? "timer" : "runs", end], own: { type: "job", session: info.id, job: id, kind, end }, under: () => [] };
+	const job = (info: SessionInfo, { id, kind, title, since, until, waits }: Job): Part => {
+		const end = waits ? "" : until ? soon(until, now) : ago(since, now);
+		return { id: `j:${info.id}:${id}`, name: seen(title), says: [waits ? "waits for you" : kind === "timer" ? "timer" : "runs", end], own: { type: "job", session: info.id, job: id, kind, end, waits: !!waits }, under: () => [] };
 	};
 	const session = (one: Family): Part => {
 		const { info, under } = one;
