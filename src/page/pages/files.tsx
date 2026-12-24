@@ -204,7 +204,7 @@ export function FilesScreen({ folder: asked }: { folder: string | null }) {
 
 	const keys = (event: KeyboardEvent) => {
 		const target = event.target as Element;
-		if (event.defaultPrevented || (target !== document.body && (!target.closest(".files") || target.closest("input, textarea, dialog, [popover]")))) return;
+		if (event.defaultPrevented || document.querySelector("dialog[open]") || (target !== document.body && (!target.closest(".files") || target.closest("input, textarea, dialog, [popover]")))) return;
 		const press = [(event.ctrlKey || event.metaKey) && "Ctrl", event.altKey && "Alt", event.key.length === 1 ? event.key.toLowerCase() : event.key].filter(Boolean).join(" ");
 		// What is marked with the mouse is copied as words.
 		if (press === "Ctrl c" && String(getSelection())) return;
@@ -215,14 +215,16 @@ export function FilesScreen({ folder: asked }: { folder: string | null }) {
 		};
 		if (!Object.hasOwn(does, press)) return;
 		event.preventDefault();
+		event.stopPropagation();
 		does[press]();
 	};
 	const latest = useRef(keys);
 	latest.current = keys;
 	useEffect(() => {
 		const hear = (event: KeyboardEvent) => latest.current(event);
-		addEventListener("keydown", hear);
-		return () => removeEventListener("keydown", hear);
+		// Not on the window: there VS Code's frame hears it first, and does its own with Ctrl C or Alt ←.
+		document.addEventListener("keydown", hear);
+		return () => document.removeEventListener("keydown", hear);
 	}, []);
 
 	const [count, weight] = [shown?.found.length ?? 0, picked.reduce((sum, entry) => sum + entry.size, 0)];
