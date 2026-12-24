@@ -146,6 +146,8 @@ export const code = {
 		treeDataProvider: any; badge?: { value: number }; message?: string; visible: boolean; selection: { id: string }[];
 		has: { id: string; info?: { title: string } }[]; lost: number
 	},
+	/** How many ms it takes from the top rows to what is under them. */
+	fetches: 90,
 	editor: undefined as unknown,
 	clipboard: "",
 	selectedInTerminal: "",
@@ -173,8 +175,9 @@ mock.module("vscode", () => ({
 	ViewColumn: { Active: -1, Beside: -2 },
 	window: {
 		/**
-		 * As VS Code does it: a change throws away the rows at once, it fetches the top ones a little later and then what is under
-		 * the open ones, and it marks only one that it has. `lost`: how often it was asked for one that was thrown away.
+		 * As VS Code does it: the first change counts at once, and those within 200 ms of another when none has come for so long. It
+		 * throws away the rows, fetches the top ones a little later and then what is under the open ones, and it marks only one that
+		 * it has. `lost`: how often it was asked for one that was thrown away.
 		 */
 		createTreeView: (_: string, options: { treeDataProvider: any }) => {
 			const { treeDataProvider: rows } = options;
@@ -187,12 +190,24 @@ mock.module("vscode", () => ({
 			};
 			const fetch = async () => {
 				const top = (view.has = [...(await rows.getChildren())]);
-				await pause(90);
+				await pause(code.fetches);
 				await Promise.all(top.map(under));
 			};
-			rows.onDidChangeTreeData(() => {
+			let quiet: NodeJS.Timeout | undefined;
+			let more = false;
+			const anew = () => {
 				view.has = [];
 				setTimeout(fetch, 20);
+			};
+			rows.onDidChangeTreeData(() => {
+				if (quiet) more = true;
+				else anew();
+				clearTimeout(quiet);
+				quiet = setTimeout(() => {
+					quiet = undefined;
+					if (more) anew();
+					more = false;
+				}, 200);
 			});
 			const view = {
 				...options, visible: true, has: [] as unknown[], selection: [] as unknown[], lost: 0,
