@@ -109,7 +109,8 @@ As the words are the user's own, what they allowed for good counts in it.
 - **The vault can't be opened:** then no timer and no schedule goes off, and each says so where it is listed. Without the vault nobody can tell
   the user's own from a planted one, and breaking the vault would else be the way around the seals. Arbor tries again every half a minute,
   and what was missed goes off then, once.
-- **What the seals don't hold:** timers and schedules from before there were seals count as they lie there at the first start. An older
+- **What the seals don't hold:** timers and schedules from before there were seals count as they lie there at the first start,
+  if there was a vault already. In a new or emptied vault nothing is from before, so there they wait once for the user. An older
   file of Arbor's own that is put back counts again.
 - **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
   Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
