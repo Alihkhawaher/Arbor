@@ -76,7 +76,7 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 		if (word) needs.push({ why: `The command can't be read for sure, and has \`${oneLine(word, 40)}\` in it`, always: true });
 	}
 	needs.unshift(...asCommand(sure ? namesOf(steps, where) : null, where));
-	for (const step of steps) if (!onlyReads(step, where)) needs.push(...reads(step, where));
+	for (const step of steps) needs.push(...reads(step, where));
 	return { needs: once(needs), inPlan, copy: losses.copy, undo: losses.undo };
 }
 
@@ -126,11 +126,17 @@ function once(needs: Need[]): Need[] {
 
 /** Files outside the project that it names, so that the user sees them. */
 function reads(step: Step, where: Where): Need[] {
-	if (GOES.has(step.name) || DELETERS.has(step.name) || EMPTIERS.has(step.name)) return [];
+	const isSeen = GOES.has(step.name) || DELETERS.has(step.name) || EMPTIERS.has(step.name) || onlyReads(step, where);
+	const ofXargs = step.before.some(({ text }) => programName(text) === "xargs") ? step.before.flatMap((piece, at) => {
+		const [, text] = /^(?:-[0-9a-zA-Z]*?a|--arg-file(?:=|$))(.*)$/.exec(piece.text) ?? [];
+		return text === undefined ? [] : text ? { ...piece, text } : step.before[at + 1] ?? step.first ?? []; // After `-0a` it was taken for the program.
+	}) : [];
+	// What comes to its input no list of a program's words has.
+	const all = [...(isSeen ? [] : step.pieces.filter((_, at) => !isCompared(step, at))), ...step.command.reads, ...ofXargs];
 	// `/c del a.txt`, `/e/y`: options.
 	const isOption = (text: string) => /^\/[\w?]*(?::|$)|^\/\/\w$/.test(text) || (step.shell !== "bash" && /^(?:\/[\w?]{1,2}(?= |$)|(?:\/\w)+$)/.test(text));
 	// A pattern may go through a link, and a `..` up from where one leads.
-	const named = [...step.pieces, ...step.command.reads].filter(({ text, stars }, at) => !isCompared(step, at) && !NOWHERE.test(text) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
+	const named = all.filter(({ text, stars }) => !NOWHERE.test(text) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
 	return named.flatMap((name) => {
 		const files = filesOf(name, step);
 		// What is too much to list here, or only the shell knows, may go through a link all the same.
