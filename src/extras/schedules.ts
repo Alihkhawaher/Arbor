@@ -5,11 +5,11 @@
  */
 
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Args, Host, Need, Schedule, ScheduleInfo, Schedules, SessionInfo, Tool, ToolContext } from "../api";
 import { date, text } from "./args";
-import { claim, namesIn, readText, writeWhole } from "./disk";
+import { claim, namesIn, readText, remove, writeWhole } from "./disk";
 import { clock } from "./timers";
 import { forFar, isFar, realOf } from "./place";
 import { Seals } from "./seal";
@@ -56,8 +56,6 @@ export class Timetable {
 		clearTimeout(this.timer);
 	}
 
-	private names = () => namesIn(this.folder);
-
 	/** Null: it is gone, or a hand has broken it. One that isn't whole would take the list of all others with it. */
 	private get(id: string): Kept | null {
 		try {
@@ -69,7 +67,7 @@ export class Timetable {
 		}
 	}
 
-	private all = () => this.names().flatMap((name) => (/^[a-z\d]+\.json$/i.test(name) && this.get(name.slice(0, -5))) || []);
+	private all = () => namesIn(this.folder).flatMap((name) => (/^[a-z\d]+\.json$/i.test(name) && this.get(name.slice(0, -5))) || []);
 
 	/** Whether it is as the user saved it. If not, it is off until they save it. */
 	private async ours(kept: Kept): Promise<boolean> {
@@ -79,7 +77,7 @@ export class Timetable {
 	}
 
 	/** The times that were claimed. */
-	private went = (id: string) => this.names().filter((name) => name.startsWith(`${id}.`) && name.endsWith(".went")).map((name) => Number(name.split(".")[1]));
+	private went = (id: string) => namesIn(this.folder).filter((name) => name.startsWith(`${id}.`) && name.endsWith(".went")).map((name) => Number(name.split(".")[1]));
 
 	private done = ({ id, since }: Kept) => Math.max(since, ...this.went(id));
 
@@ -158,7 +156,7 @@ export class Timetable {
 		if (done > now + DAY) {
 			const still = this.get(id); // Another window may have saved it just now.
 			if (still) writeWhole(this.path(id), JSON.stringify({ ...still, since: now }));
-			for (const time of this.went(id)) if (time > now) rmSync(this.path(id, `${time}.went`), { force: true });
+			for (const time of this.went(id)) if (time > now) remove(this.path(id, `${time}.went`));
 			return this.tell();
 		}
 		const due = kept.on ? latest(when, done, now) : null;
@@ -172,8 +170,7 @@ export class Timetable {
 		}
 		// Meanwhile the user may have changed it, or another program was at a later time already.
 		const still = this.get(id);
-		if (!still?.on || still.when !== when || this.done(still) !== due || !(await this.ours(still))) return rmSync(this.path(id, `${due}.went`), { force: true });
-		for (const time of this.went(id)) if (time < due) rmSync(this.path(id, `${time}.went`), { force: true });
+		if (!still?.on || still.when !== when || this.done(still) !== due || !(await this.ours(still))) return remove(this.path(id, `${due}.went`));
 		const before = this.newest(id);
 		if (before && this.works(before)) this.setLast(id, "passed", before.id);
 		else {
@@ -181,6 +178,8 @@ export class Timetable {
 			await this.begin(still, due).then(({ id: session }) => this.setLast(id, "began", session), (error) => this.setLast(id, "failed", null, error.message));
 		}
 		this.tell();
+		// Last, so that one that can't be taken away keeps nothing from beginning.
+		for (const time of this.went(id)) if (time < due) remove(this.path(id, `${time}.went`));
 	}
 
 	private async begin({ id, name, message, project, folder, model, thinking, mode }: Kept, due: number): Promise<SessionInfo> {
@@ -189,8 +188,7 @@ export class Timetable {
 		if (project && !folder && !host.projects().some((one) => one.id === project)) throw new Error("Its project is not there any more.");
 		const now = this.now();
 		const late = now - due > MINUTE ? `[This was for ${date(due)}, but Arbor or the computer didn't run then.]\n\n` : "";
-		const first = { text: `${late}${message.text}`, files: message.files };
-		return host.start({ title: `${name}, ${date(now).slice(0, 10)}`, project, folder, model, thinking, mode }, first, { by: "schedule", id, name });
+		return host.start({ title: `${name}, ${date(now).slice(0, 10)}`, project, folder, model, thinking, mode }, { text: `${late}${message.text}`, files: message.files }, { by: "schedule", id, name });
 	}
 
 	private infos = () => this.all().map((kept) => this.info(kept)).sort((a, b) => a.name.localeCompare(b.name));
@@ -231,8 +229,8 @@ export class Timetable {
 	}
 
 	private remove({ id }: Kept): void {
-		rmSync(this.path(id), { force: true });
-		for (const name of this.names()) if (name.startsWith(`${id}.`)) rmSync(join(this.folder, name), { force: true });
+		remove(this.path(id));
+		for (const name of namesIn(this.folder)) if (name.startsWith(`${id}.`)) remove(join(this.folder, name));
 		this.tell();
 	}
 
