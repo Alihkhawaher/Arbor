@@ -25,7 +25,7 @@ const DAY = 24 * 60 * MINUTE;
 
 /** `since`: the times before that, when it was made, changed or switched on, are none of its. */
 interface Kept extends Schedule { since: number; seal?: string }
-type Last = NonNullable<ScheduleInfo["last"]>;
+type Last = ScheduleInfo["past"][number];
 
 export class Timetable {
 	private host: Host | null = null;
@@ -36,7 +36,9 @@ export class Timetable {
 	private told = "";
 	/** What came of a schedule when the disk didn't take that. */
 	private readonly unsaved = new Map<string, Last>();
-	private readonly seals = new Seals<Kept>("schedule", ({ name, on, message, when, project, folder, model, thinking, mode }) => [name, on, message, when, project, folder, model, thinking, mode]);
+	/** What came after the first seals stands at the end, and only where it is set: else no seal from before would fit any more. */
+	private readonly seals = new Seals<Kept>("schedule", ({ name, on, message, when, project, folder, model, thinking, mode, asking }) =>
+		[name, on, message, when, project, folder, model, thinking, mode, ...(asking ? [asking] : [])]);
 	/** Why it waits for the user; empty for one that is theirs. */
 	private readonly waits = new Map<string, string>();
 
@@ -86,7 +88,7 @@ export class Timetable {
 		const done = this.done({ ...kept, since });
 		const waits = this.waits.get(id) ?? "";
 		const on = kept.on && !waits && !(typeof when === "number" && when <= done);
-		return { ...kept, on, waits, words: words(when), next: on ? next(when, Math.max(done, this.now())) : null, last: this.last(id) };
+		return { ...kept, on, waits, words: words(when), next: on ? next(when, Math.max(done, this.now())) : null, past: [this.last(id)].filter((last) => last !== null) };
 	}
 
 	private last(id: string): Last | null {
@@ -323,7 +325,7 @@ export class Timetable {
 		},
 	};
 
-	private line({ id, name, on, words, next, last, waits }: ScheduleInfo): string {
+	private line({ id, name, on, words, next, past: [last], waits }: ScheduleInfo): string {
 		const came = last && `last on ${date(last.at)}: ${{ began: `began ${last.session}`, passed: `passed over, as ${last.session} still worked`, failed: `failed. ${last.why}` }[last.what]}`;
 		return [`${id}: "${name}"`, words, waits ? `waits for the user's yes. ${waits}` : next ? `next on ${date(next)}` : on ? "" : "off", came].filter(Boolean).join("; ");
 	}

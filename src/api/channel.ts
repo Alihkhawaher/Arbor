@@ -11,7 +11,7 @@ export type Service = Exclude<keyof Program, "listen">;
 
 /** By name, so that none can be forgotten. */
 const SERVICES = Object.keys({
-	backend: 1, shell: 1, workspace: 1, mcp: 1, vault: 1, connectors: 1, memory: 1, browser: 1, schedules: 1,
+	backend: 1, shell: 1, workspace: 1, mcp: 1, vault: 1, connectors: 1, memory: 1, browser: 1, schedules: 1, history: 1, files: 1,
 } satisfies Record<Service, 1>) as Service[];
 
 export type ToProgram = { ask: number; of: Service; call: string; args: unknown[] };

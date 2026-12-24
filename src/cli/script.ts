@@ -48,14 +48,14 @@ export async function script(program: Core, options: Options, { piped, out, besi
 		const inPerson = ask.type === "approval" && !!ask.inPerson;
 		const allowed = ask.type === "approval" && !inPerson && options.allow.some((one) => one === item.title || (item.detailKind === "command" && one === item.detail.trim()));
 		if (!allowed) {
-			const what = ask.type === "question" ? ask.question : ask.type === "secret" ? ask.name : item.detailKind === "command" ? item.detail.trim() : item.title;
+			const what = ask.type === "question" ? ask.question : ask.type === "secret" ? ask.name : ask.type === "use" ? `Use "${ask.label}" from the vault` : item.detailKind === "command" ? item.detail.trim() : item.title;
 			refused.push(what);
 			if (inPerson) beside(`Refused, as only somebody who looks at it can say yes, --allow can't: ${oneLine(what)}\n${ask.why.map((why) => `  ${oneLine(why)}\n`).join("")}`);
 			else beside(`Refused, as nobody can be asked: ${oneLine(what)}${ask.type === "approval" ? `  (--allow ${JSON.stringify(what)} says yes to it)` : ""}\n`);
 		}
 		const given: Answer = ask.type === "approval" ? { type: "approval", yes: allowed, again: false, ...(allowed ? { words: "" } : { words: `${NOBODY} Find a way that needs no yes, or say what is missing.`, nobody: true }) }
 			: ask.type === "question" ? { type: "question", text: `${NOBODY} Decide it yourself, and say in your answer what you decided.` }
-			: { type: "secret", value: null };
+			: ask.type === "use" ? { type: "use", yes: false } : { type: "secret", value: null };
 		backend.answer(session, item.id, given).catch((error) => fail(error));
 	};
 

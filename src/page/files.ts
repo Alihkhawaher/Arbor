@@ -21,6 +21,12 @@ export function urlOf(path: string): Promise<string | null> {
 	return url;
 }
 
+/** "src/a.ts:12-20": the name, and the lines with their colon. */
+export const partsOfName = (name: string): [bare: string, lines: string] => {
+	const bare = name.replace(/:\d+(?:[-:]\d+)?$/, "");
+	return [bare, name.slice(bare.length)];
+};
+
 export const openFile = (name: string): void => {
 	const [, path, line] = /^(.*?)(?::(\d+)(?:[-:]\d+)?)?$/.exec(name) as unknown as [string, string, string | undefined];
 	void run(arbor.shell.openFile(path, line ? Number(line) : null));
@@ -43,8 +49,9 @@ export class Files {
 		return {
 			open: (address) => void run(arbor.shell.openLink(address)),
 			file: (name) => {
-				const path = this.look(name.replace(/:\d+(?:[-:]\d+)?$/, ""));
-				return path ? () => openFile(path + name.slice(name.replace(/:\d+(?:[-:]\d+)?$/, "").length)) : undefined;
+				const [bare, lines] = partsOfName(name);
+				const path = this.look(bare);
+				return path ? () => openFile(path + lines) : undefined;
 			},
 			picture: (from) => (from.startsWith("data:image/") ? from : /^\w{2,}:/.test(from) ? undefined : (this.look(`picture ${from}`) ?? undefined)),
 		};
@@ -59,6 +66,12 @@ export class Files {
 			this.timer ??= setTimeout(() => void this.ask(), 150);
 		}
 		return path ?? null;
+	}
+
+	/** For a menu: the whole path as it is now; null when it isn't there. One on another computer isn't looked for. */
+	async whole(name: string): Promise<string | null> {
+		const [bare] = partsOfName(name);
+		return isFar(bare) ? bare : ((await arbor.workspace.exist(this.folder, [bare]).catch(() => []))[0] ?? null);
 	}
 
 	/** What was not there before may be there now. */

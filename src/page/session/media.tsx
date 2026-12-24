@@ -61,7 +61,7 @@ export function Media({ path }: { path: string }): Child {
 	if (url && kind === "video") return <video src={url} controls preload="metadata" aria-label={name} />;
 	if (url && kind === "sound") return <Sound from={url} name={name} />;
 	return (
-		<button type="button" className="link" onClick={() => openFile(path)}>
+		<button type="button" className="link" data-file={path} onClick={() => openFile(path)}>
 			<Path>{path}</Path>
 		</button>
 	);
@@ -78,7 +78,7 @@ export function Attached({ files, onRemove }: { files: string[]; onRemove?: (pat
 function One({ path, onRemove }: { path: string; onRemove?: (path: string) => void }) {
 	const url = useUrl(path);
 	return (
-		<span className="file-chip">
+		<span className="file-chip" data-file={path}>
 			<button type="button" data-tip={path} onClick={() => openFile(path)}>
 				{url && kindOf(path) === "picture" ? <img src={url} alt="" /> : <FileIcon size={16} />}
 				<bdi className="cut">{nameOf(path)}</bdi>

@@ -1,47 +1,44 @@
 import { beforeEach, expect, test } from "bun:test";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { First, Place } from "../api";
 import { tempFolder } from "../testing";
 import { code, madeUpContext, madeUpProgram, memento, Panel, pause, until, Uri } from "./made-up.test";
 import about from "./package.json";
 
 const { activate, deactivate } = await import("./index");
+const { iconOf } = await import("./known");
 const { TabInputWebview } = (await import("vscode")) as unknown as { TabInputWebview: new (type: string) => object };
 
 beforeEach(() => {
-	Object.assign(code, { panels: [], ran: [], said: [], shown: [], saves: [], answers: [], groups: [], does: {}, editor: undefined, clipboard: "", fetches: 90 });
+	Object.assign(code, { panels: [], ran: [], said: [], shown: [], saves: [], answers: [], groups: [], does: {}, editor: undefined, clipboard: "" });
 	code.commands.clear();
 });
 
-type Item = {
-	label: string; description?: string; iconPath?: Uri; contextValue?: string; command?: { command: string; arguments: unknown[] };
-	accessibilityInformation?: { label: string }
-};
 async function start(sessions: Parameters<typeof madeUpProgram>[0] = [], context = madeUpContext()) {
 	const made = madeUpProgram(sessions);
 	activate(context, async () => made.program);
-	const tree = code.view!.treeDataProvider;
-	const rows: { id: string; rows: never[] }[] = [];
-	const read = async (row?: never) => {
-		for (const under of await tree.getChildren(row)) {
-			rows.push(under);
-			await read(under as never);
-		}
-	};
-	const items = async (): Promise<Record<string, Item>> => {
-		rows.length = 0;
-		await read();
-		return Object.fromEntries(rows.map((row) => [row.id, tree.getTreeItem(row)]));
-	};
-	await items();
-	await pause(5);
-	return { ...made, items, row: (id: string) => rows.find((row) => row.id === id)! };
+	await pause(20);
+	return made;
 }
+/** Opens a place from the side bar, as its page does. */
+const go = async (place: Place, view = code.openSide()) => {
+	await begin(view);
+	await view.ask("shell", "openPlace", place);
+};
+const open = (session: string) => go({ page: "chat", session });
 const begin = (panel: Panel) => panel.ask("shell", "begin") as Promise<{
 	place: { page: string; session: string | null; under?: unknown }; kept: unknown; folders: string[]; version: string
 }>;
 
-// ---- The Sessions view
+// ---- The side bar
+
+const said = (view: Panel) => view.events().flatMap((event) => (event.type === "front" ? [event.place] : []));
+/** What stands in the page for its first drawing. */
+const firstOf = (view: Panel): First | undefined => {
+	const [, text] = /<script nonce="[^"]+">globalThis\.arborFirst = ([^]*?);<\/script>/.exec(view.loads.at(-1)!) ?? [];
+	return text ? JSON.parse(text) : undefined;
+};
 
 test("the side bar is there at once, and what is slow waits", async () => {
 	let opened = 0;
@@ -49,8 +46,11 @@ test("the side bar is there at once, and what is slow waits", async () => {
 	activate(madeUpContext(), async () => (opened++, madeUpProgram().program));
 	expect(performance.now() - begun).toBeLessThan(50);
 	expect(opened).toBe(0);
-	expect(code.view!.treeDataProvider).toBeTruthy();
-	await until(() => opened);
+	const view = code.openSide();
+	expect(firstOf(view)).toBeUndefined();
+	expect(await begin(view)).toMatchObject({ place: { page: "sessions" }, kept: null, front: null, version: "9.9.9" });
+	expect(opened).toBe(1);
+	expect(code.side!.options.webviewOptions.retainContextWhenHidden).toBe(true);
 });
 
 test("a program that can't start says so, in the window and in a page", async () => {
@@ -59,164 +59,138 @@ test("a program that can't start says so, in the window and in a page", async ()
 	});
 	await code.run("arbor.new");
 	await expect(begin(code.panels[0])).rejects.toThrow("the disk is full");
+	await expect(begin(code.openSide())).rejects.toThrow("the disk is full");
 	expect(code.said[0]).toContain("the disk is full");
 });
 
-test("a broken file of projects or providers is named above the sessions, which are there all the same, until it is right again", async () => {
-	const { made, program } = madeUpProgram([{ id: "a", title: "One" }]);
-	const { backend } = program;
-	const { projects, providers } = backend;
-	await backend.saveProject({ id: "", name: "Shop", folder: "/work/shop" });
-	const fails = (file: string) => async () => Promise.reject(new Error(`Arbor can't read ${file}: a comma is missing.`));
-	Object.assign(backend, { projects: fails("projects.json"), providers: fails("providers.json") });
+test("the page has the list to draw from before it asks, whatever a name says", async () => {
+	const title = "</script><script>alert(1)</script><!-- \u2028";
+	const made = await start([{ id: "a", title }]);
+	await made.program.backend.saveProject({ id: "", name: "Shop", folder: "/work/shop" });
+	await pause(5);
+	const view = code.openSide();
+	expect(view.loads[0].match(/<\/script>/g)).toHaveLength(2);
+	expect(view.loads[0]).not.toContain("<!--");
+	const first = firstOf(view)!;
+	expect(first.sessions.map((info) => info.title)).toEqual([title]);
+	expect(first.projects.map(({ name }) => name)).toEqual(["Shop"]);
+	expect(first.begun).toEqual((await begin(view)) as never);
+});
+
+test("a broken file of projects or providers hides no session", async () => {
+	const { program } = madeUpProgram([{ id: "a", title: "One" }]);
+	const fails = async () => Promise.reject(new Error("Arbor can't read projects.json: a comma is missing."));
+	Object.assign(program.backend, { projects: fails, providers: fails });
 	activate(madeUpContext(), async () => program);
-	const labels = async () => {
-		const tree = code.view!.treeDataProvider;
-		const all = async (row?: unknown): Promise<string[]> =>
-			(await Promise.all((await tree.getChildren(row)).map(async (one: unknown) => [tree.getTreeItem(one).label, ...(await all(one))]))).flat();
-		return all();
-	};
-	expect(await labels()).toContain("One");
-	expect(code.view!.message).toBe("Arbor can't read projects.json: a comma is missing.\nArbor can't read providers.json: a comma is missing.");
-	Object.assign(backend, { projects });
-	made.tell({ type: "changed", what: "projects" });
-	await until(() => code.view!.message === "Arbor can't read providers.json: a comma is missing.");
-	expect(await labels()).toContain("Shop");
-	Object.assign(backend, { providers });
-	made.tell({ type: "changed", what: "providers" });
-	await until(() => code.view!.message === undefined);
-	// Broken again while it runs: what was read counts on.
-	Object.assign(backend, { projects: fails("projects.json") });
-	made.tell({ type: "changed", what: "projects" });
-	await until(() => code.view!.message?.includes("projects.json"));
-	const kept = await labels();
-	expect(kept).toContain("One");
-	expect(kept).toContain("Shop");
+	await pause(20);
+	const view = code.openSide();
+	expect(firstOf(view)!.sessions.map(({ id }) => id)).toEqual(["a"]);
+	await begin(view);
+	await expect(view.ask("backend", "projects")).rejects.toThrow("a comma is missing");
+	await code.run("arbor.next");
+	expect(code.panels[0].title).toBe("One");
+	expect(code.said).toEqual([]);
 });
 
-test("rows follow the sessions, and the icon in the bar counts what waits", async () => {
-	const { items, made } = await start([{ id: "a", title: "One" }, { id: "b", title: "" }]);
-	expect((await items())["s:a"]).toMatchObject({ label: "One", contextValue: "session.rests" });
-	expect((await items())["s:b"].label).toBe("New session");
-	expect(code.view!.badge).toBeUndefined();
-	made.change("a", { state: "waitsForYou", title: "Named" });
-	made.change("b", { state: "working" });
-	await until(() => code.view!.badge?.value === 1);
-	const rows = await items();
-	expect(rows["s:a"].label).toBe("Named");
-	expect(rows["s:a"].description).toContain("waits for you");
-	expect(rows["s:a"].accessibilityInformation!.label).toMatch(/^Named, waits for you/);
-	expect(String(rows["s:a"].iconPath)).toContain("waitsForYou.svg");
-	expect(rows["s:b"].contextValue).toBe("session.working");
+test("what was folded is there again: after the view was put elsewhere, and after a restart", async () => {
+	const store = memento();
+	await start([{ id: "a" }], madeUpContext(store));
+	const view = code.openSide();
+	await begin(view);
+	await view.ask("shell", "keep", { p1: false });
+	view.dispose();
+	expect(await begin(code.openSide())).toMatchObject({ kept: { p1: false } });
+	await start([{ id: "a" }], madeUpContext(memento(store.kept)));
+	const later = code.openSide();
+	expect(firstOf(later)!.begun.kept).toEqual({ p1: false });
+	await begin(later);
+	await later.ask("shell", "keep", null);
+	expect(store.kept.size).toBe(0);
+});
+
+test("the number at the icon counts what waits: before the page was opened, with it, and after it", async () => {
+	const { made } = await start([{ id: "a", state: "waitsForYou" }, { id: "b" }]);
+	expect(code.count.badge).toEqual({ value: 1, tooltip: "1 session waits for you" });
+	made.change("b", { state: "waitsForYou" });
+	expect(code.count.badge).toEqual({ value: 2, tooltip: "2 sessions wait for you" });
+	const view = code.openSide();
+	expect([code.count.badge, view.badge?.value]).toEqual([undefined, 2]);
+	view.show(false);
 	made.tell({ type: "sessionGone", session: "a" });
-	await until(() => !code.view!.badge);
-	expect("s:a" in (await items())).toBe(false);
-});
-
-test("the row of the tab in front is marked, but only once VS Code has the rows", async () => {
-	const { made, row } = await start([{ id: "a", title: "One" }, { id: "b", title: "Two" }]);
-	const marked = (id: string) => until(() => code.view!.selection[0]?.id === id);
-	await code.run("arbor.open", row("s:a"));
-	await marked("s:a");
-	// The rows are drawn anew, and the tab changes before VS Code has fetched them.
+	expect(view.badge?.value).toBe(1);
+	view.dispose();
+	expect(code.count.badge?.value).toBe(1);
+	const other = code.openSide();
 	made.change("b", { state: "working" });
-	await pause(105);
-	await code.run("arbor.open", row("s:b"));
-	await marked("s:b");
-	// A mark that got lost comes back with the next change.
-	code.view!.selection = [];
-	made.change("a", { title: "Three" });
-	await marked("s:b");
-	expect(code.view!.lost).toBe(0);
+	expect([code.count.badge, other.badge]).toEqual([undefined, undefined]);
 });
 
-test("a change waits while VS Code is still fetching: what is under a row isn't lost", async () => {
-	const { made, row } = await start([{ id: "a", title: "One", project: "hats" }]);
-	made.projects = [{ id: "hats", name: "Hats", folder: "/hats" }];
-	made.tell({ type: "changed", what: "projects" });
-	await code.run("arbor.open", row("s:a"));
-	for (let time = 0; time < 40; time++) {
-		made.change("a", { title: `Name ${time}` });
-		await pause(25);
-	}
-	await until(() => code.view!.has.find(({ id }) => id === "s:a")?.info?.title === "Name 39");
-	await until(() => code.view!.selection[0]?.id === "s:a");
-	expect(code.view!.lost).toBe(0);
+test("the side bar hears what the tab in front shows, also while a file is looked at", async () => {
+	const { made } = await start([{ id: "a" }, { id: "b" }]);
+	const view = code.openSide();
+	await begin(view);
+	for (const session of ["a", "b"]) await view.ask("shell", "openPlace", { page: "chat", session });
+	const [a, b] = code.panels;
+	b.show(true, false);
+	a.show(false);
+	expect(said(view)).toEqual([{ page: "chat", session: "a" }, { page: "chat", session: "b" }]);
+	expect(await begin(view)).toMatchObject({ front: { page: "chat", session: "b" } });
+	b.dispose();
+	expect(said(view).at(-1)).toBeNull();
+	a.show(true);
+	await code.run("arbor.settings");
+	expect(said(view).slice(-2)).toEqual([{ page: "chat", session: "a" }, { page: "settings", at: "" }]);
+	made.tell({ type: "sessionGone", session: "a" });
+	expect(said(view)).toHaveLength(5);
 });
 
-test("a row says soon how its session ended, also while others change all the time", async () => {
-	code.fetches = 5;
-	const now = { updated: Date.now() };
-	const { made } = await start([{ id: "a", title: "One", ...now }, { id: "b", title: "Two", ...now }]);
-	let changes = 0;
-	const busy = setInterval(() => made.change("b", { title: `Two, ${changes++}` }), 60);
-	try {
-		await pause(500);
-		for (const state of ["working", "failed", "working", "idle"] as const) {
-			made.change("a", { state });
-			const begun = performance.now();
-			await until(() => (code.view!.has as { id: string; info?: { state: string } }[]).find(({ id }) => id === "s:a")?.info?.state === state);
-			expect(performance.now() - begun).toBeLessThan(1000);
-		}
-	} finally {
-		clearInterval(busy);
-	}
-	expect(code.view!.lost).toBe(0);
+test("a view that is gone hears nothing more, and the next one all", async () => {
+	const { made, hearing } = await start([{ id: "a" }]);
+	const before = hearing.size;
+	const one = code.openSide();
+	await begin(one);
+	const two = code.openSide();
+	one.dispose();
+	await begin(two);
+	expect(hearing.size).toBe(before + 1);
+	made.change("a", { title: "Later" });
+	expect([one, two].map((view) => view.events().filter(({ type }) => type === "session").length)).toEqual([0, 1]);
 });
 
-test("providers' icons show only where sessions run on more than one", async () => {
-	const model = (provider: string) => ({ provider, model: `${provider}-model` });
-	const { items, made } = await start([{ id: "a", model: model("x") }, { id: "b", model: model("x") }]);
-	made.providers = [
-		{ id: "x", name: "", known: "anthropic", values: {}, secrets: [] },
-		{ id: "y", name: "", known: "openrouter", values: {}, secrets: [] },
-	];
-	made.tell({ type: "changed", what: "providers" });
-	await pause(150);
-	expect(String((await items())["s:a"].iconPath)).toContain("idle.svg");
-	made.change("b", { model: model("y") });
-	await pause(150);
-	const rows = await items();
-	expect(String(rows["s:a"].iconPath)).toContain("claude.svg");
-	expect(rows["s:b"].description).toContain("y-model");
-});
-
-test("the menus: names, projects, deleting only after a yes", async () => {
-	const { made, row, items } = await start([{ id: "a", title: "One" }, { id: "b", parent: "a" }]);
+test("a session's name, project and end, for the one in front", async () => {
+	const { made } = await start([{ id: "a", title: "One" }, { id: "b", parent: "a" }]);
+	await code.run("arbor.rename");
+	expect(code.said).toEqual(["Arbor: No session is open in front."]);
+	await open("a");
 	code.answers = ["  Better  "];
-	await code.run("arbor.rename", row("s:a"));
+	await code.run("arbor.rename");
 	expect(made.sessions.get("a")!.title).toBe("Better");
 	code.answers = [undefined];
-	await code.run("arbor.rename", row("s:a"));
+	await code.run("arbor.rename");
 	expect(made.sessions.get("a")!.title).toBe("Better");
 
-	code.answers = [tempFolder(), "Shop"];
-	await code.run("arbor.newProject");
-	await pause(150);
-	code.answers = ["Shop"];
-	await code.run("arbor.move", row("s:a"));
+	code.answers = ["$(add) New Project...", tempFolder(), "Shop"];
+	await code.run("arbor.move");
 	expect(made.sessions.get("a")!.project).toBe("p1");
-	expect((await items())["p:p1"].accessibilityInformation).toEqual({ label: "Shop" });
-	await code.run("arbor.newIn", row("p:p1"));
-	expect((await begin(code.panels[0])).place).toEqual({ page: "chat", session: null, under: { project: "p1" } });
-	code.answers = ["Remove"];
-	await code.run("arbor.delete", row("p:p1"));
-	expect(made.projects).toEqual([]);
+	await pause(5);
+	code.answers = ["$(close) No Project"];
+	await code.run("arbor.move");
+	expect(made.sessions.get("a")!.project).toBeNull();
+	code.answers = ["Shop"];
+	await code.run("arbor.move");
+	expect(made.sessions.get("a")!.project).toBe("p1");
 
 	code.answers = [undefined];
-	await code.run("arbor.delete", row("s:a"));
+	await code.run("arbor.delete");
 	expect(made.sessions.has("a")).toBe(true);
-	// The key "delete" gives no row: the selected one counts.
-	code.view!.selection = [row("s:a")];
 	code.answers = ["Delete"];
 	await code.run("arbor.delete");
 	expect(made.sessions.has("a")).toBe(false);
-	await code.run("arbor.newSub", row("s:b"));
-	expect((await begin(code.panels[1])).place.under).toEqual({ parent: "b" });
+	expect(code.panels[0].disposed).toBe(true);
 });
 
-test("next and previous go round the list", async () => {
-	await start([{ id: "a", updated: 3 }, { id: "b", updated: 2 }, { id: "c", updated: 1 }]);
+test("next and previous go round the list, also while the side bar was never opened", async () => {
+	await start([{ id: "a", title: "", updated: 3 }, { id: "b", title: "Two", updated: 2 }, { id: "c", title: "Three", updated: 1 }]);
 	const shown = async () => (await begin(code.panels.find(({ active }) => active)!)).place.session;
 	const seen = [];
 	for (const step of ["next", "next", "next", "next", "previous"]) {
@@ -225,14 +199,44 @@ test("next and previous go round the list", async () => {
 	}
 	expect(seen.join("")).toBe("abcac");
 	expect(code.panels).toHaveLength(3);
+	code.answers = ["New session"];
+	await code.run("arbor.find");
+	expect(await shown()).toBe("a");
+});
+
+test("a tab has its provider's icon only where sessions run on more than one", async () => {
+	const model = (provider: string) => ({ provider, model: `${provider}-model` });
+	const { made } = await start([{ id: "a", model: model("x") }, { id: "b", model: model("x") }]);
+	made.providers = ["anthropic", "openrouter"].map((known, at) => ({ id: "xy"[at], name: "", known, values: {}, secrets: [] }));
+	made.tell({ type: "changed", what: "providers" });
+	await pause(5);
+	await open("a");
+	expect(String(code.panels[0].iconPath)).toContain("idle.svg");
+	made.change("b", { model: model("y") });
+	made.change("a", {});
+	expect(String(code.panels[0].iconPath)).toContain("claude.svg");
+	made.change("a", { state: "waitsForYou" });
+	expect(String(code.panels[0].iconPath)).toContain("waitsForYou.svg");
+});
+
+test("a provider's icon", () => {
+	const icon = (known: string, url = "", local = false) =>
+		iconOf({ id: "", name: "", known, values: { url }, secrets: [] }, { id: known, name: "", about: "", local, keyPage: "", fields: [] });
+	expect(["anthropic", "openrouter", "google", "vertex", "azure", "groq"].map((known) => icon(known))).toEqual([
+		"claude", "openrouter", "gemini", "gemini", "openai", "cloud",
+	]);
+	const own = (...urls: string[]) => urls.map((url) => icon("custom", url)).join();
+	expect(own("http://localhost:1/v1", "http://192.168.1.5", "http://nas/v1", "http://[::1]:8")).toBe("local,local,local,local");
+	expect(own("https://api.example.com/v1", "http://172.40.0.1", "nonsense")).toBe("cloud,cloud,cloud");
+	expect(icon("ollama", "", true)).toBe("local");
 });
 
 // ---- Tabs
 
 test("a session has one tab, with its name and its mark; a new one gets them when it begins", async () => {
-	const { made, row } = await start([{ id: "a", title: "One" }]);
-	await code.run("arbor.open", row("s:a"));
-	await code.run("arbor.open", row("s:a"));
+	const { made } = await start([{ id: "a", title: "One" }]);
+	await open("a");
+	await open("a");
 	expect(code.panels).toHaveLength(1);
 	expect(code.panels[0]).toMatchObject({ title: "One", revealed: 1 });
 	made.change("a", { title: "Two", state: "failed" });
@@ -249,7 +253,6 @@ test("a session has one tab, with its name and its mark; a new one gets them whe
 	made.change("n", { title: "Begun", state: "working" });
 	expect(two.title).toBe("Begun");
 	expect(one.title).toBe("New session");
-	await until(() => code.view!.selection[0]?.id === "s:n");
 
 	await made.tell({ type: "sessionGone", session: "a" });
 	expect(code.panels[0].disposed).toBe(true);
@@ -269,9 +272,9 @@ test("settings are one tab, which goes to where they are asked for", async () =>
 });
 
 test("a hidden tab costs nothing, and finds its place and its words when it is shown again", async () => {
-	const { made, hearing, row } = await start([{ id: "a" }]);
+	const { made, hearing } = await start([{ id: "a" }]);
+	await open("a");
 	const before = hearing.size;
-	await code.run("arbor.open", row("s:a"));
 	const [panel] = code.panels;
 	await begin(panel);
 	await panel.ask("backend", "open", "a");
@@ -295,8 +298,8 @@ test("a hidden tab costs nothing, and finds its place and its words when it is s
 
 test("tabs come back after a restart, each with its own; a closed one is forgotten", async () => {
 	const store = memento();
-	const { row } = await start([{ id: "a", title: "One" }], madeUpContext(store));
-	await code.run("arbor.open", row("s:a"));
+	await start([{ id: "a", title: "One" }], madeUpContext(store));
+	await open("a");
 	await code.run("arbor.memory");
 	await code.run("arbor.vault");
 	const [chat, memory, vault] = code.panels;
@@ -324,8 +327,8 @@ test("tabs come back after a restart, each with its own; a closed one is forgott
 test("a tab that VS Code hasn't given back yet is looked at, and gets no second one", async () => {
 	const store = memento();
 	const sessions = ["a", "b", "c"].map((id) => ({ id, title: id === "c" ? "Other" : "Same name" }));
-	const { made, row } = await start(sessions, madeUpContext(store));
-	for (const id of ["a", "b", "c"]) await code.run("arbor.open", row(`s:${id}`));
+	const { made } = await start(sessions, madeUpContext(store));
+	for (const id of ["a", "b", "c"]) await open(id);
 	const old = code.panels.map(({ id }) => id);
 	// It has another name since, which the sleeping tab doesn't show.
 	made.sessions.get("b")!.title = "Later";
@@ -350,12 +353,14 @@ test("a tab that VS Code hasn't given back yet is looked at, and gets no second 
 			code.panels.push(panel);
 			setTimeout(() => code.serializer!.deserializeWebviewPanel(panel, id), 10);
 		};
-		const { row } = await start([...made.sessions.values()], madeUpContext(memento(new Map(store.kept))));
-		return { looked, open: (id: string) => code.run("arbor.open", row(`s:${id}`)) };
+		await start([...made.sessions.values()], madeUpContext(memento(new Map(store.kept))));
+		return looked;
 	};
 	const places = () => Promise.all(code.panels.map(async (panel) => (await begin(panel)).place.session));
-	const { looked, open } = await again();
-	await Promise.all([open("c"), open("c")]);
+	const looked = await again();
+	const view = code.openSide();
+	await begin(view);
+	await Promise.all([1, 2].map(() => view.ask("shell", "openPlace", { page: "chat", session: "c" })));
 	expect([await places(), looked[0]]).toEqual([["c"], "1.1"]);
 	await open("b");
 	expect(looked.slice(-2)).toEqual(["2.0", "2.1"]);
@@ -369,18 +374,18 @@ test("a tab that VS Code hasn't given back yet is looked at, and gets no second 
 	// It was closed before it came back, or it doesn't come: a new one.
 	const closed = await again();
 	code.groups = [];
-	await closed.open("c");
-	expect([closed.looked, await places()]).toEqual([[], ["c"]]);
+	await open("c");
+	expect([closed, await places()]).toEqual([[], ["c"]]);
 	const never = await again(false);
-	await never.open("c");
-	expect([never.looked, await places()]).toEqual([["1.1"], ["c"]]);
+	await open("c");
+	expect([never, await places()]).toEqual([["1.1"], ["c"]]);
 });
 
 test("a tab that was left before it could say which it is comes back by its name, if only one has it", async () => {
 	const store = memento();
 	const sessions = ["Hats", "Twice", "Twice"].map((title, at) => ({ id: "abc"[at], title }));
-	const { row } = await start(sessions, madeUpContext(store));
-	for (const id of ["a", "b", "c"]) await code.run("arbor.open", row(`s:${id}`));
+	await start(sessions, madeUpContext(store));
+	for (const id of ["a", "b", "c"]) await open(id);
 	code.panels = [];
 	await start(sessions, madeUpContext(memento(store.kept)));
 	const back = async (title: string) => {
@@ -405,8 +410,8 @@ test("a tab that was left before it could say which it is comes back by its name
 test("looking for a tab that isn't back passes by those that are, and what is kept of a closed one goes", async () => {
 	const store = memento();
 	const sessions = ["a", "b"].map((id) => ({ id, title: "Same name" }));
-	const { row } = await start(sessions, madeUpContext(store));
-	for (const id of ["a", "b"]) await code.run("arbor.open", row(`s:${id}`));
+	await start(sessions, madeUpContext(store));
+	for (const id of ["a", "b"]) await open(id);
 	const [a, b] = code.panels.map(({ id }) => id);
 	const tab = () => ({ label: "Same name", input: new TabInputWebview("mainThreadWebview-arbor.page") });
 
@@ -418,7 +423,7 @@ test("looking for a tab that isn't back passes by those that are, and what is ke
 		const tabs = [0, 1].map((at) => ({ ...tab(), get isActive() { return front === at; } }));
 		Object.assign(code, { panels: [], groups: [{ viewColumn: 1, tabs }] });
 		const kept = memento(new Map(store.kept));
-		const { row } = await start(sessions, madeUpContext(kept));
+		await start(sessions, madeUpContext(kept));
 		const back = async (id: string) => {
 			const panel = new Panel("arbor.page");
 			panel.title = "Same name";
@@ -429,7 +434,9 @@ test("looking for a tab that isn't back passes by those that are, and what is ke
 		};
 		await back(a);
 		looked.length = 0;
-		return { kept, back, click: () => code.run("arbor.open", row("s:b")) };
+		const view = code.openSide();
+		await begin(view);
+		return { kept, back, click: () => view.ask("shell", "openPlace", { page: "chat", session: "b" }) };
 	};
 	const one = await again();
 	code.does["workbench.action.openEditorAtIndex"] = async (index: number) => {
@@ -626,10 +633,10 @@ test("a chat is saved where the user says, whole or not at all, and can be opene
 });
 
 test("what is selected goes to the chat that was in front, also while its tab is hidden", async () => {
-	const { row } = await start([{ id: "a" }]);
+	await start([{ id: "a" }]);
 	await code.run("arbor.add");
 	expect(code.said[0]).toContain("No file is open");
-	await code.run("arbor.open", row("s:a"));
+	await open("a");
 	await code.run("arbor.settings");
 	const [chat] = code.panels;
 	chat.show(false);
@@ -676,17 +683,17 @@ test("a problem's light bulb offers to have it fixed", async () => {
 
 test("two windows on the same sessions: each shows what the other does", async () => {
 	const { made, program } = madeUpProgram([{ id: "a", title: "One" }]);
-	const views: NonNullable<typeof code.view>[] = [];
+	const views: Panel[] = [];
 	for (const context of [madeUpContext(), madeUpContext()]) {
 		activate(context, async () => program);
-		views.push(code.view!);
 		await pause(20);
-		await code.run("arbor.open", (await code.view!.treeDataProvider.getChildren())[0].rows[0]);
+		views.push(code.openSide());
+		await go({ page: "chat", session: "a" }, views.at(-1));
 	}
 	const [one, two] = code.panels;
 	made.change("a", { title: "Two", state: "waitsForYou" });
 	expect([one.title, two.title]).toEqual(["Two", "Two"]);
-	await until(() => views.every((view) => view.badge?.value === 1));
+	expect(views.map((view) => view.badge?.value)).toEqual([1, 1]);
 	made.tell({ type: "sessionGone", session: "a" });
 	expect([one.disposed, two.disposed]).toEqual([true, true]);
 });
@@ -719,6 +726,7 @@ test("package.json and the code offer the same commands, and its files are there
 	const used = [...names].map((found) => found[1] ?? found[2]);
 	expect([...code.commands.keys()].filter((name) => name !== "arbor.bring").sort()).toEqual(offered.toSorted());
 	expect(used.filter((name) => !offered.includes(name))).toEqual([]);
+	expect(about.contributes.views.arbor.map(({ id }) => id)).toEqual(["arbor.sessions", "arbor.count"]);
 	const files = [
 		about.icon, ...about.contributes.viewsContainers.activitybar.map(({ icon }) => icon),
 		...about.contributes.walkthroughs[0].steps.map(({ media }) => media.markdown),

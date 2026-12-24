@@ -138,6 +138,7 @@ export class Calls {
 			get foreign() {
 				return talk.foreign;
 			},
+			outside: true, // Not worked out yet: until then it asks too often, not too seldom.
 			signal,
 			host: core.host,
 			output: (text) => {
@@ -153,6 +154,11 @@ export class Calls {
 				await core.secrets.set(name, answer.value, "the user");
 				return true;
 			},
+			askUse: async (use) => {
+				const answer = await this.wait(item, { type: "use", ...use });
+				return answer?.type === "use" && answer.yes;
+			},
+			did() {}, // The history isn't written yet.
 		};
 	}
 

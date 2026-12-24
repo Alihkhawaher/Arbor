@@ -2,16 +2,16 @@
 
 import { execFile, spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
-import { extname, isAbsolute } from "node:path";
+import { dirname, extname, isAbsolute } from "node:path";
 
 const system = process.platform;
 
 /** Starts it on its own. Fails when it isn't there or ends at once with an error. */
-function start(program: string, args: string[]): Promise<void> {
+function start(program: string, args: string[], asIs = false): Promise<void> {
 	return new Promise((done, fail) => {
-		const child = spawn(program, args, { detached: true, stdio: "ignore", windowsHide: false });
+		const child = spawn(program, args, { detached: true, stdio: "ignore", windowsHide: false, windowsVerbatimArguments: asIs });
 		child.on("error", () => fail(new Error(`${program} could not be started.`)));
-		child.on("exit", (code) => (code ? fail(new Error(`${program} ended with ${code}.`)) : done()));
+		child.on("exit", (code) => (code && !asIs ? fail(new Error(`${program} ended with ${code}.`)) : done()));
 		child.on("spawn", () => setTimeout(done, 1000).unref());
 		child.unref();
 	});
@@ -51,6 +51,18 @@ export function openerOf(path: string, isFolder: boolean, on: NodeJS.Platform): 
 	if (on === "darwin") return ["open", isFolder ? ["-R", path] : shown ? [path] : ["-t", path]];
 	if (!isFolder && /\.(desktop|appimage|jar|exe|msi|run)$/i.test(path)) throw new Error("This is a program: Arbor doesn't open it.");
 	return ["xdg-open", [path]];
+}
+
+/** Chosen in the system's window for files. Windows' own says 1 also when all went well, and wants the quotes where they are here. */
+export async function showFile(path: string): Promise<void> {
+	if (!isAbsolute(path)) throw new Error("Files are shown by their whole path.");
+	if (!(await stat(path).catch(() => null))) throw new Error(`There is no ${path}.`);
+	await start(...showerOf(path, system), system === "win32");
+}
+
+export function showerOf(path: string, on: NodeJS.Platform): [program: string, args: string[]] {
+	if (on === "win32") return ["explorer.exe", [`/select,"${path}"`]];
+	return on === "darwin" ? ["open", ["-R", path]] : ["xdg-open", [dirname(path)]];
 }
 
 const PICKERS: Partial<Record<NodeJS.Platform, (folder: boolean) => [program: string, args: string[]]>> = {

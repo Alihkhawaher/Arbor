@@ -207,11 +207,14 @@ export class Core {
 
 	info(id: string, waiting = this.#waiting()): SessionInfo {
 		const talk = this.#talks.get(id);
+		const kept = this.store.session(id);
 		return {
-			...this.store.session(id),
+			...kept,
+			limit: kept.limit ?? null, // One of an older Arbor says nothing of it.
 			state: this.#state(id, waiting),
 			asking: talk?.asking ?? "auto",
 			commands: talk?.yes.has(COMMANDS) ?? false,
+			now: null, // Not worked out yet.
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
 			queued: [...(talk?.queue ?? []), ...(talk?.left ?? [])].map(({ id, message }) => ({ id, text: message.text })),
 		};
@@ -290,6 +293,7 @@ export class Core {
 			parent: parent?.id ?? null,
 			model,
 			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
+			limit: given.limit !== undefined ? given.limit : parent && sameModel ? parent.limit : null,
 			mode: given.mode ?? parent?.mode ?? "act",
 			created: now,
 			updated: now,
@@ -634,6 +638,7 @@ export class Core {
 			start: (session, message, from) => core.start(session, message, from),
 			addJob: (session, job, stop, allow) => core.addJob(session, job, stop, allow),
 			note: (session, text) => core.note(session, text),
+			userDid() {}, // The history isn't written yet.
 			allowed: (session, key) => core.isAllowed(session, key),
 			attached: (session) => core.attached(session),
 			async complete(model, message, signal, session) {

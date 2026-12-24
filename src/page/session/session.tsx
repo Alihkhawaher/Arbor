@@ -1,7 +1,7 @@
 /** The screen of one session. */
 
-import type { Message, MessageItem, SessionChange, SessionInfo, SettingValue, State } from "../../api";
-import { Lightbulb, MoreHorizontal } from "../../view/icons";
+import type { Message, MessageItem, NoteItem, Project, SessionChange, SessionInfo, SettingValue, State } from "../../api";
+import { FolderPlus, Lightbulb, MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
 import { Dialog } from "../parts/dialog";
@@ -13,12 +13,14 @@ import { MenuButton, type MenuItems } from "../parts/menu";
 import { FormDialog, Sure } from "../parts/sheet";
 import { draftOf, keepDraft } from "../kept";
 import { arbor, begun, go, notice, run, say, useAsked, useSession } from "../program";
+import { nameOf } from "../say";
 import type { Child } from "../view";
 import { useEffect, useMemo, useRef, useState } from "../view";
 import { Beside, Fill, Numbers, Parent } from "./beside";
 import { FolderName, MessageBox } from "./box";
 import { failureOf, type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
+import { useFileMenu } from "./named";
 import { Marking, type Piece, point, unwritten } from "./pieces";
 import { partsOf, SHOWS, type Shows, ShowsMenu, showsContext } from "./shows";
 
@@ -30,6 +32,7 @@ export function SessionScreen({ id }: { id: string }) {
 	// What was named before it was there may have been made since.
 	useEffect(() => files.again(), [files, info?.state]);
 	const leads = files.leads.use();
+	const named = useFileMenu(files);
 	const working = info?.state === "working";
 	const latest = useRef(info);
 	latest.current = info;
@@ -88,6 +91,7 @@ export function SessionScreen({ id }: { id: string }) {
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
 	}, [followed, leads, shows]);
 
+	const restored = followed.chat?.items.findLast((item): item is NoteItem => item.type === "note" && item.undo !== undefined);
 	const stop = () => void run(arbor.backend.stop(id));
 	useEffect(() => {
 		if (!working) return;
@@ -134,14 +138,15 @@ export function SessionScreen({ id }: { id: string }) {
 	const answers = asked?.ask && draftOf(id).asked === asked.id ? asked.ask.type : null;
 	const effect = answers === "approval" ? `Enter rejects the ${asked?.kind === "command" ? "command" : "step"} and sends this.` : answers === "question" ? "Enter sends this as your answer." : undefined;
 	return (
-		<div className="screen narrow-aware">
+		<div className="screen narrow-aware" onContextMenuCapture={named.open}>
+			{named.menu}
 			<Head info={info} />
 			<LongList
 				key={id} items={rows} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
 				onStart={() => void followed.older()} news={news} asks={info.state === "waitsForYou" ? rows.findLast(({ items }) => items.some(waiting))?.key : undefined}
 			/>
 			{!info.recorded && <Marking onReply={reply} />}
-			<Beside info={info} onTakeBack={putBack} />
+			<Beside info={info} restored={restored ? `${restored.id} ${restored.undo}` : ""} onTakeBack={putBack} />
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
 				{info.recorded ? (
@@ -195,12 +200,12 @@ const Recorded = () => (
 
 /** Its name, and what can be done with all of it. In VS Code the tab has the name, so there it is only over a sub session. */
 function Head({ info }: { info: SessionInfo }) {
-	const { items, asked, rename } = useSessionMenu(info);
+	const [asked, setAsked] = useState<Asked | null>(null);
 	useEffect(() => {
 		const listen = (event: KeyboardEvent) => {
 			if (event.key !== "F2" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
 			event.preventDefault();
-			rename();
+			setAsked("name");
 		};
 		addEventListener("keydown", listen);
 		return () => removeEventListener("keydown", listen);
@@ -211,8 +216,8 @@ function Head({ info }: { info: SessionInfo }) {
 				{begun.where === "browser" && <bdi className="title cut">{info.title}</bdi>}
 				{info.parent && <Parent id={info.parent} />}
 			</div>
-			<MenuButton icon={<MoreHorizontal size={16} />} label="This session" items={items} />
-			{asked}
+			<MenuButton icon={<MoreHorizontal size={16} />} label="This session" items={sessionItems(info, setAsked)} />
+			{asked && <SessionAsked what={asked} info={info} onClose={() => setAsked(null)} />}
 		</div>
 	);
 }
@@ -223,33 +228,27 @@ async function saveChat(id: string): Promise<void> {
 	if (address) Object.assign(document.createElement("a"), { href: address, download: "" }).click();
 }
 
-/** What can be done with a session, on its screen and in the list. `asked`: the window that asks before something is done. */
-export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Child; rename: () => void } {
-	const [open, setOpen] = useState<"" | "name" | "remove" | "move">("");
-	const rename = () => setOpen("name");
-	const close = () => setOpen("");
-	const items: MenuItems = [
-		{ label: "Rename", keys: "F2", onPick: rename },
-		{ label: "Move to a project", onPick: () => setOpen("move") },
-		{ label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
-		{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
-		{ label: "Save as a file…", onPick: () => void run(saveChat(info.id)) },
-		{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
-		"-",
-		{ label: "Delete", risky: true, onPick: () => setOpen("remove") },
-	];
-	const asked = (
-		<>
-			{open === "name" && <Rename title="The session's name" name={info.title} onClose={close} onName={(title) => arbor.backend.change(info.id, { title })} />}
-			{open === "move" && <Move info={info} onClose={close} />}
-			{open === "remove" && (
-				<Sure title={`Delete “${info.title}”?`} does="Delete" onClose={close} onYes={() => void run(arbor.backend.remove(info.id))}>
-					It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.
-				</Sure>
-			)}
-		</>
+export type Asked = "name" | "remove" | "move";
+/** What can be done with a session, on its screen and in the side bar. `ask` opens the window for what needs one: `SessionAsked`. */
+export const sessionItems = (info: SessionInfo, ask: (what: Asked) => void): MenuItems => [
+	info.state === "working" && { label: "Stop", onPick: () => void run(arbor.backend.stop(info.id)) },
+	{ label: "Rename", keys: "F2", onPick: () => ask("name") },
+	{ label: "Move to a project", onPick: () => ask("move") },
+	!info.recorded && { label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
+	{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
+	{ label: "Save as a file…", onPick: () => void run(saveChat(info.id)) },
+	{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
+	"-",
+	{ label: "Delete", risky: true, onPick: () => ask("remove") },
+];
+export function SessionAsked({ what, info, onClose }: { what: Asked; info: SessionInfo; onClose: () => void }) {
+	if (what === "name") return <Rename title="The session's name" name={info.title} onClose={onClose} onName={(title) => arbor.backend.change(info.id, { title })} />;
+	if (what === "move") return <Move info={info} onClose={onClose} />;
+	return (
+		<Sure title={`Delete “${info.title}”?`} does="Delete" onClose={onClose} onYes={() => void run(arbor.backend.remove(info.id))}>
+			It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.
+		</Sure>
 	);
-	return { items, asked, rename };
 }
 
 /** Asks for a name. */
@@ -263,15 +262,26 @@ export function Rename({ title, name, onClose, onName }: { title: string; name: 
 	);
 }
 
+/** `then`: what is done with it once it is there. */
+export function NewProject({ folder, onClose, then }: { folder: string; onClose: () => void; then?: (project: Project) => Promise<unknown> }) {
+	const add = async (name: string) => {
+		const project = await arbor.backend.saveProject({ id: "", name, folder });
+		await then?.(project);
+	};
+	return <Rename title="The new project's name" name={nameOf(folder)} onClose={onClose} onName={add} />;
+}
+
 function Move({ info, onClose }: { info: SessionInfo; onClose: () => void }) {
 	const [projects = []] = useAsked(() => arbor.backend.projects());
+	const [folder, setFolder] = useState<string | null>(null);
+	if (folder) return <NewProject folder={folder} onClose={onClose} then={({ id }) => arbor.backend.change(info.id, { project: id })} />;
 	const move = (project: string | null) => (onClose(), void run(arbor.backend.change(info.id, { project })));
 	return (
 		<Dialog title="Move to a project" onClose={onClose} foot={<Button kind="plain" keys="Esc" onPress={onClose}>Cancel</Button>}>
 			<div className="answers">
 				{projects.filter(({ id }) => id !== info.project).map(({ id, name }) => <Button key={id} onPress={() => move(id)}><bdi>{name}</bdi></Button>)}
 				{info.project && <Button onPress={() => move(null)}>Out of its project</Button>}
-				{!projects.length && !info.project && <p className="quiet">There is no project yet.</p>}
+				<Button icon={<FolderPlus size={16} />} onPress={() => void run(arbor.shell.pickFolder().then(setFolder))}>A new project…</Button>
 			</div>
 		</Dialog>
 	);

@@ -47,6 +47,7 @@ const SCREENS: Record<string, Screen> = {
 	},
 	toolong: { at: chat("done"), then: async (browser) => (await browser.run("document.querySelector('.composer textarea').focus()"), await browser.type("A log. ".repeat(80_000))) },
 	secret: { at: chat("key") },
+	use: { at: chat("order") },
 	answer: { at: chat("done") },
 	arabic: { at: chat("arabic") },
 	recorded: { at: chat("done"), set: (made) => made.update("done", { recorded: true }) },
@@ -86,7 +87,7 @@ const SCREENS: Record<string, Screen> = {
 	},
 	asks: { at: chat("long"), set: (made) => void ((made.chats.long = numbered([...Array.from({ length: 12 }, () => made.chats.done.slice(1, 5)).flat(), made.chats.late.at(-1)!])), (made.list = [...made.list, { ...made.list.find(({ id }) => id === "late")!, id: "long" }])), then: async (browser) => (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0"), await browser.until("document.querySelector('.to-end span')")) },
 	any: { at: chat("late"), set: (made) => void (made.chats.late = numbered([command("for f in src/*.ts; do grep -n due $f; done", { state: "waits", ask: { type: "approval", why: ["Runs a command"], again: "in this session", commands: true } })])) },
-	near: { at: chat("late"), set: (made) => { made.values = { ...made.values, "look.shows": [], "look.context": false }; made.backend.context = async () => ({ window: 200_000, compactAt: 180_000, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 145_000, media: 480, summary: 0 } }); } },
+	near: { at: chat("late"), set: (made) => { made.values = { ...made.values, "look.shows": [], "look.context": false }; made.backend.context = async () => ({ window: 200_000, compactAt: 180_000, least: 0, parts: { system: 3100, rules: 420, tools: 9800, user: 900, answers: 14_200, results: 145_000, media: 480, summary: 0 } }); } },
 	simple: { at: chat("late"), set: (made) => void (made.values = { ...made.values, "look.shows": [] }) },
 	unfolded: { at: chat("late"), set: (made) => SCREENS.simple.set?.(made), then: async (browser) => (await browser.click(".step-line"), await browser.rest()) },
 	everything: { at: chat("done"), set: (made) => void (made.values = { ...made.values, "look.shows": ["steps", "commands", "changes", "numbers"] }) },
@@ -110,6 +111,8 @@ const SCREENS: Record<string, Screen> = {
 	},
 	menu: { at: chat("winter"), then: (browser) => browser.click(".mine", "right") },
 	model: { at: chat("done"), then: (browser) => browser.click(".choice[role=combobox]") },
+	limit: { at: chat("done"), set: (made) => made.update("done", { limit: 20_000 }), then: (browser) => browser.click(".fill") },
+	named: { at: chat("done"), then: async (browser) => { await browser.until("document.querySelector('.said.ends .file')"); await browser.run("document.querySelector('.said.ends .file').scrollIntoView({ block: 'center' })"); await browser.rest(); await browser.click(".said.ends .file", "right"); } },
 	fill: { at: chat("done"), then: (browser) => browser.click(".fill") },
 	mention: { at: chat("done"), then: async (browser) => (await browser.click(".composer textarea"), await browser.type("Look at @"), await browser.until("document.querySelector('.float [role=option]')")) },
 	files: { at: chat("done"), then: async (browser) => (await browser.click("[aria-label^='Add files']"), await browser.until("document.querySelector('.composer .file-chip img')"), await browser.click(".composer textarea"), await browser.type("Use this picture for the app\nand the notes")) },
@@ -121,9 +124,22 @@ const SCREENS: Record<string, Screen> = {
 	provider: { at: { page: "settings", at: "Models" }, then: (browser) => browser.click(".settings .scrolls .row > button") },
 	list: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
 	sessions: { at: { page: "sessions" }, set: (made) => void (made.begins.where = "browser") },
+	broken: { at: { page: "sessions" }, set: (made) => (SCREENS.sessions.set?.(made), void (made.fails["backend.projects"] = "Arbor can't read /made-up/projects.json: Unexpected end of JSON input. Mend it, or move it away. Until then nothing of it counts that wasn't read before, and Arbor changes nothing in it.")) },
+	begin: { at: { page: "sessions" }, set: (made) => (SCREENS.sessions.set?.(made), void (made.list = [])) },
+	moving: {
+		at: { page: "sessions" }, set: (made) => SCREENS.sessions.set?.(made),
+		then: async (browser) => {
+			await browser.click("[aria-label='More for Longer loans in winter']");
+			await browser.until("document.querySelector('[role=menu]')");
+			await browser.run("[...document.querySelectorAll('[role=menu] button')].find((each) => each.textContent === 'Move to a project').click()");
+			await browser.until("document.querySelector('dialog')");
+		},
+	},
 	totals: { at: { page: "stats", session: null }, then: (browser) => browser.hover(".plot > div:nth-last-child(3)").then(() => browser.until("document.querySelector('.tip')")) },
 	stats: { at: { page: "stats", session: "late" } },
-	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", session: at ? null : "late" })) }) },
+	vault: { at: { page: "vault" }, set: (made) => void (made.vault = { ...made.vault, openKey: async () => "/made-up/arbor/vault/key", log: async () => ["read", "missing", "shown"].map((did, at) => ({ at: Date.now() - at * 60_000, name: "mcp/exa/sign-in", did, who: did === "shown" ? "you" : "the MCP server exa", to: "", session: at ? null : "late" })) }) },
+	history: { at: { page: "history" } },
+	folder: { at: { page: "files", folder: null } },
 	schedules: { at: { page: "schedules" } },
 	strange: { at: { page: "schedules" }, set: strangeSchedule },
 	planted: { at: chat("spring"), set: strangeTimer, then: (browser) => browser.click(".beside button[aria-expanded]") },
@@ -161,6 +177,7 @@ const SCREENS: Record<string, Screen> = {
 	browsing: { at: chat("late"), set: (made) => void (made.chats.late = numbered([say("I look at the page."), tool("browser", "Open http://localhost:5173/loans", { took: 900 }), tool("browser", "Look at localhost:5173: console", { took: 90 })])) },
 	browser: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
 	parts: {},
+	icons: { then: (browser) => browser.run("document.querySelector('[aria-label=Files]').scrollIntoView()") },
 };
 
 const only = process.argv[2] ?? "";

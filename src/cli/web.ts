@@ -14,7 +14,7 @@ import { type Place, serve, type Shell, type ToPage, type ToProgram, type Port }
 import { isStrange } from "../net";
 import type { Core } from "./follow";
 import { Socket } from "./socket";
-import { openFile, openLink, pick, wholeFile } from "./system";
+import { openFile, openLink, pick, showFile, wholeFile } from "./system";
 
 /** What a page may load by `Shell.fileUrl`. */
 const MEDIA: Record<string, string> = {
@@ -96,6 +96,10 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 			openFile: async (path) => {
 				await stay(path);
 				await openFile(path);
+			},
+			showFile: async (path) => {
+				await stay(path);
+				await showFile(path);
 			},
 			openChange: () => Promise.reject(new Error("There is no editor beside a browser: the change is shown in the page.")),
 			openLink,

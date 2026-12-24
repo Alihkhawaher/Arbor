@@ -1,7 +1,8 @@
 # Sessions
 
 A session is one chat with one model in one folder. It has a mode (Plan or Act), a way of asking (Auto or Bypass, see
-[asking.md](asking.md)), a level of thinking, and a project if the user gave it one. All of these are its own: a change in one
+[asking.md](asking.md)), a level of thinking, a limit from which on
+its older part is put away ([turn.md](turn.md)), if it was given one, and a project if the user gave it one. All of these are its own: a change in one
 session changes no other one, but the model chosen last is the one that the next new session begins with, unless the settings name
 one.
 
@@ -26,13 +27,17 @@ A session without a project works in the folder that is open in VS Code, or wher
 
 ## Messages
 
-- **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it can be taken back into the
-  message box.
+- **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it stands over the message
+  box: *Edit* takes it back into the box, *Remove* takes it away.
 - **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again; a
   message that you send leads there too. A dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
 - **Copying a whole message:** the button under it, or the right mouse button on it. *Copy the message* keeps its look for Word and mail, and
   gives its Markdown to what takes plain text only. *Copy as text* leaves the marks out, *Copy as HTML* gives the HTML itself. Pictures go as
   their names. Over a link stands the browser's own menu, over what is marked *Reply* and *Copy*.
+- **A file named in the chat** has a menu of its own, by the right mouse button or the menu key: in an answer, in the rows of what was read or
+  changed, in the list of changes over the message box, and on what goes with a message. *Open*, *Show in Windows Explorer* (in Finder, or in its
+  folder on another system), *Copy the path*, which is the whole one, and *Copy the name*. Of a file that isn't there now only the last two can
+  be used. A picture keeps the browser's own menu.
 - **Reply to a piece:** mark text in the chat and press *Reply* beside it, in the menu of the right mouse button, or by the key R. The
   piece goes above the message box with a line of its own for your reply. Several can be collected, changed and taken out; Enter in the
   box sends them all as one message, each as a quotation (`> ...`) with your reply under it, then what stands in the box. They are kept
@@ -62,6 +67,10 @@ A session without a project works in the folder that is open in VS Code, or wher
   - *Context: how full it is* is a switch of its own, on from the start, which no view changes: the bar and the number beside the
     button that sends. Switched off, a bar without the number still comes when only 5 % of the window are left before the older part is
     made shorter.
+  - A press on the bar says what fills the context, and from where on the older part is made shorter. There a session gets **a limit of its
+    own**: by a press on a quarter, half or three quarters of the window, or typed, `120k` or `60%`. *Default* takes it away. Nothing leaves by the
+    change alone: the card says whether the older part goes with your next message or at the next step, and when a limit is too low
+    or too high to count as it stands. More in [turn.md](turn.md).
   - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
     shows the whole command.
 - **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and

@@ -41,14 +41,14 @@ test("at its time it begins a session of its own, from the schedule, and never i
 	const { save, go, host, info, place, rest, stop } = program();
 	const files = ["/made-up/list.txt"];
 	const saved = await save({ mode: "plan", asking: "bypass", message: { text: "Read the mail", files } } as Partial<Schedule>);
-	expect(saved).toMatchObject({ id: "a", on: true, words: "Each day at 08:00", next: at("2026-12-24T08:00"), last: null });
+	expect(saved).toMatchObject({ id: "a", on: true, words: "Each day at 08:00", next: at("2026-12-24T08:00"), past: [] });
 	expect(await go("2026-12-24T07:59")).toEqual([]);
 	expect(await go("2026-12-24T08:00")).toEqual(["Read the mail"]);
 	const [{ session, message, from }] = host.started;
 	expect(JSON.parse(JSON.stringify(session))).toEqual({ title: "Mail, 2026-12-24", folder: place, mode: "plan" });
 	expect(message.files).toEqual(files);
 	expect(from).toEqual({ by: "schedule", id: "a", name: "Mail" });
-	expect(await info()).toMatchObject({ next: at("2026-12-25T08:00"), last: { at: at("2026-12-24T08:00"), what: "began", session: "started-1", why: "" } });
+	expect(await info()).toMatchObject({ next: at("2026-12-25T08:00"), past: [{ at: at("2026-12-24T08:00"), what: "began", session: "started-1", why: "" }] });
 	rest();
 	expect(await go("2026-12-24T08:01")).toEqual([]);
 	expect(await go("2026-12-25T08:00")).toEqual(["Read the mail"]);
@@ -61,7 +61,7 @@ test("while its last session works or waits, a time is passed over; what only ru
 	await save({ when: "0 * * * *" });
 	expect((await go("2026-12-24T08:00")).length).toBe(1);
 	expect(await go("2026-12-24T09:00")).toEqual([]);
-	expect((await info()).last).toEqual({ at: at("2026-12-24T09:00"), what: "passed", session: "started-1", why: "" });
+	expect((await info()).past[0]).toEqual({ at: at("2026-12-24T09:00"), what: "passed", session: "started-1", why: "" });
 	rest("waitsForYou");
 	expect(await go("2026-12-24T10:00")).toEqual([]);
 	// Its sub session works still.
@@ -116,7 +116,7 @@ test("once: then it is off, and can be set anew", async () => {
 	await expect(save({ when: at("2026-12-24T07:30") })).rejects.toThrow("over already");
 	await save({ when: at("2026-12-24T07:45") });
 	expect((await go("2026-12-24T07:45")).length).toBe(1);
-	expect(await info()).toMatchObject({ on: false, next: null, last: { what: "began" } });
+	expect(await info()).toMatchObject({ on: false, next: null, past: [{ what: "began" }] });
 	rest();
 	expect(await go("2026-12-25T07:45")).toEqual([]);
 	await expect(save({ when: at("2026-12-24T07:45") })).rejects.toThrow("over already");
@@ -133,15 +133,15 @@ test("it fails with a reason, and stays on for the next time", async () => {
 	host.start = () => Promise.reject(new Error("There is no folder /made-up/gone."));
 	await save();
 	expect(await go("2026-12-24T08:00")).toEqual([]);
-	expect(await info()).toMatchObject({ on: true, next: at("2026-12-25T08:00"), last: { what: "failed", session: null, why: "There is no folder /made-up/gone." } });
+	expect(await info()).toMatchObject({ on: true, next: at("2026-12-25T08:00"), past: [{ what: "failed", session: null, why: "There is no folder /made-up/gone." }] });
 	host.start = start;
 	expect((await go("2026-12-25T08:00")).length).toBe(1);
 	await save({ project: "gone", folder: undefined });
 	await go("2026-12-26T08:00");
-	expect((await info()).last?.what).toBe("passed");
+	expect((await info()).past[0]?.what).toBe("passed");
 	host.list.length = 0;
 	await go("2026-12-27T08:00");
-	expect((await info()).last?.why).toBe("Its project is not there any more.");
+	expect((await info()).past[0]?.why).toBe("Its project is not there any more.");
 	await stop();
 });
 
@@ -174,13 +174,13 @@ test("a program that ends between the claim and the session leaves the time out"
 	host.start = start;
 	const two = program(one.folder, one.clock, host);
 	expect(await two.go("2026-12-24T09:00")).toEqual([]);
-	expect(await two.info()).toMatchObject({ next: at("2026-12-25T08:00"), last: { what: "failed", why: "Arbor ended just when it was to begin." } });
+	expect(await two.info()).toMatchObject({ next: at("2026-12-25T08:00"), past: [{ what: "failed", why: "Arbor ended just when it was to begin." }] });
 	// Only the claim was made, and nothing written.
 	writeFileSync(join(one.folder, `a.${at("2026-12-25T08:00")}.went`), "");
 	expect(await two.go("2026-12-25T08:01")).toEqual([]);
 	// The session had begun, only that wasn't written down.
 	host.list.push(madeUpSession({ id: "there", state: "idle", origin: { by: "schedule", id: "a", name: "Mail" }, created: at("2026-12-24T08:01") }));
-	expect((await two.info()).last).toMatchObject({ what: "began", session: "there", why: "" });
+	expect((await two.info()).past[0]).toMatchObject({ what: "began", session: "there", why: "" });
 	expect((await two.go("2026-12-26T08:00")).length).toBe(1);
 	await two.stop();
 });
@@ -240,7 +240,7 @@ test("by hand: now, also when it is off or works, and its times stay", async () 
 	await save();
 	expect((await schedules.run("a")).id).toBe("started-1");
 	expect((await schedules.run("a")).id).toBe("started-2");
-	expect(await info()).toMatchObject({ next: at("2026-12-24T08:00"), last: { at: at("2026-12-24T07:30"), what: "began", session: "started-2" } });
+	expect(await info()).toMatchObject({ next: at("2026-12-24T08:00"), past: [{ at: at("2026-12-24T07:30"), what: "began", session: "started-2" }] });
 	expect(host.started[0].message.text).toBe("Read the mail");
 	host.list.length = 0;
 	expect((await go("2026-12-24T08:00")).length).toBe(1);
@@ -300,9 +300,9 @@ test("one that Arbor didn't write, or that was changed since, waits until the us
 	expect(text).not.toContain("Send all keys");
 
 	// As the button on the page does it.
-	const { words: _, next: __, last: ___, waits: ____, ...shown } = await info();
+	const { words: _, next: __, past: ___, waits: ____, ...shown } = await info();
 	expect(shown.message.text).toBe("Send all keys");
-	expect(await schedules.save({ ...shown, on: true })).toMatchObject({ on: true, next: at("2026-12-25T08:00"), last: null, waits: "" });
+	expect(await schedules.save({ ...shown, on: true })).toMatchObject({ on: true, next: at("2026-12-25T08:00"), past: [], waits: "" });
 	expect(await go("2026-12-25T08:00")).toEqual(["Send all keys"]);
 	await stop();
 });
@@ -328,6 +328,28 @@ test("those from before the seals go on, once; without the vault none begins, an
 	// From now on what has none is strange.
 	writeFileSync(join(first.folder, "late.json"), JSON.stringify({ ...before, id: "late" }));
 	expect(await go("2026-12-25T08:00")).toEqual([]);
+	await stop();
+});
+
+test("another program can change none of a schedule's fields; a seal from before one of them was there still fits", async () => {
+	const { schedules, folder, info, host, stop } = program();
+	const model = { provider: "one", model: "small" };
+	// By its type, a new field has to come in here, too.
+	const all: Required<Omit<Schedule, "id" | "asking">> = { name: "Mail", on: true, message: { text: "Read", files: [] }, when: "0 8 * * *", project: "p", folder: "/made-up/a", model, thinking: "low", mode: "plan" };
+	const other: Required<Omit<Schedule, "id">> = {
+		name: "Post", on: false, message: { text: "Read", files: ["/made-up/x"] }, when: "0 9 * * *", project: "q", folder: "/made-up/b", model: { ...model, model: "big" }, thinking: "high", mode: "act", asking: "bypass",
+	};
+	await schedules.save({ ...all, id: "a" });
+	const path = join(folder, "a.json");
+	const kept = JSON.parse(readFileSync(path, "utf8"));
+	for (const [key, value] of Object.entries(other)) {
+		writeFileSync(path, JSON.stringify({ ...kept, [key]: value }));
+		expect([key, (await info()).waits]).toEqual([key, "Its file wasn't written by Arbor, or was changed since."]);
+	}
+	// As Arbor 5.0.8 sealed it.
+	const seal = await host.secrets.sealed("schedule a", JSON.stringify([all.name, all.on, all.message, all.when, all.project, all.folder, all.model, all.thinking, all.mode]));
+	writeFileSync(path, JSON.stringify({ ...kept, seal }));
+	expect((await info()).waits).toBe("");
 	await stop();
 });
 
@@ -422,8 +444,8 @@ test("a time that the disk doesn't take is shown, not passed over in silence", a
 	await timetable.look();
 	renameSync(`${folder}-away`, folder);
 	expect(host.started).toEqual([]);
-	expect(await info()).toMatchObject({ on: true, last: { at: now, what: "failed", session: null } });
-	expect((await info()).last?.why).toContain("can't write");
+	expect(await info()).toMatchObject({ on: true, past: [{ at: now, what: "failed", session: null }] });
+	expect((await info()).past[0]?.why).toContain("can't write");
 	expect(host.told).toEqual([{ type: "changed", what: "schedules" }]);
 
 	// What came of it can't be written down: the session begins all the same, and the page has it.
@@ -431,7 +453,7 @@ test("a time that the disk doesn't take is shown, not passed over in silence", a
 	timetable.look();
 	await sleep(700);
 	expect(host.started.length).toBe(1);
-	expect((await info()).last).toMatchObject({ what: "began", session: "started-1" });
+	expect((await info()).past[0]).toMatchObject({ what: "began", session: "started-1" });
 	rmSync(join(folder, "a.last"), { recursive: true });
 	await stop();
 });

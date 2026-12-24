@@ -3,11 +3,15 @@
  * this folder alone. Whoever needs a change asks the coordinating session: everybody compiles against it.
  */
 
+export * from "./changed";
 export * from "./channel";
 export * from "./chat";
+export * from "./files";
 export * from "./honest";
 export * from "./models";
+export * from "./order";
 export * from "./program";
 export * from "./session";
 export * from "./settings";
 export * from "./tools";
+export * from "./vault";

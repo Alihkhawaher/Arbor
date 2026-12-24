@@ -3,7 +3,7 @@
  * that can't be opened leaves a gap that says why; without the vault or the engine there is nothing to open.
  */
 
-import type { Browser, Checkpoints, CommandRunner, Engine, Host, Memory, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
+import type { Browser, Checkpoints, CommandRunner, Engine, Files, Host, Memory, Program, Schedules, SessionInfo, ToolSource, Workspace } from "../api";
 import { type Given as ConnectGiven, openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
@@ -77,9 +77,10 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 
 	let closed: Promise<void> | null = null;
 	return {
-		backend: engine.backend, listen: engine.listen, adopt: engine.adopt, problems,
+		backend: engine.backend, history: engine.history, listen: engine.listen, adopt: engine.adopt, problems,
 		vault: connect.vault, mcp: connect.mcp, connectors: connect.connectors,
 		workspace: typeof tools === "string" ? gap<Workspace>(tools) : tools.workspace,
+		files: typeof tools === "string" ? gap<Files>(tools) : tools.files,
 		memory: typeof extras === "string" ? gap<Memory>(extras) : extras.memory,
 		browser: typeof extras === "string" ? gap<Browser>(extras) : extras.browser,
 		schedules: typeof extras === "string" ? gap<Schedules>(extras) : extras.schedules,
@@ -103,6 +104,8 @@ const noCheckpoints = (problem: string): Checkpoints => ({
 	restore: () => Promise.reject(new Error(problem)),
 	undo: () => Promise.reject(new Error(problem)),
 	forget: async () => {},
+	changedIn: async () => null,
+	bringBack: async () => ({ can: false, says: problem, change: "" }),
 });
 
 /** A part that fails later on takes neither the engine nor a turn along: it has no tools then, and the chat says why, once. */

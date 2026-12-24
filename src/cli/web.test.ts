@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import { connect, type Port, type ToPage, type ToProgram } from "../api";
 import { madeUpProgram, madeUpSession, tempFolder } from "../testing";
-import { openerOf } from "./system";
+import { openerOf, showerOf } from "./system";
 import { startWeb, type Web } from "./web";
 
 /** The same place, named as one of another computer is; no network is asked for it. */
@@ -234,7 +234,7 @@ describe("the page of arbor web", () => {
 		program.list.push(madeUpSession({ id: "there", folder: far(mine) }));
 		// It would be found: only its name keeps it out. One that isn't there gets the same word, so nobody looked.
 		for (const path of [far(join(other, "a.png")), far(join(other, "none.png")), far(join(mine, "a.png")), "\\\\made-up.invalid\\share\\a.png", "file://made-up.invalid/a.png"]) {
-			for (const call of ["fileUrl", "openFile"] as const) await expect(shell[call](path, null)).rejects.toThrow(`${path} is on another computer`);
+			for (const call of ["fileUrl", "openFile", "showFile"] as const) await expect(shell[call](path, null)).rejects.toThrow(`${path} is on another computer`);
 		}
 		// The page Sessions opens a session's folder, with no session open.
 		program.list.push(madeUpSession({ id: "gone", folder: far(join(mine, "none")) }));
@@ -255,6 +255,9 @@ test("a folder is shown in the system's window for files, and nothing that is op
 	expect(opener("/work/a.png", false)).toEqual(["rundll32.exe url.dll,FileProtocolHandler /work/a.png", "open /work/a.png", "xdg-open /work/a.png"]);
 	expect(opener("/work/a.cmd", false)).toEqual(["notepad.exe /work/a.cmd", "open -t /work/a.cmd", "xdg-open /work/a.cmd"]);
 	expect(() => openerOf("/work/a.desktop", false, "linux")).toThrow("This is a program");
+	expect(showerOf("C:\\a b\\c, d.txt", "win32")).toEqual(["explorer.exe", ['/select,"C:\\a b\\c, d.txt"']]);
+	expect(showerOf("/work/a.cmd", "darwin")).toEqual(["open", ["-R", "/work/a.cmd"]]);
+	expect(showerOf("/work/a.cmd", "linux")).toEqual(["xdg-open", ["/work"]]);
 });
 
 /** What comes back for these bytes, until the server closes or says no more. */

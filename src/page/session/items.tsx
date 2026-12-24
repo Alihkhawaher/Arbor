@@ -148,6 +148,19 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 			</Ask>
 		);
 	}
+	if (ask.type === "use") {
+		const use = (yes: boolean) => answer({ type: "use", yes });
+		return (
+			<Ask title={`Use “${honest(ask.label)}”?`} about={honest(ask.about)}>
+				<p>{honest(ask.who[0].toUpperCase() + ask.who.slice(1))} wants its {ask.fields.join(", ")}{ask.at && <> for <bdi className="mono">{honest(ask.at)}</bdi></>}.</p>
+				<p className="quiet">{ask.each ? "You chose to be asked each time, in Bypass too." : "It is the first time on this site."}</p>
+				<div className="buttons">
+					<Button kind="go" disabled={sent} onPress={() => use(true)}>Use it</Button>
+					<Button kind="plain" disabled={sent} onPress={() => use(false)}>Don't</Button>
+				</div>
+			</Ask>
+		);
+	}
 	const decide = (yes: boolean, again = false) => answer({ type: "approval", yes, again, words: "" });
 	// Only what is here as a whole can be allowed.
 	const ready = active && !item.cut && !missing;
@@ -168,7 +181,7 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 			} : undefined}
 			notByEnter={warns ? () => setShort(true) : undefined}
 		>
-			{item.detailKind !== "command" && <div className="what">{honest(item.title)}</div>}
+			{item.detailKind !== "command" && <div className="what" data-file={fileOf(item)}>{honest(item.title)}</div>}
 			<Long {...seen.long}>{item.detailKind === "command" ? <div className="command mono" dir="ltr">{honest(item.detail)}</div> : <Detail item={item} whole />}</Long>
 			{item.cut && <p className="why">This is only its beginning. <Link onPress={() => void hand.followed.whole(item.id)}>Load the rest</Link></p>}
 			{missing && !item.cut && <p className="why">A part of this change is missing here, so it can't be allowed.</p>}
@@ -201,7 +214,7 @@ function Detail({ item, whole = false }: { item: ToolItem; whole?: boolean }): C
 	if (files.length) {
 		return files.map(({ path, lines }, index) => (
 			<div key={index}>
-				{files.length > 1 && <div className="quiet"><Path>{honest(path)}</Path></div>}
+				{files.length > 1 && <div className="quiet" data-file={path}><Path>{honest(path)}</Path></div>}
 				<Change path={path || item.title} lines={lines} whole={whole} />
 			</div>
 		));
@@ -209,12 +222,16 @@ function Detail({ item, whole = false }: { item: ToolItem; whole?: boolean }): C
 	return item.detail && <pre className="output">{honest(item.detail)}</pre>;
 }
 
+/** The file that a row is about, as our own tools for files name it. */
+const fileOf = ({ kind, title }: ToolItem): string | undefined => (kind === "read" || kind === "edit" ? /^(?:Read|Edit|Make|Delete) ([^]+?)(?:, in every place)?$/.exec(title)?.[1] : undefined);
+
 /** What was done, and to what: "Edit src/a.ts" has a verb, a command has not. */
-function titleOf({ kind, title, state }: ToolItem): [verb: string, what: Child] {
+function titleOf(item: ToolItem): [verb: string, what: Child] {
+	const { kind, title, state } = item;
 	if (state === "writing") return [title.replace(/_/g, " ").replace(/^\w/, (letter) => letter.toUpperCase()), null];
 	if (kind === "command") return ["Run", <span className="mono">{title.split("\n")[0]}</span>];
 	const [, verb, what] = /^(\S+)\s+([^]*)$/.exec(title) ?? [title, title, ""];
-	return [verb, /[\\/]/.test(what) && !/\s|:\/\//.test(what) ? <Path>{what}</Path> : <bdi>{what}</bdi>];
+	return [verb, <span data-file={fileOf(item)}>{/[\\/]/.test(what) && !/\s|:\/\//.test(what) ? <Path>{what}</Path> : <bdi>{what}</bdi>}</span>];
 }
 
 const MARKS: Record<ToolItem["state"], MarkState> = {

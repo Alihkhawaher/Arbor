@@ -4,12 +4,13 @@ import type { ContextUse, Live, SessionInfo } from "../../api";
 import { ChevronRight, FileText, Globe, X } from "../../view/icons";
 import { Button, IconButton, Link } from "../parts/button";
 import { Dialog } from "../parts/dialog";
+import { Field, Segments } from "../parts/field";
 import { Float } from "../parts/float";
 import { Mark, Progress } from "../parts/mark";
 import { Path } from "../parts/turn";
 import { Waiting } from "../parts/waiting";
-import { arbor, begun, go, run, sessions, useAsked, useClock, useSession } from "../program";
-import { ago, lasted, many, money, seen, short, since, speed } from "../say";
+import { arbor, begun, go, notice, run, sessions, useAsked, useClock, useSession } from "../program";
+import { ago, lasted, many, money, seen, short, since, speed, tokensOf } from "../say";
 import { compare, fold } from "../text/compare";
 import { Change } from "../text/text";
 import { type Child, useMemo, useRef, useState } from "../view";
@@ -18,12 +19,13 @@ import { Counts, pageOf, stateOf } from "./items";
 type Changes = Awaited<ReturnType<typeof arbor.workspace.changes>>;
 
 /** One line over the message box, which opens: messages that wait, sub sessions, commands and timers, changed files. */
-export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (text: string, files: string[]) => void }) {
+/** `restored`: differs after each restore, and after one that was undone. The session itself tells nothing of them. */
+export function Beside({ info, restored, onTakeBack }: { info: SessionInfo; restored: string; onTakeBack: (text: string, files: string[]) => void }) {
 	const [open, setOpen] = useState(false);
 	const [shown, setShown] = useState("");
 	const subs = sessions.use().filter(({ parent }) => parent === info.id);
-	// Asked again at the end of each turn.
-	const [changes = []] = useAsked<Changes>(() => arbor.workspace.changes(info.id), [info.id, info.updated, info.state === "working"]);
+	// Asked again at the end of each turn, and when files were brought back.
+	const [changes = []] = useAsked<Changes>(() => arbor.workspace.changes(info.id), [info.id, info.updated, info.state === "working", restored]);
 	const [pages = []] = useAsked(() => arbor.browser.pages(), [], "browser");
 	const page = info.state === "working" || info.state === "waitsForYou" ? pageOf(pages, info.id) : undefined;
 	const now = useClock(open && info.jobs.length > 0);
@@ -36,17 +38,18 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 	].filter(Boolean);
 	const sum = { added: changes.reduce((all, { added }) => all + added, 0), removed: changes.reduce((all, { removed }) => all + removed, 0) };
 	const lead = strange.length > 0 ? "waits" : subs.map(({ state }) => stateOf(state)).find((state) => state === "waits") ?? (subs.some(({ state }) => state === "working") || jobs.length ? "working" : undefined);
-	const unqueue = async (id: string) => {
+	const unqueue = async (id: string, edit: boolean) => {
 		const message = await arbor.backend.unqueue(info.id, id);
-		if (message) onTakeBack(message.text, message.files);
+		if (!message) notice.set({ text: "This message has gone in already.", bad: false });
+		else if (edit) onTakeBack(message.text, message.files);
 	};
 	return (
 		<div className="column beside">
 			{info.queued.map(({ id, text }) => (
-				<div className="line-row" key={id}>
-					<span className="quiet">Next</span>
+				<div className="line-row queued" key={id}>
+					<span className="quiet">Goes in at the next step</span>
 					<bdi className="cut">{text}</bdi>
-					<span className="end"><IconButton icon={<X size={14} />} label="Take it back" onPress={() => void run(unqueue(id))} /></span>
+					<span className="end"><Link onPress={() => void run(unqueue(id, true))}>Edit</Link><Link onPress={() => void run(unqueue(id, false))}>Remove</Link></span>
 				</div>
 			))}
 			{page && (
@@ -93,7 +96,7 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 					))}
 					{changes.map((change) => (
 						<button
-							type="button" className="line-row" key={change.path}
+							type="button" className="line-row" key={change.path} data-file={change.path}
 							onClick={() => (begun.where === "vscode" ? void run(arbor.shell.openChange(info.id, change.path)) : setShown(change.path))}
 						>
 							<Path>{change.path}</Path>
@@ -123,9 +126,44 @@ const PARTS: Record<keyof ContextUse["parts"], string> = {
 	system: "Arbor's own words", rules: "Your rules", tools: "Tools", user: "Your messages", answers: "Answers", results: "What tools gave", media: "Pictures and sound", summary: "The summary",
 };
 
+/** From where on the older part is made shorter, and a limit of this session's own: some to press, any other typed. */
+function Limit({ info: { id, limit, state }, use: { window, compactAt, least }, all }: { info: SessionInfo; use: ContextUse; all: number }) {
+	const [typed, setTyped] = useState("");
+	const [wrong, setWrong] = useState("");
+	const set = (limit: number | null) => (setTyped(""), setWrong(""), void run(arbor.backend.change(id, { limit })));
+	const enter = () => {
+		const tokens = tokensOf(typed, window);
+		if (tokens) set(tokens);
+		else setWrong(window ? "A number of tokens, such as 120k, or a share, such as 60%." : "A number of tokens, such as 120k.");
+	};
+	const some = (window ? [0.25, 0.5, 0.75].map((share) => Math.round((share * window) / 1000) * 1000) : [64_000, 128_000, 256_000]).filter((tokens) => tokens >= least);
+	return (
+		<>
+			{compactAt > 0 && (
+				<p className="quiet">
+					At {short(compactAt)} the older part is made shorter{limit === compactAt ? ", as you chose for this session" : ""}.
+					{limit !== null && least > 0 && limit !== compactAt && ` The ${short(limit)} that you chose ${limit < compactAt ? "is too little to work with here" : "doesn't fit into this model's window"}.`}
+				</p>
+			)}
+			{limit !== null && least === 0 && <p className="quiet">The limit of {short(limit)} doesn't count now: this model's window is too small for one.</p>}
+			{compactAt > 0 && all >= compactAt && <p>The older part leaves {state === "working" ? "at the next step" : "with your next message"}.</p>}
+			{(least > 0 || limit !== null) && (
+				<div className="own-limit">
+					<b>Limit of this session</b>
+					<Segments
+						label="Limit of this session" value={String(limit ?? "")} onChange={(value) => set(value ? Number(value) : null)}
+						options={[{ value: "", label: "Default" }, ...(least > 0 ? some : []).map((tokens) => ({ value: String(tokens), label: short(tokens) }))]}
+					/>
+					{least > 0 && <Field value={typed} onChange={(text) => (setTyped(text), setWrong(""))} label="Another limit" placeholder={window ? "Another, such as 120k or 60%" : "Another, such as 120k"} wrong={wrong} onEnter={enter} />}
+				</div>
+			)}
+		</>
+	);
+}
+
 /** How full the context is; a press says of what, and makes it shorter. Not `always`: only a bar, and only when it is nearly full. */
 export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
-	const [use] = useAsked(() => arbor.backend.context(info.id), [info.id, info.usage?.at, info.model?.model, info.state]);
+	const [use] = useAsked(() => arbor.backend.context(info.id), [info.id, info.usage?.at, info.model?.model, info.state, info.limit]);
 	const [open, setOpen] = useState(false);
 	const button = useRef<HTMLButtonElement | null>(null);
 	if (!use) return null;
@@ -154,7 +192,7 @@ export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
 								))}
 							</tbody>
 						</table>
-						{use.compactAt > 0 && <p className="quiet">At {short(use.compactAt)} the older part is made shorter.</p>}
+						<Limit info={info} use={use} all={all} />
 						<Button autoFocus disabled={info.state === "working"} onPress={() => (setOpen(false), void run(arbor.backend.compact(info.id)))}>Make it shorter now</Button>
 					</div>
 				</Float>

@@ -36,7 +36,7 @@ export function SchedulesScreen() {
 }
 
 function One({ one, onChange, onRemove }: { one: ScheduleInfo; onChange: () => void; onRemove: () => void }) {
-	const { words, next, last, waits, ...schedule } = one;
+	const { words, next, past: [last], waits, fellBack, ...schedule } = one;
 	const begins = useRef(false);
 	// Pressed twice it is still one session.
 	const now = async () => {
@@ -64,8 +64,8 @@ function One({ one, onChange, onRemove }: { one: ScheduleInfo; onChange: () => v
 
 /** One whose file Arbor didn't write: all that it would begin. The yes is for what stands here, whatever the file says by then. */
 function Strange({ one, onRemove }: { one: ScheduleInfo; onRemove: () => void }) {
-	const { words, next, last, waits, ...schedule } = one;
-	const { message, project, folder, model, thinking, mode } = schedule;
+	const { words, next, past: [last], waits, fellBack, ...schedule } = one;
+	const { message, project, folder, model, thinking, mode, asking } = schedule;
 	const [projects = []] = useAsked(() => arbor.backend.projects(), [], "projects");
 	const known = projects.find(({ id }) => id === project);
 	const facts: [name: string, value: string | null | undefined][] = [
@@ -76,6 +76,7 @@ function Strange({ one, onRemove }: { one: ScheduleInfo; onRemove: () => void })
 		["Model", model ? nameOfRef(model) : "The one for new sessions"],
 		["Thinking", THINKING[thinking ?? "default"]],
 		["Mode", MODES.find(({ value }) => value === (mode ?? "act"))?.label],
+		["Asking", asking === "bypass" ? "Bypass: only what has no copy, or leaves this computer, still asks" : null],
 	];
 	return (
 		<article className="schedule" aria-label={one.name}>
@@ -94,7 +95,7 @@ function Strange({ one, onRemove }: { one: ScheduleInfo; onRemove: () => void })
 }
 
 /** What came of its last time, with the way to that session. */
-function Last({ last: { at, what, session, why } }: { last: NonNullable<ScheduleInfo["last"]> }) {
+function Last({ last: { at, what, session, why } }: { last: ScheduleInfo["past"][number] }) {
 	const state = stateOf(useSession(session)?.state ?? "");
 	return (
 		<p className="with-mark">
