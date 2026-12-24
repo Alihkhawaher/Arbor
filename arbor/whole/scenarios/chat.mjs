@@ -3,7 +3,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { connector, edit, later, question, read, remove, run, send, slow, start, testConnector, write } from "../calls.mjs"
-import { WORDS } from "../hand.mjs"
+import { CHAT, WORDS } from "../hand.mjs"
 import { until, wait } from "../world.mjs"
 import { arbor } from "./hard.mjs"
 
@@ -297,6 +297,62 @@ export default {
 		},
 	},
 
+	escape: {
+		about: "Esc stops a turn, or is a no, only from the chat, the message box or the question; elsewhere it closes what is open, and a form with something typed in it asks first", needs: ["tools", "extras"], page: true,
+		async run(w, h) {
+			const { page } = h
+			const onSettings = () => page.look("button", "Settings", "([one]) => one.element.focus()")
+			/** Esc, and whether it did nothing to the session. */
+			const stays = async (still) => { await page.key("Escape"); await wait(400); return still() }
+			w.server.script("Work on", [{ say: "It goes on for as long as it is let.", hold: "say" }, { say: "Again." }])
+			await h.say("Work on")
+			await until("the held answer", () => w.server.holding())
+			const works = async () => (await h.info()).state === "working"
+			await onSettings()
+			w.check("From a button at the side it stops nothing", await stays(works) && await stays(works))
+			await h.menu(h.items[0])
+			w.check("A message's menu is there while it works", await page.has("item", "Copy") || (await page.names("item")).length > 1, await page.names("item"))
+			w.check("There it closes the menu, and stops nothing", await stays(works) && !(await page.names("item")).length)
+			await page.click(CHAT)
+			await page.key("Escape")
+			await w.comes("From the chat it stops the turn", async () => !(await works()), 3000)
+			w.server.release()
+			await h.rests()
+
+			w.server.script("Write it down", [{ calls: [write("down.txt", "Down.\n")] }, { say: "Then not." }])
+			await h.say("Write it down")
+			const { id } = await h.asked()
+			await h.deaf()
+			const waits = () => !!h.items.find((item) => item.id === id)?.ask
+			await onSettings()
+			w.check("From a button at the side it is no answer to a question", await stays(waits) && await stays(waits))
+			await page.click("textbox", WORDS.message)
+			await page.key("Escape")
+			await w.comes("From the message box it is a no", () => !waits(), 3000)
+			await h.sees("Then not.")
+			await h.rests()
+			w.check("Nothing was written", w.read("down.txt") === null)
+
+			await page.click("button", WORDS.schedules)
+			const [form, sure] = ["Boolean(document.querySelector('dialog[open]'))", /Throw away what you typed/]
+			await page.click("button", "New schedule")
+			await page.key("Escape")
+			await w.comes("A form with nothing typed in it closes at once", async () => !(await page.run(form)), 3000)
+			await page.click("button", "New schedule")
+			await page.fill("Name", "Hats")
+			await page.key("Escape")
+			await w.comes("One with something in it asks first", async () => sure.test(await page.text()), 3000)
+			await h.picture(w.shot("asks"))
+			await page.key("Escape")
+			await wait(300)
+			w.check("A second Esc is a no: what was typed is still there", !sure.test(await page.text()) && await page.run(`[...document.querySelectorAll("dialog[open] input")].some((one) => one.value === "Hats")`))
+			await page.key("Escape")
+			await page.click("button", "Throw it away")
+			await w.comes("After a yes it is closed", async () => !(await page.run(form)), 3000)
+			w.check("And nothing was saved", !(await w.program.schedules.list()).length)
+		},
+	},
+
 	"box-lists": {
 		about: "/ offers skills and @ offers files; Enter takes one and sends nothing", needs: ["tools"], page: true,
 		async run(w, h) {
@@ -390,21 +446,33 @@ export default {
 			}
 			w.write("mine.txt", "By the user, in between.\n")
 			const second = h.items.find(({ text }) => text === "Say Salam instead")
-			await h.backend.restore(h.session, second.id, { files: true, chat: true })
+			await h.back(second, "Restore both")
 			w.check("The files are as before it", w.read(GREET).includes("Hallo") && w.read("Salam.txt") === null && w.read("Hallo.txt") !== null, w.read(GREET))
 			await w.comes("So is the chat", () => !h.items.some(({ text }) => text === "Say Salam instead"))
+			const note = () => h.all("note").findLast(({ text }) => text.includes("before the message"))
+			w.check("One note says so, and offers to undo it", note()?.undo && note().text.includes("Say Salam instead"), note())
 			await h.picture(w.shot("restored"))
-			await h.backend.undoRestore(h.session)
+			await w.restart()
+			w.check("After a new start it still does", note()?.undo && h.items.filter(({ undo }) => undo).length === 1, h.all("note"))
+			if (h.page) {
+				await h.page.reload()
+				await w.comes("Loaded again, the page has one Undo", async () => (await h.page.names("button")).filter((name) => name === "Undo").length === 1, 5000)
+			}
+			await h.undo()
+			await w.comes("Then it can't be undone again, and says so", () => note() && !note().undo && note().text.startsWith("Undone"), 5000)
 			w.check("Undone, all is back", w.read(GREET).includes("Salam") && w.read("Salam.txt") !== null && w.read("mine.txt") !== null)
 			await w.comes("The chat too", () => h.items.some(({ text }) => text === "It says Salam."))
-			await h.backend.restore(h.session, h.items[0].id, { files: true, chat: false })
+			await h.back(h.items[0], "Restore the files")
 			w.check("Files alone, back to the start", w.read(GREET).includes("Hello") && h.items.some(({ text }) => text === "It says Salam."))
 			w.check("The user's own git is as it was", w.git("log", "--oneline").trim().split("\n").length === 1 && w.git("diff", "--cached").trim() === "", w.git("status", "-s"))
 			w.server.script("Still there?", { say: "Yes." })
 			await h.say("Still there?")
 			await h.sees("Yes.")
+			await h.rests()
+			w.check("Once the chat goes on, there is no Undo any more", !h.items.some(({ undo }) => undo) && !(await h.page?.has("button", "Undo")), h.all("note"))
+			w.check("The model never reads the notes", !w.server.requests.at(-1).raw.includes("before the message"))
 		},
-		last: { gaps: 1 }, // Undone, the chat is another one: whoever shows it is made to open it again.
+		last: { gaps: 2 }, // Undone, the chat is another one: whoever shows it is made to open it again.
 	},
 
 	"saved-chat": {

@@ -11,6 +11,8 @@ export const WORDS = {
 	allow: /^Allow$/, again: /Don.t ask again|for this (chat|session)/i, plan: "Plan", act: "Act", bypass: "Bypass",
 	schedules: /^Schedules/, saveChat: /^Save as a file/,
 }
+/** The list with the chat, for `page.click`. */
+export const CHAT = "[role=list][aria-label=Session]"
 
 export class Hand {
 	items = []
@@ -215,7 +217,11 @@ export class PageHand extends Hand {
 		await this.deaf()
 		// Words typed while it waits are the reason of the no.
 		if (words) await this.type(words)
-		else await this.page.key("Escape")
+		else {
+			// The mouse still points at what was pressed last: a tip there takes the first Esc.
+			if (await this.page.run("Boolean(document.querySelector('.tip'))")) await this.page.key("Escape")
+			await this.page.key("Escape")
+		}
 		return this.gone(item)
 	}
 	async reply(text) {
@@ -255,12 +261,25 @@ export class PageHand extends Hand {
 		return this.mode("act")
 	}
 	async back(item, how) {
-		await this.page.click("[role=log] [role=listitem]", item.text, { button: "right" })
+		await this.menu(item, how === "Change and send again")
 		await this.page.click("item", how)
-		await this.page.sees(/before this message/)
+		await until("the restore's note", () => this.all("note").some(({ undo }) => undo))
+		await this.page.sees(/before the message "/)
+	}
+	/** The menu of a message, by its button or by the right mouse button. */
+	async menu(item, right = false) {
+		const row = `${CHAT} [role=listitem]`
+		if (right) return this.page.click(row, item.text, { button: "right" })
+		await this.page.look(row, item.text, `([{ element }]) => { element.querySelector('[aria-label="This message"]').dataset.wanted = "" }`)
+		await this.page.click("[data-wanted]")
+		await this.page.run("document.querySelectorAll('[data-wanted]').forEach((one) => delete one.dataset.wanted)")
 	}
 	async undo() {
 		await this.page.click("button", "Undo")
+		await until("the restore undone", () => !this.all("note").some(({ undo }) => undo))
+		// The page opens the chat once more. Nobody presses anything in that moment.
+		await until("the page without it", async () => !(await this.page.has("button", "Undo")))
+		await wait(300)
 	}
 
 	async picture(file) {

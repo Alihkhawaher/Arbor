@@ -1,7 +1,8 @@
 /** What goes wrong, what is large, and the ways in without a page. */
 
 import { spawn } from "node:child_process"
-import { existsSync } from "node:fs"
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs"
+import { connect } from "node:net"
 import { join } from "node:path"
 import { edit, get, read, run, slow, write } from "../calls.mjs"
 import { WORDS } from "../hand.mjs"
@@ -16,6 +17,15 @@ export function arbor(w, args, input = "") {
 		child.stdin.end(input)
 		child.on("close", (code) => done({ code, out: said.stdout.trim(), beside: said.stderr }))
 	})
+}
+
+/** Another program that lets nobody write into this file; it can be read. Answers with what gives it free. */
+async function locked(file) {
+	const command = process.platform === "win32" && ["powershell.exe", ["-NoProfile", "-Command", `$file = [IO.File]::Open('${file}', 'Open', 'Read', 'Read'); 'held'; [Console]::ReadLine()`]]
+	if (!command) return chmodSync(file, 0o444), () => chmodSync(file, 0o644)
+	const child = spawn(...command, { windowsHide: true, stdio: ["pipe", "pipe", "inherit"] })
+	await new Promise((done, fail) => (child.stdout.once("data", done), child.once("exit", () => fail(new Error("Nobody holds the file.")))))
+	return () => new Promise((done) => (child.once("exit", done), child.stdin.end("\n")))
 }
 
 /** An answer of 300 pieces, 25 ms apart: what the page does with it, however long the chat already is. */
@@ -270,6 +280,178 @@ export default {
 		},
 	},
 
+	waiting: {
+		about: "What another program sent to a session that works, and both are ended: it is shown as waiting, begins nothing by itself, can be taken back, and goes in first", needs: ["engine"],
+		async run(w, h) {
+			const other = new World(w.name, w.built, { folder: w.folder })
+			Object.assign(other, { server: w.server, provider: w.provider })
+			await other.start()
+			try {
+				w.server.script("Work for a long time", { say: "This is cut off before its end.", hold: "say" })
+				await h.say("Work for a long time")
+				await until("the held answer", () => w.server.holding())
+				const second = await other.hand()
+				await until("the session in the other one", async () => (await other.program.backend.sessions()).some(({ id }) => id === h.session), 5000)
+				await second.open(h.session)
+				for (const words of ["This one waits", "This one goes back"]) await second.say(words)
+				await w.comes("The window that sent them shows both as waiting", async () => (await second.info()).queued.length === 2, 3000)
+			} finally {
+				await w.kill()
+				await other.kill()
+			}
+			w.server.release()
+			await w.start()
+			await h.again()
+			const { queued, state } = await h.info()
+			w.check("After the start both still wait, in their order", queued.map(({ text }) => text).join() === "This one waits,This one goes back" && state !== "working", { queued, state })
+			await h.page?.sees("This one waits")
+			await h.picture(w.shot("shown"))
+			await wait(3000)
+			w.check("They begin nothing by themselves", w.server.requests.length === 1, w.server.requests.length)
+			const back = await h.backend.unqueue(h.session, queued[1].id)
+			w.check("One can be taken back", back?.text === "This one goes back" && (await h.info()).queued.length === 1, back)
+			w.server.script("Now go on", { say: "On with both." })
+			await h.say("Now go on")
+			await h.sees("On with both.")
+			await h.rests()
+			const { raw } = w.server.requests.at(-1)
+			w.check("The other goes in with the next turn, before what was written then", raw.includes("This one waits") && raw.indexOf("This one waits") < raw.indexOf("Now go on") && !raw.includes("This one goes back"), raw.slice(-800))
+			w.check("Nothing waits any more", !(await h.info()).queued.length && w.server.requests.length === 2, await h.info())
+		},
+	},
+
+	"cannot-save": {
+		about: "A chat whose file can't be written, twice in a row: it says why each time, and goes on when it can again",
+		async run(w, h) {
+			w.server.script("At first", { say: "Written down." })
+			await h.say("At first")
+			await h.sees("Written down.")
+			await h.rests()
+			const file = join(w.data, "sessions", h.session, "log.jsonl")
+			const before = readFileSync(file, "utf8")
+			const free = await locked(file)
+			try {
+				for (const [n, words] of ["Lost once", "Lost twice"].entries()) {
+					w.server.script(words, { say: "Nobody writes this down." })
+					await h.say(words).catch((error) => w.check(`"${words}" is refused with words`, error.message.length > 10, error.message))
+					await w.comes(`"${words}": the chat says why`, () => h.all("note").filter(({ level }) => level === "error").length === n + 1, 8000)
+					const { state } = await h.rests()
+					w.check(`"${words}": the session has failed, and works no more`, state === "failed", state)
+				}
+				await h.picture(w.shot("says-why"))
+				const notes = h.all("note").filter(({ level }) => level === "error")
+				w.check("The reason is the disk's", notes.every(({ text }) => /EPERM|EACCES|EBUSY|permitted|denied/i.test(text)), notes)
+				if (h.page) await h.page.sees(notes[0]?.text.slice(0, 40) ?? "a reason")
+				w.check("Each has a number of its own, in order", h.items.every(({ id }, at) => !at || id > h.items[at - 1].id), h.items.map(({ id }) => id))
+				w.check("It doesn't try again without end", w.server.requests.length <= 3, w.server.requests.length)
+			} finally {
+				await free()
+			}
+			w.check("Nothing half is in the file", readFileSync(file, "utf8") === before)
+			w.server.script("Now it can", { say: "Written down again." })
+			await h.say("Now it can")
+			await h.sees("Written down again.")
+			await h.rests()
+			await w.restart()
+			w.check("Afterwards the chat is whole, and the errors are gone", ["At first", "Written down.", "Now it can", "Written down again."].every((words) => h.items.some(({ text }) => text === words)) && !h.all("note").some(({ level }) => level === "error"), h.items)
+		},
+	},
+
+	"broken-by-hand": {
+		about: "projects.json and providers.json with a comma missing: each is named, nothing is written to it, the sessions are there, and mended it counts again",
+		async run(w, h) {
+			w.server.script("Before the slip", { say: "All is well." })
+			await h.say("Before the slip")
+			await h.sees("All is well.")
+			await h.rests()
+			await w.program.backend.saveProject({ id: "", name: "Hats", folder: w.project })
+			const reason = (work) => work.then(() => null, ({ message }) => message)
+			for (const [name, ask, save] of [
+				["projects.json", () => w.program.backend.projects(), () => w.program.backend.saveProject({ id: "", name: "Shoes", folder: w.project })],
+				["providers.json", () => w.program.backend.providers(), () => w.addProvider({ name: "Another" })],
+			]) {
+				const file = join(w.data, name)
+				const whole = readFileSync(file, "utf8")
+				const broken = whole.replace(/,/, "")
+				writeFileSync(file, broken)
+				for (const when of ["while it runs", "after a new start"]) {
+					const why = await until("the look at it", async () => await reason(ask()), 3000).catch(() => null)
+					w.check(`${name}, ${when}: it is named, with what is wrong`, why?.includes(name), why)
+					w.check(`${name}, ${when}: the sessions are there`, (await w.program.backend.sessions()).some(({ id }) => id === h.session))
+					w.check(`${name}, ${when}: nothing is saved over it`, (await reason(save()))?.includes(name) && readFileSync(file, "utf8") === broken)
+					if (h.page) {
+						await h.page.reload()
+						await w.comes(`${name}, ${when}: the page names it and shows the session`, async () => { const text = await h.page.text(); return text.includes(name) && text.includes("Before the slip") }, 4000)
+						await h.picture(w.shot(`${name.split(".")[0]}-${when.split(" ").at(-1)}`))
+					}
+					if (when === "while it runs") await w.restart()
+				}
+				writeFileSync(file, whole)
+				await w.comes(`${name}: mended, it counts again`, async () => (await reason(ask())) === null, 3000)
+			}
+			w.server.script("After it", { say: "Well again." })
+			await h.say("After it")
+			await h.sees("Well again.")
+		},
+	},
+
+	"odd-requests": {
+		about: "`arbor web` gets what no browser sends, while a session works: nobody gets in, the program and the answer go on", page: true,
+		async run(w, h) {
+			w.server.script("Tell it slowly", { say: `${"One word after another. ".repeat(60)}And the last one.`, pace: 25 })
+			await h.say("Tell it slowly")
+			await h.page.sees("One word after another.")
+			const { host, port, searchParams } = new URL(w.address)
+			const key = searchParams.get("key")
+			/** Sends these bytes, and gives what came back; `cut`: goes away in the middle. */
+			const raw = (bytes, cut = false) => new Promise((done) => {
+				let got = ""
+				const socket = connect(Number(port), "127.0.0.1", () => { socket.write(bytes); if (cut) socket.resetAndDestroy() })
+				socket.on("data", (data) => (got += data.toString("latin1"))).on("error", () => {}).on("close", () => done(got))
+				socket.setTimeout(600, () => socket.destroy())
+			})
+			const upgrade = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n"
+			const own = `Host: ${host}\r\nOrigin: http://${host}\r\n`
+			const wrong = []
+			for (const path of ["//", "//evil.example/channel", "http://[", "*", "/%", "/%zz?key=%", "/channel?tab=%ff&key=%", "/file/%00", "/chat/..", "/open?once=%", `/channel?key=${key}&tab=none`]) {
+				for (const more of ["Connection: close\r\n", upgrade]) {
+					const got = await raw(`GET ${path} HTTP/1.1\r\n${own}${more}\r\n`)
+					if (!/^HTTP\/1\.1 40[034] /.test(got)) wrong.push([path, more.slice(0, 7), got.slice(0, 80)])
+				}
+			}
+			w.check("Each odd address is refused, also as a socket", !wrong.length, wrong)
+			const others = await Promise.all([
+				"\r\n\r\n", "GET\r\n\r\n", "nonsense \0 \xff\r\n\r\n", `GET / HTTP/1.1\r\n${own}X: ${"x".repeat(200_000)}\r\n\r\n`, `POST /?key=${key} HTTP/1.1\r\n${own}Content-Length: 4\r\n\r\nword`,
+				`GET /?key=${key} HTTP/1.1\r\nHost: evil.example\r\n\r\n`, `GET /channel?key=${key} HTTP/1.1\r\nHost: ${host}\r\nOrigin: http://evil.example\r\n${upgrade}\r\n`,
+			].map((bytes) => raw(bytes)))
+			w.check("So is what is no request, too long, or from another site", !others.some((got) => / (200|101|302) /.test(got.slice(0, 20))), others.map((got) => got.slice(0, 60)))
+			await Promise.all(Array.from({ length: 200 }, (_, n) => raw(`GET ${n % 2 ? "/page.js" : `/channel?key=${key}`} HTTP/1.1\r\n${own}${n % 2 ? "" : upgrade}\r\n`, true)))
+
+			// From a page that was let in: what no page of ours asks.
+			const odd = [
+				{ of: "nowhere", call: "x", args: [] }, { of: "backend", call: "constructor", args: [] }, { of: "__proto__", call: "toString", args: [] }, { of: "backend", call: "none", args: [1] },
+				{ of: "backend", call: "open", args: [null] }, { of: "backend", call: "open", args: ["../../x"] }, { of: "backend", call: "send", args: ["../x", null] }, { of: "backend", call: "send", args: [h.session] },
+				{ of: "backend", call: "restore", args: [h.session, "x", null] }, { of: "backend", call: "answer", args: [h.session, 1e9, null] }, { of: "shell", call: "fileUrl", args: [{}] }, { of: "shell", call: "openFile", args: [7] },
+			]
+			const wire = await w.wire()
+			const answers = new Map()
+			wire.receive = (message) => void (message.answer !== undefined && answers.set(message.answer, message))
+			for (const [n, one] of odd.entries()) wire.send({ ask: 9000 + n, ...one })
+			await until("an answer to each", () => answers.size === odd.length, 5000).catch(() => {})
+			const still = odd.filter((_, n) => !answers.has(9000 + n)).map(({ of, call }) => `${of}.${call}`)
+			w.check("What a page asks wrongly is answered too", !still.length, still)
+			w.check("And refused with words, but for an answer that nobody waits for", odd.every(({ call }, n) => call === "answer" || answers.get(9000 + n)?.error?.length > 5), odd.map(({ of, call }, n) => [of, call, answers.get(9000 + n)?.error ?? "done"]))
+
+			w.check("The program is the same one, and complained of nothing", w.child.exitCode === null && !/Error|at .*:\d+:\d+/.test(w.said), w.said.slice(-800))
+			await h.sees("And the last one.", 60_000)
+			await h.rests()
+			w.check("The answer that was on its way came whole, once", w.server.requests.length === 1 && h.items.at(-1).text.split("One word").length === 61, h.end())
+			w.server.script("Still there?", { say: "Still here." })
+			await h.say("Still there?")
+			await h.sees("Still here.")
+		},
+	},
+
 	long: {
 		about: "A chat of 5,000 items: opened, scrolled, and written to, with the times it takes", needs: ["tools"], alone: true, server: { context: 4_000_000, pace: 0 },
 		async run(w, h) {
@@ -301,7 +483,7 @@ export default {
 			w.time("The page with it, loaded again", performance.now() - again, 3100)
 			const list = await wait(500).then(() => page.list())
 			w.check("It stands at its end, with few rows drawn", list.away <= 1 && list.rows <= 60, list)
-			const box = `const box = [...document.querySelectorAll("[role=log], [role=log] *")].find((one) => one.scrollHeight > one.clientHeight + 100);`
+			const box = `const box = [...document.querySelectorAll("[role=list][aria-label=Session]")].find((one) => one.scrollHeight > one.clientHeight + 100);`
 			const drawn = "await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));"
 			const wheel = await page.measured(`async () => { ${box} for (let at = 0; at < 200; at++) { box.scrollTop -= 400; ${drawn} } }`)
 			w.time("Scrolled up by 200 turns of the wheel: the longest frame", wheel.frame, 50)

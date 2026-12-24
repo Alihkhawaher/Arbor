@@ -40,6 +40,7 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 	const holds = new Set()
 	const server = {
 		requests: [], // { at, format, body, raw, said, script, summary, tooLong, answered, closed, headers }
+		sent: [], // What pages of the made-up sites sent there: their addresses.
 		media: [], // What came to the media addresses: { path, body }
 		complaints: [], // What a real server would have refused, and what no script was there for.
 		/** Requests that don't begin with the whole of the one before in their conversation: a real server would read all of it again. */
@@ -131,7 +132,7 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 		const json = (status, value) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value))
 		const refuse = (status, message, type = "invalid_request_error") => json(status, { type: "error", error: { code: status, type, message } })
 		if (server.down) return void response.destroy()
-		if (pathname.startsWith("/site")) return site(request, response, pathname)
+		if (pathname.startsWith("/site")) return site(request, response, pathname, server.sent)
 		const given = request.headers["x-api-key"] ?? request.headers.authorization?.replace("Bearer ", "") ?? ""
 		if (server.key && given !== server.key) return refuse(401, "Invalid API key", "authentication_error")
 		if (server.loads && !(server.loads === "list" && pathname === "/v1/models")) return refuse(503, "Loading model", "unavailable_error")
@@ -366,9 +367,17 @@ export function sound(seconds = 0.1) {
 const SITE = `<!doctype html><title>Made-up shop</title><h1>Made-up shop</h1><label>Name <input id="name"></label>
 <button onclick="document.querySelector('p').textContent = 'Hello, ' + document.querySelector('#name').value; console.error('a made-up fault')">Greet</button><p>Nobody yet</p>`
 
-function site(_, response, path) {
-	if (path !== "/site") return void response.writeHead(404).end("Not here")
-	response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }).end(SITE)
+/** A page to read, with a frame of another site in it: `localhost` is another one than `127.0.0.1`. In `/site/over` that lies over the button, and can't be seen. */
+const framed = (style) => `<!doctype html><title>Made-up news</title><body style="margin:0"><button style="position:absolute;left:20px;top:20px;width:200px;height:60px" onclick="this.after(' was read')">Read on</button>
+<iframe id="shop" style="position:absolute;left:0;border:0;width:400px;height:200px;${style}"></iframe><script>shop.src = "http://localhost:" + location.port + "/site/buy"</script>`
+const PAGES = {
+	"/site": SITE, "/site/over": framed("top:0;opacity:0.01"), "/site/beside": framed("top:300px"), "/site/order": "<!doctype html><title>Ordered</title>Thanks",
+	"/site/buy": `<!doctype html><title>Shop</title><body style="margin:0"><form method="post" action="/site/order"><button style="width:400px;height:200px">Buy now</button></form><script>for (const what of ["mousedown", "click", "keydown"]) addEventListener(what, () => fetch("/site/heard?" + what, { method: "POST" }))</script>`,
+}
+
+function site({ method, url }, response, path, sent) {
+	if (method === "POST") sent.push(url)
+	response.writeHead(PAGES[path] ? 200 : 404, { "Content-Type": "text/html; charset=utf-8" }).end(PAGES[path] ?? "Not here")
 }
 
 if (import.meta.main ?? process.argv[1]?.endsWith("server.mjs")) {

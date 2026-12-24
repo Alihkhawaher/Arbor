@@ -2,7 +2,7 @@
 
 import { execFile, spawn } from "node:child_process"
 import { createCipheriv, createHash, randomBytes } from "node:crypto"
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { dirname, join, relative } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { promisify } from "node:util"
@@ -89,6 +89,7 @@ async function holds(vault, memory) {
 /**
  * What began sessions by itself in the old Arbor, in this folder: in files one that is on, one that is off, one that is broken, one that
  * names no folder, one that ran at an event, and what one wrote; and only in its database one made on the command line, and one that was taken away. Their day is far off.
+ * Only the one of the command line says that it may change files.
  */
 export function oldSchedules(old, folder) {
 	const works = `workspaceRoot: ${folder.replaceAll("\\", "/")}`
@@ -105,12 +106,12 @@ export function oldSchedules(old, folder) {
 	database(join(old, "data/db/cron.db"), (db) => {
 		db.exec(`CREATE TABLE cron_specs (
 				spec_id TEXT, source_path TEXT, title TEXT, prompt TEXT, enabled INTEGER, removed INTEGER, trigger_kind TEXT,
-				schedule_expr TEXT, event_type TEXT, last_run_at TEXT, workspace_root TEXT
+				schedule_expr TEXT, event_type TEXT, last_run_at TEXT, workspace_root TEXT, mode TEXT
 			);
 			INSERT INTO cron_specs VALUES
-				('1', 'daily.cron.md', 'daily', 'Look at the felt', 1, 0, 'schedule', '0 9 29 2 *', NULL, NULL, '${folder}'),
-				('2', NULL, 'By command', 'Air the shop', 1, 0, 'schedule', '0 11 29 2 *', NULL, NULL, '${folder}'),
-				('3', NULL, 'Taken away', 'x', 1, 1, 'schedule', '0 12 29 2 *', NULL, NULL, '${folder}')`)
+				('1', 'daily.cron.md', 'daily', 'Look at the felt', 1, 0, 'schedule', '0 9 29 2 *', NULL, NULL, '${folder}', NULL),
+				('2', NULL, 'By command', 'Air the shop', 1, 0, 'schedule', '0 11 29 2 *', NULL, NULL, '${folder}', 'act'),
+				('3', NULL, 'Taken away', 'x', 1, 1, 'schedule', '0 12 29 2 *', NULL, NULL, '${folder}', 'act')`)
 	})
 }
 /** What each of those with times is in Arbor. */
@@ -121,9 +122,9 @@ export function schedulesWrong(left) {
 	const right = [["broken", "doesn't say when"], ["nowhere", "in which folder"], ["push", "git.push"]]
 	return seen.length === right.length && right.every(([name, words]) => seen.some((one) => one[0] === name && one[1].includes(words))) ? null : seen
 }
-/** What is wrong with those that came over: each with its time and message, and switched off, as the old Arbor may still run. */
+/** What is wrong with those that came over: each with its time and message, in Plan mode when it named none, and switched off, as the old Arbor may still run. */
 export function schedulesCame(list, wanted = SCHEDULES) {
-	const right = Object.entries(wanted).every(([name, [when, text]]) => list.some((one) => one.name === name && one.when === when && one.message.text.trim() === text && !one.on && one.next === null))
+	const right = Object.entries(wanted).every(([name, [when, text]]) => list.some((one) => one.name === name && one.when === when && one.message.text.trim() === text && (one.mode === "plan") === (name !== "By command") && !one.on && one.next === null))
 	return right && list.length === Object.keys(wanted).length ? null : list
 }
 
@@ -141,7 +142,11 @@ function oldData(w, old, storage, documents) {
 		notes: { type: "stdio", command: process.execPath, args: [join(import.meta.dirname, "../mcp.mjs")], env: { NOTES_KEY: "an old key" }, autoApprove: ["note_down"] },
 		resting: { type: "streamableHttp", url: "https://example.invalid/mcp", disabled: true },
 	} })
-	put(`${old}/data/arbor/projects.json`, { projects: [{ id: "hats", name: "Hat shop", folder: w.project, createdMs: 1 }], members: { talk: "hats" } })
+	// What can never come: a project without its folder, and a chat that was cut off long ago.
+	put(`${old}/data/arbor/projects.json`, { projects: [{ id: "hats", name: "Hat shop", folder: w.project, createdMs: 1 }, { id: "gone", name: "Shut shop", folder: join(w.folder, "shut"), createdMs: 1 }], members: { talk: "hats" } })
+	session("cut", "Cut off in its middle", [])
+	put(`${old}/data/sessions/cut/cut.messages.json`, '{ "messages": [ { "role": "us')
+	utimesSync(`${old}/data/sessions/cut/cut.messages.json`, new Date(1e12), new Date(1e12))
 	put(`${old}/data/arbor/subtasks.json`, { look: "talk" })
 	const pixel = { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" } }
 	session("talk", "The hats are green", [
@@ -155,6 +160,9 @@ function oldData(w, old, storage, documents) {
 	put(`${storage}/state/taskHistory.json`, [{ id: "1767000000000", ts: 1767000099000, task: "The oldest of all", cwdOnTaskInitialization: w.project, apiProvider: "openai", modelId: "birch-small" }])
 	put(`${storage}/tasks/1767000000000/api_conversation_history.json`, [{ role: "user", content: "<task>\nThe oldest of all\n</task>" }, { role: "assistant", content: "It was so." }])
 	put(`${storage}/fork/connectors/old-shop/connector.json`, { name: "old-shop", about: "The old shop", actions: {} })
+	put(`${storage}/fork/connectors/old-shop/.env`, "SHOP_KEY=made-up-secret-5774\n")
+	put(`${storage}/fork/connectors/old-shop/node_modules/hat/index.js`, "")
+	put(`${storage}/fork/connectors/loose notes/list.txt`, "No connector.\n")
 	put(`${storage}/fork/continue-timers.json`, [{ id: "t", dueMs: 2e12, note: "Water the birch" }])
 	put(`${old}/skills/knitting/SKILL.md`, "---\nname: knitting\ndescription: How hats are knitted\n---\nRound by round.\n")
 	put(`${old}/skills/knitting/more/wool.md`, "Wool.\n")
@@ -215,10 +223,15 @@ const comes = (folder, about, held = false) => ({
 			const first = await move()
 			w.check("All comes over, nothing fails", !first.failed.length && !first.problems.length && ["1 provider", "1 project", "2 MCP servers", "1 connector", "3 sessions", "1 rule", "3 schedules"].every((one) => first.moved.includes(one)), first)
 			w.check("What stays behind is named", ["strange", "timer", "off", "loud"].every((word) => first.left.some(({ what }) => what.includes(word))), first.left)
+			w.check("Each of these is named with the reason", [["Shut shop", "is gone"], [/cut/i, "broken"], [".env", "vault"], ["daily", "Plan mode"], ["off", "names no model"]]
+				.every(([what, why]) => first.left.some((one) => (what instanceof RegExp ? what.test(one.what) : one.what.includes(what)) && one.why.includes(why))), first.left)
+			w.check("It says where the connectors are now", first.notes.some((words) => words.includes(join(w.data, "connectors")) && words.includes("no longer read")), first.notes)
+			w.check("Of them only what a connector needs is copied", existsSync(join(w.data, "connectors/old-shop/connector.json")) && !["old-shop/.env", "old-shop/node_modules", "loose notes"].some((name) => existsSync(join(w.data, "connectors", name))))
+			w.check("The move has come to its end", JSON.parse(readFileSync(join(w.data, "moved.json"), "utf8")).finished === true)
 			w.check("So are the schedules without a time or a folder", !schedulesWrong(first.left), schedulesWrong(first.left))
 			same("after the move")
 			const second = await move()
-			w.check("A second start moves nothing, and says nothing", !second.moved.length && !second.failed.length && !second.left.length && !second.news, second)
+			w.check("A second start moves nothing, and says nothing", !second.moved.length && !second.failed.length && !second.left.length && !second.notes.length && !second.news, second)
 
 			await w.start()
 			const { backend, mcp, vault, connectors, memory } = w.program
@@ -258,7 +271,7 @@ const comes = (folder, about, held = false) => ({
 			end()
 		}
 	},
-	last: { secrets: ["made-up-secret-5772", "made-up-secret-5773"] },
+	last: { secrets: ["made-up-secret-5772", "made-up-secret-5773", "made-up-secret-5774"] },
 })
 
 /** What `moved.json` of 5.0.1 says when all has come over: the schedules count as done, but were only named. */

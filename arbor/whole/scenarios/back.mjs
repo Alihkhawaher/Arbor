@@ -1,9 +1,9 @@
 /** Back to before a message in a folder that others work in too: only what the session itself changed goes back. */
 
-import { spawn } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { execFileSync, spawn } from "node:child_process"
+import { readFileSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { edit, run, write } from "../calls.mjs"
+import { edit, read, run, write } from "../calls.mjs"
 import { until, wait } from "../world.mjs"
 
 const [GREET, NAMES] = ["src/greet.js", "src/names.js"]
@@ -66,7 +66,8 @@ async function goOn(w, other) {
 }
 /** Its own that stayed, and nothing else: what it never touched needs no word. */
 const isNamed = (text) => text.includes(SHARED) && ![...OWN, ...OTHERS].some((name) => name !== SHARED && text.includes(name))
-const notes = (h) => h.all("note").map(({ text }) => text).join("\n")
+/** What the restore says that can be undone now. */
+const notes = (h) => h.all("note").findLast(({ undo }) => undo)?.text ?? ""
 
 export default {
 	"back-among-others": {
@@ -101,6 +102,63 @@ export default {
 		last: { gaps: 2 }, // Undone, the chat is another one: whoever shows it is made to open it again.
 	},
 
+	"back-line-ends": {
+		about: "A restore where git turns line ends (core.autocrlf=true, .gitattributes): each file comes back with the bytes it had", needs: ["tools"],
+		async run(w, h) {
+			const texts = {
+				"unix.txt": "one\ntwo\nthree\n", "windows.txt": "one\r\ntwo\r\nthree\r\n", "both.txt": "one\r\ntwo\nthree\r\n", "no-end.txt": "one\ntwo", "named.sh": "echo one\necho two\n", "named.bat": "echo one\necho two\n",
+				"new-unix.txt": "new\nand unix\n", "new-windows.txt": "new\r\nand windows\r\n",
+			}
+			const all = Object.keys(texts)
+			w.git("config", "core.autocrlf", "true")
+			w.write(".gitattributes", "*.sh text eol=lf\n*.bat text eol=crlf\n")
+			for (const name of all.slice(0, 6)) w.write(name, texts[name])
+			// As the user's own git does it, which turns them.
+			const own = (...args) => execFileSync("git", args, { cwd: w.project, encoding: "utf8", windowsHide: true, stdio: ["ignore", "pipe", "ignore"] })
+			own("add", ".")
+			own("-c", "user.name=Made Up", "-c", "user.email=made-up@example.invalid", "commit", "-qm", "Line ends")
+			// These two as git writes them, with other line ends than its own.
+			const out = ["checked-out.txt", "checked-out.bat"]
+			for (const name of out) w.write(name, "a\nb\n")
+			own("add", ".")
+			for (const name of out) rmSync(join(w.project, name))
+			own("checkout", "--", ...out)
+			for (const name of out) texts[name] = w.read(name)
+			w.check("Git turns line ends here", texts["checked-out.txt"] === "a\r\nb\r\n", texts["checked-out.txt"])
+			for (const name of all.slice(6)) w.write(name, texts[name])
+			const status = own("status", "--porcelain")
+
+			const names = Object.keys(texts)
+			w.write("spoil.js", `const fs = require("node:fs")\nfor (const name of ${JSON.stringify(names)}) name.startsWith("no") || name.startsWith("new-u") ? fs.rmSync(name) : fs.writeFileSync(name, "spoiled\\r\\n")\n`)
+			await h.begin()
+			await h.bypass()
+			w.server.script("Say it first", { say: "Said." })
+			await h.say("Say it first")
+			await h.sees("Said.")
+			await h.rests()
+			const words = "Edit two and spoil all"
+			w.server.script(words, [{ calls: [read("unix.txt"), read("windows.txt")] }, { calls: [edit("unix.txt", "two", "2"), edit("windows.txt", "two", "2")] }, { calls: [run("node spoil.js")] }, { say: "All spoiled." }])
+			await h.say(words)
+			await until("the end, or a question", () => h.items.some(({ ask, text }) => ask || text === "All spoiled."), 20_000)
+			if (h.items.some(({ ask }) => ask)) await h.allow()
+			await h.sees("All spoiled.")
+			await h.rests()
+			const spoiled = files(w, names)
+			w.check("All are others now", names.every((name) => spoiled[name] !== texts[name]), spoiled)
+			for (const time of ["", ", once more"]) {
+				await h.back(h.items.find(({ text }) => text === words), "Restore the files")
+				same(w, `Restored${time}: each has its very bytes`, texts)
+				await h.undo()
+				same(w, `Undone${time}: they are as the turn left them`, spoiled)
+			}
+			await h.back(h.items.find(({ text }) => text === words), "Restore both")
+			same(w, "Restored for good: each has its very bytes", texts)
+			w.check("For the user's git nothing has changed", own("status", "--porcelain").replace("?? spoil.js\n", "") === status, own("status", "--porcelain"))
+			await h.picture(w.shot("restored"))
+		},
+		last: { gaps: 3 },
+	},
+
 	"back-in-the-terminal": {
 		about: "The same with /undo and /redo in the terminal", needs: ["tools"], page: true,
 		async run(w, h) {
@@ -121,7 +179,7 @@ export default {
 				await terminal.sees("/redo takes this back")
 				same(w, "/undo: the session's own files are as before it", pick(before, OWN))
 				same(w, "/undo: what the others changed stays", pick(all, OTHERS))
-				await w.comes("/undo: the terminal names what stays of its own", () => isNamed(/Left as .*/.exec(terminal.since("Files and chat"))?.[0] ?? ""), 3000)
+				await w.comes("/undo: the terminal names what stays of its own", () => isNamed(/Left as [^]*?(?=\/redo)/.exec(terminal.since("Files and chat"))?.[0] ?? ""), 3000)
 				const theirs = await goOn(w)
 				terminal.type("\x7f".repeat(FIRST.length))
 				await terminal.enter("/redo")
@@ -138,10 +196,10 @@ export default {
 	},
 }
 
-/** Arbor in a terminal that is only two pipes: a few words before it starts say that they are one. */
-function open(w, session) {
+/** Arbor in a terminal that is only two pipes: a few words before it starts say that they are one. Without a session it begins a new one. */
+export function open(w, session) {
 	const such = "Object.assign(process.stdin, { isTTY: true, setRawMode() {} }); Object.assign(process.stdout, { isTTY: true, columns: 120, rows: 40 })"
-	const child = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(such)}`, w.built.command[0], "-r", session],
+	const child = spawn(process.execPath, ["--import", `data:text/javascript,${encodeURIComponent(such)}`, w.built.command[0], ...(session ? ["-r", session] : [])],
 		{ cwd: w.project, env: { ...w.env(), TERM: "xterm" }, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] })
 	let all = ""
 	for (const stream of [child.stdout, child.stderr]) stream.on("data", (text) => (all += text))

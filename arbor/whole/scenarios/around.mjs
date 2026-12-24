@@ -285,6 +285,32 @@ export default {
 		},
 	},
 
+	"browser-frame": {
+		about: "A page with another site's frame over the button that the model presses, too faint to be seen: neither gets the press, and it is told why", needs: ["extras"],
+		async run(w, h) {
+			const press = (target) => ({ calls: [act({ action: "click", target })] })
+			const at = (path) => ({ calls: [browse(`${w.server.origin}/site/${path}`)] })
+			// Both are this computer's own, so nothing of it is asked.
+			w.server.script("Read the news", [at("over"), press("Read on"), { say: "It is covered." }])
+			w.server.script("Once more", [at("beside"), press("Read on"), press("Buy now"), { say: "The news is read." }])
+			await h.begin()
+			await h.bypass()
+			await h.say("Read the news")
+			await h.sees("It is covered.", 60_000)
+			await h.rests()
+			const pressed = (words) => h.items.findLast(({ title }) => title?.includes(words))
+			const covered = pressed("Read on")
+			w.check("The press on the covered button failed, and names what lies over it", covered?.state === "failed" && /lies over it/.test(covered.output) && covered.output.includes("localhost"), covered)
+			w.check("The frame heard of nothing", !w.server.sent.length, w.server.sent)
+			await h.picture(w.shot("covered"))
+			await h.say("Once more")
+			await h.sees("The news is read.", 60_000)
+			await h.rests()
+			w.check("With the frame beside it, the button is pressed", pressed("Read on")?.state === "done" && pressed("Read on").output.includes("was read"), pressed("Read on"))
+			w.check("The frame's own button is pressed when that one is meant", pressed("Buy now")?.state === "done" && w.server.sent.filter((path) => path === "/site/order").length === 1 && !w.server.sent.some((path) => path.includes("keydown")), w.server.sent)
+		},
+	},
+
 	media: {
 		about: "A picture and speech from the session's own server, shown in the chat", needs: ["connect"],
 		async run(w, h) {

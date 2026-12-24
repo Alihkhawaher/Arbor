@@ -2,9 +2,10 @@
 
 import { mkdirSync, rmSync } from "node:fs"
 import { join } from "node:path"
-import { run, schedule, write } from "../calls.mjs"
+import { later as wake, run, schedule, write } from "../calls.mjs"
 import { WORDS } from "../hand.mjs"
 import { until, wait, World } from "../world.mjs"
+import { open } from "./back.mjs"
 import { arbor } from "./hard.mjs"
 
 const SECOND = 1000
@@ -102,12 +103,18 @@ export default {
 	},
 
 	"schedule-closed": {
-		about: "What was missed while Arbor was closed goes off once, a little after the start, and says for when it was; `arbor -p` starts none", needs: ["extras"], fresh: true,
+		about: "What was missed while Arbor was closed goes off once, a little after the start, and says for when it was; `arbor -p` and the plain terminal start none, nor the timer of a session that they don't show", needs: ["extras"], fresh: true,
 		async run(w) {
 			await w.start()
 			w.provider = await w.addProvider()
 			w.server.script("Count the hats", times(3, { say: "Three hats." }))
 			w.server.script("Air the shop", times(3, { say: "Aired." }))
+			w.server.script("Look at the oven later", [{ calls: [wake(20, "Is the bread done")] }, { say: "I look later." }])
+			w.server.script("Is the bread done", { say: "It is done." })
+			const baker = await w.program.backend.create({ folder: w.project })
+			await w.program.backend.send(baker.id, { text: "Look at the oven later", files: [] })
+			await until("the timer", async () => (await w.program.backend.sessions()).some(({ id, jobs, state }) => id === baker.id && jobs.length && state === "waitsForOthers"))
+			const woken = () => w.server.requests.filter(({ said }) => said.includes("Is the bread done")).length
 			if (mark(0) - Date.now() < 8 * SECOND) await till(mark(0) + SECOND)
 			const missed = mark()
 			const once = await save(w, "Only once", "Air the shop", Date.now() + 4 * SECOND)
@@ -123,12 +130,22 @@ export default {
 				w.server.release()
 				const { code, out } = await script
 				w.check("`arbor -p` starts none, however long it takes", code === 0 && out === "Said in a script." && !asked().flat().length, { code, out, requests: asked().map(({ length }) => length) })
+				const terminal = open(w)
+				try {
+					await wait(9 * SECOND)
+					w.check("Nor does the plain terminal, and it leaves the timer of another session alone", !asked().flat().length && !woken(), { requests: asked().map(({ length }) => length), woken: woken() })
+					await terminal.enter("/quit")
+					w.check("The terminal was there all the while", (await terminal.over) === 0, terminal.text().slice(-500))
+				} finally {
+					terminal.end()
+				}
 			}
 			const started = Date.now()
 			await w.start()
 			await until("what was missed", () => asked().every(({ length }) => length), 20 * SECOND)
 			await wait(5 * SECOND)
 			w.check("Two missed times of one begin one session, and the single one begins too", asked().every(({ length }) => length === 1) && (await begun(w, often.id)).length === 1 && (await begun(w, once.id)).length === 1, asked().map(({ length }) => length))
+			w.check("The timer goes off too, once", woken() === 1, woken())
 			w.check("Not at once, but a little after the start", asked().every(([one]) => one.at - started > 2 * SECOND), asked().map(([one]) => one.at - started))
 			const chat = async (id) => (await w.program.backend.open((await begun(w, id))[0].id)).items[0].text
 			const [of, single] = [await chat(often.id), await chat(once.id)]
