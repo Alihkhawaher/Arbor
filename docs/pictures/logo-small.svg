@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- The logo up to 24 points: without the lines to the centre, which would run together there. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f8a5b"/>
+      <stop offset="1" stop-color="#0e4d6b"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#bg)"/>
+  <g transform="translate(16 16) scale(4)" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="8.6"/>
+    <circle cx="14.94" cy="3.92" r="2.4" fill="#fff"/>
+    <circle cx="20.59" cy="11.7" r="1.0" fill="#fff"/>
+    <circle cx="16.3" cy="19.45" r="1.8" fill="#fff"/>
+    <circle cx="6.25" cy="18.39" r="1.0" fill="#fff"/>
+    <circle cx="4.03" cy="8.78" r="1.9" fill="#fff"/>
+    <circle cx="12" cy="12" r="3.3" fill="#ffc857"/>
+  </g>
+</svg>
