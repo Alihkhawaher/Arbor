@@ -103,6 +103,8 @@ export class Page {
 	/** The last one that uses the mouse or the keys, model or user: one waits for the other. */
 	private turn: Promise<unknown> = Promise.resolve();
 	private readonly leaving = new Set<() => void>();
+	crashed = false;
+	private ending = false;
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
@@ -156,6 +158,20 @@ export class Page {
 		return this.call("Runtime.evaluate", { expression: "1" }, 5_000).then(() => true, () => false);
 	}
 
+	/**
+	 * A page with a script that is busy without an end is ended before another one comes. The browser may load that one into the same
+	 * process, and then nothing gets through to it any more. The tab, its history and the sign-ins stay.
+	 */
+	private async freed(): Promise<void> {
+		// One that is just changing may refuse the question: that is an answer too.
+		const stuck = await this.call("Runtime.evaluate", { expression: "1" }, 5_000).then(() => false, (error) => error.message === BUSY);
+		if (!stuck || this.crashed) return;
+		this.ending = true;
+		this.browser.tell(this.main, "Page.crash");
+		for (const end = Date.now() + 5_000; !this.crashed && !this.gone && Date.now() < end; ) await sleep(25);
+		this.ending = false;
+	}
+
 	/** Whether a message is for this page. */
 	has = (session: string) => this.sessions.has(session);
 	hasFrame = (frame: string) => frame === this.target || this.frames.has(frame);
@@ -207,6 +223,7 @@ export class Page {
 			this.places.set(frame.id, stand);
 			this.taken.clear();
 			this.loader = frame.loaderId;
+			this.crashed = false;
 			this.cut((request) => request.loader !== this.loader);
 			this.resends = this.forms.has(this.loader) ? this.deed || "sends" : "";
 			this.went(url);
@@ -250,7 +267,8 @@ export class Page {
 			}
 		},
 		"Inspector.targetCrashed": () => {
-			this.news.push("The page crashed. browser_open opens it again.");
+			this.crashed = true;
+			this.news.push(this.ending ? "The page before didn't answer any more, so Arbor ended it." : "The page crashed. browser_open opens it again.");
 			this.load(false);
 			this.drop(() => true);
 		},
@@ -711,6 +729,7 @@ export class Page {
 
 	/** Goes to an address, which the user chose or said yes to, and waits until it is there. Gives the status of the answer. */
 	async go(url: string, signal?: AbortSignal): Promise<number | undefined> {
+		await this.freed();
 		const before = this.counted;
 		this.server = serverOf(url);
 		const { errorText, isDownload, loaderId } = await this.call("Page.navigate", { url }, COMES).catch((error: Error) => {
@@ -727,6 +746,7 @@ export class Page {
 	}
 
 	async history(step: -1 | 1): Promise<void> {
+		await this.freed();
 		await this.look();
 		const entry = this.past.entries[this.past.at + step];
 		if (!entry) throw new Error(step < 0 ? "There is no page before this one." : "There is no page after this one.");
@@ -734,7 +754,7 @@ export class Page {
 	}
 
 	/** Not one that came just now, which may send a form. */
-	reload = () => this.call("Page.reload", { loaderId: this.meant || this.loader || undefined });
+	reload = () => this.freed().then(() => this.call("Page.reload", { loaderId: this.meant || this.loader || undefined }));
 	stop = () => this.call("Page.stopLoading");
 	close = () => this.browser.tell("", "Target.closeTarget", { targetId: this.target });
 

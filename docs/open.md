@@ -35,7 +35,8 @@ takes it out here and writes it into its page.
 ## Known and left
 
 - A page that makes some hundred frames of other sites each second keeps the installed browser itself so busy that leaving it takes long,
-  now and then more than the 30 seconds that it may take. Up to about 75 a second it takes less than half a second.
+  now and then more than the 30 seconds that it may take. Up to about 75 a second it takes less than half a second, on
+  a PC that has much else to do now and then many more.
 - Guards of connectors and the look at commands are against mistakes. What gets past them stands in [asking.md](asking.md), "What
   isn't covered".
 - A page holds as many items of a chat as were scrolled to; the older ones come when they are wanted.

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { fits } from "../../api";
+import { until } from "../testing.test";
 import { networkOf, SETTINGS } from "./ads";
 import { Hand, MadeUpWeb } from "./testing.test";
 
@@ -40,9 +41,10 @@ describe("a page with ads", () => {
 			add("iframe", "ad.doubleclick.net", "/frame"); add("script", "ad.doubleclick.net", "/script"); add("img", "ad.doubleclick.net", "/picture");
 			add("iframe", "far.example", "/there"); add("iframe", "doubleclick.net.example", "/frame"); add("script", "far.example", "/script?doubleclick.net");</script>`,
 		"/there": (_, answer) => void answer.writeHead(302, { location: `http://ad.doubleclick.net:${web.port}/frame?led` }).end(),
-		/** A page that takes its frames away while they still load. */
-		"/turns": `<!doctype html><title>Turns</title><div id=box></div><button onclick="clearInterval(timer); this.after(' stands still')">Stop</button><script>let n = 0;
-			const timer = setInterval(() => { box.innerHTML = ""; for (const host of ["one", "two", "three"]) box.append(Object.assign(document.createElement("iframe"), { src: "http://" + host + ".example:" + location.port + "/empty?" + n++ })) }, 40)</script>`,
+		/** A page whose frames still load, for good, as they are taken away or as it is left itself. */
+		"/loads": `<!doctype html><title>Loads</title><div id=box></div><button onclick="box.innerHTML = ''; this.after(' are away')">Away</button><a href="/empty">Go on</a><script>
+			const add = () => { for (const host of ["one", "two", "three"]) box.append(Object.assign(document.createElement("iframe"), { src: "http://" + host + ".example:" + location.port + "/pictures" })) }</script>`,
+		"/pictures": '<!doctype html><img src="/never?1"><img src="/never?2">', "/never": () => {},
 		"/works": "<!doctype html><title>Works</title><script>new Worker('/worker.js')</script>",
 		"/worker.js": (_, answer) => void answer.writeHead(200, { "content-type": "text/javascript" }).end(`
 			const ask = (host) => fetch("http://" + host + ":" + location.port + "/frame?worker", { mode: "no-cors" }).catch(() => {}); ask("ad.doubleclick.net").then(() => ask("far.example"));`),
@@ -58,18 +60,19 @@ describe("a page with ads", () => {
 		Object.assign(hand.host.settings, { "browser.ads": true, "browser.adsShown": [] });
 		got.length = 0;
 	});
+	/** What the browser still loads, as far as Arbor knows: for that it waits. */
+	const open = () => hand.tabs.current("one")?.requests.filter(({ took }) => took === undefined).map(({ url }) => new URL(url).pathname);
 	const ads = () => got.filter((one) => one.startsWith("ad.doubleclick.net")).sort();
 	const ALL = ["/frame", "/frame?led", "/picture", "/script"].map((path) => `ad.doubleclick.net${path}`);
 
 	test("goes without them, and the model hears it once", async () => {
-		const began = Date.now();
 		const said = await hand.use("open", { url: web.at("/", "news.example") });
 		expect(ads()).toEqual([]);
+		expect(open()).toEqual([]);
 		expect(got.sort()).toEqual(["doubleclick.net.example/frame", "far.example/script?doubleclick.net"]);
 		expect(said).toContain("Arbor left out what this page wanted from ad networks (doubleclick.net): no fault of the page.");
 		// Nothing of it is a fault, and no word of the browser's own stands in their place.
 		expect(said).not.toMatch(/failed|blocked|refused/i);
-		expect(Date.now() - began).toBeLessThan(3_000);
 		expect(said.match(/Buy shoes/g)?.length).toBe(1);
 		const again = await hand.use("act", { action: "click", target: "Read on" });
 		expect(again).toContain("was read");
@@ -78,23 +81,19 @@ describe("a page with ads", () => {
 		expect(await hand.use("open", { url: web.at("/?2", "news.example") })).not.toContain("Arbor left out");
 	}, 60_000);
 
-	test("what a frame still loads as it is taken away isn't waited for", async () => {
-		await hand.use("open", { url: web.at("/turns", "news.example") });
-		await new Promise((done) => setTimeout(done, 1_500));
-		let began = Date.now();
-		expect(await hand.use("act", { action: "click", target: "Stop" })).toContain("stands still");
-		expect(Date.now() - began).toBeLessThan(3_000);
-		await hand.use("open", { url: web.at("/turns?2", "news.example") });
-		await new Promise((done) => setTimeout(done, 1_500));
-		began = Date.now();
-		expect(await hand.use("open", { url: web.at("/empty", "news.example") })).toContain("/empty");
-		expect(Date.now() - began).toBeLessThan(3_000);
+	test("what a frame still loads as it is taken away, or as the page is left, isn't waited for", async () => {
+		for (const [name, then] of [["Away", "are away"], ["Go on", "/empty"]]) {
+			await hand.use("open", { url: web.at("/loads", "news.example") });
+			await hand.tabs.current("one")?.run("add()");
+			await until(() => open()?.filter((path) => path === "/never").length === 6);
+			expect(await hand.use("act", { action: "click", target: name })).toContain(then);
+			expect(open()).toEqual([]);
+		}
 	}, 60_000);
 
 	test("a worker's script isn't waited for once it is there, and the worker runs, without ads too", async () => {
-		const began = Date.now();
 		await hand.use("open", { url: web.at("/works", "news.example") });
-		expect(Date.now() - began).toBeLessThan(3_000);
+		expect(open()).toEqual([]);
 		for (let tries = 0; tries < 100 && !got.includes("far.example/frame?worker"); tries++) await new Promise((done) => setTimeout(done, 20));
 		expect(got).toEqual(["far.example/frame?worker"]);
 		expect(await hand.use("read", { what: "network" })).toMatch(/GET came Script/);
