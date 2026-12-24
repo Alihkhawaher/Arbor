@@ -13,7 +13,16 @@ Programs on this computer, servers on the web (streamable HTTP and the older for
 - **A key is for the address it was typed in for.** When an entry gets another server, or is copied, the key has to be typed in again. To
   a far server a key goes only by https; http is for this computer and the user's own network.
 - **What a server is**: its address, or its command, arguments, folder and environment. When one of these changes, the lasting yeses for
-  its tools end, and an entry that was changed in the file has to be saved once in the settings before it gets its secrets.
+  its tools end.
+- **Nothing starts from the file alone.** A server that is new in `mcp.json`, or was changed there, waits: it isn't started or asked
+  anything, and it gets no secret. Its page in the settings shows the whole entry, and *Start* there is the user's yes, as is adding or
+  saving a server on that page. A chat says once that one waits. No tool, hook or session can give this yes. It is kept sealed with the
+  vault's key, for this name and this entry only: back as it was, it starts again. Switching a server on is no yes.
+- **`autoApprove`** names tools that run without a question. It counts as far as it stood in the entry when the user said yes, or was
+  switched on the page. What is written into the file later is passed over.
+- **What was there before Arbor asked for this** counts as allowed, when it had been started. That is looked at once, at the first
+  start. What the first start brings over from the Arbor before this one counts too, for a quarter of an hour.
+- When the vault can't be opened, no server but Exa's starts, and the page says why.
 - **The list of tools is kept.** A chat has the same tools before a server is up, and a server starts when it is first called. One
   that has ended is started again.
 - A tool's own word decides whether it asks: `readOnlyHint` runs, `destructiveHint` always asks, the others ask in Auto. In Plan

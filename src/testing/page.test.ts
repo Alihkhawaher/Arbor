@@ -1737,6 +1737,23 @@ describe("the page", () => {
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});
 
+	inPage("an MCP server that only the file knows is shown whole, and starts by the user's press", async () => {
+		const config = { command: "node", args: ["-e", `one\u202Etwo${" ".repeat(300)}three`], cwd: "/made-up", autoApprove: ["erase"] };
+		await openAt({ page: "settings", at: "mcp servers" }, (program) => {
+			program.mcp = { ...program.mcp, list: async () => [{ name: "stars", config, on: true, state: "waits", problem: "It is new.", tools: [] }] };
+		});
+		expect(await run("document.querySelector('.settings .scrolls .row').textContent")).toContain("waits for your yes");
+		await run("document.querySelector('.settings .scrolls .row > button').click()");
+		await browser.rest();
+		const text = await run<string>("document.querySelector('.opened-row > .output').textContent");
+		for (const part of ['"/made-up"', '"erase"', "one\\u{202e}two", "three"]) expect(text).toContain(part);
+		expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector('.opened-row > .output'))")).toBe(0);
+		expect(await run("[...document.querySelectorAll('.opened-row button')].map((each) => each.textContent)")).toEqual(["Start", "Change", "Show its log", "Remove"]);
+		await browser.click(".opened-row .button.go");
+		await browser.rest();
+		expect(lastCall(made, "mcp.save")).toEqual(["stars", config, "stars"]);
+	});
+
 	/** The rows of the list of sessions, a sub session with a dash before it. */
 	const listed = () => run<string[]>("[...document.querySelectorAll('.sessions > .scrolls .row')].map((row) => (row.matches('.sub') ? '- ' : '') + row.querySelector('.title').textContent)");
 	const press = (words: string, within = "document") => run(`[...${within}.querySelectorAll("button")].find((each) => each.textContent.trim() === ${JSON.stringify(words)}).click()`);
