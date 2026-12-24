@@ -33,7 +33,7 @@ const NAMED = [
 	[/^src\/vscode\/(old|move[\w-]*|rules|documents)(\.test)?\.ts$/, "the reader of the old Arbor's data"],
 	[/^src\/program\/old(\.test)?\.ts$/, "the one place that knows where the old Arbor's data is"],
 	[/^src\/engine\/oldnames\.ts$/, "the note about files that have it still"],
-	[/^arbor\/whole\/(README\.md|(vscode|world)\.mjs|scenarios\/(moved|hard)\.mjs)$/, "the end-to-end run of the move, and of that note"],
+	[/^arbor\/whole\/(README\.md|(code|pictures|vscode|world)\.mjs|scenarios\/(moved|hard)\.mjs)$/, "the end-to-end run: the move, that note, and that nothing of the old program is touched or seen"],
 ];
 
 const all = process.argv.includes("--all");
