@@ -42,6 +42,7 @@ const web: MadeUpWeb = new MadeUpWeb({
 		<ul style="margin-top:200px"><li role=menuitem><a href="#shoes" style="display:block" onclick="this.after(' went to shoes')">Shoes</a></ul><label><input type=checkbox onchange="this.after(' checked')"> I agree</label>`),
 	"/hop": page(`<form action="/heard"><input type=search id=q aria-label=Search oninput="note.focus()"></form><form method=post action="/order"><input name=note id=note aria-label=Note><button>Buy now</button></form>
 		<input aria-label="Leads on" type=search onclick="note.focus()"><form action="/heard"><input type=search aria-label=First oninput="s.focus()"><input type=search name=second id=s><button>Find</button></form>`),
+	"/off": page(`<form method=post action="/order" id=go><input name=code aria-label=Code oninput="if (this.value.length === 2) setTimeout(() => go.submit(), 400)"></form>`),
 	"/consent": page(`<iframe id=c></iframe><script>c.src = "http://shop.example:" + location.port + "/agree"; addEventListener("message", () => { c.remove(); document.body.append(" agreed") })</script>`),
 	"/agree": page(`<button onclick="parent.postMessage(1, '*')">Accept all</button><button onpointerdown="parent.postMessage(1, '*')">No</button>`),
 	"/tip": page(`<button id=b style="${PLACE}" onclick="this.after(' was sent')" onmouseenter="t.hidden = false">Send</button><div id=t hidden style="position:absolute;left:150px;top:80px;width:100px;height:40px;background:#ff8">Sends it</div>`),
@@ -279,6 +280,19 @@ inBrowser("where a press lands", () => {
 		// On the user's own page nothing is asked, so nothing is held back.
 		await hand.use("open", { url: web.at("/hop") });
 		expect(await act("type", "Search", { text: "tea", submit: true })).toContain("Thanks");
+	}, 60_000);
+
+	test("a page that sends itself off with the last letter gets no Enter, and that is no fault", async () => {
+		await open("/off", "");
+		// Enter is judged on the page as it was; then the page goes, just before Enter would be pressed.
+		let end = () => {};
+		const over = before("Runtime.callFunctionOn", "arbor.about(null", async () => {
+			end = before("Runtime.callFunctionOn", "arbor.shut", () => until(() => web.got.length).then(quiet));
+		});
+		expect(await fault(act("type", "Code", { text: "24", submit: true }))).toContain("Thanks");
+		end();
+		over();
+		expect(web.got).toEqual(["POST /order code=24"]);
 	}, 60_000);
 
 	test("frames that go away cost nothing and break nothing", async () => {

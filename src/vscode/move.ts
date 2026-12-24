@@ -365,7 +365,7 @@ class Round {
 			await this.once("MCP server", name, `The MCP server ${name}`, async () => {
 				if (there.has(name.trim())) return false;
 				// Also whether it is off, and what it may do without asking. Its keys go into the vault from there.
-				await mcp.save(name, object(entry), null).catch((error) => {
+				await mcp.save(name, object(entry), null, true).catch((error) => {
 					throw canBeServer(name, object(entry)) ? error : new Broken(`${error.message} It is still in ${file}.`);
 				});
 				return true;

@@ -41,6 +41,7 @@ export interface Backend {
 	stop(session: string): Promise<void>; // At once; what is there stays, and the session can go on.
 	again(session: string): Promise<void>; // Goes on with a turn that failed, from where the chat stands.
 	stopJob(session: string, job: string): Promise<void>;
+	allowJob(session: string, job: string, whole: string): Promise<void>; // The user's yes to what `Job.waits` showed as `whole`. Fails when it is another by now.
 	answer(session: string, item: number, answer: Answer): Promise<void>; // To `ToolItem.ask`. One that comes too late fails.
 	compact(session: string): Promise<void>;
 	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<string[]>; // Only while it rests. Gives the files that stayed as they are; the chat names them.
@@ -125,15 +126,17 @@ export interface McpServer {
 	/** Its entry in the settings file: `command`, `args`, `env`, or `url`, `headers`. Secrets are names in the vault, never values. */
 	config: Record<string, unknown>;
 	/** "rests": it starts when it is needed, as a key of it asks each time. The user's own `restart` or `signIn` is the yes for that start. */
-	on: boolean; state: "off" | "rests" | "starting" | "ready" | "failed" | "signIn";
-	problem: string; // Why it failed.
+	/** `waits`: it is new, or was changed in the file, and nothing of it starts before the user saved it as `config` has it. */
+	on: boolean; state: "off" | "rests" | "starting" | "ready" | "failed" | "signIn" | "waits";
+	problem: string; // Why it failed, or waits.
 	/** `reads`, `destroys`: the server's own word. `asks`: false after the user's "Don't ask again". */
 	tools: { name: string; about: string; reads: boolean; destroys: boolean; asks: boolean }[];
 }
 
 export interface McpServers {
 	list(): Promise<McpServer[]>;
-	save(name: string, config: Record<string, unknown>, was: string | null): Promise<void>; // `was`: its name before, if changed.
+	/** The user's yes to it. `was`: its name before, if changed. `moved`: from the Arbor before, which is a yes only at the first start. */
+	save(name: string, config: Record<string, unknown>, was: string | null, moved?: boolean): Promise<void>;
 	remove(name: string): Promise<void>;
 	setOn(name: string, on: boolean): Promise<void>;
 	setAsks(name: string, tool: string, asks: boolean): Promise<void>;
@@ -166,6 +169,7 @@ export interface ScheduleInfo extends Schedule {
 	words: string; // When, as the user reads it: "Monday to Friday at 08:00".
 	next: number | null; // Null: it is off, or its only time is over.
 	fellBack?: true; // It was in Bypass until something other than the page changed it.
+	waits: string; // Not empty: Arbor didn't write its file, or it was changed since. This says why; it is off until the user saves it.
 	/**
 	 * What came of its last times, the newest first, 10 at most. "passed": the session of the time before, this one, still worked or
 	 * waited for the user. "failed": none began, and `why` says it: no model is set up, the folder is gone. It stays on.

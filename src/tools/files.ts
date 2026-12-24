@@ -65,20 +65,44 @@ export const isDevice = (path: string) => onWindows && /(^|[\\/])(con|prn|aux|nu
 /** On another computer, or a device: even a look at it may send the user's sign-in there. */
 export const isFar = (path: string) => isShare(path) || isDevice(path);
 
+/** What stood where, for as long as one look goes on: a thousand files of a folder have the same folders above them. */
+let known: { links: Map<string, string | null | undefined>; real: Map<string, string> } | null = null;
+
+/** Looks each folder and link up once. `look` changes nothing, and doesn't wait: so nothing of Arbor's can change anything meanwhile. */
+export function atOnce<Kind>(look: () => Kind extends Promise<unknown> ? never : Kind): Kind {
+	if (known) return look();
+	known = { links: new Map(), real: new Map() };
+	try {
+		return look();
+	} finally {
+		known = null;
+	}
+}
+
+/** What a link says; null: it is none, or closed to us, and what is in it may not be. Undefined: nothing is there. */
+function linkAt(path: string): string | null | undefined {
+	if (known?.links.has(path)) return known.links.get(path);
+	let link: string | null | undefined = null;
+	try {
+		const found = lstatSync(path, { throwIfNoEntry: false });
+		link = !found ? undefined : found.isSymbolicLink() ? plain(readlinkSync(path)) : null;
+	} catch {}
+	known?.links.set(path, link);
+	return link;
+}
+
 /** Where the first link after `base` leads, with what follows it; null without one. */
 function ledTo(path: string, base: string): string | null {
 	const names = relative(base, path).split(sep).filter(Boolean);
 	let at = base;
 	for (const [n, name] of names.entries()) {
 		at = join(at, name);
-		try {
-			const found = lstatSync(at, { throwIfNoEntry: false });
-			if (!found) return null;
-			if (!found.isSymbolicLink()) continue;
-			const to = [plain(readlinkSync(at)), ...names.slice(n + 1)].join(sep);
-			const whole = resolve(dirname(at), to);
-			return isShare(to) && !isShare(whole) ? to : whole; // `\\host` alone would be `C:\host`.
-		} catch {} // Closed to us: what is in it may not be.
+		const link = linkAt(at);
+		if (link === undefined) return null;
+		if (link === null) continue;
+		const to = [link, ...names.slice(n + 1)].join(sep);
+		const whole = resolve(dirname(at), to);
+		return isShare(to) && !isShare(whole) ? to : whole; // `\\host` alone would be `C:\host`.
 	}
 	return null;
 }
@@ -103,12 +127,16 @@ export function isStrange(path: string, own: string): boolean {
 export function realPath(name: string, own = ""): string {
 	const path = followed(name, own);
 	if (isFar(path)) return path;
+	let real = known?.real.get(path);
+	if (real !== undefined) return real;
 	try {
-		return realpathSync.native(path);
+		real = realpathSync.native(path);
 	} catch {
 		const folder = dirname(path);
-		return folder === path ? path : join(realPath(folder), basename(path));
+		real = folder === path ? path : join(realPath(folder), basename(path));
 	}
+	known?.real.set(path, real);
+	return real;
 }
 
 /** Where a file or link itself is: a link at the end isn't followed. */

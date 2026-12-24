@@ -64,6 +64,10 @@ export interface Secrets {
 	get(name: string, who: string): Promise<string | null>;
 	set(name: string, value: string | null, who: string): Promise<void>; // A key; its switch stays. Null removes it. Fails for another kind.
 	names(): Promise<string[]>;
+	/** A text for a file that other programs can write to: only what Arbor sealed under this name is given back, null for any other. */
+	sealed(name: string, value: string): Promise<string>;
+	unsealed(name: string, sealed: string): Promise<string | null>;
+	once(name: string, work: () => Promise<void>): Promise<number>; // Does it once in the life of the vault, and says when that was.
 	fits(at: string): Promise<{ name: string; label: string; kind: SecretKind; fields: string[] }[]>; // What could be filled in on this site. For a model.
 	/**
 	 * Fields of an entry for one use within a call; those it hasn't are left out. The vault looks whether it may go there, asks where that

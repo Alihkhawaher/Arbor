@@ -39,7 +39,7 @@ export class Talk {
 	turn: Turn | null = null;
 	clock = 0; // When the turn began, moved on by all the time in which it waited for the user.
 	readonly queue: Queued[] = [];
-	readonly jobs = new Map<string, { job: Job; stop: () => void }>();
+	readonly jobs = new Map<string, { job: Job; stop: () => void; allow?: () => Promise<void> }>();
 	asking: Asking = "auto";
 	/** Lasting answers until the session ends, and those of a foreign turn, until the user's next message. */
 	readonly yes = new Set<string>();

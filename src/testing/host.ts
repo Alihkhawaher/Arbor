@@ -25,9 +25,26 @@ export interface MadeUpHost extends Host {
 	/** What was asked of it, in order. */
 	sent: { session: string; message: Message; from: Origin }[];
 	started: { session: NewSession; message: Message; from: Origin }[];
-	jobs: { session: string; job: Job; stop(): void }[];
+	jobs: { session: string; job: Job; stop(): void; allow?(): Promise<void> }[];
 	notes: string[];
 	told: Event[];
+}
+
+/** What a vault does besides its secrets: texts that open only by the name they were sealed with, and what is done once. */
+export function madeUpSeals(): Pick<Secrets, "sealed" | "unsealed" | "once"> {
+	const done = new Map<string, number>();
+	return {
+		sealed: async (name, value) => `sealed ${JSON.stringify([name, value])}`,
+		unsealed: async (name, sealed) => {
+			const [of, value] = sealed.startsWith("sealed ") ? JSON.parse(sealed.slice(7)) : [];
+			return of === name ? value : null;
+		},
+		async once(name, work) {
+			if (!done.has(name)) await work();
+			done.set(name, done.get(name) ?? Date.now());
+			return done.get(name)!;
+		},
+	};
 }
 
 /** A vault that asks nothing. A key stands under its name, another field as "name field". */
@@ -35,6 +52,7 @@ export const madeUpSecrets = (vault: Map<string, string>): Secrets => ({
 	get: async (name) => vault.get(name) ?? null,
 	set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 	names: async () => [...vault.keys()],
+	...madeUpSeals(),
 	fits: async () => [],
 	take: async (_context, { name, fields }) =>
 		Object.fromEntries(fields.flatMap((field) => {
@@ -75,8 +93,8 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 			host.list.push(made);
 			return made;
 		},
-		addJob(session, job, stop) {
-			const entry = { session, job, stop };
+		addJob(session, job, stop, allow) {
+			const entry = { session, job, stop, allow };
 			host.jobs.push(entry);
 			return () => void (host.jobs = host.jobs.filter((other) => other !== entry));
 		},

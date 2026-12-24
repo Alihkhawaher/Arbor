@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyChange, type Item, type Job, type ModelInfo, type ModelRequest, type NewSession, type PastSession, type Server, type SessionInfo, type Stayed } from "../api";
-import { madeUpModels, MODEL, PROVIDER } from "../testing";
+import { madeUpModels, madeUpSeals, MODEL, PROVIDER } from "../testing";
 import { always, end, fails, type Kit, kit, sleep, tool, until } from "./kit.test";
 import { WORK } from "./prompt";
 
@@ -126,6 +126,27 @@ test("a job keeps a session waiting, wakes it, and is stopped with it", async ()
 	expect(stopped).toBe(1);
 	await it.backend.remove(id);
 	expect(stopped).toBe(2);
+});
+
+test("the user's yes to a job that waits counts only for what they saw", async () => {
+	const it = await kit([{ text: "Hello" }]);
+	const id = await it.start("Hi");
+	await it.rests(id);
+	const allowed: string[] = [];
+	const add = (whole: string) => {
+		const job: Job = { id: "one", kind: "timer", title: "At night", since: Date.now(), until: null, log: null, waits: { why: "Arbor didn't write its file.", whole } };
+		it.host.addJob(id, job, () => {}, async () => void allowed.push(whole));
+	};
+	add("npm test");
+	expect((await it.info(id)).jobs[0].waits?.whole).toBe("npm test");
+	add("npm publish");
+	await expect(it.backend.allowJob(id, "one", "npm test")).rejects.toThrow("It isn't as you saw it any more");
+	await expect(it.backend.allowJob(id, "two", "npm publish")).rejects.toThrow("It isn't as you saw it any more");
+	expect(allowed).toEqual([]);
+	await it.backend.allowJob(id, "one", "npm publish");
+	expect(allowed).toEqual(["npm publish"]);
+	it.host.addJob(id, { id: "own", kind: "timer", title: "Mine", since: 0, until: null, log: null }, () => {}, async () => void allowed.push("own"));
+	await expect(it.backend.allowJob(id, "own", "")).rejects.toThrow("It isn't as you saw it any more");
 });
 
 test("back to a message and forth again, with the files and without", async () => {
@@ -495,6 +516,7 @@ async function slowVault(early: boolean) {
 	const vault = new Map<string, string>();
 	const it = { slow: 0, breaks: "", held: new Map<string | null, Promise<void>>() };
 	const secrets = {
+		...madeUpSeals(),
 		names: async () => [...vault.keys()],
 		get: async (name: string) => {
 			const then = vault.get(name) ?? null;
@@ -655,7 +677,7 @@ async function twoWindows() {
 	const made = madeUpModels([]);
 	const vault = new Map<string, string>();
 	const secrets = {
-		get: async (name: string) => vault.get(name) ?? null, names: async () => [...vault.keys()],
+		...madeUpSeals(), get: async (name: string) => vault.get(name) ?? null, names: async () => [...vault.keys()],
 		set: async (name: string, value: string | null) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 	};
 	const list = async ({ provider: { values }, secrets }: Server) => {

@@ -25,6 +25,14 @@ the user is at it, the model waits.
   is judged once more what that does where the letters have led: if it does more than was asked for, it isn't pressed. One gap is left: a frame
   that takes the focus and writes itself anew at the same moment may hear one letter, or a long text that was meant for an editor.
   The user's own clicks and keys go on as they are.
+- **A page that hangs**, with a script that never ends, gives no answer for five seconds as another address is opened, on Back or as it is
+  loaded again. Then Arbor ends it first: the next one comes in the same place, and the sign-ins stay. The model hears of it.
+- **Ads are left out** on the sites of others: what a page wants from the large networks for ads and for watching visitors isn't fetched,
+  so pages come faster and the model doesn't read the ads. The list, `src/extras/browser/ads.txt`, is short and written by
+  hand: smaller networks get through, and so does what a worker shared by several tabs asks for. Never touched are pages of this computer
+  and of the user's own network, a network's own site, Google's tools for advertisers, and a page that a click
+  on an ad leads to. The model hears of it once for each site, and the list of requests says "left out (ad)". Settings, "Browser": a
+  switch, and the sites that keep their ads. No tool of the model's changes these.
 - **Files of another computer** (`\\server\...`) ask each time, in Bypass too, as a look at them may send the user's sign-in there. What
   a page wants from there by itself is not fetched, unless the user said yes to a page of that computer.
 - **Downloads** are in `~/.arbor/extras/browser/downloads`, those of a session in a folder with its id, 100 MB each at most. They go
@@ -67,6 +75,11 @@ soon as a command, a file or an address says something else than now. So a model
 - A command that is asked again and again asks the user first, in Bypass too, as it runs while nobody looks. Watching ends after a
   day unless the model says otherwise.
 - Ten for each session, thirty days ahead at most. They stand under their session in the list and can be stopped there.
+- **Only what Arbor wrote goes off.** Any program can put a file into Arbor's folder, so each timer has a seal of the vault in it, over its
+  session, its note, what it watches and how often. One without a seal that fits **waits**: it runs nothing and wakes nobody. It stands
+  under its session with the reason and all that it would do, and only the user can allow it or take it away; the line over the message box
+  says that it waits. The yes is for what was shown,
+  also when the file says something else by then, and the note comes to the session as words from elsewhere, not as the user's or its own.
 
 ## Schedules
 
@@ -90,6 +103,14 @@ As the words are the user's own, what they allowed for good counts in it.
   after that time, whatever came of it.
 - **The clock is put back:** a time that was done isn't done again. Only when the clock was more than a day ahead does it begin anew from now.
 - **By hand** it begins at once, also when it is off, and its times stay as they are.
+- **Only what the user saved begins,** by a seal as with the timers, over all but the time from which on it counts. One that another program
+  wrote or changed **waits**: it is off, stands on the page with the reason and all that it would begin, and can't be run by hand either. To
+  allow it is to save it as it stands there. The model can't do that, only remove it.
+- **The vault can't be opened:** then no timer and no schedule goes off, and each says so where it is listed. Without the vault nobody can tell
+  the user's own from a planted one, and breaking the vault would else be the way around the seals. Arbor tries again every half a minute,
+  and what was missed goes off then, once.
+- **What the seals don't hold:** timers and schedules from before there were seals count as they lie there at the first start. An older
+  file of Arbor's own that is put back counts again.
 - **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
   Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
   One that the user switched off stays off until a question says that it is switched on.

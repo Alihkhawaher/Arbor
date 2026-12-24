@@ -135,6 +135,11 @@ export function makeBackend(core: Core): Backend {
 		async stopJob(id, job) {
 			core.talk(id).jobs.get(job)?.stop();
 		},
+		async allowJob(id, job, whole) {
+			const one = core.talk(id).jobs.get(job);
+			if (!one?.allow || one.job.waits?.whole !== whole) throw new Error("It isn't as you saw it any more. Look at it again.");
+			await one.allow();
+		},
 		async answer(id, item, answer) {
 			const talk = core.talk(id);
 			if (!talk.turn && store.elsewhere.has(id)) throw new Error("This session works in another window of Arbor. Answer it there.");

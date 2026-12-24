@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, tool } from "./library";
+import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
@@ -139,6 +139,8 @@ const SCREENS: Record<string, Screen> = {
 	history: { at: { page: "history" } },
 	folder: { at: { page: "files", folder: null } },
 	schedules: { at: { page: "schedules" } },
+	strange: { at: { page: "schedules" }, set: strangeSchedule },
+	planted: { at: chat("spring"), set: strangeTimer, then: (browser) => browser.click(".beside button[aria-expanded]") },
 	unplanned: { at: { page: "schedules" }, set: (made) => void (made.schedules = { ...made.schedules, list: async () => [] }) },
 	plan: { at: { page: "schedules" }, then: async (browser) => (await browser.click(".schedule:nth-of-type(3) [aria-label='Change it']"), await browser.until("document.querySelector('dialog [role=status]')?.textContent")) },
 	weekly: { at: { page: "schedules" }, then: async (browser) => (await browser.click(".schedule:nth-of-type(4) [aria-label='Change it']"), await browser.until("document.querySelector('dialog [role=status]')?.textContent")) },

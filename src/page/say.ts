@@ -66,5 +66,8 @@ export function pathOf(url: string): string {
 	return host && host !== "localhost" ? `//${host}${path}` : /^\/[a-z]:/i.test(path) ? path.slice(1) : path;
 }
 
+/** Of a strange hand, to be judged: what nobody sees in a text, or what turns it around, stands there by its number. */
+export const seen = (text: string): string => text.replace(/[\p{Cf}\p{Zl}\p{Zp}\p{DI}]|(?![\n\t])\p{Cc}/gu, (sign) => `\\u{${sign.codePointAt(0)!.toString(16)}}`);
+
 /** The last part of a path. */
 export const nameOf = (path: string): string => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;

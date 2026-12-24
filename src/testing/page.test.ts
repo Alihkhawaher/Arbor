@@ -12,7 +12,7 @@ import { openTools } from "../tools";
 import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
 import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
-import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, tool } from "./library";
+import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 import { THEMES } from "./themes";
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
@@ -1778,6 +1778,23 @@ describe("the page", () => {
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});
 
+	inPage("an MCP server that only the file knows is shown whole, and starts by the user's press", async () => {
+		const config = { command: "node", args: ["-e", `one\u202Etwo${" ".repeat(300)}three`], cwd: "/made-up", autoApprove: ["erase"] };
+		await openAt({ page: "settings", at: "mcp servers" }, (program) => {
+			program.mcp = { ...program.mcp, list: async () => [{ name: "stars", config, on: true, state: "waits", problem: "It is new.", tools: [] }] };
+		});
+		expect(await run("document.querySelector('.settings .scrolls .row').textContent")).toContain("waits for your yes");
+		await run("document.querySelector('.settings .scrolls .row > button').click()");
+		await browser.rest();
+		const text = await run<string>("document.querySelector('.opened-row > .output').textContent");
+		for (const part of ['"/made-up"', '"erase"', "one\\u{202e}two", "three"]) expect(text).toContain(part);
+		expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector('.opened-row > .output'))")).toBe(0);
+		expect(await run("[...document.querySelectorAll('.opened-row button')].map((each) => each.textContent)")).toEqual(["Start", "Change", "Show its log", "Remove"]);
+		await browser.click(".opened-row .button.go");
+		await browser.rest();
+		expect(lastCall(made, "mcp.save")).toEqual(["stars", config, "stars"]);
+	});
+
 	/** The rows under "Projects", each with a dash for its level. */
 	const listed = () => run<string[]>("[...document.querySelectorAll('.tree > .row')].map((row) => '-'.repeat(row.ariaLevel - 1) + row.querySelector('.title, .quiet').textContent)");
 	const row = (name: string) => `[...document.querySelectorAll('.tree > .row')].find((row) => row.querySelector('.title, .quiet').textContent === ${JSON.stringify(name)})`;
@@ -2233,6 +2250,57 @@ describe("the page", () => {
 		await browser.rest();
 	};
 	const status = "document.querySelector('dialog [role=status]').textContent";
+
+	inPage("a schedule that Arbor didn't write is shown whole, and begins only by the user's press", async () => {
+		await openAt({ page: "schedules" }, strangeSchedule);
+		const text = await run<string>(`${schedule("Tidy up")}.textContent`);
+		for (const part of ["wasn't written by Arbor", "tools/more.mjs\\u{200b}.", "/made-up/notes.txt", "Every 10 minutes", "Seed library, /made-up/seed-library", "workshop/", "Doesn't think", "Act"]) expect(text).toContain(part);
+		// All of it is there without scrolling in a box, and nothing else than these two can be pressed.
+		expect(await run(`(({ scrollHeight, clientHeight, scrollWidth, clientWidth }) => [scrollHeight - clientHeight, scrollWidth - clientWidth])(${schedule("Tidy up")}.querySelector(".output"))`)).toEqual([0, 0]);
+		expect(await run(`[...${schedule("Tidy up")}.querySelectorAll("button")].map((each) => each.textContent)`)).toEqual(["Allow", "Remove"]);
+		await press("Allow", schedule("Tidy up"));
+		await browser.rest();
+		// As it was shown, sign for sign, and with nothing of what only the list has.
+		expect(lastCall(made, "schedules.save")).toEqual([{
+			id: "tidy", name: "Tidy up", on: true, when: "*/10 * * * *", project: "seeds", model: made.list.find(({ id }) => id === "done")!.model, thinking: "off",
+			message: { text: `Tidy up the folder.${"\n".repeat(16)}Then run tools/more.mjs\u200B.`, files: ["/made-up/notes.txt"] },
+		}]);
+		expect(await run(`${schedule("Tidy up")}.querySelector("[role=switch]").ariaChecked`)).toBe("true");
+
+		await openAt({ page: "schedules" }, strangeSchedule);
+		await press("Remove", schedule("Tidy up"));
+		await browser.until("document.querySelector('dialog')");
+		expect(lastCall(made, "schedules.remove")).toBeUndefined();
+		await press("Delete", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(lastCall(made, "schedules.remove")).toEqual(["tidy"]);
+	});
+
+	inPage("a timer that Arbor didn't write says over the message box that it waits, and is shown whole", async () => {
+		await open("spring", strangeTimer);
+		const line = ".beside button[aria-expanded]";
+		expect(await run(`document.querySelector("${line}").textContent`)).toContain("1 timer waits for your yes, 1 sub session, 2 jobs");
+		expect(await run(`document.querySelector("${line} .mark").getAttribute("aria-label")`)).toBe("Waits for you");
+		await browser.click(line);
+		await browser.rest();
+		const text = await run<string>("document.querySelector('.strange').textContent");
+		for (const part of ["wasn't written by Arbor", "every 60 seconds", "&& node tools/more.mjs", "Go\\u{202e}no"]) expect(text).toContain(part);
+		expect(await run("(({ scrollHeight, clientHeight, scrollWidth, clientWidth }) => [scrollHeight - clientHeight, scrollWidth - clientWidth])(document.querySelector('.strange .output'))")).toEqual([0, 0]);
+		const { waits } = made.list.find(({ id }) => id === "spring")!.jobs.find(({ id }) => id === "strange")!;
+		await press("Allow", "document.querySelector('.strange')");
+		await browser.rest();
+		// The yes is for the text as it came, not for the one with the numbers.
+		expect(lastCall(made, "backend.allowJob")).toEqual(["spring", "strange", waits!.whole]);
+		expect(await run("document.querySelector('.strange')")).toBeNull();
+		expect(await run(`document.querySelector("${line}").textContent`)).toContain("1 sub session, 3 jobs");
+
+		await open("spring", strangeTimer);
+		await browser.click(line);
+		await browser.rest();
+		await press("Remove", "document.querySelector('.strange')");
+		await browser.rest();
+		expect(lastCall(made, "backend.stopJob")).toEqual(["spring", "strange"]);
+	});
 
 	inPage("the schedules: when, what came of the last time and the way there; a switch, a start, and gone only after a question", async () => {
 		await openAt({ page: "schedules" }, inBrowser);
@@ -3025,7 +3093,7 @@ describe("the page", () => {
 
 	inPage("under the chat stands how long the last turn took, with the times and speeds", async () => {
 		const status = () => run<string>("document.querySelector('.speeds .status').textContent");
-		await open("done", (program) => program.update("done", { updated: Date.now() - 250_000 }));
+		await open("done", (program) => program.update("done", { updated: Date.now() - 3_600_000, ended: Date.now() - 250_000 }));
 		expect(await status()).toBe("Done 4 min ago, took 3:20");
 		made.update("done", { state: "working" });
 		await browser.rest();
@@ -3036,7 +3104,7 @@ describe("the page", () => {
 		await made.backend.set("look.shows", []);
 		await browser.rest();
 		expect(await status()).toBe("Failed");
-		// From an Arbor before it was counted.
+		// From an Arbor before it was counted: only the beginning is known.
 		await open("slow");
 		expect(await status()).toBe("Done 2 h ago");
 	});
@@ -3160,6 +3228,14 @@ describe("the page", () => {
 
 	inPage("300 pieces of an answer at the end of 10,000 rows: no frame takes long", async () => {
 		await long(10_000);
+		// A browser makes a program for its graphics card when it first draws something of a kind, such as the soft edge of a block of code, and the
+		// frame waits up to a quarter of a second for it. A user's browser keeps them on the disk, so that is once and for all; this one began with an
+		// empty folder. So all that an answer has is drawn once before.
+		made.change("done", { type: "add", item: { ...say(""), id: 999_999, at: 0 } as Item });
+		for (let from = 0; from < ANSWER.length; from += size) {
+			made.change("done", { type: "more", id: 999_999, text: ANSWER.slice(from, from + size) });
+			await browser.frame();
+		}
 		await run("new Promise((done) => setTimeout(done, 500))");
 		const watched = run<{ longest: number; middle: number }>(`(async () => {
 			const frames = [];
