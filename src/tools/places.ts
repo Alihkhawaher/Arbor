@@ -24,17 +24,19 @@ export function isArbors({ session, host }: Where, path: string): boolean {
 }
 
 /** The user's own folder, as a shell or a program's code writes it. */
-const HOME = /~(?=[\\/\s;&"')]|$)|expanduser|homedir|\.home\(|\$\{?[Hh]ome\b|\b(?:HOME|HOMEPATH|USERPROFILE|userprofile)\b/;
+const HOME = /~(?=[\\/\s;&"')]|$)|expanduser|homedir|userprofile|[$%{'".:]home(?:path|drive)?\b/i; // Not `/home/ana/project`.
 
 /**
  * Whether a line has Arbor's folder in it by any spelling: `python -c "open(expanduser('~/.arbor/a'), 'w')"`. A project has a `.arbor`, too,
- * so the user's folder has to be in it. `said`: the line without what is only a message.
+ * so the user's folder has to be in it. `messages`: what git only keeps as a text. Each is taken out once: where the same words stand elsewhere,
+ * too, one of the two is left.
  */
-export function namesArbors(line: string, said: string, data: string): boolean {
+export function namesArbors(line: string, messages: string[], data: string): boolean {
 	const name = basename(data).replace(/[^\w-]/g, "\\$&");
-	const rest = said.replace(new RegExp(`${name}[\\\\/]+(?:${SHARED.join("|")})\\b`, "gi"), "");
+	const own = new RegExp(`(?<![\\w.-])${name}(?![\\w-])`, "i");
+	const rest = messages.filter((text) => own.test(text)).reduce((text, one) => text.replace(one, " "), line).replace(new RegExp(`${name}[\\\\/]+(?:${SHARED.join("|")})\\b`, "gi"), "");
 	return slashes(line).toLowerCase().includes(slashes(data).toLowerCase())
-		|| (new RegExp(`(?<![\\w.-])${name}(?![\\w-])`, "i").test(rest) && HOME.test(rest));
+		|| (own.test(rest) && HOME.test(rest));
 }
 
 /** What a session was given in there: its own results and logs, and the skills. */

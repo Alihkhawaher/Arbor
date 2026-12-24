@@ -52,10 +52,10 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	followPipes(steps, where);
 	const paths = pathsIn(steps);
 	const needs: Need[] = [];
-	// What git gets as a message is no name of a file.
-	const said = steps.filter(({ name }) => name === "git" || name === "gh").flatMap(({ args }) => args).reduce((text, arg) => text.replace(arg, () => ""), line);
+	const messages = steps.filter(({ name }) => name === "git" || name === "gh")
+		.flatMap(({ args }) => args.filter((_, at) => /^(?:-[a-z]*m|--(?:message|body|title))$/.test(args[at - 1] ?? "")));
 	const own = paths.find((path) => !isFar(path) && isArbors(where, path));
-	if (own || namesArbors(line, said, where.host.data)) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
+	if (own || namesArbors(line, messages, where.host.data)) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);
 	// A link may lead there, too.
