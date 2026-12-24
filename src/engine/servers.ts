@@ -47,10 +47,12 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 	});
 }
 
-/** Where a provider's secrets go to: whoever changes this address would have them sent there. */
-function hostOf(provider: Provider): string {
-	const { url = "", ...others } = provider.values;
-	return webAddress(url)?.origin ?? JSON.stringify([provider.known, url, others.region ?? ""]);
+/**
+ * Where a provider's secrets go to: whoever changes this address would have them sent there. Some hosts are made of the user's region or
+ * resource (the `{…}` in the table of `src/models`).
+ */
+function hostOf({ known, values: { url = "", region = "", resource = "" } }: Provider): string {
+	return JSON.stringify([webAddress(url)?.origin ?? [known, url], region, resource]);
 }
 
 export class Servers {
