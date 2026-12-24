@@ -76,7 +76,8 @@ again. A row that says the same as before is the same object and isn't drawn aga
 - **An answer is cut off** at its longest: the model goes on where it stopped, five times at most.
 - **Anything else** (a wrong key, no credit, another refusal) ends the turn with the server's own words.
 
-What was written until a break stays in the chat.
+What was written until a break stays in the chat. When the provider's server or settings were the reason (it can't be reached, is busy,
+the key is wrong, there is no credit), the note of the failure keeps which provider was asked last.
 
 **Try again** goes on with a turn that failed, from where the chat stands and without a new message: after the server was started, or
 with another model. It can be done as long as the session is shown as failed, also after Arbor was closed, and in one window only.

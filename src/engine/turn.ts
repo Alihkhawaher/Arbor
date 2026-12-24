@@ -20,7 +20,10 @@ import type { Queued, Talk } from "./talk";
 
 /** Why a turn begins: for what waits, to make the chat shorter, or to go on with one that failed. */
 export type How = "answer" | "compact" | "again";
-export type Outcome = "done" | "stopped" | { failed: string };
+/** `provider`: the one whose server or settings were the reason. */
+export type Outcome = "done" | "stopped" | { failed: string; provider?: string };
+/** Of these errors the provider's server or settings are the reason. A "refused" one can be anything. */
+const ITS_FAULT: string[] = ["lost", "busy", "key", "credit"];
 /** The user's stop, on its way up. */
 export class Stopped extends Error {}
 
@@ -71,6 +74,7 @@ export class Turn {
 	/** Whether the server's count of the last request, with its answer, covers everything up to this entry. */
 	counted: { tokens: number; entries: number } | null = null;
 	#window = 0; // Of the model it asked last.
+	#asks = ""; // The provider of the last try.
 	readonly #stopper = new AbortController();
 	#stopped: Set<Queued> | null = null; // What waited when the user stopped it.
 	readonly #compactor: Compactor;
@@ -145,9 +149,9 @@ export class Turn {
 		return this.chat.next++;
 	}
 
-	note(text: string, level: NoteItem["level"] = "info") {
+	note(text: string, level: NoteItem["level"] = "info", provider?: string) {
 		if (this.#notes || !this.log) (this.#notes ??= []).push({ level, text });
-		else this.add({ t: "note", id: this.number(), at: Date.now(), level, text });
+		else this.add({ t: "note", id: this.number(), at: Date.now(), level, text, ...(provider && { provider }) });
 	}
 
 	#tellNotes() {
@@ -167,7 +171,7 @@ export class Turn {
 			await this.#work();
 		} catch (error) {
 			if (this.signal.aborted) this.outcome = "stopped";
-			else this.outcome = { failed: reason(error) };
+			else this.outcome = { failed: reason(error), ...(error instanceof ModelError && ITS_FAULT.includes(error.kind) && { provider: this.#asks }) };
 		}
 		try {
 			this.#settle();
@@ -196,7 +200,8 @@ export class Turn {
 			queued.rests ||= this.talk.isHeld(queued) || !this.hooks.loaded || this.hooks.has("UserPromptSubmit");
 			if (!queued.rests) this.talk.uncopied.push(this.#enter(queued));
 		}
-		this.note(outcome === "stopped" ? "Stopped." : outcome.failed, outcome === "stopped" ? "info" : "error");
+		if (outcome === "stopped") this.note("Stopped.");
+		else this.note(outcome.failed, "error", outcome.provider);
 		this.settled = true;
 	}
 
@@ -566,6 +571,7 @@ export class Turn {
 			this.check();
 			// Asked anew each time: the user may have chosen another model while a server was down.
 			const ref = this.ref();
+			this.#asks = ref.provider;
 			const model = await this.model();
 			if (this.#server?.of !== ref.provider)
 				this.#server = { of: ref.provider, server: await untilStop(core.servers.server(ref.provider), this.signal) };
