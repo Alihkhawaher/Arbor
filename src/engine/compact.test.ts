@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ModelError, type ModelRequest } from "../api";
 import { madeUpModels, MODEL, PROVIDER } from "../testing";
-import { end, kit, type Kit, tool, until } from "./kit.test";
+import { Log } from "./log";
+import { end, kit, type Kit, sleep, tool, until } from "./kit.test";
 
 afterEach(end);
 
@@ -279,4 +280,190 @@ test("words from elsewhere stay foreign when they are put away, also after a res
 	await again.backend.send(id, { text: "Now I ask", files: [] });
 	await again.rests(id);
 	expect(act.ran).toHaveLength(1);
+});
+
+// ---- A limit of the session's own, and what one step may take
+
+const real = (request: ModelRequest) => Math.ceil(Buffer.byteLength(JSON.stringify([request.system, request.tools, request.messages])) / 3);
+const headOf = (request: ModelRequest) => Math.ceil(Buffer.byteLength(request.system + JSON.stringify(request.tools)) / 3);
+const setLimit = (it: Kit, id: string, limit: number | null) => it.backend.change(id, { limit });
+
+test("a session's own limit is kept, goes to a sub session with the same model, and is held where it can work", async () => {
+	const it = await kit([{ text: "a", usage: { prompt: 0 } }], [], { context: 200_000 });
+	const id = await it.start("Hi");
+	await it.rests(id);
+	const usual = await it.backend.context(id);
+	expect([(await it.info(id)).limit, usual.compactAt]).toEqual([null, 170_000]);
+	const { least } = usual;
+	expect(Math.abs(least - 30_000 - headOf(it.models.requests[0]))).toBeLessThan(3);
+	for (const [limit, counts] of [[100_000, 100_000], [500, least], [900_000, 190_000], [null, 170_000]] as const) {
+		await setLimit(it, id, limit);
+		expect([(await it.info(id)).limit, (await it.backend.context(id)).compactAt]).toEqual([limit, counts]);
+	}
+	for (const limit of [-5, Number.NaN, "60%"]) if (limit) await expect(setLimit(it, id, limit as number)).rejects.toThrow("a number of tokens");
+	await setLimit(it, id, 60_000);
+	const child = (session: object) => it.backend.create({ folder: it.folder, parent: id, ...session });
+	expect([(await child({})).limit, (await child({ limit: null })).limit, (await child({ limit: 70_000 })).limit]).toEqual([60_000, null, 70_000]);
+	expect((await child({ model: { provider: PROVIDER.id, model: "another" } })).limit).toBe(null);
+	expect((await it.backend.create({ folder: it.folder })).limit).toBe(null);
+	// After a restart, and in a list that an Arbor before this one wrote.
+	const later = await kit([], [], { data: it.data });
+	expect((await later.info(id)).limit).toBe(60_000);
+	await later.engine.close();
+	const list = join(it.data, "sessions", "list.jsonl");
+	writeFileSync(list, readFileSync(list, "utf8").replace(/"limit":(\d+|null),/g, ""));
+	const old = await kit([], [], { data: it.data });
+	expect((await old.info(id)).limit).toBe(null);
+});
+
+test("a window that is too small for a limit of its own keeps to the settings' share, one that nobody knows can have one", async () => {
+	const small = await kit([{ text: "a" }], [], { context: 30_000 });
+	const id = await small.start("Hi", { limit: 29_000 });
+	await small.rests(id);
+	expect(await small.backend.context(id)).toMatchObject({ window: 30_000, compactAt: 25_500, least: 0 });
+	const none = await kit([{ text: "a" }], [], { context: 0 });
+	const other = await none.start("Hi");
+	await none.rests(other);
+	expect(await none.backend.context(other)).toMatchObject({ window: 0, compactAt: 0 });
+	await setLimit(none, other, 50_000);
+	expect(await none.backend.context(other)).toMatchObject({ window: 0, compactAt: 50_000 });
+});
+
+for (const context of [400_000, 0]) test(`a limit of its own makes the chat shorter in time, with a window of ${context || "unknown size"}`, async () => {
+	const it = await kit(Array(80).fill(reader(40)), [read()], { context });
+	const id = await it.start("Read them all.", { limit: 40_000 });
+	expect((await it.rests(id)).state).toBe("idle");
+	const { requests } = it.models;
+	expect((await compacted(it, id)).length).toBeGreaterThan(1);
+	for (const request of requests) {
+		sound(request);
+		// The question for a summary stands behind the chat that is full.
+		expect(real(request)).toBeLessThan(isSummary(request) ? 46_000 : 41_500);
+	}
+	// It goes near it, too: the summary was asked for because the chat was full, not sooner.
+	expect(real(requests[requests.findIndex(isSummary)])).toBeGreaterThan(38_000);
+	// With all of the chat, which its server has read already, also where nobody knows how large the window is.
+	expect(requests.filter(isSummary).every(({ messages }) => messages[0].role === "user" && JSON.stringify(messages).includes("some text of the file "))).toBe(true);
+	const at = requests.findIndex(isSummary);
+	expect(requests[at].messages.length).toBeGreaterThan(requests[at - 1].messages.length - 1);
+});
+
+test("a change of the limit does nothing at once: at rest it counts with the next message, in a turn at its next step", async () => {
+	const it = await kit(Array(60).fill(reader(20)), [read()], { context: 400_000 });
+	const id = await it.start("Read them all.");
+	await it.rests(id);
+	expect(await compacted(it, id)).toEqual([]);
+	const count = it.models.requests.length;
+	await setLimit(it, id, 40_000);
+	await sleep(50);
+	expect([it.models.requests.length, (await compacted(it, id)).length]).toEqual([count, 0]);
+	await it.backend.send(id, { text: "And now?", files: [] });
+	await it.rests(id);
+	expect(isSummary(it.models.requests[count])).toBe(true);
+	expect((await compacted(it, id)).length).toBe(1);
+	const [first] = it.models.requests[count + 1].messages;
+	expect(first.role === "user" && first.text).toMatch(/^\[\d{4}-\d\d-\d\d \d\d:\d\d: [\s\S]*SUMMARY[\s\S]*Read them all\./);
+
+	let step = 0;
+	let other = "";
+	const slow = tool("read", { mostChars: 12_000, run: async () => {
+		if (++step === 18) await setLimit(two, other, 40_000);
+		return { ok: true, text: "some text of the file ".repeat(500) };
+	} });
+	const two: Kit = await kit(Array(60).fill(reader(20)), [slow], { context: 400_000 });
+	other = await two.start("Read them all.");
+	await two.rests(other);
+	expect(two.models.requests.findIndex(isSummary)).toBe(18);
+});
+
+test("the results of one answer share the room, and what one doesn't need the others get", async () => {
+	const big = tool("big", { mostChars: 100_000, run: async ({ size }) => ({ ok: true, text: "word ".repeat(Number(size) / 5) }) });
+	const sizes = (it: Kit) => {
+		const last = it.models.requests.at(-1)?.messages.findLast(({ role }) => role === "results");
+		return last?.role === "results" ? last.results.map(({ text }) => text.length) : [];
+	};
+	const run = async (...each: number[]) => {
+		const it = await kit([{ calls: each.map((size) => ({ name: "big", args: { size } })) }, { text: "ok" }], [big], { context: 400_000 });
+		const id = await it.start("Go", { limit: 1 });
+		await it.rests(id);
+		const [request] = it.models.requests;
+		// By the limit, not by the window, which is ten times as large.
+		expect((await it.backend.context(id)).compactAt).toBeLessThan(headOf(request) * 1.2 + 30_100);
+		return sizes(it);
+	};
+	const room = (30_000 / 4) * 3;
+	const near = (size: number, wanted: number) => expect(Math.abs(size - wanted) / wanted).toBeLessThan(0.1);
+	near((await run(90_000))[0], room);
+	const three = await run(90_000, 90_000, 90_000);
+	for (const size of three) near(size, room / 3);
+	const uneven = await run(100, 100, 90_000);
+	expect(uneven.slice(0, 2)).toEqual([100, 100]);
+	near(uneven[2], room - 200);
+});
+
+test("the newest step stays when the chat is made shorter: the model has not read its results yet", async () => {
+	const usage = (request: ModelRequest) => ({ prompt: real(request) });
+	const big = tool("big", { mostChars: 100_000, run: async ({ name }) => ({ ok: true, text: `BEGIN ${name} ${"word ".repeat(9_000)}` }) });
+	const step = (...names: string[]) => ({ calls: names.map((name) => ({ name: "big", args: { name } })) });
+	const turns = [step("one"), step("two"), step("three"), step("four"), step("five", "six", "seven")];
+	let n = 0;
+	const model = (request: ModelRequest) => ({ ...(isSummary(request) ? { text: "SUMMARY" } : (turns[n++] ?? { text: "ok" })), usage: usage(request) });
+	const it = await kit(Array(12).fill(model), [big], { context: 32_000 });
+	const id = await it.start("Go");
+	await it.rests(id);
+	const at = it.models.requests.findLastIndex(isSummary);
+	expect(at).toBeGreaterThan(0);
+	const next = it.models.requests[at + 1];
+	sound(next);
+	const last = next.messages.at(-1);
+	expect(last?.role === "results" && last.results.every(({ text }) => text.startsWith("BEGIN"))).toBe(true);
+});
+
+test("where too little is old enough to go, the chat says so once, and the work goes on", async () => {
+	const model = (request: ModelRequest) => ({ text: isSummary(request) ? "SUMMARY" : "Yes.", usage: { prompt: real(request) } });
+	const it = await kit(Array(8).fill(model), [], { context: 32_000 });
+	await it.backend.set("rules.own", "Write it plainly. ".repeat(5_000)); // More than the limit by itself.
+	const id = await it.start("One");
+	await it.rests(id);
+	for (const text of ["Two", "Three"]) {
+		await it.backend.send(id, { text, files: [] });
+		await it.rests(id);
+	}
+	const rows = await it.rows(id);
+	expect(rows.filter((row) => row.includes("too little of it is old enough"))).toHaveLength(1);
+	expect(rows.filter((row) => row === "text: Yes.")).toHaveLength(3);
+	expect(it.models.requests.some(isSummary)).toBe(false);
+});
+
+test("what stays is a quarter of the room beside the head, not of the limit", async () => {
+	const it = await kit(Array(60).fill(reader(30)), [read()], { context: 400_000 });
+	await it.backend.set("rules.own", "Write it plainly. ".repeat(3_500));
+	const id = await it.start("Read them all.", { limit: 1 });
+	await it.rests(id);
+	const { requests } = it.models;
+	const at = requests.findIndex(isSummary);
+	const head = headOf(requests[at]);
+	expect(head).toBeGreaterThan(20_000);
+	const kept = real(requests[at + 1]) - head;
+	expect(kept).toBeGreaterThan(30_000 / 8);
+	expect(kept).toBeLessThan(30_000 / 4 + 1_000);
+});
+
+test("the user's own words get a quarter of the room at most, the first and the newest", async () => {
+	// Two bytes a letter, so more tokens than so many letters of English.
+	const words = (n: number) => `${n}: ${"كلمة ".repeat(700)}`;
+	const model = (request: ModelRequest) => ({ text: isSummary(request) ? "SUMMARY" : "Yes.", usage: { prompt: real(request) } });
+	const it = await kit(Array(40).fill(model), [], { context: 400_000 });
+	const id = await it.start(words(1), { limit: 1 });
+	await it.rests(id);
+	for (let n = 2; n <= 16; n++) {
+		await it.backend.send(id, { text: words(n), files: [] });
+		await it.rests(id);
+	}
+	const { text } = new Log(join(it.data, "sessions", id, "log.jsonl")).compacted!;
+	const said = text.slice(text.indexOf("[The user's messages"), text.indexOf("[It is"));
+	expect(said).toMatch(/1: كلمة[\s\S]*\d+ more are left out here/);
+	const tokens = Buffer.byteLength(said) / 3;
+	expect(tokens).toBeGreaterThan(30_000 / 8);
+	expect(tokens).toBeLessThan(30_000 / 4 + 100);
 });

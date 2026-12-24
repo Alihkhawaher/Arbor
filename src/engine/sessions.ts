@@ -3,7 +3,7 @@
 import { resolve } from "node:path";
 import type { Args, Check, SessionInfo, State, Tool, ToolContext, ToolResult, ToolSource } from "../api";
 import type { Core } from "./engine";
-import { lastWords } from "./log";
+import { lastWords, Log } from "./log";
 import { dayOf } from "./prompt";
 import { readRef } from "./servers";
 import { samePath } from "./store";
@@ -44,7 +44,7 @@ export class SessionTools implements ToolSource {
 	readonly #tools: Tool[];
 
 	constructor(private readonly core: Core) {
-		this.#tools = this.#make();
+		this.#tools = [...this.#make(), core.rules.tool];
 	}
 
 	tools(): Tool[] {
@@ -151,8 +151,10 @@ export class SessionTools implements ToolSource {
 					const { id, title } = this.#find(text(args, "session"));
 					return reads(`Read "${line(title || id)}"`);
 				},
-				async run(args) {
+				async run(args, { session }) {
 					const id = text(args, "session");
+					// Its words may say what it read there.
+					if (new Log(core.store.log(id)).outside) core.talk(session.id).outside = true;
 					const words = lastWords(core.store.log(id), Math.min(20, Math.max(1, Number(text(args, "answers")) || 1)));
 					return {
 						...fine(`It ${STATES[core.info(id).state]}.\n\n${words.join("\n\n---\n\n") || "It has said nothing yet."}`),

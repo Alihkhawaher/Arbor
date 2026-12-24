@@ -63,6 +63,7 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 | `trash/` | Deleted sessions, each as its whole folder. Nothing empties it |
 | `pasted/` | Pictures and other files that were pasted into a message box |
 | `settings.json`, `projects.json`, `providers.json`, `allowed.json`, `models.json`, `sums.jsonl` | What their names say. No secret is in them |
+| `changes.jsonl` | Each change of the user's rules by an agent, and up to where the user was told |
 | `oldnames.json` | Rules and skills under a name from before that the user was told of |
 | `running/` | A file for each program that runs on this folder, as a sign that it lives |
 | `hooks.json`, `hooks-allowed.json` | The user's hooks for every project, and which files of hooks they said yes to |

@@ -4,7 +4,10 @@
  */
 
 import { type ContextUse, ModelError, type ModelInfo, type ModelMessage } from "../api";
-import { type Entry, idOf, INTERRUPTED, isGiven, type Log, type MessageEntry } from "./log";
+import type { Core } from "./engine";
+import { type Entry, type Head, idOf, INTERRUPTED, isGiven, type Log, type MessageEntry } from "./log";
+import { minuteOf } from "./prompt";
+import type { Talk } from "./talk";
 import type { Turn } from "./turn";
 
 const ONE_MEDIA = 1_500;
@@ -29,7 +32,13 @@ function entrySize(entry: Entry): number {
 }
 
 const sum = (entries: Entry[]) => entries.reduce((all, entry) => all + entrySize(entry), 0);
-const headSize = ({ head }: Log) => (head ? sizeOf(head.system) + sizeOf(JSON.stringify(head.tools)) : 0);
+const heads = new WeakMap<Head, number>();
+function headSize({ head }: Log): number {
+	if (!head) return 0;
+	const size = heads.get(head) ?? sizeOf(head.system) + sizeOf(JSON.stringify(head.tools));
+	heads.set(head, size);
+	return size;
+}
 export const chatSize = (log: Log) => headSize(log) + sizeOf(log.compacted?.text ?? "") + sum(log.entries);
 
 /** The tokens of the next request. */
@@ -38,11 +47,32 @@ function used({ counted, chat, talk }: Turn): number {
 	return chatSize(chat) * talk.scale;
 }
 
-const limitOf = (turn: Turn, window: number) => (window * Number(turn.core.setting("chat.compactAt"))) / 100;
+/** Beside the head there has to be room for what is kept, for the summary, the user's own words, and for work until the next one. */
+const LEAST_ROOM = 30_000;
+/** Of the window, for a limit of the session's own. The rest is for the answer. */
+const HIGHEST = 0.95;
 
-export const isFull = (turn: Turn, { context }: ModelInfo) => context > 0 && used(turn) > limitOf(turn, context);
+/** From how many tokens on a chat is made shorter: the session's own limit, held where it can work, or the settings' share. `window`: 0 when unknown. */
+function limits(core: Core, { id, scale }: Talk, log: Log, window: number): { limit: number; least: number } {
+	const highest = window ? window * HIGHEST : Number.POSITIVE_INFINITY;
+	const least = Math.ceil(headSize(log) * scale + LEAST_ROOM);
+	const own = least < highest && core.store.session(id).limit;
+	const share = window ? (window * Number(core.setting("chat.compactAt"))) / 100 : Number.POSITIVE_INFINITY;
+	return { limit: own ? Math.min(highest, Math.max(own, least)) : share, least: least < highest ? least : 0 };
+}
 
-export function contextUse(log: Log, scale: number, window: number, compactAt: number): ContextUse {
+const limitOf = ({ core, talk, chat }: Turn, window: number) => limits(core, talk, chat, window).limit;
+/** What there is for the chat itself, in tokens. */
+const spaceIn = ({ talk, chat }: Turn, limit: number) => Math.max(0, limit - headSize(chat) * talk.scale);
+
+export const isFull = (turn: Turn, { context }: ModelInfo) => used(turn) > limitOf(turn, context);
+
+/** The most characters of all results of one answer. More couldn't stay when the older part is put away, before the model has read it. */
+export const roomForResults = (turn: Turn, window: number) => (spaceIn(turn, limitOf(turn, window)) / 4) * 3;
+
+export function contextUse(core: Core, talk: Talk, log: Log, window: number): ContextUse {
+	const { scale } = talk;
+	const { limit, least } = limits(core, talk, log, window);
 	const parts: ContextUse["parts"] = { system: 0, rules: 0, tools: 0, user: 0, answers: 0, results: 0, media: 0, summary: 0 };
 	if (log.head) {
 		parts.rules = sizeOf(log.head.rules);
@@ -58,18 +88,18 @@ export function contextUse(log: Log, scale: number, window: number, compactAt: n
 		else parts.answers += entrySize(entry);
 	}
 	for (const key of Object.keys(parts) as (keyof typeof parts)[]) parts[key] = Math.round(parts[key] * scale);
-	return { window, compactAt: Math.round(compactAt), parts };
+	return { window, compactAt: Number.isFinite(limit) ? Math.round(limit) : 0, least, parts };
 }
 
 // ---- Making it shorter
 
 export type CompactWhy = "asked" | "full" | "tooLong";
 
-/** What stays word for word is read anew by the server: a quarter of the limit, and never more than this. */
+/** What stays word for word is read anew by the server: a quarter of the room beside the head, and never more than this. */
 const MOST_KEPT = 30_000;
 const LONGEST_SUMMARY = 12_000;
 const SHORTEST_SUMMARY = 1_500;
-/** The user's own words beside the summary, in characters. */
+/** The user's own words beside the summary, in characters; all of them get a quarter of the room at most, too. */
 const MOST_SAID = 16_000;
 const MOST_SAID_ONCE = 4_000;
 /** Of a result, for a summary by a model that can't read all of it. */
@@ -96,6 +126,8 @@ const WAS_CUT = `
 
 [This text was cut off here. Its end is missing, and with it perhaps what is still open: go by the lists here and the newest messages, and look at the files themselves.]`;
 
+const TOO_FULL = "The chat is over its limit, and too little of it is old enough to be put away: what it begins with, your words and the newest step fill it. A higher limit gives it room, or a model with a larger context.";
+
 type Summary = { text: string; cut: boolean };
 
 export class Compactor {
@@ -111,10 +143,11 @@ export class Compactor {
 		if (why === "full" && this.#tried === chat.next) return false;
 		const before = used(turn);
 		const { context } = await turn.model();
-		// A server that refuses the chat as too long shows how large its window really is.
-		const window = why === "tooLong" ? Math.min(context || before, before) : context || before;
-		const limit = Math.min(limitOf(turn, window), why === "asked" ? before : window);
-		const room = Math.min(MOST_KEPT, limit / 4, why === "asked" ? before / 4 : limit) / talk.scale;
+		// A server that refuses the chat as too long shows how large its window really is. Until then one that nobody knows is large enough.
+		const window = why === "tooLong" ? Math.min(context || before, before) : context || before * 2;
+		const limit = Math.min(limitOf(turn, window), window);
+		const share = Math.min(spaceIn(turn, limit), before) / 4;
+		const room = Math.min(MOST_KEPT, share) / talk.scale;
 		const older = (than: number) => chat.entries.filter((entry) => idOf(entry) < than && entry.t !== "note");
 		let from = cutAt(chat, room);
 		let gone = older(from);
@@ -122,10 +155,12 @@ export class Compactor {
 		// A summary of a few words would be longer than they are.
 		if (!gone.length || (why === "full" && sum(gone) * talk.scale < limit / 10)) {
 			if (why === "asked") turn.note("There is nothing older yet to make shorter.");
+			// Once, until something could be put away.
+			if (why === "full" && !chat.entries.some((entry) => entry.t === "note" && entry.text === TOO_FULL)) turn.note(TOO_FULL);
 			return false;
 		}
 		const left = window * 0.98 - before - sizeOf(ASK);
-		const longest = Math.min(LONGEST_SUMMARY, limit / 4);
+		const longest = Math.min(LONGEST_SUMMARY, share);
 		let made: Summary | null = null;
 		try {
 			made = await this.#ask(gone, longest, why === "tooLong" ? 0 : left, window);
@@ -152,8 +187,9 @@ export class Compactor {
 		];
 		const last = chat.lastSent;
 		const text = [
-			`[The older part of this chat is put away. This is what you wrote down of it.]\n\n${summary}`,
-			quoted(said, Math.min(MOST_SAID, limit)),
+			// New words first: a server that knows a chat by its beginning mustn't take this one for the longer one it still has.
+			`[${minuteOf(Date.now())}: the older part of this chat was put away. This is what you wrote down of it.]\n\n${summary}`,
+			quoted(said, share / talk.scale),
 			last ? `[It is ${last.day}, and the mode is "${last.mode}".]` : "",
 		].filter(Boolean).join("\n\n");
 		const given = [...new Set(chat.given())];
@@ -170,6 +206,7 @@ export class Compactor {
 			before: Math.round(before),
 			after: 0,
 			...(talk.foreign && { foreign: true as const }),
+			...(talk.outside && { outside: true as const }),
 		};
 		const kept = chat.entries.filter((one) => idOf(one) >= from);
 		entry.after = Math.round((headSize(chat) + sizeOf(text) + sum(kept)) * talk.scale);
@@ -220,18 +257,23 @@ function asking(messages: ModelMessage[], words: string): ModelMessage[] {
 const isSaid = (entry: Entry): entry is MessageEntry => entry.t === "message" && !entry.own && isGiven(entry);
 const shorten = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}\n[…]` : text);
 
-/** The number from which on all stays: at most `room` tokens, no call without its results, and all that nobody has answered. */
+/**
+ * The number from which on all stays: at most `room` tokens, no call without its results, and all that nobody has answered. The newest step
+ * may take twice as much, as the model may not have read its results yet.
+ */
 function cutAt({ entries, next }: Log, room: number): number {
 	let from = next;
 	let size = 0;
 	let open = entries.findLast((entry) => entry.t !== "note")?.t === "message";
+	let most = room * 2;
 	for (const entry of entries.toReversed()) {
 		if (entry.t === "note") continue;
 		size += entrySize(entry);
 		if (entry.t === "result") open = false;
 		if (entry.t === "answer") open = false;
-		if (!open && size > room) break;
+		if (!open && size > most) break;
 		if (entry.t !== "result") from = idOf(entry);
+		if (entry.t === "answer") most = room;
 	}
 	return from;
 }
@@ -247,12 +289,13 @@ function within(entries: Entry[], room: number): Entry[] {
 	return rest.slice(Math.max(0, rest.findIndex((entry) => entry.t !== "result")));
 }
 
-/** The first message, which says what it is all about, and the newest ones. */
+/** The first message, which says what it is all about, and the newest ones, in at most so many tokens. */
 function quoted(said: string[], most: number): string {
 	if (!said.length) return "";
 	const [first, ...others] = said;
-	let size = first.length;
-	const newest = others.slice(others.findLastIndex((text) => (size += text.length) > most) + 1);
+	const part = (text: string) => Math.max(text.length / MOST_SAID, sizeOf(text) / most);
+	let size = part(first);
+	const newest = others.slice(others.findLastIndex((text) => (size += part(text)) > 1) + 1);
 	const left = others.length - newest.length;
 	const rows = [first, ...(left ? [`[${left} more are left out here]`] : []), ...newest];
 	return `[The user's messages until then, in their own words:]\n\n${rows.join("\n\n---\n\n")}`;

@@ -128,15 +128,19 @@ export class Calls {
 		return { ...base, tool, args: fitArgs(readArgs(text), tool.schema) as Args, context: this.#context(item) };
 	}
 
-	#context(item: number): ToolContext {
+	#context(item: number): ToolContext & { item: number } {
 		const { turn } = this;
 		const { core, talk, signal } = turn;
 		return {
+			item,
 			get session() {
 				return turn.info();
 			},
 			get foreign() {
 				return talk.foreign;
+			},
+			get outside() {
+				return talk.outside;
 			},
 			signal,
 			host: core.host,
@@ -307,6 +311,8 @@ export class Calls {
 			if (kept) media.push(kept);
 		}
 		this.#details.delete(call.item);
+		// Also when it failed or was stopped: what it had until then may be from there.
+		if (call.tool.outside && call.since !== null) turn.talk.outside = true;
 		turn.add({
 			t: "result",
 			id: call.item,
@@ -324,6 +330,7 @@ export class Calls {
 			session: end.session ?? null,
 			took: call.since === null ? null : Date.now() - call.since,
 			...(whole && { whole }),
+			...(turn.talk.outside && { outside: true }),
 		});
 	}
 

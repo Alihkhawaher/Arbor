@@ -12,6 +12,7 @@ import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
 import { Gate } from "./hooks";
 import { allItems, type Entry, lastWords, Log, LogFile, readItems } from "./log";
 import { patience, pause, Servers } from "./servers";
+import { Rules, type Way } from "./rules";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
@@ -65,6 +66,8 @@ export class Core {
 	readonly models: Models;
 	readonly secrets: Secrets;
 	readonly host: Host;
+	readonly rules: Rules;
+	readonly once: boolean;
 	readonly #talks = new Map<string, Talk>();
 	readonly #hearing = new Set<(event: Event) => void>();
 	/** The state each session was last told with. */
@@ -78,6 +81,8 @@ export class Core {
 
 	constructor(parts: EngineParts) {
 		this.store = new Store(parts.data);
+		this.rules = new Rules(this);
+		this.once = parts.once === true;
 		this.sources = [new SessionTools(this), ...parts.sources];
 		this.settings = [...SETTINGS, ...parts.sources.flatMap((source) => source.settings ?? [])];
 		this.checkpoints = parts.checkpoints;
@@ -201,8 +206,10 @@ export class Core {
 
 	info(id: string, waiting = this.#waiting()): SessionInfo {
 		const talk = this.#talks.get(id);
+		const kept = this.store.session(id);
 		return {
-			...this.store.session(id),
+			...kept,
+			limit: kept.limit ?? null, // One of an older Arbor says nothing of it.
 			state: this.#state(id, waiting),
 			asking: talk?.asking ?? "auto",
 			commands: talk?.yes.has(COMMANDS) ?? false,
@@ -284,6 +291,7 @@ export class Core {
 			parent: parent?.id ?? null,
 			model,
 			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
+			limit: given.limit !== undefined ? given.limit : parent && sameModel ? parent.limit : null,
 			mode: given.mode ?? parent?.mode ?? "act",
 			created: now,
 			updated: now,
@@ -328,8 +336,10 @@ export class Core {
 		if (from.by === "user") {
 			[talk.heard, talk.resting] = [0, false];
 			talk.wrote?.();
+			if (!this.once) this.rules.tell(session);
 		}
-		talk.queue.push({ id: newId(), message, from, foreign, lead });
+		const outside = from.by === "session" && this.store.has(from.session) && this.talk(from.session).outside;
+		talk.queue.push({ id: newId(), message, from, foreign, lead, ...(outside && { outside }) });
 		if (talk.turn || talk.held || !talk.isDue) this.touch(session);
 		else this.begin(talk);
 	}
@@ -494,11 +504,11 @@ export class Core {
 	}
 
 	/** A line for the user. */
-	note(id: string, text: string, level: NoteItem["level"] = "info") {
+	note(id: string, text: string, level: NoteItem["level"] = "info", way: Way = {}) {
 		const talk = this.talk(id);
-		if (talk.turn) return talk.turn.note(text, level);
+		if (talk.turn) return talk.turn.note(text, level, way);
 		this.write(talk, (log) => {
-			const note = { id: log.next++, at: Date.now(), level, text };
+			const note = { id: log.next++, at: Date.now(), level, text, ...way };
 			log.add({ t: "note", ...note });
 			talk.show({ type: "note", ...note });
 		});

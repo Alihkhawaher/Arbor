@@ -183,8 +183,12 @@ export class Store {
 		return this.settings.get()[key];
 	}
 
-	set(key: string, value: SettingValue | null) {
-		this.settings.change(({ [key]: _, ...others }) => (value === null ? others : { ...others, [key]: value }));
+	/** `look` gets what is there at that moment, and throws when it isn't to be changed. */
+	set(key: string, value: SettingValue | null, look = (_: unknown) => {}) {
+		this.settings.change(({ [key]: now, ...others }) => {
+			look(now);
+			return value === null ? others : { ...others, [key]: value };
+		});
 	}
 
 	isAllowed(key: string, folder: string): boolean {

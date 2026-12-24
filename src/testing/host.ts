@@ -5,7 +5,7 @@ import { MODEL, PROVIDER } from "./models";
 export function madeUpSession(fields: Partial<SessionInfo> = {}): SessionInfo {
 	return {
 		id: "one", title: "One", folder: "", project: null, state: "working", origin: { by: "user" }, parent: null,
-		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", commands: false, created: 0, updated: 0,
+		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", limit: null, commands: false, created: 0, updated: 0,
 		usage: null, jobs: [], queued: [], recorded: false, ...fields,
 	};
 }
@@ -108,6 +108,7 @@ export function madeUpContext(session: Partial<SessionInfo> = {}, host = madeUpH
 	const context: MadeUpContext = {
 		session: madeUpSession({ ...session, folder: session.folder ?? tempFolder() }),
 		foreign: false,
+		outside: false,
 		signal: stopper.signal,
 		host,
 		shown: "",

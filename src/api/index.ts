@@ -3,6 +3,7 @@
  * this folder alone. Whoever needs a change asks the coordinating session: everybody compiles against it.
  */
 
+export * from "./changed";
 export * from "./channel";
 export * from "./chat";
 export * from "./honest";
