@@ -219,6 +219,7 @@ export class Core {
 		return {
 			...kept,
 			limit: kept.limit ?? null, // One of an older Arbor says nothing of it.
+			whenFull: kept.whenFull ?? "summary",
 			state: this.#state(id, waiting),
 			web: kept.web ?? true,
 			browser: kept.browser ?? true,
@@ -304,6 +305,7 @@ export class Core {
 			model,
 			thinking: given.thinking ?? (parent && sameModel ? parent.thinking : "default"),
 			limit: given.limit !== undefined ? given.limit : parent && sameModel ? parent.limit : null,
+			whenFull: given.whenFull ?? (parent && sameModel ? parent.whenFull : "summary"),
 			mode: given.mode ?? parent?.mode ?? "act",
 			web: given.web ?? parent?.web ?? true,
 			browser: given.browser ?? parent?.browser ?? true,

@@ -9,6 +9,7 @@ import {
 import { CUT, isObject, readArgs } from "./args";
 import { Calls } from "./calls";
 import { chatSize, Compactor, isFull, roomForResults } from "./compact";
+import { cutWord } from "./slide";
 import { newId, reason } from "./disk";
 import type { Core, Source } from "./engine";
 import { Hooks } from "./hooks";
@@ -292,8 +293,15 @@ export class Turn {
 		const { chat } = this;
 		const now = { mode: this.info().mode, day: dayOf(Date.now()) };
 		const isBroken = chat.messages().at(-1)?.role === "model";
-		const text = messageText(isBroken ? BROKE_OFF : "", [], { ...now, before: chat.lastSent ?? null, from: { by: "user" }, title: "", lead: "" });
+		const text = messageText(isBroken ? BROKE_OFF : "", [], { ...now, before: chat.lastSent ?? null, from: { by: "user" }, title: "", lead: this.#cutAtRest() });
 		if (text) this.nudge(text, now);
+	}
+
+	/** What the model hears of a cut that no message came after: a word of its own would stand behind a plan that the chat rests on. */
+	#cutAtRest(): string {
+		const { compacted, entries } = this.chat;
+		if (compacted?.way !== "slide" || entries.some((entry) => entry.t === "message" && !entry.blocked && entry.id > compacted.id)) return "";
+		return cutWord(compacted.at, compacted.from);
 	}
 
 	/** A word of the engine's own to the model. The page doesn't show it. */
@@ -409,7 +417,7 @@ export class Turn {
 		const title = from.by === "session" && core.store.has(from.session) ? core.store.session(from.session).title : "";
 		talk.foreign ||= foreign && !blocked;
 		talk.outside ||= queued.outside === true && !blocked;
-		const sent = messageText(message.text, files, { day, mode: info.mode, before, from, title, lead });
+		const sent = messageText(message.text, files, { day, mode: info.mode, before, from, title, lead: [this.#cutAtRest(), lead].filter(Boolean).join(" ") });
 		const id = this.number();
 		this.add({
 			t: "message",

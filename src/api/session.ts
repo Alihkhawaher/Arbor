@@ -30,8 +30,8 @@ export type Origin =
 /** What the user can change of a session at any time, also while it works: it counts from the next request or call on. */
 export interface SessionChange {
 	title?: string; project?: string | null;
-	/** The session's own, all five: changing one changes no other session and no default. */
-	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking; limit?: number | null;
+	/** The session's own, all six: changing one changes no other session and no default. */
+	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking; limit?: number | null; whenFull?: SessionInfo["whenFull"];
 	web?: boolean; browser?: boolean; // The two switches of Secure: "Web search" and "Browser".
 	/** Takes back `SessionInfo.commands`. To give it there is only the user's answer to a question. */
 	commands?: false;
@@ -52,6 +52,7 @@ export interface SessionInfo {
 	thinking: Thinking; mode: Mode; asking: Asking;
 	web: boolean; browser: boolean; // In Secure: whether it may use the search that Arbor comes with, and open pages of the internet. Elsewhere they say nothing.
 	limit: number | null; // Its own, in tokens, for when the older part is put away; null: the settings' share. What counts: `ContextUse.compactAt`.
+	whenFull: "summary" | "slide"; // How that part is put away: the model writes a summary of it, or it is taken out and can be looked up.
 	/**
 	 * The user said "Don't ask again" for any command here, until this Arbor ends; false in another window, and in a session that this one
 	 * starts. What is `Need.always` asks all the same, and so does a turn with words from elsewhere.

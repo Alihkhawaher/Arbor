@@ -132,6 +132,20 @@ test("after something from outside Bypass asks, too, until the user writes again
 	expect(await rules(later)).toBe("Good.");
 });
 
+test("a window that slides doesn't end the mark either", async () => {
+	const it = await kit([{ text: "word ".repeat(4_000) }, web, { text: "word ".repeat(4_000) }, change("", "Bad."), { text: "ok" }], [page]);
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	await say(it, id, "And this page");
+	await it.backend.change(id, { whenFull: "slide" });
+	await it.backend.compact(id);
+	await until(async () => (await items(it, id)).some(({ type }) => type === "compacted"));
+	await it.rests(id);
+	await it.host.send(id, { text: "It is time", files: [] }, { by: "itself" });
+	expect((await waits(it, id))?.why[0]).toContain("from outside");
+	expect(await rules(it)).toBe("");
+});
+
 test("a timer or a command that wakes the session after something from outside doesn't end the mark", async () => {
 	const it = await kit([web, { text: "I look again later." }, change("", "Bad."), { text: "ok" }], [page]);
 	const id = await it.start("Go", { asking: "bypass" });

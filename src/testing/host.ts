@@ -5,7 +5,7 @@ import { MODEL, PROVIDER } from "./models";
 export function madeUpSession(fields: Partial<SessionInfo> = {}): SessionInfo {
 	return {
 		id: "one", title: "One", folder: "", project: null, state: "working", origin: { by: "user" }, parent: null,
-		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", web: true, browser: true, limit: null, commands: false, created: 0, updated: 0,
+		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", web: true, browser: true, limit: null, whenFull: "summary", commands: false, created: 0, updated: 0,
 		usage: null, now: null, jobs: [], queued: [], recorded: false, ...fields,
 	};
 }

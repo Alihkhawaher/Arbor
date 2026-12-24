@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Args, Check, Need, SessionInfo, State, Tool, ToolContext, ToolResult, ToolSource } from "../api";
 import { isIn } from "./calls";
 import type { Core } from "./engine";
-import { lastWords, Log } from "./log";
+import { lastWords, Log, sentAs } from "./log";
 import { dayOf } from "./prompt";
 import { readRef } from "./servers";
 import { samePath } from "./store";
@@ -15,6 +15,8 @@ const MOST_SENT = { count: 6, within: 60_000 };
 const DEEPEST = 3;
 const LONGEST_MESSAGE = 8_000;
 const MOST_LISTED = 30;
+/** Of what is looked up in the chat itself, in characters at a time. */
+const ONE_PART = 12_000;
 const MOST_MODELS = 60;
 
 const STATES: Record<State, string> = {
@@ -166,6 +168,21 @@ export class SessionTools implements ToolSource {
 						...fine(`It ${STATES[core.info(id).state]}.\n\n${words.join("\n\n---\n\n") || "It has said nothing yet."}`),
 						session: id,
 					};
+				},
+			},
+			{
+				name: "look_back", kind: "session", mostChars: ONE_PART + 200,
+				about: "Gives you what stood at a number of this chat: a message, an answer, or a call with its result. For what was taken out when the chat got too long.",
+				schema: schema({ number: "The number.", part: "Which part of a long one, 1 when left out." }, ["number"]),
+				check: (args) => reads(`Look back at number ${text(args, "number")}`),
+				run: async (args, { session }) => {
+					const number = Number(text(args, "number").replace(/\D/g, ""));
+					const found = sentAs(core.store.log(session.id), number);
+					if (!found?.text) throw new Error(`There is nothing for you at number ${number}. The note at the start of the chat has the numbers of what was taken out.`);
+					const parts = Math.ceil(found.text.length / ONE_PART);
+					const part = Math.min(parts, Math.max(1, Math.floor(Number(text(args, "part"))) || 1));
+					const words = found.text.slice((part - 1) * ONE_PART, part * ONE_PART);
+					return { ...fine(parts > 1 ? `[Part ${part} of ${parts}]\n${words}` : words), files: part === 1 ? found.files : [] };
 				},
 			},
 			{

@@ -3198,6 +3198,60 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.notice').textContent")).toBe("1 item isn't in the recycle bin. seeds.db: Another program has it open.");
 	});
 
+	inPage("files: in VS Code, whose frame has the keys as well, those of the page are the page's alone, and those of a text field are not", async () => {
+		// As that frame does it: on the window, and there before the page is.
+		const source = `window.passed = []; addEventListener("keydown", (event) => {
+			if (event.ctrlKey && "cxvfzyps".includes(event.key)) event.preventDefault();
+			passed.push(event.key);
+		})`;
+		const { identifier } = await browser.send("Page.addScriptToEvaluateOnNewDocument", { source });
+		try {
+			await filesAt();
+			const passed = () => run<string[]>("passed.splice(0)");
+			await pressFile("package.json");
+			await browser.key("Ctrl+c");
+			await browser.key("Ctrl+v");
+			await browser.until(theFile("package (2).json"));
+			await browser.rest();
+			await browser.key("Ctrl+x");
+			expect(await foot()).toContain("1 item to move");
+			await pressFile("src");
+			await browser.key("Enter");
+			await browser.until(theFile("due.ts"));
+			await browser.rest();
+			await passed();
+			await browser.key("Alt+ArrowLeft");
+			await browser.until(theFile("assets"));
+			await browser.rest();
+			await browser.key("Alt+ArrowRight");
+			await browser.until(theFile("due.ts"));
+			await browser.rest();
+			for (const key of ["Alt+ArrowUp", "F5", "Ctrl+a"]) {
+				await browser.key(key);
+				await browser.rest();
+			}
+			await browser.key("Ctrl+f");
+			expect([await passed(), await run("document.activeElement.matches('.files input')")]).toEqual([[], true]);
+			// What is typed, and the usual keys for it, are the field's and VS Code's.
+			for (const key of ["Ctrl+a", "Ctrl+c", "Ctrl+x", "Ctrl+v", "Ctrl+z"]) await browser.key(key);
+			expect(await passed()).toEqual(["a", "c", "x", "v", "z"]);
+			expect(await foot()).toContain("1 item to move");
+			// A key that means nothing here goes on, too.
+			await pressFile("assets");
+			await browser.key("Ctrl+p");
+			expect(await passed()).toEqual(["p"]);
+			// Over a window that asks for something nothing happens behind it.
+			await browser.key("F2");
+			await browser.until("document.querySelector('dialog input')");
+			await run("document.activeElement.blur()");
+			await browser.key("Escape");
+			await browser.until("!document.querySelector('dialog')");
+			expect(await isChosen()).toEqual(["assets"]);
+		} finally {
+			await browser.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+		}
+	});
+
 	inPage("files: a new folder, a new name, and what is found by words with the way to its folder", async () => {
 		await filesAt();
 		await run("document.querySelector('.files-tools [aria-label=\"New folder\"]').click()");
@@ -4047,7 +4101,7 @@ describe("the page", () => {
 			await browser.key("Enter");
 			await browser.rest();
 		};
-		const picked = () => run<string[]>("[...document.querySelectorAll('.uses [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
+		const picked = () => run<string[]>("[...document.querySelectorAll('.own-limit [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
 		await browser.click(".fill");
 		expect(await picked()).toEqual(["+Default", "50k", "100k", "150k"]);
 		expect(await card()).toContain("At 180k the older part is made shorter.");
@@ -4067,6 +4121,14 @@ describe("the page", () => {
 		await press("Default", "document.querySelector('.uses')");
 		await browser.rest();
 		expect([lastCall(made, "backend.change"), await picked()]).toEqual([["done", { limit: null }], ["+Default", "50k", "100k", "150k"]]);
+
+		// What becomes of the older part is a choice of its own, and this session's alone.
+		const ways = () => run<string[]>("[...document.querySelectorAll('.own-way [role=radio]')].map((each) => (each.ariaChecked === 'true' ? '+' : '') + each.textContent)");
+		expect([await ways(), (await card()).includes("The model writes a summary of it")]).toEqual([["+Summary", "Slide"], true]);
+		await press("Slide", "document.querySelector('.uses')");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { whenFull: "slide" }]);
+		expect([await ways(), (await card()).includes("the model can look it up")]).toEqual([["Summary", "+Slide"], true]);
 
 		// A window that is too small for one: nothing to choose, but one from before can be taken away.
 		const small = (limit: number | null) => open("done", (program) => {

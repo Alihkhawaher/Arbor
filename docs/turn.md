@@ -79,7 +79,28 @@ rest it counts with the next message, in a turn at its next step. What counts is
 - not above 95 % of the window. Where the window is too small for both, the setting counts;
 - a model whose window nobody knows can have one, too. Without it such a chat is made shorter only when the server refuses it.
 
-What has to hold there, as each of these once went wrong:
+**Sliding** is the other way, chosen for a session in the card about the context (*Slide*), and handed to a sub session on the same model. The
+older part is taken out at once, and no model is asked for a summary. It is meant for long work on a server that reads or writes slowly: the summary
+costs such a server minutes. In its place stands a note of Arbor's, a third of the room at most:
+
+- the user's own words, as beside a summary, and the newest plan, whole up to 12,000 characters where there is room. One that is cut ends with the
+  number that has all of it;
+- the reports of sub sessions while others still work, or until the user's next message: the newest up to 8,000 characters, the others 1,500. Then a line each;
+- a summary that stood there before, for one cut. Then its number;
+- in a line each, as far as there is room: files changed, messages from others, the last answers and steps.
+
+Each has its number, and `look_back` gives the model all of a number: a message, an answer, a call with its result. It reads this chat alone, as it
+still stands: nothing that was taken back, nothing that a hook kept from the model. A word where the model was says that the cut was made just
+now; after *Make it shorter now* it stands in the next message. What the model doesn't have is why something was decided and what failed
+already, unless it looks: that is what a summary is better at, so it stays the default.
+
+- **Between two cuts nothing changes**: each request is the one before with more at its end, byte for byte, also after a restart. So a server that keeps
+  what it has read only reads what is new. After a cut it reads anew what stands behind the system prompt and the tools: the note and the newest part,
+  as a rule less than two thirds of the room.
+- The exceptions are those of every chat: a picture that the provider refuses, and thinking that another model has sealed.
+- A cut that would free less than about a seventh of the room isn't made, as the next one would soon follow. The chat says so, as below.
+
+What has to hold in both ways, as each of these once went wrong:
 
 - The user's first task and every later wish outlive any number of summaries. They are carried on as they were typed (4,000
   characters of each, 16,000 of all, or a quarter of the room beside the beginning where that is less), never summed up again.

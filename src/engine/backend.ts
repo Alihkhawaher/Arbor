@@ -293,7 +293,7 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 	const { id, title, folder, created, updated, recorded } = info;
 	const kept: Kept = {
 		id, title, folder, created, updated, recorded, project: info.project ?? null, origin: info.origin ?? { by: "user" }, parent: info.parent ?? null,
-		model: info.model ?? null, thinking: info.thinking ?? "default", limit: info.limit ?? null, mode: info.mode ?? "act", web: true, browser: true, usage: info.usage ?? null,
+		model: info.model ?? null, thinking: info.thinking ?? "default", limit: info.limit ?? null, whenFull: info.whenFull ?? "summary", mode: info.mode ?? "act", web: true, browser: true, usage: info.usage ?? null,
 	};
 	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, now: null, jobs: [], queued: [] };
 	const tools = new Map(

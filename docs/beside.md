@@ -147,6 +147,7 @@ as a list with its date, kind and size, the way there to press or to type, and a
 - **What can be done:** open, new folder, new file, rename, cut, copy, paste, to the recycle bin, copy the path, show in the system's own
   explorer, and start a session there. By the right mouse button, the buttons above, and the keys of any explorer: Enter, F2, Delete,
   Ctrl C, X, V and A, Alt with the arrows, Backspace, F5, Ctrl L for the address, Ctrl F for the search. Several are chosen with Ctrl and Shift.
+  They do the same in VS Code, whatever it has them for itself. In a text field the keys do what they always do.
 - **Nothing is written over and nothing is deleted for good.** So the recycle bin asks nothing, and a line says what went there. What couldn't be moved
   stays as it was, and the page says why.
 - **Cut and copy** hold here only: files that were copied in another program can't be pasted, nor the other way.
