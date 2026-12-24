@@ -128,7 +128,7 @@ test.skipIf(!onWindows)("a link that leads to another computer asks, and nobody 
 		expect(asksToEdit(context, at(name)), name).toMatchObject({ always: true });
 	}
 	const changes = new Changes(tempFolder());
-	const trash = { refuses: async () => null, take: async () => {} };
+	const trash = { refuses: async () => null, take: async () => {}, find: async () => null };
 	const always = async (needs: Promise<{ needs?: { always?: boolean }[] }> | { needs?: { always?: boolean }[] }) => (await needs).needs?.some((need) => need.always);
 	expect(await always(readTool(changes).check({ file_path: "twice/x" }, context))).toBe(true);
 	expect(await always(editTool(changes).check({ file_path: "file.txt", old_string: "a", new_string: "b" }, context))).toBe(true);
