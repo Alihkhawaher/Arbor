@@ -49,7 +49,8 @@ export type DetailKind = "text" | "command" | "diff";
 /** What a call waits for. It is answered with `Backend.answer`. */
 export type Ask =
 	/** `why`: the reasons (`Need.why`). `again`: what "Don't ask again" is for; null: there is no such button. `inPerson`: as in `Need`. */
-	| { type: "approval"; why: string[]; again: string | null; inPerson?: true }
+	| { type: "approval"; why: string[]; again: string | null; inPerson?: true
+		commands?: true } // "Don't ask again" is here for any command of the session (`SessionInfo.commands`): what that means has to stand there.
 	| { type: "question"; question: string; options: string[] } // The user can always type an answer, also where there are options.
 	/** A password box. What is typed goes to the vault under this name: no chat, model or tool ever has it. */
 	| { type: "secret"; name: string; why: string };

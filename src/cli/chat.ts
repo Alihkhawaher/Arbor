@@ -206,6 +206,7 @@ export class ChatScreen implements View {
 			this.terminal.print(...detailLines(what.item, width, Math.max(8, this.terminal.height - 12)));
 			// It may name files, one in a line: the rest of a long name must not look like another one.
 			for (const why of ask.why) this.terminal.print(...block(honest(why), width, "wait", 2));
+			if (ask.commands) this.terminal.print(...block("After \"don't ask again\" Arbor asks only for what can't be undone or leaves this computer.", width, "quiet", 2));
 		} else if (ask.type === "question") {
 			print([["wait", `${MARKS.waits} `], ["strong", oneLine(ask.question)], ["quiet", of]]);
 			ask.options.forEach((option, at) => print([["good", `  ${at + 1} `], ["", oneLine(option)]], 4));

@@ -564,6 +564,7 @@ export class Core {
 
 	isAllowed(session: string, key: string): boolean {
 		const talk = this.talk(session);
+		if (key === COMMANDS) return !talk.foreign && talk.yes.has(key); // Whatever stands in the file of lasting answers.
 		if (talk.foreign) return talk.foreignYes.has(key);
 		return talk.yes.has(key) || this.store.isAllowed(key, this.store.session(session).folder);
 	}

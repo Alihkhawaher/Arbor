@@ -72,6 +72,9 @@ function Said({ item, row, leads }: { item: TextItem; row: Shown; leads: Leads }
 	);
 }
 
+/** The line under a question that says what "don't ask again" means for any command. It names its button, as in a narrow page it stands under "Reject". */
+const COMMANDS = "any-command";
+
 /** "for `npm test` in this project": the names in it are code. */
 export const withCode = (text: string): Child => text.split("`").map((part, index) => (index % 2 ? <code key={index} className="mono">{part}</code> : part));
 
@@ -153,10 +156,11 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 			<div className="buttons">
 				<Button kind="go" keys={hint("Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
 				{again !== null && (
-					<Button keys={hint("Ctrl Enter")} disabled={sent || item.cut || missing} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
+					<Button keys={hint("Ctrl Enter")} disabled={sent || item.cut || missing} describedBy={ask.commands && COMMANDS} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
 				)}
 				<Button kind="plain" keys={hint("Esc")} disabled={sent} onPress={() => decide(false)}>Reject</Button>
 			</div>
+			{ask.commands && <p className="why" id={COMMANDS}>After “don't ask again” Arbor asks only for what can't be undone or leaves this computer.</p>}
 		</Ask>
 	);
 }
