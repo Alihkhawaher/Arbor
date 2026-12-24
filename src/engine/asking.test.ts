@@ -80,6 +80,34 @@ test("a yes, a no, and a no with words", async () => {
 	expect(act.ran).toHaveLength(1);
 });
 
+test("a turn's time is kept without the waits for the user, however many wait at once, also when it is stopped", async () => {
+	const slow = tool("slow", { run: async () => (await sleep(150), { ok: true, text: "" }) });
+	const act = tool("do", { check: { needs: [ask], changes: [] } });
+	const it = await kit([{ calls: [{ name: "slow", args: {} }] }, { calls: [...one().calls, ...one().calls] }, done, one()], [slow, act]);
+	const id = await it.start("Go");
+	await until(async () => (await it.tools(id)).filter(({ state }) => state === "waits").length === 2);
+	expect((await it.info(id)).turn).toBeUndefined();
+	await sleep(700);
+	const [, first, second] = await it.tools(id);
+	await it.backend.answer(id, first.id, yes);
+	await sleep(700);
+	await it.backend.answer(id, second.id, yes);
+	const { turn } = await it.rests(id);
+	expect(turn).toBeGreaterThan(139);
+	expect(turn).toBeLessThan(1100);
+	await it.backend.send(id, { text: "More", files: [] });
+	await it.waits(id);
+	expect((await it.info(id)).turn).toBe(turn);
+	await sleep(700);
+	await it.backend.stop(id);
+	const stopped = (await it.rests(id)).turn;
+	expect(stopped).toBeLessThan(650);
+	expect(stopped).not.toBe(turn);
+	await it.engine.close();
+	const later = await kit([], [], { data: it.data });
+	expect((await later.info(id)).turn).toBe(stopped);
+});
+
 test("lasting answers: for the session, the project's folder, or ever, until the user takes them back", async () => {
 	const act = tool("do", {
 		check: (args) => ({
