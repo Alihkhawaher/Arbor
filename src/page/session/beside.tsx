@@ -102,8 +102,8 @@ const PARTS: Record<keyof ContextUse["parts"], string> = {
 	system: "Arbor's own words", rules: "Your rules", tools: "Tools", user: "Your messages", answers: "Answers", results: "What tools gave", media: "Pictures and sound", summary: "The summary",
 };
 
-/** How full the context is; a press says of what, and makes it shorter. */
-export function Fill({ info }: { info: SessionInfo }) {
+/** How full the context is; a press says of what, and makes it shorter. Not `always`: only a bar, and only when it is nearly full. */
+export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
 	const [use] = useAsked(() => arbor.backend.context(info.id), [info.id, info.usage?.at, info.model?.model, info.state]);
 	const [open, setOpen] = useState(false);
 	const button = useRef<HTMLButtonElement | null>(null);
@@ -111,6 +111,8 @@ export function Fill({ info }: { info: SessionInfo }) {
 	const parts = (Object.keys(PARTS) as (keyof ContextUse["parts"])[]).map((name) => [name, use.parts[name]] as const).filter(([, tokens]) => tokens > 0);
 	const all = parts.reduce((sum, [, tokens]) => sum + tokens, 0);
 	const window = use.window || Math.max(all, 1);
+	const isNear = use.window > 0 && all >= (use.compactAt || window) - 0.05 * window;
+	if (!always && !isNear && !open) return null;
 	return (
 		<>
 			<button
@@ -118,7 +120,7 @@ export function Fill({ info }: { info: SessionInfo }) {
 				onClick={() => setOpen(!open)}
 			>
 				<Progress value={all} max={window} line={use.compactAt || undefined} label="How full the context is" />
-				<span className="number">{short(all)}</span>
+				{always && <span className="number">{short(all)}</span>}
 			</button>
 			{open && button.current && (
 				<Float at={button.current} end onClose={() => setOpen(false)} onKeyDown={(event: KeyboardEvent) => event.key === "Escape" && setOpen(false)}>

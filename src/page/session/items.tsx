@@ -17,7 +17,7 @@ import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState 
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
 import { partsOf } from "./pieces";
-import { plain, type Shows } from "./shows";
+import { leaves, plain, type Shows } from "./shows";
 
 /** What a row may do. The same object as long as the leads are the same. */
 export interface Hand {
@@ -219,6 +219,7 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 	const long = item.kind === "command" && item.title.trim() !== item.detail.trim();
 	const inside = [
 		(long || item.kind !== "command") && item.detail && <Detail key="detail" item={item} />,
+		leaves(item) && <div key="to" className="quiet"><bdi>{honest(leaves(item))}</bdi></div>,
 		item.output && <pre key="output" className="output">{item.output.trimEnd()}</pre>,
 		item.cut && <Link key="cut" onPress={() => void hand.followed.whole(item.id)}>Show all of it</Link>,
 	].filter(Boolean);
@@ -287,7 +288,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 	const thinks = useClock(numbers && item.type === "thinking" && item.took === null);
 	if (row.line) {
 		const { words, state } = plain(row.items);
-		return <Step {...ends} state={state} verb={<span className="summed">{words}</span>} open={followed.opened.get(row.key) ?? false} onOpen={() => followed.fold(row.key, !followed.opened.get(row.key))} />;
+		return <Step {...ends} state={state} verb={<span className="summed">{honest(words)}</span>} open={followed.opened.get(row.key) ?? false} onOpen={() => followed.fold(row.key, !followed.opened.get(row.key))} />;
 	}
 	if (row.items.length > 1) {
 		const [, verb, what] = /^(\S+) (.+)$/.exec(plain(row.items).words) ?? [];

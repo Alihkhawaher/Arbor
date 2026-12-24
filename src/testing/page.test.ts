@@ -2673,10 +2673,10 @@ describe("the page", () => {
 		made.update("done", { state: "working" });
 		made.change("done", { type: "add", item: { ...command("npm test", { state: "running" }), id: 800, at: Date.now() } as Item });
 		await browser.rest();
-		expect((await lines()).at(-1)).toBe("Runs a command");
-		made.change("done", { type: "set", id: 800, fields: { state: "failed" } });
+		expect((await lines()).at(-1)).toBe("Running a command");
+		made.change("done", { type: "set", id: 800, fields: { state: "failed", took: 900 } });
 		await browser.rest();
-		expect((await lines()).at(-1)).toBe("1 command failed");
+		expect((await lines()).at(-1)).toBe("One command failed");
 
 		// The same in the settings.
 		await openAt({ page: "settings", at: "Look" });
@@ -2685,6 +2685,35 @@ describe("the page", () => {
 		await browser.rest();
 		expect(lastCall(made, "backend.set")).toEqual(["look.shows", []]);
 		expect(await run("[...document.querySelectorAll('.shows-control [role=switch]')].map((each) => each.ariaChecked)")).toEqual(["false", "false", "false"]);
+	});
+
+	inPage("the context has a switch that no view changes; off, a bar without a number comes when it is nearly full", async () => {
+		let results = 37_100;
+		await open("done", (program) => {
+			program.values["look.shows"] = [];
+			program.backend.context = async () => ({ window: 200_000, compactAt: 180_000, parts: { system: 3000, rules: 0, tools: 0, user: 0, answers: 0, results, media: 0, summary: 0 } });
+		});
+		const fill = () => run<string | null>("(() => { const fill = document.querySelector('.composer .fill'); return fill && (fill.querySelector('[role=progressbar]') ? 'bar ' : '') + fill.textContent; })()");
+		const pick = async (words: string) => {
+			await run("document.querySelector('.shows[aria-haspopup]').click()");
+			await browser.until("document.querySelector('[role=menu]')");
+			await run(`[...document.querySelectorAll("[role=menu] .item")].find((each) => each.textContent.startsWith(${JSON.stringify(words)})).click()`);
+			await browser.rest();
+		};
+		expect(await fill()).toBe("bar 40k");
+		await pick("Context: how full it is");
+		expect([lastCall(made, "backend.set"), await fill()]).toEqual([["look.context", false], null]);
+		await pick("Everything");
+		expect([await fill(), await run("document.querySelector('.shows[aria-haspopup]').textContent")]).toEqual([null, "Everything"]);
+		// The limit is at 90 percent: from 85 on it shows.
+		for (const [tokens, now] of [[166_000, null], [168_000, "bar "]] as const) {
+			results = tokens;
+			made.update("done", { state: tokens === 166_000 ? "working" : "idle" });
+			await browser.rest();
+			expect(await fill()).toBe(now);
+		}
+		await openAt({ page: "settings", at: "Look" });
+		expect(await run("[...document.querySelectorAll('[role=switch]')].find((each) => each.labels?.[0]?.textContent.startsWith('Context: how full it is'))?.ariaChecked")).toBe("true");
 	});
 
 	inPage("the place in the chat stays when it shows more or less", async () => {

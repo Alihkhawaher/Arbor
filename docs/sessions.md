@@ -47,15 +47,19 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **How much the chat shows** is chosen under it, for all chats at once: *Simple*, *Steps* or *Everything*. Who begins with Arbor has
   *Simple*, who had sessions before there was this choice has *Steps*. It changes only what you see: the model gets the same, and the
   chat keeps all. Your place in the chat stays when you change it.
-  - *Simple*: the answers, and between them one line in plain words for the work, as "Changed 2 files, ran the project's tests, no
-    error". A click opens it to its steps, at its place. It says only what Arbor knows: what was called, how often and how it ended,
-    not whether it was any good. A failure comes first in it, then what ran after it. "No error" stands at the project's tests only when
-    nothing was changed and no other command ran after them; else it says "Ran the project's tests, then changed 2 files". A command that still runs is said to run, and
-    a few known programs that send something to another computer are named where the command begins with them, as `git push`, unless they
-    failed. One inside of a script or of quotation marks isn't seen.
-  - *Steps*: a row for each step, with the changes in files open. *Everything*: commands and their output are open, too.
-  - *Commands and output*, *Changes in files* and *Times and speeds* can be turned on and off by themselves; the choice is then
-    called *Own*.
+  - *Simple*: the answers, and between them one line in plain words for the work, as "Changed 2 files, ran the test command, it ended
+    without an error". A click opens it to its steps, at its place. It says only what Arbor knows: what was called, how often and how it
+    ended, not whether it was any good. What goes on and what went wrong stand first, as in "One command failed, 2 more ran after it";
+    the rest in the order in which each thing happened last. "Without an error" is not said when a file was edited after the tests.
+  - What leaves this computer is in that line, too: "sent data to example.com", or "may have sent data to ..." when the command failed,
+    was stopped, or could skip that part. Where Arbor sees no place, a few known programs are named where a command begins with them, as
+    "used ssh". When nothing of it is said, that doesn't mean that nothing left: what a script sends isn't seen.
+  - *Steps*: a line for each step, with the changes in files open. *Everything*: commands and what they said, all open.
+  - *Commands and what they said*, *Changes in files* and *Times and speeds* can be turned on and off by themselves; the choice is then
+    called *Own*. What the last request cost stands with the times and speeds, so *Simple* doesn't show it.
+  - *Context: how full it is* is a switch of its own, on from the start, which no view changes: the bar and the number beside the
+    button that sends. Switched off, a bar without the number still comes when only 5 % of the window are left before the older part is
+    made shorter.
   - What asks you something, notes and errors of the turn, pictures and sub sessions stand by themselves in every view, and a question
     shows the whole command.
 - **What the model thinks** is folded to one line, or in *Simple* part of the line for the work. The switch *Thinking* under the chat opens it in every chat, while it is written and
