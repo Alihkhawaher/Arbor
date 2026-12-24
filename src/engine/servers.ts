@@ -72,21 +72,28 @@ export class Servers {
 	}
 
 	provider(id: string): Provider {
-		const provider = this.store.providers.get().find((one) => one.id === id) ?? this.store.providers.whole().find((one) => one.id === id);
+		const provider = this.store.providers.fresh().find((one) => one.id === id) ?? this.store.providers.whole().find((one) => one.id === id);
 		if (!provider) throw new Error(`The provider "${id}" is not set up any more. Choose another model.`);
 		return provider;
 	}
 
+	/** The address and its keys. Saved anew while the vault answered, these could be of two addresses: then it begins anew. */
 	async server(id: string): Promise<Server> {
-		const provider = this.provider(id);
-		const secrets: Record<string, string> = {};
-		for (const field of provider.secrets) {
-			const value = await this.secrets.get(providerSecret(id, field), "models");
-			if (value) secrets[field] = value;
+		for (;;) {
+			const provider = this.provider(id);
+			const secrets: Record<string, string> = {};
+			for (const field of provider.secrets) {
+				const value = await this.secrets.get(providerSecret(id, field), "models");
+				if (value) secrets[field] = value;
+			}
+			if (JSON.stringify(this.provider(id)) === JSON.stringify(provider)) return { provider, secrets };
 		}
-		return { provider, secrets };
 	}
 
+	/**
+	 * For another address the old keys go first, then the address changes, then the new keys come: whenever somebody looks, or it breaks
+	 * off, a key may be missing, but none is there for the wrong address.
+	 */
 	async save(given: Provider, secrets: Record<string, string>): Promise<Provider> {
 		const known = this.api.known.find(({ id }) => id === given.known);
 		if (!known) throw new Error(`Arbor knows no provider "${given.known}".`);
@@ -96,17 +103,20 @@ export class Servers {
 				.filter(([, value]) => value),
 		);
 		const name = given.name.trim() || known.name;
-		const all = this.store.providers.get();
+		const all = this.store.providers.fresh();
+		this.store.providers.whole(); // With a broken file nothing can be saved, so no key goes.
 		const id = given.id || freeId(name, all.map((one) => one.id));
 		if (!/^[\w.-]+$/.test(id)) throw new Error('The id of a provider has only letters, digits, ".", "_" and "-".');
 		const before = all.find((one) => one.id === id);
-		const provider: Provider = { id, name, known: known.id, values, secrets: [...(before?.secrets ?? [])] };
-		const sameHost = !before || hostOf(before) === hostOf(provider);
+		const provider: Provider = { id, name, known: known.id, values, secrets: [] };
+		const host = hostOf(provider);
+		const moves = before !== undefined && hostOf(before) !== host;
+		if (before && !moves) provider.secrets.push(...before.secrets);
 		const typedNow = new Map<string, string | null>();
 		for (const { key, secret } of known.fields) {
 			if (!secret) continue;
 			const typed = secrets[key]?.trim();
-			if (typed === undefined && (sameHost || !provider.secrets.includes(key))) continue;
+			if (typed === undefined) continue;
 			provider.secrets = provider.secrets.filter((one) => one !== key);
 			if (typed) provider.secrets.push(key);
 			typedNow.set(key, typed || null);
@@ -115,11 +125,30 @@ export class Servers {
 			({ key, required, secret }) => required && !(secret ? provider.secrets.includes(key) : values[key]),
 		);
 		if (missing) throw new Error(`"${missing.label}" is missing.`);
-		for (const [key, value] of typedNow) await this.secrets.set(providerSecret(id, key), value, "settings");
-		const saved: Saved = { ...provider, saved: newId() };
-		this.store.providers.change((list) => (before ? list.map((one) => (one.id === id ? saved : one)) : [...list, saved]));
-		this.#forget(id);
-		this.changed();
+		const write = (next: Provider, was: string | null) =>
+			this.store.providers.change((list) => {
+				const now = list.find((one) => one.id === id);
+				if (now ? ![was, host].includes(hostOf(now)) : was)
+					throw new Error("This provider was changed in another window at the same time. Look at it there, then save it again.");
+				const saved: Saved = { ...next, saved: newId() };
+				return now ? list.map((one) => (one === now ? saved : one)) : [...list, saved];
+			});
+		try {
+			if (moves) {
+				for (const field of before.secrets) await this.secrets.set(providerSecret(id, field), null, "settings");
+				write({ ...provider, secrets: [] }, hostOf(before));
+			}
+			for (const [key, value] of typedNow) await this.secrets.set(providerSecret(id, key), value, "settings");
+			write(provider, before ? host : null);
+		} catch (error) {
+			const now = this.store.providers.fresh().find((one) => one.id === id);
+			if (!now || hostOf(now) !== host)
+				for (const key of typedNow.keys()) await this.secrets.set(providerSecret(id, key), null, "settings");
+			throw error;
+		} finally {
+			this.#forget(id);
+			this.changed();
+		}
 		return provider;
 	}
 
@@ -154,7 +183,8 @@ export class Servers {
 		this.#asked.set(of, Date.now());
 		const ask = async () => {
 			const server = await this.server(id);
-			const models = await this.api.list(server, AbortSignal.timeout(30_000));
+			const seen = new Set<string>(); // Some servers name one twice.
+			const models = (await this.api.list(server, AbortSignal.timeout(30_000))).filter(({ id }) => !seen.has(id) && seen.add(id));
 			// Saved anew or removed meanwhile, maybe in another window: this is what a server says that isn't the provider's any more.
 			if (this.store.markOf(id) === of) this.store.models.change((all) => ({ ...all, [id]: { at: Date.now(), models, of } }));
 			return models;

@@ -255,6 +255,26 @@ test("a sub session that goes on after all reports once more to the one that wai
 	await it.rests(id);
 });
 
+test("a failed turn that a restore took away is there again when the restore is undone, also after a new start", async () => {
+	const it = await kit([down()]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const [{ id: first }] = (await it.backend.open(id)).items;
+	await it.backend.restore(id, first, { files: false, chat: true });
+	await it.engine.close();
+	const later = await kit([done], [], { data: it.data });
+	expect((await later.info(id)).state).toBe("idle");
+	await later.backend.undoRestore(id);
+	expect((await later.info(id)).state).toBe("failed");
+	await later.backend.again(id);
+	expect((await later.rests(id)).state).toBe("idle");
+	expect(lastOf(later.models.requests[0])).toContain("Go");
+	// Where nothing had failed, nothing has after it.
+	await later.backend.restore(id, first, { files: false, chat: true });
+	await later.backend.undoRestore(id);
+	expect((await later.info(id)).state).toBe("idle");
+});
+
 test("without anything to answer it says so: after a hook's no, and after going back", async () => {
 	const it = await kit([down(), done]);
 	const id = await it.start("Go");

@@ -155,11 +155,12 @@ export function makeBackend(core: Core): Backend {
 				core.write(talk, (log) => {
 					const { last } = log;
 					const note = { id: log.next++, at: Date.now(), text };
-					log.add({ t: "back", to: chat ? item : null, files, note });
+					const failed = chat && store.failed.has(id);
+					log.add({ t: "back", to: chat ? item : null, files, ...(failed && { failed }), note });
 					core.canUndo(talk, last, false);
 					if (chat) {
 						talk.change({ type: "cut", from: item });
-						talk.hadFailed = store.failed.delete(id);
+						store.failed.delete(id);
 					}
 					talk.show({ type: "note", level: "info", ...note, undo: true });
 				});
@@ -182,7 +183,7 @@ export function makeBackend(core: Core): Backend {
 				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
 				if (last.to !== null) {
 					talk.anew();
-					if (talk.hadFailed) store.failed.add(id);
+					if (last.failed) store.failed.add(id);
 				}
 				for (const text of left(stayed)) core.note(id, text);
 				return stayed.map(({ path }) => path);

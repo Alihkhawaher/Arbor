@@ -16,6 +16,8 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 | Amazon's frames | Messages in Bedrock's stream |
 
 - **An address** may be typed as people type it: `localhost:8080` is enough. A key goes into the vault.
+  It goes to no other address than the one it was typed in for, also in the moments of a change: the old key goes first, then the
+  address changes, then the new key comes. A change that breaks off leaves a key missing, never one at the wrong address.
 - **The list of models** comes from the server. What it doesn't say (window, prices, whether it sees) is filled in from Arbor's own
   table of the big families, or stays unknown and shows as such. It counts for the provider as it is now: after a change of its address
   or its key, in this window or another one, or in a terminal, its server is asked anew.

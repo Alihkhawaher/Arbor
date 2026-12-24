@@ -85,7 +85,8 @@ back to before it: the files, the chat, or both. Of the files only what this ses
 
 Each restore leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. The
 restore itself can be undone, once, until the chat goes on or there is another restore. The note offers that for as long as it is
-possible, also after a restart and in another window of Arbor. Undone, the note stays and says so. The model never reads it.
+possible, also after a restart and in another window of Arbor. Undone, the note stays and says so. The model never reads it. A failed
+turn that went with the restore is back as well, and can be tried again.
 
 The chat's file keeps everything; going back is a line in it, too.
 
