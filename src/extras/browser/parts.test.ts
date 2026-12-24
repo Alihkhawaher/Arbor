@@ -63,7 +63,7 @@ test("a file on another computer is asked for each time, in Bypass too, and not 
 	const folder = tempFolder();
 	const tools = new BrowserTools(new Tabs(folder), folder, () => {});
 	const [open] = tools.tools;
-	const urls = ["file://server.example/share/a.html", "file:////server.example/share/a.html"];
+	const urls = ["file://server.example/share/a.html", "file:////server.example/share/a.html", "file://///server.example/share/a.html", "file:///////server.example/share/a.html", "file:////%3F/UNC/server.example/share/a.html"];
 	if (process.platform === "win32") {
 		mkdirSync(join(folder, "in"));
 		// Only made, never followed: that would be a visit there.

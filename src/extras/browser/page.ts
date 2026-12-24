@@ -35,6 +35,8 @@ interface Frame { id: string; session: string; world: string; origin: string }
 /** Where a frame is, the one around it, and where it was before. */
 interface Stand { url: string; parent: string; last: string }
 export interface Element { frame: Frame; object: string }
+/** A point of the page, and the frames it leads through to what it was taken of. `node`: a frame's element in the one around it. */
+interface Spot { x: number; y: number; way: { session: string; x: number; y: number; frame?: string; node?: number }[] }
 /** `does`: what a click on it, or Enter in it, seems to do. `frame`: the id of the frame that it is in. */
 export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean; frame: string }
 interface Picture { version: number; width: number; height: number; jpeg: string }
@@ -84,6 +86,12 @@ export class Page {
 	/** While a deed is done: fails when the page went elsewhere since it was judged, so that nothing meant for one page reaches another. */
 	private sure = () => {};
 	private meant = "";
+	/** The frame that has the focus, as it was judged. */
+	private focused = "";
+	/** While the model presses something: the script by which each new frame begins shut, of each session. */
+	private readonly shut = new Map<string, Promise<string>>();
+	/** The last one that uses the mouse or the keys, model or user: one waits for the other. */
+	private turn: Promise<unknown> = Promise.resolve();
 	private told = { said: 0, request: 0 };
 	private counted = 0;
 
@@ -111,6 +119,7 @@ export class Page {
 		tell("Runtime.addBinding", { name: BINDING, executionContextName: WORLD });
 		tell("Page.addScriptToEvaluateOnNewDocument", { source: SCRIPT, worldName: WORLD, runImmediately: true });
 		tell("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] });
+		if (this.shut.size) this.shutNew(session);
 		if (session === this.main) {
 			this.measure();
 			tell("Emulation.setFocusEmulationEnabled", { enabled: true });
@@ -138,7 +147,10 @@ export class Page {
 		},
 		"Runtime.executionContextCreated": ({ context }, session) => {
 			const id = context.auxData?.frameId;
-			if (context.name === WORLD && id) this.frames.set(id, { id, session, world: context.uniqueId, origin: context.origin });
+			if (context.name !== WORLD || !id) return;
+			this.frames.set(id, { id, session, world: context.uniqueId, origin: context.origin });
+			// One that was left while it was shut, or began so, would stay so.
+			if (!this.shut.size) this.browser.tell(session, "Runtime.callFunctionOn", { functionDeclaration: "() => { globalThis.gate = null }", uniqueContextId: context.uniqueId });
 		},
 		"Runtime.executionContextDestroyed": ({ executionContextUniqueId }) => this.drop((frame) => frame.world === executionContextUniqueId),
 		"Runtime.executionContextsCleared": (_, session) => this.drop((frame) => frame.session === session),
@@ -421,15 +433,16 @@ export class Page {
 	/** What using it would do. Null: what has the focus. */
 	async about(element: Element | null, enter: boolean): Promise<About | null> {
 		if (element) return { ...(await this.inside(element.frame, "(el, enter) => arbor.about(el, enter)", [element, enter])), frame: element.frame.id };
+		this.focused = this.target;
 		for (const frame of await this.all()) {
 			const about = await this.inside(frame, "(enter) => arbor.about(null, enter)", [enter]).catch(() => null);
-			if (about) return { ...about, frame: frame.id };
+			if (about) return { ...about, frame: (this.focused = frame.id) };
 		}
 		return null;
 	}
 
 	/** Its middle, scrolled into sight, in the page's pixels. Null: it takes no place on the page. */
-	private async middle({ frame, object }: Element): Promise<{ x: number; y: number } | null> {
+	private async middle({ frame, object }: Element): Promise<Spot | null> {
 		const ask = (method: string, params: object, session: string) => this.answers(this.call(method, params, ANSWERS, session));
 		await ask("DOM.scrollIntoViewIfNeeded", { objectId: object }, frame.session).catch(() => {});
 		// A frame that runs apart counts from its own corner.
@@ -442,13 +455,74 @@ export class Page {
 		const { quads } = await ask("DOM.getContentQuads", { objectId: object }, frame.session).catch(() => ({ quads: [] }));
 		const quad: number[] | undefined = quads.find((quad: number[]) => Math.abs(quad[2] - quad[0]) > 1 && Math.abs(quad[5] - quad[1]) > 1);
 		if (!quad) return null;
-		const at = { x: (quad[0] + quad[2] + quad[4] + quad[6]) / 4, y: (quad[1] + quad[3] + quad[5] + quad[7]) / 4 };
-		for (const { session, backendNodeId } of owners) {
-			const { model } = await ask("DOM.getBoxModel", { backendNodeId }, session);
+		const [x, y] = [(quad[0] + quad[2] + quad[4] + quad[6]) / 4, (quad[1] + quad[3] + quad[5] + quad[7]) / 4];
+		const at: Spot = { x, y, way: [{ session: frame.session, x, y, frame: frame.id }] };
+		for (const { session, backendNodeId: node } of owners) {
+			const { model } = await ask("DOM.getBoxModel", { backendNodeId: node }, session);
 			at.x += model.content[0];
 			at.y += model.content[1];
+			at.way.push({ session, x: at.x, y: at.y, node });
 		}
 		return at;
+	}
+
+	/** Whether the browser itself finds nothing else at the point, through all frames. */
+	private async isFree({ way }: Spot): Promise<boolean> {
+		for (const { session, x, y, frame, node } of way) {
+			const root = this.frames.get(this.sessions.get(session)?.frame ?? "");
+			if (!root) return false;
+			const [left, top] = await this.inside(root, "() => [scrollX, scrollY]");
+			const hit = await this.call("DOM.getNodeForLocation", { x: Math.floor(x + left), y: Math.floor(y + top) }, ANSWERS, session).catch(() => null);
+			if (!hit || (node ? hit.backendNodeId !== node : hit.frameId !== frame)) return false;
+		}
+		return true;
+	}
+
+	private async inTurn<T>(work: () => Promise<T>): Promise<T> {
+		const mine = this.turn.then(work);
+		this.turn = mine.catch(() => {});
+		return mine;
+	}
+
+	private shutNew(session: string): void {
+		const made = this.answers(this.call("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.gate = {}", worldName: WORLD }, ANSWERS, session));
+		this.shut.set(session, made.then(({ identifier }) => identifier, (error) => {
+			if (this.sessions.has(session)) throw error;
+			return "";
+		}));
+	}
+
+	/**
+	 * The model's mouse or keys: what they do reaches only this element, or what has the focus in this frame. In every other frame, also in
+	 * one that comes meanwhile, it is stopped before the page hears of it.
+	 */
+	private only = (id: string, element: Element | null, keys: boolean, work: () => Promise<void>): Promise<void> => this.inTurn(async () => {
+		const each = <T>(what: (frame: Frame) => Promise<T>) => Promise.all([...this.frames.values()].map((frame) => what(frame).catch((error) => {
+			// One that is gone has a new one in its place, which began shut.
+			if (frame.id === id || this.frames.get(frame.id) === frame) throw error;
+		})));
+		let stopped: unknown[] = [];
+		try {
+			this.sure();
+			for (const session of this.sessions.keys()) this.shutNew(session);
+			await Promise.all(this.shut.values());
+			if (!this.frames.has(id)) throw new Error("The frame it was in is gone, so nothing was done. Look at the page again with browser_read.");
+			await each((frame) => this.inside(frame, "(el, keys) => arbor.shut(el, keys)", frame.id === id ? [element, keys] : [null, false]));
+			await work();
+		} finally {
+			const made = [...this.shut];
+			this.shut.clear();
+			for (const [session, script] of made) script.then((identifier) => this.browser.tell(session, "Page.removeScriptToEvaluateOnNewDocument", { identifier }), () => {});
+			stopped = await Promise.all([...this.frames.values()].map((frame) => this.inside(frame, "() => arbor.open()").catch(() => false)));
+		}
+		if (stopped.some(Boolean)) throw new Error(keys ? LEFT : "Something came under the pointer during the press, and that got nothing of it. Look at the page again with browser_read.");
+	});
+
+	/** Whether so many presses reached what they were meant for. A page that was left or closed by one can't tell. */
+	private async landed(id: string, presses: number): Promise<boolean> {
+		const frame = this.frames.get(id);
+		const landed = frame && (await this.inside(frame, "() => arbor.landed()").catch(() => undefined));
+		return landed === undefined || landed >= presses;
 	}
 
 	private async mouse(type: string, x: number, y: number, more: object = {}): Promise<void> {
@@ -458,17 +532,18 @@ export class Page {
 	}
 
 	async click(element: Element, button: "left" | "right" = "left", times = 1): Promise<void> {
-		const over = await this.inside(element.frame, "(el) => arbor.over(el)", [element]);
 		const at = await this.middle(element);
 		if (!at) return void (await this.inside(element.frame, "(el) => el.click()", [element]));
-		// Asked again after scrolling: what lay over it may have been the edge of a list.
-		const still = over && (await this.inside(element.frame, "(el) => arbor.over(el)", [element]));
-		if (still) throw new Error(`Something lies over it: "${still}". Deal with that first, or press Escape.`);
 		await this.mouse("mouseMoved", at.x, at.y);
-		for (let clickCount = 1; clickCount <= times; clickCount++) {
-			await this.mouse("mousePressed", at.x, at.y, { button, clickCount, buttons: button === "left" ? 1 : 2 });
-			await this.mouse("mouseReleased", at.x, at.y, { button, clickCount });
-		}
+		await this.only(element.frame.id, element, false, async () => {
+			for (let clickCount = 1; clickCount <= times; clickCount++) {
+				const over = (await this.inside(element.frame, "(el) => arbor.over(el)", [element])) || (!(await this.isFree(at)) && "a frame, or something over the frame it is in");
+				if (over) throw new Error(`Something lies over it: "${over}". Deal with that first, or press Escape.`);
+				await this.mouse("mousePressed", at.x, at.y, { button, clickCount, buttons: button === "left" ? 1 : 2 });
+				await this.mouse("mouseReleased", at.x, at.y, { button, clickCount });
+				if (!(await this.landed(element.frame.id, clickCount))) throw new Error("The press didn't reach it, and nothing else got it: it is disabled, it moved, or something came in its way. Look at the page again with browser_read.");
+			}
+		});
 	}
 
 	async hover(element: Element): Promise<void> {
@@ -481,22 +556,34 @@ export class Page {
 		if (element) {
 			// A click first, as some fields come to life only by it.
 			await this.click(element).catch(() => {});
+			this.focused = element.frame.id;
 			if (await this.inside(element.frame, "(el, text) => arbor.fill(el, text)", [element, text])) return;
 			if (!text) return this.press("Delete");
 		}
 		// Letter by letter, as pages listen to keys; a long text at once.
-		this.sure();
-		if (text.length > 200 || /[\r\n]/.test(text)) return void (await this.answers(this.call("Input.insertText", { text })));
-		for (const letter of text) await this.keys([keyEvent("down", letter, "", 0), keyEvent("up", letter, "", 0)]);
+		if (text.length <= 200 && !/[\r\n]/.test(text)) return this.keys([...text].flatMap((letter) => [keyEvent("down", letter, "", 0), keyEvent("up", letter, "", 0)]));
+		await this.only(this.focused, null, true, async () => {
+			this.sure();
+			await this.answers(this.call("Input.insertText", { text }));
+		});
 	}
 
-	press = (combination: string) => this.keys(press(combination));
+	/** With an element: after a click on it, which may have led the focus to another one of its frame. */
+	press(combination: string, element: Element | null = null): Promise<void> {
+		if (element) this.focused = element.frame.id;
+		return this.keys(press(combination), element);
+	}
 
-	private async keys(events: ReturnType<typeof press>): Promise<void> {
-		for (const event of events) {
-			if (event.type !== "keyUp") this.sure();
-			await this.answers(this.call("Input.dispatchKeyEvent", event));
-		}
+	private keys(events: ReturnType<typeof press>, element: Element | null = null): Promise<void> {
+		const frame = this.focused;
+		return this.only(frame, element, true, async () => {
+			let presses = 0;
+			for (const event of events) {
+				if (event.type !== "keyUp") this.sure();
+				await this.answers(this.call("Input.dispatchKeyEvent", event));
+				if (event.type !== "keyUp" && !(await this.landed(frame, ++presses))) throw new Error(LEFT);
+			}
+		});
 	}
 
 	choose = (element: Element, option: string): Promise<void> => this.inside(element.frame, "(el, option) => arbor.choose(el, option)", [element, option]);
@@ -622,7 +709,7 @@ export class Page {
 		for (let next = this.hand.shift(); next; next = this.hand.shift()) {
 			const [method, params] = this.event(next);
 			// A page that hangs may not hold up the user for long.
-			await this.call(method, params, 2_000).catch(() => {});
+			await this.inTurn(() => this.call(method, params, 2_000)).catch(() => {});
 		}
 		this.handing = false;
 	}
@@ -675,6 +762,7 @@ export class Page {
 	}
 }
 
+const LEFT = "The focus went elsewhere, so nothing more was typed, and what has it now got nothing. Look at the page again with browser_read.";
 const WHY: Record<string, string> = {
 	"net::ERR_NAME_NOT_RESOLVED": "there is no such address", "net::ERR_CONNECTION_REFUSED": "nothing answers there; is its server running?",
 	"net::ERR_INTERNET_DISCONNECTED": "this computer is offline", "net::ERR_CONNECTION_TIMED_OUT": "it doesn't answer", "net::ERR_FILE_NOT_FOUND": "there is no such file",
