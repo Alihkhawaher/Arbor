@@ -104,7 +104,7 @@ const noCheckpoints = (problem: string): Checkpoints => ({
 	restore: () => Promise.reject(new Error(problem)),
 	undo: () => Promise.reject(new Error(problem)),
 	forget: async () => {},
-	changedSince: async () => [],
+	changedIn: async () => null,
 	bringBack: async () => ({ can: false, says: problem, change: "" }),
 });
 

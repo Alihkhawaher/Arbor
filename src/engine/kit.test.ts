@@ -59,6 +59,8 @@ export function tool(
 	};
 }
 
+const BACK = { stayed: [], changed: [], mark: "" };
+
 export interface Kit {
 	engine: Engine; backend: Engine["backend"]; models: MadeUpModels; events: Event[]; data: string; folder: string; host: Host;
 	vault: Map<string, string>;
@@ -101,10 +103,10 @@ export async function kit(
 	const ended: Kit["ended"] = [];
 	const checkpoints: Checkpoints = {
 		make: async (_, item) => (copies.push(`make ${item}`), null),
-		restore: async (_, item) => (copies.push(`restore ${item}`), []),
-		undo: async () => (copies.push("undo"), []),
+		restore: async (_, item) => (copies.push(`restore ${item}`), BACK),
+		undo: async () => (copies.push("undo"), BACK),
 		forget: async (id) => void copies.push(`forget ${id}`),
-		changedSince: async () => [],
+		changedIn: async () => null,
 		bringBack: async () => ({ can: false, says: "", change: "" }),
 		...copied,
 	};

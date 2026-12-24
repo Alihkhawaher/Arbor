@@ -300,10 +300,8 @@ test("a note while a session's files are put back leaves its lock where it is", 
 				locked.push(existsSync(lock));
 				it.host.note(id, "I put them back.");
 				locked.push(existsSync(lock));
-				return [];
+				return { stayed: [], changed: [], mark: "" };
 			},
-			undo: async () => [],
-			forget: async () => {},
 		},
 	});
 	const id = await it.start("Hello");

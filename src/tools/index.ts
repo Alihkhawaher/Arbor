@@ -2,7 +2,7 @@
 
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Checkpoints, CommandRunner, Files, Host, Setting, Tool, ToolSource, Workspace } from "../api";
+import type { Checkpoints, CommandRunner, Files, Host, Setting, Stayed, Tool, ToolSource, Workspace } from "../api";
 import { namedBy } from "./args";
 import { askTool, Skills } from "./ask";
 import { Changes } from "./changes";
@@ -80,10 +80,16 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 		},
 	};
 	const runner = runnerWith(shell);
-	// Not written yet: the page "Files" says so until it is.
+	// Not written yet: the page "Files" says so until it is, and the history does without.
 	const none = () => Promise.reject(new Error("Arbor can't show files yet."));
-	const hand: Files = { places: async () => [], list: none, search: none, make: none, rename: none, put: none, bin: none };
-	return { source, workspace, files: hand, checkpoints, commands: { shell: runner.shell, run(command, how) {
+	const hand: Files = { places: async () => [], list: none, marks: none, search: none, make: none, rename: none, put: none, bin: none, stop: none };
+	const back = async (stayed: Promise<Stayed[]>) => ({ stayed: await stayed, changed: [], mark: "" });
+	const copies: Checkpoints = {
+		make: (...given) => checkpoints.make(...given), forget: (session) => checkpoints.forget(session),
+		restore: (session, item) => back(checkpoints.restore(session, item)), undo: (session) => back(checkpoints.undo(session)),
+		changedIn: async () => null, bringBack: async () => ({ can: false, says: "One file alone can't be brought back yet.", change: "" }),
+	};
+	return { source, workspace, files: hand, checkpoints: copies, commands: { shell: runner.shell, run(command, how) {
 		changes.unseen.add(how.session.id); // A hook may change files, too.
 		return runner.run(command, how);
 	} } };

@@ -25,7 +25,7 @@ export async function openEngine(parts: EngineParts): Promise<Engine> {
 		// Not written yet: its page is empty until it is.
 		history: {
 			list: async () => ({ rows: [], more: false }), look: async () => ({ can: false, says: NOT_YET, change: "" }),
-			bringBack: () => Promise.reject(new Error(NOT_YET)),
+			bringBack: () => Promise.reject(new Error(NOT_YET)), forget: async () => {},
 		},
 		listen: (hear) => core.listen(hear),
 		adopt: async (past) => adopt(core, past),

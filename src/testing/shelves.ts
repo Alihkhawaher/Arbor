@@ -1,6 +1,6 @@
 /** What the made-up library has in its vault, its history and its folders. All of it can be worked with, as the real ones can. */
 
-import type { Event, FileEntry, Files, History, HistoryRow, SecretKind, ToolKind, Vault, VaultEntry, VaultUse } from "../api";
+import type { Event, FileEntry, Files, GitMark, History, HistoryRow, Moved, SecretKind, ToolKind, Vault, VaultEntry, VaultUse } from "../api";
 import { SECRET_FIELDS } from "../api";
 
 const MINUTE = 60_000;
@@ -98,7 +98,7 @@ const DIFF = "--- a/src/due.ts\n+++ b/src/due.ts\n@@ -15,3 +15,3 @@\n \tconst du
 export function madeUpHistory(tell: Tell, now = Date.now()): History {
 	const rows: HistoryRow[] = [];
 	const add = (minutes: number, session: string, title: string, kind: ToolKind | "back", what: string, more: Partial<HistoryRow> = {}) =>
-		void rows.push({ id: `h${rows.length}`, at: now - minutes * MINUTE, session, item: 8, title, project: "seeds", kind, what, state: "done", files: [], to: [], secrets: [], by: "itself", ...more });
+		void rows.push({ id: `h${rows.length}`, at: now - minutes * MINUTE, session, item: 8, title, project: "seeds", kind, what, state: "done", files: [], more: 0, to: [], secrets: [], by: "itself", ...more });
 	const file = (path: string, added: number, removed: number, state: "new" | "changed" | "gone" = "changed") => ({ path, state, added, removed });
 	const spring = ["spring", "Get the reminder ready for spring"] as const, late = ["late", "Loans end a day late"] as const;
 	const slow = ["slow", "Why the search is slow with umlauts"] as const, gone = ["gone", "Move the prices to one file"] as const;
@@ -116,6 +116,7 @@ export function madeUpHistory(tell: Tell, now = Date.now()): History {
 	add(1504, ...gone, "edit", "Delete old/prices.csv", { by: "user", files: [file("old/prices.csv", 0, 310, "gone")] });
 	add(1520, ...gone, "command", "npm run build", { by: "setting", state: "failed" });
 	add(1530, ...gone, "edit", "Edit 7 files", { files: Array.from({ length: 7 }, (_, at) => file(`src/prices/part-${at + 1}.ts`, 17 + at, 12)) });
+	add(1540, ...gone, "command", "Files that this turn's commands changed", { files: Array.from({ length: 100 }, (_, at) => file(`packages/part-${at}/index.ts`, 3, 1)), more: 2140 });
 	add(3000, "catalogue", "Read the old catalogue", "mcp", "tides: note", { by: "earlier", project: null, to: ["the MCP server tides"] });
 	for (let at = 0; at < 405; at++) add(4000 + at * 90, (at % 3 ? late : slow)[0], (at % 3 ? late : slow)[1], at % 2 ? "edit" : "command", at % 2 ? `Edit src/part-${at}.ts` : `npm test ${at}`, at % 2 ? { files: [file(`src/part-${at}.ts`, at % 9, at % 4)] } : { by: "earlier" });
 	const find = (id: string) => {
@@ -145,6 +146,10 @@ export function madeUpHistory(tell: Tell, now = Date.now()): History {
 			if (!can) throw new Error(says);
 			const row = find(id);
 			rows.unshift({ ...row, id: `b${rows.length}`, at: Date.now(), kind: "back", what: `Brought back ${path}`, state: "done", files: row.files.filter((each) => each.path === path), to: [], secrets: [], by: "user" });
+			tell({ type: "changed", what: "history" });
+		},
+		async forget(session) {
+			rows.splice(0, rows.length, ...rows.filter((row) => session !== null && row.session !== session));
 			tell({ type: "changed", what: "history" });
 		},
 	};
@@ -195,16 +200,19 @@ tides.py
 main.rs`.trim().split("\n");
 
 export function madeUpFiles(root: string, now = Date.now()): Files {
-	const entry = (path: string, folder: boolean, git: FileEntry["git"] = ""): FileEntry => {
+	const marks = new Map<string, GitMark>();
+	const entry = (path: string, folder: boolean): FileEntry => {
 		const name = path.slice(path.lastIndexOf("/") + 1);
-		return { path, name, folder, link: name === "LICENSE", hidden: name.startsWith("."), size: folder ? 0 : 400 + ((path.length * 7919) % 90_000), changed: now - (path.length % 23) * DAY, git };
+		return { path, name, folder, link: name === "LICENSE", hidden: name.startsWith("."), size: folder ? 0 : 400 + ((path.length * 7919) % 90_000), changed: now - (path.length % 23) * DAY };
 	};
 	const all = new Map<string, FileEntry>();
 	const put = (one: FileEntry) => void all.set(one.path, one);
 	for (const folder of ["/made-up", root, "/made-up/catalogue", "/made-up/mail"]) put(entry(folder, true));
 	for (const line of TREE) {
-		const [, git = "", path] = /^(?:([MAUI]) )?(.+)$/.exec(line) ?? [];
-		put(entry(`${root}/${path.replace(/\/$/, "")}`, path.endsWith("/"), git as FileEntry["git"]));
+		const [, git, path] = /^(?:([MAUI]) )?(.+)$/.exec(line) ?? [];
+		const whole = `${root}/${path.replace(/\/$/, "")}`;
+		put(entry(whole, path.endsWith("/")));
+		if (git) marks.set(whole, git as GitMark);
 	}
 	const parent = (path: string) => path.slice(0, path.lastIndexOf("/"));
 	const below = (path: string) => [...all.values()].filter((each) => each.path === path || each.path.startsWith(`${path}/`));
@@ -216,29 +224,38 @@ export function madeUpFiles(root: string, now = Date.now()): Files {
 	const move = (from: string, to: string, keep = false) => {
 		for (const each of below(from)) {
 			if (!keep) all.delete(each.path);
-			put({ ...entry(to + each.path.slice(from.length), each.folder, keep ? "U" : each.git), size: each.size });
+			const there = to + each.path.slice(from.length);
+			put({ ...entry(there, each.folder), size: each.size });
+			marks.set(there, "U");
 		}
 	};
-	const each = (paths: string[], work: (path: string) => void) =>
-		paths.flatMap((path) => {
+	const each = (paths: string[], work: (path: string) => string): Moved => {
+		const moved: Moved = { done: [], not: [] };
+		for (const path of paths) {
 			try {
 				if (!all.has(path)) throw new Error("It isn't there any more.");
-				work(path);
-				return [];
+				moved.done.push(work(path));
 			} catch (error) {
-				return { path, why: (error as Error).message };
+				moved.not.push({ path, why: (error as Error).message });
 			}
-		});
+		}
+		return moved;
+	};
 	return {
 		places: async () => [{ path: "/made-up", name: "Home", drive: false }, { path: "/made-up/catalogue", name: "Documents", drive: false }, { path: "/", name: "This computer", drive: true }],
 		async list(folder) {
 			if (!all.get(folder)?.folder) throw new Error(`There is no folder ${folder}.`);
 			return { found: [...all.values()].filter(({ path }) => parent(path) === folder), more: false };
 		},
+		marks: async (folder) => Object.fromEntries([...all.values()].filter(({ path }) => parent(path) === folder).flatMap(({ path, name }): [string, GitMark][] => {
+			const mark = marks.get(path) ?? (below(path).some((one) => ["M", "A", "U"].includes(marks.get(one.path) ?? "")) ? "M" : undefined);
+			return mark ? [[name, mark]] : [];
+		})),
 		search: async (folder, words) => ({ found: below(folder).filter(({ path, name }) => path !== folder && name.toLowerCase().includes(words.toLowerCase())), more: false }),
 		async make(folder, name, isFolder) {
 			const path = free(`${folder}/${name}`);
-			put({ ...entry(path, isFolder, "U"), size: 0, changed: Date.now() });
+			put({ ...entry(path, isFolder), size: 0, changed: Date.now() });
+			marks.set(path, "U");
 			return path;
 		},
 		async rename(path, name) {
@@ -252,10 +269,13 @@ export function madeUpFiles(root: string, now = Date.now()): Files {
 			let to = `${folder}/${name}`;
 			for (let at = 2; how === "copy" && all.has(to); at++) to = `${folder}/${name.replace(/(\.[^.]+)?$/, ` (${at})$1`)}`;
 			move(path, free(to), how === "copy");
+			return to;
 		}),
 		bin: async (paths) => each(paths, (path) => {
 			if (path.endsWith("/seeds.db")) throw new Error("Another program has it open.");
 			for (const one of below(path)) all.delete(one.path);
+			return path;
 		}),
+		stop: async () => {},
 	};
 }

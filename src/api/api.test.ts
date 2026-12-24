@@ -3,7 +3,7 @@ import {
 	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, type History, honest, type Item, ModelError, OUTPUT_KEPT, type Port,
 	type Program, type Schedules, serve, type Setting, type ToPage, type ToProgram,
 } from "./index";
-import { madeUpHistory } from "../testing/shelves";
+import { madeUpFiles, madeUpHistory } from "../testing/shelves";
 
 const text = (id: number, words = ""): Item => ({ type: "text", id, at: 0, text: words });
 const tool = (id: number): Item => ({
@@ -141,6 +141,16 @@ test("the history comes in pages, the newest first, and what can't be brought ba
 	expect((await program.history.list({}, null)).rows[0]).toMatchObject({ kind: "back", by: "user" });
 	const [busy] = (await program.history.list({ session: "spring", only: "files" }, null)).rows;
 	await expect(program.history.bringBack(busy.id, busy.files[0].path)).rejects.toThrow("works just now");
+});
+
+test("files: what is done and what couldn't be, with the new paths and git's marks", async () => {
+	const files = madeUpFiles("/made-up/library");
+	expect(await files.marks("/made-up/library")).toMatchObject({ dist: "I", src: "M", test: "M" });
+	const { done, not } = await files.put(["/made-up/library/README.md", "/made-up/none"], "/made-up/library", "copy", "w");
+	expect([done, not.map(({ path }) => path)]).toEqual([["/made-up/library/README (2).md"], ["/made-up/none"]]);
+	await expect(files.rename(done[0], "LICENSE")).rejects.toThrow("already");
+	expect((await files.bin([done[0]], "w")).done).toEqual(done);
+	expect((await files.search("/made-up/library", "readme", "w")).found.map(({ name }) => name)).toEqual(["README.md"]);
 });
 
 test("a page is told of a server that still loads its model, and of no other failure's kind", async () => {

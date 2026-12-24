@@ -152,7 +152,7 @@ test("back to a message and forth again, with the files and without", async () =
 test("the chat names the files that a restore left as they are, and the restore can still be undone", async () => {
 	const stayed: Stayed[] = [{ path: "a.ts", why: "changed" }, { path: "b.ts", why: "changed" }, { path: "c.ts", why: "unclear" }];
 	const it = await kit([{ text: "a" }, { text: "b" }], [], {
-		checkpoints: { make: async () => null, restore: async () => stayed, undo: async () => stayed.slice(0, 1), forget: async () => {} },
+		checkpoints: { make: async () => null, restore: async () => ({ stayed, changed: [], mark: "" }), undo: async () => ({ stayed: stayed.slice(0, 1), changed: [], mark: "" }), forget: async () => {} },
 	});
 	const id = await it.start("One");
 	await it.rests(id);
