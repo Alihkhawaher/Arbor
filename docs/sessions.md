@@ -134,6 +134,36 @@ turn that went with the restore is back as well, and can be tried again.
 
 The chat's file keeps everything; going back is a line in it, too.
 
+## The history
+
+One list over all sessions of what was done, the newest first: files that were changed, commands, what was sent where, and what the user
+changed themselves. It can be narrowed down by words, by project, by who did it (a session, or the user), and by what was changed:
+files, skills, rules, hooks, connectors, MCP servers, memory, schedules, settings.
+
+- **A call has a row from when it begins**, so a crash doesn't lose it: then it is a stopped one. While it runs it isn't shown. What only
+  reads, or was refused, has none. The row says how it ended, and who let it: the user just then, an earlier "Don't ask again", a setting,
+  Bypass, or nobody, as nobody had to.
+- **The user's own**: settings, but not how things look; model providers; a lasting yes that they took back; a restore of the files. Of a
+  provider only the name stands there, never what is in it or its key. What the other pages change, their part tells.
+- **What a call changed** its tool tells. Where it doesn't, the files that the call named are looked at before and after.
+- **It stays when its session is deleted**, until the user has it forgotten, for one session or all. Of the oldest some go when there are more
+  than 100,000.
+- **What it doesn't know:** where a program sends something by itself, what was done before there was a history, and which files a
+  command changed, unless the checkpoints say so at the turn's end. A value that a model wrote into a command stands in the row as it does in
+  the chat; as soon as the vault can find its own values in a text they are taken out.
+
+**Before and after.** Each change can be opened: it shows what the call did to it, else what the turn did, and whether it can be brought back.
+
+- **One file** goes back to before the message, by the same rule as a restore: only what the session did, and not where something else
+  changed it since. Not while the session works, and not when it is deleted, as its copies went with it.
+- **A setting**, the user's rules among them, goes back when it still is as this change left it. After another change that one has to go
+  back first.
+- **Else nothing changes, and the reason is told.** Of a provider, a key, a lasting yes, and what another page changed, the history only knows that
+  it happened.
+- Bringing back is a row of its own, and can be brought back in turn.
+
+It is one file, `history.jsonl`, that all windows write under a lock. How: `engine/history.ts`.
+
 ## Sessions that a schedule begins
 
 They are like any other, with three differences: such a session is always in Auto, it has no parent, and its first message says which

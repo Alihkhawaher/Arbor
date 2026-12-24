@@ -9,6 +9,7 @@ import {
 } from "../api";
 import type { EngineParts } from "./index";
 import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
+import { History } from "./history";
 import { Gate } from "./hooks";
 import { allItems, type Entry, lastWords, Log, LogFile, readItems } from "./log";
 import { patience, pause, Servers } from "./servers";
@@ -65,6 +66,7 @@ export class Core {
 	readonly models: Models;
 	readonly secrets: Secrets;
 	readonly host: Host;
+	readonly history: History;
 	readonly #talks = new Map<string, Talk>();
 	readonly #hearing = new Set<(event: Event) => void>();
 	/** The state each session was last told with. */
@@ -97,6 +99,7 @@ export class Core {
 		} catch {
 			// The file is broken or the disk full, which is told where it matters more.
 		}
+		this.history = new History(this);
 		this.host = this.#makeHost();
 		this.#seen = this.#files();
 		this.#timer = setInterval(() => this.follow(), FOLLOW);
@@ -484,6 +487,7 @@ export class Core {
 				console.error(`A part of Arbor failed at a turn's end: ${reason(error)}`);
 			}
 		}
+		if (turn.items.some(({ type }) => type === "tool")) this.history.turnEnded(talk.id, new Set([...turn.copies, turn.message]));
 		this.#report(talk, turn.outcome);
 		// With a disk that fails, what waits would begin turns without end.
 		if (turn.settled ? talk.isDue : talk.queue.length > waited) this.begin(talk);
@@ -638,7 +642,7 @@ export class Core {
 			start: (session, message, from) => core.start(session, message, from),
 			addJob: (session, job, stop, allow) => core.addJob(session, job, stop, allow),
 			note: (session, text) => core.note(session, text),
-			userDid() {}, // The history isn't written yet.
+			userDid: (what, changed) => core.history.own(what, changed),
 			allowed: (session, key) => core.isAllowed(session, key),
 			attached: (session) => core.attached(session),
 			async complete(model, message, signal, session) {
@@ -660,6 +664,22 @@ export class Core {
 	}
 
 	// ---- The end
+
+	/** Works on the files or the chat of a session that rests; what comes meanwhile waits. */
+	async whileAtRest<T>(id: string, work: () => Promise<T>): Promise<T> {
+		const talk = this.talk(id);
+		if (talk.turn || talk.held) throw new Error("The session is working. Stop it first.");
+		const folder = this.store.folder(id);
+		if (!this.store.programs.claim(folder)) throw new Error("This session works in another window of Arbor right now.");
+		talk.held = true;
+		try {
+			return await work();
+		} finally {
+			talk.held = false;
+			this.store.programs.release(folder);
+			if (talk.isDue) this.begin(talk);
+		}
+	}
 
 	/** Stops a session's work and keeps it from beginning anew, until `free`. */
 	async hold(talk: Talk) {
@@ -688,6 +708,7 @@ export class Core {
 		if (this.#sent.size) await Promise.race([Promise.allSettled(this.#sent), pause(patience.stop, new AbortController().signal)]);
 		for (const talk of this.#talks.values()) talk.flush();
 		this.models.close?.();
+		await this.history.close();
 		this.store.close();
 		this.#isClosed = true;
 		// What still waits is there for whoever opens the session next. Last, as a full disk fails here.
