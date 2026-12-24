@@ -1,7 +1,15 @@
 /** The page in a real browser, by keys and mouse, with a made-up program behind it: in the installed Edge or Chrome without a window. Skipped where there is none. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
+import { openConnect } from "../connect";
+import { openEngine } from "../engine";
+import { openExtras } from "../extras";
+import { openArbor } from "../program";
+import { openTools } from "../tools";
+import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
 import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
 import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
@@ -621,6 +629,19 @@ describe("the page", () => {
 		await browser.until("document.querySelector('.text .file')?.textContent === 'src/new.ts'");
 	});
 
+	inPage("a link to a file by its whole address opens it, on Linux and macOS as well", async () => {
+		await open("done", (program) => {
+			program.chats.done = numbered([say("[one](file:///home/made-up/a%20b.ts) [two](file:///C:/made-up/c.ts:12) [three](file://localhost/home/d.ts) [four](src/e%20f.ts) [five](/home/g.ts)")]);
+			program.workspace = { ...program.workspace, exist: async (_folder, paths) => paths };
+		});
+		await browser.until("document.querySelectorAll('.text .file').length === 5");
+		await run("document.querySelectorAll('.text .file').forEach((each) => each.click())");
+		await browser.rest();
+		expect(made.calls.filter(([call]) => call === "shell.openFile").map(([, ...given]) => given)).toEqual([
+			["/home/made-up/a b.ts", null], ["C:/made-up/c.ts", 12], ["/home/d.ts", null], ["src/e f.ts", null], ["/home/g.ts", null],
+		]);
+	});
+
 	inPage("nothing on another computer is asked for or loaded by itself, only at a press", async () => {
 		const far = ["\\\\far\\share\\a.png", "//far/share/b.png", "/\\far\\share\\c.png", "\\\\?\\UNC\\far\\share\\d.wav", "\\??\\UNC\\far\\share\\e.mp4"];
 		const words = [
@@ -1021,7 +1042,7 @@ describe("the page", () => {
 		await begin("MCP servers");
 		expect(JSON.stringify(made.begins.kept)).not.toMatch(/hush-hush|tides\.mjs/);
 		expect(await values()).toEqual(["", "tides", "TIDES_PASS="]);
-		expect(await run("document.querySelector('dialog').textContent")).toContain("wasn't kept");
+		expect(await run("document.querySelector('dialog').textContent")).toContain("weren't kept");
 		await browser.key("Escape");
 		await browser.until("document.querySelectorAll('dialog').length === 2");
 		await press("Throw it away");
@@ -1405,6 +1426,73 @@ describe("the page", () => {
 		expect(JSON.stringify(made.begins.kept)).not.toContain("Be brief.");
 	});
 
+	inPage("a setting typed the same again after it was put back, or changed elsewhere, is saved again", async () => {
+		await openAt({ page: "settings", at: "models.longestAnswer" });
+		const field = control("Longest answer");
+		const enter = async () => {
+			await run(`${field}.focus(); ${field}.select()`);
+			await browser.type("5000");
+			await browser.key("Enter");
+			await browser.rest();
+			expect([values().at(-1), await run(`${field}.value`)]).toEqual([["models.longestAnswer", 5000], "5,000"]);
+		};
+		await enter();
+		await run(`${field}.closest(".value").querySelector("[aria-label='Back to what it was at first']").click()`);
+		await browser.rest();
+		expect([values().at(-1), await run(`${field}.value`)]).toEqual([["models.longestAnswer", null], "0"]);
+		await enter();
+		await made.backend.set("models.longestAnswer", 7000);
+		await browser.rest();
+		expect(await run(`${field}.value`)).toBe("7,000");
+		await enter();
+	});
+
+	inPage("a long text whose save fails after its field, or the page, was left is still there, and one hears of it", async () => {
+		const at = { page: "settings", at: "rules.prompt" } as const;
+		const field = control("System prompt");
+		let fail = () => {};
+		const late = (program: MadeUpLibrary) => {
+			const { set } = program.backend;
+			let fails = true;
+			const failing = (key: string, value: unknown) => {
+				program.calls.push(["backend.set", key, value]);
+				return new Promise<void>((_, no) => (fail = () => ((fails = false), no(new Error("The disk is full.")))));
+			};
+			program.backend = { ...program.backend, set: (key, value) => (fails ? failing(key, value) : set(key, value)) };
+		};
+		const begin = async () => {
+			await openAt(at, late);
+			await run(`${field}.focus(); ${field}.setSelectionRange(0, 0)`);
+			await browser.type("Be kind. ");
+		};
+		const has = () => run(`${field}.value.startsWith("Be kind. You work")`);
+		// Saved by the time that went by, and the field is left before that has failed.
+		await begin();
+		await wait(2300);
+		expect(values()).toHaveLength(1);
+		await run(`${field}.blur()`);
+		await wait(200); // Not until it rests: that waits for the save.
+		expect(await has()).toBe(true);
+		fail();
+		await browser.until("document.querySelector('.notice.bad')?.textContent.includes('The disk is full.')");
+		expect(await has()).toBe(true);
+		expect(JSON.stringify(made.begins.kept)).toContain("Be kind.");
+
+		// Gone from the page before it has failed: there again, and saved now, when one comes back.
+		await begin();
+		await press("Memory", "document.querySelector('.settings nav')");
+		await wait(200);
+		expect(await run(`Boolean(${field})`).catch(() => false)).toBe(false);
+		fail();
+		await browser.until("document.querySelector('.notice.bad')?.textContent.includes('The disk is full.')");
+		expect(JSON.stringify(made.begins.kept)).toContain("Be kind.");
+		await press("Rules", "document.querySelector('.settings nav')");
+		await browser.rest();
+		expect([await has(), String(values().at(-1)?.[1]).slice(0, 18)]).toEqual([true, "Be kind. You work "]);
+		await browser.rest();
+		expect(JSON.stringify(made.begins.kept)).not.toContain("Be kind.");
+	});
+
 	inPage("a form with something typed in it asks before it goes, by whichever way; one without goes", async () => {
 		const asks = "[...document.querySelectorAll('dialog h2')].some((each) => each.textContent === 'Throw away what you typed?')";
 		await openAt({ page: "schedules" });
@@ -1564,6 +1652,69 @@ describe("the page", () => {
 		await wait(100);
 		expect(await shown()).toBe("Loans end a day late");
 	});
+
+	inPage("with the real engine: Undo is there as long as it is possible, also after a reload, and brings the files and the chat back", async () => {
+		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
+		mkdirSync(join(data, "connect"), { recursive: true });
+		// The system's place for keys is not for tests.
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		const write = (content: string) => ({ calls: [{ name: "write", args: { file_path: "a.txt", content } }] });
+		const models = madeUpModels([write("one"), { text: "The first." }, write("two"), { text: "The second." }, { text: "The third." }]);
+		const arbor = await openArbor(
+			{ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} },
+			{ models: () => models, openConnect, openTools, openExtras, openEngine },
+		);
+		expect(arbor.problems).toEqual([]);
+		const { backend } = arbor;
+		await backend.saveProvider({ ...PROVIDER, id: "" }, {});
+		await backend.models(PROVIDER.id, true);
+		const { id } = await backend.create({ folder, title: "Undo it", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+		const turn = async (text: string) => {
+			await backend.send(id, { text, files: [] });
+			for (let time = 0; (await backend.sessions()).find((one) => one.id === id)?.state !== "idle"; time++) {
+				if (time > 200) throw new Error("The turn doesn't end.");
+				await wait(50);
+			}
+		};
+		const file = () => readFileSync(join(folder, "a.txt"), "utf8");
+		const web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: null });
+		const undo = "[...document.querySelectorAll('.long-row .button')].find((each) => each.textContent.trim() === 'Undo')";
+		const chat = "document.querySelector('.long-list').textContent";
+		const restore = async (what: string) => {
+			await run("[...document.querySelectorAll('.mine [aria-label=\"This message\"]')].at(-1).click()");
+			await browser.until("document.querySelector('[role=menu]')");
+			await run(`[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === '${what}').click()`);
+			await browser.until(undo);
+		};
+		try {
+			await turn("Write one");
+			await turn("Write two");
+			expect(file()).toBe("two");
+			await browser.open(web.address, "document.querySelector('.sessions .row')");
+			await run("[...document.querySelectorAll('.sessions .row, .sessions .row *')].find((each) => each.textContent === 'Undo it').click()");
+			await browser.until(`document.querySelector('.long-list') && ${chat}.includes('The second.')`);
+
+			await restore("Restore both");
+			expect(file()).toBe("one");
+			expect(await run(`[${chat}.includes('The second.'), ${chat}.includes('as they were before the message')]`)).toEqual([false, true]);
+			await run("window.before = true; location.reload()").catch(() => {});
+			await browser.until(`!window.before && ${undo}`);
+			await run(`${undo}.click()`);
+			await browser.until(`${chat}.includes('The second.') && ${chat}.includes('Undone:') && !${undo}`);
+			expect(file()).toBe("two");
+
+			// The chat goes on: from then on it can't be taken back.
+			await restore("Restore the files");
+			expect(file()).toBe("one");
+			await turn("Go on");
+			await browser.until(`${chat}.includes('The third.') && !${undo}`);
+		} finally {
+			await web.close().catch(() => {});
+			await browser.open("about:blank", "true");
+			await arbor.close();
+		}
+	}, 60_000);
 
 	inPage("from Arbor's own server: nothing the page does is held back, and it finds its way back after a break", async () => {
 		await openPage(browser, null, "dark", "testing/parts.tsx");

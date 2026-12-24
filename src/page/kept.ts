@@ -78,13 +78,13 @@ export function keepDraft(key: string, draft: Draft): void {
 
 /** What such a form had when the page went. */
 export const formOf = <T>(key: string): T | undefined => read().forms.get(key) as T | undefined;
-/** Keeps what is typed into a form until it is closed; null: nothing yet. Nothing secret may be in it. */
+/** Null: nothing is to be kept any more. Nothing secret may be in it. */
+export function keepForm(key: string, typed: unknown): void {
+	const { forms } = read();
+	if (typed === null ? forms.delete(key) : forms.set(key, typed)) soon();
+}
+/** Keeps what is typed into a form until it is closed; null: nothing yet. */
 export function useKept(key: string, typed: unknown): void {
-	const gone = () => void (read().forms.delete(key) && soon());
-	useEffect(() => {
-		if (typed === null) return gone();
-		read().forms.set(key, typed);
-		soon();
-	}, [key, JSON.stringify(typed)]);
-	useEffect(() => gone, [key]);
+	useEffect(() => keepForm(key, typed), [key, JSON.stringify(typed)]);
+	useEffect(() => () => keepForm(key, null), [key]);
 }

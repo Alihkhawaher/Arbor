@@ -265,10 +265,12 @@ test("no text takes long, whatever its 100,000 letters are", () => {
 		...["| a ", "|-", "|---", "a|b\n", "a|b\n--|--\n", "|`"].map((piece) => of(piece)),
 		`a|b\n-${" ".repeat(SIZE)}:`, `\`\`\`${" ".repeat(SIZE)}\``, `a${" ".repeat(SIZE)}b\nc`, `\` ${"x".repeat(SIZE)}\``, `- a${"\n".repeat(SIZE)}b`, `[a](${" ".repeat(SIZE)}`,
 		`${"[a](".repeat(SIZE / 4)}\nb`, `${"![a](".repeat(SIZE / 5)}\nb`, `[${"a.".repeat(900)}](https://b.example) `.repeat(50),
+		`${"~".repeat(SIZE)}\``, `http://${")".repeat(1990)} `.repeat(SIZE / 2000), `[a](${" ".repeat(1990)}\n\n`.repeat(SIZE / 2000),
+		of("a"), of("\u0627"), of("1.1.1."), of("a."), of("\u0627."), of("a-"),
 	];
 	const slow: string[] = [];
 	for (const text of texts) {
-		for (const [name, read] of [["read", () => parse(text)], ["growing", () => parse(text, true)], ["files", () => filesIn(text)]] as const) {
+		for (const [name, read] of [["read", () => parse(text)], ["growing", () => parse(text, true)], ["files", () => filesIn(text)], ["host", () => leadsElsewhere(text, "https://e.example/")]] as const) {
 			const since = performance.now();
 			read();
 			const took = performance.now() - since;
