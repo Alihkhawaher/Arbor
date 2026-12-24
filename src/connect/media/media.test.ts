@@ -422,6 +422,28 @@ test("several media servers: the one in the settings goes first, the list says w
 	for (const one of [media, second]) one.stop();
 });
 
+test("of two providers at one address a session has the key of its own, and the title says when it is another server than its own", async () => {
+	const { host, context, media, call } = await beside({ first: server.url, second: server.url });
+	const titleFor = (name: string, args: Fields) => (
+		media.tools(context.session).find((tool) => tool.name === name)!.check(args, context) as { title: string }
+	).title;
+	const picture = { prompt: "A cat", model: "painter" };
+	host.providers().find(({ id }) => id === "first")!.name = "Omni Server";
+	expect(titleFor("generate_image", picture)).toBe("Make a picture with Omni Server: A cat");
+	expect(titleFor("transcribe_audio", { path: "talk.mp3", model: "ears" })).toBe("Write down what is said in talk.mp3 with Omni Server");
+	context.session.model = { provider: "second", model: "own" };
+	expect(titleFor("generate_image", picture)).toBe("Make a picture: A cat");
+	server.asked = [];
+	expect(await call("generate_image", picture)).toMatchObject({ ok: true });
+	await call("list_media_models");
+	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-second"]));
+	host.settings["media.server"] = server.url.replace("127.0.0.1", "localhost");
+	media.renew("settings");
+	await media.ready(context.session);
+	expect(titleFor("generate_image", picture)).toBe(`Make a picture with ${new URL(server.url).host.replace("127.0.0.1", "localhost")}: A cat`);
+	media.stop();
+});
+
 test("a media server at the address of a provider has that one's key as long as it has none of its own", async () => {
 	await vault.set("media/key", null, "the test");
 	const { call, media } = await beside({ omni: server.url }, server.url);
@@ -470,7 +492,7 @@ test("a provider that gets another address while its key is read: the old addres
 	expect(seen).toEqual(["first no key"]);
 	now = provider(first.url);
 	const session = madeUpSession({ model: { provider: "mine", model: "any" } });
-	const server = await offers.server(session, new AbortController().signal, () => {}); // For a call: chosen anew.
+	const { server } = await offers.server(session, new AbortController().signal, () => {}); // For a call: chosen anew.
 	await server.models();
 	expect(seen).toEqual(["first no key", "second Bearer key-of-the-second"]);
 	for (const one of [offers, first, second]) one.stop();
@@ -498,11 +520,11 @@ test("the media server's address and key change while the vault answers: the old
 			await wait(() => seen.length);
 		} else (offers as unknown as { host: unknown }).host = host; // Nobody has looked yet whose key it is.
 		moves = true;
-		const server = await offers.server(madeUpSession(), new AbortController().signal, () => {});
+		const { server } = await offers.server(madeUpSession(), new AbortController().signal, () => {});
 		await server.models().catch(() => {});
 		expect(moves).toBe(false);
 		host.settings["media.server"] = first.url;
-		await (await offers.server(madeUpSession(), new AbortController().signal, () => {})).models().catch(() => {});
+		await (await offers.server(madeUpSession(), new AbortController().signal, () => {})).server.models().catch(() => {});
 		expect(seen.filter((one) => one.includes("first Bearer key-of-the-second"))).toEqual([]);
 		expect(seen).toContain(when === "get" ? "second Bearer key-of-the-second" : "second no key");
 		for (const one of [offers, first, second]) one.stop();
@@ -522,7 +544,7 @@ test("the media server's key is for the address that it was typed in for", async
 	offers.renew("settings");
 	await wait(() => seen.length > 1);
 	expect(seen).toEqual(["first Bearer key-of-the-first", "second no key"]);
-	const server = await offers.server(madeUpSession(), new AbortController().signal, () => {});
+	const { server } = await offers.server(madeUpSession(), new AbortController().signal, () => {});
 	expect(await server.models().catch(String)).toContain(`was given for ${new URL(first.url).origin}`);
 	expect(readFileSync(join(folder, "media-key.json"), "utf8")).not.toContain("key-of-the-first");
 

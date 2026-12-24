@@ -80,7 +80,8 @@ server, and every other provider that says in its list of models which of them d
 sessions, whatever model they chat with. A provider that lists only names, as OpenAI does, serves the sessions that chat with it. Arbor
 never picks a model. The chat's model reads the list with what each server says of its models, and names one. With several servers the
 list has the server before the model (`omni/painter`); a name alone means the first server that has it, in the order above. Each server
-gets only its own key, and one that doesn't answer holds up neither the others nor, after its first two seconds, a turn.
+gets only its own key; of two providers at one address a session has the key of its own. The title of a call names the server when it
+isn't the session's own. One that doesn't answer holds up neither the others nor, after its first two seconds, a turn.
 
 - `generate_image`, `edit_image`, `generate_speech`, `transcribe_audio`, `generate_video` and `list_media_models` are there when one
   of these servers has a model for them. What is made is saved in the folder `media` of the project, never over a file that is there, and

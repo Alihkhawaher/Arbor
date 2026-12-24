@@ -226,8 +226,12 @@ export class MediaTools {
 		const rest = Object.entries(others).map(
 			([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`
 		);
+		// It may cost money there, and what goes along is the user's.
+		const model = textOf(args.model).trim();
+		const where = model && this.offers.where(context.session, model);
+		const by = where && ` with ${where}`;
 		return {
-			title: isText ? `${title} ${about}` : `${title}: ${about}`, detail: [textOf(words), ...rest].join("\n"),
+			title: isText ? `${title} ${about}${by}` : `${title}${by}: ${about}`, detail: [textOf(words), ...rest].join("\n"),
 			inPlan: isText || `${name} makes a file, and plan mode only reads. Put it into the plan.`,
 			changes: isText ? [] : [this.place(job, args, context)],
 			needs: [...asksToRead(context, reads(args)), ...(isText ? [] : [SAVING])],
@@ -250,8 +254,7 @@ export class MediaTools {
 		const choose = async () => "Name the model that suits best. There "
 			+ `are:\n${await this.offers.list(session, signal, job)}`;
 		if (!named) return { ok: false, text: await choose() };
-		const { model, about } = this.offers.find(session, named);
-		const server = await this.offers.server(session, signal, (line) => context.output(line), named);
+		const { server, model, about } = await this.offers.server(session, signal, (line) => context.output(line), named);
 		// Before anything is made: a wrong place would cost minutes of work.
 		const place = job === "transcript" ? "" : this.place(job, args, context);
 		let made: Medium[] | string;
