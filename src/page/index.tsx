@@ -43,7 +43,7 @@ function Screen({ at }: { at: Place }): Child {
 	}
 }
 
-/** What failed, or can be undone. It stays until it is read: only the next one takes its place. */
+/** What failed. It stays until it is read: only the next one takes its place. */
 function Notice() {
 	const said = notice.use();
 	return said && (

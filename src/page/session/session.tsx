@@ -7,7 +7,7 @@ import { Button } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Field } from "../parts/field";
 import { isEscOurs } from "../parts/keys";
-import { LongList } from "../parts/long-list";
+import { LongList, type LongListHold } from "../parts/long-list";
 import { Empty } from "../parts/mark";
 import { MenuButton, type MenuItems } from "../parts/menu";
 import { FormDialog, Sure } from "../parts/sheet";
@@ -46,17 +46,13 @@ export function SessionScreen({ id }: { id: string }) {
 		keepDraft(id, { ...draft, text: [text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])] });
 		setAgain((count) => count + 1);
 	};
+	const list = useRef<LongListHold | null>(null);
 	const draw = useMemo(() => {
 		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
-			let stayed: string[] = [];
-			if (!(await run(arbor.backend.restore(id, item.id, what).then((names) => (stayed = names))))) return;
+			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
 			if (edit) putBack(item.text, item.files);
-			notice.set({
-				text: what.files ? (what.chat ? "The session and its files are as they were before this message." : "The files are as they were before this message.") + (stayed.length ? ` But not ${stayed.length === 1 ? "one file" : `${stayed.length} files`}: see the chat.` : "")
-					: "The session is as it was before this message.",
-				bad: false,
-				act: { label: "Undo", run: () => (notice.set(null), void run(arbor.backend.undoRestore(id))) },
-			});
+			// There stands what came of it, with its Undo.
+			list.current?.toEnd();
 		};
 		const menu = (item: MessageItem) => {
 			const { state, recorded } = latest.current ?? {};
@@ -110,7 +106,7 @@ export function SessionScreen({ id }: { id: string }) {
 		<div className="screen narrow-aware">
 			<Head info={info} />
 			<LongList
-				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36}
+				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
 				onStart={() => void followed.older()}
 			/>
 			<Beside info={info} onTakeBack={putBack} />

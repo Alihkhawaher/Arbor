@@ -688,7 +688,15 @@ describe("the page", () => {
 	});
 
 	inPage("back to a message, with its text to change, and Undo", async () => {
-		await open("done");
+		// As the engine does it: a note that says for how long it can be undone.
+		const NOTE = 900;
+		await open("done", (program) => {
+			program.backend.restore = async (id, item) => {
+				program.change(id, { type: "cut", from: item });
+				program.change(id, { type: "add", item: { type: "note", level: "info", id: NOTE, at: Date.now(), text: "The chat and the files are as they were.", undo: true } });
+				return [];
+			};
+		});
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
 		await browser.rest();
 		await browser.click(".mine", "right");
@@ -697,9 +705,26 @@ describe("the page", () => {
 		await browser.rest();
 		expect(lastCall(made, "backend.restore")).toEqual(["done", 1, { files: true, chat: true }]);
 		expect(await run("document.querySelector('.composer textarea').value")).toMatch(/^Packets borrowed on 31 January/);
-		expect(await run("document.querySelectorAll('.long-row').length")).toBe(0);
-		await browser.click(".notice .button");
+		expect(await run("[document.querySelectorAll('.long-row').length, document.querySelector('.notice')]")).toEqual([1, null]);
+		await loadAgain();
+		await browser.click(".long-row .button");
 		expect(lastCall(made, "backend.undoRestore")).toEqual(["done"]);
+		made.change("done", { type: "set", id: NOTE, fields: { undo: false } });
+		await browser.rest();
+		expect(await run("[document.querySelectorAll('.long-row').length, document.querySelectorAll('.long-row .button').length]")).toEqual([1, 0]);
+	});
+
+	inPage("after a restore of the files alone the end of the chat is shown, where its Undo is", async () => {
+		await open("done", (program) => {
+			program.backend.restore = async (id) => (program.change(id, { type: "add", item: { type: "note", level: "info", id: 900, at: Date.now(), text: "The files are as they were.", undo: true } }), []);
+		});
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.rest();
+		await browser.click(".mine", "right");
+		await browser.until("document.querySelector('[role=menu]')");
+		await run("[...document.querySelectorAll('[role=menuitem]')].find((each) => each.textContent === 'Restore the files').click()");
+		await browser.rest();
+		expect(await run("(() => { const button = [...document.querySelectorAll('.long-row .button')].at(-1)?.getBoundingClientRect(); return Boolean(button) && button.top > 0 && button.bottom < document.querySelector('.composer').getBoundingClientRect().top; })()")).toBe(true);
 	});
 
 	inPage("the menu of a message has a button that is seen and that the keyboard reaches", async () => {

@@ -246,6 +246,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 			return (
 				<Step {...ends} state={item.level === "error" ? "failed" : undefined}>
 					<div className="note quiet" dir="auto">{withCode(item.text)}</div>
+					{item.undo && <Button icon={<RotateCcw size={16} />} onPress={() => void run(arbor.backend.undoRestore(followed.session))}>Undo</Button>}
 				</Step>
 			);
 		case "tool":

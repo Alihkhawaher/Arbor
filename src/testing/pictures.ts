@@ -37,6 +37,10 @@ const SCREENS: Record<string, Screen> = {
 	busy: { at: chat("spring"), then: async (_browser, made) => live(made, "spring") },
 	beside: { at: chat("spring"), then: (browser) => browser.click(".beside button[aria-expanded]") },
 	question: { at: chat("winter") },
+	restored: {
+		at: chat("done"),
+		then: async (_browser, made) => made.change("done", { type: "add", item: { type: "note", level: "info", id: 900, at: Date.now(), text: 'The files are as they were before the message "Packets borrowed on 31 January". Left as it is, since something else changed it: src/due.ts', undo: true } }),
+	},
 	unsaved: {
 		at: chat("done"),
 		then: async (browser) => (await browser.key("F2"), await browser.until("document.querySelector('dialog input')"), await browser.type("Pictures"), await browser.key("Escape")),
