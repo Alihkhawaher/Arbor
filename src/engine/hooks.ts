@@ -237,7 +237,8 @@ export class Hooks {
 	#hooks: (Hook & { file: HookFile })[] = [];
 	/** Of the files that the user hasn't answered about yet. */
 	#open: Hook[] = [];
-	#loaded = false;
+	/** Whether it is known which there are. */
+	loaded = false;
 	/** The one of the settings; null when there is none, and `#noShell` says why. */
 	#shell: ShellKind | null = null;
 	#noShell = "";
@@ -254,8 +255,8 @@ export class Hooks {
 	// ---- The files
 
 	async load() {
-		if (this.#loaded) return;
-		this.#loaded = true;
+		if (this.loaded) return;
+		this.loaded = true;
 		const open: HookFile[] = [];
 		const files = this.#files();
 		if (files.length) await this.#findShell();

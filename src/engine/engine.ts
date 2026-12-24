@@ -1,21 +1,21 @@
 /** What the parts of the engine share: sessions and their states, the way of a message into one, and what tools may ask (`Host`). */
 
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
 	type Checkpoints, type CommandRunner, type Event, fits, type Host, type Item, type Job, type Message, type ModelAnswer,
 	ModelError, type Models, type NewSession, type NoteItem, type Origin, type Secrets, type SessionInfo, type Setting,
 	type SettingValue, type State, type ToolSource, type Usage,
 } from "../api";
 import type { EngineParts } from "./index";
-import { newId, parse, readText, reason, writeWhole } from "./disk";
+import { newId, parse, putAside, readText, reason, writeWhole } from "./disk";
 import { Gate } from "./hooks";
 import { allItems, type Entry, lastWords, LogFile, readItems } from "./log";
 import { patience, pause, Servers } from "./servers";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
-import { type Queued, Talk } from "./talk";
+import { BETWEEN, type Queued, Talk } from "./talk";
 import { type Outcome, Turn } from "./turn";
 
 /** How often it looks for what other programs did on this folder. */
@@ -27,6 +27,13 @@ export const isFolder = (path: string) => statSync(path, { throwIfNoEntry: false
 
 /** When it was sent, as its id says. */
 const whenOf = ({ id }: Queued) => Number.parseInt(id.slice(0, -10), 36) || 0;
+const isText = (value: unknown): value is string => typeof value === "string";
+/** Whether a file in a session's folder is a message. Any program could have written it, and one that is odd would end every turn. */
+function isQueued(value: object | null): value is Queued {
+	const { id, message, from, lead } = (value ?? {}) as Partial<Queued>;
+	if (!isText(id) || !/^[\w-]+$/.test(id) || !isText(lead) || !isText(message?.text) || !Array.isArray(message.files) || !message.files.every(isText)) return false;
+	return from?.by === "session" ? isText(from.session) : from?.by === "schedule" || from?.by === "elsewhere" ? isText(from.name) : from?.by === "user" || from?.by === "itself";
+}
 /** Of all that want a file, one gets it. */
 function isTaken(path: string): boolean {
 	try {
@@ -338,6 +345,8 @@ export class Core {
 		this.follow();
 		this.store.elsewhere.delete(talk.id);
 		talk.failed = false;
+		talk.trouble = null;
+		talk.stays.clear();
 		const turn = new Turn(this, talk, compact);
 		talk.turn = turn;
 		this.touch(talk.id);
@@ -360,9 +369,8 @@ export class Core {
 		return names.flatMap((name) => {
 			const path = join(inbox, name);
 			try {
-				const queued = parse(readText(path) ?? "") as Queued | null;
-				const isOne = typeof queued?.id === "string" && typeof queued.message?.text === "string" && Array.isArray(queued.message.files) && queued.from;
-				return [{ path, queued: isOne ? queued : null }];
+				const queued = parse(readText(path) ?? "");
+				return [{ path, queued: isQueued(queued) ? queued : null }];
 			} catch {
 				return []; // Another program holds it for a moment: it stays there for the next look.
 			}
@@ -374,14 +382,28 @@ export class Core {
 		talk.left = talk.turn ? [] : this.#inbox(talk.id).flatMap(({ queued }) => queued ?? []);
 	}
 
+	/** The chat is only made shorter: what lies there now goes on waiting. */
+	letStay(talk: Talk) {
+		for (const { queued } of this.#inbox(talk.id)) if (queued) talk.stays.add(queued.id);
+	}
+
 	/**
 	 * Takes what other programs left for a session, or this one when it ended. Any program could have written such a file, so none can
 	 * speak for the user, and nothing they allowed counts for it.
 	 */
 	collect(talk: Talk) {
-		talk.left = [];
-		for (const { path, queued } of this.#inbox(talk.id))
-			if (isTaken(path) && queued) talk.queue.push({ ...queued, foreign: true, rests: false });
+		talk.left = talk.left.filter(({ id }) => talk.stays.has(id));
+		for (const { path, queued } of this.#inbox(talk.id)) {
+			if (queued && talk.stays.has(queued.id)) continue;
+			if (queued && isTaken(path)) talk.queue.push({ ...queued, foreign: true, rests: false });
+			if (!queued) try {
+				const folder = join(this.store.folder(talk.id), "inbox.odd");
+				putAside(path, folder, basename(path));
+				this.note(talk.id, `A file that was left for this session isn't a message as Arbor writes them. It was put aside: ${join(folder, basename(path))}`);
+			} catch {
+				// Another program was quicker, or holds it.
+			}
+		}
 		talk.queue.sort((a, b) => whenOf(a) - whenOf(b));
 	}
 
@@ -411,6 +433,7 @@ export class Core {
 		const waited = talk.queue.length;
 		try {
 			this.collect(talk);
+			this.#look(talk);
 		} catch {
 			// They stay in the folder for the next turn.
 		}
@@ -493,10 +516,11 @@ export class Core {
 		const runs = !talk.turn && this.store.elsewhere.has(id);
 		const { items, more } = readItems(this.store.log(id), Number.POSITIVE_INFINITY, PAGE, { runs });
 		const all = new Map<number, Item>(items.map((item) => [item.id, item]));
-		const end = items.at(-1)?.id ?? 0;
-		for (const item of talk.live.items) {
-			if (item.id % 1 && item.id < end) item.id = end + (item.id % 1); // Told before this program knew the chat's length.
-			all.set(item.id, item);
+		for (const item of talk.live.items) all.set(item.id, item);
+		if (talk.trouble) {
+			// No page has it yet, as none had the chat. From here on its number stays.
+			if (talk.trouble.id < 0) talk.trouble = { ...talk.trouble, id: (items.at(-1)?.id ?? 0) + BETWEEN };
+			all.set(talk.trouble.id, talk.trouble);
 		}
 		const sorted = [...all.values()].sort((a, b) => a.id - b.id);
 		talk.last = Math.max(talk.last, sorted.at(-1)?.id ?? 0);

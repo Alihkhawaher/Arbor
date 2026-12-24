@@ -184,8 +184,8 @@ export class Turn {
 		if (!this.#stopped) this.core.collect(this.talk);
 		for (const queued of this.talk.queue.filter((one) => !this.#stopped || this.#stopped.has(one))) {
 			// A hook has to look at it first, so it waits for the next turn.
-			if (this.talk.isHeld(queued) || this.hooks.has("UserPromptSubmit")) queued.rests = true;
-			else this.talk.uncopied.push(this.#enter(queued));
+			queued.rests ||= this.talk.isHeld(queued) || !this.hooks.loaded || this.hooks.has("UserPromptSubmit");
+			if (!queued.rests) this.talk.uncopied.push(this.#enter(queued));
 		}
 		this.note(outcome === "stopped" ? "Stopped." : outcome.failed, outcome === "stopped" ? "info" : "error");
 		this.settled = true;
@@ -195,15 +195,15 @@ export class Turn {
 		// Of a crash: without them no server takes the conversation.
 		this.calls.close(INTERRUPTED);
 		const { talk } = this;
-		const queue = talk.queue;
+		const begin = this.compact ? "compact" : "answer";
 		// Only the user's own message ends that: neither a wake nor a compaction, which puts the foreign words into its summary.
-		if (queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
+		if (begin === "answer" && talk.queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
 			talk.foreign = false;
 			talk.foreignYes.clear();
 		} else talk.foreign ||= this.chat.foreign;
-		const begin = this.compact ? "compact" : "answer";
+		if (begin === "compact") this.core.letStay(talk);
 		// Nothing to answer: it was taken back, for example.
-		if (!(await this.#take(begin === "answer")) && begin === "answer") return;
+		else if (!(await this.#take(true))) return;
 		// The session was made before there was a model.
 		const first = this.info().model ? null : await untilStop(this.core.servers.find(), this.signal);
 		if (first) this.core.update(talk.id, { model: first });
@@ -211,6 +211,10 @@ export class Turn {
 		if (begin === "compact") {
 			this.compact = false;
 			await this.#compactor.run("asked");
+			// Only what came meanwhile has the session go on, and takes along what lay there.
+			this.core.collect(talk);
+			if (!talk.isDue) return;
+			talk.stays.clear();
 			if (!(await this.#take())) return;
 		}
 		let cut = 0;
