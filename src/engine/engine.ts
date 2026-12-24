@@ -687,6 +687,7 @@ export class Core {
 		);
 		if (this.#sent.size) await Promise.race([Promise.allSettled(this.#sent), pause(patience.stop, new AbortController().signal)]);
 		for (const talk of this.#talks.values()) talk.flush();
+		this.models.close?.();
 		this.store.close();
 		this.#isClosed = true;
 		// What still waits is there for whoever opens the session next. Last, as a full disk fails here.

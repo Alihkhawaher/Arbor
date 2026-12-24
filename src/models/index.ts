@@ -1,6 +1,7 @@
 /**
  * Every model provider: a table (`table.ts`) over five formats, one file each. A request goes through `send` below: the files
- * are read, the format says what to ask, and each event of the answer goes to its reader.
+ * are read, the format says what to ask, and each event of the answer goes to its reader. The user's own Claude Code is no server and
+ * has its own way (`plan.ts`).
  */
 
 import { type ModelAnswer, ModelError, type ModelInfo, type ModelRequest, type Models, type Piece, type Server } from "../api";
@@ -16,8 +17,9 @@ import { gemini } from "./gemini";
 import type { Tokens } from "./google";
 import { isLlama, listOf } from "./list";
 import { claudeOf, messages } from "./messages";
+import { plan } from "./plan";
 import { responses } from "./responses";
-import { KEY, known, nearest } from "./table";
+import { KEY, known, lineOf, nearest } from "./table";
 import type { Talk } from "./talk";
 import { Target } from "./target";
 
@@ -37,7 +39,10 @@ function limitsOf({ line, near }: Target, { id, context }: ModelInfo): Limits {
 const priced = (at: Target, model: ModelInfo, { said }: Out): ModelInfo =>
 	({ ...model, price: priceAt(at.line.id, model, said.prompt) });
 
-export function models(): Models {
+/** `claude`: the program for the user's subscription; the tests have a made-up one. */
+export function models(claude?: () => string[] | null): Models {
+	const own = plan(claude);
+	const isPlan = ({ provider }: Server) => lineOf(provider)?.format === "program";
 	const tokens: Tokens = new Map();
 	const llamas = new Map<string, boolean>(); // By address and key: asked once, so that a conversation's requests stay alike.
 	const noSummary = new Set<string>(); // The addresses that refuse a summary of the thinking.
@@ -108,9 +113,10 @@ export function models(): Models {
 	}
 
 	return {
-		known,
-		list: (server, signal): Promise<ModelInfo[]> => asked(server, signal, listOf),
+		known, close: own.close,
+		list: (server, signal): Promise<ModelInfo[]> => isPlan(server) ? own.list(server, signal) : asked(server, signal, listOf),
 		async send(server, request, signal, piece: (piece: Piece) => void) {
+			if (isPlan(server)) return own.send(server, request, signal, piece);
 			const out = new Out(piece);
 			let [messages, body]: [Loaded[], Json] = [[], null];
 			const sent = (...went: [Loaded[], Json]) => ([messages, body] = went);

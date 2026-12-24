@@ -41,7 +41,7 @@ const BUDGET: Partial<Record<Thinking, number>> = { low: 4_096, medium: 12_288, 
 
 // ---- What is asked --------------------------------------------------------------------------------------------------
 
-type Block = { type: string; [name: string]: Json };
+export type Block = { type: string; [name: string]: Json };
 const isThinking = ({ type }: Block) => type === "thinking" || type === "redacted_thinking";
 
 export function messages(at: Target, ask: Ask, out: Out): Talk {
@@ -89,7 +89,7 @@ export function messages(at: Target, ask: Ask, out: Out): Talk {
 		...(ask.system ? { system: [{ type: "text", text: ask.system, ...keep }] } : {}),
 		messages: turns,
 	};
-	const reader = new Reader(at, out);
+	const reader = new Reader((event) => at.broke(event), out);
 	return {
 		page: line.format === "bedrock" ? `/model/${id}/invoke-with-response-stream`
 			: line.format === "vertex" ? `/publishers/anthropic/models/${id}:streamRawPredict` : "/messages",
@@ -99,7 +99,7 @@ export function messages(at: Target, ask: Ask, out: Out): Talk {
 	};
 }
 
-function turnsOf(ask: Ask, by: string, print: Print): { role: string; content: Block[] }[] {
+export function turnsOf(ask: Pick<Ask, "messages">, by: string, print: Print): { role: string; content: Block[] }[] {
 	const turns: { role: string; content: Block[] }[] = [];
 	for (const message of ask.messages) {
 		const content = message.role === "user" ? parts<Block>(message.text, message.files, words, place)
@@ -128,7 +128,7 @@ function resultOf({ id, ok, text, files }: Extract<Ask["messages"][number], { ro
 const callOf = ({ id, name, args }: ModelAnswer["calls"][number]): Block =>
 	({ type: "tool_use", id: fitId(id), name, input: argsOf(args) });
 
-function answerOf(answer: ModelAnswer, by: string, before: Print): Block[] {
+export function answerOf(answer: ModelAnswer, by: string, before: Print): Block[] {
 	const { text, calls, sealed } = answer;
 	const own = sealed?.format === "messages" ? (sealed.data as Json) : null;
 	if (own?.by !== by) return [...(text.trim() ? [words(text)] : []), ...calls.map(callOf)];
@@ -149,12 +149,12 @@ function answerOf(answer: ModelAnswer, by: string, before: Print): Block[] {
 
 const ENDS: Record<string, End> = { max_tokens: "length", model_context_window_exceeded: "length", refusal: "refused" };
 
-class Reader {
+export class Reader {
 	/** Each block with the server's number for it. A text has its length, a call its place. */
 	private readonly blocks: { index: number; block: Block; place: number; given: boolean }[] = [];
 	private readonly prompt = { input_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
 
-	constructor(private readonly at: Target, private readonly out: Out) {}
+	constructor(private readonly broke: (event: Json) => Error, private readonly out: Out) {}
 
 	/** True at the last event. */
 	read(event: Json): boolean {
@@ -188,7 +188,7 @@ class Reader {
 			case "message_stop":
 				return true;
 			case "error":
-				throw this.at.broke(event);
+				throw this.broke(event);
 		}
 		return false;
 	}

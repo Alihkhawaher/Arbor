@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { createCipheriv } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -10,7 +10,8 @@ import { type Engine, type Event, ModelError, type ToolSource } from "../api";
 import { openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
-import { madeUpModels, tempFolder } from "../testing";
+import { models } from "../models";
+import { madeUpClaude, madeUpModels, tempFolder } from "../testing";
 import { openTools } from "../tools";
 import { type Arbor, openArbor } from ".";
 
@@ -168,6 +169,44 @@ for (const [version, done] of [
 	const third = await openArbor(around(data));
 	expect(await tried(third)).toContain("was given for another address");
 	await third.close();
+}, 60_000);
+
+test("with the user's own subscription Arbor asks and does the work, the program only answers, and it ends with Arbor", async () => {
+	const note = join(tempFolder(), "note.txt"); // Outside of the session's folder Arbor asks.
+	const claude = madeUpClaude(join(tempFolder(), "claude"), {
+		tool: { name: "write_file", input: { file_path: note, content: "Hello" } },
+		models: [{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus" }],
+	});
+	const arbor = await openArbor(around(folder()), { models: () => models(() => claude.command), openConnect, openTools, openExtras, openEngine });
+	const calls = async () => (await arbor.backend.open(id)).items.flatMap((item) => (item.type === "tool" ? [item] : []));
+	let id = "";
+	try {
+		const { id: provider } = await arbor.backend.saveProvider({ id: "", name: "Claude", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] }, {});
+		expect((await arbor.backend.models(provider, true)).map(({ id }) => id)).toEqual(["claude-opus-5-6"]);
+		({ id } = await arbor.backend.create({ folder: tempFolder(), model: { provider, model: "claude-opus-5-6" } }));
+		const turn = say(arbor, id, "call 1");
+		const waits = await until(async () => (await calls()).find(({ state }) => state === "waits"));
+		expect(existsSync(note)).toBe(false);
+		await arbor.backend.answer(id, waits.id, { type: "approval", yes: true, again: false, words: "" });
+		await turn;
+		expect(readFileSync(note, "utf8")).toBe("Hello");
+		expect((await calls()).map(({ state }) => state)).toEqual(["done"]);
+		await say(arbor, id, "And now?");
+	} finally {
+		await arbor.close();
+	}
+	// One program for the whole chat, and none after Arbor.
+	const chat = claude.heard().filter(({ line }) => line?.type === "user");
+	expect(chat).toHaveLength(2);
+	expect(new Set(chat.map(({ pid }) => pid)).size).toBe(1);
+	const isGone = () => {
+		try {
+			return !process.kill(chat[0].pid, 0);
+		} catch {
+			return true;
+		}
+	};
+	await until(isGone);
 }, 60_000);
 
 test("two whole programs on one folder at the same time: each sees the other's sessions, and one deletes one", async () => {
