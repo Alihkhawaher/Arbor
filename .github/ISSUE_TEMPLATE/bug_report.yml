@@ -1,49 +1,32 @@
-name: 🐛 Bug Report
-description: Something in Arbor doesn't work
-labels: ['bug']
+name: Something doesn't work
+description: Tell what you did and what came of it
+labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: |
-        Leave out API keys, private addresses and anything from your chats that you don't want public.
+      value: Everybody can read this. Leave out keys, private addresses and what your sessions are about.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What did you do, what happened, and what should have happened?
+    validations:
+      required: true
   - type: dropdown
-    id: surface
+    id: where
     attributes:
       label: Where
-      options:
-        - VS Code extension
-        - CLI
-      default: 0
+      multiple: true
+      options: [VS Code, "In the browser (arbor web)", "In the terminal (arbor)"]
     validations:
       required: true
   - type: input
     id: version
     attributes:
-      label: Arbor version
-      description: Shown in Settings, on the About page, and in VS Code's Extensions view
+      label: Arbor's version and your system
+      placeholder: 5.0.0, Windows 11
     validations:
       required: true
-  - type: textarea
-    id: what-happened
-    attributes:
-      label: What happened, and what did you expect?
-    validations:
-      required: true
-  - type: textarea
-    id: steps
-    attributes:
-      label: Steps to reproduce
-      value: |
-        1.
-        2.
-        3.
   - type: input
-    id: provider-model
+    id: model
     attributes:
-      label: Provider and model
-      placeholder: 'e.g., OpenRouter, anthropic/claude-sonnet-4.5'
-  - type: textarea
-    id: system-info
-    attributes:
-      label: VS Code and system
-      description: In VS Code, open `Help → About` (macOS `Code → About Visual Studio Code`) and copy the text.
+      label: Provider and model, if it has to do with one

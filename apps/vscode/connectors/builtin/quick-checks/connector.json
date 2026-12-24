@@ -1,5 +1,0 @@
-{
-	"title": "Quick checks",
-	"summary": "The time now in any time zone, and whether a web address answers (its HTTP status, how long it took).",
-	"default": "read"
-}

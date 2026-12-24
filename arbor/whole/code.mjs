@@ -1,0 +1,251 @@
+/** Drives the installed VS Code with a profile, extensions and a home of its own: windows, commands, the side bar, and Arbor's page in a tab. */
+
+import { execFileSync, spawn } from "node:child_process"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { userInfo } from "node:os"
+import { join, relative, resolve } from "node:path"
+import { PageHand } from "./hand.mjs"
+import { Devtools, Page, until, wait } from "./page.mjs"
+import { OUT } from "./world.mjs"
+
+/** Arbor's page in a tab: a frame in a frame of VS Code's window, which has the mouse and the keys. */
+class TabPage extends Page {
+	contexts = new Map()
+
+	heard(method, params) {
+		if (method === "Runtime.executionContextCreated") this.contexts.set(params.context.auxData.frameId, params.context.id)
+		if (method === "Runtime.executionContextsCleared") this.contexts.clear()
+		super.heard(method, params)
+	}
+	async run(expression) {
+		const { frameTree: { childFrames = [] } } = await this.send("Page.getFrameTree")
+		const contextId = this.contexts.get(childFrames[0]?.frame.id)
+		if (!contextId) throw new Error("The tab's page isn't there yet.")
+		const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, contextId, awaitPromise: true, returnByValue: true })
+		if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+		return result.value
+	}
+	/** Where it stands still: what is still being loaded pushes it about, and nobody clicks that fast. */
+	async place(role, name) {
+		for (let [before, tries] = [null, 0]; ; tries++) {
+			const now = await super.place(role, name)
+			if (!now || (before && (tries > 40 || (now.x === before.x && now.y === before.y)))) return now
+			before = now
+			await wait(50)
+		}
+	}
+	async shift({ x, y }) {
+		const corner = await this.window.run(`(() => { const at = document.querySelector('iframe[name="${this.id}"]').getBoundingClientRect(); return { x: at.left, y: at.top } })()`)
+		return { x: x + corner.x, y: y + corner.y }
+	}
+	input(what, params) {
+		return this.window.input(what, params)
+	}
+	send(method, params) {
+		return method === "Input.insertText" || method === "Page.captureScreenshot" ? this.window.send(method, params) : super.send(method, params)
+	}
+}
+
+export const must = (ok, what) => { if (!ok) throw new Error(typeof what === "string" ? what : JSON.stringify(what)) }
+
+const powershell = (script) => execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 24 })
+const QUIET = ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter"]
+
+/** The installed VS Code, with everything of its own in the world's folder. `exe`: the folder it is installed in; `settings`: more of its settings. */
+export class Code {
+	begun = Date.now()
+
+	constructor(world, { exe = "C:/Program Files/Microsoft VS Code", settings = {} } = {}) {
+		Object.assign(this, { world, exe })
+		this.profile = join(world.folder, "vscode")
+		this.extensions = join(world.folder, "extensions")
+		mkdirSync(join(this.profile, "User"), { recursive: true })
+		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
+			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
+			"window.dialogStyle": "custom", "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all", "workbench.secondarySideBar.defaultVisibility": "hidden",
+			// It would fetch types from npm.
+			"typescript.disableAutomaticTypeAcquisition": true, "js/ts.tsserver.automaticTypeAcquisition.enabled": false, ...settings,
+		}))
+		this.storage = join(this.profile, "User/globalStorage/arbor.arbor")
+		this.place = [`--user-data-dir=${this.profile}`, `--extensions-dir=${this.extensions}`]
+	}
+
+	/** Every place it works in is in this try-out's own folder, and none is one of the user's. */
+	apart() {
+		const { folder, home, data, project, env } = { ...this.world, env: this.world.env() }
+		const places = [this.profile, this.extensions, this.storage, home, data, project, join(home, ".cline"), env.USERPROFILE, env.HOME, env.APPDATA, env.LOCALAPPDATA, env.TEMP]
+		const inside = (place, one) => `${resolve(place)}\\`.toLowerCase().startsWith(`${resolve(one)}\\`.toLowerCase())
+		const theirs = [".arbor", ".cline", ".vscode", "AppData"].map((name) => join(userInfo().homedir, name))
+		for (const place of places) must(inside(place, folder) && inside(folder, OUT) && !theirs.some((one) => inside(place, one)), place)
+		must(!Object.keys(env).some((name) => /^(ARBOR|CLINE|VSCODE)/i.test(name)), "the environment names something of the user's")
+		return `All in ${relative(process.cwd(), folder)}`
+	}
+
+	/** VS Code's own command line. It opens no window. */
+	ask(...words) {
+		// cmd.exe takes the outer quotes away, and what is in them as it stands.
+		const line = [join(this.exe, "bin/code.cmd"), ...words, ...this.place].map((word) => `"${word}"`).join(" ")
+		return execFileSync("cmd.exe", ["/d", "/s", "/c", `"${line}"`], { env: this.world.env(), encoding: "utf8", windowsHide: true, windowsVerbatimArguments: true })
+	}
+	install(file) {
+		const { version } = /-(?<version>\d+\.\d+\.\d+)\.vsix$/.exec(file)?.groups ?? {}
+		const said = this.ask("--install-extension", resolve(file), "--force")
+		must(/successfully installed/.test(said), said)
+		const all = this.ask("--list-extensions", "--show-versions").split(/\s+/).filter((line) => /^arbor\./i.test(line))
+		must(all.length === 1 && (!version || all[0] === `arbor.arbor@${version}`), all)
+		return all[0]
+	}
+
+	/**
+	 * A small extension with Arbor's name says which home and folder VS Code gives it, and puts `key` where the old Arbor had its vault's.
+	 * Nothing of Arbor's may run before: with the real home it would work on the user's own data.
+	 */
+	async standIn(key) {
+		const [folder, said] = [join(this.world.folder, "stand-in"), join(this.world.folder, "stand-in.json")]
+		mkdirSync(folder)
+		writeFileSync(join(folder, "package.json"), JSON.stringify({ name: "arbor", publisher: "arbor", version: "4.1.2999", engines: { vscode: "^1.101.0" }, main: "./index.js", activationEvents: ["onStartupFinished"] }))
+		writeFileSync(join(folder, "index.js"), `exports.activate = async ({ secrets, globalStorageUri }) => {
+			const key = ${JSON.stringify(key ?? null)}
+			if (key) await secrets.store("arbor.vault.key", key)
+			const said = { home: require("os").homedir(), storage: globalStorageUri.fsPath, kept: !key || (await secrets.get("arbor.vault.key")) === key }
+			require("fs").writeFileSync(${JSON.stringify(said)}, JSON.stringify(said))
+		}`)
+		await this.start(`--extensionDevelopmentPath=${folder}`)
+		const { home, storage, kept } = await until("the stand-in's word", () => existsSync(said) && JSON.parse(readFileSync(said, "utf8")), 60_000)
+		await this.quit()
+		const same = (one, other) => one.toLowerCase() === other.toLowerCase()
+		must(same(home, this.world.home) && same(storage, this.storage) && kept, { home, storage, kept })
+	}
+
+	/** Without folders it opens what was open. */
+	async start(...folders) {
+		const begun = Date.now()
+		this.child = spawn(join(this.exe, "Code.exe"), [...this.place, ...QUIET, "--remote-debugging-port=0", ...folders], { env: this.world.env(), stdio: "ignore" })
+		this.devtools = await until("VS Code's debugging port", () => Devtools.of(this.profile, 1000).catch(() => null), 60_000)
+		this.window = await this.windowOf()
+		return Date.now() - begun
+	}
+
+	/** One more window beside the first. */
+	async another(folder) {
+		const { targetId } = this.window
+		spawn(join(this.exe, "Code.exe"), [...this.place, ...QUIET, "--new-window", folder], { env: this.world.env(), stdio: "ignore" })
+		return this.windowOf([targetId])
+	}
+
+	async reload() {
+		this.look()
+		await this.window.run("window.arborOld = true")
+		await this.command("Developer: Reload Window")
+		await until("the window loaded again", () => this.window.run("!window.arborOld && Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
+	}
+
+	async windowOf(not = []) {
+		const target = await until("a window of VS Code", async () => (await this.devtools.send("Target.getTargets")).targetInfos
+			.find(({ type, url, targetId }) => type === "page" && url.includes("workbench") && !not.includes(targetId)), 60_000)
+		const window = await this.devtools.attach(target.targetId)
+		await until("its side bar's icons", () => window.run("Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
+		return window
+	}
+
+	async command(title, window = this.window) {
+		await window.key("F1")
+		// A page that had the keyboard may take it back once more: what is typed then would go into its message.
+		const ready = () => window.run("document.hasFocus() && document.activeElement?.matches('.quick-input-widget input')")
+		await until("the command palette", async () => (await ready()) && (await wait(150), ready()))
+		await window.send("Input.insertText", { text: title })
+		await until(`the command "${title}"`, () => window.run(`[...document.querySelectorAll(".quick-input-list .monaco-list-row")].some((row) => row.ariaLabel?.includes(${JSON.stringify(title)}))`))
+		await window.key("Enter")
+	}
+
+	/** Types into VS Code's own box. */
+	async enter(text, window = this.window) {
+		await until("a box to type in", () => window.run("Boolean(document.querySelector('.quick-input-widget input, .monaco-inputbox input')?.checkVisibility())"))
+		await window.key("Control+a")
+		await window.send("Input.insertText", { text })
+		await window.key("Enter")
+	}
+
+	/** Arbor's page in the tab that is in front; `not`: the page that is there until now. */
+	async tab(window = this.window, not = null) {
+		const id = await until("a tab with a page", () => window.run(`[...document.querySelectorAll("iframe.webview.ready")].find((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50 && one.name !== ${JSON.stringify(not?.id ?? "")})?.name`), 20_000)
+		return this.pageOf(id, window)
+	}
+	async pageOf(id, window = this.window) {
+		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)))
+		const { sessionId } = await this.devtools.send("Target.attachToTarget", { targetId: target.targetId, flatten: true })
+		const page = Object.assign(new TabPage(this.devtools, sessionId, target.targetId), { window, id })
+		await Promise.all([page.send("Page.enable"), page.send("Runtime.enable")])
+		await page.loaded()
+		return page
+	}
+
+	/** A user at this tab, who knows nothing but what stands on the page. */
+	async user(not) {
+		const user = new PageHand(this.world)
+		user.page = await this.tab(this.window, not)
+		return user
+	}
+
+	/** The pages in sight: one, or one in each part of a divided window. */
+	inSight(window = this.window) {
+		return window.run(`[...document.querySelectorAll("iframe.webview.ready")].filter((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50).map((one) => one.name)`)
+	}
+
+	/** The tab in sight that has this, once there is one. */
+	shows(text) {
+		return until(`a tab with "${text}"`, async () => {
+			for (const id of await this.inSight()) {
+				// While a window is loaded VS Code still changes the frames about.
+				const page = await this.pageOf(id).catch(() => null)
+				if ((await page?.text().catch(() => null))?.includes(text)) return page
+			}
+		}, 30_000)
+	}
+
+	/** Opens a closed group in the side bar. */
+	async group(name, window = this.window) {
+		const closed = `[...document.querySelectorAll(".sidebar [role=treeitem][aria-expanded=false]")].some((row) => row.textContent.includes(${JSON.stringify(name)}))`
+		if (await window.run(closed)) await window.click(".sidebar [role=treeitem] .label-name", name)
+	}
+
+	rows(window = this.window) {
+		return window.run(`[...document.querySelectorAll(".sidebar [role=treeitem]")].map((row) => row.ariaLabel + " | " + row.textContent)`)
+	}
+	tabs(window = this.window) {
+		return window.run(`[...document.querySelectorAll(".tabs-container [role=tab]")].map((tab) => tab.ariaLabel)`)
+	}
+
+	async quit() {
+		this.look()
+		const gone = new Promise((done) => this.child.once("exit", done))
+		this.devtools.send("Browser.close").catch(() => {})
+		await Promise.race([gone, wait(15_000)])
+		this.end()
+	}
+
+	/** The process ids of this window and all that it began. A window that is loaded again leaves some of its own behind. */
+	known = new Set()
+	look() {
+		const all = powershell("Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }").trim().split(/\s*\n/).map((line) => line.split(" ").map(Number))
+		const found = new Set([this.child.pid])
+		for (let size = 0; size !== found.size;) {
+			size = found.size
+			for (const [one, parent] of all) if (found.has(parent)) found.add(one)
+		}
+		for (const one of found) this.known.add(one)
+	}
+
+	/**
+	 * Ends what is left of it, all begun since: programs with this try-out's own folder in their command line, and what VS Code
+	 * asked git as it went, which then may wait for ever. Nothing else is touched.
+	 */
+	end() {
+		powershell(`$family = @(${[...this.known].join(",")}); Get-CimInstance Win32_Process -Filter "Name = 'Code.exe' or Name = 'node.exe' or Name = 'git.exe' or Name = 'cmd.exe'" | Where-Object { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() -ge ${this.begun} -and (($_.Name -notin 'git.exe', 'cmd.exe' -and $_.CommandLine -and $_.CommandLine.Contains('${this.world.folder}\\')) -or ($_.Name -in 'git.exe', 'cmd.exe' -and $family -contains $_.ParentProcessId)) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`)
+	}
+
+	/** What VS Code's messages say right now. */
+	told() {
+		return this.window.run(`[...document.querySelectorAll(".notification-list-item-message")].map((one) => one.textContent).join(" | ")`)
+	}
+}

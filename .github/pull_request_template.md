@@ -1,21 +1,9 @@
-### Related Issue
+<!-- One fix or one feature. If there is an issue for it, name its number. -->
 
-<!-- The issue this fixes, if there is one: #123 -->
+**What was wrong or missing, and what is there now**
 
-### Description
+**How you tried it, and what you saw** <!-- With pictures from before and after when it can be seen -->
 
-<!-- What was wrong or missing, and how this changes it -->
-
-### Test Procedure
-
-<!-- What you ran, and what you saw -->
-
-### Pre-flight Checklist
-
--   [ ] One feature or fix only
--   [ ] Tests, types and lint pass for what changed (see `AGENTS.md`)
--   [ ] Nothing personal in it: names, addresses, PC names, local paths, keys
-
-### Screenshots
-
-<!-- Before and after, for changes you can see -->
+- [ ] `bun run check` and `bun run test` pass in `src`
+- [ ] A test fails without this change
+- [ ] Nothing personal is in it: names, addresses, paths, keys
