@@ -46,10 +46,11 @@ the new one is done, its last answer comes back as a message, whether it finishe
 Any session can read what another one said last, and send it a message (`list_sessions`, `read_session`, `send_to_session`). The
 answer comes as a message as well; nobody waits in a loop.
 
-**Whose words count.** A message from a session's own sub session or parent counts like the user's. Words from any other session,
-from a timer that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and
-a lasting yes given in it ends with the user's next message. The same goes for a parent in Auto that writes to a sub session in
-Bypass: it can't have things done there that it would have to ask for itself.
+**Whose words count.** What a schedule sends are the user's own words, written beforehand: what they allowed for good counts
+there. A message from a session's own sub session or parent counts like the user's. Words from any other session, from a timer
+that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and a lasting
+yes given in it ends with the user's next message. The same goes for a parent in Auto that writes to a sub session in Bypass: it
+can't have things done there that it would have to ask for itself.
 
 In Plan mode a session sends messages only to its parent and to sessions that plan too. Otherwise another one would make its
 changes.
@@ -60,6 +61,26 @@ Before each message the files are kept as they are ([tools.md](tools.md), "Check
 back to before it: the files, the chat, or both. Of the files only what this session did goes back; the chat names what stayed as it
 was. The restore itself can be undone until the chat goes on. The chat's file keeps
 everything; going back is a line in it, too.
+
+## Sessions that a schedule begins
+
+They are like any other, with three differences: such a session is always in Auto, it has no parent, and its first message says which
+schedule it is from. What it asks waits for the user. When there is no model, or its provider, folder or project is gone, no session is
+made, and whoever wanted it hears why. That goes for a sub session, too: the model that starts it gets the reason.
+
+## A chat as a file
+
+A chat can be saved as Markdown, all of it, also while the session works: then as it is at that moment.
+
+- **What is in it:** the name, folder, model and days at the top. Then each message with who wrote it and when, each answer, and each step
+  as a row that opens to its detail and result. A result ends after 2,000 characters, and says so. Files stand there by their paths. It
+  says where the chat went back to an earlier message, and where a summary took the place of the older part.
+- **What isn't:** the system prompt, the notes in brackets, the thinking, and what was taken back.
+- **What somebody wrote stays in its place.** HTML in it is shown and does nothing, a block of code that was left open is closed, its headings
+  are lower than the file's own, and a picture is a link, so that opening the file loads nothing. For that a block of code inside a list
+  moves to the start of the line. In a few places, as in code that stands in a quote, "<" is to be read as "&lt;".
+
+It is read from the disk once, from its end, and only what goes into the file is kept in memory. How: `engine/chatfile.ts`.
 
 ## Several programs
 

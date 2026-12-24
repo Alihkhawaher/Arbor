@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import {
 	type Backend, fits, type Item, type Message, type PastSession, type SessionChange, type SessionInfo, type Stayed, type ToolItem,
 } from "../api";
+import { chatFile } from "./chatfile";
 import { contextUse } from "./compact";
 import { newId, reason } from "./disk";
 import { type Core, isFolder } from "./engine";
@@ -14,6 +15,8 @@ import type { Kept } from "./store";
 import { templates, useTemplate } from "./templates";
 
 const SWITCHED = "The user has read your plan and agrees to it: carry it out now.";
+
+const bare = (text: unknown) => String(text).replace(/\r\n?/g, "\n").trim();
 
 export function makeBackend(core: Core): Backend {
 	const { store, servers } = core;
@@ -175,7 +178,7 @@ export function makeBackend(core: Core): Backend {
 				return tell(id, stayed);
 			}),
 
-		chatFile: () => Promise.reject(new Error("A chat can't be saved as a file yet.")),
+		chatFile: async (id) => chatFile(core, id),
 		projects: async () => store.projects.get(),
 		async saveProject({ id, name, folder }) {
 			if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
@@ -217,7 +220,9 @@ export function makeBackend(core: Core): Backend {
 			const setting = core.settings.find((one) => one.key === key);
 			if (!setting) throw new Error(`There is no setting "${key}".`);
 			if (value !== null && !fits(setting, value)) throw new Error(`"${setting.label}" can't have this value.`);
-			store.set(key, value);
+			// What is the same as the default isn't kept, so that a later version's text comes by itself.
+			const same = setting.kind.type === "text" && bare(value) === bare(setting.default);
+			store.set(key, same ? null : value);
 			core.changed("settings");
 			core.lookAgain();
 		},
