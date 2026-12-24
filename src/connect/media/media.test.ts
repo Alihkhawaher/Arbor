@@ -355,6 +355,17 @@ test("a session whose server has nothing gets the one in the settings, with its 
 	expect(server.asked.every(({ key }) => key === "Bearer another-made-up-key")).toBe(true);
 });
 
+test("a media server is an address of the web, as people type it; anything else counts as none", async () => {
+	for (const [typed, url] of [
+		[" localhost:1234/ ", "http://localhost:1234/v1"], ["one.example:8443/v1/models", "https://one.example:8443/v1"],
+		["odd://one.example", ""], ["file:///etc", ""], ["one example", ""], ["", ""],
+	]) {
+		const offers = new Offers(join(tempFolder(), "media-models.json"), vault) as any;
+		offers.host = madeUpHost({ settings: { "media.server": typed } }); // Without a start: nobody is asked.
+		expect(offers.ofSettings(), typed).toBe(url);
+	}
+});
+
 /** A server that only writes down which key it was sent. */
 async function serve(name: string, seen: string[]) {
 	const server = createServer((asked, answer) => {

@@ -586,6 +586,32 @@ test("two windows that give a provider another address at once don't mix their k
 	}
 }, 20_000);
 
+test("an address without its protocol is read as the models read it: another computer doesn't get the key, another path keeps it", async () => {
+	const { here, vault } = await slowVault(false);
+	const move = async (url: string, key?: string) => {
+		await here.backend.saveProvider({ id: "mine", name: "", known: "shop", values: { url }, secrets: [] }, key ? { key } : {});
+		return (await here.host.server("mine"))!.secrets.key ?? "-";
+	};
+	for (const [from, ...others] of [
+		["localhost:1234", "other:1234", "localhost:1235", "http://other:1234", "https://localhost:1234"],
+		["one.example:8443/v1", "two.example:8443/v1", "one.example/v1", "http://one.example:8443/v1"],
+		["one.example/v1", "two.example/v1"],
+		["odd://one.example/v1", "odd://two.example/v1"],
+	])
+		for (const to of others) {
+			expect([from, await move(from, "k-1")]).toEqual([from, "k-1"]);
+			expect([from, to, await move(to), vault.size]).toEqual([from, to, "-", 0]);
+		}
+	for (const [from, ...others] of [
+		["localhost:1234", "localhost:1234/v2", " LocalHost:1234/V2/ ", "http://localhost:1234/v1"],
+		["one.example:8443/v1", "ONE.example:8443", "https://one.example:8443/v2"],
+		["one.example/v1", "One.Example/v2", "https://one.example:443"],
+	]) {
+		await move(from, "k-1");
+		for (const to of others) expect([to, await move(to)]).toEqual([to, "k-1"]);
+	}
+});
+
 test("a save that another window overtakes with another address leaves nothing of its own there, and brings nothing back from it", async () => {
 	const { here, there, held, save, pair } = await slowVault(false);
 	await save(here, "one", "key-of-one", "more-of-one");
