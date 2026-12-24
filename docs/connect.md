@@ -17,7 +17,11 @@ Programs on this computer, servers on the web (streamable HTTP and the older for
 - **Nothing starts from the file alone.** A server that is new in `mcp.json`, or was changed there, waits: it isn't started or asked
   anything, and it gets no secret. Its page in the settings shows the whole entry, and *Start* there is the user's yes, as is adding or
   saving a server on that page. A chat says once that one waits. No tool, hook or session can give this yes. It is kept sealed with the
-  vault's key, for this name and this entry only: back as it was, it starts again. Switching a server on is no yes.
+  vault's key, for this name and this entry only: back as it was, it starts again. Switching a server on is no yes to what it is, and one
+  that the user switched off isn't switched on by the file.
+- **What decides is sealed too**: which tools only read or can't be taken back, which secrets an entry may read, and which lasting yes was
+  taken back. A list of tools in `mcp-kept.json` that Arbor didn't write is none, and the server is asked for it again. What was kept
+  before Arbor sealed it is sealed as it is, at the first start.
 - **`autoApprove`** names tools that run without a question. It counts as far as it stood in the entry when the user said yes, or was
   switched on the page. What is written into the file later is passed over.
 - **What was there before Arbor asked for this** counts as allowed, when it had been started. That is looked at once, at the first

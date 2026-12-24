@@ -35,6 +35,9 @@ function open(key: Buffer, name: string, sealed: Uint8Array): string {
 	return Buffer.concat([decipher.update(sealed.subarray(28)), decipher.final()]).toString("utf8");
 }
 
+/** Texts that only Arbor can have written, for files that other programs can write to; see `VaultStore.sealed`. */
+export interface Seals { seal(name: string, value: string): string; open(name: string, sealed: string): string | null }
+
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
 	private readonly keyFile: string;
@@ -103,16 +106,26 @@ export class VaultStore implements Secrets {
 	 * any other. No secret can have such a name, so none passes for it.
 	 */
 	async sealed(name: string, value: string): Promise<string> {
-		return seal((await this.ready()).key, `:${name}`, value).toString("base64");
+		return (await this.seals()).seal(name, value);
 	}
 
 	async unsealed(name: string, sealed: string): Promise<string | null> {
+		return (await this.seals()).open(name, sealed);
+	}
+
+	/** Both at once, for who can't wait between two looks at a file. */
+	async seals(): Promise<Seals> {
 		const { key } = await this.ready();
-		try {
-			return open(key, `:${name}`, Buffer.from(sealed, "base64"));
-		} catch {
-			return null;
-		}
+		return {
+			seal: (name, value) => seal(key, `:${name}`, value).toString("base64"),
+			open: (name, sealed) => {
+				try {
+					return open(key, `:${name}`, Buffer.from(sealed, "base64"));
+				} catch {
+					return null;
+				}
+			},
+		};
 	}
 
 	/** Does this once in the life of the vault, and says when that was. */
