@@ -149,6 +149,16 @@ describe("The user's own changes", () => {
 		expect(readFileSync(join(k.data, "history.jsonl"), "utf8")).not.toContain("horses");
 	});
 
+	test("without a copy nothing is restored, neither the files nor the chat, and there is no row", async () => {
+		const k = await kit([DONE], [], { checkpoints: { restore: async () => null } });
+		const id = await k.start("Go");
+		await k.rests(id);
+		const { items } = await k.backend.open(id);
+		for (const chat of [true, false]) await fails(k.backend.restore(id, items[0].id, { files: true, chat }), "There is no copy of the files");
+		expect((await k.backend.open(id)).items).toEqual(items);
+		expect(await all(k)).toEqual([]);
+	});
+
 	test("a restore of the files, and taking it back", async () => {
 		const back = { stayed: [], changed: [file("a.txt")], mark: "m1" };
 		const k = await kit([DONE], [], { checkpoints: { restore: async () => back, undo: async () => back } });

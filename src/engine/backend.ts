@@ -145,6 +145,7 @@ export function makeBackend(core: Core): Backend {
 				const message = findMessage(store.log(id), item);
 				if (!message) throw new Error("There is no such message in this chat.");
 				const back = files ? await core.checkpoints.restore(core.info(id), item) : null;
+				if (files && !back) throw new Error("There is no copy of the files from before this message.");
 				const stayed = back?.stayed ?? [];
 				const talk = core.talk(id);
 				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
