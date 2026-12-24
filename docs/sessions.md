@@ -144,7 +144,10 @@ files, skills, rules, hooks, connectors, MCP servers, memory, schedules, setting
   reads, or was refused, has none. The row says how it ended, and who let it: the user just then, an earlier "Don't ask again", a setting,
   Bypass, or nobody, as nobody had to.
 - **The user's own**: settings, but not how things look; model providers; a lasting yes that they took back; a restore of the files. Of a
-  provider only the name stands there, never what is in it or its key. What the other pages change, their part tells.
+  provider only the name stands there, never what is in it or its key. Also schedules, with all of them before and after; sessions taken out
+  of the memory; connectors and MCP servers switched on and off; servers added, changed, allowed or removed, by name alone, as a key may stand
+  in them; which of their tools ask; and the vault's entries, by their label alone, or by the site where the browser kept a
+  sign-in. Of what a model's tool changes the call has its row.
 - **What a call changed** its tool tells. Where it doesn't, the files that the call named are looked at before and after.
 - **It stays when its session is deleted**, until the user has it forgotten, for one session or all. Of the oldest some go when there are more
   than 100,000.
@@ -158,8 +161,8 @@ files, skills, rules, hooks, connectors, MCP servers, memory, schedules, setting
   changed it since. Not while the session works, and not when it is deleted, as its copies went with it.
 - **A setting**, the user's rules among them, goes back when it still is as this change left it. After another change that one has to go
   back first.
-- **Else nothing changes, and the reason is told.** Of a provider, a key, a lasting yes, and what another page changed, the history only knows that
-  it happened.
+- **Else nothing changes, and the reason is told.** Of a provider, a key, a server and a lasting yes the history only knows that it
+  happened, and what another page changed is changed again on that page.
 - Bringing back is a row of its own, and can be brought back in turn.
 
 It is one file, `history.jsonl`, that all windows write under a lock. How: `engine/history.ts`.

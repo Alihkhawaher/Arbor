@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import type { Told } from "../../api";
 import { openConnect } from "../index";
 import { type Run, vaultKey } from "./key";
 import { type OldVault, VaultStore } from "./store";
@@ -461,6 +462,26 @@ test("each kind keeps its fields: the open ones stand on the page, the hidden on
 	expect(await screen.reveal(note, "text")).toBe("made-up words");
 	expect([await screen.reveal(name, "user"), await screen.reveal(card, "password")]).toEqual(["", ""]);
 	expect((await screen.log(null, card)).map(({ did, who }) => [did, who])).toEqual([["shown", "you"], ["added", "you"]]);
+});
+
+test("the history hears of an entry by its label alone, and nothing of what others do in the vault", async () => {
+	const store = vault(folder());
+	const did: [string, Told[]][] = [];
+	const screen = store.screen((what, changed) => void did.push([what, changed]));
+	const name = await screen.add(login({ otp: "MADEUPOTP" }));
+	await screen.change(name, { fields: { password: "another-made-up" } });
+	await screen.change(name, { label: "The other shop" });
+	await screen.reveal(name, "password");
+	await screen.remove(name);
+	await screen.remove(name);
+	await store.set("a-key", SECRET, "a test");
+	await expect(screen.add(login({ password: "" }))).rejects.toThrow("nothing secret");
+	expect(did.map(([what, [{ kind, name, state, before, after }]]) => [what, kind, name, state, before, after])).toEqual([
+		["Added The shop to the vault", "setting", "The shop", "new", null, null], ["Changed The shop in the vault", "setting", "The shop", "changed", null, null],
+		["Changed The shop in the vault", "setting", "The other shop", "changed", "The shop", "The other shop"],
+		["Removed The other shop from the vault", "setting", "The other shop", "gone", null, null],
+	]);
+	for (const hidden of [SECRET, "another-made-up", "MADEUPOTP", SHOP, "sam"]) expect(JSON.stringify(did)).not.toContain(hidden);
 });
 
 test("what doesn't fit is refused, and nothing is kept of it", async () => {

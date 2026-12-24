@@ -213,7 +213,11 @@ inBrowser("signing in from the vault", () => {
 		await wait(() => !!page.offer);
 		expect(await offer()).toEqual({ site: shop(""), user: "ann", changed: false });
 		expect(has.size).toBe(0);
+		const did: unknown[][] = [];
+		host.userDid = (...told) => void did.push(told);
 		await tabs.browser.offered(id, true);
+		expect(did).toMatchObject([[`Kept the sign-in for ${shop("")} in the vault`, [{ kind: "setting", state: "new", before: null, after: null }]]]);
+		expect(JSON.stringify(did)).not.toMatch(/ann|first1/);
 		expect([await offer(), [...has]]).toEqual([undefined, [[`${shop("")} ann`, "first1"]]]);
 
 		// The name on a page of its own, then another password for it.
@@ -226,7 +230,7 @@ inBrowser("signing in from the vault", () => {
 		await wait(() => !!page.offer);
 		expect(await offer()).toMatchObject({ changed: true });
 		await tabs.browser.offered(id, false);
-		expect([await offer(), [...has.values()]]).toEqual([undefined, ["first1"]]);
+		expect([await offer(), [...has.values()], did.length]).toEqual([undefined, ["first1"], 1]);
 
 		// Not what it has, what didn't work, what nobody sent, nor on a site where the user wants none.
 		const none = async () => {

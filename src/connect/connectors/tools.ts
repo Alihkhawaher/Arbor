@@ -6,7 +6,7 @@
 
 import { join } from "node:path";
 import type { Args, Check, Connector, Connectors, Host, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { clip, type Fields, isFields, isNear, textOf } from "../util";
+import { clip, type Fields, isFields, isNear, textOf, toldOf } from "../util";
 import type { VaultStore } from "../vault/store";
 import { isOpenName } from "../vault/tools";
 import { type Action, argumentFault, readText, secretsIn } from "./format";
@@ -364,6 +364,7 @@ export class ConnectorTools implements Connectors {
 	async setOn(name: string, on: boolean): Promise<void> {
 		this.shelf.setOn(name, on);
 		this.changed();
+		this.host?.userDid(`Switched the connector ${name} ${on ? "on" : "off"}`, [toldOf("connector", name, "changed", on ? "Off" : "On", on ? "On" : "Off")]);
 	}
 }
 
