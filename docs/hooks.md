@@ -101,7 +101,7 @@ is and why. Say yes to it in a session where you can be asked, or mend it, and t
 |---|---|---|
 | `PreToolUse` | Before a tool is used, and before you are asked about it | It isn't used. The agent gets the reason |
 | `PostToolUse` | After a tool did its work, not when it failed | What was done stays. The reason stands beside the result |
-| `UserPromptSubmit` | With each message, before the model gets it | The model never gets it. You still see it in the chat |
+| `UserPromptSubmit` | With each message, before the model gets it | The model never gets it. You still see it in the chat. When nothing else waits, the turn ends |
 | `Stop` | When the agent wants to end | It goes on, with the reason. After three times in a row it ends all the same, until you write again |
 
 `matcher` says for which tools the first two run:
@@ -143,12 +143,22 @@ A `file_path` may count from the session's folder on. As the hook runs there, it
     you can also say yes for this guard while it fails in the same way, until the session ends. In Claude Code such a call goes through.
   - With the other hooks the chat says so once, and the work goes on as if the hook weren't there.
 
-A `PreToolUse` hook can also end with 0 and print JSON. `deny` refuses the call; `ask` has Arbor ask you, in Bypass too. `allow` does
-nothing.
+A hook can also end with 0 and print a JSON object:
 
 ```json
 { "hookSpecificOutput": { "permissionDecision": "ask", "permissionDecisionReason": "This touches the customers' table." } }
 ```
+
+| Field | For | |
+|---|---|---|
+| `hookSpecificOutput.permissionDecision` | `PreToolUse` | `deny` refuses the call, `ask` has Arbor ask you, in Bypass too. `allow` does nothing. The reason is in `permissionDecisionReason` |
+| `decision`: `"block"` | All | No, as exit code 2, with the `reason` |
+| `continue`: `false` | All | No, with the `stopReason`, and around a tool the turn ends after the calls that were asked for with it. A `Stop` hook lets the agent end |
+| `hookSpecificOutput.additionalContext` | `UserPromptSubmit`, `PostToolUse` | The model reads it with the message or the result |
+| `systemMessage` | All | The chat shows it to you, once |
+
+The JSON itself never goes to the model. When Arbor doesn't know a field or a value in it, or can't read it, a `PreToolUse` hook did not do its
+work: Arbor asks you about the call, as above. Of the other hooks the chat names what was passed over, once.
 
 ## Good to know
 

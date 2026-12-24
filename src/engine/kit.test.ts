@@ -23,7 +23,7 @@ import { type EngineParts, openEngine } from "./index";
 import type { Source } from "./engine";
 import { patience } from "./servers";
 
-Object.assign(patience, { first: 2, longest: 5, stop: 60 });
+Object.assign(patience, { first: 2, longest: 5, loads: 2, stop: 60 });
 
 /** How long a test waits at most; more where real programs run, which a busy computer starts slowly. */
 export const limit = { ms: 3_000 };

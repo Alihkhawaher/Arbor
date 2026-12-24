@@ -42,14 +42,14 @@ export class Store {
 
 	constructor(readonly data: string) {
 		mkdirSync(join(data, "sessions"), { recursive: true });
-		const file = <T>(name: string, empty: T) => new Shared<T>(join(data, name), empty);
+		const file = <T>(name: string, empty: T, isOurs = false) => new Shared<T>(join(data, name), empty, isOurs);
 		this.settings = file("settings.json", {});
 		this.projects = file("projects.json", []);
 		this.providers = file("providers.json", []);
 		this.allowed = file("allowed.json", []);
-		this.models = file("models.json", {});
+		this.models = file("models.json", {}, true);
 		this.hooks = file("hooks-allowed.json", {});
-		this.oldNames = file("oldnames.json", []);
+		this.oldNames = file("oldnames.json", [], true);
 		this.programs = new Programs(data);
 		this.#list = new Lines(join(data, "sessions", "list.jsonl"));
 		this.#sums = new Lines(join(data, "sums.jsonl"));
@@ -69,7 +69,10 @@ export class Store {
 	#open() {
 		const { lines, end } = readOn(this.#list.path, 0);
 		this.#read = end;
-		for (const line of lines) this.#take(line);
+		// Asked once for each program: the disk is slow, and there may be a hundred thousand lines.
+		const alive = new Map<string, boolean>();
+		const lives = (id: string) => alive.get(id) ?? (alive.set(id, this.programs.lives(id)), alive.get(id)!);
+		for (const line of lines) this.#take(line, lives);
 		const there = new Set(
 			readdirSync(join(this.data, "sessions"), { withFileTypes: true })
 				.filter((entry) => entry.isDirectory())
@@ -94,14 +97,14 @@ export class Store {
 		}
 	}
 
-	#take(line: { kept?: Kept; gone?: string; state?: State; by?: string }): string | null {
+	#take(line: { kept?: Kept; gone?: string; state?: State; by?: string }, lives = (id: string) => this.programs.lives(id)): string | null {
 		const id = line.gone ?? line.kept?.id;
 		if (!id) return null;
 		if (line.kept) this.#sessions.set(id, line.kept);
 		else this.#sessions.delete(id);
 		if (line.kept && !line.state) return id;
 		this.elsewhere.delete(id);
-		if (line.state && line.state !== "idle" && line.by && line.by !== this.programs.id && this.programs.lives(line.by)) {
+		if (line.state && line.state !== "idle" && line.by && line.by !== this.programs.id && lives(line.by)) {
 			this.elsewhere.set(id, line.state);
 			this.#owners.set(id, line.by);
 		}

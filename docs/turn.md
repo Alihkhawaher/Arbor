@@ -65,11 +65,15 @@ again. A row that says the same as before is the same object and isn't drawn aga
 
 ## When something fails
 
-- **No connection**: five more tries. **The server is busy or loads a model**: twenty. In between it waits longer each time, or as
-  long as the server says. The chat shows what it waits for, and Stop ends it.
+- **No connection**: five more tries. **The server is busy**: twenty. In between it waits longer each time, or as long as the server
+  says. The chat shows what it waits for, and Stop ends it.
+- **The server loads its model**: Arbor asks every two seconds for as long as that takes, be it minutes. Stop ends the waiting.
+- **A picture or another file is refused**, or all of them together are too large: the model goes on without it, with a line in its place, and
+  the chat says so. The page keeps it. When the server doesn't say which one it means, Arbor leaves out one after the other, eight at
+  most, until the request passes. When none does, first all new ones are left out, then all.
 - **The chat is too long** for the server, whatever its list said: it is made shorter, and the same request goes out again.
 - **An answer is cut off** at its longest: the model goes on where it stopped, five times at most.
-- **Anything else** (a wrong key, no credit, a refusal) ends the turn with the server's own words.
+- **Anything else** (a wrong key, no credit, another refusal) ends the turn with the server's own words.
 
 What was written until a break stays in the chat.
 
@@ -83,5 +87,5 @@ Files that several programs change are read again and written whole under a lock
 
 ## Numbers
 
-Each request is counted: what was read, how much of it came from the server's cache, what was written, both speeds, the price where
+Each request is counted, also one that was stopped or broke, as far as the server told its numbers: what was read, how much of it came from the server's cache, what was written, both speeds, the price where
 it is known. A session shows its own, the page *Use of models* the sums by day and model.
