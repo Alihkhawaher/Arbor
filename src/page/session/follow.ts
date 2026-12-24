@@ -78,6 +78,9 @@ export function rowsOf(items: readonly Item[], working: boolean, before: Map<str
 	return rows;
 }
 
+/** So many parts of the chat are fetched for one press on a quotation. */
+const PARTS = 4;
+
 export class Followed {
 	chat: Chat | null = null;
 	live: Live | null = null;
@@ -151,9 +154,12 @@ export class Followed {
 		}
 	}
 
-	/** The row that a piece of text was taken from, before the message that quotes it; what isn't here yet is fetched. It is opened. */
-	async holder(quote: string, before: number): Promise<string | undefined> {
-		for (;;) {
+	/**
+	 * The row that a piece of text was taken from, before the message that quotes it. It is opened. What isn't here yet is fetched, but only
+	 * a few parts at once, as the text may never have been in the chat. False: there is more further up.
+	 */
+	async holder(quote: string, before: number): Promise<string | false | undefined> {
+		for (let parts = 0; ; parts++) {
 			const items = this.chat?.items ?? [];
 			const found = holderOf(items.filter(({ id }) => id < before), quote);
 			if (found) {
@@ -168,6 +174,7 @@ export class Followed {
 				if (key && found.type !== "message" && found.type !== "text") this.fold(key, true);
 				return key;
 			}
+			if (parts === PARTS && this.chat?.more) return false;
 			const [first] = items;
 			await this.older();
 			if (this.chat?.items[0] === first) return;

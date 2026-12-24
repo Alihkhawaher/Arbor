@@ -631,6 +631,49 @@ describe("the page", () => {
 		await browser.until("document.body.textContent.includes(\"This piece isn't in the chat any more.\")");
 	});
 
+	inPage("while something waits the box says what sending does, with a piece and without one; R is for the chat alone", async () => {
+		const effect = () => run<string | null>("document.querySelector('.composer > p')?.textContent ?? null");
+		await open("late");
+		expect(await effect()).toBeNull();
+		await browser.click("[aria-label=Message]");
+		await browser.type("a");
+		await browser.rest();
+		expect(await effect()).toBe("Enter rejects the command and sends this.");
+		await browser.key("Backspace");
+		await browser.rest();
+		expect(await effect()).toBeNull();
+		await mark("keeps the day");
+		// A button beside the chat has the keyboard: its letters aren't for the chat.
+		await run("document.querySelector('.composer .tools button').focus()");
+		await browser.key("r");
+		await browser.rest();
+		expect(await drafted()).toEqual([]);
+		await run("document.querySelector('.long-list > [tabindex]').focus()");
+		await browser.key("r");
+		await browser.rest();
+		expect([(await drafted()).length, await effect()]).toEqual([1, "Enter rejects the command and sends this."]);
+		made.change("late", { type: "set", id: 9, fields: { state: "running", ask: null } });
+		await browser.rest();
+		expect(await effect()).toBeNull();
+	});
+
+	inPage("a quotation that was never in the chat fetches a few parts of it, and not all", async () => {
+		let fetched = 0;
+		await open("done", (program) => {
+			program.backend.open = async (id) => ({ session: id, rev: 0, items: [...program.chats[id]], more: true });
+			program.backend.older = async () => ({ items: [{ type: "text", id: --fetched, at: 0, text: fetched === -8 ? "Far up it stands." : "Before.\n\n".repeat(80) }], more: true });
+		});
+		made.change("done", { type: "add", item: { type: "message", id: 900, at: Date.now(), from: { by: "user" }, files: [], text: "> Far up it stands\n\nIs it so?" } });
+		await browser.rest();
+		const asked = () => made.calls.filter(([call]) => call === "backend.older").length;
+		const before = asked();
+		await run("document.querySelector('.quoted').click()");
+		await browser.until("document.body.textContent.includes('Press it again to look further up.')");
+		expect(asked() - before).toBeLessThan(6);
+		await run("document.querySelector('.quoted').click()");
+		await browser.until("CSS.highlights.get('piece')");
+	});
+
 	inPage("a queued message with quotations comes back in its pieces; Esc takes Reply away and doesn't stop the turn", async () => {
 		await open("spring");
 		made.update("spring", { queued: [{ id: "q", text: "> The picture\n\nSmaller, please.\n\nThen the sound." }] });
@@ -2872,6 +2915,38 @@ describe("the page", () => {
 		await browser.rest();
 		expect(lastCall(made, "backend.set")).toEqual(["look.shows", []]);
 		expect(await run("[...document.querySelectorAll('.shows-control [role=switch]')].map((each) => each.ariaChecked)")).toEqual(["false", "false", "false"]);
+	});
+
+	inPage("the place in the chat stays when it shows more or less", async () => {
+		await open("done", (program) => {
+			program.chats.done = Array.from({ length: 40 }, (_, turn): Item[] => [
+				{ type: "text", id: turn * 10 + 1, at: 0, text: `Answer ${turn}. ${"It goes on for some lines. ".repeat(12)}` },
+				...Array.from({ length: turn % 5 + 1 }, (_, step) => ({ ...command(`make ${step}`), id: turn * 10 + 2 + step, at: 0 }) as Item),
+				{ ...tool("edit", "Edit a.ts", { detail: "@@ -1 +1 @@\n-a\n+b", detailKind: "diff" }), id: turn * 10 + 8, at: 0 } as Item,
+			]).flat();
+		});
+		const box = "document.querySelector('.long-list > [tabindex]')";
+		/** Where a row stands, from the upper edge of the list. */
+		const where = (words: string) => run<number>(`[...document.querySelectorAll(".long-row")].find((each) => each.textContent.startsWith(${JSON.stringify(words)})).getBoundingClientRect().top - ${box}.getBoundingClientRect().top`);
+		const [simple, steps, everything] = [[], ["steps", "changes", "numbers"], ["steps", "commands", "changes", "numbers"]];
+		const stays = async (words: string, views: string[][]) => {
+			const at = await where(words);
+			for (const view of views) {
+				await made.backend.set("look.shows", view);
+				await browser.rest();
+				expect(Math.abs((await where(words)) - at)).toBeLessThan(2);
+			}
+		};
+		await run(`${box}.focus(); ${box}.scrollTop = ${box}.scrollHeight / 2`);
+		await browser.rest();
+		// The edge is in an answer: that one stays.
+		await run(`${box}.scrollTop += ${await where("Answer 22.")} + 10`);
+		await browser.rest();
+		await stays("Answer 22.", [simple, everything, simple, steps]);
+		// It is in a step, which goes: the next answer in sight stays.
+		await run(`${box}.scrollTop += ${await where("Answer 23.")} - 60`);
+		await browser.rest();
+		await stays("Answer 23.", [simple]);
 	});
 
 	inPage("Thinking: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {

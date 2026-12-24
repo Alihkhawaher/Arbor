@@ -121,6 +121,9 @@ function marked(): { quote: string; at: { x: number; y: number } | null } | null
 /** Where the letters are others, such as Arabic ones, it is the key in the same place. */
 const isR = ({ key, code }: KeyboardEvent): boolean => (/^[a-z]$/i.test(key) ? key.toLowerCase() === "r" : code === "KeyR");
 
+/** Where one reads. Elsewhere, as in a list of rows, a letter has a meaning of its own. */
+const isRead = (at: Element): boolean => (at === document.body || Boolean(at.closest(".long-list"))) && !at.closest("input, textarea");
+
 /** "Reply" beside what is marked, in its menu and by the key R. Esc takes it away. */
 export function Marking({ onReply }: { onReply: (quote: string) => void }): Child {
 	const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -150,7 +153,7 @@ export function Marking({ onReply }: { onReply: (quote: string) => void }): Chil
 			if ((event.target as Element).closest("dialog, [role=menu]")) return;
 			if (at && event.key === "Escape") setAt(null);
 			// Also where the end of what is marked is out of sight, and "Reply" with it.
-			else if (isR(event) && !event.shiftKey && !held(event as unknown as Happening<KeyboardEvent>) && !(event.target as Element).closest("input, textarea") && marked()) reply();
+			else if (isR(event) && !event.shiftKey && !held(event as unknown as Happening<KeyboardEvent>) && isRead(event.target as Element) && marked()) reply();
 			else return;
 			event.preventDefault();
 			event.stopPropagation();
