@@ -214,7 +214,7 @@ export class Core {
 			state: this.#state(id, waiting),
 			asking: talk?.asking ?? "auto",
 			commands: talk?.yes.has(COMMANDS) ?? false,
-			now: null, // Not worked out yet.
+			now: talk?.turn ? (talk.turn.calls.now ?? { asks: null, title: "", since: talk.turn.began }) : null,
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
 			queued: [...(talk?.queue ?? []), ...(talk?.left ?? [])].map(({ id, message }) => ({ id, text: message.text })),
 		};

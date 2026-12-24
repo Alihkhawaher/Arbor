@@ -487,3 +487,113 @@ test("a change of what a call would do is seen before it is asked for", async ()
 	expect(item.title).toBe(`do ${checks.length}`);
 	await it.backend.stop(id);
 });
+
+const nows = (it: Kit, id: string) => it.events.flatMap((event) => (event.type === "session" && event.info.id === id ? [event.info.now] : []));
+
+test("the list of sessions says what one wants or does and since when, and nothing at its end", async () => {
+	let go = () => {};
+	const long = tool("long", {
+		check: { title: `build\n  ${"x".repeat(300)}`, needs: [ask] },
+		run: async (_, { ask, askUse }) => {
+			await new Promise<void>((done) => (go = done));
+			await ask("Which\none?", []);
+			await askUse({ name: "shop", label: "The shop", kind: "login", about: "mira", fields: ["password"], who: "the browser", at: "https://shop.example", each: true });
+			return { ok: true, text: "ok" };
+		},
+	});
+	const it = await kit([one("long"), done], [long]);
+	const id = await it.start();
+	const now = async () => (await it.info(id)).now;
+	expect(await now()).toBeNull();
+	const began = Date.now();
+	await it.backend.send(id, { text: "Go", files: [] });
+	const { id: item } = await it.waits(id);
+	const asked = await now();
+	const [first] = nows(it, id).filter(Boolean); // The model answers, and no call runs yet.
+	expect([first!.asks, first!.title, first!.since >= began, first!.since <= asked!.since]).toEqual([null, "", true, true]);
+	const title = `build ${"x".repeat(194)}`;
+	expect([asked!.asks, asked!.title, asked!.since >= began, asked!.since <= Date.now()]).toEqual(["approval", title, true, true]);
+	// Looked at again, as something else was allowed: it waits since the same moment.
+	await sleep(20);
+	await it.backend.change(id, { asking: "auto" });
+	await sleep(20);
+	expect(await now()).toEqual(asked);
+	await it.backend.answer(id, item, yes);
+	await until(async () => (await now())?.title === title && !(await now())?.asks);
+	const runs = await now();
+	expect(runs!.since > asked!.since).toBe(true);
+	expect(nows(it, id).at(-1)).toEqual(runs);
+	go();
+	expect((await it.waits(id)).ask?.type).toBe("question");
+	const which = await now();
+	expect([which!.asks, which!.title]).toEqual(["question", "Which one?"]);
+	await sleep(20);
+	await it.backend.answer(id, item, { type: "question", text: "This" });
+	await until(async () => (await now())?.asks === "use");
+	expect((await now())!.title).toBe("The shop");
+	expect((await now())!.since > which!.since).toBe(true);
+	await it.backend.answer(id, item, { type: "use", yes: true });
+	await it.rests(id);
+	expect([await now(), nows(it, id).at(-1)]).toEqual([null, null]);
+	expect(JSON.stringify(nows(it, id))).not.toContain("mira");
+});
+
+test("of several calls the list says the longest wait, then the oldest; one that is over at once isn't told, nor a long output", async () => {
+	const open: Record<string, () => void> = {};
+	const wait = (name: string, needs: Need[] = [], asks = false) =>
+		tool(name, { kind: "read", check: { title: name, needs, changes: [] }, run: async (_, { output, ask }) => {
+			if (asks) await ask(name, []);
+			for (let n = 0; n < 20; n++) output(`${n}\n`);
+			await new Promise<void>((done) => (open[name] = done));
+			return { ok: true, text: "ok" };
+		} });
+	const quick = tool("quick", { check: { title: "quick", changes: [] }, run: async () => (await sleep(50), { ok: true, text: "ok" }) });
+	const it = await kit(
+		[one("quick"), { calls: ["one", "two", "first", "slow", "second"].map((name) => ({ name, args: {} })) }, done],
+		[quick, tool("slow", { check: async () => (await sleep(20), { title: "slow", inPlan: "No.", changes: [] }) }), wait("one"), wait("two"), wait("first", [ask]), wait("second", [], true)],
+	);
+	const id = await it.start("Go");
+	const says = async () => (await it.info(id)).now?.title;
+	await until(async () => (await it.tools(id)).filter(({ state }) => state === "waits").length === 2);
+	await sleep(700);
+	// Only the first is looked at again, and it is still the one that waits longest.
+	await it.backend.change(id, { asking: "auto" });
+	await sleep(20);
+	expect(await says()).toBe("first");
+	const said = nows(it, id).length;
+	open.one();
+	await until(async () => (await it.tools(id)).find(({ title }) => title === "one")?.state === "done");
+	expect([await says(), nows(it, id).length]).toEqual(["first", said]);
+	const tools = await it.tools(id);
+	for (const name of ["first", "second"]) {
+		expect(await says()).toBe(name);
+		await it.backend.answer(id, tools.find(({ title }) => title === name)!.id, name === "first" ? yes : { type: "question", text: "x" });
+		await until(() => open[name]);
+	}
+	expect(await says()).toBe("two");
+	open.two();
+	await until(async () => ["first", "second"].includes((await says()) ?? ""));
+	open.first();
+	open.second();
+	await it.rests(id);
+	expect(nows(it, id).filter((now) => now?.title === "quick" || now?.title === "one")).toEqual([]);
+	expect(nows(it, id).at(-1)).toBeNull();
+});
+
+test("a tool that asks after the stop hears nothing, and nobody is asked", async () => {
+	let heard: unknown = "nothing yet";
+	const late = tool("late", { run: async (_, { askSecret, signal }) => {
+		await new Promise((done) => signal.addEventListener("abort", done));
+		await until(async () => !(await it.info(id)).now); // Its row isn't there any more.
+		heard = await askSecret("key", "For the server").catch(String);
+		return { ok: true, text: "ok" };
+	} });
+	const it = await kit([one("late"), done], [late]);
+	const id = await it.start("Go");
+	await until(async () => (await it.tools(id)).at(-1)?.state === "running");
+	await it.backend.stop(id);
+	await it.rests(id);
+	await until(() => heard !== "nothing yet");
+	expect(heard).toBe(false);
+	expect([(await it.info(id)).now, nows(it, id).at(-1)]).toEqual([null, null]);
+});
