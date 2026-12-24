@@ -49,43 +49,96 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * Where a provider's secrets go to: whoever changes this address would have them sent there. Some hosts are made of the user's region or
- * resource (the `{…}` in the table of `src/models`).
+ * resource (the `{…}` in the table of `src/models`), and some kinds have an address of their own, on this computer too. A field that
+ * would name a program belongs here as well.
  */
-function hostOf({ known, values: { url = "", region = "", resource = "" } }: Provider): string {
-	return JSON.stringify([webAddress(url)?.origin ?? [known, url], region, resource]);
+function hostOf({ known, values: { url = "", region = "", resource = "" } = {} }: Provider): string {
+	return JSON.stringify([webAddress(url)?.origin ?? url, region, resource, known]);
 }
+const readable = (host: string) => (JSON.parse(host) as string[]).slice(0, 3).filter(Boolean).join(", ") || "its usual address";
+/** As Arbor makes them. Another one, written into the file, could name a secret of something else. */
+const ID = /^[\w.-]+$/;
+const sealOf = (id: string) => `provider ${id}`;
 
 export class Servers {
 	/** The lists that are asked for right now, and when a provider was asked last, by its mark: one that was changed since is another one. */
 	readonly #asking = new Map<string, Promise<ModelInfo[]>>();
 	readonly #asked = new Map<string, number>();
+	/** Those, by their marks, whose keys were given for another host. */
+	readonly #strange = new Set<string>();
+	#binding: Promise<unknown> | null = null;
 
 	constructor(
 		private readonly store: Store, private readonly api: Models, private readonly secrets: Secrets,
 		private readonly setting: (key: string) => SettingValue, private readonly changed: () => void,
-	) {}
+	) {
+		if (store.providers.get().some(({ secrets }) => secrets.length)) this.#bind().catch(() => {}); // Who needs it hears why it failed.
+	}
+
+	/** Once, at the first start: the keys from before Arbor sealed their host are for the address that they have then. */
+	#bind(): Promise<unknown> {
+		this.#binding ??= this.secrets.once("provider keys", async () => {
+			const seals = new Map<string, string>();
+			this.store.providers.fresh();
+			for (const one of this.store.providers.whole())
+				if (one.secrets.length && ID.test(one.id))
+					seals.set(`${one.id} ${hostOf(one)}`, await this.secrets.sealed(sealOf(one.id), hostOf(one)));
+			if (!seals.size) return;
+			this.store.providers.change((list) =>
+				list.map((one) => ({ keyFor: seals.get(`${one.id} ${hostOf(one)}`), ...one })));
+		}).catch((error) => {
+			this.#binding = null;
+			throw error;
+		});
+		return this.#binding;
+	}
+
+	/** The host that its keys were given for; null when nobody can tell. */
+	async #keyFor({ id, keyFor }: Saved): Promise<string | null> {
+		return keyFor ? this.secrets.unsealed(sealOf(id), keyFor) : null;
+	}
+
+	/** For the pages. A key for another host is none for this one, so the form asks for it. */
+	shown(): Provider[] {
+		return this.store.providers.whole().map(({ saved, keyFor, ...provider }) =>
+			this.#strange.has(this.store.markOf(provider.id) ?? "") ? { ...provider, secrets: [] } : provider);
+	}
 
 	/** Whether it is set up, or nobody can say, as the file can't be read. */
 	has(id: string): boolean {
 		return this.store.providers.get().some((one) => one.id === id) || this.store.providers.problem !== "";
 	}
 
-	provider(id: string): Provider {
+	provider(id: string): Saved {
 		const provider = this.store.providers.fresh().find((one) => one.id === id) ?? this.store.providers.whole().find((one) => one.id === id);
 		if (!provider) throw new Error(`The provider "${id}" is not set up any more. Choose another model.`);
 		return provider;
 	}
 
-	/** The address and its keys. Saved anew while the vault answered, these could be of two addresses: then it begins anew. */
+	/**
+	 * The address and its keys. Saved anew while the vault answered, these could be of two addresses: then it begins anew. When the address
+	 * was changed in the file, it fails: a key goes only to the host that the user gave it for.
+	 */
 	async server(id: string): Promise<Server> {
 		for (;;) {
+			if (this.provider(id).secrets.length) await this.#bind();
 			const provider = this.provider(id);
 			const secrets: Record<string, string> = {};
-			for (const field of provider.secrets) {
+			const owner = provider.secrets.length ? await this.#keyFor(provider) : null;
+			const isStrange = provider.secrets.length > 0 && owner !== hostOf(provider);
+			for (const field of isStrange ? [] : provider.secrets) {
 				const value = await this.secrets.get(providerSecret(id, field), "models");
 				if (value) secrets[field] = value;
 			}
-			if (JSON.stringify(this.provider(id)) === JSON.stringify(provider)) return { provider, secrets };
+			if (JSON.stringify(this.provider(id)) !== JSON.stringify(provider)) continue;
+			if (!isStrange) return { provider, secrets };
+			const mark = this.store.markOf(id) ?? "";
+			if (!this.#strange.has(mark)) {
+				this.#strange.add(mark);
+				this.changed();
+			}
+			throw new ModelError("key", `The key of ${provider.name} was given for ${owner ? readable(owner) : "another address"}, so it wasn't sent to `
+				+ `${readable(hostOf(provider))}. Type it in again in the settings, under Providers, or put the old address back.`);
 		}
 	}
 
@@ -102,14 +155,17 @@ export class Servers {
 				.filter(([, value]) => value),
 		);
 		const name = given.name.trim() || known.name;
+		const has = this.store.providers.fresh().find((one) => one.id === given.id)?.secrets.length;
+		if (has || Object.values(secrets).some((value) => value.trim())) await this.#bind();
 		const all = this.store.providers.fresh();
 		this.store.providers.whole(); // With a broken file nothing can be saved, so no key goes.
 		const id = given.id || freeId(name, all.map((one) => one.id));
-		if (!/^[\w.-]+$/.test(id)) throw new Error('The id of a provider has only letters, digits, ".", "_" and "-".');
+		if (!ID.test(id)) throw new Error('The id of a provider has only letters, digits, ".", "_" and "-".');
 		const before = all.find((one) => one.id === id);
 		const provider: Provider = { id, name, known: known.id, values, secrets: [] };
 		const host = hostOf(provider);
-		const moves = before !== undefined && hostOf(before) !== host;
+		// Changed in the file, it has another host than its keys already.
+		const moves = before !== undefined && (hostOf(before) !== host || (before.secrets.length > 0 && await this.#keyFor(before) !== host));
 		if (before && !moves) provider.secrets.push(...before.secrets);
 		const typedNow = new Map<string, string | null>();
 		for (const { key, secret } of known.fields) {
@@ -124,12 +180,13 @@ export class Servers {
 			({ key, required, secret }) => required && !(secret ? provider.secrets.includes(key) : values[key]),
 		);
 		if (missing) throw new Error(`"${missing.label}" is missing.`);
+		const keyFor = provider.secrets.length ? await this.secrets.sealed(sealOf(id), host) : undefined;
 		const write = (next: Provider, was: string | null) =>
 			this.store.providers.change((list) => {
 				const now = list.find((one) => one.id === id);
 				if (now ? ![was, host].includes(hostOf(now)) : was)
 					throw new Error("This provider was changed in another window at the same time. Look at it there, then save it again.");
-				const saved: Saved = { ...next, saved: newId() };
+				const saved: Saved = { ...next, saved: newId(), keyFor: next.secrets.length ? keyFor : undefined };
 				return now ? list.map((one) => (one === now ? saved : one)) : [...list, saved];
 			});
 		try {

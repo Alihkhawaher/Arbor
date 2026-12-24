@@ -33,6 +33,8 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 	useEffect(() => p.onChanged?.(now !== last), [now === last]);
 	const [state, setState] = useState<{ busy: boolean; problem: string }>({ busy: false, problem: "" });
 	const loads = offered?.some((each) => each.loads && (p.first || each.provider.id === saved?.id)) ?? false;
+	// What is wrong with it already, before anything is tried here.
+	const problem = state.problem || (!state.busy && offered?.find((each) => each.provider.id === saved?.id)?.problem);
 	const own = useId();
 	const gone = useRef(false);
 	useEffect(() => () => void (gone.current = true), []);
@@ -85,7 +87,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 				</div>
 			))}
 			{(p.provider || name !== null || proposed !== known.name) && <div><label htmlFor={`${own}-name`}>Name</label><Field id={`${own}-name`} value={name ?? proposed} onChange={setName} placeholder={proposed} /></div>}
-			{state.problem && <p className="field-wrong" role="alert">{state.problem}</p>}
+			{problem && <p className="field-wrong" role="alert">{problem}</p>}
 			{loads && <p className="with-mark" role="status"><Mark state="working" />{LOADS}. {p.first ? "It goes on by itself." : "You can close this: it goes on by itself."}</p>}
 			<div className="buttons">
 				<Button kind="go" submit disabled={state.busy || Boolean(lacks)}>{state.busy ? (loads ? "Waits for the model" : "Asks the server") : state.problem ? "Try again" : p.first ? "Connect" : "Save"}</Button>
