@@ -192,7 +192,7 @@ export function Numbers({ info, live, numbers, children }: { info: SessionInfo; 
 			{state === "waitsForYou" && <span className="waits">Waits for you</span>}
 			{state === "waitsForOthers" && "Waits for what runs beside it"}
 			{state === "failed" && <span className="less">Failed</span>}
-			{state === "idle" && usage && `Done ${since(info.updated)}`}
+			{state === "idle" && usage && `Done ${since(info.ended ?? info.updated)}`}
 			{numbers && info.turn && (state === "failed" || (state === "idle" && usage)) && `, took ${lasted(info.turn)}`}
 		</>
 	);

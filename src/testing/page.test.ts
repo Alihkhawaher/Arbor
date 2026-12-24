@@ -2845,7 +2845,7 @@ describe("the page", () => {
 
 	inPage("under the chat stands how long the last turn took, with the times and speeds", async () => {
 		const status = () => run<string>("document.querySelector('.speeds .status').textContent");
-		await open("done", (program) => program.update("done", { updated: Date.now() - 250_000 }));
+		await open("done", (program) => program.update("done", { updated: Date.now() - 3_600_000, ended: Date.now() - 250_000 }));
 		expect(await status()).toBe("Done 4 min ago, took 3:20");
 		made.update("done", { state: "working" });
 		await browser.rest();
@@ -2856,7 +2856,7 @@ describe("the page", () => {
 		await made.backend.set("look.shows", []);
 		await browser.rest();
 		expect(await status()).toBe("Failed");
-		// From an Arbor before it was counted.
+		// From an Arbor before it was counted: only the beginning is known.
 		await open("slow");
 		expect(await status()).toBe("Done 2 h ago");
 	});
