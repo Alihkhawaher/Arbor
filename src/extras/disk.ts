@@ -4,13 +4,13 @@ import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSyn
 
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "";
 
-/** Windows refuses to open or replace what another program has open for a moment. */
+/** Windows refuses to open, replace or take away what another program has open, or takes away, at that moment. Bun calls the last EFAULT. */
 function patiently<T>(work: () => T): T {
 	for (let tries = 0; ; tries++) {
 		try {
 			return work();
 		} catch (error) {
-			if (tries === 20 || !["EPERM", "EACCES", "EBUSY"].includes(codeOf(error))) throw error;
+			if (tries === 20 || !["EPERM", "EACCES", "EBUSY", "EFAULT"].includes(codeOf(error))) throw error;
 			Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
 		}
 	}
@@ -18,6 +18,8 @@ function patiently<T>(work: () => T): T {
 
 /** None when the folder isn't there yet. */
 export const namesIn = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder) : []);
+
+export const remove = (path: string): void => patiently(() => rmSync(path, { force: true }));
 
 /** Null when there is none. */
 export function readText(path: string): string | null {
