@@ -10,10 +10,12 @@ import { lstat, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, parse, resolve } from "node:path";
 import { fits, type KnownProvider, type Provider } from "../api";
+import { nearby } from "../net";
 import type { Arbor } from "../program";
+import { besideConnectors, isCopyOf, mendLinks } from "./early";
 import { alone, Broken, copyWhole, entries, ifThere, readJson, writeWhole } from "./moving";
 import { list, object, oldSessions, text } from "./old";
-import { goneFolders, oldRules } from "./rules";
+import { goneFolders, oldRules, oldTasks } from "./rules";
 import { oldSchedules } from "./schedules";
 
 export interface Move {
@@ -54,10 +56,11 @@ export interface Moved {
 
 /**
  * `from`: the old folder, as it was found at the first try. By now there may be another one. `later`: what 5.0.0 and 5.0.1 didn't
- * bring is done too; who moved with one of them gets it once, and nothing else again.
+ * bring is done too; who moved with one of them gets it once, and nothing else again. `early`: what they did, until then.
  */
 interface Kept {
-	from?: string; finished: boolean; later: boolean; did: string[]; failed: Rest[]; left: Rest[]; pictures: Record<string, string>;
+	from?: string; finished: boolean; later: boolean; did: string[]; early: string[]; failed: Rest[]; left: Rest[];
+	pictures: Record<string, string>;
 }
 
 /** Providers that have another name now. One that isn't known here is moved as a server of the user's own, if it has an address. */
@@ -91,13 +94,17 @@ const BESIDE: [name: RegExp, what: (folder: string) => string][] = [
 	[/^\.?venv$/, (folder) => `If it needs its Python environment, make it again in ${folder}.`],
 ];
 
+const isBeside = (file: string) => BESIDE.some(([known]) => known.test(basename(file))) || existsSync(join(file, "pyvenv.cfg"));
+
 const NOTHING: Moved = { moved: [], schedules: [], notes: [], failed: [], left: [], news: false, busy: false };
 
 export async function moveOver(move: Move): Promise<Moved> {
 	const file = join(move.data, "moved.json");
 	const read = async (): Promise<Kept> => {
 		const kept = object(await readJson(file)) as Partial<Kept>;
-		return { finished: false, later: false, did: [], failed: [], left: [], pictures: {}, ...kept };
+		// They didn't know the word.
+		const early = (kept.later === undefined ? kept.did : kept.early) ?? [];
+		return { finished: false, later: false, did: [], failed: [], left: [], pictures: {}, ...kept, early };
 	};
 	const { finished, later, from } = await read();
 	if ((finished && later) || !(from ?? move.old)) return NOTHING;
@@ -137,16 +144,14 @@ class Round {
 		await this.save();
 		if (!this.kept.finished) await this.moveAll();
 		const failed = this.failed.length;
-		if (!this.kept.later) {
-			await this.group("Your own system prompt", () => this.namePrompt());
-			await this.group("The schedules", () => this.moveSchedules());
-		}
+		if (!this.kept.later) await this.moveLater();
 		await rm(join(this.move.data, "moved.half"), { recursive: true, force: true }).catch(() => {});
-		await this.save({ finished: !failed, later: this.failed.length === failed, failed: this.failed });
+		const later = this.failed.length === failed;
+		await this.save({ finished: !failed, later, failed: this.failed, ...(later && { early: [] }) });
 
 		const moved = [...this.count].map(([kind, many]) => `${many} ${kind}${many === 1 ? "" : "s"}`);
 		const names = (all: Rest[]) => all.map(({ what }) => what).sort().join("\n");
-		const news = moved.length > 0 || this.left.length > 0 || names(this.failed) !== names(this.kept.failed);
+		const news = moved.length > 0 || this.notes.length > 0 || this.left.length > 0 || names(this.failed) !== names(this.kept.failed);
 		return { moved, schedules: this.schedules, notes: this.notes, failed: this.failed, left: this.left, news, busy: false };
 	}
 
@@ -163,6 +168,15 @@ class Round {
 		await this.group("The timers", () => this.nameTimers());
 		await this.group("The sessions", () => this.moveSessions());
 		await browser;
+	}
+
+	private async moveLater(): Promise<void> {
+		await this.group("Your own system prompt", () => this.namePrompt());
+		await this.group("The old tasks", () => this.nameTasks());
+		await this.group("The schedules", () => this.moveSchedules());
+		await this.group("The sign-ins of the old browser pane", () => this.lookAtProfile());
+		await this.group("The connectors that came before", () => this.lookAtConnectors());
+		await this.mendCopies();
 	}
 
 	/** `end`: how it ended. Until then the end of the try before counts. */
@@ -208,11 +222,10 @@ class Round {
 	private async moveProviders(): Promise<void> {
 		const { backend } = this.move.parts;
 		const known = await backend.knownProviders();
-		const there = new Set((await backend.providers()).map(({ id }) => id));
+		const there = new Map((await backend.providers()).map((one) => [one.id, one.known]));
 		const saved = object(await readJson(join(this.old, "settings", "providers.json")));
 		for (const [id, entry] of Object.entries(object(saved.providers))) {
 			const settings = object(object(entry).settings);
-			const again = this.did.has(`provider ${id}`);
 			await this.once("provider", id, `The provider ${id}`, async () => {
 				const made = providerOf(id, settings, known);
 				if (typeof made === "string") {
@@ -220,6 +233,10 @@ class Round {
 					return false;
 				}
 				const { provider, secrets } = made;
+				if (there.has(provider.id) && there.get(provider.id) !== provider.known) {
+					this.left.push({ what: `the provider ${id}`, why: "You have another kind of provider by this name here." });
+					return false;
+				}
 				// Also when it can't be saved now: it will be there later, and its sessions belong to it.
 				this.providers.set(id, provider.id);
 				if (there.has(provider.id)) return false;
@@ -229,17 +246,27 @@ class Round {
 				}
 				return true;
 			});
-			if (again && there.has(idOf(id))) this.providers.set(id, idOf(id));
 		}
-		this.twoNames();
+		await this.knowProviders();
 		const last = text(saved.lastUsedProvider);
 		const model = text(object(object(object(saved.providers)[last]).settings).model);
 		const provider = this.providers.get(last);
 		if (provider && model) await this.setting("models.default", `${provider}/${model}`, "The model for new sessions");
 	}
 
-	/** The settings said "openai" where the engine said "openai-compatible". */
-	private twoNames(): void {
+	/** Those that came at an earlier try. The user may have made another one since that has the name of an old one. */
+	private async knowProviders(): Promise<void> {
+		const { backend } = this.move.parts;
+		const known = await backend.knownProviders();
+		const there = new Map((await backend.providers()).map((one) => [one.id, one.known]));
+		const saved = await readJson(join(this.old, "settings", "providers.json")).catch((error) => {
+			if (!(error instanceof Broken)) throw error;
+		});
+		for (const [id, entry] of Object.entries(object(object(saved).providers))) {
+			const made = providerOf(id, object(object(entry).settings), known);
+			if (typeof made !== "string" && there.get(made.provider.id) === made.provider.known) this.providers.set(id, made.provider.id);
+		}
+		// The settings said "openai" where the engine said "openai-compatible".
 		for (const [one, other] of [["openai", "openai-compatible"], ["openai-compatible", "openai"]]) {
 			if (!this.providers.has(one) && this.providers.has(other)) this.providers.set(one, this.providers.get(other)!);
 		}
@@ -333,23 +360,22 @@ class Round {
 	private async moveServers(): Promise<void> {
 		const { mcp } = this.move.parts;
 		const there = new Set((await mcp.list()).map(({ name }) => name));
-		const saved = object(object(await readJson(join(this.old, "settings", "cline_mcp_settings.json"))).mcpServers);
-		for (const [name, entry] of Object.entries(saved)) {
+		const file = join(this.old, "settings", "cline_mcp_settings.json");
+		for (const [name, entry] of Object.entries(object(object(await readJson(file)).mcpServers))) {
 			await this.once("MCP server", name, `The MCP server ${name}`, async () => {
-				if (there.has(name)) return false;
+				if (there.has(name.trim())) return false;
 				// Also whether it is off, and what it may do without asking. Its keys go into the vault from there.
-				await mcp.save(name, object(entry), null);
+				await mcp.save(name, object(entry), null).catch((error) => {
+					throw canBeServer(name, object(entry)) ? error : new Broken(`${error.message} It is still in ${file}.`);
+				});
 				return true;
 			});
 		}
 	}
 
 	private async moveConnectors(): Promise<void> {
-		const { data, storage, setting } = this.move;
-		const own = text(setting("connectors.folder")).trim().replace(/^~(?=[\\/]|$)/, homedir());
-		const kept = join(storage, "fork", "connectors-data");
-		await this.bring("connector's data", kept, join(data, "connect", "connectors-data"), "The data of the connector");
-		const [from, to] = [own ? resolve(own) : join(storage, "fork", "connectors"), join(data, "connectors")];
+		await this.bring("connector's data", ...this.places["connector's data"], "The data of the connector");
+		const [from, to] = this.places.connector;
 		let came = false;
 		for (const { name } of await entries(from)) {
 			// The first comes with Arbor. A folder of the user's own may be a whole repository.
@@ -380,8 +406,48 @@ class Round {
 		return true;
 	}
 
+	/** Where what is copied was, and where it is now. */
+	private get places(): Record<"skill" | "connector" | "connector's data", [from: string, to: string]> {
+		const { data, storage, setting } = this.move;
+		const own = text(setting("connectors.folder")).trim().replace(/^~(?=[\\/]|$)/, homedir());
+		return {
+			skill: [join(this.from, "skills"), join(data, "skills")],
+			connector: [own ? resolve(own) : join(storage, "fork", "connectors"), join(data, "connectors")],
+			"connector's data": [join(storage, "fork", "connectors-data"), join(data, "connect", "connectors-data")],
+		};
+	}
+
+	/** They copied everything in the old folder, and never said that it isn't read any more. */
+	private async lookAtConnectors(): Promise<void> {
+		const [from, to] = this.places.connector;
+		const names = this.kept.early.filter((key) => key.startsWith("connector ")).map((key) => key.slice("connector ".length))
+			.filter((name) => existsSync(join(from, name)) && existsSync(join(to, name)));
+		if (!names.length) return;
+		await this.once("early", "connectors", "The connectors that came before", async () => {
+			const more = await besideConnectors(names, to, isBeside);
+			const words = this.notes.length ? [] : [`The connectors are in ${to} now, and ${from} is no longer read.`];
+			if (more.length) words.push(`An earlier start copied this too: ${more.join(", ")}. Delete there what your connectors don't use.`);
+			if (more.some((name) => BESIDE[0][0].test(basename(name)))) words.push(BESIDE[0][1](to));
+			if (words.length) this.notes.push(words.join(" "));
+			return false;
+		});
+	}
+
+	private async mendCopies(): Promise<void> {
+		for (const key of this.kept.early) {
+			const [, kind, name] = /^(skill|connector's data|connector) (.+)$/s.exec(key) ?? [];
+			if (!kind) continue;
+			const [from, to] = this.places[kind as keyof typeof this.places];
+			await this.once("early", key, `What is behind the links of the ${kind} ${name}`, async () => {
+				const without = (file: string) => kind === "connector" && (basename(file) === ".git" || isBeside(file));
+				await mendLinks(join(from, name), join(to, name), join(this.move.data, "moved.half", "one"), without);
+				return false;
+			});
+		}
+	}
+
 	private async moveSkills(): Promise<void> {
-		const [from, to] = [join(this.from, "skills"), join(this.move.data, "skills")];
+		const [from, to] = this.places.skill;
 		if (resolve(from) !== resolve(to)) await this.bring("skill", from, to, "The skill", "SKILL.md");
 	}
 
@@ -397,10 +463,28 @@ class Round {
 		}
 	}
 
+	private get profiles(): [from: string, to: string] {
+		return [join(this.move.storage, "arbor-browser"), join(this.move.data, "extras", "browser", "profile")];
+	}
+
+	private hasSignIns = async () => (await ifThere(readdir(this.profiles[0]), [])).some((name) => !CACHES.test(name));
+
+	/** They took it for done without a word when the new pane had been used before. */
+	private async lookAtProfile(): Promise<void> {
+		const [from, to] = this.profiles;
+		if (!this.kept.early.includes("browser profile") || !existsSync(to) || !(await this.hasSignIns()) || (await isCopyOf(from, to))) return;
+		await this.once("early", "browser", "The sign-ins of the old browser pane", async () => {
+			const why = "If the new pane was used before they could come, it has its own. Sign in again where you need it. "
+				+ `The old ones are still in ${from}.`;
+			this.left.push({ what: "the sign-ins of the old browser pane", why });
+			return false;
+		});
+	}
+
 	/** The old browser pane's sign-ins. */
 	private async profile(): Promise<false> {
-		const [from, to] = [join(this.move.storage, "arbor-browser"), join(this.move.data, "extras", "browser", "profile")];
-		if (!(await ifThere(readdir(from), [])).some((name) => !CACHES.test(name))) return false;
+		const [from, to] = this.profiles;
+		if (!(await this.hasSignIns())) return false;
 		const taken = () => {
 			if (!existsSync(to)) return false;
 			this.left.push({
@@ -446,13 +530,18 @@ class Round {
 		});
 	}
 
+	private async nameTasks(): Promise<void> {
+		await this.once("tasks", "gone", "The names of the old tasks", async () => {
+			this.left.push(...(await oldTasks(this.from)));
+			return false;
+		});
+	}
+
 	/** All of them switched off: the old Arbor may still run beside this one, and would start them too. */
 	private async moveSchedules(): Promise<void> {
-		const { backend, schedules } = this.move.parts;
+		const { schedules } = this.move.parts;
 		const there = new Map((await schedules.list()).map((one) => [one.id, one]));
-		// Of a move that was finished earlier: a provider that came over then has its old name.
-		for (const { id } of await backend.providers()) if (!this.providers.has(id)) this.providers.set(id, id);
-		this.twoNames();
+		await this.knowProviders();
 		const all = await oldSchedules(this.from, join(this.move.data, "moved.half", "schedules"), (why) => {
 			if (!this.did.has("schedule cron.db")) this.left.push({ what: "the list of schedules", why });
 			this.did.add("schedule cron.db");
@@ -540,6 +629,13 @@ const isFolder = async (path: string) => !!(await stat(path).catch(() => null))?
 
 /** Its disk isn't there now, or may not be: the folder can come back with it. */
 const isAway = (path: string) => !existsSync(parse(resolve(path)).root) || /^\/(media|mnt|run\/media|Volumes)\//.test(path);
+
+/** False: it is refused each time, as it has no place, no name that can be one, or would send a key across the internet unhidden. */
+function canBeServer(name: string, entry: Record<string, unknown>): boolean {
+	const { command, url } = { ...entry, ...object(entry.transport) };
+	if (!name.trim() || name.trim().length > 60 || /[\p{Cc}/]/u.test(name.trim())) return false;
+	return !!text(command).trim() || /^https:/i.test(text(url)) || (/^http:/i.test(text(url)) && nearby(text(url)));
+}
 
 const idOf = (id: string) => id.replace(/[^\w.-]/g, "-");
 

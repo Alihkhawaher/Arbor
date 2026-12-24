@@ -21,10 +21,13 @@ One page and one engine, put together in two ways. Both work on the same folder,
   came, what stayed behind and why.
 - **Schedules of that Arbor** come over switched off, as it may still run beside this one and would start them too. Those that ran at
   an event, or say no time or folder that can be used, stay. A system prompt of one's own stays too, as it speaks of tools that are gone:
-  the message says where it is. One that names no mode comes in Plan mode. Who came with 5.0.0 or 5.0.1 gets the schedules and
-  this word once, and nothing they have deleted since.
-- **What is broken or gone for good**, such as a chat that was cut off or a project without its folder, is named once and stays behind. What
-  may work later, such as a file that is in use, is tried again at each start.
+  the message says where it is. One that names no mode comes in Plan mode.
+- **Who came with 5.0.0 or 5.0.1** gets these schedules once, too, and a word on what those versions passed over: a system prompt, the
+  old tasks, sign-ins of the old browser that didn't come, where the connectors are now and what was copied with them for nothing.
+  Links in copied skills and connectors become what is behind them. Nothing that was deleted since comes back, and nothing is
+  written over.
+- **What is broken or gone for good**, such as a chat that was cut off, a project without its folder or an MCP server without an
+  address, is named once and stays behind. What may work later, such as a file that is in use, is tried again at each start.
 - **Connectors** are copied, each folder with a `connector.json`, and the old folder is no longer read. A `.env`, `node_modules` and a Python
   environment in them stay behind; the message says so and what to do.
 - A page gets nothing from the internet and runs no code but Arbor's.

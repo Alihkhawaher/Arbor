@@ -80,7 +80,7 @@ export async function copyWhole(
 }
 
 /** A link to what isn't there, or back to a folder that it is in: a copy of that would never end. */
-async function leadsNowhere(link: string, top: string): Promise<boolean> {
+export async function leadsNowhere(link: string, top: string): Promise<boolean> {
 	if (!(await lstat(link)).isSymbolicLink()) return false;
 	const to = await realpath(link).catch(() => null);
 	if (to === null) return true;
