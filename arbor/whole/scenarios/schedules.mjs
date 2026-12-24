@@ -10,13 +10,16 @@ import { arbor } from "./hard.mjs"
 const SECOND = 1000
 const MINUTE = 60 * SECOND
 const EACH_MINUTE = "* * * * *"
-/** A timer may be a little late, and one program takes over from another that is gone within half a minute. */
+/** A timer may be a little late. */
 const LATE = 5 * SECOND
-const TAKEN_OVER = 35 * SECOND
+/** So long it takes at most until a program knows of what another has saved, and goes off with it. */
+const HEARD = 32 * SECOND
 
 const till = (time) => wait(Math.max(0, time - Date.now()))
 /** The next full minute that is at least so far away. */
 const mark = (least = 3 * SECOND) => Math.ceil((Date.now() + least) / MINUTE) * MINUTE
+/** What a message begins with when its time was more than a minute ago. */
+const LATE_LINE = /^\[This was for (\d{4}-\d\d-\d\d \d\d:\d\d), but Arbor or the computer didn't run then\.\]\n\n/
 const clock = (at) => `${String(new Date(at).getHours()).padStart(2, "0")}:${String(new Date(at).getMinutes()).padStart(2, "0")}`
 
 const save = (w, name, text, when, more = {}) => w.program.schedules.save({ id: "", name, on: true, when, folder: w.project, message: { text, files: [] }, ...more })
@@ -129,7 +132,8 @@ export default {
 			w.check("Not at once, but a little after the start", asked().every(([one]) => one.at - started > 2 * SECOND), asked().map(([one]) => one.at - started))
 			const chat = async (id) => (await w.program.backend.open((await begun(w, id))[0].id)).items[0].text
 			const [of, single] = [await chat(often.id), await chat(once.id)]
-			w.check("Each says for when it was", (of.includes(clock(missed)) || of.includes(clock(missed + MINUTE))) && single.includes(clock(once.when)), { of, single })
+			w.check("One that is more than a minute late says for when it was", LATE_LINE.exec(single)?.[1].endsWith(clock(once.when)) && single.endsWith("Air the shop"), single)
+			w.check("One that is hardly late says nothing of it", of === "Count the hats", of)
 			const [now, later] = [await listed(w, once.id), await listed(w, often.id)]
 			w.check("The single one is off now, the other goes on", !now.on && now.next === null && later.on && later.next > Date.now(), { now, later })
 			await w.kill()
@@ -148,23 +152,26 @@ export default {
 			w.provider = other.provider = await w.addProvider()
 			await other.start()
 			try {
-				/** Schedules that all go off at the same moment, so that both programs reach for them. */
+				/** Schedules for one moment, half of them saved in each program, long enough before it for both to know all. */
 				const crowd = async (words, many, at) => {
 					w.server.script(words, times(2 * many, { say: "Done." }))
 					return Promise.all(Array.from({ length: many }, (_, n) => save([w, other][n % 2], `${words} ${n}`, `${words} ${n}, please`, at)))
 				}
-				const counts = async (all) => Promise.all(all.map(async ({ id }) => (await begun(w, id)).length))
-				const at = Date.now() + 5 * SECOND
-				const calm = await crowd("Together", 8, at)
-				await w.comes("Each of the two lists what the other saved", async () => (await w.program.schedules.list()).length === 8 && (await other.program.schedules.list()).length === 8, 3000)
-				await till(at + LATE)
-				w.check("Eight at the same moment are eight sessions", (await counts(calm)).every((many) => many === 1) && w.server.of("Together").length === 8, { sessions: await counts(calm), requests: w.server.of("Together").length })
-
+				const counts = (all) => Promise.all(all.map(async ({ id }) => (await begun(w, id)).length))
 				w.server.script("Each minute", [{ say: "This is cut off in its middle.", hold: "say" }, ...times(4, { say: "Once more." })])
+				if (mark(0) + 18 * SECOND - Date.now() < HEARD) await till(mark(0) + SECOND)
 				const often = await save(w, "Each minute", "Each minute, please", EACH_MINUTE)
+				const first = often.next
+				const calm = await crowd("Together", 8, first + 18 * SECOND)
+				const KILLS = [0, 40, 150, 400]
+				const rounds = []
+				for (const n of KILLS.keys()) rounds.push(await crowd(`Hard ${n}`, 6, first + (30 + 12 * n) * SECOND))
+				const all = [often, ...calm, ...rounds.flat()]
+				await w.comes("Each of the two lists what the other saved", async () => (await w.program.schedules.list()).length === all.length && (await other.program.schedules.list()).length === all.length, 3000)
+
 				const requests = () => w.server.of("Each minute, please")
-				await until("its first time", () => requests().length, often.next + LATE - Date.now())
-				await wait(2 * SECOND)
+				await until("its first time", () => requests().length, first + LATE - Date.now())
+				await wait(SECOND)
 				w.check("Its first time is one session", requests().length === 1 && (await begun(w, often.id)).length === 1, requests().length)
 				for (const each of [w, other]) {
 					await each.kill()
@@ -174,19 +181,22 @@ export default {
 				}
 				w.check("The one that had begun it was ended in the middle", requests()[0].closed)
 
-				const hard = []
-				for (const [n, delay] of [0, 40, 150, 400].entries()) {
-					const due = Date.now() + 3 * SECOND
-					hard.push(...await crowd(`Hard ${n}`, 6, due))
-					await till(due + delay)
+				await till(calm[0].when + LATE)
+				w.check("Eight at the same moment are eight sessions", (await counts(calm)).every((many) => many === 1) && w.server.of("Together").length === 8, { sessions: await counts(calm), requests: w.server.of("Together").length })
+
+				for (const [n, delay] of KILLS.entries()) {
+					await till(rounds[n][0].when + delay)
 					const ends = [w, other][n % 2]
 					await ends.kill()
 					await ends.start()
 				}
-				await till(Math.max(often.next + MINUTE, Date.now()) + TAKEN_OVER)
-				const after = await counts(hard)
-				w.check("Ended hard as they go off: none begins twice", after.every((many) => many <= 1), after)
-				w.check("And none is still to come, or lost without a word", (await Promise.all(hard.map(({ id }) => listed(w, id)))).every((one, n) => one && !one.on && (after[n] === 1 || one.last)), after)
+				await till(first + 2 * MINUTE + LATE)
+				const hard = rounds.flat()
+				const [after, now] = [await counts(hard), await Promise.all(hard.map(({ id }) => listed(w, id)))]
+				w.check("Ended hard as they go off: none begins twice", after.every((many) => many <= 1) && hard.every(({ message }) => w.server.of(message.text).length <= 1), after)
+				w.check("And none is still to come", now.every((one) => one && !one.on && one.next === null), now)
+				// A time that was taken by a program which then ended is left out on purpose.
+				w.check("The list says which began, and of none that it did when it didn't", now.every(({ last }, n) => (after[n] ? last?.what === "began" : last?.what !== "began")), now.map(({ last }, n) => [after[n], last?.what, last?.why]))
 				const minutes = (await begun(w, often.id)).map(({ created }) => Math.floor(created / MINUTE))
 				w.check("The one of each minute has gone on, never twice in one", minutes.length > 1 && new Set(minutes).size === minutes.length, minutes)
 			} finally {
@@ -236,6 +246,17 @@ export default {
 			await h.sees("It stays off.")
 			await h.rests()
 			w.check("After a no it is still off", (await listed(w, made.id)).on === false)
+
+			w.server.script("Name it better", [{ calls: [schedule("save", { id: made.id, name: "All parts" })] }, { calls: [schedule("remove", { id: made.id })] }, { say: "Renamed, not removed." }])
+			await h.say("Name it better")
+			await h.allow()
+			const removal = await h.asked()
+			w.check("Removing asks too, and names it", removal.title.includes("All parts") && removal.ask.again === null, removal)
+			await h.reject()
+			await h.sees("Renamed, not removed.")
+			await h.rests()
+			const renamed = await listed(w, made.id)
+			w.check("Another name leaves it off, and the rest as it was", renamed?.name === "All parts" && !renamed.on && renamed.message.text === message && renamed.when === made.when, renamed)
 
 			w.server.script("Plan it", [{ calls: [schedule("save", { name: "In a plan", when: "0 7 * * *", message: "x" })] }, { say: "Only planned." }])
 			await h.begin({ mode: "plan" })

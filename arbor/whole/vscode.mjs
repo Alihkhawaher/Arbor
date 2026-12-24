@@ -70,7 +70,7 @@ async function oldArbor() {
 	await code.shows("An answer from before.")
 	await wait(3000)
 	await code.quit()
-	oldSchedules(join(w.home, options.folder))
+	oldSchedules(join(w.home, options.folder), w.project)
 	left = theirs()
 	return `${left.length} files and folders`
 }

@@ -3,7 +3,7 @@
 import { execFile, spawn } from "node:child_process"
 import { createCipheriv, createHash, randomBytes } from "node:crypto"
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { dirname, join, relative } from "node:path"
 import { DatabaseSync } from "node:sqlite"
 import { promisify } from "node:util"
 import { until, wait } from "../page.mjs"
@@ -87,13 +87,15 @@ async function holds(vault, memory) {
 }
 
 /**
- * What began sessions by itself in the old Arbor: in files one that is on, one that is off, one that is broken, one that ran at an event,
- * and what one wrote; and only in its database one made on the command line, and one that was taken away. Their day is far off.
+ * What began sessions by itself in the old Arbor, in this folder: in files one that is on, one that is off, one that is broken, one that
+ * names no folder, one that ran at an event, and what one wrote; and only in its database one made on the command line, and one that was taken away. Their day is far off.
  */
-export function oldSchedules(old) {
+export function oldSchedules(old, folder) {
+	const works = `workspaceRoot: ${folder.replaceAll("\\", "/")}`
 	const files = {
-		"daily.cron.md": '---\nschedule: "0 9 29 2 *"\n---\nLook at the felt\n',
-		"off.cron.md": '---\nschedule: "0 10 29 2 *"\nenabled: false\n---\nCount the shoes\n',
+		"daily.cron.md": `---\nschedule: "0 9 29 2 *"\n${works}\n---\nLook at the felt\n`,
+		"off.cron.md": `---\nschedule: "0 10 29 2 *"\n${works}\nenabled: false\n---\nCount the shoes\n`,
+		"nowhere.cron.md": '---\nschedule: "0 8 29 2 *"\n---\nLook for the thread\n',
 		"broken.cron.md": "no head at all\n",
 		"push.event.md": '---\nevent: "git.push"\n---\nLook at what was pushed\n',
 		"reports/felt.md": "All felt is there.\n",
@@ -103,12 +105,12 @@ export function oldSchedules(old) {
 	database(join(old, "data/db/cron.db"), (db) => {
 		db.exec(`CREATE TABLE cron_specs (
 				spec_id TEXT, source_path TEXT, title TEXT, prompt TEXT, enabled INTEGER, removed INTEGER, trigger_kind TEXT,
-				schedule_expr TEXT, event_type TEXT, last_run_at TEXT
+				schedule_expr TEXT, event_type TEXT, last_run_at TEXT, workspace_root TEXT
 			);
 			INSERT INTO cron_specs VALUES
-				('1', 'daily.cron.md', 'daily', 'Look at the felt', 1, 0, 'schedule', '0 9 29 2 *', NULL, NULL),
-				('2', NULL, 'By command', 'Air the shop', 1, 0, 'schedule', '0 11 29 2 *', NULL, NULL),
-				('3', NULL, 'Taken away', 'x', 1, 1, 'schedule', '0 12 29 2 *', NULL, NULL)`)
+				('1', 'daily.cron.md', 'daily', 'Look at the felt', 1, 0, 'schedule', '0 9 29 2 *', NULL, NULL, '${folder}'),
+				('2', NULL, 'By command', 'Air the shop', 1, 0, 'schedule', '0 11 29 2 *', NULL, NULL, '${folder}'),
+				('3', NULL, 'Taken away', 'x', 1, 1, 'schedule', '0 12 29 2 *', NULL, NULL, '${folder}')`)
 	})
 }
 /** What each of those with times is in Arbor. */
@@ -116,7 +118,7 @@ export const SCHEDULES = { "By command": ["0 11 29 2 *", "Air the shop"], daily:
 /** What is wrong with what Arbor says of the schedules that stay behind, if anything. */
 export function schedulesWrong(left) {
 	const seen = left.filter(({ what }) => what.startsWith("the schedule ")).map(({ what, why }) => [what.slice(14, -1), why])
-	const right = [["broken", "doesn't say when"], ["push", "git.push"]]
+	const right = [["broken", "doesn't say when"], ["nowhere", "in which folder"], ["push", "git.push"]]
 	return seen.length === right.length && right.every(([name, words]) => seen.some((one) => one[0] === name && one[1].includes(words))) ? null : seen
 }
 /** What is wrong with those that came over: each with its time and message, and switched off, as the old Arbor may still run. */
@@ -156,7 +158,7 @@ function oldData(w, old, storage, documents) {
 	put(`${storage}/fork/continue-timers.json`, [{ id: "t", dueMs: 2e12, note: "Water the birch" }])
 	put(`${old}/skills/knitting/SKILL.md`, "---\nname: knitting\ndescription: How hats are knitted\n---\nRound by round.\n")
 	put(`${old}/skills/knitting/more/wool.md`, "Wool.\n")
-	oldSchedules(old)
+	oldSchedules(old, w.project)
 	put(`${old}/rules/loud.md`, "Shout every answer.\n")
 	put(`${old}/data/globalState.json`, { globalClineRulesToggles: { [join(old, "rules/loud.md")]: false } })
 	put(`${documents}/Cline/Rules/tone.md`, "Speak of hats only in rhyme.\n")
@@ -213,7 +215,7 @@ const comes = (folder, about, held = false) => ({
 			const first = await move()
 			w.check("All comes over, nothing fails", !first.failed.length && !first.problems.length && ["1 provider", "1 project", "2 MCP servers", "1 connector", "3 sessions", "1 rule", "3 schedules"].every((one) => first.moved.includes(one)), first)
 			w.check("What stays behind is named", ["strange", "timer", "off", "loud"].every((word) => first.left.some(({ what }) => what.includes(word))), first.left)
-			w.check("So are the schedules without a time", !schedulesWrong(first.left), schedulesWrong(first.left))
+			w.check("So are the schedules without a time or a folder", !schedulesWrong(first.left), schedulesWrong(first.left))
 			same("after the move")
 			const second = await move()
 			w.check("A second start moves nothing, and says nothing", !second.moved.length && !second.failed.length && !second.left.length && !second.news, second)
@@ -275,19 +277,20 @@ const laterSchedules = (before, about) => ({
 	async run(w) {
 		const { old, move, same } = home(w, ".arbor")
 		// One that would go off at once, were it on.
-		writeFileSync(join(old, "cron/often.cron.md"), '---\nschedule: "* * * * *"\n---\nCount every minute\n')
+		writeFileSync(join(old, "cron/often.cron.md"), `---\nschedule: "* * * * *"\nworkspaceRoot: ${w.project}\n---\nCount every minute\n`)
 		if (before) writeFileSync(join(w.data, "moved.json"), JSON.stringify({ from: old, ...MOVED }))
 		const wanted = { ...SCHEDULES, often: ["* * * * *", "Count every minute"] }
 		const first = await move()
 		w.check("Those with times come over", first.moved.includes("4 schedules") && !first.failed.length && !first.problems.length, first)
 		w.check("The user is told of it", first.news, first)
 		if (before) w.check("Nothing else comes again", first.moved.length === 1, first.moved)
-		else w.check("Those without a time are named", !schedulesWrong(first.left), schedulesWrong(first.left))
+		w.check("Those without a time or a folder are named", !schedulesWrong(first.left), schedulesWrong(first.left))
 
 		await w.start()
 		const { schedules, backend } = w.program
 		const all = await schedules.list()
 		w.check("They are there with their times and messages, all switched off", !schedulesCame(all, wanted), all)
+		w.check("Each works in the folder it had", all.every(({ folder }) => relative(folder, w.project) === ""), all.map(({ folder }) => folder))
 		const lastOf = async () => (await backend.sessions()).filter(({ origin }) => origin.by === "schedule")
 		await wait(60_000 - (Date.now() % 60_000) + 5000)
 		w.check("Past the time of one, nothing has begun by itself", !(await lastOf()).length && !w.server.requests.length, await lastOf())
