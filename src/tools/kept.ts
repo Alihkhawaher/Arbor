@@ -1,10 +1,13 @@
 /** A folder outside of the project from before a command, and what the command made of it: for the skills that all sessions share. */
 
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
+import type { Changed, ToolContext } from "../api";
 import { count, reason } from "./args";
 import { LARGE, type Before, type Changes } from "./changes";
-import { isFolder, isInside, itselfAt, realPath, slashes, spelled } from "./files";
+import { isFar, isFolder, isInside, itselfAt, realPath, slashes, spelled } from "./files";
+import { isSkill, skillsIn } from "./places";
+import { compare, decode, linesOf, sizeOf } from "./text";
 
 const MOST_FILES = 2_000;
 const MOST_BYTES = 50 * 2 ** 20;
@@ -71,8 +74,23 @@ export async function keepFolder(changes: Changes, session: string, folder: stri
 	return kept;
 }
 
-/** Writes down what changed there since, and says it for the model. `goesOn`: the command still runs, and this is asked again at its end. */
-export async function settle(changes: Changes, kept: Kept, goesOn = false): Promise<string> {
+type Bytes = Buffer | null;
+/** The file as it is; null when it isn't there. */
+export function bytesOf(path: string): Bytes {
+	const found = statSync(path, { throwIfNoEntry: false });
+	return found?.isFile() ? (found.size > LARGE ? Buffer.alloc(1) : readFileSync(path)) : null;
+}
+
+/** One file of the shared skills that a session changed, for the user, who is told of each; none for a file that is elsewhere. */
+export function ofSkill(where: ToolContext, path: string, before: Bytes, after: Bytes, kept: boolean): Changed[] {
+	if (isFar(path) || !isSkill(where, path) || (before && after ? before.equals(after) : before === after)) return [];
+	const [name] = slashes(relative(skillsIn(where), realPath(path))).split("/");
+	const [old, now] = [before, after].map((bytes) => linesOf(bytes ? decode(bytes)?.text ?? "" : ""));
+	return [{ kind: "skill", name, path, state: before ? (after ? "changed" : "gone") : "new", ...sizeOf(compare(old, now)), kept }];
+}
+
+/** Writes down what changed there since, tells the user, and says it for the model. `goesOn`: the command still runs, and this is asked again at its end. */
+export async function settle(changes: Changes, kept: Kept, context: ToolContext, goesOn = false): Promise<string> {
 	const { session, folder } = kept;
 	try {
 		const start = Date.now();
@@ -80,13 +98,17 @@ export async function settle(changes: Changes, kept: Kept, goesOn = false): Prom
 		for (const [key, { path }] of kept.files) if (!paths.has(key)) paths.set(key, path);
 		const now = await copiesOf(changes, session, paths.values(), goesOn);
 		const names: string[] = [];
+		const changed: Changed[] = [];
 		for (const [key, path] of paths) {
 			const was = kept.files.get(key) ?? { turn: 0, path, copy: null };
 			const is = now.get(key)?.copy ?? null;
-			if (was.copy === is || was.copy === "?" || !changes.did(session, was, kept.since, kept.isShared)) continue;
+			const written = was.copy !== is && was.copy !== "?" && changes.did(session, was, kept.since, kept.isShared);
+			if (!written) continue;
+			changed.push(...ofSkill(context, path, was.copy === null ? null : changes.content(session, was.copy), bytesOf(path), !written.mixed));
 			names.push(`${slashes(relative(folder, path))}${was.copy === null ? " (new)" : is === null ? " (gone)" : ""}`);
 		}
 		if (names.length) changes.add(session, []);
+		if (changed.length) context.did({ changed });
 		if (goesOn) [kept.files, kept.since] = [now, start];
 		const more = names.length > MOST_NAMED ? ` and ${count(names.length - MOST_NAMED, "more", "more")}` : "";
 		return names.length ? `It changed the user's skills in ${slashes(folder)}: ${names.sort().slice(0, MOST_NAMED).join(", ")}${more}.` : "";

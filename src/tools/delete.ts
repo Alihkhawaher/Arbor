@@ -8,7 +8,7 @@ import { reason, schema, stopIfAsked } from "./args";
 import { LARGE, type Changes } from "./changes";
 import { NOT_IN_PLAN } from "./edit";
 import { entryAt, isFar, isInside, itselfAt, onWindows, realPath, shown, slashes } from "./files";
-import { keepFolder, notKept, settle } from "./kept";
+import { bytesOf, keepFolder, notKept, ofSkill, settle } from "./kept";
 import { asksToEdit, isSkill } from "./places";
 import { pathIn } from "./read";
 import { stuck, type Trash } from "./trash";
@@ -90,6 +90,7 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			const found = entryAt(path);
 			if (found?.isFile() && found.size <= LARGE) changes.keep(id, path);
 			else changes.unseen.add(id);
+			const before = found?.isFile() && !isFar(path) && isSkill(context, path) ? bytesOf(path) : null;
 			const kept = isSkillFolder(path, context) && !notKept(path, [path]) ? await keepFolder(changes, id, path) : null;
 			try {
 				if (why) rmSync(path, { recursive: true });
@@ -97,9 +98,10 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 					throw new Error(stuck(name, error));
 				});
 			} finally {
-				if (kept) await settle(changes, kept);
+				if (kept) await settle(changes, kept, context);
 			}
-			changes.wrote(id, path);
+			const changed = ofSkill(context, path, before, null, changes.wrote(id, path));
+			if (changed.length) context.did({ changed });
 			if (why) return { ok: true, text: `Deleted ${name} for good, as the user agreed.` };
 			return { ok: true, text: `Moved ${name} to the recycle bin.` };
 		},

@@ -78,6 +78,8 @@ In Bypass a session may change those in `~/.arbor/skills` without a question ([a
 that folder is copied; afterwards only what changed is written down, and the command's result names it. So *Restore* at the message puts it back,
 with all else that the session did since then, and *Undo* brings it again.
 
+- **The user is told** of each call that changed one, in Bypass too: the tools say which files of which skill, how many lines, and whether there is
+  a copy. A command that is left running says it again at its end.
 - The copies belong to the session. When it is deleted, what it did to the skills can't be taken back any more.
 - What another session's tools write meanwhile counts as that session's. Where commands of two sessions had to do with the skills at the same time, or
   a file was changed in between, nobody knows whose it is: a restore leaves it and names it. What the user, or another Arbor beside this one,

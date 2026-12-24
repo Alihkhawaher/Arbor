@@ -81,7 +81,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			return Run.begin(this.shell(context), command, session, join(host.data, "commands", session.id, `${id}.log`), look.inPlan === true);
 		};
 		const run = await (async () => begin())().catch(async (error) => {
-			if (kept) await settle(this.changes, kept);
+			if (kept) await settle(this.changes, kept, context);
 			throw error;
 		});
 		const start = Date.now();
@@ -107,12 +107,12 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		const text = run.text().trimEnd();
 		if (!isOver) {
 			isWaited = false;
-			const changed = kept && await settle(this.changes, kept, true);
+			const changed = kept && await settle(this.changes, kept, context, true);
 			this.leave(run, id, command, session, context, start, kept);
 			const why = isLeft ? "It is left running" : `It still runs after ${count(most / 1000, "second")} and is left running`;
 			return { ok: true, left: true, text: `${text}\n[${changed ? `${changed} ` : ""}${why}, as process ${run.pid}. All its output goes to ${run.log}. A message comes when it ends: go on with something else, or end your turn.]`.trimStart() };
 		}
-		const changed = kept ? await settle(this.changes, kept) : "";
+		const changed = kept ? await settle(this.changes, kept, context) : "";
 		if (run.stopped) return { ok: false, text: `${text}\n[${[run.trouble || "The user stopped it.", changed].filter(Boolean).join(" ")}]`.trimStart() };
 		const news = undo.filter((line) => !text.includes(/\b[0-9a-f]{40}\b/.exec(line)?.[0].slice(0, 7) ?? "\0"));
 		const notes = [run.code ? `Exit code ${run.code}.` : text ? "" : "It ended without output.", ...news, changed].filter(Boolean);
@@ -120,7 +120,8 @@ Read, search, change and delete files with the tools for that. Delete with delet
 	}
 
 	/** It goes on without the call, and wakes the session at its end. */
-	private leave(run: Run, id: string, command: string, session: SessionInfo, { host, foreign }: ToolContext, start: number, kept: Kept | null): void {
+	private leave(run: Run, id: string, command: string, session: SessionInfo, context: ToolContext, start: number, kept: Kept | null): void {
+		const { host, foreign } = context;
 		run.keep();
 		const left: Left = { session: session.id, stop: async () => {
 			await run.stop();
@@ -136,7 +137,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		});
 		void run.over.then(async () => {
 			done();
-			const changed = kept ? await settle(this.changes, kept) : "";
+			const changed = kept ? await settle(this.changes, kept, context) : "";
 			// Nobody is there to read it when the program ends or the session is gone.
 			if (!this.left.delete(left)) return;
 			const how = isStopped ? "was stopped by the user" : run.code === 0 ? "ended well" : run.code === null ? "was stopped"

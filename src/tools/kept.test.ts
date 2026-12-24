@@ -6,7 +6,7 @@ import { Changes } from "./changes";
 import { OwnCheckpoints } from "./checkpoints";
 import { Commands } from "./commands";
 import { deleteTool } from "./delete";
-import { writeTool } from "./edit";
+import { editTool, writeTool } from "./edit";
 import { onWindows, slashes } from "./files";
 import { lookAt } from "./guard";
 import type { Shell } from "./reading";
@@ -145,6 +145,39 @@ test("what a command does to the shared skills can be taken back, and brought ag
 	await p.commands.end();
 });
 
+test("the user is told of each skill that a call changed", async () => {
+	const p = made();
+	const [context] = p.contexts;
+	await p.points.make(p.sessions[0], 1, never);
+	/** What was told since the last time, a line for each call: the skill, the file in it, what became of it, lines new and gone, and whether there is a copy. */
+	const told = () => context.told.splice(0).map(({ changed = [] }) => changed.map(({ kind, name, path, state, added, removed, kept }) =>
+		`${kind} ${name}: ${slashes(path ?? "").split("/skills/")[1]} ${state} +${added} -${removed}${kept ? "" : ", no copy"}`).sort().join("; "));
+	const hats = p.at("hats/SKILL.md");
+	const [write, change] = [writeTool(p.changes), editTool(p.changes)];
+	await write.run({ file_path: p.at("caps/SKILL.md"), content: "a\nb\n" }, context);
+	await change.run({ file_path: p.at("caps/SKILL.md"), old_string: "b", new_string: "c\nd" }, context);
+	expect(told()).toEqual(["skill caps: caps/SKILL.md new +2 -0", "skill caps: caps/SKILL.md changed +2 -1"]);
+	// The project's own files and skills, and what stays as it was, are no news.
+	await write.run({ file_path: "b.txt", content: "b" }, context);
+	await write.run({ file_path: ".arbor/skills/hats/SKILL.md", content: "b" }, context);
+	await write.run({ file_path: p.at("caps/SKILL.md"), content: "a\nc\nd\n" }, context);
+	await p.run(`cat ${p.own}/hats/SKILL.md; touch ${p.own}/hats/SKILL.md; echo x > c.txt`);
+	expect(told()).toEqual([]);
+	// A command once for all it did, also when it fails; a file that is no text has no lines.
+	await p.run(`printf 'a\\0b' > ${p.own}/hats/b.bin; echo x >> ${p.own}/hats/SKILL.md; rm -r ${p.own}/coats; false`);
+	expect(told()).toEqual(["skill coats: coats/SKILL.md gone +0 -1; skill hats: hats/SKILL.md changed +1 -1; skill hats: hats/b.bin new +0 -0"]);
+	// Something else changed it between two of the session's changes.
+	writeFileSync(hats, "the user's");
+	await p.run(`echo y > ${p.own}/hats/SKILL.md`);
+	expect(told()).toEqual(["skill hats: hats/SKILL.md changed +1 -1, no copy"]);
+	const remove = deleteTool(p.changes, { refuses: async () => null, take: async (path) => rmSync(path, { recursive: true }) });
+	await remove.run({ file_path: p.at("caps/SKILL.md") }, context);
+	await remove.run({ file_path: "b.txt" }, context);
+	await remove.run({ file_path: p.at("hats/more") }, context);
+	expect(told()).toEqual(["skill caps: caps/SKILL.md gone +0 -3", "skill hats: hats/more/a.md gone +0 -1"]);
+	await p.commands.end();
+});
+
 test("one that goes on, and the skills that others change meanwhile", async () => {
 	const p = made();
 	const [one, two] = p.sessions;
@@ -163,6 +196,8 @@ test("one that goes on, and the skills that others change meanwhile", async () =
 	await until(() => p.host.sent.length > 0);
 	expect(JSON.stringify(p.host.sent)).toContain("coats/SKILL.md");
 	expect(JSON.stringify(p.host.sent)).not.toContain("caps");
+	// Told twice: when the call ended, and at the command's own end.
+	expect(p.contexts.map(({ told }) => told.map(({ changed }) => changed?.map(({ name }) => name).join()))).toEqual([["hats", "coats"], ["caps"]]);
 	expect(await p.points.restore(one, 1)).toEqual([]);
 	expect(["hats", "coats", "caps"].map((name) => p.text(`${name}/SKILL.md`))).toEqual(["hats/SKILL.md", "coats/SKILL.md", "two"]);
 

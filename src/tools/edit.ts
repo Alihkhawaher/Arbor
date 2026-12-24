@@ -6,6 +6,7 @@ import type { Args, Check, Tool, ToolContext, ToolResult } from "../api";
 import { count, isTrue, reason, schema, stopIfAsked, textOf } from "./args";
 import type { Changes } from "./changes";
 import { isStrange, realPath, shown, slashes, writeWhole } from "./files";
+import { ofSkill } from "./kept";
 import { asksToEdit } from "./places";
 import { notThere, pathIn } from "./read";
 import { compare, decode, diffOf, lineEnd, linesOf, sizeOf, withEnds } from "./text";
@@ -61,7 +62,9 @@ function tool(changes: Changes, given: (args: Args) => [old: string, now: string
 				throw new Error(`${slashes(path)} can't be written: ${reason(error)}.`);
 			}
 			changes.saw(id, path);
-			changes.wrote(id, path);
+			const [before, after] = [change.before?.text, change.after].map((text) => (text === undefined ? null : Buffer.from(text)));
+			const changed = ofSkill(context, path, before, after, changes.wrote(id, path));
+			if (changed.length) context.did({ changed });
 			return { ok: true, text: done(change, shown(context.session.folder, path)) };
 		},
 	};

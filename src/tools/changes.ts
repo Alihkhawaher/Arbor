@@ -71,29 +71,30 @@ export class Changes {
 		if (one.after !== undefined && one.after !== printOf(path)) one.mixed = true;
 	}
 
-	/** After it was changed. */
-	wrote(session: string, path: string): void {
+	/** After it was changed. Whether it can be taken back. */
+	wrote(session: string, path: string): boolean {
 		const one = this.now(session, path);
 		if (one) this.last.set(spelled(path), { at: Date.now(), after: one.after = printOf(path) });
 		this.add(session, []);
+		return one !== undefined && !one.mixed;
 	}
 
 	/**
-	 * What a command made of a file, once it is through. `was`: from before it, `since` then. False: a tool did it meanwhile, here or in another
-	 * session, and it is on that one's list. The list is written by `add`.
+	 * What a command made of a file, once it is through. `was`: from before it, `since` then. Null: a tool did it meanwhile, here or in another
+	 * session, and it is on that one's list. The list is written by `add`, and has what this gives.
 	 */
-	did(session: string, was: Before, since: number, isMixed: boolean): boolean {
+	did(session: string, was: Before, since: number, isMixed: boolean): Before | null {
 		const { path, copy } = was;
 		const [key, after, last] = [spelled(path), printOf(path), this.last.get(spelled(path))];
 		const isBetween = last !== undefined && last.at >= since;
-		if (isBetween && last.after === after) return false;
+		if (isBetween && last.after === after) return null;
 		let one = this.now(session, path);
 		if (one && one.after !== undefined && one.after !== (copy && print(this.content(session, copy)))) one.mixed = true;
 		if (!one) this.of(session).push(one = { ...was, turn: this.turns.get(session) ?? 0 });
 		if (isMixed || isBetween) one.mixed = true;
 		one.after = after;
 		this.last.set(key, { at: Date.now(), after });
-		return true;
+		return one;
 	}
 
 	private now = (session: string, path: string) =>
