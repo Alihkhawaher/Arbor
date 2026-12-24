@@ -58,12 +58,12 @@ export class Timetable {
 
 	private names = () => namesIn(this.folder);
 
-	/** Null: it is gone, or a hand has broken it. */
+	/** Null: it is gone, or a hand has broken it. One that isn't whole would take the list of all others with it. */
 	private get(id: string): Kept | null {
 		try {
 			const kept = JSON.parse(readText(this.path(id)) ?? "null");
-			if (kept) words(kept.when);
-			return kept && { ...kept, id };
+			const texts = [kept.name, kept.message.text, ...kept.message.files, kept.project ?? "", kept.folder ?? "", ...(kept.model ? [kept.model.provider, kept.model.model] : [])];
+			return words(kept.when) && texts.every((one) => typeof one === "string") ? { ...kept, id } : null;
 		} catch {
 			return null;
 		}
