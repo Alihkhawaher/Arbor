@@ -257,8 +257,8 @@ export class ChatScreen implements View {
 		}
 		// What is being written goes on being written: only with an empty box are the keys an answer.
 		if ((ask.type !== "approval" && ask.type !== "use") || this.box.text) return false;
-		// A hand presses Enter by habit: where something may be lost or goes out it says so, and only the letter is a yes.
-		if (key.name === "enter" && ask.type === "approval" && ask.warns) {
+		// A hand presses Enter by habit: where something may be lost or goes out, or the vault gives something, it says so, and only the letter is a yes.
+		if (key.name === "enter" && (ask.type === "use" || ask.warns)) {
 			asked.entered ||= !early;
 			return true;
 		}
@@ -266,8 +266,7 @@ export class ChatScreen implements View {
 		// Any other begins a message.
 		if (!["y", "n", "r", "v", "a"].includes(letter)) return false;
 		if (ask.type === "use") {
-			// A card asks for more than the key that is pressed for everything.
-			if (!early && (letter === "n" || (letter === "y" && !(ask.kind === "card" && key.name === "enter")))) void this.#answer({ type: "use", yes: letter === "y" });
+			if (!early && (letter === "y" || letter === "n")) void this.#answer({ type: "use", yes: letter === "y" });
 			return true;
 		}
 		if (early || (letter === "a" && ask.again === null)) return true;
@@ -332,7 +331,7 @@ export class ChatScreen implements View {
 			if (ask.type === "approval" && !asked.why) {
 				rows.push(keys(this.box.text ? "It asks: send or clear what you are writing, then answer" : `${asked.entered ? "Enter is no yes to this: " : ""}y yes · n no · r no, and why${ask.again === null ? "" : ` · a don't ask again ${honest(ask.again)}`}`));
 			} else {
-				rows.push(keys(ask.type === "use" ? "y use it this time · n no" : asked.why ? "Why not? It goes to the model. Esc goes back" : ask.type === "secret" ? "Only the vault gets it. Esc: no" : "Your answer, in words or by its number"));
+				rows.push(keys(ask.type === "use" ? `${asked.entered ? "Enter is no yes to this: " : ""}y use it this time · n no` : asked.why ? "Why not? It goes to the model. Esc goes back" : ask.type === "secret" ? "Only the vault gets it. Esc: no" : "Your answer, in words or by its number"));
 			}
 		}
 		rows.push(status);

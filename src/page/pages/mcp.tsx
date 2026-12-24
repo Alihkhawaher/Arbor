@@ -19,7 +19,7 @@ export function McpServers() {
 	const [open, setOpen] = useState("");
 	const [form, setForm] = useState<McpServer | "new" | null>(null);
 	const about = ({ state, problem, tools, on }: McpServer) =>
-		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "rests" ? "Starts when it is needed" : state === "waits" ? "New, or changed in the file: waits for your yes" : state === "starting" ? "Starts" : many(tools.length, "tool");
+		!on ? "Off" : state === "failed" ? problem : state === "signIn" ? "Wants you to sign in" : state === "waits" ? "New, or changed in the file: waits for your yes" : state === "rests" ? "Starts when it is needed" : state === "starting" ? "Starts" : many(tools.length, "tool");
 	return (
 		<>
 			<div className="title-line">

@@ -64,7 +64,8 @@ export interface Backend {
 	context(session: string): Promise<ContextUse>;
 	totals(since: number): Promise<Total[]>; // Sums over all sessions, a line for each day and model since this time.
 	settings(): Promise<{ table: Setting[]; values: Record<string, SettingValue> }>; // Every part's, in the order to show them.
-	set(key: string, value: SettingValue | null): Promise<void>; // Null: back to what it is by default.
+	/** Null: back to what it is by default. `was`: what the page began with; when it is another by now, this fails and changes nothing. */
+	set(key: string, value: SettingValue | null, was?: SettingValue): Promise<void>;
 	/** The lasting answers of "Don't ask again" that outlive a session, to take back. `folder` is null when it counts everywhere. */
 	allowed(): Promise<{ key: string; label: string; folder: string | null }[]>;
 	forbid(key: string, folder: string | null): Promise<void>;
@@ -125,9 +126,11 @@ export interface McpServer {
 	name: string;
 	/** Its entry in the settings file: `command`, `args`, `env`, or `url`, `headers`. Secrets are names in the vault, never values. */
 	config: Record<string, unknown>;
-	/** "rests": it starts when it is needed, as a key of it asks each time. The user's own `restart` or `signIn` is the yes for that start. */
-	/** `waits`: it is new, or was changed in the file, and nothing of it starts before the user saved it as `config` has it. */
-	on: boolean; state: "off" | "rests" | "starting" | "ready" | "failed" | "signIn" | "waits";
+	/**
+	 * "waits": it is new, or was changed in the file, and nothing of it starts before the user saved it as `config` has it. "rests": it starts
+	 * when it is needed, as a key of it asks each time; there the user's own `restart` or `signIn` is the yes for that start.
+	 */
+	on: boolean; state: "off" | "waits" | "rests" | "starting" | "ready" | "failed" | "signIn";
 	problem: string; // Why it failed, or waits.
 	/** `reads`, `destroys`: the server's own word. `asks`: false after the user's "Don't ask again". */
 	tools: { name: string; about: string; reads: boolean; destroys: boolean; asks: boolean }[];

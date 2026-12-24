@@ -99,6 +99,7 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 			return () => void (host.jobs = host.jobs.filter((other) => other !== entry));
 		},
 		note: (_session, text) => void host.notes.push(text),
+		userDid: () => {},
 		allowed: (session, key) => host.yes.has(`${session} ${key}`),
 		attached: () => host.files,
 		async complete() {
@@ -137,6 +138,7 @@ export function madeUpContext(session: Partial<SessionInfo> = {}, host = madeUpH
 	const context: MadeUpContext = {
 		session: madeUpSession({ ...session, folder: session.folder ?? tempFolder() }),
 		foreign: false,
+		outside: false,
 		signal: stopper.signal,
 		host,
 		shown: "",

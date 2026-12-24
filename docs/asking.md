@@ -49,8 +49,8 @@ lasting yes that outlives the session stands in the settings, where it can be ta
 all connectors through, but for what destroys.
 
 **Where a question warns**, a plain Enter is no yes: a hand presses it by habit. That is every question that comes in Bypass too, as
-something may be lost for good or goes out, or the browser may buy something. On the page Ctrl+Enter or a press on *Allow* is the yes
-there, and *Don't ask again* has no key; in the terminal it is the letter `y`. Enter then only says so. Where nothing warns Enter is a yes
+something may be lost for good or goes out, or the browser may buy something; and when the vault asks. On the page Ctrl+Enter or a press on *Allow* is the yes
+there, *Don't ask again* has no key, and the vault's question has none at all; in the terminal it is the letter `y`. Enter then only says so. Where nothing warns Enter is a yes
 as before. No question tells of the costs of a picture, a video or speech that a paid server makes.
 
 **A yes for all commands of a session.** Where a command has no name that a yes could be for, "Don't ask again" is for any command, until the

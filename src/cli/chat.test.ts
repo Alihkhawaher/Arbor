@@ -176,7 +176,7 @@ describe("a session in the terminal", () => {
 		expect(screen.written).not.toContain("hunter7");
 	});
 
-	test("the vault's question: for a card Enter alone is no yes, and what is said is what the vault says", async () => {
+	test("the vault's question: Enter is no yes, for a card or a sign-in, and what is said is what the vault says", async () => {
 		const answers: unknown[] = [];
 		const use = { type: "use" as const, name: "card", label: "The library's card", about: "4242", fields: ["number"], who: "the browser", at: "https://shop.example" };
 		const program = madeUpProgram([async ({ ask, text }) => {
@@ -190,11 +190,14 @@ describe("a session in the terminal", () => {
 		await screen.shows("in Bypass too");
 		await later(720);
 		screen.press("\r");
-		await later(50);
+		await screen.shows("Enter is no yes to this: y use it this time");
 		expect(answers).toEqual([]);
 		screen.press("y");
 		await screen.shows("the first time on this site");
 		await later(720);
+		screen.press("\r");
+		await later(50);
+		expect(answers).toHaveLength(1);
 		screen.press("\x1b");
 		await screen.shows("Good.");
 		expect(answers).toEqual([{ type: "use", yes: true }, { type: "use", yes: false }]);
