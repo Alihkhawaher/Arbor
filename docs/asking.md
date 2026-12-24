@@ -49,8 +49,8 @@ lasting yes that outlives the session stands in the settings, where it can be ta
 all connectors through, but for what destroys.
 
 **Where a question warns**, a plain Enter is no yes: a hand presses it by habit. That is every question that comes in Bypass too, as
-something may be lost for good, goes out or costs money. In the terminal Enter then says so, and the letter `y` is the yes. Where nothing
-warns Enter is a yes as before.
+something may be lost for good or goes out, or the browser may buy something. In the terminal Enter then says so, and the letter `y` is the
+yes. Where nothing warns Enter is a yes as before. No question tells of the costs of a picture, a video or speech that a paid server makes.
 
 **A yes for all commands of a session.** Where a command has no name that a yes could be for, "Don't ask again" is for any command, until the
 session ends or Arbor is started again. That session then asks about commands as Bypass does: before what can't be undone, and before what
