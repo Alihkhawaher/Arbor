@@ -128,7 +128,7 @@ export class Target {
 	}
 
 	/** Whatever went wrong, as a `ModelError` without a key in it: some servers repeat the one they refuse, whole or with stars. */
-	fail(error: unknown, begun = false): ModelError {
+	fail(error: unknown): ModelError {
 		const made = error instanceof ModelError ? error
 			: error instanceof NetError ? (error.status ? refusal(this.name, !!this.field(KEY), error.status, error.headers, error.body)
 				: fromNet(error))
@@ -137,7 +137,7 @@ export class Target {
 		for (const secret of Object.values(this.server.secrets).map((one) => one.trim())) {
 			if (secret.length >= 6) message = message.replaceAll(secret, "…");
 		}
-		return new ModelError(made.kind, message.replace(/\S*\*\*\*\S*/g, "…"), made.wait, begun || made.begun, made.loads);
+		return new ModelError(made.kind, message.replace(/\S*\*\*\*\S*/g, "…"), made.wait, made.begun, made.loads);
 	}
 }
 

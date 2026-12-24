@@ -9,7 +9,8 @@ export class Tags {
 	private state: "start" | "inside" | "after" | "off" = "start";
 	private held = ""; // What may be the beginning of a tag.
 
-	constructor(private readonly out: Out) {}
+	/** `opens`: the model's chat template has begun the thinking, so the answer has only its end. */
+	constructor(private readonly out: Out, private readonly opens = false) {}
 
 	/** Thinking in a field of its own: then a tag in the text is text. */
 	think(piece: string) {
@@ -24,7 +25,7 @@ export class Tags {
 			if (text.startsWith(OPEN)) {
 				[this.held, this.state, this.found] = [text.slice(OPEN.length), "inside", true];
 			} else if (OPEN.startsWith(text)) return;
-			else this.state = "off";
+			else [this.state, this.found] = this.opens ? ["inside", true] : ["off", false];
 		}
 		if (this.state === "inside") {
 			const end = this.held.indexOf(CLOSE);
@@ -51,6 +52,11 @@ export class Tags {
 	finish() {
 		if (this.held.trim()) this.state === "inside" ? this.out.think(this.held) : this.out.say(this.held);
 		this.held = "";
+		// Without an end of it, it was the answer: the server has its own way with the thinking, and there was none.
+		if (this.opens && this.state === "inside" && this.out.end !== "length" && !this.out.calls.length) {
+			this.out.text.push(...this.out.thinking.splice(0));
+			this.found = false;
+		}
 	}
 }
 

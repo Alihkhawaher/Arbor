@@ -17,7 +17,8 @@ added as *Another server*.
   table of the big families, or stays unknown and shows as such.
 - **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Each is said in the server's words, and a
   level that a model doesn't have becomes the nearest one that isn't more. Thinking that a provider sealed goes back to it as it
-  came, as long as the chat before it hasn't changed.
+  came, as long as the chat before it hasn't changed. Behind vLLM, and at a server that isn't in the table, the models whose
+  template begins the thinking by itself (QwQ, Qwen3 Thinking) may send only its end, `</think>`; Arbor tells the two apart there.
 - **The cache.** A request begins with the same bytes as the one before. With a session's id, or marks where a provider wants them,
   its server finds what it has read. What a request took from there stands in its numbers.
 - **llama.cpp** says how far it is with reading, its speeds, and how many of the tokens it guessed ahead were kept. Arbor asks for
@@ -25,6 +26,11 @@ added as *Another server*.
   shows none.
 - **Pictures and files** go along when the model takes that kind; else a line says what was there. When they are too many for a
   request, the oldest are left out, half of them at a time, so that the cache breaks seldom.
+- **A refused picture or file.** The failure names the files it may be about: the one whose place the server gives, or all that were
+  sent, the likeliest first. A server in between, such as a proxy, may refuse a request for its bytes (413); that is told apart from
+  a chat with too many tokens for the model, as making the chat shorter in words wouldn't help. A request that alone is more than an
+  account may send in a minute is refused for good and isn't tried again.
+- **What was used is counted** as far as the server said it, also when the request was stopped or broke off. Nothing is guessed.
 - **Every failure is one of a few kinds** (`FailKind`), with the server's words and never a key in it. The engine decides by the
   kind ([turn.md](turn.md)).
 - **The network** is Node's own `http` with limits of ours (`src/net`), as a server may read a long prompt for many minutes without

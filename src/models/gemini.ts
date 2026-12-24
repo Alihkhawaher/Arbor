@@ -2,7 +2,7 @@
 
 import type { ModelAnswer, Thinking } from "../api";
 import type { End, Out } from "./answer";
-import { all, argsOf, isObject, type Json, num, str } from "./common";
+import { all, argsOf, isObject, type Json, num, str, under } from "./common";
 import { type Ask, type Medium, parts } from "./files";
 import type { Talk } from "./talk";
 import type { Target } from "./target";
@@ -118,7 +118,7 @@ class Reader {
 		if (/^(MALFORMED_|UNEXPECTED_TOOL_CALL|TOO_MANY_TOOL_CALLS|MISSING_THOUGHT|OTHER)/.test(reason)) {
 			throw this.at.lost("wrote an answer that can't be read");
 		}
-		if (reason && reason !== "FINISH_REASON_UNSPECIFIED") out.end = ENDS[reason] ?? "refused";
+		if (reason && reason !== "FINISH_REASON_UNSPECIFIED") out.end = under(ENDS, reason) ?? "refused";
 		return false;
 	}
 
