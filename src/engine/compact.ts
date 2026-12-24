@@ -5,16 +5,14 @@
 
 import { type ContextUse, ModelError, type ModelInfo, type ModelMessage } from "../api";
 import type { Core } from "./engine";
-import { type Entry, type Head, idOf, INTERRUPTED, isGiven, type Log, type MessageEntry } from "./log";
+import { type Entry, type Head, idOf, isGiven, type Log, type Row } from "./log";
 import { minuteOf } from "./prompt";
+import { clip, cutWord, facts, newest, quoted, rowsIn, saidIn, settled, sizeOf, slideNote } from "./slide";
 import type { Talk } from "./talk";
 import type { Turn } from "./turn";
 
 const ONE_MEDIA = 1_500;
 const sizes = new WeakMap<Entry, number>();
-
-/** Tokens, about: a third of the bytes. The server's own count of the last request says how far that is off. */
-export const sizeOf = (text: string) => Math.ceil(Buffer.byteLength(text) / 3);
 
 function entrySize(entry: Entry): number {
 	let size = sizes.get(entry);
@@ -99,9 +97,6 @@ export type CompactWhy = "asked" | "full" | "tooLong";
 const MOST_KEPT = 30_000;
 const LONGEST_SUMMARY = 12_000;
 const SHORTEST_SUMMARY = 1_500;
-/** The user's own words beside the summary, in characters; all of them get a quarter of the room at most, too. */
-const MOST_SAID = 16_000;
-const MOST_SAID_ONCE = 4_000;
 /** Of a result, for a summary by a model that can't read all of it. */
 const SHORT_RESULT = 600;
 
@@ -152,8 +147,18 @@ export class Compactor {
 		let from = cutAt(chat, room);
 		let gone = older(from);
 		this.#tried = chat.next;
-		// A summary of a few words would be longer than they are.
-		if (!gone.length || (why === "full" && sum(gone) * talk.scale < limit / 10)) {
+		const slides = turn.info().whenFull === "slide";
+		const last = chat.lastSent;
+		const end = last ? `[It is ${last.day}, and the mode is "${last.mode}".]` : "";
+		const said = () => [...(chat.compacted?.said ?? []), ...saidIn(gone)];
+		const rows = () => this.#rows(from);
+		const cuts = (chat.compacted?.cuts ?? 0) + 1;
+		const plan = !rowsIn(chat, () => false).some(({ as, id }) => as === "plan" && id >= from);
+		// The note is a third of the room at most and what stays a quarter, so there is some left to work in.
+		const note = slides ? slideNote(cuts, from, said(), rows(), { most: (share * 4) / 3 / talk.scale, share: share / talk.scale, plan, earlier: chat.compacted?.way ? null : chat.compacted, end }) : "";
+		// A summary of a few words would be longer than they are, and a cut that frees little would soon be followed by the next.
+		const frees = (sum(gone) + (slides ? sizeOf(chat.compacted?.text ?? "") - sizeOf(note) : 0)) * talk.scale;
+		if (!gone.length || (slides && frees <= 0) || (why === "full" && frees < (slides ? Math.max(share * 0.6, 1) : limit / 10))) {
 			if (why === "asked") turn.note("There is nothing older yet to make shorter.");
 			// Once, until something could be put away.
 			if (why === "full" && !chat.entries.some((entry) => entry.t === "note" && entry.text === TOO_FULL)) turn.note(TOO_FULL);
@@ -163,7 +168,7 @@ export class Compactor {
 		const longest = Math.min(LONGEST_SUMMARY, share);
 		let made: Summary | null = null;
 		try {
-			made = await this.#ask(gone, longest, why === "tooLong" ? 0 : left, window);
+			if (!slides) made = await this.#ask(gone, longest, why === "tooLong" ? 0 : left, window);
 		} catch (error) {
 			turn.check();
 			if (!(error instanceof ModelError)) throw error;
@@ -173,24 +178,19 @@ export class Compactor {
 			// Without a key or credit nothing goes on anyway: the next turn asks for a real summary again.
 			if (["key", "credit"].includes(error.kind)) throw error;
 		}
-		const most = (longest * 3) / talk.scale;
-		let summary = made?.text ?? plainSummary(chat, gone, most);
+		const most = longest / talk.scale;
+		let summary = slides ? note : (made?.text ?? plainSummary(chat, rows(), most));
 		if (made?.cut) {
-			summary += `${WAS_CUT}\n\n${facts(gone, most / 6)}`;
+			summary += `${WAS_CUT}\n\n${facts(rows(), most / 2)}`;
 			// What is open may be missing in it: more of the newest part stays, if anything older is left then.
 			const earlier = cutAt(chat, room * 2);
 			if (older(earlier).length) [from, gone] = [earlier, older(earlier)];
 		}
-		const said = [
-			...(chat.compacted?.said ?? []),
-			...gone.flatMap((entry) => (isSaid(entry) ? [shorten(entry.text, MOST_SAID_ONCE)] : [])),
-		];
-		const last = chat.lastSent;
-		const text = [
+		const text = slides ? note : [
 			// New words first: a server that knows a chat by its beginning mustn't take this one for the longer one it still has.
 			`[${minuteOf(Date.now())}: the older part of this chat was put away. This is what you wrote down of it.]\n\n${summary}`,
-			quoted(said, share / talk.scale),
-			last ? `[It is ${last.day}, and the mode is "${last.mode}".]` : "",
+			quoted(said(), share / talk.scale),
+			end,
 		].filter(Boolean).join("\n\n");
 		const given = [...new Set(chat.given())];
 		await turn.newHead();
@@ -201,8 +201,12 @@ export class Compactor {
 			from,
 			text,
 			summary,
-			said,
+			said: said(),
 			given,
+			rows: rows(),
+			cuts,
+			mode: last?.mode ?? chat.compacted?.mode ?? turn.info().mode,
+			...(slides && { way: "slide" as const }),
 			before: Math.round(before),
 			after: 0,
 			...(talk.foreign && { foreign: true as const }),
@@ -212,8 +216,23 @@ export class Compactor {
 		turn.counted = null;
 		talk.told.clear();
 		turn.add(entry);
+		// At rest the next message says it. The mode and the day are those that the model knows, not what the user chose meanwhile.
+		if (slides && !turn.isAside) turn.nudge(`[${cutWord(entry.at, from)}]`, last);
 		this.#tried = chat.next;
 		return true;
+	}
+
+	/** What is carried on beside the user's words, from the cuts before and from what goes now. */
+	#rows(from: number): Row[] {
+		const { chat, core, talk } = this.turn;
+		const { compacted } = chat;
+		const isChild = (id: string) => core.store.has(id) && core.store.session(id).parent === talk.id;
+		const summary: Row[] = compacted && compacted.way !== "slide" ? [{ id: compacted.id, as: "summary", text: "What you wrote down then" }] : [];
+		const all = newest([...(compacted?.rows ?? []), ...summary, ...rowsIn(chat, isChild).filter(({ id }) => id < from)]);
+		// While others are awaited, their reports are needed for the end of the work.
+		const waits = core.sessions().some(({ parent, state }) => parent === talk.id && !["idle", "failed"].includes(state));
+		const lastSaid = chat.entries.findLast((entry) => entry.t === "message" && !entry.own && isGiven(entry));
+		return waits || !lastSaid ? all : settled(all, idOf(lastSaid));
 	}
 
 	/** Null when no model could write it. `cut`: the shorter one, too, was longer than allowed and has no end. */
@@ -253,9 +272,6 @@ function asking(messages: ModelMessage[], words: string): ModelMessage[] {
 	return messages;
 }
 
-const isSaid = (entry: Entry): entry is MessageEntry => entry.t === "message" && !entry.own && isGiven(entry);
-const shorten = (text: string, most: number) => (text.length > most ? `${text.slice(0, most)}\n[…]` : text);
-
 /**
  * The number from which on all stays: at most `room` tokens, no call without its results, and all that nobody has answered. The newest step
  * may take twice as much, as the model may not have read its results yet.
@@ -280,7 +296,7 @@ function cutAt({ entries, next }: Log, room: number): number {
 /** The newest of these entries that fit, with their results made short. */
 function within(entries: Entry[], room: number): Entry[] {
 	const short = entries.map((entry) =>
-		entry.t === "result" ? { ...entry, text: shorten(entry.text, SHORT_RESULT), media: [] } : entry,
+		entry.t === "result" ? { ...entry, text: clip(entry.text, SHORT_RESULT), media: [] } : entry,
 	);
 	let size = 0;
 	const first = short.findLastIndex((entry) => (size += entrySize(entry)) > room);
@@ -288,41 +304,6 @@ function within(entries: Entry[], room: number): Entry[] {
 	return rest.slice(Math.max(0, rest.findIndex((entry) => entry.t !== "result")));
 }
 
-/** The first message, which says what it is all about, and the newest ones, in at most so many tokens. */
-function quoted(said: string[], most: number): string {
-	if (!said.length) return "";
-	const [first, ...others] = said;
-	const part = (text: string) => Math.max(text.length / MOST_SAID, sizeOf(text) / most);
-	let size = part(first);
-	const newest = others.slice(others.findLastIndex((text) => (size += part(text)) > 1) + 1);
-	const left = others.length - newest.length;
-	const rows = [first, ...(left ? [`[${left} more are left out here]`] : []), ...newest];
-	return `[The user's messages until then, in their own words:]\n\n${rows.join("\n\n---\n\n")}`;
-}
-
-/** Without a model: what the entries say by themselves, in at most about so many characters. */
-function plainSummary(chat: Log, gone: Entry[], most: number): string {
-	const earlier = shorten(chat.compacted?.summary ?? "", Math.round(most / 2));
-	return [earlier, "(The model could not write a summary. This was taken from the chat as it is.)", facts(gone, most / 6)]
-		.filter(Boolean)
-		.join("\n\n");
-}
-
-/** Three lists of what happened, each with its newest rows, in at most so many characters. */
-function facts(gone: Entry[], most: number): string {
-	const list = (title: string, all: string[], count: number) => {
-		let size = 0;
-		const rows = [...new Set(all)].slice(-count).map((row) => `- ${row.slice(0, 500)}`);
-		const newest = rows.slice(rows.findLastIndex((row) => (size += row.length) > most) + 1);
-		return newest.length ? `## ${title}\n${newest.join("\n")}` : "";
-	};
-	const results = gone.filter((entry) => entry.t === "result");
-	const answers = gone.flatMap((entry) => (entry.t === "answer" ? [entry.answer.text.trim()] : [])).filter(Boolean);
-	const changed = results.filter(({ kind, state }) => kind === "edit" && state === "done");
-	const others = results.filter(({ kind, text }) => kind !== "edit" && text !== INTERRUPTED);
-	return [
-		list("Your last answers", answers, 6),
-		list("Files changed", changed.map(({ title }) => title), 40),
-		list("Other steps, the newest last", others.map(({ title }) => title), 30),
-	].filter(Boolean).join("\n\n");
-}
+/** Without a model: what the entries say by themselves, in at most about so many tokens. */
+const plainSummary = (chat: Log, rows: Row[], most: number) =>
+	[clip(chat.compacted?.summary ?? "", most * 1.5), "(The model could not write a summary. This was taken from the chat as it is.)", facts(rows, most / 2)].filter(Boolean).join("\n\n");

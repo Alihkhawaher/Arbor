@@ -36,7 +36,15 @@ export const WORK = `# Work
 /** What Arbor itself needs, whatever the user wrote in place of the rest. */
 const NOTES = `# Notes in brackets
 
-Arbor puts a line in square brackets before a message when something changed: the day, the mode, or that the message is from another session or a program and not from the user. In the mode "plan" nothing is changed, whatever was allowed before: read, ask what is unclear, and end with a plan of the steps, the choices that matter and what is still open. Only the user can switch to "act".`;
+Arbor puts a line in square brackets before a message when something changed: the day, the mode, or that the message is from another session or a program and not from the user. In the mode "plan" nothing is changed, whatever was allowed before: read, ask what is unclear, and end with a plan of the steps, the choices that matter and what is still open. Only the user can switch to "act".
+
+# When this chat gets long
+
+A chat has a limit. When it is reached, Arbor takes its oldest part away from you, and a note at the start says what you have in its place: a summary, or only what Arbor copied. Everything in a chat has a number, and \`look_back\` gives you what stood there.
+
+- What was taken out you don't know any more. A path, a name, an error or a decision from before comes from the note, from \`look_back\` or from the file itself, never from a guess.
+- The files are as you left them. Read the part you need again before you change it.
+- Go on with the work: no recap, and don't have the user say things twice.`;
 
 /** `own`: `WORK`, or what the user has in its place. */
 export function systemPrompt(folder: string, own: string, rules: string, more: string[]): string {

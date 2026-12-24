@@ -20,8 +20,8 @@ export type MessageItem = ItemBase & { type: "message"; from: Origin; text: stri
 export type TextItem = ItemBase & { type: "text"; text: string };
 /** `took`: how long the model thought, in ms; null while it does. */
 export type ThinkingItem = ItemBase & { type: "thinking"; text: string; took: number | null };
-/** The older part of the chat was replaced by a summary for the model: tokens before and after. The items stay. */
-export type CompactedItem = ItemBase & { type: "compacted"; before: number; after: number; summary: string };
+/** The older part of the chat was replaced by a summary for the model: tokens before and after. The items stay. `way`: it was taken out, and `summary` is Arbor's note. */
+export type CompactedItem = ItemBase & { type: "compacted"; before: number; after: number; summary: string; way?: "slide" };
 /**
  * What the user should know: another try, a model changed, the turn stopped or failed. `undo`: it tells of a restore that `undoRestore`
  * can still take back; false once it can't any more. `provider`: the turn failed because of this one's server or settings; it may be
