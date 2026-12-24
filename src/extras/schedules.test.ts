@@ -331,6 +331,28 @@ test("those from before the seals go on, once; without the vault none begins, an
 	await stop();
 });
 
+test("another program can change none of a schedule's fields; a seal from before one of them was there still fits", async () => {
+	const { schedules, folder, info, host, stop } = program();
+	const model = { provider: "one", model: "small" };
+	// By its type, a new field has to come in here, too.
+	const all: Required<Omit<Schedule, "id" | "asking">> = { name: "Mail", on: true, message: { text: "Read", files: [] }, when: "0 8 * * *", project: "p", folder: "/made-up/a", model, thinking: "low", mode: "plan" };
+	const other: Required<Omit<Schedule, "id">> = {
+		name: "Post", on: false, message: { text: "Read", files: ["/made-up/x"] }, when: "0 9 * * *", project: "q", folder: "/made-up/b", model: { ...model, model: "big" }, thinking: "high", mode: "act", asking: "bypass",
+	};
+	await schedules.save({ ...all, id: "a" });
+	const path = join(folder, "a.json");
+	const kept = JSON.parse(readFileSync(path, "utf8"));
+	for (const [key, value] of Object.entries(other)) {
+		writeFileSync(path, JSON.stringify({ ...kept, [key]: value }));
+		expect([key, (await info()).waits]).toEqual([key, "Its file wasn't written by Arbor, or was changed since."]);
+	}
+	// As Arbor 5.0.8 sealed it.
+	const seal = await host.secrets.sealed("schedule a", JSON.stringify([all.name, all.on, all.message, all.when, all.project, all.folder, all.model, all.thinking, all.mode]));
+	writeFileSync(path, JSON.stringify({ ...kept, seal }));
+	expect((await info()).waits).toBe("");
+	await stop();
+});
+
 test("a file that isn't a whole schedule doesn't take the others with it", async () => {
 	const { save, schedules, folder, go, stop } = program();
 	await save();

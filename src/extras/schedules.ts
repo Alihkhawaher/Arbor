@@ -36,7 +36,9 @@ export class Timetable {
 	private told = "";
 	/** What came of a schedule when the disk didn't take that. */
 	private readonly unsaved = new Map<string, Last>();
-	private readonly seals = new Seals<Kept>("schedule", ({ name, on, message, when, project, folder, model, thinking, mode }) => [name, on, message, when, project, folder, model, thinking, mode]);
+	/** What came after the first seals stands at the end, and only where it is set: else no seal from before would fit any more. */
+	private readonly seals = new Seals<Kept>("schedule", ({ name, on, message, when, project, folder, model, thinking, mode, asking }) =>
+		[name, on, message, when, project, folder, model, thinking, mode, ...(asking ? [asking] : [])]);
 	/** Why it waits for the user; empty for one that is theirs. */
 	private readonly waits = new Map<string, string>();
 
