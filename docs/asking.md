@@ -48,6 +48,10 @@ A question names its reasons. *Allow*, *Don't ask again for ...* (it says for wh
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
 all connectors through, but for what destroys.
 
+**Where a question warns**, a plain Enter is no yes: a hand presses it by habit. That is every question that comes in Bypass too, as
+something may be lost for good, goes out or costs money. In the terminal Enter then says so, and the letter `y` is the yes. Where nothing
+warns Enter is a yes as before.
+
 **A yes for all commands of a session.** Where a command has no name that a yes could be for, "Don't ask again" is for any command, until the
 session ends or Arbor is started again. That session then asks about commands as Bypass does: before what can't be undone, and before what
 leaves this computer. Reading outside of the session's folder still asks, for that folder, where Arbor can read the path in the command:
