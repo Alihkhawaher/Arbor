@@ -3,7 +3,7 @@ import type { Item } from "../../api";
 import { ago, lasted, many, money, nameOf, pathOf, short, size, speed } from "../say";
 import { nameOfRef, refOf } from "../models";
 import { wantedAt } from "./box";
-import { rowsOf, type Shown } from "./follow";
+import { failureOf, rowsOf, type Shown } from "./follow";
 
 const tool = (id: number, fields: object = {}): Item => ({
 	type: "tool", id, at: 0, tool: "read", kind: "read", state: "done", title: "Read a.ts", detail: "", detailKind: "text", written: 0, ask: null,
@@ -68,4 +68,19 @@ test("numbers and times are short", () => {
 	const back = (hours: number) => ago(now - hours * 3_600_000, now);
 	expect([back(0), back(0.1), back(5), back(48), back(400), back(9000)]).toEqual(["now", "6 min", "5 h", "Mon", "31 May", "7 Jun 2025"]);
 	expect([nameOf("C:\\a\\b\\"), nameOf("/a/b.ts"), nameOf("b")]).toEqual(["b", "b.ts", "b"]);
+});
+
+test("the failure at the end of a chat is the last one, with nothing but notes after it", () => {
+	const note = (id: number, level: "info" | "error"): Item => ({ type: "note", id, at: id, level, text: String(id) });
+	const said = (id: number): Item => ({ type: "text", id, at: id, text: "a" });
+	const fails = (...items: Item[]) => [failureOf(items)?.id, rows(items).filter((row) => row.fails).map(({ key }) => key)];
+	expect(fails(note(1, "error"), said(2), note(3, "error"), note(4, "info"))).toEqual([3, ["3"]]);
+	expect(fails(note(1, "error"), note(2, "error"))).toEqual([2, ["2"]]);
+	expect(fails(note(1, "error"), said(2))).toEqual([undefined, []]);
+	expect(fails(note(1, "info"))).toEqual([undefined, []]);
+	expect(fails()).toEqual([undefined, []]);
+	// The row of the failure before is drawn anew when another one is the last.
+	const [first, second] = [note(1, "error"), note(2, "error")];
+	const before = rows([first]);
+	expect(rows([first, second], false, new Map(before.map((row) => [row.key, row])))[0]).not.toBe(before[0]);
 });

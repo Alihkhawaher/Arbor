@@ -53,7 +53,8 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
   what is below is counted (`Long`).
 - **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until
   the reader scrolls up; nothing above moves what is being read. For a screen reader it is a list; what a session has come to is said
-  once, in a few words, apart from it (`Told`).
+  once, in a few words, apart from it (`Told`); of a failure also why.
+- **Try again** stands under the last failure of a chat for as long as its session is failed. A press shows at once that it goes on, a second one does nothing.
 - **What is too wide** (code, changes, output) fades out at its right edge until one has scrolled there; code has a button to wrap it.
 - **`Sheet`** is a screen that is read from the top (vault, memory, use of models). `Sure` asks before what can't be taken back, `Some` shows the first of many.
 - **`Bars`**: amounts in one colour, at most two parts of it, its numbers in a table under it and in the tip of each bar.

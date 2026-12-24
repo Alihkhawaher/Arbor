@@ -17,7 +17,7 @@ import type { Child } from "../view";
 import { useEffect, useMemo, useRef, useState } from "../view";
 import { Beside, Fill, Numbers, Parent } from "./beside";
 import { FolderName, MessageBox } from "./box";
-import { type Shown, useFollowed, waiting } from "./follow";
+import { failureOf, type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
 
 export function SessionScreen({ id }: { id: string }) {
@@ -110,7 +110,7 @@ export function SessionScreen({ id }: { id: string }) {
 				onStart={() => void followed.older()}
 			/>
 			<Beside info={info} onTakeBack={putBack} />
-			<Told state={info.state} />
+			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
 				{info.recorded ? (
 					<Recorded />
@@ -130,13 +130,13 @@ export function SessionScreen({ id }: { id: string }) {
 	);
 }
 
-const TOLD: Partial<Record<State, string>> = { idle: "The turn is over.", waitsForYou: "A question waits for you.", waitsForOthers: "It waits for others.", failed: "It failed." };
+const TOLD: Partial<Record<State, string>> = { idle: "The turn is over.", waitsForYou: "A question waits for you.", waitsForOthers: "It waits for others.", failed: "It failed" };
 
 /** Says to a screen reader, once and in a few words, what the session has come to while it was looked at. */
-function Told({ state }: { state: State }) {
+function Told({ state, why }: { state: State; why?: string }) {
 	const first = useRef(state);
 	if (state !== first.current) first.current = "working";
-	return <p className="unseen" role="status">{first.current === state ? "" : TOLD[state]}</p>;
+	return <p className="unseen" role="status">{first.current === state ? "" : state !== "failed" ? TOLD[state] : why ? `It failed: ${why} “Try again” is under it.` : "It failed."}</p>;
 }
 
 const Recorded = () => (

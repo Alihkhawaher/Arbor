@@ -51,6 +51,13 @@ const SCREENS: Record<string, Screen> = {
 	arabic: { at: chat("arabic") },
 	recorded: { at: chat("done"), set: (made) => made.update("done", { recorded: true }) },
 	failed: { at: chat("late"), then: (_browser, made) => Promise.resolve(made.fails).then((fails) => void (fails["backend.answer"] = "The server at 127.0.0.1:8080 doesn't answer. Is it running?")).then(() => _browser.click(".ask .button.go")) },
+	again: {
+		at: chat("done"),
+		set: (made) => {
+			made.chats.done = [...made.chats.done, { type: "note", id: 900, at: Date.now(), level: "error", text: "Nothing answers at localhost:8090. Is the server running, and is the address right?" }];
+			made.update("done", { state: "failed" });
+		},
+	},
 	new: { at: chat(null) },
 	loads: {
 		at: { page: "settings", at: "Models" }, set: (made) => void ((made.providersNow = []), (made.loads = 1e9)),

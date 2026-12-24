@@ -794,6 +794,60 @@ describe("the page", () => {
 		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(4);
 	});
 
+	inPage("a turn that failed can be tried again from its failure, once at a press, for as long as nothing else has begun", async () => {
+		const WHY = "Nothing answers at localhost:8090. Is the server running, and is the address right?";
+		const fail = (id: number, text = WHY) => ({ type: "note", level: "error", id, at: Date.now(), text }) as const;
+		const button = "[...document.querySelectorAll('.long-row .button')].find((each) => /Tr(y|ies) again/.test(each.textContent))";
+		const count = () => made.calls.filter(([call]) => call === "backend.again").length;
+		let give = () => {};
+		let wrong: Error | null = null;
+		await open("done", (program) => {
+			program.chats.done = [...numbered([ask("One"), fail(0, "The first one."), ask("Two"), say("Begun.")]), fail(5)];
+			program.update("done", { state: "failed" });
+			program.backend.again = () => new Promise((well, badly) => (give = () => (wrong ? badly(wrong) : (program.update("done", { state: "working" }), well()))));
+		});
+		// Once, under the last failure, in sight, and it says what it is about.
+		expect(await run(`[...document.querySelectorAll('.long-row .button')].map((each) => [each.textContent, each.previousElementSibling.textContent, document.getElementById(each.getAttribute("aria-describedby"))?.textContent])`)).toEqual([["Try again", WHY, WHY]]);
+		expect(await run(`${button}.getBoundingClientRect().bottom < document.querySelector('.composer').getBoundingClientRect().top`)).toBe(true);
+		await loadAgain();
+		await browser.until(button);
+
+		// By the keyboard: it shows at once that something happens, and a second press does nothing. When that fails it can be pressed again.
+		wrong = new Error("This session works in another window.");
+		await run(`${button}.focus()`);
+		await browser.key("Enter");
+		expect([await run(`${button}.textContent`), count()]).toEqual(["Tries again", 1]);
+		await browser.key("Enter");
+		await run(`${button}.click()`);
+		expect(count()).toBe(1);
+		give();
+		await browser.until("document.querySelector('.notice.bad')?.textContent.includes('works in another window')");
+		await browser.until(`${button}.textContent === 'Try again'`);
+		wrong = null;
+		await run(`${button}.click()`);
+		await browser.until(`${button}.textContent === 'Tries again'`);
+		expect(count()).toBe(2);
+		await run(`${button}.focus()`);
+		give();
+		await browser.until(`!${button}`);
+		expect(await run("document.activeElement.matches('.long-list > [tabindex]')")).toBe(true);
+
+		// It fails anew: there again, only at the new one, and a screen reader hears why.
+		made.change("done", { type: "add", item: fail(6, "Still nothing.") });
+		made.update("done", { state: "failed" });
+		await browser.until(button);
+		expect(await run("[...document.querySelectorAll('.long-row .button')].map((each) => [each.textContent, each.previousElementSibling.textContent])")).toEqual([["Try again", "Still nothing."]]);
+		expect(await run("document.querySelector('.unseen[role=status]').textContent")).toBe("It failed: Still nothing. “Try again” is under it.");
+
+		// A new message begins a turn: gone, and it doesn't come back at a turn that ends well.
+		made.change("done", { type: "add", item: { ...ask("Go on"), id: 7, at: Date.now() } as Item });
+		made.update("done", { state: "working" });
+		await browser.until(`!${button}`);
+		made.update("done", { state: "idle" });
+		await browser.rest();
+		expect(await run(`Boolean(${button})`)).toBe(false);
+	});
+
 	inPage("what lies over the page is no part of what is selected on it, neither drawn nor copied, and the selection stays", async () => {
 		await open("done");
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
