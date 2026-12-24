@@ -71,7 +71,7 @@ What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied
 | Kind | Stands open on its page | Hidden | Who gets it |
 | --- | --- | --- | --- |
 | Sign-in | site, user | password, key of the one-time codes | Arbor's browser, on this site only: user and password |
-| Card | holder, valid until, the last four digits | number, code | nobody but the user |
+| Card | holder, valid until, the last four digits | number, code | Arbor's browser, in a payment form on any `https` site, after your yes |
 | Key | nothing | its value | connectors, MCP servers and Arbor itself |
 | Note | nothing | its text | nobody but the user |
 
@@ -82,12 +82,21 @@ What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied
 - **A site is a whole address**, `https://shop.example`: type `shop.example` or paste the address of its sign-in page.
 - **To change one**, only what you type is replaced: a password that you leave empty stays. A note's words are shown for it.
 - **A sign-in goes to its own site and nowhere else.** A site is a whole origin: not `www.shop.example`, no other port. There it is filled in
-  without a question. Anywhere else it is refused, and that stands in the log. One for an `http://` address is kept, and filled in only when
+  without a question, unless its switch below is on. Anywhere else it is refused, and that stands in the log. One for an `http://` address is kept, and filled in only when
   that is this computer. The site is sealed with the password, so nobody can point it to another one from outside.
 - **A sign-in typed by hand** in Arbor's browser is compared with those in the vault: new, the same, or with another password. It is kept
   only when the user says so. Comparing alone isn't logged.
 - An entry keeps its name and its kind. A key made for connectors is asked for by its name; a sign-in has never the name of a key.
-- Nothing in the vault asks before each use.
+- **A card goes into a payment form** on any `https` site, or on this computer. How the browser fills it in, and what the model has of it:
+  [Beside the agent](beside.md).
+- **"Ask me each time"** is a switch of each entry, off at first, and on for a card, also for one that was in the vault before there was
+  this switch. With it on, the vault itself asks you before each use, in Bypass and in a
+  schedule too: the question names the entry, the site and who wants it. Only your press is a yes, not Enter, and it counts for this
+  one step. No model, tool or hook sees the question or answers it; of a no the model hears that you didn't allow it. The switch is
+  sealed with the value, so nobody turns it in the file.
+  - A connector asks when it needs the key. An MCP server gets its key when it starts, so it asks for the first call and keeps the key
+    until it stops. It doesn't start by itself then; saving it or *Start again* on its page is your yes.
+  - A note has no such switch, as nobody but you gets it, nor has a key that Arbor needs by itself, such as a provider's.
 - The first start of an Arbor that knows these kinds makes a copy of the vault as it was, `vault-before-kinds.db` beside it, sealed with
   the same key. All that was in the vault is a key and keeps its name. The copy stays until the user deletes it, with what is removed from
   the vault later.

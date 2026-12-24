@@ -73,6 +73,7 @@ the user set up: that is Arbor's own way, not the agent's. A media server in the
 | Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Changing the user's own rules | asks each time | runs, and the user is told; asks after something from outside |
+| An entry of the vault with the switch "Ask me each time" | asks each time, by the vault itself | the same |
 | Web pages | runs; one in the user's own network asks | runs |
 | Loading a page again that a form led to | asks as the form did | asks as the form did |
 | An MCP tool that says it only reads | runs | runs |

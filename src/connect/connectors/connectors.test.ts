@@ -306,6 +306,12 @@ test("secrets: its own, shared ones, none of Arbor's; asked for once, and in no 
 	await at.vault.set("leak/error", SECRET, "you");
 	expect(await at.call("read", shop("whisper", "weather/key"))).toContain("[secret]");
 	expect(await at.call("read", shop("whisper", "leak/error"))).toContain("Wrong key [secret]");
+	await at.vault.screen().change("weather/key", { ask: true });
+	const [no, yes] = [at.context(), at.context()];
+	[no.replies, yes.replies] = [["no"], ["yes"]];
+	expect(await at.call("read", shop("whisper", "weather/key"), no)).toContain("didn't allow the use");
+	expect(await at.call("read", shop("whisper", "weather/key"), yes)).toContain("[secret]");
+	expect([no.asked, yes.asked]).toEqual([["weather/key"], ["weather/key"]]);
 	for (const name of ["provider/one/key", "connectors/other/token", "mcp/x/sign-in"])
 		expect(await at.call("read", shop("whisper", name))).toContain("not for connectors");
 	expect(await at.call("read", shop("whisper", "set-shared"))).toContain("only under plain names");

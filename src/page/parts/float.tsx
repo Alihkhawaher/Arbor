@@ -18,15 +18,13 @@ export interface FloatProps {
 
 /**
  * A box over the page, in the browser's own top layer: nothing cuts it off, and it is over a dialog, too. A press outside
- * it, or the window losing the keyboard, closes it.
+ * it, or the window losing the keyboard, closes it. So does Esc, wherever the keyboard is, and what it was opened from has the keyboard then.
  */
 export function Float({ at, end, wide, className, onClose, children, ...rest }: FloatProps) {
 	const box = useRef<HTMLDivElement | null>(null);
 	const place = () => {
 		const own = box.current;
-		if (!own) {
-			return;
-		}
+		if (!own) return;
 		const anchor = at instanceof Element ? at.getBoundingClientRect() : { left: at.x, top: at.y, right: at.x, bottom: at.y };
 		if (wide) {
 			own.style.minWidth = `${anchor.right - anchor.left}px`;
@@ -36,6 +34,13 @@ export function Float({ at, end, wide, className, onClose, children, ...rest }: 
 		own.style.left = `${left}px`;
 		own.style.top = `${top}px`;
 	};
+	const leave = (event: KeyboardEvent | Happening<KeyboardEvent>) => {
+		event.preventDefault();
+		event.stopPropagation();
+		if (at instanceof HTMLElement) at.focus();
+		onClose?.();
+	};
+	const isEsc = (event: KeyboardEvent) => onClose && event.key === "Escape" && !event.isComposing && !event.defaultPrevented;
 	useLayoutEffect(() => {
 		if (!box.current?.matches(":popover-open")) {
 			box.current?.showPopover();
@@ -50,13 +55,20 @@ export function Float({ at, end, wide, className, onClose, children, ...rest }: 
 			}
 		};
 		const away = () => onClose?.();
+		// From outside it. A layer that was opened over it has the key first.
+		const key = (event: KeyboardEvent) => {
+			const layer = (event.target as Element).closest(":popover-open, dialog");
+			if (isEsc(event) && (!layer || (at instanceof Element && layer.contains(at)))) leave(event);
+		};
 		const moved = (event: Event) => event.target !== box.current && place();
 		document.addEventListener("pointerdown", outside, true);
+		document.addEventListener("keydown", key, true);
 		document.addEventListener("scroll", moved, true);
 		addEventListener("resize", place);
 		addEventListener("blur", away);
 		return () => {
 			document.removeEventListener("pointerdown", outside, true);
+			document.removeEventListener("keydown", key, true);
 			document.removeEventListener("scroll", moved, true);
 			removeEventListener("resize", place);
 			removeEventListener("blur", away);
@@ -74,7 +86,7 @@ export function Float({ at, end, wide, className, onClose, children, ...rest }: 
 			popover="manual"
 			className={names("float", className)}
 			onClick={own(rest.onClick)}
-			onKeyDown={own(rest.onKeyDown)}
+			onKeyDown={(event: Happening<KeyboardEvent>) => (own(rest.onKeyDown)(event), isEsc(event.nativeEvent) && leave(event))}
 			onContextMenu={own(rest.onContextMenu)}
 		>
 			{children}

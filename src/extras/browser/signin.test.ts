@@ -103,7 +103,7 @@ inBrowser("signing in from the vault", () => {
 		expect((await fill()).ok).toBe(true);
 		await hand.use("act", { action: "reload" });
 		await hand.use("run", { script: "addEventListener('input', (event) => (window.heard = [...event.target.value].join('-')))" });
-		expect(await fault(fill())).toContain("The vault can fill in a sign-in once that page was loaded again");
+		expect(await fault(fill())).toContain("The vault can fill something in once that page was loaded again");
 		await open("/plain");
 		await hand.use("run", { script: "window.mine = 1; onunload = null" });
 		await open("/none");

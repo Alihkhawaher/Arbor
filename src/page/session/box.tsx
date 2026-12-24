@@ -285,7 +285,6 @@ function useSuggestions(folder: string, field: { current: HTMLTextAreaElement | 
 		const to = event.key === "Home" || event.key === "End" ? -1 : nextIndex(event.key, on, found.list.length);
 		if (to >= 0) setOn(to);
 		else if (event.key === "Enter" || event.key === "Tab") box.value === found.text && pick(found.list[on].value);
-		else if (event.key === "Escape") setFound(null);
 		else return;
 		event.preventDefault();
 		event.stopPropagation();

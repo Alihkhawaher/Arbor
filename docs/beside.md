@@ -41,7 +41,9 @@ the user is at it, the model waits.
   typed into a page is shown nowhere.
 - **Signing in from the vault:** when the page shows a sign-in form, the model reads which entries of the vault are for this site: their
   names and labels, never a value. With `fill` Arbor fills in the user name and the password, or the one of them that the page asks for, and
-  sends the form in the same step. That needs no yes, also not in a schedule, as the vault is there for it. In Plan it is refused.
+  sends the form in the same step. That needs no yes, also not in a schedule, as the vault is there for it, unless
+  the entry's switch "Ask me each time" is on. Then the vault asks, and if the form is another one after your yes, nothing is filled in.
+  In Plan it is refused.
   - **Where:** only on the origin that the entry was made for, as the browser itself names it, and in a frame only when that is of the
     page's own site. A form for a new password, with several fields for one, gets nothing.
   - **What asks all the same:** a form that sends to another origin, once in a session; one whose button says more than a sign-in, such as
@@ -50,6 +52,19 @@ the user is at it, the model waits.
     out of the field and the requests. If the page still shows the field afterwards, it is emptied. A script of the model's and a
     password of the vault are never on the same page: whichever comes second waits until the page is loaded again. What the site itself
     shows once it has signed the user in, the name among it, the model reads as on any page.
+- **Paying with a card of the vault:** when the page shows a payment form, the model reads which cards there are, by their names. With `fill`
+  and such a name Arbor fills in the number, the name on the card, the date and the code, as far as the form asks and the vault has them.
+  **It sends nothing.** Sending is the model's next click, and that asks as buying does, each time and in Bypass too, whatever is written on
+  the button. In Plan and Secure it is refused.
+  - **The question comes first:** the vault asks you before each filling in, with the card's last four digits and the site, as long as the
+    card's switch "Ask me each time" is on. A form that sends to another origin is asked about besides, once in a session.
+  - **Where:** in a form of the page's own site. Many shops have the fields for the card in a frame of a payment service: there nothing
+    is filled in, and you type it in by hand on the page *Browser*. So it is with four fields for one number, and with any field that
+    doesn't take what the vault has: then all stay as they were.
+  - **What the model has of it:** that the fields are filled in. The number is cut out of all that it reads, also when the page writes it in
+    groups. Until the page is left or loaded again there is no picture of it, no script of the model's runs there, what stands in the
+    fields can't be copied, and what the page sends stands in the list of requests without its content.
+  - **Who gets it:** the site, as soon as it is filled in, as when you type.
 - **A sign-in that you type into a page** is offered for the vault, in a line over the page *Browser*: *Keep*, *Not now* or *Never for this
   site*, which the settings keep as a list. For another password than the vault has, *Update*. It comes only when your own hand wrote the
   password, on the page's own site, and the page asks for none any more some seconds after it was sent. What the model types is never

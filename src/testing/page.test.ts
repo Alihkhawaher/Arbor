@@ -2320,8 +2320,8 @@ describe("the page", () => {
 	inPage("the vault: a row for each entry with what stands open, found by its words and by its kind", async () => {
 		await openAt({ page: "vault" });
 		expect((await named()).length).toBe(11);
-		expect(await run(`${entry("Harbour admin")}.querySelector(".detail").textContent`)).toBe("harbour.example, mira@example.org");
-		expect(await run(`${entry("The library's card")}.querySelector(".detail").textContent`)).toBe("•••• 4242, Mira Holm, until 08/29, allowed on shop.example");
+		expect(await run(`${entry("Harbour admin")}.querySelector(".detail").textContent`)).toBe("harbour.example, mira@example.org, asks each time");
+		expect(await run(`${entry("The library's card")}.querySelector(".detail").textContent`)).toBe("•••• 4242, Mira Holm, until 08/29, allowed on shop.example, asks each time");
 		expect(await run(`${entry("The library's card")}.querySelector(".lead svg").ariaLabel`)).toBe("Card");
 		await press("Sign-ins");
 		expect((await named()).length).toBe(3);
@@ -3717,7 +3717,7 @@ describe("the page", () => {
 			let body = "";
 			for await (const piece of ask) body += piece;
 			if (ask.method === "POST") sent.push(body);
-			const inside = ask.method === "POST" ? "<p>Welcome in" : "<form method=post action='/in'><input name=user autofocus><input type=password name=word><button>Sign in</button></form>";
+			const inside = ask.method === "POST" ? "<p>Welcome in" : "<form method=post action='/in'><input name=user autofocus onfocus='document.title = 1'><input type=password name=word><button>Sign in</button></form>";
 			answer.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Shop</title>${inside}`);
 		});
 		await new Promise<void>((done) => shop.listen(0, "127.0.0.1", done));
@@ -3727,6 +3727,8 @@ describe("the page", () => {
 		const models = madeUpModels([
 			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill" }), call("browser_open", { url: `http://127.0.0.1:${port}/` }),
 			call("browser_act", { action: "fill" }), call("vault_list", {}), { text: "Done." },
+			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill" }), { text: "Again." },
+			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill" }), { text: "Not now." },
 		]);
 		const arbor = await openArbor(
 			{ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} },
@@ -3738,6 +3740,7 @@ describe("the page", () => {
 			const { id: tab } = await arbor.browser.open(`${site}/`);
 			await web.open({ page: "browser", id: tab });
 			await browser.until("document.querySelector('.stage img')?.complete");
+			while ((await arbor.browser.pages())[0].title !== "1") await wait(50);
 			await run("document.querySelector('.stage textarea').focus()");
 			for (const key of [...user, "Tab", ...password, "Enter"]) await browser.key(key);
 			await browser.until("document.querySelector('.offer')", 15_000);
@@ -3752,11 +3755,14 @@ describe("the page", () => {
 			await backend.saveProvider({ ...PROVIDER, id: "" }, {});
 			await backend.models(PROVIDER.id, true);
 			const { id } = await backend.create({ folder, title: "Sign in", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+			const comesTo = async (state: string) => {
+				for (let time = 0; (await backend.sessions()).find((one) => one.id === id)?.state !== state; time++) {
+					if (time > 600) throw new Error(`It never came to this: ${state}`);
+					await wait(50);
+				}
+			};
 			await backend.send(id, { text: "Sign in at the shop", files: [] });
-			for (let time = 0; (await backend.sessions()).find((one) => one.id === id)?.state !== "idle"; time++) {
-				if (time > 600) throw new Error("The turn doesn't end.");
-				await wait(50);
-			}
+			await comesTo("idle");
 			const form = new URLSearchParams({ user, word: password }).toString();
 			expect(sent).toEqual([form, form]);
 			const read = JSON.stringify([models.requests, (await backend.open(id)).items]);
@@ -3766,6 +3772,99 @@ describe("the page", () => {
 			expect((await arbor.vault.log(null, entry.name)).map(({ did, who, to, session }) => [did, who, to, session])).toEqual([
 				["read", "the browser", site, id], ["added", "the browser", "", null],
 			]);
+
+			// Once it asks each time, it does so in Bypass too, and only the user's own press is a yes.
+			await run(`[...document.querySelectorAll('.row')].find((each) => each.textContent.includes('${user}')).querySelector("[aria-label='Change it']").click()`);
+			await browser.until("document.querySelector('dialog [role=switch]')");
+			await browser.click("dialog [role=switch]");
+			await press("Save", "document.querySelector('dialog')");
+			await browser.until("!document.querySelector('dialog') && document.body.textContent.includes('asks each time')");
+			const answers = async (words: string) => {
+				await backend.send(id, { text: "Once more", files: [] });
+				await comesTo("waitsForYou");
+				await web.open({ page: "chat", session: id });
+				await browser.until("document.querySelector('.ask')");
+				expect(await run("document.querySelector('.ask').textContent")).toContain(`The browser wants its user, password for ${site}.`);
+				for (const key of ["Enter", "Ctrl+Enter"]) await browser.key(key);
+				await browser.rest();
+				expect([sent.length, await run("!!document.querySelector('.ask')")]).toEqual([words === "Use it" ? 2 : 3, true]);
+				await run(`[...document.querySelectorAll('.ask .button')].find((each) => each.textContent === '${words}').click()`);
+				await comesTo("idle");
+			};
+			await answers("Use it");
+			expect(sent).toEqual([form, form, form]);
+			await answers("Don't".replace("'", "\\'"));
+			expect(sent).toHaveLength(3);
+			const heard = JSON.stringify([models.requests, (await backend.open(id)).items]);
+			expect(heard).toContain("The user didn't allow the use");
+			for (const hidden of [user, password, "You chose to be asked", "waitsForYou"]) expect(heard).not.toContain(hidden);
+		} finally {
+			await web.close().catch(() => {});
+			await browser.open("about:blank", "true");
+			await arbor.close();
+			shop.closeAllConnections();
+			shop.close();
+		}
+	}, 90_000);
+
+	inPage("with the real engine: a card goes into a payment form only after the user's press, in Bypass too, and the model has neither number nor code", async () => {
+		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
+		mkdirSync(join(data, "connect"), { recursive: true });
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		mkdirSync(join(homedir(), "AppData/Local"), { recursive: true });
+		const [number, code] = ["4000 0012 3456 1234", "907"], digits = number.replaceAll(" ", "");
+		const sent: string[] = [];
+		const shop = createServer(async (ask, answer) => {
+			let body = "";
+			for await (const piece of ask) body += piece;
+			if (ask.method === "POST") sent.push(body);
+			const inside = ask.method === "POST" ? "<p>Paid" : "<form method=post action='/paid'><input name=n autocomplete=cc-number><input name=u autocomplete=cc-exp><input name=c autocomplete=cc-csc><button>Pay</button></form>";
+			answer.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Shop</title>${inside}`);
+		});
+		await new Promise<void>((done) => shop.listen(0, "127.0.0.1", done));
+		const site = `http://localhost:${(shop.address() as AddressInfo).port}`;
+		const call = (name: string, args: object) => ({ calls: [{ name, args }] });
+		const models = madeUpModels([
+			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill", text: "blue" }), call("browser_act", { action: "fill", text: "blue" }),
+			call("browser_read", { what: "screenshot" }), call("browser_act", { action: "click", target: "Pay" }), { text: "Done." },
+		]);
+		const arbor = await openArbor(
+			{ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} },
+			{ models: () => models, openConnect, openTools, openExtras, openEngine },
+		);
+		const web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: (address) => browser.open(address, "document.querySelector('.screen, .sheet')") });
+		try {
+			expect(arbor.problems).toEqual([]);
+			expect(await arbor.vault.add({ label: "Blue", kind: "card", fields: { number, until: "08/29", code } })).toBe("blue");
+			const { backend } = arbor;
+			await backend.saveProvider({ ...PROVIDER, id: "" }, {});
+			await backend.models(PROVIDER.id, true);
+			const { id } = await backend.create({ folder, title: "Pay", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+			const state = async () => (await backend.sessions()).find((one) => one.id === id)?.state;
+			await backend.send(id, { text: "Buy the seeds", files: [] });
+			await web.open({ page: "chat", session: id });
+			for (const answer of ["Don\\'t", "Use it"]) {
+				await browser.until("document.querySelector('.ask')", 15_000);
+				expect(await run("document.querySelector('.ask').textContent")).toMatch(new RegExp(`Blue.*•••• 1234.*The browser wants its number, until, code for ${site}`));
+				await browser.key("Enter");
+				await browser.rest();
+				expect([await state(), sent]).toEqual(["waitsForYou", []]);
+				await run(`[...document.querySelectorAll('.ask .button')].find((each) => each.textContent === '${answer}').click()`);
+				for (let time = 0; models.requests.length < (answer === "Use it" ? 4 : 3); time++) {
+					if (time > 300) throw new Error("The model isn't asked again.");
+					await wait(50);
+				}
+			}
+			for (let time = 0; await state() !== "idle"; time++) {
+				if (time > 600) throw new Error("The turn doesn't end.");
+				await wait(50);
+			}
+			expect(sent).toEqual([new URLSearchParams({ n: digits, u: "08/29", c: code }).toString()]);
+			const read = JSON.stringify([models.requests, (await backend.open(id)).items]);
+			for (const seen of ["didn't allow the use", "Nothing was sent", "there is no picture of it", "Paid"]) expect(read).toContain(seen);
+			for (const hidden of [number, digits, "4000+0012", `"${code}"`, `=${code}`, "1234"]) expect(read).not.toContain(hidden);
+			expect((await arbor.vault.log(null, "blue")).map(({ did, to }) => [did, to])).toEqual([["read", site], ["allowed", site], ["refused", site], ["added", ""]]);
 		} finally {
 			await web.close().catch(() => {});
 			await browser.open("about:blank", "true");
@@ -4090,6 +4189,30 @@ describe("the page", () => {
 		}
 		await openAt({ page: "settings", at: "Look" });
 		expect(await run("[...document.querySelectorAll('[role=switch]')].find((each) => each.labels?.[0]?.textContent.startsWith('Context: how full it is'))?.ariaChecked")).toBe("true");
+	});
+
+	inPage("Esc closes what a press has opened, wherever the keyboard is, and its button has the keyboard then", async () => {
+		const at = () => run<unknown[]>("[document.querySelectorAll('.float:popover-open:not(.tip)').length, document.activeElement.closest('button')?.matches('.fill, .composer .choice') ?? false]");
+		await open("done", (program) => program.update("done", { state: "working" }));
+		for (const inside of ["document.querySelector('.fill')", "document.querySelector('.uses input')", "document.querySelector('.composer textarea')", "null"]) {
+			await browser.click(".fill");
+			await browser.until("document.querySelector('.uses')");
+			await run(`${inside} ? ${inside}.focus() : document.activeElement.blur()`);
+			await browser.key("Escape");
+			await browser.rest();
+			expect([inside, await at()]).toEqual([inside, [0, true]]);
+		}
+		// Of a list that has the keyboard, and when its button has it again.
+		for (const inside of ["", "document.querySelector('.composer .choice').focus()"]) {
+			await browser.click(".composer .choice");
+			await browser.until("document.querySelector('.float [role=option]')");
+			await run(inside);
+			await browser.key("Escape");
+			await browser.rest();
+			expect([inside, await at()]).toEqual([inside, [0, true]]);
+		}
+		// None of them was for the session, which works on.
+		expect(lastCall(made, "backend.stop")).toBeUndefined();
 	});
 
 	inPage("a session gets a limit of its own by a press or typed, and loses it by a press", async () => {
