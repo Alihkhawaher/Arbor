@@ -23,22 +23,6 @@ const bare = (text: unknown) => String(text).replace(/\r\n?/g, "\n").trim();
 export function makeBackend(core: Core): Backend {
 	const { store, servers } = core;
 
-	/** Works on the files or the chat of a session that rests; what comes meanwhile waits. */
-	async function whileAtRest<T>(id: string, work: () => Promise<T>): Promise<T> {
-		const talk = core.talk(id);
-		if (talk.turn || talk.held) throw new Error("The session is working. Stop it first.");
-		const folder = store.folder(id);
-		if (!store.programs.claim(folder)) throw new Error("This session works in another window of Arbor right now.");
-		talk.held = true;
-		try {
-			return await work();
-		} finally {
-			talk.held = false;
-			store.programs.release(folder);
-			if (talk.isDue) core.begin(talk);
-		}
-	}
-
 	/** Names the files that a restore left as they are. */
 	const left = (stayed: Stayed[]): string[] =>
 		(["changed", "unclear"] as const).flatMap((why) => {
@@ -157,7 +141,7 @@ export function makeBackend(core: Core): Backend {
 
 		async restore(id, item, { files, chat }) {
 			if (!files && !chat) return [];
-			const stayed = await whileAtRest(id, async () => {
+			const stayed = await core.whileAtRest(id, async () => {
 				const message = findMessage(store.log(id), item);
 				if (!message) throw new Error("There is no such message in this chat.");
 				const back = files ? await core.checkpoints.restore(core.info(id), item) : null;
@@ -184,7 +168,7 @@ export function makeBackend(core: Core): Backend {
 			return stayed;
 		},
 		async undoRestore(id) {
-			const stayed = await whileAtRest(id, async () => {
+			const stayed = await core.whileAtRest(id, async () => {
 				const talk = core.talk(id);
 				const last = core.write(talk, (log) => log.last);
 				if (last?.t !== "back")
@@ -293,21 +277,10 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 	const { store } = core;
 	if (!/^[\w-][\w.-]{0,120}$/.test(info.id)) throw new Error(`"${info.id}" can't be the id of a session.`);
 	if (store.has(info.id)) return;
+	const { id, title, folder, created, updated, recorded } = info;
 	const kept: Kept = {
-		id: info.id,
-		title: info.title,
-		folder: info.folder,
-		project: info.project ?? null,
-		origin: info.origin ?? { by: "user" },
-		parent: info.parent ?? null,
-		model: info.model ?? null,
-		thinking: info.thinking ?? "default",
-		limit: info.limit ?? null,
-		mode: info.mode ?? "act",
-		created: info.created,
-		updated: info.updated,
-		usage: info.usage ?? null,
-		recorded: info.recorded,
+		id, title, folder, created, updated, recorded, project: info.project ?? null, origin: info.origin ?? { by: "user" }, parent: info.parent ?? null,
+		model: info.model ?? null, thinking: info.thinking ?? "default", limit: info.limit ?? null, mode: info.mode ?? "act", usage: info.usage ?? null,
 	};
 	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, now: null, jobs: [], queued: [] };
 	const tools = new Map(
@@ -323,18 +296,8 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 	const taken = new Set<string>();
 	for (const { at, from, message } of messages) {
 		if (message.role === "user") {
-			const entry: MessageEntry = {
-				t: "message",
-				id: next++,
-				at,
-				from: from ?? { by: "user" },
-				text: message.text,
-				files: message.files,
-				sent: message.text,
-				media: message.files,
-				mode: kept.mode,
-				day: dayOf(at),
-			};
+			const { text, files } = message;
+			const entry: MessageEntry = { t: "message", id: next++, at, from: from ?? { by: "user" }, text, files, sent: text, media: files, mode: kept.mode, day: dayOf(at) };
 			add(entry);
 			kept.title ||= titleOf(message.text, message.files);
 		} else if (message.role === "model") {
@@ -360,21 +323,8 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 				const [call] = calls.splice(found, 1);
 				const tool = tools.get(name);
 				add({
-					t: "result",
-					id: call.id,
-					at,
-					call: call.now,
-					tool: tool?.name ?? name,
-					kind: tool?.kind ?? "read",
-					state: ok ? "done" : "failed",
-					title: `${name}${firstWords(call.args)}`,
-					detail: "",
-					detailKind: "text",
-					text,
-					media: files,
-					files,
-					session: null,
-					took: null,
+					t: "result", id: call.id, at, call: call.now, tool: tool?.name ?? name, kind: tool?.kind ?? "read", state: ok ? "done" : "failed",
+					title: `${name}${firstWords(call.args)}`, detail: "", detailKind: "text", text, media: files, files, session: null, took: null,
 				});
 			}
 		}

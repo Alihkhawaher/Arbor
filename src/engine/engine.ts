@@ -665,6 +665,22 @@ export class Core {
 
 	// ---- The end
 
+	/** Works on the files or the chat of a session that rests; what comes meanwhile waits. */
+	async whileAtRest<T>(id: string, work: () => Promise<T>): Promise<T> {
+		const talk = this.talk(id);
+		if (talk.turn || talk.held) throw new Error("The session is working. Stop it first.");
+		const folder = this.store.folder(id);
+		if (!this.store.programs.claim(folder)) throw new Error("This session works in another window of Arbor right now.");
+		talk.held = true;
+		try {
+			return await work();
+		} finally {
+			talk.held = false;
+			this.store.programs.release(folder);
+			if (talk.isDue) this.begin(talk);
+		}
+	}
+
 	/** Stops a session's work and keeps it from beginning anew, until `free`. */
 	async hold(talk: Talk) {
 		talk.held = true;

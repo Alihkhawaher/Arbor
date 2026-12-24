@@ -152,6 +152,16 @@ files, skills, rules, hooks, connectors, MCP servers, memory, schedules, setting
   command changed, unless the checkpoints say so at the turn's end. A value that a model wrote into a command stands in the row as it does in
   the chat; as soon as the vault can find its own values in a text they are taken out.
 
+**Before and after.** Each change can be opened: it shows what the call did to it, else what the turn did, and whether it can be brought back.
+
+- **One file** goes back to before the message, by the same rule as a restore: only what the session did, and not where something else
+  changed it since. Not while the session works, and not when it is deleted, as its copies went with it.
+- **A setting**, the user's rules among them, goes back when it still is as this change left it. After another change that one has to go
+  back first.
+- **Else nothing changes, and the reason is told.** Of a provider, a key, a lasting yes, and what another page changed, the history only knows that
+  it happened.
+- Bringing back is a row of its own, and can be brought back in turn.
+
 It is one file, `history.jsonl`, that all windows write under a lock. How: `engine/history.ts`.
 
 ## Sessions that a schedule begins

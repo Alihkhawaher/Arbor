@@ -363,21 +363,10 @@ export class Calls {
 			if (kept) media.push(kept);
 		}
 		this.#details.delete(call.item);
+		const { at, title, detail, detailKind } = shown;
 		turn.add({
-			t: "result",
-			id: call.item,
-			at: shown.at,
-			call: call.id,
-			tool: call.tool.name || call.name,
-			kind: call.tool.kind,
-			state: end.state,
-			title: shown.title,
-			detail: shown.detail,
-			detailKind: shown.detailKind,
-			text: text + more,
-			media,
-			files,
-			session: end.session ?? null,
+			t: "result", id: call.item, at, call: call.id, tool: call.tool.name || call.name, kind: call.tool.kind, state: end.state,
+			title, detail, detailKind, text: text + more, media, files, session: end.session ?? null,
 			took: call.since === null ? null : Date.now() - call.since,
 			...(whole && { whole }),
 		});
@@ -418,22 +407,8 @@ export class Calls {
 				? this.#shorten({ item: id, tool, detail: this.#details.get(id) ?? "" }, "").whole
 				: undefined;
 			turn.add({
-				t: "result",
-				id,
-				at,
-				call: call.id,
-				tool: tool.name || call.name,
-				kind: tool.kind,
-				state: "stopped",
-				title,
-				detail,
-				detailKind,
-				text,
-				media: [],
-				files: [],
-				session: null,
-				took: null,
-				...(file && { whole: file }),
+				t: "result", id, at, call: call.id, tool: tool.name || call.name, kind: tool.kind, state: "stopped", title, detail, detailKind, text,
+				media: [], files: [], session: null, took: null, ...(file && { whole: file }),
 			});
 		}
 	}

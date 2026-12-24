@@ -5,11 +5,13 @@
 
 import { statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import type {
-	Changed, Check, History as Api, HistoryRow, Restored, Secrets, Setting, SettingValue, Told, ToolContext, ToolItem,
+import {
+	type Changed, type Check, fits, type History as Api, type HistoryRow, type Restored, type Secrets, type Setting, type SettingValue,
+	type Told, type ToolContext, type ToolItem, type WayBack,
 } from "../api";
 import { Lines, locked, newId, readBack, reason, writeWhole } from "./disk";
 import type { Core } from "./engine";
+import { readItem } from "./log";
 
 const PAGE = 200;
 const MOST_CHANGED = 100;
@@ -42,6 +44,7 @@ const markOf = (path: string) => {
 	const found = statSync(path, { throwIfNoEntry: false });
 	return found ? `${found.mtimeMs} ${found.size}` : null;
 };
+const asText = (value: SettingValue) => (typeof value === "string" ? value : JSON.stringify(value, null, "\t"));
 const isTold = (one: Any): one is Told => "before" in one;
 
 export class History implements Api {
@@ -164,7 +167,7 @@ export class History implements Api {
 	/** The user changed a setting. How things look is no matter of the history. */
 	set({ key, label }: Setting, was: SettingValue) {
 		if (key.startsWith("look.")) return;
-		const [before, after] = [was, this.core.setting(key)].map((value) => (typeof value === "string" ? value : JSON.stringify(value, null, "\t")));
+		const [before, after] = [was, this.core.setting(key)].map(asText);
 		if (before === after) return;
 		const { added, removed } = diffOf(before, after);
 		const kind = key.startsWith("rules.") ? "rules" : key.startsWith("skills.") ? "skill" : "setting";
@@ -226,8 +229,60 @@ export class History implements Api {
 		return { rows, more };
 	}
 
-	look: Api["look"] = async () => ({ can: false, says: "Bringing back isn't there yet.", change: "" });
-	bringBack: Api["bringBack"] = () => Promise.reject(new Error("Bringing back isn't there yet."));
+	// ---- Back
+
+	async #find(id: string, at: number) {
+		await this.#work;
+		let found: Row | null = null;
+		this.#each((row) => row.id === id && ((found = row), true));
+		const row = found as Row | null;
+		if (!row?.changed[at]) throw new Error("This change isn't in the history any more.");
+		return { row, one: row.changed[at] };
+	}
+
+	look = async (id: string, at: number) => this.#way(await this.#find(id, at), false);
+
+	async bringBack(id: string, at: number) {
+		const found = await this.#find(id, at);
+		const { row: { session, item, key }, one } = found;
+		const work = () => this.#way(found, true);
+		const { can, says, mark } = isTold(one) || !session || !this.core.store.has(session) ? await work() : await this.core.whileAtRest(session, work);
+		if (!can) throw new Error(says);
+		const state = ({ new: "gone", gone: "new", changed: "changed" } as const)[one.state];
+		const back = { ...one, state, added: one.removed, removed: one.added, ...(isTold(one) && { before: one.after, after: one.before }) };
+		this.add({ session, item, kind: "back", what: `Brought back ${one.name}`, by: "user", changed: [back], key, mark });
+	}
+
+	/** What bringing it back means, and with `does` that it is done: then it can be taken back by what this gives. */
+	async #way({ row, one }: { row: Row; one: Any }, does: boolean): Promise<WayBack & { mark?: string }> {
+		const { core } = this;
+		const no = (says: string, change = "") => ({ can: false, says, change });
+		if (isTold(one)) {
+			const { before, after } = one;
+			const change = before === null && after === null ? "" : diffOf(before ?? "", after ?? "").text;
+			const setting = core.settings.find(({ key }) => key === row.key);
+			if (!setting) return no("The history only says that it was changed. It can be changed again on its own page.", change);
+			if (!one.kept || before === null) return no("Arbor didn't keep what was there before.", change);
+			if (asText(core.setting(setting.key)) !== after) return no("It was changed again since, so it stays as it is.", change);
+			const value: unknown = typeof setting.default === "string" ? before : JSON.parse(before);
+			if (!fits(setting, value)) return no("This version of Arbor doesn't take what was there before.", change);
+			if (does) {
+				core.store.set(setting.key, before === asText(setting.default) ? null : value);
+				core.changed("settings");
+				core.lookAgain();
+			}
+			return { can: true, says: "Back to how it was before this change.", change };
+		}
+		const { session, item } = row;
+		if (!session || !core.store.has(session)) return no("The session is deleted, and its copies of the files with it.");
+		const from = row.mark ?? row.turn;
+		const shown = row.changed.length === 1 && row.kind === "edit" ? readItem(core.store.log(session), item) : null;
+		const own = shown?.type === "tool" && shown.detailKind === "diff" ? shown.detail : "";
+		if (from === undefined || !one.path) return no("There is no copy of it from before.", own);
+		if (!does && !["idle", "failed"].includes(core.info(session).state)) return no("The session works just now. It can be brought back when it rests.", own);
+		const way = await core.checkpoints.bringBack(core.info(session), from, one.path, does);
+		return { ...way, change: own || way.change };
+	}
 
 	async forget(session: string | null) {
 		await this.#work;

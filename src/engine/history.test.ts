@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Changed, HistoryRow, ToolContext } from "../api";
-import { always, end, forever, kit as begin, tool, until, yes } from "./kit.test";
+import { always, end, fails, forever, kit as begin, tool, until, yes } from "./kit.test";
 
 afterEach(end);
 
@@ -19,6 +19,7 @@ const call = (name: string, args: object = {}) => ({ calls: [{ name, args }] });
 const file = (name: string): Changed => ({ kind: "file", name, path: name, state: "changed", added: 1, removed: 0, kept: true });
 const all = async ({ engine }: Pick<Awaited<ReturnType<typeof begin>>, "engine">, about = {}) => (await engine.history.list(about, null)).rows;
 const words = (rows: HistoryRow[]) => rows.map(({ what, state, by }) => `${what}: ${state}, ${by}`);
+const line = (id: string, more: object = {}) => `${JSON.stringify({ row: { id, at: 1, session: null, item: 0, title: "Old", project: null, kind: "edit", what: `Edit ${id}`, state: "done", changed: [], more: 0, to: [], secrets: [], by: "itself", ...more } })}\n`;
 /** A command that does something, and asks when `needs` says so. */
 const command = (more: Parameters<typeof tool>[1] = {}) => tool("run", { kind: "command", check: { title: "npm test", changes: undefined }, ...more });
 
@@ -162,9 +163,98 @@ describe("The user's own changes", () => {
 	});
 });
 
-describe("The list", () => {
-	const line = (id: string, more: object = {}) => `${JSON.stringify({ row: { id, at: 1, session: null, item: 0, title: "Old", project: null, kind: "edit", what: `Edit ${id}`, state: "done", changed: [], more: 0, to: [], secrets: [], by: "itself", ...more } })}\n`;
+describe("The way back", () => {
+	const diff = "@@ -1 +1 @@\n-a\n+b";
+	const edits = tool("edit", { kind: "edit", check: { title: "Edit a.txt", detail: diff, detailKind: "diff", changes: ["a.txt"] }, run: async (_, { did }) => (did({ changed: [file("a.txt")] }), { ok: true, text: "" }) });
+	const newest = async (k: Awaited<ReturnType<typeof begin>>) => (await all(k))[0];
 
+	test("a setting, there and back again", async () => {
+		const k = await kit();
+		const { backend, engine: { history } } = k;
+		const value = async (key: string) => (await backend.settings()).values[key];
+		await backend.set("rules.own", "Be brief.\nAsk first.");
+		await backend.set("rules.own", "Be brief.\nAsk always.");
+		const { id } = await newest(k);
+		expect(await history.look(id, 0)).toEqual({ can: true, says: "Back to how it was before this change.", change: "@@ -2,1 +2,1 @@\n-Ask first.\n+Ask always." });
+		expect(await value("rules.own")).toContain("always"); // Looking changes nothing.
+		await history.bringBack(id, 0);
+		expect(await value("rules.own")).toBe("Be brief.\nAsk first.");
+		const back = await newest(k);
+		expect(back).toMatchObject({ kind: "back", by: "user", what: "Brought back Your rules", changed: [{ kind: "rules", added: 1, removed: 1 }] });
+		await history.bringBack(back.id, 0);
+		expect(await value("rules.own")).toBe("Be brief.\nAsk always.");
+		await backend.set("chat.compactAt", 70);
+		const { id: last } = await newest(k);
+		k.events.length = 0;
+		await history.bringBack(last, 0);
+		expect(await value("chat.compactAt")).toBe(85);
+		expect(readFileSync(join(k.data, "settings.json"), "utf8")).not.toContain("compactAt"); // The default isn't kept.
+		expect(k.events.some((event) => event.type === "changed" && event.what === "settings")).toBe(true);
+	});
+
+	test("not where it was changed again since, nor what nobody kept", async () => {
+		const k = await kit();
+		const { backend, engine: { history } } = k;
+		await backend.set("rules.own", "One");
+		const { id } = await newest(k);
+		await backend.set("rules.own", "Two");
+		expect((await history.look(id, 0)).can).toBe(false);
+		await fails(history.bringBack(id, 0), "changed again since");
+		expect((await backend.settings()).values["rules.own"]).toBe("Two");
+		expect((await all(k)).length).toBe(2);
+		await backend.removeProvider((await backend.providers())[0].id);
+		expect(await history.look((await newest(k)).id, 0)).toMatchObject({ can: false, change: "" });
+		await fails(history.bringBack("none", 0), "isn't in the history any more");
+		await fails(history.bringBack(id, 1), "isn't in the history any more");
+	});
+
+	test("not what has no setting, was cut, or doesn't fit any more", async () => {
+		const k = await kit();
+		const { history } = k.engine;
+		const told = (before: string, more: object = {}) => ({ changed: [{ ...file("It"), kind: "setting", path: null, before, after: "85", edit: null, ...more }] });
+		writeFileSync(join(k.data, "history.jsonl"), line("a", told("70")) + line("b", { key: "chat.compactAt", ...told("70", { kept: false }) })
+			+ line("c", { key: "chat.compactAt", ...told("7000") }) + line("d", { key: "chat.compactAt", ...told("70") }));
+		const said = await Promise.all(["a", "b", "c", "d"].map(async (id) => (await history.look(id, 0)).says));
+		["on its own page", "didn't keep", "doesn't take", "Back to"].forEach((words, n) => expect(said[n]).toContain(words));
+	});
+
+	test("a file: the checkpoints say what it means and do it, by the message and then by the mark", async () => {
+		const asked: unknown[] = [];
+		const k = await kit([call("edit"), DONE], [edits], { checkpoints: { bringBack: async (_, from, path, does) => (asked.push([from, path, does]), { can: true, says: "Back.", change: "the turn", ...(does && { mark: "m1" }) }) } });
+		const { history } = k.engine;
+		const session = await k.start("Go");
+		await k.rests(session);
+		const [message] = (await k.backend.open(session)).items;
+		const { id } = await newest(k);
+		expect(await history.look(id, 0)).toMatchObject({ can: true, says: "Back.", change: diff });
+		await history.bringBack(id, 0);
+		const back = await newest(k);
+		expect(back).toMatchObject({ kind: "back", session, what: "Brought back a.txt", changed: [{ ...file("a.txt"), added: 0, removed: 1 }] });
+		expect((await history.look(back.id, 0)).change).toBe("the turn");
+		expect(asked).toEqual([[message.id, "a.txt", false], [message.id, "a.txt", true], ["m1", "a.txt", false]]);
+	});
+
+	test("no file while its session works, none of a deleted one, and none that the checkpoints refuse", async () => {
+		const asked: boolean[] = [];
+		const k = await kit([call("edit"), DONE, call("run")], [edits, command({ run: (_, context) => forever(context) })], { checkpoints: { bringBack: async (_, __, ___, does) => (asked.push(does), { can: false, says: "Something else changed it.", change: "" }) } });
+		const { history } = k.engine;
+		const session = await k.start("Go");
+		await k.rests(session);
+		const { id } = await newest(k);
+		await fails(history.bringBack(id, 0), "Something else changed it.");
+		expect((await all(k)).length).toBe(1);
+		await k.backend.send(session, { text: "On", files: [] });
+		await until(async () => (await k.info(session)).state === "working");
+		expect(await history.look(id, 0)).toMatchObject({ can: false, change: diff });
+		await fails(history.bringBack(id, 0), "The session is working");
+		expect(asked).toEqual([true]);
+		await k.backend.remove(session);
+		expect((await history.look(id, 0)).says).toContain("deleted");
+		await fails(history.bringBack(id, 0), "deleted");
+	});
+});
+
+describe("The list", () => {
 	test("comes in pages, and by words, project, and what it did", async () => {
 		const k = await kit();
 		writeFileSync(join(k.data, "history.jsonl"), Array.from({ length: 450 }, (_, at) => line(`r${at}`)).join("")
