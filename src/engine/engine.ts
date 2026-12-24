@@ -24,6 +24,7 @@ import {
 } from "../api";
 import type { EngineParts } from "./index";
 import { newId, reason, writeWhole } from "./disk";
+import { Gate } from "./hooks";
 import { allItems, lastWords, LogFile, readItems } from "./log";
 import { Servers } from "./servers";
 import { SessionTools } from "./sessions";
@@ -56,6 +57,7 @@ export class Core {
 	readonly commands: CommandRunner | undefined;
 	/** Questions about hooks that wait: a yes to one may answer others. */
 	readonly askingHooks = new Set<AbortController>();
+	readonly gate = new Gate();
 	readonly models: Models;
 	readonly secrets: Secrets;
 	readonly host: Host;
