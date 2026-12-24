@@ -607,6 +607,64 @@ test("all of it comes from Cline's folder when the old Arbor had none of its own
 	expect(readdirSync(cline).sort()).toEqual(["data", "hooks", "rules", "skills", "workflows"]);
 });
 
+test("the old schedules are named, also those that stand only in the database, and what was on has stopped", async () => {
+	const it = old({ "db/sessions.db": "" });
+	write(it.data, {
+		"cron/daily.cron.md":
+			'---\r\ntitle: "Morning round"\r\nschedule: "0 9 * * *"\r\n---\r\nLook at the builds.\r\nThen write to me.\r\n',
+		"cron/off.cron.md": "---\nenabled: false\nschedule: 0 10 * * 1\n---\nTidy up",
+		"cron/paused.cron.md": "---\nschedule: 0 11 * * *\n---\nPaused elsewhere",
+		"cron/deep/push.event.md": "---\nevent: github.push\n---\nReview it",
+		"cron/mail.event.md": "---\non: mail\n---\nRead it", "cron/broken.cron.md": "no head at all",
+		"cron/reports/r.cron.md": "---\nschedule: x\n---\nDone", "cron/notes.md": "Mine",
+	});
+	mkdirSync(join(it.data, "cron/folder.cron.md"));
+	const { DatabaseSync } = await import("node:sqlite");
+	const db = new DatabaseSync(join(it.data, "data/db/cron.db"));
+	db.exec(`PRAGMA journal_mode = WAL;
+		CREATE TABLE cron_specs (
+			spec_id TEXT, source_path TEXT, title TEXT, prompt TEXT, enabled INTEGER, removed INTEGER, trigger_kind TEXT,
+			schedule_expr TEXT, event_type TEXT, last_run_at TEXT
+		);
+		INSERT INTO cron_specs VALUES
+			('0', 'notdaily.cron.md', 'Gone file', 'x', 0, 0, 'schedule', '1 1 1 1 *', NULL, NULL),
+			('1', 'daily.cron.md', 'Morning round', 'x', 1, 0, 'schedule', '0 9 * * *', NULL, 't'),
+			('2', 'paused.cron.md', 'paused', 'x', 0, 0, 'schedule', '0 11 * * *', NULL, NULL),
+			('3', 'hub/schedules/off.cron.md.cron.md', 'By command', 'Count the ${"very ".repeat(30)}many', 1, 0,
+				'schedule', '*/5 * * * *', NULL, NULL),
+			('4', NULL, 'Removed', 'x', 1, 1, 'schedule', '* * * * *', NULL, NULL),
+			('5', NULL, 'Done', 'x', 1, 0, 'one_off', NULL, NULL, 't'),
+			('6', NULL, 'Once', 'x', 1, 0, 'one_off', NULL, NULL, NULL);`);
+	db.close();
+	const [before, folder] = [hash(join(it.data, "cron")), readdirSync(join(it.data, "data/db"))];
+	const { left, failed, news } = await it.move();
+	expect([failed, news]).toEqual([[], true]);
+	const none = "This Arbor has no schedules that start sessions yet.";
+	const file = (name: string) => `It is still in ${join(it.data, "cron", name)}. ${none}`;
+	expect(left.map(({ what, why, stopped }) => [what.slice(14, -1), why, !!stopped])).toEqual([
+		["broken", `It doesn't say when it runs. ${file("broken.cron.md")}`, false],
+		["Morning round", `It ran by "0 9 * * *". Its first message: "Look at the builds. …". ${file("daily.cron.md")}`, true],
+		["push", `It ran by "github.push". Its first message: "Review it". ${file("deep/push.event.md")}`, true],
+		["folder", `It can't be read. ${file("folder.cron.md")}`, false],
+		["mail", `It ran by "an event". Its first message: "Read it". ${file("mail.event.md")}`, true],
+		["off", `It was off. It ran by "0 10 * * 1". Its first message: "Tidy up". ${file("off.cron.md")}`, false],
+		["paused", `It was off. It ran by "0 11 * * *". Its first message: "Paused elsewhere". ${file("paused.cron.md")}`, false],
+		["Gone file", `It was off. It ran by "1 1 1 1 *". Its first message: "x". ${none}`, false],
+		["By command", `It ran by "*/5 * * * *". Its first message: "Count the ${"very ".repeat(18)}…". ${none}`, true],
+		["Once", `It ran by "once". Its first message: "x". ${none}`, true],
+	]);
+	expect([hash(join(it.data, "cron")), readdirSync(join(it.data, "data/db"))]).toEqual([before, folder]);
+	expect((await it.move()).left).toEqual([]);
+});
+
+test("a broken list of schedules is named, and the move goes on", async () => {
+	const it = old({ "db/cron.db": "no database at all ".repeat(99), ...session("a", [user("Hello")]) });
+	write(it.data, { "cron/daily.cron.md": "---\nschedule: 0 9 * * *\n---\nHello" });
+	const { moved, failed, left } = await it.move();
+	expect([moved, failed]).toEqual([["1 session"], []]);
+	expect(left.map(({ what }) => what)).toEqual(["the list of schedules", 'the schedule "daily"']);
+});
+
 test("timers and settings without a place are named once", async () => {
 	const it = old({ "arbor/x": "" }, {
 		"fork/continue-timers.json": [{ id: "t", sessionId: "a", dueMs: 1767000000000, note: "Look at the build", setMs: 1 }],
