@@ -3,7 +3,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserInput, BrowserPage } from "../../api";
 import { fileOf, siteOf, UNKNOWN } from "../place";
-import { type Hidden, isSecret } from "../secrets";
+import { Hidden, isSecret } from "../secrets";
 import { WATCHED } from "./ads";
 import { BUSY, type Connection, GONE, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
@@ -34,7 +34,7 @@ export interface Request {
 export interface Said { kind: string; text: string; where: string; from: string }
 export interface Reading { title: string; url: string; text: string; top: number; height: number; view: number }
 /** One frame of the page, and the world in it where our scripts are. `origin`: whose the browser says it is; "://" when it doesn't. */
-interface Frame { id: string; session: string; world: string; origin: string }
+interface Frame { number: number; id: string; session: string; world: string; origin: string }
 /** Where a frame is, the one around it, and where it was before. */
 interface Stand { url: string; parent: string; last: string }
 export interface Element { frame: Frame; object: string }
@@ -42,6 +42,8 @@ export interface Element { frame: Frame; object: string }
 interface Spot { x: number; y: number; way: { session: string; x: number; y: number; frame?: string; node?: number }[] }
 /** `does`: what a click on it, or Enter in it, seems to do. `frame`: the id of the frame that it is in. */
 export interface About { name: string; does: "" | "sends" | "buys"; secret: boolean; frame: string }
+/** The sign-in form of a page. `at`: the origin it stands on, `to`: where it is sent, both as the browser says it. `button`: what stands on that. */
+export interface Signing { at: string; to: string; user: boolean; password: boolean; button: string; does: About["does"]; frame: Frame }
 interface Picture { version: number; width: number; height: number; jpeg: string }
 
 /** What a page needs of the browser around it. */
@@ -52,6 +54,10 @@ export interface Around {
 	hidden: Hidden;
 	/** The ad network that a page at this address wants something from and goes without. */
 	network(url: string, page: string): string | undefined;
+	/** Whether a script of the model's ran in one of the other pages of its session: it may reach into this one. */
+	reached(page: Page): boolean;
+	/** The user has signed in by hand. */
+	signedIn(page: Page, site: string, user: string, password: string): void;
 }
 
 /** In place of the browser's own words for a request that Arbor didn't let through. */
@@ -102,6 +108,13 @@ export class Page {
 	private readonly shut = new Map<string, Promise<string>>();
 	/** The last one that uses the mouse or the keys, model or user: one waits for the other. */
 	private turn: Promise<unknown> = Promise.resolve();
+	/** The numbers of the pages here that a script of the model's may have changed, and of those that the vault filled something in on; its user names. */
+	private readonly marks = { script: new Set<string>(), vault: new Set<string>() };
+	private readonly users = new Hidden();
+	/** The password that the user's own hand wrote last; the name that was sent before it, on a page of its own; and what the user is asked to keep. */
+	private typed = "";
+	private named = { site: "", user: "" };
+	offer: (NonNullable<BrowserPage["offer"]> & { password: string }) | null = null;
 	private readonly leaving = new Set<() => void>();
 	crashed = false;
 	private ending = false;
@@ -117,7 +130,8 @@ export class Page {
 
 	get info(): BrowserPage {
 		const { at, entries } = this.past;
-		return { id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1 };
+		const { password: _, ...offer } = this.offer ?? {};
+		return { ...(this.offer && { offer: offer as BrowserPage["offer"] }), id: this.id, session: this.owner, url: this.url, title: this.title, loading: this.loading, back: at > 0, forward: at < entries.length - 1 };
 	}
 
 	private call = (method: string, params: object = {}, most?: number, session = this.main): Promise<Told> => this.browser.call(session, method, params, most).catch((error) => {
@@ -191,16 +205,20 @@ export class Page {
 		"Runtime.executionContextCreated": ({ context }, session) => {
 			const id = context.auxData?.frameId;
 			if (context.name !== WORLD || !id) return;
-			this.frames.set(id, { id, session, world: context.uniqueId, origin: context.origin });
+			this.frames.set(id, { number: context.id, id, session, world: context.uniqueId, origin: context.origin });
 			// One that was left while it was shut, or began so, would stay so.
 			if (!this.shut.size) this.browser.tell(session, "Runtime.callFunctionOn", { functionDeclaration: "() => arbor.open()", uniqueContextId: context.uniqueId });
 		},
 		"Runtime.executionContextDestroyed": ({ executionContextUniqueId }) => this.drop((frame) => frame.world === executionContextUniqueId),
 		"Runtime.executionContextsCleared": (_, session) => this.drop((frame) => frame.session === session),
-		"Runtime.bindingCalled": ({ name, payload }) => {
+		"Runtime.bindingCalled": ({ name, payload, executionContextId }, session) => {
 			if (name !== BINDING) return;
 			const [, what, text] = /^(\w+) (.*)$/s.exec(payload) ?? [];
-			if (what === "secret") return this.around.hidden.learn(text);
+			if (what === "secret") {
+				this.typed = this.handing ? text : "";
+				return this.around.hidden.learn(text);
+			}
+			if (what === "sent") return void this.sent([...this.frames.values()].find((frame) => frame.session === session && frame.number === executionContextId), JSON.parse(text));
 			this.title = text;
 			this.around.changed();
 		},
@@ -223,6 +241,7 @@ export class Page {
 			this.places.set(frame.id, stand);
 			this.taken.clear();
 			this.loader = frame.loaderId;
+			if (this.around.reached(this)) this.mark("script");
 			this.crashed = false;
 			this.cut((request) => request.loader !== this.loader);
 			this.resends = this.forms.has(this.loader) ? this.deed || "sends" : "";
@@ -350,7 +369,7 @@ export class Page {
 	}
 
 	private add(request: Omit<Request, "id" | "at">, timestamp: number): void {
-		const made: Request = { ...request, id: ++this.counted, at: Date.now(), ...(request.type === "WebSocket" && { took: 0 }) };
+		const made: Request = { ...request, body: this.users.strip(request.body), id: ++this.counted, at: Date.now(), ...(request.type === "WebSocket" && { took: 0 }) };
 		this.started.set(made, timestamp);
 		this.requests.push(made);
 		if (this.requests.length > KEPT) this.requests.splice(0, KEPT / 10);
@@ -512,6 +531,57 @@ export class Page {
 			if (about) return { ...about, frame: (this.focused = frame.id) };
 		}
 		return null;
+	}
+
+	mark = (by: "script" | "vault") => void this.marks[by].add(this.loader);
+	isMarked = (by: "script" | "vault") => this.marks[by].has(this.loader);
+	/** The sign-in form that is seen here, or the one with this in it. In a frame only when that is of the page's own site, as another site around it could put anything over it. */
+	async signing(target = ""): Promise<Signing | null> {
+		const element = target ? await this.find(target) : null;
+		const frames = await this.all(), [{ origin }] = frames;
+		if (element && element.frame.origin !== origin) throw new Error(`"${target}" is in a frame of ${element.frame.origin}, not of the page's own site: the vault fills in nothing there.`);
+		for (const frame of element ? [element.frame] : frames.filter((frame) => frame.origin === origin)) {
+			const found = await this.inside(frame, "(el) => arbor.signs(el)", [element]);
+			if (found?.several) throw new Error("This form has several fields for a password, so it is no sign-in: the vault fills in none of them.");
+			if (found) return { ...found, to: found.to ?? origin, at: origin, frame };
+		}
+		return null;
+	}
+
+	/** A sign-in was sent. One of the user's own has worked when the page asks for no password any more. */
+	private async sent(frame: Frame | undefined, { user, password }: Record<"user" | "password", string>): Promise<void> {
+		const site = frame?.origin ?? "";
+		if (!site || site !== this.frames.get(this.target)?.origin) return;
+		if (!password) return void (this.named = { site, user });
+		const name = user || (this.named.site === site ? this.named.user : "");
+		if (password !== this.typed) return;
+		this.typed = "";
+		for (const wait of [500, 2_000, 5_000]) {
+			await sleep(wait);
+			await this.settle();
+			if (this.gone || this.typed) return;
+			if (!(await this.signing().then((form) => form?.password, () => true))) return this.around.signedIn(this, site, name, password);
+		}
+	}
+
+	/** Fills in that form and sends it, all in one: when this is over, no password stands on the page. */
+	async sign({ frame }: Signing, values: Record<string, string>, signal: AbortSignal): Promise<void> {
+		this.users.learn(values.user ?? "");
+		this.around.hidden.learn(values.password ?? "");
+		this.mean(frame.id);
+		this.mark("vault");
+		try {
+			await this.inside(frame, "(json) => arbor.sign(JSON.parse(json))", [JSON.stringify(values)]);
+			this.focused = frame.id;
+			signal.throwIfAborted();
+			if (await this.inside(frame, "() => !!arbor.pressed()")) await this.click({ frame, object: await this.inside(frame, "() => arbor.pressed()", [], true) });
+			else await this.press("Enter");
+			await this.settle(signal);
+		} catch (error) {
+			throw new Error(this.around.hidden.clean(this.users.strip((error as Error).message)));
+		} finally {
+			if (this.frames.get(frame.id) === frame) await this.inside(frame, "() => arbor.unsign()").catch(() => {});
+		}
 	}
 
 	/** How far a frame that runs apart, or the page, is scrolled, and how large it is. */

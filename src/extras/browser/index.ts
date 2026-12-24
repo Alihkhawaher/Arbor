@@ -5,11 +5,11 @@ import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, Host } from "../../api";
 import { nearby } from "../../net";
-import { isFar, realOf, remove, UNKNOWN } from "../place";
+import { isFar, realOf, remove, siteOf, UNKNOWN } from "../place";
 import { Hidden } from "../secrets";
 import { networkOf } from "./ads";
 import { Connection, type Told } from "./connection";
-import { Page } from "./page";
+import { type Around, Page } from "./page";
 
 /** Pages of sessions at the same time; the one that was used longest ago is closed for a new one. A page takes some 100 MB. */
 const PAGES = 16;
@@ -57,6 +57,7 @@ export class Tabs {
 	/** The page a session works on: the last one that was opened for it or by it. */
 	current = (session: string): Page | undefined => [...this.pages.values()].findLast((page) => page.owner === session);
 
+	of = (owner: string | null): Page[] => [...this.pages.values()].filter((page) => page.owner === owner);
 	private start(): Promise<Connection> {
 		if (this.connection) return this.connection;
 		// The one before has to be gone, as it has the profile.
@@ -121,7 +122,12 @@ export class Tabs {
 		const known = all.find((page) => page.target === openerId);
 		const opener = known ?? (this.expected && !openerId ? undefined : all.sort((a, b) => b.used - a.used)[0]);
 		const owner = opener ? opener.owner : (this.expected?.owner ?? null);
-		const around = { hidden: this.hidden, changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }), network: (url: string, page: string) => { const { host } = this; return host ? networkOf(url, page, (key) => host.setting(key)) : undefined; } };
+		const around: Around = {
+			hidden: this.hidden, changed: () => this.changed(), frame: (page) => this.host?.tell({ type: "frame", page }),
+			network: (url, page) => (this.host ? networkOf(url, page, this.host.setting) : undefined),
+			signedIn: (page, site, user, password) => void this.offer(page, site, user, password).catch(() => {}), // Without the vault nothing is offered.
+			reached: (page) => this.of(page.owner).some((other) => other !== page && other.isMarked("script")),
+		};
 		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : this.expected && !openerId ? "" : UNKNOWN);
 		page.deed = opener?.deed ?? "";
 		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {
@@ -153,6 +159,14 @@ export class Tabs {
 			this.telling = undefined;
 			this.host?.tell({ type: "changed", what: "browser" });
 		}, 50).unref();
+	}
+
+	private async offer(page: Page, site: string, user: string, password: string): Promise<void> {
+		if (!this.host || (this.host.setting("browser.neverKept") as string[]).some((one) => siteOf(one) === site || new URL(site).host === one.trim())) return;
+		const has = await this.host.secrets.signIn(site, user, password, false);
+		if (!has || has === "same" || page.gone) return;
+		page.offer = { site, user, changed: has === "changed", password };
+		this.changed();
 	}
 
 	private download(browser: Connection, { guid, frameId, suggestedFilename, url }: Told): void {
@@ -229,5 +243,12 @@ export class Tabs {
 		input: async (id, input) => this.page(id).input(input),
 		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
 		frame: async (id, after) => this.page(id).frame(after),
+		offered: async (id, keep) => {
+			const page = this.page(id);
+			const { site, user, password } = page.offer ?? {};
+			if (keep && site && password) await this.host?.secrets.signIn(site, user ?? "", password, true);
+			page.offer = null;
+			this.changed();
+		},
 	};
 }
