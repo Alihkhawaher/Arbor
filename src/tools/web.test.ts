@@ -56,6 +56,7 @@ afterAll(() => {
 
 test("web_fetch", async () => {
 	const top = await listening;
+	expect(webTool.outside).toBe(true);
 	const context = madeUpContext();
 	const get = async (path: string) => (await webTool.run({ url: `${top}${path}#part` }, context)).text.replace(/^\[.*\]\n/, "");
 	expect(await get("/")).toBe("Home\n\nHello");

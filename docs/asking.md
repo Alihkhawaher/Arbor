@@ -35,7 +35,7 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
 | Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | asks each time |
-| The skills that all sessions share (`~/.arbor/skills`) | asks each time | runs, after a copy; asks where there can't be one |
+| The skills that all sessions share (`~/.arbor/skills`) | asks each time | runs, after a copy; asks where there can't be one, and after something from outside |
 | Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Changing the user's own rules | asks each time | runs, and the user is told; asks after something from outside |
@@ -60,10 +60,10 @@ from elsewhere asks in spite of it and doesn't offer it. The user can take it ba
 stands under the message box, and a press on it ends it; in the terminal the line above the message box says "Auto, commands run", and
 `/auto` takes it back. Another window doesn't have it.
 
-**After something from outside.** A page could say "add this to your rules", and every later session would follow it. So once a session read
-something from the web, the browser, an MCP server or a connector, a change of the rules asks in Bypass, too, until the user writes the next
+**After something from outside.** A page could say "add this to your rules", or to a skill, and every later session would follow it. So once a session
+read something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks in Bypass, too, until the user writes the next
 message to begin a turn. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. Nothing
-else asks more by it. **What it doesn't see:** a page that a command fetched, and what an earlier chat left in a file or in the memory.
+else asks more by it. **What it doesn't see:** a page that a command fetched (`curl`, `gh issue view`), and what an earlier chat left in a file or in the memory.
 
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
@@ -108,13 +108,13 @@ stands in the line itself: `echo y | ssh host ...`.
 **The shared skills** (`~/.arbor/skills`) are the one place of Arbor's own that a session in Bypass changes without a question, so that it can keep what
 it learned. A copy is made first, and a restore at the message takes the change back ([tools.md](tools.md#skills)). It asks all the same
 
-- in a turn with words from elsewhere,
+- in a turn with words from elsewhere, and after something from outside,
 - before a command that can't be read for sure, starts code (`python ...`, a script of the skill's), makes a link, is left running or names
   something else of Arbor's, too,
 - when no copy can be made: a link would go, or the folder has more than 2,000 files or 50 MB.
 
 What is reached there by a link counts by where it lies. A skill is a guide and gives no rights: whatever one says, the questions stay the same.
-*Your rules* and all else in Arbor's folder are asked about each time, as before.
+*Your rules* have a tool of their own; a command or a file tool that reaches for them or for anything else in Arbor's folder asks each time.
 
 **What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
 `Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it. In a header or a sign-in (`-H`, `-u`, `-Headers`) only what a

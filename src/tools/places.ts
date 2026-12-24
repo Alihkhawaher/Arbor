@@ -5,7 +5,7 @@ import { basename, dirname, join, parse } from "node:path";
 import type { Need, ToolContext } from "../api";
 import { isFolder, isInside, isStrange, realPath, shown, slashes, spelled, upFrom } from "./files";
 
-export type Where = Pick<ToolContext, "session" | "host">;
+export type Where = Pick<ToolContext, "session" | "host" | "outside">;
 
 const inGit = (path: string) => /(?:^|[\\/])\.git(?:[\\/]|$)/i.test(path);
 /** What Arbor starts by itself, or the folder it is in. */
@@ -30,7 +30,13 @@ export function isSkill(where: Where, path: string): boolean {
 	const real = realPath(path);
 	return isInside(skillsIn(where), real) && [path, real].some((one) => isArbors(where, one));
 }
-export const CHANGES_SKILLS = "Changes the user's skills, which all sessions share";
+const CHANGES_SKILLS = "Changes the user's skills, which all sessions share";
+/** What changing them asks. Bypass runs it, but not where the wish may come from a page, or when there is a `trouble`. */
+export function asksForSkills({ outside }: Where, at = "", trouble = ""): Need {
+	const why = CHANGES_SKILLS + at + (trouble && `, and no copy would hold all of it: ${trouble}`);
+	return outside ? { why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server or a connector): the wish may come from there`, always: true }
+		: { why, ...(trouble ? { always: true } : {}) };
+}
 
 /** The user's own folder, as a shell or a program's code writes it. */
 const HOME = /~(?=[\\/\s;&"')]|$)|expanduser|homedir|userprofile|[$%{'".:]home(?:path|drive)?\b/i; // Not `/home/ana/project`.
@@ -102,7 +108,7 @@ export function asksToEdit(where: Where, path: string): Need {
 	if (inGit(path) || inGit(real)) return { why: `Changes a file of git's own, which can start programs: ${name}`, always: true };
 	if (ofHooks(path) || ofHooks(real)) return { why: `Changes the hooks that Arbor runs by itself: ${name}`, always: true };
 	if (ofEditor(real)) return { why: `Changes the editor's own settings, which can start programs: ${path}`, always: true };
-	if (isSkill(where, real)) return { why: `${CHANGES_SKILLS}: ${path}` };
+	if (isSkill(where, real)) return asksForSkills(where, `: ${path}`);
 	if (isInside(folder, real)) return { why: "Changes files",
 		again: { keys: ["edit"], label: "for changes to files in this folder, until this session ends", until: "session" } };
 	if (isOpen(where, real, ["edit"])) return { why: "Changes files",

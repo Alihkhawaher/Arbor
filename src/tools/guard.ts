@@ -9,7 +9,7 @@ import { atOnce, isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFo
 import { leavesOf } from "./leaves";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { notKept } from "./kept";
-import { asksToRead, CHANGES_SKILLS, isArbors, isSkill, namesArbors, skillsIn, withoutSkills, type Where } from "./places";
+import { asksForSkills, asksToRead, isArbors, isSkill, namesArbors, skillsIn, withoutSkills, type Where } from "./places";
 import type { Piece } from "./line";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
@@ -68,7 +68,7 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 		if (skills.length || namesArbors(line, messages, data)) {
 			const trouble = !sure || !skills.length ? NOT_READ : unkept(steps, line, isLeft, where) ?? notKept(skillsIn(where), skills);
 			if (trouble === null) keeps = skillsIn(where);
-			needs.push(trouble === null ? { why: CHANGES_SKILLS } : { why: `${CHANGES_SKILLS}, and no copy would hold all of it: ${trouble}`, always: true });
+			needs.push(asksForSkills(where, "", trouble ?? ""));
 		}
 	} else needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? data}`, always: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });

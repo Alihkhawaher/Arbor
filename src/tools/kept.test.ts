@@ -84,6 +84,18 @@ test("which changes to the shared skills ask in Bypass", async () => {
 			expect((await look(line, shell)).needs.some(({ always }) => always), line).toBe(true);
 		}
 	}
+	// After something from outside each change of them asks, by a command and by a tool, but nothing else does for it.
+	const after = { ...context, outside: true };
+	for (const line of [`echo x > ${s}/hats/SKILL.md`, `rm -r ${s}/hats`]) {
+		const { needs, keeps } = await lookAt(line, "bash", after, p.points);
+		expect(needs.filter(({ always, again }) => always && !again).map(({ why }) => why).join(), line).toMatch(/^Changes the user's skills.*from outside/);
+		expect(keeps !== undefined, line).toBe(true);
+	}
+	for (const line of [`cat ${s}/hats/SKILL.md`, "echo x > not-there.txt", "echo x > .arbor/skills/a.md"]) expect((await lookAt(line, "bash", after, p.points)).needs.filter(({ always }) => always), line).toEqual([]);
+	for (const [file_path, asks] of [[p.at("new/SKILL.md"), true], ["a.md", false], [".arbor/skills/hats/SKILL.md", false], ["AGENTS.md", false]] as const) {
+		const { needs } = await writeTool(p.changes).check({ file_path, content: "x" }, after);
+		expect(needs?.some(({ always, why }) => always && why.includes("from outside")), file_path).toBe(asks);
+	}
 	expect((await look(`foo ${s}/hats`, "bash", true)).needs.some(({ always, why }) => always && why.includes("left running"))).toBe(true);
 	for (const line of [`cat ${s}/hats/SKILL.md`, "foo a.txt", "foo .arbor/skills/a.md"]) expect((await look(line)).keeps, line).toBeUndefined();
 	// Reading one alone asks nothing.
