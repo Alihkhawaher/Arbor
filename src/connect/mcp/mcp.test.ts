@@ -452,6 +452,47 @@ test("another address under the same name gets no secret of the first, and no la
 	expect(keys()[0]).not.toBe(before);
 });
 
+test("an address and its key change while the old one's server starts: it never gets the new key", async () => {
+	for (const when of ["before", "after"]) {
+		const seen: string[] = [];
+		const server = (name: string) => site((asked, body, reply): any => {
+			seen.push(`${name} ${asked.headers["x-api-key"]}`);
+			const message = JSON.parse(body || "{}");
+			if (message.id === undefined) return reply.writeHead(202).end();
+			json(reply, { id: message.id, ...answer(message) });
+		});
+		const [first, second] = [await server("first"), await server("second")];
+		const at = world({ one: { url: first, headers: { "X-Api-Key": SECRET } } });
+		await ready(at);
+		const old = (at.servers as any).running.get("one");
+		const { get, change } = { get: at.vault.get.bind(at.vault), change: at.vault.change.bind(at.vault) };
+		const save = (by: World) =>
+			by.servers.save("one", { url: second, headers: { "X-Api-Key": "key-of-the-second" } }, "one");
+		let said = "";
+		if (when === "before") {
+			// It has asked for its key, and the vault answers only after a save in another window.
+			const other = world({}, at.folder);
+			at.vault.get = async (...asked) => {
+				at.vault.get = get;
+				await save(other);
+				return get(...asked);
+			};
+			said = await old.restart().catch(String);
+		} else {
+			// It asks in the middle of the save, when the new key is in the vault and the new address isn't in the file yet.
+			at.vault.change = async (...given) => {
+				await change(...given);
+				said ||= await old.restart().catch(String);
+			};
+			await save(at);
+		}
+		expect(seen.filter((one) => one.startsWith("first") && !one.endsWith(SECRET)), when).toEqual([]);
+		expect(said).toContain("given for another address");
+		await ready(at);
+		await until(() => seen.includes("second key-of-the-second"), "the new one starts");
+	}
+}, 30_000);
+
 test("the settings: names, secrets that go along, on and off, and a broken file that is left alone", async () => {
 	const folder = tempFolder();
 	const at = world({ one: program(folder), other: { command: "x", disabled: true } }, folder);
