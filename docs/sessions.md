@@ -31,6 +31,8 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.
+- **What the model thinks** is folded to one line. The switch *Thinking* under the chat opens it in every chat, while it is written and
+  after; what you fold or open by hand stays so. It changes only what you see, not how much the model thinks.
 - **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: once
   the next turn has begun, it is gone when the page is loaded again.
 - **When Arbor closes** while a session works, that is a Stop: what waited for its next step goes into the chat, and stands there without an
