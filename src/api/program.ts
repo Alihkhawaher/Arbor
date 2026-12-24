@@ -37,6 +37,7 @@ export interface Backend {
 	 */
 	carryOut(session: string, message: Message): Promise<boolean>;
 	stop(session: string): Promise<void>; // At once; what is there stays, and the session can go on.
+	again(session: string): Promise<void>; // Goes on with a turn that failed, from where the chat stands.
 	stopJob(session: string, job: string): Promise<void>;
 	answer(session: string, item: number, answer: Answer): Promise<void>; // To `ToolItem.ask`. One that comes too late does nothing.
 	compact(session: string): Promise<void>;
