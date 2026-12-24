@@ -104,7 +104,13 @@ export class Shared<T> {
 		return this.#value;
 	}
 
-	/** The same for whoever shows it: fails when the file is broken. */
+	/** As the file is right now. Fails when it can't be read. */
+	fresh(): T {
+		this.#load();
+		return this.#value;
+	}
+
+	/** The same as `get` for whoever shows it: fails when the file is broken. */
 	whole(): T {
 		const value = this.get();
 		if (this.problem) throw new Error(this.problem);

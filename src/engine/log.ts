@@ -52,8 +52,8 @@ export type Entry =
 	| ({ t: "head"; id: number } & Head)
 	| { t: "left"; id: number; files: string[] } // Media that a provider refused: the model gets a line in their place.
 	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
-	/** Taken back to before this item; null: only the files. `note`: what the page shows of it; Arbor 5.0 wrote none. */
-	| { t: "back"; to: number | null; files: boolean; note?: { id: number; at: number; text: string } }
+	/** Taken back to before this item; null: only the files. `failed`: a failed turn went with it. `note`: what the page shows of it; Arbor 5.0 wrote none. */
+	| { t: "back"; to: number | null; files: boolean; failed?: boolean; note?: { id: number; at: number; text: string } }
 	| { t: "forth" }; // Takes the `back` before it back.
 type Line = Entry & { next: number };
 type Back = Extract<Line, { t: "back" }>;
