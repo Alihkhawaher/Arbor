@@ -24,6 +24,7 @@ export interface Step {
 	comes?: Hands; // Behind `|` in PowerShell: what that gives it.
 	inner: boolean; // It is a shell whose code was read, and its commands follow.
 	blind: boolean; // It is a shell with code that can't be read here.
+	by: Step | null; // The shell whose code this stands in: it may get what comes to that one.
 	goes: string[] | null; // Of a `cd`: the folders it may lead to, null when only the shell knows.
 	changed: Set<string>; // Variables that have another value here than outside.
 	home: string; // The session's folder, which may be on another computer.
@@ -155,7 +156,7 @@ function saidBefore(command: Command, shell: Shell, steps: Step[]): Command {
 		: sets.toLowerCase() === `$${name}`.toLowerCase() && words.length === 1 ? words : [])).at(-1);
 	if (!value || value.open) return command;
 	const words = shell === "bash" ? value.text.split(/\s+/) : [value.text];
-	return { ...command, words: [...words.map((text): Piece => ({ text, open: false, quoted: false })), ...rest] };
+	return Object.assign(command, { words: [...words.map((text): Piece => ({ text, open: false, quoted: false })), ...rest] }); // Others stand in this one.
 }
 
 export function stepsOf(line: string, shell: Shell, folder: string): Steps {
@@ -164,7 +165,7 @@ export function stepsOf(line: string, shell: Shell, folder: string): Steps {
 	return all;
 }
 
-function read(line: string, shell: Shell, folders: string[], depth: number, all: Steps, given: Step["given"]): void {
+function read(line: string, shell: Shell, folders: string[], depth: number, all: Steps, given: Step["given"], by: Step | null = null): void {
 	if (depth > DEEPEST) {
 		all.sure = false;
 		return;
@@ -182,6 +183,7 @@ function read(line: string, shell: Shell, folders: string[], depth: number, all:
 		if (at.length > MOST_FOLDERS) at = [];
 		gone = null;
 		const step = add(saidBefore(command, shell, all.steps), shell, at, all, given);
+		step.by = by;
 		if (GOES.has(step.name)) {
 			const there = step.goes = goesTo(step, [...been]);
 			const sure = there?.length === 1 && command.depth === 1 && ["", ";"].includes(command.before) && isFolder(there[0]);
@@ -254,11 +256,11 @@ function stepOf(command: Command, shell: Shell, at: string[], { changed, home, d
 	const isFed = before.some((word) => programName(word.text) === "xargs") || (command.fed && shell === "powershell");
 	return {
 		name: first && !command.value ? nameOf(first.text, shell) : "", first, pieces, args: pieces.map((piece) => piece.text), before,
-		command, shell, at, given: given ?? (isFed ? at : null), inner: false, blind: false, goes: null, changed, home, drift, dirs, linked, ran,
+		command, shell, at, given: given ?? (isFed ? at : null), inner: false, blind: false, by: null, goes: null, changed, home, drift, dirs, linked, ran,
 	};
 }
 
-const alone = (command: Command, words: Piece[]): Command => ({ ...command, words, writes: [], reads: [], calls: [], texts: [], fed: false });
+const alone = (command: Command, words: Piece[]): Command => ({ ...command, words, writes: [], reads: [], calls: [], texts: [], given: [], fed: false });
 const OF_VALUE = set("-p --package --from --with --python --filter -F --cwd --dir -C --prefix -w --workspace workspace -e");
 
 /** A step with what `npx`, `pnpm exec` and their kin start, as a step of its own: `npx prisma migrate reset`. */
@@ -292,7 +294,7 @@ function readInside(step: Step, depth: number, all: Steps): void {
 	const texts = code ? [code] : SHELLS.has(name) ? command.texts.map((text): [string, Shell] => [text, "bash"]) : [];
 	step.inner = texts.length > 0;
 	step.blind = isBlind(step, code?.[0], all.steps);
-	for (const text of texts) read(...text, at, depth + 1, all, step.given);
+	for (const text of texts) read(...text, at, depth + 1, all, step.given, step);
 	if (name === "git") {
 		const [sub, rest] = ofGit(args);
 		const code = /^(?:(?:-q|--quiet) )?foreach (?:(?:-q|--quiet|--recursive) )*(.+)$/s.exec(rest.join(" "));
