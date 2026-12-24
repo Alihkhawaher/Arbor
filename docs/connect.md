@@ -60,7 +60,8 @@ Keys and passwords, each one sealed by itself (AES-256-GCM) and tied to its name
   read is an error and never a reason to make a new one. Windows seals it through its own PowerShell, also where a company's policy
   holds that to its own commands. Where PowerShell is forbidden altogether nothing is kept, and the error says so.
 - A secret of a provider goes only to that provider's address, and so do the key of the media server (`media/key`) and those of MCP
-  servers. When the address changes, the key has to be given again.
+  servers. When the address changes, the key has to be given again. In the moment of such a change a key may be missing, but none goes to
+  the wrong address.
 - On its page a value shows only while the user wants to see it, and that is logged.
 
 ## Pictures, speech, video

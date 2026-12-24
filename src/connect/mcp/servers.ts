@@ -129,6 +129,8 @@ export class Servers implements McpServers {
 		const secrets: [string, string][] = [];
 		const next = stowed(name, row, (at, value) => void secrets.push([at, value]));
 		if (next === row) return row;
+		// First, so that nobody reads the new ones for the address from before, which may have had them under the same names.
+		this.keep(name, next, {});
 		for (const [at, value] of secrets) await this.vault.change(at, value, "the MCP settings", `For the MCP server ${name}`);
 		const { may } = this.keptOf(name, next); // Without the new secrets it is what it was: one in `args` was only typed in anew.
 		if (this.rows()[name]) this.write((rows) => void (rows[name] = next));
@@ -167,13 +169,19 @@ export class Servers implements McpServers {
 		const who = `the MCP server ${name}`;
 		const server = new Server(name, row, {
 			secret: async (secret, session) => {
-				if (!this.keptOf(name, row).may.includes(secret))
-					throw new Error(
-						`Its entry names "${secret}" in the vault, which isn't its own or was given for another address. Save the `
-							+ "entry once in Settings, MCP servers, to allow that. For another address the key has to be typed "
-							+ `in again.`
-					);
-				return this.vault.get(secret, who, session);
+				const check = () => {
+					if (!this.keptOf(name, row).may.includes(secret))
+						throw new Error(
+							`Its entry names "${secret}" in the vault, which isn't its own or was given for another address. `
+								+ `Save the `
+								+ "entry once in Settings, MCP servers, to allow that. For another address the key has to be typed "
+								+ `in again.`
+						);
+				};
+				check();
+				const value = await this.vault.get(secret, who, session);
+				check(); // The entry may have got another address meanwhile, and this may be the key for that one.
+				return value;
 			},
 			readSignIn: () => this.vault.get(`${place}/sign-in`, who),
 			keepSignIn: (value) => this.vault.change(`${place}/sign-in`, value, who, `Sign-in for the MCP server ${name}`),
