@@ -409,8 +409,11 @@ export function filesOf(word: Piece | string, step: Omit<Around, "drift"> & Pick
 }
 
 const MOST = 2_000;
-/** What is there by a pattern. Null when it is too much to look through, or can't be read. `links` gets those that it goes through or ends
- * at, and the folder above where an older shell takes `.*` for `..`, too: for a look at what is read, which may be much more. */
+/** Git Bash shows these as other signs: a folder `K` with U+F03A is `K:` to it, the drive. */
+const TURNED = /[\uF000-\uF0FF]/;
+/** What is there by a pattern. Null when it is too much to look through, can't be read, or has names that Git Bash takes for others.
+ * `links` gets those that it goes through or ends at, and the folder above where an older shell takes `.*` for `..`, too: for a look at
+ * what is read, which may be much more. */
 export function matching(path: string, shell: Shell, links?: string[]): string[] | null {
 	if (isFar(path)) return [path];
 	const { root } = parse(path);
@@ -438,6 +441,7 @@ export function matching(path: string, shell: Shell, links?: string[]): string[]
 			}
 			try {
 				for (const entry of readdirSync(folder, { withFileTypes: true })) {
+					if (onWindows && shell === "bash" && TURNED.test(entry.name)) return null;
 					if (!isShown(entry.name) || !fits.test(entry.name)) continue;
 					next.push(resolve(folder, entry.name));
 					if (entry.isSymbolicLink()) links?.push(resolve(folder, entry.name));
