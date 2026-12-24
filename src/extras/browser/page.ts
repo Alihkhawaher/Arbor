@@ -113,6 +113,8 @@ export class Page {
 	private readonly users = new Hidden();
 	/** The password that the user's own hand wrote last; the name that was sent before it, on a page of its own; and what the user is asked to keep. */
 	private typed = "";
+	/** Whether the user was the last to write here. What was written is told now and then after the key itself is done. */
+	private byHand = false;
 	private named = { site: "", user: "" };
 	offer: (NonNullable<BrowserPage["offer"]> & { password: string }) | null = null;
 	private readonly leaving = new Set<() => void>();
@@ -215,7 +217,7 @@ export class Page {
 			if (name !== BINDING) return;
 			const [, what, text] = /^(\w+) (.*)$/s.exec(payload) ?? [];
 			if (what === "secret") {
-				this.typed = this.handing ? text : "";
+				this.typed = this.byHand ? text : "";
 				return this.around.hidden.learn(text);
 			}
 			if (what === "sent") return void this.sent([...this.frames.values()].find((frame) => frame.session === session && frame.number === executionContextId), JSON.parse(text));
@@ -556,11 +558,15 @@ export class Page {
 		const name = user || (this.named.site === site ? this.named.user : "");
 		if (password !== this.typed) return;
 		this.typed = "";
+		let refused = "";
 		for (const wait of [500, 2_000, 5_000]) {
 			await sleep(wait);
 			await this.settle();
-			if (this.gone || this.typed) return;
-			if (!(await this.signing().then((form) => form?.password, () => true))) return this.around.signedIn(this, site, name, password);
+			// It was asked for once more, and then the user went elsewhere: that says nothing of the password.
+			if (this.gone || this.typed || (refused && refused !== this.loader)) return;
+			const at = this.loader, asks = await this.signing().then((form) => form?.password, () => true);
+			if (!asks && at === this.loader) return this.around.signedIn(this, site, name, password);
+			if (at === this.loader) refused = at;
 		}
 	}
 
@@ -570,6 +576,7 @@ export class Page {
 		this.around.hidden.learn(values.password ?? "");
 		this.mean(frame.id);
 		this.mark("vault");
+		this.byHand = false;
 		try {
 			await this.inside(frame, "(json) => arbor.sign(JSON.parse(json))", [JSON.stringify(values)]);
 			this.focused = frame.id;
@@ -657,6 +664,7 @@ export class Page {
 			if (frame.id === id || this.frames.get(frame.id) === frame) throw error;
 		})));
 		let stopped: unknown[] = [];
+		this.byHand = false;
 		try {
 			this.sure();
 			for (const session of this.sessions.keys()) this.shutNew(session);
@@ -783,6 +791,7 @@ export class Page {
 
 	/** Runs a script of the model's in the page itself: an expression, or lines of which the last one counts. */
 	async run(script: string): Promise<string> {
+		this.byHand = false;
 		const evaluate = (expression: string, replMode: boolean) => this.answers(this.call("Runtime.evaluate", {
 			expression, replMode, awaitPromise: true, returnByValue: true, userGesture: true,
 		}, COMES));
@@ -887,6 +896,7 @@ export class Page {
 		this.handing = true;
 		for (let next = this.hand.shift(); next; next = this.hand.shift()) {
 			const [method, params] = this.event(next);
+			if (next.type === "text" || next.type === "key") this.byHand = true;
 			// A page that hangs may not hold up the user for long.
 			await this.inTurn(() => this.send(method, params, 2_000)).catch(() => {});
 		}

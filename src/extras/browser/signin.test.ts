@@ -194,12 +194,17 @@ inBrowser("signing in from the vault", () => {
 		const wait = async (ready: () => boolean) => {
 			for (const end = Date.now() + 8_000; !ready() && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
 		};
+		/** Until it stands there. The page itself is asked: a script of the model's would count as the model's hand. */
+		const write = async (text: string) => {
+			for (const letter of text) await tabs.browser.input(id, { type: "text", text: letter });
+			const written = () => page["call"]("Runtime.evaluate", { expression: "document.activeElement.value" }).then(({ result }) => result.value === text);
+			for (const end = Date.now() + 8_000; !(await written()) && Date.now() < end; ) await new Promise((done) => setTimeout(done, 50));
+		};
 		const by = async (path: string, texts: Record<string, string>, enter = true) => {
 			await page.go(shop(path));
 			for (const [field, text] of Object.entries(texts)) {
 				await page.run(`document.querySelector("[type=${field}],[name=${field}],#${field}").focus()`);
-				for (const letter of text) await tabs.browser.input(id, { type: "text", text: letter });
-				await new Promise((done) => setTimeout(done, 200));
+				await write(text);
 			}
 			for (const what of enter ? ["down", "up"] as const : []) await tabs.browser.input(id, { type: "key", what, key: "Enter", code: "Enter", keys: 0 });
 		};
@@ -216,7 +221,7 @@ inBrowser("signing in from the vault", () => {
 		await wait(() => page.url.endsWith("/word"));
 		await page.settle();
 		await page.run("document.querySelector('[type=password]').focus()");
-		for (const letter of "second2") await tabs.browser.input(id, { type: "text", text: letter });
+		await write("second2");
 		for (const what of ["down", "up"] as const) await tabs.browser.input(id, { type: "key", what, key: "Enter", code: "Enter", keys: 0 });
 		await wait(() => !!page.offer);
 		expect(await offer()).toMatchObject({ changed: true });
@@ -230,7 +235,12 @@ inBrowser("signing in from the vault", () => {
 		};
 		await by("/plain", { user: "ann", password: "first1" });
 		await none();
+		// Wrong, and then the user goes elsewhere, where no password is asked for.
 		await by("/app", { user: "bo", password: "wrong9" });
+		await wait(() => web.got.some((one) => one.includes("wrong9")));
+		await new Promise((done) => setTimeout(done, 1_200));
+		await page.go(shop("/none"));
+		await new Promise((done) => setTimeout(done, 3_000));
 		await none();
 		await by("/plain", { user: "bo", password: "unsent" }, false);
 		await none();
