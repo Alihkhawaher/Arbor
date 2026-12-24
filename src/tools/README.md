@@ -28,7 +28,8 @@ A restore, its undo and the list of changed files go by one rule (`history.ts`):
 | `EMPTIERS` | They empty the files they are given |
 | `FORGETS` | `Remove-` of something of the shell's own |
 | `COPIES`, `WRITES`, `GOES` | They copy or move, write, change the folder |
-| `FILES` | They take files, as those that delete, copy, write and search do: only for these is `//a/b` another computer |
+| `FILES` | They take files, as those that delete, copy, write and search do: for these `//a/b` in quotes is another computer, too |
+| `BY_PIPE` | PowerShell's cmdlets that take the files from `\|`, too, when the line names none |
 | `PATTERNS`, `SAYS` | A pattern in their first word, text they only show: no other computer either, however it is written |
 | `GIT_PLACES`, `GITS` | Git's commands that take a repository or a folder; and the usual ones, which are no alias |
 | `FETCHES` | Between `$(` and `)` for a shell to run, what they give is code from elsewhere, not a program that sets itself up |

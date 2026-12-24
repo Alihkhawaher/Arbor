@@ -467,13 +467,13 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		return found;
 	}
 
-	/** How files stood that 5.0.1 wrote down: as it kept them itself, as the size says that an index had, as they end now, or as git gives them. */
+	/** How files stood that 5.0.1 wrote down: as it kept them itself, as the size says that an index had, or as git gives them. */
 	private async endsBefore(session: SessionInfo, repository: Repository, ids: string[]): Promise<(name: string, id: string, bytes: Buffer) => Promise<Buffer>> {
 		const own = ids.length ? (await this.run({ ...repository, env: { ...repository.env, GIT_ALTERNATE_OBJECT_DIRECTORIES: "" } }, ["cat-file", "--batch-check"], ids.map((id) => `${id}\n`).join(""))).out.toString() : "";
 		const kept = new Set([...own.matchAll(/^(\w+) blob/gm)].map(([, id]) => id));
 		const sizes = new Set<string>();
-		for (const name of ids.length ? ["index-501", "index-501-user"] : []) if (existsSync(this.file(session.id, name)))
-			for (const one of await indexed((args) => this.run({ ...repository, env: { GIT_INDEX_FILE: this.file(session.id, name) } }, args), this.ownIn(repository, session))) sizes.add(`${one.size} ${one.id} ${one.name}`);
+		for (const index of ids.length ? [this.file(session.id, "index-501"), this.file(session.id, "index-501-user"), repository.index] : []) if (existsSync(index))
+			for (const one of await indexed((args) => this.run({ ...repository, env: { GIT_INDEX_FILE: index } }, args), this.ownIn(repository, session))) sizes.add(`${one.size} ${one.id} ${one.name}`);
 		return async (name, id, held) => {
 			if (kept.has(id)) return held;
 			const gits = (await this.need(repository, ["cat-file", "--filters", `--path=${name}`, id])).out;
@@ -483,8 +483,8 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			if (sizes.has(`${bytes.length} ${id} ${name}`)) return bytes;
 			if (sizes.has(`${turned.length} ${id} ${name}`)) return turned;
 			const now = foundAt(path)?.isFile() ? readFileSync(path) : null;
-			const lines = now?.toString("latin1").match(/\r?\n/g);
-			return !now || !lines || gits.includes(0) ? gits : print(now) === print(bytes) ? now : 2 * lines.filter((end) => end.length > 1).length > lines.length ? turned : bytes;
+			// One with a CR in it git holds as it stood.
+			return now && !held.includes(13) && print(now) === print(bytes) ? now : gits;
 		};
 	}
 

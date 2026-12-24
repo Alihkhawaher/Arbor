@@ -29,6 +29,10 @@ const LEADS: Partial<Record<Shell, string[]>> = {
 		"ls //h1", "cd //h1/s && ls", "curl file://h1/s/a", "curl file:////h1/s/a", "grep x //h1/s/a", "grep -f //h1/s/a b",
 		"grep --exclude-from //h1/s/a b c", "git -C //h1/s status", "git clone file://h1/s/a", "git clone //h1/s/a",
 		"foo --file=//h1/s/a", "gcc -I//h1/s a.c", "cat '\\\\?\\UNC\\h1\\s\\a'", "bash -c 'cat //h1/s/a'", "curl -T a @//h1/s",
+		// Without quotes for any program, git too.
+		"python x.py //h1/s/a", "foo --config //h1/s/a", "openssl x509 -in //h1/s/a", "npm install //h1/s/a", "jq . //h1/s/a", "test -f //h1/s/a", "A=//h1/s/x", "GIT_DIR=//h1/s git log", "find . -newer //h1/s/a", "docker build //h1/s/a",
+		"git add //h1/s/a", "git --git-dir=//h1/s log", "git diff --no-index a //h1/s/b", "git -c core.hooksPath=//h1/s commit -m x", "git --git-dir='\\\\h1\\s' log", "git status '\\\\h1\\s'", "foo //h1/\"s s\"/a", "cat '//home/s/a'",
+		"node -e \"import('//h1/s/a.js')\"", "python -c \"sqlite3.connect('//h1/s/a.db')\"",
 	],
 	cmd: [
 		"type \\\\h1\\s\\a", "dir \\\\h1", "findstr /g:\\\\h1\\s\\a x b.txt", "findstr x \\\\h1\\s\\a",
@@ -36,18 +40,19 @@ const LEADS: Partial<Record<Shell, string[]>> = {
 	powershell: [
 		"gc -LiteralPath //h1/s/a", "foo -Path //h1/s/a", "gc \\\\h1\\s\\a", "[IO.File]::ReadAllText('\\\\h1\\s\\a')", "$x='\\\\h1\\s'", "gc FileSystem::\\\\h1\\s\\a",
 		"sls -Path \\\\h1\\s\\a x", "sls x \\\\h1\\s\\a", "gc -Path:\\\\h1\\s\\a", "gc \"\\\\$server\\c$\\a\"", "dir a,\\\\h1\\s",
-		"& '\\\\h1\\s\\a.exe'", "gc //h1/s/a",
+		"& '\\\\h1\\s\\a.exe'", "gc //h1/s/a", "& '//h1/s/a.exe'", "foo //h1/s/a", "git add \\\\h1\\s\\a", "git --git-dir=\\\\h1\\s log", "git diff --no-index a \\\\h1\\s\\b",
+		"[IO.File]::ReadAllText('//h1/s/a')", "[System.IO.Directory]::GetFiles(\"//h1/s\")", "New-Object System.IO.StreamReader('//h1/s/a')", "[Reflection.Assembly]::LoadFrom('//h1/s/a.dll')", "[IO.File]::Copy('a', '//h1/s/a')",
 	],
 };
 const STAYS: Partial<Record<Shell, string[]>> = {
 	bash: [
 		// What is only spelled like it: a path for the other side, an XPath, a text.
 		"docker exec -it web //bin/bash", "docker exec web ls //app/src", "docker run --rm -v \"$PWD\":/w -w //w/x node:22 npm test", "kubectl exec pod -- //bin/sh -c 'ls'",
-		"adb shell ls //sdcard/Download", "ssh ana@example.com ls //srv/www", "xmllint --xpath '//project/version' pom.xml", "xmlstarlet sel -t -v \"//dependency/artifactId\" pom.xml",
-		"git log -S'//server/api' --oneline", "git log -G '//server/api'", "git grep //server/api", "find . -name '*.ts' -exec grep -l '//TODO/later' {} +",
-		"npm run test -- --grep \"//api/users\"", "pants test //src/x", "p4 sync //depot/main/...", "A=//h1/s/x", "x='//a/b'; echo $x", "node -e \"fetch('//cdn.x.test/a.js')\"",
+		"ssh ana@example.com ls //srv/www", "docker exec web cat //etc/hosts", "ssh ana@example.com tail //var/log/a", "xmllint --xpath '//project/version' pom.xml", "xmlstarlet sel -t -v \"//dependency/artifactId\" pom.xml",
+		"git log -S'//server/api' --oneline", "git log -G '//server/api'", "git grep '//server/api'", "find . -name '*.ts' -exec grep -l '//TODO/later' {} +",
+		"npm run test -- --grep \"//api/users\"", "x='//a/b'; echo $x", "node -e \"fetch('//cdn.x.test/a.js')\"",
 		"python -c \"print(tree.xpath('//project/version'))\"", "jq -r '\"//a/b\"' a.json", "curl https://example.com/a//b/c", "cmd //c dir", "taskkill //F //PID 12", "xcopy //e/y a b", "docker run -v //c/work:/app x",
-		"rg \"//nolint\" src", "grep -rn \"//foo/bar\" src", "grep -e '//foo/bar' src", "bazel build //src/main:app",
+		"rg \"//nolint\" src", "grep -rn \"//foo/bar\" src", "grep -e '//foo/bar' src", "foo --xpath='//a/b'",
 		"echo '//foo/bar'", "git commit -m '//foo/bar x'", "sed 's//foo/g' a", "git clone https://x.com/a.git",
 		"findstr //s //i foo a", "node -e 'a.split(\"\\\\n\\\\n\")'", "awk '//foo/ {print}' a",
 		"curl file://localhost/c:/a file:///c:/a", "ls C://work/a", "foo > /dev/null", "cat <<E > a.md\n//foo/bar \\\\h\\s\nE",
@@ -56,7 +61,7 @@ const STAYS: Partial<Record<Shell, string[]>> = {
 		"type a > nul",
 	],
 	powershell: [
-		"Select-Xml -Path pom.xml -XPath '//project/version'", "[xml](gc pom.xml) | Select-Xml '//dependency/artifactId'", "$x = '//a/b'", "\"//comment/x\" | Out-File -Append a.txt",
+		"Select-Xml -Path pom.xml -XPath '//project/version'", "[xml](gc pom.xml) | Select-Xml '//dependency/artifactId'", "$x = '//a/b'", "$doc.SelectNodes('//a/b')", "foo '//a/b'", "\"//comment/x\" | Out-File -Append a.txt",
 		"'\\\\server\\share' -match 'x'", "$a -replace '//a/b','/'", "docker exec web ls //app/src",
 		"ls | ? { $_.FullName -notmatch '\\\\node_modules\\\\bin' }", "gc a | sls '\\\\bin\\\\Debug'",
 		"$a -replace '\\\\xx\\\\yy','\\\\zz\\\\y'", "gc 'C:\\\\work\\\\a'", "gc HKLM:\\\\Software\\\\a",

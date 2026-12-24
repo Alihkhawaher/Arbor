@@ -216,6 +216,8 @@ function written(step: Step, files: Files): Loss[] {
 		|| ["append", "noclobber", "nooverwrite"].some(own.has) || own.isAfter("n", "f");
 	if (words.WRITES.has(name)) {
 		const named = own.of("filepath", "path", "literalpath");
+		// `gci src | Set-Content -Value x` writes into each of them.
+		if (/^(?:set-content|sc)$/.test(name) && step.given && !named.length && !own.lists.length) return [{ unseen: SHELL_ONLY }];
 		write(own.style !== "cmdlet" ? own.plain : named.length ? named : own.lists[0] ?? [], isAdded);
 	}
 	return words.COPIES.has(name) ? overwritten(step, own, files, isAdded) : [];

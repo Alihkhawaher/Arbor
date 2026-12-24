@@ -7,7 +7,7 @@ import { entryAt, isFar, isFolder, isInside, leadsFar, onWindows, pathsFor, real
 import { ofGitBash } from "./shells";
 import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
-import type { Shell } from "./reading";
+import type { Hands, Shell } from "./reading";
 import { DELETERS, FETCHES, GOES, has, hasLetter, isKnown, LEADS, ofGit, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
 
 export interface Step {
@@ -21,6 +21,7 @@ export interface Step {
 	at: string[]; // The folders it may run in. None: only the shell knows.
 	/** Something else gives it more files, as `xargs` and `find` do: the folders they are in, none when only the shell knows. */
 	given: string[] | null;
+	comes?: Hands; // Behind `|` in PowerShell: what that gives it.
 	inner: boolean; // It is a shell whose code was read, and its commands follow.
 	blind: boolean; // It is a shell with code that can't be read here.
 	goes: string[] | null; // Of a `cd`: the folders it may lead to, null when only the shell knows.
