@@ -2,20 +2,21 @@
  * "Go on later": the model asks to be woken at a time, again and again, or when a command, a file or an address says something else.
  * Each timer is a small file, so it outlives the program. In the file's name stands the program that serves it, which gives a sign of
  * life at each look; the timers of one that is gone are taken over by another, which moves the file. On Windows two can do that at the
- * same moment, so each looks once more, before it wakes a session, whether the file is its own.
+ * same moment, so each looks once more, before it wakes a session, whether the file is its own. One without Arbor's seal waits.
  */
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { Args, Host, Need, Origin, Tool, ToolContext, ToolSource } from "../api";
+import type { Args, Host, Job, Need, Origin, Tool, ToolContext, ToolSource } from "../api";
 import { NetError, request } from "../net";
 import { date, number, text } from "./args";
-import { writeWhole } from "./disk";
+import { namesIn, writeWhole } from "./disk";
 import { clip } from "./memory/text";
 import { forFar, forSite, isFar, outside, placeOf, realOf } from "./place";
 import { endAll } from "./process";
+import { Seals } from "./seal";
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -45,8 +46,10 @@ interface Timer {
 	every: number; // Again after so many ms; 0: once.
 	until: number; // A watcher gives up then.
 	watch: Watch | null;
+	seal?: string;
 }
-interface Known { timer: Timer; over(): void }
+/** `waits`: it doesn't go off before the user has allowed it. */
+interface Known { timer: Timer; waits: Job["waits"]; over(): void }
 
 export class Timers {
 	private host: Host | null = null;
@@ -56,6 +59,8 @@ export class Timers {
 	private readonly busy = new Map<string, AbortController>();
 	private started = 0;
 	private ended = false;
+	private readonly seals = new Seals<Timer>("timer", ({ session, note, from, every, until, watch }) =>
+		[session, note, from, every, until, watch && [watch.kind, watch.what, watch.folder, watch.has, watch.pause]]);
 	/** The sessions that had a turn in this program. */
 	private readonly open = new Set<string>();
 
@@ -67,21 +72,12 @@ export class Timers {
 
 	private file = (id: string) => join(this.folder, `${id}.${this.mark}.json`);
 
-	private save(timer: Timer): void {
-		mkdirSync(this.folder, { recursive: true });
-		writeWhole(this.file(timer.id), JSON.stringify(timer));
-	}
-
 	/** Ours, and those of programs that are gone. */
-	private load(): void {
-		let names: string[] = [];
-		try {
-			names = readdirSync(this.folder);
-		} catch {
-			return; // No timer was ever set.
-		}
+	private async load(): Promise<void> {
+		if (!this.host || this.ended) return;
+		await this.seals.old(this.host.secrets, this.folder);
 		const now = new Date(this.now());
-		for (const name of names) {
+		for (const name of namesIn(this.folder)) {
 			const [, id, mark] = /^(\w+)\.(\w+)\.json$/.exec(name) ?? [];
 			if (!id) continue;
 			const path = join(this.folder, name);
@@ -92,32 +88,38 @@ export class Timers {
 					renameSync(path, this.file(id));
 				}
 				utimesSync(this.file(id), now, now);
-				if (!this.known.has(id)) this.show(JSON.parse(readFileSync(this.file(id), "utf8")));
+				const known = this.known.get(id);
+				if (known && !known.waits) continue;
+				const timer: Timer = { ...JSON.parse(readFileSync(this.file(id), "utf8")), id };
+				const why = await this.seals.wrong(this.host.secrets, timer);
+				const waits = why ? { why, whole: this.whole(timer) } : undefined;
+				// Allowed or removed meanwhile, it stays so.
+				if (this.ended || !this.has(id) || this.known.get(id) !== known) continue;
+				if (!known || JSON.stringify(waits) !== JSON.stringify(known.waits)) this.show(timer, waits);
 			} catch {
 				// Another program was quicker, or the file is no timer any more.
 			}
 		}
 		for (const [id, { over }] of this.known) {
-			if (names.includes(`${id}.${this.mark}.json`) || this.has(id)) continue;
+			if (this.has(id)) continue;
 			this.known.delete(id);
 			over();
 		}
 	}
 
-	private has(id: string): boolean {
-		try {
-			return statSync(this.file(id)).isFile();
-		} catch {
-			return false;
-		}
-	}
+	private has = (id: string) => existsSync(this.file(id));
 
 	/** Puts it on the session's list of what runs beside it. */
-	private show(timer: Timer): void {
+	private show(timer: Timer, waits?: Known["waits"]): void {
 		this.known.get(timer.id)?.over();
-		const job = { id: timer.id, kind: "timer" as const, title: timer.note, since: timer.since, until: timer.watch ? timer.until : timer.due, log: null };
-		const over = this.host?.addJob(timer.session, job, () => this.remove(timer.id)) ?? (() => {});
-		this.known.set(timer.id, { timer, over });
+		const job = { id: timer.id, kind: "timer" as const, title: waits ? `Waits for your yes: ${clip(timer.note, 100)}` : timer.note, waits, since: timer.since, until: timer.watch ? timer.until : timer.due, log: null };
+		// What is allowed is what was shown, whatever the file says by now. A yes to one that is gone, or a second one, does nothing.
+		const allow = async () => {
+			const sealed = this.host && (await this.seals.put(this.host.secrets, timer));
+			if (sealed && this.known.get(timer.id)?.timer === timer && this.has(timer.id)) this.put(sealed, false);
+		};
+		const over = this.host?.addJob(timer.session, job, () => this.remove(timer.id), waits && allow) ?? (() => {});
+		this.known.set(timer.id, { timer, waits, over });
 	}
 
 	private remove(id: string): void {
@@ -130,8 +132,7 @@ export class Timers {
 
 	/** The files of a session's timers that another program has, or had. It sees that they are gone. */
 	private clear(session: string): void {
-		if (!existsSync(this.folder)) return;
-		for (const name of readdirSync(this.folder)) {
+		for (const name of namesIn(this.folder)) {
 			try {
 				if (JSON.parse(readFileSync(join(this.folder, name), "utf8")).session === session) rmSync(join(this.folder, name), { force: true });
 			} catch {
@@ -143,7 +144,8 @@ export class Timers {
 	/** `known`: its next time counts here also when the disk doesn't take it, or the one before would go off again and again. */
 	private put(timer: Timer, known = true): void {
 		try {
-			this.save(timer);
+			mkdirSync(this.folder, { recursive: true });
+			writeWhole(this.file(timer.id), JSON.stringify(timer));
 		} catch (error) {
 			if (!known) throw error;
 			console.error(`A timer couldn't be saved: ${error instanceof Error ? error.message : error}`);
@@ -155,17 +157,17 @@ export class Timers {
 	private wait(): void {
 		if (this.ended || this.once) return;
 		clearTimeout(this.next);
-		const first = Math.min(...[...this.known].filter(([id]) => !this.busy.has(id)).map(([, { timer }]) => timer.due));
+		const first = Math.min(...[...this.known].filter(([id, { waits }]) => !waits && !this.busy.has(id)).map(([, { timer }]) => timer.due));
 		const least = Math.max(this.started + START - this.now(), 50);
-		this.next = setTimeout(() => this.tick(), Math.max(Math.min(first - this.now(), LOOK), least)).unref();
+		this.next = setTimeout(() => void this.tick(), Math.max(Math.min(first - this.now(), LOOK), least)).unref();
 	}
 
 	/** Looks at the clock; what is due goes off. */
-	tick(): void {
+	async tick(): Promise<void> {
+		await this.load();
 		if (this.ended) return;
-		this.load();
 		const now = this.now();
-		for (const { timer } of [...this.known.values()]) {
+		for (const { timer } of [...this.known.values()].filter(({ waits }) => !waits)) {
 			// The clock was put back: it would wait for the whole difference too.
 			if (timer.delay && timer.due - now > timer.delay) this.put({ ...timer, due: now + timer.delay });
 			else if (timer.due <= now && !this.busy.has(timer.id)) {
@@ -217,7 +219,7 @@ export class Timers {
 			this.host = host;
 			this.started = this.now();
 			// The user sees them at once; what was missed goes off a little later.
-			if (!this.once) setImmediate(() => !this.ended && (this.load(), this.wait()));
+			if (!this.once) setImmediate(() => !this.ended && void this.load().then(() => this.wait()));
 		},
 		tools: ({ id }) => (this.open.add(id), [this.tool]),
 		sessionGone: (session) => {
@@ -263,6 +265,13 @@ export class Timers {
 		if (watch) return `when ${watch.has ? `"${clip(watch.has, 40)}" is in` : "there is a change of"} ${clip(watch.what, 80)}, until ${date(until)}`;
 		return every ? `every ${every / MINUTE} minutes from ${date(due)} on` : `at ${date(due)}`;
 	}
+
+	/** All that it would do, for the user to judge. */
+	private whole = (timer: Timer): string => [
+		timer.watch?.kind === "command" ? `Runs this command by itself, every ${timer.watch.pause / SECOND} seconds until ${date(timer.until)}, in ${timer.watch.folder}:\n${timer.watch.what}`
+			: timer.watch ? `Looks every ${timer.watch.pause / SECOND} seconds until ${date(timer.until)} at ${timer.watch.what}` : `Goes off ${this.when(timer)}`,
+		timer.watch?.has && `Until this is in it: ${timer.watch.has}`, `Then the session goes on with this:\n${timer.note}`,
+	].filter(Boolean).join("\n");
 
 	readonly tool: Tool = {
 		name: "continue_later", kind: "session",
@@ -313,7 +322,7 @@ export class Timers {
 				return { ok: true, text: `Stopped: ${ends.length}. ${this.list(id)}` };
 			}
 			if (this.of(id).length >= MOST) throw new Error(`This session has ${MOST} timers already; stop one first. ${this.list(id)}`);
-			const timer = this.read(args, context);
+			const timer = await this.seals.put(context.host.secrets, this.read(args, context));
 			if (timer.watch) {
 				const seen = await look(timer.watch, context.signal);
 				if (timer.watch.has && seen.has) return { ok: true, text: `"${timer.watch.has}" is there already, so no timer was set.` };
@@ -325,7 +334,8 @@ export class Timers {
 	};
 
 	private list(session: string): string {
-		const all = this.of(session).map((timer) => `${timer.id}: ${this.when(timer)}, ${clip(timer.note, 100)}`);
+		const all = [...this.known.values()].filter(({ timer }) => timer.session === session)
+			.map(({ timer, waits }) => `${timer.id}: ${waits ? `waits for the user's yes. ${waits.why}` : `${this.when(timer)}, ${clip(timer.note, 100)}`}`);
 		return all.length ? `The timers of this session:\n${all.join("\n")}` : "This session has no timer now.";
 	}
 }

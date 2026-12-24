@@ -1,6 +1,6 @@
 /** Small files that several programs share. */
 
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "";
 
@@ -15,6 +15,9 @@ function patiently<T>(work: () => T): T {
 		}
 	}
 }
+
+/** None when the folder isn't there yet. */
+export const namesIn = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder) : []);
 
 /** Null when there is none. */
 export function readText(path: string): string | null {

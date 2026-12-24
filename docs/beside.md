@@ -73,6 +73,10 @@ soon as a command, a file or an address says something else than now. So a model
 - A command that is asked again and again asks the user first, in Bypass too, as it runs while nobody looks. Watching ends after a
   day unless the model says otherwise.
 - Ten for each session, thirty days ahead at most. They stand under their session in the list and can be stopped there.
+- **Only what Arbor wrote goes off.** Any program can put a file into Arbor's folder, so each timer has a seal of the vault in it, over its
+  session, its note, what it watches and how often. One without a seal that fits **waits**: it runs nothing and wakes nobody. It stands
+  under its session with the reason and all that it would do, and only the user can allow it or take it away. The yes is for what was shown,
+  also when the file says something else by then.
 
 ## Schedules
 
@@ -96,6 +100,14 @@ As the words are the user's own, what they allowed for good counts in it.
   after that time, whatever came of it.
 - **The clock is put back:** a time that was done isn't done again. Only when the clock was more than a day ahead does it begin anew from now.
 - **By hand** it begins at once, also when it is off, and its times stay as they are.
+- **Only what the user saved begins,** by a seal as with the timers, over all but the time from which on it counts. One that another program
+  wrote or changed **waits**: it is off, stands on the page with the reason and all that it would begin, and can't be run by hand either. To
+  allow it is to save it as it stands there. The model can't do that, only remove it.
+- **The vault can't be opened:** then no timer and no schedule goes off, and each says so where it is listed. Without the vault nobody can tell
+  the user's own from a planted one, and breaking the vault would else be the way around the seals. Arbor tries again every half a minute,
+  and what was missed goes off then, once.
+- **What the seals don't hold:** timers and schedules from before there were seals count as they lie there at the first start. An older
+  file of Arbor's own that is put back counts again.
 - **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
   Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
   One that the user switched off stays off until a question says that it is switched on.
