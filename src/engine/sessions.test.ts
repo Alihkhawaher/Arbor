@@ -576,6 +576,11 @@ test("an address that was changed in the file doesn't get the key, and the pages
 	// Of another kind it could be asked at a host of that kind.
 	byHand(here, (row) => ({ ...row, known: "custom" }));
 	await fails(pair(here), "was given for https://one.example");
+	// Without an address it would be the usual one of that kind, such as a port of this computer.
+	for (const values of [{}, { url: "" }]) {
+		byHand(here, (row) => ({ ...row, known: "custom", values }));
+		await fails(pair(here), "so it wasn't sent to its usual address");
+	}
 	byHand(here, (row) => ({ ...row, known: "shop", ...at("two") }));
 	// Saved without a key it has none, and the old one is gone.
 	await save(here, "two");
@@ -615,6 +620,24 @@ test("a key has a host only by Arbor's own seal, and those from before got the o
 	expect(vault.get("provider/mine/key")).toBe("key-of-one");
 	await save(second, "two", "key-of-two");
 	expect(await pair(second)).toBe("two key-of-two");
+});
+
+test("an id that was written into the file leads to no other secret, not even at the first start", async () => {
+	const { models } = await slowVault(false);
+	const data = (await kit()).data;
+	const vault = new Map([["provider/mine/key", "k-1"], ["mcp/x/sign-in", "k-2"], ["media/key", "k-3"], ["key", "k-4"]]);
+	const read: string[] = [];
+	const secrets = {
+		...madeUpSeals(), names: async () => [...vault.keys()], set: async () => {},
+		get: async (name: string) => (read.push(name), vault.get(name) ?? null),
+	};
+	const ids = ["mine/key", "../mcp/x", "../../media", "", "/", "mine/../mine", "a b"];
+	const row = { name: "Shop", known: "shop", ...at("one") };
+	writeFileSync(join(data, "providers.json"), JSON.stringify(ids.map((id) => ({ ...row, id, secrets: ["key", "", "sign-in", "../key"] }))));
+	const it = await kit([], [], { models, data, secrets });
+	for (const id of ids) await fails(it.host.server(id), "was given for another address");
+	expect(read).toEqual([]);
+	await fails(it.backend.saveProvider({ ...row, id: "../mcp/x", secrets: [] }, { key: "k" }), "The id of a provider");
 });
 
 test("a save that breaks off leaves a provider without a key, never one with the key of another address", async () => {

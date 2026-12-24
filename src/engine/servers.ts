@@ -49,12 +49,15 @@ export function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 /**
  * Where a provider's secrets go to: whoever changes this address would have them sent there. Some hosts are made of the user's region or
- * resource (the `{…}` in the table of `src/models`), and some kinds have pages at a host of their own.
+ * resource (the `{…}` in the table of `src/models`), and some kinds have an address of their own, on this computer too. A field that
+ * would name a program belongs here as well.
  */
 function hostOf({ known, values: { url = "", region = "", resource = "" } = {} }: Provider): string {
 	return JSON.stringify([webAddress(url)?.origin ?? url, region, resource, known]);
 }
 const readable = (host: string) => (JSON.parse(host) as string[]).slice(0, 3).filter(Boolean).join(", ") || "its usual address";
+/** As Arbor makes them. Another one, written into the file, could name a secret of something else. */
+const ID = /^[\w.-]+$/;
 const sealOf = (id: string) => `provider ${id}`;
 
 export class Servers {
@@ -78,7 +81,8 @@ export class Servers {
 			const seals = new Map<string, string>();
 			this.store.providers.fresh();
 			for (const one of this.store.providers.whole())
-				if (one.secrets.length) seals.set(`${one.id} ${hostOf(one)}`, await this.secrets.sealed(sealOf(one.id), hostOf(one)));
+				if (one.secrets.length && ID.test(one.id))
+					seals.set(`${one.id} ${hostOf(one)}`, await this.secrets.sealed(sealOf(one.id), hostOf(one)));
 			if (!seals.size) return;
 			this.store.providers.change((list) =>
 				list.map((one) => ({ keyFor: seals.get(`${one.id} ${hostOf(one)}`), ...one })));
@@ -156,7 +160,7 @@ export class Servers {
 		const all = this.store.providers.fresh();
 		this.store.providers.whole(); // With a broken file nothing can be saved, so no key goes.
 		const id = given.id || freeId(name, all.map((one) => one.id));
-		if (!/^[\w.-]+$/.test(id)) throw new Error('The id of a provider has only letters, digits, ".", "_" and "-".');
+		if (!ID.test(id)) throw new Error('The id of a provider has only letters, digits, ".", "_" and "-".');
 		const before = all.find((one) => one.id === id);
 		const provider: Provider = { id, name, known: known.id, values, secrets: [] };
 		const host = hostOf(provider);
