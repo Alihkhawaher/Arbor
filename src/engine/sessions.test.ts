@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyChange, type Item, type Job, type ModelInfo, type ModelRequest, type NewSession, type PastSession, type Server, type SessionInfo, type Stayed } from "../api";
@@ -488,6 +489,29 @@ test("the tasks that come with Arbor: the recorded example without a model, the 
 test("a script for Windows' own PowerShell is plain ASCII, as that reads it in the PC's old encoding", () => {
 	expect(readFileSync(join(import.meta.dirname, "templates/check-my-pc/look.ps1")).every((byte) => byte < 128 && byte !== 13)).toBe(true);
 });
+
+test("the look at a PC tells a real `python3` from the Store's placeholder, and its guide knows every row", () => {
+	const [look, guide] = ["look.ps1", "GUIDE.md"].map((name) => readFileSync(join(import.meta.dirname, "templates/check-my-pc", name), "utf8"));
+	const rows = [...look.matchAll(/\bRow '([A-Z]\d+)'/g)].map(([, code]) => code);
+	expect(rows).toContain("C11");
+	expect(rows.filter((code) => !new RegExp(`\\b${code}\\b`).test(guide))).toEqual([]);
+	if (process.platform !== "win32") return;
+	// Only that part of it, with made-up programs.
+	const part = look.slice(look.indexOf("$python, $python3 ="), look.indexOf("$node ="));
+	const real = "C:\\Python\\python.exe";
+	const placeholder = "C:\\made-up\\WindowsApps\\python3.exe";
+	const seen = (python: string, python3: string, store = "") => execFileSync("powershell", ["-NoProfile", "-Command", `
+		function Row($code, $what, $fine, $now) { "$code $fine $now" }
+		function App($name) { if ($name -eq 'python.exe') { '${python}' } else { '${python3}' } }
+		function Said { 'Python 3' }
+		function Get-ChildItem { ${store} }
+		${part}`], { encoding: "utf8", windowsHide: true }).split(/\r?\n/).filter((row) => /^C(?:6|11) /.test(row));
+	expect(seen(real, placeholder)).toEqual(["C6 True Python 3", "C11 False only the Store's placeholder"]);
+	expect(seen(real, "")).toEqual(["C6 True Python 3", "C11 False missing"]);
+	expect(seen(real, "C:\\Python\\python3.exe")).toEqual(["C6 True Python 3", "C11 True Python 3"]);
+	expect(seen(placeholder, placeholder, "'a package'")).toEqual(["C6 True Python 3", "C11 True Python 3"]);
+	expect(seen(placeholder, placeholder)).toEqual(["C6 False only the Store's placeholder"]);
+}, 60_000);
 
 test("a new session has the model the user chose last, else the first that can use tools", async () => {
 	const all = [{ ...MODEL, id: "plain", tools: false }, MODEL, { ...MODEL, id: "large" }];

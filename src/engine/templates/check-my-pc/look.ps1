@@ -131,11 +131,15 @@ if ($git) {
 }
 $long = Reg 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' 'LongPathsEnabled'
 Row 'C5' 'Windows: long paths' ($long -eq 1) $(if ($long -eq 1) { 'on' } else { 'off' })
-$python = App 'python.exe'
-$real = $python -and ($python -notlike '*\WindowsApps\*' -or (Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\Packages" -Filter 'PythonSoftwareFoundation.Python*'))
+$python, $python3 = (App 'python.exe'), (App 'python3.exe')
+$store = [bool](Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\Packages" -Filter 'PythonSoftwareFoundation.Python*')
+$real, $real3 = $python, $python3 | ForEach-Object { $_ -and ($store -or $_ -notlike '*\WindowsApps\*') }
 Row 'C6' 'Python' ([bool]$real) $(if ($real) { Said $python '--version' } elseif ($python) { "only the Store's placeholder" } else { 'missing' })
 $utf = [Environment]::GetEnvironmentVariable('PYTHONUTF8', 'User')
-if ($real) { Row 'C7' 'Python writes UTF-8' ($utf -eq '1') $(if ($utf) { "PYTHONUTF8=$utf" } else { 'not set' }) }
+if ($real) {
+    Row 'C7' 'Python writes UTF-8' ($utf -eq '1') $(if ($utf) { "PYTHONUTF8=$utf" } else { 'not set' })
+    Row 'C11' 'Python also as python3' $real3 $(if ($real3) { Said $python3 '--version' } elseif ($python3) { "only the Store's placeholder" } else { 'missing' })
+}
 $node = App 'node.exe'
 Row 'C8' 'Node.js' ([bool]$node) $(if ($node) { Said $node '--version' } else { 'missing' })
 $gh = App 'gh.exe'

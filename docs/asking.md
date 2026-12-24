@@ -44,6 +44,9 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | A connector's action that changes something / that destroys | asks; *again*: this action / asks each time | runs / asks each time |
 | A connector's action that only reads | runs; one with an address in the user's own network asks | runs |
 
+**"Don't ask again" for a folder** isn't offered for a whole drive, the user's own folder, one that the project is in, or where programs keep what is
+private: a folder right in the user's own whose name begins with a dot (`~/.ssh`), and `AppData`, but for the one for temporary files. These ask each time.
+
 A question names its reasons. *Allow*, *Don't ask again for ...* (it says for what), or a no with words, which the model gets. A
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
 all connectors through, but for what destroys.
@@ -76,10 +79,17 @@ shell. Two readers look at it.
 
 - **Does it only read?** Only a plain form of known programs with known options passes; everything else is "not known". The list and
   its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. In PowerShell a command takes
-  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item` and
-  `Get-ChildItem -Name | Get-Item` ask, and there is no yes for them alone: PowerShell takes the bare name of a folder `~` in the project for the user's
-  own folder. In Bash `echo ~/.ssh/*` shows the names of files, so that folder counts as read. `cargo --version` and its kin ask once, as a
-  file of the project may say which program answers.
+  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item`,
+  `git ls-files | Get-Item` and `Get-ChildItem -Name | Get-Item` ask, and there is no yes for them alone: PowerShell takes the bare name of a
+  folder `~` in the project for the user's own folder. In Bash `echo ~/.ssh/*` and `echo $HOME/*` show the names of files, so that folder counts as read,
+  whatever the program does with them. `cargo --version`, `pytest --version` and their kin ask once, as a file of the project may say which
+  program answers; the yes is for that line alone. What only reads in another folder (`cd ../other; ls`) asks for that folder. Git and a
+  program that is asked for its version ask as commands there, as they go by that folder's settings, which may name programs.
+  In Bash a longer line is taken apart first (`src/tools/unfold.ts`), and passes when each command in it only reads: `if`, `for f in src/*.ts`
+  with `"$f"` in quotes, `[ -f a ]`, `! a`, `( )` and `{ }`, `<( )`, `< a`, `{ts,tsx}`, `time`, `timeout 20`, `x=$( )` and `"$( )"` where `echo` only
+  shows them, `find . -type f … -exec grep x {} +` and `find . -type f … -print0 | xargs -0 grep x`. Without `-type f` a link may lead out
+  of the project, and without the zeros a name with a space is two. These go on asking, as do `while read`, `$( )` as a program's word,
+  functions, `case`, other variables, and `env | grep PATH`, which reads what may be secret.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
 
@@ -94,7 +104,8 @@ command with such a name in it asks, and Arbor doesn't look there before the yes
 With backslashes it always counts, but for a pattern, a comparison or a text that is only shown. With slashes it counts in quotes only where a
 file is taken: by a program known for that, after an option like `--file`, by `>`, in calls like `open(...)` and `[IO.File]::...`. Elsewhere it is
 an XPath or a remark: so `$p = '//server/share/a'; gc $p` isn't seen. Without quotes it counts for every program, but not when its first part is a
-folder that every Linux has: `docker exec web ls //app`. So the names that some programs give their own things ask as well: `bazel build //src/x`.
+folder that every Linux has: `docker exec web ls //app`. What `adb shell`, `docker exec` and `kubectl exec` run is
+elsewhere, and build tools name their own things so (`bazel build //src/x`): there it doesn't count.
 Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, and one that a pattern
 finds.
 Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
@@ -133,7 +144,8 @@ each time, as later commands may see it. A delete by a name that the line itself
 **A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
 is before Bash 5.2 and in other shells. Git Bash takes some rare signs for others: a folder `K` with U+F03A at its end is the drive `K:` to it.
 Where a pattern looks through a folder with such a name in it, or one with a dot or a space at its end, the line asks, and nobody knows
-what a delete would take away.
+what a delete would take away. In such a folder `sed -i` on names from a list asks in Bypass, too: no checkpoint of the project holds what is
+on another drive.
 
 **Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
 `bash <(curl ...)`, `x=$(curl ...); eval "$x"`, `[scriptblock]::Create((irm ...))`. A program that sets itself up by `eval "$(ssh-agent)"` doesn't.
