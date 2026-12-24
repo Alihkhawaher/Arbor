@@ -27,6 +27,7 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | Changing one elsewhere | asks; *again*: that folder | runs |
 | A command known to only read | runs, when all its paths are in the folder | runs |
 | Any other command | asks; *again*: its program and verb (`npm test`), in this project | runs |
+| One without such a name: a loop, `xargs`, `$( )`, `python -c` | asks; *again*: any command, until the session ends | runs |
 | A command that takes away or writes over what a checkpoint can hold | asks as a command | runs, after a checkpoint |
 | The same with files that can be built again (`dist`, `target`, `node_modules` ...) | asks as a command | runs |
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
@@ -47,6 +48,12 @@ A question names its reasons. *Allow*, *Don't ask again for ...* (it says for wh
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
 all connectors through, but for what destroys.
 
+**A yes for all commands of a session.** Where a command has no name that a yes could be for, "Don't ask again" is for any command, until the
+session ends or Arbor is started again. That session then asks about commands as Bypass does: before what can't be undone, and before what
+leaves this computer. Reading outside of the session's folder still asks, for that folder, and so do file tools and all others. Only the
+answer to such a question gives it. A session that this one starts begins without it, it changes nothing in Plan mode, and a turn with words
+from elsewhere asks in spite of it and doesn't offer it.
+
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
 
@@ -61,7 +68,7 @@ shell. Two readers look at it.
 - **Does it only read?** Only a plain form of known programs with known options passes; everything else is "not known". The list and
   its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. In PowerShell a command takes
   its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item` and
-  `Get-ChildItem -Name | Get-Item` ask, and no yes for them lasts: PowerShell takes the bare name of a folder `~` in the project for the user's
+  `Get-ChildItem -Name | Get-Item` ask, and there is no yes for them alone: PowerShell takes the bare name of a folder `~` in the project for the user's
   own folder. In Bash `echo ~/.ssh/*` shows the names of files, so that folder counts as read. `cargo --version` and its kin ask once, as a
   file of the project may say which program answers.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
