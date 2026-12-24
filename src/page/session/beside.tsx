@@ -1,7 +1,7 @@
 /** What stands around a session's text: what waits or runs beside it, how full its context is, and how fast it goes. */
 
 import type { ContextUse, Live, SessionInfo } from "../../api";
-import { ChevronRight, FileText, X } from "../../view/icons";
+import { ChevronRight, FileText, Globe, X } from "../../view/icons";
 import { Button, IconButton, Link } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Float } from "../parts/float";
@@ -12,7 +12,7 @@ import { ago, lasted, many, money, short, since, speed } from "../say";
 import { compare, fold } from "../text/compare";
 import { Change } from "../text/text";
 import { type Child, useMemo, useRef, useState } from "../view";
-import { Counts, stateOf } from "./items";
+import { Counts, pageOf, stateOf } from "./items";
 
 type Changes = Awaited<ReturnType<typeof arbor.workspace.changes>>;
 
@@ -24,6 +24,8 @@ export function Beside({ info, restored, onTakeBack }: { info: SessionInfo; rest
 	const subs = sessions.use().filter(({ parent }) => parent === info.id);
 	// Asked again at the end of each turn, and when files were brought back.
 	const [changes = []] = useAsked<Changes>(() => arbor.workspace.changes(info.id), [info.id, info.updated, info.state === "working", restored]);
+	const [pages = []] = useAsked(() => arbor.browser.pages(), [], "browser");
+	const page = info.state === "working" || info.state === "waitsForYou" ? pageOf(pages, info.id) : undefined;
 	const now = useClock(open && info.jobs.length > 0);
 	const parts = [
 		subs.length > 0 && many(subs.length, "sub session"),
@@ -46,6 +48,13 @@ export function Beside({ info, restored, onTakeBack }: { info: SessionInfo; rest
 					<span className="end"><Link onPress={() => void run(unqueue(id, true))}>Edit</Link><Link onPress={() => void run(unqueue(id, false))}>Remove</Link></span>
 				</div>
 			))}
+			{page && (
+				<button type="button" className="line-row" data-tip="Show it in Arbor's browser" onClick={() => go({ page: "browser", id: page.id })}>
+					<Globe size={14} />
+					<span className="quiet">In the browser</span>
+					<bdi className="cut">{page.title || page.url}</bdi>
+				</button>
+			)}
 			{parts.length > 0 && (
 				<button type="button" className="line-row" aria-expanded={open} onClick={() => setOpen(!open)}>
 					<ChevronRight size={14} className="fold" />
@@ -174,6 +183,7 @@ export function Numbers({ info, live, numbers, children }: { info: SessionInfo; 
 			{state === "waitsForOthers" && "Waits for what runs beside it"}
 			{state === "failed" && <span className="less">Failed</span>}
 			{state === "idle" && usage && `Done ${since(info.updated)}`}
+			{numbers && info.turn && (state === "failed" || (state === "idle" && usage)) && `, took ${lasted(info.turn)}`}
 		</>
 	);
 	const reads = live?.phase === "reading" ? live.speed : usage?.readSpeed;

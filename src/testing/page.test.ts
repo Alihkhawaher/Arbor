@@ -158,6 +158,33 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.answer")).toBeUndefined();
 	});
 
+	inPage("where a question warns, Enter alone allows nothing, not even on the button: Ctrl+Enter does, or a click", async () => {
+		const warns = (program: MadeUpLibrary) => void (program.chats.late = numbered([command("rm notes.txt", { state: "waits", ask: { type: "approval", why: ["This would be gone for good: notes.txt"], again: "in this session", warns: true } })]));
+		const short = () => run<string | null>("document.querySelector('.ask .short')?.textContent ?? null");
+		const keys = () => run("[...document.querySelectorAll('.ask .button')].map((each) => each.querySelector('kbd')?.textContent ?? '')");
+		await open("late", warns);
+		await wait(550);
+		expect([await keys(), await short()]).toEqual([["Ctrl Enter", "", "Esc"], null]);
+		await browser.key("Enter");
+		await browser.rest();
+		expect([answers(), await short()]).toEqual([[], "Enter alone isn't enough for this. Press Ctrl+Enter, or the button."]);
+		await run("document.querySelector('.ask .go').focus()");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(answers()).toEqual([]);
+		await run("document.activeElement.blur()");
+		await browser.key("Ctrl+Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.answer")).toEqual(["late", 1, { type: "approval", yes: true, again: false, words: "" }]);
+		await open("late", warns);
+		await browser.click(".ask .go");
+		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "approval", yes: true, again: false, words: "" });
+		await open("late", warns);
+		await wait(550);
+		await browser.key("Escape");
+		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "approval", yes: false, again: false, words: "" });
+	});
+
 	inPage("words in the message box answer what waits: a no with its reason, or an answer of one's own", async () => {
 		await open("late");
 		await wait(550);
@@ -2554,6 +2581,38 @@ describe("the page", () => {
 		expect(lastCall(made, "browser.go")).toEqual(["p1", { url: "localhost:5173/shelves" }]);
 	});
 
+	inPage("from the chat one press leads to the browser's page of this session, by its row and by the line over the box", async () => {
+		const page = (id: string, session: string | null) => ({ id, session, url: "http://localhost:5173/", title: `Page ${id}`, loading: false, back: false, forward: false });
+		let pages = [page("a", null), page("b", "late"), page("c", "late"), page("d", "winter")];
+		await open("late", (program) => {
+			program.browser.pages = async () => pages;
+			program.chats.late = numbered([tool("browser", "Open http://localhost:5173/", { output: "A page" })]);
+		});
+		const line = () => run<string | null>("[...document.querySelectorAll('.beside > .line-row')].find((each) => each.textContent.startsWith('In the browser'))?.textContent ?? null");
+		expect(await line()).toBe("In the browserPage c");
+		await run("[...document.querySelectorAll('.beside > .line-row')].find((each) => each.textContent.startsWith('In the browser')).click()");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "c" }]);
+		pages = pages.slice(0, 2);
+		await browser.click(".step-line .link");
+		await browser.rest();
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "browser", id: "b" }]);
+		// The press was for the page: the row isn't opened by it.
+		expect(await run("document.querySelector('.step-line').ariaExpanded")).toBe("false");
+		pages = [];
+		made.tell({ type: "changed", what: "browser" });
+		await browser.rest();
+		await browser.click(".step-line .link");
+		await browser.rest();
+		expect(await line()).toBeNull();
+		expect(await run("document.querySelector('.notice').textContent")).toContain("The page that this session used in the browser is closed.");
+		// Once its turn is over the line goes, and the row stays.
+		pages = [page("b", "late")];
+		made.update("late", { state: "idle" });
+		made.tell({ type: "changed", what: "browser" });
+		await browser.rest();
+		expect(await line()).toBeNull();
+	});
+
 	inPage("another page of the browser is opened by its address", async () => {
 		await openAt({ page: "browser", id: "p1" });
 		await browser.click("[aria-label='Another page']");
@@ -2962,6 +3021,24 @@ describe("the page", () => {
 		}
 		await openAt({ page: "settings", at: "Look" });
 		expect(await run("[...document.querySelectorAll('[role=switch]')].find((each) => each.labels?.[0]?.textContent.startsWith('Context: how full it is'))?.ariaChecked")).toBe("true");
+	});
+
+	inPage("under the chat stands how long the last turn took, with the times and speeds", async () => {
+		const status = () => run<string>("document.querySelector('.speeds .status').textContent");
+		await open("done", (program) => program.update("done", { updated: Date.now() - 250_000 }));
+		expect(await status()).toBe("Done 4 min ago, took 3:20");
+		made.update("done", { state: "working" });
+		await browser.rest();
+		expect(await status()).toBe("Works, Esc stops");
+		made.update("done", { state: "failed", turn: 9000 });
+		await browser.rest();
+		expect(await status()).toBe("Failed, took 9 s");
+		await made.backend.set("look.shows", []);
+		await browser.rest();
+		expect(await status()).toBe("Failed");
+		// From an Arbor before it was counted.
+		await open("slow");
+		expect(await status()).toBe("Done 2 h ago");
 	});
 
 	inPage("the place in the chat stays when it shows more or less", async () => {

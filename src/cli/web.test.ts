@@ -121,6 +121,7 @@ describe("the page of arbor web", () => {
 		const whole = await get(port, String(first.headers.location), { Host: host });
 		expect(whole.status).toBe(200);
 		expect(whole.text).toContain('<script src="/page.js" defer>');
+		expect(whole.text).toContain('<link rel="icon" href="data:image/svg+xml,%3Csvg');
 		expect(String(whole.headers["content-security-policy"])).toContain(`connect-src ws://${host};`);
 		expect(whole.headers["referrer-policy"]).toBe("no-referrer");
 		expect((await get(port, "/page.js", { Host: host })).text).toBe("the page");

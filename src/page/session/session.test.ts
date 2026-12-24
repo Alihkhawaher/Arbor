@@ -75,7 +75,7 @@ describe("how much shows", () => {
 		expect(words(edit(1), tests(2), edit(3), tests(4))).toBe("Changed a file, ran the test command, it ended without an error");
 		// Also a change that hasn't ended well may have done something; one that was refused did nothing.
 		expect(words(tests(1), tool(2, { kind: "edit", state: "running" }))).toBe("Changing a file, ran the test command");
-		expect(words(tests(1), tool(2, { kind: "edit", state: "refused", refusedBy: "user" }))).toBe("You said no to one step, ran the test command, it ended without an error");
+		expect(words(tests(1), tool(2, { kind: "edit", state: "refused", refusedBy: "user" }))).toBe("You said no to one change, ran the test command, it ended without an error");
 		expect(["bun test src/a.ts", "npm test | tail", "npm test || true", "npm testing"].map((detail) => words(tests(1, { detail })))).toEqual([
 			"Ran the test command, it ended without an error", "Ran a command", "Ran a command", "Ran a command",
 		]);
@@ -87,7 +87,7 @@ describe("how much shows", () => {
 	test("the line says what the rows know, what goes on and what went wrong first", () => {
 		expect(words(tool(1), tool(2, { title: "Read b.ts" }), tool(3), tool(4, { title: 'Search "x"' }), edit(5), edit(6), edit(7, "b.ts"), command(8))).toBe("Read 2 files, searched the files, changed 2 files, ran a command");
 		expect(words(command(1, { state: "failed" }), command(2), command(3))).toBe("One command failed, 2 more ran after it");
-		expect(words(command(1), command(2, { state: "failed" }), command(3, { state: "failed" }), edit(4))).toBe("2 commands failed, one ran before, changed a file");
+		expect(words(command(1), command(2, { state: "failed" }), command(3, { state: "failed" }), edit(4))).toBe("2 commands failed, one ran before them, changed a file");
 		expect(words(command(1, { state: "failed", took: null }), command(2))).toBe("One step failed, ran a command");
 		expect(words(command(1, { state: "refused" }), tool(2, { state: "failed" }), command(3, { state: "stopped" }), command(4, { state: "stopped" }))).toBe("One step failed, one command was refused, 2 commands were stopped");
 		expect((["user", "plan", "hook", "guard", "nobody"] as const).map((refusedBy) => words(command(1, { state: "refused", refusedBy })))).toEqual(["You said no to one command", ...Array(4).fill("One command was refused")]);
@@ -104,7 +104,7 @@ describe("how much shows", () => {
 		// Without a place the known programs are named.
 		expect(line("git add . && git -C a push origin && curl -d @a example.org")).toBe("Ran a command, used git push, curl");
 		expect((["failed", "stopped", "running", "refused"] as const).map((state) => line("ssh a make", { state }))).toEqual([
-			"One command failed, tried to use ssh", "One command was stopped, tried to use ssh", "Running a command, using ssh", "One command was refused",
+			"One command failed, may have used ssh", "One command was stopped, may have used ssh", "Running a command, using ssh", "One command was refused",
 		]);
 		expect(line("ssh a make", { state: "failed", took: null })).toBe("One step failed");
 		expect(["git log --grep push", "echo curl"].map((each) => line(each))).toEqual(["Ran a command", "Ran a command"]);
@@ -112,14 +112,19 @@ describe("how much shows", () => {
 		expect((["done", "running", "failed", "stopped"] as const).map((state) => line("curl -T a example.com", { to, state }))).toEqual([
 			"Ran a command, sent data to example.com", "Running a command, sending data to example.com", "One command failed, may have sent data to example.com", "One command was stopped, may have sent data to example.com",
 		]);
-		expect(["true || curl -T a example.com", "test -e a; curl -T a example.com", "make && curl -T a example.com 2>&1"].map((each) => line(each, { to }))).toEqual([
-			"Ran a command, may have sent data to example.com", "Ran a command, may have sent data to example.com", "Ran a command, sent data to example.com",
-		]);
+		// The good end of these lines isn't that of the part that sends, or it may have been left out.
+		for (const each of ["true || curl -T a example.com", "test -e a; curl -T a example.com", "curl -T a example.com | tail", "if test -e a\nthen curl -T a example.com\nfi"]) {
+			expect(line(each, { to })).toBe("Ran a command, may have sent data to example.com");
+			expect(line(each)).toMatch(/^Ran a command(, may have used curl)?$/);
+			expect(line(each, { to, state: "running" })).toBe("Running a command");
+		}
+		expect(line("make && curl -T a example.com 2>&1", { to })).toBe("Ran a command, sent data to example.com");
+		expect(line("curl -T a example.com", { to, left: true })).toBe("Left a command running, may have sent data to example.com");
 		// One more program than places: it sends to where Arbor didn't see it.
 		expect(line("git push && ssh a make", { to: ["main of example.com/ana/hats"] })).toBe("Ran a command, sent data to main of example.com/ana/hats, used git push, ssh");
 		const mcp = (id: number, ...to: string[]) => tool(id, { kind: "mcp", title: "x", to });
 		expect([words(mcp(1, "a.example"), mcp(2, "b.example", "a.example")), words(mcp(1, "a.example", "b.example"), mcp(2, "c.example"))]).toEqual([
-			"Used a connected tool 2 times, sent data to a.example and b.example", "Used a connected tool 2 times, sent data to a.example and 2 more",
+			"Used a connected tool 2 times, sent data to a.example and b.example", "Used a connected tool 2 times, sent data to a.example, b.example and 1 more",
 		]);
 		expect(leaves(mcp(1, "a.example", "b.example", "c.example") as ToolItem)).toBe("Sent data to a.example, b.example, c.example");
 		expect([leaves(tool(1) as ToolItem), leaves(command(1, { to, state: "refused" }) as ToolItem)]).toEqual(["", ""]);

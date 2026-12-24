@@ -229,13 +229,19 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 	};
 }
 
+/** Arbor's logo for a tab: `docs/pictures/logo-small.svg`. */
+const LOGO = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 4 120 120"><linearGradient id="a" x2="1" y2="1"><stop stop-color="#1f8a5b"/><stop offset="1" stop-color="#0e4d6b"/></linearGradient>
+<rect x="4" y="4" width="120" height="120" rx="26" fill="url(#a)"/><g transform="translate(16 16) scale(4)" fill="#fff" stroke="#fff" stroke-width="1.5"><circle cx="12" cy="12" r="8.6" fill="none"/>
+<circle cx="14.94" cy="3.92" r="2.4"/><circle cx="20.59" cy="11.7" r="1"/><circle cx="16.3" cy="19.45" r="1.8"/><circle cx="6.25" cy="18.39" r="1"/><circle cx="4.03" cy="8.78" r="1.9"/>
+<circle cx="12" cy="12" r="3.3" fill="#ffc857"/></g></svg>`;
+
 const PAGE = `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Arbor</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="data:image/svg+xml,${encodeURIComponent(LOGO)}">
 <link rel="stylesheet" href="/page.css">
 <script src="/page.js" defer></script>
 </head>

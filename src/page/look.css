@@ -536,6 +536,8 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .ask .why + .long { margin-top: 4px; }
 .ask .buttons { margin-top: 12px; }
 .ask .buttons .cut { white-space: normal; }
+.ask .short { margin: 8px 0 0; font-weight: 600; }
+.ask .buttons:has(+ .short) .go { outline: 2px solid var(--wait); outline-offset: 2px; }
 .ask .secret { max-width: 420px; margin: 8px 0; }
 
 /* ---- Around a session ---- */

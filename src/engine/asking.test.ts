@@ -80,6 +80,34 @@ test("a yes, a no, and a no with words", async () => {
 	expect(act.ran).toHaveLength(1);
 });
 
+test("a turn's time is kept without the waits for the user, however many wait at once, also when it is stopped", async () => {
+	const slow = tool("slow", { run: async () => (await sleep(150), { ok: true, text: "" }) });
+	const act = tool("do", { check: { needs: [ask], changes: [] } });
+	const it = await kit([{ calls: [{ name: "slow", args: {} }] }, { calls: [...one().calls, ...one().calls] }, done, one()], [slow, act]);
+	const id = await it.start("Go");
+	await until(async () => (await it.tools(id)).filter(({ state }) => state === "waits").length === 2);
+	expect((await it.info(id)).turn).toBeUndefined();
+	await sleep(700);
+	const [, first, second] = await it.tools(id);
+	await it.backend.answer(id, first.id, yes);
+	await sleep(700);
+	await it.backend.answer(id, second.id, yes);
+	const { turn } = await it.rests(id);
+	expect(turn).toBeGreaterThan(139);
+	expect(turn).toBeLessThan(1100);
+	await it.backend.send(id, { text: "More", files: [] });
+	await it.waits(id);
+	expect((await it.info(id)).turn).toBe(turn);
+	await sleep(700);
+	await it.backend.stop(id);
+	const stopped = (await it.rests(id)).turn;
+	expect(stopped).toBeLessThan(650);
+	expect(stopped).not.toBe(turn);
+	await it.engine.close();
+	const later = await kit([], [], { data: it.data });
+	expect((await later.info(id)).turn).toBe(stopped);
+});
+
 test("lasting answers: for the session, the project's folder, or ever, until the user takes them back", async () => {
 	const act = tool("do", {
 		check: (args) => ({
@@ -219,7 +247,7 @@ test("the button of a yes to any command stays short beside another reason, and 
 	expect((await asks([every, there])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "Reads there"], again: "in this session and in /there", commands: true });
 	expect((await asks([there])).item.ask).toEqual({ type: "approval", why: ["Reads there"], again: "in /there, until this session ends" });
 	// Where there is no such button, nothing says what it would do.
-	expect((await asks([every, { why: "No copy", always: true }])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "No copy"], again: null });
+	expect((await asks([every, { why: "No copy", always: true }])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "No copy"], again: null, warns: true });
 });
 
 /** As a command without a name asks: `lost` is what always asks. */
@@ -305,7 +333,7 @@ test("taken back while a call waits for another answer, the call asks for both",
 		expect((await it.waits(id)).ask).toMatchObject({ why: ["No copy"] });
 		await it.backend.change(id, { commands: false });
 		await until(async () => JSON.stringify((await it.tools(id)).at(-1)?.ask).includes("Runs a command"));
-		expect((await it.waits(id)).ask).toMatchObject({ why: ["Runs a command", "No copy"], again: null });
+		expect((await it.waits(id)).ask).toMatchObject({ why: ["Runs a command", "No copy"], again: null, warns: true });
 		expect(sh.ran).toHaveLength(1);
 		if (how === "plan") await it.backend.change(id, { mode: "plan" });
 		else await it.backend.answer(id, (await it.waits(id)).id, { ...yes, yes: how === "yes" });

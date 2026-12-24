@@ -247,6 +247,7 @@ export class Calls {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
 				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
+				...(left.some((need) => need.always) && { warns: true as const }),
 				...(commands && { commands: true as const }),
 			});
 			if (signal.aborted) return INTERRUPTED;

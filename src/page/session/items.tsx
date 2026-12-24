@@ -1,6 +1,6 @@
 /** What a session is made of, a row each: messages, words, thoughts, and what was done, with its questions where they stand. */
 
-import { type Answer, type Ask as Asked, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
+import { type Answer, type Ask as Asked, type BrowserPage, honest, type MessageItem, type NoteItem, type Origin, type Provider, type TextItem, type ToolItem } from "../../api";
 import { RotateCcw } from "../../view/icons";
 import { titlesOf, useOffered } from "../models";
 import { ProviderDialog } from "../pages/providers";
@@ -9,7 +9,7 @@ import { Field } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
 import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
-import { arbor, go, run, useClock, useSession } from "../program";
+import { arbor, go, notice, run, useClock, useSession } from "../program";
 import { lasted, short } from "../say";
 import { count, isWhole, unified } from "../text/compare";
 import { Change, type Leads, Text, useCopying } from "../text/text";
@@ -43,6 +43,14 @@ export function SessionLink({ id }: { id: string }) {
 		<span className="quiet">A session that is gone</span>
 	);
 }
+
+/** The browser's page that a session works on: the last one it opened, as the pages stand in the order in which they were opened. */
+export const pageOf = (pages: readonly BrowserPage[], session: string): BrowserPage | undefined => pages.filter((page) => page.session === session).at(-1);
+const showPage = (session: string) => void run(arbor.browser.pages().then((pages) => {
+	const page = pageOf(pages, session);
+	if (page) go({ page: "browser", id: page.id });
+	else notice.set({ text: "The page that this session used in the browser is closed.", bad: false });
+}));
 
 const from = (origin: Origin): Child =>
 	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command"
@@ -95,10 +103,12 @@ const TITLES: Partial<Record<ToolItem["kind"], string>> = { command: "Run this c
 function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; hand: Hand; active: boolean }) {
 	const [secret, setSecret] = useState("");
 	const [sent, setSent] = useState(false);
+	/** Enter was pressed where it isn't enough. */
+	const [short, setShort] = useState(false);
 	const seen = useSeen(ask);
 	const missing = useMemo(() => item.detailKind === "diff" && !isWhole(item.detail), [item.detailKind, item.detail]);
 	// Something else is asked: nothing of the answer before counts for it.
-	useLayoutEffect(() => (setSecret(""), setSent(false)), [ask]);
+	useLayoutEffect(() => (setSecret(""), setSent(false), setShort(false)), [ask]);
 	useEffect(() => void (item.cut && ask.type === "approval" && hand.followed.whole(item.id)), [item.cut, ask]);
 	const answer = (given: Answer) => {
 		if (sent) return;
@@ -156,13 +166,20 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 	const ready = active && !item.cut && !missing;
 	const allow = (again: boolean) => seen.seen() && decide(true, again);
 	const hint = (keys: string) => (ready ? keys : undefined);
+	/** What can't be undone or leaves this computer isn't allowed by Enter alone, which one also presses without looking. */
+	const { warns } = ask;
 	const again = ask.again === null ? null : honest(ask.again);
 	return (
 		<Ask
 			title={TITLES[item.kind] ?? "Allow this?"}
 			what={ask}
 			seen={seen}
-			keys={ready ? (key) => (key === "always" ? ask.again !== null && decide(true, true) : decide(key === "yes")) : undefined}
+			keys={ready ? (key) => {
+				if (key === "no") decide(false);
+				else if (warns) key === "yes" ? setShort(true) : decide(true);
+				else if (key === "yes" || ask.again !== null) decide(true, key === "always");
+			} : undefined}
+			notByEnter={warns ? () => setShort(true) : undefined}
 		>
 			{item.detailKind !== "command" && <div className="what">{honest(item.title)}</div>}
 			<Long {...seen.long}>{item.detailKind === "command" ? <div className="command mono" dir="ltr">{honest(item.detail)}</div> : <Detail item={item} whole />}</Long>
@@ -179,12 +196,13 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 				);
 			})}
 			<div className="buttons">
-				<Button kind="go" keys={hint("Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
+				<Button kind="go" keys={hint(warns ? "Ctrl Enter" : "Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
 				{again !== null && (
-					<Button keys={hint("Ctrl Enter")} disabled={sent || item.cut || missing} describedBy={ask.commands && COMMANDS} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
+					<Button keys={warns ? undefined : hint("Ctrl Enter")} disabled={sent || item.cut || missing} describedBy={ask.commands && COMMANDS} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
 				)}
 				<Button kind="plain" keys={hint("Esc")} disabled={sent} onPress={() => decide(false)}>Reject</Button>
 			</div>
+			{short && <p className="short" role="status">Enter alone isn't enough for this. Press Ctrl+Enter, or the button.</p>}
 			{ask.commands && <p className="why" id={COMMANDS}>“Don't ask again” lets commands run without a question, but for what can't be undone or leaves this computer.</p>}
 		</Ask>
 	);
@@ -244,7 +262,9 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 			{...ends}
 			state={(item.state === "done" && other && stateOf(other.state)) || MARKS[item.state]}
 			verb={verb}
-			what={item.session ? <SessionLink id={item.session} /> : what}
+			what={item.session ? <SessionLink id={item.session} /> : item.kind === "browser" && what ? (
+				<Link tip="Show it in Arbor's browser" onPress={(event) => (event.stopPropagation(), showPage(hand.followed.session))}>{what}</Link>
+			) : what}
 			end={<>{changed && <Counts {...changed} />} {end}</>}
 			open={open || Boolean(media)}
 			onOpen={inside.length ? () => hand.followed.fold(row.key, !open) : undefined}
