@@ -31,8 +31,10 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.
-- **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: it is gone when the
-  page is loaded again.
+- **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: after
+  the next turn that works, it is gone when the page is loaded again.
+- **When Arbor closes**, what still waits is kept in the session's folder. After the next start it is shown as waiting again, with the session's
+  chat. It begins nothing by itself: it goes in with the next turn, before what is written then, or can be taken back.
 - **Files** given with a message are kept as they were when it was sent, in the session's own folder.
 
 ## Sub sessions
@@ -55,8 +57,12 @@ answer comes as a message as well; nobody waits in a loop.
 there. A message from a session's own sub session or parent counts like the user's. Words from any other session, from a timer
 that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and a lasting
 yes given in it ends with the user's next message. That holds also for a message from another window that says it is the user's: any
-program could have written it. The files that it names don't count as given by the user. The same goes for a parent in Auto that writes to a sub session in Bypass: it
-can't have things done there that it would have to ask for itself.
+program could have written it. The files that it names don't count as given by the user. The same goes for a parent in Auto that writes to
+a sub session in Bypass: it can't have things done there that it would have to ask for itself.
+
+A message that waited when Arbor closed asks more for the same reason, also when the user wrote it. It lies in a file, and a command that an
+agent runs can write such a file, too, and read whatever Arbor could sign it with. Taken back into the message box and sent again, it is the
+user's.
 
 In Plan mode a session sends messages only to its parent and to sessions that plan too. Otherwise another one would make its
 changes.
@@ -100,8 +106,8 @@ It is read from the disk once, from its end, and only what goes into the file is
 ## Several programs
 
 Each window has an engine of its own on the same folder. A session is worked on by one program at a time, the one that has claimed
-it. A message sent to it from another window waits in its folder and goes in at its next step. All windows see the same list, two
-seconds late at most. A program that crashed holds nothing: after a minute and a half without a sign of life another one takes its
+it. A message sent to it from another window waits in its folder and goes in at its next step. The window that it was sent from shows it as
+waiting until then. All windows see the same list, two seconds late at most. A program that crashed holds nothing: after a minute and a half without a sign of life another one takes its
 sessions.
 
 ## Tasks that come along
