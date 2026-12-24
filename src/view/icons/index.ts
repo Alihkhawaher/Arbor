@@ -1,6 +1,6 @@
 /**
  * The icons Arbor uses. Their drawings are from Lucide (https://lucide.dev), ISC license, some of them from Feather, MIT
- * license: the texts are in LICENSE beside this file. `Vault`, `ChartColumn` and the code around them are Arbor's.
+ * license: the texts are in LICENSE beside this file. `Vault`, `Key`, `CreditCard`, `ChartColumn` and the code around them are Arbor's.
  */
 
 import { createElement, forwardRef } from "../element";
@@ -233,6 +233,8 @@ export const GitCompare = /* @__PURE__ */ icon(
 	"M13 6h3a2 2 0 0 1 2 2v7",
 	"M11 18H8a2 2 0 0 1-2-2V9",
 );
+export const Key = /* @__PURE__ */ icon(["circle", { cx: 7.5, cy: 12, r: 4.5 }], "M12 12h10", "M21 12v4.5", "M17 12v3.5");
+export const CreditCard = /* @__PURE__ */ icon(["rect", { x: 2, y: 4.5, width: 20, height: 15, rx: 2 }], "M2 10h20", "M6 15h4");
 export const GitMerge = /* @__PURE__ */ icon(
 	["circle", { cx: 18, cy: 18, r: 3 }],
 	["circle", { cx: 6, cy: 6, r: 3 }],

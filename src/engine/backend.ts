@@ -212,7 +212,7 @@ export function makeBackend(core: Core): Backend {
 		},
 
 		knownProviders: async () => [...core.models.known],
-		providers: async () => store.providers.whole().map(({ saved, ...provider }) => provider),
+		providers: async () => servers.shown(),
 		async saveProvider(provider, secrets) {
 			const isNew = !store.providers.get().some(({ id }) => id === provider.id);
 			const saved = await servers.save(provider, secrets);

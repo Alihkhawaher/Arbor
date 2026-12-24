@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applyChange, type Item, type Job, type ModelInfo, type ModelRequest, type NewSession, type PastSession, type Server, type SessionInfo, type Stayed } from "../api";
+import { applyChange, type Item, type Job, type ModelInfo, type ModelRequest, type NewSession, type PastSession, type Provider, type Server, type SessionInfo, type Stayed } from "../api";
 import { madeUpModels, madeUpSeals, MODEL, PROVIDER } from "../testing";
 import { always, end, fails, type Kit, kit, sleep, tool, until } from "./kit.test";
 import { WORK } from "./prompt";
@@ -489,6 +490,29 @@ test("a script for Windows' own PowerShell is plain ASCII, as that reads it in t
 	expect(readFileSync(join(import.meta.dirname, "templates/check-my-pc/look.ps1")).every((byte) => byte < 128 && byte !== 13)).toBe(true);
 });
 
+test("the look at a PC tells a real `python3` from the Store's placeholder, and its guide knows every row", () => {
+	const [look, guide] = ["look.ps1", "GUIDE.md"].map((name) => readFileSync(join(import.meta.dirname, "templates/check-my-pc", name), "utf8"));
+	const rows = [...look.matchAll(/\bRow '([A-Z]\d+)'/g)].map(([, code]) => code);
+	expect(rows).toContain("C11");
+	expect(rows.filter((code) => !new RegExp(`\\b${code}\\b`).test(guide))).toEqual([]);
+	if (process.platform !== "win32") return;
+	// Only that part of it, with made-up programs.
+	const part = look.slice(look.indexOf("$python, $python3 ="), look.indexOf("$node ="));
+	const real = "C:\\Python\\python.exe";
+	const placeholder = "C:\\made-up\\WindowsApps\\python3.exe";
+	const seen = (python: string, python3: string, store = "") => execFileSync("powershell", ["-NoProfile", "-Command", `
+		function Row($code, $what, $fine, $now) { "$code $fine $now" }
+		function App($name) { if ($name -eq 'python.exe') { '${python}' } else { '${python3}' } }
+		function Said { 'Python 3' }
+		function Get-ChildItem { ${store} }
+		${part}`], { encoding: "utf8", windowsHide: true }).split(/\r?\n/).filter((row) => /^C(?:6|11) /.test(row));
+	expect(seen(real, placeholder)).toEqual(["C6 True Python 3", "C11 False only the Store's placeholder"]);
+	expect(seen(real, "")).toEqual(["C6 True Python 3", "C11 False missing"]);
+	expect(seen(real, "C:\\Python\\python3.exe")).toEqual(["C6 True Python 3", "C11 True Python 3"]);
+	expect(seen(placeholder, placeholder, "'a package'")).toEqual(["C6 True Python 3", "C11 True Python 3"]);
+	expect(seen(placeholder, placeholder)).toEqual(["C6 False only the Store's placeholder"]);
+}, 60_000);
+
 test("a new session has the model the user chose last, else the first that can use tools", async () => {
 	const all = [{ ...MODEL, id: "plain", tools: false }, MODEL, { ...MODEL, id: "large" }];
 	const made = madeUpModels([begin({ message: "Look", model: "made-up/large" }), ...Array(5).fill({ text: "a" })]);
@@ -542,7 +566,7 @@ async function slowVault(early: boolean) {
 	};
 	await save(here, "one", "key-of-one");
 	await until(async () => (await there.host.server("mine")) !== null);
-	return Object.assign(it, { here, there, vault, save, pair });
+	return Object.assign(it, { here, there, vault, save, pair, secrets, models });
 }
 
 for (const early of [true, false])
@@ -567,6 +591,99 @@ for (const early of [true, false])
 			[from, to] = [to, from];
 		}
 	}, 20_000);
+
+/** Changes the provider "mine" in the file, as an editor or another program does. */
+function byHand({ data }: Kit, change: (row: Record<string, unknown>) => object) {
+	const path = join(data, "providers.json");
+	const rows = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>[];
+	writeFileSync(path, JSON.stringify(rows.map((row) => (row.id === "mine" ? change(row) : row))));
+}
+const at = (host: string) => ({ values: { url: `https://${host}.example/v1` } });
+
+test("an address that was changed in the file doesn't get the key, and the pages say why and ask for one", async () => {
+	const { here, there, vault, save, pair } = await slowVault(false);
+	const secretsOf = async ({ backend }: Kit) => (await backend.providers()).find(({ id }) => id === "mine")!.secrets;
+	const NO = "The key of Shop was given for https://one.example, so it wasn't sent to https://two.example. Type it in again";
+	expect(await pair(here)).toBe("one key-of-one");
+	const events = here.events.length;
+	byHand(here, (row) => ({ ...row, ...at("two") }));
+	for (const it of [here, there]) {
+		await fails(pair(it), NO);
+		await fails(it.backend.models("mine", false), NO);
+		expect(await secretsOf(it)).toEqual([]);
+	}
+	await until(() => here.events.slice(events).some((event) => event.type === "changed" && event.what === "providers"));
+	expect(vault.size).toBe(1);
+	// Another path is the same host.
+	byHand(here, (row) => ({ ...row, values: { url: "https://one.example/v2" } }));
+	expect(await pair(here)).toBe("one key-of-one");
+	expect(await secretsOf(here)).toEqual(["key"]);
+	// Of another kind it could be asked at a host of that kind.
+	byHand(here, (row) => ({ ...row, known: "custom" }));
+	await fails(pair(here), "was given for https://one.example");
+	// Without an address it would be the usual one of that kind, such as a port of this computer.
+	for (const values of [{}, { url: "" }]) {
+		byHand(here, (row) => ({ ...row, known: "custom", values }));
+		await fails(pair(here), "so it wasn't sent to its usual address");
+	}
+	byHand(here, (row) => ({ ...row, known: "shop", ...at("two") }));
+	// Saved without a key it has none, and the old one is gone.
+	await save(here, "two");
+	expect([await pair(here), await pair(there), vault.size]).toEqual(["two -", "two -", 0]);
+	await save(here, "two", "key-of-two");
+	byHand(here, (row) => ({ ...row, ...at("three") }));
+	await save(there, "three", "key-of-three");
+	expect([await pair(here), await pair(there), [...vault.values()]]).toEqual(["three key-of-three", "three key-of-three", ["key-of-three"]]);
+});
+
+test("a key has a host only by Arbor's own seal, and those from before got the one they had at the first start", async () => {
+	const { here, vault, save, pair, secrets, models } = await slowVault(false);
+	await here.backend.saveProvider({ id: "other", name: "", known: "shop", ...at("two"), secrets: [] }, { key: "key-of-other" });
+	const [mine, other] = ["mine", "other"].map((id) => JSON.parse(readFileSync(join(here.data, "providers.json"), "utf8")).find((row: Provider) => row.id === id));
+	expect(typeof mine.keyFor).toBe("string");
+	for (const keyFor of [undefined, "", "made up", other.keyFor]) {
+		byHand(here, () => ({ ...mine, ...at("two"), keyFor }));
+		await fails(pair(here), "was given for another address, so it wasn't sent to https://two.example");
+	}
+	byHand(here, () => mine);
+	expect(await pair(here)).toBe("one key-of-one");
+
+	// The Arbor before this one wrote no seal.
+	const before = await kit([], [], { models, secrets: { ...secrets, ...madeUpSeals() } });
+	writeFileSync(join(before.data, "providers.json"), JSON.stringify([{ ...mine, keyFor: undefined }]));
+	await before.engine.close();
+	const sealed = { ...secrets, ...madeUpSeals() };
+	const first = await kit([], [], { models, data: before.data, secrets: sealed });
+	await until(() => readFileSync(join(before.data, "providers.json"), "utf8").includes("keyFor"));
+	expect(await pair(first)).toBe("one key-of-one");
+	byHand(first, (row) => ({ ...row, ...at("two") }));
+	await fails(pair(first), "was given for https://one.example");
+	await first.engine.close();
+	byHand(first, ({ keyFor, ...row }) => row);
+	const second = await kit([], [], { models, data: before.data, secrets: sealed });
+	await fails(pair(second), "was given for another address");
+	expect(vault.get("provider/mine/key")).toBe("key-of-one");
+	await save(second, "two", "key-of-two");
+	expect(await pair(second)).toBe("two key-of-two");
+});
+
+test("an id that was written into the file leads to no other secret, not even at the first start", async () => {
+	const { models } = await slowVault(false);
+	const data = (await kit()).data;
+	const vault = new Map([["provider/mine/key", "k-1"], ["mcp/x/sign-in", "k-2"], ["media/key", "k-3"], ["key", "k-4"]]);
+	const read: string[] = [];
+	const secrets = {
+		...madeUpSeals(), names: async () => [...vault.keys()], set: async () => {},
+		get: async (name: string) => (read.push(name), vault.get(name) ?? null),
+	};
+	const ids = ["mine/key", "../mcp/x", "../../media", "", "/", "mine/../mine", "a b"];
+	const row = { name: "Shop", known: "shop", ...at("one") };
+	writeFileSync(join(data, "providers.json"), JSON.stringify(ids.map((id) => ({ ...row, id, secrets: ["key", "", "sign-in", "../key"] }))));
+	const it = await kit([], [], { models, data, secrets });
+	for (const id of ids) await fails(it.host.server(id), "was given for another address");
+	expect(read).toEqual([]);
+	await fails(it.backend.saveProvider({ ...row, id: "../mcp/x", secrets: [] }, { key: "k" }), "The id of a provider");
+});
 
 test("a save that breaks off leaves a provider without a key, never one with the key of another address", async () => {
 	const it = await slowVault(false);

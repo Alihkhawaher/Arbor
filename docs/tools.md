@@ -28,9 +28,10 @@ The whole output of a command that is left running, or that writes much, is in `
 `~/.arbor/web/<session>`. Both go when the session is deleted.
 
 **Where it sends something** is written down with each command, as far as the line tells it: a push, a published package, a deploy, a file or a
-text to a server (`curl -d`, `ssh host < a`, `gh pr create`), a file written to another computer's share. Also what asks nothing, was allowed before or
+text to a server (`curl -d`, `ssh host < a`, `mail`, `gh pr create`), a file written to another computer's share. Also what asks nothing, was allowed before or
 runs in Bypass. When only the shell knows the place, it says so. What a program sends by itself, such as `npm test` or a script, can't be
-seen: that nothing is written there doesn't mean that nothing left the computer. Which of these ask stands in [asking.md](asking.md).
+seen: that nothing is written there doesn't mean that nothing left the computer. A command whose line leaves something running
+(`ssh host cat < a &`) counts as one that still runs, as long as that holds its output open. Which of these ask stands in [asking.md](asking.md).
 
 ## Checkpoints
 
