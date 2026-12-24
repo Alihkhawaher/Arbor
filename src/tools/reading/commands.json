@@ -4,7 +4,7 @@
     "check": "(?:build|test|tests|check|checks|lint|typecheck|type-check|types|compile|coverage|verify)",
     "count": "NR ?[=<>]=? ?[0-9]+",
     "print": "\\{ ?print(?: \\$(?:[0-9]+|NF)(?:, ?\\$(?:[0-9]+|NF))*)? ?\\}",
-    "some": "(?:[0-9]+|\\$)(?:,(?:\\+?[0-9]+|\\$))?p",
+    "some": "(?:[0-9]+|\\$)(?:,(?:\\+?[0-9]+|\\$))? ?p",
     "it": "\\$_(?:\\.[a-z][a-z0-9_]*)*",
     "literal": "(?:'[^']*'|\"[^\"$`]*\"|-?[0-9]+(?:\\.[0-9]+)?(?:[kmgt]b)?|\\$true|\\$false|\\$null)",
     "operator": "-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin)",

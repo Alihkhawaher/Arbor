@@ -26,8 +26,10 @@ for (const [group, shells] of [["any", ["powershell", "bash"]], ["powershell", [
 	for (const shell of shells) {
 		test.if(onWindows || shell === "bash")(`every line of the list "${group}" gets its answer in ${shell}`, () => {
 			const wrong: string[] = [];
-			for (const [wanted, all] of Object.entries(lines[group])) {
+			for (const [known, all] of Object.entries(lines[group])) {
 				for (const line of all) {
+					// Of the lines for every shell, those with an option after a slash aren't known in Git Bash.
+					const wanted = shell === "bash" && line.startsWith("findstr ") ? "no" : known;
 					const got = answer(line, shell);
 					if (got !== wanted) wrong.push(`${JSON.stringify(line)}: ${got}, not ${wanted}`);
 				}
@@ -36,6 +38,26 @@ for (const [group, shells] of [["any", ["powershell", "bash"]], ["powershell", [
 		});
 	}
 }
+
+test("a word that stands for many files is never the one file that a program takes: it would write the second", () => {
+	const both = ["uniq", "uniq -c", "xxd", "xxd -p", "python -m json.tool", "base64", "cmp a.txt", "git stash show", "terraform fmt",
+		"grep x -f", "rg --ignore-file"];
+	for (const shell of ["powershell", "bash"] as const) {
+		for (const start of both) for (const word of ["src/*", "./a?", "src/[ab].txt"]) expect(answer(`${start} ${word}`, shell), `${shell}: ${start} ${word}`).toBe("no");
+		for (const line of ["uniq a.txt", "xxd -p a.bin", "wc -l src/*", "grep -n x src/*", "cat ./a?"]) {
+			expect(answer(line, shell), `${shell}: ${line}`).toBe("reads");
+		}
+	}
+	expect(["src/*", "a.json"].map((word) => answer(`python -m json.tool ${word}`, "bash"))).toEqual(["no", "runs"]);
+	// Quotes keep a word whole in bash. Of PowerShell a program gets it without them.
+	expect(answer("uniq 'src/*'", "bash")).toBe("reads");
+	expect(answer("uniq 'src/*'", "powershell")).toBe("no");
+	expect(answer("Get-Content src/*", "powershell")).toBe("reads");
+	// In Git Bash `/s` is a path.
+	expect(answer("findstr /s x a.txt", "powershell")).toBe("reads");
+	expect(answer("findstr /s x a.txt", "bash")).toBe("no");
+	expect(answer("sed -n '1,5 p' a.txt", "bash")).toBe("reads");
+});
 
 test("the list is whole", () => {
 	const keys = `name also shell is does flags attached values optional alone joined numbers slash words instead named needs after block
