@@ -5,7 +5,7 @@ import { IconButton } from "../parts/button";
 import { type Block, Reader } from "./blocks";
 import { Colored, languageOf, type Piece } from "./colors";
 import type { Hidden, Line } from "./compare";
-import { filesIn, type Inline } from "./inline";
+import { filesIn, type Inline, leadsElsewhere, wordsOf } from "./inline";
 
 /** What the text of a message leads to. Keep one object while it says the same: a new one draws all of the text again. */
 export interface Leads {
@@ -73,7 +73,11 @@ function Part({ part, leads }: { part: Inline; leads: Leads }): Child {
 			if (file) {
 				return <File open={file}>{inlines(part.inside, {})}</File>;
 			}
-			return NET.test(part.to) ? (
+			if (!NET.test(part.to)) {
+				return inlines(part.inside, leads);
+			}
+			const elsewhere = leadsElsewhere(wordsOf(part.inside), part.to);
+			const link = (
 				<a
 					href={part.to}
 					data-tip={part.to}
@@ -88,9 +92,8 @@ function Part({ part, leads }: { part: Inline; leads: Leads }): Child {
 				>
 					{inlines(part.inside, {})}
 				</a>
-			) : (
-				inlines(part.inside, leads)
 			);
+			return elsewhere ? <>{link} <bdi className="quiet">({honest(elsewhere)})</bdi></> : link;
 		}
 	}
 }
@@ -243,12 +246,12 @@ function colorsOf(all: (Line | Hidden)[], path: string): Map<Line, Piece[]> {
 }
 
 /** What changed, in one column: what went is red with a minus, what came is green with a plus. */
-export const Change = memo(function Change({ path, lines }: { path: string; lines: (Line | Hidden)[] }) {
+export const Change = memo(function Change({ path, lines, whole = false }: { path: string; lines: (Line | Hidden)[]; whole?: boolean }) {
 	const [opened, setOpened] = useState<Hidden[]>([]);
 	const [all, setAll] = useState(false);
 	const colors = useMemo(() => colorsOf(lines, path), [lines, path]);
 	const flat = lines.flatMap((each) => (each.kind === "hidden" && opened.includes(each) ? each.lines : [each]));
-	const shown = all ? flat : flat.slice(0, ENOUGH);
+	const shown = all || whole ? flat : flat.slice(0, ENOUGH);
 	return (
 		<div className="change" dir="ltr">
 			<div>
@@ -266,7 +269,7 @@ export const Change = memo(function Change({ path, lines }: { path: string; line
 							{each.lines.length} lines that are the same
 						</button>
 					) : (
-						<div className="unfold" key={index}>{each.words ?? "…"}</div>
+						<div className="unfold" key={index}>{honest(each.words ?? "…")}</div>
 					),
 				)}
 				{flat.length > shown.length && (

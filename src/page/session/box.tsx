@@ -8,35 +8,14 @@ import { Choice } from "../parts/choice";
 import { Field, Segments } from "../parts/field";
 import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
-import { arbor, begun, run } from "../program";
+import { draftOf, keepDraft } from "../kept";
+import { arbor, run } from "../program";
 import { nameOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
 
-/** What isn't sent yet, by session; it is still there after the page was loaded again. */
-let drafts: Map<string, Message> | undefined;
-let keeping: ReturnType<typeof setTimeout> | undefined;
 const NOTHING: Message = { text: "", files: [] };
-
-export function draftOf(key: string): Message {
-	drafts ??= new Map(Object.entries((begun.kept as { drafts?: Record<string, Message> } | null)?.drafts ?? {}));
-	return drafts.get(key) ?? NOTHING;
-}
-export function keepDraft(key: string, message: Message): void {
-	draftOf(key);
-	drafts?.delete(key);
-	if (message.text || message.files.length) drafts?.set(key, message);
-	// While one types, too: VS Code throws the page away as soon as its tab is hidden.
-	keeping ??= setTimeout(keepNow, 400);
-}
-/** The last twenty, the newest first, and no more than the place for them takes. */
-function keepNow(): void {
-	clearTimeout(keeping);
-	keeping = undefined;
-	let room = 500_000;
-	const kept = [...(drafts ?? [])].slice(-20).reverse().filter(([, { text }]) => (room -= text.length) > 0);
-	void arbor.shell.keep({ drafts: Object.fromEntries(kept.reverse()) }).catch(() => {});
-}
+const messageOf = (key: string): Message => (({ text, files }) => ({ text, files }))(draftOf(key));
 
 const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
 export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking }
@@ -44,11 +23,11 @@ export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode
 /** Model, thinking, Plan or Act, Auto or Bypass. */
 export function Choices({ chosen, onChange }: { chosen: Chosen; onChange: (change: SessionChange) => void }) {
 	const value = nameOfRef(chosen.model);
-	const options = useModelOptions(value);
+	const models = useModelOptions(value);
 	const levels = modelOf(useOffered(), chosen.model)?.thinking ?? [];
 	return (
 		<>
-			<Choice bare label="Model" none="Choose a model" options={options} value={value || undefined} onChange={(name) => onChange({ model: refOf(name) ?? undefined })} />
+			<Choice bare label="Model" none="Choose a model" {...models} value={value || undefined} onChange={(name) => onChange({ model: refOf(name) ?? undefined })} />
 			{levels.length > 0 && (
 				<Choice
 					bare label="Thinking" value={chosen.thinking} onChange={(thinking) => onChange({ thinking })}
@@ -90,7 +69,7 @@ interface BoxProps {
 }
 
 export function MessageBox(p: BoxProps) {
-	const [message, setMessage] = useState(() => draftOf(p.draft));
+	const [message, setMessage] = useState<Message>(() => messageOf(p.draft));
 	const [sending, setSending] = useState(false);
 	const busy = useRef(false);
 	const field = useRef<HTMLTextAreaElement | null>(null);
@@ -98,10 +77,10 @@ export function MessageBox(p: BoxProps) {
 	const change = (next: Partial<Message>) => {
 		latest.current = { ...latest.current, ...next };
 		setMessage(latest.current);
-		keepDraft(p.draft, latest.current);
+		keepDraft(p.draft, { ...draftOf(p.draft), ...latest.current });
 	};
 	useEffect(() => {
-		latest.current = draftOf(p.draft);
+		latest.current = messageOf(p.draft);
 		setMessage(latest.current);
 		if (p.again) field.current?.focus();
 	}, [p.draft, p.again]);
@@ -118,13 +97,6 @@ export function MessageBox(p: BoxProps) {
 		void run(take());
 		return arbor.listen((event) => event.type === "changed" && event.what === "brought" && void run(take()));
 	}, [p.draft]);
-
-	useEffect(() => {
-		const leaving = () => keeping && keepNow();
-		addEventListener("visibilitychange", leaving);
-		addEventListener("pagehide", leaving);
-		return () => (removeEventListener("visibilitychange", leaving), removeEventListener("pagehide", leaving));
-	}, []);
 
 	const empty = !message.text.trim() && !message.files.length;
 	useLayoutEffect(() => p.onWrites?.(!empty), [empty, p.draft]);

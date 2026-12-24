@@ -1,16 +1,17 @@
 /** Before there is a session: the model to connect, once, and then where to begin. */
 
-import type { Asking, Message, Mode, ModelRef, NewSession, Project, SessionChange, Thinking } from "../../api";
+import type { Asking, Message, Mode, ModelRef, NewSession, Place, Project, SessionChange, Thinking } from "../../api";
 import { Check, Eye, Folder, FolderOpen } from "../../view/icons";
+import { draftOf, keepDraft } from "../kept";
 import { nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Mark } from "../parts/mark";
 import { Group, List, Row } from "../parts/row";
 import { Path, Step } from "../parts/turn";
-import { arbor, begun, go, run, say, sessions, useAsked, useSession } from "../program";
+import { arbor, begun, go, place, run, say, sessions, useAsked, useSession } from "../program";
 import { ago, many, nameOf } from "../say";
-import { keepDraft, MessageBox } from "../session/box";
+import { MessageBox } from "../session/box";
 import { stateOf } from "../session/items";
 import { type Child, useMemo, useState } from "../view";
 import { ProviderForm } from "./providers";
@@ -19,14 +20,24 @@ const Count = ({ count, state }: { count: number; state?: "done" | "now" }) => (
 	<span className={`count ${state ?? ""}`}>{state === "done" ? <Check size={14} strokeWidth={3} /> : count}</span>
 );
 
-/** Begins a task that came with Arbor, or shows a finished one. */
-const beginTask = (task: string, look: boolean) => void run(arbor.backend.useTemplate(task, look).then(({ id }) => go({ page: "chat", session: id }, true)));
+/** Goes to a session that was made here, unless the user went somewhere else meanwhile. */
+const goFrom = (from: Place, id: string) => place.value === from && go({ page: "chat", session: id }, true);
+
+let begins = false;
+/** Begins a task that came with Arbor, or shows a finished one. Pressed twice it is still one session. */
+async function beginTask(task: string, look: boolean): Promise<void> {
+	if (begins) return;
+	begins = true;
+	const from = place.value;
+	await run(arbor.backend.useTemplate(task, look).then(({ id }) => goFrom(from, id)));
+	begins = false;
+}
 
 /** Address, model, folder: a session can begin when these three are there. */
 function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFolder: () => void; model: string; onModel: (name: string) => void }) {
 	const [known] = useAsked(() => arbor.backend.knownProviders());
 	const offered = useOffered();
-	const options = useModelOptions(model);
+	const { options, notes } = useModelOptions(model);
 	const [other, setOther] = useState(false);
 	const there = (offered?.length ?? 0) > 0 && !other;
 	const [templates = []] = useAsked(() => arbor.backend.templates());
@@ -45,13 +56,13 @@ function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFo
 						<Button kind="plain" onPress={() => setOther(true)}>Another one</Button>
 					</div>
 				) : (
-					known && <ProviderForm known={known} begin="custom" label="Connect" onSaved={() => setOther(false)} />
+					known && <ProviderForm known={known} begin="custom" first onSaved={() => setOther(false)} />
 				)}
 			</Step>
 			<Step>
 				<Count count={2} state={!done ? undefined : model ? "done" : "now"} />
 				<h2>Model</h2>
-				{done ? <Choice label="Model" none="Choose a model" options={options} value={model || undefined} onChange={onModel} /> : <p className="quiet">What the server has, when it answers.</p>}
+				{done ? <Choice label="Model" none="Choose a model" options={options} notes={notes} value={model || undefined} onChange={onModel} /> : <p className="quiet">What the server has, when it answers.</p>}
 			</Step>
 			<Step last>
 				<Count count={3} state={folder ? "done" : done && model ? "now" : undefined} />
@@ -63,7 +74,7 @@ function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFo
 			</Step>
 			{recorded && (
 				<p className="quiet">
-					No model at hand? <Button kind="plain" onPress={() => beginTask(recorded.id, true)}>Look at a finished session</Button>
+					No model at hand? <Button kind="plain" onPress={() => void beginTask(recorded.id, true)}>Look at a finished session</Button>
 				</p>
 			)}
 		</div>
@@ -77,7 +88,12 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	const [templates = []] = useAsked(() => arbor.backend.templates());
 	const offered = useOffered();
 	const parent = useSession(under.parent ?? null);
-	const [own, setOwn] = useState<NewSession>({});
+	const draft = `new ${under.parent ?? under.project ?? under.folder ?? ""}`;
+	const [own, setChosen] = useState<NewSession>(() => draftOf(draft).own ?? {});
+	const setOwn = (next: NewSession) => {
+		setChosen(next);
+		keepDraft(draft, { ...draftOf(draft), own: next });
+	};
 	const chosen = { ...under, ...own };
 	// One that is made for the open folder is meant, until another place is chosen.
 	const project = projects.find(({ id, folder: at }) => (chosen.project === undefined && !under.parent && !chosen.folder ? at === begun.folders[0] : id === chosen.project));
@@ -89,11 +105,13 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 	const pick = () => void run(arbor.shell.pickFolder().then((path) => path && setOwn({ ...own, folder: path, project: null })));
 
 	const create = async (message: Message): Promise<boolean> => {
+		const from = place.value;
 		try {
 			const { id } = await arbor.backend.create({ ...chosen, folder, project: project?.id ?? parent?.project ?? null, ...(model ? { model } : {}) });
+			keepDraft(draft, { ...draftOf(draft), own: undefined });
 			// The session is there: what didn't go waits in its own message box.
 			if (!(await run(arbor.backend.send(id, message)))) keepDraft(id, message);
-			go({ page: "chat", session: id }, true);
+			goFrom(from, id);
 			return true;
 		} catch (error) {
 			say(error);
@@ -135,8 +153,8 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 								<List label="Tasks to try">
 									{templates.map(({ id, title, about, recorded: seen }) => (
 										<Row
-											key={id} title={title} detail={about} onPress={() => beginTask(id, false)}
-											acts={seen && <IconButton icon={<Eye size={16} />} label="Look at a finished one" onPress={() => beginTask(id, true)} />}
+											key={id} title={title} detail={about} onPress={() => void beginTask(id, false)}
+											acts={seen && <IconButton icon={<Eye size={16} />} label="Look at a finished one" onPress={() => void beginTask(id, true)} />}
 										/>
 									))}
 								</List>
@@ -148,7 +166,7 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 			<div className="column foot">
 				{!first && (
 					<MessageBox
-						draft={`new ${under.parent ?? under.project ?? ""}`} folder={folder} placeholder="What should it do?"
+						draft={draft} folder={folder} placeholder="What should it do?"
 						chosen={{ model, thinking: (chosen.thinking ?? parent?.thinking ?? "default") as Thinking, mode: (chosen.mode ?? parent?.mode ?? "act") as Mode, asking: (chosen.asking ?? "auto") as Asking }}
 						onChange={(change: SessionChange) => setOwn({ ...own, ...change })} onSend={create}
 						first={places}

@@ -1,6 +1,6 @@
 /** The models the user can choose from, of every provider that is set up, asked for once for all of the page. */
 
-import type { ModelInfo, ModelRef, Provider } from "../api";
+import { ModelError, type ModelInfo, type ModelRef, type Provider } from "../api";
 import { arbor, say, Store } from "./program";
 import type { Option } from "./parts/choice";
 import { short } from "./say";
@@ -11,24 +11,49 @@ export interface Offered {
 	models: ModelInfo[];
 	/** Why its list couldn't be had. */
 	problem: string;
+	/** It is there and still loads its model: it is asked until it says something else. */
+	loads: boolean;
 }
+export const LOADS = "The server is there and still loads its model";
+const ASK_AGAIN = 2000;
+
 const offered = new Store<Offered[] | null>(null);
 let loading = false;
 
+/** The newest question to each provider. What an earlier one still brings may be of an address that isn't its own any more. */
+const asks = new Map<string, { answer: Promise<ModelInfo[]>; loads: boolean }>();
+/** What a provider offers. Whoever asked before gets this answer, too. `fresh`: the server is asked, not what is known of it. */
+export function askModels(id: string, fresh: boolean): Promise<ModelInfo[]> {
+	const ask = { loads: asks.get(id)?.loads ?? false, answer: go() };
+	asks.set(id, ask);
+	return ask.answer;
+
+	async function go(): Promise<ModelInfo[]> {
+		for (let now = fresh || (asks.get(id)?.loads ?? false); ; now = true) {
+			const got = await arbor.backend.models(id, now).then((models) => ({ models }), (error) => ({ error }));
+			let newest = asks.get(id);
+			if (newest && newest !== ask) return newest.answer;
+			const failed = "error" in got ? got.error : null;
+			ask.loads = failed instanceof ModelError && failed.loads;
+			const news = { models: "models" in got ? got.models : [], problem: failed && !ask.loads ? String(failed.message ?? failed) : "", loads: ask.loads };
+			offered.set(offered.value?.map((each) => (each.provider.id === id ? { ...each, ...news } : each)) ?? null);
+			if (failed && !ask.loads) throw failed;
+			if (!ask.loads) return news.models;
+			await new Promise((done) => setTimeout(done, ASK_AGAIN));
+			newest = asks.get(id);
+			if (newest && newest !== ask) return newest.answer;
+		}
+	}
+}
 /** Asks every provider for its models, side by side; one that doesn't answer keeps nobody waiting. */
 export async function loadModels(fresh = false): Promise<void> {
 	loading = true;
 	try {
 		const providers = await arbor.backend.providers();
-		const list: Offered[] = providers.map((provider) => ({ provider, models: offered.value?.find((each) => each.provider.id === provider.id)?.models ?? [], problem: "" }));
-		offered.set(list);
-		await Promise.all(
-			providers.map(async (provider, at) => {
-				const got = await arbor.backend.models(provider.id, fresh).then((models) => ({ models, problem: "" }), (error) => ({ models: [], problem: String(error.message ?? error) }));
-				list[at] = { provider, ...got };
-				offered.set([...list]);
-			}),
-		);
+		offered.set(providers.map((provider) => ({
+			provider, models: offered.value?.find((each) => each.provider.id === provider.id)?.models ?? [], problem: "", loads: asks.get(provider.id)?.loads ?? false,
+		})));
+		await Promise.all(providers.map(({ id }) => askModels(id, fresh).catch(() => [])));
 	} catch (error) {
 		say(error);
 	}
@@ -36,8 +61,10 @@ export async function loadModels(fresh = false): Promise<void> {
 /** Null until the providers are known. */
 export function useOffered(): Offered[] | null {
 	useEffect(() => {
-		if (!loading) void loadModels();
-		return arbor.listen((event) => event.type === "changed" && event.what === "providers" && void loadModels());
+		if (loading) return;
+		void loadModels();
+		// Once for the page, and as long as it is there.
+		arbor.listen((event) => event.type === "changed" && event.what === "providers" && void loadModels());
 	}, []);
 	return offered.use();
 }
@@ -51,8 +78,8 @@ export function refOf(name: string): ModelRef | null {
 export const modelOf = (list: Offered[] | null, ref: ModelRef | null): ModelInfo | undefined =>
 	list?.find(({ provider }) => provider.id === ref?.provider)?.models.find(({ id }) => id === ref?.model);
 
-/** For a `Choice`. The one that is chosen is among them, also when its server doesn't answer now. */
-export function useModelOptions(chosen: string): Option[] {
+/** For a `Choice`. The one that is chosen is among them, also when its server doesn't answer now; `notes`: which ones still load. */
+export function useModelOptions(chosen: string): { options: Option[]; notes: string[] } {
 	const list = useOffered();
 	return useMemo(() => {
 		const options: Option[] = (list ?? []).flatMap(({ provider, models }) =>
@@ -64,6 +91,6 @@ export function useModelOptions(chosen: string): Option[] {
 			})),
 		);
 		if (chosen && !options.some(({ value }) => value === chosen)) options.unshift({ value: chosen, label: refOf(chosen)?.model ?? chosen });
-		return options;
+		return { options, notes: (list ?? []).filter(({ loads }) => loads).map(({ provider }) => `${provider.name}: ${LOADS[0].toLowerCase()}${LOADS.slice(1)}`) };
 	}, [list, chosen]);
 }

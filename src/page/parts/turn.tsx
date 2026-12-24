@@ -82,20 +82,48 @@ function bring(card: HTMLElement): boolean {
 }
 
 /**
+ * For a card whose yes counts only when all of it was open. `seen()`: whether it is; if not, it is open now, and what is pressed
+ * in the next half second doesn't count. `long` is for every `Long` of the card: they open together. `what` is another object when
+ * something else is asked.
+ */
+export function useSeen(what: unknown) {
+	const [all, setAll] = useState(false);
+	const card = useRef<HTMLDivElement | null>(null);
+	const { current: state } = useRef({ folded: new Set<Element>(), since: -DEAF, brings: false });
+	useLayoutEffect(() => setAll(false), [what]);
+	useLayoutEffect(() => {
+		if (all && state.brings && card.current) bring(card.current);
+		state.brings = false;
+	}, [all]);
+	const seen = (): boolean => {
+		if (performance.now() - state.since <= DEAF) return false;
+		if (!state.folded.size) return true;
+		state.since = performance.now();
+		state.brings = true;
+		setAll(true);
+		return false;
+	};
+	return { card, seen, long: { all, onAll: () => setAll(true), onFolded: (at: Element, folded: boolean) => void (folded ? state.folded.add(at) : state.folded.delete(at)) } };
+}
+
+/**
  * Something waits for you, answered where it stands. `keys` are called for Enter, Ctrl+Enter and Esc on the page; while another
  * card has them, or none, there are none here. `what` is another object when something else is asked.
  */
-export function Ask(p: { title: string; about?: Child; what?: unknown; keys?: (key: "yes" | "always" | "no") => void; children?: Child }) {
+export function Ask(p: { title: string; about?: Child; what?: unknown; seen?: ReturnType<typeof useSeen>; keys?: (key: "yes" | "always" | "no") => void; children?: Child }) {
 	const keys = useRef(p.keys);
 	keys.current = p.keys;
-	const card = useRef<HTMLDivElement | null>(null);
+	const seen = useRef(p.seen);
+	seen.current = p.seen;
+	const own = useRef<HTMLDivElement | null>(null);
+	const card = p.seen?.card ?? own;
 	// Not at each drawing: the half second begins when the keys become this card's, and must end while something else goes on on the page.
 	useEffect(() => {
 		if (!keys.current) return;
 		let since = performance.now();
 		const listen = (event: KeyboardEvent) => {
 			if (event.isComposing) return;
-			const key = event.key === "Escape" ? "no" : event.key !== "Enter" ? "" : event.ctrlKey || event.metaKey ? "always" : "yes";
+			const key = event.key === "Escape" ? "no" : event.key !== "Enter" || event.shiftKey || event.altKey ? "" : event.ctrlKey || event.metaKey ? "always" : "yes";
 			const at = event.target as HTMLElement;
 			// A field with text in it, or a button that has the keyboard, takes Enter for itself.
 			const busy = at.matches?.("button, a, [role=menu] *, [role=listbox], input") || Boolean((at as HTMLTextAreaElement).value);
@@ -105,8 +133,8 @@ export function Ask(p: { title: string; about?: Child; what?: unknown; keys?: (k
 			}
 			event.preventDefault();
 			if (performance.now() - since <= DEAF) return;
-			// Nothing is allowed that is out of sight: the first press only shows it.
-			if (key !== "no" && card.current && bring(card.current)) since = performance.now();
+			// Nothing is allowed that is folded or out of sight: the first press only shows it.
+			if (key !== "no" && (seen.current?.seen() === false || (card.current && bring(card.current)))) since = performance.now();
 			else keys.current(key);
 		};
 		// Before the message box, which would send.
@@ -114,7 +142,7 @@ export function Ask(p: { title: string; about?: Child; what?: unknown; keys?: (k
 		return () => removeEventListener("keydown", listen, true);
 	}, [Boolean(p.keys), p.what]);
 	return (
-		<div ref={card} className="ask" role="group" aria-label={p.title}>
+		<div ref={card} className="ask" role="group" aria-label={p.title} onKeyDown={onlyBare}>
 			<h3>
 				{p.title}
 				{p.about && <span className="cut">{p.about}</span>}
@@ -124,36 +152,44 @@ export function Ask(p: { title: string; about?: Child; what?: unknown; keys?: (k
 	);
 }
 
+/** A button that has the keyboard is pressed by Enter alone, and once: not by Shift+Enter, nor again and again while it is held. */
+const onlyBare = (event: Happening<KeyboardEvent>) => {
+	const { key, repeat, shiftKey, altKey } = event.nativeEvent;
+	if (key === "Enter" && (repeat || shiftKey || altKey) && (event.target as HTMLElement).matches("button")) event.preventDefault();
+};
+
 /** Its first lines, how many more there are, and a button for them: what is asked for is never cut without a word. */
-export function Long({ children }: { children?: Child }) {
+export function Long({ all, onAll, onFolded, children }: ReturnType<typeof useSeen>["long"] & { children?: Child }) {
 	const box = useRef<HTMLDivElement | null>(null);
 	const [more, setMore] = useState(0);
-	const [all, setAll] = useState(false);
 	useLayoutEffect(() => {
+		const at = box.current;
+		const inside = at?.firstElementChild as HTMLElement | undefined;
+		if (!at || !inside) return;
 		const measure = () => {
-			const inside = box.current?.firstElementChild as HTMLElement | undefined;
-			if (!box.current || !inside) return;
 			const line = Number.parseFloat(getComputedStyle(inside.firstElementChild ?? inside).lineHeight) || 20;
-			setMore(Math.max(0, Math.ceil((inside.offsetHeight - box.current.clientHeight - 1) / line)));
+			const lines = Math.max(0, Math.ceil((inside.offsetHeight - at.clientHeight - 1) / line));
+			setMore(lines);
+			onFolded(at, lines > 0);
 		};
 		measure();
 		const observer = new ResizeObserver(measure);
-		observer.observe(box.current?.firstElementChild as HTMLElement);
-		return () => observer.disconnect();
+		observer.observe(inside);
+		return () => (observer.disconnect(), onFolded(at, false));
 	});
 	return (
 		<>
 			<div ref={box} className={names("long", all && "all")}><div>{children}</div></div>
-			{more > 0 && <div className="more-lines"><Button onPress={() => setAll(true)}>{more === 1 ? "1 more line" : `${more.toLocaleString("en")} more lines`}</Button></div>}
+			{more > 0 && <div className="more-lines"><Button onPress={onAll}>{more === 1 ? "1 more line" : `${more.toLocaleString("en")} more lines`}</Button></div>}
 		</>
 	);
 }
 
 /** Answers to choose from, one under the other. */
-export const Answers = (p: { answers: string[]; onPick: (answer: string) => void }) => (
+export const Answers = (p: { answers: string[]; disabled?: boolean; onPick: (answer: string) => void }) => (
 	<div className="answers">
 		{p.answers.map((answer) => (
-			<Button key={answer} onPress={() => p.onPick(answer)}>
+			<Button key={answer} disabled={p.disabled} onPress={() => p.onPick(answer)}>
 				<bdi>{answer}</bdi>
 			</Button>
 		))}

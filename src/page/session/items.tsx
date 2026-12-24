@@ -6,10 +6,10 @@ import { Button, Link } from "../parts/button";
 import { Field } from "../parts/field";
 import type { MarkState } from "../parts/mark";
 import { type MenuItems, useMenu } from "../parts/menu";
-import { Answers, Ask, Long, Mine, Path, Step } from "../parts/turn";
+import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, run, useClock, useSession } from "../program";
 import { lasted, many, short } from "../say";
-import { count, unified } from "../text/compare";
+import { count, isWhole, unified } from "../text/compare";
 import { Change, type Leads, Text } from "../text/text";
 import { type Child, memo, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
@@ -62,6 +62,8 @@ const TITLES: Partial<Record<ToolItem["kind"], string>> = { command: "Run this c
 function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; hand: Hand; active: boolean }) {
 	const [secret, setSecret] = useState("");
 	const [sent, setSent] = useState(false);
+	const seen = useSeen(ask);
+	const missing = useMemo(() => item.detailKind === "diff" && !isWhole(item.detail), [item.detailKind, item.detail]);
 	// Something else is asked: nothing of the answer before counts for it.
 	useLayoutEffect(() => (setSecret(""), setSent(false)), [ask]);
 	useEffect(() => void (item.cut && ask.type === "approval" && hand.followed.whole(item.id)), [item.cut, ask]);
@@ -70,6 +72,17 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 		setSent(true);
 		void run(arbor.backend.answer(hand.followed.session, item.id, given)).then((well) => well || setSent(false));
 	};
+	if (ask.type === "question" && item.tool === "hooks") {
+		// A yes lets these commands run from now on: they stand here letter by letter, and all of them.
+		const [, words, commands] = /^([^]*?)\n\n([^]*)$/.exec(ask.question) ?? ["", "", ask.question];
+		return (
+			<Ask title="A question for you" seen={seen}>
+				<div className="what">{honest(words)}</div>
+				<Long {...seen.long}><div className="command mono" dir="ltr">{honest(commands)}</div></Long>
+				<Answers answers={ask.options} disabled={sent} onPick={(text) => (text !== ask.options[0] || seen.seen()) && answer({ type: "question", text })} />
+			</Ask>
+		);
+	}
 	if (ask.type === "question") {
 		return (
 			<Ask title="A question for you">
@@ -94,23 +107,35 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 	}
 	const decide = (yes: boolean, again = false) => answer({ type: "approval", yes, again, words: "" });
 	// Only what is here as a whole can be allowed.
-	const ready = active && !item.cut;
+	const ready = active && !item.cut && !missing;
+	const allow = (again: boolean) => seen.seen() && decide(true, again);
 	const hint = (keys: string) => (ready ? keys : undefined);
 	const again = ask.again === null ? null : honest(ask.again);
 	return (
 		<Ask
 			title={TITLES[item.kind] ?? "Allow this?"}
 			what={ask}
+			seen={seen}
 			keys={ready ? (key) => (key === "always" ? ask.again !== null && decide(true, true) : decide(key === "yes")) : undefined}
 		>
 			{item.detailKind !== "command" && <div className="what">{honest(item.title)}</div>}
-			<Long>{item.detailKind === "command" ? <div className="command mono" dir="ltr">{honest(item.detail)}</div> : <Detail item={item} />}</Long>
+			<Long {...seen.long}>{item.detailKind === "command" ? <div className="command mono" dir="ltr">{honest(item.detail)}</div> : <Detail item={item} whole />}</Long>
 			{item.cut && <p className="why">This is only its beginning. <Link onPress={() => void hand.followed.whole(item.id)}>Load the rest</Link></p>}
-			{ask.why.map((why) => <p key={why} className="why">{withCode(honest(why))}</p>)}
+			{missing && !item.cut && <p className="why">A part of this change is missing here, so it can't be allowed.</p>}
+			{ask.why.map((why) => {
+				// After an empty line stands what the reason is about, one in a line: the files that would be gone, say.
+				const [, words, list] = /^([^]*)\n\n([^]*)$/.exec(why) ?? ["", why, ""];
+				return (
+					<div key={why}>
+						<p className="why">{withCode(honest(words))}</p>
+						{list && <Long {...seen.long}><div className="command mono" dir="ltr">{honest(list)}</div></Long>}
+					</div>
+				);
+			})}
 			<div className="buttons">
-				<Button kind="go" keys={hint("Enter")} disabled={sent || item.cut} onPress={() => decide(true)}>Allow</Button>
+				<Button kind="go" keys={hint("Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
 				{again !== null && (
-					<Button keys={hint("Ctrl Enter")} disabled={sent || item.cut} onPress={() => decide(true, true)}>Allow, and don't ask again {withCode(again)}</Button>
+					<Button keys={hint("Ctrl Enter")} disabled={sent || item.cut || missing} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
 				)}
 				<Button kind="plain" keys={hint("Esc")} disabled={sent} onPress={() => decide(false)}>Reject</Button>
 			</div>
@@ -118,14 +143,14 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 	);
 }
 
-/** A change, or what else there is to read of a call. */
-function Detail({ item }: { item: ToolItem }): Child {
+/** A change, or what else there is to read of a call. `whole`: all its lines at once. */
+function Detail({ item, whole = false }: { item: ToolItem; whole?: boolean }): Child {
 	const files = useMemo(() => (item.detailKind === "diff" ? unified(item.detail) : []), [item.detailKind, item.detail]);
 	if (files.length) {
 		return files.map(({ path, lines }, index) => (
 			<div key={index}>
 				{files.length > 1 && <div className="quiet"><Path>{honest(path)}</Path></div>}
-				<Change path={path || item.title} lines={lines} />
+				<Change path={path || item.title} lines={lines} whole={whole} />
 			</div>
 		));
 	}
@@ -170,7 +195,7 @@ function Tool({ item, row, hand }: { item: ToolItem; row: Shown; hand: Hand }) {
 			state={(item.state === "done" && other && stateOf(other.state)) || MARKS[item.state]}
 			verb={verb}
 			what={item.session ? <SessionLink id={item.session} /> : what}
-			end={<>{changed && <Counts {...changed} />}{end}</>}
+			end={<>{changed && <Counts {...changed} />} {end}</>}
 			open={open || Boolean(media)}
 			onOpen={inside.length ? () => hand.followed.fold(row.key, !open) : undefined}
 		>

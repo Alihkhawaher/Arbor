@@ -3,8 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
 import { openPage, pageFolder } from "./page";
-import type { BrowserInput, Item, Place } from "../api";
-import { ANSWER, command, EDIT, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
+import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
+import { ANSWER, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
 import { THEMES } from "./themes";
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
@@ -235,6 +235,102 @@ describe("the page", () => {
 		expect(answers()).toEqual([1]);
 	});
 
+	inPage("nothing folded is allowed: the first press opens it, the next one counts, by keys and by the mouse", async () => {
+		const folded = () => run<boolean>("Boolean(document.querySelector('.more-lines'))");
+		const long = (program: MadeUpLibrary) => void (program.chats.late = numbered([command("x", { ...WAITS, detail: Array.from({ length: 60 }, (_, line) => `echo ${line}`).join("\n") })]));
+		const click = () => browser.click(".ask .go");
+		for (const [allow, again] of [[() => browser.key("Enter"), false], [() => browser.key("Ctrl+Enter"), true], [click, false]] as const) {
+			await open("late", long);
+			await wait(550);
+			expect(await folded()).toBe(true);
+			await allow();
+			await browser.rest();
+			expect([answers(), await folded()]).toEqual([[], false]);
+			// Pressed twice in a hurry is pressed once.
+			await allow();
+			expect(answers()).toEqual([]);
+			await wait(550);
+			await allow();
+			expect(lastCall(made, "backend.answer")).toEqual(["late", 1, { type: "approval", yes: true, again, words: "" }]);
+		}
+		// A no needs nothing to be open.
+		await open("late", long);
+		await wait(550);
+		await browser.key("Escape");
+		expect(lastCall(made, "backend.answer")?.[2]).toMatchObject({ yes: false });
+	});
+
+	inPage("the files that would be gone stand one in a line under the reason, and are folded and opened like the rest", async () => {
+		const ask = { type: "approval" as const, why: ["Runs a command", GONE], again: null };
+		const buttons = () => run("[...document.querySelectorAll('.more-lines')].map((each) => each.textContent)");
+		for (const [detail, folded] of [["rm drafts/*", ["11 more lines"]], [`rm drafts/*${"\necho".repeat(14)}`, ["5 more lines", "11 more lines"]]] as const) {
+			await open("late", (program) => void (program.chats.late = numbered([command("x", { ...WAITS, detail, ask })])));
+			await wait(550);
+			expect(await run("[...document.querySelectorAll('.ask .why')].map((each) => each.textContent)")).toEqual(["Runs a command", GONE.split("\n\n")[0].replaceAll("`", "")]);
+			expect(await buttons()).toEqual([...folded]);
+			// One press opens all of it.
+			await browser.key("Enter");
+			await browser.rest();
+			expect([answers(), await buttons()]).toEqual([[], []]);
+			expect(await run("[...document.querySelectorAll('.ask .long')].at(-1).clientHeight")).toBe(21 * 20);
+			await wait(550);
+			await browser.key("Enter");
+			expect(answers()).toEqual([1]);
+		}
+	});
+
+	inPage("only Enter and Ctrl+Enter allow, and once: not with Shift or Alt, nor while Enter is held on the button", async () => {
+		await open("late");
+		await wait(550);
+		const press = (keys: string, at: string) => run<boolean>(`document.querySelector(${JSON.stringify(at)}).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ${keys} }))`);
+		for (const keys of ["shiftKey: true", "altKey: true", "ctrlKey: true, shiftKey: true"]) expect(await press(keys, "main")).toBe(true);
+		// On a button the browser itself would press it: that is what is taken away.
+		for (const keys of ["shiftKey: true", "altKey: true", "repeat: true"]) expect(await press(keys, ".ask .go")).toBe(false);
+		expect(await press("", ".ask .go")).toBe(true);
+		expect(answers()).toEqual([]);
+		await browser.key("Enter");
+		expect(answers()).toEqual([9]);
+	});
+
+	inPage("a long change is there to its last line, and one that lacks a part can't be allowed", async () => {
+		const added = (lines: number, says = "") => `--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1,900 @@\n${"+x\n".repeat(lines)}${says}`;
+		const edit = (detail: string) => (program: MadeUpLibrary) => void (program.chats.late = numbered([tool("edit", "Write a.txt", { ...WAITS, detail, detailKind: "diff" })]));
+		await open("late", edit(added(900)));
+		expect(await run("[document.querySelectorAll('.ask .line').length, document.querySelectorAll('.ask .unfold').length]")).toEqual([900, 0]);
+		expect(await run("document.querySelector('.ask .go').disabled")).toBe(false);
+		await open("late", edit(added(400, "… 500 more lines")));
+		await wait(550);
+		await browser.key("Enter");
+		await wait(550);
+		await browser.key("Enter");
+		expect([answers(), await run("document.querySelector('.ask .go').disabled")]).toEqual([[], true]);
+		expect(await run("document.querySelector('.ask').textContent")).toContain("A part of this change is missing here");
+		await press("Reject");
+		expect(answers()).toEqual([1]);
+	});
+
+	const HOOKS = (commands: string) => tool("question", "Hooks in /made-up/hooks.json", {
+		tool: "hooks", state: "waits", detail: commands, detailKind: "text",
+		ask: { type: "question", question: `This project's hooks are new to you. They are in /made-up/hooks.json. Run them?\n\n${commands}`, options: ["Run them", "Not now"] },
+	});
+
+	inPage("the user's own commands stand in their question letter by letter, and run only when all were open", async () => {
+		const odd = "Stop: del *.tmp *.log \\\\server\\a _b_ [x](https://a.example) `c` <br> a\u202eb";
+		await open("late", (program) => (program.chats.late = numbered([HOOKS(odd)])));
+		expect(await run("document.querySelector('.ask .command').textContent")).toBe(odd.replace("\u202e", "<U+202E>"));
+		await press("Run them");
+		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "question", text: "Run them" });
+		for (const [answer, presses] of [["Run them", 2], ["Not now", 1]] as const) {
+			await open("late", (program) => (program.chats.late = numbered([HOOKS(Array.from({ length: 40 }, (_, line) => `Stop: echo ${line}`).join("\n"))])));
+			for (let time = 1; time <= presses; time++) {
+				expect(answers()).toEqual([]);
+				await press(answer);
+				await wait(550);
+			}
+			expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "question", text: answer });
+		}
+	});
+
 	inPage("letters that hide something are shown by number wherever something is allowed", async () => {
 		const turned = "a\u202eb";
 		const ask = { ...ALLOW, why: [`Why ${turned}`], again: `for ${turned}` };
@@ -331,7 +427,7 @@ describe("the page", () => {
 		expect(await run("document.querySelector('[role=alert]').textContent")).toBe("The server doesn't answer.");
 		expect(await run("document.querySelector('.composer textarea').value")).toBe("Once more");
 		await wait(450);
-		expect(made.begins.kept).toEqual({ drafts: { done: { text: "Once more", files: [] } } });
+		expect(made.begins.kept).toEqual({ drafts: { done: { text: "Once more", files: [], asked: null } } });
 		// The same page again: what wasn't sent is there.
 		await openPage(browser, made);
 		await browser.rest();
@@ -351,6 +447,41 @@ describe("the page", () => {
 		await run("void dispatchEvent(new Event('pagehide'))");
 		await browser.frame();
 		expect(kept()?.length).toBe(30_046);
+	});
+
+	/** The same page after VS Code threw it away. */
+	const loadAgain = async () => {
+		await run("void dispatchEvent(new Event('pagehide'))");
+		await browser.frame();
+		await openPage(browser, made);
+		await browser.rest();
+	};
+
+	inPage("what was chosen for a new session is kept with its text, and gone when it began", async () => {
+		await open(null);
+		const mode = () => run("document.querySelector('[aria-label=Mode] [aria-checked=true]').textContent");
+		await run("[...document.querySelectorAll('[aria-label=Mode] [role=radio]')].find((each) => each.textContent === 'Plan').click()");
+		await type("Count the packets");
+		await loadAgain();
+		expect([await mode(), await inBox()]).toEqual(["Plan", "Count the packets"]);
+		await type("");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.create")?.[0]).toMatchObject({ mode: "plan" });
+		made.begins.place = { page: "chat", session: null };
+		await loadAgain();
+		expect([await mode(), await inBox()]).toEqual(["Act", ""]);
+	});
+
+	inPage("words that answer a question still do when the page was loaded again", async () => {
+		await open("late");
+		await type("Use the small test first");
+		await loadAgain();
+		await type("");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.answer")).toEqual(["late", 9, { type: "approval", yes: false, again: false, words: "Use the small test first" }]);
+		expect(lastCall(made, "backend.send")).toBeUndefined();
 	});
 
 	inPage("a first message that didn't go waits in the new session's box", async () => {
@@ -385,6 +516,17 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.send")?.[1]).toEqual({ text: "Use this", files: ["/made-up/kept/photo.png"] });
 	});
 
+	inPage("a link's name leads nowhere else, and the real address stands beside one that says another", async () => {
+		const text = "[https://good.example](https://evil.example/a) and [good.example](https://good.example/b) and [the **notes**](https://c.example)";
+		await open("done", (program) => (program.chats.done = numbered([say(text)])));
+		const links = await run("[...document.querySelectorAll('.text a')].map((each) => [each.textContent, each.getAttribute('href'), each.dataset.tip, each.nextElementSibling?.matches('bdi') ? each.nextElementSibling.textContent : ''])");
+		expect(links).toEqual([
+			["https://good.example", "https://evil.example/a", "https://evil.example/a", "(evil.example)"],
+			["good.example", "https://good.example/b", "https://good.example/b", ""],
+			["the notes", "https://c.example", "https://c.example", ""],
+		]);
+	});
+
 	inPage("a file that is made later becomes a link; an address for mail is text", async () => {
 		let there = false;
 		await open("done", (program) => {
@@ -396,6 +538,11 @@ describe("the page", () => {
 		there = true;
 		made.update("done", { state: "working" });
 		await browser.until("document.querySelector('.text .file')?.textContent === 'src/new.ts'");
+	});
+
+	inPage("a refused change says how much it was, and that it was refused", async () => {
+		await open("done", (program) => (program.chats.done = numbered([tool("edit", "Edit src/due.ts", { state: "refused", detail: EDIT, detailKind: "diff" })])));
+		expect(await run("document.querySelector('.step-line .end').textContent")).toBe("+2 −1 Refused");
 	});
 
 	inPage("a sound plays on when its row is scrolled away", async () => {
@@ -589,16 +736,99 @@ describe("the page", () => {
 	});
 
 	inPage("a provider that doesn't answer is kept, says why, and is not made twice", async () => {
-		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.fails["backend.models"] = "Nobody answers at this address.")));
+		let away = true;
+		await openAt({ page: "settings", at: "Models" }, (program) => {
+			const { models } = program.backend;
+			program.providersNow = [];
+			program.backend = { ...program.backend, models: async (id, fresh) => {
+				if (away) throw new Error("Nobody answers at this address.");
+				return models(id, fresh);
+			} };
+		});
 		await browser.click(".settings .title-line .button");
 		await browser.until("document.querySelector('dialog button[type=submit]')");
 		await browser.click("dialog button[type=submit]");
 		await browser.rest();
 		expect(await run("document.querySelector('dialog [role=alert]').textContent")).toBe("Nobody answers at this address.");
+		expect(await run("document.querySelector('dialog button[type=submit]').textContent")).toBe("Try again");
+		away = false;
 		await browser.click("dialog button[type=submit]");
 		await browser.rest();
 		expect(await run("document.querySelector('dialog')")).toBeNull();
 		expect(made.calls.filter(([call]) => call === "backend.saveProvider").map(([, provider]) => (provider as { id: string }).id)).toEqual(["", "workshop"]);
+	});
+
+	const LOADS = "The server is there and still loads its model";
+	const asked = () => made.calls.filter(([call]) => call === "backend.models").length;
+
+	inPage("a server that still loads its model is no failure: the form waits for it and goes on by itself", async () => {
+		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.loads = 3)));
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		expect(await run("document.querySelector('dialog [role=status]').textContent")).toContain(LOADS);
+		expect(await run("document.querySelector('dialog .mark.working') !== null && document.querySelector('dialog [role=alert]') === null")).toBe(true);
+		expect(await run("document.querySelector('.settings [aria-label=Providers] .mark.working') !== null")).toBe(true);
+		await browser.until("!document.querySelector('dialog')", 12_000);
+		expect(await run("document.querySelector('.settings [aria-label=Providers]').textContent")).toContain("3 models");
+		// Once for the form and the list together, two seconds apart.
+		expect(asked()).toBeLessThan(7);
+		expect(made.calls.filter(([call]) => call === "backend.saveProvider").length).toBe(1);
+	}, 30_000);
+
+	inPage("the form of a server that loads can be closed: its row and the choice of a model say it, and fill in by themselves", async () => {
+		await openAt({ page: "settings", at: "Models" }, (program) => ((program.providersNow = []), (program.values = {}), (program.loads = 3)));
+		await press("Add one", "document.querySelector('.settings')");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('dialog')");
+		const row = () => run<string>("document.querySelector('.settings [aria-label=Providers]').textContent");
+		expect(await row()).toContain(LOADS);
+		await browser.click(".settings .choice[aria-label^='Model']");
+		expect(await run("document.querySelector('.float').textContent")).toContain(LOADS.slice(1));
+		await browser.until("document.querySelector('.float')?.textContent.includes('wren-8b')", 12_000);
+		expect(await row()).toContain("3 models");
+		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
+	}, 30_000);
+
+	inPage("a provider that is saved elsewhere is asked anew, and what the question before still brings is dropped", async () => {
+		const answers: ((models: ModelInfo[] | Error) => void)[] = [];
+		made = madeUpLibrary({ page: "settings", at: "Models" });
+		const all = await made.backend.models("workshop", true);
+		const [one, two] = [all.slice(0, 1), all.slice(0, 2)];
+		made.providersNow = made.providersNow.filter(({ id }) => id === "workshop");
+		made.backend = { ...made.backend, models: () => new Promise((done, fail) => answers.push((models) => (models instanceof Error ? fail(models) : done(models)))) };
+		// Not `openAt`: that waits until nothing is asked any more.
+		await openPage(browser, made);
+		const until = async (count: number) => {
+			for (const end = Date.now() + 5000; answers.length < count && Date.now() < end; ) await new Promise((done) => setTimeout(done, 20));
+			expect(answers.length).toBe(count);
+		};
+		const row = async () => (await browser.frame(), run<string>("document.querySelector('.settings [aria-label=Providers]').textContent"));
+		const saved = () => made.tell({ type: "changed", what: "providers" });
+		await until(1);
+		saved();
+		await until(2);
+		answers[1](two);
+		await browser.until("document.querySelector('.settings [aria-label=Providers]').textContent.includes('2 models')");
+		answers[0](one);
+		await new Promise((done) => setTimeout(done, 100));
+		expect(await row()).toContain("2 models");
+		// The same while it is asked every two seconds.
+		saved();
+		await until(3);
+		answers[2](new ModelError("busy", "Loading model", 0, false, true));
+		await browser.until(`document.querySelector('.settings [aria-label=Providers]').textContent.includes(${JSON.stringify(LOADS)})`);
+		saved();
+		await until(4);
+		answers[3](one);
+		await browser.until("document.querySelector('.settings [aria-label=Providers]').textContent.includes('1 model')");
+		await new Promise((done) => setTimeout(done, 2300));
+		expect(answers.length).toBe(4);
+		expect(await row()).toContain("1 model");
 	});
 
 	inPage("an MCP server is added by pasting what its page gives, and a tool stops asking", async () => {
@@ -623,6 +853,38 @@ describe("the page", () => {
 	/** The rows of the list of sessions, a sub session with a dash before it. */
 	const listed = () => run<string[]>("[...document.querySelectorAll('.sessions > .scrolls .row')].map((row) => (row.matches('.sub') ? '- ' : '') + row.querySelector('.title').textContent)");
 	const press = (words: string, within = "document") => run(`[...${within}.querySelectorAll("button")].find((each) => each.textContent.trim() === ${JSON.stringify(words)}).click()`);
+
+	inPage("what was typed into the forms of a server and a provider is there again, but for what may be secret", async () => {
+		const values = () => run("[...document.querySelectorAll('dialog input, dialog textarea')].map((each) => each.value)");
+		const begin = async (at?: string) => {
+			if (at) made.begins.place = { page: "settings", at }, await loadAgain();
+			await browser.until("[...document.querySelectorAll('.settings button')].some((each) => each.textContent.trim() === 'Add one')");
+			await press("Add one", "document.querySelector('.settings')");
+			await browser.until("document.querySelector('dialog')");
+		};
+		await openAt({ page: "settings", at: "MCP servers" });
+		await begin();
+		await run("document.querySelector('dialog textarea').focus()");
+		await browser.type('{"mcpServers": {"tides": {"command": "node", "args": ["tides.mjs"], "env": {"TIDES_PASS": "hush-hush"}}}}');
+		await browser.rest();
+		await begin("MCP servers");
+		expect(JSON.stringify(made.begins.kept)).not.toContain("hush-hush");
+		expect(await values()).toEqual(["node tides.mjs", "tides", "TIDES_PASS="]);
+		expect(await run("document.querySelector('dialog').textContent")).toContain("wasn't kept");
+		await browser.key("Escape");
+		await begin("MCP servers");
+		expect(await values()).toEqual(["", "", ""]);
+
+		await begin("Models");
+		await run("document.querySelector('dialog input').focus()");
+		await browser.type("http://127.0.0.1:9/v1");
+		await run("document.querySelector('dialog input[type=password]').focus()");
+		await browser.type("hush-hush");
+		await browser.rest();
+		await begin("Models");
+		expect(JSON.stringify(made.begins.kept)).not.toContain("hush-hush");
+		expect((await values() as string[]).join("|")).toContain("http://127.0.0.1:9/v1");
+	});
 
 	inPage("the sessions stand beside the page in a browser; a press shows one, F2 renames it", async () => {
 		await openAt({ page: "chat", session: "late" }, inBrowser);
@@ -701,6 +963,44 @@ describe("the page", () => {
 		await press("Remove", "document.querySelector('dialog')");
 		await browser.rest();
 		expect(lastCall(made, "vault.remove")).toEqual(["mail/password"]);
+	});
+
+	inPage("a secret that is shown goes after a while and with the page, and out of the clipboard too", async () => {
+		const shown = () => run<string | null>("document.querySelector('dialog code')?.textContent ?? null");
+		const show = async (mayLook: string) => {
+			await openAt({ page: "vault" });
+			// A thousand times faster, and a clipboard of its own.
+			await run(`{
+				const later = window.setTimeout;
+				window.setTimeout = (what, ms = 0) => later(what, ms >= 10_000 ? ms / 50 : ms);
+				window.board = "before";
+				Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text) => void (window.board = text), readText: async () => window.board } });
+				Object.defineProperty(navigator, "permissions", { value: { query: async () => ({ state: "${mayLook}" }) } });
+				document.hasFocus = () => true;
+			}`);
+			await browser.click("[aria-label='Show it']");
+			await browser.until("document.querySelector('dialog code')");
+		};
+		await show("granted");
+		await browser.click("dialog [aria-label=Copy]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		expect(await run("board")).toBe("made-up-secret");
+		expect(await run("document.querySelector('dialog [role=status]').textContent")).toContain("taken out of the clipboard after a minute");
+		await browser.until("!document.querySelector('dialog')");
+		await browser.until("board === ''");
+		// Something else was copied since: that stays.
+		await show("granted");
+		await browser.click("dialog [aria-label=Copy]");
+		await browser.until("document.querySelector('dialog [role=status]')");
+		await run("board = 'mine'");
+		await wait(1500);
+		expect(await run("board")).toBe("mine");
+		await show("prompt");
+		await browser.click("dialog [aria-label=Copy]");
+		await browser.until("document.querySelector('dialog [role=status]')?.textContent.includes('It stays in the clipboard')");
+		await run("{ Object.defineProperty(document, 'hidden', { value: true }); document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); }");
+		await browser.frame();
+		expect(await shown()).toBeNull();
 	});
 
 	inPage("the session memory: found by words, page after page, and forgotten", async () => {
@@ -842,6 +1142,27 @@ describe("the page", () => {
 		await browser.rest();
 		expect(lastCall(made, "backend.useTemplate")).toEqual(["example", true]);
 		expect(await run("document.querySelector('.recorded')?.textContent")).toContain("came with Arbor");
+	});
+
+	inPage("a task pressed twice begins once, and doesn't pull back who went elsewhere meanwhile", async () => {
+		let give = () => {};
+		let asked = 0;
+		await open(null, (program) => {
+			program.begins.where = "browser";
+			const answer = program.backend.useTemplate("example", true);
+			program.backend = { ...program.backend, useTemplate: () => (asked++, new Promise((done) => (give = () => done(answer)))) };
+		});
+		const shown = () => run("document.querySelector('.recorded') ? 'the task' : document.querySelector('.session-head .title')?.textContent");
+		await run("[...document.querySelectorAll('button')].find((each) => each.textContent.includes('Tasks to try')).click()");
+		await browser.until("document.querySelector(\"[aria-label='Look at a finished one']\")");
+		await run("{ const eye = document.querySelector(\"[aria-label='Look at a finished one']\"); eye.click(); eye.click(); }");
+		await browser.frame();
+		expect(asked).toBe(1);
+		await press("Loans end a day late", "document.querySelector('.sessions')");
+		await browser.until("document.querySelector('.session-head .title')?.textContent === 'Loans end a day late'");
+		give();
+		await wait(100);
+		expect(await shown()).toBe("Loans end a day late");
 	});
 
 	inPage("from Arbor's own server: nothing the page does is held back, and it finds its way back after a break", async () => {
