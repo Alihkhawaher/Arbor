@@ -1,4 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { ModelError, type ModelRequest } from "../api";
 import { madeUpModels, MODEL, PROVIDER } from "../testing";
 import { end, kit, type Kit, tool, until } from "./kit.test";
@@ -123,6 +125,30 @@ test("when no model can write the summary, it is taken from the chat", async () 
 	const [item] = await compacted(it, id);
 	expect(item.type === "compacted" && item.summary).toContain("could not write a summary");
 	it.models.requests.forEach(sound);
+});
+
+test("what waits in the session's folder stays there while the chat is made shorter, and goes in first with what is sent meanwhile", async () => {
+	const turn = reader(5);
+	let go = () => {};
+	const written = new Promise<void>((done) => (go = done));
+	const it = await kit(Array(20).fill((request: ModelRequest) => (isSummary(request) ? { text: "S", wait: written } : turn(request))), [read()]);
+	const id = await it.start("Go");
+	await it.rests(id);
+	const inbox = join(it.data, "sessions", id, "inbox");
+	mkdirSync(inbox);
+	const kept = { id: "0000000000000000000", message: { text: "Kept", files: [] }, from: { by: "user" }, foreign: false, lead: "" };
+	writeFileSync(join(inbox, "k.json"), JSON.stringify(kept));
+	await it.backend.open(id);
+	const waiting = async () => (await it.info(id)).queued.map(({ text }) => text);
+	await it.backend.compact(id);
+	await until(() => it.models.requests.some(isSummary));
+	expect(await waiting()).toEqual(["Kept"]);
+	await it.backend.send(id, { text: "Meanwhile", files: [] });
+	go();
+	await it.rests(id);
+	expect((await it.rows(id)).filter((row) => row.startsWith("message"))).toEqual(["message: Go", "message: Kept", "message: Meanwhile"]);
+	expect((await it.rows(id)).at(-1)).toBe("text: I read them all.");
+	expect(await waiting()).toEqual([]);
 });
 
 test("a stop while the summary is written leaves the chat as it was", async () => {

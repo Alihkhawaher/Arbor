@@ -31,10 +31,14 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.
-- **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: after
-  the next turn that works, it is gone when the page is loaded again.
-- **When Arbor closes**, what still waits is kept in the session's folder. After the next start it is shown as waiting again, with the session's
-  chat. It begins nothing by itself: it goes in with the next turn, before what is written then, or can be taken back.
+- **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: once
+  the next turn has begun, it is gone when the page is loaded again.
+- **When Arbor closes** while a session works, that is a Stop: what waited for its next step goes into the chat, and stands there without an
+  answer until the user writes again. What had to go on waiting is kept in the session's folder: for a hook that has to look at it, after a
+  *Not now* to messages of other sessions, or for another window that works on the session. After the next start it is shown as waiting
+  again, with the session's chat. It begins nothing by itself: it goes in with the next turn, before what is written then, or can be taken
+  back. When the chat is only made shorter, it goes on waiting.
+- **A file in that folder that is no message** as Arbor writes them is put aside, into `inbox.odd/`, and the chat says so.
 - **Files** given with a message are kept as they were when it was sent, in the session's own folder.
 
 ## Sub sessions

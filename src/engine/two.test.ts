@@ -126,9 +126,57 @@ test("what another window left: one that can't be read now stays, and what it sa
 	const own = [join(it.folder, "own.txt")];
 	await it.backend.send(id, { text: "Two", files: own });
 	await it.rests(id);
-	expect((await it.rows(id)).slice(2).sort()).toEqual(["message: Read it", "message: Two", "text: b"]);
+	expect((await it.rows(id)).slice(2).filter((row) => !row.startsWith("note")).sort()).toEqual(["message: Read it", "message: Two", "text: b"]);
 	expect(given).toEqual([own]);
 	expect(readdirSync(inbox)).toEqual(["a.json"]);
+});
+
+test("a file in a session's folder that is no message is put aside with a word, and stops no turn", async () => {
+	const it = await kit([{ text: "a" }, { text: "b" }, { text: "c" }]);
+	const id = await it.start("One");
+	await it.rests(id);
+	const folder = join(it.data, "sessions", id);
+	const good = { id: "0000000000000000000", message: { text: "Good", files: [] }, from: { by: "user" }, foreign: false, lead: "" };
+	const odd = [
+		"", "null", "[]", { ...good, id: 5 }, { ...good, id: "../x" }, { ...good, lead: undefined }, { ...good, message: null }, { ...good, from: null },
+		{ ...good, message: { text: "Odd", files: [5] } }, { ...good, message: { text: "Odd", files: "x" } }, { ...good, from: { by: "me" } },
+		{ ...good, from: { by: "session" } }, { ...good, from: { by: "elsewhere", name: {} } },
+	];
+	mkdirSync(join(folder, "inbox"));
+	odd.forEach((one, n) => writeFileSync(join(folder, "inbox", `${n}.json`), typeof one === "string" ? one : JSON.stringify(one)));
+	writeFileSync(join(folder, "inbox", "good.json"), JSON.stringify(good));
+	await it.backend.open(id);
+	expect((await it.info(id)).queued.map(({ text }) => text)).toEqual(["Good"]);
+	for (const text of ["Two", "Three"]) {
+		await it.backend.send(id, { text, files: [] });
+		expect((await it.rests(id)).state).toBe("idle");
+	}
+	const rows = await it.rows(id);
+	expect(rows.filter((row) => !row.startsWith("note"))).toEqual(["message: One", "text: a", "message: Good", "message: Two", "text: b", "message: Three", "text: c"]);
+	expect(rows.filter((row) => row.includes("isn't a message as Arbor writes them"))).toHaveLength(odd.length);
+	expect([readdirSync(join(folder, "inbox")).length, readdirSync(join(folder, "inbox.odd")).length]).toEqual([0, odd.length]);
+	expect((await it.info(id)).queued).toEqual([]);
+});
+
+test("what waits in a session's folder goes on waiting when the chat is only made shorter", async () => {
+	const it = await kit([{ text: "a" }, { text: "b" }]);
+	const id = await it.start("One");
+	await it.rests(id);
+	const inbox = join(it.data, "sessions", id, "inbox");
+	mkdirSync(inbox);
+	writeFileSync(join(inbox, "k.json"), JSON.stringify({ id: "0000000000000000000", message: { text: "Kept", files: [] }, from: { by: "user" }, foreign: false, lead: "" }));
+	await it.backend.open(id);
+	const waiting = async () => (await it.info(id)).queued.map(({ text }) => text);
+	for (let n = 0; n < 2; n++) {
+		await it.backend.compact(id);
+		await it.rests(id);
+		expect(await waiting()).toEqual(["Kept"]);
+		expect(await it.rows(id)).not.toContain("message: Kept");
+	}
+	await it.backend.send(id, { text: "Two", files: [] });
+	await it.rests(id);
+	expect((await it.rows(id)).filter((row) => row.startsWith("message"))).toEqual(["message: One", "message: Kept", "message: Two"]);
+	expect(await waiting()).toEqual([]);
 });
 
 test("what still waits when Arbor ends is there for the next one", async () => {
