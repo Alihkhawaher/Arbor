@@ -53,7 +53,10 @@ export class Tabs implements vscode.Disposable {
 	) {
 		this.rest = [
 			vscode.window.registerWebviewPanelSerializer(TAB, {
-				deserializeWebviewPanel: async (panel, id) => {
+				deserializeWebviewPanel: async (panel, own) => {
+					// A tab that was left before its page was there never said which it is. Its name tells, when only one has it.
+					const named = own ? [] : this.left().filter(([, { title }]) => title === panel.title);
+					const id = named.length === 1 ? named[0][0].slice(4) : own;
 					const kept = typeof id === "string" ? context.workspaceState.get<Kept>(`tab ${id}`) : undefined;
 					this.fill(panel, kept?.place ?? { page: "chat", session: null }, kept ? String(id) : randomUUID(), kept?.state);
 				},
