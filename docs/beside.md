@@ -19,7 +19,9 @@ the user is at it, the model waits.
 - **Where a press lands:** a click reaches only what was judged, in its own frame. What lies over it counts as covering it, however faint
   it is, and the browser itself is asked through all frames. While the model presses, every frame stops what wasn't meant for it, before
   the page hears of it: also a frame that comes between the look and the press or before the second press of a double click. Keys go only
-  to the field that was meant. When something takes the focus away, typing stops after the letter that caused it. The model hears why.
+  to the field that was meant, or on to another one of the same frame when the page itself leads there after a letter, as with a code.
+  When something else takes the focus away, typing stops after the letter that caused it. The model hears why. One gap is left: a frame
+  that takes the focus and writes itself anew at the same moment may hear one letter, or a long text that was meant for an editor.
   The user's own clicks and keys go on as they are.
 - **Files of another computer** (`\\server\...`) ask each time, in Bypass too, as a look at them may send the user's sign-in there. What
   a page wants from there by itself is not fetched, unless the user said yes to a page of that computer.

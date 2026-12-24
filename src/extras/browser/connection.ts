@@ -42,7 +42,7 @@ export class Connection {
 	ended: () => void = () => {};
 	open = true;
 	private last = 0;
-	private readonly waiting = new Map<number, { done(value: Told): void; fail(error: Error): void }>();
+	private readonly waiting = new Map<number, { session: string; done(value: Told): void; fail(error: Error): void }>();
 	private said = "";
 
 	private constructor(private readonly process: ChildProcess, readonly profile: string) {
@@ -119,10 +119,19 @@ export class Connection {
 				clearTimeout(late);
 				then(value);
 			};
-			this.waiting.set(id, { done: over(done), fail: over(fail) });
+			this.waiting.set(id, { session, done: over(done), fail: over(fail) });
 			const to = (this.process.stdio as unknown as Writable[])[3];
 			to.write(`${JSON.stringify({ id, method, params, ...(session && { sessionId: session }) })}\0`);
 		});
+	}
+
+	/** A session has ended: what it was asked gets no answer any more. */
+	drop(session: string): void {
+		for (const [id, asked] of this.waiting) {
+			if (asked.session !== session) continue;
+			this.waiting.delete(id);
+			asked.fail(new Error(GONE));
+		}
 	}
 
 	/** A command whose answer nobody needs. */
@@ -150,4 +159,5 @@ export class Connection {
 	}
 }
 
+export const GONE = "What this was meant for is gone from the page. Look at the page again with browser_read.";
 export const BUSY = "The page doesn't answer: a script of it is still busy.";

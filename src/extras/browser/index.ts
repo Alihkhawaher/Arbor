@@ -138,6 +138,7 @@ export class Tabs {
 
 	private lose(page: Page): void {
 		page.gone = true;
+		page.leave();
 		if (!this.pages.delete(page.id)) return;
 		this.changed();
 		if (this.pages.size) return;

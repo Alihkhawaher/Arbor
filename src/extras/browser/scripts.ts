@@ -168,10 +168,10 @@ export const SCRIPT = String.raw`(() => {
 		return { name: cut(name, 80), does, secret: secret(el) };
 	}
 
-	/** What lies over the middle of an element, so that a click wouldn't reach it. */
-	function over(el) {
+	/** What lies over this point of an element, so that a click wouldn't reach it. */
+	function over(el, across, down) {
 		const { left, top: above, width, height } = el.getClientRects()[0] ?? el.getBoundingClientRect();
-		const x = left + width / 2, y = above + height / 2;
+		const x = left + width * across, y = above + height * down;
 		let top = document.elementFromPoint(x, y);
 		while (top?.shadowRoot?.elementFromPoint(x, y) && top.shadowRoot.elementFromPoint(x, y) !== top) top = top.shadowRoot.elementFromPoint(x, y);
 		if (!top || near(top, el)) return "";
@@ -179,29 +179,33 @@ export const SCRIPT = String.raw`(() => {
 	}
 
 	const around = (el) => (el ? [el, ...around(el.assignedSlot || el.parentNode || el.host)] : []);
-	/** Whether a press on one is a press on the other: it is in it or around it, or its label. */
-	const near = (pressed, el) => around(pressed).some((one) => one === el || one === el.control || [...(el.labels || [])].includes(one)) || around(el).includes(pressed);
+	/** Whether a press on one is a press on the other: it is in it, in its label, in the same button, or around one that takes no press itself. */
+	const near = (pressed, el) => around(pressed).some((one) => one === el || one === el.control || [...(el.labels || [])].includes(one))
+		|| (around(el).includes(pressed) && (around(pressed).includes(el.closest(USABLE)) || getComputedStyle(el).pointerEvents === "none"));
+	/** A field that is written into. */
+	const isField = (el) => el.isContentEditable || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(checkbox|radio|file|submit|button|reset|image)$/.test(el.type));
 
 	/**
 	 * While the model presses something the gate is shut in every frame: what comes from the mouse or the keys is stopped before the
 	 * page hears of it, but for what was meant. Whatever the page puts in its way between the look and the press gets nothing.
 	 * It is open while there is none ("gate" is undefined or null), as for the user's own hand.
 	 */
+	const MOVED = "The focus has moved away from what this was meant for, so nothing was typed. Look at the page again with browser_read.";
 	let asked = null;
 	function guard(event) {
 		const { gate } = globalThis, { type, isTrusted } = event;
 		if (!gate || !isTrusted) return;
 		const at = event.composedPath()[0];
 		if (type === "pointerdown" || type === "keydown") {
-			const full = gate.el?.maxLength > 0 && gate.el.value.length >= gate.el.maxLength;
-			// A code with a field for each letter: the page itself goes on to the next.
-			if (gate.keys && full && at !== gate.el && at.matches?.("input")) gate.el = asked = at;
+			// After a letter the page itself may go on to its next field, as with a code. It is of the same document, so of the site that was judged.
+			if (gate.keys && gate.landed && isField(at)) gate.el = asked = at;
 			gate.down = !!gate.el && gate.keys === (type === "keydown") && (gate.keys ? at === gate.el : near(at, gate.el));
 			if (gate.down) gate.landed++;
 		}
 		if (type === "pointerup" && isFrame(at)) gate.stopped = true;
 		// What follows a press that landed is the page's own affair.
-		if (gate.down || (gate.keys && type === "beforeinput" && near(at, gate.el))) return;
+		if (gate.down) return;
+		if (gate.keys && type === "beforeinput" && near(at, gate.el)) return void gate.landed++;
 		event.preventDefault();
 		event.stopImmediatePropagation();
 		if (!/up$/.test(type)) gate.stopped = true;
@@ -210,12 +214,13 @@ export const SCRIPT = String.raw`(() => {
 		for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu", "keydown", "keypress", "keyup", "beforeinput"]) addEventListener(type, guard, true);
 	};
 	listen();
+	// A page that writes itself anew takes all listeners away.
+	new MutationObserver(listen).observe(document, { childList: true });
 
 	/** Only this element may be pressed; with keys, only what has the focus, which without an element is what was asked about. */
 	function shut(el, keys) {
-		listen(); // A page that writes itself anew takes all listeners away.
 		const now = keys ? focus() : el;
-		if (keys && (!now || (!el && now !== asked))) throw new Error("The focus has moved away from what this was meant for, so no key was pressed. Look at the page again with browser_read.");
+		if (keys && (!now || (!el && now !== asked))) throw new Error(MOVED);
 		if (keys) asked = now;
 		globalThis.gate = { el: now, keys, down: false, landed: 0, stopped: false };
 	}
@@ -226,14 +231,19 @@ export const SCRIPT = String.raw`(() => {
 		return !!gate?.stopped;
 	}
 	const landed = () => globalThis.gate.landed;
+	/** A long text at once, into a plain field that was meant. False: it is none, but an editor. */
+	function put(text) {
+		const { el } = globalThis.gate;
+		if (focus() !== el) throw new Error(MOVED);
+		return /^(INPUT|TEXTAREA)$/.test(el.tagName) && document.execCommand("insertText", false, text);
+	}
 
 	const tellOf = (el) => el.dispatchEvent(new Event("input", { bubbles: true, composed: true })) && el.dispatchEvent(new Event("change", { bubbles: true }));
 
 	/** Makes a field ready for typing: its content is selected. Fields that aren't typed into, such as a date, get their value here: true. */
 	function fill(el, text) {
 		if (el.tagName === "LABEL" && el.control) el = el.control;
-		const typed = el.isContentEditable || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(checkbox|radio|file|submit|button|reset|image)$/.test(el.type));
-		if (!typed) throw new Error("Nothing can be typed there: it is no field.");
+		if (!isField(el)) throw new Error("Nothing can be typed there: it is no field.");
 		if (el.disabled || el.readOnly) throw new Error("The field can't be changed now: it is disabled or only for reading.");
 		el.focus();
 		asked = focus();
@@ -260,7 +270,7 @@ export const SCRIPT = String.raw`(() => {
 	const checked = (el) => (el.control ?? el).checked ?? el.getAttribute("aria-checked") === "true";
 	const has = (text) => squeeze(document.body?.innerText).toLowerCase().includes(squeeze(text).toLowerCase());
 
-	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed };
+	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed, put };
 	addEventListener("input", (event) => {
 		const el = event.composedPath()[0];
 		if (el?.type === "password" && el.value) globalThis.${BINDING}?.("secret " + el.value);
