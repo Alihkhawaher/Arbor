@@ -43,3 +43,29 @@ soon as a command, a file or an address says something else than now. So a model
 - A command that is asked again and again asks the user first, in Bypass too, as it runs while nobody looks. Watching ends after a
   day unless the model says otherwise.
 - Ten for each session, thirty days ahead at most. They stand under their session in the list and can be stopped there.
+
+## Schedules
+
+A schedule begins a **new session** at its times, with a message that the user wrote. It has a project or a folder, and a model, thinking and
+mode if the user chose them. The session is named after the schedule and the day, it is always in Auto, and what it asks waits for the user.
+As the words are the user's own, what they allowed for good counts in it.
+
+- **When:** by this computer's clock, once at a time, or by the five fields of cron: minute, hour, day of the month, month, day of the
+  week. There are `*`, numbers, lists, ranges, steps, and the names of days and months in English. When a day of the month and a day of
+  the week are both given, one of them is enough, as in cron; when one of the two begins with `*`, both must fit. What never comes, such
+  as 30 February, is refused. Everywhere it stands in words: "Monday to Friday at 08:00".
+- **The clocks change:** what falls into the hour that is left out comes an hour later. In the hour that comes twice it goes off only the
+  first time, so one that runs every ten minutes rests for an hour in that night.
+- **Only while an Arbor runs that stays:** VS Code or `arbor web`, not `arbor -p`. What was missed goes off once, 5 seconds after the next start
+  or when the computer wakes, and its message says for when it was. One that is new, was off, or got other times has missed nothing.
+- **One time, one session,** however many programs run: for each time a file is made, which only one program can do, and then the session begins.
+  If Arbor ends just between the two, this time is left out: better none than two. The page says so.
+- **Passed over** is a time at which the session of the last time still works or waits for the user, or a sub session of it does. A command or
+  a timer that it left running doesn't count.
+- **It fails** without a model or a folder. The reason stands on the page, and it stays on for its next time. One for a single time is off
+  after that time, whatever came of it.
+- **The clock is put back:** a time that was done isn't done again. Only when the clock was more than a day ahead does it begin anew from now.
+- **By hand** it begins at once, also when it is off, and its times stay as they are.
+- **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
+  Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
+  One that the user switched off stays off until a question says that it is switched on.
