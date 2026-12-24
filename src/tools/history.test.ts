@@ -62,8 +62,8 @@ async function made(files: Record<string, string>, isGit = true) {
 			points.ended(info(id), command);
 			await points.rest();
 		},
-		back: async (item: number) => (await points.restore(info(id), item)).map(({ path, why }) => `${path} ${why}`).sort(),
-		forth: async () => (await points.undo(info(id))).map(({ path, why }) => `${path} ${why}`).sort(),
+		back: async (item: number) => ((await points.restore(info(id), item))?.stayed ?? []).map(({ path, why }) => `${path} ${why}`).sort(),
+		forth: async () => (await points.undo(info(id))).stayed.map(({ path, why }) => `${path} ${why}`).sort(),
 		list: async () => (await workspace.changes(id)).map(({ path, state }) => `${path} ${state}`),
 		change: (path: string) => workspace.change(id, path),
 	});

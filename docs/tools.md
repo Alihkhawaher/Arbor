@@ -33,6 +33,24 @@ runs in Bypass. When only the shell knows the place, it says so. What a program 
 seen: that nothing is written there doesn't mean that nothing left the computer. A command whose line leaves something running
 (`ssh host cat < a &`) counts as one that still runs, as long as that holds its output open. Which of these ask stands in [asking.md](asking.md).
 
+## Files by the user's own hand
+
+The page "Files" shows and changes the files of this computer. That is the user's own hand: no tool of an agent gets there, and it asks nothing.
+
+- **Places**: the user's folder, its main ones by where Windows has them now, as in OneDrive, and the drives. One that doesn't answer within two
+  seconds is left out.
+- **A list** has 10,000 entries at most. A link says that it is one; where it leads to another computer, it isn't looked at.
+- **Git's marks**: changed, added, not known, left out. A folder is changed when something below it is. A repository may name programs that make its
+  files ready (filters): none is started, so a file that such a program changes may count as changed once its time is another one.
+- **A search** goes by the name through all below the folder, also through what `.gitignore` names, the nearest first, up to 500. All words have to
+  be in the name; `*` and `?` stand for signs. It follows no links.
+- **Nothing is written over.** A copy gets a free name, `a (2).txt`; a move or a new name that is taken fails. It may be the same name with other capitals.
+- **Nothing is deleted for good.** What the recycle bin can't keep stays. A move to another drive is a copy, and the one before goes into the
+  bin; from a drive without one, as many sticks are, only a copy can go.
+- **Nothing is left in halves.** A copy stands beside its place as `.12345678.part` until it is whole, and goes when it is stopped, after the
+  file it is at.
+- **Never changed**: a drive itself, the user's own folder and its main ones, the system's folders, Arbor's data but for the projects in it.
+
 ## Checkpoints
 
 Before each message the project's files are kept as a tree of git's, in a store and with an index of the session's own. The user's
@@ -57,6 +75,15 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
   itself.
 - When no checkpoint can be made, the chat says why. Then a restore brings back only what Arbor's own tools changed, and never takes
   an older state for that message's.
+
+One file alone can be brought back, too, as it was before a message or before a restore. Arbor first says what that means, and how the file
+was changed. It goes by the same rule: when something else changed the file since, or there can't be a copy of how it is now, it stays, and
+Arbor says why. That can be taken back again, and *Undo* of the last restore still works. A folder that was deleted, or a file too large for
+a copy, comes back out of the recycle bin, unless something else is in its place; not on macOS, whose bin doesn't say where a thing was.
+Nothing is brought back while the session works.
+
+What a turn's commands changed is known when the turn has ended, there was a checkpoint, and no other session was at work in the folder. Else Arbor
+doesn't guess. A file that both a tool and a command changed is named without its number of lines.
 
 Several sessions and the user may work in one folder. So a file stays as it is, and the chat names it, when
 

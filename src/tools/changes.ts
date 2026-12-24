@@ -69,11 +69,12 @@ export class Changes {
 		if (one.after !== undefined && one.after !== printOf(path)) one.mixed = true;
 	}
 
-	/** After it was changed. */
-	wrote(session: string, path: string): void {
+	/** After it was changed. Whether it can be taken back. */
+	wrote(session: string, path: string): boolean {
 		const one = this.now(session, path);
 		if (one) one.after = printOf(path);
 		this.add(session, []);
+		return one !== undefined && !one.mixed;
 	}
 
 	private now = (session: string, path: string) =>

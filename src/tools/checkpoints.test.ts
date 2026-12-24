@@ -10,6 +10,7 @@ import { OwnCheckpoints } from "./checkpoints";
 import { Commands } from "./commands";
 import { onWindows } from "./files";
 import { shellFor } from "./shells";
+import { plainTrash, windowsTrash, type Trash } from "./trash";
 import { OwnWorkspace } from "./workspace";
 
 const never = new AbortController().signal;
@@ -39,7 +40,10 @@ async function made(files: Record<string, string>, { repository = true, commit =
 	}
 	const session = madeUpSession({ id: "one", folder: sub ? at(sub) : top });
 	const changes = new Changes(join(data, "checkpoints"));
-	const points = new OwnCheckpoints(join(data, "checkpoints"), changes);
+	// A bin of its own, never the user's, and with no question to Windows about it.
+	const bin = tempFolder();
+	const trash: Trash = { ...(onWindows ? windowsTrash(bin) : plainTrash(bin)), refuses: async () => null };
+	const points = new OwnCheckpoints(join(data, "checkpoints"), changes, trash);
 	const host = madeUpHost({ data, list: [session] });
 	host.settings["checkpoints.on"] = true;
 	points.host = host;
@@ -51,7 +55,11 @@ async function made(files: Record<string, string>, { repository = true, commit =
 		else write(name, content);
 		changes.wrote("one", at(name));
 	};
-	return { top, data, at, write, text, session, changes, points, host, workspace, tool, state: async () =>
+	const ends = async (isUnseen: boolean) => {
+		points.ended(session, isUnseen);
+		await points.rest();
+	};
+	return { ends, trash, top, data, at, write, text, session, changes, points, host, workspace, tool, state: async () =>
 		(await git(top, "status", "--porcelain=v2", "--branch")) + (await git(top, "stash", "list")) };
 }
 
@@ -87,7 +95,7 @@ test("restore and undo leave the user's repository as it is", async () => {
 	expect(p.text("a.txt")).toBe("changed");
 	expect(await git(p.top, "count-objects", "-v")).toBe(objects);
 	expect(existsSync(p.at("hook-ran"))).toBe(false);
-	expect(p.points.restore(p.session, 5)).rejects.toThrow("no copy");
+	expect(await p.points.restore(p.session, 5)).toBeNull();
 	await p.points.forget("one");
 	expect(readdirSync(join(p.data, "checkpoints"))).toEqual([]);
 });
@@ -192,7 +200,7 @@ test("it heals, and says what it can't do", async () => {
 	const off = await made({ "a.txt": "1" });
 	off.host.settings["checkpoints.on"] = false;
 	expect(await off.points.make(off.session, 1, never)).toBeNull();
-	expect(off.points.restore(off.session, 1)).rejects.toThrow("no copy");
+	expect(await off.points.restore(off.session, 1)).toBeNull();
 });
 
 test("a folder in a repository, and what git doesn't hold", async () => {
@@ -289,7 +297,7 @@ if (onWindows) test("names that git has in another case than the disk", async ()
 	rmSync(q.at("up/Sub"), { recursive: true });
 	q.write("up/new.txt", "new");
 	q.points.ended(session, true);
-	expect(await q.points.restore(session, 1)).toEqual([]);
+	expect((await q.points.restore(session, 1))?.stayed).toEqual([]);
 	expect(names.map(q.text)).toEqual(["mine", "mine", null, "1"]);
 });
 
@@ -378,9 +386,9 @@ test("a restore that the program didn't live to end can be done again, and undon
 		const next = new OwnCheckpoints(join(p.data, "checkpoints"), new Changes(join(p.data, "checkpoints")));
 		next.host = p.host;
 		const mine = [{ path: "c.txt", why: "changed" as const }];
-		if (undoes) expect(await next.undo(p.session)).toEqual(mine);
+		if (undoes) expect((await next.undo(p.session))?.stayed).toEqual(mine);
 		else {
-			expect(await next.restore(p.session, 1)).toEqual(mine);
+			expect((await next.restore(p.session, 1))?.stayed).toEqual(mine);
 			expect(all()).toEqual(["1", "1", "mine", null, "1"]);
 			await next.undo(p.session);
 		}
@@ -409,14 +417,14 @@ one.if(onWindows)("a file that another program has open is named, and comes back
 		for (let n = 0; n < 2; n++) await expect(p.points.restore(p.session, 1)).rejects.toThrow(/^Not back yet.*: (?:a\.txt, made|made\.txt, a)\.txt/);
 		await free();
 		expect(all()).toEqual(["2", "1", "2"]);
-		expect(await p.points.restore(p.session, 1)).toEqual([]);
+		expect((await p.points.restore(p.session, 1))?.stayed).toEqual([]);
 		expect(all()).toEqual(["1", "1", null]);
 		// One Undo for all of them; held, it can be done again as well.
 		free = await holds("b.txt");
 		await expect(p.points.undo(p.session)).rejects.toThrow("Not back yet");
 		await free();
 		expect(all()).toEqual(["2", "1", "2"]);
-		expect(await p.points.undo(p.session)).toEqual([]);
+		expect((await p.points.undo(p.session))?.stayed).toEqual([]);
 		expect(all()).toEqual(["2", "2", "2"]);
 	}
 }, 120_000);
@@ -498,9 +506,9 @@ for (const [setting, how] of [["true", "at once"], ["true", "after a message"], 
 	const wanted = Object.fromEntries(Object.entries(old).map(([name, text]) => [name, isLost || name === "both.txt" ? byGit(text) : text]));
 	const all = () => Object.fromEntries(Object.keys(now).map((name) => [name, p.text(name)]));
 	for (let n = 0; n < 2; n++) {
-		expect(await p.points.restore(p.session, 1)).toEqual([]);
+		expect((await p.points.restore(p.session, 1))?.stayed).toEqual([]);
 		expect(all()).toEqual({ ...wanted, ...fresh });
-		expect(await p.points.undo(p.session)).toEqual([]);
+		expect((await p.points.undo(p.session))?.stayed).toEqual([]);
 		expect(all()).toEqual(now);
 	}
 });
@@ -539,7 +547,7 @@ for (const how of ["false", "true", "input"]) test(`a restore gives back the ver
 		for (const name of Object.keys(all)) deed(name);
 		p.points.ended(p.session, true);
 		const after = bytes();
-		expect(await p.points.restore(p.session, turn + 1)).toEqual([]);
+		expect((await p.points.restore(p.session, turn + 1))?.stayed).toEqual([]);
 		expect(bytes()).toEqual(all);
 		await p.points.undo(p.session);
 		expect(bytes()).toEqual(after);
@@ -564,7 +572,7 @@ test("a file that git holds as a pointer comes back through the user's git", asy
 	await p.points.make(p.session, 1, never);
 	rmSync(p.at("a.big"));
 	p.points.ended(p.session, true);
-	expect(await p.points.restore(p.session, 1)).toEqual([]);
+	expect((await p.points.restore(p.session, 1))?.stayed).toEqual([]);
 	expect(p.text("a.big")).toBe("content");
 	// Changed, it is a file like any other.
 	p.write("a.big", "mine");
@@ -670,4 +678,110 @@ test("files for the screens", async () => {
 	expect(await p.workspace.exist(p.top, ["src/main.ts", "none.ts", "x.log", p.at("src")])).toEqual([p.at("src/main.ts"), null,
 		p.at("x.log"), p.at("src")]);
 	expect(p.workspace.changes("none")).rejects.toThrow("isn't there");
+});
+
+const row = (name: string, state: string, added: number, removed: number, kind = "file", path = name) => ({ kind, name, path, state, added, removed, kept: true });
+/** What it says, without the time of day. */
+const bring = async ({ points, session }: Awaited<ReturnType<typeof made>>, from: number | string, path: string, does: boolean) => {
+	const way = await points.bringBack(session, from, path, does);
+	return { ...way, says: way.says.replace(/\d\d:\d\d/, "14:55") };
+};
+const byPath = (rows: { path: string | null }[] | null | undefined) => rows?.toSorted((a, b) => (String(a.path) < String(b.path) ? -1 : 1));
+
+test("changedIn: what a turn's commands changed, without what the tools told", async () => {
+	const p = await made({ "a.txt": "1\n2\n", "gone.txt": "g\n", "both.txt": "b\n", "AGENTS.md": "x\n", ".gitignore": "*.log\n" });
+	await p.points.make(p.session, 1, never);
+	expect(await p.points.changedIn(p.session, 1)).toBeNull(); // It runs.
+	p.tool("tool.txt", "by a tool\n");
+	p.tool("both.txt", "by a tool\n");
+	p.write("both.txt", "by a tool\nand a command\n");
+	p.write("a.txt", "1\n3\n4\n");
+	p.write(".arbor/skills/deploy/SKILL.md", "s\n");
+	p.write("AGENTS.md", "y\n");
+	p.write("e.log", "ignored");
+	rmSync(p.at("gone.txt"));
+	await p.ends(true);
+	expect(byPath(await p.points.changedIn(p.session, 1))).toEqual([row("deploy", "new", 1, 0, "skill", ".arbor/skills/deploy/SKILL.md"),
+		row("AGENTS.md", "changed", 1, 1, "rules"), row("a.txt", "changed", 2, 1), row("both.txt", "changed", 0, 0), row("gone.txt", "gone", 0, 1)]);
+	await p.points.make(p.session, 5, never);
+	p.tool("a.txt", "z\n");
+	await p.ends(false);
+	expect(await p.points.changedIn(p.session, 5)).toEqual([]);
+	expect(await p.points.changedIn(p.session, 7)).toBeNull();
+	const plain = await made({ "a.txt": "1" }, { repository: false });
+	await plain.points.make(plain.session, 1, never);
+	plain.write("a.txt", "2");
+	await plain.ends(true);
+	expect(await plain.points.changedIn(plain.session, 1)).toBeNull();
+});
+
+test("bringBack: one file, told first, and back again by its mark", async () => {
+	const p = await made({ "a.txt": "1\n", "b.txt": "b\n" });
+	await p.points.make(p.session, 1, never);
+	p.write("a.txt", "2\n");
+	p.write("b.txt", "c\n");
+	p.write("d/new.txt", "n\n");
+	expect(await bring(p, 1, "a.txt", true)).toMatchObject({ can: false, says: "The session works just now. Stop it, or wait until it is through." });
+	await p.ends(true);
+	await p.points.make(p.session, 4, never);
+	p.tool("a.txt", "3\n");
+	await p.ends(false);
+	const state = () => readFileSync(join(p.data, "checkpoints", "one", "state.json"), "utf8");
+	const before = state();
+	const told = await bring(p, 1, "a.txt", false);
+	expect(told).toEqual({ can: true, says: "Back to before your message of 14:55. Its later changes go too.", change: "@@ -1 +1 @@\n-1\n+2" });
+	expect([p.text("a.txt"), state()]).toEqual(["3\n", before]);
+	const done = await bring(p, 1, "a.txt", true);
+	expect(done).toEqual({ ...told, mark: "2" });
+	expect(["a.txt", "b.txt", "d/new.txt"].map(p.text)).toEqual(["1\n", "c\n", "n\n"]);
+	expect(await bring(p, 1, "a.txt", false)).toMatchObject({ can: false, says: "It is as it was then already." });
+	const again = await bring(p, done.mark ?? "", "a.txt", true);
+	expect(again).toMatchObject({ can: true, says: "Back to before the restore of 14:55.", change: "@@ -1 +1 @@\n-3\n+1" });
+	expect(p.text("a.txt")).toBe("3\n");
+	// One that wasn't there goes, with its folder.
+	expect(await bring(p, 1, "d/new.txt", true)).toMatchObject({ can: true, says: "It goes, as it wasn't there before your message of 14:55." });
+	expect(existsSync(p.at("d"))).toBe(false);
+	// Somebody else's change stays.
+	p.write("b.txt", "mine\n");
+	expect(await bring(p, 1, "b.txt", true)).toEqual({ can: false, says: "Something else changed it since, so it stays as it is.", change: "@@ -1 +1 @@\n-b\n+c" });
+	expect(p.text("b.txt")).toBe("mine\n");
+	for (const [from, name] of [[1, "none.txt"], [9, "a.txt"], ["99", "a.txt"], ["x", "a.txt"]] as const)
+		expect(await bring(p, from, name, true)).toEqual({ can: false, says: "There is no copy of how it was then.", change: "" });
+});
+
+test("bringBack keeps the undo of the last whole restore, and what a restore changed is told", async () => {
+	const p = await made({ "a.txt": "1\n", "b.txt": "b\n" });
+	await p.points.make(p.session, 1, never);
+	p.write("a.txt", "2\n");
+	p.write("b.txt", "c\nd\n");
+	await p.ends(true);
+	const restored = await p.points.restore(p.session, 1);
+	expect({ ...restored, changed: byPath(restored?.changed) }).toMatchObject({ stayed: [], mark: "1", changed: [row("a.txt", "changed", 1, 1), row("b.txt", "changed", 1, 2)] });
+	expect(await bring(p, restored?.mark ?? "", "a.txt", true)).toMatchObject({ can: true });
+	expect(["a.txt", "b.txt"].map(p.text)).toEqual(["2\n", "b\n"]);
+	expect(await p.points.undo(p.session)).toMatchObject({ stayed: [], changed: [row("b.txt", "changed", 2, 1)] });
+	expect(["a.txt", "b.txt"].map(p.text)).toEqual(["2\n", "c\nd\n"]);
+	await expect(p.points.undo(p.session)).rejects.toThrow("no restore");
+});
+
+test("bringBack without git: by the tools' copies, and a folder out of the bin", async () => {
+	const p = await made({ "a.txt": "1\n", "d/b.txt": "b" }, { repository: false });
+	await p.points.make(p.session, 1, never);
+	p.tool("a.txt", "2\n");
+	await p.trash.take(p.at("d"));
+	await p.ends(false);
+	expect(await bring(p, 1, "a.txt", true)).toMatchObject({ can: true, change: "@@ -1 +1 @@\n-1\n+2" });
+	expect(p.text("a.txt")).toBe("1\n");
+	const told = await bring(p, 1, "d", false);
+	expect([told, existsSync(p.at("d"))]).toEqual([{ can: true, says: "Back out of the recycle bin.", change: "" }, false]);
+	const done = await bring(p, 1, "d", true);
+	expect(p.text("d/b.txt")).toBe("b");
+	expect(await bring(p, done.mark ?? "", "d", true)).toMatchObject({ can: true, says: "It goes into the recycle bin again." });
+	expect(existsSync(p.at("d"))).toBe(false);
+	// Something else is in its place now.
+	p.write("d", "a file");
+	expect(await bring(p, 1, "d", true)).toMatchObject({ can: false });
+	expect(p.text("d")).toBe("a file");
+	expect(await bring(p, "bin", ".", true)).toMatchObject({ can: false, says: "It can't go into the recycle bin: the session's own folder is in it." });
+	expect(existsSync(p.top)).toBe(true);
 });

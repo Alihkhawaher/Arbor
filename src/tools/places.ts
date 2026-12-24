@@ -14,13 +14,14 @@ const ofHooks = (path: string) => /[\\/]\.arbor(?:[\\/]hooks\.json)?[\\/]?$/i.te
 const ofEditor = (path: string) => /[\\/](?:Code(?: - Insiders)?|VSCodium|Cursor|Windsurf)[\\/]User(?:[\\/]|$)/.test(path);
 /** In Arbor's folder, but like any project: what is there starts nothing by itself. */
 const SHARED = ["connectors", "example", "tasks"];
+export const sharedIn = (data: string) => SHARED.map((name) => join(data, name));
 
 /** Whether it is one of Arbor's own files, which may hold what is private and change what is allowed. */
 export function isArbors({ session, host }: Where, path: string): boolean {
 	const data = realPath(host.data);
 	const folder = realPath(session.folder);
 	if (!isInside(data, path) || (isInside(data, folder) && isInside(folder, path))) return false;
-	return !SHARED.some((name) => isInside(join(data, name), path));
+	return !sharedIn(data).some((shared) => isInside(shared, path));
 }
 
 /** The user's own folder, as a shell or a program's code writes it. */

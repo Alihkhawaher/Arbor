@@ -1,6 +1,6 @@
 /** The tool that deletes a file or a folder, by the recycle bin. */
 
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import type { Tool, ToolContext } from "../api";
@@ -10,15 +10,17 @@ import { NOT_IN_PLAN } from "./edit";
 import { entryAt, isFar, isInside, itselfAt, onWindows, realPath, shown, slashes } from "./files";
 import { asksToEdit } from "./places";
 import { pathIn } from "./read";
+import { decode } from "./text";
+import { toldOf } from "./told";
 import { stuck, type Trash } from "./trash";
 
 /** Folders of the system, and the user's own main ones: what is in the second may go. */
-const SYSTEM = onWindows
+export const SYSTEM = onWindows
 	? [process.env.SystemRoot, process.env.ProgramFiles, process.env["ProgramFiles(x86)"], process.env.ProgramData]
 		.filter((path) => path !== undefined)
 	: ["/bin", "/boot", "/dev", "/etc", "/lib", "/opt", "/proc", "/sbin", "/sys", "/usr", "/var", "/System", "/Library",
 		"/Applications"];
-const MAIN = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Movies", "OneDrive", "AppData", "AppData/Local",
+export const MAIN = ["Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos", "Movies", "OneDrive", "AppData", "AppData/Local",
 	"AppData/Roaming", "Library", ".config", ".ssh", ".local"];
 
 /** Why this is never deleted; null when it may be. */
@@ -83,11 +85,13 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			stopIfAsked(context);
 			// Its content is kept for the list of what this session changed, unless it is too much, as it may be in a folder.
 			const found = entryAt(path);
+			const text = found?.isFile() && found.size <= LARGE ? decode(readFileSync(path))?.text ?? "" : "";
+			const gone = (kept: boolean) => context.did({ changed: toldOf(path, context.session, context.host.data, text, null, kept) });
 			if (found?.isFile() && found.size <= LARGE) changes.keep(id, path);
 			else changes.unseen.add(id);
 			if (why) {
 				rmSync(path, { recursive: true });
-				changes.wrote(id, path);
+				gone(changes.wrote(id, path));
 				return { ok: true, text: `Deleted ${name} for good, as the user agreed.` };
 			}
 			try {
@@ -96,6 +100,7 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 				throw new Error(stuck(name, error));
 			}
 			changes.wrote(id, path);
+			gone(true);
 			return { ok: true, text: `Moved ${name} to the recycle bin.` };
 		},
 	};
