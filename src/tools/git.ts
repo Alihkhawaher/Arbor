@@ -5,7 +5,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 import { entryAt, onWindows } from "./files";
 
 /** Settings that no repository can take back: no program of its own as a watcher or hook, none that hides in another one. */
-const SETTINGS = [["safe.bareRepository", "explicit"], ["core.fsmonitor", "false"],
+export const SETTINGS = [["safe.bareRepository", "explicit"], ["core.fsmonitor", "false"],
 	["core.hooksPath", onWindows ? "NUL" : "/dev/null"]];
 
 export function settingsOfGit(settings = SETTINGS): Record<string, string> {

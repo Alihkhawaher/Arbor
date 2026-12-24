@@ -9,17 +9,22 @@ export interface Twig {
 	level: number; at: number; of: number;
 	/** Undefined: there is nothing under it. */
 	open?: boolean;
+	/** Quieter than the others. */
+	dim?: boolean;
 }
 /** As high as a row is, in look.css, too. */
 const LINE = 30;
 /** Rows are drawn this far beyond what shows, and in steps of as many. */
 const BEYOND = 10;
 
-interface ItemProps { row: Twig; index: number; on: boolean; stop: boolean; draw: (row: never) => Child }
-const Item = memo(({ row, index, on, stop, draw }: ItemProps) => (
+const usual = (level: number) => 10 + Math.max(0, level - 2) * 20;
+
+interface ItemProps { row: Twig; index: number; on: boolean; stop: boolean; inset: (level: number) => number; list: boolean; draw: (row: never) => Child }
+const Item = memo(({ row, index, on, stop, inset, list, draw }: ItemProps) => (
 	<div
-		role="treeitem" aria-label={row.words} aria-level={row.level} aria-setsize={row.of} aria-posinset={row.at} aria-expanded={row.open} aria-current={on ? "true" : undefined}
-		className={names("row", on && "on", row.level > 2 && "sub")} data-row={index} tabIndex={stop ? 0 : -1} style={{ top: index * LINE, "--in": `${10 + Math.max(0, row.level - 2) * 20}px` }}
+		role={list ? "option" : "treeitem"} aria-label={row.words} aria-level={list ? undefined : row.level} aria-setsize={row.of} aria-posinset={row.at} aria-expanded={row.open}
+		aria-current={on && !list ? "true" : undefined} aria-selected={list ? on : undefined}
+		className={names("row", on && "on", row.level > 2 && "sub", row.dim && "dim")} data-row={index} tabIndex={stop ? 0 : -1} style={{ top: index * LINE, "--in": `${inset(row.level)}px` }}
 	>
 		{draw(row as never)}
 	</div>
@@ -32,12 +37,20 @@ export interface TreeProps<T extends Twig> {
 	on: string | null;
 	/** What is in a row. Stays the same function. */
 	draw: (row: T) => Child;
-	onPress: (row: T) => void;
+	onPress: (row: T, byKey: boolean) => void;
 	onFold: (row: T) => void;
 	/** The right mouse button, or the menu key. */
 	onMenu: (row: T, event: Happening<MouseEvent>) => void;
 	/** F2 or Delete. */
 	onKey: (row: T, key: string) => void;
+	/** How far in a row of this level begins. Stays the same function. */
+	inset?: (level: number) => number;
+	/**
+	 * With these it is a list of which several can be chosen, as in any window with files: a press chooses, two open, Ctrl adds or takes away, Shift goes on
+	 * to there; the arrows choose, Space adds or takes away, Enter opens. What `on` brings into sight has the Tab key, too.
+	 */
+	chosen?: ReadonlySet<string>;
+	onChoose?: (row: T, how: "only" | "also" | "to") => void;
 }
 
 /**
@@ -59,8 +72,9 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 	draws.current = true;
 
 	const find = (id: string | null) => (id === null ? -1 : rows.findIndex((row) => row.id === id));
-	const own = find(stop);
-	const at = own >= 0 ? own : stop === null ? Math.max(0, find(p.on)) : Math.min(last.current, rows.length - 1);
+	// What comes into sight in a list has the Tab key at once, before anyone gives it the keyboard.
+	const own = find(p.chosen && p.on !== null && p.on !== seen.current && find(p.on) >= 0 ? p.on : stop);
+	const at = own >= 0 ? own : stop === null ? Math.max(0, find(p.on)) : Math.max(0, Math.min(last.current, rows.length - 1));
 	last.current = at;
 
 	const area = () => box.current!.closest(".scrolls") as HTMLElement;
@@ -99,6 +113,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 		else if (index >= 0 && seen.current !== p.on) {
 			seen.current = p.on;
 			show(index);
+			if (p.chosen) setStop(p.on);
 		}
 		look();
 	});
@@ -117,7 +132,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 	/** The row that something happened in; undefined when it was in a menu of it. */
 	const rowOf = (event: Happening<Event>): T | undefined => {
 		const target = event.target as Element;
-		const line = target.closest<HTMLElement>("[role=treeitem]");
+		const line = target.closest<HTMLElement>("[data-row]");
 		return line && !target.closest(":popover-open, dialog") ? rows[Number(line.dataset.row)] : undefined;
 	};
 	const keys = (event: Happening<KeyboardEvent>) => {
@@ -126,8 +141,9 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 		const { key } = event;
 		const index = rows.indexOf(row);
 		const page = Math.max(1, Math.floor(area().clientHeight / LINE) - 1);
-		const self = (event.target as Element).matches("[role=treeitem]");
-		if ((key === "Enter" || key === " ") && self) p.onPress(row);
+		const self = (event.target as Element).matches("[data-row]");
+		if (key === " " && self && p.onChoose) p.onChoose(row, "also");
+		else if ((key === "Enter" || key === " ") && self) p.onPress(row, true);
 		else if (key === "F2" || key === "Delete") p.onKey(row, key);
 		else if (key === "ArrowLeft" || key === "ArrowRight") {
 			if (row.open === (key === "ArrowLeft")) p.onFold(row);
@@ -137,6 +153,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 			const next = steps[key] ?? byLetters(key, index, rows.map(({ name }) => name));
 			if (!(key in steps) && next < 0) return;
 			goTo(next);
+			if (rows[next]) p.onChoose?.(rows[next], event.shiftKey && key in steps ? "to" : "only");
 		}
 		event.preventDefault();
 		event.stopPropagation();
@@ -145,7 +162,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 	const drawn = rows.map((_, index) => index).filter((index) => (index >= from && index < to) || index === at);
 	return (
 		<div
-			role="tree" aria-label={p.label} className="tree" ref={box} style={{ height: rows.length * LINE }} onKeyDown={keys}
+			role={p.chosen ? "listbox" : "tree"} aria-multiselectable={p.chosen ? true : undefined} aria-label={p.label} className="tree" ref={box} style={{ height: rows.length * LINE }} onKeyDown={keys}
 			onFocus={(event) => {
 				mine.current = true;
 				const row = rowOf(event);
@@ -156,14 +173,19 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 				const row = rowOf(event);
 				if (!row || event.target.closest("button")) return;
 				if (event.target.closest(".fold")) p.onFold(row);
-				else p.onPress(row);
+				else if (p.onChoose) p.onChoose(row, event.shiftKey ? "to" : event.ctrlKey || event.metaKey ? "also" : "only");
+				else p.onPress(row, false);
+			}}
+			onDoubleClick={(event) => {
+				const row = rowOf(event);
+				if (row && p.onChoose && !held(event) && !event.shiftKey) p.onPress(row, false);
 			}}
 			onContextMenu={(event) => {
 				const row = rowOf(event);
 				if (row) p.onMenu(row, event);
 			}}
 		>
-			{drawn.map((index) => <Item key={rows[index].id} row={rows[index]} index={index} on={rows[index].id === p.on} stop={index === at} draw={p.draw as ItemProps["draw"]} />)}
+			{drawn.map((index) => <Item key={rows[index].id} row={rows[index]} index={index} on={p.chosen ? p.chosen.has(rows[index].id) : rows[index].id === p.on} stop={index === at} inset={p.inset ?? usual} list={p.chosen !== undefined} draw={p.draw as ItemProps["draw"]} />)}
 		</div>
 	);
 }

@@ -21,13 +21,13 @@ export function marked(text: string, words: string): Child {
 	return text.split(new RegExp(`(${each.join("|")})`, "giu")).map((part, index) => (index % 2 ? <mark key={index}>{part}</mark> : part));
 }
 
-/** Counts the changes of the memory, once a second at most: while much is read in, it tells of them several times a second. */
-function useChanges(): number {
+/** Counts the changes of the memory or the history, once a second at most: at work they tell of them several times a second. */
+export function useChanges(of: "memory" | "history"): number {
 	const [times, setTimes] = useState(0);
 	useEffect(() => {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const leave = arbor.listen((event) => {
-			if (event.type !== "changed" || event.what !== "memory") return;
+			if (event.type !== "changed" || event.what !== of) return;
 			timer ??= setTimeout(() => {
 				timer = undefined;
 				setTimes((before) => before + 1);
@@ -42,7 +42,7 @@ function useChanges(): number {
 }
 
 export function MemoryScreen() {
-	const changes = useChanges();
+	const changes = useChanges("memory");
 	const [counts, countAgain] = useAsked(() => arbor.memory.counts(), [changes]);
 	const [old, oldAgain] = useAsked(() => arbor.memory.old(), [changes]);
 	const [projects = []] = useAsked(() => arbor.backend.projects(), [], "projects");

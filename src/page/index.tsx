@@ -8,6 +8,8 @@ import { Empty } from "./parts/mark";
 import { Tips } from "./parts/tip";
 import { BrowserScreen } from "./pages/browser";
 import { ConnectorsScreen } from "./pages/connectors";
+import { FilesScreen } from "./pages/files";
+import { HistoryScreen } from "./pages/history";
 import { MemoryScreen } from "./pages/memory";
 import { SchedulesScreen } from "./pages/schedules";
 import { Sessions } from "./pages/sessions";
@@ -23,7 +25,7 @@ import { type Child, createRoot, Guard } from "./view";
 function Screen({ at }: { at: Place }): Child {
 	switch (at.page) {
 		case "chat":
-			return at.session ? <SessionScreen key={at.session} id={at.session} /> : <NewSessionScreen key={JSON.stringify(at.under)} under={at.under ?? {}} />;
+			return at.session ? <SessionScreen key={at.session} id={at.session} item={at.item} /> : <NewSessionScreen key={JSON.stringify(at.under)} under={at.under ?? {}} />;
 		case "settings":
 			return <SettingsScreen at={at.at} />;
 		case "stats":
@@ -39,8 +41,9 @@ function Screen({ at }: { at: Place }): Child {
 		case "connectors":
 			return <ConnectorsScreen />;
 		case "files":
+			return <FilesScreen folder={at.folder} />;
 		case "history":
-			return <Empty title={at.page === "files" ? "Files" : "History"}>This page isn't drawn yet.</Empty>;
+			return <HistoryScreen session={at.session} />;
 		case "schedules":
 			return <SchedulesScreen />;
 	}
@@ -67,14 +70,14 @@ const Broken = ({ error }: { error: unknown }) => (
 
 function Page() {
 	const at = place.use();
-	// The settings keep what is searched and typed while one goes from page to page.
+	// The settings, and the files, keep what is searched and typed while one goes from page to page.
 	const { page } = at;
 	const beside = begun.where === "browser" && page !== "sessions";
 	return (
 		<main className={`arbor ${begun.where}`}>
 			{beside && <Sessions />}
 			{beside && <div className="way-back"><Button icon={<FolderOpen size={16} />} kind="plain" onPress={() => go({ page: "sessions" })}>Sessions</Button></div>}
-			<Guard key={page === "settings" || page === "browser" ? page : JSON.stringify(at)} instead={(error: unknown) => <Broken error={error} />}><Screen at={at} /></Guard>
+			<Guard key={page === "settings" || page === "browser" || page === "files" ? page : JSON.stringify(at)} instead={(error: unknown) => <Broken error={error} />}><Screen at={at} /></Guard>
 			<Notice />
 			<Tips />
 		</main>

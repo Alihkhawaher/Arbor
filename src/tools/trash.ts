@@ -24,8 +24,8 @@ async function sizeOf(path: string): Promise<number> {
 	return all.reduce((sum, size) => sum + size, 0);
 }
 
-const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
-const said = async (program: string, ...args: string[]): Promise<string> => {
+export const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
+export const said = async (program: string, ...args: string[]): Promise<string> => {
 	const answer = await runProgram(join(system, `${program}.exe`), args, system, { seconds: 10 });
 	return answer.ok ? answer.out.toString() : "";
 };

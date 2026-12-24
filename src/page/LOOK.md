@@ -64,6 +64,7 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
   Where it warns (`warns`) Enter allows nothing, not on a button that says yes either, for once or for good: Ctrl+Enter does, or a press, by Space too, and the key stands on the button.
   All of what is asked for can be seen: letters that hide are shown by number (`honest`), long lines go on in the next one, and
   what is below is counted (`Long`).
+- **`Tree`** has rows of one height and draws those in sight. With `chosen` it is a list as in any window with files: one press chooses, two open, Ctrl and Shift choose several.
 - **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until
   the reader scrolls up; nothing above moves what is being read. For a screen reader it is a list; what a session has come to is said
   once, in a few words, apart from it (`Told`); of a failure also why.

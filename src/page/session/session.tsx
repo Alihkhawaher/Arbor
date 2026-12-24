@@ -24,7 +24,8 @@ import { useFileMenu } from "./named";
 import { Marking, type Piece, point, unwritten } from "./pieces";
 import { partsOf, SHOWS, type Shows, ShowsMenu, showsContext } from "./shows";
 
-export function SessionScreen({ id }: { id: string }) {
+/** `item`: what is shown first, in place of the end. */
+export function SessionScreen({ id, item }: { id: string; item?: number }) {
 	const info = useSession(id);
 	const followed = useFollowed(id);
 	const [again, setAgain] = useState(0);
@@ -90,6 +91,17 @@ export function SessionScreen({ id }: { id: string }) {
 		const hand: Hand = { followed, leads, shows, menu, lead: (item, quote) => void lead(item, quote) };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
 	}, [followed, leads, shows]);
+
+	const ready = Boolean(followed.chat && values);
+	useEffect(() => {
+		if (!ready || !item) return;
+		void followed.reach((items) => items.find((each) => each.id === item)).then(async (key) => {
+			if (!key) return;
+			list.current?.show(key);
+			for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+			list.current?.row(key)?.animate([{ background: "var(--soft)" }, { background: "var(--soft)" }], 3000);
+		});
+	}, [ready, item]);
 
 	const restored = followed.chat?.items.findLast((item): item is NoteItem => item.type === "note" && item.undo !== undefined);
 	const stop = () => void run(arbor.backend.stop(id));
@@ -252,12 +264,19 @@ export function SessionAsked({ what, info, onClose }: { what: Asked; info: Sessi
 }
 
 /** Asks for a name. */
-export function Rename({ title, name, onClose, onName }: { title: string; name: string; onClose: () => void; onName: (name: string) => Promise<unknown> }) {
+export function Rename({ title, name, does = "Save", marks, onClose, onName }: {
+	title: string; name: string; does?: string;
+	/** So many letters are marked, for typing over them. */
+	marks?: number;
+	onClose: () => void; onName: (name: string) => Promise<unknown>;
+}) {
 	const [typed, setTyped] = useState(name);
+	const field = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
+	useEffect(() => field.current?.setSelectionRange(0, marks ?? name.length), []);
 	const save = () => typed.trim() && void run(onName(typed.trim())).then((well) => well && onClose());
 	return (
-		<FormDialog title={title} onClose={onClose} changed={typed !== name} go={<Button kind="go" disabled={!typed.trim()} onPress={save}>Save</Button>}>
-			<Field value={typed} onChange={setTyped} label={title} onEnter={save} />
+		<FormDialog title={title} onClose={onClose} changed={typed !== name} go={<Button kind="go" disabled={!typed.trim()} onPress={save}>{does}</Button>}>
+			<Field value={typed} onChange={setTyped} label={title} onEnter={save} hold={field} />
 		</FormDialog>
 	);
 }
