@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Host, SecretKind, Secrets, ToolContext, Vault, VaultEntry, VaultUse } from "../../api";
-import { type Entry, fieldsAfter, isHidden, isSafe, KINDS, labelOf, nameFor, openOf, ownerOf, siteOf } from "./entries";
+import { asksIn, type Entry, fieldsAfter, isHidden, isSafe, KEY_ASKS, KINDS, labelOf, mayAsk, nameFor, openOf, ownerOf, siteOf } from "./entries";
 import { hider, toldOf } from "../util";
 import { isOpen, vaultKey } from "./key";
 
@@ -19,7 +19,6 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/;
 const NAMES = "A name in the vault has letters, digits, \".\", \"_\", \"-\" and \"/\", 120 at most, and begins with a letter or digit.";
 const GONE = "There is no such entry in the vault.";
 const TAKEN = "There is an entry of this name already. Take another one.";
-const NO_ASKING = "Arbor can't ask each time yet.";
 /** What nobody types in on the page of the vault: their own pages do that. */
 const NOT_ANYBODYS = /^(provider|mcp|arbor)\/|\/sign-in$/;
 const FILLED = ["user", "password"]; // What the browser fills in of a sign-in.
@@ -74,10 +73,19 @@ function alone(db: DatabaseSync, work: () => void): void {
 /** The long words of a longer value, as the tokens of a sign-in or the lines of a private key. Plain addresses are no secret. */
 const inside = (value: string) => value.split(/\\n|[\s"',;=]+/).filter((one) => one.length >= 16 && !/^\w+:\/\/[^@]*$/.test(one));
 
+/** An entry that asks each time, and the user said no, or nobody can be asked. */
+export class NotNow extends Error {}
+
+type Use = Parameters<Secrets["take"]>[1];
+/** An entry that may go where it is wanted. `about`: what the question says of it besides its label. */
+interface Fit { kind: SecretKind; label: string; about: string; fields: Record<string, string>; asks: boolean }
+
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
 	private closed = false;
 	private readonly keyFile: string;
+	/** The user's answers, one for each entry and place, as long as a call runs. */
+	private readonly said = new WeakMap<ToolContext, Map<string, Promise<boolean>>>();
 
 	/** `changed`: a name came, went or has a new value. */
 	constructor(
@@ -87,28 +95,48 @@ export class VaultStore implements Secrets {
 		this.keyFile = join(folder, "vault-key.json");
 	}
 
-	/** `session`: in the log, for whom it was read. A name that isn't there is null, and stands in the log too, as does no key. */
-	async get(name: string, who: string, session: string | null = null): Promise<string | null> {
+	/**
+	 * `session`: in the log, for whom it was read. A name that isn't there is null, and stands in the log too, as does no key.
+	 * `yes`: the user is at it, so that a key that asks each time comes as well.
+	 */
+	async get(name: string, who: string, session: string | null = null, yes = false): Promise<string | null> {
 		const { db, key } = await this.ready();
 		const row = this.valid(name) ? this.row(db, name) : undefined;
-		if (this.valid(name)) this.write(db, name, row ? "read" : this.kindOf(db, name) ? "refused" : "missing", who, session);
-		if (!row) return null;
+		const found = row && this.keyIn(key, name, row);
+		const isFree = found && (yes || !found.ask);
+		if (this.valid(name)) this.write(db, name, isFree ? "read" : this.kindOf(db, name) ? "refused" : "missing", who, session);
+		if (!isFree) return null;
 		db.prepare("UPDATE secrets SET used = ? WHERE name = ?").run(Date.now(), name);
-		return this.unseal(key, name, row);
+		return found.value;
+	}
+
+	/** Whether this is a key that asks each time. */
+	async asks(name: string): Promise<boolean> {
+		const { db, key } = await this.ready();
+		const row = this.valid(name) ? this.row(db, name) : undefined;
+		return !!row && this.keyIn(key, name, row).ask;
 	}
 
 	set(name: string, value: string | null, who: string): Promise<void> {
 		return this.change(name, value, who);
 	}
 
-	/** A key. `label` undefined: it stays. `isNew` false: only its label is another. */
+	/** A key. `label`, `ask` undefined: they stay. `isNew` false: it has the same value. */
 	async change(
-		name: string, value: string | null, who: string, label?: string, session: string | null = null, isNew = true,
+		name: string, value: string | null, who: string, label?: string, session: string | null = null, isNew = true, ask?: boolean,
 	): Promise<void> {
 		if (!this.valid(name)) throw new Error(NAMES);
 		if (value === "") throw new Error("An empty secret can't be kept.");
 		const { db, key } = await this.ready();
 		const had = this.row(db, name);
+		const isAsking = () => {
+			try {
+				return !!had && this.keyIn(key, name, had).ask;
+			} catch {
+				return false; // It is damaged, and this mends it.
+			}
+		};
+		if (ask && !mayAsk(name)) throw new Error("Arbor uses this one by itself, so it can't ask each time.");
 		const other = had ? null : this.kindOf(db, name);
 		if (other) throw new Error(`"${name}" is ${KINDS[other]} in the vault, and no key. Take another name.`);
 		if (value === null) {
@@ -117,7 +145,7 @@ export class VaultStore implements Secrets {
 		} else {
 			db.prepare("INSERT INTO secrets (name, label, sealed, changed) VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET "
 				+ "label = excluded.label, sealed = excluded.sealed, changed = CASE WHEN ? THEN excluded.changed ELSE changed END")
-				.run(name, label ?? (had?.label as string) ?? "", seal(key, name, value), Date.now(), isNew ? 1 : 0);
+				.run(name, label ?? (had?.label as string) ?? "", seal(key, (ask ?? isAsking() ? "?" : "") + name, value), Date.now(), isNew ? 1 : 0);
 		}
 		this.write(db, name, value === null ? "removed" : had ? "changed" : "added", who, session);
 		this.changed();
@@ -131,7 +159,7 @@ export class VaultStore implements Secrets {
 	/** One that is damaged makes it fail as well: nobody knows whether it stands in the text. */
 	async hide(text: string): Promise<string> {
 		const { db, key } = await this.ready();
-		const keys = (db.prepare("SELECT name, label, sealed FROM secrets").all() as Row[]).map((row) => this.unseal(key, String(row.name), row));
+		const keys = (db.prepare("SELECT name, label, sealed FROM secrets").all() as Row[]).map((row) => this.keyIn(key, String(row.name), row).value);
 		const fields = db.prepare("SELECT name FROM entries").all().flatMap(({ name }) => {
 			const { kind, fields } = this.entry(db, key, String(name))!;
 			return Object.entries(fields).flatMap(([field, value]) => (isHidden(kind, field) ? [value] : []));
@@ -147,11 +175,11 @@ export class VaultStore implements Secrets {
 		return rows.map((row): VaultEntry => {
 			const { name, kind, label: given, changed, used } = row as unknown as Seen;
 			const [of, label] = [ownerOf(name), given || labelOf(name)];
-			const all = { name, label, kind, of, open: {}, about: label === name ? "" : name, ask: of === "user" ? false : null, says: "", changed, used };
-			if (kind === "key") return all;
+			const all = { name, label, kind, of, open: {}, about: label === name ? "" : name, ask: null, says: "", changed, used };
 			try {
+				if (kind === "key") return mayAsk(name) ? { ...all, ask: this.keyIn(key, name, this.row(db, name)!).ask, says: KEY_ASKS } : all;
 				const entry = this.entry(db, key, name)!;
-				return { ...all, kind: entry.kind, label: entry.label, open: openOf(entry) };
+				return { ...all, kind: entry.kind, label: entry.label, open: openOf(entry), ask: entry.kind === "note" ? null : asksIn(entry) };
 			} catch (error) {
 				return { ...all, about: (error as Error).message };
 			}
@@ -159,15 +187,14 @@ export class VaultStore implements Secrets {
 	}
 
 	private async add(who: string, { name: given, label, kind, fields, ask }: Parameters<Vault["add"]>[0]): Promise<string> {
-		if (ask) throw new Error(NO_ASKING);
 		const taken = await this.names();
 		const name = given?.trim() || nameFor(label, kind, taken);
 		if (!this.valid(name)) throw new Error(NAMES);
 		if (NOT_ANYBODYS.test(name)) throw new Error("That name is Arbor's own. Take another one.");
 		if (taken.includes(name)) throw new Error(TAKEN);
 		const all = fieldsAfter(kind, {}, fields);
-		if (kind === "key") await this.change(name, all.value, who, label.trim());
-		else await this.keep(name, who, { kind, label: label.trim() || name, fields: all });
+		if (kind === "key") await this.change(name, all.value, who, label.trim(), null, true, ask);
+		else await this.keep(name, who, { kind, label: label.trim() || name, fields: all, ask });
 		return name;
 	}
 
@@ -207,28 +234,49 @@ export class VaultStore implements Secrets {
 		{ name, label, kind, fields: FILLED.filter((field) => fields[field]) }
 	));
 
-	async take(context: ToolContext, { name, fields, who, at }: Parameters<Secrets["take"]>[1]): Promise<Record<string, string>> {
-		if (context.session.asking === "secure") throw new Error("The session is in Secure, which has no vault.");
+	async take(context: ToolContext, use: Use): Promise<Record<string, string>> {
+		const { session, askUse } = context, { name, fields, who, at } = use;
+		if (session.asking === "secure") throw new Error("The session is in Secure, which has no vault.");
+		const { db } = await this.there(name);
+		const { asks, label, kind, about, fields: has } = await this.fit(session.id, use);
+		if (asks) {
+			const said = this.said.get(context) ?? new Map<string, Promise<boolean>>();
+			this.said.set(context, said);
+			const place = `${name} ${at}`;
+			if (!said.has(place)) said.set(place, askUse({ name, label, kind, about, fields: fields.filter((field) => has[field]), who, at, each: true }).then((yes) => {
+				this.write(db, name, yes ? "allowed" : "refused", who, session.id, at ?? "");
+				return yes;
+			}));
+			if (!(await said.get(place))) throw new NotNow(`The user didn't allow the use of "${label}" from the vault. Ask what they want instead.`);
+		}
+		const now = await this.fit(session.id, use); // It may be another one, or gone, since the user was asked.
+		this.write(db, name, "read", who, session.id, at ?? "");
+		db.prepare(`UPDATE ${kind === "key" ? "secrets" : "entries"} SET used = ? WHERE name = ?`).run(Date.now(), name);
+		context.did({ secret: now.label });
+		return Object.fromEntries(fields.filter((field) => now.fields[field]).map((field) => [field, now.fields[field]]));
+	}
+
+	/** The entry with what may go there of it. A throw is for the model. */
+	private async fit(session: string, { name, who, at }: Use): Promise<Fit> {
 		const { db, key, kind } = await this.there(name);
 		const no = (why: string) => {
-			this.write(db, name, "refused", who, context.session.id, at ?? "");
+			this.write(db, name, "refused", who, session, at ?? "");
 			throw new Error(why);
 		};
 		if (kind === "key") {
 			if (at !== null) no(`"${name}" is a key in the vault. Only a connector or an MCP server can use it, no page.`);
-			context.did({ secret: this.row(db, name)!.label as string || labelOf(name) });
-			const value = await this.get(name, who, context.session.id);
-			return value !== null && fields.includes("value") ? { value } : {};
+			const row = this.row(db, name)!;
+			const { value, ask } = this.keyIn(key, name, row);
+			return { kind, label: row.label as string || labelOf(name), about: "", fields: { value }, asks: ask };
 		}
-		const { label, fields: all, kind: sure } = this.entry(db, key, name)!;
-		if (sure === "note") no(`"${label}" is a note of the user's, and for nobody else.`);
-		if (sure === "card") no(`"${label}" is a card. Arbor can't fill in cards yet: the user does that.`);
-		if (all.site !== at) no(`"${label}" is the sign-in for ${all.site}, and goes nowhere else${at ? `, so not to ${at}` : ""}.`);
+		const entry = this.entry(db, key, name)!;
+		const { label, fields } = entry;
+		if (entry.kind === "note") no(`"${label}" is a note of the user's, and for nobody else.`);
+		if (entry.kind === "card") no(`"${label}" is a card. Arbor can't fill in cards yet: the user does that.`);
+		if (fields.site !== at) no(`"${label}" is the sign-in for ${fields.site}, and goes nowhere else${at ? `, so not to ${at}` : ""}.`);
 		if (!isSafe(at!)) no(`"${label}" can't be filled in on ${at}: a password goes only over https, or to this computer.`);
-		this.write(db, name, "read", who, context.session.id, at!);
-		db.prepare("UPDATE entries SET used = ? WHERE name = ?").run(Date.now(), name);
-		context.did({ secret: label });
-		return Object.fromEntries(FILLED.filter((field) => fields.includes(field) && all[field]).map((field) => [field, all[field]]));
+		const may = Object.fromEntries(FILLED.map((field) => [field, fields[field]]));
+		return { kind: entry.kind, label, about: fields.user ?? "", fields: may, asks: asksIn(entry) };
 	}
 
 	async signIn(at: string, user: string, password: string, keep: boolean): Promise<"new" | "changed" | "same"> {
@@ -301,7 +349,7 @@ export class VaultStore implements Secrets {
 	/** Shows a field on the page. */
 	private async show(name: string, field: string): Promise<string> {
 		const { db, key, kind } = await this.there(name);
-		const value = kind === "key" ? this.unseal(key, name, this.row(db, name)!) : this.entry(db, key, name)!.fields[field];
+		const value = kind === "key" ? this.keyIn(key, name, this.row(db, name)!).value : this.entry(db, key, name)!.fields[field];
 		if (!isHidden(kind, field) || !value) return "";
 		this.write(db, name, "shown", "you", null);
 		return value;
@@ -324,14 +372,13 @@ export class VaultStore implements Secrets {
 				return name;
 			},
 			change: (name, { label, fields = {}, ask }) => tell(name, async () => {
-				if (ask) throw new Error(NO_ASKING);
 				const { db, key, kind } = await this.there(name);
 				if (kind === "key") {
-					const { value } = fieldsAfter("key", {}, { value: fields.value ?? this.unseal(key, name, this.row(db, name)!), ...fields });
-					return this.change(name, value, "you", label?.trim(), null, fields.value !== undefined);
+					const { value } = fieldsAfter("key", {}, { value: fields.value ?? this.keyIn(key, name, this.row(db, name)!).value, ...fields });
+					return this.change(name, value, "you", label?.trim(), null, fields.value !== undefined, ask);
 				}
 				await this.keep(name, "you", (entry) => (
-					{ ...entry, label: label?.trim() || entry.label, fields: fieldsAfter(entry.kind, entry.fields, fields) }
+					{ ...entry, label: label?.trim() || entry.label, fields: fieldsAfter(entry.kind, entry.fields, fields), ask: ask ?? entry.ask }
 				));
 			}),
 			list: () => this.list(),
@@ -380,6 +427,15 @@ export class VaultStore implements Secrets {
 	private entry(db: DatabaseSync, key: Buffer, name: string): Entry | null {
 		const row = db.prepare("SELECT sealed FROM entries WHERE name = ?").get(name) as Row | undefined;
 		return row ? JSON.parse(this.unseal(key, name, row, "=")) as Entry : null;
+	}
+
+	/** One that asks each time has a mark in its seal, so that nobody turns the switch in the file. An Arbor from before it can't use it at all. */
+	private keyIn(key: Buffer, name: string, row: Row): { value: string; ask: boolean } {
+		try {
+			return { value: open(key, `?${name}`, row.sealed as Uint8Array), ask: true };
+		} catch {
+			return { value: this.unseal(key, name, row), ask: false };
+		}
 	}
 
 	/** `mark`: before its name in the seal, so that no other seal passes for it. No name begins so. */

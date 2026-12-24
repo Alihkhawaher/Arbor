@@ -7,8 +7,8 @@ takes it out here and writes it into its page.
 
 - **"This PC"**: a quick look at each start, quiet when all is well, and a page for it. After the tasks that come along have proved
   themselves.
-- **More of the vault in the browser**: Arbor fills in a card and a one-time code itself, too, without the model seeing it, and each
-  secret has a switch "Ask me each time", which only the user can change. A form for a new password gets one from the vault.
+- **More of the vault in the browser**: Arbor fills in a card and a one-time code itself, too, without the model seeing it.
+  A form for a new password gets one from the vault.
 - **The user's own Claude or ChatGPT plan** as one more provider, never the default. For Claude through the Claude Code that the user has
   installed and signed in to; Arbor offers no sign-in for it and reads no token.
 - **A shield in the bar of the browser's page**: how many requests for ads the page went without, whose they were, and a press that lets

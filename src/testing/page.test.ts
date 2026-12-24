@@ -2320,8 +2320,8 @@ describe("the page", () => {
 	inPage("the vault: a row for each entry with what stands open, found by its words and by its kind", async () => {
 		await openAt({ page: "vault" });
 		expect((await named()).length).toBe(11);
-		expect(await run(`${entry("Harbour admin")}.querySelector(".detail").textContent`)).toBe("harbour.example, mira@example.org");
-		expect(await run(`${entry("The library's card")}.querySelector(".detail").textContent`)).toBe("•••• 4242, Mira Holm, until 08/29, allowed on shop.example");
+		expect(await run(`${entry("Harbour admin")}.querySelector(".detail").textContent`)).toBe("harbour.example, mira@example.org, asks each time");
+		expect(await run(`${entry("The library's card")}.querySelector(".detail").textContent`)).toBe("•••• 4242, Mira Holm, until 08/29, allowed on shop.example, asks each time");
 		expect(await run(`${entry("The library's card")}.querySelector(".lead svg").ariaLabel`)).toBe("Card");
 		await press("Sign-ins");
 		expect((await named()).length).toBe(3);
@@ -3717,7 +3717,7 @@ describe("the page", () => {
 			let body = "";
 			for await (const piece of ask) body += piece;
 			if (ask.method === "POST") sent.push(body);
-			const inside = ask.method === "POST" ? "<p>Welcome in" : "<form method=post action='/in'><input name=user autofocus><input type=password name=word><button>Sign in</button></form>";
+			const inside = ask.method === "POST" ? "<p>Welcome in" : "<form method=post action='/in'><input name=user autofocus onfocus='document.title = 1'><input type=password name=word><button>Sign in</button></form>";
 			answer.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Shop</title>${inside}`);
 		});
 		await new Promise<void>((done) => shop.listen(0, "127.0.0.1", done));
@@ -3727,6 +3727,8 @@ describe("the page", () => {
 		const models = madeUpModels([
 			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill" }), call("browser_open", { url: `http://127.0.0.1:${port}/` }),
 			call("browser_act", { action: "fill" }), call("vault_list", {}), { text: "Done." },
+			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill" }), { text: "Again." },
+			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill" }), { text: "Not now." },
 		]);
 		const arbor = await openArbor(
 			{ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} },
@@ -3738,6 +3740,7 @@ describe("the page", () => {
 			const { id: tab } = await arbor.browser.open(`${site}/`);
 			await web.open({ page: "browser", id: tab });
 			await browser.until("document.querySelector('.stage img')?.complete");
+			while ((await arbor.browser.pages())[0].title !== "1") await wait(50);
 			await run("document.querySelector('.stage textarea').focus()");
 			for (const key of [...user, "Tab", ...password, "Enter"]) await browser.key(key);
 			await browser.until("document.querySelector('.offer')", 15_000);
@@ -3752,11 +3755,14 @@ describe("the page", () => {
 			await backend.saveProvider({ ...PROVIDER, id: "" }, {});
 			await backend.models(PROVIDER.id, true);
 			const { id } = await backend.create({ folder, title: "Sign in", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+			const comesTo = async (state: string) => {
+				for (let time = 0; (await backend.sessions()).find((one) => one.id === id)?.state !== state; time++) {
+					if (time > 600) throw new Error(`It never came to this: ${state}`);
+					await wait(50);
+				}
+			};
 			await backend.send(id, { text: "Sign in at the shop", files: [] });
-			for (let time = 0; (await backend.sessions()).find((one) => one.id === id)?.state !== "idle"; time++) {
-				if (time > 600) throw new Error("The turn doesn't end.");
-				await wait(50);
-			}
+			await comesTo("idle");
 			const form = new URLSearchParams({ user, word: password }).toString();
 			expect(sent).toEqual([form, form]);
 			const read = JSON.stringify([models.requests, (await backend.open(id)).items]);
@@ -3766,6 +3772,32 @@ describe("the page", () => {
 			expect((await arbor.vault.log(null, entry.name)).map(({ did, who, to, session }) => [did, who, to, session])).toEqual([
 				["read", "the browser", site, id], ["added", "the browser", "", null],
 			]);
+
+			// Once it asks each time, it does so in Bypass too, and only the user's own press is a yes.
+			await run(`[...document.querySelectorAll('.row')].find((each) => each.textContent.includes('${user}')).querySelector("[aria-label='Change it']").click()`);
+			await browser.until("document.querySelector('dialog [role=switch]')");
+			await browser.click("dialog [role=switch]");
+			await press("Save", "document.querySelector('dialog')");
+			await browser.until("!document.querySelector('dialog') && document.body.textContent.includes('asks each time')");
+			const answers = async (words: string) => {
+				await backend.send(id, { text: "Once more", files: [] });
+				await comesTo("waitsForYou");
+				await web.open({ page: "chat", session: id });
+				await browser.until("document.querySelector('.ask')");
+				expect(await run("document.querySelector('.ask').textContent")).toContain(`The browser wants its user, password for ${site}.`);
+				for (const key of ["Enter", "Ctrl+Enter"]) await browser.key(key);
+				await browser.rest();
+				expect([sent.length, await run("!!document.querySelector('.ask')")]).toEqual([words === "Use it" ? 2 : 3, true]);
+				await run(`[...document.querySelectorAll('.ask .button')].find((each) => each.textContent === '${words}').click()`);
+				await comesTo("idle");
+			};
+			await answers("Use it");
+			expect(sent).toEqual([form, form, form]);
+			await answers("Don't".replace("'", "\\'"));
+			expect(sent).toHaveLength(3);
+			const heard = JSON.stringify([models.requests, (await backend.open(id)).items]);
+			expect(heard).toContain("The user didn't allow the use");
+			for (const hidden of [user, password, "You chose to be asked", "waitsForYou"]) expect(heard).not.toContain(hidden);
 		} finally {
 			await web.close().catch(() => {});
 			await browser.open("about:blank", "true");

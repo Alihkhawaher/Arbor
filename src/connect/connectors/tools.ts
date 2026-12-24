@@ -331,6 +331,7 @@ export class ConnectorTools implements Connectors {
 			await this.vault.change(full, value ?? "", who, undefined, context.session.id);
 			return value ?? "";
 		}
+		if (await this.vault.asks(full)) return (await this.vault.take(context, { name: full, fields: ["value"], who, at: null })).value;
 		const found = await this.vault.get(full, who, context.session.id);
 		if (found !== null) return found;
 		if (!await context.askSecret(full, value || `The connector ${connector} needs it.`))

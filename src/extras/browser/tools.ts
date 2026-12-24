@@ -499,9 +499,11 @@ export class BrowserTools {
 		if (before?.page !== page.id || before.places !== judged) throw new Error("The sign-in form has changed since this was planned, so nothing was filled in. Look at the page again with browser_read.");
 		const values = await context.host.secrets.take(context, { name: entry.name, fields, who: "the browser", at: form.at });
 		if (fields.some((field) => !values[field])) throw new Error(`"${entry.name}" is no longer whole in the vault.`);
-		await this.usable(context); // The vault may have asked the user, and that takes time.
+		// The vault may have asked the user, and that takes time.
+		const now = await this.sign(page, args, context);
+		if (now.judged !== judged) throw new Error("The sign-in form has changed while the user was asked, so nothing was filled in. Look at the page again with browser_read.");
 		page.deed = form.does || "sends";
-		await page.sign(form, values, context.signal);
+		await page.sign(now.form, values, context.signal);
 		return this.reading(context, page);
 	}
 

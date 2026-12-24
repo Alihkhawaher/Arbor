@@ -41,7 +41,9 @@ the user is at it, the model waits.
   typed into a page is shown nowhere.
 - **Signing in from the vault:** when the page shows a sign-in form, the model reads which entries of the vault are for this site: their
   names and labels, never a value. With `fill` Arbor fills in the user name and the password, or the one of them that the page asks for, and
-  sends the form in the same step. That needs no yes, also not in a schedule, as the vault is there for it. In Plan it is refused.
+  sends the form in the same step. That needs no yes, also not in a schedule, as the vault is there for it, unless
+  the entry's switch "Ask me each time" is on. Then the vault asks, and if the form is another one after your yes, nothing is filled in.
+  In Plan it is refused.
   - **Where:** only on the origin that the entry was made for, as the browser itself names it, and in a frame only when that is of the
     page's own site. A form for a new password, with several fields for one, gets nothing.
   - **What asks all the same:** a form that sends to another origin, once in a session; one whose button says more than a sign-in, such as

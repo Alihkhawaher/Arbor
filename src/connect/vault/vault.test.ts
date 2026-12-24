@@ -480,7 +480,7 @@ test("each kind keeps its fields: the open ones stand on the page, the hidden on
 	await screen.add({ name: "provider-key", label: "A key", kind: "key", fields: { value: "made-up-key" } });
 	const list = await vault(at).list();
 	expect(list.map(({ label, kind, open: seen, ask }) => [label, kind, seen, ask])).toEqual([
-		["A key", "key", {}, false], ["Blue", "card", { holder: "Sam", until: "08/29", last4: "1234" }, false], ["door", "note", {}, false],
+		["A key", "key", {}, false], ["Blue", "card", { holder: "Sam", until: "08/29", last4: "1234" }, true], ["door", "note", {}, null],
 		["The shop", "login", { site: SHOP, user: "sam" }, false], ["The shop", "login", { site: SHOP, user: "sam" }, false],
 	]);
 	const said = JSON.stringify([list, await screen.log(null)]);
@@ -522,7 +522,7 @@ test("what doesn't fit is refused, and nothing is kept of it", async () => {
 	for (const [entry, why] of [
 		[login({ site: "shop example" }), "no address of a site"], [login({ site: "" }), "no address of a site"],
 		[login({ site: "file:///etc" }), "no address of a site"], [login({ password: "" }), "nothing secret"],
-		[login({ number: "1" }), "no such field in a sign-in"], [{ ...login(), ask: true }, "can't ask each time"],
+		[login({ number: "1" }), "no such field in a sign-in"], [login({ user: "x", password: "" }), "nothing secret"],
 		[{ ...login(), name: "mcp/one/key" }, "Arbor's own"], [{ ...login(), name: "with a blank" }, "A name in the vault has"],
 	] as const) await expect(screen.add(entry)).rejects.toThrow(why);
 	expect(await screen.list()).toEqual([]);
@@ -612,6 +612,54 @@ test("a sign-in goes to its own site and nowhere else, a card and a note to nobo
 	expect((await store.fits(SHOP)).map((one) => one.name)).toEqual([name]);
 	expect((await store.list()).find((one) => one.name === "evil")!.about).toContain("damaged");
 	await screen.remove("evil");
+});
+
+test("what asks each time goes nowhere without the user's yes, and one yes is for one call", async () => {
+	const at = folder();
+	const store = vault(at);
+	const screen = store.screen();
+	const name = await screen.add({ ...login(), ask: true });
+	await screen.add({ name: "a/key", label: "Mine", kind: "key", fields: { value: SECRET }, ask: true });
+	await screen.add({ label: "Blue", kind: "card", fields: { number: "4000 0000 0000 1234" } });
+	await store.set("provider/hazel/key", SECRET, "a test");
+	const asks = async () => Object.fromEntries((await vault(at).list()).map((one) => [one.name, one.ask]));
+	expect(await asks()).toEqual({ [name]: true, "a/key": true, blue: true, "provider/hazel/key": null });
+	await expect(screen.change("provider/hazel/key", { ask: true })).rejects.toThrow("by itself");
+
+	const uses: unknown[] = [];
+	const call = (answer: boolean | (() => Promise<boolean>)) => (
+		{ session: { id: "s1" }, did: () => {}, askUse: async (use: unknown) => (uses.push(use), typeof answer === "function" ? answer() : answer) } as never
+	);
+	const fill = (context: never, fields = ["user", "password"]) => store.take(context, { name, fields, who: "the browser", at: SHOP });
+	const one = call(true);
+	expect(await Promise.all([fill(one), fill(one, ["password"])])).toEqual([{ user: "sam", password: SECRET }, { password: SECRET }]);
+	expect(uses).toEqual([
+		{ name, label: "The shop", kind: "login", about: "sam", fields: ["user", "password"], who: "the browser", at: SHOP, each: true },
+	]);
+	await expect(fill(call(false))).rejects.toThrow("didn't allow");
+	expect(uses).toHaveLength(2);
+	// Not to another site, and then nobody is asked.
+	await expect(store.take(one, { name, fields: ["user"], who: "the browser", at: "https://evil.example" })).rejects.toThrow("nowhere else");
+	// Where it goes is looked at once more after the yes.
+	const moves = call(async () => (await screen.change(name, { fields: { site: "other.example" } }), true));
+	await expect(fill(moves)).rejects.toThrow("is the sign-in for https://other.example");
+	expect(uses).toHaveLength(3);
+	expect((await screen.log(null, name)).map(({ did }) => did)).toEqual(["refused", "allowed", "changed", "refused", "refused", "read", "allowed", "added"]);
+
+	// A key: nobody gets it by itself, and what is changed of it leaves the switch as it is.
+	const key = (context: never) => store.take(context, { name: "a/key", fields: ["value"], who: "the connector weather", at: null });
+	expect([await store.get("a/key", "the connector weather"), await store.asks("a/key")]).toEqual([null, true]);
+	await store.set("a/key", "another", "the connector weather");
+	await screen.change("a/key", { label: "Yours" });
+	expect([await store.get("a/key", "x"), await key(call(true)), await screen.reveal("a/key", "value")]).toEqual([null, { value: "another" }, "another"]);
+	expect(await store.hide("It is another.")).not.toContain("another");
+	// The switch can't be turned in the file: only its seal says so.
+	const db = new DatabaseSync(join(at, "vault.db"));
+	ending.push(() => db.close());
+	expect(Object.keys(db.prepare("SELECT * FROM secrets").get()!)).not.toContain("ask");
+	await screen.change("a/key", { ask: false });
+	await screen.change(name, { ask: false, fields: { site: SHOP } });
+	expect([await store.get("a/key", "x"), await fill(call(false), ["user"])]).toEqual(["another", { user: "sam" }]);
 });
 
 test("a sign-in typed by hand is kept only when the user wants it", async () => {
