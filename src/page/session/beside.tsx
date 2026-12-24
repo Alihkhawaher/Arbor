@@ -142,6 +142,17 @@ export function Fill({ info }: { info: SessionInfo }) {
 
 const PHASES: Record<Live["phase"], string> = { waiting: "Waits for the server", reading: "Reads", thinking: "Thinks", writing: "Writes" };
 
+/** A yes to any command of this session, given to a question. A press takes it back. */
+const Allowed = ({ id }: { id: string }) => (
+	<button
+		type="button" className="allowed" aria-label="Commands allowed. Ask again"
+		data-tip="Commands run here without asking, but for what can't be undone or leaves this computer. Press to be asked again."
+		onClick={() => void run(arbor.backend.change(id, { commands: false }).then(() => document.querySelector<HTMLElement>(".composer textarea")?.focus()))}
+	>
+		Commands allowed<X size={12} />
+	</button>
+);
+
 /** Under the message box: what goes on, and how fast the last request was. */
 export function Numbers({ info, live, children }: { info: SessionInfo; live: Live | null; children?: Child }) {
 	const { usage, state } = info;
@@ -167,6 +178,7 @@ export function Numbers({ info, live, children }: { info: SessionInfo; live: Liv
 	return (
 		<div className="speeds">
 			<span className="status" role="status">{status}</span>
+			{info.commands && info.asking !== "bypass" && <Allowed id={info.id} />}
 			{Boolean(reads) && <span>Read <b>{speed(reads as number)}</b></span>}
 			{Boolean(writes) && <span>Write <b>{speed(writes as number)}</b></span>}
 			{cached > 0 && <span>Cached <b>{Math.round(cached * 100)}%</b></span>}

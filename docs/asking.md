@@ -52,7 +52,8 @@ all connectors through, but for what destroys.
 session ends or Arbor is started again. That session then asks about commands as Bypass does: before what can't be undone, and before what
 leaves this computer. Reading outside of the session's folder still asks, for that folder, and so do file tools and all others. Only the
 answer to such a question gives it. A session that this one starts begins without it, it changes nothing in Plan mode, and a turn with words
-from elsewhere asks in spite of it and doesn't offer it. The user can take it back at any time. Another window doesn't have it.
+from elsewhere asks in spite of it and doesn't offer it. The user can take it back at any time: while it is on, *Commands allowed*
+stands under the message box, and a press on it ends it. Another window doesn't have it.
 
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).

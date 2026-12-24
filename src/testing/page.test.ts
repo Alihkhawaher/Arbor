@@ -834,6 +834,26 @@ describe("the page", () => {
 		await browser.until("document.body.textContent.includes('Nothing was copied')");
 	});
 
+	inPage("a yes to any command stands under the message box, and a press takes it back", async () => {
+		await open("done");
+		const there = () => run<string | undefined>("document.querySelector('.allowed')?.textContent");
+		expect(await there()).toBeUndefined();
+		made.update("done", { commands: true, state: "working" });
+		await browser.until("document.querySelector('.allowed')");
+		// In Bypass it says nothing new.
+		made.update("done", { asking: "bypass" });
+		await browser.until("!document.querySelector('.allowed')");
+		made.update("done", { asking: "auto" });
+		await browser.until("document.querySelector('.allowed')");
+		expect(await there()).toBe("Commands allowed");
+		await run("document.querySelector('.allowed').focus()");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { commands: false }]);
+		expect([await there(), await focused()]).toEqual([undefined, "Message"]);
+		expect(lastCall(made, "backend.stop")).toBeUndefined();
+	});
+
 	inPage("the menu of a message has a button that is seen and that the keyboard reaches", async () => {
 		await open("done");
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
