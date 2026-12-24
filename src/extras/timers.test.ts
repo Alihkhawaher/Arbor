@@ -373,6 +373,15 @@ test("whether a text is in a file outside of the folder is asked for", async () 
 	for (const asking of ["auto", "bypass"] as const) expect((await far(asking)).needs).toMatchObject([{ always: true }]);
 });
 
+test("Secure refuses a timer that runs a command, or looks out of the folder or at this computer's servers", async () => {
+	const { timers, context } = program();
+	const needs = async (args: Args, browser = true) => ((await timers.tool.check({ note: "x", ...args }, context({ asking: "secure", browser }))).needs ?? []).some(({ beyond }) => beyond);
+	const [page, ...refused] = [{ url: "http://93.184.216.34/" }, { command: "npm test" }, { file: join(tempFolder(), "x") }, { url: "http://localhost:3000" }, { url: "http://192.168.1.1" }];
+	for (const args of refused) expect([args, await needs(args)]).toEqual([args, true]);
+	for (const args of [page, { file: "x" }, { minutes: 5 }]) expect([args, await needs(args)]).toEqual([args, false]);
+	expect(await needs(page, false)).toBe(true);
+});
+
 test("in the plain terminal only the timers of the sessions that are open in it go off", async () => {
 	const { set, folder, clock, timers } = program();
 	await set({ note: "Mine", minutes: 10 });

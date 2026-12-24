@@ -32,8 +32,8 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const change = await wanted(program, options);
 	let info: SessionInfo;
 	if (past) {
-		// Without the option it asks as always, also where the session was in Bypass before.
-		await backend.change(past.id, { ...change, asking: change.asking ?? "auto" });
+		// Without the option it asks as always, also where the session was in Bypass before; Secure stays.
+		await backend.change(past.id, { ...change, asking: change.asking ?? (past.asking === "secure" ? "secure" : "auto") });
 		info = past;
 	} else info = await backend.create({ ...change, folder: options.folder });
 	const line = (data: object) => options.json && out(`${JSON.stringify(data)}\n`);

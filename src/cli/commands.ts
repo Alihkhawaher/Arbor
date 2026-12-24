@@ -42,6 +42,14 @@ const COMMANDS: Record<string, Command> = {
 		about: "doesn't ask any more; what can't be taken back still asks",
 		run: (chat) => chat.change({ asking: "bypass" }).then(() => chat.say("Bypass, for this session and until Arbor ends. /auto asks again.")),
 	},
+	secure: {
+		about: "only the project folder; no vault, no connectors, no local network. /secure search off, /secure browser off: less of the web",
+		async run(chat, words) {
+			const found = /^(?:(search|browser) (on|off))?$/.exec(words.trim());
+			if (!found) return chat.say("It is: /secure, /secure search on or off, /secure browser on or off");
+			await chat.change({ asking: "secure", ...(found[1] && { [found[1] === "search" ? "web" : "browser"]: found[2] === "on" }) });
+		},
+	},
 	auto: {
 		about: "asks before what changes something, commands too",
 		run: (chat) => chat.change({ asking: "auto", ...(chat.info?.commands && { commands: false }) }),
@@ -50,9 +58,10 @@ const COMMANDS: Record<string, Command> = {
 		about: "a new session in this folder",
 		async run(chat) {
 			const { folder } = chat;
+			const was = chat.info ?? chat.draft;
 			chat.leaveSession();
-			// Bypass was for the session before, never for one that is only begun after it.
-			chat.draft = { ...chat.draft, folder, asking: "auto" };
+			// Bypass was for the session before, never for one that is only begun after it. Secure stays until the user ends it.
+			chat.draft = { ...chat.draft, folder, asking: was.asking === "secure" ? "secure" : "auto", web: was.web, browser: was.browser };
 			chat.say("A new session: what is to be done?");
 		},
 	},

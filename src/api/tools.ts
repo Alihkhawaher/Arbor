@@ -17,6 +17,7 @@ export type Args = Record<string, unknown>;
 
 export interface Tool extends ToolSpec {
 	kind: ToolKind;
+	beyond?: string; // Secure has none of it, whatever the call is: "the vault". It is so for some kinds, too: `engine/secure.ts`.
 	also?: string[]; // Names of older chats and of other programs' tools that mean this one. They are offered to no model.
 	/** What it gives comes from outside: the web, the browser, an MCP server, a connector. `ToolContext.outside` has what follows. */
 	outside?: true;
@@ -36,6 +37,7 @@ export interface Check {
 	inPlan: true | string; // True: it may run in Plan mode. Else the words that refuse it there, for the model; nobody is asked.
 	changes?: string[]; // Files. Calls that share none run side by side (none at all: it only reads); without this it runs alone.
 	needs?: Need[]; // Empty or missing: it runs without a question.
+	search?: true; // It is the web search that Arbor comes with, the one thing of an MCP server that Secure lets through.
 	to?: string[]; // Where it sends something, also where that needs no yes: `ToolItem.to`, and for the history.
 }
 
@@ -47,6 +49,7 @@ export interface Need {
 	/** As the user reads it: "Changes files", "Pushes to github.com/a/b, which is public". What it names may follow, one in a line. */
 	why: string;
 	always?: boolean; // It asks in Bypass too: what is lost has no copy, or something leaves this computer.
+	beyond?: true; // It leads out of the session's folder, or to this computer's own network: Secure refuses it, whatever was allowed before.
 	inPerson?: true; // Only whoever looks at it now can say yes, no answer given beforehand (`arbor -p --allow`): a guard of theirs doesn't run.
 	allowedBy?: string; // The key of a switch in the settings which, when on, is the yes.
 	/** What a lasting yes is for. Missing: it asks each time. */
@@ -131,6 +134,7 @@ export interface ToolSource {
 	prompt?(session: SessionInfo): Promise<string>; // More for the system prompt of a new session, e.g. the skills there are.
 	turnEnded?(session: SessionInfo, items: Item[]): void; // A turn ended: the items it added, the message that began it first. Returns at once.
 	sessionGone?(session: string): void;
+	switched?(session: SessionInfo): void; // The user changed its choice of what asks, or a switch of Secure. Returns at once.
 	changed?(what: "providers" | "settings"): void; // The user changed these. Returns at once.
 	stop?(): Promise<void>; // The program ends: processes are stopped, files closed.
 }

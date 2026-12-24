@@ -116,6 +116,7 @@ test("before a call: a hook that says no stops it, others let it run; its matche
 	const rows = (await it.tools(id)).filter(({ tool }) => tool !== "hooks");
 	expect(rows.map(({ state }) => state)).toEqual(["refused", "done"]);
 	expect(rows[0].output).toBe("A hook stopped this call, and nothing of it was done: Not on Fridays.");
+	expect(rows[0].refusedBy).toBe("hook");
 	expect(said(it.models.requests[1])).toContain("Not on Fridays.");
 	expect(read(log)).toHaveLength(2);
 	expect(read(log)[0]).toEqual({

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { crc32, deflateRawSync, deflateSync } from "node:zlib";
@@ -256,6 +256,7 @@ test("delete_file", async () => {
 	const trash: Trash = { ...windowsTrash(bin), refuses: async () => refusal };
 	const tool = deleteTool(changes, trash);
 	expect((await call(tool, { file_path: "a.txt" }, context)).text).toBe("Moved a.txt to the recycle bin.");
+	expect(context.told).toEqual([{ changed: [{ kind: "file", name: "a.txt", path: "a.txt", state: "gone", added: 0, removed: 1, kept: true }] }]);
 	expect(existsSync(at("a.txt"))).toBe(false);
 	const [info, moved] = readdirSync(bin).sort();
 	expect(info.replace("$I", "$R")).toBe(moved);
@@ -294,6 +295,24 @@ test("delete_file", async () => {
 	expect(why(moved2.needs)).toContain("! Moves g.txt to the recycle bin, which couldn't be looked at, so maybe it doesn't keep it: the bin is odd");
 	expect(why(moved2.needs)).not.toContain("for good");
 	expect(moved2.text).toBe("Moved g.txt to the recycle bin.");
+	// Each bin gives back what came from a place last, and only what came since.
+	for (const [n, one] of [windowsTrash(tempFolder()), plainTrash(tempFolder())].entries()) {
+		if (n && process.platform === "darwin") continue; // Its bin writes down no place.
+		const path = at("again.txt");
+		writeFileSync(path, "x");
+		const since = Date.now();
+		await one.take(path);
+		expect(await one.find(at("other.txt"), since)).toBeNull();
+		expect(await one.find(path, since + 60_000)).toBeNull();
+		const back = await one.find(path, since);
+		writeFileSync(path, "mine");
+		expect(back).toThrow("something else is at");
+		expect(readFileSync(path, "utf8")).toBe("mine");
+		rmSync(path);
+		back?.();
+		expect(readFileSync(path, "utf8")).toBe("x");
+		expect(await one.find(path, since)).toBeNull();
+	}
 	const linux = plainTrash(bin);
 	for (const _ of [1, 2]) {
 		writeFileSync(at("f.txt"), "f");

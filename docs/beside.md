@@ -6,7 +6,7 @@ The installed Chrome, Edge or Chromium, run for Arbor alone: without a window, w
 are not in it. Its page is drawn in a tab of Arbor's, where the user sees what the model does and can click and type as well. While
 the user is at it, the model waits.
 
-- **Tools:** `browser_open`, `browser_act` (click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
+- **Tools:** `browser_open`, `browser_act` (fill, click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
   console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage). What the model reads has numbers for all
   it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
 - **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
@@ -39,8 +39,28 @@ the user is at it, the model waits.
   when the session is deleted. What the user downloads in a page of their own stays.
 - **Secrets:** passwords, session cookies and keys are hidden from what the model reads and from the memory. A password that is
   typed into a page is shown nowhere.
+- **Signing in from the vault:** when the page shows a sign-in form, the model reads which entries of the vault are for this site: their
+  names and labels, never a value. With `fill` Arbor fills in the user name and the password, or the one of them that the page asks for, and
+  sends the form in the same step. That needs no yes, also not in a schedule, as the vault is there for it. In Plan it is refused.
+  - **Where:** only on the origin that the entry was made for, as the browser itself names it, and in a frame only when that is of the
+    page's own site. A form for a new password, with several fields for one, gets nothing.
+  - **What asks all the same:** a form that sends to another origin, once in a session; one whose button says more than a sign-in, such as
+    "Delete my account", or one with a password alone whose button Arbor doesn't know, as anything else that is sent; and buying, each time.
+  - **Who gets the password:** the site. It is cut out of all that the model reads, the requests and errors among it, and the user name
+    out of the field and the requests. If the page still shows the field afterwards, it is emptied. A script of the model's and a
+    password of the vault are never on the same page: whichever comes second waits until the page is loaded again. What the site itself
+    shows once it has signed the user in, the name among it, the model reads as on any page.
+- **A sign-in that you type into a page** is offered for the vault, in a line over the page *Browser*: *Keep*, *Not now* or *Never for this
+  site*, which the settings keep as a list. For another password than the vault has, *Update*. It comes only when your own hand wrote the
+  password, on the page's own site, and the page asks for none any more some seconds after it was sent. What the model types is never
+  offered, and it hears nothing of the offer. Until you answer, the password is only in the program's memory, and it is gone with the page.
 - **From the chat to the page:** a press on what a browser's step was about shows the page this session works on, on Arbor's page
   *Browser*. While the session works or waits for you, a line above the message box leads there as well.
+- **In Secure a page is private** ("Incognito" stands above it). Each session has a context of its own there: none of the cookies, sign-ins and storage of the
+  other pages, nothing of it on the disk, no downloads, nothing in the session memory. It is gone when the page closes, and the page closes when the user
+  switches the session to Secure or back, or its browser off. Screenshots that the model takes stay with the chat. It leads to the internet only: all that a page asks for,
+  also through redirects, frames, workers and sockets, goes through a small proxy of Arbor's (`src/extras/browser/way.ts`), which looks up each name itself and connects to nothing on
+  this computer or in its network. Files aren't opened either. Behind a company's proxy such a page may find no way out.
 - Each session has a page of its own, sixteen at most at the same time. The browser starts with the first one and ends with the
   last. It can't outlive Arbor, not even after a crash: it is driven through a pipe and ends when that closes. No other program can
   reach it.
@@ -115,3 +135,34 @@ As the words are the user's own, what they allowed for good counts in it.
 - **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
   Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
   One that the user switched off stays off until a question says that it is switched on.
+
+## Files
+
+The page *Files* is an explorer as people know it: the folders as a tree (the projects, the user's own folders, the drives), what is in one
+as a list with its date, kind and size, the way there to press or to type, and a search by name in the folder and below it.
+
+- **What a file is** is seen by the colour and the shape of its icon. Folders come first; a press on a column orders by it, a second one turns it
+  round. Hidden files and those left out of git are quieter.
+- **Git's marks** stand beside the name: M changed, A new and known to git, U new and not known to it, a dot on a folder with one of these in it.
+- **What can be done:** open, new folder, new file, rename, cut, copy, paste, to the recycle bin, copy the path, show in the system's own
+  explorer, and start a session there. By the right mouse button, the buttons above, and the keys of any explorer: Enter, F2, Delete,
+  Ctrl C, X, V and A, Alt with the arrows, Backspace, F5, Ctrl L for the address, Ctrl F for the search. Several are chosen with Ctrl and Shift.
+  They do the same in VS Code, whatever it has them for itself. In a text field the keys do what they always do.
+- **Nothing is written over and nothing is deleted for good.** So the recycle bin asks nothing, and a line says what went there. What couldn't be moved
+  stays as it was, and the page says why.
+- **Cut and copy** hold here only: files that were copied in another program can't be pasted, nor the other way.
+- **It is looked at again** after each of these, when a session's turn ends, and when the user comes back to the page. Nobody watches a folder.
+
+## History
+
+The page *History* has what was done in all sessions, the newest first: files changed, commands run, what left this computer, what changed in skills, rules,
+connectors, servers, memory, schedules and settings. What only reads isn't in it. What it knows, and what can be brought back: [sessions.md](sessions.md).
+
+- **To find something:** words, one filter for the kind of change, commands, or what left this computer, one for who did it (the sessions, or the user on
+  Arbor's pages), and one for the project.
+- **A line** says when, what, where something was sent, how many lines came and went, and who let it: the user just then, an earlier "Don't ask again", a
+  setting, or Bypass. Nothing stands there when nobody had to be asked.
+- **Opened,** it shows the changes, each with before and after, and *Bring it back* where that can be done; else it says why it can't. Bringing back is a line of its own,
+  which can be brought back in turn. *Show it in its session* leads to the step in the chat.
+- **Signs that nobody sees** stand there by their number, as the lines have words of commands and models.
+- **Forget** takes the lines of one session, or all, for good. Files, sessions and what was changed stay.

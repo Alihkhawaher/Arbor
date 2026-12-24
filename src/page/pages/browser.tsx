@@ -2,11 +2,12 @@
 
 import type { BrowserInput, BrowserPage } from "../../api";
 import { ArrowLeft, ArrowRight, ExternalLink, Globe, Plus, RefreshCw, X } from "../../view/icons";
-import { IconButton } from "../parts/button";
+import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Field } from "../parts/field";
 import { Empty } from "../parts/mark";
 import { arbor, go, run, say, useAsked } from "../program";
+import { seen } from "../say";
 import { SessionLink } from "../session/items";
 import { type Happening, useEffect, useRef, useState } from "../view";
 
@@ -34,16 +35,47 @@ export function BrowserScreen({ id }: { id: string | null }) {
 				{page?.loading ? <IconButton icon={<X size={16} />} label="Stop" onPress={() => act("stop")} /> : <IconButton icon={<RefreshCw size={16} />} label="Load again" disabled={!page} onPress={() => act("reload")} />}
 				<Field value={typed ?? page?.url ?? ""} onChange={setTyped} onEnter={enter} label="Address" placeholder="Type an address" mono hold={address} autoFocus={!page} />
 				{page && <IconButton icon={<ExternalLink size={16} />} label="Open in your own browser" onPress={() => void run(arbor.shell.openLink(page.url))} />}
-				{pages.length > 1 && <Choice label="Page" none="Pages" value={page?.id} onChange={show} options={pages.map((each) => ({ value: each.id, label: each.title || each.url }))} />}
+				{pages.length > 1 && <Choice label="Page" none="Pages" value={page?.id} onChange={show} options={pages.map((each) => ({ value: each.id, label: `${each.incognito ? "Incognito: " : ""}${each.title || each.url}` }))} />}
 				{page && <IconButton icon={<Plus size={16} />} label="Another page" onPress={() => show("")} />}
 				{page && <IconButton icon={<X size={16} />} label="Close this page" onPress={() => void run(arbor.browser.close(page.id).then(() => show(null)))} />}
 			</div>
-			{page?.session && <div className="browser-by quiet">Used by <SessionLink id={page.session} />. What you do here, it sees.</div>}
+			{page?.session && <div className="browser-by quiet">{page.incognito && <strong>Incognito. </strong>}Used by <SessionLink id={page.session} />. What you do here, it sees.</div>}
+			{page?.offer && <Offer key={`${page.id} ${page.offer.site} ${page.offer.user}`} id={page.id} offer={page.offer} />}
 			{page ? (
 				<Stage key={page.id} page={page} onAddress={() => (address.current?.focus(), address.current?.select())} />
 			) : (
 				<Empty icon={<Globe size={24} />} title={id ? "This page is closed" : "No page is open"}>Type an address above, or let a session open one.</Empty>
 			)}
+		</div>
+	);
+}
+
+const NEVER = "browser.neverKept";
+
+/** A sign-in that was typed here, for the vault. It takes no keyboard: who types on in the page isn't stopped. No model hears of it. */
+function Offer({ id, offer: { site, user, changed } }: { id: string; offer: NonNullable<BrowserPage["offer"]> }) {
+	const [sent, setSent] = useState(false);
+	const answer = async (work: () => Promise<void>) => {
+		if (sent) return;
+		setSent(true);
+		if (!(await run(work()))) setSent(false);
+	};
+	const never = async () => {
+		const was = (await arbor.backend.settings()).values[NEVER];
+		const sites = Array.isArray(was) ? was : [];
+		if (!sites.includes(site)) await arbor.backend.set(NEVER, [...sites, site], was);
+		await arbor.browser.offered(id, false);
+	};
+	const where = <bdi className="mono">{site.replace(/^https:\/\//, "")}</bdi>;
+	const who = user && <bdi className="mono">{seen(user)}</bdi>;
+	return (
+		<div className="offer" role="status">
+			<span>{changed ? <>Another password {who && <>for {who} </>}on {where}. Update it in your vault?</> : <>Keep your sign-in {who && <>{who} </>}for {where} in your vault?</>}</span>
+			<div className="buttons">
+				<Button kind="go" disabled={sent} onPress={() => void answer(() => arbor.browser.offered(id, true))}>{changed ? "Update" : "Keep"}</Button>
+				<Button disabled={sent} onPress={() => void answer(() => arbor.browser.offered(id, false))}>Not now</Button>
+				{!changed && <Button kind="plain" disabled={sent} onPress={() => void answer(never)}>Never for this site</Button>}
+			</div>
 		</div>
 	);
 }

@@ -180,7 +180,7 @@ export async function wanted(program: Core, options: Options): Promise<Omit<NewS
 		...(options.model ? { model: await modelNamed(program, options.model) } : {}),
 		...(options.thinking ? { thinking: options.thinking } : {}),
 		...(options.plan ? { mode: "plan" as const } : {}),
-		...(options.bypass ? { asking: "bypass" as const } : {}),
+		...(options.bypass || options.secure ? { asking: options.bypass ? "bypass" as const : "secure" as const } : {}),
 	};
 }
 

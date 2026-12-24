@@ -37,6 +37,7 @@ test("the parts together: their settings, their tools, and an end", async () => 
 		"connectors_find", "connectors_guide", "connectors_read", "connectors_act", "connectors_test", "vault_list", "vault_ask",
 		"read_media",
 	]);
+	expect(tools.filter(({ beyond }) => beyond).map(({ name }) => name)).toEqual(["vault_list", "vault_ask"]); // Secure has none of them.
 	const names = tools.flatMap(({ name, also = [] }) => [name, ...also]);
 	expect(new Set(names).size).toBe(names.length);
 	expect(

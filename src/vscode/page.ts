@@ -6,7 +6,7 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import * as vscode from "vscode";
-import { type Begun, type Place, type Program, serve, type Shell, type ToProgram } from "../api";
+import { type Begun, type Place, type Program, serve, type Shell, type Spelling, type ToProgram } from "../api";
 import { isStrange } from "../net";
 import { writeWhole } from "./moving";
 
@@ -64,7 +64,7 @@ export const begunAt = ({ extension }: vscode.ExtensionContext, place: Place, ke
 /** What a page asks of VS Code wherever it stands. `shown`: the session that it shows, or none. */
 export function shellOf(
 	webview: vscode.Webview, program: Promise<Omit<Program, "shell">>, shown: () => string | null,
-): Omit<Shell, "begin" | "shows" | "keep" | "brought" | "openPlace"> {
+): Omit<Shell, keyof Spelling | "begin" | "shows" | "keep" | "brought" | "openPlace"> {
 	const pick = async (options: vscode.OpenDialogOptions) =>
 		((await vscode.window.showOpenDialog(options)) ?? []).map(({ fsPath }) => fsPath);
 	const strange = async (path: string, session = shown()) => isStrange(path, await program, session, openFolders());
@@ -109,11 +109,11 @@ export function shellOf(
 			if (await strange(path)) throw new Error("This file is on another computer: it is only opened by a click.");
 			return String(webview.asWebviewUri(vscode.Uri.file(path)));
 		},
-		saveChat: async (session) => {
-			const { name, text } = await (await program).backend.chatFile(session);
+		saveChat: async (session, as) => {
+			const { name, text } = await (await program).backend.chatFile(session, as);
 			const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir();
 			const defaultUri = vscode.Uri.file(join(folder, name));
-			const to = await vscode.window.showSaveDialog({ title: "Save the Chat", defaultUri, filters: { Markdown: ["md"] } });
+			const to = await vscode.window.showSaveDialog({ title: "Save the Chat", defaultUri, filters: { [{ markdown: "Markdown", html: "HTML", text: "Text" }[as]]: [name.split(".").at(-1)!] } });
 			if (!to) return null;
 			await writeWhole(to.fsPath, text).catch((error) => {
 				throw new Error(`The chat could not be saved: ${error.message}`, { cause: error });

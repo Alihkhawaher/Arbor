@@ -1148,6 +1148,7 @@ test("every line of the table is whole", () => {
 	for (const { id, about, local, keyPage, fields } of known) {
 		const line = lineOf({ id, name: "", known: id, values: {}, secrets: [] })!;
 		expect(about.length, id).toBeGreaterThan(5);
+		if (line.format === "program") continue; // It has neither an address nor a key.
 		expect(keyPage.startsWith("https://"), id).toBe(!local);
 		expect(fields.at(-1)?.key, id).toBe("key");
 		const keys = fields.map(({ key }) => key);
@@ -1157,6 +1158,9 @@ test("every line of the table is whole", () => {
 		if (line.base) expect(URL.canParse(line.base.replace(/\{\w+\}/g, "x")), id).toBe(true);
 		expect(line.base.startsWith("https://") || local, id).toBe(true);
 	}
+	// A new one that has a say in where a key goes, be it an address or a program, belongs into `hostOf` in `src/engine/servers.ts`.
+	const open = known.flatMap(({ fields }) => fields.filter(({ secret }) => !secret).map(({ key }) => key));
+	expect([...new Set(open)].sort()).toEqual(["accessKey", "beyond", "format", "project", "region", "resource", "url"]);
 	expect(nearest("max", ["off", "low", "high"])).toBe("high");
 	expect(nearest("off", ["low", "high"])).toBe("low");
 	expect(nearest("medium", [])).toBe("default");

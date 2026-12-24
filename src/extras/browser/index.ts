@@ -3,13 +3,15 @@
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { Browser, Host } from "../../api";
+import type { Browser, Host, SessionInfo } from "../../api";
 import { nearby } from "../../net";
-import { isFar, realOf, remove, UNKNOWN } from "../place";
+import { toldOf } from "../args";
+import { isFar, realOf, remove, siteOf, UNKNOWN } from "../place";
 import { Hidden } from "../secrets";
 import { networkOf } from "./ads";
 import { Connection, type Told } from "./connection";
-import { Page } from "./page";
+import { type Around, Page } from "./page";
+import { Way } from "./way";
 
 /** Pages of sessions at the same time; the one that was used longest ago is closed for a new one. A page takes some 100 MB. */
 const PAGES = 16;
@@ -40,7 +42,9 @@ export class Tabs {
 	private connection: Promise<Connection> | null = null;
 	private closing: Promise<void> = Promise.resolve();
 	private opening: Promise<unknown> = Promise.resolve();
-	private expected: { owner: string | null; come(page: Page): void; fail(error: Error): void } | null = null;
+	/** The private ones. */
+	private readonly contexts = new Set<string>();
+	private expected: { owner: string | null; context: string; come(page: Page): void; fail(error: Error): void } | null = null;
 	private readonly downloads = new Map<string, { page?: Page; name: string }>();
 	private counted = 0;
 	private idle: NodeJS.Timeout | undefined;
@@ -50,13 +54,14 @@ export class Tabs {
 	readonly loaded: string;
 
 	/** `more`: switches for the browser, for tests. */
-	constructor(private readonly folder: string, private readonly more: string[] = []) {
+	constructor(private readonly folder: string, private readonly more: string[] = [], private readonly way = new Way()) {
 		this.loaded = join(folder, "downloads");
 	}
 
 	/** The page a session works on: the last one that was opened for it or by it. */
 	current = (session: string): Page | undefined => [...this.pages.values()].findLast((page) => page.owner === session);
 
+	of = (owner: string | null): Page[] => [...this.pages.values()].filter((page) => page.owner === owner);
 	private start(): Promise<Connection> {
 		if (this.connection) return this.connection;
 		// The one before has to be gone, as it has the profile.
@@ -79,17 +84,32 @@ export class Tabs {
 		return (this.connection = made);
 	}
 
+	/** A context of its own: nothing of the usual profile is in it, nothing of it reaches the disk, and it leads to the internet only. */
+	private async private(browser: Connection): Promise<string> {
+		const { browserContextId } = await browser.call("", "Target.createBrowserContext", { disposeOnDetach: true, proxyServer: await this.way.open(), proxyBypassList: "<-loopback>" });
+		this.contexts.add(browserContextId);
+		browser.tell("", "Browser.setDownloadBehavior", { behavior: "deny", browserContextId, eventsEnabled: true });
+		return browserContextId;
+	}
+
+	/** The user switched a session to Secure or back, or its browser off: what doesn't go with that closes. */
+	suit({ id, asking, browser }: SessionInfo): void {
+		const secure = asking === "secure";
+		for (const page of this.pages.values()) if (page.owner === id && (page.incognito !== secure || (secure && !browser))) page.close();
+	}
+
 	/** A new empty page. One after the other, so that it is clear which one comes. */
-	async create(owner: string | null): Promise<Page> {
+	async create(owner: string | null, incognito = false): Promise<Page> {
 		const others = [...this.pages.values()].filter((page) => page.owner !== null);
 		if (owner !== null && others.length >= PAGES) others.sort((a, b) => a.used - b.used)[0].close();
 		const made = this.opening.then(async () => {
 			for (let tries = 1; ; tries++) {
 				const browser = await this.start();
 				clearTimeout(this.idle);
-				const come = new Promise<Page>((come, fail) => (this.expected = { owner, come, fail }));
+				const context = incognito ? await this.private(browser) : "";
+				const come = new Promise<Page>((come, fail) => (this.expected = { owner, context, come, fail }));
 				// In a window of its own: a page behind another one is drawn no more after it goes elsewhere.
-				browser.call("", "Target.createTarget", { url: "about:blank", newWindow: true }).catch((error) => this.expected?.fail(error));
+				browser.call("", "Target.createTarget", { url: "about:blank", newWindow: true, ...(context && { browserContextId: context }) }).catch((error) => this.expected?.fail(error));
 				const page = await come.finally(() => (this.expected = null));
 				// On a busy computer one in a hundred or so never comes to life: it takes an address and shows nothing, for good.
 				if ((await page.lives()) || tries === 3) return page;
@@ -116,13 +136,21 @@ export class Tabs {
 		else if (method === "Browser.downloadProgress") this.downloaded(browser, told);
 	}
 
-	private attach(browser: Connection, session: string, { targetId, openerId, openerFrameId }: { targetId: string; openerId?: string; openerFrameId?: string }): void {
-		const all = [...this.pages.values()];
+	private attach(browser: Connection, session: string, { targetId, openerId, openerFrameId, browserContextId = "" }: { targetId: string; openerId?: string; openerFrameId?: string; browserContextId?: string }): void {
+		const incognito = this.contexts.has(browserContextId);
+		const all = [...this.pages.values()].filter(({ context }) => context === browserContextId);
+		const expected = !openerId && this.expected?.context === (incognito ? browserContextId : "") ? this.expected : null;
 		const known = all.find((page) => page.target === openerId);
-		const opener = known ?? (this.expected && !openerId ? undefined : all.sort((a, b) => b.used - a.used)[0]);
-		const owner = opener ? opener.owner : (this.expected?.owner ?? null);
-		const around = { hidden: this.hidden, changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }), network: (url: string, page: string) => { const { host } = this; return host ? networkOf(url, page, (key) => host.setting(key)) : undefined; } };
-		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : this.expected && !openerId ? "" : UNKNOWN);
+		const opener = known ?? (expected ? undefined : all.sort((a, b) => b.used - a.used)[0]);
+		const owner = opener ? opener.owner : (expected?.owner ?? null);
+		const around: Around = {
+			hidden: this.hidden, changed: () => this.changed(), frame: (page) => this.host?.tell({ type: "frame", page }),
+			network: (url, page) => (this.host ? networkOf(url, page, this.host.setting) : undefined),
+			signedIn: (page, site, user, password) => void (page.incognito || this.offer(page, site, user, password).catch(() => {})), // Without the vault nothing is offered.
+			reached: (page) => this.of(page.owner).some((other) => other !== page && other.isMarked("script")),
+		};
+		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : expected ? "" : UNKNOWN);
+		Object.assign(page, { context: browserContextId, incognito });
 		page.deed = opener?.deed ?? "";
 		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {
 			opener.news.push("The page tried to open one more window; it has too many already.");
@@ -130,8 +158,8 @@ export class Tabs {
 		}
 		this.pages.set(page.id, page);
 		if (opener) page.news.push(`The page opened this one in a new window. Close it with the action "close" to come back to ${opener.url}`);
-		else {
-			this.expected?.come(page);
+		else if (expected) {
+			expected.come(page);
 			this.expected = null; // The next one may be a window that a page opens.
 		}
 		this.changed();
@@ -141,6 +169,11 @@ export class Tabs {
 		page.gone = true;
 		page.leave();
 		if (!this.pages.delete(page.id)) return;
+		const { context: browserContextId } = page;
+		if (page.incognito && ![...this.pages.values()].some(({ context }) => context === browserContextId)) {
+			this.contexts.delete(browserContextId);
+			this.connection?.then((browser) => browser.tell("", "Target.disposeBrowserContext", { browserContextId }), () => {});
+		}
 		this.changed();
 		if (this.pages.size) return;
 		clearTimeout(this.idle);
@@ -153,6 +186,14 @@ export class Tabs {
 			this.telling = undefined;
 			this.host?.tell({ type: "changed", what: "browser" });
 		}, 50).unref();
+	}
+
+	private async offer(page: Page, site: string, user: string, password: string): Promise<void> {
+		if (!this.host || (this.host.setting("browser.neverKept") as string[]).some((one) => siteOf(one) === site || new URL(site).host === one.trim())) return;
+		const has = await this.host.secrets.signIn(site, user, password, false);
+		if (!has || has === "same" || page.gone) return;
+		page.offer = { site, user, changed: has === "changed", password };
+		this.changed();
 	}
 
 	private download(browser: Connection, { guid, frameId, suggestedFilename, url }: Told): void {
@@ -172,6 +213,7 @@ export class Tabs {
 		this.downloads.delete(guid);
 		if (!page) return;
 		page.loads--;
+		if (page.incognito) return void page.news.push(`${name} wasn't downloaded: a private page keeps no files.`);
 		if (state !== "completed") return void page.news.push(big ? `${name} is larger than 100 MB and wasn't downloaded.` : `The download of ${name} broke off.`);
 		// Only letters that no system reads as something else, and never over another file.
 		const plain = basename(name).slice(-300).replace(/[^\p{L}\p{N} ._()-]/gu, "_").replace(/^[. ]+|[. ]+$/g, "").slice(-120) || "download";
@@ -199,7 +241,7 @@ export class Tabs {
 		const { connection } = this;
 		this.connection = null;
 		if (connection) this.closing = connection.then((browser) => browser.close(), () => {});
-		await this.closing;
+		await Promise.all([this.closing, this.way.close()]);
 	}
 
 	private page(id: string): Page {
@@ -229,5 +271,15 @@ export class Tabs {
 		input: async (id, input) => this.page(id).input(input),
 		size: async (id, width, height, scale) => this.page(id).size(width, height, scale),
 		frame: async (id, after) => this.page(id).frame(after),
+		offered: async (id, keep) => {
+			const page = this.page(id);
+			const { site, user, password } = page.offer ?? {};
+			if (keep && site && password) {
+				await this.host?.secrets.signIn(site, user ?? "", password, true);
+				this.host?.userDid(`Kept the sign-in for ${site} in the vault`, [toldOf("setting", `Sign-in for ${site}`, page.offer?.changed ? "changed" : "new")]);
+			}
+			page.offer = null;
+			this.changed();
+		},
 	};
 }

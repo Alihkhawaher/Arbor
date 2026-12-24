@@ -37,8 +37,8 @@ const SETTINGS: Setting[] = [
 		kind: { type: "number", min: 1, max: 600, step: 1, unit: "seconds" },
 		help: "One that takes longer is stopped, unless it says itself that it needs more.",
 	},
-	line(SERVER, "Media server", "The address of a server with OpenAI's endpoints for pictures, speech and video, for sessions "
-		+ "whose own server has none. "
+	line(SERVER, "Media server", "The address of a server with OpenAI's endpoints for pictures, speech and video. It isn't needed for "
+		+ "a provider that lists such models: every session has those. This one goes before them. "
 		+ "Its key goes into the vault under the name media/key. It is for this server only: another one needs it typed in again."),
 	line(MADE, "Folder for what is made", "Inside of the session's folder.", "media"),
 	line(FFMPEG, "ffmpeg", "Where the program is, if it isn't found by itself. Videos, most sounds and large pictures need it."),
@@ -56,7 +56,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
 	const media = new MediaTools(own, vault);
 	return {
-		secrets: vault, vault: vault.screen(), mcp, connectors, servers: () => mcp.on(),
+		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), mcp, connectors, servers: () => mcp.on(),
 		source: {
 			settings: SETTINGS,
 			start(given) {

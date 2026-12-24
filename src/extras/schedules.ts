@@ -8,7 +8,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Args, Host, Need, Schedule, ScheduleInfo, Schedules, SessionInfo, Tool, ToolContext } from "../api";
-import { date, text } from "./args";
+import { date, text, toldOf } from "./args";
 import { claim, namesIn, readText, remove, writeWhole } from "./disk";
 import { clock } from "./timers";
 import { forFar, isFar, realOf } from "./place";
@@ -236,13 +236,33 @@ export class Timetable {
 		this.tell();
 	}
 
+	/** All of it in lines, for the history. */
+	private whole(kept: Kept): string {
+		const { name, on, words, project, folder, model, thinking, mode, asking, message: { text, files } } = this.info(kept);
+		const how = [model?.model ?? "The model of the settings", thinking && `thinking ${thinking}`, mode === "plan" && "Plan", asking === "bypass" && "Bypass"];
+		return [name, on ? "On" : "Off", words, `In ${folder || (this.host?.projects().find(({ id }) => id === project)?.name ?? "a project that is gone")}`, how.filter(Boolean).join(", "), "", text, ...files].join("\n");
+	}
+
 	readonly schedules: Schedules = {
 		list: async () => {
 			for (const kept of this.all()) await this.ours(kept);
 			return this.infos();
 		},
-		save: async (schedule) => this.save(schedule),
-		remove: async (id) => this.remove(await this.find(id)),
+		save: async (schedule) => {
+			const was = schedule.id ? this.get(schedule.id) : null;
+			const did = !was ? "Added" : (await this.ours(was)) ? "Changed" : "Allowed";
+			const before = was && this.whole(was);
+			const saved = await this.save(schedule);
+			const after = this.whole(this.get(saved.id) ?? { ...saved, since: 0 });
+			if (did === "Allowed" || before !== after) this.host?.userDid(`${did} the schedule ${saved.name}`, [toldOf("schedule", saved.name, was ? "changed" : "new", before, after)]);
+			return saved;
+		},
+		remove: async (id) => {
+			const was = await this.find(id);
+			const before = this.whole(was);
+			this.remove(was);
+			this.host?.userDid(`Removed the schedule ${was.name}`, [toldOf("schedule", was.name, "gone", before)]);
+		},
 		run: async (id) => {
 			const kept = await this.find(id);
 			if (this.waits.get(id)) throw new Error(`${this.waits.get(id)} Allow it first.`);
@@ -277,7 +297,7 @@ export class Timetable {
 	}
 
 	readonly tool: Tool = {
-		name: "schedule", kind: "session",
+		name: "schedule", kind: "session", beyond: "schedules, which begin sessions that aren't in Secure",
 		about: "Schedules of the user: each begins a new session with a message at its times, e.g. every morning. They go off only while Arbor is open in VS Code or as `arbor web`. To wake this session itself, use continue_later. The user is asked before one is made, changed or removed.",
 		schema: {
 			type: "object", additionalProperties: false, required: ["do"],

@@ -2,7 +2,7 @@
 
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Checkpoints, CommandRunner, Files, Host, Setting, Stayed, Tool, ToolSource, Workspace } from "../api";
+import type { Checkpoints, CommandRunner, Files, Host, Setting, Tool, ToolSource, Workspace } from "../api";
 import { namedBy } from "./args";
 import { askTool, Skills } from "./ask";
 import { Changes } from "./changes";
@@ -10,6 +10,7 @@ import { OwnCheckpoints } from "./checkpoints";
 import { Commands } from "./commands";
 import { deleteTool } from "./delete";
 import { editTool, writeTool } from "./edit";
+import { Hand } from "./hand";
 import { isUnseen } from "./history";
 import { readTool } from "./read";
 import { runnerWith } from "./runner";
@@ -48,12 +49,13 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 	files: Files; checkpoints: Checkpoints; commands: CommandRunner } {
 	const kept = join(data, "checkpoints");
 	const changes = new Changes(kept);
-	const checkpoints = new OwnCheckpoints(kept, changes);
+	const trash = ownTrash();
+	const checkpoints = new OwnCheckpoints(kept, changes, trash);
 	const commands = new Commands(checkpoints);
 	let host: Host | null = null;
 	const skills = new Skills([join(data, "skills"), join(files, "skills")], () => (host?.setting("skills.off") ?? []) as string[], servers);
 	const workspace = new OwnWorkspace(checkpoints, skills);
-	const plain = [readTool(changes), writeTool(changes), editTool(changes), deleteTool(changes, ownTrash()), searchTool, findTool,
+	const plain = [readTool(changes), writeTool(changes), editTool(changes), deleteTool(changes, trash), searchTool, findTool,
 		webTool, askTool, skills.tool].map(withNames);
 	const shell = () => shellFor(String(host?.setting("commands.shell") ?? "auto"));
 	const source: ToolSource = {
@@ -80,16 +82,7 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 		},
 	};
 	const runner = runnerWith(shell);
-	// Not written yet: the page "Files" says so until it is, and the history does without.
-	const none = () => Promise.reject(new Error("Arbor can't show files yet."));
-	const hand: Files = { places: async () => [], list: none, marks: none, search: none, make: none, rename: none, put: none, bin: none, stop: none };
-	const back = async (stayed: Promise<Stayed[]>) => ({ stayed: await stayed, changed: [], mark: "" });
-	const copies: Checkpoints = {
-		make: (...given) => checkpoints.make(...given), forget: (session) => checkpoints.forget(session),
-		restore: (session, item) => back(checkpoints.restore(session, item)), undo: (session) => back(checkpoints.undo(session)),
-		changedIn: async () => null, bringBack: async () => ({ can: false, says: "One file alone can't be brought back yet.", change: "" }),
-	};
-	return { source, workspace, files: hand, checkpoints: copies, commands: { shell: runner.shell, run(command, how) {
+	return { source, workspace, files: new Hand(data, trash), checkpoints, commands: { shell: runner.shell, run(command, how) {
 		changes.unseen.add(how.session.id); // A hook may change files, too.
 		return runner.run(command, how);
 	} } };

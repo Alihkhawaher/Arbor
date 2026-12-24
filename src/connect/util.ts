@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, extname, isAbsolute, join, resolve } from "node:path";
+import type { Told } from "../api";
 import { nearby } from "../net";
 
 export type Fields = Record<string, unknown>;
@@ -12,6 +13,10 @@ export const isFields = (value: unknown): value is Fields => !!value && typeof v
 export const textOf = (value: unknown): string => (typeof value === "string" ? value : "");
 export const say = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 export const sleep = (time: number) => new Promise<void>((done) => void setTimeout(done, time).unref());
+
+/** What the user changed on a page, for the history. The two texts, of one line, only where all of it can be shown: never of what may hold a key. */
+export const toldOf = (kind: Told["kind"], name: string, state: Told["state"], before: string | null = null, after: string | null = null): Told =>
+	({ kind, name, path: null, state, added: after === null ? 0 : 1, removed: before === null ? 0 : 1, kept: false, before, after, edit: null });
 
 export function clip(text: string, most: number): string {
 	return text.length > most ? `${text.slice(0, most)}…` : text;

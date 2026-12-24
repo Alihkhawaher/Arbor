@@ -70,6 +70,9 @@ export async function placeOf(url: string): Promise<Place> {
 	return { kind: inside ? "near" : "web", name: host };
 }
 
+/** What a private page opens nothing of: all that isn't on the internet. */
+export const isBeyond = ({ kind, name }: Place) => kind !== "web" && !/^(about|data):/.test(name);
+
 export function outside(file: string, folder: string): boolean {
 	const way = relative(folder, file);
 	return !folder || way.startsWith("..") || isAbsolute(way);

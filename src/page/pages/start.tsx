@@ -169,7 +169,7 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 				{!first && (
 					<MessageBox
 						draft={draft} folder={folder} placeholder="What should it do?"
-						chosen={{ model, thinking: (chosen.thinking ?? parent?.thinking ?? "default") as Thinking, mode: (chosen.mode ?? parent?.mode ?? "act") as Mode, asking: (chosen.asking ?? "auto") as Asking }}
+						chosen={{ model, thinking: (chosen.thinking ?? parent?.thinking ?? "default") as Thinking, mode: (chosen.mode ?? parent?.mode ?? "act") as Mode, asking: (chosen.asking ?? (parent?.asking === "secure" ? "secure" : "auto")) as Asking, web: chosen.web ?? parent?.web, browser: chosen.browser ?? parent?.browser }}
 						onChange={(change: SessionChange) => setOwn({ ...own, ...change })} onSend={create}
 						first={places}
 					/>

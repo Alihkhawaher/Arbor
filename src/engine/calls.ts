@@ -3,11 +3,13 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Args, type Ask, type Check, type ModelAnswer, type Need, type Now, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
+	type Args, type Ask, type Asking, type Check, type HistoryRow, type ModelAnswer, type Need, type Now, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
 	type ToolResult,
 } from "../api";
 import { fitArgs, readArgs } from "./args";
 import { reason } from "./disk";
+import type { Did } from "./history";
+import { refusedBySecure } from "./secure";
 import { INTERRUPTED, type ResultEntry, type Whole } from "./log";
 import { pause, patience } from "./servers";
 import { samePath } from "./store";
@@ -24,10 +26,15 @@ interface Call {
 	detail: string;
 	since: number | null;
 	over?(): void; // It runs no more, for `Calls.now`.
+	did?(what: Did): void; // For the history, from when it runs.
+	by: HistoryRow["by"]; // Who let it.
 	free: boolean; // It was looked at while the user's yes to any command counted.
+	asking?: Asking; // As it was then.
 	context: ToolContext;
 }
-type End = Pick<ResultEntry, "state" | "text"> & Partial<Pick<ToolResult, "files" | "session">>;
+type End = Pick<ResultEntry, "state" | "text" | "refusedBy"> & Partial<Pick<ToolResult, "files" | "session" | "left">>;
+/** Why a call may not run: what the model is told, and who says so. */
+type No = { text: string; refusedBy: NonNullable<ToolItem["refusedBy"]> };
 
 /** Files that a call changes, as compared; null: it runs alone. */
 type Way = string[] | null;
@@ -114,7 +121,7 @@ export class Calls {
 	#make(item: number, { id, name, args: text }: ModelAnswer["calls"][number]): Call | null {
 		const { turn } = this;
 		const tool = this.toolOf(name);
-		const base = { id, item, name, detail: "", since: null, free: false };
+		const base = { id, item, name, detail: "", since: null, free: false, by: "itself" as const };
 		const fail = (why: string) => {
 			this.#end({ ...base, tool: tool ?? NO_TOOL }, { state: "failed", text: why });
 			return null;
@@ -129,10 +136,11 @@ export class Calls {
 		}
 		const broken = this.broken.get(id);
 		if (broken) return fail(`Nothing was done: ${tool.name} got arguments, but ${broken}`);
-		return { ...base, tool, args: fitArgs(readArgs(text), tool.schema) as Args, context: this.#context(item) };
+		const call: Call = { ...base, tool, args: fitArgs(readArgs(text), tool.schema) as Args, context: this.#context(item, (what) => call.did?.(what)) };
+		return call;
 	}
 
-	#context(item: number): ToolContext {
+	#context(item: number, did: ToolContext["did"]): ToolContext {
 		const { turn } = this;
 		const { core, talk, signal } = turn;
 		return {
@@ -162,7 +170,7 @@ export class Calls {
 				const answer = await this.wait(item, { type: "use", ...use });
 				return answer?.type === "use" && answer.yes;
 			},
-			did() {}, // The history isn't written yet.
+			did,
 		};
 	}
 
@@ -205,6 +213,7 @@ export class Calls {
 	#look(call: Call): Promise<Check> {
 		const { core, talk, signal } = this.turn;
 		call.free = core.isAllowed(talk.id, COMMANDS);
+		call.asking = this.turn.info().asking;
 		return untilStop(Promise.resolve(call.tool.check(call.args, call.context)), signal);
 	}
 
@@ -231,47 +240,61 @@ export class Calls {
 	}
 
 	async #finish(call: Call, check: Check) {
-		const { talk, signal } = this.turn;
+		const { talk, signal, hooks, core } = this.turn;
+		let row: ReturnType<typeof core.history.begins> | undefined;
+		let state: HistoryRow["state"] = "stopped";
 		try {
-			const { hooks } = this.turn;
 			const hooked = { tool: call.tool, name: call.name, args: call.args, changes: check.changes };
 			const { no, needs } = await hooks.before(hooked);
-			if (no !== null) return this.#end(call, { state: "refused", text: `A hook stopped this call, and nothing of it was done: ${no}` });
+			if (no !== null) return this.#end(call, { state: "refused", refusedBy: "hook", text: `A hook stopped this call, and nothing of it was done: ${no}` });
 			const refused = await this.#permit(call, check, needs);
 			if (signal.aborted) return;
-			if (refused !== null) return this.#end(call, { state: "refused", text: refused });
-			talk.change({ type: "set", id: call.item, fields: { state: "running" } });
+			if (refused) return this.#end(call, { state: "refused", ...refused });
+			talk.change({ type: "set", id: call.item, fields: { state: "running", ...(check.to?.length && { to: check.to }) } });
 			call.over = this.#running(call.item, (call.since = Date.now()));
-			const run = () => Promise.race([call.tool.run(call.args, call.context), tooLate(signal)]);
-			const result = await (this.#changesHooks(check) ? this.turn.core.gate.pass("change", run, signal) : run());
+			const run = () => {
+				row = core.history.begins({ id: talk.id, item: call.item, turn: this.turn.message, kind: call.tool.kind, check, by: call.by });
+				call.did = row.did;
+				return Promise.race([call.tool.run(call.args, call.context), tooLate(signal)]);
+			};
+			const result = await (this.#changesHooks(check) ? core.gate.pass("change", run, signal) : run());
 			if (!result) return;
 			const end = { ...result, state: signal.aborted ? ("stopped" as const) : result.ok ? ("done" as const) : ("failed" as const) };
+			state = end.state;
 			// A stop while a hook runs doesn't undo what the call did.
 			const after = end.state === "done" ? await hooks.after(hooked, result).catch(() => null) : null;
 			this.#end(call, end, after);
 		} catch (error) {
+			if (row && !signal.aborted) state = "failed";
 			this.#end(call, { state: signal.aborted ? "stopped" : "failed", text: signal.aborted ? INTERRUPTED : reason(error) });
+		} finally {
+			row?.ends(state);
 		}
 	}
 
 	// ---- Asking
 
-	/** Waits for the user's yes where one is needed. Null: it may run; else what the model is told. */
-	async #permit(call: Call, check: Check, ofHooks: Need[]): Promise<string | null> {
+	/** Waits for the user's yes where one is needed. Null: it may run. */
+	async #permit(call: Call, check: Check, ofHooks: Need[]): Promise<No | null> {
 		const { turn } = this;
 		const { tool, item } = call;
 		const { core, talk, signal } = turn;
 		for (;;) {
 			// The yes to any command was taken back since: now it needs one of its own.
-			if (call.free && !core.isAllowed(talk.id, COMMANDS)) check = await this.#look(call);
+			if ((call.free && !core.isAllowed(talk.id, COMMANDS)) || call.asking !== turn.info().asking) check = await this.#look(call);
 			// Looked at again after each wait: the user can switch while it waits.
-			const { mode, folder } = turn.info();
-			if (mode === "plan" && check.inPlan !== true) return `Refused, as the session is in plan mode. ${check.inPlan}`;
-			const bypass = talk.asking === "bypass" && !talk.foreign;
-			const left = [...(check.needs ?? []), ...ofHooks].filter((need) => !this.#isSettled(need, bypass));
+			const { mode, folder, asking } = turn.info();
+			const refused = refusedBySecure(turn.info(), tool, check);
+			if (refused) return { text: refused, refusedBy: "guard" };
+			if (mode === "plan" && check.inPlan !== true) return { text: `Refused, as the session is in plan mode. ${check.inPlan}`, refusedBy: "plan" };
+			const bypass = asking === "bypass" && !talk.foreign;
+			const needs = [...(check.needs ?? []), ...ofHooks];
+			const let_ = needs.map((need) => this.#lets(need, bypass));
+			const left = needs.filter((_, n) => !let_[n]);
+			call.by = (["earlier", "setting", "bypass"] as const).find((one) => let_.includes(one)) ?? "itself";
 			if (!left.length) return null;
 			const instead = bypass && left.find((need) => need.instead)?.instead;
-			if (instead) return instead;
+			if (instead) return { text: instead, refusedBy: "guard" };
 			const labels = left.every((need) => need.again) ? [...new Set(left.map((need) => need.again?.label))].join(" and ") : null;
 			const commands = labels !== null && left.some((need) => need.again?.keys.includes(COMMANDS));
 			const again = commands ? labels.replaceAll(", until this session ends", "") : labels; // "in this session and in C:\work" says it.
@@ -282,23 +305,26 @@ export class Calls {
 				...(left.some((need) => need.always) && { warns: true as const }),
 				...(commands && { commands: true as const }),
 			});
-			if (signal.aborted) return INTERRUPTED;
+			if (signal.aborted) return null; // The caller looks for that first.
 			if (answer?.type !== "approval") continue;
 			if (!answer.yes) {
 				const words = answer.words.trim();
-				return `The user said no to this ${tool.kind === "command" ? "command" : "call"}, and nothing of it was done.${words ? ` In their words: ${words}` : " Ask what they want instead, if that isn't clear."}`;
+				const text = `The user said no to this ${tool.kind === "command" ? "command" : "call"}, and nothing of it was done.${words ? ` In their words: ${words}` : " Ask what they want instead, if that isn't clear."}`;
+				return { text, refusedBy: answer.nobody ? "nobody" : "user" };
 			}
+			call.by = "user";
 			this.#remember(left, answer.again, folder);
 			return null;
 		}
 	}
 
-	#isSettled({ again, allowedBy, always }: Need, bypass: boolean): boolean {
+	/** Who lets it without a question; null: nobody. */
+	#lets({ again, allowedBy, always }: Need, bypass: boolean): Exclude<HistoryRow["by"], "user" | "itself"> | null {
 		const { core, talk } = this.turn;
-		if (allowedBy && core.setting(allowedBy) === true) return true;
 		// A yes to any command is for those that come: a tool looks for it before it asks, and the user has this one in front of them.
-		if (again?.keys.length && again.keys.every((key) => key !== COMMANDS && core.isAllowed(talk.id, key))) return true;
-		return bypass && !always;
+		if (again?.keys.length && again.keys.every((key) => key !== COMMANDS && core.isAllowed(talk.id, key))) return "earlier";
+		if (allowedBy && core.setting(allowedBy) === true) return "setting";
+		return bypass && !always ? "bypass" : null;
 	}
 
 	/** What a yes is for beyond this call. */
@@ -345,21 +371,11 @@ export class Calls {
 			if (kept) media.push(kept);
 		}
 		this.#details.delete(call.item);
+		const { at, title, detail, detailKind, to } = shown;
 		turn.add({
-			t: "result",
-			id: call.item,
-			at: shown.at,
-			call: call.id,
-			tool: call.tool.name || call.name,
-			kind: call.tool.kind,
-			state: end.state,
-			title: shown.title,
-			detail: shown.detail,
-			detailKind: shown.detailKind,
-			text: text + more,
-			media,
-			files,
-			session: end.session ?? null,
+			t: "result", id: call.item, at, call: call.id, tool: call.tool.name || call.name, kind: call.tool.kind, state: end.state,
+			title, detail, detailKind, text: text + more, media, files, session: end.session ?? null,
+			...(to && { to }), ...(end.left && { left: end.left }), ...(end.refusedBy && { refusedBy: end.refusedBy }),
 			took: call.since === null ? null : Date.now() - call.since,
 			...(whole && { whole }),
 		});
@@ -400,22 +416,8 @@ export class Calls {
 				? this.#shorten({ item: id, tool, detail: this.#details.get(id) ?? "" }, "").whole
 				: undefined;
 			turn.add({
-				t: "result",
-				id,
-				at,
-				call: call.id,
-				tool: tool.name || call.name,
-				kind: tool.kind,
-				state: "stopped",
-				title,
-				detail,
-				detailKind,
-				text,
-				media: [],
-				files: [],
-				session: null,
-				took: null,
-				...(file && { whole: file }),
+				t: "result", id, at, call: call.id, tool: tool.name || call.name, kind: tool.kind, state: "stopped", title, detail, detailKind, text,
+				media: [], files: [], session: null, took: null, ...(file && { whole: file }), ...("to" in shown && shown.to && { to: shown.to }),
 			});
 		}
 	}

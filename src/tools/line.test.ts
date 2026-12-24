@@ -20,7 +20,7 @@ test("bash", () => {
 		["(cd a; rm b); { rm c; }", ["cd a", "rm b", "rm c", "}"]],
 		["for f in *.txt; do rm \"$f\"; done", ["for f in *.txt", "do rm $f", "done"]],
 		["ls >a 2>>b 2>&1 &>c <d", ["ls >a >>b >c"]],
-		["cat <<EOF > a\nrm b\n$(rm c)\nEOF\nrm d", ["cat >a", "rm c", "rm d"]],
+		["cat <<EOF > a\nrm b\n$(rm c)\nEOF\nrm d", ["rm c", "cat >a", "rm d"]],
 		["cat <<'EOF'\n$(rm c)\nEOF\nls", ["cat", "ls"]],
 		["diff <(rm a) b", ["rm a", "diff b"]],
 		["f() { rm a; }; f", ["f", "rm a", "}", "f"]],

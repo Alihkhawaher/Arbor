@@ -613,12 +613,13 @@ test("a chat is saved where the user says, whole or not at all, and can be opene
 	const file = join(folder, "hats.md");
 	writeFileSync(file, "What was there");
 	code.answers = [undefined];
-	expect(await panel.ask("shell", "saveChat", "a")).toBeNull();
+	expect(await panel.ask("shell", "saveChat", "a", "markdown")).toBeNull();
 	expect((code.saves[0] as { defaultUri: Uri }).defaultUri.path).toBe("/work/Hats, 24 December.md");
 	expect([code.said, readFileSync(file, "utf8")]).toEqual([[], "What was there"]);
+	expect(code.saves.map((each) => (each as { filters: unknown }).filters)).toEqual([{ Markdown: ["md"] }]);
 
 	code.answers = [file, "Open"];
-	expect(await panel.ask("shell", "saveChat", "a")).toBeNull();
+	expect(await panel.ask("shell", "saveChat", "a", "markdown")).toBeNull();
 	expect(readFileSync(file, "utf8")).toBe(`# Hats\n\n${"Green. قبعة\n".repeat(3)}`);
 	await until(() => code.ran.length);
 	expect(code.said).toEqual([`The chat is saved in ${Uri.file(file).fsPath}.`]);
@@ -627,8 +628,8 @@ test("a chat is saved where the user says, whole or not at all, and can be opene
 
 	code.said = [];
 	code.answers = [join(folder, "gone", "hats.md")];
-	await expect(panel.ask("shell", "saveChat", "a")).rejects.toThrow("The chat could not be saved");
-	await expect(panel.ask("shell", "saveChat", "none")).rejects.toThrow("This session is gone.");
+	await expect(panel.ask("shell", "saveChat", "a", "markdown")).rejects.toThrow("The chat could not be saved");
+	await expect(panel.ask("shell", "saveChat", "none", "markdown")).rejects.toThrow("This session is gone.");
 	expect([code.said, readdirSync(folder), code.saves.length]).toEqual([[], ["hats.md"], 3]);
 });
 

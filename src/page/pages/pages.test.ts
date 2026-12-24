@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { round } from "../parts/bars";
-import { familiesOf, type Project, type Provider, type ScheduleInfo, type SessionInfo } from "../../api";
+import { familiesOf, type FileEntry, type HistoryRow, type Project, type Provider, type ScheduleInfo, type SessionInfo } from "../../api";
 import { nameFor, titlesOf } from "../models";
 import { ahead, since, soon } from "../say";
+import { below, entryRows, folderRows, isIn, isSame, parentOf, placeIn, sorted, wayTo } from "./folders";
+import { groupsOf, joined } from "./history";
 import { marked } from "./memory";
 import { timesOf, whenOf } from "./schedules";
 import { foundRows, iconOf, rowsOf, sameRows } from "./rows";
@@ -168,4 +170,54 @@ test("a time that isn't whole yet is none", () => {
 	expect(whenOf({ ...times, days: [] })).toBeNull();
 	expect(whenOf({ ...times, how: "once", once: "" })).toBeNull();
 	expect(whenOf({ ...times, how: "fields", fields: " " })).toBeNull();
+});
+
+const file = (path: string, more: Partial<FileEntry> = {}): FileEntry => ({ path, name: path.split(/[\\/]/).at(-1) ?? "", folder: false, link: false, hidden: false, size: 1000, changed: 0, ...more });
+
+test("a path leads up to its drive, its share or the root, and Windows' capitals and slashes are one", () => {
+	const up = (path: string) => wayTo(path).map(({ path, name }) => `${name}=${path}`);
+	expect(up("C:\\work\\shop")).toEqual(["C:=C:\\", "work=C:\\work", "shop=C:\\work\\shop"]);
+	expect(up("/home/mira")).toEqual(["/=/", "home=/home", "mira=/home/mira"]);
+	expect(up("\\\\shed\\seeds\\old")).toEqual(["\\\\shed\\seeds=\\\\shed\\seeds", "old=\\\\shed\\seeds\\old"]);
+	expect(["C:\\", "C:/", "/", "\\\\shed\\seeds"].map(parentOf)).toEqual([null, null, null, null]);
+	expect([isSame("C:\\Work\\", "c:/work"), isSame("/Work", "/work"), isIn("C:\\work\\a", "c:/work"), isIn("C:\\workshop", "C:\\work"), isIn("/a", "/"), isIn("C:\\a", "C:\\")]).toEqual([true, false, true, false, true, true]);
+	expect([below("C:\\work\\src\\a", "C:\\work"), below("C:\\a", "C:\\"), below("/a", "/"), below("/a", "/a")]).toEqual(["src\\a", "a", "a", ""]);
+});
+
+test("a folder's order: folders first whichever way, numbers as numbers, then the newest and the biggest first", () => {
+	const all = [file("/part 10.ts", { size: 5, changed: 3 }), file("/Part 2.ts", { size: 9, changed: 1 }), file("/a.md", { size: 7, changed: 2 }), file("/z", { folder: true }), file("/b", { folder: true, changed: 9 })];
+	const by = (by: "name" | "changed" | "kind" | "size", down = false) => sorted(all, { by, down }).map(({ name }) => name).join();
+	expect(by("name")).toBe("b,z,a.md,Part 2.ts,part 10.ts");
+	expect(by("name", true)).toBe("z,b,part 10.ts,Part 2.ts,a.md");
+	expect(by("changed")).toBe("b,z,part 10.ts,a.md,Part 2.ts");
+	expect(by("size", true)).toBe("b,z,part 10.ts,a.md,Part 2.ts");
+	expect(by("kind")).toBe("b,z,a.md,Part 2.ts,part 10.ts");
+});
+
+test("a file's row says all of it in words, a mark is by the name in the folder shown, and what was found says where", () => {
+	const [plain, odd] = entryRows([file("/w/a.ts"), file("/w/constructor")], { "a.ts": "U" }, null, ["/w/a.ts"]);
+	expect(plain.words).toMatch(/^a\.ts, TypeScript, New, and git doesn't know it, 1 Jan 1970 \d\d:\d\d, 1 KB$/);
+	expect([plain.mark, plain.dim, odd.mark, odd.dim]).toEqual(["U", true, undefined, false]);
+	const [found] = entryRows([file("/w/src/deep/a.ts")], { "a.ts": "U" }, "/w");
+	expect([found.mark, found.place, found.words.includes("in src/deep")]).toEqual([undefined, "src/deep", true]);
+});
+
+test("the tree of folders shows one below the nearest root, with all over it open", () => {
+	const roots = [{ path: "C:\\", name: "Disk", drive: true }, { path: "C:\\work", name: "Work", drive: false }];
+	const place = placeIn(roots, "c:\\work\\a\\b");
+	expect(place).toEqual({ id: "C:\\work\nc:\\work\\a\\b", ways: [{ id: "C:\\work\nC:\\work", path: "C:\\work" }, { id: "C:\\work\nc:\\work\\a", path: "c:\\work\\a" }] });
+	expect(placeIn(roots, "D:\\x")).toBeNull();
+	const inside = new Map([["C:\\work", [file("C:\\work\\a", { folder: true }), file("C:\\work\\e", { folder: true })]], ["C:\\work\\e", []]]);
+	const rows = folderRows(roots, inside, new Set(["C:\\work\nC:\\work", "C:\\\nC:\\"]));
+	expect(rows.map(({ name, level, at, of, open }) => [name, level, at, of, open])).toEqual([["Disk", 1, 1, 2, false], ["Work", 1, 2, 2, true], ["a", 2, 1, 2, false], ["e", 2, 2, 2, undefined]]);
+});
+
+test("the history by days and sessions, and what is new stands before what was fetched already", () => {
+	const row = (id: string, at: number, session: string | null = "a") => ({ id, at, session }) as HistoryRow;
+	const now = new Date(2027, 0, 2, 0, 30).getTime();
+	const at = (month: number, day: number, year = 2027) => new Date(year, month, day, 0, 10).getTime();
+	const days = groupsOf([row("1", at(0, 2)), row("2", at(0, 2)), row("3", at(0, 2), "b"), row("4", at(0, 2)), row("5", at(0, 1), null), row("6", at(11, 30, 2026))], now);
+	expect(days.map(({ day, parts }) => [day, parts.map((part) => part.map(({ id }) => id).join())])).toEqual([["Today", ["1,2", "3", "4"]], ["Yesterday", ["5"]], ["Wednesday, 30 December 2026", ["6"]]]);
+	const ids = (before: string, fresh: string) => joined([...before].map((id) => row(id, 0)), [...fresh].map((id) => row(id, 0))).map(({ id }) => id).join("");
+	expect([ids("cba", "edcb"), ids("cba", "cb"), ids("cba", "zyx"), ids("", "ab"), ids("ab", "")]).toEqual(["edcba", "cba", "zyx", "ab", ""]);
 });

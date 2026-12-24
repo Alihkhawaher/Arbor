@@ -1,6 +1,6 @@
 # Sessions
 
-A session is one chat with one model in one folder. It has a mode (Plan or Act), a way of asking (Auto or Bypass, see
+A session is one chat with one model in one folder. It has a mode (Plan or Act), a way of asking (Auto, Bypass or Secure, see
 [asking.md](asking.md)), a level of thinking, a limit from which on
 its older part is put away ([turn.md](turn.md)), if it was given one, and a project if the user gave it one. All of these are its own: a change in one
 session changes no other one, but the model chosen last is the one that the next new session begins with, unless the settings name
@@ -54,12 +54,12 @@ A session without a project works in the folder that is open in VS Code, or wher
   chat keeps all. Your place in the chat stays when you change it.
   - *Simple*: the answers, and between them one line in plain words for the work, as "Changed 2 files, ran the test command, it ended
     without an error". A click opens it to its steps, at its place. It says only what Arbor knows: what was called, how often and how it
-    ended, not whether it was any good. What goes on and what went wrong stand first, as in "One command failed, 2 more ran after it", then what left this computer;
+    ended, not whether it was any good. What goes on and what went wrong stand first, as in "One command failed, 2 more ran after it" or 'You said no to one command ("ssh example.com make")', then what left this computer;
     the rest in the order in which each thing happened last. "Without an error" is not said when a file was edited after the tests.
     A line that is too long for the window is cut at its end: point at it, or reach it by the keyboard, and a tip has all of it.
   - What leaves this computer is in that line, too: "sent data to example.com", or "may have sent data to ..." when the command failed,
     was stopped, still runs beside the chat, or ended well without telling so of that part, as with a pipe, an "or" or a command inside another. Where Arbor sees no place, a few known programs are named where a command begins with them, as
-    "used ssh" or "may have used ssh". When nothing of it is said, that doesn't mean that nothing left: what a script sends isn't seen.
+    "used ssh" or "may have used ssh": a plain `ssh` or a download has no place there. When nothing of it is said, that doesn't mean that nothing left: what a script sends isn't seen.
   - *Steps*: a line for each step, with the changes in files open. *Everything*: commands and what they said, all open.
   - *Commands and what they said*, *Changes in files* and *Times and speeds* can be turned on and off by themselves; the choice is then
     called *Own*. With the times and speeds stands also how long the last turn took, without the time in which it
@@ -92,7 +92,7 @@ the new one is done, its last answer comes back as a message, whether it finishe
 again before Arbor is closed, its parent hears of that end, too.
 
 - It starts with what it is told, and knows nothing of the chat that started it.
-- It may do no more than its parent: Bypass only if that has it, Plan if that plans. Work in another folder asks first.
+- It may do no more than its parent: Bypass only if that has it, Plan if that plans, Secure if that is in Secure. Work in another folder asks first.
 - Three levels at most, five starts within ten minutes, six messages within one.
 - After 200 messages from other sessions without a word of the user, a session asks them whether it should go on, so that sessions can't keep
   each other busy for ever. After a no it rests, and what others send waits until the user writes there. Writing there is a yes, too.
@@ -134,6 +134,39 @@ turn that went with the restore is back as well, and can be tried again.
 
 The chat's file keeps everything; going back is a line in it, too.
 
+## The history
+
+One list over all sessions of what was done, the newest first: files that were changed, commands, what was sent where, and what the user
+changed themselves. It can be narrowed down by words, by project, by who did it (a session, or the user), and by what was changed:
+files, skills, rules, hooks, connectors, MCP servers, memory, schedules, settings.
+
+- **A call has a row from when it begins**, so a crash doesn't lose it: then it is a stopped one. While it runs it isn't shown. What only
+  reads, or was refused, has none. The row says how it ended, and who let it: the user just then, an earlier "Don't ask again", a setting,
+  Bypass, or nobody, as nobody had to.
+- **The user's own**: settings, but not how things look; model providers; a lasting yes that they took back; a restore of the files. Of a
+  provider only the name stands there, never what is in it or its key. Also schedules, with all of them before and after; sessions taken out
+  of the memory; connectors and MCP servers switched on and off; servers added, changed, allowed or removed, by name alone, as a key may stand
+  in them; which of their tools ask; and the vault's entries, by their label alone, or by the site where the browser kept a
+  sign-in. Of what a model's tool changes the call has its row.
+- **What a call changed** its tool tells. Where it doesn't, the files that the call named are looked at before and after.
+- **It stays when its session is deleted**, until the user has it forgotten, for one session or all. Of the oldest some go when there are more
+  than 100,000.
+- **What it doesn't know:** where a program sends something by itself, what was done before there was a history, and which files a
+  command changed, unless the checkpoints say so at the turn's end. A value that a model wrote into a command stands in the row as it does in
+  the chat; as soon as the vault can find its own values in a text they are taken out.
+
+**Before and after.** Each change can be opened: it shows what the call did to it, else what the turn did, and whether it can be brought back.
+
+- **One file** goes back to before the message, by the same rule as a restore: only what the session did, and not where something else
+  changed it since. Not while the session works, and not when it is deleted, as its copies went with it.
+- **A setting**, the user's rules among them, goes back when it still is as this change left it. After another change that one has to go
+  back first.
+- **Else nothing changes, and the reason is told.** Of a provider, a key, a server and a lasting yes the history only knows that it
+  happened, and what another page changed is changed again on that page.
+- Bringing back is a row of its own, and can be brought back in turn.
+
+It is one file, `history.jsonl`, that all windows write under a lock. How: `engine/history.ts`.
+
 ## Sessions that a schedule begins
 
 They are like any other, with three differences: such a session is always in Auto, it has no parent, and its first message says which
@@ -142,17 +175,23 @@ made, and whoever wanted it hears why. That goes for a sub session, too: the mod
 
 ## A chat as a file
 
-A chat can be saved as Markdown, all of it, also while the session works: then as it is at that moment.
+A chat can be saved in Markdown, as HTML or as text, by *Save as a file…* in the session's menu. It is all of it, the same in each form, also
+while the session works: then as it is at that moment.
 
 - **What is in it:** the name, folder, model and days at the top. Then each message with who wrote it and when, each answer, and each step
   as a row that opens to its detail and result. A result ends after 2,000 characters, and says so. Files stand there by their paths. It
   says where the chat went back to an earlier message, and where a summary took the place of the older part.
 - **What isn't:** the system prompt, the notes in brackets, the thinking, and what was taken back.
-- **What somebody wrote stays in its place.** HTML in it is shown and does nothing, a block of code that was left open is closed, its headings
+- **Secrets aren't looked for.** One that stands in the chat stands in the file too: read it before you give it away.
+- **HTML** is one file that needs nothing else. What a model, a tool or the user wrote is never a tag in it, only `http` and `https` addresses lead
+  somewhere, a picture is a link to it, and the file itself forbids that anything runs or is fetched.
+- **Text** has no marks. What somebody wrote is moved in by two spaces, so that only the file's own lines begin at the edge.
+- **In Markdown, too, what somebody wrote stays in its place.** HTML in it is shown and does nothing, a block of code that was left open is closed, its headings
   are lower than the file's own, and a picture is a link, so that opening the file loads nothing. For that a block of code inside a list
   moves to the start of the line. In a few places, as in code that stands in a quote, "<" is to be read as "&lt;".
 
-It is read from the disk once, from its end, and only what goes into the file is kept in memory. How: `engine/chatfile.ts`.
+It is read from the disk once, from its end, and only what goes into the file is kept in memory. How: `engine/chatfile.ts`, and
+`engine/chatforms.ts` for the forms.
 
 ## Several programs
 

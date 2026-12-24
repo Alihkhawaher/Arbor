@@ -3,7 +3,7 @@
 import { describe } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Need, Tool, ToolResult } from "../../api";
@@ -12,6 +12,7 @@ import type { Line } from "../memory/store";
 import { installed } from "./connection";
 import { Tabs } from "./index";
 import { BrowserTools } from "./tools";
+import { Way } from "./way";
 
 export type Pages = Record<string, string | ((ask: IncomingMessage, answer: ServerResponse) => void)>;
 
@@ -50,7 +51,8 @@ export class Hand {
 	readonly host = madeUpHost({ settings: { "browser.ads": true, "browser.adsShown": [] }, list: [madeUpSession({ id: "one" }), madeUpSession({ id: "two" })] });
 	readonly kept: Line[] = [];
 	readonly folder = tempFolder();
-	readonly tabs = new Tabs(this.folder, ["--host-resolver-rules=MAP *.example 127.0.0.1,MAP *.lan 127.0.0.1,MAP *.doubleclick.net 127.0.0.1"]);
+	readonly tabs = new Tabs(this.folder, ["--host-resolver-rules=MAP *.example 127.0.0.1,MAP *.lan 127.0.0.1,MAP *.doubleclick.net 127.0.0.1"], new Way(
+		async (name) => [{ address: name === "inside.example" ? "10.0.0.5" : "93.184.216.34", family: 4 }], ({ port }) => connect(port, "127.0.0.1")));
 	readonly tools = new BrowserTools(this.tabs, `${this.folder}/pictures`, (_, lines) => void this.kept.push(...lines));
 	/** What the last call would have asked the user. */
 	needs: Need[] = [];

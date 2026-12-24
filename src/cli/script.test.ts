@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { madeUpProgram, MadeUpScreen, madeUpSession, type MadeUpProgram, type Played, tempFolder } from "../testing";
 import { main } from "./main";
@@ -147,6 +147,13 @@ describe("arbor -p", () => {
 		expect(program.calls[0]).toEqual(["change", "was", { asking: "auto" }]);
 		await run(program, ["-p", "go", "-r", "was", "--bypass"]);
 		expect(program.calls.filter(([name]) => name === "change")[1]).toEqual(["change", "was", { asking: "bypass" }]);
+		// Going on with one in Secure doesn't end that, and any script can begin one.
+		const third = madeUpProgram([asks, asks]);
+		third.list.push(madeUpSession({ id: "tight", state: "idle", asking: "secure" }));
+		await run(third, ["-p", "go", "-r", "tight"], { env: { ARBOR_SESSION: "tight" } });
+		expect(third.calls[0]).toEqual(["change", "tight", { asking: "secure" }]);
+		await run(third, ["-p", "go", "--secure"]);
+		expect(third.calls.find(([name]) => name === "create")?.[1]).toMatchObject({ asking: "secure" });
 		for (const args of [["-p", "go", "--bypass"], ["-p", "go", "--allow", "x"], ["web"]]) {
 			const { code, beside } = await run(madeUpProgram([]), args, { env: { ARBOR_SESSION: "one" } });
 			expect(code).toBe(2);
@@ -228,9 +235,9 @@ test("arbor sessions and arbor providers", async () => {
 
 test("arbor save: the chat as a file, under the session's name or a given one, never in another file's place", async () => {
 	const folder = tempFolder();
-	const program = madeUpProgram([], { backend: { chatFile: async (id: string) => {
+	const program = madeUpProgram([], { backend: { chatFile: async (id: string, as: string) => {
 		if (id === "bad") throw new Error("The disk is broken.");
-		return { name: "Mend it.md", text: "# Mend it\n" };
+		return { name: "Mend it.md", text: as === "markdown" ? "# Mend it\n" : as };
 	} } });
 	program.list.push(...["abc", "abd", "bad"].map((id) => madeUpSession({ id })));
 	const save = (...args: string[]) => run(program, ["save", ...args, "-C", folder]);
@@ -238,6 +245,11 @@ test("arbor save: the chat as a file, under the session's name or a given one, n
 	const again = await save("abc");
 	expect([again.code, again.beside]).toEqual([1, `There is a ${join(folder, "Mend it.md")} already: give another name.\n`]);
 	expect((await save("abd", "other.md")).code).toBe(0);
+	for (const [name, as] of [["a.html", "html"], ["b.HTM", "html"], ["c.txt", "text"]]) {
+		expect((await save("abd", name)).code).toBe(0);
+		expect(readFileSync(join(folder, name), "utf8")).toBe(as);
+		rmSync(join(folder, name));
+	}
 	mkdirSync(join(folder, "in"));
 	expect((await save("abd", "in")).out).toBe(`${join(folder, "in", "Mend it.md")}\n`);
 	expect((await save("abd", "none/there.md")).code).toBe(1);

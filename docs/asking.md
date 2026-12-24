@@ -10,12 +10,45 @@ It guards against mistakes of a model. It is no wall against a program that mean
 | **Plan** | The model looks and makes a plan. What isn't known to only read is refused, with the reason, and nobody is asked. *Carry out* changes to Act |
 | **Act, Auto** | Reads what is in the folder and asks before the rest. "Don't ask again" makes the questions fewer |
 | **Act, Bypass** | Asks only for what can't be taken back and what leaves this computer |
+| **Act, Secure** | Asks as Auto does, and refuses what leads out of the project: see "Secure" |
 
-**Only the user switches between Auto and Bypass**, in the page or in the terminal. No tool, setting, file, variable or link can. A
-new session is in Auto, and so is every session after Arbor was started again. A sub session begins as its parent is.
+**Only the user switches between Auto, Bypass and Secure**, in the page or in the terminal. No tool, setting, file, variable or link can. A
+new session is in Auto, and one in Bypass is in Auto after Arbor was started again; Secure stays. A sub session begins as its parent is.
 
 **A schedule's session** ([beside.md](beside.md), "Schedules") begins in Auto, always. Its message is the user's own words, so their lasting
 yeses count in it. Nobody may be there: what it asks waits for the user.
+
+## Secure
+
+For work that is to stay by itself: only the project folder; no vault, no connectors, no local network. The basis is Auto: what changes a file or
+runs a command asks. What leads out is **refused**, with the reason for the model, and nobody is asked. No yes from before opens it.
+
+- **The vault, connectors, MCP servers, the memory and schedules**: none of them, but for the web search that Arbor comes with. The memory has other projects in it, and a schedule would begin
+  sessions that aren't in Secure.
+- **Signing in from the vault** (`fill` in the browser): refused before the vault is looked at, so the model doesn't learn which entries there are. What the
+  user types into a private page isn't offered for the vault either.
+- **Paths outside of the session's folder**, read or changed, by a file tool, a command or a timer. Files that the user gave with a message can be
+  read, and so can the skills and the session's own results.
+- **This computer's servers and its network**, always: `localhost`, `192.168.1.1`, a name that leads there.
+- **A command that names an address**, whatever the switches say: `curl https://...`, `git clone https://...`, `git push`, `npm publish`,
+  `npm run dev -- --host 0.0.0.0`. An address in a text that is only shown, looked for or given to git (`git commit -m`) is none.
+- **A command whose reach can't be told asks**, each time where it has no plain name: `curl $URL`, `python -c "..."`. The user's yes to any command
+  of a session doesn't count here; one for a named command does. `npm install` and `git fetch` name no address, so they ask, and go to the
+  internet after a yes.
+- **A timer's command**, as it would run while nobody looks, and another Arbor (`arbor -p`).
+- **Other sessions**: seen are the one that started this one, and those that work in its folder. A message goes only to one in Secure, or to the one
+  that started this one. Sub sessions are in Secure, too, and work in the same folder or one in it.
+
+**Two switches** stand beside it. Both are on at first, are kept with the session, and only the user changes them.
+
+- ***Web search***: the search of the Exa server that Arbor comes with, known by its address and the tool's name. The words it searches for leave this PC.
+  No other tool of that server and no other server is let through.
+- ***Browser***: pages of the internet, with `web_fetch` and in the browser, there in a private context, marked "Incognito": `beside.md`.
+
+With both off nothing goes to the web. In the terminal: `/secure`, `/secure search off`, `/secure browser off`, `/auto`; `arbor --secure` begins one.
+
+It is no wall. The model itself may be on the internet or in the local network, and the media tools use the servers on the internet that
+the user set up: that is Arbor's own way, not the agent's. A media server in the user's own network is left out, unless the session's model is on it. A program of the project that the user lets run (`npm test`) can reach whatever the user can. Bringing a file back on the page *History* is the user's own hand, and works as in any other session.
 
 ## What asks
 
@@ -43,6 +76,9 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | Another MCP tool | asks; *again*: this tool, for good | runs, unless it says it destroys, or says nothing and its name does |
 | A connector's action that changes something / that destroys | asks; *again*: this action / asks each time | runs / asks each time |
 | A connector's action that only reads | runs; one with an address in the user's own network asks | runs |
+
+**"Don't ask again" for a folder** isn't offered for a whole drive, the user's own folder, one that the project is in, or where programs keep what is
+private: a folder right in the user's own whose name begins with a dot (`~/.ssh`), and `AppData`, but for the one for temporary files. These ask each time.
 
 A question names its reasons. *Allow*, *Don't ask again for ...* (it says for what), or a no with words, which the model gets. A
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
@@ -76,10 +112,17 @@ shell. Two readers look at it.
 
 - **Does it only read?** Only a plain form of known programs with known options passes; everything else is "not known". The list and
   its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. In PowerShell a command takes
-  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item` and
-  `Get-ChildItem -Name | Get-Item` ask, and there is no yes for them alone: PowerShell takes the bare name of a folder `~` in the project for the user's
-  own folder. In Bash `echo ~/.ssh/*` shows the names of files, so that folder counts as read. `cargo --version` and its kin ask once, as a
-  file of the project may say which program answers.
+  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item`,
+  `git ls-files | Get-Item` and `Get-ChildItem -Name | Get-Item` ask, and there is no yes for them alone: PowerShell takes the bare name of a
+  folder `~` in the project for the user's own folder. In Bash `echo ~/.ssh/*` and `echo $HOME/*` show the names of files, so that folder counts as read,
+  whatever the program does with them. `cargo --version`, `pytest --version` and their kin ask once, as a file of the project may say which
+  program answers; the yes is for that line alone. What only reads in another folder (`cd ../other; ls`) asks for that folder. Git and a
+  program that is asked for its version ask as commands there, as they go by that folder's settings, which may name programs.
+  In Bash a longer line is taken apart first (`src/tools/unfold.ts`), and passes when each command in it only reads: `if`, `for f in src/*.ts`
+  with `"$f"` in quotes, `[ -f a ]`, `! a`, `( )` and `{ }`, `<( )`, `< a`, `{ts,tsx}`, `time`, `timeout 20`, `x=$( )` and `"$( )"` where `echo` only
+  shows them, `find . -type f … -exec grep x {} +` and `find . -type f … -print0 | xargs -0 grep x`. Without `-type f` a link may lead out
+  of the project, and without the zeros a name with a space is two. These go on asking, as do `while read`, `$( )` as a program's word,
+  functions, `case`, other variables, and `env | grep PATH`, which reads what may be secret.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
 
@@ -94,14 +137,27 @@ command with such a name in it asks, and Arbor doesn't look there before the yes
 With backslashes it always counts, but for a pattern, a comparison or a text that is only shown. With slashes it counts in quotes only where a
 file is taken: by a program known for that, after an option like `--file`, by `>`, in calls like `open(...)` and `[IO.File]::...`. Elsewhere it is
 an XPath or a remark: so `$p = '//server/share/a'; gc $p` isn't seen. Without quotes it counts for every program, but not when its first part is a
-folder that every Linux has: `docker exec web ls //app`. So the names that some programs give their own things ask as well: `bazel build //src/x`.
+folder that every Linux has: `docker exec web ls //app`. What `adb shell`, `docker exec` and `kubectl exec` run is
+elsewhere, and build tools name their own things so (`bazel build //src/x`): there it doesn't count.
 Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, and one that a pattern
 finds.
 Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
 
 **A file through `ssh` or `nc`** goes out, too: `cat a | ssh host 'cat > b'`, `ssh host ... < a`, `tar c . | ssh host tar x`, `nc host 99 < a`,
-`ssh host "echo $(cat a)"`. A command that only runs there, or brings something back, isn't asked about: `ssh host ls`. Nor is a text that
-stands in the line itself: `echo y | ssh host ...`.
+`ssh host "echo $(cat a)"`. So does one in a text for its input (`<<< "$(cat a)"`, a here-document, `@"` in PowerShell), and one step
+further in: `cat a | (ssh host cat)`, `bash -c`, `sshpass`, `autossh`, `wsl ssh`, `tee >(ssh ...)`, and line by line through `xargs`, `while
+read` and `ForEach-Object`. `socat`, `telnet`, `openssl s_client`, `mail` with an address, `Send-MailMessage`, `Start-BitsTransfer` to upload,
+`Copy-Item -ToSession` and `Invoke-Command -FilePath` count as well. A command that only runs there, or brings something back, isn't asked
+about: `ssh host ls`. Nor is a text that stands in the line itself: `echo y | ssh host ...`, or a list of names: `ls | xargs ssh host ls`.
+
+**A yes for a computer** is for the one that is meant. `-o HostName=` names another one, `-J` and `-o ProxyJump=` a way there, which is part
+of the question. With a config file of its own (`-F`), a `ProxyCommand` or a name that only the shell knows it asks each time. The same goes for
+`scp`, `sftp` and `rsync -e "ssh ..."`.
+
+**What isn't seen of it:** `ftp`, `lftp`, `mosh`, `kubectl exec -i`, `docker -H ssh://...`, a file number that was opened to a server before
+(`exec 3<>/dev/tcp/...`), a secret in a variable that the line didn't fill itself (`ssh host "echo $TOKEN"`), `Invoke-Command` with a file's
+content in `-ArgumentList`, `scp` and `rsync` to a computer whose name has one letter, as that is a drive on Windows, and what the user's own
+ssh config says about a name.
 
 **What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
 `Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it. In a header or a sign-in (`-H`, `-u`, `-Headers`) only what a
@@ -121,7 +177,8 @@ each time, as later commands may see it. A delete by a name that the line itself
 **A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
 is before Bash 5.2 and in other shells. Git Bash takes some rare signs for others: a folder `K` with U+F03A at its end is the drive `K:` to it.
 Where a pattern looks through a folder with such a name in it, or one with a dot or a space at its end, the line asks, and nobody knows
-what a delete would take away.
+what a delete would take away. In such a folder `sed -i` on names from a list asks in Bypass, too: no checkpoint of the project holds what is
+on another drive.
 
 **Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
 `bash <(curl ...)`, `x=$(curl ...); eval "$x"`, `[scriptblock]::Create((irm ...))`. A program that sets itself up by `eval "$(ssh-agent)"` doesn't.

@@ -228,6 +228,7 @@ test("reading outside of the folder asks, but not for what the user gave", () =>
 	const ask = (path: string) => asksToRead(context, [path]);
 	expect(ask("a.png")).toEqual([]);
 	expect(ask(other)[0].again?.keys[0]).toMatch(/^read:/);
+	expect(ask(other)[0].beyond).toBe(true); // Secure refuses it.
 	expect(ask(join(context.host.data, "secret.png"))[0].always).toBe(true);
 	context.host.files.push(other);
 	expect(ask(other)).toEqual([]);
@@ -355,6 +356,156 @@ test("a session whose server has nothing gets the one in the settings, with its 
 	expect(server.asked.every(({ key }) => key === "Bearer another-made-up-key")).toBe(true);
 });
 
+/** Sessions at the provider "chat", which has nothing for media, beside these providers, each with a key of its own. */
+async function beside(urls: Record<string, string>, setting = "") {
+	const host = madeUpHost({ settings: { "media.server": setting, "media.folder": "media", "media.ffmpeg": "" } });
+	const all = Object.entries({ chat: "http://127.0.0.1:9/v1", ...urls }).map(
+		([id, url]) => ({ id, name: id, known: "custom", values: { url }, secrets: ["key"] })
+	);
+	host.providers = () => all;
+	host.server = async (id) => ({ provider: all.find((one) => one.id === id)!, secrets: { key: `key-of-${id}` } });
+	const context = madeUpContext({ model: { provider: "chat", model: "own" } }, host);
+	const media = new MediaTools(tempFolder(), vault);
+	media.start(host);
+	await media.ready(context.session);
+	const names = () => media.tools(context.session).map(({ name }) => name);
+	const call = async (name: string, args: Fields = {}) => media.tools(context.session).find((tool) => tool.name === name)!.run(args, context);
+	return { host, context, media, names, call };
+}
+
+test("a provider that says it makes media serves every session, with its own key, and one that only lists names doesn't", async () => {
+	const { names, call, media } = await beside({ omni: server.url });
+	expect(names()).toHaveLength(7);
+	expect((await call("list_media_models")).text).toMatch(/^painter: /); // One server: nobody has to be told apart.
+	for (const model of ["painter", "omni/painter"]) {
+		expect(await call("generate_image", { prompt: "A cat", model })).toMatchObject({ ok: true });
+		expect(server.asked.at(-1)!.json.model).toBe("painter");
+	}
+	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-omni"]));
+	server.ways.unnamed = true;
+	const other = await beside({ omni: server.url });
+	expect(other.names()).toEqual(["read_media"]);
+	const { length } = server.asked;
+	other.names(); // It said that it has none, so not every turn asks it again.
+	expect(server.asked.length).toBe(length);
+	for (const one of [media, other.media]) one.stop();
+});
+
+test("several media servers: the one in the settings goes first, the list says whose a model is, and one that is off is named", async () => {
+	const [second, third] = [new MadeUpServer(), new MadeUpServer()];
+	for (const one of [second, third]) await one.start();
+	await vault.set("media/key", "key-of-the-setting", "the test");
+	const { call, names, media } = await beside({ omni: server.url, studio: third.url }, second.url);
+	expect(names()).toHaveLength(7);
+	const { text } = await call("list_media_models");
+	expect(text.split("\n").map((line) => line.split(":")[0])).toEqual(
+		["media", "omni", "studio"].flatMap((name) => ["painter", "speaker", "ears", "filmer"].map((id) => `${name}/${id}`))
+	);
+	const asked = () => [second, server, third].map((one) => one.asked.filter(({ page }) => page.startsWith("audio/")).length);
+	const speak = (model: string) => call("generate_speech", { text: "Hello", model });
+	for (const [model, counts] of [["speaker", [1, 0, 0]], ["omni/speaker", [1, 1, 0]], ["studio/speaker", [1, 1, 1]], ["media/speaker", [2, 1, 1]]] as const) {
+		expect(await speak(model)).toMatchObject({ ok: true });
+		expect([model, asked()]).toEqual([model, [...counts]]);
+	}
+	expect(third.asked.at(-1)!.json).toMatchObject({ model: "speaker", voice: "noor" });
+	const keysOf = (one: MadeUpServer) => [...new Set(one.asked.map(({ key }) => key))];
+	expect([second, server, third].map(keysOf)).toEqual([["Bearer key-of-the-setting"], ["Bearer key-of-omni"], ["Bearer key-of-studio"]]);
+	// A model that nobody has is refused by the server it was named with, and the answer has what there is.
+	const wrong = await call("generate_image", { prompt: "A cat", model: "omni/nobody" });
+	expect(wrong.text).toContain("No such model: nobody");
+	expect(wrong.text).toContain("studio/painter: ");
+	expect(server.asked.some(({ json }) => json.model === "nobody")).toBe(true);
+	third.stop();
+	const left = (await call("list_media_models")).text.split("\n");
+	expect(left[0]).toMatch(/^studio can't be asked now: /);
+	expect(left).toHaveLength(9);
+	expect(await speak("speaker")).toMatchObject({ ok: true });
+	for (const one of [media, second]) one.stop();
+});
+
+test("of two providers at one address a session has the key of its own, and the title says when it is another server than its own", async () => {
+	const { host, context, media, call } = await beside({ first: server.url, second: server.url });
+	const titleFor = (name: string, args: Fields) => (
+		media.tools(context.session).find((tool) => tool.name === name)!.check(args, context) as { title: string }
+	).title;
+	const picture = { prompt: "A cat", model: "painter" };
+	host.providers().find(({ id }) => id === "first")!.name = "Omni Server";
+	expect(titleFor("generate_image", picture)).toBe("Make a picture with Omni Server: A cat");
+	expect(titleFor("transcribe_audio", { path: "talk.mp3", model: "ears" })).toBe("Write down what is said in talk.mp3 with Omni Server");
+	context.session.model = { provider: "second", model: "own" };
+	expect(titleFor("generate_image", picture)).toBe("Make a picture: A cat");
+	server.asked = [];
+	expect(await call("generate_image", picture)).toMatchObject({ ok: true });
+	await call("list_media_models");
+	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-second"]));
+	host.settings["media.server"] = server.url.replace("127.0.0.1", "localhost");
+	media.renew("settings");
+	await media.ready(context.session);
+	expect(titleFor("generate_image", picture)).toBe(`Make a picture with ${new URL(server.url).host.replace("127.0.0.1", "localhost")}: A cat`);
+	media.stop();
+});
+
+test("a name from the list goes to the server that the list says, also when another has a model of just that name", async () => {
+	const seen: string[] = [];
+	const list = async (name: string, ...ids: string[]) => {
+		const server = createServer(async (asked, answer) => {
+			let body = "";
+			for await (const part of asked) body += part;
+			if (asked.method === "POST") seen.push(`${name} ${JSON.parse(body).model}`);
+			const media = { endpoint: "images/generations" };
+			const data = asked.method === "POST" ? [{ b64_json: PNG.toString("base64") }] : ids.map((id) => ({ id, media }));
+			answer.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data }));
+		});
+		await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+		return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, stop: () => server.close() };
+	};
+	const [many, openai] = [await list("many", "openai/painter", "painter"), await list("openai", "painter")];
+	const both = await beside({ openai: openai.url }, many.url);
+	const names = (await both.call("list_media_models")).text.split("\n").map((line) => line.split(":")[0]);
+	expect(names).toEqual(["media/openai/painter", "media/painter", "openai/painter"]);
+	// With one server the list has the ids alone.
+	const one = await beside({}, many.url);
+	for (const [at, model] of [...names.map((name) => [both, name] as const), [both, "painter"], [one, "openai/painter"], [one, "painter"]] as const)
+		expect(await at.call("generate_image", { prompt: "A cat", model })).toMatchObject({ ok: true });
+	expect(seen).toEqual(["many openai/painter", "many painter", "openai painter", "many painter", "many openai/painter", "many painter"]);
+	for (const each of [both.media, one.media, many, openai]) each.stop();
+});
+
+test("a media server at the address of a provider has that one's key as long as it has none for this address", async () => {
+	await vault.set("media/key", null, "the test");
+	const { call, media } = await beside({ omni: server.url }, server.url);
+	expect((await call("list_media_models")).text).toMatch(/^painter: /);
+	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-omni"]));
+	media.stop();
+	// The same when its own was given for another address.
+	await vault.set("media/key", "key-of-another", "the test");
+	const other = await beside({ omni: server.url }, "http://127.0.0.1:9/v1");
+	server.asked = [];
+	other.host.settings["media.server"] = server.url;
+	other.media.renew("settings");
+	await other.media.ready(other.context.session);
+	await wait(() => server.asked.length);
+	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-omni"]));
+	other.media.stop();
+	await vault.set("media/key", null, "the test");
+});
+
+test("in Secure there is no media server of the user's network, but the one that its model is on", async () => {
+	for (const [urls, setting] of [[{ omni: server.url }, ""], [{}, server.url]] as const) {
+		const { media, host, names } = await beside(urls, setting);
+		expect(names()).toHaveLength(7);
+		const secure = madeUpContext({ model: { provider: "chat", model: "own" }, asking: "secure" }, host);
+		expect(media.tools(secure.session).map(({ name }) => name)).toEqual(["read_media"]);
+		// The switch came during a turn, with the tools that it began with.
+		const { length } = server.asked;
+		const make = media.tools(madeUpSession({ model: { provider: "chat", model: "own" } })).find(({ name }) => name === "generate_image")!;
+		expect((await make.run({ prompt: "A cat", model: "painter" }, secure)).ok).toBe(false);
+		expect(server.asked.length).toBe(length);
+		if (urls.omni) expect(media.tools(madeUpSession({ model: { provider: "omni", model: "x" }, asking: "secure" }))).toHaveLength(7);
+		media.stop();
+	}
+});
+
 test("a media server is an address of the web, as people type it; anything else counts as none", async () => {
 	for (const [typed, url] of [
 		[" localhost:1234/ ", "http://localhost:1234/v1"], ["one.example:8443/v1/models", "https://one.example:8443/v1"],
@@ -395,7 +546,7 @@ test("a provider that gets another address while its key is read: the old addres
 	expect(seen).toEqual(["first no key"]);
 	now = provider(first.url);
 	const session = madeUpSession({ model: { provider: "mine", model: "any" } });
-	const server = await offers.server(session, new AbortController().signal, () => {}); // For a call: chosen anew.
+	const { server } = await offers.server(session, new AbortController().signal, () => {}); // For a call: chosen anew.
 	await server.models();
 	expect(seen).toEqual(["first no key", "second Bearer key-of-the-second"]);
 	for (const one of [offers, first, second]) one.stop();
@@ -423,11 +574,11 @@ test("the media server's address and key change while the vault answers: the old
 			await wait(() => seen.length);
 		} else (offers as unknown as { host: unknown }).host = host; // Nobody has looked yet whose key it is.
 		moves = true;
-		const server = await offers.server(madeUpSession(), new AbortController().signal, () => {});
+		const { server } = await offers.server(madeUpSession(), new AbortController().signal, () => {});
 		await server.models().catch(() => {});
 		expect(moves).toBe(false);
 		host.settings["media.server"] = first.url;
-		await (await offers.server(madeUpSession(), new AbortController().signal, () => {})).models().catch(() => {});
+		await (await offers.server(madeUpSession(), new AbortController().signal, () => {})).server.models().catch(() => {});
 		expect(seen.filter((one) => one.includes("first Bearer key-of-the-second"))).toEqual([]);
 		expect(seen).toContain(when === "get" ? "second Bearer key-of-the-second" : "second no key");
 		for (const one of [offers, first, second]) one.stop();
@@ -447,7 +598,7 @@ test("the media server's key is for the address that it was typed in for", async
 	offers.renew("settings");
 	await wait(() => seen.length > 1);
 	expect(seen).toEqual(["first Bearer key-of-the-first", "second no key"]);
-	const server = await offers.server(madeUpSession(), new AbortController().signal, () => {});
+	const { server } = await offers.server(madeUpSession(), new AbortController().signal, () => {});
 	expect(await server.models().catch(String)).toContain(`was given for ${new URL(first.url).origin}`);
 	expect(readFileSync(join(folder, "media-key.json"), "utf8")).not.toContain("key-of-the-first");
 

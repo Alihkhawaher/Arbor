@@ -25,7 +25,7 @@ import { OwnWorkspace } from "./workspace";
 const LEADS: Partial<Record<Shell, string[]>> = {
 	bash: [
 		"cat //h1/s/a", "cat \\\\\\\\h1\\\\s", "cat '\\\\h1\\s\\a'", "cat < //h1/s/a", "ls > //h1/s/a",
-		"python x.py < //h1/s/a", "python //h1/s/a.py", "node -e \"fs.readFileSync('//h1/s/a')\"", "docker exec web cat //h1/s/*", "find //h1/s -name a", "xmllint --xpath //a/b \\\\\\\\h1\\\\s", "node -e \"x('\\\\\\\\\\\\\\\\h1\\\\\\\\s')\"", "python - <<E\nopen(r'\\\\h1\\s')\nE", "for f in //h1/s/*; do cat $f; done",
+		"python x.py < //h1/s/a", "python //h1/s/a.py", "node -e \"fs.readFileSync('//h1/s/a')\"", "docker exec web cat //h1/s/*", "docker exec web cat < //h1/s/a", "docker run -v //h1/s:/x web", "adb push //h1/s/a /x", "bazel build //h1.example/s", "bazel build \\\\\\\\h1\\\\s", "find //h1/s -name a", "xmllint --xpath //a/b \\\\\\\\h1\\\\s", "node -e \"x('\\\\\\\\\\\\\\\\h1\\\\\\\\s')\"", "python - <<E\nopen(r'\\\\h1\\s')\nE", "for f in //h1/s/*; do cat $f; done",
 		"ls //h1", "cd //h1/s && ls", "curl file://h1/s/a", "curl file:////h1/s/a", "grep x //h1/s/a", "grep -f //h1/s/a b",
 		"grep --exclude-from //h1/s/a b c", "git -C //h1/s status", "git clone file://h1/s/a", "git clone //h1/s/a",
 		"foo --file=//h1/s/a", "gcc -I//h1/s a.c", "cat '\\\\?\\UNC\\h1\\s\\a'", "bash -c 'cat //h1/s/a'", "curl -T a @//h1/s",
@@ -47,7 +47,7 @@ const LEADS: Partial<Record<Shell, string[]>> = {
 const STAYS: Partial<Record<Shell, string[]>> = {
 	bash: [
 		// What is only spelled like it: a path for the other side, an XPath, a text.
-		"docker exec -it web //bin/bash", "docker exec web ls //app/src", "docker run --rm -v \"$PWD\":/w -w //w/x node:22 npm test", "kubectl exec pod -- //bin/sh -c 'ls'",
+		"docker exec -it web //bin/bash", "docker exec web ls //app/src", "docker exec web cat //data/x", "adb shell ls //sdcard/Download", "bazel build //src/app:all", "pants test //src/x", "docker run --rm -v \"$PWD\":/w -w //w/x node:22 npm test", "kubectl exec pod -- //bin/sh -c 'ls'",
 		"ssh ana@example.com ls //srv/www", "docker exec web cat //etc/hosts", "ssh ana@example.com tail //var/log/a", "xmllint --xpath '//project/version' pom.xml", "xmlstarlet sel -t -v \"//dependency/artifactId\" pom.xml",
 		"git log -S'//server/api' --oneline", "git log -G '//server/api'", "git grep '//server/api'", "find . -name '*.ts' -exec grep -l '//TODO/later' {} +",
 		"npm run test -- --grep \"//api/users\"", "x='//a/b'; echo $x", "node -e \"fetch('//cdn.x.test/a.js')\"",
@@ -93,7 +93,7 @@ test.skipIf(!onWindows)("a command that names another computer asks, in Bypass t
 		(await lookAt(line, shell, context, copies)).needs.filter(({ why, always }) => always && why.startsWith("Reaches for another computer")).length;
 	for (const [shell, lines] of Object.entries(LEADS) as [Shell, string[]][]) for (const line of lines) expect(await reaches(line, shell), `${shell}: ${line}`).toBe(1);
 	for (const [shell, lines] of Object.entries(STAYS) as [Shell, string[]][]) for (const line of lines) expect(await reaches(line, shell), `${shell}: ${line}`).toBe(0);
-	expect((await lookAt("cat //h1/s/a", "bash", context, copies)).needs[1]).toEqual({ why: "Reaches for another computer, which may be told who the user is: //h1/s/a", always: true });
+	expect((await lookAt("cat //h1/s/a", "bash", context, copies)).needs[1]).toEqual({ why: "Reaches for another computer, which may be told who the user is: //h1/s/a", always: true, beyond: true });
 }, 30_000);
 
 test.skipIf(!onWindows)("the session's own folder may be on another computer", () => {
@@ -128,7 +128,7 @@ test.skipIf(!onWindows)("a link that leads to another computer asks, and nobody 
 		expect(asksToEdit(context, at(name)), name).toMatchObject({ always: true });
 	}
 	const changes = new Changes(tempFolder());
-	const trash = { refuses: async () => null, take: async () => {} };
+	const trash = { refuses: async () => null, take: async () => {}, find: async () => null };
 	const always = async (needs: Promise<{ needs?: { always?: boolean }[] }> | { needs?: { always?: boolean }[] }) => (await needs).needs?.some((need) => need.always);
 	expect(await always(readTool(changes).check({ file_path: "twice/x" }, context))).toBe(true);
 	expect(await always(editTool(changes).check({ file_path: "file.txt", old_string: "a", new_string: "b" }, context))).toBe(true);

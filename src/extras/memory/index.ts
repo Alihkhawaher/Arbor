@@ -5,7 +5,7 @@
 
 import { setImmediate as rest, setTimeout as sleep } from "node:timers/promises";
 import type { Args, Host, Item, Memo, Memory, SessionInfo, Tool, ToolContext, ToolItem, ToolSource } from "../../api";
-import { date, number, text } from "../args";
+import { date, number, text, toldOf } from "../args";
 import { Hidden } from "../secrets";
 import { type Gone, OldMemory } from "./old";
 import { type Entry, isBroken, isBusy, type Known, Lasting, type Line, Store } from "./store";
@@ -240,7 +240,7 @@ export class SessionMemory {
 			return gone.length || this.taking ? { sessions: gone.length, entries: gone.reduce((sum, { entries }) => sum + entries, 0), taking: this.taking !== null } : null;
 		},
 		takeOld: () => {
-			this.taking ??= this.take().finally(() => {
+			this.taking ??= this.take().then(() => this.host?.userDid("Brought over the memory of the Arbor before", [toldOf("memory", "The memory of the Arbor before", "new")])).finally(() => {
 				this.taking = null;
 				this.host?.tell({ type: "changed", what: "memory" });
 			});
@@ -264,7 +264,10 @@ export class SessionMemory {
 		forget: async (session) => {
 			this.forgotten.set(session, Date.now());
 			for (const waiting of this.queue) if (waiting.session.id === session) waiting.lines.length = 0;
+			const [last] = await this.with((store) => store.search({ words: [], session, most: 1 }));
 			await this.with((store) => store.forget(session));
+			const title = this.host?.sessions().find(({ id }) => id === session)?.title || last?.title || "(no name)";
+			this.host?.userDid(`Took the session "${title}" out of the memory`, [toldOf("memory", title, "gone")]);
 			this.host?.tell({ type: "changed", what: "memory" });
 		},
 	};

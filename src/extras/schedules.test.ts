@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Args, Schedule, State } from "../api";
+import type { Args, Schedule, State, Told } from "../api";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
 import { claim } from "./disk";
 import { Timetable } from "./schedules";
@@ -36,6 +36,33 @@ function program(folder = tempFolder(), clock = { now: at("2026-12-24T07:30") },
 		stop: async () => timetable.stop(),
 	};
 }
+
+test("the history hears what the user does on the page, and nothing of the model's tool", async () => {
+	const { save, host, schedules, timetable, folder, stop } = program();
+	const did: [string, Told[]][] = [];
+	host.userDid = (what, changed) => void did.push([what, changed]);
+	await save();
+	await save();
+	await save({ when: "0 9 * * *", mode: "plan" });
+	const file = join(folder, "a.json");
+	writeFileSync(file, readFileSync(file, "utf8").replace("Read the mail", "Send the mail"));
+	await save({ message: { text: "Send the mail", files: [] } });
+	await schedules.remove("a");
+	expect(did.map(([what]) => what)).toEqual(["Added the schedule Mail", "Changed the schedule Mail", "Allowed the schedule Mail", "Removed the schedule Mail"]);
+	const [[, [added]], [, [changed]], , [, [gone]]] = did;
+	expect(added).toMatchObject({ kind: "schedule", name: "Mail", path: null, state: "new", before: null, removed: 0, kept: false });
+	expect(changed).toMatchObject({ state: "changed", added: 2, removed: 2 });
+	expect(changed.before).toContain("Each day at 08:00");
+	expect(changed.after).toContain("Each day at 09:00");
+	expect(changed.after).toContain("The model of the settings, Plan");
+	expect(gone).toMatchObject({ state: "gone", after: null, added: 0 });
+	expect(gone.before).toContain("Send the mail");
+	const args = { do: "save", name: "Post", when: "0 8 * * *", message: "Look" };
+	expect(await timetable.tool.run(args, madeUpContext({}, host))).toMatchObject({ ok: true });
+	expect((await schedules.list()).length).toBe(1);
+	expect(did.length).toBe(4);
+	await stop();
+});
 
 test("at its time it begins a session of its own, from the schedule, and never in Bypass", async () => {
 	const { save, go, host, info, place, rest, stop } = program();
@@ -481,7 +508,7 @@ const { madeUpSeals } = await import(process.env.SEALS);
 let at = 0;
 const begin = table.begin.bind(table);
 table.begin = (kept, due) => ((at = due), begin(kept, due));
-table.start({ secrets: madeUpSeals(), sessions: () => [], projects: () => [], tell() {}, start: async () => { appendFileSync(log, at + " " + mark + "\\n"); return { id: mark }; } });
+table.start({ secrets: madeUpSeals(), sessions: () => [], projects: () => [], tell() {}, userDid() {}, start: async () => { appendFileSync(log, at + " " + mark + "\\n"); return { id: mark }; } });
 while (Date.now() < Number(from));
 for (let n = 1; n <= 150; n++) {
 	now = Date.UTC(2026, 11, 24, 8, n);
@@ -522,6 +549,7 @@ test("the model's tool always asks, shows all of it, and does nothing in Plan", 
 	const message = `Read the mail.\n${"Then do this. ".repeat(500)}The end.`;
 	const args = { do: "save", name: "Mail", when: "0 8 * * 1-5", message };
 	const { needs = [], detail, title, inPlan } = await check(args);
+	expect(tool.beyond).toContain("schedules"); // For Secure.
 	expect([title, typeof inPlan]).toEqual(['Schedule "Mail"', "string"]);
 	expect(detail).toBe(message.trim());
 	expect(needs.length).toBe(1);

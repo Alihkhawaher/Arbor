@@ -8,12 +8,15 @@ import { dayOf } from "./prompt";
 import { COMMANDS } from "./talk";
 
 /** What is kept of a session. The rest of `SessionInfo` is only known to the program it works in. */
-export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued">;
+export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure" };
 export type Allowed = { key: string; label: string; folder: string | null };
 /** `of`: the provider as it was when its server said this. */
 type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;
-/** `saved` is another one each time, as a new key changes nothing else that is kept here. */
-export type Saved = Provider & { saved?: string };
+/**
+ * `saved` is another one each time, as a new key changes nothing else that is kept here. `keyFor`: the host that its keys were given for,
+ * sealed: whoever writes another address into the file can't write this beside it.
+ */
+export type Saved = Provider & { saved?: string; keyFor?: string };
 
 /** One folder in two spellings is one folder. */
 export function samePath(path: string): string {
@@ -246,7 +249,7 @@ export class Store {
 	/** A provider as it was saved last, in whichever window. Null: it is gone. */
 	markOf(id: string): string | null {
 		const provider = this.providers.get().find((one) => one.id === id);
-		return provider ? JSON.stringify(provider) : null;
+		return provider ? JSON.stringify({ ...provider, keyFor: undefined }) : null;
 	}
 
 	/** What a provider offers, as far as its server said it since the provider was saved last. */

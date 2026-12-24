@@ -5,7 +5,7 @@ import { ArrowUp, Folder, Plus, Square, X, Zap } from "../../view/icons";
 import { modelOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
-import { Field, Segments } from "../parts/field";
+import { Segments, Switch } from "../parts/field";
 import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
 import { draftOf, isKept, keepDraft } from "../kept";
@@ -14,6 +14,7 @@ import { nameOf, pathOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
 import { type Piece, written } from "./pieces";
+import { Written } from "./spelling";
 
 interface Begun extends Message { pieces: Piece[] }
 const NOTHING: Begun = { text: "", files: [], pieces: [] };
@@ -21,7 +22,7 @@ const messageOf = (key: string): Begun => (({ text, files, pieces = [] }) => ({ 
 const whole = ({ text, files, pieces }: Begun): Message => ({ text: written(pieces, text), files });
 
 export const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
-export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking }
+export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking; web?: boolean; browser?: boolean }
 
 /** Model and thinking. `usual`: what no model means, where that can be chosen; it stands in a form then. */
 export function Choices({ chosen, usual, onChange }: { chosen: Chosen; usual?: string; onChange: (change: SessionChange) => void }) {
@@ -51,6 +52,12 @@ export const MODES = [
 const ASKING = [
 	{ value: "auto" as const, label: "Auto", tip: "Asks before it changes something, but for what you have allowed" },
 	{ value: "bypass" as const, label: "Bypass", icon: <Zap size={12} fill="currentColor" />, tip: "Doesn't ask. Only what has no copy, or leaves this computer, still asks" },
+	{ value: "secure" as const, label: "Secure", tip: "Only the project folder; no vault, no connectors, no local network" },
+];
+
+const SWITCHES = [
+	{ key: "web" as const, label: "Web search", tip: "The words it searches for leave this PC" },
+	{ key: "browser" as const, label: "Browser", tip: "Opens web pages in incognito" },
 ];
 
 interface BoxProps {
@@ -180,7 +187,7 @@ export function MessageBox(p: BoxProps) {
 						<div className="piece" key={index}>
 							<blockquote dir="auto">{quote}</blockquote>
 							<IconButton icon={<X size={14} />} label="Take this piece out" onPress={() => (change({ pieces: pieces.filter((_, at) => at !== index) }), field.current?.focus())} />
-							<Field
+							<Written
 								value={says} lines={1} label={`Reply to: ${quote.slice(0, 80)}`} placeholder="Your reply to this" onEnter={() => field.current?.focus()}
 								onChange={(next) => change({ pieces: latest.current.pieces.map((piece, at) => (at === index ? { ...piece, says: next } : piece)) })}
 							/>
@@ -189,7 +196,7 @@ export function MessageBox(p: BoxProps) {
 				</div>
 			)}
 			<Attached files={message.files} onRemove={(path) => change({ files: latest.current.files.filter((each) => each !== path) })} />
-			<Field
+			<Written
 				value={message.text} onChange={(text) => change({ text })} lines={1} label="Message" placeholder={pieces.length ? "Anything else? Enter sends all of it" : p.placeholder} hold={field}
 				onEnter={() => void send()} onKeyDown={onKeyDown} onPaste={(event) => take(event, event.nativeEvent.clipboardData)}
 			/>
@@ -206,6 +213,11 @@ export function MessageBox(p: BoxProps) {
 				<div className="how">
 					<Segments label="Mode" value={p.chosen.mode} options={MODES} onChange={(mode) => p.onChange({ mode }, whole(latest.current))} />
 					<Segments label="What asks" value={p.chosen.asking} options={ASKING} onChange={(asking) => p.onChange({ asking }, whole(latest.current))} />
+					{p.chosen.asking === "secure" && SWITCHES.map(({ key, label, tip }) => (
+						<span key={key} className="web" data-tip={tip}>
+							<Switch label={label} on={p.chosen[key] ?? true} onChange={(on) => p.onChange({ [key]: on }, whole(latest.current))} />{label}
+						</span>
+					))}
 				</div>
 				{p.onStop && empty ? (
 					<button type="button" className="send stop" aria-label="Stop" data-tip="Stop  Esc" onClick={p.onStop}><Square size={12} fill="currentColor" /></button>

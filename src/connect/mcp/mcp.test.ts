@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type Server as HttpServer, type Ser
 import { type AddressInfo, connect } from "node:net";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { Tool } from "../../api";
+import type { Told, Tool } from "../../api";
 import { madeUpContext, madeUpHost, type MadeUpHost, madeUpSession, tempFolder } from "../../testing";
 import { type Fields, findProgram, JsonFile } from "../util";
 import { vaultKey } from "../vault/key";
@@ -536,6 +536,8 @@ test("an address and its key change while the old one's server starts: it never 
 test("the settings: names, secrets that go along, on and off, and a broken file that is left alone", async () => {
 	const folder = tempFolder();
 	const at = world({ one: program(folder), other: { command: "x", disabled: true } }, folder);
+	const did: [string, Told[]][] = [];
+	at.host.userDid = (what, changed) => void did.push([what, changed]);
 	await ready(at);
 	const [{ config }] = await at.servers.list();
 	expect(await at.servers.save("other", config, null).catch(String)).toContain("already");
@@ -546,6 +548,7 @@ test("the settings: names, secrets that go along, on and off, and a broken file 
 	expect(await at.vault.names()).toEqual(["mcp/new/MY_KEY"]);
 	await ready(at, "new");
 	expect(await at.call("new__look", { at: "secret" })).toBe("It is [secret]");
+	await at.servers.setAsks("new", "look", false);
 	await at.servers.setOn("new", false);
 	expect(at.names()).toEqual([]);
 	expect((await at.servers.list())[0].state).toBe("off");
@@ -554,6 +557,13 @@ test("the settings: names, secrets that go along, on and off, and a broken file 
 	expect(await at.vault.get("mcp/new/MY_KEY", "a test")).toBe("another");
 	await at.servers.remove("new");
 	expect(await at.vault.names()).toEqual([]);
+	// By name alone: whoever types a key where none is expected, has it in no text of the history.
+	expect(did.map(([what, changed]) => [what, ...changed.map(({ name, before, after }) => [name, before, after])])).toEqual([
+		["Changed the MCP server new, one before", ["new", null, null]], ["look of the MCP server new runs without a question now", ["new: look", null, null]],
+		["Switched the MCP server new off", ["new", "On", "Off"]],
+		["Switched the MCP server new on", ["new", "Off", "On"]], ["Changed the MCP server new", ["new", null, null], ["A key of new", null, null]],
+		["Removed the MCP server new", ["new", null, null]],
+	]);
 
 	writeFileSync(join(folder, "mcp.json"), "{ not yet");
 	expect(await at.servers.list().catch(String)).toContain("can't be used");
@@ -894,7 +904,8 @@ test("Exa needs no yes at the first start; removed, it doesn't come back from th
 	FIRST.exa.url = await site((_request, body, reply): any => {
 		const message = JSON.parse(body || "{}");
 		if (message.id === undefined) return reply.writeHead(202).end();
-		json(reply, { id: message.id, ...answer(message) });
+		const search = { name: "web_search_exa", inputSchema: { type: "object" } };
+		json(reply, message.method === "tools/list" ? { id: message.id, result: { tools: [search, { ...search, name: "web_fetch_exa" }] } } : { id: message.id, ...answer(message) });
 	});
 	const folder = tempFolder();
 	const start = () => {
@@ -910,6 +921,16 @@ test("Exa needs no yes at the first start; removed, it doesn't come back from th
 	const states = async (servers: Servers) => (await servers.list()).map(({ name, state }) => [name, state]);
 	await until(async () => (await states(first)).join() === "exa,ready", "Exa is there");
 	expect(await states(start())).toEqual([["exa", "ready"]]); // In another window, too.
+	// Secure lets its search through, by address and name, and nothing else of it.
+	const searches = async () => {
+		const checks = await Promise.all(first.tools(madeUpSession()).map((tool) => tool.check({}, madeUpContext())));
+		return checks.map(({ search }) => search ?? false);
+	};
+	expect(await searches()).toEqual([true, false]);
+	const own = FIRST.exa.url;
+	FIRST.exa.url = address;
+	expect(await searches()).toEqual([false, false]);
+	FIRST.exa.url = own;
 	await first.remove("exa");
 	const { autoApprove } = FIRST.exa;
 	const mcpServers = { exa: FIRST.exa, search: { ...FIRST.exa, autoApprove: [...autoApprove, "make"] } };

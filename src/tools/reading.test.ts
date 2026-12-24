@@ -12,10 +12,10 @@ function answer(line: string, shell: "powershell" | "bash"): string {
 	const root = roots[shell];
 	const folders = ["", ...lines.project.folders].map((name) => normalize(join(root, name)));
 	try {
-		const { does, paths } = readLine(line, shell, root, (path) => folders.includes(path)
-			|| folders.includes(path.replace(/^[A-Z]:/i, "")));
-		return does !== "reads" ? does : paths.every((path) =>
-			isInside(shell === "bash" && onWindows ? process.cwd().slice(0, 2) + root : root, path)) ? "reads" : "outside";
+		const isOwn = (path: string) => isInside(root, path) || isInside(shell === "bash" && onWindows ? process.cwd().slice(0, 2) + root : root, path);
+		const { does, paths } = readLine(line, shell, root, { isOwn, isFolder: (path) => folders.includes(path)
+			|| folders.includes(path.replace(/^[A-Z]:/i, "")) });
+		return does !== "reads" ? does : paths.every(isOwn) ? "reads" : "outside";
 	} catch (error) {
 		if (error instanceof Unknown) return "no";
 		throw error;
@@ -71,7 +71,7 @@ test("curl that asks this computer only, and what is counted", () => {
 });
 
 test("the list is whole", () => {
-	const keys = `name also shell is does flags attached values optional pairs alone joined numbers slash words instead named needs after block pipe
+	const keys = `name also shell is does flags attached values optional pairs alone joined numbers slash words instead named needs after block pipe stars
 		starts commands with`.split(/\s+/);
 	const wrong: string[] = [];
 	const names = new Set<string>();
@@ -94,7 +94,7 @@ test("the list is whole", () => {
 test("the reason names what isn't known, and what a program starts is named with it", () => {
 	const reason = (line: string) => {
 		try {
-			return readLine(line, "powershell", roots.powershell, () => true).starts;
+			return readLine(line, "powershell", roots.powershell, { isFolder: () => true, isOwn: () => true }).starts;
 		} catch (error) {
 			return (error as Error).message;
 		}

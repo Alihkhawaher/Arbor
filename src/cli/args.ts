@@ -9,7 +9,7 @@ export interface Options {
 	folder: string;
 	continue: boolean; resume: string | null;
 	model: string | null; thinking: Thinking | null;
-	plan: boolean; bypass: boolean; allow: string[];
+	plan: boolean; bypass: boolean; secure: boolean; allow: string[];
 	files: string[];
 	json: boolean; port: number; open: boolean;
 }
@@ -20,18 +20,18 @@ export class WrongUse extends Error {}
 const LEVELS: Thinking[] = ["default", "off", "low", "medium", "high", "max"];
 /** What takes a value; `short` in one letter. */
 const VALUES = { "--resume": "-r", "--model": "-m", "--folder": "-C", "--file": "-f", "--thinking": "", "--allow": "", "--port": "" };
-const SWITCHES = { "--print": "-p", "--continue": "-c", "--help": "-h", "--version": "-v", "--json": "", "--plan": "", "--bypass": "", "--no-open": "" };
+const SWITCHES = { "--print": "-p", "--continue": "-c", "--help": "-h", "--version": "-v", "--json": "", "--plan": "", "--bypass": "", "--secure": "", "--no-open": "" };
 type Value = keyof typeof VALUES;
 type Switch = keyof typeof SWITCHES;
 const FOR: Partial<Record<Value | Switch, Options["command"][]>> = {
 	"--allow": ["script"], "--json": ["script", "sessions", "providers"], "--port": ["web"], "--no-open": ["web"],
 	"--continue": ["chat", "script"], "--resume": ["chat", "script"], "--model": ["chat", "script"], "--thinking": ["chat", "script"],
-	"--plan": ["chat", "script"], "--bypass": ["chat", "script"], "--file": ["chat", "script"],
+	"--plan": ["chat", "script"], "--bypass": ["chat", "script"], "--secure": ["chat", "script"], "--file": ["chat", "script"],
 };
 
 export function read(args: string[], here = process.cwd()): Options {
 	const options: Options = {
-		command: "chat", words: [], folder: here, continue: false, resume: null, model: null, thinking: null, plan: false, bypass: false,
+		command: "chat", words: [], folder: here, continue: false, resume: null, model: null, thinking: null, plan: false, bypass: false, secure: false,
 		allow: [], files: [], json: false, port: 0, open: true,
 	};
 	const files: string[] = [];
@@ -57,6 +57,7 @@ export function read(args: string[], here = process.cwd()): Options {
 			else if (name === "--json") options.json = true;
 			else if (name === "--plan") options.plan = true;
 			else if (name === "--bypass") options.bypass = true;
+			else if (name === "--secure") options.secure = true;
 			else if (name === "--no-open") options.open = false;
 			continue;
 		}
@@ -84,6 +85,7 @@ export function read(args: string[], here = process.cwd()): Options {
 	for (const name of used) {
 		if (FOR[name] && !FOR[name].includes(options.command)) throw new WrongUse(`${name} doesn't go with this.`);
 	}
+	if (options.bypass && options.secure) throw new WrongUse("--bypass and --secure don't go together.");
 	if (options.continue && options.resume) throw new WrongUse("--continue and --resume don't go together.");
 	if (options.command === "providers" && options.words.length === 1 && options.words[0] === "add") return options;
 	if (options.command === "save" && ![1, 2].includes(options.words.length)) throw new WrongUse("It is: arbor save <session> [file]");
@@ -99,7 +101,8 @@ export const HELP = `Arbor, a management interface for agents.
   arbor -p [message]     one turn for scripts: prints the answer and ends
   arbor web              the same as a page in the browser, of this computer only
   arbor sessions         all sessions, the newest first
-  arbor save <id> [file] a session's chat as a Markdown file; without a name in this folder, under the session's name
+  arbor save <id> [file] a session's chat as a file, by its ending in HTML (.html), as text (.txt) or in Markdown; without
+                         a name in Markdown in this folder. Secrets in the chat aren't looked for
   arbor providers        the providers that are set up; "arbor providers add" sets one up
 
 A session, with and without -p
@@ -110,6 +113,7 @@ A session, with and without -p
       --thinking <level> ${LEVELS.join(", ")}
       --plan             changes nothing, makes a plan
       --bypass           doesn't ask; what can't be taken back still asks
+      --secure           only the project folder; no vault, no connectors, no local network
   -f, --file <path>      goes with the message; can be given several times
 
 Only with -p

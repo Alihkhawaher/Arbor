@@ -213,7 +213,7 @@ describe("the page of arbor web", () => {
 		}
 		expect((await get(port, "/file/none", { Host: host })).status).toBe(404);
 		program.list.push(madeUpSession({ id: "hats", title: "Bob's (green) قبعة" }));
-		const chat = String(await shell.saveChat("hats"));
+		const chat = String(await shell.saveChat("hats", "markdown"));
 		const { status, headers, text } = await get(port, chat, { Host: host });
 		expect([status, headers["content-type"], text.startsWith("# Bob's (green) قبعة")]).toEqual([200, "text/markdown; charset=utf-8", true]);
 		const disposition = String(headers["content-disposition"]);
@@ -221,7 +221,12 @@ describe("the page of arbor web", () => {
 		expect(decodeURIComponent(disposition.split("''")[1])).toBe("Bob's (green) قبعة.md");
 		expect((await get(port, chat, { Host: "example.com" })).status).toBe(403);
 		expect((await get(port, "/chat/hats", { Host: host })).status).toBe(404);
-		await expect(shell.saveChat("none")).rejects.toThrow("There is no session none.");
+		for (const [as, type] of [["html", "html"], ["text", "plain"]] as const) {
+			const saved = await get(port, String(await shell.saveChat("hats", as)), { Host: host });
+			// It is never a page of Arbor's own address.
+			expect([saved.headers["content-type"], saved.headers["content-security-policy"], String(saved.headers["content-disposition"]).split(";")[0]]).toEqual([`text/${type}; charset=utf-8`, "sandbox", "attachment"]);
+		}
+		await expect(shell.saveChat("none", "text")).rejects.toThrow("There is no session none.");
 		for (const wrong of ["file:///etc/passwd", "javascript:alert(1)"]) await shell.openLink(wrong).then(() => expect(wrong).toBe("refused"), () => {});
 	});
 
