@@ -5,7 +5,7 @@
 
 import { dirname, join } from "node:path";
 import type { Host, Provider, SessionInfo } from "../../api";
-import { nearby } from "../../net";
+import { webAddress } from "../../net";
 import { clip, type Fields, isFields, JsonFile, textOf, within } from "../util";
 import type { VaultStore } from "../vault/store";
 import { MediaServer, type Place, Refused } from "./server";
@@ -52,9 +52,9 @@ function does(job: Job, id: string, media: Fields | null): boolean {
 
 /** As a server's address is typed: with or without its protocol, its `/v1` and a slash at the end. */
 function addressOf(typed: string): string {
-	const full = /^\w+:\/\//.test(typed) ? typed : `${nearby(`http://${typed}`) ? "http" : "https"}://${typed}`;
-	if (!typed || !URL.canParse(full)) return "";
-	const { origin, pathname } = new URL(full);
+	const url = webAddress(typed);
+	if (!url) return "";
+	const { origin, pathname } = url;
 	return `${origin}${pathname.replace(/\/+$/, "").replace(/\/(chat\/completions|responses|models)$/, "") || "/v1"}`;
 }
 
@@ -129,7 +129,7 @@ export class Offers {
 	}
 
 	private ofSettings(): string {
-		return addressOf(String(this.host?.setting(SERVER) ?? "").trim());
+		return addressOf(String(this.host?.setting(SERVER) ?? ""));
 	}
 
 	private models(url: string): Known["models"] {
