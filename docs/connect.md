@@ -66,7 +66,14 @@ written for the model in `src/connect/files/BUILD.md`. What matters behind that:
 
 ## The vault
 
-Keys and passwords, each one sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
+What nobody else should read, each entry sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
+
+- **Four kinds:** *Sign-in* (site, user, password), *Card* (number, holder, until when, code), *Key* for connectors, MCP servers and Arbor
+  itself, and *Note* for yourself. What was in the vault before there were kinds is a key. The page finds an entry by its words and by its
+  kind. A row shows what may be seen: the site and the user, a card's last four digits. All else is dots until you press the eye, and
+  again after half a minute or when you leave the page.
+- **A site is a whole address**, `https://shop.example`: type `shop.example` or paste the address of its sign-in page.
+- **To change one**, only what you type is replaced: a password that you leave empty stays. A note's words are shown for it.
 
 - **No model sees a value.** It sees names, and can ask the user to type one in (`vault_ask`). Connectors, MCP servers and providers
   read them in the program. If a connector gives one back, it is cut out of the answer, in base64 and in an address too. One of
@@ -80,7 +87,7 @@ Keys and passwords, each one sealed by itself (AES-256-GCM) and tied to its name
 - A secret of a provider goes only to that provider's address, and so do the key of the media server (`media/key`) and those of MCP
   servers. When the address changes, the key has to be given again. In the moment of such a change a key may be missing, but none goes to
   the wrong address.
-- On its page a value shows only while the user wants to see it, and that is logged.
+- To see or copy a value on its page is logged. A copied one is taken out of the clipboard after a minute, where the page may look there.
 
 ## Pictures, speech, video
 

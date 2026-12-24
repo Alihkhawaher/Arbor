@@ -51,7 +51,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 	const [stop, setStop] = useState<string | null>(null);
 	const [[from, to], setRange] = useState([0, 0]);
 	const last = useRef(0);
-	/** Whether the keyboard is in it. A row that is moved or taken away loses it without a word. */
+	/** Whether the keyboard is in it, or in a question or menu that comes from it and gives it back. A row that is moved or taken away loses it without a word. */
 	const mine = useRef(false);
 	const draws = useRef(false);
 	const seen = useRef<string | null>(null);
@@ -151,7 +151,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 				const row = rowOf(event);
 				if (row) setStop(row.id);
 			}}
-			onBlur={() => !draws.current && (mine.current = false)}
+			onBlur={(event) => !draws.current && !(event.relatedTarget as Element | null)?.closest("dialog, [popover]") && (mine.current = false)}
 			onClick={(event) => {
 				const row = rowOf(event);
 				if (!row || event.target.closest("button")) return;
