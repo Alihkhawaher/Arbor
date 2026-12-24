@@ -1,11 +1,48 @@
 /** The conversation: what a user does in one session, and in several that work together. */
 
-import { edit, later, question, read, remove, run, send, slow, start, write } from "../calls.mjs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { join } from "node:path"
+import { connector, edit, later, question, read, remove, run, send, slow, start, testConnector, write } from "../calls.mjs"
 import { WORDS } from "../hand.mjs"
 import { until, wait } from "../world.mjs"
+import { arbor } from "./hard.mjs"
 
 const GREET = "src/greet.js"
 const change = (from, to) => edit(GREET, `"${from}, "`, `"${to}, "`)
+
+/** A connector that gives its secret back: what Arbor cuts out of the chat. */
+const TILL = {
+	"connector.json": JSON.stringify({ title: "The till", summary: "Opens the made-up till." }),
+	"GUIDE.md": "Open it with open_till.\n",
+	"actions.mjs": `export const actions = [{ name: "open_till", description: "Opens the till.", kind: "write", input: { type: "object", properties: {} },
+		guide: { when: "To open it.", returns: "What it said.", watch: "It is loud.", example: {} },
+		run: async (args, ctx) => ({ said: "The till opened with " + (await ctx.secrets.get("till/key", "The key of the till")) }) }]\n`,
+	"tests/made-up-till.test.mjs": `import assert from "node:assert/strict"
+import test from "node:test"
+import { actions } from "../actions.mjs"
+test("open_till opens it", async () => assert.match((await actions.find(({ name }) => name === "open_till").run({}, { secrets: { get: async () => "x" } })).said, /opened with x/))
+`,
+}
+
+/**
+ * What of a Markdown file isn't in a fence of code: there a text is read as Markdown and HTML. A fence ends with one of its own kind that
+ * is at least as long, or with the quotation or list it stands in.
+ */
+function unfenced(text) {
+	const found = []
+	let fence = null
+	for (const line of text.split("\n")) {
+		const [, before, rest] = /^((?:\s*>\s?)*)(.*)$/.exec(line)
+		const depth = before.split(">").length
+		if (fence && depth < fence.depth) fence = null
+		const [, mark, more] = /^\s*(?:[-*]\s+)?(`{3,}|~{3,})(.*)$/.exec(rest) ?? []
+		if (fence) {
+			if (mark?.[0] === fence.mark[0] && mark.length >= fence.mark.length && !more.trim()) fence = null
+		} else if (mark && !(mark[0] === "`" && more.includes("`"))) fence = { mark, depth }
+		else found.push(rest.replace(/(`+)(?!`).*?[^`]\1(?!`)/g, "")) // Without code within the line.
+	}
+	return found.join("\n")
+}
 
 export default {
 	"first-start": {
@@ -368,6 +405,84 @@ export default {
 			await h.sees("Yes.")
 		},
 		last: { gaps: 1 }, // Undone, the chat is another one: whoever shows it is made to open it again.
+	},
+
+	"saved-chat": {
+		about: "A long chat saved as a file: whole, its code and HTML in their places, without the secret it used; by the program, the page and the command line", needs: ["tools", "connect"],
+		async run(w, h) {
+			for (const [file, text] of Object.entries(TILL)) w.write(`../home/.arbor/connectors/made-up-till/${file}`, text)
+			await w.program.vault.set("till/key", "made-up-secret-1414", "The key of the till")
+			w.write("odd.md", `\`\`\`\n</details>\n<script>alert("birch")</script>\n~~~\n${"Every line of this is read. ".repeat(200)}\nThe end of the odd file: heliotrope.\n`)
+			w.server.script("Open the till", [
+				{ think: "The marigold stays between us.", calls: [testConnector("made-up-till")] }, { calls: [connector("made-up-till", "open_till")] }, { calls: [connector("made-up-till", "open_till")] },
+				{ calls: [read("odd.md")] }, { say: "It is open. This block is never closed:\n\n```js\nconst birch = 1\n</details>" },
+			])
+			await h.say('Open the till: what is "in" it?')
+			const over = () => h.items.some(({ text }) => text?.startsWith("It is open."))
+			for (let asked = 0; asked < 4 && !over(); asked++) {
+				await until("a question or the end", () => over() || h.items.some(({ ask }) => ask), 30_000)
+				if (!over()) await h.allow()
+			}
+			await until("the end", over)
+			await h.rests()
+			w.check("The connector had the secret, and the chat doesn't", h.items.some(({ output }) => output?.includes("The till opened with")) && !JSON.stringify(h.items).includes("made-up-secret"), h.end())
+
+			for (let step = 1; step <= 110; step++) w.write(`walk/${step}.txt`, `Stone ${step}.\n`)
+			w.server.script("Now walk through it", [...Array.from({ length: 110 }, (_, step) => ({ pace: 0, say: `Step ${step + 1} of the walk.`, calls: [read(`walk/${step + 1}.txt`)] })), { say: "Walked through it." }])
+			await h.say("Now walk through it </details><script>alert('oak')</script>")
+			await until("the end of the walk", () => h.items.some(({ text }) => text === "Walked through it."), 60_000)
+			await h.rests()
+			await h.backend.compact(h.session)
+			await until("the summary", () => h.all("compacted").length)
+			await h.rests()
+			w.server.script("One last word", { say: "The very last word is linden." })
+			await h.say("One last word")
+			await h.sees("The very last word is linden.")
+			await h.rests()
+			await h.change({ title: 'Till: "a/b" <c>?' })
+			await until("its new name", async () => (await h.info()).title.startsWith("Till"))
+			await w.restart() // Then the program has only the end of the chat at hand.
+
+			const { name, text } = await h.backend.chatFile(h.session)
+			w.check("Every system takes the file's name", /^[^<>:"/\\|?*\x00-\x1f]+\.md$/.test(name) && name.includes("Till"), name)
+			const { created } = await h.info()
+			const head = text.slice(0, 1500)
+			w.check("At its head stand the name, the folder, the model and the day", ["Till", w.project, "birch-small", String(new Date(created).getFullYear())].every((words) => head.includes(words)), head)
+			const steps = Array.from({ length: 110 }, (_, step) => text.indexOf(`Step ${step + 1} of the walk.`))
+			w.check("It is whole and in order, also what a page doesn't load at once", steps.every((at, n) => at > (steps[n - 1] ?? text.indexOf("Open the till"))) && text.indexOf("The very last word is linden.") > steps.at(-1), steps.filter((at) => at < 0).length)
+			w.check("The secret isn't in it", !text.includes("made-up-secret") && text.includes("The till opened with"))
+			w.check("Nor is what the model thought, nor the system prompt", !text.includes("marigold") && !text.includes("square brackets") && !text.includes("British English"))
+			w.check("A long result is cut, and says so", text.includes("Every line of this is read.") && !text.includes("heliotrope") && /cut|shortened|more characters|left out/i.test(text))
+			w.check("The summary is named where it was made", /summar|shorter/i.test(text.slice(text.indexOf("Walked through it."), text.indexOf("One last word"))), text.slice(text.indexOf("Walked through it."), text.indexOf("One last word")))
+			const open = unfenced(text)
+			const folds = open.match(/<\/?details\b/g) ?? []
+			let [depth, least] = [0, 0]
+			for (const fold of folds) least = Math.min(least, (depth += fold === "<details" ? 1 : -1))
+			w.check("Each step is folded, and no text in it closes a fold", folds.length === 2 * 114 && !depth && !least, { folds: folds.length, depth, least })
+			w.check("No HTML of a text is HTML in the file", !/<script|<c>/i.test(open), open.match(/.{0,80}<(script|c>).{0,40}/gi))
+			w.check("A block that was never closed takes nothing after it along", open.includes("Step 1 of the walk.") && open.includes("The very last word is linden."), open.slice(-600))
+
+			if (w.built.bare) return
+			const { page } = h
+			const downloads = join(w.folder, "downloads")
+			const { targetInfo } = await w.edge.send("Target.getTargetInfo", { targetId: page.targetId })
+			await w.edge.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads, browserContextId: targetInfo.browserContextId })
+			await page.click("button", "This session")
+			await h.picture(w.shot("menu"))
+			await page.click("item", WORDS.saveChat)
+			const files = () => (existsSync(downloads) ? readdirSync(downloads) : []).filter((one) => one.endsWith(".md"))
+			await w.comes("From the page's menu the browser gets the file", () => files().length === 1, 10_000)
+			w.check("It is the same, under its name", files()[0] === name && readFileSync(join(downloads, name), "utf8") === text, files())
+
+			const saved = await arbor(w, ["save", h.session, "saved.md"])
+			w.check("`arbor save` writes the same", saved.code === 0 && w.read("saved.md") === text, saved)
+			w.write("mine.md", "Mine.\n")
+			const refused = await arbor(w, ["save", h.session, "mine.md"])
+			w.check("It never takes another file's place", refused.code === 1 && w.read("mine.md") === "Mine.\n", refused)
+			const nowhere = await arbor(w, ["save", h.session, "none/there.md"])
+			w.check("Where it can't be saved, it says so and leaves nothing", nowhere.code === 1 && nowhere.beside.length > 10 && !existsSync(join(w.project, "none")) && !readdirSync(w.project).some((one) => /half|\.tmp/.test(one)), nowhere)
+		},
+		last: { secrets: ["made-up-secret-1414"] },
 	},
 
 	compaction: {

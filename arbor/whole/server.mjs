@@ -65,8 +65,11 @@ export async function startServer({ port = 0, pace = 1, context = 200_000, key =
 			(name, value) => (name === "cache_control" ? undefined : value))
 		const now = [JSON.stringify(tools), JSON.stringify(system), ...messages.map(plain)]
 		const id = JSON.stringify([model, now[2 + messages.findIndex(({ role }) => role === "user")]])
-		const before = last.get(id)
-		last.set(id, now)
+		const answered = messages.some(({ role }) => role === "assistant")
+		const old = last.get(id)
+		// Without an answer yet, where there was one: another session with the same first message, as a schedule begins them.
+		const before = old?.answered && !answered ? undefined : old?.now
+		last.set(id, { now, answered })
 		const at = before?.findIndex((part, index) => part !== now[index]) ?? -1
 		// After an answer that was stopped, what the user says next is joined to the last message.
 		if (at < 0 || (at === before.length - 1 && messages[at - 2]?.role === "user" && commonStart(before[at], now[at]) > before[at].length - 6)) return

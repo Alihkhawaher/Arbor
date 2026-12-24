@@ -1,7 +1,7 @@
 /** Drives the installed VS Code with a profile, extensions and a home of its own: windows, commands, the side bar, and Arbor's page in a tab. */
 
 import { execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { userInfo } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { PageHand } from "./hand.mjs"
@@ -59,6 +59,8 @@ export class Code {
 		Object.assign(this, { world, exe })
 		this.profile = join(world.folder, "vscode")
 		this.extensions = join(world.folder, "extensions")
+		this.notes = join(world.folder, "gits")
+		mkdirSync(this.notes, { recursive: true })
 		mkdirSync(join(this.profile, "User"), { recursive: true })
 		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
 			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
@@ -68,6 +70,11 @@ export class Code {
 		}))
 		this.storage = join(this.profile, "User/globalStorage/arbor.arbor")
 		this.place = [`--user-data-dir=${this.profile}`, `--extensions-dir=${this.extensions}`]
+	}
+
+	/** Each git that VS Code asks notes itself in a folder of its own. */
+	env() {
+		return { ...this.world.env(), GIT_TRACE2_EVENT: this.notes }
 	}
 
 	/** Every place it works in is in this try-out's own folder, and none is one of the user's. */
@@ -120,7 +127,7 @@ export class Code {
 	/** Without folders it opens what was open. */
 	async start(...folders) {
 		const begun = Date.now()
-		this.child = spawn(join(this.exe, "Code.exe"), [...this.place, ...QUIET, "--remote-debugging-port=0", ...folders], { env: this.world.env(), stdio: "ignore" })
+		this.child = spawn(join(this.exe, "Code.exe"), [...this.place, ...QUIET, "--remote-debugging-port=0", ...folders], { env: this.env(), stdio: "ignore" })
 		this.devtools = await until("VS Code's debugging port", () => Devtools.of(this.profile, 1000).catch(() => null), 60_000)
 		this.window = await this.windowOf()
 		return Date.now() - begun
@@ -129,12 +136,11 @@ export class Code {
 	/** One more window beside the first. */
 	async another(folder) {
 		const { targetId } = this.window
-		spawn(join(this.exe, "Code.exe"), [...this.place, ...QUIET, "--new-window", folder], { env: this.world.env(), stdio: "ignore" })
+		spawn(join(this.exe, "Code.exe"), [...this.place, ...QUIET, "--new-window", folder], { env: this.env(), stdio: "ignore" })
 		return this.windowOf([targetId])
 	}
 
 	async reload() {
-		this.look()
 		await this.window.run("window.arborOld = true")
 		await this.command("Developer: Reload Window")
 		await until("the window loaded again", () => this.window.run("!window.arborOld && Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
@@ -217,31 +223,26 @@ export class Code {
 	}
 
 	async quit() {
-		this.look()
 		const gone = new Promise((done) => this.child.once("exit", done))
 		this.devtools.send("Browser.close").catch(() => {})
 		await Promise.race([gone, wait(15_000)])
 		this.end()
 	}
 
-	/** The process ids of this window and all that it began. A window that is loaded again leaves some of its own behind. */
-	known = new Set()
-	look() {
-		const all = powershell("Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }").trim().split(/\s*\n/).map((line) => line.split(" ").map(Number))
-		const found = new Set([this.child.pid])
-		for (let size = 0; size !== found.size;) {
-			size = found.size
-			for (const [one, parent] of all) if (found.has(parent)) found.add(one)
-		}
-		for (const one of found) this.known.add(one)
+	/** The gits that this window has caused: each has noted its process id and when it began, in the name of a file. */
+	gits() {
+		return (existsSync(this.notes) ? readdirSync(this.notes) : []).map((name) => /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)\.(\d{3})\d*Z-\w+-P([\da-f]{8})/.exec(name)).filter(Boolean)
+			.map(([, year, month, day, hour, minute, second, ms, id]) => ({ id: parseInt(id, 16), at: Date.UTC(year, month - 1, day, hour, minute, second, ms) }))
 	}
 
 	/**
 	 * Ends what is left of it, all begun since: programs with this try-out's own folder in their command line, and what VS Code
-	 * asked git as it went, which then may wait for ever. Nothing else is touched.
+	 * asked git as it went, which then may wait for ever. Nothing else is touched, also when it has the number of a git that is over.
 	 */
 	end() {
-		powershell(`$family = @(${[...this.known].join(",")}); Get-CimInstance Win32_Process -Filter "Name = 'Code.exe' or Name = 'node.exe' or Name = 'git.exe' or Name = 'cmd.exe'" | Where-Object { ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() -ge ${this.begun} -and (($_.Name -notin 'git.exe', 'cmd.exe' -and $_.CommandLine -and $_.CommandLine.Contains('${this.world.folder}\\')) -or ($_.Name -in 'git.exe', 'cmd.exe' -and $family -contains $_.ParentProcessId)) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`)
+		const own = this.gits().map(({ id, at }) => `"${id}" = ${at}`).join("; ")
+		const begun = "([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()"
+		powershell(`$own = @{ ${own} }; Get-CimInstance Win32_Process -Filter "Name = 'Code.exe' or Name = 'node.exe' or Name = 'git.exe'" | Where-Object { ${begun} -ge ${this.begun} -and (($_.Name -ne 'git.exe' -and $_.CommandLine -and $_.CommandLine.Contains('${this.world.folder}\\')) -or ($_.Name -eq 'git.exe' -and $own.ContainsKey("$($_.ProcessId)") -and [Math]::Abs($own["$($_.ProcessId)"] - ${begun}) -lt 5000)) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`)
 	}
 
 	/** What VS Code's messages say right now. */

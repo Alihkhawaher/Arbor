@@ -15,9 +15,10 @@ import chat from "./scenarios/chat.mjs"
 import hard from "./scenarios/hard.mjs"
 import hooks from "./scenarios/hooks.mjs"
 import moved from "./scenarios/moved.mjs"
+import schedules from "./scenarios/schedules.mjs"
 import { build, OUT, started, World } from "./world.mjs"
 
-const SCENARIOS = { ...chat, ...back, ...around, ...hard, ...hooks, ...moved }
+const SCENARIOS = { ...chat, ...back, ...around, ...hard, ...hooks, ...schedules, ...moved }
 const LONGEST = 240_000
 const { values: options, positionals: names } = parseArgs({
 	allowPositionals: true,

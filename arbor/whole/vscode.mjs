@@ -70,7 +70,7 @@ async function oldArbor() {
 	await code.shows("An answer from before.")
 	await wait(3000)
 	await code.quit()
-	oldSchedules(join(w.home, options.folder))
+	oldSchedules(join(w.home, options.folder), w.project)
 	left = theirs()
 	return `${left.length} files and folders`
 }
@@ -109,7 +109,7 @@ try {
 		const { finished, failed, left } = JSON.parse(record())
 		must(finished && !failed.length, failed)
 		must(!schedulesWrong(left), ["the schedules", schedulesWrong(left)])
-		must(/don't run here: .*"daily".*"By command"/.test(await code.told()), await code.told())
+		must(/3 schedules/.test(await code.told()) && /switched off/i.test(await code.told()), await code.told())
 	}
 	let movedOnce
 	if (options.old) await step("What the old Arbor really left comes over, the user is told, and its files stay as they were", async () => {
