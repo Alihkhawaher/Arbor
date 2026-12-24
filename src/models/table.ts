@@ -8,9 +8,10 @@ import { claudeLevels, claudeOf } from "./messages";
 
 /**
  * "chat": OpenAI's chat completions; "responses": its responses; "messages": Anthropic's; "gemini": Google's. "bedrock" is
- * Anthropic's in Amazon's frames, and "vertex" Google's cloud: Anthropic's for a Claude, Google's for all others.
+ * Anthropic's in Amazon's frames, and "vertex" Google's cloud: Anthropic's for a Claude, Google's for all others. "program": no
+ * server, but the user's own Claude Code (`plan.ts`).
  */
-export type Format = "chat" | "responses" | "messages" | "gemini" | "bedrock" | "vertex";
+export type Format = "chat" | "responses" | "messages" | "gemini" | "bedrock" | "vertex" | "program";
 
 export interface Line {
 	id: string;
@@ -72,6 +73,9 @@ const TO_MAX: Words = { low: "low", high: "high", max: "max" }; // For those tha
 const SWITCH: Words = { off: "", high: "" }; // On or off, and nothing between.
 
 export const KEY = "key";
+/** Of a subscription: what to do when it is paid beside the plan. */
+export const BEYOND = "beyond";
+export const GO_ON = "Go on";
 const field = (key: string, label: string, help: string, more: Partial<ProviderField> = {}): ProviderField =>
 	({ key, label, help, default: "", required: true, secret: false, choices: [], ...more });
 
@@ -364,6 +368,13 @@ const TABLE: Line[] = [
 		format: "chat", details: true,
 		think: [[/./, reasoning, LEVELS]], session: "session_id", extra: { providerOptions: { gateway: { caching: "auto" } } }
 	},
+	// The last one: only for who looks for it.
+	{
+		id: "claude-plan", name: "Claude, with your subscription", base: "", format: "program",
+		about: "Runs Claude Code, which you install and sign in to yourself. It counts for your plan's limits",
+		fields: [field(BEYOND, "Beyond the plan", "What to do when Claude bills extra usage beside your plan",
+			{ default: "Stop", choices: ["Stop", GO_ON] })],
+	},
 ];
 
 const BY_ID = new Map(TABLE.map((line) => [line.id, line]));
@@ -381,7 +392,7 @@ export const known: KnownProvider[] = TABLE.map((line) => {
 	const { id, name, about, base, local = false, keyPage = "", keyLabel, keyHelp, keyless, fields = [] } = line;
 	return {
 		id, name, about, local, keyPage,
-		fields: [
+		fields: line.format === "program" ? fields : [
 			// One whose address is made of the user's fields has no other.
 			...(base.includes("{") ? [] : [field("url", "Address", local ? NEAR : BETWEEN, { default: base })]),
 			...fields,

@@ -21,10 +21,15 @@ export interface Command {
 	of?: string; // The method between whose brackets it stands.
 	texts: string[]; // Here-documents it reads.
 	reads: Piece[]; // Files that come to its input.
+	/** Texts that come there with something filled in: `<<< "$x"`, a here-document, and PowerShell's `@"`, also among its words. */
+	given: Piece[];
 	fed: boolean; // It reads a file by `<`, or stands behind a pipe.
 	fromInner?: boolean; // It gets what another command gives as a file: `<(...)`.
+	from?: Command; // It gets what this one writes to it: `tee >(...)`.
 	before: string; // The sign before it: "", ";", "|", "&&", "||", "&".
 	depth: number;
+	pipe: number; // The same of the sign before it: one less for the first in brackets.
+	in?: Command; // It stands in this one: in its words, its texts, or in brackets that this one is around, as in `(...) < a`.
 	value: boolean; // PowerShell: a value, not a command.
 	sets: string; // PowerShell: the variable that gets what it gives.
 }
@@ -54,19 +59,24 @@ class Reader {
 	}
 
 	/** All commands up to this sign, or to the end when it is empty. */
-	code(close: string): void {
+	code(close: string, first = ""): void {
 		if (++this.depth > DEEPEST) throw new Unclear();
 		const { text, shell } = this;
 		const isPower = shell === "powershell";
-		const blank = (before: string): Command => ({
-			words: [], writes: [], reads: [], calls: [], texts: [], fed: before === "|", before, depth: this.depth, value: false, sets: "",
+		let inner = this.commands.length;
+		const blank = (before: string, pipe = this.depth): Command => ({
+			words: [], writes: [], reads: [], calls: [], texts: [], given: [], fed: before === "|", before, depth: this.depth, pipe, value: false, sets: "",
 		});
-		let command = blank("");
+		let command = blank(first, this.depth - 1);
 		let called = false;
 		let listed = false;
 		const end = (before: string) => {
-			if (command.words.length || command.writes.length || command.reads.length || command.calls.length || command.sets) this.commands.push(command);
+			if (command.words.length || command.writes.length || command.reads.length || command.calls.length || command.sets) {
+				for (const one of this.commands.slice(inner)) one.in ??= command;
+				this.commands.push(command);
+			}
 			command = blank(before);
+			inner = this.commands.length;
 			called = false;
 		};
 		for (;;) {
@@ -102,9 +112,10 @@ class Reader {
 				this.at += sign.length;
 				end(sign);
 			} else if (!isPower && "()".includes(c)) {
+				const { before } = command;
 				end(";");
 				this.at++;
-				if (c === "(" && shell === "bash") this.code(")");
+				if (c === "(" && shell === "bash") this.code(")", starts ? before : ""); // `cat a | (ssh host cat)`.
 			} else if (isPower && ")}".includes(c)) throw new Unclear();
 			else if (isPower && (starts || (command.words.length === 1 && (command.value || c === "=")))
 				&& this.match(/(?:[-+*/%]|\?\?)?=(?!=)/y)) {
@@ -140,8 +151,10 @@ class Reader {
 		this.at += sign.length;
 		if (inner) {
 			this.at++;
+			const from = this.commands.length;
 			this.code(")");
 			command.fromInner ||= sign === "<";
+			if (sign === ">" && this.commands[from]) this.commands[from].from = command;
 			return true;
 		}
 		const same = this.match(/&?[ ]?(?:\d+|-)(?=$|[\s;|&)}])/y);
@@ -150,10 +163,12 @@ class Reader {
 			return true;
 		}
 		while (SPACE.test(this.text[this.at] ?? "")) this.at++;
-		if (shell === "bash" && /^\d*<$/.test(sign) && this.text.startsWith("<(", this.at)) { // `done < <(find .)`.
+		if (shell === "bash" && /^(?:\d*|&)[<>]$/.test(sign) && this.text.startsWith(`${sign.at(-1)}(`, this.at)) { // `done < <(find .)`, `make > >(tee a)`.
 			this.at += 2;
+			const from = this.commands.length;
 			this.code(")");
-			command.fed = command.fromInner = true;
+			if (sign.endsWith("<")) command.fed = command.fromInner = true;
+			else if (this.commands[from]) this.commands[from].from = command;
 			return true;
 		}
 		const from = this.at;
@@ -163,7 +178,7 @@ class Reader {
 			tabs: sign.endsWith("-"), command });
 		else if (sign.includes("<") && !sign.endsWith(">")) {
 			command.fed = true;
-			if (!sign.endsWith("<<<")) command.reads.push(name);
+			(sign.endsWith("<<<") ? command.given : command.reads).push(name);
 		}
 		else {
 			command.writes.push({ name, adds: sign.includes(">>") });
@@ -185,13 +200,20 @@ class Reader {
 				lines.push(line);
 			}
 			const text = lines.join("\n");
-			command.texts.push(text);
-			if (plain) this.within(text);
+			command.texts.push(plain ? text.replace(/\\([$`])/g, "$1") : text);
+			if (!plain) continue;
+			// What is filled in runs before the command.
+			const own = this.commands.splice(Math.max(this.commands.indexOf(command), 0));
+			const from = this.commands.length;
+			this.within(text, command);
+			for (const one of this.commands.slice(from)) one.in ??= command;
+			this.commands.push(...own);
 		}
 	}
 
-	/** The code within a text whose variables are filled in. */
-	private within(text: string): void {
+	/** The code within a text whose variables are filled in. What has a `\` before it is for whoever gets the text. */
+	private within(whole: string, command: Command): void {
+		const text = whole.replace(this.shell === "bash" ? /\\[\\$]/g : /`[`$]/g, "  ");
 		const inner = new Reader(text, this.shell, this.depth);
 		for (;;) {
 			const at = text.indexOf("$(", inner.at);
@@ -199,6 +221,7 @@ class Reader {
 			inner.at = at + 2;
 			inner.code(")");
 		}
+		if (text.includes("$")) command.given.push({ text: text.replaceAll("$(", "$()("), open: true, quoted: true });
 		if (this.shell === "bash" && text.includes("`")) throw new Unclear();
 		this.commands.push(...inner.commands);
 	}
@@ -228,7 +251,7 @@ class Reader {
 			if (isPower && c === "@" && "'\"".includes(next ?? " ") && /^\r?\n/.test(text.slice(this.at + 2, this.at + 4))) {
 				const inside = this.until(`\n${next}@`, this.at + 2);
 				word.text += inside.replace(/^\r?\n/, "");
-				if (next === '"') this.within(inside);
+				if (next === '"') this.within(inside, command);
 			} else if (c === "'" && shell !== "cmd") {
 				word.quote ??= word.text.length;
 				this.at++;

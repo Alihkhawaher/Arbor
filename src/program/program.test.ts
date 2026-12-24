@@ -1,14 +1,17 @@
 import { afterAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createCipheriv } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { type Engine, type Event, ModelError, type ToolSource } from "../api";
 import { openConnect } from "../connect";
 import { openEngine } from "../engine";
 import { openExtras } from "../extras";
-import { madeUpModels, tempFolder } from "../testing";
+import { models } from "../models";
+import { madeUpClaude, madeUpModels, tempFolder } from "../testing";
 import { openTools } from "../tools";
 import { type Arbor, openArbor } from ".";
 
@@ -102,6 +105,109 @@ async function until<T>(look: () => T | Promise<T>): Promise<NonNullable<T>> {
 	}
 	throw new Error("It didn't come.");
 }
+
+test("an address changed in the file gets no key and no request, in the program that runs and after a start", async () => {
+	const data = folder();
+	const heard: (string | undefined)[] = [];
+	const other = createServer((request, response) => void (heard.push(request.headers.authorization), response.end('{"data":[{"id":"oak"}]}')));
+	await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+	const at = ({ address }: { address: AddressInfo }) => `http://127.0.0.1:${address.port}/v1`;
+	const [right, wrong] = [server, other].map((one) => at({ address: one.address() as AddressInfo }));
+	const file = join(data, "providers.json");
+	const move = (from: string, to: string) => writeFileSync(file, readFileSync(file, "utf8").replace(from, to));
+	const first = await openArbor(around(data));
+	const { id } = await first.backend.saveProvider({ id: "", name: "Mine", known: "custom", values: { url: right, format: "OpenAI chat" }, secrets: [] }, { key: "made-up-key" });
+	const tried = ({ backend }: Arbor) => backend.models(id, true).then((models) => models.map((one) => one.id).join(), ({ message }) => message);
+	expect(await tried(first)).toBe("birch");
+	move(right, wrong);
+	const why = `The key of Mine was given for ${new URL(right).origin}, so it wasn't sent to ${new URL(wrong).origin}.`;
+	expect((await tried(first)).slice(0, why.length)).toBe(why);
+	await first.close();
+	const again = await openArbor(around(data));
+	try {
+		expect((await tried(again)).slice(0, why.length)).toBe(why);
+		move(wrong, right);
+		expect(await tried(again)).toBe("birch");
+		expect(heard).toEqual([]);
+		// Given for the other one, it goes there.
+		const [mine] = await again.backend.providers();
+		await again.backend.saveProvider({ ...mine, values: { ...mine.values, url: wrong } }, { key: "another-key" });
+		expect(await tried(again)).toBe("oak");
+		expect(new Set(heard)).toEqual(new Set(["Bearer another-key"]));
+	} finally {
+		await again.close();
+		other.close();
+	}
+}, 60_000);
+
+for (const [version, done] of [
+	["5.0.7", "arbor-vault"], ["5.0.8", JSON.stringify(Object.fromEntries(["mcp", "mcp lists", "providers", "timers", "schedules"].map((name) => [name, 1])))],
+]) test(`a key typed in with Arbor ${version} goes on to its address without a question, and to no other afterwards`, async () => {
+	const data = folder();
+	const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+	const file = join(data, "providers.json");
+	const first = await openArbor(around(data));
+	const { id } = await first.backend.saveProvider({ id: "", name: "Mine", known: "custom", values: { url, format: "OpenAI chat" }, secrets: [] }, { key: "old-key" });
+	await first.close();
+	// As that version left it: nothing in the file says for whom the key is, and the vault has its own notes of what is done.
+	const own = join(data, "connect");
+	const key = Buffer.from(JSON.parse(readFileSync(join(own, "vault-key.json"), "utf8")).key, "base64");
+	const cipher = createCipheriv("aes-256-gcm", key, Buffer.alloc(12)).setAAD(Buffer.from("check"));
+	const text = Buffer.concat([cipher.update(done), cipher.final()]);
+	const db = new DatabaseSync(join(own, "vault.db"));
+	db.prepare("UPDATE meta SET value = ? WHERE name = 'check'").run(Buffer.concat([Buffer.alloc(12), cipher.getAuthTag(), text]));
+	db.close();
+	const strip = (change: object) => writeFileSync(file, JSON.stringify(
+		JSON.parse(readFileSync(file, "utf8")).map(({ keyFor, ...one }: { keyFor?: string }) => ({ ...one, ...change }))));
+	strip({});
+	const tried = ({ backend }: Arbor) => backend.models(id, true).then((models) => models.map((one) => one.id).join(), ({ message }) => message);
+	const again = await openArbor(around(data));
+	expect(await tried(again)).toBe("birch");
+	expect(readFileSync(file, "utf8")).toContain("keyFor");
+	await again.close();
+	strip({ values: { url: url.replace("127.0.0.1", "localhost"), format: "OpenAI chat" } });
+	const third = await openArbor(around(data));
+	expect(await tried(third)).toContain("was given for another address");
+	await third.close();
+}, 60_000);
+
+test("with the user's own subscription Arbor asks and does the work, the program only answers, and it ends with Arbor", async () => {
+	const note = join(tempFolder(), "note.txt"); // Outside of the session's folder Arbor asks.
+	const claude = madeUpClaude(join(tempFolder(), "claude"), {
+		tool: { name: "write_file", input: { file_path: note, content: "Hello" } },
+		models: [{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus" }],
+	});
+	const arbor = await openArbor(around(folder()), { models: () => models(() => claude.command), openConnect, openTools, openExtras, openEngine });
+	const calls = async () => (await arbor.backend.open(id)).items.flatMap((item) => (item.type === "tool" ? [item] : []));
+	let id = "";
+	try {
+		const { id: provider } = await arbor.backend.saveProvider({ id: "", name: "Claude", known: "claude-plan", values: { beyond: "Stop" }, secrets: [] }, {});
+		expect((await arbor.backend.models(provider, true)).map(({ id }) => id)).toEqual(["claude-opus-5-6"]);
+		({ id } = await arbor.backend.create({ folder: tempFolder(), model: { provider, model: "claude-opus-5-6" } }));
+		const turn = say(arbor, id, "call 1");
+		const waits = await until(async () => (await calls()).find(({ state }) => state === "waits"));
+		expect(existsSync(note)).toBe(false);
+		await arbor.backend.answer(id, waits.id, { type: "approval", yes: true, again: false, words: "" });
+		await turn;
+		expect(readFileSync(note, "utf8")).toBe("Hello");
+		expect((await calls()).map(({ state }) => state)).toEqual(["done"]);
+		await say(arbor, id, "And now?");
+	} finally {
+		await arbor.close();
+	}
+	// One program for the whole chat, and none after Arbor.
+	const chat = claude.heard().filter(({ line }) => line?.type === "user");
+	expect(chat).toHaveLength(2);
+	expect(new Set(chat.map(({ pid }) => pid)).size).toBe(1);
+	const isGone = () => {
+		try {
+			return !process.kill(chat[0].pid, 0);
+		} catch {
+			return true;
+		}
+	};
+	await until(isGone);
+}, 60_000);
 
 test("two whole programs on one folder at the same time: each sees the other's sessions, and one deletes one", async () => {
 	const data = folder();

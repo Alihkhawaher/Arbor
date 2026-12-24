@@ -158,10 +158,12 @@ export class Followed {
 	 * The row that a piece of text was taken from, before the message that quotes it. It is opened. What isn't here yet is fetched, but only
 	 * a few parts at once, as the text may never have been in the chat. False: there is more further up.
 	 */
-	async holder(quote: string, before: number): Promise<string | false | undefined> {
+	holder = (quote: string, before: number) => this.reach((items) => holderOf(items.filter(({ id }) => id < before), quote), PARTS);
+	/** The same for an item, wherever it is. */
+	async reach(find: (items: Item[]) => Item | undefined, most = Infinity): Promise<string | false | undefined> {
 		for (let parts = 0; ; parts++) {
 			const items = this.chat?.items ?? [];
-			const found = holderOf(items.filter(({ id }) => id < before), quote);
+			const found = find(items);
 			if (found) {
 				const rowOf = async () => {
 					await new Promise(requestAnimationFrame);
@@ -174,7 +176,7 @@ export class Followed {
 				if (key && found.type !== "message" && found.type !== "text") this.fold(key, true);
 				return key;
 			}
-			if (parts === PARTS && this.chat?.more) return false;
+			if (parts === most && this.chat?.more) return false;
 			const [first] = items;
 			await this.older();
 			if (this.chat?.items[0] === first) return;

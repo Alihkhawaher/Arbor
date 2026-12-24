@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { madeUpContext, tempFolder } from "../testing";
@@ -48,6 +48,31 @@ test("in Secure a command that names a path out of the project is refused, whate
 	];
 	expect(await all(lines)).toEqual(each(lines, "refused"));
 	if (onWindows) expect(await does("cat //server/share/a")).toBe("refused");
+});
+
+test("in Secure the lines that run without a question stay in the project, too: patterns, braces, links, pipes, variables", async () => {
+	const there = tempFolder();
+	writeFileSync(join(there, "c.txt"), "c");
+	symlinkSync(there, join(folder, "way"), "junction");
+	try {
+		const lines = [
+			"echo ~/.ssh/*", "printf %s ../there/*", "ls; echo ../[a-z]*", "echo $HOME/.none/*", "echo \"$HOME\"/*", "echo {~,..}/*", "echo src/../../there/*", "basename ../there/*", "true ../there/*", "ls way/", "cat way/c.txt", "cat wa*/c.txt",
+			"grep -r x way/", "cd way; ls", "cat a.txt; cat ../b.txt; echo \"exit $?\"", "cat a.txt | head -5 ../b.txt", "git -C .. status", "head -5 < ../b.txt", "ls | xargs -I{} cat ../{}", "wc -l {a.txt,../b.txt}",
+		];
+		expect(await all(lines)).toEqual(each(lines, "refused"));
+		const shell = [
+			"Get-Content ..\\b.txt | Select-String x", "gci .. | Get-Content", "gci ~ -Name | sort", "Import-Csv ..\\a.csv | Get-Content", "gci way | sls x", "gc a.txt; $x = gc ../b.txt", "Get-Item .. | gci",
+			"gc list.txt | Copy-Item -Destination ..\\web",
+		];
+		expect(await all(shell, "powershell")).toEqual(each(shell, "refused"));
+	} finally {
+		rmSync(join(folder, "way"));
+	}
+	const runs = ["cat a.txt | head -5; echo \"exit $?\"", "ls src/*", "wc -l {a.txt,src/b.ts}", "cd src; ls", "git log | head -3"];
+	expect(await all(runs)).toEqual(each(runs, "runs"));
+	expect(await does("Get-Content $HOME/.ssh/config", "powershell")).toBe("asks"); // Where that leads isn't told here.
+	const shown = ["git log | Select-String x", "gci src | % FullName | gc", "gci src -Name | sort | measure"];
+	expect(await all(shown, "powershell")).toEqual(each(shown, "runs"));
 });
 
 test("in Secure the work in the project goes on as in Auto: files, tests, git without a server", async () => {

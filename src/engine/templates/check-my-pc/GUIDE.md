@@ -55,6 +55,7 @@ Where it says `INSTALL` below, write out `winget install --exact --source winget
 | C5 | the same as C3 for every program | `powershell -NoProfile -Command 'Start-Process reg.exe -Verb RunAs -Wait -ArgumentList add,HKLM\SYSTEM\CurrentControlSet\Control\FileSystem,/v,LongPathsEnabled,/t,REG_DWORD,/d,1,/f'` | yes | the same with `/d,0` |
 | C6 | Python; the Store's placeholder only opens the Store | `INSTALL Python.Python.3.14` | no | `winget uninstall --id Python.Python.3.14` |
 | C7 | Python prints every language, Arabic too | `setx PYTHONUTF8 1`; an old script that reads a file in Windows' own encoding may need a change | no | `reg delete 'HKCU\Environment' -v PYTHONUTF8 -f` |
+| C11 | models and scripts from Linux say `python3`, and get the Store's placeholder instead of the Python that is there | `python -c "import shutil, sys; p = sys._base_executable; shutil.copy2(p, p.replace('python.exe', 'python3.exe'))"` lays a copy of `python.exe` beside it under that name | when Python lies in Program Files: then the user runs it in a terminal they started as administrator | delete that `python3.exe` |
 | C8 | JavaScript | `INSTALL OpenJS.NodeJS.LTS` | Windows asks | `winget uninstall --id OpenJS.NodeJS.LTS` |
 | C9 | GitHub from the command line; the user signs in with `gh auth login` in their own terminal | `INSTALL GitHub.cli` | Windows asks | `winget uninstall --id GitHub.cli` |
 | C10 | everything above is installed with it | "App Installer" in the Microsoft Store | no | |

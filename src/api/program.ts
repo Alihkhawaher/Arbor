@@ -94,8 +94,18 @@ export interface Begun { where: "vscode" | "browser"; version: string; place: Pl
 /** What VS Code may write into a page, to draw before anything has answered. What `begin`, `sessions` and `projects` give afterwards counts. */
 export interface First { begun: Begun; sessions: SessionInfo[]; projects: Project[] }
 
+/** For the message box, where the window around a page checks no spelling. */
+export interface Spelling {
+	misspelled(words: string[]): Promise<string[] | null>; // Those that are wrong. Null: nobody here can say, so don't ask again.
+	meant(word: string): Promise<string[]>; // What may be meant by a wrong one, the likeliest first, 5 at most.
+	/** At the user's click only. `lasts`: into the system's own dictionary, which other programs ask, too; else until the program ends. */
+	spellsRight(word: string, lasts: boolean): Promise<void>;
+}
+/** A browser does it by itself. */
+export const noSpelling: Spelling = { misspelled: async () => null, meant: async () => [], spellsRight: async () => {} };
+
 /** What is around a page: VS Code's window, or the program behind a browser. */
-export interface Shell {
+export interface Shell extends Spelling {
 	begin(): Promise<Begun>; // A page's first question.
 	shows(place: Place): Promise<void>; // The page shows this now: its tab takes the name and the mark, and comes back to it.
 	keep(state: unknown): Promise<void>; // A few KB of the page's own, e.g. a message that is not sent yet.
@@ -221,6 +231,8 @@ export interface BrowserPage {
 	loading: boolean; back: boolean; forward: boolean;
 	incognito?: true; // Of a session in Secure: it has no sign-ins of the other pages, leads to the internet only, and nothing of it is kept.
 	ads?: { count: number; names: string[]; shown: boolean }; // What was left out of it, and whether the user lets ads in here. Missing: neither.
+	/** A sign-in that the user typed and sent on this page, and the vault doesn't have so. `site`: its origin. `changed`: it has another password for this user. */
+	offer?: { site: string; user: string; changed: boolean };
 }
 
 /** The user's hand on a page, in the page's own pixels. */
@@ -238,6 +250,8 @@ export interface Browser {
 	go(id: string, to: { url: string } | "back" | "forward" | "reload" | "stop"): Promise<void>;
 	input(id: string, input: BrowserInput): Promise<void>;
 	size(id: string, width: number, height: number, scale: number): Promise<void>; // The size it is shown in.
+	/** The user's answer to `BrowserPage.offer`: into the vault with it, or not now. "Never for this site" puts its origin into the setting "browser.neverKept", too. */
+	offered(id: string, keep: boolean): Promise<void>;
 	/** The newest picture when it is newer than `after`, else null: a slow page skips pictures. `jpeg` is base64. */
 	frame(id: string, after: number): Promise<{ version: number; width: number; height: number; jpeg: string } | null>;
 }

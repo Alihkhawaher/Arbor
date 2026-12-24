@@ -84,6 +84,28 @@ export function readText(path: string): string | null {
 const LOOK_AGAIN = 500;
 const LOCK_IS_OLD = 5_000;
 
+/** While it works no other program works on this file, as long as all of them ask here. */
+export function locked<T>(path: string, work: () => T): T {
+	const lock = `${path}.lock`;
+	const until = Date.now() + LOCK_IS_OLD * 2;
+	for (;;) {
+		try {
+			closeSync(openSync(lock, "wx"));
+			break;
+		} catch (error) {
+			if (!["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(codeOf(error)) || Date.now() > until) throw error;
+			const made = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
+			if (made !== undefined && Date.now() - made > LOCK_IS_OLD) rmSync(lock, { force: true });
+			else rest(5);
+		}
+	}
+	try {
+		return work();
+	} finally {
+		rmSync(lock, { force: true });
+	}
+}
+
 export class Shared<T> {
 	#value: T;
 	#mark = "";
@@ -118,20 +140,7 @@ export class Shared<T> {
 	}
 
 	change(change: (value: T) => T): T {
-		const lock = `${this.path}.lock`;
-		const until = Date.now() + LOCK_IS_OLD * 2;
-		for (;;) {
-			try {
-				closeSync(openSync(lock, "wx"));
-				break;
-			} catch (error) {
-				if (!["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(codeOf(error)) || Date.now() > until) throw error;
-				const made = statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
-				if (made !== undefined && Date.now() - made > LOCK_IS_OLD) rmSync(lock, { force: true });
-				else rest(5);
-			}
-		}
-		try {
+		return locked(this.path, () => {
 			this.#mark = "";
 			if (!this.#load()) {
 				if (!this.isOurs) throw new Error(this.problem);
@@ -143,9 +152,7 @@ export class Shared<T> {
 			this.problem = "";
 			this.#look();
 			return value;
-		} finally {
-			rmSync(lock, { force: true });
-		}
+		});
 	}
 
 	#look() {

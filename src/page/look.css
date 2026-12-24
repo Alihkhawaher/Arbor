@@ -173,6 +173,14 @@ svg { flex: none; display: block; }
 .field textarea {
 	display: block; resize: none; field-sizing: content; unicode-bidi: plaintext; text-align: start; overflow-y: auto;
 }
+/* The field's own text once more: the same letters in the same places, so that a line can stand under a word. */
+.spelled { position: relative; flex: 1; min-width: 0; }
+.wavy {
+	position: absolute; inset: 0; padding: 6px 0; overflow-y: auto; color: transparent; white-space: pre-wrap; overflow-wrap: break-word;
+	unicode-bidi: plaintext; text-align: start; user-select: none; pointer-events: none;
+}
+.spelled > textarea { position: relative; }
+.wavy u { text-decoration: underline wavy var(--fail) 1px; text-decoration-skip-ink: none; }
 .field .icon-button { margin-inline-end: -8px; }
 .field-wrong { margin-top: 4px; color: var(--fail); }
 .with-mark { display: flex; align-items: baseline; gap: 8px; }
@@ -515,7 +523,7 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .piece > blockquote, .quoted { border: solid var(--trunk); border-width: 0; border-inline-start-width: 2px; padding-inline-start: 10px; color: var(--quiet); }
 .piece > blockquote { max-height: 88px; overflow: auto; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
 .piece > .field { grid-column: 1 / -1; }
-.composer .piece textarea { max-height: 140px; padding: 4px 0; }
+.composer .piece :is(textarea, .wavy) { max-height: 140px; padding: 4px 0; }
 .quoted { display: block; width: 100%; margin: 8px 0 4px; text-align: start; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The menu's button floats beside it. */
 .mine > .icon-button + .quoted { width: calc(100% - 30px); margin-top: 0; }
@@ -578,7 +586,7 @@ button.line-row:hover { background: var(--hover); }
 }
 /* Its own field, not one in what opens over it. */
 .composer .field:where(:not(.float *)) { padding: 0 6px; border: 0; background: none; box-shadow: none; font-size: 14px; line-height: 22px; }
-.composer textarea { max-height: 240px; padding: 8px 0; }
+.composer :is(textarea, .wavy) { max-height: 240px; padding: 8px 0; }
 .composer .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
 .composer .tools > :first-child { display: flex; min-width: 0; gap: 2px; }
 .composer .tools .choice { min-width: 0; max-width: 200px; }
@@ -693,6 +701,12 @@ button.shows:hover, button.shows[aria-expanded="true"] { color: var(--text); }
 .facts :is(th, td) { padding: 2px 16px 2px 0; text-align: start; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
 .facts th { font-weight: inherit; color: var(--quiet); white-space: nowrap; }
 .opened .strange { padding-inline: 26px 6px; }
+.secret-fields { width: 100%; border-collapse: collapse; }
+.secret-fields :is(th, td) { height: 34px; padding: 3px 16px 3px 0; text-align: start; }
+.secret-fields th { width: 1%; font-weight: inherit; white-space: nowrap; color: var(--quiet); }
+.secret-fields td:last-child { width: 1%; padding: 0; text-align: end; white-space: nowrap; }
+.secret-fields code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.secret-fields ~ p { margin-top: 8px; }
 .when { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .when > .choice { width: auto; }
 .when > .field { flex: 0 1 auto; }
@@ -791,6 +805,81 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .browser-head { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 .browser-head > .field { flex: 1; min-width: 60px; margin-inline: 4px; }
 .browser-head > .choice { min-width: 0; max-width: 180px; }
+/* Files: the way there, what to do, the folders beside what is in one. */
+.files-head { display: flex; align-items: center; gap: 2px; padding: 6px 8px; }
+.files-head > .field:last-child { flex: 0 1 200px; min-width: 90px; }
+.files-head > .field, .address { flex: 1; min-width: 60px; margin-inline: 4px; }
+.address { display: flex; align-items: center; height: 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); cursor: text; }
+.address > [role="group"] { flex: 1; min-width: 0; display: flex; justify-content: flex-end; overflow: hidden; }
+.address > [role="group"] > span { flex: none; max-width: 100%; display: flex; align-items: center; color: var(--faint); }
+.address > [role="group"] > span:last-child { margin-inline-end: auto; }
+.address > [role="group"] button { max-width: 220px; height: 24px; padding: 0 6px; border-radius: 6px; color: var(--quiet); }
+.address > [role="group"] button:hover { background: var(--hover); color: var(--text); }
+.address > [role="group"] button:focus-visible { outline-offset: -2px; }
+.address > [role="group"] button[aria-current] { color: var(--text); font-weight: 600; }
+.files-tools { display: flex; align-items: center; gap: 2px; padding: 0 8px 6px; border-bottom: 1px solid var(--line); }
+.files-tools > i { width: 1px; height: 16px; margin-inline: 6px; background: var(--line); }
+.files-tools > .button { min-width: 0; margin-inline-start: auto; }
+.files-both { flex: 1; min-height: 0; display: flex; }
+.folders { flex: 0 0 210px; padding: 8px 6px; border-inline-end: 1px solid var(--line); }
+.folders > .tree, .files-list .tree { flex: none; }
+.folders .tree > .row { gap: 6px; }
+.folders .tree > .row[data-row][role] > .fold { display: grid; margin-inline: -6px -4px; }
+.folders .tree > .row.sub::before { display: none; }
+.folders .tree > .row[data-row] > .title { font: inherit; color: inherit; }
+.folders .tree > .row.on[data-row] > .title { font-weight: 600; }
+.files-list { flex: 1; min-width: 0; display: flex; flex-direction: column; container: files-list / inline-size; }
+.files-list > .scrolls { padding: 4px 6px 24px; scrollbar-gutter: stable; }
+.files-list > .scrolls > .quiet { padding: 12px 10px; overflow-wrap: anywhere; }
+.files-columns, .files-list .tree > .row { display: grid; grid-template-columns: 16px minmax(80px, 1fr) 16px 130px 92px 64px; gap: 8px; align-items: center; padding-inline: 10px; }
+.files-columns { flex: none; height: 30px; margin-inline: 6px; padding-inline-end: 20px; }
+.files-columns > button { display: flex; align-items: center; gap: 4px; height: 24px; margin-inline: -4px; padding: 0 4px; border-radius: 6px; font: 12px/16px var(--read); color: var(--quiet); }
+.files-columns > button:hover { background: var(--hover); color: var(--text); }
+.files-columns > button:first-child { grid-column: 1 / 4; }
+.files-columns > button:last-child, .files-list .size { justify-self: end; }
+.files-list .tree { user-select: none; }
+.files-list .tree > .row { cursor: default; }
+.files-list .tree > .row > .title { font-weight: 400; }
+.files-list .tree > .row.on { background: var(--soft); }
+.files-list .tree > .row > :is(.number, .kind) { font-size: 12px; color: var(--quiet); white-space: nowrap; }
+.files-list .tree > .row > .title small { font-size: 12px; }
+.files-list .tree > .row.dim > .title { color: var(--faint); }
+.files-list .tree > .row.dim > .lead { opacity: 0.6; }
+.git { font: 600 12px/16px var(--mono); text-align: center; color: var(--accent); }
+.files-foot { display: flex; align-items: center; gap: 16px; min-height: 30px; padding: 2px 16px; border-top: 1px solid var(--line); font-size: 12px; color: var(--quiet); }
+.files-foot > .mark { margin-inline-end: -8px; }
+@container files-list (max-width: 540px) {
+	.files-columns, .files-list .tree > .row { grid-template-columns: 16px minmax(80px, 1fr) 16px 130px 64px; }
+	.files-columns > button:nth-child(3), .files-list .kind { display: none; }
+}
+@container files-list (max-width: 400px) {
+	.files-columns, .files-list .tree > .row { grid-template-columns: 16px minmax(60px, 1fr) 16px 60px; }
+	.files-columns > button:nth-child(2), .files-list .tree > .row > .number:not(.size) { display: none; }
+}
+/* What was done: a line for each, all of it under the line. */
+.history h2 { margin-bottom: 4px; }
+.history [role="group"] + [role="group"] { margin-top: 12px; }
+.history [role="group"] > .line-row { font: 600 13px/20px var(--head); }
+.history [role="group"] > .line-row > .quiet { font-weight: 400; }
+.history [role="group"] > .line-row > .icon-button { margin-inline-start: auto; }
+.done .line-row { text-align: start; }
+.sheet .done > .line-row { padding-inline: 8px; margin-inline: -8px; width: calc(100% + 16px); }
+.done > .line-row > :is(.number, .lead, .quiet:not(.cut), .bad) { flex: none; }
+.done > .line-row > .number, .done > .line-row > .quiet { font-size: 12px; color: var(--quiet); }
+.done > .line-row > .number { width: 36px; }
+.done > .line-row > .lead { display: grid; color: var(--faint); }
+.done > .line-row > .cut:not(.to) { flex: 0 1 auto; }
+.done > .line-row > .to { flex: 0 2 auto; min-width: 60px; }
+.done > .line-row > .bad { color: var(--fail); }
+.done > .line-row > .by { width: 104px; }
+.done > .opened-row { padding: 4px 0 12px 44px; }
+.done .done > .opened-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding-inline-start: 24px; }
+.done dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 16px; margin: 0 0 8px; font-size: 12px; }
+.done dt { color: var(--quiet); }
+.done dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.offer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--raised); }
+.offer > span { flex: 1 1 240px; overflow-wrap: anywhere; }
+.offer > .buttons { margin: 0; }
 .browser-by { padding: 4px 12px; border-bottom: 1px solid var(--line); }
 .stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .stage > img { display: block; width: 100%; height: auto; }
@@ -837,6 +926,11 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 	.session-head { padding-left: 10px; }
 	.queued { flex-wrap: wrap; row-gap: 2px; }
 	.queued > .cut { order: 1; flex: 0 0 100%; }
+	.done > .line-row > .by { display: none; }
+	.done > .opened-row { padding-inline-start: 8px; }
+	.folders { display: none; }
+	.files-head { flex-wrap: wrap; }
+	.files-head > :is(.address, .field, .field:last-child) { flex: 1 1 100%; order: 1; margin-inline: 0; }
 	.browser-head { flex-wrap: wrap; }
 	.browser-head > .field { order: 1; flex-basis: 100%; }
 	.settings { display: flex; flex-direction: column; }

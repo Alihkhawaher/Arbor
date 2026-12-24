@@ -21,6 +21,10 @@ export const SETTINGS: Setting[] = [{
 	key: "browser.adsShown", page: "Browser", label: "Sites with ads",
 	help: "Ads are left in on these sites, for one that doesn't work without them. example.com counts for shop.example.com as well.",
 	kind: { type: "list" }, default: [],
+}, {
+	key: "browser.neverKept", page: "Browser", label: "Sites whose sign-ins aren't kept",
+	help: "Arbor offers to keep a sign-in that you type into its browser, but not on these sites.",
+	kind: { type: "list" }, default: [],
 }];
 
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).hostname.replace(/\.$/, "") : "");

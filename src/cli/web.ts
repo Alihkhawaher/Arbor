@@ -10,7 +10,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { extname, join } from "node:path";
-import { type Place, serve, type Shell, type ToPage, type ToProgram, type Port } from "../api";
+import { noSpelling, type Place, serve, type Shell, type ToPage, type ToProgram, type Port } from "../api";
 import { isStrange } from "../net";
 import type { Core } from "./follow";
 import { Socket } from "./socket";
@@ -89,6 +89,7 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 			if (await isStrange(path, program, session, [folder])) throw new Error(`${path} is on another computer: Arbor opens only what is in your own folders there.`);
 		};
 		return {
+			...noSpelling,
 			begin: async () => ({ where: "browser", version, place: own.place, kept: own.kept, folders: [folder] }),
 			shows: async (place) => void (own.place = place),
 			keep: async (state) => void (own.kept = state),

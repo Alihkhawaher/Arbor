@@ -12,15 +12,17 @@ export function vaultTools(vault: VaultStore): Tool[] {
 	const check = (title: (args: Args) => string) => (args: Args): Check => ({ title: title(args), inPlan: true, changes: [] });
 	return [{
 		name: "vault_list", kind: "question", beyond: "the vault",
-		about: "Lists the names of the secrets that the user keeps in Arbor's vault, never their values. A connector's code can "
+		about: "Lists the names of the keys that the user keeps in Arbor's vault, never their values. A connector's code can "
 			+ "read one by its name.",
 		schema: { type: "object", properties: {}, additionalProperties: false },
 		check: check(() => "List the names in the vault"),
 		async run() {
-			const all = (await vault.list()).filter(({ name }) => isOpenName(name) || name.startsWith("connectors/"));
+			const all = (await vault.list()).filter(
+				({ name, kind }) => kind === "key" && (isOpenName(name) || name.startsWith("connectors/"))
+			);
 			return {
 				ok: true,
-				text: all.map(({ name, label }) => (label ? `${name}: ${label}` : name)).join("\n")
+				text: all.map(({ name, label }) => (label === name ? name : `${name}: ${label}`)).join("\n")
 					|| "There is nothing for you in the vault yet.",
 			};
 		},

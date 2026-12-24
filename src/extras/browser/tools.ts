@@ -13,7 +13,7 @@ import { type About, type Element, LEFT_OUT, type Page, type Request } from "./p
 import { onlyReads } from "./reads";
 import { buys } from "./scripts";
 
-const ACTIONS = ["click", "double_click", "right_click", "hover", "type", "press", "select", "check", "uncheck", "scroll", "back", "forward", "reload", "wait", "close"];
+const ACTIONS = ["fill", "click", "double_click", "right_click", "hover", "type", "press", "select", "check", "uncheck", "scroll", "back", "forward", "reload", "wait", "close"];
 /** These only look around; but a reload can send a form again. Going back and forward shows what the browser has kept of its answer. */
 const LOOKS = ["hover", "scroll", "back", "forward", "reload", "wait", "close"];
 const READS = ["page", "screenshot", "full_screenshot", "console", "network", "request"];
@@ -45,6 +45,7 @@ const running = (name: string): Need => ({
 	again: { keys: [`browser.script:${name}`], label: `for scripts on ${name} in this session`, until: "session" },
 });
 
+const forBuying = ({ name }: Place, what: string): Need => ({ why: `May buy or pay something on ${name}: ${what}`, always: true });
 const MINE: Place["kind"][] = ["own", "file", "far"];
 
 /** What a call was judged by: where the page was, and what it seemed to do. It is done only if that is still so. `asks`: what its question gives the model to see. */
@@ -168,7 +169,7 @@ export class BrowserTools {
 			.map((place) => forSite(place, `Uses ${place.name} in your name`));
 		const [, { kind, name }] = places;
 		if (MINE.includes(kind)) return needs;
-		if (does === "buys") needs.push({ why: `May buy or pay something on ${name}: ${what}`, always: true });
+		if (does === "buys") needs.push(forBuying(places[1], what));
 		if (does === "sends") needs.push(what ? forSending(places[1], what) : running(name));
 		return needs;
 	}
@@ -243,6 +244,7 @@ export class BrowserTools {
 			return { ok: false, text: refusal };
 		}
 		const { title, url, text, top, height, view } = await page.read();
+		const offers = await this.offers(page, context);
 		// It may have gone elsewhere meanwhile.
 		const after = await this.refusal(context, page.shows(false));
 		if (after) return { ok: false, text: after };
@@ -250,7 +252,7 @@ export class BrowserTools {
 		const wrong = said();
 		return {
 			ok: true, text: [
-				`${title || "(no title)"}: ${url}${status === undefined ? "" : ` (answered ${status})`}${where}`, text || "(The page has no text.)",
+				`${title || "(no title)"}: ${url}${status === undefined ? "" : ` (answered ${status})`}${where}`, text || "(The page has no text.)", ...offers,
 				wrong.length ? `Since the last look:\n${wrong.map((line) => `- ${line}`).join("\n")}` : "Nothing went wrong since the last look.",
 			].join("\n\n"),
 		};
@@ -290,15 +292,18 @@ export class BrowserTools {
 			schema: {
 				type: "object", required: ["action"], additionalProperties: false,
 				properties: {
-					action: { type: "string", enum: ACTIONS, description: '"type" replaces what a field holds. "wait" waits for a text, or one second. "close" closes a window that the page opened.' },
-					target: { type: "string", description: "What to act on: a number from the page's text, a CSS selector, or the text a person sees on it." },
-					text: { type: "string", description: "What to type; the key to press (Enter, Escape, Control+A); the option to select; up, down, top or bottom to scroll; the text to wait for." },
+					action: { type: "string", enum: ACTIONS, description: '"fill" signs in with an entry of the user\'s vault, whose values you don\'t see: it fills in the user name and the password, or the one that the page asks for, and sends that form in the same step, so do what else is on the form first. "type" replaces what a field holds. "wait" waits for a text, or one second. "close" closes a window that the page opened.' },
+					target: { type: "string", description: "What to act on: a number from the page's text, a CSS selector, or the text a person sees on it. With fill it may be left out." },
+					text: { type: "string", description: "What to type; the key to press (Enter, Escape, Control+A); the option to select; up, down, top or bottom to scroll; the text to wait for; with fill, the entry's name, which the page's text gives where the vault has one for this site." },
 					submit: { type: "boolean", description: "With type: Enter afterwards." },
 					accept: { type: "boolean", description: "Says yes to a question box that the page shows meanwhile. Without it the answer is no." },
 				},
 			},
 			check: async (args, context) => {
 				const action = this.action(args);
+				// Before it is looked whether there is one: not even that is told.
+				if (action === "fill" && context.session.asking === "secure") return { title: "Sign in with the vault", inPlan: true, needs: [{ why: "Signs in with the user's vault", beyond: true }] };
+				if (action === "fill") return this.filling(args, context);
 				const again = this.resent(context, action);
 				const looks = LOOKS.includes(action) && !again;
 				const page = looks ? this.page(context) : await this.usable(context);
@@ -317,6 +322,7 @@ export class BrowserTools {
 				const page = this.page(context);
 				return this.work(context, page, async () => {
 					await page.free(context.signal);
+					if (action === "fill") return this.fill(page, args, context);
 					let element: Element | null = null;
 					const again = this.resent(context, action);
 					if (again || !LOOKS.includes(action)) {
@@ -384,6 +390,7 @@ export class BrowserTools {
 			check: async (args, context) => {
 				const script = this.script(args);
 				const page = await this.usable(context);
+				this.apart(context, "vault");
 				const reads = onlyReads(script);
 				const does = this.scripted(script, page);
 				const plain = this.goes(script, page) || does === "buys" || (bypasses(context) && (CLICKS.test(script) || REACHES.test(script)));
@@ -399,6 +406,8 @@ export class BrowserTools {
 					await page.free(context.signal);
 					await this.usable(context);
 					await this.same(this.note("run", args, context), page, this.scripted(script, page));
+					this.apart(context, "vault");
+					if (!onlyReads(script)) for (const one of this.tabs.of(context.session.id)) one.mark("script");
 					const value = await page.run(script);
 					await page.settle(context.signal);
 					const refusal = await this.refusal(context, page.shows(false));
@@ -439,6 +448,62 @@ export class BrowserTools {
 			},
 		},
 	];
+
+	/** A script of the model's and a password of the vault are never on the same page: it could read that there and say it in any other form. */
+	private apart({ session }: ToolContext, from: "script" | "vault"): void {
+		const met = this.tabs.of(session.id).find((page) => page.isMarked(from));
+		const [was, will] = from === "vault" ? ["The vault has filled in a sign-in", "A script can run"] : ["A script of yours ran", "The vault can fill in a sign-in"];
+		if (met) throw new Error(`${was} on ${short(met.url)}. ${will} once that page was loaded again: the action "reload", or browser_open.`);
+	}
+
+	private logins = async ({ host, session }: ToolContext, at: string) => (session.asking === "secure" ? [] : await host.secrets.fits(at)).filter(({ kind }) => kind === "login");
+	/** For the model: the entries for the sign-in form on the page. */
+	private async offers(page: Page, context: ToolContext): Promise<string[]> {
+		const form = await page.signing().catch(() => null);
+		const all = form ? await this.logins(context, form.at).catch(() => []) : [];
+		return all.length ? [`The user's vault has for this sign-in: ${listed(all)}. browser_act with the action "fill" signs in with it.`] : [];
+	}
+
+	/** The sign-in form, and the entry of the vault for it. `judged`: all that the user's yes, or none, was for. */
+	private async sign(page: Page, args: Args, context: ToolContext) {
+		await this.usable(context);
+		this.apart(context, "script");
+		const form = await page.signing(text(args, "target"));
+		if (!form) throw new Error("There is no sign-in form to be seen on the page. Go to it first.");
+		const all = await this.logins(context, form.at);
+		const name = text(args, "text");
+		const entry = name ? all.find((one) => one.name === name) : all.length === 1 ? all[0] : null;
+		if (!all.length) throw new Error(`The vault has no sign-in for ${form.at}. The user can add one on the page "Vault", or sign in by hand on the page "Browser".`);
+		if (!entry) throw new Error(`The vault has ${name ? `no sign-in "${clip(name, 80)}"` : "several"} for ${form.at}: "text" is one of ${listed(all)}.`);
+		const fields = (["user", "password"] as const).filter((field) => form[field] && entry.fields.includes(field));
+		if (form.password ? !fields.includes("password") : !fields.length) throw new Error(`"${entry.name}" has no ${form.password ? "password" : "user name"} in the vault. The user can add it on the page "Vault".`);
+		return { form, entry, fields, judged: JSON.stringify([page.whose(), entry.name, fields, form.to, form.button, form.does]) };
+	}
+
+	private async filling(args: Args, context: ToolContext): Promise<Check> {
+		const page = this.page(context);
+		const { form: { at, to, button, does }, entry: { label }, judged } = await this.sign(page, args, context);
+		this.judge(this.note("act", args, context), { page: page.id, places: judged, does, asks: [] });
+		const place = await placeOf(at);
+		const needs: Need[] = to === at ? [] : [{
+			why: `Sends the sign-in "${label}" for ${place.name} to ${to}`, always: true, once: true,
+			again: { keys: [`browser.signin:${at} ${to}`], label: `for this sign-in to ${to} in this session`, until: "session" },
+		}];
+		if (does && !MINE.includes(place.kind)) needs.push(does === "buys" ? forBuying(place, `"${button}"`) : forSending(place, `the sign-in "${label}", with ${button ? `"${button}"` : "Enter"}`));
+		return { title: `Sign in to ${place.name} as "${clip(label, 80)}"`, inPlan: "In Plan mode pages can only be opened, read and scrolled.", needs, to: [to] };
+	}
+
+	private async fill(page: Page, args: Args, context: ToolContext): Promise<ToolResult> {
+		const { form, entry, fields, judged } = await this.sign(page, args, context);
+		const before = this.judged.get(this.note("act", args, context));
+		if (before?.page !== page.id || before.places !== judged) throw new Error("The sign-in form has changed since this was planned, so nothing was filled in. Look at the page again with browser_read.");
+		const values = await context.host.secrets.take(context, { name: entry.name, fields, who: "the browser", at: form.at });
+		if (fields.some((field) => !values[field])) throw new Error(`"${entry.name}" is no longer whole in the vault.`);
+		await this.usable(context); // The vault may have asked the user, and that takes time.
+		page.deed = form.does || "sends";
+		await page.sign(form, values, context.signal);
+		return this.reading(context, page);
+	}
 
 	private action(args: Args): string {
 		const action = text(args, "action");
@@ -550,8 +615,10 @@ export class BrowserTools {
 	}
 }
 
+const listed = (entries: { name: string; label: string }[]) => entries.map(({ name, label }) => (label === name ? name : `${name} ("${clip(label, 80)}")`)).join(", ");
+
 const WORDS: Record<string, string> = {
-	click: "Click", double_click: "Double-click", right_click: "Right-click", hover: "Point at", type: "Type into", press: "Press", select: "Select in", check: "Check", uncheck: "Uncheck",
+	fill: "Fill in", click: "Click", double_click: "Double-click", right_click: "Right-click", hover: "Point at", type: "Type into", press: "Press", select: "Select in", check: "Check", uncheck: "Uncheck",
 	scroll: "Scroll", back: "Go back", forward: "Go forward", reload: "Reload", wait: "Wait", close: "Close the window",
 };
 const short = (url: string) => clip(url.replace(/^https?:\/\/|[?#].*$/g, "").replace(/\/$/, ""), 80);

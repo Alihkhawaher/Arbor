@@ -77,6 +77,11 @@ export interface Secrets {
 	 */
 	take(context: ToolContext, use: { name: string; fields: string[]; who: string; at: string | null }): Promise<Record<string, string>>;
 	/**
+	 * A sign-in that the user typed by hand on this origin: whether the vault has it. "changed": it has this user with another password.
+	 * `keep`: and it is kept, a new one or the new password. Without it nothing is logged, as nobody gets a value.
+	 */
+	signIn(at: string, user: string, password: string, keep: boolean): Promise<"new" | "changed" | "same">;
+	/**
 	 * A text for a file that other programs can write to: only what Arbor sealed under this name is given back, null for any other. It
 	 * shows that Arbor wrote it, not that it is the newest: who kept an old one can put it back after the user changed their mind.
 	 */

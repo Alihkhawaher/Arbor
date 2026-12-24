@@ -55,6 +55,9 @@ export function isInside(folder: string, path: string): boolean {
 	return between === "" || (!/^\.\.(?=$|[\\/])/.test(between) && !isAbsolute(between));
 }
 
+/** The same by where links lead, too. */
+export const isOwn = (folder: string, path: string) => isInside(folder, path) && isInside(realPath(folder), realPath(path, realPath(folder)));
+
 export const slashes = (path: string) => (onWindows ? path.replaceAll("\\", "/") : path);
 
 /** As the model and the user read it: from the folder on when it is in there. */

@@ -1,7 +1,7 @@
 /** Arbor's side bar: the one page at the place "sessions", and the number at Arbor's icon. */
 
 import * as vscode from "vscode";
-import type { Begun, First, Place, Program } from "../api";
+import { type Begun, type First, noSpelling, type Place, type Program } from "../api";
 import type { Known } from "./known";
 import { answer, begunAt, html, shellOf } from "./page";
 
@@ -38,7 +38,7 @@ export class Side implements vscode.WebviewViewProvider, vscode.Disposable {
 		const { webview } = view;
 		webview.options = { enableScripts: true, localResourceRoots: [this.context.extensionUri] };
 		const leave = answer(webview, this.program, {
-			...shellOf(webview, this.program, () => null),
+			...shellOf(webview, this.program, () => null), ...noSpelling,
 			begin: async () => this.begun(),
 			shows: async () => {},
 			keep: async (state) => void (await this.context.workspaceState.update(KEPT, state ?? undefined)),

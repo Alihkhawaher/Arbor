@@ -10,14 +10,14 @@ These pages say how Arbor behaves and why, for people and models that work on it
 
 | Page | About |
 |---|---|
-| [sessions.md](sessions.md) | Sessions and projects, sub sessions, messages between them, what waits, going back, tasks that come along |
+| [sessions.md](sessions.md) | Sessions and projects, sub sessions, messages between them, what waits, going back, the history, tasks that come along |
 | [turn.md](turn.md) | What a model is told, how a turn runs, long chats, failures, what lies on the disk |
 | [asking.md](asking.md) | Plan, Auto, Bypass and Secure, what asks and why, what is never done, what isn't covered |
 | [tools.md](tools.md) | Files, search, commands, web pages, skills, checkpoints |
 | [hooks.md](hooks.md) | The user's own commands before and after a call, with a message and at the end. Written for users, with two examples |
 | [connect.md](connect.md) | MCP servers, connectors, the vault, pictures, speech and video |
 | [media-api.md](media-api.md) | What a server for pictures, speech and video has to do, and what Arbor asks of it |
-| [beside.md](beside.md) | The browser, session memory, timers, schedules |
+| [beside.md](beside.md) | The browser, session memory, timers, schedules, files, history |
 | [models.md](models.md) | Providers, formats, thinking, speeds, the server's cache |
 | [programs.md](programs.md) | The extension, `arbor web` and the terminal |
 | [open.md](open.md) | Settled but not built, known limits, questions for the owner |
@@ -60,6 +60,7 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 | | |
 |---|---|
 | `sessions/` | The list of all, and a folder for each: its chat, its numbers, the files that came with it, results too long for the chat, and in `inbox/` messages from other windows that it hasn't read yet |
+| `history.jsonl` | What was done in all sessions, and what the user changed ([sessions.md](sessions.md)). It stays when a session is deleted |
 | `trash/` | Deleted sessions, each as its whole folder. Nothing empties it |
 | `pasted/` | Pictures and other files that were pasted into a message box |
 | `settings.json`, `projects.json`, `providers.json`, `allowed.json`, `models.json`, `sums.jsonl` | What their names say. No secret is in them |

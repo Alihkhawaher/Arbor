@@ -4,10 +4,10 @@ import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { madeUpContext, tempFolder } from "../testing";
-import { onWindows, slashes } from "./files";
+import { onWindows, realPath, slashes } from "./files";
 import { lookAt, type Look } from "./guard";
 import type { Copies } from "./losses";
-import { asksToEdit } from "./places";
+import { asksToEdit, asksToRead } from "./places";
 import { pushOf } from "./push";
 import type { Shell } from "./reading";
 import { stepsOf, type Step } from "./steps";
@@ -66,6 +66,8 @@ test("where a command sends something, as the user reads it, also what asks noth
 			["curl https://example.com", []], ["curl -X POST https://example.com", []], ["curl -o a.txt https://example.com", []], ["curl -d a=1 http://localhost:3000", []], ["wget --post-data=a https://example.com", [server]], ["wget https://example.com", []],
 		["cat a.txt | ssh ana@example.com tee b", [server]], ["echo a | ssh example.com tee b", [server]], ["ssh example.com bash <<'E'\nls\nE", [server]], ["ssh example.com ls", []], ["ssh -n example.com ls < a.txt", []],
 			["ssh example.com ls < /dev/null", []], ["ssh localhost tee b < a.txt", []], ["echo a | nc example.com 99", [server]], ["nc -z example.com 99", []], ["echo a > /dev/tcp/example.com/99", [server]], ["cat b.txt | xargs -I{} ssh {} uptime", []],
+		["echo y | (ssh example.com ./up)", [server]], ["ssh example.com tee b <<< a", [server]], ["echo Q | openssl s_client -connect example.com:443", [server]], ["echo a | mail -s x ana@example.com", ["ana@example.com"]],
+			["echo a | ssh -o HostName=example.com other tee b", [server]], ["echo a | ssh -J way example.com tee b", [`${server} by way of way`]], ["echo a | ssh -F x example.com tee b", [somewhere]],
 		["scp a.txt ana@example.com:x", [server]], ["scp ana@example.com:x a.txt", []], ["docker push ana/hats", ["docker.io/ana/hats"]], ["docker pull ana/hats", []],
 		// Each place once, and all of a line.
 		["npm publish && git push && npm publish", [npm, `main of ${here}`]], ["git push -f", [`main of ${here}`]], ["ls", []], ["npm test", []], ["rm a.txt", []],
@@ -271,6 +273,27 @@ test("what leaves this computer", async () => {
 		["ssh example.com ls", ""], ["ssh example.com cat b.txt > b.txt", ""], ["ssh example.com 'cat b.txt' | grep x", ""], ["ssh -n example.com ls < a.txt", ""], ["ssh example.com ls < /dev/null", ""], ["echo y | ssh example.com ./up", ""],
 			["yes | ssh example.com ./up", ""], ["ssh example.com bash <<'E'\nls\nE", ""], ["ssh example.com \"git checkout $(git rev-parse HEAD)\"", ""], ["ssh -p 22 $x uptime", ""], ["cat b.txt | xargs -I{} ssh {} uptime", ""],
 			["ssh localhost tee b < a.txt", ""], ["cat a.txt | nc localhost 99", ""], ["nc -z example.com 99 < a.txt", ""], ["echo a | nc example.com 99", ""],
+		// The yes is for the computer that is meant.
+		["ssh -o HostName=example.com other tee b < a.txt", "example.com"], ["ssh other -oHostName=example.com tee b < a.txt", "example.com"], ["ssh -o 'hostname %h.com' example tee b < a.txt", "example.com"], ["ssh -o HostName=$x example.com tee b < a.txt", "?"],
+			["ssh -o HostName=example.com localhost tee b < a.txt", "example.com"], ["ssh -F x example.com tee b < a.txt", "?"], ["ssh -o ProxyCommand=x example.com tee b < a.txt", "?"], ["ssh -F none -o ProxyJump=none example.com tee b < a.txt", "example.com"],
+			["ssh -o ProxyJump=ana@way example.com tee b < a.txt", "example.com by way of way"], ["ssh -J way localhost tee b < a.txt", "localhost by way of way"],
+			["scp -o HostName=example.com a.txt other:", "example.com"], ["scp -F x a.txt example.com:", "?"], ["scp -F x example.com:a .", ""], ["sftp -o HostName=example.com other <<< 'put a.txt'", "example.com"],
+			["rsync -az -e 'ssh -p 22 -o HostName=example.com' . other:x", "example.com"], ["rsync -az --rsh='ssh -F x' . example.com:x", "?"], ["rsync -az -e 'ssh -p 22' . example.com:x", "example.com"],
+		// In a text for its input.
+		["ssh example.com tee b <<< \"$(cat a.txt)\"", "example.com"], ["ssh example.com tee b <<E\n$(cat a.txt)\nE", "example.com"], ["x=$(cat a.txt); ssh example.com tee b <<< \"$x\"", "example.com"], ["cat <<E | ssh example.com tee b\n$(cat a.txt)\nE", "example.com"],
+			["ssh example.com bash <<'E'\n$(cat a.txt)\nE", ""], ["ssh example.com bash <<E\nx=\\$(cat b)\nE", ""], ["ssh example.com bash <<E\ngit checkout $(git rev-parse HEAD)\nE", ""], ["ssh example.com tee b <<< \"$(date)\"", ""], ["cat <<< hi | ssh example.com tee b", ""],
+			["bash <<E\n\\$(rm private/key)\nE", "!"],
+		// One step further in.
+		["cat a.txt | (ssh example.com tee b)", "example.com"], ["(cd web; ssh example.com tee b) < a.txt", "example.com"], ["cat a.txt | bash -c 'ssh example.com tee b'", "example.com"], ["cat a.txt | sshpass -p x ssh example.com tee b", "example.com"],
+			["cat a.txt | autossh -M 0 example.com tee b", "example.com"], ["cat a.txt | wsl -d x -- ssh example.com tee b", "example.com"], ["cat a.txt | tee >(ssh example.com tee b)", "example.com"], ["cat a.txt > >(ssh example.com tee b)", "example.com"],
+			["cat a.txt | xargs ssh example.com echo", "example.com"], ["cat a.txt | xargs -I{} ssh example.com 'echo {}'", "example.com"], ["while read -r l; do ssh example.com \"echo $l\"; done < a.txt", "example.com"], ["cat a.txt | while read l; do ssh example.com \"echo $l\"; done", "example.com"],
+			["cat a.txt | ssh example.com \"tee $(date +%s)\"", "example.com"],
+			["echo y | (ssh example.com ./up)", ""], ["(cd web && ssh example.com ls)", ""], ["(ssh example.com ls) < /dev/null", ""], ["bash -c 'ssh example.com ls'", ""], ["cat a.txt; (ssh example.com ls)", ""], ["sshpass -p x ssh example.com ls", ""], ["wsl ssh example.com ls", ""],
+			["echo hi | tee >(ssh example.com tee b)", ""], ["make > >(tee b.txt) 2>&1", ""], ["ls | xargs -I{} ssh example.com 'ls {}'", ""], ["git diff --name-only | while read f; do ssh example.com \"ls $f\"; done", ""], ["cat b.txt | xargs -I{} ssh {} 'uptime; ls'", ""],
+			["while read h; do ssh $h uptime; done < b.txt", ""], ["while read h; do ssh \"$h\" \"echo $h\"; done < b.txt", ""], ["echo y | ssh example.com \"git checkout $(git rev-parse HEAD)\"", ""],
+		// Others that hand their input on.
+		["socat - TCP:example.com:99 < a.txt", "example.com"], ["cat a.txt | telnet example.com 25", "example.com"], ["cat a.txt | openssl s_client -connect example.com:443", "example.com"], ["mail -s x ana@example.com < a.txt", "ana@example.com"],
+			["socat - TCP:localhost:99 < a.txt", ""], ["socat TCP-LISTEN:99,fork TCP:example.com:80", ""], ["telnet example.com 80", ""], ["openssl s_client -connect example.com:443 < /dev/null", ""], ["cat a.txt | openssl dgst -sha256", ""], ["mail -s x ana < a.txt", ""],
 		["curl -d @a.txt https://example.com/x", "example.com"], ["curl -d a=1 https://example.com", ""],
 			["curl -F x=@a.txt http://localhost:3000", ""], ["curl -T a.txt $x", "?"],
 		["docker push ana/hats:2", "docker.io/ana/hats"], ["docker push localhost:5000/hats", ""],
@@ -302,6 +325,17 @@ test("what leaves this computer", async () => {
 			: /only (?:the shell|git) knows/.test(need.why) ? "?" : "!"));
 		expect([...new Set(places)].join(" "), line).toBe(wanted);
 	}));
+	const powershell: [line: string, wanted: string][] = [
+		["$x = gc a.txt; $x | ssh example.com tee b", "example.com"], ["@\"\n$(gc a.txt)\n\"@ | ssh example.com tee b", "example.com"], ["gc a.txt | ForEach-Object { ssh example.com \"echo $_\" }", "example.com"],
+		["$x = 'uptime'; $x | ssh example.com bash", ""], ["@\"\nx=`$(cat a)\n$(Get-Date)\n\"@ | ssh example.com bash", ""], ["gc b.txt | % { ssh $_ uptime }", ""], ["1..3 | % { ssh example.com \"echo $_\" }", ""],
+		["Send-MailMessage -To a@example.com -Attachments a.txt -SmtpServer example.com", "example.com"], ["Send-MailMessage -To a@example.com -Body hi -SmtpServer example.com", ""],
+		["Start-BitsTransfer a.txt -Destination https://example.com/x -TransferType Upload", "example.com"], ["Start-BitsTransfer https://example.com/a.zip b.zip", ""],
+		["Copy-Item a.txt C:\\x -ToSession $s", "?"], ["Invoke-Command -ComputerName example.com -FilePath a.ps1", "example.com"], ["Invoke-Command -ComputerName example.com -ScriptBlock { Get-Service }", ""],
+	];
+	for (const [line, wanted] of powershell) {
+		const sent = (await look(line, "powershell")).needs.filter(({ always, why }) => always && why.includes("sends something out"));
+		expect(sent.map((need) => (need.once ? need.again?.keys[0].replace("send:", "") : "?")).join(" "), line).toBe(wanted);
+	}
 }, 30_000);
 
 test("a push asks about the branch that git really moves", async () => {
@@ -354,6 +388,7 @@ test("what a lasting yes is for", async () => {
 		["python -m pip install x", "python -m pip install"], ["make clean install", "make clean, make install"], ["make -f x", null],
 			["./tools/make.py a", "./tools/make.py"], ["../make.py", null],
 		["ls && npm test", "npm test"], ["uniq a.txt && npm test", "npm test"], ["uniq web/* && npm test", "uniq, npm test"],
+			["npm test; echo \"exit $?\"", "npm test"], ["echo $KEY; npm test", "echo, npm test"], ["cd ../there; git log", null],
 			["sort *.txt && npm test", "sort, npm test"], ["uniq \"web\"/* && npm test", "uniq, npm test"], ["cd web && npm test", "npm test"], ["cd .. && npm test", null], ["npm test > out.txt", null],
 			["npm test 2>/dev/null", "npm test"], ["rm a.txt", "rm"],
 		["gh auth status", "gh auth status"], ["gh auth status -t", null], ["gh auth status --show-token", null], ["gh auth status -at", null], ["gh auth status --show-token=true", null], ["gh auth token", null],
@@ -411,7 +446,7 @@ test("a yes for all commands of a session: they ask as in Bypass, but for a fold
 });
 
 test("what asks nothing, plan mode, and other places", async () => {
-	for (const line of ["ls", "git status", "cat a.txt | head -5"]) expect(await look(line),
+	for (const line of ["ls", "git status", "cat a.txt | head -5", "cat < /dev/null", "grep -n x a.txt /dev/null"]) expect(await look(line),
 		line).toEqual({ needs: [], inPlan: true, changes: [], copy: [], undo: [] });
 	expect((await look("npm test")).inPlan).toBe(true);
 	expect((await look("foo")).inPlan).toContain("`foo`");
@@ -437,13 +472,15 @@ test("PowerShell takes a file from `|`, too", async () => {
 		.flatMap(({ again }) => again?.keys ?? []).map((key) => key.replace("command:", "")).join(", ");
 	// Nobody looked at the file: it asks, no yes for it alone lasts, and in Plan mode it doesn't run.
 	for (const line of ["echo ..\\a.txt | Get-Content", "Write-Output C:\\other | Where-Object { $_ } | Get-ChildItem", "Get-Content list.txt | Get-Item",
-		"Import-Csv a.csv | Get-Content", "Get-Item . | ForEach-Object { $_.Parent } | Get-ChildItem", "git diff --name-only | Get-Content",
+		"Import-Csv a.csv | Get-Content", "Get-Item . | ForEach-Object { $_.Parent } | Get-ChildItem", "git ls-files | gi | gc", "rg -l x | gi", "gci web | % Name | gi",
 		"Get-ChildItem -Name | Get-Content", "gci -Recurse -Name | gc", "gci web -Name | sort | gi", "gci -N | gi", "gci -Name | Copy-Item -Destination web",
-		"npm test; Get-Content list.txt | Copy-Item -Destination web", "Import-Csv a.csv | Move-Item -Destination web", "gc list.txt | Rename-Item -NewName x"]) {
+		"npm test; Get-Content list.txt | Copy-Item -Destination web", "Import-Csv a.csv | Move-Item -Destination web", "gc list.txt | Rename-Item -NewName x",
+		"git ls-files | Copy-Item -Destination dist"]) {
 		const { needs, inPlan } = await look(line, "powershell");
 		expect([needs.some(({ why }) => why === "Runs a command"), await keys(line), inPlan !== true], line).toEqual([true, "commands", true]);
 	}
-	for (const line of ["Get-ChildItem web | Get-Content", "Get-Content a.txt | Select-String x", "git log | Select-String x", "gci -Name | sls x", "gci web -Name | sort | measure", "gci web | sort Length | select -First 2 | gc"]) {
+	for (const line of ["Get-ChildItem web | Get-Content", "Get-Content a.txt | Select-String x", "git log | Select-String x", "gci web | % FullName | gc", "gci -Name | sls x", "gci web -Name | sort | measure",
+		"git diff --name-only | Split-Path -Leaf", "Get-Help gci | sls y", "gci web | sls x | select -Unique Path | gc", "'---'; git status; $LASTEXITCODE", "gci web | sort Length | select -First 2 | gc"]) {
 		expect(await look(line, "powershell"), line).toEqual({ needs: [], inPlan: true, changes: [], copy: [], undo: [] });
 	}
 	for (const [line, wanted] of [["npm test | Select-String fail", "npm test"], ["npm test | Tee-Object -Variable x", "npm test, tee-object"],
@@ -451,7 +488,7 @@ test("PowerShell takes a file from `|`, too", async () => {
 		expect(await keys(line), line).toBe(wanted);
 	}
 	// In Bypass, too: what is lost, and what is on another computer.
-	for (const line of ["gc list.txt | Remove-Item", "gc list.txt | Clear-Content", "gci web | Set-Content -Value x", "Import-Csv a.csv | sc -Value x"]) {
+	for (const line of ["gc list.txt | Remove-Item", "gc list.txt | Clear-Content", "gci web | Set-Content -Value x", "git ls-files | Remove-Item", "Import-Csv a.csv | sc -Value x"]) {
 		expect(await always(line, "powershell"), line).toContain("only the shell knows which files that is");
 	}
 	expect(await always("cat list.txt | xargs rm", "bash")).toContain("only the shell knows");
@@ -465,20 +502,81 @@ test("PowerShell takes a file from `|`, too", async () => {
 });
 
 test("names that Bash puts in the place of a pattern, and a version that the project decides", async () => {
-	for (const line of ["echo ~/.ssh/*", "printf %s ../there/*", "ls; echo ../[a-z]*"]) {
+	for (const line of ["echo ~/.ssh/*", "printf %s ../there/*", "ls; echo ../[a-z]*", "echo $HOME/.none/*", "echo \"$HOME\"/*", "echo {~,..}/*", "echo web/../../there/*",
+		"basename ../there/*", "true ../there/*", "for f in ../there/*; do echo $f; done", "cp {../there/a,a}.txt web"]) {
 		expect((await look(line)).needs.map(({ why }) => why).join(), line).toContain("Reads outside this session's folder");
 	}
 	for (const line of ["echo a*", "echo web/*", "echo '~/*'", "echo https://example.com/a?b=1"]) expect((await look(line)).needs, line).toEqual([]);
 	expect((await look("echo ~/.ssh/*", "powershell")).needs).toEqual([]);
 	for (const [line, wanted] of [["cargo --version", "cargo --version"], ["cargo fmt --all -- --check", "cargo fmt --all -- --check"], ["rustc -V", "rustc -V"],
 		["rustfmt --check src/a.rs", "rustfmt --check"], ["mvn -v", "mvn -v"], ["dotnet --info", "dotnet --info"], ["uv pip list", "uv pip list"],
-		["pnpm ls", "pnpm ls"], ["pytest --version", "pytest"], ["ls; bundle --version", "bundle --version"]]) {
+		["pnpm ls", "pnpm ls"], ["pytest --version", "pytest --version"], ["pnpm --version", "pnpm --version"], ["ls; bundle --version", "bundle --version"]]) {
 		const { needs, inPlan } = await look(line);
 		expect([needs.map(({ again }) => again?.keys.join().replace("command:", "")), inPlan], line).toEqual([[wanted], true]);
 	}
 	expect((await look("cargo fmt --all")).needs[0].again?.keys).toEqual(["command:cargo fmt"]);
 	for (const line of ["cargo test --manifest-path ../x/Cargo.toml", "rustfmt --check ../a.rs", "CARGO_HOME=x PATH=. cargo --version", "cargo --version > a.txt"]) {
 		expect((await look(line)).needs.find(({ why }) => why === "Runs a command")?.again?.keys, line).toEqual(["commands"]);
+	}
+});
+
+test("a yes to read a folder starts nothing there, and none lasts for what is private", async () => {
+	const top = dirname(folder);
+	const there = join(top, "there");
+	mkdirSync(there, { recursive: true });
+	symlinkSync(there, join(folder, "way"), "junction");
+	const { allowed } = context.host;
+	const opened = async (line: string, shell: Shell = "bash") => {
+		context.host.allowed = (_, key) => key === `read:${there}`;
+		try {
+			const { needs } = await look(line, shell);
+			return needs.map(({ why, again }) => `${why}: ${again?.keys.join(", ") ?? "each time"}`).join("; ");
+		} finally {
+			context.host.allowed = allowed;
+		}
+	};
+	try {
+		for (const shell of ["bash", "powershell"] as const) {
+			for (const line of ["cd ../there; ls", "ls ../there", "git status", "git -C web status", "node --version"]) expect(await opened(line, shell), line).toBe("");
+			for (const line of ["cd ../there; git status", "git -C ../there diff", "git -c color.ui=never -C ../there diff", "git -C web -C ../../there log", "git -C way status", "cd way; git log", "cd ../there; node --version",
+				"cd ../there; cargo --version", "cd way; mvn -v"]) expect(await opened(line, shell), line).toContain("Runs a command: commands");
+		}
+		const lasting = async (line: string) => (await look(line)).needs.map(({ again }) => again?.keys.join() ?? "").join();
+		expect(await lasting("cd ../there; ls")).toBe(`read:${there}`);
+		expect(asksToEdit(context, join(there, "a.txt")).again?.keys).toEqual([`edit:${there}`]);
+		for (const line of ["ls ..", "cat ../none.txt", "ls ~", "ls ~/.ssh", "cat ~/.ssh/made-up", "ls ~/AppData/made-up", "echo ~/.made-up/a/*"]) {
+			expect([(await look(line)).needs.length, await lasting(line)], line).toEqual([1, ""]);
+		}
+		expect(asksToEdit(context, join(homedir(), ".made-up/a.txt")).again).toBeUndefined();
+		// The folder for temporary files is none of the private ones, although Windows has it in `AppData`.
+		const { USERPROFILE, HOME, TEMP, TMP, TMPDIR } = process.env;
+		const user = join(top, "user");
+		const passing = join(user, "AppData/Local/Temp");
+		mkdirSync(passing, { recursive: true });
+		Object.assign(process.env, { USERPROFILE: user, HOME: user, TEMP: passing, TMP: passing, TMPDIR: passing });
+		try {
+			for (const [path, wanted] of [["AppData/Local/Temp/a.log", passing], ["AppData/Local/a.log", null]] as const) {
+				const need = asksToRead(madeUpContext({ folder }), join(user, path));
+				expect(need?.again?.keys, path).toEqual(wanted ? [`read:${realPath(wanted)}`] : undefined);
+				expect(need, path).not.toBeNull();
+			}
+		} finally {
+			for (const [name, value] of Object.entries({ USERPROFILE, HOME, TEMP, TMP, TMPDIR })) {
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+			}
+		}
+	} finally {
+		rmSync(join(folder, "way"));
+	}
+	// To a program such a file is an option.
+	expect((await look("ls *")).needs).toEqual([]);
+	writeFileSync(join(folder, "-RL"), "x");
+	try {
+		expect((await look("ls *")).needs.map(({ why }) => why).join()).toContain("a file's name there for an option: -RL");
+		expect((await look("cat *.txt; grep x web/*")).needs).toEqual([]);
+	} finally {
+		rmSync(join(folder, "-RL"));
 	}
 });
 
@@ -540,6 +638,8 @@ test.if(onWindows)("a pattern asks where Git Bash takes the name of a folder for
 		expect(await asks(line), line).not.toBe("");
 	}
 	for (const line of ["rm -rf turned/*", "cd turned; rm */a/x", "cd turned && rm -rf *"]) expect(await always(line, "bash"), line).toContain("only the shell knows");
+	for (const line of ["cd turned; grep -rl a | xargs sed -i s/a/b/", "cd turned && sed -i s/a/b/ */a/x"]) expect(await always(line, "bash"), line).toContain("outside the project");
+	expect(await always("cd turned/plain; grep -rl a | xargs sed -i s/a/b/", "bash")).toBe("");
 	for (const line of ["cat turned/plain/*", "ls turned", "cat ./*/a.txt"]) expect(await asks(line), line).toBe("");
 	// Deeper, and each sign that a name in Windows can't have, or not at its end.
 	for (const [n, name] of [..."\uf03a\uf05c\uf02a\uf03f\uf022\uf03c\uf03e\uf07c\uf02e\uf020. "].map((sign) => `a${sign}`).entries()) {

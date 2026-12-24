@@ -85,6 +85,8 @@ export class Run {
 	trouble = "";
 	code: number | null = null; // Of its end; null as well when it was stopped.
 	stopped = false;
+	/** The shell is over, and something that it started still holds its output open: `ssh host cat < a &`. */
+	goesOn = false;
 	/** Settles when the shell has ended and nothing more comes. */
 	readonly over: Promise<void>;
 	readonly pid: number;
@@ -133,7 +135,12 @@ export class Run {
 		child.on("exit", (code) => {
 			this.ended = Date.now();
 			this.code = this.stopped ? null : code;
-			const look = () => (Date.now() - last >= Run.lingers ? finish() : void setTimeout(look, Run.lingers / 2));
+			const look = () => {
+				if (this.closed) return;
+				if (Date.now() - last < Run.lingers) return void setTimeout(look, Run.lingers / 2);
+				this.goesOn = !this.stopped;
+				finish();
+			};
 			setTimeout(look, Run.lingers);
 		});
 	}

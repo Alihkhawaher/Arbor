@@ -12,6 +12,7 @@ import { Known } from "./known";
 import { moveOver } from "./move";
 import { openLink } from "./page";
 import { Side } from "./side";
+import { openSpelling } from "./spelling";
 import { Tabs } from "./tabs";
 import { tell } from "./told";
 
@@ -37,7 +38,7 @@ export function activate(context: vscode.ExtensionContext, open = openArbor): vo
 		const info = known.sessions.get(id);
 		return info && { title: known.title(info), icon: known.icon(info) };
 	};
-	const tabs = new Tabs(context, program, look, (place) => side.mark(place));
+	const tabs = new Tabs(context, program, look, (place) => side.mark(place), openSpelling(join(files("vscode"), "spelling.cs")));
 	const side = new Side(context, program, known, (place) => tabs.open(place));
 	subscriptions.push(known, side, tabs, vscode.languages.registerCodeActionsProvider({ scheme: "file" }, fixes));
 	for (const [name, run] of Object.entries(commands(program, known, tabs))) {

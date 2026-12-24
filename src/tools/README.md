@@ -31,6 +31,7 @@ A restore, its undo and the list of changed files go by one rule (`history.ts`):
 | `FILES` | They take files, as those that delete, copy, write and search do: for these `//a/b` in quotes is another computer, too |
 | `BY_PIPE` | PowerShell's cmdlets that take the files from `\|`, too, when the line names none |
 | `PATTERNS`, `SAYS` | A pattern in their first word, text they only show: no other computer either, however it is written |
+| `LABELS` | Build tools that name their own things `//src/app:all` |
 | `GIT_PLACES`, `GITS` | Git's commands that take a repository or a folder; and the usual ones, which are no alias |
 | `FETCHES` | Between `$(` and `)` for a shell to run, what they give is code from elsewhere, not a program that sets itself up |
 | `MAKES` | What they give is made as they run, or is in the line already: sent out, it gives no file away |
