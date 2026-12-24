@@ -13,6 +13,8 @@ export interface Ask {
 	/** The longest silence, until the answer begins and within it, in ms: a minute. `Infinity` waits for ever. */
 	silence?: number;
 	redirects?: boolean; // Followed unless false: then one is a reply like any other.
+	/** Already looked up: it connects to one of these, and asks nobody for the name. Only with `redirects: false`. */
+	at?: { address: string; family: number }[];
 }
 
 /** The beginning of an answer whose status is below 400. */
@@ -39,6 +41,8 @@ const PLAIN = ["accept", "accept-language", "content-type", "user-agent", "range
 /** Asks and waits for the beginning of the answer. Everything that goes wrong, a status of 400 or more too, is a `NetError`. */
 export async function request(address: string, ask: Ask = {}): Promise<Reply> {
 	let url = parse(address);
+	// Another name after a redirect would lead to the addresses of the first.
+	if (ask.at && (ask.redirects !== false || !ask.at.length)) throw new Error("`at` needs an address, and `redirects: false`.");
 	let { method = ask.body === undefined ? "GET" : "POST", body } = ask;
 	let headers: Record<string, string> = { "user-agent": "Arbor", "accept-encoding": "identity" };
 	for (const [name, value] of Object.entries(ask.headers ?? {})) headers[name.toLowerCase()] = value;
@@ -78,6 +82,14 @@ function parse(address: string, base?: URL): URL {
 	return url;
 }
 
+/** A connection of its own to one of these: one that was kept may lead elsewhere. */
+function only(at: NonNullable<Ask["at"]>): http.RequestOptions {
+	return {
+		agent: false,
+		lookup: (_, { all }, found) => process.nextTick(() => (all ? found(null, at) : found(null, at[0].address, at[0].family))),
+	};
+}
+
 type Begun = Reply & { start(most: number): Promise<string> };
 
 function send(url: URL, ask: Ask, again = false): Promise<Begun> {
@@ -87,7 +99,7 @@ function send(url: URL, ask: Ask, again = false): Promise<Begun> {
 	return new Promise((done, fail) => {
 		if (signal?.aborted) return fail(stopped());
 		const secure = url.protocol === "https:";
-		const sent = (secure ? https : http).request(url, { method: ask.method, headers: ask.headers });
+		const sent = (secure ? https : http).request(url, { method: ask.method, headers: ask.headers, ...(ask.at && only(ask.at)) });
 		let answer: http.IncomingMessage | null = null;
 		const end = (why: NetError) => (answer ?? sent).destroy(why);
 		const stop = () => end(stopped());
