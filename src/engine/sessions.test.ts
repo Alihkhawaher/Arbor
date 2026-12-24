@@ -612,6 +612,21 @@ test("an address without its protocol is read as the models read it: another com
 	}
 });
 
+test("where a field makes the address, another region or resource doesn't get the key, and another project keeps it", async () => {
+	const { here, vault } = await slowVault(false);
+	const move = async (values: Record<string, string>, key?: string) => {
+		await here.backend.saveProvider({ id: "mine", name: "", known: "shop", values, secrets: [] }, key ? { key } : {});
+		return (await here.host.server("mine"))!.secrets.key ?? "-";
+	};
+	for (const field of ["resource", "region"])
+		for (const url of [undefined, `https://{${field}}.example/v1`]) {
+			const at = (value: string, project: string) => ({ ...(url && { url }), [field]: value, project });
+			expect(await move(at("first", "a"), "k-1")).toBe("k-1");
+			expect([field, url, await move(at("first", "b"))]).toEqual([field, url, "k-1"]);
+			expect([field, url, await move(at("second", "b")), vault.size]).toEqual([field, url, "-", 0]);
+		}
+});
+
 test("a save that another window overtakes with another address leaves nothing of its own there, and brings nothing back from it", async () => {
 	const { here, there, held, save, pair } = await slowVault(false);
 	await save(here, "one", "key-of-one", "more-of-one");
