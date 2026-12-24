@@ -7,8 +7,9 @@ import { Dialog } from "../parts/dialog";
 import { Float } from "../parts/float";
 import { Mark, Progress } from "../parts/mark";
 import { Path } from "../parts/turn";
+import { Waiting } from "../parts/waiting";
 import { arbor, begun, go, run, sessions, useAsked, useClock, useSession } from "../program";
-import { ago, lasted, many, money, short, since, speed } from "../say";
+import { ago, lasted, many, money, seen, short, since, speed } from "../say";
 import { compare, fold } from "../text/compare";
 import { Change } from "../text/text";
 import { type Child, useMemo, useRef, useState } from "../view";
@@ -24,13 +25,15 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 	// Asked again at the end of each turn.
 	const [changes = []] = useAsked<Changes>(() => arbor.workspace.changes(info.id), [info.id, info.updated, info.state === "working"]);
 	const now = useClock(open && info.jobs.length > 0);
+	const [strange, jobs] = [info.jobs.filter(({ waits }) => waits), info.jobs.filter(({ waits }) => !waits)];
 	const parts = [
+		strange.length > 0 && `${many(strange.length, "timer")} ${strange.length === 1 ? "waits" : "wait"} for your yes`,
 		subs.length > 0 && many(subs.length, "sub session"),
-		info.jobs.length > 0 && many(info.jobs.length, "job"),
+		jobs.length > 0 && many(jobs.length, "job"),
 		changes.length > 0 && many(changes.length, "changed file"),
 	].filter(Boolean);
 	const sum = { added: changes.reduce((all, { added }) => all + added, 0), removed: changes.reduce((all, { removed }) => all + removed, 0) };
-	const lead = subs.map(({ state }) => stateOf(state)).find((state) => state === "waits") ?? (subs.some(({ state }) => state === "working") || info.jobs.length ? "working" : undefined);
+	const lead = strange.length > 0 ? "waits" : subs.map(({ state }) => stateOf(state)).find((state) => state === "waits") ?? (subs.some(({ state }) => state === "working") || jobs.length ? "working" : undefined);
 	const unqueue = async (id: string) => {
 		const message = await arbor.backend.unqueue(info.id, id);
 		if (message) onTakeBack(message.text, message.files);
@@ -54,6 +57,15 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 			)}
 			{open && parts.length > 0 && (
 				<div className="opened">
+					{strange.map(({ id, title, waits }) => waits && (
+						<div key={id}>
+							<div className="line-row"><Mark state="waits" /><bdi className="cut">{seen(title)}</bdi></div>
+							<Waiting
+								why={waits.why} careful="Allow it only if you know where it comes from: what it runs or looks at, it does by itself, again and again, without asking you."
+								text={waits.whole} onAllow={() => void run(arbor.backend.allowJob(info.id, id, waits.whole))} onRemove={() => void run(arbor.backend.stopJob(info.id, id))}
+							/>
+						</div>
+					))}
 					{subs.map((sub) => (
 						<div className="line-row" key={sub.id}>
 							<Mark state={stateOf(sub.state) ?? "done"} />
@@ -61,7 +73,7 @@ export function Beside({ info, onTakeBack }: { info: SessionInfo; onTakeBack: (t
 							<span className="number end">{ago(sub.updated)}</span>
 						</div>
 					))}
-					{info.jobs.map((job) => (
+					{jobs.map((job) => (
 						<div className="line-row" key={job.id}>
 							<Mark state={job.kind === "timer" ? "others" : "working"} />
 							<span className={job.kind === "command" ? "cut mono" : "cut"}>{job.title}</span>

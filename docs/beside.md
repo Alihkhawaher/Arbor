@@ -75,7 +75,8 @@ soon as a command, a file or an address says something else than now. So a model
 - Ten for each session, thirty days ahead at most. They stand under their session in the list and can be stopped there.
 - **Only what Arbor wrote goes off.** Any program can put a file into Arbor's folder, so each timer has a seal of the vault in it, over its
   session, its note, what it watches and how often. One without a seal that fits **waits**: it runs nothing and wakes nobody. It stands
-  under its session with the reason and all that it would do, and only the user can allow it or take it away. The yes is for what was shown,
+  under its session with the reason and all that it would do, and only the user can allow it or take it away; the line over the message box
+  says that it waits. The yes is for what was shown,
   also when the file says something else by then, and the note comes to the session as words from elsewhere, not as the user's or its own.
 
 ## Schedules
