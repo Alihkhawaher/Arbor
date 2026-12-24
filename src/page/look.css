@@ -197,7 +197,10 @@ svg { flex: none; display: block; }
 	max-height: min(440px, calc(100vh - 16px)); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px;
 	background: var(--field); color: var(--text); box-shadow: var(--shadow); font: 13px/18px var(--read);
 	text-align: start; white-space: normal;
+	/* It may stand inside of what is selected on the page, and is no part of it. */
+	user-select: none;
 }
+.float :is(input, textarea) { user-select: text; }
 .float.tip {
 	min-width: 0; max-width: min(300px, calc(100vw - 16px)); padding: 5px 10px; border-radius: 6px;
 	pointer-events: none; white-space: pre-line;
