@@ -21,6 +21,19 @@ session, the session's own timer or command, a program, or a schedule of the use
 session's folder, so the nearest come last. The same text under two names counts once. No other file of a project is read for rules. When
 one is still there that an Arbor before version 5 read, a new chat names it and says where its content belongs.
 
+**The agent can change the user's own rules** (`change_rules`), when the user wants something to hold from now on. New sessions follow the
+change, and one that is there from when its chat is made shorter. It takes out and puts in one place of the text, as it is at that moment, 20,000
+characters at most. When it asks stands in [asking.md](asking.md). In Bypass it doesn't, so the user is told:
+
+- a line in the chat, "Your rules were changed.", and a small notice, both with the way to the call and its diff;
+- **who wasn't there** gets a line in the chat they write in next, in any window: "While you were away your rules were changed, in "Night
+  check"." It counts only when the user writes: not a script (`arbor -p`), a schedule or another session. Who only runs those is never told;
+- **going back to before a message** with the files takes the rules back, too, when nothing else changed them since; its undo puts them forth.
+  Going back in the chat only leaves them, and the note says so.
+
+Each change stands in `changes.jsonl`, with the text before and after, and stays when its session is deleted. The settings page saves the
+rules only while they are still what it showed.
+
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
 tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
 

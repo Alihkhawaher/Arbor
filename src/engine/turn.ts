@@ -15,6 +15,7 @@ import { Hooks } from "./hooks";
 import { type AnswerEntry, type Entry, INTERRUPTED, isUsers, itemsOf, Log } from "./log";
 import { oldFiles, oldFilesNote } from "./oldnames";
 import { dayOf, messageText, readRules, systemPrompt, titleOf } from "./prompt";
+import type { Way } from "./rules";
 import { pause, toModelError, waitFor } from "./servers";
 import type { Queued, Talk } from "./talk";
 
@@ -82,7 +83,7 @@ export class Turn {
 	/** Notes that came while an answer was written: they stand behind it in the log. */
 	/** The note about a server that doesn't answer yet, and what it said last. */
 	#retry: { id: number; said: string } | null = null;
-	#notes: { level: NoteItem["level"]; text: string }[] | null = null;
+	#notes: { level: NoteItem["level"]; text: string; more: Way & { provider?: string } }[] | null = null;
 
 	/** The chat is to be made shorter at the next step. */
 	compact: boolean;
@@ -153,15 +154,15 @@ export class Turn {
 		return this.chat.next++;
 	}
 
-	note(text: string, level: NoteItem["level"] = "info", provider?: string) {
-		if (this.#notes || !this.log) (this.#notes ??= []).push({ level, text });
-		else this.add({ t: "note", id: this.number(), at: Date.now(), level, text, ...(provider && { provider }) });
+	note(text: string, level: NoteItem["level"] = "info", more: Way & { provider?: string } = {}) {
+		if (this.#notes || !this.log) (this.#notes ??= []).push({ level, text, more });
+		else this.add({ t: "note", id: this.number(), at: Date.now(), level, text, ...more });
 	}
 
 	#tellNotes() {
 		const notes = this.#notes ?? [];
 		this.#notes = null;
-		for (const { text, level } of notes) this.note(text, level);
+		for (const { text, level, more } of notes) this.note(text, level, more);
 	}
 
 	// ---- The turn
@@ -205,7 +206,7 @@ export class Turn {
 			if (!queued.rests) this.talk.uncopied.push(this.#enter(queued));
 		}
 		if (outcome === "stopped") this.note("Stopped.");
-		else this.note(outcome.failed, "error", outcome.provider);
+		else this.note(outcome.failed, "error", outcome.provider ? { provider: outcome.provider } : {});
 		this.settled = true;
 	}
 
@@ -214,13 +215,15 @@ export class Turn {
 		this.calls.close(INTERRUPTED);
 		const { talk } = this;
 		const { how, chat } = this;
-		// Words from elsewhere that no answer has dealt with yet are in this turn, too.
-		const isForeign = this.afterFailure && chat.foreign && chat.isOpen;
+		// What no answer has dealt with yet is in this turn, too: words from elsewhere, and what came from outside.
+		const isLeft = this.afterFailure && chat.isOpen;
 		// Only the user's own message ends that: neither a wake nor a compaction, which puts the foreign words into its summary.
-		if (how === "answer" && !isForeign && talk.queue.some(({ from, foreign }) => from.by === "user" && !foreign)) {
+		const isAnew = how === "answer" && talk.queue.some(({ from, foreign }) => from.by === "user" && !foreign);
+		if (isAnew && !(isLeft && chat.foreign)) {
 			talk.foreign = false;
 			talk.foreignYes.clear();
 		} else talk.foreign ||= chat.foreign;
+		talk.outside = isAnew && !(isLeft && chat.outside) ? false : talk.outside || chat.outside;
 		if (how === "compact") this.core.letStay(talk);
 		else if (how === "again") {
 			await this.hooks.load();
@@ -305,6 +308,7 @@ export class Turn {
 			day,
 			own: true,
 			...(this.talk.foreign && { foreign: true }),
+			...(this.talk.outside && { outside: true }),
 		});
 	}
 
@@ -395,6 +399,7 @@ export class Turn {
 		const day = dayOf(Date.now());
 		const title = from.by === "session" && core.store.has(from.session) ? core.store.session(from.session).title : "";
 		talk.foreign ||= foreign && !blocked;
+		talk.outside ||= queued.outside === true && !blocked;
 		const sent = messageText(message.text, files, { day, mode: info.mode, before, from, title, lead });
 		const id = this.number();
 		this.add({
@@ -410,6 +415,7 @@ export class Turn {
 			sent: blocked ? "" : more ? `${sent}\n\n[Added by a hook: ${more}]` : sent,
 			...(blocked && { blocked: true }),
 			...(talk.foreign && { foreign: true }),
+			...(talk.outside && { outside: true }),
 			...(foreign && isUsers(from) && { unsure: true }),
 		});
 		talk.queue.splice(talk.queue.indexOf(queued), 1);

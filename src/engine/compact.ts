@@ -206,6 +206,7 @@ export class Compactor {
 			before: Math.round(before),
 			after: 0,
 			...(talk.foreign && { foreign: true as const }),
+			...(talk.outside && { outside: true as const }),
 		};
 		const kept = chat.entries.filter((one) => idOf(one) >= from);
 		entry.after = Math.round((headSize(chat) + sizeOf(text) + sum(kept)) * talk.scale);

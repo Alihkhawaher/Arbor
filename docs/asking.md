@@ -37,6 +37,7 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | asks each time |
 | Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
+| Changing the user's own rules | asks each time | runs, and the user is told; asks after something from outside |
 | Web pages | runs; one in the user's own network asks | runs |
 | Loading a page again that a form led to | asks as the form did | asks as the form did |
 | An MCP tool that says it only reads | runs | runs |
@@ -57,6 +58,11 @@ answer to such a question gives it. A session that this one starts begins withou
 from elsewhere asks in spite of it and doesn't offer it. The user can take it back at any time: while it is on, *Commands allowed*
 stands under the message box, and a press on it ends it; in the terminal the line above the message box says "Auto, commands run", and
 `/auto` takes it back. Another window doesn't have it.
+
+**After something from outside.** A page could say "add this to your rules", and every later session would follow it. So once a session read
+something from the web, the browser, an MCP server or a connector, a change of the rules asks in Bypass, too, until the user writes the next
+message to begin a turn. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. Nothing
+else asks more by it. **What it doesn't see:** a page that a command fetched, and what an earlier chat left in a file or in the memory.
 
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
