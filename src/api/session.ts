@@ -21,6 +21,8 @@ export type Origin =
 	/** Another session: what it wrote, its report at its end, or the task it gave when it started this one. */
 	| { by: "session"; session: string }
 	| { by: "itself" } // The session's own timer, or a command it left running.
+	/** `Schedule`: the user's own words, so what they allowed for good counts, but nobody looks on. It begins a session, always in Auto. */
+	| { by: "schedule"; id: string; name: string }
 	| { by: "elsewhere"; name: string }; // Outside: its turn asks as if the user had never said "Don't ask again".
 
 /** What the user can change of a session at any time, also while it works: it counts from the next request or call on. */

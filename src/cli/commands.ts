@@ -134,10 +134,11 @@ const COMMANDS: Record<string, Command> = {
 	provider: { about: "sets up a provider of models", run: (chat) => setUp(chat) },
 	settings: { about: "changes a setting", run: (chat, words) => changeSetting(chat.program, chat.terminal, words, (text) => chat.say(text)) },
 	web: {
-		about: "this session as a page in the browser; /web settings, vault, memory, connectors, sessions",
+		about: "this session as a page in the browser; /web settings, vault, memory, connectors, schedules, sessions",
 		run(chat, words) {
 			const pages: Record<string, Place> = {
-				settings: { page: "settings", at: "" }, vault: { page: "vault" }, memory: { page: "memory" }, connectors: { page: "connectors" }, sessions: { page: "sessions" },
+				settings: { page: "settings", at: "" }, vault: { page: "vault" }, memory: { page: "memory" }, connectors: { page: "connectors" },
+				schedules: { page: "schedules" }, sessions: { page: "sessions" },
 			};
 			return chat.web(pages[words] ?? { page: "chat", session: chat.following?.id ?? null });
 		},

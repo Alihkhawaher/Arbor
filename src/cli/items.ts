@@ -43,7 +43,7 @@ export function linesOf(item: Item, width: number, sessions: ReadonlyMap<string,
 		case "message": {
 			const { from } = item;
 			const who = from.by === "session" ? `From session "${oneLine(sessions.get(from.session)?.title ?? from.session)}"`
-				: from.by === "itself" ? "From its own timer or command" : from.by === "elsewhere" ? `From ${oneLine(from.name)}` : "";
+				: from.by === "itself" ? "From its own timer or command" : from.by === "schedule" ? `From the schedule "${oneLine(from.name)}"` : from.by === "elsewhere" ? `From ${oneLine(from.name)}` : "";
 			const text = clean(item.text).trim().split("\n").flatMap((part) => wrap([[who ? "quiet" : "strong", part]], width - 3));
 			const files = item.files.map((path) => paint("quiet", `  @${oneLine(path)}`));
 			return [...(who ? [paint("quiet", who)] : []), ...text.map((row, at) => `${at || who ? "  " : `${paint("good", "›")} `}${paintAll(row)}`), ...files];

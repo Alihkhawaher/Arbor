@@ -1,14 +1,16 @@
 /** What a session has beside its files and commands: the memory of all sessions, a browser, and timers. */
 
 import { join } from "node:path";
-import type { Browser, Memory, OldArbor, ToolSource } from "../api";
+import type { Browser, Memory, OldArbor, Schedules, ToolSource } from "../api";
 import { Tabs } from "./browser";
 import { BrowserTools } from "./browser/tools";
 import { SessionMemory } from "./memory";
 import { Timers } from "./timers";
 
+const notYet = () => Promise.reject(new Error("Schedules can't be used yet."));
+
 /** `data`: Arbor's folder. This part keeps to `extras` in it. `old`: its memory is only read. `once`: the program ends after one turn. */
-export function openExtras(data: string, old?: OldArbor, once = false): { source: ToolSource; memory: Memory; browser: Browser } {
+export function openExtras(data: string, old?: OldArbor, once = false): { source: ToolSource; memory: Memory; browser: Browser; schedules: Schedules } {
 	const folder = join(data, "extras");
 	const memory = new SessionMemory(join(folder, "memory"), old && join(old.folder, "data"));
 	const timers = new Timers(join(folder, "timers"), once);
@@ -17,6 +19,7 @@ export function openExtras(data: string, old?: OldArbor, once = false): { source
 	return {
 		memory: memory.memory,
 		browser: tabs.browser,
+		schedules: { list: async () => [], save: notYet, remove: notYet, run: notYet, read: notYet },
 		source: {
 			settings: memory.source.settings,
 			start: (host) => {
