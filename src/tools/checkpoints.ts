@@ -203,6 +203,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			if (last) last.ended = began;
 			const turn: Turn = { item, began, ended: null, by: process.pid, from: null, to: null, out: null, plain: false,
 				alone: !this.isCrowded(session, began) };
+			this.changes.unseen.delete(session.id); // What a hook did before is in the files as they are now.
 			this.open.set(session.id, state.turns.push(turn) - 1);
 			this.changes.begin(session.id, state.turns.length - 1);
 			this.save(session.id, state); // At once: other sessions look whether this one works.

@@ -24,6 +24,9 @@ running is listed under it and can be stopped there. It ends with Arbor.
 
 Nobody can type into a command. Programs that would open an editor or ask for a password fail at once instead of waiting.
 
+The whole output of a command that is left running, or that writes much, is in `~/.arbor/commands/<session>`, pictures of `web_fetch` are in
+`~/.arbor/web/<session>`. Both go when the session is deleted.
+
 ## Checkpoints
 
 Before each message the project's files are kept as a tree of git's, in a store and with an index of the session's own. The user's
@@ -51,7 +54,8 @@ Several sessions and the user may work in one folder. So a file stays as it is, 
   known. Sessions that this one started count as this one.
 
 One thing can't be told apart: what the user changes by hand while a turn with commands runs counts as the session's. A restore takes
-that back too, and *Undo* brings it again.
+that back too, and *Undo* brings it again. A hook ([hooks.md](hooks.md)) is a command here: a turn in which one ran is such a turn, as nobody
+knows what it changed.
 
 ## Skills
 

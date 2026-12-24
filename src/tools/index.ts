@@ -1,5 +1,6 @@
 /** What a coding agent does to a project: files, commands, web pages, questions and skills, with the copies that make it safe. */
 
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Checkpoints, CommandRunner, Host, Setting, Tool, ToolSource, Workspace } from "../api";
 import { namedBy } from "./args";
@@ -67,7 +68,11 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 		},
 		prompt: async ({ folder }) => skills.prompt(folder),
 		turnEnded: (session, items) => checkpoints.ended(session, isUnseen(items)),
-		sessionGone: (session) => void commands.end(session),
+		sessionGone: (session) => void commands.end(session).then(async () => {
+			if (!/^[\w-]+$/.test(session)) return; // Never the folder of them all.
+			// Its commands' logs and its pictures. What it was at when it was deleted may hold one open for a moment.
+			for (const name of ["commands", "web"]) await rm(join(data, name, session), { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(() => {});
+		}),
 		async stop() {
 			endWorkers();
 			await commands.end();

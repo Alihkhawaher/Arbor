@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
@@ -10,6 +10,8 @@ import { askTool, heading, Skills } from "./ask";
 import { openTools } from "./index";
 import { pageText } from "./page";
 import { webTool } from "./web";
+
+const wait = (time: number) => new Promise((done) => setTimeout(done, time));
 
 test("the text of a page", () => {
 	const page = `<!DOCTYPE html><html><head><title>Fish &amp; chips</title><style>p > a { }</style></head><body class="[&>p]:x"><!-- <p>no</p> -->
@@ -179,7 +181,16 @@ test("skills, and all tools together", async () => {
 	expect(await source.prompt?.(session)).not.toContain("deploy");
 	expect(new Skills([]).prompt(tempFolder())).toBe("");
 	expect(await checkpoints.make(session, 1, context.signal)).toContain("no git repository");
-	source.sessionGone?.("one");
+	// Logs and pictures go with their session, and with no other.
+	const kept = ["one", "other"].flatMap((id) => ["commands", "web"].map((name) => join(data, name, id)));
+	for (const place of kept) {
+		mkdirSync(place, { recursive: true });
+		writeFileSync(join(place, "a.log"), "");
+	}
+	for (const id of ["one", "", ".", ".."]) source.sessionGone?.(id);
+	while (kept.slice(0, 2).some((place) => existsSync(place))) await wait(20);
+	await wait(100);
+	expect(kept.map((place) => existsSync(join(place, "a.log")))).toEqual([false, false, true, true]);
 	await source.stop?.();
 });
 

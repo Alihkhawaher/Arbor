@@ -2,7 +2,7 @@
 
 import { homedir } from "node:os";
 import { normalize, resolve } from "node:path";
-import { isInside } from "./files";
+import { isInside, pathOf } from "./files";
 import list from "./reading/commands.json";
 
 export type Shell = "powershell" | "bash" | "cmd";
@@ -428,7 +428,8 @@ class Walk {
 		if ((word.startsWith("~") && !home) || /^[\\/]{2}/.test(word) || (!isObject && afterDrive.includes(":")) || climbs) {
 			throw new Unknown(`the name ${quoted(word)}`);
 		}
-		return normalize(home ? homedir() + word.slice(1) : resolve(this.at, word));
+		// `/c/work` of Git Bash is `C:\work`.
+		return normalize(home ? homedir() + word.slice(1) : this.shell === "bash" ? pathOf(this.at, word) : resolve(this.at, word));
 	}
 }
 

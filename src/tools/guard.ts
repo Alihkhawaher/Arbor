@@ -1,12 +1,12 @@
 /** Looks at a command before it runs: what it reads, changes, loses and sends out. It prevents mistakes, not attackers. */
 
 import type { Check, Need } from "../api";
-import { namesOf, onlyReads } from "./again";
+import { asksOf, namesOf, onlyReads } from "./again";
 import { oneLine } from "./args";
 import { farPaths } from "./far";
 import { isDevice, isFar, isInside, isStrange, realPath, slashes } from "./files";
 import { leavesOf } from "./leaves";
-import { lossesOf, type Copies } from "./losses";
+import { lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { filesOf, isFolder, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
@@ -33,7 +33,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		unknown = error.message;
 	}
 	if (known) {
-		const reads = known.paths.map((path) => asksToRead(where, path)).filter((need) => need !== null);
+		const reads = asksOf(known.paths, shell, where);
 		if (known.does === "reads") return { ...free, needs: once(reads) };
 		const { steps } = stepsOf(line, shell, folder);
 		return { ...free, changes: undefined, needs: once([asCommand(namesOf(steps, where)), ...reads]) };
@@ -59,6 +59,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	const started = steps.flatMap(withStarted);
 	const losses = await lossesOf(started, line, where, copies);
 	needs.push(...losses.needs, ...(await leavesOf(started, where)));
+	for (const step of steps) if (step.blind) needs.push({ why: `Gives a shell code that can't be read here: ${shownStep(step)}`, always: true });
 	if (!sure) {
 		const word = line.split(/[\s;|&(){}"'`<>,[\]]+/)
 			.find((word) => LOSING.has(programName(word)) || LOSING.has(word.toLowerCase()));
@@ -85,7 +86,10 @@ function once(needs: Need[]): Need[] {
 /** Files outside the project that it names, so that the user sees them. */
 function reads(step: Step, where: Where): Need[] {
 	if (GOES.has(step.name) || DELETERS.has(step.name) || EMPTIERS.has(step.name)) return [];
-	const named = step.pieces.filter(({ text }) => /^(?:~|\.\.|[a-z]:)?[\\/]/i.test(text) && !/^\/[\w?]*(?::|$)/.test(text));
+	// `/c del a.txt`, `/e/y`: options.
+	const isOption = (text: string) => /^\/[\w?]*(?::|$)/.test(text) || (step.shell !== "bash" && /^(?:\/[\w?]{1,2}(?= |$)|(?:\/\w)+$)/.test(text));
+	// A pattern may go through a link.
+	const named = step.pieces.filter(({ text, stars }) => (stars || /^(?:~|\.\.|[a-z]:)?[\\/]/i.test(text)) && !isOption(text));
 	return named.flatMap((name) => filesOf(name, step) ?? []).flatMap((path) => (isFar(path) ? [] : asksToRead(where, path) ?? []));
 }
 

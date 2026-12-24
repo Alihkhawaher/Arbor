@@ -287,6 +287,13 @@ test("delete_file", async () => {
 	writeFileSync(at("f.txt"), "");
 	refusal = null;
 	expect(call(failing, { file_path: "f.txt" }, context)).rejects.toThrow("still there: another program has it open");
+	// The look at the bin failed: that is no delete for good, and still a question.
+	const unseen = deleteTool(changes, { ...trash, refuses: async () => Promise.reject(new Error("the bin is odd")) });
+	writeFileSync(at("g.txt"), "g");
+	const moved2 = await call(unseen, { file_path: "g.txt" }, context);
+	expect(why(moved2.needs)).toContain("! Moves g.txt to the recycle bin, which couldn't be looked at, so maybe it doesn't keep it: the bin is odd");
+	expect(why(moved2.needs)).not.toContain("for good");
+	expect(moved2.text).toBe("Moved g.txt to the recycle bin.");
 	const linux = plainTrash(bin);
 	for (const _ of [1, 2]) {
 		writeFileSync(at("f.txt"), "f");
@@ -294,6 +301,16 @@ test("delete_file", async () => {
 	}
 	expect(readdirSync(process.platform === "darwin" ? bin : join(bin, "files"))
 		.filter((name) => name.startsWith("f"))).toEqual(["f 2.txt", "f.txt"]);
+});
+
+test.if(onWindows)("a damaged record in the recycle bin keeps nothing from going there", async () => {
+	const context = project({ "a.bin": "" });
+	const bin = tempFolder();
+	truncateSync(join(context.session.folder, "a.bin"), 11 * 2 ** 20);
+	writeFileSync(join(bin, "$ICUT.txt"), "short");
+	mkdirSync(join(bin, "$IFOLDER"));
+	// It answers, whatever this drive's bin is set to.
+	expect(["object", "string"]).toContain(typeof (await windowsTrash(bin).refuses(join(context.session.folder, "a.bin"))));
 });
 
 test("grep_search and glob", async () => {

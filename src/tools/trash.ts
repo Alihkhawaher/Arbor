@@ -10,7 +10,7 @@ import { onWindows } from "./files";
 import { runProgram } from "./git";
 
 export interface Trash {
-	/** Why it can't take this; null when it can. */
+	/** Why it can't take this; null when it can. Fails when that can't be found out. */
 	refuses(path: string): Promise<string | null>;
 	/** Moves it there, or fails and leaves it where it is. */
 	take(path: string): Promise<void>;
@@ -47,9 +47,16 @@ async function binOn(root: string): Promise<string | null> {
 const volumes = new Map<string, string>(); // By drive: Windows' own name of it.
 const SMALL = 10 * 2 ** 20;
 const TICKS = 116_444_736_000_000_000n; // Between 1601 and 1970, in Windows' steps of 100 ns.
-const holds = (bin: string) =>
-	existsSync(bin) ? readdirSync(bin).filter((name) => name.startsWith("$I")).reduce((sum, name) => sum
-		+ Number(readFileSync(join(bin, name)).readBigUInt64LE(8)), 0) : 0;
+/** One that is cut off, or that nobody may read, counts for nothing. */
+const sizeIn = (record: string): number => {
+	try {
+		return Number(readFileSync(record).readBigUInt64LE(8));
+	} catch {
+		return 0;
+	}
+};
+const holds = (bin: string) => (existsSync(bin) ? readdirSync(bin) : []).filter((name) => name.startsWith("$I"))
+	.reduce((sum, name) => sum + sizeIn(join(bin, name)), 0);
 
 /** Windows' own: next to each thing (`$R…`) is a small file (`$I…`) with its size, its time and where it was. `folder`: for tests. */
 export function windowsTrash(folder?: string): Trash {

@@ -25,13 +25,17 @@ function addressIn(args: Args): URL {
 	return url;
 }
 
-/** Whether it leads to this computer or its network, by its name or by what the name stands for. */
-async function isNear(url: URL): Promise<boolean> {
-	if (nearby(url.href)) return true;
-	const { lookup } = await import("node:dns/promises"); // Only here: loading it takes 45 ms, too long for the start.
-	const found = await lookup(url.hostname, { all: true }).catch(() => []); // Behind a proxy no name is known here.
-	return found.some(({ address, family }) => nearby(`http://${family === 6 ? `[${address}]` : address}/`));
+/** Where a name leads, and whether that is this computer or its network. The request goes to these addresses: asked again, the name might
+ * lead elsewhere. None: the name says it, or it isn't known here, as behind a proxy. */
+interface Place { isNear: boolean; at: { address: string; family: number }[] }
+async function placeOf(url: URL): Promise<Place> {
+	if (nearby(url.href)) return { isNear: true, at: [] };
+	const { default: dns } = await import("node:dns/promises"); // Only here: loading it takes 45 ms, too long for the start.
+	const at = await dns.lookup(url.hostname, { all: true }).catch(() => []);
+	return { isNear: at.some(({ address, family }) => nearby(`http://${family === 6 ? `[${address}]` : address}/`)), at };
 }
+/** What was found when it was looked whether to ask, by session and server. */
+const seen = new Map<string, Place>();
 
 const keyOf = (url: URL) => `web:${url.host}`;
 const asksFor = (url: URL): Need => ({
@@ -40,17 +44,18 @@ const asksFor = (url: URL): Need => ({
 });
 
 /** Follows redirects itself: a page elsewhere must not lead to an address that would have asked. */
-async function get(url: URL, asked: URL, signal: AbortSignal): Promise<Reply> {
-	const isAskedNear = await isNear(asked);
-	for (let turn = 0, at = url; turn <= REDIRECTS; turn++) {
-		const reply = await request(at.href, { signal, redirects: false, headers: { accept: ACCEPT } });
+async function get(url: URL, asked: Place, signal: AbortSignal): Promise<Reply> {
+	for (let turn = 0, at = url, place = asked; turn <= REDIRECTS; turn++) {
+		const ask = { signal, redirects: false, headers: { accept: ACCEPT }, ...(place.at.length && { at: place.at }) };
+		const reply = await request(at.href, ask);
 		const to = reply.headers.location;
 		if (!to || reply.status < 300 || reply.status > 399) return reply;
 		await reply.all(64_000).catch(() => {}); // Its connection is free again.
 		const next = URL.canParse(to, at.href) ? new URL(to, at) : null;
 		if (!next || !/^https?:$/.test(next.protocol)) throw new Error(`${at.host} leads on to something that is no web address: ${oneLine(to)}`);
-		if (next.host !== asked.host && (await isNear(next))) throw new Error(`${at.host} leads on to an address of this computer or its network, ${next.href}. It wasn't opened. If the task needs it, get that address itself.`);
-		if (at.protocol === "https:" && next.protocol === "http:" && !isAskedNear) next.protocol = "https:";
+		place = next.host === url.host ? asked : await placeOf(next);
+		if (place !== asked && place.isNear) throw new Error(`${at.host} leads on to an address of this computer or its network, ${next.href}. It wasn't opened. If the task needs it, get that address itself.`);
+		if (at.protocol === "https:" && next.protocol === "http:" && !asked.isNear) next.protocol = "https:";
 		at = next;
 	}
 	throw new Error(`${url.host} leads on to another address again and again.`);
@@ -108,13 +113,15 @@ export const webTool: Tool = {
 	mostChars: 30_000,
 	async check(args, { session, host }) {
 		const url = addressIn(args);
-		const isAsked = !host.allowed(session.id, keyOf(url)) && (await isNear(url));
+		const place = await placeOf(url);
+		seen.set(`${session.id} ${url.host}`, place);
+		const isAsked = !host.allowed(session.id, keyOf(url)) && place.isNear;
 		return { title: `Get ${oneLine(url.href, 120)}`, ...wholeOf(url.href, 120), inPlan: true, changes: [], needs: isAsked ? [asksFor(url)] : [] };
 	},
 	async run(args, context) {
 		const url = addressIn(args);
 		try {
-			return await resultOf(await get(url, url, context.signal), context);
+			return await resultOf(await get(url, seen.get(`${context.session.id} ${url.host}`) ?? await placeOf(url), context.signal), context);
 		} catch (error) {
 			if (!(error instanceof NetError) || error.kind !== "refused") throw error;
 			const hint = error.status === 404 || error.status === 410

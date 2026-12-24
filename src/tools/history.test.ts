@@ -321,5 +321,10 @@ test("the parts together: a hook that turns what a tool wrote, and calls that do
 	await turn(3, "read", () => p.write("c.ts", "the user's"));
 	expect(await checkpoints.restore(info, 3)).toEqual([]);
 	expect(p.text("c.ts")).toBe("the user's");
+	// Nor does a hook count that ran before this turn.
+	await commands.run("true", { shell: await commands.shell(), session: info, input: "", seconds: 30, most: 1_000, signal: never });
+	await turn(4, "read", () => p.write("c.ts", "the user's own"));
+	expect(await checkpoints.restore(info, 4)).toEqual([]);
+	expect(p.text("c.ts")).toBe("the user's own");
 	await source.stop?.();
 });

@@ -4,7 +4,7 @@ import { rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, parse } from "node:path";
 import type { Tool, ToolContext } from "../api";
-import { schema, stopIfAsked } from "./args";
+import { reason, schema, stopIfAsked } from "./args";
 import { LARGE, type Changes } from "./changes";
 import { NOT_IN_PLAN } from "./edit";
 import { entryAt, isFar, isInside, itselfAt, onWindows, realPath, shown, slashes } from "./files";
@@ -49,8 +49,11 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 		if (!entryAt(itself)) throw new Error(`Nothing is at ${slashes(path)}: there is nothing to delete.`);
 		return itself;
 	};
-	const refuses = async (path: string) => (isFar(path) ? "it is on another computer"
-		: await trash.refuses(path).catch((error: Error) => error.message));
+	/** `refusal`: it could only go for good. `trouble`: nobody knows, as the look at the bin failed. */
+	const lookAtBin = async (path: string): Promise<{ refusal: string | null; trouble: string | null }> => {
+		if (isFar(path)) return { refusal: "it is on another computer", trouble: null };
+		return trash.refuses(path).then((refusal) => ({ refusal, trouble: null }), (error) => ({ refusal: null, trouble: reason(error) }));
+	};
 
 	return {
 		name: "delete_file",
@@ -61,12 +64,13 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 		async check(args, context) {
 			const path = pathFor(args, context);
 			const name = shown(context.session.folder, path);
-			const why = await refuses(path);
+			const { refusal, trouble } = await lookAtBin(path);
 			const needs = [asksToEdit(context, path)];
-			if (why) {
+			if (refusal) {
 				told.add(`${context.session.id} ${path}`);
-				needs.push({ why: `Deletes ${name} for good: ${why}`, always: true });
+				needs.push({ why: `Deletes ${name} for good: ${refusal}`, always: true });
 			}
+			if (trouble) needs.push({ why: `Moves ${name} to the recycle bin, which couldn't be looked at, so maybe it doesn't keep it: ${trouble}`, always: true });
 			return { title: `Delete ${name}`, inPlan: NOT_IN_PLAN, changes: [path], needs };
 		},
 		async run(args, context) {
@@ -74,7 +78,7 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 			const name = shown(context.session.folder, path);
 			const { id } = context.session;
 			const agreed = told.delete(`${id} ${path}`);
-			const why = await refuses(path);
+			const { refusal: why } = await lookAtBin(path);
 			if (why && !agreed) throw new Error(`Nothing was deleted: the recycle bin can't take ${name} now, as ${why}. Try again, so that the user is asked.`);
 			stopIfAsked(context);
 			// Its content is kept for the list of what this session changed, unless it is too much, as it may be in a folder.

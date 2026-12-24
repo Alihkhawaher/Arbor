@@ -188,6 +188,7 @@ function written(step: Step, files: Files): Loss[] {
 	if (name === "find") write(pieces.filter((_, at) => /^-f(?:print[0f]?|ls)$/.test(args[at - 1] ?? "")));
 	if (/^(?:iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)$/.test(name)) write(own.of("outfile"));
 	if (name === "sort") write(own.of("o"));
+	if (name === "uniq") write(pieces.filter(({ text }, at) => (!text.startsWith("-") || text === "-") && !/^-[fsw]$/.test(args[at - 1] ?? "")).slice(1));
 	if (name === "wget") write([...own.of("O"), ...own.of("o")]);
 	if (name === "curl") {
 		const folder = own.of("output-dir").at(-1);
@@ -335,7 +336,8 @@ function into(step: Step, to: Piece | string | undefined): Loss[] {
 
 /** The files of `sed -i`, `perl -pi -e` and `ruby -i`. */
 function edited(step: Step): Loss[] {
-	const ofValue = step.name.endsWith("sed") ? "efl" : "eEIMmrFx0";
+	const isSed = step.name.endsWith("sed");
+	const ofValue = isSed ? "efl" : "eEIMmrFx0";
 	let [inPlace, hasCode] = [false, false];
 	const named: Piece[] = [];
 	for (let at = 0; at < step.args.length; at++) {
@@ -356,15 +358,16 @@ function edited(step: Step): Loss[] {
 			}
 		}
 	}
-	if (!inPlace) return [];
+	// `w file` in the code, up to its line's end.
+	const kept = isSed ? step.args.flatMap((arg) => [...arg.matchAll(/(?:^|[;{}\s\d$/gpI])w[ \t]+(\S.*)$/gm)].flatMap(([, name]) => filesOf(name, step) ?? [])).filter(isFile) : [];
+	if (!inPlace) return kept.length ? [{ files: kept }] : [];
 	const files = named.slice(hasCode ? 0 : 1).map((name) => filesOf(name, step));
 	if (step.given) return step.given.length ? [{ over: step.given }] : [{ unseen: SHELL_ONLY }];
 	if (!files.length || files.includes(null)) return [{ over: [] }];
-	const there = files.flatMap((some) => some ?? []).filter(isFile);
+	const there = [...files.flatMap((some) => some ?? []).filter(isFile), ...kept];
 	return there.length ? [{ files: there }] : [];
 }
 
-/** Where git works: `-C` leads it elsewhere. */
 /** Where git works. None: only the shell knows, or it is on another computer, where nothing is looked at without a yes. */
 export function foldersOfGit({ args, at, home }: Step): string[] {
 	for (let n = 0; args[n]?.startsWith("-"); n += /^-[cC]$/.test(args[n]) ? 2 : 1) {

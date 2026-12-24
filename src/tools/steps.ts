@@ -7,7 +7,7 @@ import { entryAt, isFar, leadsFar, onWindows, pathOf, realPath } from "./files";
 import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
 import type { Shell } from "./reading";
-import { GOES, has, isKnown, LEADS, ofGit, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
+import { FETCHES, GOES, has, hasLetter, isKnown, LEADS, ofGit, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
 
 export interface Step {
 	name: string; // The program, as `programName` gives it. Empty: only something is written.
@@ -21,6 +21,8 @@ export interface Step {
 	/** Something else gives it more files, as `xargs` and `find` do: the folders they are in, none when only the shell knows. */
 	given: string[] | null;
 	inner: boolean; // It is a shell whose code was read, and its commands follow.
+	blind: boolean; // It is a shell with code that can't be read here.
+	goes: string[] | null; // Of a `cd`: the folders it may lead to, null when only the shell knows.
 	changed: Set<string>; // Variables that have another value here than outside.
 	home: string; // The session's folder, which may be on another computer.
 	drift: Drift; // What the line did to git before.
@@ -97,6 +99,49 @@ function codeOf({ name, args, shell, pieces }: Step): [code: string, shell: Shel
 	return code === undefined ? null : [code, "bash"];
 }
 
+/** Whether a shell gets code that isn't in the line: from a pipe, out of another command, or packed up. */
+function isBlind({ name, args, pieces, command, shell }: Step, code: string | undefined, earlier: Step[]): boolean {
+	const isPower = name === "powershell" || name === "pwsh";
+	const runs = name === "iex" || name === "invoke-expression";
+	if (!SHELLS.has(name) && !runs && name !== "eval") return false;
+	if (isPower && args.some((arg) => /^[-/]e(?:nc?|c|nco\w*)?$/i.test(arg))) return true;
+	const isPiped = command.fed && !command.reads.length && !command.texts.length;
+	if (code === undefined || code === "-") return isPiped && (runs || code === "-" || !args.some((arg) => !/^[-/+]./.test(arg)) || (!isPower && hasLetter(args, "s")));
+	if (!pieces.some(({ open }) => open)) return false;
+	if (runs) return /^\s*["'&.{]*\s*[$(@]|\$?\(\)/.test(code);
+	// `eval "$(ssh-agent)"` is how a program sets itself up.
+	return shell !== "cmd" && code.includes("$()") && earlier.some((step) => step.command.depth > command.depth && FETCHES.has(step.name));
+}
+
+/** Where a `cd` or `popd` leads. `been`: the folders the line was in before. */
+function goesTo(step: Step, been: string[]): string[] | null {
+	const { shell, pieces, args, at, name, first } = step;
+	const back = been.length ? [...new Set([...been, ...at])] : null;
+	if (name.startsWith("pop")) return back ?? at;
+	const to = pieces.findLast((piece) => !/^-.|^\/d$/i.test(piece.text));
+	if (args.some((arg) => /^(?:[-+]|[-+]\d+)$/.test(arg)) && shell !== "cmd") return back;
+	if (!to && name.startsWith("push")) return shell === "bash" ? back : at;
+	// In quotes `cd` is none of cmd's own: it stays where it is.
+	if (shell === "cmd" && (!to || first?.quoted)) return at;
+	// Windows PowerShell stays, PowerShell 7 goes home.
+	const there = filesOf(to ?? "~", step);
+	const mayStay = (shell === "powershell" && !to) || (shell === "cmd" && /^[a-z]:/i.test(to?.text ?? "") && !has(args, "/d /D"));
+	return there && mayStay ? [...new Set([...there, ...at])] : there;
+}
+
+/** `$c = 'Remove-Item'; & $c a`: the words of a variable that got them in the same line. */
+function saidBefore(command: Command, shell: Shell, steps: Step[]): Command {
+	const [word, ...rest] = command.words;
+	const [, name] = /^\$\{?(\w+)\}?$/.exec(word?.text ?? "") ?? [];
+	if (!name || command.value || shell === "cmd") return command;
+	const value = steps.flatMap(({ command: { sets, words }, before }) => (shell === "bash"
+		? before.filter(({ text }) => text.startsWith(`${name}=`)).map((one) => ({ ...one, text: one.text.slice(name.length + 1) }))
+		: sets.toLowerCase() === `$${name}`.toLowerCase() && words.length === 1 ? words : [])).at(-1);
+	if (!value || value.open) return command;
+	const words = shell === "bash" ? value.text.split(/\s+/) : [value.text];
+	return { ...command, words: [...words.map((text): Piece => ({ text, open: false, quoted: false })), ...rest] };
+}
+
 export function stepsOf(line: string, shell: Shell, folder: string): Steps {
 	const all: Steps = { steps: [], sure: true, words: 0, changed: changedIn(line, shell), home: realPath(folder), drift: "" };
 	read(line, shell, [folder], 0, all, null);
@@ -114,23 +159,21 @@ function read(line: string, shell: Shell, folders: string[], depth: number, all:
 	if (all.words > MOST_WORDS) return;
 	let at = folders;
 	let gone: { to: string[]; before: string[] } | null = null;
+	const been = new Set<string>();
 	for (const command of commands) {
 		// After `cd a && ` it is there; after `;` it may have stayed.
 		if (gone) at = command.before === "&&" ? gone.to : [...new Set([...gone.to, ...gone.before])];
 		if (at.length > MOST_FOLDERS) at = [];
 		gone = null;
-		const step = add(command, shell, at, all, given);
-		const { first, pieces } = step;
-		// In quotes `cd` is none of cmd's own: it stays where it is.
-		if (GOES.has(step.name) && !(shell === "cmd" && first?.quoted)) {
-			const to = pieces.findLast((piece) => !/^-|^\/d$/i.test(piece.text));
-			const there = to ? filesOf(to, step) : [];
+		const step = add(saidBefore(command, shell, all.steps), shell, at, all, given);
+		if (GOES.has(step.name)) {
+			const there = step.goes = goesTo(step, [...been]);
 			const sure = there?.length === 1 && command.depth === 1 && ["", ";"].includes(command.before) && isFolder(there[0]);
-			gone = !there ? { to: [], before: [] } : { to: there.length ? there : at, before: sure ? [] : at };
+			gone = !there ? { to: [], before: [] } : { to: there, before: sure ? [] : at };
+			for (const folder of at) been.add(folder);
 			if (!there) at = [];
 			continue;
 		}
-		if (/^pop(d|-location)$/.test(step.name)) at = [...new Set([...at, ...folders])];
 		readInside(step, depth, all);
 	}
 }
@@ -167,7 +210,7 @@ function stepOf(command: Command, shell: Shell, at: string[], { changed, home, d
 	const isFed = before.some((word) => programName(word.text) === "xargs") || (command.fed && shell === "powershell");
 	return {
 		name: first && !command.value ? nameOf(first.text, shell) : "", first, pieces, args: pieces.map((piece) => piece.text), before,
-		command, shell, at, given: given ?? (isFed ? at : null), inner: false, changed, home, drift,
+		command, shell, at, given: given ?? (isFed ? at : null), inner: false, blind: false, goes: null, changed, home, drift,
 	};
 }
 
@@ -204,6 +247,7 @@ function readInside(step: Step, depth: number, all: Steps): void {
 	const code = codeOf(step);
 	const texts = code ? [code] : SHELLS.has(name) ? command.texts.map((text): [string, Shell] => [text, "bash"]) : [];
 	step.inner = texts.length > 0;
+	step.blind = isBlind(step, code?.[0], all.steps);
 	for (const text of texts) read(...text, at, depth + 1, all, step.given);
 	if (name === "git") {
 		const [sub, rest] = ofGit(args);
@@ -302,13 +346,14 @@ export function filesOf(word: Piece | string, step: Pick<Step, "at" | "shell" | 
 }
 
 const MOST = 2_000;
-/** What is there by a pattern. Null when it is too much to look through, or can't be read. */
-function matching(path: string, shell: Shell): string[] | null {
+/** What is there by a pattern. Null when it is too much to look through, or can't be read. `links` gets those that it goes through or ends
+ * at, and the folder above where an older shell takes `.*` for `..`, too: for a look at what is read, which may be much more. */
+export function matching(path: string, shell: Shell, links?: string[]): string[] | null {
 	if (isFar(path)) return [path];
 	const { root } = parse(path);
 	let found = [root];
 	for (const part of path.slice(root.length).split(/[\\/]/).filter(Boolean)) {
-		if (part === "**") return null;
+		if (part === "**" && !links) return null;
 		if (!(shell === "cmd" ? /[*?]/ : /[*?]|\[.+\]/).test(part)) {
 			found = found.map((folder) => join(folder, part));
 			continue;
@@ -326,9 +371,14 @@ function matching(path: string, shell: Shell): string[] | null {
 		for (const folder of found) {
 			if (leadsFar(folder)) return null;
 			try {
-				for (const name of readdirSync(folder)) if (isShown(name) && fits.test(name)) next.push(resolve(folder, name));
+				for (const entry of readdirSync(folder, { withFileTypes: true })) {
+					if (!isShown(entry.name) || !fits.test(entry.name)) continue;
+					next.push(resolve(folder, entry.name));
+					if (entry.isSymbolicLink()) links?.push(resolve(folder, entry.name));
+				}
 			} catch {} // It isn't there, or can't be read: the shell finds nothing there either.
-			if (next.length > MOST) return null;
+			if (links && shell === "bash" && part.startsWith(".") && fits.test("..")) links.push(resolve(folder, ".."));
+			if (next.length > (links ? 25 * MOST : MOST)) return null;
 		}
 		found = next;
 	}

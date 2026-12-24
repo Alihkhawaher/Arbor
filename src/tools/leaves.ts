@@ -7,7 +7,7 @@ import { foldersOfGit, shownStep } from "./losses";
 import type { Where } from "./places";
 import { pushOf, read } from "./push";
 import { isFolder, type Step } from "./steps";
-import { deploys, has, lists, names, ofGit } from "./words";
+import { deploys, has, hasLetter, lists, names, ofGit } from "./words";
 
 const UNKNOWN = "only the shell knows where that is";
 const isOpen = (place: string) => /[$%`]/.test(place);
@@ -36,7 +36,7 @@ export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
 	};
 	const moved: string[] = []; // Addresses that remotes get in the same line: what is pushed may go there.
 	const pushed: [branches: string[] | null, own: string | null][] = [];
-	for (const step of steps) {
+	for (const [at, step] of steps.entries()) {
 		const { name, args } = step;
 		if (name === "git") {
 			const [sub, rest] = ofGit(args);
@@ -56,7 +56,7 @@ export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
 			}
 		} else if (deploys(name, args)) add(deployed(step, where), `\`${shownStep(step)}\` puts something where others use it`);
 		else {
-			const place = sentTo(name, args);
+			const place = sentTo(name, args) ?? (sendsWhatIsRead(steps, at) ? webPlace(args) : undefined);
 			if (place !== undefined) add(place, `\`${shownStep(step)}\` sends something out`);
 		}
 	}
@@ -119,6 +119,35 @@ function curlSends(args: string[]): boolean {
 		const letters = /^-[^TFdoHXuAbcemwxrKDECyYzPQt]*([TFdoHXuAbcemwxrKDECyYzPQt])(.*)$/s.exec(arg);
 		return letters !== null && isFile(letters[1], letters[2] || next);
 	});
+}
+
+const isReading = ({ name, args, command: { calls, texts } }: Step) =>
+	calls.some((call) => /read|getenv/.test(call)) || (name !== "" && !lists.MAKES.has(name) && !(name === "jq" && hasLetter(args, "n")) && !(texts.length && !args.length));
+
+/** Whether a word gives away what a command in the same line gives: `$(cat a)`, `(gc a)`, or a variable with that in it. */
+function isRead(steps: Step[], at: number, text: string): boolean {
+	const { depth } = steps[at].command;
+	const within = (at: number) => {
+		for (let n = at - 1; n >= 0 && steps[n].command.depth > depth; n--) if (isReading(steps[n])) return true;
+		return false;
+	};
+	if (text.includes("()") && within(at)) return true;
+	return [...text.matchAll(/\$\{?(\w+)/g)].some(([, name]) => steps.slice(0, at).some((step, n) =>
+		(step.command.sets.toLowerCase() === `$${name}`.toLowerCase() && (isReading(step) || within(n)))
+			|| (step.before.some((word) => word.open && word.text.startsWith(`${name}=`)) && within(n))));
+}
+
+/** Whether the body of a web request is what another command of the line read. */
+function sendsWhatIsRead(steps: Step[], at: number): boolean {
+	const { name, pieces, args, command } = steps[at];
+	const isCmdlet = /^(?:iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(name);
+	if (!isCmdlet && !/^(?:curl|wget)$/.test(name)) return false;
+	const flag = isCmdlet ? /^-(?:b(?:o(?:d|dy)?)?|form)(?::|$)/i : /^(?:-[A-Za-z]*[dF]|--(?:data|json|form|post-data|body-data).*)/;
+	const isBody = (n: number) => flag.test(args[n] ?? "");
+	if (pieces.some(({ open, text }, n) => open && (isBody(n) || isBody(n - 1)) && isRead(steps, at, text))) return true;
+	if (!isCmdlet || !command.fed || !args.some((arg) => /^(?:post|put|patch)$/i.test(arg))) return false;
+	for (let n = at; n > 0 && steps[n].command.before === "|"; n--) if (isReading(steps[n - 1])) return true;
+	return false;
 }
 
 const hostOf = (name: string) => name.replace(/^[a-z]+:\/\//i, "").split(/[:/]/)[0].replace(/^.*@/, "").toLowerCase();
