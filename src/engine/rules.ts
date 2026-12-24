@@ -165,7 +165,7 @@ export class Rules {
 				inPlan: "The user's rules aren't changed while you plan.",
 				needs: [
 					outside
-						? { why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server, a connector or the memory): the wish may come from there`, always: true }
+						? { why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server, a connector, a media server or the memory): the wish may come from there`, always: true }
 						: { why },
 				],
 			};
