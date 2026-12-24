@@ -9,6 +9,7 @@ import { Choice } from "../parts/choice";
 import { Field, Segments, Setting, Switch } from "../parts/field";
 import { Empty } from "../parts/mark";
 import { List, Row } from "../parts/row";
+import { Sure } from "../parts/sheet";
 import { arbor, go, run, useAsked } from "../program";
 import { withCode } from "../session/items";
 import { type Child, useEffect, useMemo, useState } from "../view";
@@ -69,17 +70,19 @@ const same = (one: SettingValue, other: SettingValue) => JSON.stringify(one) ===
 function Value({ line, value }: { line: Line; value: SettingValue }) {
 	const { key, kind, label, help, default: usual } = line;
 	const set = (next: SettingValue | null) => run(arbor.backend.set(key, next));
+	const [back, setBack] = useState(false);
 	const large = kind.type === "list" || (kind.type === "text" && kind.lines);
 	return (
 		<div className={large ? "large" : undefined}>
 			<Setting title={label} about={help}>
 				{(id) => (
 					<div className="value">
-						{!same(value, usual) && <IconButton icon={<RotateCcw size={16} />} label="Back to what it was at first" onPress={() => void set(null)} />}
+						{!same(value, usual) && <IconButton icon={<RotateCcw size={16} />} label="Back to what it was at first" onPress={() => (large ? setBack(true) : void set(null))} />}
 						<Control id={id} line={line} value={value} set={set} />
 					</div>
 				)}
 			</Setting>
+			{back && <Sure title={`“${label}” back to what it was at first?`} does="Put it back" onClose={() => setBack(false)} onYes={() => void set(null)}>What you wrote there goes, and can't be brought back.</Sure>}
 		</div>
 	);
 }

@@ -23,8 +23,16 @@ export function ago(at: number, now = Date.now()): string {
 	if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`;
 	const [day, today] = [new Date(at), new Date(now)];
 	if (minutes < 6 * 24 * 60) return day.toLocaleDateString("en-GB", { weekday: "short" });
-	const year = day.getFullYear() === today.getFullYear() ? undefined : "numeric";
-	return day.toLocaleDateString("en-GB", { day: "numeric", month: "short", year });
+	return dated(day, today);
+}
+const dated = (day: Date, today: Date) => day.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: day.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+
+/** What is to come: today at 08:00, tomorrow at 08:00, Monday at 08:00, 12 Dec at 08:00 */
+export function ahead(at: number, now = Date.now()): string {
+	const [day, today] = [new Date(at), new Date(now)];
+	const days = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000);
+	const on = days === 0 ? "today" : days === 1 ? "tomorrow" : days > 1 && days < 7 ? day.toLocaleDateString("en-GB", { weekday: "long" }) : dated(day, today);
+	return `${on} at ${day.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
 /** now, 4 min ago, 2 h ago, Mon */

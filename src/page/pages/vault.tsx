@@ -70,7 +70,7 @@ export function VaultScreen() {
 					const { name, label, changed, used } = secret;
 					return (
 						<Row
-							key={name} title={label || name} detail={label ? <span className="mono">{name}</span> : undefined} end={used ? `used ${since(used)}` : `from ${since(changed)}`}
+							key={name} title={label || name} detail={label ? <span className="mono">{name}</span> : undefined} end={used ? `used ${since(used)}` : `saved ${since(changed)}`}
 							acts={<>
 								<IconButton icon={<Eye size={16} />} label="Show it" onPress={() => void run(reveal(name))} />
 								<IconButton icon={<Pencil size={16} />} label="Change it" onPress={() => setOpen({ what: "change", secret })} />
@@ -124,6 +124,9 @@ export function SecretForm({ name: known, label: was = "", onClose }: { name?: s
 	);
 }
 
+/** The log's words that need others in a sentence. */
+const DID: Record<string, string> = { shown: "looked at", missing: "looked for" };
+
 /** Who had what, the newest first. */
 function Log({ looked }: { looked: number }) {
 	const [log, setLog] = useState<Used>([]);
@@ -137,7 +140,7 @@ function Log({ looked }: { looked: number }) {
 			{log.length === 0 && <p className="quiet">Nobody yet.</p>}
 			{log.map(({ at, name, did, who, session }, index) => (
 				<div className="line-row" key={index}>
-					<span className="cut"><bdi>{who}</bdi> {did} <span className="mono">{name}</span>{session && <> for <SessionLink id={session} /></>}</span>
+					<span><bdi>{who[0]?.toUpperCase()}{who.slice(1)}</bdi> {DID[did] ?? did} <span className="mono">{name}</span>{did === "missing" && ", which isn't there"}{session && <> for <SessionLink id={session} /></>}</span>
 					<span className="number end">{ago(at)}</span>
 				</div>
 			))}
