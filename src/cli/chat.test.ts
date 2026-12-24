@@ -90,14 +90,15 @@ describe("a session in the terminal", () => {
 		const answers: unknown[] = [];
 		const program = madeUpProgram([async ({ ask, text }) => {
 			const fields = { title: "rm -r out\u202Eside", detail: "rm -r out\u202Eside", detailKind: "command" as const };
-			answers.push(await ask({ ...fields, ask: { type: "approval", why: ["Deletes files"], again: "for `rm` in this session" } }));
+			answers.push(await ask({ ...fields, ask: { type: "approval", why: ["Deletes files"], again: "in this session", commands: true } }));
 			answers.push(await ask({ title: "second", ask: { type: "approval", why: [], again: null } }));
 			answers.push(await ask({ title: "third", ask: { type: "approval", why: [], again: null } }));
 			await text("After all.");
 		}]);
 		const screen = await start(program);
 		screen.press("x", "\r");
-		await screen.shows("a don't ask again for `rm` in this session");
+		await screen.shows("a don't ask again in this session");
+		expect(screen.text).toMatch(/asks only for what can't be undone or leaves\s+this computer/);
 		expect(screen.text).toContain("rm -r out<U+202E>side");
 		expect(screen.text).toContain("Deletes files");
 		screen.press("y", "\r");
@@ -113,6 +114,7 @@ describe("a session in the terminal", () => {
 		screen.press("\x15");
 		screen.press("ش");
 		await screen.shows(/♦ second/);
+		expect(screen.text.match(/asks only for what can't be undone/g)).toHaveLength(1);
 		await later(750);
 		screen.press("a");
 		await later(30);
