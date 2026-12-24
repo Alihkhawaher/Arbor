@@ -700,10 +700,10 @@ test("the rules for every project become one text; what was off or only for some
 test("workflows and hooks are named with their folder", async () => {
 	const it = old({ "arbor/x": "" });
 	write(it.documents, { "Cline/Workflows/release.md": "x", "Cline/Hooks/PreToolUse": "x", "Cline/Rules/x.png": "" });
+	write(it.data, { "tasks/example/more.md": "---\na: b\n---\nMade by a session" });
 	write(it.data, { "workflows/build.md": "x", "tasks/shop/count.md": "---\ntitle: Count\n---\nCount them", "tasks/example/GUIDE.md": "This Arbor's own" });
 	const skill = (folder: string, name: string) => `In Arbor a skill does the same now. The old ones are in ${folder}: ${name}.`;
 	expect((await it.move()).left).toEqual([
-		{ what: "the tasks", why: `This Arbor has no list of tasks. The old ones are in ${join(it.data, "tasks")}: shop/count.md.` },
 		{ what: "the workflows", why: skill(join(it.data, "workflows"), "build.md") },
 		{ what: "the workflows", why: skill(join(it.documents, "Cline", "Workflows"), "release.md") },
 		{
@@ -711,6 +711,7 @@ test("workflows and hooks are named with their folder", async () => {
 			why: "Arbor has hooks of another form now: see the guide on hooks. "
 				+ `The old ones are in ${join(it.documents, "Cline", "Hooks")}: PreToolUse.`,
 		},
+		{ what: "the tasks", why: `This Arbor has no list of tasks. The old ones are in ${join(it.data, "tasks")}: shop/count.md.` },
 	]);
 });
 
@@ -788,10 +789,9 @@ async function scheduled(data: string, rows: Record<string, string | number>[]) 
 		spec_id TEXT, source_path TEXT, title TEXT, prompt TEXT, enabled INTEGER DEFAULT 1, removed INTEGER DEFAULT 0,
 		trigger_kind TEXT DEFAULT 'schedule', schedule_expr TEXT, event_type TEXT, last_run_at TEXT, next_run_at TEXT, workspace_root TEXT,
 		model_id TEXT, provider_id TEXT, system_prompt TEXT, timezone TEXT, mode TEXT)`);
-	for (const row of rows) {
-		const names = Object.keys(row);
-		db.prepare(`INSERT INTO cron_specs (${names}) VALUES (${names.map(() => "?")})`).run(...Object.values(row));
-	}
+	// Not by `prepare`: Bun keeps the file open for that until it cleans up, and takes the ones beside it away in the middle of a test.
+	const word = (value: string | number) => (typeof value === "string" ? `'${value.replaceAll("'", "''")}'` : value);
+	for (const row of rows) db.exec(`INSERT INTO cron_specs (${Object.keys(row)}) VALUES (${Object.values(row).map(word)})`);
 	db.close();
 }
 const WORK = resolve("/work");
@@ -979,6 +979,175 @@ test("timers and settings without a place are named once", async () => {
 	expect(left[1].why).toContain("media/key");
 	expect(it.made.set).toEqual({ "media.ffmpeg": "/bin/ffmpeg" });
 	expect((await it.move()).left).toEqual([]);
+});
+
+// ---- Who comes from 5.0.1: what it wrote down as done, and what the user did since
+
+/** `moved.json` as 5.0.1 leaves it: it has no word on what came later. */
+const from501 = (it: ReturnType<typeof old>, did: string[], failed: { what: string; why: string }[] = []) =>
+	write(it.data, { "moved.json": { from: it.data, finished: !failed.length, did, failed, left: [{ what: "x", why: "y" }], pictures: {} } });
+const kept = (it: ReturnType<typeof old>) => JSON.parse(readFileSync(join(it.data, "moved.json"), "utf8"));
+
+test("after 5.0.1 the old tasks are named, once, and a start with nothing late says nothing", async () => {
+	const it = old({ "arbor/x": "" });
+	write(it.data, { "tasks/shop/count.md": "---\ntitle: Count\n---\nCount them" });
+	from501(it, ["rules own", "rules gone"]);
+	expect((await it.move()).left.map(({ what }) => what)).toEqual(["the tasks"]);
+	expect(await it.move()).toMatchObject({ left: [], news: false });
+
+	const plain = old(session("a", [user("Hello")]));
+	from501(plain, ["session a"]);
+	expect(await plain.move()).toMatchObject({ moved: [], notes: [], left: [], failed: [], news: false });
+	expect([plain.made.adopted, kept(plain).finished, kept(plain).later, kept(plain).early]).toEqual([[], true, true, []]);
+});
+
+test("a window that still has 5.0.1 may write its list once more: nothing comes or is said twice", async () => {
+	const it = old({ "arbor/x": "", "settings/fix-cline-system-prompt.md": "Mine" }, { "arbor-browser/Local State": {}, "fork/connectors/mail/connector.json": "{}" });
+	write(it.data, {
+		"tasks/shop/count.md": "---\ntitle: Count\n---\nCount them", "extras/browser/profile/Local State": {}, "connectors/mail/connector.json": "{}",
+		"cron/daily.cron.md": `---\nschedule: 0 9 * * *\nworkspaceRoot: ${WORK}\n---\nHello`,
+	});
+	from501(it, ["browser profile", "connector mail", "schedule daily.cron.md"]);
+	const first = await it.move();
+	expect([first.moved, first.notes.length, first.left.length]).toEqual([["1 schedule"], 1, 5]);
+	it.made.schedules.pop();
+	const { later, early, ...rest } = kept(it);
+	write(it.data, { "moved.json": rest });
+	expect(await it.move()).toMatchObject({ moved: [], notes: [], left: [], failed: [], news: false });
+	expect(it.made.schedules).toEqual([]);
+});
+
+test("a move that 5.0.1 never ended comes to its end: what can never come is told once, and nothing the user did since is written over", async () => {
+	const it = old({
+		"settings/providers.json": PROVIDERS, ...session("a", [user("Hello")]), ...session("b", [user("Hello")]),
+		"sessions/cut/cut.messages.json": '{"messages": [{"ro',
+		"arbor/projects.json": { projects: [{ id: "lost", name: "Lost", folder: "/gone" }, { id: "x", name: "Shop", folder: "/shop" }], members: { a: "lost" } },
+		"settings/cline_mcp_settings.json": { mcpServers: { files: { command: "old" }, mine: { command: "old" } } },
+	});
+	aged(join(it.data, "data"));
+	write(it.documents, { "Cline/Rules/a.md": "Old." });
+	const failed = [
+		{ what: "The project Lost", why: "There is no folder /gone." }, { what: "The session (cut)", why: "It is broken." },
+		{ what: "The rules for every project", why: "Busy." }, { what: "The MCP server mine", why: "The keychain is locked." },
+	];
+	from501(it, [
+		...["openai-compatible", "bedrock", "anthropic", "some-host", "strange"].map((id) => `provider ${id}`),
+		"setting models.default", "project x", "session a", "session b", "MCP server files", "rules gone", "browser profile",
+	], failed);
+	// Since then the user took out providers, a project, a session and a server, and wrote rules and a server of their own.
+	it.made.providers.push({ id: "anthropic", name: "Mine", known: "anthropic", values: {}, secrets: [] });
+	Object.assign(it.made.set, { "models.default": "anthropic/new", "rules.own": "Mine." });
+	it.made.mcp.mine = "mine";
+	const { left, failed: still, news } = await it.move();
+	expect([still, news, kept(it).finished, kept(it).later]).toEqual([[], true, true, true]);
+	expect(left.map(({ what }) => what.replace(/ of .* \(/, " ("))).toEqual(["The project Lost", "the old rules for every project", "The session (cut)"]);
+	expect(it.made).toMatchObject({ adopted: [], projects: [], mcp: { mine: "mine" }, set: { "models.default": "anthropic/new", "rules.own": "Mine." } });
+	expect(it.made.providers.map(({ name }) => name)).toEqual(["Mine"]);
+	expect(await it.move()).toMatchObject({ left: [], news: false });
+});
+
+test("after 5.0.1 a word says where the connectors are, and what else of the old folder was copied; without connectors there is none", async () => {
+	const own = tempFolder();
+	const all = { "mail/connector.json": "{}", "mail/.env": "KEY=1", "mail/actions.mjs": "x", "README.md": "Mine", "node_modules/big/index.js": "x", "gone/connector.json": "{}" };
+	write(own, all);
+	const it = old({ "arbor/x": "" }, {}, { "connectors.folder": own });
+	const to = join(it.data, "connectors");
+	write(to, { ...all, "gone/connector.json": undefined, "new/connector.json": "{}" });
+	from501(it, ["mail", "README.md", "node_modules", "gone"].map((name) => `connector ${name}`));
+	const { notes, news, moved } = await it.move();
+	expect([news, moved, notes]).toEqual([true, [], [
+		`The connectors are in ${to} now, and ${own} is no longer read. An earlier start copied this too: mail/.env, README.md, node_modules. `
+			+ "Delete there what your connectors don't use. Keys belong in the vault now: ask Arbor to change the connector so that it reads them there.",
+	]]);
+	expect(existsSync(join(to, "mail/.env"))).toBe(true);
+	expect(await it.move()).toMatchObject({ notes: [], news: false });
+
+	const none = old({ "arbor/x": "" });
+	from501(none, ["skill dates"]);
+	expect((await none.move()).notes).toEqual([]);
+});
+
+test("after 5.0.1 the old browser's sign-ins are named, unless they came", async () => {
+	const state = (key: string) => ({ os_crypt: { encrypted_key: key } });
+	const names = async (now: object | null, did = ["browser profile"]) => {
+		const it = old({ "arbor/x": "" }, { "arbor-browser/Local State": state("made-up-1"), "arbor-browser/Default/Network/Cookies": "x" });
+		if (now) write(it.data, { "extras/browser/profile/Local State": now });
+		from501(it, did);
+		const { left } = await it.move();
+		expect((await it.move()).news).toBe(false);
+		return left.map(({ what }) => what);
+	};
+	expect(await names(state("made-up-2"))).toEqual(["the sign-ins of the old browser pane"]);
+	// Where a system gives it no key, nobody can tell.
+	expect(await names({})).toEqual(["the sign-ins of the old browser pane"]);
+	expect(await names(state("made-up-1"))).toEqual([]);
+	expect(await names(null)).toEqual([]);
+});
+
+test("after 5.0.1 a link in a copied skill or connector becomes what is behind it; the user's own links and files stay", async () => {
+	const [cline, elsewhere] = [tempFolder(), tempFolder()];
+	const it = old({}, { "fork/connectors/mail/connector.json": "{}" });
+	it.from.old = cline;
+	write(elsewhere, { "shared.md": "Shared", "node_modules/x.js": "x" });
+	write(cline, { "data/arbor/x": "", "skills/dates/SKILL.md": "Dates.", "skills/linked/SKILL.md": "x" });
+	const [from, to] = [join(cline, "skills/dates"), join(it.data, "skills/dates")];
+	write(to, { "SKILL.md": "Changed here.", "below/x.md": "x" });
+	mkdirSync(join(from, "below"));
+	const mail = join(it.storage, "fork/connectors/mail");
+	write(join(it.data, "connectors/mail"), { "connector.json": "{}" });
+	const link = (target: string, path: string) => symlinkSync(target, path, "junction");
+	for (const folder of [from, to, mail, join(it.data, "connectors/mail")]) link(elsewhere, join(folder, "more"));
+	for (const folder of [from, to]) link(from, join(folder, "below/round"));
+	// The user's own: one inside, and a whole skill that is a link to the old one.
+	link(elsewhere, join(to, "mine"));
+	link(elsewhere, join(cline, "skills/linked/more"));
+	link(join(cline, "skills/linked"), join(it.data, "skills/linked"));
+	write(it.data, { "moved.json": { from: cline, finished: true, did: ["skill dates", "skill linked", "connector mail"], failed: [], left: [], pictures: {} } });
+	const { failed, left } = await it.move();
+	expect([failed, left]).toEqual([[], []]);
+	const links = (folder: string): string[] =>
+		readdirSync(folder, { withFileTypes: true }).flatMap((one) => (one.isSymbolicLink() ? one.name : one.isDirectory() ? links(join(folder, one.name)) : [])).sort();
+	expect([links(to), links(from), links(join(it.data, "connectors/mail"))]).toEqual([["mine"], ["more", "round"], []]);
+	expect(readdirSync(join(it.data, "connectors/mail/more"))).toEqual(["shared.md"]);
+	expect(readdirSync(join(cline, "skills/linked")).sort()).toEqual(["SKILL.md", "more"]);
+	expect(links(join(cline, "skills/linked"))).toEqual(["more"]);
+	expect(readFileSync(join(to, "SKILL.md"), "utf8")).toBe("Changed here.");
+	writeFileSync(join(to, "more/shared.md"), "Changed here");
+	expect(readFileSync(join(elsewhere, "shared.md"), "utf8")).toBe("Shared");
+});
+
+test("after 5.0.1 a schedule keeps its model, but never takes a provider of another kind that has the old one's name now", async () => {
+	const providers = { "openai-compatible": { settings: { apiKey: "k1", baseUrl: "http://192.168.0.9:1/v1" } }, anthropic: { settings: { apiKey: "k2" } } };
+	for (const [here, model] of [["custom", { provider: "openai-compatible", model: "m" }], ["bedrock", undefined]] as const) {
+		const it = old({ "settings/providers.json": { providers } });
+		it.made.providers.push({ id: "openai-compatible", name: "", known: here, values: {}, secrets: [] });
+		// Made by the user since, by the name that the old settings had for the server of their own.
+		it.made.providers.push({ id: "openai", name: "", known: "openai", values: {}, secrets: [] });
+		await scheduled(it.data, [{ spec_id: "1", title: "Daily", prompt: "Hello", schedule_expr: "0 9 * * *", workspace_root: WORK, provider_id: "openai", model_id: "m", mode: "act" }]);
+		from501(it, ["provider openai-compatible", "provider anthropic", "schedule 1"]);
+		const { left } = await it.move();
+		expect(it.made.schedules.map(({ on, model }) => [on, model])).toEqual([[false, model]]);
+		expect(left.length).toBe(model ? 0 : 1);
+	}
+});
+
+test("an MCP server that is refused each time stays behind; one that waits for the keychain is tried again", async () => {
+	const servers = {
+		empty: {}, "a/b": { command: "x" }, open: { url: "http://example.com/mcp", headers: { Authorization: "Bearer made-up" } },
+		near: { url: "http://192.168.0.9/mcp" }, odd: { transport: { type: "stdio", command: "x" } },
+	};
+	const it = old({ "settings/cline_mcp_settings.json": { mcpServers: servers } });
+	const names = ["empty", "a/b", "open", "near", "odd"].map((name) => ({ what: `The MCP server ${name}`, why: "No." }));
+	from501(it, [], names);
+	const { save } = it.program.mcp;
+	it.program.mcp.save = () => Promise.reject(new Error("No."));
+	const { failed, left } = await it.move();
+	expect(left.map(({ what }) => what)).toEqual(["The MCP server empty", "The MCP server a/b", "The MCP server open"]);
+	expect(left[0].why).toContain("No. It is still in ");
+	expect(failed.map(({ what }) => what)).toEqual(["The MCP server near", "The MCP server odd"]);
+	it.program.mcp.save = save;
+	expect(await it.move()).toMatchObject({ moved: ["2 MCP servers"], left: [] });
+	expect(kept(it).finished).toBe(true);
 });
 
 // ---- Conversations
