@@ -1,9 +1,10 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import type { Item } from "../../api";
 import { ago, lasted, many, money, nameOf, pathOf, short, size, speed } from "../say";
 import { nameOfRef, refOf } from "../models";
 import { wantedAt } from "./box";
 import { failureOf, rowsOf, type Shown } from "./follow";
+import { holderOf, partsOf, trimmed, unwritten, written } from "./pieces";
 
 const tool = (id: number, fields: object = {}): Item => ({
 	type: "tool", id, at: 0, tool: "read", kind: "read", state: "done", title: "Read a.ts", detail: "", detailKind: "text", written: 0, ask: null,
@@ -83,4 +84,31 @@ test("the failure at the end of a chat is the last one, with nothing but notes a
 	const [first, second] = [note(1, "error"), note(2, "error")];
 	const before = rows([first]);
 	expect(rows([first, second], false, new Map(before.map((row) => [row.key, row])))[0]).not.toBe(before[0]);
+});
+
+describe("replies to pieces of the chat", () => {
+	const code = "First this:\n\nconst a = 1;\n\tif (a) go();";
+	test("one message: each piece as a quotation with its reply, then the rest; lines, empty ones and code stay", () => {
+		const text = written([{ quote: code, says: "Why so? " }, { quote: "مرحبا", says: "" }], " And go on. ");
+		expect(text).toBe("> First this:\n>\n> const a = 1;\n> \tif (a) go();\n\nWhy so?\n\n> مرحبا\n\nAnd go on.");
+		expect([written([], "Only this"), written([{ quote: "a", says: "" }], "")]).toEqual(["Only this", "> a"]);
+		expect(trimmed("\r\n\n  a  \r\n\n  b\n\n")).toBe("  a\n\n  b");
+	});
+	test("a message that is changed comes back in its pieces, and written again it is the same", () => {
+		const pieces = [{ quote: code, says: "One.\n\nTwo." }, { quote: "b", says: "Three." }];
+		expect(unwritten(written(pieces, "Rest.\n\nMore."))).toEqual({ pieces, text: "Rest.\n\nMore." });
+		for (const text of [written(pieces, "Rest"), written(pieces, ""), written([{ quote: "a", says: "" }, { quote: "b", says: "" }], ""), "No quotation\n> but this"]) {
+			const back = unwritten(text);
+			expect(written(back.pieces, back.text)).toBe(text);
+		}
+		expect(partsOf("Look:\n> a\n> b\nSo?")).toEqual([{ quote: false, text: "Look:" }, { quote: true, text: "a\nb" }, { quote: false, text: "So?" }]);
+	});
+	test("a piece is found by its letters, whatever Markdown stands between them; the last one counts", () => {
+		const text = (id: number, words: string): Item => ({ id, at: 0, type: "text", text: words }) as Item;
+		const items = [text(1, "Take `setMonth` here"), text(2, "1. Take **the** [fix](src/a.ts)\n2. Then\n\n```ts\nconst a = 1;\n```"), text(3, "Something else")];
+		const of = (quote: string) => holderOf(items, quote)?.id;
+		expect([of("Take the fix\nThen\n\nconst a = 1;"), of("Take setMonth"), of("Take"), of("nowhere"), of("...")]).toEqual([2, 1, 2, undefined, undefined]);
+		const long = "Every packet that is late gets a letter, and the letter names the day on which it was due.";
+		expect(holderOf([text(1, long), text(2, "x")], `${long}\nAnd what stands in the next row`)?.id).toBe(1);
+	});
 });

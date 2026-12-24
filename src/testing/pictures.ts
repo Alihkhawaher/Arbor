@@ -87,6 +87,19 @@ const SCREENS: Record<string, Screen> = {
 	asks: { at: chat("long"), set: (made) => void ((made.chats.long = numbered([...Array.from({ length: 12 }, () => made.chats.done.slice(1, 5)).flat(), made.chats.late.at(-1)!])), (made.list = [...made.list, { ...made.list.find(({ id }) => id === "late")!, id: "long" }])), then: async (browser) => (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0"), await browser.until("document.querySelector('.to-end span')")) },
 	copying: { at: chat("done"), then: async (browser) => (await browser.click(".said.ends [aria-label='Other ways to copy']"), await browser.until("document.querySelector('[role=menu]')")) },
 	hovered: { at: chat("late"), then: async (browser) => (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0"), await browser.rest(), await browser.hover(".said p")) },
+	marked: { at: chat("done"), then: async (browser) => (await browser.run("(() => { const [, text] = [...document.querySelectorAll('.said p')]; text.scrollIntoView({ block: 'center' }); getSelection().selectAllChildren(text); })()"), await browser.until("document.querySelector('.marking')")) },
+	replies: {
+		at: chat("done"),
+		set: (made) => void (made.begins.kept = { drafts: { done: { text: "Then go on with the reminder.", files: [], pieces: [{ quote: "What I did:\n\nThe month is added with the day set to the first.", says: "And in a leap year?" }, { quote: "const daysIn = (date: Date) =>\n\tnew Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()", says: "" }, { quote: "اسم المكتبة لا يُترجم", says: "نعم، اتركه كما هو" }] } } }),
+	},
+	quoted: {
+		at: chat("done"),
+		set: (made) => void made.chats.done.push({ type: "message", id: 900, at: Date.now(), from: { by: "user" }, files: [], text: "> Packets borrowed at the end of a month are now due on the last day of the next one\n\nAnd in a leap year?\n\n> اسم المكتبة لا يُترجم\n\nنعم، اتركه كما هو\n\nThen go on." }),
+	},
+	pointed: {
+		at: chat("done"), set: (made) => SCREENS.quoted.set?.(made),
+		then: async (browser) => (await browser.click(".quoted"), await browser.until("CSS.highlights.get('piece')")),
+	},
 	menu: { at: chat("winter"), then: (browser) => browser.click(".mine", "right") },
 	model: { at: chat("done"), then: (browser) => browser.click(".choice[role=combobox]") },
 	fill: { at: chat("done"), then: (browser) => browser.click(".fill") },

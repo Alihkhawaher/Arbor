@@ -78,9 +78,13 @@ export function htmlOf(blocks: Block[], dressed = false): string {
 	}).join("\n");
 }
 
-/** What the user typed is no Markdown for the page: its lines alone. */
+/** What the user typed is no Markdown for the page: its lines alone, and what they quote. */
 const typed = (text: string): Block[] =>
-	text.trim().split(/\n\s*\n/).map((part) => ({ type: "paragraph", dir: directionOf(part), inside: part.split("\n").flatMap((line, at): Inline[] => (at ? [{ type: "break" }, line] : [line])) }));
+	text.trim().split(/\n\s*\n/).map((part): Block => {
+		const [dir, lines] = [directionOf(part), part.split("\n")];
+		if (lines.every((line) => /^>( |$)/.test(line))) return { type: "quote", dir, blocks: typed(lines.map((line) => line.slice(2)).join("\n")) };
+		return { type: "paragraph", dir, inside: lines.flatMap((line, at): Inline[] => (at ? [{ type: "break" }, line] : [line])) };
+	});
 
 export type Way = "formatted" | "text" | "html";
 /** The words in the menu, in their order. */

@@ -3,6 +3,7 @@
 import { applyChange, type Chat, type Event, type Item, type Live, type NoteItem, type ToolItem } from "../../api";
 import { arbor, say } from "../program";
 import { useEffect, useMemo, useStore } from "../view";
+import { holderOf } from "./pieces";
 
 /** One row: an item, or several reads in a row. */
 export interface Shown {
@@ -67,7 +68,7 @@ export class Followed {
 	/** Rows that the user opened or closed, by their keys. */
 	readonly opened = new Map<string, boolean>();
 	private early: Extract<Event, { type: "chat" }>[] | null = null;
-	private fetching = false;
+	private fetching: Promise<void> | null = null;
 	private drawn = 0;
 	private readonly draws = new Set<() => void>();
 	private rows = new Map<string, Shown>();
@@ -120,10 +121,10 @@ export class Followed {
 	}
 
 	/** The part before what is here, when there is one. */
-	older = async (): Promise<void> => {
+	older = (): Promise<void> => (this.fetching ??= this.fetch().finally(() => (this.fetching = null)));
+	private async fetch(): Promise<void> {
 		const { chat } = this;
-		if (this.fetching || !chat?.more || !chat.items.length) return;
-		this.fetching = true;
+		if (!chat?.more || !chat.items.length) return;
 		try {
 			const { items, more } = await arbor.backend.older(this.session, chat.items[0].id);
 			chat.items.unshift(...items);
@@ -132,8 +133,24 @@ export class Followed {
 		} catch (error) {
 			say(error);
 		}
-		this.fetching = false;
-	};
+	}
+
+	/** The row that a piece of text was taken from, before the message that quotes it; what isn't here yet is fetched. It is opened. */
+	async holder(quote: string, before: number): Promise<string | undefined> {
+		for (;;) {
+			const items = this.chat?.items ?? [];
+			const found = holderOf(items.filter(({ id }) => id < before), quote);
+			if (found) {
+				await new Promise(requestAnimationFrame);
+				const key = [...this.rows.values()].find((row) => row.items.some(({ id }) => id === found.id))?.key;
+				if (key && found.type !== "message" && found.type !== "text") this.fold(key, true);
+				return key;
+			}
+			const [first] = items;
+			await this.older();
+			if (this.chat?.items[0] === first) return;
+		}
+	}
 
 	/** The whole of an item that was too long to send. */
 	async whole(id: number): Promise<void> {
