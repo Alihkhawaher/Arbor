@@ -29,6 +29,8 @@ interface Tab {
 
 export class Tabs implements vscode.Disposable {
 	private readonly tabs = new Map<string, Tab>();
+	/** How often a place was asked for. Who is still looking for one when the next comes gives up. */
+	private asked = 0;
 	/** The chat that was in front last: what comes from the editor goes there. */
 	private last: Tab | undefined;
 	/** The one that was in front last, as long as it is open: also while a file is looked at. */
@@ -65,10 +67,13 @@ export class Tabs implements vscode.Disposable {
 
 	/** Shows a place: in the tab that has it already, else in a new one. */
 	async open(place: Place): Promise<void> {
+		const mine = ++this.asked;
 		let there = this.at(place);
 		const names = there ? [] : this.asleep(place);
 		if (names.length) {
-			await this.wake(place, names).catch(() => {});
+			await this.wake(place, names, mine).catch(() => {});
+			// The user is elsewhere by now: nothing comes in front of that.
+			if (mine !== this.asked) return;
 			// Also what another click opened meanwhile.
 			there = this.at(place);
 		}
@@ -114,7 +119,7 @@ export class Tabs implements vscode.Disposable {
 	 * After a restart VS Code gives a tab back only when it is looked at, and until then nothing but its name can be seen. So those
 	 * with such a name are looked at, until one has the place.
 	 */
-	private async wake(place: Place, names: string[]): Promise<void> {
+	private async wake(place: Place, names: string[], mine: number): Promise<void> {
 		for (const { tabs, viewColumn } of vscode.window.tabGroups.all) {
 			const back = [...this.tabs.values()].map(({ panel }) => panel).filter((panel) => panel.viewColumn === viewColumn);
 			for (const [index, tab] of tabs.entries()) {
@@ -123,12 +128,13 @@ export class Tabs implements vscode.Disposable {
 				if (back.filter(({ title }) => title === tab.label).length >= named) continue;
 				const before = this.tabs.size;
 				await vscode.commands.executeCommand(`workbench.action.focus${GROUPS[viewColumn - 1]}EditorGroup`);
+				if (mine !== this.asked) return;
 				await vscode.commands.executeCommand("workbench.action.openEditorAtIndex", index);
 				// One that comes back with another place ends the waiting too, and so does one that was back already: the next may have it.
 				const until = Date.now() + WAKES;
 				do await new Promise((done) => setTimeout(done, 20));
-				while (this.tabs.size === before && !back.some(({ active, title }) => active && title === tab.label) && Date.now() < until);
-				if (this.at(place)) return;
+				while (this.tabs.size === before && !back.some(({ active, title }) => active && title === tab.label) && mine === this.asked && Date.now() < until);
+				if (this.at(place) || mine !== this.asked) return;
 			}
 		}
 	}

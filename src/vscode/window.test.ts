@@ -449,6 +449,24 @@ test("looking for a tab that isn't back passes by those that are, and what is ke
 	await Promise.all([three.click(), three.click()]);
 	expect(code.panels).toHaveLength(2);
 
+	// A later click counts: what was still looked for stays behind, also when it comes back after that.
+	for (const comes of [true, false]) {
+		const late = await again();
+		code.does["workbench.action.openEditorAtIndex"] = (index: number) => {
+			if (index === 0) return code.panels[0].show(true);
+			code.panels[0].show(false);
+			if (comes) setTimeout(() => late.back(b), 60);
+		};
+		const first = late.click();
+		await pause(40);
+		await code.run("arbor.settings");
+		await first;
+		await pause(80);
+		const settings = code.panels.find(({ title }) => title === "Arbor Settings")!;
+		expect([code.panels.length, settings.revealed]).toEqual([comes ? 3 : 2, 0]);
+		expect(code.panels.filter(({ revealed }) => revealed)).toEqual([]);
+	}
+
 	// What is kept goes with the last tab of that name.
 	const four = await again();
 	code.groups = [{ viewColumn: 1, tabs: [tab()] }];
