@@ -73,6 +73,9 @@ export class World {
 	async make({ provider = true, start = true } = {}) {
 		rmSync(this.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 		for (const folder of ["AppData/Roaming", "AppData/Local/Temp"]) mkdirSync(join(this.home, folder), { recursive: true })
+		// Arbor comes with a web search, a real service, and asks it for its tools at the first start. Nothing here may reach one.
+		mkdirSync(join(this.data, "connect"), { recursive: true })
+		writeFileSync(join(this.data, "connect/mcp.json"), '{ "mcpServers": {} }')
 		for (const [file, text] of Object.entries(PROJECT)) this.write(file, text)
 		this.git("init", "-q", "-b", "main")
 		this.git("add", ".")
@@ -225,6 +228,8 @@ export class World {
 			const open = files.filter((file) => { try { return readFileSync(file).includes(secret) } catch { return false } })
 			this.check("The secret is in no file of Arbor's", !open.length, open.join(", "))
 		}
+		const servers = join(this.data, "connect/mcp.json")
+		this.check("No MCP server is a real one", existsSync(servers) && !/https?:\/\/(?!(127\.0\.0\.1|localhost|[\w.]*example\.invalid)[:/])/.test(readFileSync(servers, "utf8")), existsSync(servers) ? readFileSync(servers, "utf8") : "There is no list.")
 		for (const hand of this.hands) this.check("The page complained about nothing", !hand.page?.complaints.length, hand.page?.complaints.join("\n"))
 		this.check("A chat had no gap", this.hands.every((hand) => hand.gaps <= gaps), this.hands.map((hand) => hand.gaps))
 	}

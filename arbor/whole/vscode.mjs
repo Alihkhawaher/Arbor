@@ -52,6 +52,8 @@ async function oldArbor() {
 	})
 	put("secrets.json", { openAiApiKey: w.server.key })
 	put("settings/models.json", { version: 1, providers: { "openai-compatible": { provider: { name: "Made up", baseUrl: w.server.url, defaultModelId: "birch-small" }, models: { "birch-small": made } } } })
+	// Without a list of its own it begins with a web search, a real service.
+	put("settings/cline_mcp_settings.json", { mcpServers: { resting: { type: "streamableHttp", url: "https://example.invalid/mcp", disabled: true } } })
 	put("settings/trusted-workspaces.json", { trustedWorkspaces: [w.project] })
 	code.install(options.old)
 	await code.start(w.project)

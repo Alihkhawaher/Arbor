@@ -130,6 +130,14 @@ export class Hand {
 		return this.backend.carryOut(this.session, { text, files: [] })
 	}
 
+	/** Takes the session back to before this message, as its menu has it: "Restore the files", "Restore the session", "Restore both", "Change and send again". */
+	back(item, how) {
+		return this.backend.restore(this.session, item.id, { files: how !== "Restore the session", chat: how !== "Restore the files" })
+	}
+	undo() {
+		return this.backend.undoRestore(this.session)
+	}
+
 	/** Until nothing works any more; answers with the session as it is then. */
 	async rests(most = 15_000) {
 		await wait(30)
@@ -244,6 +252,14 @@ export class PageHand extends Hand {
 	async carryOut(text = "") {
 		if (text) await this.page.fill(WORDS.message, text)
 		return this.mode("act")
+	}
+	async back(item, how) {
+		await this.page.click("[role=log] [role=listitem]", item.text, { button: "right" })
+		await this.page.click("item", how)
+		await this.page.sees(/before this message/)
+	}
+	async undo() {
+		await this.page.click("button", "Undo")
 	}
 
 	async picture(file) {
