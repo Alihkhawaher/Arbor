@@ -21,6 +21,8 @@ import { Attached, Media } from "./media";
 export interface Hand {
 	followed: Followed;
 	leads: Leads;
+	/** What the model thinks is open, but for what was folded by hand. */
+	thinks: boolean;
 	/** The menu of a message of the user's. */
 	menu: (item: MessageItem) => MenuItems;
 }
@@ -258,7 +260,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 	const [item] = row.items;
 	const ends = { first: row.first, last: row.last };
 	const { followed } = hand;
-	const folds = (open = followed.opened.get(row.key) ?? false) => ({ open, onOpen: () => followed.fold(row.key, !open) });
+	const folds = (open = followed.opened.get(row.key) ?? (item.type === "thinking" && hand.thinks)) => ({ open, onOpen: () => followed.fold(row.key, !open) });
 	const thinks = useClock(item.type === "thinking" && item.took === null);
 	if (row.items.length > 1) {
 		return (

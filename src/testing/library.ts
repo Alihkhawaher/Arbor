@@ -204,6 +204,7 @@ const SETTINGS: Setting[] = [
 	setting("asks.web", "Approvals", "Open web pages", "Read a page or search the web.", { type: "switch" }, true),
 	setting("rules.own", "Rules", "Your rules", "Every session reads them first.", { type: "text", lines: true }, "Write dates as 31 January."),
 	setting("rules.prompt", "Rules", "System prompt", "What every model is told about its work, in place of Arbor's own. New sessions take a change.", { type: "text", lines: true }, "You work for the user.\n\n# Work\n\nLook before you change something.\n\n# Answers\n\nSay what you did, in a few words."),
+	setting("look.thinking", "Look", "Show what the model thinks", "In every chat it is open while it is written, and stays open.", { type: "switch" }, false),
 	setting("commands.shell", "Commands", "Shell", "What commands are typed into.", { type: "choice", choices: [{ value: "auto", label: "The best that is there" }, { value: "powershell", label: "PowerShell" }] }, "auto"),
 	setting("commands.never", "Commands", "Never run", "Commands that begin so are refused.", { type: "list" }, ["shutdown", "format"]),
 	setting("memory.on", "Memory", "Session memory", "Search in all earlier sessions.", { type: "switch" }, true),

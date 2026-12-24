@@ -135,12 +135,12 @@ export async function openLink(url: string): Promise<void> {
 
 const openFolders = () => (vscode.workspace.workspaceFolders ?? []).map(({ uri }) => uri.fsPath);
 
+/** VS Code puts something of its own before the name. */
+export const isOurs = ({ input }: vscode.Tab) => input instanceof vscode.TabInputWebview && input.viewType.endsWith(TAB);
+
 /** Where a file opens so that it doesn't cover the chat that names it: in a group that shows no page of ours, else in a new one. */
 function beside(): vscode.ViewColumn {
-	const ours = ({ activeTab }: vscode.TabGroup) =>
-		// VS Code puts something of its own before the name.
-		activeTab?.input instanceof vscode.TabInputWebview && activeTab.input.viewType.endsWith(TAB);
-	return vscode.window.tabGroups.all.find((group) => !ours(group))?.viewColumn ?? vscode.ViewColumn.Beside;
+	return vscode.window.tabGroups.all.find(({ activeTab }) => !activeTab || !isOurs(activeTab))?.viewColumn ?? vscode.ViewColumn.Beside;
 }
 
 /**

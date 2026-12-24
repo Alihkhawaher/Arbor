@@ -24,7 +24,7 @@ export class Side implements vscode.WebviewViewProvider, vscode.Disposable {
 		private readonly context: vscode.ExtensionContext,
 		private readonly program: Promise<Omit<Program, "shell">>,
 		private readonly known: Known,
-		private readonly open: (place: Place) => void,
+		private readonly open: (place: Place) => Promise<void>,
 	) {
 		// Kept while it is hidden: loaded anew it takes most of a second with some hundred sessions.
 		const webviewOptions = { retainContextWhenHidden: true };

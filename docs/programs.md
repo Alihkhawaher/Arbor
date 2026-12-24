@@ -12,7 +12,7 @@ One page and one engine, put together in two ways. Both work on the same folder,
 - **Commands:** *New Session*, *Go to Session...*, *Next Session* and *Previous Session* (Ctrl+Alt+] and Ctrl+Alt+[) work without the side
   bar, in its order. *Rename Session...*, *Move Session to Project...* and *Delete Session...* are for the session whose tab is in front.
 - **A tab** for each session, and for the settings, the schedules, the vault, the memory, the connectors, the browser and the use of
-  models. After a restart they are there again, with what was typed and not sent. The one in front is marked in the side bar.
+  models. After a restart they are there again, with what was typed and not sent, and each has still one tab. The one in front is marked in the side bar.
 - **From the editor:** selected text, files, a problem ("Fix with Arbor") and the terminal's text go into the message box of the
   session that was in front last.
 - **Files** named in a chat open beside it. What a session changed is shown as before and after in VS Code's own view.

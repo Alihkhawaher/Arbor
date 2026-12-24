@@ -75,6 +75,7 @@ const SCREENS: Record<string, Screen> = {
 	},
 	first: { at: chat(null), set: (made) => void ((made.providersNow = []), (made.values = {}), (made.begins.folders = [])) },
 	second: { at: chat(null), set: (made) => void (made.values = {}) },
+	thinking: { at: chat("late"), set: (made) => void (made.values = { ...made.values, "look.thinking": true }), then: async (browser) => void (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0")) },
 	menu: { at: chat("winter"), then: (browser) => browser.click(".mine", "right") },
 	model: { at: chat("done"), then: (browser) => browser.click(".choice[role=combobox]") },
 	fill: { at: chat("done"), then: (browser) => browser.click(".fill") },

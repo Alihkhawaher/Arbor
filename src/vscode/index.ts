@@ -97,13 +97,13 @@ function commands(program: Promise<Arbor>, known: Known, tabs: Tabs) {
 		const list = known.list();
 		const now = list.findIndex(({ id }) => id === tabs.session);
 		const next = list.at(now < 0 ? 0 : (now + by) % list.length);
-		if (next) chat(next.id);
+		if (next) await chat(next.id);
 	};
 	const example = async (look: boolean) => {
 		const engine = await backend();
 		const found = (await engine.templates()).find(({ recorded }) => recorded);
 		if (!found) throw new Error("The example is not there.");
-		chat((await engine.useTemplate(found.id, look)).id);
+		await chat((await engine.useTemplate(found.id, look)).id);
 	};
 	const askFolder = async (title: string) => {
 		const options = { title, canSelectFolders: true, canSelectFiles: false, openLabel: "Use This Folder" };
@@ -135,7 +135,7 @@ function commands(program: Promise<Arbor>, known: Known, tabs: Tabs) {
 			await known.ready;
 			const items = known.list().map((info) => ({ label: known.title(info), description: info.folder, id: info.id }));
 			const picked = await vscode.window.showQuickPick(items, { placeHolder: "Go to a session", matchOnDescription: true });
-			if (picked) chat(picked.id);
+			if (picked) await chat(picked.id);
 		},
 
 		async rename() {
