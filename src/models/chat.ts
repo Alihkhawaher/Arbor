@@ -189,6 +189,7 @@ class Reader {
 			call = { index, id, place: -1, early: "" };
 			calls.push(call);
 			out.calling = true;
+			this.tags.settle();
 		}
 		call.id ||= id;
 		call.early += typeof given === "string" ? given : isObject(given) ? JSON.stringify(given) : "";
