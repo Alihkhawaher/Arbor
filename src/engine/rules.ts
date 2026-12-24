@@ -1,10 +1,11 @@
 /**
- * The agent changes the user's own rules, and the user is told of it. Each such change stands in a list of its own, `changes.jsonl` in
- * Arbor's data, so it outlives its session: for the way back, for telling a user who wasn't there, and for the history to come.
+ * What an agent changes that lasts for the user's other sessions, and how the user is told of it: their own rules, by the tool that is here,
+ * and the shared skills, which their tools tell by `did`. Each such change stands in a list of its own, `changes.jsonl` in Arbor's data, so it
+ * outlives its session: for the way back, for telling a user who wasn't there, and for the history to come.
  */
 
 import { join } from "node:path";
-import type { NoteItem, Told, Tool, ToolContext } from "../api";
+import type { Changed, NoteItem, Told, Tool, ToolContext } from "../api";
 import { Lines, locked, newId, readBack, reason } from "./disk";
 import type { Core } from "./engine";
 
@@ -13,13 +14,24 @@ const LONGEST = 20_000;
 /** `item`: the call; for what the user took back, the number of the note that says so. "forth": that was undone. */
 type Change = {
 	id: string; at: number; what: "change" | "back" | "forth"; session: string; title: string; item: number; by: "user" | "bypass";
-	changed: Told[];
+	changed: (Changed | Told)[];
 };
+type OfRules = Change & { changed: [Told] };
+/** `asked`: the user was asked about this very call, and said yes. */
+export type OwnContext = ToolContext & { item: number; readonly asked: boolean; did(what: { changed?: (Changed | Told)[] }): void };
 /** In Arbor's own line an agent's words, as a title may be, stand in quotes and can't end them. */
 const quoted = (title: string) => {
 	const name = title.replace(/\s+/g, " ").replaceAll('"', "'").trim();
 	return `"${name.length > 60 ? `${name.slice(0, 59)}…` : name}"`;
 };
+/** In Arbor's words, but for a name. */
+function wordsOf(changed: Changed[]): string {
+	const rules = changed.some(({ kind }) => kind === "rules");
+	const skills = [...new Set(changed.filter(({ kind }) => kind === "skill").map(({ name }) => name))];
+	if (!skills.length) return rules ? "your rules were changed" : "something of yours was changed";
+	if (rules) return "your rules and skills were changed";
+	return skills.length > 1 ? "your skills were changed" : `your skill ${quoted(skills[0])} was changed`;
+}
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 /** The lines from the first to the last one that differ, as a diff. */
@@ -73,13 +85,37 @@ export class Rules {
 				kind: "rules", name: "Your rules", path: null, state: before ? (made.after ? "changed" : "gone") : "new", added, removed, kept: true,
 				before, ...made,
 			};
-			change = { id: newId(), at: Date.now(), ...about, title: store.session(about.session).title, changed: [told] };
-			locked(this.#path, () => this.#add(change!));
+			change = this.#list(about, [told]);
 			const { [RULES]: _, ...others } = values;
 			return made.after.trim() ? { ...others, [RULES]: made.after } : others;
 		});
 		if (change) this.core.changed("settings");
 		return change;
+	}
+
+	#list(about: Omit<Change, "id" | "at" | "changed" | "title">, changed: Change["changed"]): Change {
+		const change = { id: newId(), at: Date.now(), ...about, title: this.core.store.session(about.session).title, changed };
+		locked(this.#path, () => this.#add(change));
+		return change;
+	}
+
+	/** The line in the chat and the notice, with the way to the call. */
+	#say({ session, item, id, changed }: Change) {
+		const words = wordsOf(changed);
+		const text = `${words[0].toUpperCase()}${words.slice(1)}.`;
+		const way = { item, change: id };
+		this.core.note(session, text, "info", way);
+		this.core.tell({ type: "notice", session, text, ...way });
+	}
+
+	/** `ToolContext.did`. It may come when the call is long over. What was done is done, so a trouble here is none of the tool's. */
+	did(session: string, item: number, by: Change["by"], changed: Change["changed"]) {
+		if (!changed.length || !this.core.store.has(session)) return;
+		try {
+			this.#say(this.#list({ what: "change", session, item, by }, changed));
+		} catch (error) {
+			console.error(`The user couldn't be told in the chat that ${wordsOf(changed)}: ${reason(error)}`);
+		}
 	}
 
 	#add(line: Change | { told: number }) {
@@ -119,21 +155,16 @@ export class Rules {
 			};
 		},
 		run: async ({ old_string, new_string }, context) => {
-			const { session, foreign, outside, item } = context as ToolContext & { item: number };
-			const by = session.asking === "bypass" && !foreign && !outside ? "bypass" : "user";
-			const about = { what: "change", session: session.id, item, by } as const;
-			const change = this.#change((now) => this.#edited(now, this.#of(old_string), this.#of(new_string)), about);
-			const text = "Your rules were changed.";
-			const way = { item, change: change!.id };
-			this.core.note(session.id, text, "info", way);
-			this.core.tell({ type: "notice", session: session.id, text, ...way });
+			const { session, item, asked } = context as OwnContext;
+			const about = { what: "change", session: session.id, item, by: asked ? "user" : "bypass" } as const;
+			this.#say(this.#change((now) => this.#edited(now, this.#of(old_string), this.#of(new_string)), about)!);
 			return { ok: true, text: "Done, and the user is told. It counts in every new session, and in this one from when its chat is made shorter." };
 		},
 	};
 
 	// ---- Who wasn't there
 
-	/** What Bypass let through since the user was told last. */
+	/** What ran without a question since the user was told last. */
 	#untold(): Change[] {
 		const found: Change[] = [];
 		readBack(this.#path, (line: Change | { told: number }) => {
@@ -157,7 +188,7 @@ export class Rules {
 					if (from === session) continue;
 					const its = all.filter((one) => one.session === from);
 					const [{ title, item, id }] = its;
-					this.core.note(session, `While you were away your rules were changed, in ${quoted(title)}.`, "info", {
+					this.core.note(session, `While you were away ${wordsOf(its.flatMap(({ changed }) => changed))}, in ${quoted(title)}.`, "info", {
 						...(this.core.store.has(from) && { session: from, ...(its.length === 1 && { item }) }),
 						...(its.length === 1 && { change: id }),
 					});
@@ -165,15 +196,16 @@ export class Rules {
 				if (all.length) this.#add({ told: Date.now() });
 			});
 		} catch (error) {
-			console.error(`What was changed in the rules couldn't be told, and is with the next message: ${reason(error)}`);
+			console.error(`What was changed couldn't be told, and is with the next message: ${reason(error)}`);
 		}
 	}
 
 	// ---- Back
 
-	#by(session: string): Change[] {
-		const found: Change[] = [];
-		readBack(this.#path, (line: Change) => void (line.session === session && found.push(line)));
+	/** The changes of the rules, the newest first. Skills are files: they go back with those, by `Checkpoints`. */
+	#by(session: string): OfRules[] {
+		const found: OfRules[] = [];
+		readBack(this.#path, (line: OfRules) => void (line.session === session && line.changed[0].kind === "rules" && found.push(line)));
 		return found;
 	}
 

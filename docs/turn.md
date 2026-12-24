@@ -31,7 +31,10 @@ characters at most. When it asks stands in [asking.md](asking.md). In Bypass it 
 - **going back to before a message** with the files takes the rules back, too, when nothing else changed them since; its undo puts them forth.
   Going back in the chat only leaves them, and the note says so.
 
-Each change stands in `changes.jsonl`, with the text before and after, and stays when its session is deleted. The settings page saves the
+A changed **shared skill** is told the same way, "Your skill "deploy" was changed.", once for each call, also when the call failed, and again when
+a command that was left running changed more. Skills are files: they go back with the files, not with the rules.
+
+Each change stands in `changes.jsonl`, of the rules with the text before and after, and stays when its session is deleted. The settings page saves the
 rules only while they are still what it showed.
 
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
