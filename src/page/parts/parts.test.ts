@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Color, contrast, fit, readColor } from "../look";
 import { kindOf } from "./file-icon";
-import { byLetter, nextIndex } from "./keys";
+import { byLetter, nextIndex, typing } from "./keys";
 import { Heights, placeBeside } from "./places";
 
 test("a file's kind is known by its name's end, and by a few whole names", () => {
@@ -76,6 +76,14 @@ describe("keys", () => {
 		expect(byLetter("R", 2, words)).toBe(0);
 		expect(byLetter("x", 0, words)).toBe(-1);
 		expect(byLetter("Enter", 0, words)).toBe(-1);
+	});
+	test("letters typed quickly are the beginning of a name; one again and again goes on", () => {
+		const words = ["Rename", "Delete", "Remove", "Rest"];
+		const type = (text: string) => {
+			const find = typing();
+			return [...text].reduce((at, letter) => find(letter, at, words), 1);
+		};
+		expect([type("r"), type("ren"), type("res"), type("rr"), type("rrr"), type("rex")]).toEqual([2, 0, 3, 3, 0, -1]);
 	});
 });
 

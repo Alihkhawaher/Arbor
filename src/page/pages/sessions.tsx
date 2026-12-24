@@ -1,9 +1,10 @@
 /** The side bar: the main screens, the projects with their sessions, and the small icons. Beside every screen in a browser, and all of Arbor's side bar in VS Code. */
 
 import type { Project, SessionInfo } from "../../api";
-import { ChevronDown, ChevronRight, Clock, Folder, FolderPlus, MoreHorizontal, Plus, Search, Square, Terminal, X } from "../../view/icons";
+import { ChevronDown, ChevronRight, Clock, Folder, FolderPlus, MoreHorizontal, Plus, Search, Square, Terminal, X, Zap } from "../../view/icons";
 import { Finder } from "../../view/search";
 import { formOf, keepForm } from "../kept";
+import { titlesOf } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Field } from "../parts/field";
 import { Mark } from "../parts/mark";
@@ -15,7 +16,7 @@ import { arbor, begun, front, go, place, run, sessions, useAsked, useClock } fro
 import { nameOf } from "../say";
 import { stateOf } from "../session/items";
 import { type Asked, Rename, SessionAsked, sessionItems } from "../session/session";
-import { type Child, useMemo, useRef, useState } from "../view";
+import { type Child, useLayoutEffect, useMemo, useRef, useState } from "../view";
 import { foundRows, type Hand, iconOf, rowsOf, sameRows, type SideRow } from "./rows";
 import { Small, Top, Waiting } from "./top";
 
@@ -38,6 +39,8 @@ function keepHand(hand: Hand): void {
 const DUE = "due";
 
 const infoOf = (id: string) => sessions.value.find((info) => info.id === id);
+/** All sub sessions of one, also theirs. */
+const insideOf = (id: string): SessionInfo[] => sessions.value.filter(({ parent }) => parent === id).flatMap((info) => [info, ...insideOf(info.id)]);
 const openLog = (path: string) => void run(arbor.shell.openFile(path, null));
 
 export function Sessions() {
@@ -49,6 +52,7 @@ export function Sessions() {
 	const [projects] = useAsked(() => arbor.backend.projects(), [], "projects");
 	const [providers] = useAsked(() => Promise.all([arbor.backend.providers(), arbor.backend.knownProviders()]), [], "providers");
 	const icons = useMemo(() => new Map(providers?.[0].map((one) => [one.id, iconOf(one, providers[1])])), [providers]);
+	const titles = useMemo(() => titlesOf(providers?.[0] ?? []), [providers]);
 	const [words, setWords] = useState("");
 	const [hand, setHand] = useState(handOf);
 	const [menu, setMenu] = useState<{ row: SideRow; at: Element | { x: number; y: number } } | null>(null);
@@ -58,7 +62,7 @@ export function Sessions() {
 	const found = words.trim() ? finder.search(words).map(({ item }) => item) : null;
 	const on = at?.page === "chat" ? at.session : null;
 	const drawn = useRef(new Map<string, { says: string; row: SideRow }>()).current;
-	const rows = sameRows(found ? foundRows(found, icons) : rowsOf(all, projects ?? [], { on, hand, icons, now }), drawn);
+	const rows = sameRows(found ? foundRows(found, { icons, titles, now }) : rowsOf(all, projects ?? [], { on, hand, icons, titles, now }), drawn);
 
 	const fold = (id: string, open: boolean) => {
 		// What is again as it was at first goes by itself from then on. What is gone needs no place.
@@ -108,12 +112,16 @@ export function Sessions() {
 	};
 
 	/** What a row has beside its words. It is drawn again only when the row says something else, so it asks for the rest when it is pressed. */
+	// In VS Code it has the side bar's own colours.
+	useLayoutEffect(() => {
+		if (begun.where === "vscode") document.body.dataset.place = "side";
+	}, []);
 	const latest = useRef(items);
 	latest.current = items;
 	const draw = useRef((row: SideRow): Child => {
 		const more = <MenuButton icon={<MoreHorizontal size={16} />} label={`More for ${row.name}`} items={() => latest.current(row)} />;
 		const folds = row.open !== undefined && <span className={row.open ? "fold" : "fold closed"}>{row.open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}</span>;
-		const title = <bdi className="title cut">{row.name}</bdi>;
+		const title = <bdi className="title cut" data-tip={row.type === "session" ? row.tip : undefined}>{row.name}</bdi>;
 		if (row.type === "older") return <><span className="lead" /><span className="quiet">{row.name}</span></>;
 		if (row.type === "project") {
 			return (
@@ -127,8 +135,17 @@ export function Sessions() {
 		const state = row.type === "session" ? stateOf(row.state) : undefined;
 		return (
 			<>
-				<span className="lead">{row.type === "job" ? (row.kind === "timer" ? <Clock size={14} /> : <Terminal size={14} />) : state ? <Mark state={state} /> : row.icon && <ProviderIcon of={row.icon} />}</span>{title}{folds}
-				<span className="end">{row.type === "session" && row.want ? <span className="wants">{row.want}</span> : <span className="number">{row.end}</span>}</span>
+				<span className="lead">{row.type === "job" ? (row.kind === "timer" ? <Clock size={14} /> : <Terminal size={14} />) : state && <Mark state={state} />}</span>{title}{folds}
+				<span className="end">
+					{row.type === "session" && (
+						<>
+							{row.waits + row.works > 0 && <Waiting short waits={row.waits} works={row.works} among={() => insideOf(row.session)} />}
+							{row.bypass && <span className="small-sign"><Zap size={12} /></span>}
+							{row.icon && <span className="small-sign"><ProviderIcon of={row.icon} size={12} /></span>}
+						</>
+					)}
+					{row.type === "session" && row.want ? <span className="wants">{row.want}</span> : !(row.type === "session" && row.waits) && <span className="number">{row.end}</span>}
+				</span>
 				<span className="acts">
 					{row.type === "session" && row.state === "working" && <IconButton icon={<Square size={14} />} label="Stop" onPress={() => void run(arbor.backend.stop(row.session))} />}
 					{row.type === "job" && <IconButton icon={<X size={14} />} label={row.kind === "timer" ? "Take the timer away" : "Stop the command"} onPress={() => void run(arbor.backend.stopJob(row.session, row.job))} />}

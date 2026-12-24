@@ -1,5 +1,5 @@
 import { type Child, flushSync, type Happening, memo, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
-import { byLetter, held } from "./keys";
+import { held, typing } from "./keys";
 
 /** A row of a tree, which is a flat list here: `at` of `of` in its own level. */
 export interface Twig {
@@ -42,7 +42,7 @@ export interface TreeProps<T extends Twig> {
 
 /**
  * Rows of one height that fold, inside of an element that scrolls (`.scrolls`) with other things. Only those in sight are drawn.
- * It is one stop for the Tab key: up, down, Home, End, a page and first letters go through it, left and right fold or go to the parent.
+ * It is one stop for the Tab key: up, down, Home, End, a page and the first letters of a name go through it, left and right fold or go to the parent.
  * The keyboard stays on its row wherever that goes, and when it is gone, on the one that took its place.
  */
 export function Tree<T extends Twig>(p: TreeProps<T>) {
@@ -55,6 +55,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 	const mine = useRef(false);
 	const draws = useRef(false);
 	const seen = useRef<string | null>(null);
+	const byLetters = useRef(typing()).current;
 	draws.current = true;
 
 	const find = (id: string | null) => (id === null ? -1 : rows.findIndex((row) => row.id === id));
@@ -133,7 +134,7 @@ export function Tree<T extends Twig>(p: TreeProps<T>) {
 			else goTo(key === "ArrowRight" ? (row.open ? index + 1 : -1) : rows.findLastIndex((each, place) => place < index && each.level < row.level));
 		} else {
 			const steps: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: rows.length - 1, PageDown: Math.min(rows.length - 1, index + page), PageUp: Math.max(0, index - page) };
-			const next = steps[key] ?? byLetter(key, index, rows.map(({ name }) => name));
+			const next = steps[key] ?? byLetters(key, index, rows.map(({ name }) => name));
 			if (!(key in steps) && next < 0) return;
 			goTo(next);
 		}

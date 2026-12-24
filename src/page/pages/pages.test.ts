@@ -53,7 +53,7 @@ test("words that were found stand out, whatever they are made of", () => {
 
 const NOW = new Date(2026, 11, 24, 12).getTime();
 const some = (id: string, state: SessionInfo["state"] = "idle", ago = 0, more: Partial<SessionInfo> = {}) =>
-	({ id, title: id, state, updated: NOW - ago * 60_000, project: null, parent: null, jobs: [], model: null, usage: null, asking: "auto", now: null, ...more }) as unknown as SessionInfo;
+	({ id, title: id, state, updated: NOW - ago * 60_000, project: null, parent: null, folder: "/work/shop", jobs: [], model: null, usage: null, asking: "auto", now: null, ...more }) as unknown as SessionInfo;
 const SHOP: Project = { id: "shop", name: "Shop", folder: "/shop" };
 const inShop = { project: "shop" };
 /** Each row as "level name", with + or - when it folds. */
@@ -101,6 +101,13 @@ describe("the rows of the side bar", () => {
 		const icon = (known: string, url: string) => iconOf({ id: "", name: "", known, values: { url }, secrets: [] }, []);
 		expect(["http://127.0.0.1:1", "http://box:1", "http://[::1]:1", "http://172.20.0.3", "http://172.40.0.3", "https://models.example.org", ""].map((url) => icon("custom", url))).toEqual(["local", "local", "local", "local", "cloud", "cloud", "cloud"]);
 		expect([icon("anthropic", ""), icon("openrouter", ""), icon("azure-openai", "")]).toEqual(["claude", "openrouter", "openai"]);
+	});
+	test("a row says how many sub sessions work inside, and those that wait when they aren't in sight; the hint has what there is no room for", () => {
+		const list = [some("a", "idle", 0, { model: { provider: "x", model: "oak-7b" }, asking: "bypass" } as never), some("b", "working", 0, { parent: "a" }), some("c", "waitsForYou", 0, { parent: "b" })];
+		const titles = new Map([["x", "Workshop"]]);
+		const of = (hand: Record<string, boolean>) => rowsOf(list, [], { hand, titles, now: NOW })[1];
+		expect(of({})).toMatchObject({ waits: 0, works: 1, bypass: true, tip: "a\nshop\noak-7b, Workshop\nBypass: it asks for nothing", words: "a, bypass, 1 inside working, now" });
+		expect(of({ "s:a": false })).toMatchObject({ waits: 1, works: 1, words: "a, bypass, 1 inside waiting for you, 1 inside working, now" });
 	});
 	test("a row that says the same stays the same, so it isn't drawn again", () => {
 		const before = new Map();

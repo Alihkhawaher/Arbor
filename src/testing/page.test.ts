@@ -1560,6 +1560,8 @@ describe("the page", () => {
 		expect(await go("End")).toBe("Mail through our own server");
 		expect(await go("ArrowDown")).toBe("Mail through our own server");
 		expect(await go("r")).toBe("Read the old catalogue");
+		await wait(850);
+		expect(await go("l o n")).toBe("Longer loans in winter");
 		expect(await go("Home ArrowLeft")).toBe("Seed library -");
 		expect(await listed()).toEqual(["Seed library", "No project", "-Mail through our own server"]);
 		expect(await run(`${row("Seed library")}.getAttribute("aria-label")`)).toBe("Seed library, project, 3 waiting for you, 3 working");
@@ -1648,6 +1650,7 @@ describe("the page", () => {
 
 	inPage("in VS Code the side bar opens tabs and marks the one in front", async () => {
 		await openAt({ page: "sessions" }, (program) => void (program.begins.where = "vscode"));
+		expect(await run("document.body.dataset.place")).toBe("side");
 		expect(await run("document.querySelectorAll('.row.on').length")).toBe(0);
 		made.tell({ type: "front", place: { page: "chat", session: "winter" } });
 		await browser.rest();

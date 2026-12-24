@@ -20,7 +20,7 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 | **Bypass** | The one thing that is dark on light, or light on dark: its half of Auto \| Bypass, with a line round the message box. It has no colour, as amber is taken and nothing has failed. |
 | **Icons** | 16 (14 in a line), drawn in lines, from `view/icons`. One without a word has a `label`: tip and screen reader in one. |
 | **Files** | `FileIcon` by `kindOf(name)`, always beside the name. The one place where a colour only says what kind of thing it is. Code is a tile with its letters, a document a sheet with a folded corner, what is looked at or listened to a wide frame: a new kind needs a drawing of its own, not only a colour, as many see red and green alike. |
-| **Side bar** | One thing that scrolls, without lines: only space parts the list from the projects. Good from 170 px on: under 190 the marks alone say what waits and works, so that the names keep the room. At rest a session has its provider's icon, where there are several. |
+| **Side bar** | One thing that scrolls, without lines: only space parts the list from the projects. Good from 170 px on: under 190 the marks alone say what waits and works, so that the names keep the room. Small before the time stand how many sub sessions work inside, the sign of Bypass, and the provider's icon where there are several; under 190 the last two are only in the hint. In VS Code its ground is that of VS Code's side bar. |
 
 ## Words
 

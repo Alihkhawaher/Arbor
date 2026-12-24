@@ -44,11 +44,13 @@ One page and one engine, put together in two ways. Both work on the same folder,
 - **In a project** comes first what waits for you, then what works, then what was used last. Six at rest are shown, and "14 older" opens the
   others. A session counts as the most urgent of its sub sessions. At its end a row says what is wanted (Allow, Asks, Needs), how fast it
   writes, or when it was used last.
+- **Small before the time** stand how many sub sessions work inside, a flash for Bypass, and the provider's icon where you have several. What waits inside of a folded one takes
+  the place of the time. In a narrow side bar the last two go. The hint on a name says its folder, its model and the provider.
 - **Sub sessions and jobs** (commands left running, timers) stand under their session, open while one of them has something to say.
 - **A folded project** still says how many wait and work in it, and shows the session in front.
 - **Nothing folds by itself.** What you fold or open stays so, also after a restart.
 - **The session in front** is brought into sight when it opens, and not again while you scroll elsewhere.
-- **Keys:** up, down, Home, End, a page and first letters go through the rows; left and right fold and open, or go to the parent; Enter
+- **Keys:** up, down, Home, End, a page and the first letters of a name go through the rows; left and right fold and open, or go to the parent; Enter
   opens, F2 renames, Delete deletes after a question. The menu key has everything else.
 
 ## `arbor web`

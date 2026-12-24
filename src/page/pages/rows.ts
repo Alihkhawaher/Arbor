@@ -2,12 +2,13 @@
 
 import type { Job, KnownProvider, Project, Provider, SessionInfo } from "../../api";
 import type { Twig } from "../parts/tree";
-import { ago, soon } from "../say";
+import { ago, nameOf, soon } from "../say";
 
 /** All that is drawn of a row, and nothing else: a session that works changes many times a second, its row hardly ever. */
 export type SideRow = Twig & (
 	| { type: "project"; project: string | null; waits: number; works: number }
-	| { type: "session"; session: string; state: SessionInfo["state"]; want: string; end: string; icon: string }
+	/** `waits`: sub sessions that wait and aren't in sight. `works`: all that work. `tip`: what there is no room for. */
+	| { type: "session"; session: string; state: SessionInfo["state"]; want: string; end: string; icon: string; bypass: boolean; waits: number; works: number; tip: string }
 	| { type: "job"; session: string; job: string; kind: Job["kind"]; end: string }
 	| { type: "older" }
 );
@@ -45,8 +46,9 @@ export function familiesOf(all: readonly SessionInfo[]): Family[] {
 }
 const allOf = (list: Family[]): SessionInfo[] => list.flatMap(({ info, under }) => [info, ...allOf(under)]);
 
-/** `on`: the session in front, which is never hidden. `icons`: of each provider, by its id. */
-export function rowsOf(all: readonly SessionInfo[], projects: readonly Project[], { on = null, hand = {}, icons = new Map(), now = Date.now() }: { on?: string | null; hand?: Hand; icons?: ReadonlyMap<string, string>; now?: number } = {}): SideRow[] {
+interface Told { on?: string | null; hand?: Hand; icons?: ReadonlyMap<string, string>; titles?: ReadonlyMap<string, string>; now?: number }
+/** `on`: the session in front, which is never hidden. `icons`: of each provider, by its id; `titles`: what it is called. */
+export function rowsOf(all: readonly SessionInfo[], projects: readonly Project[], { on = null, hand = {}, icons = new Map(), titles = new Map(), now = Date.now() }: Told = {}): SideRow[] {
 	const families = familiesOf(all);
 	const has = (one: Family): boolean => one.info.id === on || one.under.some(has);
 	const iconOf = ({ model }: SessionInfo) => icons.get(model?.provider ?? "") ?? "";
@@ -65,9 +67,15 @@ export function rowsOf(all: readonly SessionInfo[], projects: readonly Project[]
 		const want = wantOf(info);
 		const end = info.state === "working" && info.usage?.writeSpeed ? `${Math.round(info.usage.writeSpeed)} t/s` : ago(info.updated, now);
 		const icon = differ ? iconOf(info) : "";
+		const name = info.title || "New session";
+		const bypass = info.asking === "bypass";
+		const inside = allOf(under);
+		const waits = open ? 0 : inside.filter(({ state }) => state === "waitsForYou").length;
+		const works = inside.filter(({ state }) => state === "working").length;
+		const model = info.model && [info.model.model, titles.get(info.model.provider)].filter(Boolean).join(", ");
 		return {
-			id, name: info.title || "New session", open, says: [STATES[info.state], want, info.asking === "bypass" && "bypass", differ && (info.model?.model ?? false), end],
-			own: { type: "session", session: info.id, state: info.state, want, end, icon },
+			id, name, open, says: [STATES[info.state], want, bypass && "bypass", differ && (info.model?.model ?? false), waits > 0 && `${waits} inside waiting for you`, works > 0 && `${works} inside working`, end],
+			own: { type: "session", session: info.id, state: info.state, want, end, icon, bypass, waits, works, tip: [name, nameOf(info.folder), model, bypass && "Bypass: it asks for nothing"].filter(Boolean).join("\n") },
 			under: () => (open ? [...info.jobs.map((each) => job(info, each)), ...some(under, id)] : front(under)),
 		};
 	};
@@ -105,8 +113,8 @@ export function rowsOf(all: readonly SessionInfo[], projects: readonly Project[]
 }
 
 /** The rows of what was searched for, without their projects. */
-export const foundRows = (list: readonly SessionInfo[], icons?: ReadonlyMap<string, string>): SideRow[] =>
-	list.map((info, index) => ({ ...rowsOf([{ ...info, jobs: [] }], [], { icons })[1], level: 1, at: index + 1, of: list.length }));
+export const foundRows = (list: readonly SessionInfo[], told?: Told): SideRow[] =>
+	list.map((info, index) => ({ ...rowsOf([{ ...info, jobs: [] }], [], told)[1], level: 1, at: index + 1, of: list.length }));
 
 /** The rows as they were, where they say the same: those are not drawn again. */
 export function sameRows(rows: SideRow[], before: Map<string, { says: string; row: SideRow }>): SideRow[] {
