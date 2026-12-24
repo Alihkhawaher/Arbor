@@ -355,9 +355,9 @@ try {
 	if (code.child) {
 		await code.quit()
 		await step("Nothing of it is left running, and none of its windows was ever in front of the user's", async () => {
-			console.log(code.ended.join("\n"))
 			must(!code.front, `In front ${code.front} times`)
-			const others = code.ended.filter((what) => !/^git\.exe/.test(what))
+			// A git that hangs as it is started has its console beside it.
+			const others = code.ended.filter((what) => !/^(git|conhost)\.exe/.test(what))
 			must(!others.length, `Had to be ended: ${others.join(" | ")}`)
 			await w.end()
 			await until("the end of its folder", () => { try { rmSync(w.folder, { recursive: true, force: true }) } catch {} return !existsSync(w.folder) }, 5000)
