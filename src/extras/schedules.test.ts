@@ -331,6 +331,17 @@ test("those from before the seals go on, once; without the vault none begins, an
 	await stop();
 });
 
+test("a file that isn't a whole schedule doesn't take the others with it", async () => {
+	const { save, schedules, folder, go, stop } = program();
+	await save();
+	const good = JSON.parse(readFileSync(join(folder, "a.json"), "utf8"));
+	const broken = [null, 5, { ...good, name: 5 }, { ...good, message: null }, { ...good, message: { text: "x" } }, { ...good, message: { text: "x", files: [5] } }, { ...good, folder: 5 }, { ...good, model: {} }, { ...good, when: {} }];
+	for (const [n, one] of broken.entries()) writeFileSync(join(folder, `b${n}.json`), JSON.stringify(one));
+	expect((await schedules.list()).map(({ id }) => id)).toEqual(["a"]);
+	expect(await go("2026-12-24T08:00")).toEqual(["Read the mail"]);
+	await stop();
+});
+
 test("two windows write its file at once: what the user saved stays, and no time is lost or comes twice", async () => {
 	const one = program();
 	const two = program(one.folder, one.clock, one.host);
