@@ -444,12 +444,49 @@ test("of two providers at one address a session has the key of its own, and the 
 	media.stop();
 });
 
-test("a media server at the address of a provider has that one's key as long as it has none of its own", async () => {
+test("a name from the list goes to the server that the list says, also when another has a model of just that name", async () => {
+	const seen: string[] = [];
+	const list = async (name: string, ...ids: string[]) => {
+		const server = createServer(async (asked, answer) => {
+			let body = "";
+			for await (const part of asked) body += part;
+			if (asked.method === "POST") seen.push(`${name} ${JSON.parse(body).model}`);
+			const media = { endpoint: "images/generations" };
+			const data = asked.method === "POST" ? [{ b64_json: PNG.toString("base64") }] : ids.map((id) => ({ id, media }));
+			answer.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data }));
+		});
+		await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+		return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, stop: () => server.close() };
+	};
+	const [many, openai] = [await list("many", "openai/painter", "painter"), await list("openai", "painter")];
+	const both = await beside({ openai: openai.url }, many.url);
+	const names = (await both.call("list_media_models")).text.split("\n").map((line) => line.split(":")[0]);
+	expect(names).toEqual(["media/openai/painter", "media/painter", "openai/painter"]);
+	// With one server the list has the ids alone.
+	const one = await beside({}, many.url);
+	for (const [at, model] of [...names.map((name) => [both, name] as const), [both, "painter"], [one, "openai/painter"], [one, "painter"]] as const)
+		expect(await at.call("generate_image", { prompt: "A cat", model })).toMatchObject({ ok: true });
+	expect(seen).toEqual(["many openai/painter", "many painter", "openai painter", "many painter", "many openai/painter", "many painter"]);
+	for (const each of [both.media, one.media, many, openai]) each.stop();
+});
+
+test("a media server at the address of a provider has that one's key as long as it has none for this address", async () => {
 	await vault.set("media/key", null, "the test");
 	const { call, media } = await beside({ omni: server.url }, server.url);
 	expect((await call("list_media_models")).text).toMatch(/^painter: /);
 	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-omni"]));
 	media.stop();
+	// The same when its own was given for another address.
+	await vault.set("media/key", "key-of-another", "the test");
+	const other = await beside({ omni: server.url }, "http://127.0.0.1:9/v1");
+	server.asked = [];
+	other.host.settings["media.server"] = server.url;
+	other.media.renew("settings");
+	await other.media.ready(other.context.session);
+	await wait(() => server.asked.length);
+	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-omni"]));
+	other.media.stop();
+	await vault.set("media/key", null, "the test");
 });
 
 test("a media server is an address of the web, as people type it; anything else counts as none", async () => {

@@ -187,20 +187,24 @@ export class Offers {
 	}
 
 	/**
-	 * Where a model is that was named as the list has it. One that nobody has goes to the server that was named with it, else to
-	 * the first, which says what is wrong.
+	 * Where a model is that was named as the list has it: with several servers the name before the slash says which, and an id
+	 * alone, which may have a slash too, means the first that has it. One that nobody has goes to the server that was named with
+	 * it, else to the first, which says what is wrong.
 	 */
 	private find(session: SessionInfo, named: string): Found {
-		const all = this.offers(session).map(({ url, provider, name, where, models }) => {
-			const model = named.startsWith(`${name}/`) ? named.slice(name.length + 1) : named;
-			return { url, provider, where, model, has: Object.hasOwn(models, model), about: models[model] ?? null };
-		});
-		const found = all.find(({ has }) => has) ?? all.find(({ model }) => model !== named) ?? all[0];
+		const all = this.offers(session);
+		const rest = ({ name }: Offer) => (named.startsWith(`${name}/`) ? named.slice(name.length + 1) : "");
+		const has = (one: Offer, model: string) => Object.hasOwn(one.models, model);
+		const isAlone = all.length === 1 && has(all[0], named);
+		const meant = isAlone ? undefined : all.find((one) => has(one, rest(one)));
+		const bare = meant ? undefined : all.find((one) => has(one, named));
+		const found = meant ?? bare ?? all.find(rest) ?? all[0];
 		if (!found)
 			throw new Error(
 				"This session has no server for pictures, speech and video. The user can set one in the settings, under Media."
 			);
-		return found;
+		const model = (!bare && rest(found)) || named;
+		return { url: found.url, provider: found.provider, where: found.where, model, about: found.models[model] ?? null };
 	}
 
 	/** Asks for the list behind everybody's back when it is old, or `now`. */
@@ -247,17 +251,18 @@ export class Offers {
 
 	/** With the key only when it still is this address's once the vault has answered: both may be changed meanwhile. */
 	private async place(url: string, provider: string): Promise<Place> {
+		let why = "";
 		if (url === this.ofSettings()) {
 			const owner = await this.ownerOf(url);
-			if (owner && owner !== new URL(url).origin)
-				return { url, key: "", why: `The key ${KEY} in the vault was given for ${owner}, so it wasn't sent. The user has `
-					+ `to type `
-					+ `in the one for this server.` };
-			const key = owner && ((await this.vault.get(KEY, "media")) ?? "");
+			const isIts = owner === new URL(url).origin;
+			const key = isIts && ((await this.vault.get(KEY, "media")) ?? "");
 			if (key) return { url, key: url === this.ofSettings() ? key : "" };
+			if (owner && !isIts)
+				why = `The key ${KEY} in the vault was given for ${owner}, so it wasn't sent. The user has to type in the one for this `
+					+ "server.";
 		}
 		const server = provider && await this.host?.server(provider);
-		return { url, key: (server && this.ofProvider(server.provider) === url && server.secrets.key) || "" };
+		return { url, key: (server && this.ofProvider(server.provider) === url && server.secrets.key) || "", why };
 	}
 
 	/** The server for one call, chosen once by the model that was named, with the rest that belongs to that choice. */
