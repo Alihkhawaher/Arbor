@@ -486,6 +486,95 @@ test("a new session has the model the user chose last, else the first that can u
 	expect(Object.keys((await it.backend.settings()).values)).not.toContain("models.chosen");
 });
 
+/** Two windows on one folder. Each server lists one model, with its address and the key it got as its name; `held` keeps an answer back. */
+async function twoWindows() {
+	const held = new Map<string, Promise<void>>();
+	const field = { help: "", default: "", choices: [], required: false };
+	const fields = [{ ...field, key: "url", label: "Address", secret: false }, { ...field, key: "key", label: "Key", secret: true }];
+	const made = madeUpModels([]);
+	const vault = new Map<string, string>();
+	const secrets = {
+		get: async (name: string) => vault.get(name) ?? null, names: async () => [...vault.keys()],
+		set: async (name: string, value: string | null) => void (value === null ? vault.delete(name) : vault.set(name, value)),
+	};
+	const list = async ({ provider: { values }, secrets }: Server) => {
+		await held.get(values.url);
+		return [{ ...MODEL, id: `${values.url} ${secrets.key ?? "-"}` }];
+	};
+	const models = { ...made, known: [...made.known, { id: "shop", name: "Shop", about: "", local: false, keyPage: "", fields }], list };
+	const here = await kit([], [], { models, secrets });
+	const there = await kit([], [], { models, secrets, data: here.data });
+	const save = (url: string, key?: string) => there.backend.saveProvider({ id: "mine", name: "", known: "shop", values: { url }, secrets: [] }, key ? { key } : {});
+	const names = async () => (await here.backend.models("mine", false)).map(({ id }) => id);
+	/** What a page here gets that asks as soon as it hears of the change. */
+	const heard = () => new Promise<string[]>((done, fail) => {
+		const leave = here.engine.listen((event) => {
+			if (event.type !== "changed" || event.what !== "providers") return;
+			leave();
+			names().then(done, fail);
+		});
+	});
+	return { here, there, held, save, names, heard };
+}
+
+test("the models of a provider that another window changed are asked for anew, whatever was known, also when only its key is new", async () => {
+	const { here, save, names, heard } = await twoWindows();
+	const file = join(here.data, "models.json");
+	let next = heard();
+	await save("one", "k-1");
+	expect(await next).toEqual(["one k-1"]);
+	for (const [url, key, name] of [["two", "k-1", "two k-1"], ["two", "k-2", "two k-2"]]) {
+		const before = readFileSync(file);
+		next = heard();
+		await save(url, key);
+		// As long as the other window hasn't taken the old list away, or when a third one just wrote it.
+		writeFileSync(file, before);
+		expect(await next).toEqual([name]);
+	}
+	// What is known is of this provider now: nobody asks again.
+	const { mine } = JSON.parse(readFileSync(file, "utf8"));
+	await names();
+	expect(JSON.parse(readFileSync(file, "utf8")).mine).toEqual(mine);
+	expect(Object.keys((await here.backend.providers())[0]).sort()).toEqual(["id", "known", "name", "secrets", "values"]);
+}, 20_000);
+
+test("a page that asks after a change in another window doesn't wait for the server of before", async () => {
+	const { held, save, names, heard } = await twoWindows();
+	let answer = () => {};
+	held.set("one", new Promise((done) => (answer = done)));
+	let next = heard();
+	await save("one");
+	await Promise.race([next, sleep(3_000)]);
+	next = heard();
+	await save("two");
+	expect(await Promise.race([next, sleep(4_000)])).toEqual(["two -"]);
+	answer();
+	await sleep(50);
+	expect(await names()).toEqual(["two -"]);
+}, 20_000);
+
+test("a new session never fails for a model whose provider is gone: it has the one chosen last, or none", async () => {
+	const it = await kit();
+	const { backend } = it;
+	await backend.saveProvider({ ...PROVIDER, id: "other" }, {});
+	const gone = { provider: "gone", model: "x" };
+	const chosen = { provider: "other", model: "large" };
+	const parent = await backend.create({ folder: it.folder, model: { provider: PROVIDER.id, model: "small" } });
+	await backend.change(parent.id, { model: gone });
+	await backend.set("models.default", "gone/x");
+	await backend.create({ folder: it.folder, model: chosen });
+	expect((await backend.create({ folder: it.folder })).model).toEqual(chosen);
+	const other = await backend.create({ folder: it.folder, model: gone });
+	expect(other.model).toEqual(chosen);
+	expect(await it.rows(other.id)).toEqual(['note: The provider "gone" is not set up any more. So this session has the model large of "other".']);
+	expect(await it.rows((await backend.create({ folder: it.folder, model: chosen })).id)).toEqual([]);
+	expect((await backend.create({ folder: it.folder, parent: parent.id })).model).toEqual(chosen);
+	// That somebody tried the one that is gone changes nothing of what was chosen last.
+	expect((await backend.create({ folder: it.folder })).model).toEqual(chosen);
+	for (const { id } of await backend.providers()) await backend.removeProvider(id);
+	expect((await backend.create({ folder: it.folder, model: chosen })).model).toBeNull();
+});
+
 test("a session made before there was a provider begins when there is one", async () => {
 	const it = await kit([{ text: "a" }]);
 	await it.backend.removeProvider(PROVIDER.id);

@@ -22,9 +22,10 @@ export type ThinkingItem = ItemBase & { type: "thinking"; text: string; took: nu
 export type CompactedItem = ItemBase & { type: "compacted"; before: number; after: number; summary: string };
 /**
  * What the user should know: another try, a model changed, the turn stopped or failed. `undo`: it tells of a restore that `undoRestore`
- * can still take back; false once it can't any more.
+ * can still take back; false once it can't any more. `provider`: the turn failed because of this one's server or settings; it may be
+ * deleted by now.
  */
-export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean };
+export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean; provider?: string };
 /** One call of a tool, from its first letter to its result. */
 export type ToolItem = ItemBase & {
 	type: "tool"; tool: string; kind: ToolKind; state: ToolState;
