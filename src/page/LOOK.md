@@ -42,6 +42,7 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
   A window with a form (`FormDialog`) asks before it throws away what was typed. A setting counts when its field is left, a long text also
   two seconds after the last key. Until it is saved it stays in the field, and kept. A message too long to be kept says so under it.
 - **A menu of the right mouse button** has a button too, always in sight: the keyboard and a finger have no right button.
+- **What floats** over the page (a menu, a choice, a tip) is never part of what is selected on it. Text fields in it, and windows, are as anywhere.
 - **Go, plain, risky.** One `go` button on a screen. `risky` only for what cannot be taken back.
 - **Switch or tick.** A switch acts at once; a tick is part of a form that is sent. Two to four short values: `Segments`; more: `Choice`.
 - **A time** is typed into the browser's own field, which shows it as the system does; under it stands in words how Arbor reads it.

@@ -794,6 +794,74 @@ describe("the page", () => {
 		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(4);
 	});
 
+	inPage("what lies over the page is no part of what is selected on it, neither drawn nor copied, and the selection stays", async () => {
+		await open("done");
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.rest();
+		const mouse = (type: string, x: number, y: number, clickCount = 1) => browser.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount });
+		const selected = () => run<string>("String(getSelection())");
+		/** From the message's second letter or so into the rows under it. */
+		const select = async () => {
+			await run("getSelection().removeAllRanges()");
+			const { left, top, right, bottom } = await run<Record<string, number>>("document.querySelector('.mine').getBoundingClientRect().toJSON()");
+			await mouse("mousePressed", left + 20, top + 18);
+			await mouse("mouseMoved", right - 60, bottom + 60);
+			await mouse("mouseReleased", right - 60, bottom + 60);
+			await browser.frame();
+			return selected();
+		};
+		const drawn = async (what: string) => {
+			const { x, y, width, height } = await run<Record<string, number>>(`document.querySelector("${what}").getBoundingClientRect().toJSON()`);
+			return (await browser.send("Page.captureScreenshot", { format: "png", clip: { x, y, width, height, scale: 1 } })).data as string;
+		};
+		await run("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.board = text) } })");
+		const more = "document.querySelector('.mine [aria-label=\"This message\"]')";
+		for (const begin of [() => browser.click(".mine", "right"), () => run(`${more}.focus(); ${more}.click()`)]) {
+			const own = await select();
+			expect(own).toContain("cover it with a test.");
+			expect(own).toContain("Thought");
+			await begin();
+			await browser.until("document.querySelector('[role=menu]')");
+			await browser.rest();
+			expect(await selected()).toBe(own);
+			const menu = await drawn(".float");
+			await browser.key("Escape");
+			await browser.until("!document.querySelector('[role=menu]')");
+			expect(await selected()).toBe(own);
+			// It looks as it does where nothing is selected.
+			await run("getSelection().removeAllRanges()");
+			await begin();
+			await browser.until("document.querySelector('[role=menu]')");
+			await browser.rest();
+			expect((await drawn(".float")) === menu).toBe(true);
+			await browser.key("Escape");
+		}
+		// A press in the menu leaves the selection, too. "Copy" there is the whole message.
+		const own = await select();
+		await browser.click(".mine", "right");
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.click("[role=menuitem]");
+		await browser.rest();
+		expect(await selected()).toBe(own);
+		expect(await run("window.board")).toMatch(/^Packets borrowed[^]*with a test\.$/);
+
+		// The same for a choice and a tip, but one can select in a field there, and in a dialog.
+		const all = () => run<string>("getSelection().selectAllChildren(document.body), String(getSelection())");
+		await browser.click(".choice[role=combobox]");
+		await browser.until("document.querySelector('.float [role=option]')");
+		const option = await run<string>("document.querySelector('.float [role=option]').textContent");
+		expect(option.length).toBeGreaterThan(3);
+		expect(await all()).not.toContain(await run<string>("document.querySelector('.float [role=listbox]').innerText"));
+		expect(await run("[...document.querySelectorAll('.float input')].map((each) => getComputedStyle(each).userSelect)")).toEqual(["text"]);
+		await browser.key("Escape");
+		await browser.hover("[aria-label='Add files or pictures']");
+		await browser.until("document.querySelector('.tip')");
+		expect(await all()).not.toContain(await run<string>("document.querySelector('.tip').textContent"));
+		await browser.key("F2");
+		await browser.until("document.querySelector('dialog h2')");
+		expect(await run("[...document.querySelectorAll('dialog h2, dialog input')].map((each) => getComputedStyle(each).userSelect)")).not.toContain("none");
+	});
+
 	inPage("a new session is made with its first message, and is shown", async () => {
 		await open(null);
 		await type("Count the packets");
