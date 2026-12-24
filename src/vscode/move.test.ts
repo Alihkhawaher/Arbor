@@ -507,6 +507,23 @@ test("what failed is tried again, and only that: what the user deleted meanwhile
 	expect(it.made.providers).toEqual([]);
 });
 
+test("while this Arbor's own projects or providers can't be read, the sessions wait for them and come later with both", async () => {
+	const it = old({
+		"settings/providers.json": PROVIDERS, ...session("a", [user("Hello")]),
+		"arbor/projects.json": { projects: [{ id: "x", name: "Shop", folder: "/shop" }], members: { a: "x" } },
+	});
+	const { projects, providers } = it.program.backend;
+	const fails = async () => Promise.reject(new Error("Arbor can't read it"));
+	Object.assign(it.program.backend, { projects: fails });
+	expect((await it.move()).failed.map(({ what }) => what)).toEqual(["The projects", "The sessions"]);
+	Object.assign(it.program.backend, { projects, providers: fails });
+	expect((await it.move()).failed.map(({ what }) => what)).toContain("The sessions");
+	expect(it.made.adopted).toEqual([]);
+	Object.assign(it.program.backend, { providers });
+	expect((await it.move()).failed).toEqual([]);
+	expect(it.made.adopted.map(({ info }) => [info.id, info.project])).toEqual([["a", "x"]]);
+});
+
 test("where the list can't be written, nothing is begun", async () => {
 	const it = old(session("a", [user("Hello")]));
 	mkdirSync(join(it.data, "moved.json.arbor-new"));

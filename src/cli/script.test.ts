@@ -152,6 +152,16 @@ describe("arbor -p", () => {
 	});
 });
 
+test("arbor -p names a broken file of settings and goes on, and one of providers as the reason when it has no model", async () => {
+	const program = madeUpProgram([async ({ text }) => text("Good.")]);
+	program.backend.settings = async () => Promise.reject(new Error("Arbor can't read settings.json"));
+	expect(await run(program, ["-p", "go"])).toMatchObject({ code: 0, out: "Good.\n" });
+	program.backend.providers = async () => Promise.reject(new Error("Arbor can't read providers.json"));
+	program.backend.create = async () => program.list[program.list.push(madeUpSession({ id: "none", model: null })) - 1];
+	const { code, beside } = await run(program, ["-p", "go"]);
+	expect([code, beside]).toEqual([1, "Arbor can't read settings.json\nArbor can't read providers.json\n"]);
+});
+
 test("arbor sessions and arbor providers", async () => {
 	const program = madeUpProgram([]);
 	program.list.push(madeUpSession({ id: "a", title: "First\nthing", updated: Date.now() - 7_200_000, folder: "/work", state: "idle" }), madeUpSession({ id: "bcd", title: "Second", updated: Date.now(), state: "waitsForYou" }));

@@ -62,6 +62,38 @@ test("a program that can't start says so, in the window and in a page", async ()
 	expect(code.said[0]).toContain("the disk is full");
 });
 
+test("a broken file of projects or providers is named above the sessions, which are there all the same, until it is right again", async () => {
+	const { made, program } = madeUpProgram([{ id: "a", title: "One" }]);
+	const { backend } = program;
+	const { projects, providers } = backend;
+	await backend.saveProject({ id: "", name: "Shop", folder: "/work/shop" });
+	const fails = (file: string) => async () => Promise.reject(new Error(`Arbor can't read ${file}: a comma is missing.`));
+	Object.assign(backend, { projects: fails("projects.json"), providers: fails("providers.json") });
+	activate(madeUpContext(), async () => program);
+	const labels = async () => {
+		const tree = code.view!.treeDataProvider;
+		const all = async (row?: unknown): Promise<string[]> =>
+			(await Promise.all((await tree.getChildren(row)).map(async (one: unknown) => [tree.getTreeItem(one).label, ...(await all(one))]))).flat();
+		return all();
+	};
+	expect(await labels()).toContain("One");
+	expect(code.view!.message).toBe("Arbor can't read projects.json: a comma is missing.\nArbor can't read providers.json: a comma is missing.");
+	Object.assign(backend, { projects });
+	made.tell({ type: "changed", what: "projects" });
+	await until(() => code.view!.message === "Arbor can't read providers.json: a comma is missing.");
+	expect(await labels()).toContain("Shop");
+	Object.assign(backend, { providers });
+	made.tell({ type: "changed", what: "providers" });
+	await until(() => code.view!.message === undefined);
+	// Broken again while it runs: what was read counts on.
+	Object.assign(backend, { projects: fails("projects.json") });
+	made.tell({ type: "changed", what: "projects" });
+	await until(() => code.view!.message?.includes("projects.json"));
+	const kept = await labels();
+	expect(kept).toContain("One");
+	expect(kept).toContain("Shop");
+});
+
 test("rows follow the sessions, and the icon in the bar counts what waits", async () => {
 	const { items, made } = await start([{ id: "a", title: "One" }, { id: "b", title: "" }]);
 	expect((await items())["s:a"]).toMatchObject({ label: "One", contextValue: "session.rests" });

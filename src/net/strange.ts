@@ -22,5 +22,6 @@ export async function isStrange(path: string, { backend }: Pick<Program, "backen
 	const own = (folder: string | undefined) => !!folder && isFar(folder) && isAbsolute(path) && isInside(folder, path);
 	if ([homedir(), ...open].some(own)) return false;
 	if (session && own((await backend.sessions()).find(({ id }) => id === session)?.folder)) return false;
-	return !(await backend.projects()).some(({ folder }) => own(folder));
+	// When their file is broken, none of them is known: then it is asked or refused, as for any other.
+	return !(await backend.projects().catch(() => [])).some(({ folder }) => own(folder));
 }

@@ -29,6 +29,9 @@ test("the user's own folders on another computer aren't strange, and nothing bes
 	for (const path of ["//nas/work/hats-2/a.png", "//nas/work/hats/../a.png", "//nas/other/a.png", "//evil/work/hats/a.png", "//nas/work"]) {
 		expect([path, await strange(path, "a")]).toEqual([path, true]);
 	}
+	const lost = { backend: { ...program.backend, projects: async () => Promise.reject(new Error("projects.json is broken")) } };
+	expect(await isStrange("//nas/work/hats/a.png", lost, "a", [])).toBe(false);
+	expect(await isStrange("//nas/projects/one/a.png", lost, "a", [])).toBe(true);
 	if (process.platform === "win32") {
 		expect(await strange("\\\\NAS\\Work\\Hats\\a.png", "a")).toBe(false);
 		expect(await strange("\\\\?\\UNC\\nas\\work\\hats\\..\\..\\..\\evil\\share\\a.png", "a")).toBe(true);

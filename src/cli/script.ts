@@ -26,6 +26,8 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const words = options.words.join(" ");
 	const file = piped.length > MOST_PIPED && await backend.keepFile("input.txt", Buffer.from(piped).toString("base64"));
 	const text = [words, file ? `The input is in the file ${file}.` : piped.trimEnd()].filter(Boolean).join("\n\n");
+	// It goes on with what was read of them before, or as if nothing was set.
+	await backend.settings().catch((error) => beside(`${error.message}\n`));
 	const past = pastSession(await backend.sessions(), options);
 	const change = await wanted(program, options);
 	let info: SessionInfo;
@@ -90,6 +92,7 @@ export async function script(program: Core, options: Options, { piped, out, besi
 	const stop = () => void backend.stop(info.id).catch(() => {});
 	try {
 		info = following.info ?? info;
+		if (!info.model) await backend.providers(); // Fails with what is wrong in their file.
 		if (!info.model) throw new Error(`No model is set up yet: "arbor providers add" does it.`);
 		flow.last = following.chat.items.at(-1)?.id ?? 0;
 		line({ type: "session", id: info.id, folder: info.folder, model: info.model });

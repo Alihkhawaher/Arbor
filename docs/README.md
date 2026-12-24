@@ -73,8 +73,9 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 | `tasks/`, `tasks-earlier/` | The folders of the tasks that come along, and what the run before left |
 
 The JSON files may be edited by hand. When Arbor can't read one of them, as a comma is missing or it holds a list in place of an object, the
-page and the terminal say which file it is and what is wrong with it, as soon as they need it. Until it is mended or moved away, Arbor writes nothing to it, and what
-was read of it before counts on. Only what Arbor can find out again gives way to a new one: a broken `models.json` or `oldnames.json` goes into
-a folder beside it, such as `models.json.broken/`.
+page and the terminal say which file it is and what is wrong with it, as soon as they need it. Until it is mended or moved away, Arbor
+writes nothing to it, and what was read of it before counts on. The side bar of VS Code shows the sessions all the same, with the file named
+above them until it is right again. Only what Arbor can find out again gives way to a new one: a broken `models.json` or `oldnames.json`
+goes into a folder beside it, such as `models.json.broken/`.
 
 The extension is `arbor.arbor`, its commands are `arbor.*`. These names stay, as users' settings and keys hang on them.
