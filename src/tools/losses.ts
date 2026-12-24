@@ -13,7 +13,7 @@ import type { Piece } from "./line";
 import { type Options, optionsOf } from "./options";
 import { asksToEdit, isGuarded, isTemporary, isTemporaryFolder, type Where } from "./places";
 import { defaultBranch, known, pushOf, read } from "./push";
-import { filesOf, type Step } from "./steps";
+import { filesOf, leadsAstray, type Step } from "./steps";
 import * as words from "./words";
 import { has, hasLetter, NOWHERE } from "./words";
 
@@ -70,6 +70,11 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 		else if ("undo" in loss) result.undo.push(...loss.undo);
 		else if ("unseen" in loss) add(`What ${what} takes away may be gone for good: ${loss.unseen}`, loss.plain);
 		else if ("over" in loss) {
+			// `grep -rl a | xargs sed -i s/a/b/`, where a name may be that of a drive.
+			if (step.shell === "bash" && step.at.some(leadsAstray)) {
+				add(`${what} may write over files outside the project: a name in this folder is another one to Git Bash`);
+				continue;
+			}
 			const folders = loss.over.length ? loss.over : [where.session.folder];
 			const guarded = folders.find((path) => isGuarded(where, path));
 			const [why] = (await copies.without(where.session, folders)).filter((why) => why !== null);

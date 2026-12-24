@@ -512,6 +512,8 @@ test.if(onWindows)("a pattern asks where Git Bash takes the name of a folder for
 		expect(await asks(line), line).not.toBe("");
 	}
 	for (const line of ["rm -rf turned/*", "cd turned; rm */a/x", "cd turned && rm -rf *"]) expect(await always(line, "bash"), line).toContain("only the shell knows");
+	for (const line of ["cd turned; grep -rl a | xargs sed -i s/a/b/", "cd turned && sed -i s/a/b/ */a/x"]) expect(await always(line, "bash"), line).toContain("outside the project");
+	expect(await always("cd turned/plain; grep -rl a | xargs sed -i s/a/b/", "bash")).toBe("");
 	for (const line of ["cat turned/plain/*", "ls turned", "cat ./*/a.txt"]) expect(await asks(line), line).toBe("");
 	// Deeper, and each sign that a name in Windows can't have, or not at its end.
 	for (const [n, name] of [..."\uf03a\uf05c\uf02a\uf03f\uf022\uf03c\uf03e\uf07c\uf02e\uf020. "].map((sign) => `a${sign}`).entries()) {

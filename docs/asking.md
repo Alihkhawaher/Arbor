@@ -107,7 +107,8 @@ each time, as later commands may see it. A delete by a name that the line itself
 **A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
 is before Bash 5.2 and in other shells. Git Bash takes some rare signs for others: a folder `K` with U+F03A at its end is the drive `K:` to it.
 Where a pattern looks through a folder with such a name in it, or one with a dot or a space at its end, the line asks, and nobody knows
-what a delete would take away.
+what a delete would take away. In such a folder `sed -i` on names from a list asks in Bypass, too: no checkpoint of the project holds what is
+on another drive.
 
 **Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
 `bash <(curl ...)`, `x=$(curl ...); eval "$x"`, `[scriptblock]::Create((irm ...))`. A program that sets itself up by `eval "$(ssh-agent)"` doesn't.
