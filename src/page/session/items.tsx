@@ -16,6 +16,7 @@ import { Change, type Leads, Text, useCopying } from "../text/text";
 import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
+import { partsOf } from "./pieces";
 
 /** What a row may do. The same object as long as the leads are the same. */
 export interface Hand {
@@ -25,6 +26,8 @@ export interface Hand {
 	thinks: boolean;
 	/** The menu of a message of the user's. */
 	menu: (item: MessageItem) => MenuItems;
+	/** Shows where a piece that this message quotes stands in the chat. */
+	lead: (item: MessageItem, quote: string) => void;
 }
 
 export const stateOf = (state: string): MarkState | undefined =>
@@ -44,13 +47,21 @@ const from = (origin: Origin): Child =>
 	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command"
 	: origin.by === "schedule" ? <>From the schedule <Link onPress={() => go({ page: "schedules" })}><bdi>{origin.name}</bdi></Link></> : origin.by === "elsewhere" ? `From ${origin.name}` : null;
 
+/** The user's own words as they were typed; what they quote leads to its place. */
+function Typed({ item, hand }: { item: MessageItem; hand: Hand }): Child {
+	const parts = partsOf(item.text);
+	return parts.some(({ quote }) => quote) ? parts.map(({ quote, text }, index) => (quote ? (
+		<button type="button" key={index} className="quoted" dir="auto" data-tip="Show where it stands" onClick={() => hand.lead(item, text)}>{text}</button>
+	) : <div key={index} className="words">{text}</div>)) : item.text;
+}
+
 function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const own = item.from.by === "user";
 	const { entries, buttons } = useCopying(item.text, own);
 	return (
 		<Mine items={() => [...entries(), ...(own ? hand.menu(item) : [])]}>
 			{!own && <div className="from">{from(item.from)}</div>}
-			{own ? item.text : <Text text={item.text} leads={hand.leads} />}
+			{own ? <Typed item={item} hand={hand} /> : <Text text={item.text} leads={hand.leads} />}
 			<Attached files={item.files} />
 			{buttons}
 		</Mine>

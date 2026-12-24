@@ -7,6 +7,7 @@ import type { Browser, Host } from "../../api";
 import { nearby } from "../../net";
 import { isFar, realOf, remove, UNKNOWN } from "../place";
 import { Hidden } from "../secrets";
+import { networkOf } from "./ads";
 import { Connection, type Told } from "./connection";
 import { Page } from "./page";
 
@@ -120,7 +121,7 @@ export class Tabs {
 		const known = all.find((page) => page.target === openerId);
 		const opener = known ?? (this.expected && !openerId ? undefined : all.sort((a, b) => b.used - a.used)[0]);
 		const owner = opener ? opener.owner : (this.expected?.owner ?? null);
-		const around = { hidden: this.hidden, changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }) };
+		const around = { hidden: this.hidden, changed: () => this.changed(), frame: (page: string) => this.host?.tell({ type: "frame", page }), network: (url: string, page: string) => { const { host } = this; return host ? networkOf(url, page, (key) => host.setting(key)) : undefined; } };
 		const page = new Page(`${Date.now().toString(36)}-${++this.counted}`, targetId, session, browser, around, owner, known ? known.whose(openerFrameId) : this.expected && !openerId ? "" : UNKNOWN);
 		page.deed = opener?.deed ?? "";
 		if (opener && all.filter((page) => page.owner === owner).length > WINDOWS) {

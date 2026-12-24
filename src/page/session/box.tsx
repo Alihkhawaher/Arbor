@@ -1,7 +1,7 @@
 /** The message box: what to do next, with which files, by which model, and how much it may do without asking. */
 
 import type { Asking, Message, Mode, ModelRef, SessionChange, Thinking } from "../../api";
-import { ArrowUp, Folder, Plus, Square, Zap } from "../../view/icons";
+import { ArrowUp, Folder, Plus, Square, X, Zap } from "../../view/icons";
 import { modelOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
@@ -13,9 +13,12 @@ import { arbor, run } from "../program";
 import { nameOf, pathOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
+import { type Piece, written } from "./pieces";
 
-const NOTHING: Message = { text: "", files: [] };
-const messageOf = (key: string): Message => (({ text, files }) => ({ text, files }))(draftOf(key));
+interface Begun extends Message { pieces: Piece[] }
+const NOTHING: Begun = { text: "", files: [], pieces: [] };
+const messageOf = (key: string): Begun => (({ text, files, pieces = [] }) => ({ text, files, pieces }))(draftOf(key));
+const whole = ({ text, files, pieces }: Begun): Message => ({ text: written(pieces, text), files });
 
 const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
 export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking }
@@ -55,6 +58,8 @@ interface BoxProps {
 	draft: string;
 	folder: string;
 	placeholder: string;
+	/** What sending does here besides, said as soon as something is in the box. */
+	effect?: string;
 	chosen: Chosen;
 	onChange: (change: SessionChange, message: Message) => void;
 	/** Gives whether it went: only then the box is empty. */
@@ -72,21 +77,31 @@ interface BoxProps {
 }
 
 export function MessageBox(p: BoxProps) {
-	const [message, setMessage] = useState<Message>(() => messageOf(p.draft));
+	const [message, setMessage] = useState<Begun>(() => messageOf(p.draft));
 	const [sending, setSending] = useState(false);
 	const busy = useRef(false);
 	const field = useRef<HTMLTextAreaElement | null>(null);
+	const box = useRef<HTMLDivElement | null>(null);
+	/** Another text was put in: the keyboard goes there once it is drawn. */
+	const comes = useRef(false);
 	const latest = useRef(message);
-	const change = (next: Partial<Message>) => {
+	const change = (next: Partial<Begun>) => {
 		latest.current = { ...latest.current, ...next };
 		setMessage(latest.current);
-		keepDraft(p.draft, { ...draftOf(p.draft), ...latest.current });
+		keepDraft(p.draft, { ...draftOf(p.draft), ...latest.current, pieces: latest.current.pieces.length ? latest.current.pieces : undefined });
 	};
 	useEffect(() => {
 		latest.current = messageOf(p.draft);
 		setMessage(latest.current);
-		if (p.again) field.current?.focus();
+		comes.current = Boolean(p.again);
 	}, [p.draft, p.again]);
+	useLayoutEffect(() => {
+		if (!comes.current) return;
+		comes.current = false;
+		// A piece that was just marked waits for its reply.
+		const last = latest.current.pieces.at(-1)?.says === "" && [...box.current!.querySelectorAll<HTMLElement>(".piece textarea")].at(-1);
+		(last || field.current)?.focus();
+	}, [message]);
 
 	useEffect(() => {
 		// What the user sent here from the editor comes after what is typed already.
@@ -101,7 +116,7 @@ export function MessageBox(p: BoxProps) {
 		return arbor.listen((event) => event.type === "changed" && event.what === "brought" && void run(take()));
 	}, [p.draft]);
 
-	const empty = !message.text.trim() && !message.files.length;
+	const empty = !message.text.trim() && !message.files.length && !message.pieces.length;
 	useLayoutEffect(() => p.onWrites?.(!empty), [empty, p.draft]);
 	/** Whether all that was dropped or pasted could be stored. */
 	const storing = useRef(Promise.resolve(true));
@@ -140,9 +155,9 @@ export function MessageBox(p: BoxProps) {
 		const stored = await storing.current;
 		storing.current = Promise.resolve(true);
 		const sent = latest.current;
-		const { text, files } = sent;
-		if (!stored || !(text.trim() || files.length)) return;
-		if (await p.onSend({ text: text.trim(), files })) {
+		const message = whole(sent);
+		if (!stored || !(message.text || message.files.length)) return;
+		if (await p.onSend(message)) {
 			// What was typed since then stays.
 			if (latest.current === sent) change(NOTHING);
 		}
@@ -156,25 +171,41 @@ export function MessageBox(p: BoxProps) {
 		return () => removeEventListener("drop", listen);
 	}, []);
 	const { suggested, onKeyDown } = useSuggestions(p.folder, field, (text) => change({ text }));
+	const { pieces } = message;
 	return (
-		<div className={names("composer", p.chosen.asking === "bypass" && "free")}>
+		<div className={names("composer", p.chosen.asking === "bypass" && "free")} ref={box}>
+			{pieces.length > 0 && (
+				<div className="pieces" role="group" aria-label="Replies to pieces of the chat">
+					{pieces.map(({ quote, says }, index) => (
+						<div className="piece" key={index}>
+							<blockquote dir="auto">{quote}</blockquote>
+							<IconButton icon={<X size={14} />} label="Take this piece out" onPress={() => (change({ pieces: pieces.filter((_, at) => at !== index) }), field.current?.focus())} />
+							<Field
+								value={says} lines={1} label={`Reply to: ${quote.slice(0, 80)}`} placeholder="Your reply to this" onEnter={() => field.current?.focus()}
+								onChange={(next) => change({ pieces: latest.current.pieces.map((piece, at) => (at === index ? { ...piece, says: next } : piece)) })}
+							/>
+						</div>
+					))}
+				</div>
+			)}
 			<Attached files={message.files} onRemove={(path) => change({ files: latest.current.files.filter((each) => each !== path) })} />
 			<Field
-				value={message.text} onChange={(text) => change({ text })} lines={1} label="Message" placeholder={p.placeholder} hold={field}
+				value={message.text} onChange={(text) => change({ text })} lines={1} label="Message" placeholder={pieces.length ? "Anything else? Enter sends all of it" : p.placeholder} hold={field}
 				onEnter={() => void send()} onKeyDown={onKeyDown} onPaste={(event) => take(event, event.nativeEvent.clipboardData)}
 			/>
 			{suggested}
+			{p.effect && !empty && !message.files.length && <p className="quiet" role="status">{p.effect}</p>}
 			{!isKept(p.draft) && <p className="quiet" role="status">This text is too long to be kept: it is gone when you leave this page.</p>}
 			<div className="tools">
 				<div>
 					<IconButton icon={<Plus size={16} />} label="Add files or pictures" onPress={() => void run(arbor.shell.pickFiles().then(addFiles))} />
 					{p.first}
-					<Choices chosen={p.chosen} onChange={(next) => p.onChange(next, latest.current)} />
+					<Choices chosen={p.chosen} onChange={(next) => p.onChange(next, whole(latest.current))} />
 				</div>
 				{p.fill}
 				<div className="how">
-					<Segments label="Mode" value={p.chosen.mode} options={MODES} onChange={(mode) => p.onChange({ mode }, latest.current)} />
-					<Segments label="What asks" value={p.chosen.asking} options={ASKING} onChange={(asking) => p.onChange({ asking }, latest.current)} />
+					<Segments label="Mode" value={p.chosen.mode} options={MODES} onChange={(mode) => p.onChange({ mode }, whole(latest.current))} />
+					<Segments label="What asks" value={p.chosen.asking} options={ASKING} onChange={(asking) => p.onChange({ asking }, whole(latest.current))} />
 				</div>
 				{p.onStop && empty ? (
 					<button type="button" className="send stop" aria-label="Stop" data-tip="Stop  Esc" onClick={p.onStop}><Square size={12} fill="currentColor" /></button>

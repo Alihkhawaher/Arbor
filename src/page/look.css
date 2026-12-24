@@ -495,6 +495,20 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .slide::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; border-radius: 7px; background: var(--accent); }
 .attached { display: flex; flex-wrap: wrap; gap: 6px; }
 .composer > .attached { padding: 6px 4px 2px; }
+.pieces { max-height: 40vh; padding: 6px 4px 2px; overflow-y: auto; }
+.piece { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 4px; }
+.piece + .piece { margin-top: 8px; }
+.piece > blockquote, .quoted { border: solid var(--trunk); border-width: 0; border-inline-start-width: 2px; padding-inline-start: 10px; color: var(--quiet); }
+.piece > blockquote { max-height: 88px; overflow: auto; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
+.piece > .field { grid-column: 1 / -1; }
+.composer .piece textarea { max-height: 140px; padding: 4px 0; }
+.quoted { display: block; width: 100%; margin: 8px 0 4px; text-align: start; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The menu's button floats beside it. */
+.mine > .icon-button + .quoted { width: calc(100% - 30px); margin-top: 0; }
+.mine > .words { unicode-bidi: plaintext; }
+.quoted:hover { border-color: var(--accent); color: var(--text); }
+.float.marking { min-width: 0; padding: 2px; }
+::highlight(piece) { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .file-chip {
 	display: inline-flex; align-items: center; max-width: 220px; border: 1px solid var(--line); border-radius: 6px;
 	background: var(--field); font-size: 13px; line-height: 18px; white-space: nowrap;
@@ -626,7 +640,7 @@ button.line-row:hover { background: var(--hover); }
 /* A long text scrolls in itself, so that what follows it is not far away. */
 .large textarea { max-height: min(480px, 60vh); }
 .opened-row { padding: 6px 0 16px 22px; }
-.opened-row > .output { margin-top: 10px; }
+.opened-row > .output { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .table { width: 100%; margin-top: 10px; border-collapse: collapse; }
 .table :is(th, td) { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 .table th { font: 600 13px/18px var(--head); color: var(--quiet); }

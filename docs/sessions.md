@@ -28,11 +28,19 @@ A session without a project works in the folder that is open in VS Code, or wher
 
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it can be taken back into the
   message box.
-- **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again. A
-  dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
+- **Reading further up** nothing moves under you. A round arrow leads back to the end with one press, and from then on the chat follows again; a
+  message that you send leads there too. A dot on it says that something new came; *Waiting for you* stands beside it while a question is below.
 - **Copying a whole message:** the button under it, or the right mouse button on it. *Copy the message* keeps its look for Word and mail, and
   gives its Markdown to what takes plain text only. *Copy as text* leaves the marks out, *Copy as HTML* gives the HTML itself. Pictures go as
-  their names. Over a link and over what is marked stands the browser's own menu, in every message.
+  their names. Over a link stands the browser's own menu, over what is marked *Reply* and *Copy*.
+- **Reply to a piece:** mark text in the chat and press *Reply* beside it, in the menu of the right mouse button, or by the key R. The
+  piece goes above the message box with a line of its own for your reply. Several can be collected, changed and taken out; Enter in the
+  box sends them all as one message, each as a quotation (`> ...`) with your reply under it, then what stands in the box. They are kept
+  with what is typed, also after a new start. In the message that was sent a press on a quotation shows where it stands in the chat; of
+  a long one a few parts are looked through at each press. A piece counts as your own words, also one of a web page or of a command's
+  output: read it before you send it.
+- **While a command or a step waits for your yes**, what you send rejects it and goes along as the reason. As soon as you type or have
+  marked a piece, the message box says so.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
   turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
   taken back, as the hook has to look at it first.
