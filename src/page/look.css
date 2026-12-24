@@ -151,7 +151,8 @@ svg { flex: none; display: block; }
 	display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border: 1px solid var(--line);
 	border-radius: 6px; background: var(--field); color: var(--quiet); cursor: text;
 }
-.field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+/* The ring is drawn inside: what is outside of a box may stay on the screen when the ring goes. */
+.field:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .field.wrong { border-color: var(--fail); }
 .field input, .field textarea {
 	flex: 1; min-width: 0; width: 100%; padding: 6px 0; border: 0; background: none; color: var(--text); outline: none;
@@ -524,9 +525,9 @@ button.line-row:hover { background: var(--hover); }
 /* ---- The message box ---- */
 
 .composer { padding: 4px 8px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
-.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.composer:focus-within { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 /* Bypass: nothing asks. The one thing on the page that is dark on light, or light on dark. */
-.composer.free { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+.composer.free { border-color: var(--text); box-shadow: inset 0 0 0 1px var(--text); }
 .composer.free .how > :last-child > [aria-checked="true"] {
 	background: var(--text); border-color: var(--text); color: var(--ground);
 }

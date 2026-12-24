@@ -22,9 +22,11 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 - **Where a model is chosen** every provider is in sight, however many models another one has: of each the first few and the chosen one,
   then a line that opens the others. One that doesn't answer or has no models is there with the reason. In a search each hit says whose it
   is. A provider that is added, changed or removed shows at once in every open page, whoever did it. When a chosen model's provider was
-  removed, the choice says so, and the setting stays as it is until another one is chosen. A new session doesn't get it: it has the model
-  that was chosen last, else the first one that is known, else none until there is a provider. When it was to have the one that is
-  gone, its chat says so.
+  removed, the choice says so, and the setting stays as it is until another one is chosen. The page makes no new session with it. One that
+  is made in another way has the model that was chosen last, else the first one that is known, else none until there is a provider, and
+  its chat says so.
+- **A provider's name** is that of its kind. When there is one of that name already, the form proposes another with its address, to be changed
+  as one likes. Those that have the same name all the same are shown with their address beside it.
 - **Thinking** has six levels: off, low, medium, high, highest, and the server's own. Each is said in the server's words, and a
   level that a model doesn't have becomes the nearest one that isn't more. Thinking that a provider sealed goes back to it as it
   came, as long as the chat before it hasn't changed. Behind vLLM, and at a server that isn't in the table, the models whose

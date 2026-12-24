@@ -80,7 +80,7 @@ What was written until a break stays in the chat. When the provider's server or 
 the key is wrong, there is no credit), the note of the failure keeps which provider was asked last.
 
 **Try again** goes on with a turn that failed, from where the chat stands and without a new message: after the server was started, or
-with another model. It can be done as long as the session is shown as failed, also after Arbor was closed, and in one window only.
+with another model. When the provider was the reason, a button beside it opens its settings. It can be done as long as the session is shown as failed, also after Arbor was closed, and in one window only.
 
 - The model, the thinking and the mode are those that are chosen now. The model hears of another mode or day, and that its answer was cut
   off if it was. It doesn't hear that a request failed.

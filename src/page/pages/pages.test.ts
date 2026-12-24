@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { round } from "../parts/bars";
-import type { SessionInfo } from "../../api";
+import type { Provider, SessionInfo } from "../../api";
+import { nameFor, titlesOf } from "../models";
 import { ahead, since } from "../say";
 import { marked } from "./memory";
 import { timesOf, whenOf } from "./schedules";
@@ -13,6 +14,24 @@ test("sums: a cost only where one is known", () => {
 	expect(sum([{ ...one, cost: null }, { ...one, cost: 0.5 }])).toEqual({ requests: 4, prompt: 200, cached: 160, written: 10, time: 2000, cost: 0.5 });
 	expect(sum([{ ...one, cost: null }]).cost).toBeNull();
 	expect(sum([]).requests).toBe(0);
+});
+
+test("a provider that is added gets a name of its own, and those of one name are told apart", () => {
+	const at = (id: string, name: string, values: Record<string, string>): Provider => ({ id, name, known: "custom", values, secrets: [] });
+	const one = at("a", "Server", { url: "http://10.0.0.1:80/v1" });
+	const names = (values: Record<string, string>, ...others: Provider[]) => nameFor("Server", values, others);
+	expect(names({ url: "localhost:8080" })).toBe("Server");
+	expect(names({ url: "localhost:8080" }, one)).toBe("Server, localhost:8080");
+	expect(names({ url: "https://models.example.org/v1" }, one)).toBe("Server, models.example.org");
+	expect(names({ region: "north" }, one)).toBe("Server, north");
+	expect(names({}, one)).toBe("Server 2");
+	expect(names({ url: "h:1" }, one, at("b", "Server, h:1", {}), at("c", "Server 2", {}))).toBe("Server 3");
+	expect(names({ url: "http://[" }, one)).toBe("Server, http://[");
+
+	const titles = (...all: Provider[]) => [...titlesOf(all).values()];
+	expect(titles(one, at("b", "Shed", {}))).toEqual(["Server", "Shed"]);
+	expect(titles(one, at("b", "Server", { url: "localhost:8080/v1" }), at("c", "Server", {}))).toEqual(["Server, 10.0.0.1", "Server, localhost:8080", "Server, c"]);
+	expect(titles(one, { ...one, id: "b" })).toEqual(["Server, a", "Server, b"]);
 });
 
 test("the last days are each there once, over the end of a year and where a clock is changed", () => {

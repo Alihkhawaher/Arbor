@@ -807,7 +807,7 @@ describe("the page", () => {
 			program.backend.again = () => new Promise((well, badly) => (give = () => (wrong ? badly(wrong) : (program.update("done", { state: "working" }), well()))));
 		});
 		// Once, under the last failure, in sight, and it says what it is about.
-		expect(await run(`[...document.querySelectorAll('.long-row .button')].map((each) => [each.textContent, each.previousElementSibling.textContent, document.getElementById(each.getAttribute("aria-describedby"))?.textContent])`)).toEqual([["Try again", WHY, WHY]]);
+		expect(await run(`[...document.querySelectorAll('.long-row .button')].map((each) => [each.textContent, each.parentElement.previousElementSibling.textContent, document.getElementById(each.getAttribute("aria-describedby"))?.textContent])`)).toEqual([["Try again", WHY, WHY]]);
 		expect(await run(`${button}.getBoundingClientRect().bottom < document.querySelector('.composer').getBoundingClientRect().top`)).toBe(true);
 		await loadAgain();
 		await browser.until(button);
@@ -836,7 +836,7 @@ describe("the page", () => {
 		made.change("done", { type: "add", item: fail(6, "Still nothing.") });
 		made.update("done", { state: "failed" });
 		await browser.until(button);
-		expect(await run("[...document.querySelectorAll('.long-row .button')].map((each) => [each.textContent, each.previousElementSibling.textContent])")).toEqual([["Try again", "Still nothing."]]);
+		expect(await run("[...document.querySelectorAll('.long-row .button')].map((each) => [each.textContent, each.parentElement.previousElementSibling.textContent])")).toEqual([["Try again", "Still nothing."]]);
 		expect(await run("document.querySelector('.unseen[role=status]').textContent")).toBe("It failed: Still nothing. “Try again” is under it.");
 
 		// A new message begins a turn: gone, and it doesn't come back at a turn that ends well.
@@ -1089,6 +1089,56 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
 	}, 30_000);
 
+	inPage("a second provider of one name gets another one as a proposal, and those that have the same are told apart", async () => {
+		const at = (id: string, port: number) => ({ id, name: "Your own server", known: "custom", values: { url: `http://127.0.0.1:${port}/v1` }, secrets: [] });
+		const names = "[...document.querySelectorAll('dialog label')].map((each) => each.textContent)";
+		const field = (label: string) => `document.getElementById([...document.querySelectorAll('dialog label')].find((each) => each.textContent === '${label}').htmlFor)`;
+		const add = async () => {
+			await press("Add one", "document.querySelector('.settings')");
+			await browser.until("document.querySelector('dialog button[type=submit]')");
+		};
+		const typeIn = async (label: string, text: string) => {
+			await run(`${field(label)}.focus(), ${field(label)}.select()`);
+			await browser.type(text);
+			await browser.frame();
+		};
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.providersNow = []));
+		// The first one is asked for no name.
+		await add();
+		expect(await run(names)).toEqual(["Address", "Key"]);
+
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.providersNow = [at("one", 8010)]));
+		await add();
+		expect(await run(`${field("Name")}.value`)).toBe("Your own server, 127.0.0.1:8080");
+		await typeIn("Address", "localhost:9000");
+		expect(await run(`${field("Name")}.value`)).toBe("Your own server, localhost:9000");
+		// What the user types there stays, whatever the address is then.
+		await typeIn("Name", "Shed");
+		await typeIn("Address", "localhost:9001");
+		expect(await run(`${field("Name")}.value`)).toBe("Shed");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")?.[0]).toMatchObject({ id: "", name: "Shed", values: { url: "localhost:9001" } });
+
+		// Without typing, the proposal is the name.
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.providersNow = [at("one", 8010)]));
+		await add();
+		await browser.click("dialog button[type=submit]");
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")?.[0]).toMatchObject({ name: "Your own server, 127.0.0.1:8080" });
+
+		// Two that have the same name already: nothing of them is changed, they are only shown apart.
+		await open("done", (program) => (program.providersNow = [at("workshop", 8010), at("harbour", 8020)]));
+		await openList();
+		expect((await inList()).filter((each) => each.startsWith("Your own"))).toEqual(["Your own server, 127.0.0.1:8010", "Your own server, 127.0.0.1:8020"]);
+		await browser.type("8020 small");
+		await browser.frame();
+		expect((await inList())[0]).toContain("Your own server, 127.0.0.1:8020");
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.providersNow = [at("workshop", 8010), at("harbour", 8020)]));
+		expect(await run("[...document.querySelectorAll('.settings [aria-label=Providers] .title')].map((each) => each.textContent)")).toEqual(["Your own server, 127.0.0.1:8010", "Your own server, 127.0.0.1:8020"]);
+		expect(lastCall(made, "backend.saveProvider")).toBeUndefined();
+	});
+
 	const inList = () => run<string[]>("[...document.querySelectorAll('.float .head, .float [role=option]')].map((each) => each.textContent)");
 	const openList = async (page = browser) => {
 		await page.click(".composer .choice[aria-label^='Model']");
@@ -1212,6 +1262,41 @@ describe("the page", () => {
 			await other.close();
 		}
 	}, 60_000);
+
+	inPage("a failure that its provider was the reason of leads to the provider's settings, as long as it is there", async () => {
+		const fail = (id: number, provider?: string) => ({ type: "note", level: "error", id, at: Date.now(), text: `Nothing answers. ${id}`, provider }) as const;
+		const buttons = () => run("[...document.querySelectorAll('.long-row .button')].map((each) => each.textContent)");
+		const failed = (...notes: Item[]) => open("done", (program) => ((program.chats.done = [...numbered([ask("One")]), ...notes]), program.update("done", { state: "failed" })));
+		// Only the last failure, and only one that names a provider that is set up.
+		await failed(fail(4, "workshop"), fail(5));
+		expect(await buttons()).toEqual(["Try again"]);
+		await failed(fail(5, "vanished"));
+		expect(await buttons()).toEqual(["Try again"]);
+		await failed(fail(4, "workshop"), fail(5, "harbour"));
+		expect(await buttons()).toEqual(["Try again", "Settings of Harbour gateway"]);
+
+		// By the keyboard. Esc gives it back, and nothing of the turn is touched.
+		await run("[...document.querySelectorAll('.long-row .button')][0].focus()");
+		await browser.key("Tab");
+		expect(await focused()).toBe("Settings of Harbour gateway");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('dialog h2')");
+		expect(await run("document.querySelector('dialog h2').textContent")).toBe("Harbour gateway");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('dialog')");
+		expect(await focused()).toBe("Settings of Harbour gateway");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('dialog button[type=submit]')");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")?.[0]).toMatchObject({ id: "harbour", name: "Harbour gateway", values: { region: "north" } });
+		expect([await buttons(), lastCall(made, "backend.again"), lastCall(made, "backend.stop")]).toEqual([["Try again", "Settings of Harbour gateway"], undefined, undefined]);
+
+		made.providersNow = made.providersNow.filter(({ id }) => id !== "harbour");
+		made.tell({ type: "changed", what: "providers" });
+		await browser.until("document.querySelectorAll('.long-row .button').length === 1");
+		expect(await buttons()).toEqual(["Try again"]);
+	});
 
 	inPage("with the real engine: a turn that failed is tried again from its failure, also after a new start", async () => {
 		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
