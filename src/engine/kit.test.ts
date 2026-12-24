@@ -111,6 +111,7 @@ export async function kit(
 			get: async (name) => vault.get(name) ?? null,
 			set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 			names: async () => [...vault.keys()],
+			hide: async (text) => [...vault.values()].reduce((left, value) => left.replaceAll(value, "[secret]"), text),
 		},
 		sources: [
 			{

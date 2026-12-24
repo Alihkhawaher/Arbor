@@ -51,6 +51,7 @@ export function madeUpHost(given: Partial<Pick<MadeUpHost, "settings" | "list" |
 			get: async (name) => vault.get(name) ?? null,
 			set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 			names: async () => [...vault.keys()],
+			hide: async (text) => [...vault.values()].reduce((left, value) => left.replaceAll(value, "[secret]"), text),
 		},
 		setting(key) {
 			if (!(key in host.settings)) throw new Error(`The test gives no setting "${key}".`);

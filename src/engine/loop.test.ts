@@ -874,7 +874,7 @@ test("a stop is heard while a part gives its words for the prompt, and while a k
 	const never = new Promise<never>(() => {});
 	const slow = await kit([], [], { source: { prompt: () => never } });
 	let locked = false;
-	const secrets = { get: async () => (locked ? never : "key"), set: async () => {}, names: async () => [] };
+	const secrets = { get: async () => (locked ? never : "key"), set: async () => {}, names: async () => [], hide: async (text: string) => text };
 	const data = tempFolder();
 	writeFileSync(join(data, "providers.json"), JSON.stringify([{ ...PROVIDER, secrets: ["key"] }]));
 	const vault = await kit([], [], { secrets, data });
