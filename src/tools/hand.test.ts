@@ -19,7 +19,7 @@ beforeEach(() => {
 	for (const folder of [top, bin, join(own, "data")]) mkdirSync(folder, { recursive: true });
 	// A bin of its own, never the user's.
 	const trash = onWindows ? windowsTrash(bin) : plainTrash(bin);
-	hand = new Hand(join(own, "data"), { refuses: async (path) => (basename(path) === "large" ? "it is too large" : null), take: (path) => trash.take(path) });
+	hand = new Hand(join(own, "data"), { refuses: async (path) => (basename(path) === "large" ? "it is too large" : null), take: (path) => trash.take(path), find: async () => null });
 });
 const at = (...names: string[]) => join(top, ...names);
 function write(files: Record<string, string>): void {

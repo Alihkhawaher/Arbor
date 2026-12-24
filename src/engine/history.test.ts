@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
 import type { Changed, HistoryRow, ToolContext } from "../api";
+import { tempFolder } from "../testing";
+import { openTools } from "../tools";
 import { always, end, fails, forever, kit as begin, tool, until, yes } from "./kit.test";
 
 afterEach(end);
@@ -262,6 +265,46 @@ describe("The way back", () => {
 		expect((await history.look(id, 0)).says).toContain("deleted");
 		await fails(history.bringBack(id, 0), "deleted");
 	});
+});
+
+describe("With the real tools", () => {
+	test("each file of a turn goes back by itself, and there again; what a command changed is in the list, too", async () => {
+		const folder = tempFolder();
+		const git = (...args: string[]) => execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@example.org", "-c", "core.autocrlf=false", ...args], { cwd: folder });
+		const at = (name: string) => join(folder, name);
+		for (const name of ["a.txt", "b.txt"]) writeFileSync(at(name), "old\n");
+		git("init", "-q"), git("add", "."), git("commit", "-qm", "First");
+		const data = join(tempFolder(), "data");
+		const { source, checkpoints } = openTools({ data, files: join(import.meta.dirname, "..", "tools", "files") });
+		const { make, restore, undo, forget, changedIn, bringBack } = checkpoints;
+		const real = Object.fromEntries(Object.entries({ make, restore, undo, forget, changedIn, bringBack }).map(([name, does]) => [name, (does as () => unknown).bind(checkpoints)]));
+		const k = await begin([call("edit", { file_path: "a.txt", old_string: "old", new_string: "new" }), call("run_shell_command", { command: "echo new > b.txt" }), DONE], [], { data, source, checkpoints: real });
+		await k.engine.history.forget(null);
+		const { history } = k.engine;
+		const id = await k.start(undefined, { folder });
+		await k.backend.change(id, { asking: "bypass" });
+		await k.backend.send(id, { text: "Go", files: [] });
+		await until(async () => (await all(k)).length === 3, 20_000);
+		await k.rests(id);
+		const [turn, command, edit] = await all(k);
+		expect([edit, command, turn].map(({ kind, changed }) => [kind, ...changed.map(({ name, state }) => `${name} ${state}`)])).toEqual([["edit", "a.txt changed"], ["command"], ["command", "b.txt changed"]]);
+		const is = () => ["a.txt", "b.txt"].map((name) => readFileSync(at(name), "utf8").trim());
+		for (const [row, one, both] of [[edit, "a.txt", ["old", "new"]], [turn, "b.txt", ["old", "old"]]] as const) {
+			const way = await history.look(row.id, 0);
+			expect(way.can).toBe(true);
+			expect(way.change).toContain("+new");
+			await history.bringBack(row.id, 0);
+			expect(is()).toEqual([...both]);
+			expect((await all(k))[0]).toMatchObject({ kind: "back", what: `Brought back ${one}` });
+		}
+		await history.bringBack((await all(k))[0].id, 0);
+		expect(is()).toEqual(["old", "new"]);
+		// What the user wrote since stays, and the reason is told.
+		writeFileSync(at("b.txt"), "mine");
+		expect((await history.look(turn.id, 0)).can).toBe(false);
+		await fails(history.bringBack(turn.id, 0), "Something else changed it since");
+		expect(is()).toEqual(["old", "mine"]);
+	}, 60_000);
 });
 
 describe("The list", () => {

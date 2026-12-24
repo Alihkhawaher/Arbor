@@ -76,6 +76,15 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
 - When no checkpoint can be made, the chat says why. Then a restore brings back only what Arbor's own tools changed, and never takes
   an older state for that message's.
 
+One file alone can be brought back, too, as it was before a message or before a restore. Arbor first says what that means, and how the file
+was changed. It goes by the same rule: when something else changed the file since, or there can't be a copy of how it is now, it stays, and
+Arbor says why. That can be taken back again, and *Undo* of the last restore still works. A folder that was deleted, or a file too large for
+a copy, comes back out of the recycle bin, unless something else is in its place; not on macOS, whose bin doesn't say where a thing was.
+Nothing is brought back while the session works.
+
+What a turn's commands changed is known when the turn has ended, there was a checkpoint, and no other session was at work in the folder. Else Arbor
+doesn't guess. A file that both a tool and a command changed is named without its number of lines.
+
 Several sessions and the user may work in one folder. So a file stays as it is, and the chat names it, when
 
 - something else changed it before or after the session did, or

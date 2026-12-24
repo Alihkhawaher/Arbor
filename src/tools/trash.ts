@@ -1,12 +1,12 @@
 /** The recycle bin (the trash): files are moved there, never past it, and only when it can take them. */
 
 import { randomInt } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, parse } from "node:path";
 import { reason } from "./args";
-import { onWindows } from "./files";
+import { onWindows, spelled } from "./files";
 import { runProgram } from "./git";
 
 export interface Trash {
@@ -14,7 +14,17 @@ export interface Trash {
 	refuses(path: string): Promise<string | null>;
 	/** Moves it there, or fails and leaves it where it is. */
 	take(path: string): Promise<void>;
+	/** The last thing that came from there since then. What this gives puts it back, or fails when something is in its place. Null: there is none. */
+	find(path: string, since: number): Promise<(() => void) | null>;
 }
+
+/** Back to its place, and what the bin wrote of it goes. */
+const putBack = (from: string, path: string, note: string) => () => {
+	if (lstatSync(path, { throwIfNoEntry: false })) throw new Error(`something else is at ${path} now`);
+	mkdirSync(dirname(path), { recursive: true });
+	renameSync(from, path);
+	rmSync(note, { force: true });
+};
 
 /** The size of a file, or of all in a folder. Links count as themselves. */
 async function sizeOf(path: string): Promise<number> {
@@ -100,6 +110,23 @@ export function windowsTrash(folder?: string): Trash {
 				throw error;
 			}
 		},
+		async find(path, since) {
+			const bin = await binFor(path);
+			let last: { at: number; name: string } | null = null;
+			for (const name of bin && existsSync(bin) ? readdirSync(bin) : []) {
+				if (!name.startsWith("$I") || !bin) continue;
+				let bytes = Buffer.alloc(0);
+				try {
+					bytes = readFileSync(join(bin, name));
+				} catch {}
+				// 2: as `take` writes it. Older Windows had no length of the path.
+				if (bytes.length < 28) continue;
+				const own = bytes.toString("utf16le", bytes[0] === 2 ? 28 : 24).split("\0")[0];
+				const at = Number((bytes.readBigUInt64LE(16) - TICKS) / 10_000n);
+				if (spelled(own) === spelled(path) && at >= since && at >= (last?.at ?? 0) && lstatSync(join(bin, `$R${name.slice(2)}`), { throwIfNoEntry: false })) last = { at, name };
+			}
+			return last && bin ? putBack(join(bin, `$R${last.name.slice(2)}`), path, join(bin, last.name)) : null;
+		},
 	};
 }
 
@@ -131,6 +158,18 @@ export function plainTrash(folder?: string): Trash {
 				if (!isMac) rmSync(note);
 				throw error;
 			}
+		},
+		async find(path, since) {
+			const notes = join(own, "info");
+			// macOS writes down no place.
+			const all = (!isMac && existsSync(notes) ? readdirSync(notes) : []).filter((name) => name.endsWith(".trashinfo")).flatMap((name) => {
+				const [, from = "", date = ""] = /^Path=(.*)$[^]*^DeletionDate=(.*)$/m.exec(readFileSync(join(notes, name), "utf8")) ?? [];
+				const file = join(files, name.slice(0, -".trashinfo".length));
+				// Its time has no parts of a second.
+				return from === encodeURI(path) && Date.parse(date) >= since - 1000 && lstatSync(file, { throwIfNoEntry: false }) ? [{ at: date, file, note: join(notes, name) }] : [];
+			});
+			const last = all.sort((a, b) => (a.at < b.at ? 1 : -1))[0];
+			return last ? putBack(last.file, path, last.note) : null;
 		},
 	};
 }

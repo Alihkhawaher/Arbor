@@ -9,6 +9,7 @@ import { isStrange, realPath, shown, slashes, writeWhole } from "./files";
 import { asksToEdit } from "./places";
 import { notThere, pathIn } from "./read";
 import { compare, decode, diffOf, lineEnd, linesOf, sizeOf, withEnds } from "./text";
+import { toldOf } from "./told";
 
 export const NOT_IN_PLAN = "Plan mode changes nothing. Put the change into the plan instead.";
 
@@ -61,7 +62,8 @@ function tool(changes: Changes, given: (args: Args) => [old: string, now: string
 				throw new Error(`${slashes(path)} can't be written: ${reason(error)}.`);
 			}
 			changes.saw(id, path);
-			changes.wrote(id, path);
+			const changed = toldOf(path, context.session, context.host.data, change.before?.text ?? null, change.after, changes.wrote(id, path));
+			if (changed.length) context.did({ changed });
 			return { ok: true, text: done(change, shown(context.session.folder, path)) };
 		},
 	};
