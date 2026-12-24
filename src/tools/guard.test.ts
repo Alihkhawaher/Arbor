@@ -393,6 +393,10 @@ test("a pattern that goes through a link asks for where the link leads", async (
 	for (const line of ["cat linked/*/id_rsa", "cat ./linked/o*/id_rsa", "cat linked/o?t/id_rsa", "cat linked/[o]ut/deep/id_rsa", "ls linked/*", "grep x linked/**/id_rsa", "cat linked/*/*/id_rsa",
 		"cat linked/*/id_rsa; foo"]) expect(await asks(line, "bash"), line).toContain(`Reads outside this session's folder: ${join(own, "out")}`);
 	for (const line of ["Get-Content .\\linked\\*\\id_rsa", "gc linked/*/id_rsa", "Get-ChildItem linked\\*", "gc linked\\[no]ut\\id_rsa"]) expect(await asks(line, "powershell"), line).toContain(join(own, "out"));
+	// Up from a link, also where only the shell knows from which one.
+	for (const line of ["cat linked/o*t/../x", "git status; cat linked/out/../x", "npm test; head linked/out/../x"]) expect(await asks(line, "bash"), line).toContain("Reads outside this session's folder");
+	expect(await asks("npm test; cat linked/out/../x", "bash")).toContain(join(elsewhere, "..", "x"));
+	for (const line of ["npm test; cat linked/in/../web/a.txt", "git status; cat linked/plain/../plain/id_rsa", "git status && cat web/../a.txt"]) expect(await asks(line, "bash"), line).toBe("Runs a command");
 	for (const line of ["cat linked/i*/a.txt", "cat linked/p*/id_rsa", "cat ./*.txt", "cat web/*", "ls app/[id]", "grep x web/**/*.ts"]) expect(await asks(line, "bash"), line).toBe("");
 	expect(await asks("Get-ChildItem web/**/*.ts", "powershell")).toBe("");
 	// `.*` is `..`, too, before Bash 5.2 and in other shells.

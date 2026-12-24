@@ -71,9 +71,10 @@ counts as what it stands for.
 
 **Another computer.** On Windows a mere look at `\\server\share`, `//server/share` or `file://server/...` signs in there as the user. So a
 command with such a name in it asks, and Arbor doesn't look there before the yes, nor follow a link that leads there.
-With slashes such a name counts only where a file is taken: by a program known for that, after an option like `--file`, by `>`. Elsewhere
-`//a/b` is an XPath, a remark or a path in a container (`docker exec web ls //app`). With backslashes it always counts, but for a pattern
-or a text.
+With backslashes it always counts, but for a pattern, a comparison or a text that is only shown. With slashes it counts in quotes only where a
+file is taken: by a program known for that, after an option like `--file`, by `>`, in calls like `open(...)` and `[IO.File]::...`. Elsewhere it is
+an XPath or a remark: so `$p = '//server/share/a'; gc $p` isn't seen. Without quotes it counts for every program, but not when its first part is a
+folder that every Linux has: `docker exec web ls //app`. So the names that some programs give their own things ask as well: `bazel build //src/x`.
 Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, and one that a pattern
 finds.
 Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.

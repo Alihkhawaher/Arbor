@@ -386,16 +386,19 @@ test("line ends that git would turn", async () => {
 	expect(p.text("a.txt")?.trim()).toBe("3");
 });
 
-for (const how of ["at once", "after a message", "after a commit"]) test(`a turn that 5.0.1 wrote down goes back with its line ends, ${how}`, async () => {
+for (const [setting, how] of [["true", "at once"], ["true", "after a message"], ["input", "after an early 5.0.2"], ["true", "after a commit"], ["false", "after a commit"], ["input", "after a commit"], ["eol=lf", "after a commit"]])
+	test(`a turn that 5.0.1 wrote down goes back with its line ends, ${setting}, ${how}`, async () => {
 	const p = await made({}, { commit: false });
 	const [crlf, lf] = ["1\r\n2\r\n", "1\n2\n"];
-	const users = (...args: string[]) => git(p.top, "-c", "core.autocrlf=true", "-c", "core.safecrlf=false", ...args);
-	await git(p.top, "config", "core.autocrlf", "true");
+	const isByRule = setting === "eol=lf";
+	const autocrlf = isByRule ? "true" : setting;
+	const users = (...args: string[]) => git(p.top, "-c", `core.autocrlf=${autocrlf}`, "-c", "core.safecrlf=false", ...args);
+	await git(p.top, "config", "core.autocrlf", autocrlf);
 	await git(p.top, "config", "filter.turn.clean", "tr a-z A-Z");
 	await git(p.top, "config", "filter.turn.smudge", "tr A-Z a-z");
-	const old: Record<string, string> = { "a.cmd": crlf, "a.sh": lf, "b.cmd": crlf, "b.sh": lf, "gone.cmd": crlf, "gone.sh": lf, "a.bin": "a\0\nb\n", "a.turn": "small\n" };
+	const old: Record<string, string> = { "a.cmd": crlf, "a.sh": lf, "b.cmd": crlf, "b.sh": lf, "gone.cmd": crlf, "gone.sh": lf, "a.bin": "a\0\nb\n", "a.turn": "small\n", "both.txt": "1\r\n2\n" };
 	const fresh = { "new.cmd": `${crlf}new\r\n`, "new.sh": `${lf}new\n` };
-	for (const [name, text] of Object.entries({ ".gitattributes": "*.turn filter=turn\n", ...old })) p.write(name, text);
+	for (const [name, text] of Object.entries({ ".gitattributes": `${isByRule ? "* text=auto eol=lf\n" : ""}*.turn filter=turn\n`, ...old })) p.write(name, text);
 	await new Promise((done) => setTimeout(done, 1_500)); // Else git doesn't trust the sizes in its index.
 	await users("add", "-A");
 	await git(p.top, "commit", "-q", "-m", "one");
@@ -411,25 +414,28 @@ for (const how of ["at once", "after a message", "after a commit"]) test(`a turn
 		return (await promisify(execFile)("git", ["write-tree"], { cwd: p.top, env, windowsHide: true })).stdout.trim();
 	};
 	const from = await take();
-	const now: Record<string, string | null> = { "a.cmd": `${crlf}3\r\n`, "a.sh": `${lf}3\n`, "b.cmd": "3\n", "b.sh": "3\r\n", "gone.cmd": null, "gone.sh": null, "a.bin": "c\0", "a.turn": "other\n", "new.cmd": "3\n", "new.sh": "3\r\n" };
+	const now: Record<string, string | null> = { "a.cmd": `${crlf}3\r\n`, "a.sh": `${lf}3\n`, "b.cmd": "3\n", "b.sh": "3\r\n", "gone.cmd": null, "gone.sh": null, "a.bin": "c\0", "a.turn": "other\n", "both.txt": "3\r\n3\r\n", "new.cmd": "3\n", "new.sh": "3\r\n" };
 	const change = () => Object.entries(now).forEach(([name, text]) => (text === null ? rmSync(p.at(name)) : p.write(name, text)));
 	change();
 	writeFileSync(join(own, "state.json"), JSON.stringify({ turns: [{ item: 1, began: 1, ended: 2, by: 1, from, to: await take(), out: null, plain: false, alone: true }], undo: null, told: [] }));
+	if (how === "after an early 5.0.2") writeFileSync(join(own, "turned"), ""); // Which kept no index of 5.0.1's.
 	if (how === "after a message") {
 		await p.points.make(p.session, 2, never);
 		p.points.ended(p.session, true);
 		await p.points.rest();
 	}
-	// Then no index knows the old files any more: they end as they do now, or as git gives them.
+	// Then no index knows the old files any more: they end as git gives them, and never as they do now.
 	const isLost = how === "after a commit";
 	if (isLost) {
 		await users("add", "-A");
 		await git(p.top, "commit", "-q", "-m", "two");
 	}
+	const byGit = (text: string) => (setting === "false" || text.includes("\0") ? text : text.replace(/\r?\n/g, setting === "true" ? "\r\n" : "\n"));
+	const wanted = Object.fromEntries(Object.entries(old).map(([name, text]) => [name, isLost || name === "both.txt" ? byGit(text) : text]));
 	const all = () => Object.fromEntries(Object.keys(now).map((name) => [name, p.text(name)]));
 	for (let n = 0; n < 2; n++) {
 		expect(await p.points.restore(p.session, 1)).toEqual([]);
-		expect(all()).toEqual({ ...old, ...fresh, ...(isLost && { "b.cmd": lf, "b.sh": crlf, "gone.sh": crlf }) });
+		expect(all()).toEqual({ ...wanted, ...fresh });
 		expect(await p.points.undo(p.session)).toEqual([]);
 		expect(all()).toEqual(now);
 	}

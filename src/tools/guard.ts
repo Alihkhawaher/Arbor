@@ -5,7 +5,7 @@ import { asksOf, namesOf, onlyReads } from "./again";
 import { ask } from "./git";
 import { oneLine } from "./args";
 import { farPaths, isCompared } from "./far";
-import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, realPath, slashes } from "./files";
+import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath, slashes } from "./files";
 import { leavesOf } from "./leaves";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, type Where } from "./places";
@@ -123,11 +123,16 @@ function reads(step: Step, where: Where): Need[] {
 	const named = step.pieces.filter(({ text, stars }, at) => !isCompared(step, at) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
 	return named.flatMap((name) => {
 		const files = filesOf(name, step);
-		// What is too much to list here may go through a link all the same.
-		if (!files && name.stars && !name.open && name.text.length < 1_000) return asksOf(step.at.map((folder) => pathOf(folder, name.text)), step.shell, where);
+		// What is too much to list here, or only the shell knows, may go through a link all the same.
+		if (!files && !name.open && name.text.length < 1_000) return asksOf(step.at.flatMap((folder) =>
+			[...pathsFor(folder, name.text, step.home) ?? [], ...climbs(name.text, step.shell).map((text) => pathOf(folder, text))]), step.shell, where);
 		return (files ?? []).flatMap((path) => (isFar(path) ? [] : asksToRead(where, path) ?? []));
 	});
 }
+
+/** Bash looks at what is before a `..`, too. */
+const climbs = (text: string, shell: Shell) =>
+	(shell === "bash" ? [...text.matchAll(/(?<=[^\\/.])[\\/]+\.\.(?=[\\/]|$)/g)].map(({ index }) => text.slice(0, index)) : []);
 
 /** Every word that may be a file, by its whole path. */
 function pathsIn(steps: Step[]): string[] {
@@ -139,8 +144,7 @@ function pathsIn(steps: Step[]): string[] {
 			const isOther = piece.quoted && /[*?]/.test(text) && (step.shell === "bash" || /\.\*|[\^$|+(]/.test(text));
 			if (!text || text.length > 1_000 || text.includes("\n") || isOther) continue;
 			const values = text.startsWith("-") || /^\w+=/.test(text) ? [text.slice(text.search(/[=:]/) + 1)] : [text.replace(/^@/, "")];
-			// Bash looks at what is before a `..`, too.
-			for (const climb of step.shell === "bash" ? text.matchAll(/(?<=[^\\/.])[\\/]+\.\.(?=[\\/]|$)/g) : []) values.push(text.slice(0, climb.index));
+			values.push(...climbs(text, step.shell));
 			for (const value of values) for (const path of filesOf({ ...piece, text: value }, step) ?? []) paths.add(path);
 		}
 	}

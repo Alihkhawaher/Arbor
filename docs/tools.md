@@ -39,8 +39,8 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
 - A file comes back with the bytes it had, whatever git's settings make of line ends (`core.autocrlf`, `.gitattributes`) and
   whatever filter a file goes through. Only for a large file that git holds as a pointer (Git LFS), and that wasn't changed, the user's own git
   has to find the content.
-  The checkpoints of 5.0.1 don't say how each file's lines ended. Where the size that git noted doesn't tell it either, a file keeps the line
-  ends that it has at the restore, and one that is gone comes back as git gives it.
+  The checkpoints of 5.0.1 don't say how each file's lines ended. Where the size that git noted doesn't tell it either, a file comes back
+  as git gives it. One whose text is the same stays as it is: when a command changed only its line ends, that isn't taken back.
 - Files that Arbor's own tools change get a copy of their own besides. So those can be put back where there is no git, too, or
   outside the project.
 - A restore takes back only what the session itself did since that message, in its folder: what it changed is as before, what it made is
