@@ -7,7 +7,7 @@ import { foldersOfGit, shownStep } from "./losses";
 import type { Where } from "./places";
 import { pushOf, read } from "./push";
 import type { Step } from "./steps";
-import { deploys, has, hasLetter, lists, names, ofGit } from "./words";
+import { deploys, has, hasLetter, lists, names, NOWHERE, ofGit, programName } from "./words";
 
 const UNKNOWN = "only the shell knows where that is";
 const isOpen = (place: string) => /[$%`]/.test(place);
@@ -56,9 +56,16 @@ export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
 			}
 		} else if (deploys(name, args)) add(deployed(step, where), `\`${shownStep(step)}\` puts something where others use it`);
 		else {
-			const place = sentTo(name, args) ?? (sendsWhatIsRead(steps, at) ? (name === "gh" ? "api.github.com" : webPlace(args)) : undefined);
+			let place = sentTo(name, args);
+			if (place === undefined) place = givenTo(steps, at);
+			if (place === undefined && sendsWhatIsRead(steps, at)) place = name === "gh" ? "api.github.com" : webPlace(args);
 			if (place !== undefined) add(place, `\`${shownStep(step)}\` sends something out`);
 		}
+	}
+	// Bash's own way to do what `nc` does.
+	for (const step of steps) for (const { name } of step.command.writes) {
+		const [, server] = /^\/dev\/(?:tcp|udp)\/([^/]+)\//.exec(name.text) ?? [];
+		if (server && !isThisComputer(server) && isReading(step)) add(server.toLowerCase(), `\`${shownStep(step)} > ${name.text}\` sends something out`);
 	}
 	for (const [branches, own] of pushed) for (const address of moved) push(address, branches, own);
 	const again = (place: string, to: string): Need["again"] =>
@@ -155,6 +162,41 @@ function sendsWhatIsRead(steps: Step[], at: number): boolean {
 	if (!isCmdlet || !command.fed || !args.some((arg) => /^(?:post|put|patch)$/i.test(arg))) return false;
 	for (let n = at; n > 0 && steps[n].command.before === "|"; n--) if (isReading(steps[n - 1])) return true;
 	return false;
+}
+
+/** The options of these that take a value, by their letters. */
+const VALUED: Record<string, string> = { ssh: "BbcDEeFIiJLlmOopPQRSWw", nc: "eIiOPpqsTVwXx" };
+const wordOf = ({ command }: Step) => command.words[0]?.text ?? "";
+/** Whether what comes through a `|` was read, by any part before it: `cat a | gzip | ssh ...`, `echo "$(cat a)" | ssh ...`, `(cat a; ls) | ssh ...`. */
+function isPiped(steps: Step[], at: number): boolean {
+	const reads = (step: Step, n: number) => (isReading(step) && step.name !== "yes" && wordOf(step) !== "for")
+		|| step.pieces.some(({ open, text }) => open && isRead(steps, n, text, isReading));
+	for (let n = at; n > 0 && steps[n].command.before === "|"; n--) {
+		// Where a loop or a `{` began isn't known here.
+		const from = /^(?:\}|done|fi|esac)$/.test(wordOf(steps[n - 1])) ? 0 : steps.findLastIndex(({ command }, k) => k < n && command.depth <= steps[n].command.depth) + 1;
+		if (steps.slice(Math.min(from, n - 1), n).some((step, k) => reads(step, Math.min(from, n - 1) + k))) return true;
+	}
+	return false;
+}
+
+/** The computer that `ssh` or `nc` gives a file to: from its input, or with `ssh` in the words of the command there. Undefined when it gives none. */
+function givenTo(steps: Step[], at: number): string | null | undefined {
+	const { name, args, pieces, command, before } = steps[at];
+	const kind = /^(?:ssh|plink)$/.test(name) ? "ssh" : /^(?:nc|ncat|netcat)$/.test(name) ? "nc" : "";
+	if (!kind) return undefined;
+	let to = 0;
+	let flags = "";
+	for (; /^-./.test(args[to] ?? ""); to++) {
+		const [, letters, value, rest] = new RegExp(`^-(?!-)([^${VALUED[kind]}]*)([${VALUED[kind]}]?)(.*)$`, "s").exec(args[to]) ?? [];
+		flags += letters ?? (args[to] === "--listen" ? "l" : "");
+		if (value && !rest) to++;
+	}
+	const isXargs = before.some(({ text }) => programName(text) === "xargs"); // It gets the input, and makes words of it.
+	const isGiven = !(kind === "ssh" && flags.includes("n")) && ((command.fromInner && isRead(steps, at, "()", isReading)) || command.reads.some(({ text }) => !NOWHERE.test(text)) || (!isXargs && isPiped(steps, at)));
+	if (!isGiven && !(kind === "ssh" && pieces.slice(to + 1).some(({ open, text }) => open && isRead(steps, at, text, givesFile)))) return undefined;
+	if (kind === "nc" && /[lUz]/.test(flags)) return flags.includes("l") ? "whoever connects to this computer" : undefined;
+	const server = args[to];
+	return server === undefined || isThisComputer(server) ? undefined : isOpen(server) ? null : hostOf(server);
 }
 
 const hostOf = (name: string) => name.replace(/^[a-z]+:\/\//i, "").split(/[:/]/)[0].replace(/^.*@/, "").toLowerCase();
