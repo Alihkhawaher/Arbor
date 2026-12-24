@@ -51,6 +51,8 @@ export interface IconButtonProps {
 	dot?: boolean;
 	/** For one that stays in: is it in? */
 	pressed?: boolean;
+	/** The way to what is shown now. */
+	on?: boolean;
 	open?: boolean;
 	disabled?: boolean;
 	onPress?: Press;
@@ -64,6 +66,7 @@ export const IconButton = (p: IconButtonProps) => (
 		disabled={p.disabled}
 		aria-label={p.dot ? `${p.label}, waits for you` : p.label}
 		aria-pressed={p.pressed}
+		aria-current={p.on ? "true" : undefined}
 		aria-expanded={p.open}
 		aria-haspopup={p.open === undefined ? undefined : "menu"}
 		data-tip={p.keys ? `${p.label}  ${p.keys}` : p.label}

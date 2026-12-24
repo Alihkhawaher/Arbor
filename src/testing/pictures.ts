@@ -160,6 +160,7 @@ const SCREENS: Record<string, Screen> = {
 	page: { at: { page: "browser", id: "p1" } },
 	browser: { at: chat("late"), set: (made) => void (made.begins.where = "browser") },
 	parts: {},
+	icons: { then: (browser) => browser.run("document.querySelector('[aria-label=Files]').scrollIntoView()") },
 };
 
 const only = process.argv[2] ?? "";

@@ -45,6 +45,20 @@ export function byLetter(key: string, at: number, words: string[]): number {
 	return -1;
 }
 
+/** The same for a list where letters typed quickly one after the other are the beginning of a word. One letter again and again goes on. */
+export function typing(): typeof byLetter {
+	let [text, last] = ["", -Infinity];
+	return (key, at, words) => {
+		if (key.length !== 1 || key === " ") return -1;
+		const now = performance.now();
+		text = (now - last < 800 ? text : "") + key.toLowerCase();
+		last = now;
+		if (new Set(text).size === 1) return byLetter(key, at, words);
+		const from = words.findIndex((word, index) => index >= at && word.trim().toLowerCase().startsWith(text));
+		return from >= 0 ? from : words.findIndex((word) => word.trim().toLowerCase().startsWith(text));
+	};
+}
+
 export const held = (event: Happening<KeyboardEvent>): boolean => event.ctrlKey || event.metaKey || event.altKey;
 
 /**

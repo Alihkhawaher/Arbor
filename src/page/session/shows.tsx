@@ -39,7 +39,7 @@ export function ShowsMenu({ parts }: { parts: Parts }) {
 				<Menu
 					at={button.current} end label="How much the chat shows" onClose={() => setOpen(false)}
 					items={[
-						...VIEWS.map((view) => ({ label: view.name, about: view.tip, checked: view.name === now, onPick: () => set(view.parts) })),
+						...VIEWS.map((view) => ({ label: view.name, detail: view.tip, checked: view.name === now, onPick: () => set(view.parts) })),
 						"-",
 						...SWITCHES.map(([part, label]) => ({ label, checked: parts.has(part), onPick: () => set(turned(parts, part)) })),
 					]}
