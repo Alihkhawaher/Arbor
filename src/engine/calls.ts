@@ -157,6 +157,7 @@ export class Calls {
 				await core.secrets.set(name, answer.value, "the user");
 				return true;
 			},
+			did() {}, // Nobody is told yet.
 		};
 	}
 

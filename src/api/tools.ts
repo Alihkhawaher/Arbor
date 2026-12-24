@@ -1,5 +1,6 @@
 /** Tools, and what they may ask of the engine. A tool never draws and never talks to a page. */
 
+import type { Changed, Told } from "./changed";
 import type { DetailKind, Event, Item } from "./chat";
 import type { ModelInfo, ModelRef, Provider, Server, ToolSpec } from "./models";
 import type { Setting, SettingValue } from "./settings";
@@ -82,6 +83,11 @@ export interface ToolContext {
 	output(text: string): void; // Shows more output while it runs.
 	ask(question: string, options: string[]): Promise<string | null>; // Asks the user and waits; null when the turn was stopped.
 	askSecret(name: string, why: string): Promise<boolean>; // The user types it into the vault, or not. No tool sees it.
+	/**
+	 * What it changed, as it happens and as often as it does. It counts also when the call fails or is stopped, and after its end, for a command
+	 * left running; once the session is deleted it is dropped. For now only what the user is told of: the shared skills.
+	 */
+	did(what: { changed?: (Changed | Told)[] }): void;
 }
 
 /** What a part may ask of the engine at any time. */
