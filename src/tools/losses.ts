@@ -7,13 +7,13 @@ import { basename, join } from "node:path";
 import { readdirSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
 import { count, oneLine } from "./args";
-import { entryAt, foundAt, isInside, isStrange, isTop, leadsFar, pathOf, shown } from "./files";
+import { entryAt, foundAt, isInside, isStrange, isFolder, isTop, leadsFar, pathOf, pathsFor, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
 import { type Options, optionsOf } from "./options";
 import { asksToEdit, isGuarded, isTemporary, isTemporaryFolder, type Where } from "./places";
 import { defaultBranch, known, pushOf, read } from "./push";
-import { filesOf, isFolder, type Step } from "./steps";
+import { filesOf, type Step } from "./steps";
 import * as words from "./words";
 import { has, hasLetter, NOWHERE } from "./words";
 
@@ -385,9 +385,9 @@ function edited(step: Step): Loss[] {
 }
 
 /** Where git works. None: only the shell knows, or it is on another computer, where nothing is looked at without a yes. */
-export function foldersOfGit({ args, at, home }: Step): string[] {
+export function foldersOfGit({ args, at, home, shell }: Step): string[] {
 	for (let n = 0; args[n]?.startsWith("-"); n += /^-[cC]$/.test(args[n]) ? 2 : 1) {
-		if (args[n] === "-C") at = /[$%`]/.test(args[n + 1] ?? "$") ? [] : at.map((folder) => pathOf(folder, args[n + 1]));
+		if (args[n] === "-C") at = /[$%`]/.test(args[n + 1] ?? "$") ? [] : at.flatMap((folder) => pathsFor(shell, folder, args[n + 1]));
 	}
 	return at.some((folder) => isStrange(folder, home)) ? [] : at;
 }

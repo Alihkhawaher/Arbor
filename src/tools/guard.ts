@@ -4,12 +4,12 @@ import type { Check, Need } from "../api";
 import { asksOf, namesOf, onlyReads } from "./again";
 import { oneLine } from "./args";
 import { farPaths } from "./far";
-import { isDevice, isFar, isInside, isStrange, realPath, slashes } from "./files";
+import { isDevice, isFar, isFolder, isInside, isStrange, realPath, slashes } from "./files";
 import { leavesOf } from "./leaves";
 import { lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
-import { filesOf, isFolder, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
+import { filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
 import { DELETERS, EMPTIERS, GOES, LOSING, programName } from "./words";
 
 export interface Look extends Pick<Check, "inPlan" | "changes"> {

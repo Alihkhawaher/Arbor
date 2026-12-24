@@ -1,9 +1,9 @@
 /** The commands of a line as programs that run: without what stands before them, with those in a shell's own text, and where. */
 
 import { homedir } from "node:os";
-import { readdirSync, statSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { join, parse, resolve } from "node:path";
-import { entryAt, isFar, leadsFar, onWindows, pathFor, realPath } from "./files";
+import { entryAt, isFar, isFolder, leadsFar, onWindows, pathsFor, realPath, slashes } from "./files";
 import { ofGitBash } from "./shells";
 import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
@@ -125,7 +125,7 @@ function goesTo(step: Step, been: string[]): string[] | null {
 	// In quotes `cd` is none of cmd's own: it stays where it is.
 	if (shell === "cmd" && (!to || first?.quoted)) return at;
 	// Windows PowerShell stays, PowerShell 7 goes home.
-	const there = filesOf(to ?? "~", step, true);
+	const there = filesOf(to ?? "~", step, !has(args, "-P"));
 	const mayStay = (shell === "powershell" && !to) || (shell === "cmd" && /^[a-z]:/i.test(to?.text ?? "") && !has(args, "/d /D"));
 	return there && mayStay ? [...new Set([...there, ...at])] : there;
 }
@@ -277,14 +277,6 @@ function lookedIn(step: Step): string[] {
 	return there.length ? there : step.at;
 }
 
-export function isFolder(path: string): boolean {
-	try {
-		return !leadsFar(path) && statSync(path).isDirectory();
-	} catch {
-		return false;
-	}
-}
-
 /** Variables whose value is known before the command runs. */
 const KNOWN = ["HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP", "PWD", "CD"];
 const USED = new RegExp("(?:\\$(?:env:)?<>\\b|\\$\\{(?:env:)?<>\\}|%<>%)(?!(?:\\s*,\\s*\\$[\\w:]+){0,5}\\s*(?:[-+*/%]|\\?\\?)?=(?!=)|\\s+in\\b)"
@@ -319,8 +311,7 @@ function valueOf(sign: string, { shell, changed }: Pick<Step, "shell" | "changed
 
 const LONGEST = 4_000; // No path is longer.
 
-/** The files that a word may mean, by a pattern those that are there. Null: only the shell knows. `goes`: it is for `cd`, which goes back
- * from a link to where that stands. */
+/** The files that a word may mean, by a pattern those that are there. Null: only the shell knows. `goes`: it is for `cd`. */
 export function filesOf(word: Piece | string, step: Pick<Step, "at" | "shell" | "changed">, goes = false): string[] | null {
 	const { at, shell } = step;
 	const piece = typeof word === "string" ? { text: word, open: /[$`]|%\w+%/.test(word), quoted: false } : word;
@@ -342,18 +333,18 @@ export function filesOf(word: Piece | string, step: Pick<Step, "at" | "shell" | 
 		name = homedir() + name.slice(1);
 	}
 	if (!at.length && !parse(name).root) return null;
-	// What a pattern finds may be a link, and Bash goes up from where that leads.
+	// What a pattern finds may be a link.
 	const [, folders, rest] = (shell === "bash" && !isText && /^(.*?[*?[].*?)[\\/]+(\.\.(?:[\\/].*)?)$/s.exec(name)) || [];
 	if (rest) {
 		const there = filesOf({ ...piece, open: false, text: folders }, step);
-		return there && filesOf({ ...piece, open: false, text: rest }, { ...step, at: there });
+		const all = there?.map((folder) => filesOf({ ...piece, open: false, text: `${slashes(folder)}/${rest}` }, step)) ?? [null];
+		return all.includes(null) ? null : [...new Set(all.flatMap((some) => some ?? []))];
 	}
 	const isPattern = (/[*?]/.test(name) && !(isText && !onWindows)) || (shell !== "cmd" && !isText && /\[.+\]/.test(name));
 	// `{}` of `xargs` and `find`, and `~ana`: something else is meant, unless there is such a file.
 	const isOther = shell !== "cmd" && /\{\}|^~/.test(name);
 	const all = new Set<string>();
-	for (const folder of at.length ? at : [homedir()]) {
-		const path = pathFor(goes ? "" : shell, folder, name);
+	for (const path of (at.length ? at : [homedir()]).flatMap((folder) => pathsFor(shell, folder, name, goes))) {
 		const found = isPattern ? matching(path, shell) : [path];
 		if (!found || (isOther && !isFar(path) && !entryAt(path))) return null;
 		// What a pattern with brackets doesn't fit, the shell takes as it stands: `app/[id]/new.ts`.

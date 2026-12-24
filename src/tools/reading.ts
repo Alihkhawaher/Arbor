@@ -2,7 +2,7 @@
 
 import { homedir } from "node:os";
 import { normalize, resolve } from "node:path";
-import { isInside, pathFor } from "./files";
+import { isInside, pathsFor } from "./files";
 import list from "./reading/commands.json";
 
 export type Shell = "powershell" | "bash" | "cmd";
@@ -267,8 +267,8 @@ class Walk {
 		if (!["\n", ";"].includes(before) || ["|", "||"].includes(after) || to.more || to.blocks || to.text.startsWith("-")) {
 			throw new Unknown(`\`cd ${to.text}\` here`);
 		}
-		const path = this.path(to.text, false);
-		if (!isInside(this.root, path) || !isFolder(path)) throw new Unknown(`${quoted(to.text)}, no folder in the project,`);
+		const [path, other] = this.pathsOf(to.text, false, true);
+		if (other || !isInside(this.root, path) || !isFolder(path)) throw new Unknown(`${quoted(to.text)}, no folder in the project,`);
 		this.known.paths.push(path);
 		this.at = path;
 	}
@@ -414,13 +414,13 @@ class Walk {
 	}
 
 	private is(kind: Kind, word: string, name: string): void {
-		if (kind.name === "path" || kind.name === "object") this.known.paths.push(this.path(word, kind.name === "object"));
+		if (kind.name === "path" || kind.name === "object") this.known.paths.push(...this.pathsOf(word, kind.name === "object"));
 		else if (kind.name === "inside") {
-			if (!isInside(this.root, this.path(word.split("::")[0], false))) throw new Unknown(`${quoted(word)}, outside the project,`);
+			if (this.pathsOf(word.split("::")[0], false).some((path) => !isInside(this.root, path))) throw new Unknown(`${quoted(word)}, outside the project,`);
 		} else if (kind.fits && !kind.fits.test(word)) throw new Unknown(`${quoted(word)} for \`${name}\``);
 	}
 
-	private path(word: string, isObject: boolean): string {
+	private pathsOf(word: string, isObject: boolean, goes = false): string[] {
 		const home = /^~(?=$|[\\/])/.test(word);
 		const afterDrive = /^[A-Za-z]:[\\/]/.test(word) ? word.slice(2) : word;
 		// What is before a `..` may be a link.
@@ -429,7 +429,8 @@ class Walk {
 			throw new Unknown(`the name ${quoted(word)}`);
 		}
 		// `/c/work` of Git Bash is `C:\work`.
-		return normalize(home ? homedir() + word.slice(1) : this.shell === "bash" ? pathFor("bash", this.at, word) : resolve(this.at, word));
+		if (this.shell !== "bash" && !/^\.\./.test(word)) return [normalize(home ? homedir() + word.slice(1) : resolve(this.at, word))];
+		return pathsFor(this.shell, this.at, word, goes).map(normalize);
 	}
 }
 

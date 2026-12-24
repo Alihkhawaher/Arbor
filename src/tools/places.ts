@@ -3,8 +3,7 @@
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse } from "node:path";
 import type { Need, ToolContext } from "../api";
-import { isInside, isStrange, realPath, shown, spelled, upFrom } from "./files";
-import { isFolder } from "./steps";
+import { isFolder, isInside, isStrange, realPath, shown, spelled, upFrom } from "./files";
 
 export type Where = Pick<ToolContext, "session" | "host">;
 

@@ -2,11 +2,11 @@
 
 import type { Need } from "../api";
 import { oneLine } from "./args";
-import { leadsFar, pathOf, shown } from "./files";
+import { isFolder, leadsFar, pathOf, shown } from "./files";
 import { foldersOfGit, shownStep } from "./losses";
 import type { Where } from "./places";
 import { pushOf, read } from "./push";
-import { isFolder, type Step } from "./steps";
+import type { Step } from "./steps";
 import { deploys, has, hasLetter, lists, names, ofGit } from "./words";
 
 const UNKNOWN = "only the shell knows where that is";

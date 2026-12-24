@@ -11,15 +11,15 @@ import { OwnCheckpoints } from "./checkpoints";
 import { deleteTool } from "./delete";
 import { editTool } from "./edit";
 import { farPaths } from "./far";
-import { entryAt, foundAt, onWindows, pathOf, realPath } from "./files";
+import { entryAt, foundAt, isFolder, onWindows, pathOf, realPath } from "./files";
 import { lookAt } from "./guard";
 import { projectFolders, rulesIn } from "./ignore";
-import type { Copies } from "./losses";
+import { type Copies, foldersOfGit } from "./losses";
 import { asksToEdit, asksToRead, isGuarded } from "./places";
 import { readTool } from "./read";
 import type { Shell } from "./reading";
 import { endWorkers, findTool, searchTool } from "./search";
-import { isFolder, stepsOf } from "./steps";
+import { type Step, stepsOf } from "./steps";
 import { OwnWorkspace } from "./workspace";
 
 const LEADS: Partial<Record<Shell, string[]>> = {
@@ -189,7 +189,7 @@ test.skipIf(!onWindows)("nobody touches what a link leads to, however it is writ
 	}
 }, 30_000);
 
-test("bash goes up from where a link leads, the others from where it stands", async () => {
+test("up over a link both are looked at: from where it leads, and from where it stands", async () => {
 	if (!hasLinks && onWindows) return;
 	const own = madeUpContext();
 	const at = (name: string) => join(own.session.folder, name);
@@ -202,12 +202,38 @@ test("bash goes up from where a link leads, the others from where it stands", as
 	symlinkSync(join(away, "in"), at("away"), "junction");
 	const taken = async (line: string, shell: Shell) => (await lookAt(line, shell, own, copies)).copy.map((path) => realpathSync.native(path));
 	const real = (name: string) => realpathSync.native(at(name));
-	for (const line of ["rm near/../b.txt", "cd near && rm ../b.txt", "rm n*r/../b.txt", "rm near/../../web/b.txt", "echo x > near/../b.txt"]) {
-		expect(await taken(line, "bash"), line).toEqual([real("web/b.txt")]);
+	const [byName, byLink] = [real("b.txt"), real("web/b.txt")];
+	mkdirSync(at("web/more"));
+	writeFileSync(at("web/more/b.txt"), "b");
+	const cases: [string, Shell, string[]][] = [
+		// Which one it is depends on the program: `rm` of Unix or one of Windows.
+		["rm near/../b.txt", "bash", [byName, byLink]], ["rm n*r/../b.txt", "bash", [byName, byLink]], ["echo x > near/../b.txt", "bash", [byName, byLink]],
+		["rm near/../more/b.txt", "bash", [real("web/more/b.txt")]], ["Remove-Item near/../b.txt", "powershell", [byName, byLink]], ["del near\\..\\b.txt", "cmd", [byName, byLink]],
+		// Bash starts all of them where the link leads.
+		["cd near; rm ../b.txt", "bash", [byLink]], ["cd near && rm ../b.txt", "bash", [byLink]],
+		["cd near && echo x > ../b.txt", "bash", [byLink]], ["cd near && Remove-Item ../b.txt", "powershell", [byName, byLink]],
+		// `cd` goes by the name when there is such a folder, but for `-P`.
+		["cd near; cd ..; rm b.txt", "bash", [byName]], ["cd near/.. && rm b.txt", "bash", [byName]], ["cd near/../more && rm b.txt", "bash", [real("web/more/b.txt")]],
+		["cd -P near/.. && rm b.txt", "bash", [byName, byLink]],
+	];
+	for (const [line, shell, files] of cases) if (onWindows || shell !== "cmd") expect((await taken(line, shell)).sort(), `${shell}: ${line}`).toEqual(files);
+	const inGit = (line: string) => foldersOfGit(stepsOf(line, "bash", own.session.folder).steps.at(-1) as Step).map((path) => realpathSync.native(path));
+	expect(inGit("cd near && git -C .. push")).toEqual([real("web")]);
+	expect(inGit("git -C near/.. push")).toEqual([real("."), real("web")]);
+	// Lines that only read, too: from a link to the project itself it goes out of it.
+	symlinkSync(own.session.folder, at("self"), "junction");
+	const asks = async (line: string) => (await lookAt(line, "bash", own, copies)).needs.map(({ why }) => why);
+	expect(await asks("cd web; cat ../b.txt")).toEqual([]);
+	expect((await asks("cd self; cat ../b.txt")).join()).toContain("Reads outside");
+	expect((await asks("cd near; cd ..; cat ../b.txt")).join()).toContain("Reads outside");
+	// One that must not go counts, whichever of the two it is.
+	mkdirSync(at("kept/deep"), { recursive: true });
+	writeFileSync(at("kept/c.txt"), "c");
+	symlinkSync(at("kept/deep"), at("deep"), "junction");
+	const some: Copies = { ...copies, without: async (_, paths) => paths.map((path) => (path.includes("kept") ? "git ignores it" : null)) };
+	for (const line of ["cd deep; rm ../c.txt", "rm deep/../c.txt"]) {
+		expect((await lookAt(line, "bash", own, some)).needs.some(({ why, always }) => always && why.includes("kept/c.txt")), line).toBe(true);
 	}
-	// `cd` itself goes back to where the link stands.
-	for (const line of ["cd near; cd ..; rm b.txt", "cd near/.. && rm b.txt"]) expect(await taken(line, "bash"), line).toEqual([real("b.txt")]);
-	expect(await taken("Remove-Item near/../b.txt", "powershell")).toEqual([real("b.txt")]);
 	for (const line of ["cat away/../b.txt", "cd away && cat ../b.txt", "cat aw*/../b.txt"]) {
 		expect((await lookAt(line, "bash", own, copies)).needs.map(({ why }) => why), line).toContain(`Reads outside this session's folder: ${realpathSync.native(join(away, "b.txt"))}`);
 	}

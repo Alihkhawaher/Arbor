@@ -70,15 +70,16 @@ or settings before it pushes, it asks each time.
 
 **Another computer.** On Windows a mere look at `\\server\share`, `//server/share` or `file://server/...` signs in there as the user. So a
 command with such a name in it asks, whatever it does, and Arbor doesn't look there before the yes, nor follow a link that leads there.
-Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, one that a pattern
-finds, and `link/..`, which Bash takes from where the link leads.
+Links are read one by one, from the drive on, and what they say is judged first: also one that leads to another link, and one that a pattern
+finds.
 Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
 
 **What goes out** asks also when it isn't a file by its name but what another command of the line read: `curl -d "$(cat .env)" ...`,
 `Invoke-RestMethod ... -Body (Get-Content .env)`, or a variable with that in it.
 
 **Where a command works.** A `cd` is followed as each shell does it: alone it goes home in Bash and PowerShell 7, `cd -` and `popd` go
-back. When only the shell knows the folder, what deletes by a plain name there asks.
+back. When only the shell knows the folder, what deletes by a plain name there asks. In `link/../a` some programs go up from where the link
+leads, others from where it stands: both files are looked at, and one that asks is enough.
 
 **The folder for temporary files** is free to delete in, and only as long as the line can't have moved it: a line that sets `TMPDIR`, `TEMP`
 or `HOME`, takes names of variables from elsewhere (`export $(cat .env)`, `Set-Item "env:$k" $v`) or runs a script in the same shell asks

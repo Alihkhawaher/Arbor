@@ -31,11 +31,21 @@ export function pathOf(folder: string, name: string): string {
 	return resolve(folder, path);
 }
 
-/** The same as a program in this shell has it. One of Unix goes up from where a link leads: `link/../a` is beside what `link` stands for. */
-export function pathFor(shell: string, folder: string, name: string): string {
-	const [first, ...rest] = shell === "bash" ? name.split(/(?:^|[\\/]+)\.\.(?=[\\/]|$)/) : [name];
+const isSame = (one: string, two: string) => spelled(itselfAt(one)) === spelled(itselfAt(two));
+/**
+ * The same as programs have it, which is not one: in `link/../a` those of Unix go up from where the link leads, those of Windows from where
+ * it stands. Then both are given. After `cd link` Bash starts each program where the link leads. `goes`: for `cd`, which goes by the name
+ * when there is such a folder.
+ */
+export function pathsFor(shell: string, folder: string, name: string, goes = false): string[] {
+	const named = pathOf(folder, name);
+	const [first, ...rest] = name.split(/(?:^|[\\/]+)\.\.(?=[\\/]|$)/);
+	if (!rest.length || (goes && isFolder(named))) return [named];
 	const start = pathOf(folder, first || (/^[\\/]/.test(name) ? "/" : "."));
-	return rest.reduce((path, one) => join(dirname(entryAt(path)?.isSymbolicLink() ? realPath(path) : path), one), start);
+	const up = resolve(rest.reduce((path, one) => join(dirname(entryAt(path)?.isSymbolicLink() ? realPath(path) : path), one), start));
+	const real = shell === "bash" && !goes ? pathOf(realPath(folder), name) : named;
+	const by = isSame(real, named) ? named : real;
+	return isSame(by, up) ? [by] : [by, up];
 }
 
 /** Whether `path` is `folder` or in it, by their names. */
@@ -107,6 +117,14 @@ export const itselfAt = (path: string) => (parse(path).root === path ? path : jo
 export const entryAt = (path: string) => (isFar(path) || leadsFar(dirname(path)) ? undefined : lstatSync(path, { throwIfNoEntry: false }));
 /** What it leads to, unless that is far. */
 export const foundAt = (path: string) => (leadsFar(path) ? undefined : statSync(path, { throwIfNoEntry: false }));
+
+export function isFolder(path: string): boolean {
+	try {
+		return !leadsFar(path) && statSync(path).isDirectory();
+	} catch {
+		return false;
+	}
+}
 
 /** Whether a repository is in this very folder. One that a link has on another computer counts, without a look there. */
 export function isTop(folder: string): boolean {
