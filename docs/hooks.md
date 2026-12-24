@@ -64,8 +64,9 @@ script's path so that it is found from there.
 Nothing in such a file runs before you said yes to it. Arbor shows every command in full, with the project's files that it names, and
 asks: *Run them* or *Not now*. It does so for your own file too, and in Bypass as well.
 
-Your yes is to `hooks.json` and to these files **as they are now**. When one of them changes, `no-force.mjs` for example, Arbor asks again
-before the hook runs, also in the middle of a turn. It can't see further than that:
+Your yes is to `hooks.json` and to these files **as they are now**. When one of them changes or is gone, `no-force.mjs` for example, Arbor
+asks again before the hook runs, also in the middle of a turn. When it is back as it was, your yes still counts. Arbor can't see further
+than that:
 
 - What a script loads, such as another module or a package, may change without a question.
 - So may a file outside of the project, such as a script beside your own `~/.arbor/hooks.json`.
@@ -76,8 +77,18 @@ Arbor asks each time. Writing to one with `> file` is fine.
 
 So look at the scripts of a project that isn't yours before you say yes.
 
-*Not now* counts for this session and those it starts, until one of the files changes. The work goes on without these hooks.
-`arbor -p` has nobody to ask: there only those run that you said yes to before, as they were then.
+*Not now* counts for this session and those it starts, until one of the files changes. What it does depends on whether you had said yes
+before:
+
+- **Never a yes:** the work goes on without these hooks.
+- **A yes before, and changed since:** a `PreToolUse` hook isn't switched off by the change. Until you say yes to it again, Arbor asks you
+  about each call that it is for, in Bypass too. The other hooks don't run.
+
+When a `hooks.json` that you said yes to is gone, can't be read or has no hooks any more, nothing of it runs, and the chat says so once.
+The same goes for a single hook that is taken out of the file, but the chat doesn't name it: Arbor shows you the file as it is now.
+
+`arbor -p` has nobody to ask. There only those run that you said yes to before, as they were then. When a `PreToolUse` hook with a yes was
+changed since, the calls that it is for are refused, except those that `--allow` names.
 
 ## The four moments
 
@@ -86,7 +97,7 @@ So look at the scripts of a project that isn't yours before you say yes.
 | `PreToolUse` | Before a tool is used, and before you are asked about it | It isn't used. The agent gets the reason |
 | `PostToolUse` | After a tool did its work, not when it failed | What was done stays. The reason stands beside the result |
 | `UserPromptSubmit` | With each message, before the model gets it | The model never gets it. You still see it in the chat |
-| `Stop` | When the agent wants to end | It goes on, with the reason. After three times in a row it ends all the same |
+| `Stop` | When the agent wants to end | It goes on, with the reason. After three times in a row it ends all the same, until you write again |
 
 `matcher` says for which tools the first two run:
 
@@ -120,7 +131,7 @@ A `file_path` may count from the session's folder on. As the hook runs there, it
 - **Exit code 0:** go on. What a `UserPromptSubmit` hook prints goes to the model with the message, up to 10,000 characters.
 - **Exit code 2:** no, as in the table above. The reason is what it writes to its error output.
 - **Any other code**, or its time is up: the chat says so once, and **the work goes on as if the hook weren't there**. So a hook that is
-  broken, or whose script isn't found, refuses nothing.
+  broken refuses nothing.
 
 A `PreToolUse` hook can also end with 0 and print JSON. `deny` refuses the call; `ask` has Arbor ask you, in Bypass too. `allow` does
 nothing.
@@ -141,4 +152,6 @@ nothing.
   before every call that its matcher fits. So give a matcher where you can. Hooks for the same moment run side by side.
 - A hook is a program of yours and can do whatever a program can.
 - An agent that writes, moves or deletes `.arbor/hooks.json` has to ask you, in Bypass too.
+- When an agent changes a file that your yes covers, that call runs alone, and no hook runs meanwhile, in no session. That holds for changes
+  that Arbor knows of beforehand: not for those of a script that the agent runs, nor for those of another program.
 - It is a guard against mistakes, not a lock. An agent can write the same command in a way that your pattern doesn't know.
