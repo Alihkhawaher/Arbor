@@ -33,7 +33,7 @@ async function streams(w, h) {
 }
 
 export default {
-	streaming: { about: "An answer streams in, in a short chat: frames, long tasks, bytes", page: true, run: streams }, alone: true,
+	streaming: { about: "An answer streams in, in a short chat: frames, long tasks, bytes", page: true, run: streams, alone: true },
 
 	"long-yes": {
 		about: "Something to allow that is longer than the page shows at once: a change of 900 lines, one of 420, and a command of 450", needs: ["tools"], alone: true,
