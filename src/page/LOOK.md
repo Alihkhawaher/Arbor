@@ -13,13 +13,14 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 | **Contrast** | All text has at least 4.5 : 1, in every theme: `look.ts` moves a colour that has less. A new text colour, or a new ground under text, goes into its table. |
 | **High contrast** | Lines in place of tints. What is chosen or pointed at gets an outline. |
 | **Type** | `--head` for names, titles and numbers; `--read` for what is read; `--mono` for code, paths typed by hand, commands. 14/22 for messages, 13/18 for everything else, 12 for what stands beside. Titles 15 and 20. Bold (600) for what is chosen, a title, the main button. |
-| **Room** | Steps of 2 up to 8, then 12, 16, 20, 24. A line is 28 high, a button and a field 32. The column that is read is 736 wide at most. Below 520 px (`.narrow-aware`, a container and not the window) the margins shrink and key hints go. |
+| **Room** | Steps of 2 up to 8, then 12, 16, 20, 24. A line is 28 high, a row of the side bar 30, a button and a field 32. The column that is read is 736 wide at most. Below 520 px (`.narrow-aware`, a container and not the window) the margins shrink and key hints go. |
 | **Corners** | 6 for what is pressed or typed in, 8 for code and pictures, 10 for boxes and what floats, 12 for a dialog. |
 | **Marks** | Dot: done. Turning ring: works. Full diamond: waits for you. Empty diamond: waits for others. Cross: failed. Green dot: done since you looked. The same in a session, the list and the settings, and never told by colour alone. |
 | **Motion** | Only the ring turns; nothing slides or fades. It stands still for who asked for less motion. |
 | **Bypass** | The one thing that is dark on light, or light on dark: its half of Auto \| Bypass, with a line round the message box. It has no colour, as amber is taken and nothing has failed. |
 | **Icons** | 16 (14 in a line), drawn in lines, from `view/icons`. One without a word has a `label`: tip and screen reader in one. |
 | **Files** | `FileIcon` by `kindOf(name)`, always beside the name. The one place where a colour only says what kind of thing it is. Code is a tile with its letters, a document a sheet with a folded corner, what is looked at or listened to a wide frame: a new kind needs a drawing of its own, not only a colour, as many see red and green alike. |
+| **Side bar** | One thing that scrolls, without lines: only space parts the list from the projects. Good from 170 px on: under 190 the marks alone say what waits and works, so that the names keep the room. At rest a session has its provider's icon, where there are several. |
 
 ## Words
 

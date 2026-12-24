@@ -149,12 +149,12 @@ const Recorded = () => (
 
 /** Its name, and what can be done with all of it. In VS Code the tab has the name, so there it is only over a sub session. */
 function Head({ info }: { info: SessionInfo }) {
-	const { items, asked, rename } = useSessionMenu(info);
+	const [asked, setAsked] = useState<Asked | null>(null);
 	useEffect(() => {
 		const listen = (event: KeyboardEvent) => {
 			if (event.key !== "F2" || event.defaultPrevented || document.querySelector("dialog[open]")) return;
 			event.preventDefault();
-			rename();
+			setAsked("name");
 		};
 		addEventListener("keydown", listen);
 		return () => removeEventListener("keydown", listen);
@@ -165,8 +165,8 @@ function Head({ info }: { info: SessionInfo }) {
 				{begun.where === "browser" && <bdi className="title cut">{info.title}</bdi>}
 				{info.parent && <Parent id={info.parent} />}
 			</div>
-			<MenuButton icon={<MoreHorizontal size={16} />} label="This session" items={items} />
-			{asked}
+			<MenuButton icon={<MoreHorizontal size={16} />} label="This session" items={sessionItems(info, setAsked)} />
+			{asked && <SessionAsked what={asked} info={info} onClose={() => setAsked(null)} />}
 		</div>
 	);
 }
@@ -177,33 +177,27 @@ async function saveChat(id: string): Promise<void> {
 	if (address) Object.assign(document.createElement("a"), { href: address, download: "" }).click();
 }
 
-/** What can be done with a session, on its screen and in the list. `asked`: the window that asks before something is done. */
-export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Child; rename: () => void } {
-	const [open, setOpen] = useState<"" | "name" | "remove" | "move">("");
-	const rename = () => setOpen("name");
-	const close = () => setOpen("");
-	const items: MenuItems = [
-		{ label: "Rename", keys: "F2", onPick: rename },
-		{ label: "Move to a project", onPick: () => setOpen("move") },
-		{ label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
-		{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
-		{ label: "Save as a file…", onPick: () => void run(saveChat(info.id)) },
-		{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
-		"-",
-		{ label: "Delete", risky: true, onPick: () => setOpen("remove") },
-	];
-	const asked = (
-		<>
-			{open === "name" && <Rename title="The session's name" name={info.title} onClose={close} onName={(title) => arbor.backend.change(info.id, { title })} />}
-			{open === "move" && <Move info={info} onClose={close} />}
-			{open === "remove" && (
-				<Sure title={`Delete “${info.title}”?`} does="Delete" onClose={close} onYes={() => void run(arbor.backend.remove(info.id))}>
-					It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.
-				</Sure>
-			)}
-		</>
+export type Asked = "name" | "remove" | "move";
+/** What can be done with a session, on its screen and in the side bar. `ask` opens the window for what needs one: `SessionAsked`. */
+export const sessionItems = (info: SessionInfo, ask: (what: Asked) => void): MenuItems => [
+	info.state === "working" && { label: "Stop", onPick: () => void run(arbor.backend.stop(info.id)) },
+	{ label: "Rename", keys: "F2", onPick: () => ask("name") },
+	{ label: "Move to a project", onPick: () => ask("move") },
+	!info.recorded && { label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
+	{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
+	{ label: "Save as a file…", onPick: () => void run(saveChat(info.id)) },
+	{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
+	"-",
+	{ label: "Delete", risky: true, onPick: () => ask("remove") },
+];
+export function SessionAsked({ what, info, onClose }: { what: Asked; info: SessionInfo; onClose: () => void }) {
+	if (what === "name") return <Rename title="The session's name" name={info.title} onClose={onClose} onName={(title) => arbor.backend.change(info.id, { title })} />;
+	if (what === "move") return <Move info={info} onClose={onClose} />;
+	return (
+		<Sure title={`Delete “${info.title}”?`} does="Delete" onClose={onClose} onYes={() => void run(arbor.backend.remove(info.id))}>
+			It goes into the trash folder in Arbor's data, with its sub sessions. The files it changed stay as they are.
+		</Sure>
 	);
-	return { items, asked, rename };
 }
 
 /** Asks for a name. */

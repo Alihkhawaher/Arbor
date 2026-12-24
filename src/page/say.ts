@@ -35,6 +35,15 @@ export function ahead(at: number, now = Date.now()): string {
 	return `${on} at ${day.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 }
 
+/** What comes next, in few letters: in 38 min, 15:00 within a day, Mon, 12 Dec */
+export function soon(at: number, now = Date.now()): string {
+	const minutes = Math.max(1, Math.ceil((at - now) / 60_000));
+	const [day, today] = [new Date(at), new Date(now)];
+	if (minutes < 60) return `in ${minutes} min`;
+	if (minutes < 24 * 60) return day.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+	return minutes < 6 * 24 * 60 ? day.toLocaleDateString("en-GB", { weekday: "short" }) : dated(day, today);
+}
+
 /** now, 4 min ago, 2 h ago, Mon */
 export const since = (at: number): string => ago(at).replace(/ (min|h)$/, "$& ago");
 

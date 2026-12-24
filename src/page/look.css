@@ -71,7 +71,7 @@ body.vscode-high-contrast {
 }
 
 /* No tint says what is chosen or pointed at, so a line does. */
-.vscode-high-contrast :is(.row.on, .row:hover, .item.on, .item:hover, .item:focus, .icon-button:hover) {
+.vscode-high-contrast :is(.row.on, .row:hover, .item.on, .item:hover, .item:focus, .icon-button:hover, .icon-button[aria-current], .waiting > button:hover) {
 	outline: 1px solid var(--line); outline-offset: -1px;
 }
 .vscode-high-contrast .text code { padding: 0; }
@@ -673,13 +673,57 @@ mark { background: var(--soft); color: inherit; font-weight: 600; border-radius:
 .bars > .plot i:first-child { border-radius: 4px 4px 0 0; }
 .bars > * i.lower { background: color-mix(in srgb, var(--accent) 45%, var(--ground)); }
 .bars > .under { display: flex; justify-content: space-between; }
-.sessions { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; padding: 12px 8px 8px; }
-.sessions > .top { display: flex; align-items: center; gap: 4px; margin-bottom: 8px; }
-.sessions > .top > .button { flex: 1; }
-.sessions > .field { flex: none; }
-.sessions > .scrolls { margin: 4px 0 8px; }
+/* The side bar: what is found stands at the top, the small icons at the bottom, and all between them scrolls as one. */
+.sessions { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; padding-top: 12px; container-type: inline-size; }
+.sessions > .field { flex: none; margin: 0 8px 4px; }
+.sessions > .scrolls { padding: 2px 8px 12px; }
+.sessions > .scrolls > * { flex: none; }
 .sessions > .scrolls > .quiet { padding: 12px 10px; }
-.sessions > [role="list"] { flex: none; padding-top: 8px; border-top: 1px solid var(--line); }
+.sessions .title-line { height: 28px; margin-top: 14px; padding-inline: 10px 4px; }
+.top .row { height: 28px; }
+.top .row > button:first-child { grid-template-columns: 16px minmax(0, 1fr); padding-block: 5px; }
+.top .row .lead { width: 16px; padding-top: 1px; color: var(--quiet); }
+.top .row > .end { gap: 0; padding: 5px 0; margin-inline-end: -8px; }
+.top .row > .end .icon-button { margin-block: -5px; }
+.top .due { position: relative; }
+.top .due::before { content: ""; position: absolute; left: 17.25px; top: 10px; bottom: 10px; width: 1.5px; background: var(--trunk); }
+.top .due > .row { height: 24px; font-size: 12px; }
+.top .due > .row > button:first-child { padding-block: 3px; }
+.top .due > .row > .end { padding: 3px 0; margin-inline-end: 0; }
+.top .due .title { color: var(--quiet); }
+.top .due .mark { position: relative; margin: 1px; background: var(--ground); box-shadow: 0 0 0 2px var(--ground); border-radius: 7px; }
+.waiting { display: flex; align-items: center; gap: 4px; height: 26px; padding-inline: 4px; white-space: nowrap; overflow: hidden; }
+.waiting > :is(button, span) { display: flex; align-items: center; gap: 6px; padding: 2px 6px; border-radius: 6px; font: 12px/18px var(--head); }
+.waiting > button:hover { background: var(--hover); }
+.waiting > .waits, .wants { color: var(--wait); }
+.waiting > .working { color: var(--accent); }
+.wants { font: 600 12px/18px var(--head); }
+/* Each row is 30 high: tree.tsx reckons with it. */
+.tree { position: relative; }
+.tree > .row { position: absolute; inset-inline: 0; height: 30px; align-items: center; gap: 8px; padding-inline-start: var(--in); cursor: pointer; }
+.tree > .row:focus-visible { outline-offset: -2px; }
+.tree > .row > .lead { flex: none; display: grid; place-items: center; padding: 0; }
+.tree > .row > .end { flex: none; margin-inline-start: auto; padding: 0; }
+.tree > .row > .end > .waiting { margin-inline-end: -10px; padding: 0; gap: 0; }
+.tree > .row > .fold { flex: none; display: grid; place-items: center; width: 16px; height: 22px; margin-inline-start: -6px; color: var(--faint); }
+.tree > .row:not(:hover, :focus-visible) > .fold:not(.closed) { display: none; }
+.tree > .row > .fold:hover { color: var(--text); }
+.tree > .row > .acts { height: 30px; }
+/* After a press with the mouse a row says again what it says. */
+.tree > .row:focus:not(:focus-visible, :hover, :has(:focus, [aria-expanded="true"])) > .acts { opacity: 0; }
+.tree > .row:focus:not(:focus-visible, :hover, :has(:focus, [aria-expanded="true"])) > .end { visibility: visible; }
+.tree > [aria-level="1"]:has(> .lead:not(:empty)) > .title, .tree > [aria-level="1"][aria-expanded] > .title { font: 600 13px/20px var(--head); color: var(--quiet); }
+.tree > .row.sub { margin: 0; }
+.tree > .row.sub::before { left: calc(var(--in) - 13.75px); top: -15px; height: 30px; }
+.tree > .row.sub[aria-posinset="1"]::before { top: -6px; height: 21px; }
+.icons { flex: none; display: flex; align-items: center; gap: 2px; height: 40px; padding-inline: 10px; }
+.icon-button[aria-current="true"] { background: var(--hover); color: var(--text); }
+@container (max-width: 215px) {
+	.waiting .wide { display: none; }
+}
+@container (max-width: 190px) {
+	.tree .wants, .tree > :has(> .lead > .mark.working) > .end > .number { display: none; }
+}
 .browser > .sessions { flex: 0 0 270px; border-inline-end: 1px solid var(--line); }
 .way-back { display: none; }
 .browser-head { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }

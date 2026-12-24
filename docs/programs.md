@@ -32,6 +32,25 @@ One page and one engine, put together in two ways. Both work on the same folder,
   environment in them stay behind; the message says so and what to do.
 - A page gets nothing from the internet and runs no code but Arbor's.
 
+## The side bar
+
+`arbor web` has it beside every page.
+
+- **One thing that scrolls:** New session, Schedules, Browser, Files and History, then the projects with their sessions. The field that
+  finds a session stays above it, and the small icons stay under it: settings, vault, connectors, session memory, use of models.
+- **Under Schedules** stand four at most: those that run now, then the next ones with their times. The arrow folds them.
+- **Under Projects** a line says how many sessions wait for you and how many work. A press goes to the one; of several it lists what each
+  wants, the longest wait on top.
+- **In a project** comes first what waits for you, then what works, then what was used last. Six at rest are shown, and "14 older" opens the
+  others. A session counts as the most urgent of its sub sessions. At its end a row says what is wanted (Allow, Asks, Needs), how fast it
+  writes, or when it was used last.
+- **Sub sessions and jobs** (commands left running, timers) stand under their session, open while one of them has something to say.
+- **A folded project** still says how many wait and work in it, and shows the session in front.
+- **Nothing folds by itself.** What you fold or open stays so, also after a restart.
+- **The session in front** is brought into sight when it opens, and not again while you scroll elsewhere.
+- **Keys:** up, down, Home, End, a page and first letters go through the rows; left and right fold and open, or go to the parent; Enter
+  opens, F2 renames, Delete deletes after a question. The menu key has everything else.
+
 ## `arbor web`
 
 The same page in a browser, served by the command line program. Only this computer reaches it, by an address with a secret word in

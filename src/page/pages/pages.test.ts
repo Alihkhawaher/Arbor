@@ -1,12 +1,13 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { round } from "../parts/bars";
-import type { Provider, SessionInfo } from "../../api";
+import type { Project, Provider, ScheduleInfo, SessionInfo } from "../../api";
 import { nameFor, titlesOf } from "../models";
-import { ahead, since } from "../say";
+import { ahead, since, soon } from "../say";
 import { marked } from "./memory";
 import { timesOf, whenOf } from "./schedules";
-import { inOrder } from "./sessions";
+import { familiesOf, foundRows, iconOf, rowsOf, sameRows } from "./rows";
 import { dayOf, daysUntil, sum } from "./stats";
+import { dueOf } from "./top";
 
 const one = { requests: 2, prompt: 100, cached: 80, written: 5, time: 1000 };
 
@@ -50,9 +51,78 @@ test("words that were found stand out, whatever they are made of", () => {
 	expect(parts("a.b (c)", "")).toBe("a.b (c)");
 });
 
-test("what waits for the user is first, then what was used last", () => {
-	const list = [["old", "waitsForYou", 1], ["done", "idle", 4], ["now", "working", 5], ["new", "waitsForYou", 3]].map(([id, state, updated]) => ({ id, state, updated }) as SessionInfo);
-	expect(inOrder(list).map(({ id }) => id)).toEqual(["new", "old", "now", "done"]);
+const NOW = new Date(2026, 11, 24, 12).getTime();
+const some = (id: string, state: SessionInfo["state"] = "idle", ago = 0, more: Partial<SessionInfo> = {}) =>
+	({ id, title: id, state, updated: NOW - ago * 60_000, project: null, parent: null, jobs: [], model: null, usage: null, asking: "auto", now: null, ...more }) as unknown as SessionInfo;
+const SHOP: Project = { id: "shop", name: "Shop", folder: "/shop" };
+const inShop = { project: "shop" };
+/** Each row as "level name", with + or - when it folds. */
+const drawn = (...given: Parameters<typeof rowsOf>) => rowsOf(...given).map(({ level, name, open }) => `${level}${open === undefined ? "" : open ? "+" : "-"} ${name}`);
+
+describe("the rows of the side bar", () => {
+	test("what waits for the user is first, then what works, then what was used last; a parent counts as its most urgent", () => {
+		const list = [some("old", "waitsForYou", 9), some("done", "idle", 1), some("now", "working"), some("new", "waitsForYou", 3), some("parent", "idle", 99), some("sub", "waitsForYou", 1, { parent: "parent" })];
+		expect(familiesOf(list).map(({ info }) => info.id)).toEqual(["parent", "new", "old", "now", "done"]);
+	});
+	test("projects by their names, then what is in none; six at rest are there, and what waits or works besides", () => {
+		const rest = Array.from({ length: 9 }, (_, index) => some(`r${index}`, "idle", index + 10, inShop));
+		const list = [...rest, some("busy", "working", 0, inShop), some("asks", "waitsForYou", 50, inShop), some("loose"), some("gone", "idle", 5, { project: "gone" })];
+		const other: Project = { id: "a", name: "Attic", folder: "/a" };
+		const first = ["1 Attic", "1+ Shop", "2 asks", "2 busy", "2 r0", "2 r1", "2 r2", "2 r3", "2 r4", "2 r5"];
+		expect(drawn(list, [SHOP, other])).toEqual([...first, "2 3 older", "1+ No project", "2 loose", "2 gone"]);
+		// The one in front is there in any case.
+		expect(drawn(list, [SHOP, other], { on: "r8" })).toEqual([...first, "2 r8", "2 2 older", "1+ No project", "2 loose", "2 gone"]);
+		expect(drawn(list, [SHOP, other], { hand: { "o:p:shop": true } }).slice(9, 14)).toEqual(["2 r5", "2 r6", "2 r7", "2 r8", "2 Show fewer"]);
+	});
+	test("a folded project says what waits and works in it, and shows the one in front alone", () => {
+		const list = [some("one", "waitsForYou", 1, inShop), some("two", "idle", 2, inShop), some("sub", "working", 3, { ...inShop, parent: "two" })];
+		const hand = { "p:shop": false };
+		expect(rowsOf(list, [SHOP], { hand })).toMatchObject([{ waits: 1, works: 1, open: false, words: "Shop, project, 1 waiting for you, 1 working" }]);
+		expect(drawn(list, [SHOP], { hand, on: "sub" })).toEqual(["1- Shop", "2 sub"]);
+	});
+	test("sub sessions and jobs are open while one of them has something to say or is in front; the hand counts more", () => {
+		const jobs = [{ id: "j", kind: "command" as const, title: "npm run dev", since: NOW - 120_000, until: null, log: null }];
+		expect(drawn([some("a"), some("b", "idle", 1, { parent: "a" })], [])).toEqual(["1+ Sessions", "2- a"]);
+		expect(drawn([some("a"), some("b", "idle", 1, { parent: "a" })], [], { on: "b" })).toEqual(["1+ Sessions", "2+ a", "3 b"]);
+		expect(drawn([some("a"), some("b", "failed", 1, { parent: "a" })], [], { hand: { "s:a": false } })).toEqual(["1+ Sessions", "2- a"]);
+		expect(rowsOf([some("a", "waitsForOthers", 0, { jobs })], [], { now: NOW }).at(-1)).toMatchObject({ level: 3, name: "npm run dev", words: "npm run dev, runs, 2 min", at: 1, of: 1 });
+	});
+	test("parents that lead back to each other lose no session", () => {
+		expect(drawn([some("a", "idle", 0, { parent: "b" }), some("b", "idle", 1, { parent: "a" }), some("c", "idle", 2, { parent: "c" })], [])).toEqual(["1+ Sessions", "2 a", "2 b", "2 c"]);
+	});
+	test("a row says in words what its marks say", () => {
+		const now = { asks: "approval", title: "npm test", since: NOW } as SessionInfo["now"];
+		expect(rowsOf([some("a", "waitsForYou", 4, { now, asking: "bypass" })], [], { now: NOW })[1].words).toBe("a, waits for you, Allow, bypass, 4 min");
+	});
+	test("a provider's icon is there only when there are several", () => {
+		const icons = new Map([["x", "claude"], ["y", "local"]]);
+		const of = (...providers: string[]) => rowsOf(providers.map((provider) => some(provider, "idle", 0, { model: { provider, model: "m" } })), [], { icons }).slice(1).map((row) => (row.type === "session" ? row.icon : ""));
+		expect([of("x"), of("x", "y")]).toEqual([[""], ["claude", "local"]]);
+		const icon = (known: string, url: string) => iconOf({ id: "", name: "", known, values: { url }, secrets: [] }, []);
+		expect(["http://127.0.0.1:1", "http://box:1", "http://[::1]:1", "http://172.20.0.3", "http://172.40.0.3", "https://models.example.org", ""].map((url) => icon("custom", url))).toEqual(["local", "local", "local", "local", "cloud", "cloud", "cloud"]);
+		expect([icon("anthropic", ""), icon("openrouter", ""), icon("azure-openai", "")]).toEqual(["claude", "openrouter", "openai"]);
+	});
+	test("a row that says the same stays the same, so it isn't drawn again", () => {
+		const before = new Map();
+		const first = sameRows(rowsOf([some("a"), some("b")], [], { now: NOW }), before);
+		const next = sameRows(rowsOf([some("a", "idle", 0, { usage: { prompt: 5 } as never }), some("b", "failed")], [], { now: NOW }), before);
+		const kept = (id: string) => first.find((row) => row.id === id) === next.find((row) => row.id === id);
+		expect([kept("s:a"), kept("s:b")]).toEqual([true, false]);
+	});
+	test("what was found stands without its projects, its jobs and its sub sessions", () => {
+		expect(foundRows([some("a", "working", 0, { ...inShop, parent: "x" }), some("b")]).map(({ level, name, at, of }) => [level, name, at, of])).toEqual([[1, "a", 1, 2], [1, "b", 2, 2]]);
+	});
+});
+
+test("under Schedules stand four at most: what runs, then what comes next", () => {
+	const list = [["a", 5], ["b", 3], ["off", null], ["c", 9], ["d", 7], ["runs", 99], ["e", 8]].map(([id, next]) => ({ id, name: id, next }) as unknown as ScheduleInfo);
+	const of = (id: string, state: SessionInfo["state"]) => some(`of ${id}`, state, 0, { origin: { by: "schedule", id, name: "" } });
+	expect(dueOf(list, [of("runs", "waitsForYou"), of("e", "idle")]).map(({ id, session }) => [id, session?.id])).toEqual([["runs", "of runs"], ["b", undefined], ["a", undefined], ["d", undefined]]);
+});
+
+test("what comes next has few letters", () => {
+	const at = (...[day, hour, minute]: number[]) => soon(new Date(2026, 11, day, hour, minute).getTime(), NOW);
+	expect([at(24, 11, 0), at(24, 12, 38), at(24, 15, 0), at(25, 8, 5), at(26, 13, 0), at(31, 9, 0)]).toEqual(["in 1 min", "in 38 min", "15:00", "08:05", "Sat", "31 Dec"]);
 });
 
 test("ago is said only of minutes and hours", () => {

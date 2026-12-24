@@ -1326,7 +1326,7 @@ describe("the page", () => {
 		let arbor = await start(madeUpModels([{ fail: refuses() }]));
 		let web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: null });
 		const look = async () => {
-			await browser.open(web.address, "document.querySelector('.sessions .row')");
+			await browser.open(web.address, "document.querySelector('.tree > .row')");
 			await run("[...document.querySelectorAll('.sessions .row, .sessions .row *')].find((each) => each.textContent === 'Try it').click()");
 			await browser.until(`document.querySelector('.long-list') && ${button}.length === 1`);
 		};
@@ -1475,8 +1475,12 @@ describe("the page", () => {
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});
 
-	/** The rows of the list of sessions, a sub session with a dash before it. */
-	const listed = () => run<string[]>("[...document.querySelectorAll('.sessions > .scrolls .row')].map((row) => (row.matches('.sub') ? '- ' : '') + row.querySelector('.title').textContent)");
+	/** The rows under "Projects", each with a dash for its level. */
+	const listed = () => run<string[]>("[...document.querySelectorAll('.tree > .row')].map((row) => '-'.repeat(row.ariaLevel - 1) + row.querySelector('.title, .quiet').textContent)");
+	const row = (name: string) => `[...document.querySelectorAll('.tree > .row')].find((row) => row.querySelector('.title, .quiet').textContent === ${JSON.stringify(name)})`;
+	/** The name of the row that has the keyboard, and whether it folds. */
+	const atRow = () => run<string>("((row) => row.matches('[role=treeitem]') ? row.querySelector('.title, .quiet').textContent + ({ true: ' +', false: ' -' }[row.ariaExpanded] ?? '') : row.tagName)(document.activeElement)");
+	const inSight = (name: string) => run<boolean>(`((row, area) => !!row && row.top >= area.top - 0.5 && row.bottom <= area.bottom + 0.5)((${row(name)})?.getBoundingClientRect(), document.querySelector('.sessions > .scrolls').getBoundingClientRect())`);
 	const press = (words: string, within = "document") => run(`[...${within}.querySelectorAll("button")].find((each) => each.textContent.trim() === ${JSON.stringify(words)}).click()`);
 
 	inPage("what was typed into the forms of a server and a provider is there again, but for what may be secret", async () => {
@@ -1514,15 +1518,15 @@ describe("the page", () => {
 		expect((await values() as string[]).join("|")).toContain("http://127.0.0.1:9/v1");
 	});
 
-	inPage("the sessions stand beside the page in a browser; a press shows one, F2 renames it", async () => {
+	inPage("the side bar stands beside the page in a browser; a press shows one, F2 renames it, what is typed above finds one", async () => {
 		await openAt({ page: "chat", session: "late" }, inBrowser);
-		expect((await listed()).slice(0, 5)).toEqual(["Loans end a day late", "Longer loans in winter", "Paper bags for the packets", "Get the reminder ready for spring", "- ترجمة رسالة التذكير"]);
-		await press("Smaller pictures for the app", "document.querySelector('.sessions')");
+		expect((await listed()).slice(0, 8)).toEqual(["Seed library", "-Loans end a day late", "-Longer loans in winter", "-Paper bags for the packets", "-Get the reminder ready for spring", "--npm run preview", "--Look whether the build is through", "--ترجمة رسالة التذكير"]);
+		await run(`${row("Smaller pictures for the app")}.click()`);
 		await browser.rest();
 		expect(lastCall(made, "shell.shows")).toEqual([{ page: "chat", session: "done" }]);
 		expect(made.calls.some(([call]) => call === "shell.openPlace")).toBe(false);
 		expect(await run("document.querySelector('.session-head .title').textContent")).toBe("Smaller pictures for the app");
-		await run("document.querySelector('.sessions .row.on > button').focus()");
+		await run("document.querySelector('.tree > .row.on').focus()");
 		await browser.key("F2");
 		await browser.until("document.querySelector('dialog input')");
 		await run("document.querySelector('dialog input').select()");
@@ -1535,25 +1539,124 @@ describe("the page", () => {
 		await browser.rest();
 		expect((await listed())[0]).toBe("Longer loans in winter");
 		expect((await listed()).length).toBeLessThan(4);
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "shell.shows")).toEqual([{ page: "chat", session: "winter" }]);
 	});
 
-	inPage("many sessions are listed by pieces; a project is removed after a question", async () => {
-		await openAt({ page: "sessions" }, (program) => {
-			inBrowser(program);
-			program.list = Array.from({ length: 400 }, (_, index) => ({ ...program.list[4], id: `s${index}`, title: `Session ${index}`, updated: Date.now() - index * 60_000 }));
-		});
-		expect((await listed()).length).toBe(10);
-		await press("Show all 400");
-		await browser.rest();
-		expect((await listed()).length).toBe(400);
-		await browser.click("[aria-label='More for Seed library']");
-		await browser.until("document.querySelector('[role=menu]')");
-		await press("Remove the project");
+	inPage("the side bar by keys: up, down, folding, first letters, the menu; and what was folded stays so", async () => {
+		await openAt({ page: "sessions" }, inBrowser);
+		await run("localStorage.clear(); document.querySelector('.tree > [tabindex=\"0\"]').focus()");
+		const go = async (keys: string) => {
+			for (const key of keys.split(" ")) await browser.key(key);
+			await browser.rest();
+			return atRow();
+		};
+		expect(await go("ArrowDown ArrowDown ArrowDown ArrowDown")).toBe("Get the reminder ready for spring +");
+		expect(await go("ArrowRight")).toBe("npm run preview");
+		expect(await go("ArrowLeft")).toBe("Get the reminder ready for spring +");
+		expect(await go("ArrowLeft")).toBe("Get the reminder ready for spring -");
+		expect(await go("ArrowDown")).toBe("What is due today");
+		expect(await go("End")).toBe("Mail through our own server");
+		expect(await go("ArrowDown")).toBe("Mail through our own server");
+		expect(await go("r")).toBe("Read the old catalogue");
+		expect(await go("Home ArrowLeft")).toBe("Seed library -");
+		expect(await listed()).toEqual(["Seed library", "No project", "-Mail through our own server"]);
+		expect(await run(`${row("Seed library")}.getAttribute("aria-label")`)).toBe("Seed library, project, 3 waiting for you, 3 working");
+		await browser.key("Delete");
 		await browser.until("document.querySelector('dialog')");
 		expect(lastCall(made, "backend.removeProject")).toBeUndefined();
 		await press("Remove", "document.querySelector('dialog')");
 		await browser.rest();
 		expect(lastCall(made, "backend.removeProject")).toEqual(["seeds"]);
+		await run("localStorage.clear()");
+	});
+
+	inPage("the keyboard stays on its session wherever that goes, and none draws again that says the same", async () => {
+		await openAt({ page: "sessions" }, inBrowser);
+		// A hidden browser has no window with the keyboard, so it tells of no focus by itself.
+		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+		await run(`${row("Smaller pictures for the app")}.focus()`);
+		await run("changes = 0; new MutationObserver((list) => changes += list.length).observe(document.querySelector('.tree'), { subtree: true, childList: true, attributes: true, characterData: true })");
+		for (let index = 0; index < 5; index++) made.update("spring", { queued: [{ id: `q${index}`, text: "Said to it" }] });
+		await browser.rest();
+		expect(await run("changes")).toBe(0);
+		for (const state of ["waitsForYou", "working", "idle"] as const) {
+			made.update("done", { state });
+			await browser.rest();
+			expect(await atRow()).toBe("Smaller pictures for the app");
+		}
+		made.list = made.list.filter(({ id }) => id !== "done");
+		made.tell({ type: "sessionGone", session: "done" });
+		await browser.rest();
+		expect(await atRow()).toBe("Why the search is slow with umlauts");
+		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+	});
+
+	inPage("a thousand sessions: only those in sight are drawn, and the one in front is brought into sight once", async () => {
+		await openAt({ page: "chat", session: "s700" }, (program) => {
+			inBrowser(program);
+			program.list = Array.from({ length: 1000 }, (_, index) => ({ ...program.list[4], id: `s${index}`, title: `Session ${index}`, updated: Date.now() - index * 60_000 }));
+			program.chats.s700 = [];
+		});
+		await browser.until(row("Session 700"));
+		expect(await listed()).toEqual(["Seed library", ...Array.from({ length: 6 }, (_, index) => `-Session ${index}`), "-Session 700", "-993 older"]);
+		await browser.size(1100, 420);
+		await loadAgain();
+		await browser.until(row("Session 700"));
+		await browser.rest();
+		expect(await inSight("Session 700")).toBe(true);
+		// Whoever scrolls on is left alone.
+		await run("document.querySelector('.sessions > .scrolls').scrollTop = 0");
+		made.update("s3", { state: "working" });
+		await browser.rest();
+		expect(await run("document.querySelector('.sessions > .scrolls').scrollTop")).toBe(0);
+		await run(`${row("992 older")}.click()`);
+		await browser.rest();
+		expect(await run("document.querySelectorAll('.tree > .row').length")).toBeLessThan(70);
+		await run("document.querySelector('.tree > [tabindex=\"0\"]').focus()");
+		await browser.key("End");
+		await browser.rest();
+		expect([await atRow(), await inSight("Show fewer")]).toEqual(["Show fewer", true]);
+		await browser.key("ArrowUp");
+		await browser.rest();
+		expect(await atRow()).toBe("Session 999");
+		await run("localStorage.clear()");
+		await browser.size(1000, 800);
+	});
+
+	inPage("a project's menu, and the way to what waits: one press to the one, a list of several", async () => {
+		await openAt({ page: "sessions" }, inBrowser);
+		await browser.click("[aria-label='4 wait for you']");
+		await browser.until("document.querySelector('[role=menu]')");
+		// The longest wait is on top.
+		expect(await run("document.querySelector('[role=menu] .item .cut').textContent")).toBe("Mail through our own serverNeeds mail/password");
+		await browser.key("Escape");
+		await run(`${row("No project")}.querySelector('.fold').click()`);
+		await browser.rest();
+		await run(`${row("No project")}.querySelector('.waits').click()`);
+		await browser.rest();
+		expect(lastCall(made, "shell.shows")).toEqual([{ page: "chat", session: "key" }]);
+		await openAt({ page: "sessions" }, inBrowser);
+		await browser.click("[aria-label='More for Seed library']");
+		await browser.until("document.querySelector('[role=menu]')");
+		await press("New session", "document.querySelector('[role=menu]')");
+		await browser.rest();
+		expect(lastCall(made, "shell.shows")).toEqual([{ page: "chat", session: null, under: { project: "seeds" } }]);
+		await run("localStorage.clear()");
+	});
+
+	inPage("in VS Code the side bar opens tabs and marks the one in front", async () => {
+		await openAt({ page: "sessions" }, (program) => void (program.begins.where = "vscode"));
+		expect(await run("document.querySelectorAll('.row.on').length")).toBe(0);
+		made.tell({ type: "front", place: { page: "chat", session: "winter" } });
+		await browser.rest();
+		expect(await run("document.querySelector('.row.on .title').textContent")).toBe("Longer loans in winter");
+		await run(`${row("Loans end a day late")}.click()`);
+		await browser.rest();
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "chat", session: "late" }]);
+		await browser.click("[aria-label='Vault']");
+		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "vault" }]);
 	});
 
 	inPage("the use of models: a table of the same numbers as the bars, and as far back as was chosen", async () => {
@@ -2099,7 +2202,7 @@ describe("the page", () => {
 		await run("{ const eye = document.querySelector(\"[aria-label='Look at a finished one']\"); eye.click(); eye.click(); }");
 		await browser.frame();
 		expect(asked).toBe(1);
-		await press("Loans end a day late", "document.querySelector('.sessions')");
+		await run(`${row("Loans end a day late")}.click()`);
 		await browser.until("document.querySelector('.session-head .title')?.textContent === 'Loans end a day late'");
 		give();
 		await wait(100);
@@ -2144,7 +2247,7 @@ describe("the page", () => {
 			await turn("Write one");
 			await turn("Write two");
 			expect(file()).toBe("two\nmore");
-			await browser.open(web.address, "document.querySelector('.sessions .row')");
+			await browser.open(web.address, "document.querySelector('.tree > .row')");
 			await run("[...document.querySelectorAll('.sessions .row, .sessions .row *')].find((each) => each.textContent === 'Undo it').click()");
 			await browser.until(`document.querySelector('.long-list') && ${chat}.includes('The second.')`);
 
@@ -2184,7 +2287,7 @@ describe("the page", () => {
 		});
 		try {
 			await browser.open(web.address, "document.querySelector('.sessions .row')");
-			await press("Use of models", "document.querySelector('.sessions')");
+			await browser.click(".sessions [aria-label='Use of models']");
 			await browser.until("document.querySelector('.plot > div')");
 			expect(await run("heldBack")).toEqual([]);
 			await run("window.before = true; channel.close()");
