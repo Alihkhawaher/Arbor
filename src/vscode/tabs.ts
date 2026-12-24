@@ -58,6 +58,7 @@ export class Tabs implements vscode.Disposable {
 					this.fill(panel, kept?.place ?? { page: "chat", session: null }, kept ? String(id) : randomUUID(), kept?.state);
 				},
 			}),
+			vscode.window.tabGroups.onDidChangeTabs(({ closed }) => closed.length && this.forget(closed)),
 			vscode.workspace.registerTextDocumentContentProvider(BEFORE, {
 				provideTextDocumentContent: async ({ query }) => {
 					const { session, path, side } = JSON.parse(query) as Side;
@@ -71,7 +72,11 @@ export class Tabs implements vscode.Disposable {
 	async open(place: Place): Promise<void> {
 		let there = this.at(place);
 		const names = there ? [] : this.asleep(place);
-		if (names.length) there = await this.wake(place, names).catch(() => undefined);
+		if (names.length) {
+			await this.wake(place, names).catch(() => {});
+			// Also what another click opened meanwhile.
+			there = this.at(place);
+		}
 		if (!there) {
 			const options = { enableFindWidget: true };
 			this.fill(vscode.window.createWebviewPanel(TAB, "Arbor", vscode.ViewColumn.Active, options), place, randomUUID(), null);
@@ -90,31 +95,47 @@ export class Tabs implements vscode.Disposable {
 
 	/** The names of tabs from before a restart that had this place and aren't back. Some may have been closed since. */
 	private asleep(place: Place): string[] {
+		return this.left().filter(([, kept]) => same(kept.place, place)).map(([, { title }]) => title ?? this.titleOf(place) ?? "");
+	}
+
+	/** What is kept of tabs that aren't back. */
+	private left(): [key: string, kept: Kept][] {
 		const { workspaceState } = this.context;
-		const kept = workspaceState.keys().filter((key) => key.startsWith("tab ") && !this.tabs.has(key.slice(4)));
-		return kept.flatMap((key) => {
-			const one = workspaceState.get<Kept>(key);
-			return one && same(one.place, place) ? [one.title ?? this.titleOf(place) ?? ""] : [];
+		const keys = workspaceState.keys().filter((key) => key.startsWith("tab ") && !this.tabs.has(key.slice(4)));
+		return keys.flatMap((key) => {
+			const kept = workspaceState.get<Kept>(key);
+			return kept ? [[key, kept]] : [];
 		});
+	}
+
+	/** These were closed. Of one that wasn't back VS Code tells nothing else, so what is kept of it goes when no other tab has its name. */
+	private forget(closed: readonly vscode.Tab[]): void {
+		const open = new Set(vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs.filter(isOurs).map(({ label }) => label)));
+		const gone = new Set(closed.filter(isOurs).map(({ label }) => label).filter((label) => !open.has(label)));
+		for (const [key, { title }] of this.left()) if (title && gone.has(title)) void this.context.workspaceState.update(key, undefined);
 	}
 
 	/**
 	 * After a restart VS Code gives a tab back only when it is looked at, and until then nothing but its name can be seen. So those
 	 * with such a name are looked at, until one has the place.
 	 */
-	private async wake(place: Place, names: string[]): Promise<Tab | undefined> {
+	private async wake(place: Place, names: string[]): Promise<void> {
 		for (const { tabs, viewColumn } of vscode.window.tabGroups.all) {
+			const back = [...this.tabs.values()].map(({ panel }) => panel).filter((panel) => panel.viewColumn === viewColumn);
 			for (const [index, tab] of tabs.entries()) {
 				if (!isOurs(tab) || !names.includes(tab.label) || !GROUPS[viewColumn - 1]) continue;
+				const named = tabs.filter((other) => isOurs(other) && other.label === tab.label).length;
+				if (back.filter(({ title }) => title === tab.label).length >= named) continue;
 				const before = this.tabs.size;
 				await vscode.commands.executeCommand(`workbench.action.focus${GROUPS[viewColumn - 1]}EditorGroup`);
 				await vscode.commands.executeCommand("workbench.action.openEditorAtIndex", index);
-				// One that comes back with another place ends the waiting too: the next may have it.
-				for (const until = Date.now() + WAKES; this.tabs.size === before && Date.now() < until; ) await new Promise((done) => setTimeout(done, 20));
-				if (this.at(place)) return this.at(place);
+				// One that comes back with another place ends the waiting too, and so does one that was back already: the next may have it.
+				const until = Date.now() + WAKES;
+				do await new Promise((done) => setTimeout(done, 20));
+				while (this.tabs.size === before && !back.some(({ active, title }) => active && title === tab.label) && Date.now() < until);
+				if (this.at(place)) return;
 			}
 		}
-		return undefined;
 	}
 
 	/** Puts words or files into the message box of the chat that was in front last, or of a new one. */
