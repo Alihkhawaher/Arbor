@@ -35,26 +35,38 @@ differs from Arbor's is kept, so whoever didn't change it, or went back to it, g
 - Each is looked at right before it runs, not when the model wrote it: the call before it may have changed what it would do.
 - **Every call has a result**, whatever happens: stopped, crashed, refused, a tool that isn't there any more. Else no server would
   take the chat again.
-- A long result shows its start and its end, and the rest is in a file that the model can read. One result gets a quarter of the
-  model's window at most.
+- A long result shows its start and its end, and the rest is in a file that the model can read. All results of one answer together get a quarter of
+  the room up to the limit at most: what one doesn't need, the others get. So a step is hardly ever larger than what stays when the chat is made shorter.
 - The same call with the same result: after three times the model is told so, after six the turn ends.
 - Names that models know from elsewhere (`bash`, `read`, `str_replace`) find the tool that is meant, and arguments that are nearly
   right are put right.
 
 ## Long chats
 
-At 85 % of the window (a setting) the older part becomes a summary for the model: the goal, what is done, what is open, what is good
-to know. The user's own messages stay word for word beside it, and so does the newest part. **The user loses nothing**: the chat
+At 85 % of the window (a setting), or at the session's own limit, the older part becomes a summary for the model: the goal, what is done, what
+is open, what is good to know. The user's own messages stay word for word beside it, and so does the newest part. **The user loses nothing**: the chat
 still shows every item.
 
 The model that has the chat writes the summary, by a request that begins like all others, so its server has read nearly all of it
 already. When no model can write one, it is put together from the chat itself. *Make it shorter now*, beside the message box, or
 `/compact` in the terminal does it at once.
 
+**A session's own limit** is a number of tokens, for a chat that should stay quick although its model could read more. It belongs to the session, as
+the model does, and a sub session on the same model begins with it. It can be changed at any time, and nothing is made shorter by that alone: at
+rest it counts with the next message, in a turn at its next step. What counts is held where a chat can work:
+
+- not below what the chat begins with (system prompt, rules, tools) and 30,000 tokens more. That is room for the summary, the user's own words, the newest
+  part, and work until the next summary. A lower limit isn't refused: it counts as this one, and moves up with a longer beginning;
+- not above 95 % of the window. Where the window is too small for both, the setting counts;
+- a model whose window nobody knows can have one, too. Without it such a chat is made shorter only when the server refuses it.
+
 What has to hold there, as each of these once went wrong:
 
 - The user's first task and every later wish outlive any number of summaries. They are carried on as they were typed (4,000
-  characters of each, 16,000 of all), never summed up again.
+  characters of each, 16,000 of all, or a quarter of the room beside the beginning where that is less), never summed up again.
+- The newest step stays, as the model may not have read its results yet.
+- What takes the place of the older part begins with the day and the time. A server that knows a chat by its first words would else go on with the longer one.
+- When too little is old enough to be put away, the chat says so, once, and the work goes on.
 - What is put away ends before a call or after its result, never between them.
 - A chat with one message and a long row of steps gets shorter too, and so does that of a sub session.
 - After it, the size is counted anew. The server's count of the request before says nothing any more.

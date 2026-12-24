@@ -1,7 +1,8 @@
 # Sessions
 
 A session is one chat with one model in one folder. It has a mode (Plan or Act), a way of asking (Auto or Bypass, see
-[asking.md](asking.md)), a level of thinking, and a project if the user gave it one. All of these are its own: a change in one
+[asking.md](asking.md)), a level of thinking, a limit from which on
+its older part is put away ([turn.md](turn.md)), if it was given one, and a project if the user gave it one. All of these are its own: a change in one
 session changes no other one, but the model chosen last is the one that the next new session begins with, unless the settings name
 one.
 

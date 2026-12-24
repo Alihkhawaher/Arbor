@@ -29,8 +29,8 @@ export type Origin =
 /** What the user can change of a session at any time, also while it works: it counts from the next request or call on. */
 export interface SessionChange {
 	title?: string; project?: string | null;
-	/** The session's own, all four: changing one changes no other session and no default. */
-	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking;
+	/** The session's own, all five: changing one changes no other session and no default. */
+	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking; limit?: number | null;
 	/** Takes back `SessionInfo.commands`. To give it there is only the user's answer to a question. */
 	commands?: false;
 }
@@ -48,6 +48,7 @@ export interface SessionInfo {
 	parent: string | null; // The session it is a sub session of.
 	model: ModelRef | null; // Null: none is set up yet.
 	thinking: Thinking; mode: Mode; asking: Asking;
+	limit: number | null; // Its own, in tokens, for when the older part is put away; null: the settings' share. What counts: `ContextUse.compactAt`.
 	/**
 	 * The user said "Don't ask again" for any command here, until this Arbor ends; false in another window, and in a session that this one
 	 * starts. What is `Need.always` asks all the same, and so does a turn with words from elsewhere.
@@ -93,7 +94,8 @@ export interface Message {
 /** What fills a session's context, in tokens: counted by the engine, then scaled to the server's own count of the last request. */
 export interface ContextUse {
 	window: number; // The model's; 0 when unknown.
-	compactAt: number; // Where the conversation is made shorter by itself.
+	compactAt: number; // Where the conversation is made shorter by itself, before the next request; 0 when unknown.
+	least: number; // A limit below it counts as this one; 0: the window is too small for one of its own.
 	parts: Record<"system" | "rules" | "tools" | "user" | "answers" | "results" | "media" | "summary", number>;
 }
 
