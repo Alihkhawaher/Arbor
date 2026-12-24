@@ -4,6 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { BrowserInput, BrowserPage } from "../../api";
 import { fileOf, siteOf, UNKNOWN } from "../place";
 import { type Hidden, isSecret } from "../secrets";
+import { WATCHED } from "./ads";
 import { BUSY, type Connection, GONE, type Told } from "./connection";
 import { keyEvent, press } from "./keys";
 import { BINDING, SCRIPT, WORLD } from "./scripts";
@@ -23,7 +24,7 @@ const POINTS = [[0.5, 0.5], [0.15, 0.5], [0.85, 0.5], [0.5, 0.15], [0.5, 0.85]];
 const UNWATCHED = 3_000;
 
 export interface Request {
-	id: number; key: string; session: string; at: number;
+	id: number; key: string; session: string; at: number; frame?: string; loader?: string;
 	method: string; url: string; type: string;
 	sent: Record<string, string>; body: string;
 	status?: number; words?: string; got?: Record<string, string>; mime?: string; cached?: boolean;
@@ -49,7 +50,12 @@ export interface Around {
 	frame(page: string): void;
 	/** The passwords typed on any page: one can come back on another. */
 	hidden: Hidden;
+	/** The ad network that a page at this address wants something from and goes without. */
+	network(url: string, page: string): string | undefined;
 }
+
+/** In place of the browser's own words for a request that Arbor didn't let through. */
+export const LEFT_OUT = "left out (ad)";
 
 export class Page {
 	url = "about:blank";
@@ -62,6 +68,8 @@ export class Page {
 	said: Said[] = [];
 	/** What the model should hear with the next answer: a dialog, a download, a new page. */
 	news: string[] = [];
+	/** Whose ads were left out on which site. Null: the model has heard of it, once is enough. */
+	private readonly spared = new Map<string, Set<string> | null>();
 	/** Dialogs get a yes, for this call only. */
 	accept = false;
 	/** Downloads that still run. */
@@ -122,10 +130,10 @@ export class Page {
 		const tell = (method: string, params?: object) => this.browser.tell(session, method, params);
 		for (const part of ["Page", "Runtime", "Log"]) tell(`${part}.enable`);
 		tell("Network.enable", { maxPostDataSize: 65_536 });
-		tell("Fetch.enable", { patterns: [{ urlPattern: "file:*" }] });
+		tell("Fetch.enable", { patterns: [{ urlPattern: "file:*" }, ...WATCHED] });
 		tell("Runtime.addBinding", { name: BINDING, executionContextName: WORLD });
 		tell("Page.addScriptToEvaluateOnNewDocument", { source: SCRIPT, worldName: WORLD, runImmediately: true });
-		tell("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }] });
+		tell("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true, filter: [{ type: "iframe" }, { type: "worker" }] });
 		if (this.shut.size) this.shutNew(session);
 		if (session === this.main) {
 			this.measure();
@@ -140,6 +148,7 @@ export class Page {
 		for (const [id, { parent }] of this.sessions) if (parent === session) this.leave(id);
 		this.drop((frame) => frame.session === session);
 		this.browser.drop(session);
+		this.cut((request) => request.session === session);
 		for (const go of this.leaving) go();
 	}
 
@@ -156,7 +165,12 @@ export class Page {
 	}
 
 	private readonly events: Record<string, (told: Told, session: string) => void> = {
-		"Target.attachedToTarget": ({ sessionId, targetInfo }, session) => this.begin(sessionId, session, targetInfo.targetId),
+		"Target.attachedToTarget": ({ sessionId, targetInfo: { type, targetId, url } }, session) => {
+			if (type === "iframe") return this.begin(sessionId, session, targetId);
+			// A worker has its script now. The browser would tell that only in its own session, which nobody here needs.
+			this.cut((request) => request.url === url, null);
+			this.browser.tell(session, "Target.detachFromTarget", { sessionId });
+		},
 		"Target.detachedFromTarget": ({ sessionId }) => this.leave(sessionId),
 		"Runtime.executionContextCreated": ({ context }, session) => {
 			const id = context.auxData?.frameId;
@@ -193,18 +207,35 @@ export class Page {
 			this.places.set(frame.id, stand);
 			this.taken.clear();
 			this.loader = frame.loaderId;
+			this.cut((request) => request.loader !== this.loader);
 			this.resends = this.forms.has(this.loader) ? this.deed || "sends" : "";
 			this.went(url);
 		},
 		// An empty one goes nowhere: a page can write into it all the same.
 		"Page.frameAttached": ({ frameId, parentFrameId }) => this.places.has(frameId) || this.places.set(frameId, { url: "about:blank", parent: parentFrameId, last: "" }),
-		"Page.frameDetached": ({ frameId, reason }) => reason === "remove" && this.places.delete(frameId),
+		"Page.frameDetached": ({ frameId, reason }) => {
+			if (reason !== "remove") return;
+			this.places.delete(frameId);
+			this.cut((request) => request.frame === frameId);
+		},
 		"Page.navigatedWithinDocument": ({ frameId, url }) => {
 			const stand = this.places.get(frameId);
 			if (stand) stand.url = url;
 			if (frameId === this.target) this.went(url);
 		},
-		"Fetch.requestPaused": ({ requestId, request }, session) => {
+		"Fetch.requestPaused": ({ requestId, request, networkId, frameId, resourceType }, session) => {
+			const frame = resourceType === "Document";
+			const network = frame && frameId === this.target ? undefined : this.around.network(request.url, this.url);
+			if (network) {
+				const found = this.request(session, networkId);
+				if (found) found.failed = LEFT_OUT;
+				const site = siteOf(this.url);
+				const named = this.spared.get(site);
+				if (named !== null) this.spared.set(site, (named ?? new Set()).add(network));
+				// A frame without an answer stays empty; one that failed would show the browser's own words about it.
+				if (frame) return this.browser.tell(session, "Fetch.fulfillRequest", { requestId, responseCode: 204 });
+				return this.browser.tell(session, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+			}
 			if (this.opens(request.url)) return this.browser.tell(session, "Fetch.continueRequest", { requestId });
 			this.browser.tell(session, "Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
 			const word = "The page wanted a file that leads to another computer. It wasn't fetched: that needs the user's yes, for which browser_open asks.";
@@ -223,14 +254,14 @@ export class Page {
 			this.load(false);
 			this.drop(() => true);
 		},
-		"Network.requestWillBeSent": ({ requestId, loaderId, request, type, timestamp, redirectResponse }, session) => {
+		"Network.requestWillBeSent": ({ requestId, loaderId, frameId, request, type, timestamp, redirectResponse }, session) => {
 			// A redirect can make a plain request of a form.
 			if (requestId === loaderId) this.forms[request.method === "GET" ? "delete" : "add"](loaderId);
 			const before = redirectResponse && this.request(session, requestId);
 			if (before) this.answered(before, redirectResponse, timestamp);
 			if (/^(data|blob):/.test(request.url)) return;
 			if (/^file:/.test(request.url) && !/^(Document|Script|Stylesheet|Font)$/.test(type)) this.taken.add(request.url);
-			this.add({ key: requestId, session, method: request.method, url: request.url, type: type ?? "Other", sent: request.headers, body: request.postData ?? "" }, timestamp);
+			this.add({ key: requestId, session, frame: frameId, loader: loaderId, method: request.method, url: request.url, type: type ?? "Other", sent: request.headers, body: request.postData ?? "" }, timestamp);
 		},
 		"Network.webSocketCreated": ({ requestId, url }, session) => this.add({ key: requestId, session, method: "GET", url, type: "WebSocket", sent: {}, body: "" }, 0),
 		"Network.webSocketHandshakeResponseReceived": ({ requestId, response }, session) => {
@@ -248,7 +279,7 @@ export class Page {
 		"Network.loadingFailed": ({ requestId, timestamp, errorText, blockedReason, corsErrorStatus }, session) => {
 			const request = this.request(session, requestId);
 			const failed = corsErrorStatus ? `CORS: ${corsErrorStatus.corsError}` : (blockedReason ?? errorText);
-			if (request) Object.assign(request, { took: this.since(request, timestamp), failed });
+			if (request) Object.assign(request, { took: this.since(request, timestamp), failed: request.failed ?? failed });
 		},
 		"Page.screencastFrame": ({ data, sessionId, metadata }) => {
 			this.browser.tell(this.main, "Page.screencastFrameAck", { sessionId });
@@ -294,6 +325,11 @@ export class Page {
 	/** DevTools counts seconds of its own; the difference is kept in `since`. */
 	private readonly started = new WeakMap<Request, number>();
 	private since = (request: Request, timestamp: number) => Math.max(0, Math.round((timestamp - (this.started.get(request) ?? timestamp)) * 1_000));
+
+	/** What a page or a frame still loads as it goes ends with it. The browser doesn't always say so, and it would be waited for. */
+	private cut(which: (request: Request) => boolean, failed: string | null = "net::ERR_ABORTED"): void {
+		for (const request of this.requests) if (request.took === undefined && which(request)) Object.assign(request, { took: Date.now() - request.at, failed: failed ?? undefined });
+	}
 
 	private add(request: Omit<Request, "id" | "at">, timestamp: number): void {
 		const made: Request = { ...request, id: ++this.counted, at: Date.now(), ...(request.type === "WebSocket" && { took: 0 }) };
@@ -353,6 +389,12 @@ export class Page {
 	/** What went wrong since the model last looked, and what else it should know. */
 	problems(): string[] {
 		const found = this.news.splice(0);
+		const names = [...(this.spared.get(siteOf(this.url)) ?? [])];
+		if (names.length) {
+			this.spared.set(siteOf(this.url), null);
+			const all = names.length > 3 ? `${names.slice(0, 2).join(", ")}, ${names.length - 2} more` : names.join(", ");
+			found.push(`Arbor left out what this page wanted from ad networks (${all}): no fault of the page. If it won't work without them, tell the user, who can let ads in for this site: settings, "Browser".`);
+		}
 		for (const { kind, text, where } of this.said.slice(this.told.said)) {
 			if (/error|assert|warning/.test(kind)) found.push(`Console, ${kind}: ${text.split("\n").slice(0, 6).join("\n")}${where && ` (${where})`}`);
 		}
@@ -361,7 +403,7 @@ export class Page {
 			if (request.id <= this.told.request || /\/favicon\.ico$/.test(request.url)) continue;
 			const { id, method, url, failed, status = 0, words } = request;
 			// What the page itself broke off, e.g. as it was left, is no failure.
-			if (failed && !/ERR_ABORTED/.test(failed)) found.push(`Request #${id} failed: ${method} ${url} (${failed})`);
+			if (failed && !/ERR_ABORTED/.test(failed) && failed !== LEFT_OUT) found.push(`Request #${id} failed: ${method} ${url} (${failed})`);
 			else if (status >= 400) found.push(`Request #${id} was answered ${status} ${words}: ${method} ${url}`);
 		}
 		const open = this.requests.find((request) => request.id > this.told.request && request.took === undefined);
@@ -593,13 +635,13 @@ export class Page {
 		if (at) await this.mouse("mouseMoved", at.x, at.y);
 	}
 
-	/** Writes into a field in place of what it holds; without one, where the cursor is. False: the page went on by itself with the last letter. */
-	async type(text: string, element: Element | null): Promise<boolean> {
+	/** Writes into a field in place of what it holds; without one, where the cursor is. Gives whether that page is still there: it can go on by itself with the last letter. */
+	async type(text: string, element: Element | null): Promise<() => boolean> {
 		if (element) {
 			// A click first, as some fields come to life only by it.
 			await this.click(element).catch(() => {});
 			this.focused = element.frame.id;
-			if (await this.inside(element.frame, "(el, text) => arbor.fill(el, text)", [element, text])) return true;
+			if (await this.inside(element.frame, "(el, text) => arbor.fill(el, text)", [element, text])) return () => this.frames.get(element.frame.id) === element.frame;
 		}
 		const id = this.focused;
 		const frame = this.frames.get(id);
@@ -615,7 +657,7 @@ export class Page {
 				if (!(await this.landed(id, 1))) throw new Error(LEFT);
 			});
 		}
-		return this.frames.get(id) === frame;
+		return () => this.frames.get(id) === frame;
 	}
 
 	/** For what had the focus when it was judged. */

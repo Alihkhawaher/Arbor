@@ -5,9 +5,6 @@ takes it out here and writes it into its page.
 
 ## To build
 
-- **Leaving a busy page in the browser beside the chat**: when a page takes its frames away and makes new ones all the time, as some
-  do with their ads, going to another page took 10 to 39 seconds, now and then more than the 30 that it may take (a made-up page, three
-  new frames every 20 ms). First to find out: whether Arbor or the browser itself is slow there.
 - **"This PC"**: a quick look at each start, quiet when all is well, and a page for it. After the tasks that come along have proved
   themselves.
 - **The vault in the browser**: Arbor fills in a sign-in or a card on a site itself, without the model seeing it, and each secret has a
@@ -29,6 +26,8 @@ takes it out here and writes it into its page.
 
 ## Known and left
 
+- A page that makes some hundred frames of other sites each second keeps the installed browser itself so busy that leaving it takes long,
+  now and then more than the 30 seconds that it may take. Up to about 75 a second it takes less than half a second.
 - Guards of connectors and the look at commands are against mistakes. What gets past them stands in [asking.md](asking.md), "What
   isn't covered".
 - A page holds as many items of a chat as were scrolled to; the older ones come when they are wanted.
@@ -38,7 +37,6 @@ takes it out here and writes it into its page.
 
 ## For the owner
 
-- Whether the browser beside the chat leaves out ads. The lists of others have licenses of their own.
 - Whether commands run in Git Bash on Windows where it is there, instead of PowerShell. Today it is a setting, and PowerShell
   without it.
 - Whether a connector asks before it reads one of the user's shared secrets for the first time, and again when its code has changed.
