@@ -635,6 +635,16 @@ test("its time grows with the length only", async () => {
 	expect(process.cpuUsage().user - start).toBeLessThan(10_000_000);
 }, 30_000);
 
+test("a folder with many files is looked through at once", async () => {
+	const own = madeUpContext();
+	mkdirSync(join(own.session.folder, "deep"));
+	for (let n = 0; n < 1_000; n++) writeFileSync(join(own.session.folder, "deep", `${n}.txt`), "");
+	const start = process.cpuUsage(); // Not the clock's: others may run beside it.
+	for (const line of ["ls */*", "foo deep/*", "rm deep/*"]) await lookAt(line, "bash", own, copies);
+	const { user, system } = process.cpuUsage(start);
+	expect(user + system).toBeLessThan(10_000_000); // One by one it is 22 s, so 3.
+}, 60_000);
+
 test("a line of a megabyte", async () => {
 	const start = process.cpuUsage().user; // Not the clock's: others may run beside it.
 	for (const part of ["a", "-i", "writeall", "delete ", "=", "[", "*", "?", "{", "~", "/", "$TMP", "%", "\n", " "]) {
