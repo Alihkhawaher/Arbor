@@ -179,36 +179,49 @@ export const SCRIPT = String.raw`(() => {
 	}
 
 	const around = (el) => (el ? [el, ...around(el.assignedSlot || el.parentNode || el.host)] : []);
+	/** Something in an element that does what it wants by itself, as a "Delete" in a row. One of the same name, as the link of an entry in a menu, is the same thing. */
+	function isOther(one, el) {
+		if (!one.matches?.(USABLE) || one.isContentEditable) return false;
+		const [name] = names(one);
+		return name ? name !== names(el)[0] : el.querySelectorAll(USABLE).length > 1;
+	}
 	/** Whether a press on one is a press on the other: it is in it, in its label, in the same button, or around one that takes no press itself. */
-	const near = (pressed, el) => around(pressed).some((one) => one === el || one === el.control || [...(el.labels || [])].includes(one))
-		|| (around(el).includes(pressed) && (around(pressed).includes(el.closest(USABLE)) || getComputedStyle(el).pointerEvents === "none"));
+	function near(pressed, el) {
+		const way = around(pressed), at = way.findIndex((one) => one === el || one === el.control || [...(el.labels || [])].includes(one));
+		if (at >= 0) return !way.slice(0, at).some((one) => isOther(one, el));
+		return around(el).includes(pressed) && (way.includes(el.closest(USABLE)) || getComputedStyle(el).pointerEvents === "none");
+	}
 	/** A field that is written into. */
 	const isField = (el) => el.isContentEditable || el.tagName === "TEXTAREA" || (el.tagName === "INPUT" && !/^(checkbox|radio|file|submit|button|reset|image)$/.test(el.type));
 
 	/**
 	 * While the model presses something the gate is shut in every frame: what comes from the mouse or the keys is stopped before the
 	 * page hears of it, but for what was meant. Whatever the page puts in its way between the look and the press gets nothing.
-	 * It is open while there is none ("gate" is undefined or null), as for the user's own hand.
+	 * It is open while there is none, and once it is opened again for all that is sent from then on, as by the user's own hand: a press of
+	 * the model's that comes late, as the page was busy, is stopped even so.
 	 */
 	const MOVED = "The focus has moved away from what this was meant for, so nothing was typed. Look at the page again with browser_read.";
 	let asked = null;
 	function guard(event) {
 		const { gate } = globalThis, { type, isTrusted } = event;
 		if (!gate || !isTrusted) return;
+		const late = event.timeStamp < gate.from;
+		if (gate.isOpen && !late) return;
 		const at = event.composedPath()[0];
 		if (type === "pointerdown" || type === "keydown") {
 			// After a letter the page itself may go on to its next field, as with a code. It is of the same document, so of the site that was judged.
-			if (gate.keys && gate.landed && isField(at)) gate.el = asked = at;
-			gate.down = !!gate.el && gate.keys === (type === "keydown") && (gate.keys ? at === gate.el : near(at, gate.el));
+			if (gate.keys && gate.landed && !late && isField(at)) gate.el = asked = at;
+			gate.down = !late && !!gate.el && gate.keys === (type === "keydown") && (gate.keys ? at === gate.el : near(at, gate.el));
 			if (gate.down) gate.landed++;
 		}
-		if (type === "pointerup" && isFrame(at)) gate.stopped = true;
+		if (type === "pointerup" && !late) gate.ended = gate.landed;
+		if (type === "pointerup" && isFrame(at) && !late) gate.stopped = true;
 		// What follows a press that landed is the page's own affair.
-		if (gate.down) return;
+		if (gate.down && !late) return;
 		if (gate.keys && type === "beforeinput" && near(at, gate.el)) return void gate.landed++;
 		event.preventDefault();
 		event.stopImmediatePropagation();
-		if (!/up$/.test(type)) gate.stopped = true;
+		if (!/up$/.test(type) && !late) gate.stopped = true;
 	}
 	const listen = () => {
 		for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu", "keydown", "keypress", "keyup", "beforeinput"]) addEventListener(type, guard, true);
@@ -217,20 +230,19 @@ export const SCRIPT = String.raw`(() => {
 	// A page that writes itself anew takes all listeners away.
 	new MutationObserver(listen).observe(document, { childList: true });
 
-	/** Only this element may be pressed; with keys, only what has the focus, which without an element is what was asked about. */
+	/** Only this element may be pressed; with keys, only what had the focus when it was judged. */
 	function shut(el, keys) {
-		const now = keys ? focus() : el;
-		if (keys && (!now || (!el && now !== asked))) throw new Error(MOVED);
-		if (keys) asked = now;
-		globalThis.gate = { el: now, keys, down: false, landed: 0, stopped: false };
+		if (keys && (!asked || focus() !== asked)) throw new Error(MOVED);
+		globalThis.gate = { el: keys ? asked : el, keys, from: performance.now(), down: false, landed: 0, ended: 0, stopped: false };
 	}
 	/** Whether it stopped anything. */
 	function open() {
 		const { gate } = globalThis;
-		globalThis.gate = null;
+		globalThis.gate = { isOpen: true, from: performance.now() };
 		return !!gate?.stopped;
 	}
-	const landed = () => globalThis.gate.landed;
+	/** How many presses came, or with "whole" how many of them were let go of here too. */
+	const landed = (whole) => globalThis.gate[whole ? "ended" : "landed"];
 	/** A long text at once, into a plain field that was meant. False: it is none, but an editor. */
 	function put(text) {
 		const { el } = globalThis.gate;

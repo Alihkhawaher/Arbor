@@ -163,7 +163,7 @@ export class Page {
 			if (context.name !== WORLD || !id) return;
 			this.frames.set(id, { id, session, world: context.uniqueId, origin: context.origin });
 			// One that was left while it was shut, or began so, would stay so.
-			if (!this.shut.size) this.browser.tell(session, "Runtime.callFunctionOn", { functionDeclaration: "() => { globalThis.gate = null }", uniqueContextId: context.uniqueId });
+			if (!this.shut.size) this.browser.tell(session, "Runtime.callFunctionOn", { functionDeclaration: "() => arbor.open()", uniqueContextId: context.uniqueId });
 		},
 		"Runtime.executionContextDestroyed": ({ executionContextUniqueId }) => this.drop((frame) => frame.world === executionContextUniqueId),
 		"Runtime.executionContextsCleared": (_, session) => this.drop((frame) => frame.session === session),
@@ -508,10 +508,13 @@ export class Page {
 
 	private shutNew(session: string): void {
 		const made = this.answers(this.call("Page.addScriptToEvaluateOnNewDocument", { source: "globalThis.gate = {}", worldName: WORLD }, ANSWERS, session));
-		this.shut.set(session, made.then(({ identifier }) => identifier, (error) => {
+		const script = made.then(({ identifier }) => identifier, (error) => {
 			if (this.sessions.has(session)) throw error;
 			return "";
-		}));
+		});
+		// For a frame that comes during a press nobody waits: a failure that nobody hears of would end the whole program.
+		script.catch(() => {});
+		this.shut.set(session, script);
 	}
 
 	/**
@@ -541,23 +544,23 @@ export class Page {
 	});
 
 	/** Whether so many presses reached what they were meant for. A page that was left or closed by one can't tell. */
-	private async landed(id: string, presses: number): Promise<boolean> {
+	private async landed(id: string, presses: number, whole = false): Promise<boolean> {
 		const frame = this.frames.get(id);
-		const landed = frame && (await this.inside(frame, "() => arbor.landed()").catch(() => undefined));
+		const landed = frame && (await this.inside(frame, "(whole) => arbor.landed(whole)", [whole]).catch(() => undefined));
 		return landed === undefined || landed >= presses;
 	}
 
-	/** A press or a key. The browser never answers for one that went to a frame which is gone by then. */
+	/** A press or a key. The browser never answers for one that went to a frame which is gone by then: false. */
 	private send(method: string, params: object, most?: number): Promise<unknown> {
 		let left = () => {};
-		const gone = new Promise<void>((done) => this.leaving.add((left = () => void setTimeout(done, 100))));
+		const gone = new Promise<false>((done) => this.leaving.add((left = () => void setTimeout(done, 100, false))));
 		return Promise.race([this.call(method, params, most), gone]).finally(() => this.leaving.delete(left));
 	}
 
-	private async mouse(type: string, x: number, y: number, more: object = {}): Promise<void> {
+	private async mouse(type: string, x: number, y: number, more: object = {}): Promise<unknown> {
 		// A button that is down is let go of in any case.
 		if (type !== "mouseReleased") this.sure();
-		await this.answers(this.send("Input.dispatchMouseEvent", { type, x, y, ...more }));
+		return this.answers(this.send("Input.dispatchMouseEvent", { type, x, y, ...more }));
 	}
 
 	async click(element: Element, button: "left" | "right" = "left", times = 1): Promise<void> {
@@ -579,8 +582,8 @@ export class Page {
 				if (clickCount > 1) over = await look(at, where);
 				if (over) throw new Error(`Something lies over it: "${over}". Deal with that first, or press Escape.`);
 				await this.mouse("mousePressed", at.x, at.y, { button, clickCount, buttons: button === "left" ? 1 : 2 });
-				await this.mouse("mouseReleased", at.x, at.y, { button, clickCount });
-				if (!(await this.landed(element.frame.id, clickCount))) throw new Error(MISSED);
+				const answered = await this.mouse("mouseReleased", at.x, at.y, { button, clickCount });
+				if (!(await this.landed(element.frame.id, clickCount, answered === false))) throw new Error(MISSED);
 			}
 		});
 	}
@@ -608,22 +611,19 @@ export class Page {
 				this.sure();
 				// Into a plain field it goes without the keyboard, where no other frame can hear it.
 				if (frame && (await this.inside(frame, "(text) => arbor.put(text)", [text]))) return;
-				await this.answers(this.send("Input.insertText", { text }));
+				await this.answers(this.call("Input.insertText", { text }));
 				if (!(await this.landed(id, 1))) throw new Error(LEFT);
 			});
 		}
 		return this.frames.get(id) === frame;
 	}
 
-	/** With an element: after a click on it, which may have led the focus to another one of its frame. */
-	press(combination: string, element: Element | null = null): Promise<void> {
-		if (element) this.focused = element.frame.id;
-		return this.keys(press(combination), element);
-	}
+	/** For what had the focus when it was judged. */
+	press = (combination: string) => this.keys(press(combination));
 
-	private keys(events: ReturnType<typeof press>, element: Element | null = null): Promise<void> {
+	private keys(events: ReturnType<typeof press>): Promise<void> {
 		const frame = this.focused;
-		return this.only(frame, element, true, async () => {
+		return this.only(frame, null, true, async () => {
 			let presses = 0;
 			for (const event of events) {
 				if (event.type !== "keyUp") this.sure();

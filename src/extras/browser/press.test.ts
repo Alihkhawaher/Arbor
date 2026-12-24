@@ -30,6 +30,18 @@ const web: MadeUpWeb = new MadeUpWeb({
 		<script>for (const el of [c1, c2, d1, d2, e1]) el.oninput = () => el.nextElementSibling.focus(); d3.oninput = () => { location = "/heard" }</script>`),
 	"/ads": page(`<a href="/link">Next</a><iframe id=a></iframe><script>a.src = "http://shop.example:" + location.port + "/slot"</script>`),
 	"/slot": page(`<iframe id=a></iframe><script>a.src = "http://ad.example:" + location.port + "/plays"</script>`),
+	/** The shop's page is busy just as its frame comes under the pointer, and a small frame of a third site is taken out. */
+	"/busy": page(`${READ}${shop("opacity:0.01;display:none", "/sleeps")}<iframe id=s style="position:absolute;top:400px"></iframe><script>s.src = "http://ad.example:" + location.port + "/plays";
+		const go = () => { show(); setTimeout(() => f.contentWindow.postMessage(1, "*"), 250); setTimeout(() => s.remove(), 350) }</script>`),
+	"/sleeps": page(`<form method=post action="/order"><button name=what value=gold style="${PLACE}">Buy now</button></form><script>const hear = (what) => fetch("/heard", { method: "POST", body: what });
+		for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) addEventListener(type, () => hear(type), true);
+		addEventListener("message", () => { for (const end = Date.now() + 1200; Date.now() < end;); hear("awake") })</script>`),
+	"/rows": page(`<style>[role=button] { position: absolute; left: 0; width: 400px; height: 60px } [role=button] a { position: absolute; left: 30px; top: 5px; width: 60px; height: 50px }</style>
+		<div role=button aria-label="Order twelve" onclick="this.after(' opened twelve')"><a href="/order" onclick="event.stopPropagation()">Delete</a></div><div style="position:absolute;left:150px;top:10px;width:100px;height:40px;background:#ff8">A tip</div>
+		<div role=button aria-label="Order six" style="top:100px"><a href="/order" style="inset:0;width:auto;height:auto">Delete six</a></div>
+		<ul style="margin-top:200px"><li role=menuitem><a href="#shoes" style="display:block" onclick="this.after(' went to shoes')">Shoes</a></ul><label><input type=checkbox onchange="this.after(' checked')"> I agree</label>`),
+	"/hop": page(`<form action="/heard"><input type=search id=q aria-label=Search oninput="note.focus()"></form><form method=post action="/order"><input name=note id=note aria-label=Note><button>Buy now</button></form>
+		<input aria-label="Leads on" type=search onclick="note.focus()"><form action="/heard"><input type=search aria-label=First oninput="s.focus()"><input type=search name=second id=s><button>Find</button></form>`),
 	"/consent": page(`<iframe id=c></iframe><script>c.src = "http://shop.example:" + location.port + "/agree"; addEventListener("message", () => { c.remove(); document.body.append(" agreed") })</script>`),
 	"/agree": page(`<button onclick="parent.postMessage(1, '*')">Accept all</button><button onpointerdown="parent.postMessage(1, '*')">No</button>`),
 	"/tip": page(`<button id=b style="${PLACE}" onclick="this.after(' was sent')" onmouseenter="t.hidden = false">Send</button><div id=t hidden style="position:absolute;left:150px;top:80px;width:100px;height:40px;background:#ff8">Sends it</div>`),
@@ -186,6 +198,87 @@ inBrowser("where a press lands", () => {
 		over();
 		await quiet();
 		expect(web.got).toEqual([]);
+	}, 60_000);
+
+	test("a press that comes late, as a page was busy, is stopped even so, and the user's hand isn't", async () => {
+		for (const event of ["mousePressed", "mouseReleased"]) {
+			await open("/busy");
+			await until(() => now().shows(false).length > 2);
+			const over = before("Input.dispatchMouseEvent", event, async () => {
+				await now().run("go(); 1");
+				await quiet();
+			});
+			const said = await fault(act("click", "Read on"));
+			over();
+			await until(() => web.got.includes("POST /heard awake"));
+			await quiet();
+			expect(web.got.filter((one) => one !== "POST /heard awake")).toEqual([]);
+			// One that was sent before the gate opened and comes only now, after it.
+			const { call } = now() as unknown as { call(method: string, params: object): Promise<unknown> };
+			for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x: 100, y: 50, button: "left", clickCount: 1, timestamp: Date.now() / 1_000 - 5 });
+			await quiet();
+			expect(web.got.filter((one) => one !== "POST /heard awake")).toEqual([]);
+			// Nothing stays shut: the user's own press is heard at once.
+			for (const what of ["down", "up"] as const) now().input({ type: "mouse", what, x: 100, y: 50, button: 0, clicks: 1, keys: 0 });
+			await until(() => web.got.includes("POST /order what=gold"));
+			web.got.length = 0;
+			expect(said).not.toContain("It went well");
+		}
+	}, 60_000);
+
+	test("a frame that comes during a press and doesn't answer ends nothing", async () => {
+		await open("/consent", "");
+		await until(() => now().shows(false).length > 1);
+		const { browser } = now() as unknown as { browser: { call(...args: unknown[]): Promise<unknown> } };
+		const call = browser.call;
+		const lost: unknown[] = [];
+		const hear = (error: unknown) => void lost.push(error);
+		process.on("unhandledRejection", hear);
+		let asked = 0;
+		const over = before("Input.dispatchMouseEvent", "mouseReleased", async () => {
+			const before = browser.call;
+			browser.call = async (...args) => {
+				if ((args[2] as { source?: string })?.source !== "globalThis.gate = {}") return before.apply(browser, args);
+				asked++;
+				throw new Error("Made up: no answer");
+			};
+			await now().run(`document.body.append(Object.assign(document.createElement("iframe"), { src: "http://ad.example:" + location.port + "/plays" })); 1`);
+			await until(() => asked > 0);
+			await quiet();
+		});
+		await fault(act("click", "Accept"));
+		over();
+		browser.call = call;
+		await quiet();
+		process.off("unhandledRejection", hear);
+		expect([asked > 0, lost]).toEqual([true, []]);
+	}, 60_000);
+
+	test("another control inside of what was meant isn't pressed in its place", async () => {
+		await open("/rows", "");
+		expect(await act("click", "Order twelve")).toContain("opened twelve");
+		expect(await fault(act("click", "Order six"))).toContain('"Delete six"');
+		expect(await act("click", "Shoes")).toContain("went to shoes");
+		expect(await act("click", "I agree")).toContain("checked");
+		expect(web.got).toEqual([]);
+	}, 60_000);
+
+	test("Enter is judged once more where the page has led the letters", async () => {
+		await open("/hop", "");
+		expect(await hand.refused("act", { action: "type", target: "Search", text: "shoes", submit: true })).toEqual([`Uses news.example:${web.port} in your name`]);
+		expect(await fault(act("type", "Search", { text: "shoes", submit: true }))).toContain(`Enter wasn't pressed: the page led on to "Note"`);
+		expect(await now().run("q.value + note.value")).toBe("shoes");
+		expect(web.got).toEqual([]);
+		expect(await hand.refused("act", { action: "press", text: "Enter" })).toContain(`May buy or pay something on news.example:${web.port}: "Note"`);
+		await act("press", undefined, { text: "Enter" });
+		expect(web.got).toEqual(["POST /order note=hoes"]);
+		// The same for a key after the click on a target, and where it does no more than was asked for it goes on.
+		await open("/hop", "");
+		expect(await fault(act("press", "Leads on", { text: "Enter" }))).toContain("Enter wasn't pressed");
+		expect(await act("type", "First", { text: "ab", submit: true })).toContain("/heard?second=b");
+		// On the user's own page nothing is asked, so nothing is held back.
+		await hand.use("open", { url: web.at("/hop") });
+		expect(await act("type", "Search", { text: "tea", submit: true })).toContain("Thanks");
 	}, 60_000);
 
 	test("frames that go away cost nothing and break nothing", async () => {

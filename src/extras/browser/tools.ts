@@ -320,7 +320,15 @@ export class BrowserTools {
 						if (action !== "wait") element = await page.find(text(args, "target"));
 					}
 					page.accept = args.accept === true;
-					await this.act(page, action, element, args, context.signal);
+					// The click before a key, or the letters before Enter, can lead the focus elsewhere: the key is judged once more where it lands.
+					const press = async (key: string) => {
+						const { about } = await this.aim(page, "press", { text: key });
+						await this.same(this.note("act", args, context), page, about?.does ?? "", about?.frame).catch(() => {
+							throw new Error(`${key} wasn't pressed: the page led on to "${about?.name ?? "something else"}" meanwhile, where it does more than was asked for. The rest is done. Press it with the action "press", without a target: that asks the user.`);
+						});
+						await page.press(key);
+					};
+					await this.act(page, action, element, args, context.signal, press);
 					await page.settle(context.signal);
 					return this.reading(context, page);
 				});
@@ -459,7 +467,7 @@ export class BrowserTools {
 		return { element, about: about && { ...about, does: WORST[Math.max(...deeds)] } };
 	}
 
-	private async act(page: Page, action: string, element: Element | null, args: Args, signal: AbortSignal): Promise<void> {
+	private async act(page: Page, action: string, element: Element | null, args: Args, signal: AbortSignal, press: (key: string) => Promise<void>): Promise<void> {
 		const written = typeof args.text === "string" ? args.text : text(args, "text");
 		if (["press", "select"].includes(action) && !written) throw new Error(`"text" is missing: the ${action === "press" ? "key to press" : "option to select"}.`);
 		if (action === "press" && element) await page.click(element);
@@ -469,9 +477,9 @@ export class BrowserTools {
 			right_click: () => page.click(element as Element, "right"),
 			hover: () => element && page.hover(element),
 			type: async () => {
-				if ((await page.type(written, element)) && args.submit === true) await page.press("Enter");
+				if ((await page.type(written, element)) && args.submit === true) await press("Enter");
 			},
-			press: () => page.press(written, element),
+			press: () => (element ? press(written) : page.press(written)),
 			select: () => page.choose(element as Element, written),
 			check: async () => (await page.checked(element as Element)) || page.click(element as Element),
 			uncheck: async () => (await page.checked(element as Element)) && page.click(element as Element),
