@@ -15,6 +15,21 @@ export const Sheet = (p: { title: string; about?: Child; end?: Child; children?:
 	</div>
 );
 
+/**
+ * A window with a form. What was typed (`changed`) goes only after a question, by whichever way out; what saves it closes it itself.
+ * `end` is before its other buttons, `go` is the one that saves.
+ */
+export function FormDialog(p: { title: string; changed: boolean; out?: string; end?: Child; go?: Child; onClose: () => void; children?: Child }) {
+	const [asks, setAsks] = useState(false);
+	const close = () => (p.changed ? setAsks(true) : p.onClose());
+	return (
+		<Dialog title={p.title} onClose={close} foot={<>{p.end}<Button kind="plain" keys="Esc" onPress={close}>{p.out ?? "Cancel"}</Button>{p.go}</>}>
+			{p.children}
+			{asks && <Sure title="Throw away what you typed?" does="Throw it away" onClose={() => setAsks(false)} onYes={p.onClose}>It isn't saved yet.</Sure>}
+		</Dialog>
+	);
+}
+
 /** Asks before something that can't be taken back. */
 export const Sure = (p: { title: string; does: string; onClose: () => void; onYes: () => void; children?: Child }) => (
 	<Dialog

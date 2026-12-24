@@ -29,6 +29,8 @@ export function Tips() {
 		const focus = (event: Event) => (event.target as Element).matches(":focus-visible") && show(event.target, 0);
 		const hide = (event: Event) => {
 			if (!(event instanceof KeyboardEvent) || event.key === "Escape") {
+				// It is all that this Esc closes.
+				if (event instanceof KeyboardEvent && document.querySelector(".tip")) event.preventDefault();
 				const kept = current;
 				show(null, 0);
 				current = kept;

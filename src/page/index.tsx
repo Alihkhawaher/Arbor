@@ -43,7 +43,7 @@ function Screen({ at }: { at: Place }): Child {
 	}
 }
 
-/** What failed, or can be undone. It stays until it is read: only the next one takes its place. */
+/** What failed. It stays until it is read: only the next one takes its place. */
 function Notice() {
 	const said = notice.use();
 	return said && (
@@ -78,9 +78,16 @@ function Page() {
 	);
 }
 
+/** A file or a link that is dropped where nothing takes it would open in place of the page. Words go into a field as always. */
+function stay(event: DragEvent): void {
+	const field = (event.target as Element).matches?.("input, textarea");
+	if (!field || event.dataTransfer?.types.includes("Files")) event.preventDefault();
+}
+
 export function show(program: Program, into: Element): () => void {
 	const root = createRoot(into);
 	const unwatch = watchLook();
+	for (const what of ["dragover", "drop"] as const) addEventListener(what, stay);
 	let leave = () => {};
 	let gone = false;
 	begin(program).then(
@@ -95,6 +102,7 @@ export function show(program: Program, into: Element): () => void {
 		gone = true;
 		leave();
 		unwatch();
+		for (const what of ["dragover", "drop"] as const) removeEventListener(what, stay);
 		root.unmount();
 	};
 }

@@ -5,16 +5,11 @@
  */
 
 import {
-	CONTEXT,
-	type Context,
-	createElement,
 	FORWARD_REF,
 	Fragment,
 	isIterable,
 	isValidElement,
 	MEMO,
-	PORTAL,
-	PROVIDER,
 	type Props,
 	type Ref,
 	sameProps,
@@ -24,7 +19,6 @@ import { applyProps, createHost, finishHost, forgetHost } from "./host";
 
 export enum Kind {
 	Root,
-	Portal,
 	Host,
 	Text,
 	Group,
@@ -32,8 +26,6 @@ export enum Kind {
 	Forward,
 	Class,
 	Memo,
-	Provider,
-	Consumer,
 }
 
 interface Hook {
@@ -44,7 +36,7 @@ interface Hook {
 	reducer?: (state: any, action: any) => any;
 	dispatch?: (action: any) => void;
 	deps?: readonly unknown[];
-	effect?: "insertion" | "layout" | "passive";
+	effect?: "layout" | "passive";
 	next?: { run: () => unknown; deps?: readonly unknown[] };
 	cleanup?: (() => void) | undefined;
 }
@@ -54,20 +46,18 @@ export class Node {
 	/** Its place among its siblings, empty ones counted. */
 	slot = 0;
 	readonly depth: number;
-	/** The element on the page: its own (Host, Text), or the one its children go into (Root, Portal). */
+	/** The element on the page: its own (Host, Text), or the one its children go into (Root). */
 	dom: any = null;
 	hooks: Hook[] = [];
 	instance: any = null;
 	dirty = false;
-	/** Drawn again even when its own state is as it was: a context it reads has changed. */
+	/** Drawn again even when its own state is as it was: something in it has failed. */
 	forced = false;
 	gone = false;
 	pass = 0;
 	/** Has state changed in this drawing? Set anew by a state hook while it draws: draw again. */
 	changed = false;
 	again = false;
-	subscribers: Set<Node> | null = null;
-	reads: Set<Node> | null = null;
 	/** An error boundary that shows its error, and one that fails even so. */
 	caught = false;
 
@@ -101,7 +91,6 @@ export function nodeOf(dom: any): Node | undefined {
 let queue: Node[] = [];
 let working = false;
 let batches = 0;
-let acting = 0;
 let microtask = false;
 let task = false;
 let thrown: { error: unknown } | undefined;
@@ -127,7 +116,7 @@ const AT_ONCE = new Set(
 );
 
 function schedule(): void {
-	if (working || batches > 0 || acting > 0 || queue.length === 0) {
+	if (working || batches > 0 || queue.length === 0) {
 		return;
 	}
 	// What the user does shows before the next thing happens; the rest is gathered until the page is free.
@@ -237,55 +226,9 @@ export function flush(atOnce: boolean): void {
 	}
 }
 
-/** For tests: when it returns, everything `call` led to is on the page and all effects have run. */
-export function act<T>(call: () => T | Promise<T>): Promise<T> & PromiseLike<T> {
-	const settle = () => {
-		for (let round = 0; queue.length > 0 || passive.length > 0 || passiveCleanups.length > 0; round++) {
-			if (round > 100) {
-				throw new Error(TOO_DEEP);
-			}
-			flush(true);
-		}
-	};
-	acting++;
-	let result: any;
-	try {
-		result = call();
-	} catch (error) {
-		acting--;
-		throw error;
-	}
-	if (typeof result?.then === "function") {
-		const done = (async () => {
-			try {
-				return await result;
-			} finally {
-				// Promises that have settled by now go on first.
-				await new Promise<void>((resolve) => later(resolve));
-				if (acting === 1) {
-					settle();
-				}
-				acting--;
-			}
-		})();
-		return done as any;
-	}
-	try {
-		if (acting === 1) {
-			settle();
-		}
-	} finally {
-		acting--;
-	}
-	return {
-		then: (resolve: any) => resolve(result),
-	} as any;
-}
-
 // ---- Effects ----
 
 const removed: Node[] = [];
-const insertions: [Node, Hook][] = [];
 const cleanups: [Node, () => void][] = [];
 const layouts: [Node, () => void][] = [];
 let passive: [Node, Hook][] = [];
@@ -321,14 +264,6 @@ function commit(active: Element | null): void {
 		}
 		for (const [node, call] of cleanups.splice(0)) {
 			guarded(node, call);
-		}
-		for (const [node, hook] of insertions.splice(0)) {
-			if (!node.gone) {
-				guarded(node, () => {
-					cleanUp(hook);
-					runEffect(hook);
-				});
-			}
 		}
 		// An element that moved has lost the keyboard.
 		if (active && active !== document.activeElement && active !== document.body && active.isConnected) {
@@ -415,9 +350,6 @@ function take(node: Node): void {
 
 /** Lets a node that is gone clean up, from the outside in, and takes its elements off the page. */
 function remove(node: Node, detach: boolean): void {
-	for (const provider of node.reads ?? []) {
-		provider.subscribers?.delete(node);
-	}
 	for (const hook of node.hooks) {
 		if (hook.cleanup) {
 			const cleanup = () => cleanUp(hook);
@@ -428,18 +360,12 @@ function remove(node: Node, detach: boolean): void {
 			}
 		}
 	}
-	if (node.instance) {
-		if (node.instance.shown) {
-			guarded(node, () => node.instance.componentWillUnmount?.());
-		}
-		node.instance.shown = false;
-	}
-	if ((node.kind === Kind.Host || node.kind === Kind.Class) && node.dom !== null) {
+	if (node.kind === Kind.Host && node.dom !== null) {
 		guarded(node, () => setRef(node.element.ref, null));
 	}
 	const own = node.kind === Kind.Host || node.kind === Kind.Text;
 	for (const child of node.children) {
-		remove(child, node.kind === Kind.Portal || (detach && !own));
+		remove(child, detach && !own);
 	}
 	if (own && node.dom) {
 		if (detach) {
@@ -457,39 +383,16 @@ function remove(node: Node, detach: boolean): void {
 /** The node being drawn: the innermost one when an error is thrown. */
 let at: Node | null = null;
 
-const isBoundary = (node: Node) =>
-	node.kind === Kind.Class &&
-	(node.type.getDerivedStateFromError !== undefined || node.instance?.componentDidCatch !== undefined);
+const isBoundary = (node: Node) => node.kind === Kind.Class;
 
 function show(boundary: Node, error: unknown): void {
 	boundary.caught = true;
 	console.error(error);
-	const { instance, type } = boundary;
-	if (type.getDerivedStateFromError) {
-		instance.waitingState.push(() => type.getDerivedStateFromError(error));
-	}
-	layouts.push([
-		boundary,
-		() =>
-			instance.componentDidCatch?.(error, {
-				componentStack: stackOf(boundary),
-			}),
-	]);
+	boundary.instance.state = boundary.type.getDerivedStateFromError(error);
 	for (const child of boundary.children) {
 		take(child);
 	}
 	boundary.children = [];
-}
-
-function stackOf(node: Node | null): string {
-	let stack = "";
-	for (let up = node; up; up = up.parent) {
-		const name = typeof up.type === "string" ? up.type : (up.type?.displayName ?? up.type?.name);
-		if (name) {
-			stack += `\n    at ${name}`;
-		}
-	}
-	return stack;
 }
 
 /** An error that no drawing above can catch: from an effect, or below the component that is drawn again. */
@@ -533,7 +436,7 @@ function drawAgain(node: Node): void {
 	}
 }
 
-const holds = (node: Node) => node.kind === Kind.Host || node.kind === Kind.Root || node.kind === Kind.Portal;
+const holds = (node: Node) => node.kind === Kind.Host || node.kind === Kind.Root;
 
 function hostAbove(node: Node): Node | null {
 	let up = node.parent;
@@ -544,9 +447,6 @@ function hostAbove(node: Node): Node | null {
 }
 
 function firstDom(node: Node): ChildNode | null {
-	if (node.kind === Kind.Portal) {
-		return null;
-	}
 	if (node.kind === Kind.Host || node.kind === Kind.Text) {
 		return node.dom;
 	}
@@ -589,7 +489,7 @@ function place(node: Node, into: Element, before: ChildNode | null): ChildNode |
 		}
 		return dom;
 	}
-	return node.kind === Kind.Portal ? before : placeChildren(node, into, before);
+	return placeChildren(node, into, before);
 }
 
 function placeChildren(node: Node, into: Element, before: ChildNode | null): ChildNode | null {
@@ -614,10 +514,6 @@ function kindOf(type: any): Kind {
 			return Kind.Forward;
 		case MEMO:
 			return Kind.Memo;
-		case PROVIDER:
-			return Kind.Provider;
-		case CONTEXT:
-			return Kind.Consumer;
 	}
 	throw new Error(
 		`Element type is invalid: expected a string (for built-in components) or a class/function (for composite components) but got: ${type === null ? "null" : typeof type}.`,
@@ -642,7 +538,7 @@ function toList(output: unknown): any[] {
 		if (typeof child === "string" || typeof child === "number" || typeof child === "bigint") {
 			return `${child}`;
 		}
-		if (isValidElement(child) || (child as any).$$typeof === PORTAL) {
+		if (isValidElement(child)) {
 			return child;
 		}
 		if (Array.isArray(child) || isIterable(child)) {
@@ -658,20 +554,12 @@ function fits(node: Node, child: any): boolean {
 	if (typeof child === "string") {
 		return node.kind === Kind.Text;
 	}
-	if (child.$$typeof === PORTAL) {
-		return node.kind === Kind.Portal && node.dom === child.containerInfo;
-	}
-	return node.kind !== Kind.Text && node.kind !== Kind.Portal && node.type === child.type;
+	return node.kind !== Kind.Text && node.type === child.type;
 }
 
 function create(child: any, parent: Node): Node {
 	if (typeof child === "string") {
 		return new Node(Kind.Text, null, null, parent, child, parent.svg);
-	}
-	if (child.$$typeof === PORTAL) {
-		const node = new Node(Kind.Portal, null, child.key, parent, child, false);
-		node.dom = child.containerInfo;
-		return node;
 	}
 	const svg = child.type === "svg" || (parent.svg && parent.type !== "foreignObject");
 	return new Node(kindOf(child.type), child.type, child.key, parent, child, svg);
@@ -744,17 +632,11 @@ function draw(node: Node, next: any, fresh: boolean): void {
 		case Kind.Host: {
 			node.element = next;
 			if (fresh) {
-				node.dom = createHost(node.type, next.props, node.svg);
+				node.dom = createHost(node.type, node.svg);
 				node.dom[NODE] = node;
 			}
-			const ready = next.props.dangerouslySetInnerHTML != null;
-			if (!ready && !fresh && before.props.dangerouslySetInnerHTML != null) {
-				node.dom.textContent = "";
-			}
-			if (!ready || node.children.length > 0) {
-				drawChildren(node, ready ? null : next.props.children);
-				placeChildren(node, node.dom, null);
-			}
+			drawChildren(node, next.props.children);
+			placeChildren(node, node.dom, null);
 			applyProps(node.dom, node.type, fresh ? null : before.props, next.props, node.svg);
 			if (fresh) {
 				const focuses = finishHost(node.dom, next.props);
@@ -770,12 +652,6 @@ function draw(node: Node, next: any, fresh: boolean): void {
 			drawChildren(node, next.props.children);
 			placeChildren(node, node.dom, null);
 			return;
-		case Kind.Portal:
-			node.element = next;
-			listenIn?.(node.dom);
-			drawChildren(node, next.children);
-			placeChildren(node, node.dom, null);
-			return;
 		case Kind.Group:
 			node.element = next;
 			drawChildren(node, next.props.children);
@@ -786,31 +662,10 @@ function draw(node: Node, next: any, fresh: boolean): void {
 				return;
 			}
 			node.element = next;
-			drawChildren(node, {
-				...next,
-				key: null,
-				type: node.type.type,
-				props: withDefaults(node.type.type, next.props),
-			});
-			return;
-		case Kind.Provider: {
-			node.element = next;
-			if (!fresh && !Object.is(before.props.value, next.props.value)) {
-				for (const reader of node.subscribers ?? []) {
-					reader.forced = true;
-					enqueue(reader);
-				}
-			}
-			drawChildren(node, next.props.children);
-			return;
-		}
-		case Kind.Consumer:
-			node.element = next;
-			node.forced = false;
-			drawChildren(node, next.props.children(readContext(node, node.type)));
+			drawChildren(node, { ...next, key: null, type: node.type.type });
 			return;
 		case Kind.Class:
-			drawClass(node, before, next, fresh);
+			drawClass(node, next, fresh);
 			return;
 		default:
 			drawFunction(node, before, next, fresh);
@@ -821,10 +676,6 @@ function draw(node: Node, next: any, fresh: boolean): void {
 let listenIn: ((container: Element) => void) | undefined;
 export function onContainer(call: (container: Element) => void): void {
 	listenIn = call;
-}
-
-function withDefaults(type: any, props: Props): Props {
-	return type?.defaultProps ? createElement(type, props).props : props;
 }
 
 // ---- Functions and their hooks ----
@@ -862,10 +713,7 @@ function drawFunction(node: Node, before: ViewElement, next: ViewElement, fresh:
 	}
 	node.element = next;
 	for (const hook of node.hooks) {
-		// Insertion effects come first, from the outside in: styles are there before anything is measured.
-		if (hook.next && hook.effect === "insertion") {
-			insertions.push([node, hook]);
-		} else if (hook.next && hook.effect === "layout" && hook.cleanup) {
+		if (hook.next && hook.effect === "layout" && hook.cleanup) {
 			cleanups.push([node, () => cleanUp(hook)]);
 		}
 	}
@@ -963,8 +811,6 @@ export function useMemo(make: () => any, deps?: readonly unknown[]): any {
 	return own.state;
 }
 
-export const useCallback = (call: any, deps?: readonly unknown[]) => useMemo(() => call, deps);
-
 function effect(kind: Hook["effect"], run: () => unknown, deps?: readonly unknown[] | null): void {
 	const list = deps ?? undefined;
 	const own = hook(() => ({ effect: kind }));
@@ -982,38 +828,6 @@ function effect(kind: Hook["effect"], run: () => unknown, deps?: readonly unknow
 
 export const useEffect = (run: () => unknown, deps?: readonly unknown[]) => effect("passive", run, deps);
 export const useLayoutEffect = (run: () => unknown, deps?: readonly unknown[]) => effect("layout", run, deps);
-export const useInsertionEffect = (run: () => unknown, deps?: readonly unknown[]) => effect("insertion", run, deps);
-
-export function useImperativeHandle(ref: Ref | undefined, make: () => unknown, deps?: readonly unknown[]): void {
-	effect(
-		"layout",
-		() => {
-			setRef(ref, make());
-			return () => setRef(ref, null);
-		},
-		deps ? [...deps, ref] : undefined,
-	);
-}
-
-function readContext(node: Node, context: Context): any {
-	for (let up = node.parent; up; up = up.parent) {
-		if (up.kind === Kind.Provider && up.type._context === context) {
-			up.subscribers ??= new Set();
-			up.subscribers.add(node);
-			node.reads ??= new Set();
-			node.reads.add(up);
-			return up.element.props.value;
-		}
-	}
-	return context._currentValue;
-}
-
-export function useContext(context: Context): any {
-	if (!current) {
-		throw new Error("Invalid hook call. Hooks can only be called inside of the body of a function component.");
-	}
-	return readContext(current, context);
-}
 
 let ids = 0;
 export const useId = (): string => hook(() => ({ state: `:r${(ids++).toString(32)}:` })).state;
@@ -1038,43 +852,16 @@ export function useSyncExternalStore(subscribe: (changed: () => void) => () => v
 	return value;
 }
 
-export const startTransition = (call: () => void) => batch(call);
-export const useTransition = (): [boolean, (call: () => void) => void] => [false, startTransition];
-export const useDeferredValue = <T>(value: T): T => value;
 
-// ---- Classes ----
+// ---- What catches an error ----
 
+/** The only class there is: its children, or what it shows in their place once one of them has failed (`Guard`). */
 export class Component {
 	declare props: any;
 	declare state: any;
-	declare context: any;
-	declare refs: any;
-	/** Told by the tree. */
-	declare node: Node | undefined;
-	declare waitingState: any[];
-	declare waitingCalls: (() => void)[];
-	declare shown: boolean;
-	declare mustDraw: boolean;
 
-	constructor(props: any, context?: any) {
+	constructor(props: any) {
 		this.props = props;
-		this.context = context;
-		this.refs = {};
-	}
-
-	setState(change: any, call?: () => void): void {
-		this.waitingState?.push(change);
-		if (call) {
-			this.waitingCalls?.push(call);
-		}
-		if (this.node && !this.node.gone) {
-			enqueue(this.node);
-		}
-	}
-
-	forceUpdate(call?: () => void): void {
-		this.mustDraw = true;
-		this.setState(null, call);
 	}
 
 	render(): unknown {
@@ -1083,91 +870,23 @@ export class Component {
 }
 (Component.prototype as any).isViewComponent = true;
 
-export class PureComponent extends Component {}
-(PureComponent.prototype as any).isPure = true;
-
-function drawClass(node: Node, before: ViewElement, next: ViewElement, fresh: boolean): void {
-	const { type } = node;
-	const { props } = next;
-	const context = type.contextType ? readContext(node, type.contextType) : {};
-	let { instance } = node;
-	if (fresh) {
-		instance = new type(props, context);
-		instance.waitingState = [];
-		instance.waitingCalls = [];
-		instance.node = node;
-		instance.shown = false;
-		instance.state ??= null;
-		node.instance = instance;
-		// `dom` says that there is a value for the ref.
-		node.dom = instance;
-	}
-	const oldProps = instance.props;
-	const oldState = instance.state;
-	let state = oldState;
-	const derive = () => {
-		for (const change of instance.waitingState.splice(0)) {
-			const part = typeof change === "function" ? change.call(instance, state, props) : change;
-			if (part != null) {
-				state = { ...state, ...part };
-			}
-		}
-		const derived = type.getDerivedStateFromProps?.(props, state);
-		if (derived != null) {
-			state = { ...state, ...derived };
-		}
-	};
-	derive();
-	const same = !fresh && oldProps === props && Object.is(oldState, state);
-	const must = fresh || node.forced || instance.mustDraw || node.caught;
-	const draws =
-		must ||
-		(!same &&
-			(instance.shouldComponentUpdate
-				? instance.shouldComponentUpdate(props, state, context)
-				: !type.prototype.isPure ||
-					!sameProps(oldProps, props) ||
-					!sameProps(oldState ?? {}, state ?? {})));
+function drawClass(node: Node, next: ViewElement, fresh: boolean): void {
+	const instance = fresh ? new node.type(next.props) : node.instance;
+	node.instance = instance;
 	node.forced = false;
 	node.element = next;
-	instance.mustDraw = false;
-	instance.props = props;
-	instance.state = state;
-	instance.context = context;
-	const calls: (() => void)[] = instance.waitingCalls.splice(0);
-	if (draws) {
-		if (isBoundary(node) && !node.caught) {
-			try {
-				drawChildren(node, instance.render());
-			} catch (error: any) {
-				current = null;
-				show(node, error);
-				derive();
-				instance.state = state;
-				drawChildren(node, instance.render());
-			}
-		} else {
-			drawChildren(node, instance.render());
+	instance.props = next.props;
+	try {
+		drawChildren(node, instance.render());
+	} catch (error) {
+		if (node.caught) {
+			throw error;
 		}
-		node.caught = false;
+		current = null;
+		show(node, error);
+		drawChildren(node, instance.render());
 	}
-	if (draws || calls.length > 0) {
-		layouts.push([
-			node,
-			() => {
-				if (!instance.shown) {
-					instance.shown = true;
-					instance.componentDidMount?.();
-				} else if (draws) {
-					instance.componentDidUpdate?.(oldProps, oldState, undefined);
-				}
-				for (const call of calls) {
-					call.call(instance);
-				}
-			},
-		]);
-	}
-	changeRef(node, fresh ? null : before.ref, next.ref, () => instance);
+	node.caught = false;
 }
 
 // ---- Roots ----
@@ -1193,14 +912,5 @@ export function createRoot(container: Element): {
 		unmount() {
 			flushSync(() => show(null));
 		},
-	};
-}
-
-export function createPortal(children: unknown, containerInfo: Element, key?: string | null) {
-	return {
-		$$typeof: PORTAL,
-		key: key == null ? null : `${key}`,
-		children,
-		containerInfo,
 	};
 }

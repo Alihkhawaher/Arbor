@@ -268,18 +268,24 @@ function pair(parts: (Inline | Run)[], open: boolean): Inline[] {
 	return plain(done);
 }
 
-/** What stands beside a link whose name is an address, but not the one it leads to. The host as the net knows it, without look-alike letters. */
+/** What looks like a host, by a name or by numbers, anywhere in a text. */
+const HOST = /(?:[\p{L}\p{N}-]+\.)+(?:xn--[a-z\d-]+|\p{L}{2,})(?::\d+)?(?:[/?#]\S*)?|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?![\d.])/giu;
+
+/**
+ * What stands beside a link in whose name is an address, but not the one it leads to, and beside each address with a user's name before
+ * its host. The host as the net knows it, without look-alike letters.
+ */
 export function leadsElsewhere(name: string, to: string): string | null {
-	const at = name.search(/https?:\/\//i);
-	const said = at >= 0 ? bare(name, at) : /^\s*((?:[\p{L}\p{N}-]+\.)+\p{L}{2,}(?::\d+)?(?:[/?#]\S*)?)\s*$/u.exec(name)?.[1];
-	if (!said) return null;
 	try {
 		const real = new URL(to);
-		const full = /^https?:/i.test(said);
-		const shown = new URL(full ? said : `https://${said}`);
-		const host = (url: URL) => url.host.replace(/^www\./, "");
-		if (host(shown) !== host(real)) return real.host;
-		return !full || shown.href.replace(/\/$/, "") === real.href.replace(/\/$/, "") ? null : to;
+		if (real.username || real.password) return real.host;
+		const host = (url: string) => new URL(url).host.replace(/^www\./, "");
+		const whole = [...name.matchAll(/https?:\/\//gi)].map(({ index }) => bare(name, index));
+		// Letters that nobody sees are out, and what only looks like a full stop is one.
+		const rest = name.replace(/https?:\/\/\S*/gi, " ").normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "").replace(/[\u3002\ua4f8\u0701\u0702]/g, ".");
+		const said = [...whole, ...(rest.match(HOST) ?? []).map((one) => `${real.protocol}//${one}`)];
+		if (said.some((one) => host(one) !== host(to))) return real.host;
+		return !whole.length || new URL(whole[0]).href.replace(/\/$/, "") === real.href.replace(/\/$/, "") ? null : to;
 	} catch {
 		return to;
 	}
