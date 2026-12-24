@@ -7,13 +7,13 @@ import { ProviderDialog } from "../pages/providers";
 import { Button, Link } from "../parts/button";
 import { Field } from "../parts/field";
 import { Mark, type MarkState } from "../parts/mark";
-import { type MenuItems, useMenu } from "../parts/menu";
+import { isTheirs, type MenuItems, useMenu } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, run, useClock, useSession } from "../program";
 import { lasted, many, short } from "../say";
 import { count, isWhole, unified } from "../text/compare";
 import { Change, type Leads, Text, useCopying } from "../text/text";
-import { type Child, type Happening, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
+import { type Child, memo, names, useEffect, useLayoutEffect, useMemo, useState } from "../view";
 import type { Followed, Shown } from "./follow";
 import { Attached, Media } from "./media";
 import { partsOf } from "./pieces";
@@ -67,9 +67,6 @@ function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 		</Mine>
 	);
 }
-
-/** Where the browser's own menu has more to give: a link, a picture, what is marked. */
-const isTheirs = (event: Happening<MouseEvent>): boolean => Boolean((event.target as Element).closest("a, img")) || !getSelection()?.isCollapsed;
 
 /** The model's words. */
 function Said({ item, row, leads }: { item: TextItem; row: Shown; leads: Leads }) {

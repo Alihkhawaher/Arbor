@@ -85,6 +85,7 @@ const SCREENS: Record<string, Screen> = {
 		},
 	},
 	asks: { at: chat("long"), set: (made) => void ((made.chats.long = numbered([...Array.from({ length: 12 }, () => made.chats.done.slice(1, 5)).flat(), made.chats.late.at(-1)!])), (made.list = [...made.list, { ...made.list.find(({ id }) => id === "late")!, id: "long" }])), then: async (browser) => (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0"), await browser.until("document.querySelector('.to-end span')")) },
+	allowed: { at: chat("done"), set: (made) => void made.update("done", { commands: true }) },
 	copying: { at: chat("done"), then: async (browser) => (await browser.click(".said.ends [aria-label='Other ways to copy']"), await browser.until("document.querySelector('[role=menu]')")) },
 	hovered: { at: chat("late"), then: async (browser) => (await browser.run("document.querySelector('.long-list > [tabindex]').scrollTop = 0"), await browser.rest(), await browser.hover(".said p")) },
 	marked: { at: chat("done"), then: async (browser) => (await browser.run("(() => { const [, text] = [...document.querySelectorAll('.said p')]; text.scrollIntoView({ block: 'center' }); getSelection().selectAllChildren(text); })()"), await browser.until("document.querySelector('.marking')")) },

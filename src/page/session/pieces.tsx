@@ -147,9 +147,10 @@ export function Marking({ onReply }: { onReply: (quote: string) => void }): Chil
 		const key = (event: KeyboardEvent) => {
 			const { at, reply } = latest.current;
 			// What is open over the page has the keys first.
-			if (!at || (event.target as Element).closest("dialog, [role=menu]")) return;
-			if (event.key === "Escape") setAt(null);
-			else if (isR(event) && !event.shiftKey && !held(event as unknown as Happening<KeyboardEvent>) && !(event.target as Element).closest("input, textarea")) reply();
+			if ((event.target as Element).closest("dialog, [role=menu]")) return;
+			if (at && event.key === "Escape") setAt(null);
+			// Also where the end of what is marked is out of sight, and "Reply" with it.
+			else if (isR(event) && !event.shiftKey && !held(event as unknown as Happening<KeyboardEvent>) && !(event.target as Element).closest("input, textarea") && marked()) reply();
 			else return;
 			event.preventDefault();
 			event.stopPropagation();

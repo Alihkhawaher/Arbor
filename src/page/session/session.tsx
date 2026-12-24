@@ -141,7 +141,12 @@ export function SessionScreen({ id }: { id: string }) {
 					<>
 						<MessageBox
 							draft={id} folder={info.folder} placeholder={placeholder} chosen={info} again={again}
-							onChange={(next, message) => void change(next, message)} onSend={send} onWrites={onWrites}
+							onChange={(next, message) => void change(next, message)} onSend={async (message) => {
+								const went = await send(message);
+								// Who read further up, as one does for a reply, sees it arrive.
+								if (went) list.current?.toEnd();
+								return went;
+							}} onWrites={onWrites}
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
 						/>

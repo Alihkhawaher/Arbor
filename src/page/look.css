@@ -583,6 +583,9 @@ button.line-row:hover { background: var(--hover); }
 	font-variant-numeric: tabular-nums; color: var(--faint);
 }
 .speeds > :first-child { margin-right: auto; }
+.speeds > .status:has(+ .allowed) { margin-right: 0; }
+.speeds > .allowed { display: inline-flex; align-items: center; gap: 4px; margin: -1px auto -1px -6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--quiet); }
+.speeds > .allowed:hover { background: var(--hover); color: var(--text); }
 .speeds b { font-weight: 600; color: var(--quiet); }
 .shows { display: flex; align-items: center; gap: 6px; color: var(--quiet); }
 .shows > .switch { width: 28px; height: 16px; padding: 2px; }
