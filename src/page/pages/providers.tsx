@@ -3,7 +3,7 @@
 import type { KnownProvider, Provider } from "../../api";
 import { Plus, RefreshCw } from "../../view/icons";
 import { formOf, useKept } from "../kept";
-import { askModels, LOADS, loadModels, useOffered } from "../models";
+import { askModels, LOADS, loadModels, nameFor, titlesOf, useOffered } from "../models";
 import { Button, IconButton, Link } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Field } from "../parts/field";
@@ -16,25 +16,30 @@ import { useEffect, useId, useRef, useState } from "../view";
 
 /** The fields of one provider, filled in, tried and saved. `first`: there was none before. `onSaved`: it has models, too. `onChanged`: something is typed that isn't saved, or no more. */
 export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; first?: boolean; onSaved: () => void; onChanged?: (changed: boolean) => void }) {
-	const [typed] = useState(() => formOf<{ id: string; name: string; values: Record<string, string> }>(`provider ${p.provider?.id ?? ""}`));
+	const [typed] = useState(() => formOf<{ id: string; name: string | null; values: Record<string, string> }>(`provider ${p.provider?.id ?? ""}`));
 	const [id, setId] = useState(p.provider?.known ?? typed?.id ?? p.begin ?? p.known[0]?.id ?? "");
 	const known = p.known.find((each) => each.id === id);
-	const [name, setName] = useState(typed?.name ?? p.provider?.name ?? "");
+	const offered = useOffered();
+	const nameAt = (at: Provider["values"], own = "") => nameFor(known?.name ?? "", at, (offered ?? []).map(({ provider }) => provider).filter((each) => each.id !== own));
+	// Null: nobody typed one, so it goes with the address.
+	const [begins] = useState(() => (p.provider && p.provider.name !== nameAt(p.provider.values, p.provider.id) ? p.provider.name : null));
+	const [name, setName] = useState<string | null>(typed ? typed.name : begins);
 	const [values, setValues] = useState<Record<string, string>>(typed?.values ?? {});
 	const [saved, setSaved] = useState(p.provider);
 	const isOpen = (key: string) => known?.fields.some((field) => field.key === key && !field.secret);
 	useKept(`provider ${saved?.id ?? ""}`, { id, name, values: Object.fromEntries(Object.entries(values).filter(([key]) => isOpen(key))) });
 	const now = JSON.stringify([name, values]);
-	const [last, setLast] = useState(JSON.stringify([p.provider?.name ?? "", {}]));
+	const [last, setLast] = useState(JSON.stringify([begins, {}]));
 	useEffect(() => p.onChanged?.(now !== last), [now === last]);
 	const [state, setState] = useState<{ busy: boolean; problem: string }>({ busy: false, problem: "" });
-	const loads = useOffered()?.some((each) => each.loads && (p.first || each.provider.id === saved?.id)) ?? false;
+	const loads = offered?.some((each) => each.loads && (p.first || each.provider.id === saved?.id)) ?? false;
 	const own = useId();
 	const gone = useRef(false);
 	useEffect(() => () => void (gone.current = true), []);
 	if (!known) return null;
 	const kept = (key: string) => saved?.secrets.includes(key) ?? false;
 	const valueOf = ({ key, default: usual }: KnownProvider["fields"][number]) => values[key] ?? saved?.values[key] ?? usual;
+	const proposed = nameAt(Object.fromEntries(known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()])), saved?.id);
 	const lacks = known.fields.find((field) => field.required && !valueOf(field).trim() && !(field.secret && kept(field.key)));
 	const save = async () => {
 		setState({ busy: true, problem: "" });
@@ -42,7 +47,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 			const plain = known.fields.filter(({ secret }) => !secret).map((field) => [field.key, valueOf(field).trim()]);
 			const secrets = known.fields.filter(({ key, secret }) => secret && values[key] !== undefined).map(({ key }) => [key, values[key].trim()]);
 			const provider = await arbor.backend.saveProvider(
-				{ id: saved?.id ?? "", name: name.trim() || known.name, known: known.id, values: Object.fromEntries(plain), secrets: saved?.secrets ?? [] },
+				{ id: saved?.id ?? "", name: name?.trim() || proposed, known: known.id, values: Object.fromEntries(plain), secrets: saved?.secrets ?? [] },
 				Object.fromEntries(secrets),
 			);
 			// It is kept, also when it doesn't answer: the next try changes this one.
@@ -79,7 +84,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 					{field.key === "key" && known.keyPage && <p><Link onPress={() => void run(arbor.shell.openLink(known.keyPage))}>Get a key</Link></p>}
 				</div>
 			))}
-			{p.provider && <div><label htmlFor={`${own}-name`}>Name</label><Field id={`${own}-name`} value={name} onChange={setName} placeholder={known.name} /></div>}
+			{(p.provider || name !== null || proposed !== known.name) && <div><label htmlFor={`${own}-name`}>Name</label><Field id={`${own}-name`} value={name ?? proposed} onChange={setName} placeholder={proposed} /></div>}
 			{state.problem && <p className="field-wrong" role="alert">{state.problem}</p>}
 			{loads && <p className="with-mark" role="status"><Mark state="working" />{LOADS}. {p.first ? "It goes on by itself." : "You can close this: it goes on by itself."}</p>}
 			<div className="buttons">
@@ -97,6 +102,8 @@ export function Providers() {
 	const [removing, setRemoving] = useState<Provider | null>(null);
 	const [changed, setChanged] = useState(false);
 	const close = () => (setOpen(null), setChanged(false));
+	const titles = titlesOf((offered ?? []).map(({ provider }) => provider));
+	const titleOf = ({ id, name }: Provider) => titles.get(id) ?? name;
 	return (
 		<section aria-label="Providers">
 			<div className="title-line">
@@ -107,7 +114,7 @@ export function Providers() {
 			<List label="Providers">
 				{offered?.map(({ provider, models, problem, loads }) => (
 					<Row
-						key={provider.id} title={provider.name} lead={<Mark state={problem ? "failed" : loads ? "working" : "done"} />} onPress={() => setOpen(provider)}
+						key={provider.id} title={titleOf(provider)} lead={<Mark state={problem ? "failed" : loads ? "working" : "done"} />} onPress={() => setOpen(provider)}
 						detail={problem || (loads && LOADS) || provider.values.url || known?.find(({ id, name }) => id === provider.known && name !== provider.name)?.name} end={problem || loads ? undefined : many(models.length, "model")}
 					/>
 				))}
@@ -115,14 +122,14 @@ export function Providers() {
 			{offered?.length === 0 && <p className="quiet">None yet: add the server your models run on.</p>}
 			{open && known && (
 				<FormDialog
-					title={open === "new" ? "Add a provider" : open.name} onClose={close} changed={changed} out="Close"
+					title={open === "new" ? "Add a provider" : titleOf(open)} onClose={close} changed={changed} out="Close"
 					end={open !== "new" && <Button kind="risky" onPress={() => (setRemoving(open), close())}>Remove</Button>}
 				>
 					<ProviderForm known={known} provider={open === "new" ? undefined : open} onSaved={close} onChanged={setChanged} />
 				</FormDialog>
 			)}
 			{removing && (
-				<Sure title={`Remove “${removing.name}”?`} does="Remove" onClose={() => setRemoving(null)} onYes={() => void run(arbor.backend.removeProvider(removing.id))}>
+				<Sure title={`Remove “${titleOf(removing)}”?`} does="Remove" onClose={() => setRemoving(null)} onYes={() => void run(arbor.backend.removeProvider(removing.id))}>
 					Its key goes from the vault. Sessions that use it ask for another model.
 				</Sure>
 			)}

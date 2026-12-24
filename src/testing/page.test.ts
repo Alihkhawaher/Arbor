@@ -1089,6 +1089,56 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
 	}, 30_000);
 
+	inPage("a second provider of one name gets another one as a proposal, and those that have the same are told apart", async () => {
+		const at = (id: string, port: number) => ({ id, name: "Your own server", known: "custom", values: { url: `http://127.0.0.1:${port}/v1` }, secrets: [] });
+		const names = "[...document.querySelectorAll('dialog label')].map((each) => each.textContent)";
+		const field = (label: string) => `document.getElementById([...document.querySelectorAll('dialog label')].find((each) => each.textContent === '${label}').htmlFor)`;
+		const add = async () => {
+			await press("Add one", "document.querySelector('.settings')");
+			await browser.until("document.querySelector('dialog button[type=submit]')");
+		};
+		const typeIn = async (label: string, text: string) => {
+			await run(`${field(label)}.focus(), ${field(label)}.select()`);
+			await browser.type(text);
+			await browser.frame();
+		};
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.providersNow = []));
+		// The first one is asked for no name.
+		await add();
+		expect(await run(names)).toEqual(["Address", "Key"]);
+
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.providersNow = [at("one", 8010)]));
+		await add();
+		expect(await run(`${field("Name")}.value`)).toBe("Your own server, 127.0.0.1:8080");
+		await typeIn("Address", "localhost:9000");
+		expect(await run(`${field("Name")}.value`)).toBe("Your own server, localhost:9000");
+		// What the user types there stays, whatever the address is then.
+		await typeIn("Name", "Shed");
+		await typeIn("Address", "localhost:9001");
+		expect(await run(`${field("Name")}.value`)).toBe("Shed");
+		await browser.click("dialog button[type=submit]");
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")?.[0]).toMatchObject({ id: "", name: "Shed", values: { url: "localhost:9001" } });
+
+		// Without typing, the proposal is the name.
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.providersNow = [at("one", 8010)]));
+		await add();
+		await browser.click("dialog button[type=submit]");
+		await browser.until("!document.querySelector('dialog')");
+		expect(lastCall(made, "backend.saveProvider")?.[0]).toMatchObject({ name: "Your own server, 127.0.0.1:8080" });
+
+		// Two that have the same name already: nothing of them is changed, they are only shown apart.
+		await open("done", (program) => (program.providersNow = [at("workshop", 8010), at("harbour", 8020)]));
+		await openList();
+		expect((await inList()).filter((each) => each.startsWith("Your own"))).toEqual(["Your own server, 127.0.0.1:8010", "Your own server, 127.0.0.1:8020"]);
+		await browser.type("8020 small");
+		await browser.frame();
+		expect((await inList())[0]).toContain("Your own server, 127.0.0.1:8020");
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.providersNow = [at("workshop", 8010), at("harbour", 8020)]));
+		expect(await run("[...document.querySelectorAll('.settings [aria-label=Providers] .title')].map((each) => each.textContent)")).toEqual(["Your own server, 127.0.0.1:8010", "Your own server, 127.0.0.1:8020"]);
+		expect(lastCall(made, "backend.saveProvider")).toBeUndefined();
+	});
+
 	const inList = () => run<string[]>("[...document.querySelectorAll('.float .head, .float [role=option]')].map((each) => each.textContent)");
 	const openList = async (page = browser) => {
 		await page.click(".composer .choice[aria-label^='Model']");

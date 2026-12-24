@@ -84,6 +84,28 @@ export function refOf(name: string): ModelRef | null {
 export const modelOf = (list: Offered[] | null, ref: ModelRef | null): ModelInfo | undefined =>
 	list?.find(({ provider }) => provider.id === ref?.provider)?.models.find(({ id }) => id === ref?.model);
 
+/** Where it is: its host and port, or its region. */
+function addressOf({ url = "", region = "" }: Provider["values"]): string {
+	try {
+		return url ? new URL(/^\w+:\/\//.test(url) ? url : `http://${url}`).host : region;
+	} catch {
+		return url;
+	}
+}
+/** What to call one that is added: as its kind, unless `others` has one of that name. */
+export function nameFor(kind: string, values: Provider["values"], others: readonly Provider[]): string {
+	const isFree = (name: string) => !others.some((each) => each.name === name);
+	const address = addressOf(values);
+	const names = [kind, ...(address ? [`${kind}, ${address}`] : []), ...others.map((_, at) => `${kind} ${at + 2}`)];
+	return names.find(isFree) ?? kind;
+}
+/** The name each is shown by. Those of one name have their address beside it, and their id where that is the same, too. */
+export function titlesOf(providers: readonly Provider[]): Map<string, string> {
+	const alike = (one: Provider, of: (each: Provider) => string) => providers.some((each) => each !== one && of(each) === of(one));
+	const placed = ({ name, values, id }: Provider) => `${name}, ${addressOf(values) || id}`;
+	return new Map(providers.map((one) => [one.id, !alike(one, ({ name }) => name) ? one.name : !alike(one, placed) ? placed(one) : `${one.name}, ${one.id}`]));
+}
+
 /** Why this model can't be used: its provider was removed. Null while the providers aren't known. */
 export const goneOf = (list: Offered[] | null, ref: ModelRef | null): string | null =>
 	ref && list && !list.some(({ provider }) => provider.id === ref.provider) ? "The provider of this model is not set up any more. Choose another model." : null;
@@ -108,6 +130,7 @@ export function useModelOptions(chosen: string): { options: Option[]; groups: Gr
 		}
 		const noteOf = ({ models, asked, problem, loads }: Offered) =>
 			loads ? `${LOADS[0].toLowerCase()}${LOADS.slice(1)}` : problem || (models.length ? undefined : asked ? "asks the server" : "has no models");
-		return { options, groups: (list ?? []).map((each) => ({ id: each.provider.id, name: each.provider.name, note: noteOf(each) })) };
+		const titles = titlesOf((list ?? []).map(({ provider }) => provider));
+		return { options, groups: (list ?? []).map((each) => ({ id: each.provider.id, name: titles.get(each.provider.id) ?? "", note: noteOf(each) })) };
 	}, [list, chosen]);
 }
