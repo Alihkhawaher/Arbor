@@ -19,7 +19,7 @@ Of a line, one of:
 | `runs`: builds and tests, which run the project's code | runs as in Auto | asks, once per program and verb |
 | not known, with what it was that isn't | is refused, with the reason and what passes | asks |
 
-The answer of a line is `reads` when all of its commands do; else `runs` when one does; else `reaches`.
+The answer of a line is `reads` when all of its commands do; else `runs` when one does; else `reaches`. `curl` reads when every address it is given is on this computer (`localhost`, `*.localhost`, `127.` with only digits and dots after it) and it follows no server to another (`-L`, `--location`).
 
 ## The form of a line
 
@@ -27,7 +27,7 @@ A line is commands joined by `|`, `;`, `&&`, `||` or a line end. Nothing may sta
 
 **Signs.** Control characters but tab and line end aren't read, nor is a line end (`\r`) without its `\n`. Beyond ASCII only letters, marks and digits (`\p{L}\p{M}\p{N}`), without U+02B0 to U+036F and U+FF00 to U+FFEF: PowerShell takes some of the others for quotes and dashes, and Windows turns some into them on the way to a program.
 
-**A bare word** is of letters, digits and `_ - . / : = + ^ % ~ @ # * ? [ ]`; in PowerShell also `\`, in the others also `,`. It doesn't begin with `@`. For a POSIX shell it doesn't begin with `*`, `?` or `[`, as a file's name may begin with `-` (`./*.rs` passes).
+**A bare word** is of letters, digits and `_ - . / : = + ^ % ~ @ # * ? [ ]`; in PowerShell also `\`, in the others also `,`. It doesn't begin with `@`. For a POSIX shell it doesn't begin with `*`, `?` or `[`, as a file's name may begin with `-` (`./*.rs` passes). There a bare word with one of the three in it stands for any number of files: it passes only where the entry takes any number of words, never as an option's value (`uniq src/*` would write the second file).
 
 **A quoted word** is `'…'` or `"…"`, whole: it begins and ends the word, and isn't empty. The other places for a quote are right after `--name=` or `--name=word:` (`--format="%h %s"`, `--pretty=format:'%h'`) and after `/x:` with one letter (`/c:"two words"`), up to the word's end; there it may be empty. In it:
 
@@ -43,6 +43,8 @@ A line is commands joined by `|`, `;`, `&&`, `||` or a line end. Nothing may sta
 **A block** (`{ … }`) passes in PowerShell only, for the cmdlets that have `block`, and only when it matches that pattern of `blocks` as a whole, whatever its case. Its signs are those above.
 
 **`cd`** (`chdir`, `set-location`, `sl`) has one word, a folder in the project that is there, which counts as a `path`, too. It is the first command of a line or stands after `;` or a line end, and isn't piped: `&&` may stand after it, `||` not. From there on paths are of that folder.
+
+**`(Get-Content a).Count`** (or `.Length`), in PowerShell and as the whole line, on one line: what is in the brackets is read as a line of its own.
 
 ## The program
 
@@ -63,7 +65,7 @@ The first word, bare, never in quotes, without a path. Case doesn't count, nor d
 | `alone` | Options that pass only as the one word there is, letter by letter; then it `reads`, whatever `does` says |
 | `joined` | One-letter options without a value may stand together: `-rn` |
 | `numbers` | `-20` is an option |
-| `slash` | Options begin with `/` too, in any case, and each word that does is one. A value stands after `:` (`/c:x`) or is the next word |
+| `slash` | Options begin with `/` too, in any case, and each word that does is one. Git Bash makes a path of such a word, so there it isn't known. A value stands after `:` (`/c:x`) or is the next word |
 | `words` | What the other words may be, kind by kind; `…` at the end of one: any number of them. Not there: none |
 | `instead` | With one of these options the first kind of `words` isn't there |
 | `named` | Other words only together with one of these options |

@@ -9,6 +9,8 @@ export interface Piece {
 	text: string; // Without its quotes. A bracket is `()` in it, a block `{}`, a variable its name.
 	open: boolean; // Something in it is only known when it runs.
 	quoted: boolean; // It began with a quote.
+	listed?: boolean; // PowerShell: a comma stands before it.
+	stars?: boolean; // A `*`, `?` or `[` outside of quotes is in it.
 }
 
 export interface Command {
@@ -58,6 +60,7 @@ class Reader {
 		});
 		let command = blank("");
 		let called = false;
+		let listed = false;
 		const end = (before: string) => {
 			if (command.words.length || command.writes.length || command.calls.length || command.sets) this.commands.push(command);
 			command = blank(before);
@@ -75,7 +78,10 @@ class Reader {
 			}
 			const next = text[this.at + 1];
 			const starts = command.words.length === 0;
-			if (SPACE.test(c) || (isPower && c === ",")) this.at++;
+			if (SPACE.test(c) || (isPower && c === ",")) {
+				listed ||= c === ",";
+				this.at++;
+			}
 			else if ((c === "\\" && shell === "bash" && next === "\n") || (c === "`" && isPower && next === "\n")
 				|| (c === "^" && shell === "cmd" && next === "\n")) this.at += 2;
 			else if (c === "\n" || c === "\r") {
@@ -111,6 +117,8 @@ class Reader {
 					end(command.before);
 					continue;
 				}
+				if (listed) word.listed = true;
+				listed = false;
 				command.words.push(word);
 				if (isPower && word.text === "--%") throw new Unclear();
 				if (isPower && word.text.endsWith("{}") && BLOCKS.test(command.words[0].text)) end(";");
@@ -229,6 +237,7 @@ class Reader {
 				open(c === "(" ? "()" : "{}");
 			} else {
 				if (c === "%" && shell === "cmd") word.open = true;
+				if ("*?[".includes(c)) word.stars = true;
 				word.text += c;
 				this.at++;
 			}

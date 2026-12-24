@@ -39,6 +39,7 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
   the topmost thing only, and the keyboard goes back to where it was.
 - **Go, plain, risky.** One `go` button on a screen. `risky` only for what cannot be taken back.
 - **Switch or tick.** A switch acts at once; a tick is part of a form that is sent. Two to four short values: `Segments`; more: `Choice`.
+- **A time** is typed into the browser's own field, which shows it as the system does; under it stands in words how Arbor reads it.
 - **Tips** are for icons and keys. What one has to know stands on the page.
 - **An `Ask`** hears no key in the half second after the keys became its own, so that what was being typed doesn't answer it, and
   shows none while something is written in the message box. Enter allows nothing that is folded or out of sight: the first press opens and brings it, the button too.

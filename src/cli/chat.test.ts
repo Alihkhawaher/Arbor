@@ -66,6 +66,16 @@ describe("a session in the terminal", () => {
 		expect(program.calls).toEqual([["change", "new", { mode: "plan" }], ["send", "new", { text: "go on", files: [] }]]);
 	});
 
+	test("shows the files that a reason names one in a line, also those that take more than a row", async () => {
+		const long = `private/${"word ".repeat(20)}end.txt`;
+		const why = [`\`rm private/*\`: 7 files would be gone for good\n\nprivate/the minutes of June.txt,\n${long},\nand 5 more`, "Deletes files"];
+		const program = madeUpProgram([async ({ ask }) => void (await ask({ title: "rm private/*", ask: { type: "approval", why, again: null } }))]);
+		const screen = await start(program);
+		screen.press("x", "\r");
+		await screen.shows("Deletes files");
+		expect(screen.text).toMatch(/gone for good\n\n {2}private\/the minutes of June\.txt,\n {2}private\/word[ word]*\n {4}word[ word]*end\.txt,\n {2}and 5 more\n {2}Deletes files/);
+	});
+
 	test("asks, and only a key pressed for it is the answer", async () => {
 		const answers: unknown[] = [];
 		const program = madeUpProgram([async ({ ask, text }) => {
@@ -167,6 +177,25 @@ describe("a session in the terminal", () => {
 			["create", { folder: WORK, asking: "auto", model: { provider: "made-up", model: "small" } }],
 			["send", program.list[0].id, { text: "/deploy now", files: [] }],
 		]);
+	});
+
+	test("/settings names a long text by its first line, and shows all of it only to change it", async () => {
+		const values: Record<string, unknown> = {};
+		const prompt = { key: "rules.prompt", page: "Rules", label: "System prompt", help: "For new sessions.", kind: { type: "text", lines: true }, default: "You work for the user.\n\n# Work\n\nLook first.\n" };
+		const screen = await start(madeUpProgram([], { backend: { settings: async () => ({ table: [prompt], values }), set: async (key: string, value: unknown) => void (values[key] = value) } }));
+		screen.press("/settings", "\r");
+		await screen.shows("Rules: System prompt  Arbor's own text · For new sessions.");
+		expect(screen.text).not.toContain("You work");
+		screen.press("\r");
+		await screen.shows("Look first.");
+		expect(screen.text).toContain("You work for the user.");
+		screen.press("\x1b[200~ And ask.\x1b[201~", "\r");
+		await screen.shows("System prompt: You work for the user. …");
+		expect(values["rules.prompt"]).toMatch(/Look first\.\n And ask\.$/);
+		expect(screen.text).not.toContain("Look first.");
+		screen.press("/settings", "\r");
+		await screen.shows("Rules: System prompt  You work for the user. … · For new sessions.");
+		screen.press("\x1b");
 	});
 
 	test("a message that fails to go comes back into the box", async () => {

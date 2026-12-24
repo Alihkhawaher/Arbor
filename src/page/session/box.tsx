@@ -20,17 +20,20 @@ const messageOf = (key: string): Message => (({ text, files }) => ({ text, files
 const THINKING: Record<Thinking, string> = { default: "Thinks as it likes", off: "Doesn't think", low: "Thinks a little", medium: "Thinks", high: "Thinks a lot", max: "Thinks most" };
 export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode; asking: Asking }
 
-/** Model, thinking, Plan or Act, Auto or Bypass. */
-export function Choices({ chosen, onChange }: { chosen: Chosen; onChange: (change: SessionChange) => void }) {
+/** Model and thinking. `usual`: what no model means, where that can be chosen; it stands in a form then. */
+export function Choices({ chosen, usual, onChange }: { chosen: Chosen; usual?: string; onChange: (change: SessionChange) => void }) {
 	const value = nameOfRef(chosen.model);
-	const models = useModelOptions(value);
+	const { options, notes } = useModelOptions(value);
 	const levels = modelOf(useOffered(), chosen.model)?.thinking ?? [];
 	return (
 		<>
-			<Choice bare label="Model" none="Choose a model" {...models} value={value || undefined} onChange={(name) => onChange({ model: refOf(name) ?? undefined })} />
+			<Choice
+				bare={!usual} label="Model" none={usual ?? "Choose a model"} options={usual ? [{ value: "", label: usual }, ...options] : options} notes={notes} value={value || undefined}
+				 onChange={(name) => onChange({ model: refOf(name) ?? undefined })}
+			/>
 			{levels.length > 0 && (
 				<Choice
-					bare label="Thinking" value={chosen.thinking} onChange={(thinking) => onChange({ thinking })}
+					bare={!usual} label="Thinking" value={chosen.thinking} onChange={(thinking) => onChange({ thinking })}
 					options={(["default", ...levels] as Thinking[]).map((level) => ({ value: level, label: THINKING[level] }))}
 				/>
 			)}

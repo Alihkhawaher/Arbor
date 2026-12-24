@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { madeUpSession, tempFolder } from "../../testing";
 import { until } from "../testing.test";
+import { BrowserTools } from "./tools";
 import { fault, Hand, inBrowser, web } from "./testing.test";
 
 inBrowser("the user and the browser", () => {
@@ -35,11 +36,11 @@ inBrowser("the user and the browser", () => {
 		expect(await why("act", { action: "click", target: "Send it" })).toEqual([uses, "Sends true session"]);
 		expect(await why("act", { action: "type", target: "[name=what]", text: "milk", submit: true })).toEqual([uses, "Sends true session"]);
 		expect(await why("act", { action: "click", target: "Buy now" })).toEqual([uses, "May true never"]);
-		expect(await why("run", { script: "fetch('/more').then((r) => r.status)" })).toEqual([uses, "May true session"]);
+		expect(await why("run", { script: "fetch('/more').then((r) => r.status)" })).toEqual([uses, "May false session"]);
 		expect(await why("run", { script: "document.title" })).toEqual([uses]);
 		expect(await why("run", { script: "document.body.innerText.includes('Buy now')" })).toEqual([uses]);
 		for (const script of ["window.app?.deleteItem(5)", "window.app = 5", "document.querySelector('button').click()"]) {
-			expect(await why("run", { script })).toEqual([uses, "May true session"]);
+			expect(await why("run", { script })).toEqual([uses, "May false session"]);
 			expect(hand.needs.at(-1)?.again).toEqual({ keys: [`browser.script:shop.example:${web.port}`], label: `for scripts on shop.example:${web.port} in this session`, until: "session" });
 		}
 		await hand.use("open", { url: web.at("/more") });
@@ -195,6 +196,17 @@ inBrowser("the user and the browser", () => {
 		expect(await why(`fetch("//news.example/x")`)).toEqual([`Sends something to news.example`]);
 	}, 40_000);
 
+	test("Bypass asks for a script on a site only when it plainly sends something, or buys", async () => {
+		await hand.use("open", { url: web.at("/shop", "shop.example") });
+		const bypass = hand.context();
+		bypass.session.asking = "bypass";
+		const always = async (script: string) => (await hand.tools.tools.find(({ name }) => name === "browser_run")?.check({ script }, bypass))?.needs?.filter((need) => need.always);
+		const sends = { why: `Sends something to shop.example:${web.port}: the script below`, always: true, once: true, again: { keys: [`browser.send:shop.example:${web.port}`], label: `for what is sent to shop.example:${web.port} in this session`, until: "session" as const } };
+		for (const script of ["document.title", "window.app?.deleteItem(5)", "window.app = 5", "document.body.append('x')"]) expect([script, await always(script)]).toEqual([script, []]);
+		for (const script of ["fetch('/more')", "document.forms[0].requestSubmit()", "document.querySelector('button').click()", "location.href = '/more'"]) expect([script, await always(script)]).toEqual([script, [sends]]);
+		expect((await always("window.app.buy.now()"))?.map(({ why, again }) => [why, again])).toEqual([[`May buy or pay something on shop.example:${web.port}: the script below`, undefined]]);
+	}, 40_000);
+
 	test("Plan mode looks and changes nothing", async () => {
 		await hand.use("open", { url: web.at("/shop") });
 		const plan = async (name: string, args: Record<string, unknown>) => (await hand.tools.tools.find((tool) => tool.name === `browser_${name}`)?.check(args, hand.context()))?.inPlan === true;
@@ -246,13 +258,20 @@ inBrowser("the user and the browser", () => {
 		expect((await hand.whole("read", { what: "full_screenshot" })).files?.length).toBe(1);
 		hand.tools.forget("one");
 		expect(existsSync(files[0])).toBe(false);
-		// What couldn't be deleted then goes at the next start; those of sessions that are there stay.
-		const kept = (await hand.whole("read", { what: "screenshot" })).files ?? [];
-		hand.tools.tidy([madeUpSession({ id: "one" })]);
-		expect(existsSync(kept[0])).toBe(true);
-		hand.tools.tidy([]);
-		expect(existsSync(kept[0])).toBe(false);
 	}, 40_000);
+
+	test("pictures left behind go at a later start: only old ones, and none of a session that is there", () => {
+		const pictures = tempFolder();
+		const tools = new BrowserTools(hand.tabs, pictures, () => {});
+		const day = Date.now() / 1_000 - 86_400;
+		for (const [name, at] of [["gone", day - 60], ["fresh", day + 60], ["one", day - 60]] as const) {
+			mkdirSync(join(pictures, name));
+			writeFileSync(join(pictures, name, "1.jpg"), "a picture");
+			utimesSync(join(pictures, name), at, at);
+		}
+		tools.tidy([madeUpSession({ id: "one" })]);
+		expect(readdirSync(pictures).sort()).toEqual(["fresh", "one"]);
+	});
 
 	test("no picture is larger than services take: a long page comes in parts", async () => {
 		const size = (file: string) => {

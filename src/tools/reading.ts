@@ -45,6 +45,7 @@ interface Program {
 export interface Word {
 	text: string;
 	quoted: boolean;
+	stars?: boolean; // A `*`, `?` or `[` outside of quotes: a POSIX shell puts any number of files in its place.
 	more?: string[]; loose?: boolean;
 	blocks?: string[]; // It is a block, and has the form of these.
 }
@@ -133,6 +134,8 @@ const BARE = { powershell: /(?:[\w\-./\\:=+^%~@#*?[\]]|[^\0-\x7F])+/y, bash: /(?
 const NAME_OF_VALUE = /^(?:--[A-Za-z][A-Za-z-]*=(?:[A-Za-z]+:)?|\/[A-Za-z]:)$/;
 const NOT_FOR_CMD = /[\0-\x1F!"#$%&'()+;<>^`{|}\x7F]/;
 
+const STARS = /[*?[]/;
+
 type Part = { before: string; words: Word[]; after: string };
 type Plain = "powershell" | "bash";
 
@@ -191,7 +194,7 @@ function partsOf(line: string, shell: Plain): Part[] {
 			if (inList && last) {
 				last.loose ||= word.inQuotes;
 				(last.more ??= []).push(word.text);
-			} else words.push({ text: word.text, quoted: "'\"".includes(c), loose: word.inQuotes });
+			} else words.push({ text: word.text, quoted: "'\"".includes(c), stars: word.stars, loose: word.inQuotes });
 			at = word.end;
 			inList = false;
 		}
@@ -202,7 +205,7 @@ function partsOf(line: string, shell: Plain): Part[] {
 }
 
 type Ends = (at: number) => boolean;
-function wordAt(text: string, at: number, shell: Plain, ends: Ends): { text: string; end: number; inQuotes: boolean } {
+function wordAt(text: string, at: number, shell: Plain, ends: Ends): { text: string; end: number; inQuotes: boolean; stars?: boolean } {
 	if ("'\"".includes(text[at])) {
 		const word = inQuotes(text, at, shell, ends);
 		if (!word.text) throw new Unknown("a word of nothing but quotes");
@@ -215,13 +218,12 @@ function wordAt(text: string, at: number, shell: Plain, ends: Ends): { text: str
 	const next = text[end] ?? "";
 	if (next && "'\"".includes(next) && NAME_OF_VALUE.test(word)) {
 		const value = inQuotes(text, end, shell, ends);
-		return { text: word + value.text, end: value.end, inQuotes: true };
+		return { text: word + value.text, end: value.end, inQuotes: true, stars: STARS.test(word) };
 	}
 	if (word.endsWith("@") && next === "{") throw new Unknown(`\`${word}{…}\` without quotes`);
 	if (!word || !(ends(end) || (shell === "powershell" && ",{".includes(next)))) throw new Unknown(`the sign \`${next}\` here`);
-	// In a POSIX shell a file whose name begins with a dash could be what `*` stands for.
-	if (word.startsWith("@") || (shell === "bash" && /^[*?[]/.test(word))) throw new Unknown(quoted(word));
-	return { text: word, end, inQuotes: false };
+	if (word.startsWith("@")) throw new Unknown(quoted(word));
+	return { text: word, end, inQuotes: false, stars: STARS.test(word) };
 }
 
 function inQuotes(text: string, at: number, shell: Plain, ends: Ends): { text: string; end: number } {
@@ -281,11 +283,14 @@ class Walk {
 			if (entry.cmdlet) return word;
 			const one = word.more && !word.loose ? { text: [word.text, ...word.more].join(","), quoted: false } : word;
 			const unclear = one.more || (is !== "exe" && NOT_FOR_CMD.test(one.text))
-				|| (this.shell === "powershell" && one.text.includes('"'));
+				|| (this.shell === "powershell" && one.text.includes('"'))
+				// Git Bash makes a path of `/s`. And a file that `*` stands for may have the name of an option.
+				|| (this.shell === "bash" && ((entry.slash && one.text.startsWith("/")) || (one.stars && STARS.test(one.text[0]))));
 			if (unclear) throw new Unknown(`${quoted(one.text)} for \`${names[0]}\``);
 			return one;
 		});
-		const does = this.command(entry, words, names[0]);
+		let does = this.command(entry, words, names[0]);
+		if (names[0] === "curl" && asksHere(words)) does = "reads";
 		const order: Does[] = ["reads", "reaches", "runs"];
 		if (order.indexOf(does) > order.indexOf(this.known.does)) this.known.does = does;
 	}
@@ -347,7 +352,7 @@ class Walk {
 		for (const word of plain) {
 			const kind = kinds[next];
 			if (!kind) throw new Unknown(`${quoted(word.text)} after \`${name}\``);
-			this.value(kind.kind, word, name);
+			this.value(entry, kind.kind, word, name, kind.many);
 			if (!kind.many) next++;
 		}
 		all.push(...seen, ...behind);
@@ -379,7 +384,7 @@ class Walk {
 			const isValue = following && !following.blocks
 				&& (!isDashed(entry, following) || (takes.kind.name === "number" && isNumber(following.text)));
 			if (isValue) {
-				this.value(takes.kind, following, name);
+				this.value(entry, takes.kind, following, name);
 				return next + 1;
 			}
 			if (takes.value === "maybe") return next;
@@ -396,7 +401,11 @@ class Walk {
 		return next;
 	}
 
-	private value(kind: Kind, word: Word, name: string): void {
+	private value(entry: Entry, kind: Kind, word: Word, name: string, many = false): void {
+		// `uniq src/*` writes the second file. The programs of Git for Windows look for the files themselves, in quotes too.
+		const isMany = this.shell === "powershell"
+			? !entry.cmdlet && ["path", "object", "inside"].includes(kind.name) && STARS.test(word.text) : word.stars;
+		if (isMany && !many) throw new Unknown(`${quoted(word.text)} for \`${name}\``);
 		this.is(kind, word.text, name);
 		for (const more of word.more ?? []) {
 			if (more.startsWith("-")) throw new Unknown(`${quoted(more)} in a list`);
@@ -423,8 +432,17 @@ class Walk {
 	}
 }
 
+/** Whether `curl` asks only this computer. A server may send it on to another one, and with `-L` it goes there. */
+function asksHere(words: Word[]): boolean {
+	const servers = words.flatMap(({ text }) => /:\/\/([^/?]*)/.exec(text)?.[1] ?? []);
+	return servers.length > 0 && servers.every((server) => /^(?:(?:[a-z0-9-]+\.)*localhost|127\.[0-9.]+)(?::[0-9]+)?$/i.test(server))
+		&& !words.some(({ text }) => /^(?:--location|-[^-]*L)/.test(text));
+}
+
 /** What a whole line does. Fails with an `Unknown`. */
-export function readLine(line: string, shell: Plain, root: string, isFolder: (path: string) => boolean): Known {
+export function readLine(whole: string, shell: Plain, root: string, isFolder: (path: string) => boolean): Known {
+	// `(Get-Content a).Count`: no other bracket passes, so what is between these two is one line.
+	const line = (shell === "powershell" && /^[ \t\n]*\(([^\n]*)\)\.(?:Count|Length)[ \t\n]*$/i.exec(whole)?.[1]) || whole;
 	const walk = new Walk(normalize(root), normalize(root), shell);
 	const goes = shell === "powershell" ? ["cd", "chdir", "set-location", "sl"] : ["cd"];
 	for (const part of partsOf(line, shell)) {

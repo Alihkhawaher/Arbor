@@ -67,7 +67,7 @@ export class Calls {
 				// What it would do now: a call before it may have changed that.
 				const check = await this.#check(made);
 				if (!check) break;
-				const way = check.changes?.map((path) => samePath(resolve(made.context.session.folder, path))) ?? null;
+				const way = this.#changesHooks(check) ? null : this.#paths(check);
 				const before = [...flying].filter((other) => clash(way, other.way));
 				if (before.length) {
 					await Promise.all(before.map(({ done }) => done));
@@ -81,6 +81,14 @@ export class Calls {
 		await Promise.all([...flying].map(({ done }) => done));
 		turn.check();
 		this.#circles(answer);
+	}
+
+	#paths({ changes }: Check): Way {
+		return changes?.map((path) => samePath(resolve(this.turn.info().folder, path))) ?? null;
+	}
+
+	#changesHooks(check: Check): boolean {
+		return this.turn.hooks.areChangedBy(this.#paths(check) ?? []);
 	}
 
 	/** The same calls again and again, with the same results, lead nowhere. */
@@ -197,7 +205,8 @@ export class Calls {
 			if (refused !== null) return this.#end(call, { state: "refused", text: refused });
 			talk.change({ type: "set", id: call.item, fields: { state: "running" } });
 			call.since = Date.now();
-			const result = await Promise.race([call.tool.run(call.args, call.context), tooLate(signal)]);
+			const run = () => Promise.race([call.tool.run(call.args, call.context), tooLate(signal)]);
+			const result = await (this.#changesHooks(check) ? this.turn.core.gate.pass("change", run, signal) : run());
 			if (!result) return;
 			const end = { ...result, state: signal.aborted ? ("stopped" as const) : result.ok ? ("done" as const) : ("failed" as const) };
 			// A stop while a hook runs doesn't undo what the call did.
@@ -229,6 +238,7 @@ export class Calls {
 			const answer = await this.wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
+				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
 			});
 			if (signal.aborted) return INTERRUPTED;
 			if (answer?.type !== "approval") continue;
@@ -390,8 +400,12 @@ export async function tooLate(signal: AbortSignal): Promise<null> {
 function clash(one: Way, other: Way): boolean {
 	if (!one || !other) return true;
 	if (!one.length || !other.length) return one.length !== other.length;
-	const holds = (a: string, b: string) =>
-		a === b || b.startsWith(a.endsWith("/") || a.endsWith("\\") ? a : `${a}${a.includes("\\") ? "\\" : "/"}`);
-	return one.some((a) => other.some((b) => holds(a, b) || holds(b, a)));
+	return one.some((a) => other.some((b) => isIn(a, b) || isIn(b, a)));
+}
+
+/** Whether a path is this one, or in this folder. */
+export function isIn(folder: string, path: string): boolean {
+	const start = /[\\/]$/.test(folder) ? folder : `${folder}${folder.includes("\\") ? "\\" : "/"}`;
+	return path === folder || path.startsWith(start);
 }
 

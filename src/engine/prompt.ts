@@ -7,7 +7,8 @@ import type { Mode, Origin } from "../api";
 
 const SYSTEMS: Record<string, string> = { Windows_NT: "Windows", Darwin: "macOS" };
 
-const WORK = `# Work
+/** How to work, as the user finds it in the settings and may change it. */
+export const WORK = `# Work
 
 - Read before you write: the code you change, what uses it, and how this project is built and tested. Names, paths, versions and options come from the files and tools here, never from memory.
 - Carry the task through to its end. When something fails, find the cause and mend it, then run again what failed. A turn is over when the work is done or only the user can go on, not when a part of it is finished.
@@ -30,16 +31,18 @@ const WORK = `# Work
 
 - The user reads your text, not the tools' results. Close with what changed, how you know that it works, and what is left for them. Short, in plain words, in the user's language.
 - A question gets an answer, not a change. Look it up where it can be looked up.
-- When a request can be meant in two ways, take the likelier one and say so. Ask only where the wrong one would cost much.
+- When a request can be meant in two ways, take the likelier one and say so. Ask only where the wrong one would cost much.`;
 
-# Notes in brackets
+/** What Arbor itself needs, whatever the user wrote in place of the rest. */
+const NOTES = `# Notes in brackets
 
 Arbor puts a line in square brackets before a message when something changed: the day, the mode, or that the message is from another session or a program and not from the user. In the mode "plan" nothing is changed, whatever was allowed before: read, ask what is unclear, and end with a plan of the steps, the choices that matter and what is still open. Only the user can switch to "act".`;
 
-export function systemPrompt(folder: string, rules: string, more: string[]): string {
+/** `own`: `WORK`, or what the user has in its place. */
+export function systemPrompt(folder: string, own: string, rules: string, more: string[]): string {
 	const system = SYSTEMS[type()] ?? type();
 	const start = `You are Arbor, a coding agent. You work on the user's computer (${system}) with the tools you are given, in the folder ${folder}. Paths may be relative to it.`;
-	return [start, WORK, ...more.map((text) => text.trim()), rules].filter(Boolean).join("\n\n");
+	return [start, own.trim(), NOTES, ...more.map((text) => text.trim()), rules].filter(Boolean).join("\n\n");
 }
 
 // ---- Rules
@@ -92,6 +95,12 @@ export function dayOf(at: number): string {
 	return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
 }
 
+/** "2026-12-31 08:05". */
+export function minuteOf(at: number): string {
+	const date = new Date(at);
+	return `${dayOf(at)} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 export interface Heading {
 	day: string; mode: Mode;
 	before: { day: string; mode: Mode } | null; // What the model was told last.
@@ -106,6 +115,8 @@ export function messageText(text: string, files: string[], { day, mode, before, 
 	if (mode !== before?.mode) notes.push(before ? `The user switched to the mode "${mode}".` : `The mode is "${mode}".`);
 	if (from.by === "session") notes.push(`This is from the session "${title}" (${from.session}), not from the user.`);
 	if (from.by === "itself") notes.push("This is from something you left running, not from the user.");
+	if (from.by === "schedule")
+		notes.push(`The user wrote this beforehand, for the schedule "${from.name.replace(/\s+/g, " ")}" that began this session. Nobody may be there to answer you now.`);
 	if (from.by === "elsewhere") notes.push(`This is from ${from.name}, not from the user.`);
 	if (lead) notes.push(lead);
 	const parts = [notes.length ? `[${notes.join(" ")}]` : "", text];

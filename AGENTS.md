@@ -1,44 +1,14 @@
-# Working on Arbor
+# For agents that work on Arbor
 
-Arbor's code: a VS Code extension (`apps/vscode`), a command line program (`apps/cli`), its Hub page
-(`apps/cline-hub`) and the parts they share (`sdk/packages`). Rules, build and tests of the project: `CLAUDE.md`. What was
-added and why: `arbor/PLAN.md`.
+Read first: [docs/README.md](docs/README.md), what Arbor is and the rules of its code, then the page there about the part you change;
+[src/README.md](src/README.md), how to build, test and find your way. `CLAUDE.md` has the owner's rules.
 
-## Tools
-
-- **Bun 1.4.2** installs packages, runs scripts and tests, never npm, yarn or pnpm. One `bun.lock` at the root.
-- **Node 22 or later** is what the extension runs on (`dist/extension.js`, CommonJS). `node:` imports, `platform: "node"` and
-  `ELECTRON_RUN_AS_NODE` are right as they are.
-
-- **Few packages.** Before adding one: can Node, the browser or thirty lines of our own do it? A new package needs a reason in
-  the commit's text. What stands in for removed ones: `arbor/PLAN.md`, "Few packages".
-
-## Building
-
-- The packages in `sdk/packages` find each other through their built `dist/`: run `bun run build:sdk` after changing one, before
-  running the command line program, its tests or the extension's.
-- After a change in `apps/vscode/proto/*.proto`: `bun run protos` in `apps/vscode`. It writes `src/generated` and
-  `src/shared/proto`; don't edit those.
-- Parts: `bun run build:webview`, then `bun esbuild.mjs`, in `apps/vscode`. The package itself: `bash arbor/build.sh`.
-- The command line program: `bun run cli` runs it from source; `bun script/build.ts --single` in `apps/cli` makes the program.
-
-## Tests
-
-A test's import says what runs it: `vitest`, `bun:test` (one process for each file: `bun scripts/run-bun-unit-tests.ts`), or
-`mocha` (needs a VS Code: `bun run test:integration`). `bun run test:e2e` opens VS Code windows.
-
-## In the extension's code
-
-- **Network:** never the global `fetch`: use `fetch` or `requestJson` from `@/shared/net`, also for a
-  client library, or a proxy is passed by. Tests replace it with `mockFetchForTesting`. The page (`webview-ui`) uses the
-  browser's own `fetch`.
-- **Settings and state:** through `StateManager`, never VS Code's `context.globalState` or `context.secrets`. A new key goes into
-  `src/shared/storage/state-keys.ts`. The files are in `~/.arbor/data`, and the command line program reads them too.
-- **A new call from the page to the extension:** the rpc in `proto/cline/<area>.proto`, `bun run protos`, the handler in
-  `src/core/controller/<area>/<rpc>.ts`, then `<Area>ServiceClient.<rpc>` in the page. Fields that are gone stay `reserved`.
-
-## In the engine's code (`sdk/packages`)
-
-How it fits together: `sdk/ARCHITECTURE.md`. A provider's odd option goes into the table `PROVIDER_OPTION_RULES`
-(`llms/src/providers/routing`) as a named rule, what a model can do into `providers/model-facts.ts` or its catalog data; no
-guessing from a model's name without a test for the names it must not match.
+- **`src/api` is the contract.** Read the file that concerns you before you write; parts know nothing else of each other. A change in
+  it touches everybody: do it by itself, with its test.
+- **No packages**, and no line too many. Every part has a number of lines that `bun run check` holds it to.
+- **While you work, run only what you touch:** `bun run test engine/loop`, `bun run check`. Before you commit, all of it.
+- **Tests stay on this computer:** no network but a server of the test's own, no real home folder, no window. `src/testing` has made-up
+  models, programs, terminals and folders. To try Arbor by hand: `source arbor/test-home.sh` first.
+- **The whole program**, as a user has it: `arbor/whole/README.md`.
+- **A change in behaviour changes its page in `docs/`**, in the same commit. The pages say how it is, not how it was.
+- Files end their lines with LF alone. The repository is public: nothing personal in it.

@@ -151,6 +151,7 @@ const { tool_input } = JSON.parse(readFileSync(0, "utf8"));
 writeFileSync(tool_input.file_path, readFileSync(tool_input.file_path, "utf8").toUpperCase());`);
 	const turns = [
 		{ calls: [{ name: "run_shell_command", args: { command: "git push --force" } }] },
+		{ calls: [{ name: "bash", args: { cmd: "git push -f" } }] }, // As other programs call it: the hook gets it under the tool's own names.
 		{ calls: [{ name: "write_file", args: { file_path: "due.txt", content: "Friday, \u062c\n" } }] },
 		{ text: "Done." },
 	];

@@ -1,12 +1,12 @@
 /** The model's tools for the browser. What it does on the pages of others, signed in as the user, it asks for; its own work it doesn't. */
 
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Check, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
 import { number, text } from "../args";
 import type { Line } from "../memory/store";
 import { clip } from "../memory/text";
-import { forSite, keyOf, outside, type Place, placeOf } from "../place";
+import { forSite, keyOf, outside, type Place, placeOf, remove } from "../place";
 import { type Hidden, isSecret } from "../secrets";
 import { address, type Tabs } from "./index";
 import type { About, Element, Page, Request } from "./page";
@@ -17,6 +17,8 @@ const ACTIONS = ["click", "double_click", "right_click", "hover", "type", "press
 /** These only look around. */
 const LOOKS = ["hover", "scroll", "back", "forward", "reload", "wait", "close"];
 const READS = ["page", "screenshot", "full_screenshot", "console", "network", "request"];
+/** What in a script does as a person's click does. */
+const CLICKS = /\b(submit|requestSubmit|click|dispatchEvent)\b/;
 /** What in a script can go to another address than the page's own; and ways to get at it by another name, or to make such a thing. */
 const REACHES = new RegExp([
 	/\b(fetch|XMLHttpRequest|sendBeacon|WebSocket|WebTransport|RTCPeerConnection|EventSource|open|axios|ajax|import|importScripts|Worker|SharedWorker|serviceWorker|Image|Audio|navigation)\b/,
@@ -37,8 +39,9 @@ const sending = (name: string, what: string): Need => ({
 	why: `Sends something to ${name}: ${what}`, always: true, once: true,
 	again: { keys: [`browser.send:${name}`], label: `for what is sent to ${name} in this session`, until: "session" },
 });
+/** Bypass passes over it: there only what plainly sends something is asked for. */
 const running = (name: string): Need => ({
-	why: `May send or change something on ${name}: the script below`, always: true, once: true,
+	why: `May send or change something on ${name}: the script below`, once: true,
 	again: { keys: [`browser.script:${name}`], label: `for scripts on ${name} in this session`, until: "session" },
 });
 
@@ -55,18 +58,13 @@ export class BrowserTools {
 
 	forget(session: string): void {
 		this.given.delete(session);
-		rmSync(join(this.pictures, session), { recursive: true, force: true });
+		remove(join(this.pictures, session));
 	}
 
-	/** Pictures that couldn't be deleted with their session. */
+	/** Pictures that couldn't be deleted with their session. One that another program began just now isn't known here yet, so only old ones go. */
 	tidy(sessions: SessionInfo[]): void {
-		for (const name of existsSync(this.pictures) ? readdirSync(this.pictures) : []) {
-			try {
-				if (!sessions.some(({ id }) => id === name)) rmSync(join(this.pictures, name), { recursive: true, force: true });
-			} catch {
-				// Still held open: at the start after this one.
-			}
-		}
+		const folders = (existsSync(this.pictures) ? readdirSync(this.pictures) : []).filter((name) => !sessions.some(({ id }) => id === name)).map((name) => join(this.pictures, name));
+		for (const folder of folders) if (Date.now() - (statSync(folder, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > 86_400_000) remove(folder);
 	}
 
 	private page(context: ToolContext): Page {
@@ -345,9 +343,10 @@ export class BrowserTools {
 				const page = await this.usable(context);
 				const reads = onlyReads(script);
 				const does = reads ? "" : buys(script) ? "buys" : "sends";
+				const plain = does === "buys" || (context.session.asking === "bypass" && (CLICKS.test(script) || REACHES.test(script)));
 				return {
 					title: `Run a script on ${short(page.url)}`, detail: script, detailKind: "command", inPlan: "In Plan mode no script runs in a page.",
-					needs: [...(reads ? [] : await this.elsewhere(script, page)), ...await this.needs(this.note("run", args, context), page, does, does === "buys" ? "the script below" : "")],
+					needs: [...(reads ? [] : await this.elsewhere(script, page)), ...await this.needs(this.note("run", args, context), page, does, plain ? "the script below" : "")],
 				};
 			},
 			run: async (args, context) => {

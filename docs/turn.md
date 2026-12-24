@@ -1,0 +1,87 @@
+# A turn
+
+A turn begins with a message and ends when the model answers without a call. In between it goes round: request, answer, calls,
+results.
+
+## What the model is told
+
+In this order, and the order matters: a server keeps what it has read as long as the beginning stays the same.
+
+1. **The system prompt**: who it is and where it works; how to work, how to use tools, how to answer; what the notes in brackets mean.
+   After it come the parts' own words (the list of skills, how to look for connectors), then the rules.
+2. **The tools**, with their texts.
+3. **The chat.**
+
+One and two are written into the chat's file at its first message and stay until the chat is made shorter, whatever changes around
+them. A tool that comes later can be used all the same. What changes with the day or the mode stands in brackets before a message:
+"Today is 2026-12-31. The user switched to the mode "act"." So does who wrote it, when that isn't the user at this moment: another
+session, the session's own timer or command, a program, or a schedule of the user's, where nobody may be there to answer.
+
+**Rules** are the user's own from the settings, then `AGENTS.md` and `CLAUDE.md`, from the repository's root down to the
+session's folder, so the nearest come last. The same text under two names counts once. No other file of a project is read for rules. When
+one is still there that an Arbor before version 5 read, a new chat names it and says where its content belongs.
+
+**How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
+tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
+
+**The user's own system prompt.** This text stands in the settings (*Rules*, *System prompt*), where the user can change it. Theirs takes its
+place, and only its place: who it is and where, the notes in brackets, the parts' words and the rules stay around it, as Arbor doesn't work
+without them. Emptied, only those are left. A new session takes a change, an older one when its chat is made shorter. Only a text that
+differs from Arbor's is kept, so whoever didn't change it, or went back to it, gets a later version's by itself.
+
+## Calls
+
+- Those of one answer run side by side when they touch different files. One that changes a file waits for the others on it.
+- Each is looked at right before it runs, not when the model wrote it: the call before it may have changed what it would do.
+- **Every call has a result**, whatever happens: stopped, crashed, refused, a tool that isn't there any more. Else no server would
+  take the chat again.
+- A long result shows its start and its end, and the rest is in a file that the model can read. One result gets a quarter of the
+  model's window at most.
+- The same call with the same result: after three times the model is told so, after six the turn ends.
+- Names that models know from elsewhere (`bash`, `read`, `str_replace`) find the tool that is meant, and arguments that are nearly
+  right are put right.
+
+## Long chats
+
+At 85 % of the window (a setting) the older part becomes a summary for the model: the goal, what is done, what is open, what is good
+to know. The user's own messages stay word for word beside it, and so does the newest part. **The user loses nothing**: the chat
+still shows every item.
+
+The model that has the chat writes the summary, by a request that begins like all others, so its server has read nearly all of it
+already. When no model can write one, it is put together from the chat itself. *Make it shorter now*, beside the message box, or
+`/compact` in the terminal does it at once.
+
+What has to hold there, as each of these once went wrong:
+
+- The user's first task and every later wish outlive any number of summaries. They are carried on as they were typed (4,000
+  characters of each, 16,000 of all), never summed up again.
+- What is put away ends before a call or after its result, never between them.
+- A chat with one message and a long row of steps gets shorter too, and so does that of a sub session.
+- After it, the size is counted anew. The server's count of the request before says nothing any more.
+- When it changes nothing, it isn't tried again at each step.
+
+**A long chat stays quick** because nothing that happens often looks at all of it. A page gets each change alone, never the chat
+again. A row that says the same as before is the same object and isn't drawn again. Only the rows near the window exist in the page.
+
+## When something fails
+
+- **No connection**: five more tries. **The server is busy or loads a model**: twenty. In between it waits longer each time, or as
+  long as the server says. The chat shows what it waits for, and Stop ends it.
+- **The chat is too long** for the server, whatever its list said: it is made shorter, and the same request goes out again.
+- **An answer is cut off** at its longest: the model goes on where it stopped, five times at most.
+- **Anything else** (a wrong key, no credit, a refusal) ends the turn with the server's own words.
+
+What was written until a break stays in the chat.
+
+## On the disk
+
+A chat is one file of lines that only grows, `log.jsonl`. So a crash costs a line at most, a long chat is never written again, and
+what was sent once is sent the same way after a restart. It is read from its end: a page gets the last 200 items and more as one
+scrolls up. No chat stays in memory between turns.
+
+Files that several programs change are read again and written whole under a lock. How: `engine/disk.ts`.
+
+## Numbers
+
+Each request is counted: what was read, how much of it came from the server's cache, what was written, both speeds, the price where
+it is known. A session shows its own, the page *Use of models* the sums by day and model.

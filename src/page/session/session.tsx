@@ -47,10 +47,12 @@ export function SessionScreen({ id }: { id: string }) {
 	};
 	const draw = useMemo(() => {
 		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
-			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
+			let stayed: string[] = [];
+			if (!(await run(arbor.backend.restore(id, item.id, what).then((names) => (stayed = names))))) return;
 			if (edit) putBack(item.text, item.files);
 			notice.set({
-				text: what.files ? (what.chat ? "The session and its files are as they were before this message." : "The files are as they were before this message.") : "The session is as it was before this message.",
+				text: what.files ? (what.chat ? "The session and its files are as they were before this message." : "The files are as they were before this message.") + (stayed.length ? ` But not ${stayed.length === 1 ? "one file" : `${stayed.length} files`}: see the chat.` : "")
+					: "The session is as it was before this message.",
 				bad: false,
 				act: { label: "Undo", run: () => (notice.set(null), void run(arbor.backend.undoRestore(id))) },
 			});
@@ -160,6 +162,12 @@ function Head({ info }: { info: SessionInfo }) {
 	);
 }
 
+/** VS Code asks where to; a browser downloads it from the address that comes. */
+async function saveChat(id: string): Promise<void> {
+	const address = await arbor.shell.saveChat(id);
+	if (address) Object.assign(document.createElement("a"), { href: address, download: "" }).click();
+}
+
 /** What can be done with a session, on its screen and in the list. `asked`: the window that asks before something is done. */
 export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Child; rename: () => void } {
 	const [open, setOpen] = useState<"" | "name" | "remove" | "move">("");
@@ -170,6 +178,7 @@ export function useSessionMenu(info: SessionInfo): { items: MenuItems; asked: Ch
 		{ label: "Move to a project", onPick: () => setOpen("move") },
 		{ label: "New sub session", onPick: () => go({ page: "chat", session: null, under: { parent: info.id } }) },
 		{ label: "Its requests and costs", onPick: () => go({ page: "stats", session: info.id }) },
+		{ label: "Save as a file…", onPick: () => void run(saveChat(info.id)) },
 		{ label: "Open its folder", onPick: () => void run(arbor.shell.openFile(info.folder, null)) },
 		"-",
 		{ label: "Delete", risky: true, onPick: () => setOpen("remove") },

@@ -1,12 +1,11 @@
 /** The tool that reads a web page. */
 
 import { randomUUID } from "node:crypto";
-import { lookup } from "node:dns/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Need, Tool, ToolContext, ToolResult } from "../api";
 import { NetError, nearby, request, type Reply } from "../net";
-import { count, neededText, oneLine, reason, schema } from "./args";
+import { count, neededText, oneLine, reason, schema, wholeOf } from "./args";
 import { officeText } from "./office";
 import { pageText } from "./page";
 import { pdfText } from "./pdf";
@@ -29,6 +28,7 @@ function addressIn(args: Args): URL {
 /** Whether it leads to this computer or its network, by its name or by what the name stands for. */
 async function isNear(url: URL): Promise<boolean> {
 	if (nearby(url.href)) return true;
+	const { lookup } = await import("node:dns/promises"); // Only here: loading it takes 45 ms, too long for the start.
 	const found = await lookup(url.hostname, { all: true }).catch(() => []); // Behind a proxy no name is known here.
 	return found.some(({ address, family }) => nearby(`http://${family === 6 ? `[${address}]` : address}/`));
 }
@@ -109,7 +109,7 @@ export const webTool: Tool = {
 	async check(args, { session, host }) {
 		const url = addressIn(args);
 		const isAsked = !host.allowed(session.id, keyOf(url)) && (await isNear(url));
-		return { title: `Get ${oneLine(url.href, 120)}`, inPlan: true, changes: [], needs: isAsked ? [asksFor(url)] : [] };
+		return { title: `Get ${oneLine(url.href, 120)}`, ...wholeOf(url.href, 120), inPlan: true, changes: [], needs: isAsked ? [asksFor(url)] : [] };
 	},
 	async run(args, context) {
 		const url = addressIn(args);

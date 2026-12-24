@@ -1,16 +1,18 @@
 /**
  * "Go on later": the model asks to be woken at a time, again and again, or when a command, a file or an address says something else.
  * Each timer is a small file, so it outlives the program. In the file's name stands the program that serves it, which gives a sign of
- * life at each look; the timers of one that is gone are taken over by another. Moving a file is the claim: only one can do it.
+ * life at each look; the timers of one that is gone are taken over by another, which moves the file. On Windows two can do that at the
+ * same moment, so each looks once more, before it wakes a session, whether the file is its own.
  */
 
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Args, Host, Need, Origin, Tool, ToolContext, ToolSource } from "../api";
 import { NetError, request } from "../net";
 import { date, number, text } from "./args";
+import { writeWhole } from "./disk";
 import { clip } from "./memory/text";
 import { forSite, outside, placeOf } from "./place";
 import { endAll } from "./process";
@@ -62,9 +64,7 @@ export class Timers {
 
 	private save(timer: Timer): void {
 		mkdirSync(this.folder, { recursive: true });
-		const path = this.file(timer.id);
-		writeFileSync(`${path}.new`, JSON.stringify(timer));
-		renameSync(`${path}.new`, path);
+		writeWhole(this.file(timer.id), JSON.stringify(timer));
 	}
 
 	/** Ours, and those of programs that are gone. */
@@ -324,12 +324,12 @@ function isAlive(pid: string): boolean {
 }
 
 /** "18:05" is the next one there is. */
-function clock(given: string, now: number): number {
+export function clock(given: string, now: number): number {
 	const [, day, hour, minute] = /^(?:(\d{4}-\d\d-\d\d)[ T])?(\d{1,2}):(\d\d)$/.exec(given) ?? [];
 	const time = new Date(day ? `${day}T00:00` : now);
 	time.setHours(Number(hour), Number(minute), 0, 0);
 	if (!day && time.getTime() <= now) time.setDate(time.getDate() + 1);
-	if (!hour || Number(hour) > 23 || Number(minute) > 59 || Number.isNaN(time.getTime())) throw new Error(`"at" is a time such as 18:05 or 2026-12-31 18:05, not "${given}".`);
+	if (!hour || Number(hour) > 23 || Number(minute) > 59 || Number.isNaN(time.getTime())) throw new Error(`A time is such as 18:05 or 2026-12-31 18:05, not "${given}".`);
 	if (time.getTime() <= now) throw new Error(`${given} is over: it is ${date(now)} now.`);
 	return time.getTime();
 }

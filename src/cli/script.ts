@@ -43,11 +43,13 @@ export async function script(program: Core, options: Options, { piped, out, besi
 		if (answered.has(key)) return;
 		answered.add(key);
 		const { ask } = item;
-		const allowed = ask.type === "approval" && options.allow.some((one) => one === item.title || (item.detailKind === "command" && one === item.detail.trim()));
+		const inPerson = ask.type === "approval" && !!ask.inPerson;
+		const allowed = ask.type === "approval" && !inPerson && options.allow.some((one) => one === item.title || (item.detailKind === "command" && one === item.detail.trim()));
 		if (!allowed) {
 			const what = ask.type === "question" ? ask.question : ask.type === "secret" ? ask.name : item.detailKind === "command" ? item.detail.trim() : item.title;
 			refused.push(what);
-			beside(`Refused, as nobody can be asked: ${oneLine(what)}${ask.type === "approval" ? `  (--allow ${JSON.stringify(what)} says yes to it)` : ""}\n`);
+			if (inPerson) beside(`Refused, as only somebody who looks at it can say yes, --allow can't: ${oneLine(what)}\n${ask.why.map((why) => `  ${oneLine(why)}\n`).join("")}`);
+			else beside(`Refused, as nobody can be asked: ${oneLine(what)}${ask.type === "approval" ? `  (--allow ${JSON.stringify(what)} says yes to it)` : ""}\n`);
 		}
 		const given: Answer = ask.type === "approval" ? { type: "approval", yes: allowed, again: false, words: allowed ? "" : `${NOBODY} Find a way that needs no yes, or say what is missing.` }
 			: ask.type === "question" ? { type: "question", text: `${NOBODY} Decide it yourself, and say in your answer what you decided.` }

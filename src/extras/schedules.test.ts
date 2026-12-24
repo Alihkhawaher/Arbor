@@ -1,0 +1,365 @@
+import { expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import type { Args, Schedule, State } from "../api";
+import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
+import { Timetable } from "./schedules";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const at = (text: string) => new Date(text).getTime();
+
+/** A program that has been running for a while, whose clock the test moves. All programs of a test share the clock and the sessions. */
+function program(folder = tempFolder(), clock = { now: at("2026-12-24T07:30") }, host = madeUpHost({ list: [] }), once = false) {
+	const timetable = new Timetable(folder, once, () => clock.now);
+	timetable.start(host);
+	const place = tempFolder();
+	return {
+		host, timetable, folder, clock, place, schedules: timetable.schedules,
+		save: (more: Partial<Schedule> = {}) =>
+			timetable.schedules.save({ id: "a", name: "Mail", on: true, when: "0 8 * * *", folder: place, message: { text: "Read the mail", files: [] }, ...more }),
+		/** Puts the clock there and looks; gives the first messages of what began. */
+		go: async (to: string | number) => {
+			const before = host.started.length;
+			clock.now = typeof to === "number" ? clock.now + to : at(to);
+			timetable.look();
+			await sleep(5);
+			return host.started.slice(before).map(({ message }) => message.text);
+		},
+		info: async () => (await timetable.schedules.list())[0],
+		rest: (state: State = "idle") => {
+			for (const session of host.list) session.state = state;
+		},
+		stop: async () => timetable.stop(),
+	};
+}
+
+test("at its time it begins a session of its own, from the schedule, and never in Bypass", async () => {
+	const { save, go, host, info, place, rest, stop } = program();
+	const files = ["/made-up/list.txt"];
+	const saved = await save({ mode: "plan", asking: "bypass", message: { text: "Read the mail", files } } as Partial<Schedule>);
+	expect(saved).toMatchObject({ id: "a", on: true, words: "Each day at 08:00", next: at("2026-12-24T08:00"), last: null });
+	expect(await go("2026-12-24T07:59")).toEqual([]);
+	expect(await go("2026-12-24T08:00")).toEqual(["Read the mail"]);
+	const [{ session, message, from }] = host.started;
+	expect(JSON.parse(JSON.stringify(session))).toEqual({ title: "Mail, 2026-12-24", folder: place, mode: "plan" });
+	expect(message.files).toEqual(files);
+	expect(from).toEqual({ by: "schedule", id: "a", name: "Mail" });
+	expect(await info()).toMatchObject({ next: at("2026-12-25T08:00"), last: { at: at("2026-12-24T08:00"), what: "began", session: "started-1", why: "" } });
+	rest();
+	expect(await go("2026-12-24T08:01")).toEqual([]);
+	expect(await go("2026-12-25T08:00")).toEqual(["Read the mail"]);
+	expect(host.told.every((event) => event.type === "changed" && event.what === "schedules")).toBe(true);
+	await stop();
+});
+
+test("while its last session works or waits, a time is passed over; what only runs beside it doesn't count", async () => {
+	const { save, go, host, info, rest, stop } = program();
+	await save({ when: "0 * * * *" });
+	expect((await go("2026-12-24T08:00")).length).toBe(1);
+	expect(await go("2026-12-24T09:00")).toEqual([]);
+	expect((await info()).last).toEqual({ at: at("2026-12-24T09:00"), what: "passed", session: "started-1", why: "" });
+	rest("waitsForYou");
+	expect(await go("2026-12-24T10:00")).toEqual([]);
+	// Its sub session works still.
+	rest("waitsForOthers");
+	host.list.push(madeUpSession({ id: "sub", parent: "started-1", state: "working" }));
+	expect(await go("2026-12-24T11:00")).toEqual([]);
+	rest("waitsForOthers"); // A timer, or a command that was left running.
+	expect((await go("2026-12-24T12:00")).length).toBe(1);
+	await stop();
+});
+
+test("what was missed goes off once, a little after the start, and says for when it was", async () => {
+	const first = program();
+	await first.save();
+	await first.stop();
+	const { folder, clock, host } = first;
+	clock.now = at("2026-12-27T10:00");
+	const { go, info, stop } = program(folder, clock, host);
+	expect(await go(0)).toEqual(["[This was for 2026-12-27 08:00, but Arbor or the computer didn't run then.]\n\nRead the mail"]);
+	expect(await go(HOUR)).toEqual([]);
+	expect((await info()).next).toBe(at("2026-12-28T08:00"));
+	await stop();
+	// By itself it doesn't look before 5 seconds are over.
+	const soon = program(folder, { now: at("2026-12-29T10:00") }, host);
+	await sleep(100);
+	expect(host.started.length).toBe(1);
+	await soon.stop();
+});
+
+test("one that is new, was off or was changed has missed nothing; another message takes nothing from it", async () => {
+	const { save, go, info, rest, stop, clock } = program(undefined, { now: at("2026-12-24T09:00") });
+	await save();
+	expect(await go(MINUTE)).toEqual([]);
+	await save({ on: false });
+	expect(await info()).toMatchObject({ on: false, next: null });
+	expect(await go("2026-12-26T09:00")).toEqual([]);
+	await save();
+	expect(await go("2026-12-26T10:00")).toEqual([]);
+	expect((await go("2026-12-27T08:00")).length).toBe(1);
+	rest();
+	await save({ when: "30 9 * * *" });
+	expect(await go("2026-12-27T09:00")).toEqual([]);
+	// 09:30 has come and not gone off yet when the user changes the message.
+	clock.now = at("2026-12-27T09:30") + 300;
+	await save({ when: "30 9 * * *", message: { text: "Only what is new", files: [] } });
+	expect(await go(0)).toEqual(["Only what is new"]);
+	await stop();
+});
+
+test("once: then it is off, and can be set anew", async () => {
+	const { save, go, info, rest, stop } = program();
+	await expect(save({ when: at("2026-12-24T07:30") })).rejects.toThrow("over already");
+	await save({ when: at("2026-12-24T07:45") });
+	expect((await go("2026-12-24T07:45")).length).toBe(1);
+	expect(await info()).toMatchObject({ on: false, next: null, last: { what: "began" } });
+	rest();
+	expect(await go("2026-12-25T07:45")).toEqual([]);
+	await expect(save({ when: at("2026-12-24T07:45") })).rejects.toThrow("over already");
+	await save({ when: at("2026-12-24T07:45"), on: false, name: "Post" });
+	await save({ when: at("2026-12-25T08:00") });
+	// Nobody was there at that time.
+	expect((await go("2026-12-26T08:00"))[0]).toContain("This was for 2026-12-25 08:00");
+	await stop();
+});
+
+test("it fails with a reason, and stays on for the next time", async () => {
+	const { save, go, host, info, stop } = program();
+	const { start } = host;
+	host.start = () => Promise.reject(new Error("There is no folder /made-up/gone."));
+	await save();
+	expect(await go("2026-12-24T08:00")).toEqual([]);
+	expect(await info()).toMatchObject({ on: true, next: at("2026-12-25T08:00"), last: { what: "failed", session: null, why: "There is no folder /made-up/gone." } });
+	host.start = start;
+	expect((await go("2026-12-25T08:00")).length).toBe(1);
+	await save({ project: "gone", folder: undefined });
+	await go("2026-12-26T08:00");
+	expect((await info()).last?.what).toBe("passed");
+	host.list.length = 0;
+	await go("2026-12-27T08:00");
+	expect((await info()).last?.why).toBe("Its project is not there any more.");
+	await stop();
+});
+
+test("two programs: one time, one session, whoever looks first", async () => {
+	const one = program();
+	const two = program(one.folder, one.clock, one.host);
+	await one.save({ when: "* * * * *" });
+	for (let n = 0; n < 20; n++) {
+		one.rest();
+		one.clock.now += MINUTE;
+		for (const { timetable } of n % 2 ? [one, two] : [two, one]) timetable.look();
+		await sleep(1);
+	}
+	expect(one.host.started.length).toBe(20);
+	// The other one shows it, and its pages hear of it.
+	expect(await two.info()).toEqual(await one.info());
+	// A claim for each time would be a file for each: only the last stays.
+	expect(readdirSync(one.folder).sort()).toEqual([`a.${one.clock.now}.went`, "a.json", "a.last"]);
+	await Promise.all([one.stop(), two.stop()]);
+});
+
+test("a program that ends between the claim and the session leaves the time out", async () => {
+	const one = program();
+	await one.save();
+	const { host } = one;
+	const { start } = host;
+	host.start = () => new Promise(() => {}); // It ends just here.
+	await one.go("2026-12-24T08:00");
+	await one.stop();
+	host.start = start;
+	const two = program(one.folder, one.clock, host);
+	expect(await two.go("2026-12-24T09:00")).toEqual([]);
+	expect(await two.info()).toMatchObject({ next: at("2026-12-25T08:00"), last: { what: "failed", why: "Arbor ended just when it was to begin." } });
+	// Only the claim was made, and nothing written.
+	writeFileSync(join(one.folder, `a.${at("2026-12-25T08:00")}.went`), "");
+	expect(await two.go("2026-12-25T08:01")).toEqual([]);
+	// The session had begun, only that wasn't written down.
+	host.list.push(madeUpSession({ id: "there", state: "idle", origin: { by: "schedule", id: "a", name: "Mail" }, created: at("2026-12-24T08:01") }));
+	expect((await two.info()).last).toMatchObject({ what: "began", session: "there", why: "" });
+	expect((await two.go("2026-12-26T08:00")).length).toBe(1);
+	await two.stop();
+});
+
+test("it is changed, switched off or removed by one program while the other lets it go off", async () => {
+	const one = program();
+	const two = program(one.folder, one.clock, one.host);
+	const { schedules } = one;
+	const what: Record<string, () => Promise<unknown>> = {
+		off: () => one.save({ on: false }), when: () => one.save({ when: "0 9 * * *" }), gone: () => schedules.remove("a"),
+	};
+	for (const change of Object.values(what)) {
+		one.clock.now = at("2026-12-24T07:30");
+		await one.save();
+		one.clock.now = at("2026-12-24T08:00") + 20;
+		// The other program has read it as it was.
+		const kept = JSON.parse(readFileSync(join(one.folder, "a.json"), "utf8"));
+		await change();
+		await (two.timetable as unknown as { goOff(kept: unknown): Promise<void> }).goOff(kept);
+		expect(one.host.started).toEqual([]);
+		expect(readdirSync(one.folder).filter((name) => name.endsWith(".went"))).toEqual([]);
+		if ((await schedules.list()).length) await schedules.remove("a");
+	}
+	expect(readdirSync(one.folder)).toEqual([]);
+	// Another message: the new one is said, once.
+	one.clock.now = at("2026-12-24T07:30");
+	await one.save();
+	one.clock.now = at("2026-12-24T08:00") + 20;
+	const kept = JSON.parse(readFileSync(join(one.folder, "a.json"), "utf8"));
+	await one.save({ message: { text: "Only what is new", files: [] } });
+	await (two.timetable as unknown as { goOff(kept: unknown): Promise<void> }).goOff(kept);
+	expect(await one.go(0)).toEqual([]);
+	expect(one.host.started.map(({ message }) => message.text)).toEqual(["Only what is new"]);
+	await Promise.all([one.stop(), two.stop()]);
+});
+
+test("the clock is put back: no time comes twice, and a clock that was far ahead stops nothing for long", async () => {
+	const { save, go, rest, info, stop } = program();
+	await save();
+	expect((await go("2026-12-24T08:00")).length).toBe(1);
+	rest();
+	expect(await go("2026-12-24T06:00")).toEqual([]);
+	expect(await go("2026-12-24T08:00")).toEqual([]);
+	expect((await go("2026-12-25T08:00")).length).toBe(1);
+	rest();
+	// The clock was wrong by years for a while.
+	expect((await go("2031-05-01T09:00")).length).toBe(1);
+	rest();
+	expect(await go("2026-12-25T10:00")).toEqual([]);
+	expect((await info()).next).toBe(at("2026-12-26T08:00"));
+	expect(await go("2026-12-26T08:00")).toEqual(["Read the mail"]);
+	await stop();
+});
+
+test("by hand: now, also when it is off or works, and its times stay", async () => {
+	const { save, go, schedules, info, host, stop } = program();
+	await save();
+	expect((await schedules.run("a")).id).toBe("started-1");
+	expect((await schedules.run("a")).id).toBe("started-2");
+	expect(await info()).toMatchObject({ next: at("2026-12-24T08:00"), last: { at: at("2026-12-24T07:30"), what: "began", session: "started-2" } });
+	expect(host.started[0].message.text).toBe("Read the mail");
+	host.list.length = 0;
+	expect((await go("2026-12-24T08:00")).length).toBe(1);
+	await save({ on: false });
+	await schedules.run("a");
+	host.start = () => Promise.reject(new Error("No model is set up yet."));
+	await expect(schedules.run("a")).rejects.toThrow("No model");
+	await expect(schedules.run("b")).rejects.toThrow("not there any more");
+	await expect(schedules.remove("b")).rejects.toThrow("not there any more");
+	await stop();
+});
+
+test("what can't be saved, and a file that a hand has broken", async () => {
+	const { save, folder, schedules, stop } = program();
+	const wrong: [Partial<Schedule>, string][] = [
+		[{ id: "../a" }, "letters and digits"], [{ name: " " }, "a name"], [{ message: { text: " ", files: [] } }, "a message"], [{ folder: undefined }, "a project or a folder"],
+		[{ when: "0 8 30 2 *" }, "never comes"], [{ when: "soon", on: false }, "Five fields"], [{ when: Number.NaN, on: false }, "no time"],
+	];
+	for (const [more, why] of wrong) await expect(save(more)).rejects.toThrow(why);
+	expect(await schedules.list()).toEqual([]);
+	const { id } = await save({ id: "", name: "B", project: "p", folder: undefined });
+	await save({ id: "old7", name: "a" });
+	writeFileSync(join(folder, "broken.json"), "{");
+	writeFileSync(join(folder, "wrong.json"), '{"id":"wrong","when":"x"}');
+	expect((await schedules.list()).map((info) => info.id)).toEqual(["old7", id]);
+	await schedules.remove(id);
+	expect((await schedules.list()).map((info) => info.id)).toEqual(["old7"]);
+	await stop();
+});
+
+test("a run of one turn lets none go off", async () => {
+	const { save, stop, clock, host, schedules } = program(undefined, undefined, undefined, true);
+	await save();
+	clock.now += HOUR;
+	await sleep(120);
+	expect(host.started).toEqual([]);
+	expect((await schedules.list()).length).toBe(1);
+	await stop();
+});
+
+/** A program of its own, which goes through the minutes with the others; what it begins it writes down. */
+const CHILD = `
+const [folder, log, from, mark] = process.argv.slice(-4);
+const { Timetable } = await import(process.env.SCHEDULES);
+const { appendFileSync } = await import("node:fs");
+let now = 0;
+const table = new Timetable(folder, true, () => now);
+table.start({ sessions: () => [], projects: () => [], tell() {}, start: async () => { appendFileSync(log, now + " " + mark + "\\n"); return { id: mark }; } });
+while (Date.now() < Number(from));
+for (let n = 1; n <= 150; n++) {
+	now = Date.UTC(2026, 11, 24, 8, n);
+	table.look();
+	if (mark === "0") await table.schedules.save({ id: "a", name: "Mail " + n, on: true, when: "* * * * *", folder, message: { text: "x", files: [] } });
+	while (Date.now() < Number(from) + n * 10);
+	if (mark === "1" && n === 75) process.kill(process.pid, "SIGKILL");
+}
+process.exit(0);
+`;
+
+test("four real programs at once, one ends in the middle, one saves all the time: never two for one time", async () => {
+	const folder = tempFolder();
+	const log = join(tempFolder(), "log");
+	appendFileSync(log, "");
+	const table = new Timetable(folder, true, () => Date.UTC(2026, 11, 24, 8, 0));
+	await table.schedules.save({ id: "a", name: "Mail", on: true, when: "* * * * *", folder, message: { text: "x", files: [] } });
+	const from = String(Date.now() + 1_500);
+	const env = { ...process.env, SCHEDULES: join(import.meta.dirname, "schedules.ts") };
+	let wrong = "";
+	await Promise.all([..."0123"].map((mark) => new Promise((done) => {
+		const child = spawn(process.execPath, ["-e", CHILD, "--", folder, log, from, mark], { env, windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+		child.stderr.on("data", (text) => (wrong += text));
+		child.on("close", done);
+	})));
+	expect(wrong).toBe("");
+	const times = readFileSync(log, "utf8").trim().split("\n").map((line) => line.split(" ")[0]);
+	expect(new Set(times).size).toBe(times.length);
+	expect(times.length).toBeGreaterThan(140);
+}, 30_000);
+
+test("the model's tool always asks, shows all of it, and does nothing in Plan", async () => {
+	const { timetable, host, info, clock, place, stop } = program();
+	const { tool } = timetable;
+	const context = madeUpContext({ folder: place, thinking: "high" }, host);
+	const check = (args: Args, more = {}) => tool.check(args, { ...context, ...more });
+	const message = `Read the mail.\n${"Then do this. ".repeat(500)}The end.`;
+	const args = { do: "save", name: "Mail", when: "0 8 * * 1-5", message };
+	const { needs = [], detail, title, inPlan } = await check(args);
+	expect([title, typeof inPlan]).toEqual(['Schedule "Mail"', "string"]);
+	expect(detail).toBe(message.trim());
+	expect(needs.length).toBe(1);
+	expect(needs[0]).toEqual({ always: true, why: `Begins a new session with this message, by itself, while nobody looks\nMonday to Friday at 08:00; next on 2026-12-24 08:00\nIn ${place}\nWith ${context.session.model?.model}` });
+	const foreign = (await check(args, { foreign: true })).needs ?? [];
+	expect(foreign.map(({ why, always, again }) => [why.split("\n")[0], always, again]).at(-1)).toEqual(["Words from elsewhere are in this turn. In a schedule they would count as your own", true, undefined]);
+	expect((await tool.run(args, context)).text).toContain("Monday to Friday at 08:00; next on 2026-12-24 08:00");
+	const { id } = await info();
+	expect(await info()).toMatchObject({ on: true, folder: place, thinking: "high", model: context.session.model });
+
+	// The user switches it off: a change leaves it off, and switching it on is asked for by name.
+	await timetable.schedules.save({ ...(await info()), on: false });
+	await tool.run({ do: "save", id, name: "Post" }, context);
+	expect(await info()).toMatchObject({ on: false, name: "Post", words: "Monday to Friday at 08:00", message: { text: message.trim() } });
+	const again = (await check({ do: "save", id, on: "true", when: "2026-12-31 18:05" })).needs ?? [];
+	expect(again[0]).toMatchObject({ always: true });
+	expect(again[0].why).toContain("Once, on Thursday, 31 December 2026 at 18:05");
+	expect(again[0].why.split("\n").slice(-2)).toEqual(["It was off: this switches it on", "Until now: Monday to Friday at 08:00"]);
+	await tool.run({ do: "save", id, on: true }, context);
+	await tool.run({ do: "save", id, on: false }, context);
+	expect((await info()).on).toBe(false);
+
+	const list = { do: "list" };
+	expect(await check(list)).toMatchObject({ inPlan: true });
+	expect((await check(list)).needs).toBeUndefined();
+	expect((await tool.run(list, context)).text).toBe(`The schedules:\n${id}: "Post"; Monday to Friday at 08:00; off\n${message.trim()}`);
+	const wrong: [Args, string][] = [
+		[{}, '"do" is'], [{ do: "save", name: "x", message: "x" }, "Five fields"], [{ do: "save", when: "0 8 * * *", message: "x" }, "a name"], [{ do: "save", id: "zz" }, "not there any more"],
+		[{ ...args, folder: "gone" }, "There is no folder"], [{ ...args, when: "2026-12-01 08:00" }, "is over"], [{ ...args, when: "99:00" }, "A time is such as"],
+	];
+	for (const [args, why] of wrong) await expect((async () => check(args))()).rejects.toThrow(why);
+	expect(await check({ do: "remove", id })).toMatchObject({ title: 'Remove the schedule "Post"', needs: [{ always: true }] });
+	expect((await tool.run({ do: "remove", id }, context)).text).toBe("Removed. There is no schedule.");
+	expect(clock.now).toBe(at("2026-12-24T07:30"));
+	await stop();
+});

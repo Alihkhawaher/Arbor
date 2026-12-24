@@ -1,4 +1,4 @@
-/** `bun run check`: the rules of `arbor/REWRITE.md` that a program can see, then the types. The commit hook runs it too. */
+/** `bun run check`: the rules of `docs/README.md` that a program can see, then the types. The commit hook runs it too. */
 
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 /** Every part, with the lines it may have, tests apart. */
 const LIMITS: Record<string, number> = {
-	api: 900, "net+models": 3500, engine: 5300, tools: 5800, connect: 5000, extras: 3500, view: 2800, page: 7500, vscode: 3000, cli: 2500, program: 200,
+	api: 940, "net+models": 3500, engine: 5560, tools: 6350, connect: 5000, extras: 4020, view: 2800, page: 7500, vscode: 3000, cli: 2500, program: 210,
 };
 /** Besides `api`, what a part may take from others, always from their `index.ts`. `program` puts them together, and these two run it. */
 const RUNNERS = ["vscode", "cli"];

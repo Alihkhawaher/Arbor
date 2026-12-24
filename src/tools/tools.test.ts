@@ -154,6 +154,21 @@ test("a megabyte in one line", () => {
 	expect(slow).toEqual([]);
 }, 120_000);
 
+test("the user sees all of what a yes is for", async () => {
+	const context = project({ "a.txt": "" });
+	const pattern = `${"a|".repeat(100)}secret`;
+	for (const tool of [searchTool, findTool]) {
+		expect(await tool.check({ pattern, path: homedir() }, context)).toMatchObject({ detail: pattern, detailKind: "text" });
+		expect((await tool.check({ pattern: "a" }, context)).detail).toBeUndefined();
+	}
+	if (!onWindows) return;
+	// Nothing on another computer is looked at before the yes, but what the call would put there is known.
+	const file_path = "\\\\server\\share\\a";
+	expect(await writeTool(changes).check({ file_path, content: "one\ntwo" }, context)).toMatchObject({ detail: "@@ -0,0 +1,2 @@\n+one\n+two", detailKind: "diff" });
+	expect(await editTool(changes).check({ file_path, old_string: "one", new_string: "two", replace_all: true }, context))
+		.toMatchObject({ title: "Edit //server/share/a, in every place", detail: "@@ -1 +1 @@\n-one\n+two", detailKind: "diff" });
+});
+
 test("write_file", async () => {
 	const write = writeTool(changes);
 	const context = project({ "a.txt": "\uFEFFone\r\ntwo\r\n" });

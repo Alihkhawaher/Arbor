@@ -1,9 +1,9 @@
 /** The arguments of a call, as models write them: by other tools' names, a list where one thing is wanted, a number in quotes. */
 
-import type { Args, ToolContext } from "../api";
+import type { Args, Check, ToolContext } from "../api";
 
 /** What else a name is called by coding models and in chats of older versions. */
-const ALSO: Record<string, string[]> = {
+export const ALSO: Record<string, string[]> = {
 	file_path: ["path", "absolute_path", "file", "filename", "paths", "files"],
 	old_string: ["old_str", "old_text"],
 	new_string: ["new_str", "new_text"],
@@ -84,6 +84,20 @@ export function listOf(args: Args, name: string): string[] {
 	);
 }
 
+/** The arguments as a tool with this schema reads them, under its own names. Those that it will refuse stay as they are. */
+export function namedBy(schema: Record<string, unknown>, args: Args): Args {
+	const out = { ...args };
+	for (const [name, { type }] of Object.entries(schema.properties as Record<string, { type: string }>)) {
+		try {
+			const isGiven = (type === "array" ? args[name] : find(args, name)) != null;
+			const read = type === "array" ? listOf : type === "integer" ? numberOf : type === "boolean" ? isTrue : textOf;
+			const value = isGiven ? read(args, name) : undefined;
+			if (value !== undefined) out[name] = value;
+		} catch {}
+	}
+	return out;
+}
+
 /** The schema of flat arguments: `[type, about]` by name; those whose name ends in "?" may be left out. */
 export function schema(fields: Record<string, ["string" | "integer" | "boolean" | "array", string]>): Record<string, unknown> {
 	const properties: Record<string, unknown> = {};
@@ -103,6 +117,10 @@ export function oneLine(text: string, most = 100): string {
 	const line = text.trim().replace(/\s+/g, " ");
 	return line.length > most ? `${line.slice(0, most - 1)}…` : line;
 }
+
+/** The detail of a call whose title has only a part of this text: the user says yes to all of it. */
+export const wholeOf = (text: string, most: number): Pick<Check, "detail" | "detailKind"> =>
+	(oneLine(text, most) === text ? {} : { detail: text, detailKind: "text" });
 
 export const count = (number: number, one: string, many = `${one}s`) =>
 	`${number.toLocaleString("en-US")} ${number === 1 ? one : many}`;

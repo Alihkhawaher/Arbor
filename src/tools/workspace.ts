@@ -1,12 +1,11 @@
 /** The screens' side: files for "@", links in answers, and what a session changed. */
 
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { basename, join } from "node:path";
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
 import type { Host, SessionInfo, Workspace } from "../api";
 import type { Skills } from "./ask";
-import type { Changes } from "./changes";
 import type { OwnCheckpoints } from "./checkpoints";
-import { isFar, isInside, pathOf, realPath, shown, slashes } from "./files";
+import { isFar, pathOf, realPath, shown, slashes, spelled } from "./files";
 import { compare, decode, linesOf, sizeOf } from "./text";
 import { walk } from "./walk";
 
@@ -35,7 +34,7 @@ export class OwnWorkspace implements Workspace {
 	host: Host | null = null;
 	private listed: { folder: string; at: number; files: Promise<string[]> } | null = null;
 
-	constructor(private readonly changesOf: Changes, private readonly checkpoints: OwnCheckpoints, private readonly own: Skills) {}
+	constructor(private readonly checkpoints: OwnCheckpoints, private readonly own: Skills) {}
 
 	async find(folder: string, words: string, most: number): Promise<string[]> {
 		if (this.listed?.folder !== folder || Date.now() - this.listed.at > LISTED) {
@@ -67,36 +66,31 @@ export class OwnWorkspace implements Workspace {
 
 	async changes(id: string): Promise<Row[]> {
 		const session = this.session(id);
-		const { top, rows } = (await this.checkpoints.changed(session)) ?? { top: session.folder, rows: [] };
-		const states: Record<string, Row["state"]> = { A: "new", D: "gone" };
 		const folder = realPath(session.folder);
-		const list = rows.filter(({ path }) => isInside(folder, join(top, path)))
-			.map(({ path, state, added, removed }): Row =>
-				({ path: shown(folder, join(top, path)), state: states[state] ?? "changed", added, removed }));
-		// What git doesn't hold: outside the project, ignored, or there is no repository.
-		for (const { path, copy } of this.changesOf.since(id, 0)) {
-			const name = shown(folder, realPath(path));
-			if (list.some((row) => row.path === name) || (await this.checkpoints.first(session, path))) continue;
-			const [before, after] = [copy === null ? null : (textOf(this.changesOf.content(id, copy)) ?? ""), now(path)];
-			if (before === after) continue;
-			const { added, removed } = sizeOf(compare(linesOf(before ?? ""), linesOf(after ?? "")));
-			list.push({ path: name, state: before === null ? "new" : after === null ? "gone" : "changed", added, removed });
+		const list: Row[] = [];
+		for (const { path, before, after, added, removed } of await this.checkpoints.changed(session)) {
+			const row = { path: shown(folder, path), state: before === null ? "new" : after === null ? "gone" : "changed" } as const;
+			if (added !== null && removed !== null) {
+				list.push({ ...row, added, removed });
+				continue;
+			}
+			const [old, now] = await Promise.all([before, after].map((side) => this.checkpoints.content(session, path, side)));
+			const [one, two] = [old && textOf(old), now && textOf(now)];
+			if (one !== two) list.push({ ...row, ...sizeOf(compare(linesOf(one ?? ""), linesOf(two ?? ""))) });
 		}
 		return list.sort((a, b) => (a.path < b.path ? -1 : 1));
 	}
 
 	async change(id: string, path: string): Promise<{ before: string | null; after: string | null }> {
 		const session = this.session(id);
-		const whole = pathOf(session.folder, path);
-		const copy = this.changesOf.since(id, 0).find((one) => realPath(one.path) === realPath(whole));
+		const whole = realPath(pathOf(session.folder, path));
 		// Only what the session changed: a page can't read any other file by this.
-		const isOne = copy || (await this.changes(id)).some((row) => pathOf(session.folder, row.path) === whole);
-		if (!isOne) throw new Error("The session changed no such file.");
-		const bytes = (await this.checkpoints.first(session, whole)) ?? (copy?.copy ? this.changesOf.content(id, copy.copy) : null);
-		return { before: bytes && textOf(bytes), after: now(whole) };
+		const one = (await this.checkpoints.changed(session)).find((row) => spelled(row.path) === spelled(whole));
+		if (!one) throw new Error("The session changed no such file.");
+		const [before, after] = await Promise.all([one.before, one.after].map((side) => this.checkpoints.content(session, one.path, side)));
+		return { before: before && textOf(before), after: after && textOf(after) };
 	}
 }
 
 const textOf = (bytes: Buffer): string => decode(bytes)?.text.replaceAll("\r\n", "\n")
 	?? `[${bytes.length} bytes that aren't text]`;
-const now = (path: string) => (statSync(path, { throwIfNoEntry: false })?.isFile() ? textOf(readFileSync(path)) : null);

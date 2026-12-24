@@ -24,6 +24,7 @@ import {
 } from "../api";
 import type { EngineParts } from "./index";
 import { newId, reason, writeWhole } from "./disk";
+import { Gate } from "./hooks";
 import { allItems, lastWords, LogFile, readItems } from "./log";
 import { Servers } from "./servers";
 import { SessionTools } from "./sessions";
@@ -56,6 +57,7 @@ export class Core {
 	readonly commands: CommandRunner | undefined;
 	/** Questions about hooks that wait: a yes to one may answer others. */
 	readonly askingHooks = new Set<AbortController>();
+	readonly gate = new Gate();
 	readonly models: Models;
 	readonly secrets: Secrets;
 	readonly host: Host;
@@ -236,7 +238,7 @@ export class Core {
 		const projectId = given.project === undefined ? (parent?.project ?? null) : given.project;
 		const project = this.store.projects.get().find(({ id }) => id === projectId);
 		const folder = given.folder || parent?.folder || project?.folder;
-		if (!folder) throw new Error("Choose the folder that the session works in.");
+		if (!folder) throw new Error(given.project ? "This project is not there any more." : "Choose the folder that the session works in.");
 		if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
 		const model = given.model ?? parent?.model ?? this.servers.usual();
 		const now = Date.now();
@@ -456,12 +458,19 @@ export class Core {
 		}, 1_000).unref();
 	}
 
-	/** A session that another one starts. Whatever is asked for, it may do no more than that one. */
-	start(given: NewSession, message: Message, from: Origin): SessionInfo {
-		const parent = given.parent ? this.info(given.parent) : null;
+	/**
+	 * A session that no page starts. Whatever is asked for, it may do no more than the one that starts it, and one of a schedule has none
+	 * above it. Its first turn needs a model: without one there is no session.
+	 */
+	async start(given: NewSession, message: Message, from: Origin): Promise<SessionInfo> {
+		const parent = given.parent && from.by !== "schedule" ? this.info(given.parent) : null;
+		const model = given.model ?? parent?.model ?? (await this.servers.find());
+		if (!model) throw new Error("No model is set up yet. Add a provider in the settings.");
+		this.servers.provider(model.provider); // Fails when it is gone.
+		if (this.closing) throw new Error("Arbor is closing.");
 		const free = parent !== null && !this.talk(parent.id).foreign && from.by !== "elsewhere";
 		const info = this.create(
-			{ ...given, asking: free ? parent.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
+			{ ...given, parent: parent?.id, model, asking: free ? parent.asking : "auto", mode: parent?.mode === "plan" ? "plan" : given.mode },
 			from,
 		);
 		this.send(info.id, message, from);
@@ -478,7 +487,7 @@ export class Core {
 			projects: () => core.store.projects.get(),
 			items: async (session) => allItems(core.store.log(core.store.session(session).id)),
 			send: async (session, message, from) => core.send(session, message, from),
-			start: async (session, message, from) => core.start(session, message, from),
+			start: (session, message, from) => core.start(session, message, from),
 			addJob: (session, job, stop) => core.addJob(session, job, stop),
 			note: (session, text) => core.note(session, text),
 			allowed: (session, key) => core.isAllowed(session, key),

@@ -30,9 +30,16 @@ export async function ifThere<T, U>(work: Promise<T>, other: U): Promise<T | U> 
 	}
 }
 
-export async function writeWhole(file: string, value: unknown): Promise<void> {
-	await writeFile(`${file}.new`, JSON.stringify(value, null, "\t"));
-	await replace(`${file}.new`, file);
+/** The whole text, or the file stays as it was. */
+export async function writeWhole(file: string, content: string): Promise<void> {
+	const half = `${file}.arbor-new`;
+	try {
+		await writeFile(half, content);
+		await replace(half, file);
+	} catch (error) {
+		await rm(half, { force: true }).catch(() => {});
+		throw error;
+	}
 }
 
 /** Windows refuses it while another program, such as a virus scanner, looks at one of them: that is over in a moment. */

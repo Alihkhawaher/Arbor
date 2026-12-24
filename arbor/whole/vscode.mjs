@@ -1,0 +1,266 @@
+/**
+ * The package in the installed VS Code, with a profile, extensions, home and project of its own: what VS Code adds to the page.
+ * It opens windows, so only when nobody works at the computer: node arbor/whole/vscode.mjs <new.vsix> [--moved | --old <vsix>] [--over <vsix>] [--reloads n] [--hold file]
+ * With `--moved` a made-up old Arbor's data is in `.cline` of the home, with its vault's key where VS Code keeps such. With `--old` the
+ * Arbor before this one really runs first; `--folder .cline` when it is one that had its data there (up to 4.1.3001).
+ * `--reloads`: how often the window is loaded again, each time with a look at the mark on the open session's row.
+ * `--over`: this package is installed before, without being started, and the new one is installed over it.
+ */
+
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { constants, setPriority } from "node:os"
+import { dirname, join, resolve } from "node:path"
+import { parseArgs } from "node:util"
+import { edit } from "./calls.mjs"
+import { Code, must } from "./code.mjs"
+import { WORDS } from "./hand.mjs"
+import { until, wait } from "./page.mjs"
+import { home, oldSchedules, schedulesWrong, tree } from "./scenarios/moved.mjs"
+import { build, OUT, World } from "./world.mjs"
+
+const { values: options, positionals: [vsix] } = parseArgs({ allowPositionals: true, options: { old: { type: "string" }, folder: { type: "string", default: ".arbor" }, moved: { type: "boolean" }, over: { type: "string" }, reloads: { type: "string", default: "1" }, hold: { type: "string" }, code: { type: "string" } } })
+if (!vsix) throw new Error("Which package? node arbor/whole/vscode.mjs <file.vsix>")
+setPriority(constants.priority.PRIORITY_BELOW_NORMAL)
+while (options.hold && existsSync(options.hold)) await wait(5000)
+
+mkdirSync(OUT, { recursive: true })
+const built = await build(resolve(import.meta.dirname, "../../src"))
+const w = await new World("vscode", built, { server: { key: "made-up-key-1123" } }).make({ start: false })
+const code = new Code(w, { exe: options.code })
+let number = 0
+const step = async (name, work) => {
+	const begun = Date.now()
+	await Promise.resolve().then(work).then((note) => (w.check(name, true), w.checks.at(-1).note = note), (error) => w.check(name, false, error.message))
+	const { ok, detail, note } = w.checks.at(-1)
+	console.log(`${ok ? "✓" : "✗"} ${name} (${((Date.now() - begun) / 1000).toFixed(1)} s)${detail || typeof note === "string" ? `\n    ${detail || note}` : ""}`)
+	await code.window?.picture(join(OUT, "pictures", `vscode-${String(++number).padStart(2, "0")}.png`)).catch(() => {})
+}
+/** What an old Arbor left, and `same`, which checks that it is what it was. */
+const old = options.moved ? home(w, ".cline", code.storage, true) : null
+
+/** The Arbor before this one, set up as its own files say, does a small task. What it writes is what the new one finds. */
+const data = () => join(w.home, options.folder, "data")
+async function oldArbor() {
+	const put = (file, value) => {
+		mkdirSync(dirname(join(data(), file)), { recursive: true })
+		writeFileSync(join(data(), file), JSON.stringify(value))
+	}
+	const made = { id: "birch-small", name: "birch-small", contextWindow: 200_000, maxInputTokens: 190_000, maxTokens: 8000, capabilities: ["tools", "streaming"] }
+	put("globalState.json", {
+		welcomeViewCompleted: true, isNewUser: false, mode: "act", planModeApiProvider: "openai", actModeApiProvider: "openai", openAiBaseUrl: w.server.url,
+		planModeOpenAiModelId: "birch-small", actModeOpenAiModelId: "birch-small",
+	})
+	put("secrets.json", { openAiApiKey: w.server.key })
+	put("settings/models.json", { version: 1, providers: { "openai-compatible": { provider: { name: "Made up", baseUrl: w.server.url, defaultModelId: "birch-small" }, models: { "birch-small": made } } } })
+	// It adds a web search, a real service, when it finds none of that name.
+	put("settings/cline_mcp_settings.json", { mcpServers: { exa: { type: "streamableHttp", url: "https://example.invalid/mcp", disabled: true } } })
+	put("settings/trusted-workspaces.json", { trustedWorkspaces: [w.project] })
+	code.install(options.old)
+	await code.start(w.project)
+	await code.window.click('.activitybar a[aria-label*="Arbor"]')
+	await code.window.click('.sidebar .action-label[aria-label^="New Session"]', undefined, { most: 60_000 })
+	const page = await code.tab()
+	w.server.script("Something from before", { say: "An answer from before." })
+	await page.click('[data-testid="chat-input"]', undefined, { most: 30_000 })
+	await code.window.send("Input.insertText", { text: "Something from before" })
+	await page.click('[data-testid="send-button"]')
+	// At its first start it lays a page of its own over the session.
+	await until("its row at rest", async () => (await code.rows()).some((row) => /Something from before.*idle/.test(row)), 30_000)
+	await code.window.click(".sidebar [role=treeitem]", "Something from before")
+	await code.shows("An answer from before.")
+	await wait(3000)
+	await code.quit()
+	oldSchedules(join(w.home, options.folder), w.project)
+	left = theirs()
+	return `${left.length} files and folders`
+}
+/** The files of the old Arbor's, in its own folder and where VS Code keeps things for it. Logs go on being written. */
+const theirs = () => Object.entries({ data: data(), cron: join(data(), "../cron"), storage: code.storage }).flatMap(([name, folder]) => tree(folder).map((line) => `${name} ${line}`)).filter((line) => !/^data logs\b/.test(line))
+let left = []
+const untouched = () => {
+	const now = theirs()
+	const other = [...left.filter((line) => !now.includes(line)), ...now.filter((line) => /^cron|^data db.cron/.test(line) && !left.includes(line))]
+	must(!other.length, ["old files are others now", other])
+}
+
+try {
+	await step("None of its places is one of the user's", () => code.apart())
+	if (!w.checks.at(-1).ok) throw new Error("Nothing is started without that.")
+	await step("VS Code gives an extension the made-up home, and keeps its secrets", () => code.standIn(old?.key.toString("hex")))
+	if (!w.checks.at(-1).ok) throw new Error("Nothing of Arbor's is started without that.")
+	if (options.old) await step("The old Arbor does a task and leaves its data", oldArbor)
+	if (options.old && !w.checks.at(-1).ok) throw new Error("There is nothing to take over without that.")
+	if (options.over) await step("The Arbor before this one is installed", () => code.install(options.over))
+	// Its first start was called off: it left nothing but a log.
+	if (old) mkdirSync(join(w.data, "data/logs"), { recursive: true }), writeFileSync(join(w.data, "data/logs/arbor.log"), "Begun, and ended.\n")
+	await step("The package is installed", () => code.install(vsix))
+	if (!options.old && !old) {
+		await w.start()
+		w.provider = await w.addProvider({ key: w.server.key })
+		await w.kill()
+	}
+	await step("VS Code starts with it, and Arbor's icon is there", async () => {
+		await code.start(w.project)
+		await code.window.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
+		if (options.old) await until("the session from before", async () => (await code.rows()).some((row) => row.includes("Something from before")), 60_000)
+	})
+	const record = () => readFileSync(join(w.data, "moved.json"), "utf8")
+	const wellMoved = async () => {
+		const { finished, failed, left } = JSON.parse(record())
+		must(finished && !failed.length, failed)
+		must(!schedulesWrong(left), ["the schedules", schedulesWrong(left)])
+		must(/3 schedules/.test(await code.told()) && /switched off/i.test(await code.told()), await code.told())
+	}
+	let movedOnce
+	if (options.old) await step("What the old Arbor really left comes over, the user is told, and its files stay as they were", async () => {
+		await until("the message about it", async () => /Arbor moved .*1 session\b.* over/.test(await code.told()), 60_000)
+		await code.window.picture(join(OUT, "pictures/vscode-told.png"))
+		await wellMoved()
+		await code.window.click(".sidebar [role=treeitem]", "Something from before")
+		await code.shows("An answer from before.")
+		await code.command("View: Close Editor")
+		untouched()
+		movedOnce = record()
+		return await code.told()
+	})
+	if (old) await step("All of the old Arbor's comes over, the user is told, and the old files stay as they were", async () => {
+		await until("the message about it", async () => /Arbor moved .*3 sessions.* over/.test(await code.told()), 60_000)
+		await code.window.picture(join(OUT, "pictures/vscode-told.png"))
+		for (const name of ["Older", "Hat shop"]) await until(name, async () => (await code.rows()).some((row) => row.includes(name))), await code.group(name)
+		await until("a chat of the project", async () => (await code.rows()).some((row) => row.includes("Green hats")))
+		await until("an old session", async () => (await code.rows()).some((row) => row.includes("The oldest of all")), 30_000)
+		await wellMoved()
+		await code.command("Arbor: Vault")
+		await (await code.tab()).sees("old-shop/late", 30_000)
+		await code.command("View: Close Editor")
+		must(old.same("after the move in VS Code"), "old files are others now")
+		movedOnce = record()
+	})
+	let user
+	await step("A new session has a tab, takes a message, and its tab and row take its name", async () => {
+		await code.command("Arbor: New Session")
+		user = await code.user()
+		w.server.script("Change the greeting", [{ calls: [edit("src/greet.js", "Hello", "Hallo")] }, { say: "It says Hallo now." }])
+		await user.page.fill(WORDS.message, "Change the greeting")
+		await user.page.key("Enter")
+		await until("the row that waits", async () => (await code.rows()).some((row) => row.includes("Change the greeting")))
+		must((await code.tabs()).some((tab) => tab.includes("Change the greeting")), await code.tabs())
+	})
+	await step("Its icon says that one waits, until it is answered on the page", async () => {
+		const badge = () => code.window.run(`document.querySelector('.activitybar a[aria-label*="Arbor"]').closest(".action-item").querySelector(".badge-content")?.textContent`)
+		await until("the 1 on the icon", async () => (await badge()) === "1")
+		await wait(600)
+		await user.page.click("button", WORDS.allow)
+		await user.page.sees("It says Hallo now.")
+		await until("no number on the icon", async () => !(await badge()))
+		must(w.read("src/greet.js").includes("Hallo"), "the file")
+	})
+	await step("Before and after, side by side in VS Code", async () => {
+		await user.page.click("button", /1 changed file/)
+		await user.page.click(".line-row", /greet\.js/)
+		await until("the two sides", () => code.window.run("Boolean(document.querySelector('.monaco-diff-editor')?.checkVisibility())"))
+	})
+	await step("Selected text goes from the editor into the message", async () => {
+		await code.window.click(".monaco-diff-editor .modified .view-lines")
+		await code.window.key("Control+a")
+		await code.command("Arbor: Add to Message")
+		const page = await code.tab()
+		await until("the text in the message box", () => page.run(`[...document.querySelectorAll("textarea")].some((one) => one.value.includes("greet"))`))
+	})
+	await step("A working session goes on without its tab, and another is beside it", async () => {
+		await code.command("Arbor: New Session")
+		const second = await code.user(user.page)
+		w.server.script("Work without a tab", { say: "Done without anybody looking.", hold: "say" })
+		await second.page.fill(WORDS.message, "Work without a tab")
+		await second.page.key("Enter")
+		await until("the held answer", () => w.server.holding())
+		await code.command("View: Close Editor")
+		w.server.release()
+		await wait(1000)
+		must(w.server.requests.at(-1).answered, "its request was broken off")
+		await code.window.click(".sidebar [role=treeitem]", "Work without a tab")
+		await code.shows("Done without anybody looking.")
+	})
+	await step("Renamed in the tree", async () => {
+		// The session is in front, so its row is marked; its chat has the keyboard.
+		await code.command("Focus on Sessions View")
+		await code.window.key("F2")
+		await code.enter("Another name")
+		await until("the new name", async () => (await code.rows()).some((row) => row.includes("Another name")) && (await code.tabs()).some((tab) => tab.includes("Another name")))
+	})
+	await step("After the window is loaded again its tabs are there", async () => {
+		const before = await code.tabs()
+		const marked = `document.querySelector(".sidebar [role=treeitem][aria-selected=true]")?.textContent ?? ""`
+		let unmarked = 0
+		for (let time = 0; time < Number(options.reloads); time++) {
+			await code.reload()
+			await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
+			await code.shows("Done without anybody looking.")
+			await until("the mark", async () => (await code.window.run(marked)).includes("Another name"), 5000).catch(() => unmarked++)
+		}
+		must(!unmarked, `The open session's row had no mark after ${unmarked} of ${options.reloads} times`)
+		return `${options.reloads} times, the open session's row marked each time`
+	})
+	await step("After a restart the tabs come back with what was not sent", async () => {
+		const page = await code.tab()
+		await page.fill(WORDS.message, "Not sent yet")
+		await wait(1000)
+		const stands = `[...document.querySelectorAll("textarea")].some((one) => one.value === "Not sent yet")`
+		must(await page.run(stands), "the message was gone before VS Code was closed")
+		const before = await code.tabs()
+		await code.quit()
+		await code.start()
+		await until("the same tabs", async () => { const now = await code.tabs(); return before.every((tab) => now.some((one) => one.split(",")[0] === tab.split(",")[0])) }, 30_000)
+		const again = await code.shows("Done without anybody looking.")
+		must(await again.run(stands), "the message is gone")
+		must(!movedOnce || (record() === movedOnce && !/Arbor moved|don't run here/.test(await code.told())), "something was moved again")
+		if (options.old) untouched()
+		must(!old || old.same("after a second start of VS Code"), "old files are others now")
+	})
+	await step("A second window sees the same sessions, and what is said there is in the first one too", async () => {
+		const other = join(w.folder, "other")
+		mkdirSync(other, { recursive: true })
+		const second = await code.another(other)
+		await second.click('.activitybar a[aria-label*="Arbor"]', undefined, { most: 30_000 })
+		const seen = await until("the sessions in it", async () => (await code.rows(second)).some((row) => row.includes("Another name")), 20_000).catch(() => null)
+		await second.picture(join(OUT, "pictures/vscode-second-window.png"))
+		must(seen, ["the sessions in it", await code.rows(second)])
+		await second.click(".sidebar [role=treeitem]", "Another name")
+		const page = await code.tab(second)
+		await page.sees("Done without anybody looking.")
+		w.server.script("Said in the other window", { say: "Heard in both windows." })
+		await page.fill(WORDS.message, "Said in the other window")
+		await page.key("Enter")
+		await page.sees("Heard in both windows.")
+		await second.picture(join(OUT, "pictures/vscode-second-window.png"))
+		await code.shows("Heard in both windows.")
+	})
+	await step("Nothing went wrong unseen", async () => {
+		must(!w.server.complaints.length && !w.server.breaks.length, [w.server.complaints, w.server.breaks])
+		const real = w.realServer() ?? (options.old && w.realServer(join(data(), "settings/cline_mcp_settings.json")))
+		must(!real, real)
+		const said = await code.told()
+		must(!/arbor/i.test(said) || options.old || old, said)
+		const logs = join(code.profile, "logs")
+		const wrong = readdirSync(logs, { recursive: true }).filter((file) => file.endsWith(".log")).flatMap((file) => readFileSync(join(logs, file), "utf8").split("\n"))
+			.filter((line) => /\[error\].*arbor|arbor\.arbor failed/i.test(line))
+		must(!wrong.length, wrong.join("\n"))
+		const hosts = readdirSync(logs, { recursive: true }).filter((file) => /exthost\d*\.log$/.test(file))
+		// When it ends, VS Code's own extensions are cut off in the middle of a call.
+		const entries = hosts.flatMap((file) => readFileSync(join(logs, file), "utf8").split(/(?=Extension host with pid \d+ started)/)).flatMap((run) => {
+			const [works, ends = ""] = run.split("Extension host terminating")
+			const split = (text) => text.split(/\n(?=\d{4}-)/).filter((entry) => /\[error\]/i.test(entry))
+			return [...split(works), ...split(ends).filter((entry) => /arbor\.arbor/i.test(entry))]
+		})
+		const others = entries.map((entry) => entry.slice(0, 400))
+		must(hosts.length && !others.length, `${hosts.length} logs of the extension host: ${others.join("\n")}`)
+		return `${hosts.length} logs of the extension host without an error`
+	})
+} finally {
+	await code.quit().catch(() => code.end())
+	await w.end()
+	const good = w.checks.filter(({ ok }) => ok).length
+	for (const { what, detail } of w.checks.filter(({ ok }) => !ok)) console.log(`✗ ${what}: ${detail}`)
+	console.log(`\n${good} of ${w.checks.length} passed. Pictures: .tools/whole/pictures`)
+	process.exit(good === w.checks.length ? 0 : 1)
+}

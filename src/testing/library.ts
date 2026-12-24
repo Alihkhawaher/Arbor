@@ -2,7 +2,7 @@
 
 import type {
 	Backend, BrowserPage, Chat, Connector, Event, Item, KnownProvider, McpServer, Memo, Message, ModelInfo, Place, Program, Project, Provider,
-	SessionInfo, Setting, SettingValue, Shell, ToolItem, Total, Usage,
+	Schedule, ScheduleInfo, SessionInfo, Setting, SettingValue, Shell, ToolItem, Total, Usage,
 } from "../api";
 import { applyChange, type Change, ModelError } from "../api";
 import { madeUpSession } from "./host";
@@ -182,11 +182,14 @@ const SETTINGS: Setting[] = [
 	setting("asks.edit", "Approvals", "Edit files", "Change files in the session's folder. Every change can be taken back.", { type: "switch" }, false),
 	setting("asks.web", "Approvals", "Open web pages", "Read a page or search the web.", { type: "switch" }, true),
 	setting("rules.own", "Rules", "Your rules", "Every session reads them first.", { type: "text", lines: true }, "Write dates as 31 January."),
+	setting("rules.prompt", "Rules", "System prompt", "What every model is told about its work, in place of Arbor's own. New sessions take a change.", { type: "text", lines: true }, "You work for the user.\n\n# Work\n\nLook before you change something.\n\n# Answers\n\nSay what you did, in a few words."),
 	setting("commands.shell", "Commands", "Shell", "What commands are typed into.", { type: "choice", choices: [{ value: "auto", label: "The best that is there" }, { value: "powershell", label: "PowerShell" }] }, "auto"),
 	setting("commands.never", "Commands", "Never run", "Commands that begin so are refused.", { type: "list" }, ["shutdown", "format"]),
 	setting("memory.on", "Memory", "Session memory", "Search in all earlier sessions.", { type: "switch" }, true),
 	setting("media.folder", "Media", "Folder for what is made", "Empty: beside the session's files.", { type: "folder" }, ""),
 ];
+
+const TIMES: Record<string, string> = { "0 8 * * 1-5": "Monday to Friday at 08:00", "30 22 * * 0": "Sunday at 22:30", "0 */6 * * *": "Every 6 hours" };
 
 /** What the made-up browser shows: a bar, a line and a button. */
 const SHOT =
@@ -271,8 +274,10 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		compact: async () => {},
 		async restore(id, item, what) {
 			if (what.chat) made.change(id, { type: "cut", from: item });
+			return [];
 		},
-		undoRestore: async () => {},
+		undoRestore: async () => [],
+		chatFile: async (id) => ({ name: `${info(id).title}.md`, text: `# ${info(id).title}\n\n${chatOf(id).items.map((item) => ("text" in item ? `${item.text}\n` : "")).join("\n")}` }),
 		projects: async () => projects,
 		async saveProject(project) {
 			const saved = { ...project, id: project.id || `project-${projects.length}` };
@@ -349,6 +354,28 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		] },
 		{ name: "shelves", about: "Which packet stands where", folder: "/made-up/connectors/shelves", on: false, missing: [], gaps: ["No action has an example"], actions: [] },
 	];
+	const timed = (when: Schedule["when"]) => {
+		if (typeof when === "string" && when.trim().split(/\s+/).length !== 5) throw new Error("Five fields are needed: minute, hour, day, month, day of the week.");
+		const first = typeof when === "number" ? when : NOW + 9 * 60 * MINUTE;
+		const words = typeof when === "number" ? `Once, on ${new Date(when).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })}` : TIMES[when] ?? `By "${when}"`;
+		return { words, next: typeof when === "number" ? [first] : [0, 1, 2].map((day) => first + day * 24 * 60 * MINUTE) };
+	};
+	const scheduled = (schedule: Schedule, last: ScheduleInfo["last"] = null): ScheduleInfo => {
+		const { words, next } = timed(schedule.when);
+		return { ...schedule, words, next: schedule.on ? next[0] : null, last };
+	};
+	const said = (text: string) => ({ text, files: [] });
+	const schedules = [
+		scheduled({ id: "due", name: "What is due today", on: true, when: "0 8 * * 1-5", project: "seeds", message: said("List the packets that are due today, and those that are late.") }, { at: NOW - 15 * 60 * MINUTE, what: "began", session: "done", why: "" }),
+		scheduled({ id: "bench", name: "Speed of the search", on: true, when: "30 22 * * 0", folder: FOLDER, mode: "plan", model: SMALL, message: said("Run `npm run bench`, and compare it with last week.") }, { at: NOW - 40 * MINUTE, what: "passed", session: "winter", why: "" }),
+		scheduled({ id: "catalogue", name: "Read the old catalogue", on: true, when: "0 */6 * * *", folder: "/made-up/catalogue", message: said("Go on with the old catalogue where the last session ended.") }, { at: NOW - 90 * MINUTE, what: "failed", session: null, why: "There is no folder /made-up/catalogue." }),
+		scheduled({ id: "spring", name: "Spring letter", on: false, when: NOW + 60 * 24 * 60 * MINUTE, project: "seeds", message: said("Write the spring letter to all who lend seeds.") }),
+	];
+	const scheduleOf = (id: string) => {
+		const found = schedules.find((each) => each.id === id);
+		if (!found) throw new Error("This schedule is gone.");
+		return found;
+	};
 	const parts = {
 		backend,
 		shell: {
@@ -356,6 +383,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			shows: async () => {}, keep: async (state) => void (made.begins.kept = state), openPlace: async () => {}, brought: async () => made.brought.shift() ?? null, openFile: async () => {}, openChange: async () => {}, openLink: async () => {},
 			pickFolder: async () => FOLDER, pickFiles: async () => ["/made-up/assets/shelf.png", "/made-up/notes.txt"],
 			fileUrl: async (path) => (path.endsWith(".png") ? PICTURE : "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="),
+			saveChat: async (id) => (made.begins.where === "browser" ? `data:text/markdown;charset=utf-8,${encodeURIComponent((await backend.chatFile(id)).text)}` : null),
 		} satisfies Shell,
 		workspace: {
 			find: async (_folder, words) => ["src/due.ts", "src/loan.ts", "test/due.test.ts", "notes for spring.md"].filter((path) => path.includes(words)),
@@ -403,6 +431,31 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			pages: async () => pages, open: async () => pages[0], close: async () => {}, go: async () => {}, input: async () => {}, size: async () => {},
 			frame: async (_id, after) => (after < 1 ? { version: 1, width: 1280, height: 800, jpeg: SHOT } : null),
 		} as Program["browser"],
+		schedules: {
+			list: async () => [...schedules].sort((a, b) => a.name.localeCompare(b.name)),
+			async save(schedule) {
+				const old = schedules.findIndex((each) => each.id === schedule.id);
+				const saved = scheduled({ ...schedule, id: schedule.id || `s${schedules.length}` }, schedules[old]?.last);
+				schedules.splice(old < 0 ? schedules.length : old, 1, saved);
+				made.tell({ type: "changed", what: "schedules" });
+				return saved;
+			},
+			async remove(id) {
+				schedules.splice(schedules.indexOf(scheduleOf(id)), 1);
+				made.tell({ type: "changed", what: "schedules" });
+			},
+			async run(id) {
+				const { name, message, project, folder } = scheduleOf(id);
+				const began = await backend.create({ title: name, project, folder: folder ?? FOLDER });
+				const origin = { by: "schedule" as const, id, name };
+				made.change(began.id, { type: "add", item: { type: "message", from: origin, ...message, id: 1, at: Date.now() } });
+				made.update(began.id, { origin, state: "working" });
+				scheduleOf(id).last = { at: Date.now(), what: "began", session: began.id, why: "" };
+				made.tell({ type: "changed", what: "schedules" });
+				return info(began.id);
+			},
+			read: async (when) => timed(when),
+		} satisfies Program["schedules"],
 	};
 	const made: MadeUpLibrary = {
 		calls: [], brought: [], fails: {}, loads: 0, values: { "models.default": "workshop/birch-coder-30b" },

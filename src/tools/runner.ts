@@ -4,15 +4,17 @@ import { constants } from "node:os";
 import type { CommandRunner } from "../api";
 import { endAll, endShell, ofBash } from "./processes";
 import { listen, openShell, startedAs } from "./run";
-import { LINE, NONE_LEFT, type ShellProgram } from "./shells";
+import { LINE, NONE_LEFT, shellFor, type ShellProgram } from "./shells";
 
 /** How long the last of its output may take after its end. Longer: something that it left running holds it open. */
 const LAST = 200;
 const wait = (time: number) => new Promise<void>((resolve) => setTimeout(resolve, time));
 
 export const runnerWith = (shellNow: () => ShellProgram): CommandRunner => ({
-	async run(command, { session, input, seconds, most, signal }) {
-		const shell = shellNow();
+	shell: async () => shellNow().kind,
+	async run(command, { shell: kind, session, input, seconds, most, signal }) {
+		const shell = shellFor(kind);
+		if (shell.kind !== kind) throw new Error(`there is no ${kind === "bash" ? "Bash" : "PowerShell"} on this computer`);
 		if (signal.aborted) return { code: null, late: false, out: "", error: "" };
 		const since = Date.now();
 		const child = await openShell(shell, shell.withInput, session, { [LINE]: command });

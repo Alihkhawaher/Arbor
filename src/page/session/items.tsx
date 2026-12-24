@@ -37,7 +37,8 @@ export function SessionLink({ id }: { id: string }) {
 }
 
 const from = (origin: Origin): Child =>
-	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command" : origin.by === "elsewhere" ? `From ${origin.name}` : null;
+	origin.by === "session" ? <>From <SessionLink id={origin.session} /></> : origin.by === "itself" ? "From this session's timer or command"
+	: origin.by === "schedule" ? <>From the schedule <Link onPress={() => go({ page: "schedules" })}><bdi>{origin.name}</bdi></Link></> : origin.by === "elsewhere" ? `From ${origin.name}` : null;
 
 function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const own = item.from.by === "user";

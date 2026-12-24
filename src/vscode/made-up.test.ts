@@ -3,7 +3,7 @@
 import { mock } from "bun:test";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Backend, Event, KnownProvider, NewSession, Project, Provider, SessionInfo, ToPage } from "../api";
+import type { Backend, Event, KnownProvider, NewSession, Project, Provider, Schedule, SessionInfo, ToPage } from "../api";
 import { madeUpSession, tempFolder } from "../testing";
 import type { Arbor } from "../program";
 
@@ -133,6 +133,8 @@ export const code = {
 	panels: [] as Panel[],
 	ran: [] as unknown[][],
 	said: [] as string[],
+	/** What the box for saving a file was given. */
+	saves: [] as object[],
 	/** Texts that were opened. */
 	shown: [] as string[],
 	/** The answers to the next boxes and lists, in order. */
@@ -140,7 +142,10 @@ export const code = {
 	commands: new Map<string, (...args: unknown[]) => unknown>(),
 	serializer: null as null | { deserializeWebviewPanel(panel: Panel, state: unknown): Promise<void> },
 	texts: new Map<string, { provideTextDocumentContent(uri: Uri): Promise<string> }>(),
-	view: null as null | { treeDataProvider: any; badge?: { value: number }; visible: boolean; selection: { id: string }[] },
+	view: null as null | {
+		treeDataProvider: any; badge?: { value: number }; visible: boolean; selection: { id: string }[];
+		has: { id: string; info?: { title: string } }[]; lost: number
+	},
 	editor: undefined as unknown,
 	clipboard: "",
 	selectedInTerminal: "",
@@ -167,11 +172,42 @@ mock.module("vscode", () => ({
 	TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
 	ViewColumn: { Active: -1, Beside: -2 },
 	window: {
-		createTreeView: (_: string, options: { treeDataProvider: unknown }) =>
-			(code.view = {
-				...options, visible: true, selection: [], onDidChangeVisibility: new Emitter().event, dispose() {},
-				async reveal(row: { id: string }) { code.view!.selection = [row]; },
-			} as never),
+		/**
+		 * As VS Code does it: a change throws away the rows at once, it fetches the top ones a little later and then what is under
+		 * the open ones, and it marks only one that it has. `lost`: how often it was asked for one that was thrown away.
+		 */
+		createTreeView: (_: string, options: { treeDataProvider: any }) => {
+			const { treeDataProvider: rows } = options;
+			const under = async (row: unknown): Promise<void> => {
+				if (rows.getTreeItem(row).collapsibleState !== 2) return;
+				if (!view.has.includes(row)) return void view.lost++;
+				const more = await rows.getChildren(row);
+				view.has.push(...more);
+				await Promise.all(more.map(under));
+			};
+			const fetch = async () => {
+				const top = (view.has = [...(await rows.getChildren())]);
+				await pause(90);
+				await Promise.all(top.map(under));
+			};
+			rows.onDidChangeTreeData(() => {
+				view.has = [];
+				setTimeout(fetch, 20);
+			});
+			const view = {
+				...options, visible: true, has: [] as unknown[], selection: [] as unknown[], lost: 0,
+				onDidChangeVisibility: new Emitter().event, dispose() {},
+				async reveal(row: unknown) {
+					let top = row;
+					for (let over = row; over; over = rows.getParent(over)) top = over;
+					if (view.has.includes(top)) return void (view.selection = [row]);
+					view.lost++;
+					throw new Error("Cannot resolve tree item");
+				},
+			};
+			setTimeout(() => fetch().catch(() => {}));
+			return (code.view = view as never);
+		},
 		createWebviewPanel: (type: string) => {
 			const panel = new Panel(type);
 			code.panels.push(panel);
@@ -190,6 +226,7 @@ mock.module("vscode", () => ({
 			return items.find(({ label }) => label === wanted);
 		},
 		showOpenDialog: async () => ((picked) => picked && [Uri.file(String(picked))])(await answer()),
+		showSaveDialog: async (options: object) => (code.saves.push(options), ((picked) => picked && Uri.file(String(picked)))(await answer())),
 		get activeTextEditor() { return code.editor; },
 		tabGroups: { get all() { return code.groups; } },
 	},
@@ -254,6 +291,7 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 		mcp: {} as Record<string, unknown>,
 		adopted: [] as Parameters<Arbor["adopt"]>[0][],
 		files: [] as string[],
+		schedules: [] as Schedule[],
 		open: [] as string[],
 		called: [] as unknown[][],
 		closed: false,
@@ -266,6 +304,7 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 			made.tell({ type: "session", info });
 		},
 	};
+	const timed = (one: Schedule) => ({ ...one, words: `By ${one.when}`, next: null, last: null });
 	const backend = {
 		sessions: async () => [...made.sessions.values()],
 		projects: async () => made.projects,
@@ -308,6 +347,10 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 		}),
 		set: async (key: string, value: unknown) => void (made.set[key] = value),
 		keepFile: async (name: string) => (made.files.push(name), `/kept/${made.files.length}-${name}`),
+		chatFile: async (id: string) => {
+			if (!made.sessions.has(id)) throw new Error("This session is gone.");
+			return { name: "Hats, 24 December.md", text: `# Hats\n\n${"Green. قبعة\n".repeat(3)}` };
+		},
 		templates: async () => [{ id: "shop", title: "", about: "", recorded: true }],
 		useTemplate: async (id: string, look: boolean) =>
 			(made.called.push(["useTemplate", id, look]), madeUpSession({ id: "example" })),
@@ -318,6 +361,18 @@ export function madeUpProgram(sessions: Partial<SessionInfo>[] = []) {
 		mcp: {
 			list: async () => Object.keys(made.mcp).map((name) => ({ name })),
 			save: async (name: string, config: unknown) => void (made.mcp[name] = config),
+		},
+		schedules: {
+			list: async () => made.schedules.map(timed),
+			read: async (when: Schedule["when"]) => {
+				if (typeof when === "string" && !/^([\d*/,-]+ ){4}[\d*/,-]+$/.test(when)) throw new Error("Five fields are needed.");
+				return timed({ when } as Schedule);
+			},
+			save: async (schedule: Schedule) => {
+				if (made.locked) throw new Error("The disk is full.");
+				made.schedules.push(schedule);
+				return timed(schedule);
+			},
 		},
 		adopt: async (past: never) => void made.adopted.push(past),
 		close: async () => void (made.closed = true),

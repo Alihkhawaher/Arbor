@@ -3,8 +3,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { stat } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import * as vscode from "vscode";
 import { type Message, type Place, type Program, serve, type Shell, type ToProgram } from "../api";
+import { writeWhole } from "./moving";
 
 export const TAB = "arbor.page";
 /** Before and after of a change: a text that is not a file. */
@@ -14,7 +17,7 @@ const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|ogg|opus|flac|m4a|
 
 const TITLES: Record<Place["page"], string> = {
 	chat: "New session", stats: "Use of models", settings: "Arbor Settings", vault: "Vault", memory: "Session Memory",
-	connectors: "Connectors", sessions: "Sessions", browser: "Browser",
+	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser",
 };
 
 /** What a tab keeps in VS Code's store of this window, to come back to after a restart. */
@@ -230,6 +233,21 @@ export class Tabs implements vscode.Disposable {
 			fileUrl: async (path) => {
 				if (!MEDIA.test(path)) throw new Error("Only pictures, sound and video are shown here.");
 				return String(tab.panel.webview.asWebviewUri(vscode.Uri.file(path)));
+			},
+			saveChat: async (session) => {
+				const { name, text } = await (await this.program).backend.chatFile(session);
+				const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? homedir();
+				const defaultUri = vscode.Uri.file(join(folder, name));
+				const to = await vscode.window.showSaveDialog({ title: "Save the Chat", defaultUri, filters: { Markdown: ["md"] } });
+				if (!to) return null;
+				await writeWhole(to.fsPath, text).catch((error) => {
+					throw new Error(`The chat could not be saved: ${error.message}`, { cause: error });
+				});
+				// The page doesn't wait until it is read.
+				void vscode.window.showInformationMessage(`The chat is saved in ${to.fsPath}.`, "Open").then((picked) =>
+					picked && vscode.commands.executeCommand("vscode.open", to, { viewColumn: beside() }),
+				);
+				return null;
 			},
 		};
 	}

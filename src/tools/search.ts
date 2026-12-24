@@ -5,7 +5,7 @@ import { statSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { Worker } from "node:worker_threads";
 import type { Args, Check, Tool, ToolContext } from "../api";
-import { count, neededText, oneLine, schema, textOf } from "./args";
+import { count, neededText, oneLine, schema, textOf, wholeOf } from "./args";
 import { isFar, pathOf, shown, slashes } from "./files";
 import { asksToRead } from "./places";
 import { needs, notThere } from "./read";
@@ -144,10 +144,10 @@ function placeIn(args: Args, { session }: ToolContext, pattern = ""): { place: s
 	return { place, rest: parts.slice(fixed.length).join("/") };
 }
 
-function checked(what: string, place: string, context: ToolContext): Check {
+function checked(what: string, pattern: string, place: string, context: ToolContext): Check {
 	const { folder } = context.session;
 	const where = place === folder ? "" : ` in ${shown(folder, place)}`;
-	return { title: `${what}${where}`, inPlan: true, changes: [], needs: needs(asksToRead(context, place)) };
+	return { title: `${what} ${oneLine(pattern, 60)}${where}`, ...wholeOf(pattern, 60), inPlan: true, changes: [], needs: needs(asksToRead(context, place)) };
 }
 
 const LEFT_OUT = " Files that .gitignore names are left out.";
@@ -162,8 +162,7 @@ export const searchTool: Tool = {
 	}),
 	kind: "read",
 	also: ["search_codebase", "grep", "search_file_content", "search_files", "search", "codebase_search"],
-	check: (args, context) => checked(`Search for ${oneLine(neededText(args, "pattern"), 60)}`, placeIn(args, context).place,
-		context),
+	check: (args, context) => checked("Search for", neededText(args, "pattern"), placeIn(args, context).place, context),
 	async run(args, context) {
 		const { folder } = context.session;
 		const pattern = neededText(args, "pattern");
@@ -198,7 +197,7 @@ export const findTool: Tool = {
 		"path?": ["string", "The folder to look in; the session's folder when missing."] }),
 	kind: "read",
 	also: ["find_files", "file_search", "list_files"],
-	check: (args, context) => checked(`Find ${oneLine(neededText(args, "pattern"), 60)}`,
+	check: (args, context) => checked("Find", neededText(args, "pattern"),
 		placeIn(args, context, neededText(args, "pattern")).place, context),
 	async run(args, context) {
 		const { folder } = context.session;

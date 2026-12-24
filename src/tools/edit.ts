@@ -29,7 +29,9 @@ function contentOf(path: string): Content | null {
 	throw new Error(`${slashes(path)} is ${decoded ? `in ${decoded.encoding}` : "no text"}, so nothing was changed. Change it with a command, or make it UTF-8 first.`);
 }
 
-function tool(changes: Changes, plan: (args: Args, path: string, context: ToolContext) => Change,
+/** `given`: what the call itself says of the old text and the new one. */
+function tool(changes: Changes, given: (args: Args) => [old: string, now: string | undefined],
+	plan: (args: Args, path: string, context: ToolContext) => Change,
 	done: (change: Change, name: string) => string): Pick<Tool, "kind" | "check" | "run"> {
 	return {
 		kind: "edit",
@@ -38,7 +40,10 @@ function tool(changes: Changes, plan: (args: Args, path: string, context: ToolCo
 			const name = shown(context.session.folder, path);
 			const same = { inPlan: NOT_IN_PLAN, changes: [path], needs: [asksToEdit(context, path)] };
 			// Nothing on another computer is looked at before the user said yes.
-			if (isFar(path)) return { title: `Edit ${name}`, ...same };
+			if (isFar(path)) {
+				const [old, now = ""] = given(args);
+				return { title: `Edit ${name}${isTrue(args, "replace_all") ? ", in every place" : ""}`, detail: diffOf(old, now), detailKind: "diff", ...same };
+			}
 			const { before, after } = plan(args, path, context);
 			return { title: `${before ? "Edit" : "Make"} ${name}`, detail: diffOf(before?.text ?? "", after), detailKind: "diff",
 				...same };
@@ -56,6 +61,7 @@ function tool(changes: Changes, plan: (args: Args, path: string, context: ToolCo
 				throw new Error(`${slashes(path)} can't be written: ${reason(error)}.`);
 			}
 			changes.saw(id, path);
+			changes.wrote(id, path);
 			return { ok: true, text: done(change, shown(context.session.folder, path)) };
 		},
 	};
@@ -67,7 +73,7 @@ export const writeTool = (changes: Changes): Tool => ({
 	schema: schema({ file_path: ["string", "The file: from the session's folder on, or a whole path."],
 		content: ["string", "All of its text."] }),
 	also: ["write", "create", "create_file", "write_to_file"],
-	...tool(changes, (args, path, { session }) => {
+	...tool(changes, (args) => ["", textOf(args, "content")], (args, path, { session }) => {
 		const content = textOf(args, "content");
 		if (content === undefined) throw new Error('Nothing was written: "content" is missing.');
 		const before = contentOf(path);
@@ -77,6 +83,8 @@ export const writeTool = (changes: Changes): Tool => ({
 		return { path, before, after: before ? withEnds(content, lineEnd(before.text)) : content };
 	}, ({ before, after }, name) => (before ? `Replaced ${name}: it had ${count(linesOf(before.text).length, "line")}, now ${linesOf(after).length}.` : `Made ${name} with ${count(linesOf(after).length, "line")}.`)),
 });
+
+const texts = (args: Args): [old: string, now: string | undefined] => [textOf(args, "old_string") ?? "", textOf(args, "new_string")];
 
 export const editTool = (changes: Changes): Tool => ({
 	name: "edit",
@@ -88,8 +96,8 @@ export const editTool = (changes: Changes): Tool => ({
 		"replace_all?": ["boolean", "True: every place where old_string is."],
 	}),
 	also: ["editor", "replace", "search_replace", "str_replace", "str_replace_editor", "replace_in_file", "edit_file"],
-	...tool(changes, (args, path, { session }) => {
-		const [old, now] = [textOf(args, "old_string") ?? "", textOf(args, "new_string")];
+	...tool(changes, texts, (args, path, { session }) => {
+		const [old, now] = texts(args);
 		const name = shown(session.folder, path);
 		if (now === undefined) throw new Error('Nothing was changed: "new_string" is missing.');
 		const before = contentOf(path);

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, honest, type Item, ModelError, OUTPUT_KEPT, type Port,
-	type Program, serve, type Setting, type ToPage, type ToProgram,
+	type Program, type Schedules, serve, type Setting, type ToPage, type ToProgram,
 } from "./index";
 
 const text = (id: number, words = ""): Item => ({ type: "text", id, at: 0, text: words });
@@ -79,7 +79,7 @@ test("a setting takes only its own values", () => {
 });
 
 /** A page and a program with JSON between them, as over a WebSocket. */
-function pair(backend: Partial<Backend>) {
+function pair(backend: Partial<Backend>, schedules: Partial<Schedules> = {}) {
 	const hearing = new Set<(event: Event) => void>();
 	const listen = (hear: (event: Event) => void) => {
 		hearing.add(hear);
@@ -93,7 +93,7 @@ function pair(backend: Partial<Backend>) {
 		send: (message) => queueMicrotask(() => page.receive(JSON.parse(JSON.stringify(message)))),
 		receive() {},
 	};
-	const leave = serve({ listen, backend } as unknown as Program, host);
+	const leave = serve({ listen, backend, schedules } as unknown as Program, host);
 	const tell = (event: Event) => {
 		for (const hear of hearing) hear(event);
 	};
@@ -115,6 +115,15 @@ test("questions get their own answers, and a failure its words", async () => {
 	expect(await program.backend.totals(0)).toEqual([]);
 	expect(await program.backend.stop("a")).toBeNull();
 	await expect(failed).rejects.toThrow("No session a.");
+});
+
+test("a page reaches the schedules, and what is wrong with a time comes back in words", async () => {
+	const { program } = pair({}, { read: async (when) => {
+		if (when === "x") throw new Error("Five fields are needed.");
+		return { words: "Each day at 08:00", next: [1] };
+	} });
+	expect(await program.schedules.read("0 8 * * *")).toEqual({ words: "Each day at 08:00", next: [1] });
+	await expect(program.schedules.read("x")).rejects.toThrow("Five fields are needed.");
 });
 
 test("a page is told of a server that still loads its model, and of no other failure's kind", async () => {

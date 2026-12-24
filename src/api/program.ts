@@ -15,7 +15,7 @@ export interface Program {
 	workspace: Workspace; // `src/tools`
 	mcp: McpServers; // `src/connect`
 	vault: Vault; connectors: Connectors; // `src/connect`
-	memory: Memory; browser: Browser; // `src/extras`
+	memory: Memory; browser: Browser; schedules: Schedules; // `src/extras`
 }
 
 export interface Backend {
@@ -40,8 +40,13 @@ export interface Backend {
 	stopJob(session: string, job: string): Promise<void>;
 	answer(session: string, item: number, answer: Answer): Promise<void>; // To `ToolItem.ask`. One that comes too late does nothing.
 	compact(session: string): Promise<void>;
-	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<void>; // Only while it rests.
-	undoRestore(session: string): Promise<void>; // Takes the last `restore` back, once.
+	restore(session: string, item: number, what: { files: boolean; chat: boolean }): Promise<string[]>; // Only while it rests. Gives the files that stayed as they are; the chat names them.
+	undoRestore(session: string): Promise<string[]>; // Takes the last `restore` back, once.
+	/**
+	 * The whole chat as Markdown, to keep outside of Arbor, as it is now; `name`: for its file, one that every system takes. Without the
+	 * system prompt and what the model thought, and with no secret that the chat doesn't show either.
+	 */
+	chatFile(session: string): Promise<{ name: string; text: string }>;
 	projects(): Promise<Project[]>;
 	saveProject(project: Project): Promise<Project>;
 	removeProject(id: string): Promise<void>; // Its sessions stay, outside any project.
@@ -72,7 +77,7 @@ export type Place =
 	| { page: "chat"; session: string | null; under?: Pick<NewSession, "parent" | "project" | "folder"> }
 	| { page: "stats"; session: string | null }
 	| { page: "settings"; at: string }
-	| { page: "vault" | "memory" | "connectors" | "sessions" }
+	| { page: "vault" | "memory" | "connectors" | "sessions" | "schedules" }
 	| { page: "browser"; id: string | null };
 
 /** What is around a page: VS Code's window, or the program behind a browser. */
@@ -89,6 +94,8 @@ export interface Shell {
 	pickFiles(): Promise<string[]>;
 	brought(): Promise<Message | null>; // For the message box: what the user sent here from the editor, once. "changed" tells of it.
 	fileUrl(path: string): Promise<string>; // An address from which this page can load a picture, sound or video of the disk.
+	/** Saves `Backend.chatFile`, whole or not at all. VS Code asks where to and says that it is done: null. A browser downloads it from the address this gives. */
+	saveChat(session: string): Promise<string | null>;
 }
 
 /** The files a session works on. */
@@ -130,8 +137,6 @@ export interface Vault {
 	/** The file in which its key lies open, as this system keeps no keys: the page says so for as long as it is so. Null: the system has it. */
 	openKey(): Promise<string | null>;
 	log(before: number | null): Promise<{ at: number; name: string; did: string; who: string; session: string | null }[]>;
-	/** The file in which its key lies open, as this system keeps no keys: the page says so for as long as it is so. Null: the system has it. */
-	openKey(): Promise<string | null>;
 }
 
 export interface Connector {
@@ -143,6 +148,38 @@ export interface Connector {
 }
 
 export type Connectors = { list(): Promise<Connector[]>; setOn(name: string, on: boolean): Promise<void> };
+
+/** A message of the user's that begins a new session at its times. It has a project or a folder; the engine fills in what else is missing. */
+export interface Schedule extends Pick<NewSession, "project" | "folder" | "model" | "thinking" | "mode"> {
+	id: string; // Empty: it is new.
+	name: string; on: boolean; message: Message;
+	/** By this computer's clock: the five fields of cron, e.g. "0 8 * * 1-5", or once at this time: then it is off afterwards. */
+	when: string | number;
+}
+
+export interface ScheduleInfo extends Schedule {
+	words: string; // When, as the user reads it: "Monday to Friday at 08:00".
+	next: number | null; // Null: it is off, or its only time is over.
+	/**
+	 * What came of its last time. "passed": the session of the time before, this one, still worked or waited for the user. "failed": none
+	 * began, and `why` says it: no model is set up, the folder is gone. It stays on.
+	 */
+	last: { at: number; what: "began" | "passed" | "failed"; session: string | null; why: string } | null;
+}
+
+/** They go off only while an Arbor runs that stays (VS Code, `arbor web`), and each time in one of them only. */
+export interface Schedules {
+	list(): Promise<ScheduleInfo[]>; // By name.
+	/**
+	 * Takes the place of the one with this id; an id that isn't there (letters and digits) makes a new one with it. Fails without a name, a
+	 * message, or a project or folder, and with times that can't be read; one that is on must have a time to come.
+	 */
+	save(schedule: Schedule): Promise<ScheduleInfo>;
+	remove(id: string): Promise<void>; // The sessions it began stay.
+	run(id: string): Promise<SessionInfo>; // Now, also when it is off or its last session still works. Its times stay as they are.
+	/** For what is being typed: in words, and the next three times. Fails with what is wrong with it. */
+	read(when: Schedule["when"]): Promise<{ words: string; next: number[] }>;
+}
 
 /** An entry of the session memory. */
 export interface Memo {

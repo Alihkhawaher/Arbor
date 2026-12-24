@@ -7,7 +7,7 @@ import { entryAt, isFar, onWindows, pathOf } from "./files";
 import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
 import type { Shell } from "./reading";
-import { GOES, isKnown, LEADS, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
+import { GOES, isKnown, LEADS, ofGit, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
 
 export interface Step {
 	name: string; // The program, as `programName` gives it. Empty: only something is written.
@@ -182,6 +182,12 @@ function readInside(step: Step, depth: number, all: Steps): void {
 	const texts = code ? [code] : SHELLS.has(name) ? command.texts.map((text): [string, Shell] => [text, "bash"]) : [];
 	step.inner = texts.length > 0;
 	for (const text of texts) read(...text, at, depth + 1, all, step.given);
+	if (name === "git") {
+		const [sub, rest] = ofGit(args);
+		const code = /^(?:(?:-q|--quiet) )?foreach (?:(?:-q|--quiet|--recursive) )*(.+)$/s.exec(rest.join(" "));
+		// In a folder of each submodule: no checkpoint holds what is in there.
+		if (sub === "submodule" && code) read(code[1], "bash", [], depth + 1, all, null);
+	}
 	if (name !== "find" && name !== "fd") return;
 	for (let from = args.findIndex(isExec); from >= 0; ) {
 		const end = args.findIndex((arg, n) => n > from && /^[;+]$/.test(arg));

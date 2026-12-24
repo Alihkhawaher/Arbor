@@ -1,7 +1,7 @@
 /** What reaches out: the vault, MCP servers, connectors, and media. */
 
 import { join } from "node:path";
-import type { Connectors, Host, McpServers, OldArbor, Secrets, SessionInfo, Setting, ToolSource, Vault } from "../api";
+import type { Connectors, Host, McpServers, OldArbor, Secrets, Setting, ToolSource, Vault } from "../api";
 import { ConnectorTools, FREE as CONNECTORS_FREE, TIME } from "./connectors/tools";
 import { FFMPEG } from "./media/ffmpeg";
 import { MADE, MediaTools } from "./media/make";
@@ -17,13 +17,7 @@ export interface Given {
 	old?: OldArbor; // Its vault is copied once.
 }
 
-/** Before a turn's tools are gathered `ready` is waited for, at most about 2 seconds; `changed` tells what the user changed. */
-export interface Early {
-	ready(session: SessionInfo): Promise<void>;
-	changed(what: "providers" | "settings"): void;
-}
-
-export interface Connect { source: ToolSource & Early; secrets: Secrets; vault: Vault; mcp: McpServers; connectors: Connectors }
+export interface Connect { source: ToolSource; secrets: Secrets; vault: Vault; mcp: McpServers; connectors: Connectors }
 
 const line = (key: string, label: string, help: string, value = ""): Setting => ({
 	key, label, help, page: "Media", kind: { type: "text", lines: false }, default: value,

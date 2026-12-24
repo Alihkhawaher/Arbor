@@ -1,4 +1,5 @@
 import type { Setting } from "../api";
+import { WORK } from "./prompt";
 
 /** The engine's own settings; the other parts bring theirs. */
 export const SETTINGS: Setting[] = [
@@ -19,5 +20,9 @@ export const SETTINGS: Setting[] = [
 	{
 		key: "rules.own", page: "Rules", label: "Your rules", kind: { type: "text", lines: true }, default: "",
 		help: "Every new session reads them, before a project's AGENTS.md and CLAUDE.md.",
+	},
+	{
+		key: "rules.prompt", page: "Rules", label: "System prompt", kind: { type: "text", lines: true }, default: WORK,
+		help: "How a model is to work. New sessions take a change, and others when they are made shorter. Arbor adds what it needs, and your rules.",
 	},
 ];

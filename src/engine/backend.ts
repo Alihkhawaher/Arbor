@@ -3,8 +3,9 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import {
-	type Backend, fits, type Item, type Message, type PastSession, type SessionChange, type SessionInfo, type ToolItem,
+	type Backend, fits, type Item, type Message, type PastSession, type SessionChange, type SessionInfo, type Stayed, type ToolItem,
 } from "../api";
+import { chatFile } from "./chatfile";
 import { contextUse } from "./compact";
 import { newId, reason } from "./disk";
 import { type Core, isFolder } from "./engine";
@@ -14,6 +15,8 @@ import type { Kept } from "./store";
 import { templates, useTemplate } from "./templates";
 
 const SWITCHED = "The user has read your plan and agrees to it: carry it out now.";
+
+const bare = (text: unknown) => String(text).replace(/\r\n?/g, "\n").trim();
 
 export function makeBackend(core: Core): Backend {
 	const { store, servers } = core;
@@ -32,6 +35,18 @@ export function makeBackend(core: Core): Backend {
 			store.programs.release(folder);
 			if (talk.queue.length) core.begin(talk);
 		}
+	}
+
+	/** Names the files that a restore left as they are. */
+	function tell(id: string, stayed: Stayed[]): string[] {
+		for (const why of ["changed", "unclear"] as const) {
+			const names = stayed.filter((one) => one.why === why).map(({ path }) => path);
+			if (!names.length) continue;
+			const [as, them] = names.length === 1 ? ["it is", "it"] : ["they are", "them"];
+			const some = names.slice(0, 20).join(", ") + (names.length > 20 ? ` and ${names.length - 20} more` : "");
+			core.note(id, `Left as ${as}, since something else ${why === "changed" ? "changed" : "may have changed"} ${them}: ${some}`);
+		}
+		return stayed.map(({ path }) => path);
 	}
 
 	async function remove(id: string) {
@@ -137,30 +152,33 @@ export function makeBackend(core: Core): Backend {
 		},
 
 		async restore(id, item, { files, chat }) {
-			if (!files && !chat) return;
-			await whileAtRest(id, async () => {
+			if (!files && !chat) return [];
+			const stayed = await whileAtRest(id, async () => {
 				if (!findMessage(store.log(id), item)) throw new Error("There is no such message in this chat.");
-				if (files) await core.checkpoints.restore(core.info(id), item);
+				const stayed = files ? await core.checkpoints.restore(core.info(id), item) : [];
 				const talk = core.talk(id);
 				core.write(talk, (log) => log.add({ t: "back", to: chat ? item : null, files }));
 				if (chat) talk.change({ type: "cut", from: item });
+				return tell(id, stayed);
 			});
 			if (chat) core.update(id, { usage: null });
+			return stayed;
 		},
-		async undoRestore(id) {
-			await whileAtRest(id, async () => {
+		undoRestore: (id) =>
+			whileAtRest(id, async () => {
 				const talk = core.talk(id);
 				const last = core.write(talk, (log) => log.last);
 				if (last?.t !== "back")
 					throw new Error(
 						"There is nothing to take back: the last restore was undone already, or the chat went on after it.",
 					);
-				if (last.files) await core.checkpoints.undo(core.info(id));
+				const stayed = last.files ? await core.checkpoints.undo(core.info(id)) : [];
 				core.write(talk, (log) => log.add({ t: "forth" }));
 				if (last.to !== null) talk.anew();
-			});
-		},
+				return tell(id, stayed);
+			}),
 
+		chatFile: async (id) => chatFile(core, id),
 		projects: async () => store.projects.get(),
 		async saveProject({ id, name, folder }) {
 			if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
@@ -202,7 +220,9 @@ export function makeBackend(core: Core): Backend {
 			const setting = core.settings.find((one) => one.key === key);
 			if (!setting) throw new Error(`There is no setting "${key}".`);
 			if (value !== null && !fits(setting, value)) throw new Error(`"${setting.label}" can't have this value.`);
-			store.set(key, value);
+			// What is the same as the default isn't kept, so that a later version's text comes by itself.
+			const same = setting.kind.type === "text" && bare(value) === bare(setting.default);
+			store.set(key, same ? null : value);
 			core.changed("settings");
 			core.lookAgain();
 		},

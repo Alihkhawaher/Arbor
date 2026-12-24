@@ -15,7 +15,7 @@ test("the part as a whole: tools, settings, memory, and an end that waits", asyn
 	const session = madeUpSession();
 	const tools = source.tools(session);
 	expect(tools.map(({ name }) => name)).toEqual([
-		"memory_search", "memory_read", "browser_open", "browser_act", "browser_read", "browser_run", "browser_storage", "continue_later",
+		"memory_search", "memory_read", "browser_open", "browser_act", "browser_read", "browser_run", "browser_storage", "continue_later", "schedule",
 	]);
 	for (const tool of tools) {
 		expect(JSON.stringify(tool.schema).length + tool.about.length).toBeLessThan(2_200);
@@ -32,7 +32,7 @@ test("the part as a whole: tools, settings, memory, and an end that waits", asyn
 	};
 	source.turnEnded?.(session, [{ id: 1, at: Date.now(), type: "text", text: "Hello from the turn" }, step]);
 	await until(async () => (await memory.search({ words: "green" }, null)).found.length);
-	const later = tools.at(-1);
+	const later = tools.at(-2);
 	await later?.run({ note: "x", minutes: 5 }, madeUpContext({}, host));
 	expect(readdirSync(join(host.data, "extras")).sort()).toEqual(["memory", "timers"]);
 	source.sessionGone?.(session.id);

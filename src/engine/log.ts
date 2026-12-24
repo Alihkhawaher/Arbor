@@ -54,9 +54,13 @@ export type Entry =
 	| { t: "back"; to: number | null; files: boolean } // Taken back to before this item; null: only the files.
 	| { t: "forth" }; // Takes the `back` before it back.
 type Line = Entry & { next: number };
+type Back = Extract<Line, { t: "back" }>;
 
 export const INTERRUPTED =
 	"This call was stopped before its end. What it did until then is not known: look before you do it again.";
+
+/** The user's own words, also those that a schedule kept for them. */
+export const isUsers = ({ by }: Origin) => by === "user" || by === "schedule";
 
 /** The number of its first item. */
 export function idOf(entry: Entry): number {
@@ -65,14 +69,15 @@ export function idOf(entry: Entry): number {
 	return "id" in entry ? entry.id : 0;
 }
 
-/** The entries of a chat from the last one on, without what was taken back, until `take` returns true. */
-function walk(path: string, take: (entry: Entry) => boolean | void) {
+/** The entries of a chat from the last one on, without what was taken back, until `take` returns true. `back`: where that was. */
+function walk(path: string, take: (entry: Entry) => boolean | void, back?: (line: Back) => void) {
 	let gone = Number.POSITIVE_INFINITY;
 	let undone = false;
 	readBack(path, (line: Line) => {
 		if (line.t === "forth") undone = true;
 		else if (line.t === "session") return false;
 		else if (line.t === "back") {
+			if (!undone && line.next <= gone) back?.(line);
 			if (!undone && line.to !== null) gone = Math.min(gone, line.to);
 			undone = false;
 		} else if (idOf(line) < gone) return take(line);
@@ -83,13 +88,16 @@ function walk(path: string, take: (entry: Entry) => boolean | void) {
 /** Only to add to: it knows the next number and the last line, no more. */
 export class LogFile {
 	next = 1;
-	last: Entry | null = null;
+	last: Entry | null = null; // Notes don't count: they are for the user only.
 	readonly #lines: Lines;
 
 	constructor(readonly path: string) {
 		this.#lines = new Lines(path);
+		let known = false;
 		readBack(path, (line: Line) => {
-			this.next = line.next ?? 1;
+			if (!known) this.next = line.next ?? 1;
+			known = true;
+			if (line.t === "note") return false;
 			this.last = line;
 			return true;
 		});
@@ -97,7 +105,7 @@ export class LogFile {
 
 	add(entry: Entry) {
 		this.#lines.add({ next: this.next, ...entry });
-		this.last = entry;
+		if (entry.t !== "note") this.last = entry;
 	}
 
 	close() {
@@ -183,7 +191,7 @@ export class Log extends LogFile {
 	/** The files the user gave, also before the last summary. */
 	given(): string[] {
 		const files = this.entries.flatMap((entry) =>
-			entry.t === "message" && entry.from.by === "user" && !entry.blocked ? entry.files : [],
+			entry.t === "message" && isUsers(entry.from) && !entry.blocked ? entry.files : [],
 		);
 		return [...(this.compacted?.given ?? []), ...files];
 	}
@@ -296,6 +304,21 @@ export function itemsOf(entry: Entry): Item[] {
 	return [];
 }
 
+/** What an entry has for the page, with a row for each call of an answer: the one of its result, if it has any, came before. */
+function rowsOf(entry: Entry, whole: boolean, runs: boolean): Item[] {
+	const items = whole && entry.t === "result" ? [wholeItem(entry)] : itemsOf(entry);
+	if (entry.t === "answer") {
+		const now = runs && ({ state: "running", output: "" } as const);
+		entry.answer.calls.forEach((call, n) => items.push({ ...brokenOff(entry.ids.calls[n], entry.at, call.name), ...now }));
+	}
+	return items;
+}
+
+/** Every item from the last one on, one at a time; of those with the same number the first counts. `back`: as in `walk`. */
+export function eachItem(path: string, { runs }: { runs: boolean }, take: (item: Item) => void, back: (line: Back) => void) {
+	walk(path, (entry) => rowsOf(entry, false, runs).forEach(take), back);
+}
+
 /** Every item of a chat, whole, the oldest first. */
 export function allItems(path: string): Item[] {
 	return readItems(path, Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, { whole: true }).items;
@@ -310,14 +333,7 @@ export function readItems(
 ): { items: Item[]; more: boolean } {
 	const items = new Map<number, Item>();
 	walk(path, (entry) => {
-		const found = whole && entry.t === "result" ? [wholeItem(entry)] : itemsOf(entry);
-		for (const item of found) if (item.id < before) items.set(item.id, item);
-		if (entry.t === "answer") {
-			entry.answer.calls.forEach((call, n) => {
-				const id = entry.ids.calls[n];
-				if (id < before && !items.has(id)) items.set(id, { ...brokenOff(id, entry.at, call.name), ...(runs && { state: "running", output: "" }) });
-			});
-		}
+		for (const item of rowsOf(entry, whole, runs)) if (item.id < before && !items.has(item.id)) items.set(item.id, item);
 		// The results of an answer stand behind it, each with a smaller number than what may have come between them.
 		return (entry.t === "answer" || entry.t === "message") && items.size > most;
 	});
