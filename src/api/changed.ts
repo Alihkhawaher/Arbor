@@ -9,7 +9,7 @@ export interface Changed {
 	name: string; // As the user calls it: "src/main.ts", the skill "deploy", "Your rules".
 	path: string | null; // As in `FileChange`, whole where it is outside of the session's folder. Null: it is no file, as the user's own rules.
 	state: "new" | "changed" | "gone"; added: number; removed: number;
-	/** Arbor could take it back when this was written: it has what was before, or it is new. If it still can: `History.look`. */
+	/** Arbor could take it back when this was written: it has what was before, or it is new. If it still can says the history when it looks. */
 	kept: boolean;
 }
 
