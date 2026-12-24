@@ -16,17 +16,11 @@ export interface EngineParts {
 	commands?: CommandRunner;
 }
 
-const NOT_YET = "There is no history yet.";
-
 export async function openEngine(parts: EngineParts): Promise<Engine> {
 	const core = new Core(parts);
 	return {
 		backend: makeBackend(core),
-		// Not written yet: its page is empty until it is.
-		history: {
-			list: async () => ({ rows: [], more: false }), look: async () => ({ can: false, says: NOT_YET, change: "" }),
-			bringBack: () => Promise.reject(new Error(NOT_YET)), forget: async () => {},
-		},
+		history: core.history,
 		listen: (hear) => core.listen(hear),
 		adopt: async (past) => adopt(core, past),
 		close: () => core.close(),

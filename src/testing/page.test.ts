@@ -1,6 +1,9 @@
 /** The page in a real browser, by keys and mouse, with a made-up program behind it: in the installed Edge or Chrome without a window. Skipped where there is none. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
@@ -1485,6 +1488,18 @@ describe("the page", () => {
 		expect(await row()).toContain("3 models");
 		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
 	}, 30_000);
+
+	inPage("what is wrong with a provider stands in its form as well, whole, until something is tried there", async () => {
+		const why = "The key of Workshop was given for https://one.example, so it wasn't sent to https://two.example. Type it in again.";
+		let models = () => Promise.reject<ModelInfo[]>(new ModelError("key", why));
+		await openAt({ page: "settings", at: "Models" }, (program) => (program.backend = { ...program.backend, models: () => models() }));
+		await browser.click(".settings [aria-label=Providers] .row button");
+		await browser.until("document.querySelector('dialog .field-wrong')");
+		expect(await run("document.querySelector('dialog .field-wrong').textContent")).toBe(why);
+		models = () => new Promise(() => {});
+		await browser.click("dialog button[type=submit]");
+		await browser.until("!document.querySelector('dialog .field-wrong')");
+	});
 
 	inPage("a second provider of one name gets another one as a proposal, and those that have the same are told apart", async () => {
 		const at = (id: string, port: number) => ({ id, name: "Your own server", known: "custom", values: { url: `http://127.0.0.1:${port}/v1` }, secrets: [] });
@@ -3087,6 +3102,51 @@ describe("the page", () => {
 		expect(lastCall(made, "shell.openPlace")).toEqual([{ page: "chat", session: "late", item: 8 }]);
 	});
 
+	inPage("with the real engine: what a turn wrote stands in the history with before and after, and is brought back from there", async () => {
+		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
+		mkdirSync(join(data, "connect"), { recursive: true });
+		// The system's place for keys is not for tests.
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		writeFileSync(join(folder, "a.txt"), "the first words\n");
+		const call = (name: string, args: object) => ({ calls: [{ name, args }] });
+		const models = madeUpModels([call("read", { file_path: "a.txt" }), call("write", { file_path: "a.txt", content: "other words\n" }), { text: "Done." }]);
+		const arbor = await openArbor({ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} }, { models: () => models, openConnect, openTools, openExtras, openEngine });
+		const web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: null });
+		try {
+			await arbor.backend.saveProvider({ ...PROVIDER, id: "" }, {});
+			await arbor.backend.models(PROVIDER.id, true);
+			const { id } = await arbor.backend.create({ folder, title: "Try it", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+			await arbor.backend.send(id, { text: "Write it", files: [] });
+			await browser.open(web.address, "document.querySelector('.tree > .row')");
+			await browser.until("document.querySelector('.tree').textContent.includes('Try it')");
+			await run("[...document.querySelectorAll('.top button')].find((each) => each.textContent === 'History').click()");
+			const line = (words: string) => `[...document.querySelectorAll('.done > button')].find((each) => each.textContent.includes('${words}'))`;
+			await browser.until(line("a.txt"), 10_000);
+			await run(`${line("a.txt")}.click()`);
+			await browser.until("document.querySelector('.done .buttons')");
+			expect(await run("document.querySelector('.done .opened-row').textContent")).toMatch(/the first words[^]*other words/);
+			// One of the user's own, which goes back.
+			await arbor.backend.set("rules.own", "Be brief.");
+			await browser.until("document.querySelector('[role=group] > .done:not(:has(.opened-row))')?.textContent.includes('ules')");
+			await run("document.querySelector('[role=group] > .done > button').click()");
+			await browser.until("[...document.querySelectorAll('.done .buttons button')].some((each) => each.textContent === 'Bring it back')");
+			expect(await run("document.querySelector('.done .opened-row').textContent")).toContain("Be brief.");
+			await press("Bring it back");
+			await browser.until("document.querySelectorAll('[role=group] > .done').length > 3 || document.querySelector('.notice')");
+			expect([(await arbor.backend.settings()).values["rules.own"], await run("document.querySelector('.notice')?.textContent ?? null")]).toEqual(["", null]);
+			await press("Show it in its session");
+			await browser.until("document.querySelector('.long-list')?.textContent.includes('Done.')");
+			// The files of the project, by the real program.
+			await run("[...document.querySelectorAll('.top button')].find((each) => each.textContent === 'Files').click()");
+			await browser.until("document.querySelector('.files-list')?.textContent.includes('a.txt')", 10_000);
+		} finally {
+			await browser.open("about:blank", "true");
+			await web.close().catch(() => {});
+			await arbor.close();
+		}
+	}, 60_000);
+
 	inPage("the history of one session is forgotten only after a question, and the letters that hide are seen", async () => {
 		await openAt({ page: "history", session: "late" }, (program) => {
 			const { list } = program.history;
@@ -3324,6 +3384,78 @@ describe("the page", () => {
 			await arbor.close();
 		}
 	}, 60_000);
+
+	inPage("with the real engine: a sign-in typed in the browser is kept, the model signs in with it, and has neither the name nor the password", async () => {
+		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
+		mkdirSync(join(data, "connect"), { recursive: true });
+		// The system's place for keys is not for tests.
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		// Edge looks for this folder in the user's home, and the tests' home is empty.
+		mkdirSync(join(homedir(), "AppData/Local"), { recursive: true });
+		const [user, password] = ["mira-of-the-shop", "made-up !word(7)"];
+		const sent: string[] = [];
+		const shop = createServer(async (ask, answer) => {
+			let body = "";
+			for await (const piece of ask) body += piece;
+			if (ask.method === "POST") sent.push(body);
+			const inside = ask.method === "POST" ? "<p>Welcome in" : "<form method=post action='/in'><input name=user autofocus><input type=password name=word><button>Sign in</button></form>";
+			answer.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Shop</title>${inside}`);
+		});
+		await new Promise<void>((done) => shop.listen(0, "127.0.0.1", done));
+		const { port } = shop.address() as AddressInfo;
+		const site = `http://localhost:${port}`;
+		const call = (name: string, args: object) => ({ calls: [{ name, args }] });
+		const models = madeUpModels([
+			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill" }), call("browser_open", { url: `http://127.0.0.1:${port}/` }),
+			call("browser_act", { action: "fill" }), call("vault_list", {}), { text: "Done." },
+		]);
+		const arbor = await openArbor(
+			{ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} },
+			{ models: () => models, openConnect, openTools, openExtras, openEngine },
+		);
+		const web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: (address) => browser.open(address, "document.querySelector('.screen, .sheet')") });
+		try {
+			expect(arbor.problems).toEqual([]);
+			const { id: tab } = await arbor.browser.open(`${site}/`);
+			await web.open({ page: "browser", id: tab });
+			await browser.until("document.querySelector('.stage img')?.complete");
+			await run("document.querySelector('.stage textarea').focus()");
+			for (const key of [...user, "Tab", ...password, "Enter"]) await browser.key(key);
+			await browser.until("document.querySelector('.offer')", 15_000);
+			expect(await run("document.querySelector('.offer > span').textContent")).toBe(`Keep your sign-in ${user} for ${site} in your vault?`);
+			expect((await arbor.vault.list()).filter(({ kind }) => kind === "login")).toEqual([]);
+			await run("[...document.querySelectorAll('.offer .button')].find((each) => each.textContent === 'Keep').click()");
+			await browser.until("!document.querySelector('.offer')");
+			await web.open({ page: "vault" });
+			await browser.until(`[...document.querySelectorAll('.row')].some((each) => each.textContent.includes('localhost:${port}') && each.textContent.includes('${user}'))`);
+
+			const { backend } = arbor;
+			await backend.saveProvider({ ...PROVIDER, id: "" }, {});
+			await backend.models(PROVIDER.id, true);
+			const { id } = await backend.create({ folder, title: "Sign in", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+			await backend.send(id, { text: "Sign in at the shop", files: [] });
+			for (let time = 0; (await backend.sessions()).find((one) => one.id === id)?.state !== "idle"; time++) {
+				if (time > 600) throw new Error("The turn doesn't end.");
+				await wait(50);
+			}
+			const form = new URLSearchParams({ user, word: password }).toString();
+			expect(sent).toEqual([form, form]);
+			const read = JSON.stringify([models.requests, (await backend.open(id)).items]);
+			for (const seen of [`localhost-${port}`, "Welcome in", `The vault has no sign-in for http://127.0.0.1:${port}`]) expect(read).toContain(seen);
+			for (const hidden of [user, password, encodeURIComponent(password), form]) expect(read).not.toContain(hidden);
+			const [entry] = (await arbor.vault.list()).filter(({ kind }) => kind === "login");
+			expect((await arbor.vault.log(null, entry.name)).map(({ did, who, to, session }) => [did, who, to, session])).toEqual([
+				["read", "the browser", site, id], ["added", "the browser", "", null],
+			]);
+		} finally {
+			await web.close().catch(() => {});
+			await browser.open("about:blank", "true");
+			await arbor.close();
+			shop.closeAllConnections();
+			shop.close();
+		}
+	}, 90_000);
 
 	inPage("from Arbor's own server: nothing the page does is held back, and it finds its way back after a break", async () => {
 		await openPage(browser, null, "dark", "testing/parts.tsx");

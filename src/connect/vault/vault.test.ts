@@ -245,7 +245,7 @@ test("the values of the vault before this one are copied once, and that one stay
 	const store = vault(at, old);
 	expect(await store.get("connectors/shop/token", "a test")).toBe(SECRET);
 	expect(await store.get("mine", "a test")).toBe("new");
-	expect((await store.list())[0]).toMatchObject({ label: "Old one", changed: 2 });
+	expect((await store.list()).at(-1)).toMatchObject({ label: "Old one", changed: 2 });
 	expect(readFileSync(file).equals(before)).toBe(true);
 	await store.set("connectors/shop/token", null, "a test");
 	expect(await vault(at, old).get("connectors/shop/token", "a test")).toBeNull();
@@ -429,3 +429,175 @@ test.if(
 	writeFileSync(file, JSON.stringify({ in: "windows", sealed: Buffer.alloc(200, 1).toString("base64") }));
 	expect(await vaultKey(file, true).catch(String)).toContain("another user or on another computer");
 }, 60_000);
+
+const SHOP = "https://shop.example";
+const login = (fields: Record<string, string> = {}) => (
+	{ label: "The shop", kind: "login" as const, fields: { site: "shop.example/sign-in?a=1", user: "sam", password: SECRET, ...fields } }
+);
+
+test("each kind keeps its fields: the open ones stand on the page, the hidden ones only on a click", async () => {
+	const at = folder();
+	const screen = vault(at).screen();
+	const name = await screen.add(login({ otp: "MADEUPOTP" }));
+	expect(name).toBe("the-shop");
+	expect(await screen.add(login())).toBe("the-shop-2");
+	const number = "4000 0000 0000 1234";
+	const card = await screen.add({ label: "Blue", kind: "card", fields: { holder: "Sam", until: "08/29", number, code: "987" } });
+	const note = await screen.add({ name: "door", label: "", kind: "note", fields: { text: "made-up words" } });
+	await screen.add({ name: "provider-key", label: "A key", kind: "key", fields: { value: "made-up-key" } });
+	const list = await vault(at).list();
+	expect(list.map(({ label, kind, open: seen, ask }) => [label, kind, seen, ask])).toEqual([
+		["A key", "key", {}, false], ["Blue", "card", { holder: "Sam", until: "08/29", last4: "1234" }, false], ["door", "note", {}, false],
+		["The shop", "login", { site: SHOP, user: "sam" }, false], ["The shop", "login", { site: SHOP, user: "sam" }, false],
+	]);
+	const said = JSON.stringify([list, await screen.log(null)]);
+	for (const hidden of [SECRET, "MADEUPOTP", number, "987", "made-up words"]) expect(said).not.toContain(hidden);
+	for (const file of readdirSync(at)) {
+		const bytes = readFileSync(join(at, file));
+		for (const seen of [SECRET, "shop.example", "Sam", "made-up words"]) expect(bytes.includes(seen), `${seen} in ${file}`).toBe(false);
+	}
+	expect(await screen.reveal(name, "password")).toBe(SECRET);
+	expect(await screen.reveal(card, "code")).toBe("987");
+	expect(await screen.reveal(note, "text")).toBe("made-up words");
+	expect([await screen.reveal(name, "user"), await screen.reveal(card, "password")]).toEqual(["", ""]);
+	expect((await screen.log(null, card)).map(({ did, who }) => [did, who])).toEqual([["shown", "you"], ["added", "you"]]);
+});
+
+test("what doesn't fit is refused, and nothing is kept of it", async () => {
+	const store = vault(folder());
+	const screen = store.screen();
+	for (const [entry, why] of [
+		[login({ site: "shop example" }), "no address of a site"], [login({ site: "" }), "no address of a site"],
+		[login({ site: "file:///etc" }), "no address of a site"], [login({ password: "" }), "nothing secret"],
+		[login({ number: "1" }), "no such field in a sign-in"], [{ ...login(), ask: true }, "can't ask each time"],
+		[{ ...login(), name: "mcp/one/key" }, "Arbor's own"], [{ ...login(), name: "with a blank" }, "A name in the vault has"],
+	] as const) await expect(screen.add(entry)).rejects.toThrow(why);
+	expect(await screen.list()).toEqual([]);
+	await screen.add({ ...login({ site: "http://localhost:3000/x" }), name: "here" });
+	await expect(screen.add({ ...login(), name: "here" })).rejects.toThrow("already");
+	await expect(store.set("here", "x", "a test")).rejects.toThrow("is a sign-in in the vault, and no key");
+	expect(await store.get("here", "the connector weather")).toBeNull();
+	expect((await screen.log(null, "here")).map(({ did }) => did)).toEqual(["refused", "added"]);
+	await expect(screen.change("gone", { label: "x" })).rejects.toThrow("no such entry");
+});
+
+test("a change touches only what it names", async () => {
+	const at = folder();
+	const store = vault(at);
+	const screen = store.screen();
+	const name = await screen.add(login({ otp: "MADEUPOTP" }));
+	await screen.add({ name: "a/key", label: "Mine", kind: "key", fields: { value: SECRET } });
+	const db = new DatabaseSync(join(at, "vault.db"));
+	ending.push(() => db.close());
+	db.exec("UPDATE entries SET changed = 5; UPDATE secrets SET changed = 5");
+	const seen = async (of: string) => (await store.list()).find((entry) => entry.name === of)!;
+	await screen.change(name, { label: "Another", fields: { user: "kim", site: "https://other.example:8443/" } });
+	await screen.change("a/key", { label: "Yours" });
+	expect(await seen(name)).toMatchObject({ label: "Another", changed: 5, open: { user: "kim", site: "https://other.example:8443" } });
+	expect(await seen("a/key")).toMatchObject({ label: "Yours", changed: 5 });
+	expect([await screen.reveal(name, "password"), await screen.reveal("a/key", "value")]).toEqual([SECRET, SECRET]);
+	await screen.change(name, { fields: { password: "another", otp: "", user: "" } });
+	await screen.change("a/key", { fields: { value: "another" } });
+	expect(await seen(name)).toMatchObject({ label: "Another", open: { site: "https://other.example:8443" } });
+	expect(Math.min((await seen(name)).changed, (await seen("a/key")).changed)).toBeGreaterThan(5);
+	expect(await screen.reveal(name, "otp")).toBe("");
+	await screen.remove(name);
+	await screen.remove("a/key");
+	expect(await store.names()).toEqual([]);
+	expect((await screen.log(null, name)).map(({ did }) => did).slice(0, 2)).toEqual(["removed", "changed"]);
+});
+
+test("a sign-in goes to its own site and nowhere else, a card and a note to nobody", async () => {
+	const at = folder();
+	const store = vault(at);
+	const screen = store.screen();
+	const name = await screen.add(login({ otp: "MADEUPOTP" }));
+	const card = await screen.add({ label: "Blue", kind: "card", fields: { number: "4000 0000 0000 1234" } });
+	const note = await screen.add({ label: "Door", kind: "note", fields: { text: "made-up words" } });
+	await store.set("a/key", SECRET, "a test");
+	const used: string[] = [];
+	const context = { session: { id: "s1" }, did: ({ secret }: { secret: string }) => used.push(secret) } as never;
+	const take = (of: string, to: string | null, fields = ["user", "password", "otp"]) => store.take(context, { name: of, fields, who: "the browser", at: to });
+
+	expect(await store.fits(SHOP)).toEqual([{ name, label: "The shop", kind: "login", fields: ["user", "password"] }]);
+	expect(await take(name, SHOP)).toEqual({ user: "sam", password: SECRET });
+	expect(await take(name, SHOP, ["user"])).toEqual({ user: "sam" });
+	expect(await store.take(context, { name: "a/key", fields: ["value"], who: "the connector weather", at: null })).toEqual({ value: SECRET });
+	expect(used).toEqual(["The shop", "The shop", "a/key"]);
+	const others = ["http://shop.example", "https://shop.example:8443", "https://www.shop.example", "https://shop.example.evil.example", "", "null", null];
+	for (const other of others) {
+		expect(await store.fits(other ?? "")).toEqual([]);
+		await expect(take(name, other)).rejects.toThrow(`the sign-in for ${SHOP}, and goes nowhere else`);
+	}
+	await expect(take(card, SHOP)).rejects.toThrow("is a card");
+	await expect(take(note, SHOP)).rejects.toThrow("is a note");
+	await expect(take("a/key", SHOP)).rejects.toThrow("is a key");
+	await expect(take("gone", SHOP)).rejects.toThrow("no such entry");
+	expect(used).toHaveLength(3);
+	const [last, ...log] = await screen.log(null, name);
+	expect([last.did, last.to, last.who, last.session]).toEqual(["refused", "", "the browser", "s1"]);
+	expect(log.filter(({ did }) => did === "read").map(({ to }) => to)).toEqual([SHOP]);
+
+	const old = await screen.add({ ...login({ site: "http://shop.example" }), name: "old" });
+	expect(await store.fits("http://shop.example")).toEqual([]);
+	await expect(take(old, "http://shop.example")).rejects.toThrow("only over https");
+	for (const at of ["http://localhost.evil.example", "http://127.0.0.1.evil.example"]) {
+		await screen.change(old, { fields: { site: at } });
+		await expect(take(old, at)).rejects.toThrow("only over https");
+	}
+	await screen.change(old, { fields: { site: "http://127.0.0.1:81" } });
+	expect(await take(old, "http://127.0.0.1:81", ["user"])).toEqual({ user: "sam" });
+
+	// Neither another entry's seal nor a key's counts here, whatever stands beside it.
+	await screen.add({ ...login({ site: "evil.example", password: "x" }), name: "evil" });
+	const db = new DatabaseSync(join(at, "vault.db"));
+	ending.push(() => db.close());
+	db.prepare("UPDATE entries SET sealed = (SELECT sealed FROM entries WHERE name = ?) WHERE name = 'evil'").run(name);
+	await expect(take("evil", SHOP)).rejects.toThrow("damaged");
+	expect((await store.fits(SHOP)).map((one) => one.name)).toEqual([name]);
+	expect((await store.list()).find((one) => one.name === "evil")!.about).toContain("damaged");
+	await screen.remove("evil");
+});
+
+test("a sign-in typed by hand is kept only when the user wants it", async () => {
+	const store = vault(folder());
+	expect(await store.signIn(SHOP, "sam", SECRET, false)).toBe("new");
+	expect([await store.names(), (await store.log(null)).length]).toEqual([[], 1]);
+	expect(await store.signIn(SHOP, "sam", SECRET, true)).toBe("new");
+	expect(await store.signIn(SHOP, "sam", SECRET, true)).toBe("same");
+	expect(await store.signIn(SHOP, "sam", "another", false)).toBe("changed");
+	expect(await store.screen().reveal("shop.example", "password")).toBe(SECRET);
+	expect(await store.signIn(SHOP, "sam", "another", true)).toBe("changed");
+	expect(await store.screen().reveal("shop.example", "password")).toBe("another");
+	expect(await store.signIn(SHOP, "kim", "another", true)).toBe("new");
+	expect(await store.signIn("http://localhost:3000", "sam", "another", true)).toBe("new");
+	await expect(store.signIn("http://shop.example", "sam", "another", true)).rejects.toThrow("https");
+	expect((await store.list()).map(({ name, label }) => [name, label])).toEqual([
+		["localhost-3000", "localhost:3000"], ["shop.example", "shop.example"], ["shop.example-2", "shop.example (kim)"],
+	]);
+	expect((await store.log(null, "shop.example")).filter(({ who }) => who === "the browser").map(({ did }) => did)).toEqual(["changed", "added"]);
+});
+
+test("a vault from before the kinds keeps all it has as keys, and a copy of it stays", async () => {
+	const at = folder();
+	const before = vault(at);
+	await before.change("provider/hazel/key", SECRET, "a test", "");
+	await before.change("weather/key", "another", "a test", "The weather");
+	await before.close();
+	const db = new DatabaseSync(join(at, "vault.db"));
+	db.exec("DROP TABLE entries; ALTER TABLE log DROP COLUMN place");
+	const log = db.prepare("SELECT count(*) AS lines FROM log").get();
+	db.close();
+
+	await Promise.all([1, 2, 3].map(() => vault(at).list())); // Three windows at once.
+	const store = vault(at);
+	expect((await store.list()).map(({ name, label, kind, of, ask }) => [name, label, kind, of, ask])).toEqual([
+		["provider/hazel/key", "Hazel", "key", "server", null], ["weather/key", "The weather", "key", "user", false],
+	]);
+	expect([await store.get("provider/hazel/key", "x"), await store.get("weather/key", "x")]).toEqual([SECRET, "another"]);
+	const copy = new DatabaseSync(join(at, "vault-before-kinds.db"));
+	ending.push(() => copy.close());
+	expect(copy.prepare("SELECT name FROM secrets ORDER BY name").all().map(({ name }) => name)).toEqual(["provider/hazel/key", "weather/key"]);
+	expect(copy.prepare("SELECT count(*) AS lines FROM log").get()).toEqual(log);
+	expect(existsSync(join(folder(), "vault-before-kinds.db"))).toBe(false);
+});

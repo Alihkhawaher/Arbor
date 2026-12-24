@@ -225,8 +225,7 @@ export function FilesScreen({ folder: asked }: { folder: string | null }) {
 		return () => removeEventListener("keydown", hear);
 	}, []);
 
-	const count = shown?.found.length ?? 0;
-	const weight = picked.reduce((sum, entry) => sum + entry.size, 0);
+	const [count, weight] = [shown?.found.length ?? 0, picked.reduce((sum, entry) => sum + entry.size, 0)];
 	return (
 		<div className="screen narrow-aware files">
 			<div className="files-head">

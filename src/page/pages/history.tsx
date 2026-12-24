@@ -9,7 +9,7 @@ import { FileIcon, kindOf } from "../parts/file-icon";
 import { MenuButton } from "../parts/menu";
 import { Sheet, Sure } from "../parts/sheet";
 import { Path } from "../parts/turn";
-import { arbor, go, run, say, sessions, useAsked } from "../program";
+import { arbor, go, run, say, sessions, useAsked, useSession } from "../program";
 import { nameOf, seen } from "../say";
 import { Counts, SessionLink } from "../session/items";
 import { Change } from "../text/text";
@@ -92,7 +92,6 @@ export function HistoryScreen({ session }: { session?: string }) {
 	useEffect(() => void (changes && look("news")), [changes]);
 	const known = sessions.use();
 	const title = session && (known.find(({ id }) => id === session)?.title ?? rows?.[0]?.title ?? "one session");
-	const filtered = Boolean(words || project || what || who);
 	return (
 		<Sheet
 			title="History" about={title ? <>What was done in <bdi>{title}</bdi>.</> : "What was done in all sessions, and what you changed in Arbor. What only reads isn't here."}
@@ -127,7 +126,7 @@ export function HistoryScreen({ session }: { session?: string }) {
 					))}
 				</section>
 			))}
-			{rows?.length === 0 && <p className="quiet">{filtered ? "Nothing here fits this." : "Nothing yet. What your sessions change, run and send will be here."}</p>}
+			{rows?.length === 0 && <p className="quiet">{words || project || what || who ? "Nothing here fits this." : "Nothing yet. What your sessions change, run and send will be here."}</p>}
 			{more && <Button kind="plain" onPress={() => void look("more")}>Older ones</Button>}
 			{forget && (
 				<Sure title={forget.session ? `Forget the history of “${forget.title}”?` : "Forget the whole history?"} does="Forget" onClose={() => setForget(null)} onYes={() => void run(arbor.history.forget(forget.session).then(() => look("anew")))}>
@@ -137,8 +136,6 @@ export function HistoryScreen({ session }: { session?: string }) {
 		</Sheet>
 	);
 }
-
-const clock = (at: number) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** One thing that was done. A press shows all that is known of it. */
 function Done({ row, there }: { row: HistoryRow; there: boolean }) {
@@ -155,7 +152,7 @@ function Done({ row, there }: { row: HistoryRow; there: boolean }) {
 	return (
 		<div className="done">
 			<button type="button" className="line-row" aria-expanded={open} onClick={() => setOpen(!open)}>
-				<span className="number">{clock(row.at)}</span>
+				<span className="number">{new Date(row.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
 				<span className="lead">{ICONS[row.kind]}</span>
 				<span className={names("cut", letters)} data-tip={what}><bdi>{what.split("\n")[0]}</bdi></span>
 				{state !== "done" && <span className={state === "failed" ? "bad" : "quiet"}>{state}</span>}
@@ -167,7 +164,7 @@ function Done({ row, there }: { row: HistoryRow; there: boolean }) {
 			{open && (
 				<div className="opened-row">
 					<dl>{facts.map(([name, fact, letters]) => fact && [<dt key={name}>{name}</dt>, <dd key={`${name} is`} className={letters}>{fact}</dd>])}</dl>
-					{changed.map((one, at) => <One key={at} row={row.id} at={at} one={one} alone={changed.length === 1} />)}
+					{changed.map((one, at) => <One key={at} row={row} at={at} one={one} alone={changed.length === 1} />)}
 					{more > 0 && <p className="quiet">And {more.toLocaleString("en")} more.</p>}
 					{there && row.session && <Button kind="plain" icon={<MessageSquare size={14} />} onPress={() => go({ page: "chat", session: row.session, item: row.item })}>Show it in its session</Button>}
 				</div>
@@ -177,7 +174,7 @@ function Done({ row, there }: { row: HistoryRow; there: boolean }) {
 }
 
 /** One of what was changed: before and after, and the way back. Asked for only when it is opened. */
-function One({ row, at, one, alone }: { row: string; at: number; one: Changed; alone: boolean }) {
+function One({ row, at, one, alone }: { row: HistoryRow; at: number; one: Changed; alone: boolean }) {
 	const [open, setOpen] = useState(alone);
 	const kind = KINDS.find(([kind]) => kind === one.kind)?.[1] ?? "Other";
 	const name = seen(one.name);
@@ -195,10 +192,11 @@ function One({ row, at, one, alone }: { row: string; at: number; one: Changed; a
 	);
 }
 
-function Back({ row, at, one }: { row: string; at: number; one: Changed }) {
-	const [way] = useAsked(() => arbor.history.look(row, at), [row, at], "history");
+function Back({ row: { id, session }, at, one }: { row: HistoryRow; at: number; one: Changed }) {
+	// Nothing is brought back while the session works: what it says then doesn't hold when the turn is over.
+	const [way] = useAsked(() => arbor.history.look(id, at), [id, at, useSession(session)?.state], "history");
 	const [sent, setSent] = useState(false);
-	const bring = () => (setSent(true), void run(arbor.history.bringBack(row, at)).then(() => setSent(false)));
+	const bring = () => (setSent(true), void run(arbor.history.bringBack(id, at)).then(() => setSent(false)));
 	if (!way) return null;
 	const files = unified(way.change);
 	return (

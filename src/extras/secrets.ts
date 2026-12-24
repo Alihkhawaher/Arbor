@@ -18,12 +18,13 @@ export class Hidden {
 		// A password comes letter by letter: what was known of it goes again.
 		for (const known of this.values) if (value.startsWith(known)) this.values.delete(known);
 		const coded = encodeURIComponent(value);
-		for (const form of [value, coded, coded.replaceAll("%20", "+"), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString("base64")]) this.values.add(form);
+		for (const form of [value, coded, coded.replaceAll("%20", "+"), new URLSearchParams({ a: value }).toString().slice(2), JSON.stringify(value).slice(1, -1), Buffer.from(value).toString("base64")]) this.values.add(form);
 	}
 
+	/** Without these values alone. */
+	strip = (text: string) => [...this.values].sort((a, b) => b.length - a.length).reduce((text, value) => text.replaceAll(value, HIDDEN), text);
 	clean(text: string): string {
-		for (const value of [...this.values].sort((a, b) => b.length - a.length)) text = text.replaceAll(value, HIDDEN);
-		return text
+		return this.strip(text)
 			// JSON, also inside of a text, also cut off at its end; numbers too.
 			.replace(/(\\?")([^"\\\n]{1,60})\1(\s*:\s*)(?:\1((?:\\\\\\"|(?!\1)(?:\\[^]|[^\\]))*)(?:\1|\\?$)|(-?\d[\w.+-]*))/g, (all, quote, name, between, words, digits) =>
 				(hides(name, words ?? digits) ? `${quote}${name}${quote}${between}${quote}${HIDDEN}${quote}` : all))

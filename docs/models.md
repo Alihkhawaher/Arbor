@@ -20,6 +20,10 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
   address changes, then the new key comes. A change that breaks off leaves a key missing, never one at the wrong address: it has to be
   typed again then. Another region, or another resource in Azure, is another address. Another path, or the
   same address with or without its `http://`, keeps the key.
+  This holds for `providers.json`, too: beside a provider with a key stands the host that the key was given for, sealed by the vault, so no
+  other program can write it. When the address there is changed by hand, nothing is sent. The provider's line and its form in the settings
+  say why, and the key is typed in again there, or the old address is put back. Keys from before Arbor did this are for the address that
+  they had at the first start. A server that leads on to another address isn't followed: neither the key nor the chat goes there.
 - **The list of models** comes from the server. What it doesn't say (window, prices, whether it sees) is filled in from Arbor's own
   table of the big families, or stays unknown and shows as such. It counts for the provider as it is now: after a change of its address
   or its key, in this window or another one, or in a terminal, its server is asked anew.

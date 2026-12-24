@@ -40,7 +40,7 @@ One page and one engine, put together in two ways. Both work on the same folder,
 
 `arbor web` has it beside every page.
 
-- **One thing that scrolls:** New session, Schedules, Browser and Files, then the projects with their sessions. The field that
+- **One thing that scrolls:** New session, Schedules, Browser, Files and History, then the projects with their sessions. The field that
   finds a session stays above it, and the small icons stay under it: settings, vault, connectors, session memory, use of models.
 - **Under Schedules** stand four at most: those that run now, then the next ones with their times. The arrow folds them.
 - **Under Projects** a line says how many sessions wait for you and how many work. A press goes to the one; of several it lists what each

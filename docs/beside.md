@@ -6,7 +6,7 @@ The installed Chrome, Edge or Chromium, run for Arbor alone: without a window, w
 are not in it. Its page is drawn in a tab of Arbor's, where the user sees what the model does and can click and type as well. While
 the user is at it, the model waits.
 
-- **Tools:** `browser_open`, `browser_act` (click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
+- **Tools:** `browser_open`, `browser_act` (fill, click, type, press, select, scroll and so on), `browser_read` (text, screenshot,
   console, requests), `browser_run` (JavaScript), `browser_storage` (cookies and storage). What the model reads has numbers for all
   it can use, and each answer ends with what went wrong since the last look: errors in the console, requests that failed.
 - **Asking:** the user's own pages (`localhost`, a file of the project) are used without a question. On the pages of others, using
@@ -39,8 +39,21 @@ the user is at it, the model waits.
   when the session is deleted. What the user downloads in a page of their own stays.
 - **Secrets:** passwords, session cookies and keys are hidden from what the model reads and from the memory. A password that is
   typed into a page is shown nowhere.
+- **Signing in from the vault:** when the page shows a sign-in form, the model reads which entries of the vault are for this site: their
+  names and labels, never a value. With `fill` Arbor fills in the user name and the password, or the one of them that the page asks for, and
+  sends the form in the same step. That needs no yes, also not in a schedule, as the vault is there for it. In Plan it is refused.
+  - **Where:** only on the origin that the entry was made for, as the browser itself names it, and in a frame only when that is of the
+    page's own site. A form for a new password, with several fields for one, gets nothing.
+  - **What asks all the same:** a form that sends to another origin, once in a session; one whose button says more than a sign-in, such as
+    "Delete my account", or one with a password alone whose button Arbor doesn't know, as anything else that is sent; and buying, each time.
+  - **Who gets the password:** the site. It is cut out of all that the model reads, the requests and errors among it, and the user name
+    out of the field and the requests. If the page still shows the field afterwards, it is emptied. A script of the model's and a
+    password of the vault are never on the same page: whichever comes second waits until the page is loaded again. What the site itself
+    shows once it has signed the user in, the name among it, the model reads as on any page.
 - **A sign-in that you type into a page** is offered for the vault, in a line over the page *Browser*: *Keep*, *Not now* or *Never for this
-  site*, which the settings keep as a list. For another password than the vault has, *Update*. The model hears nothing of the offer.
+  site*, which the settings keep as a list. For another password than the vault has, *Update*. It comes only when your own hand wrote the
+  password, on the page's own site, and the page asks for none any more some seconds after it was sent. What the model types is never
+  offered, and it hears nothing of the offer. Until you answer, the password is only in the program's memory, and it is gone with the page.
 - **From the chat to the page:** a press on what a browser's step was about shows the page this session works on, on Arbor's page
   *Browser*. While the session works or waits for you, a line above the message box leads there as well.
 - Each session has a page of its own, sixteen at most at the same time. The browser starts with the first one and ends with the
@@ -137,7 +150,7 @@ as a list with its date, kind and size, the way there to press or to type, and a
 ## History
 
 The page *History* has what was done in all sessions, the newest first: files changed, commands run, what left this computer, what changed in skills, rules,
-connectors, servers, memory, schedules and settings. What only reads isn't in it.
+connectors, servers, memory, schedules and settings. What only reads isn't in it. What it knows, and what can be brought back: [sessions.md](sessions.md).
 
 - **To find something:** words, one filter for the kind of change, commands, or what left this computer, one for who did it (the sessions, or the user on
   Arbor's pages), and one for the project.
