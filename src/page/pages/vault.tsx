@@ -103,7 +103,7 @@ export function VaultScreen() {
 			</List>
 			{list?.length === 0 && <p className="quiet">None yet. The keys of providers and MCP servers come here by themselves.</p>}
 			{list && list.length > 0 && shown?.length === 0 && <p className="quiet">{searched.length ? "Nothing found." : "None of this kind yet."}</p>}
-			<Log looked={looked} />
+			<Log after={[looked, list]} />
 			{open?.what === "see" && open.entry && <Seen entry={open.entry} reveal={reveal} onChange={(seen) => open.entry && void write(open.entry, seen)} onClose={close} />}
 			{open?.what === "write" && <SecretForm entry={open.entry} kind={kind || undefined} seen={open.seen} onClose={close} />}
 			{open?.what === "remove" && open.entry && (
@@ -229,13 +229,13 @@ export function SecretForm({ entry, name: known = entry?.name, kind: first = "lo
 /** The log's words that need others in a sentence. */
 const DID: Record<string, string> = { shown: "looked at", missing: "looked for", allowed: "was allowed", refused: "was refused" };
 
-/** Who had what, the newest first. */
-function Log({ looked }: { looked: number }) {
+/** Who had what, the newest first. `after`: what it is read again after, a look at a value and a change of the vault. */
+function Log({ after }: { after: unknown[] }) {
 	const [log, setLog] = useState<Used>([]);
 	const [more, setMore] = useState(true);
 	const read = (before: number | null) =>
 		arbor.vault.log(before).then((next) => (setLog((all) => (before === null ? next : [...all, ...next])), setMore(next.length > 0)), say);
-	useEffect(() => void read(null), [looked]);
+	useEffect(() => void read(null), after);
 	return (
 		<section aria-label="Its log">
 			<h2>Who used them</h2>
