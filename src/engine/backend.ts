@@ -277,7 +277,7 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 		usage: info.usage ?? null,
 		recorded: info.recorded,
 	};
-	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", jobs: [], queued: [] };
+	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", now: null, jobs: [], queued: [] };
 	const tools = new Map(
 		core.sources
 			.flatMap((source) => source.tools(session))

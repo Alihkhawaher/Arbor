@@ -24,7 +24,7 @@ const DAY = 24 * 60 * MINUTE;
 
 /** `since`: the times before that, when it was made, changed or switched on, are none of its. */
 interface Kept extends Schedule { since: number }
-type Last = NonNullable<ScheduleInfo["last"]>;
+type Last = ScheduleInfo["past"][number];
 
 export class Timetable {
 	private host: Host | null = null;
@@ -76,7 +76,7 @@ export class Timetable {
 		const { id, when } = kept;
 		const done = this.done({ ...kept, since });
 		const on = kept.on && !(typeof when === "number" && when <= done);
-		return { ...kept, on, words: words(when), next: on ? next(when, Math.max(done, this.now())) : null, last: this.last(id) };
+		return { ...kept, on, words: words(when), next: on ? next(when, Math.max(done, this.now())) : null, past: [this.last(id)].filter((last) => last !== null) };
 	}
 
 	private last(id: string): Last | null {
@@ -301,7 +301,7 @@ export class Timetable {
 		},
 	};
 
-	private line({ id, name, on, words, next, last }: ScheduleInfo): string {
+	private line({ id, name, on, words, next, past: [last] }: ScheduleInfo): string {
 		const came = last && `last on ${date(last.at)}: ${{ began: `began ${last.session}`, passed: `passed over, as ${last.session} still worked`, failed: `failed. ${last.why}` }[last.what]}`;
 		return [`${id}: "${name}"`, words, next ? `next on ${date(next)}` : on ? "" : "off", came].filter(Boolean).join("; ");
 	}

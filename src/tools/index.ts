@@ -2,7 +2,7 @@
 
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Checkpoints, CommandRunner, Host, Setting, Tool, ToolSource, Workspace } from "../api";
+import type { Checkpoints, CommandRunner, Files, Host, Setting, Tool, ToolSource, Workspace } from "../api";
 import { namedBy } from "./args";
 import { askTool, Skills } from "./ask";
 import { Changes } from "./changes";
@@ -45,7 +45,7 @@ const withNames = (tool: Tool): Tool => ({ ...tool, named: (args) => namedBy(too
 
 /** `files`: the folder of what comes with this part, its skills. `servers`: the names of the MCP servers that are on. */
 export function openTools({ data, files, servers }: { data: string; files: string; servers?: () => string[] }): { source: ToolSource; workspace: Workspace;
-	checkpoints: Checkpoints; commands: CommandRunner } {
+	files: Files; checkpoints: Checkpoints; commands: CommandRunner } {
 	const kept = join(data, "checkpoints");
 	const changes = new Changes(kept);
 	const checkpoints = new OwnCheckpoints(kept, changes);
@@ -80,7 +80,10 @@ export function openTools({ data, files, servers }: { data: string; files: strin
 		},
 	};
 	const runner = runnerWith(shell);
-	return { source, workspace, checkpoints, commands: { shell: runner.shell, run(command, how) {
+	// Not written yet: the page "Files" says so until it is.
+	const none = () => Promise.reject(new Error("Arbor can't show files yet."));
+	const hand: Files = { places: async () => [], list: none, search: none, make: none, rename: none, put: none, bin: none };
+	return { source, workspace, files: hand, checkpoints, commands: { shell: runner.shell, run(command, how) {
 		changes.unseen.add(how.session.id); // A hook may change files, too.
 		return runner.run(command, how);
 	} } };

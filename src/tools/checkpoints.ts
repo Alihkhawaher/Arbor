@@ -709,6 +709,10 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		});
 	}
 
+	// Not written yet: the history does without them until they are.
+	changedSince = async () => [];
+	bringBack = async () => ({ can: false, says: "One file alone can't be brought back yet.", change: "" });
+
 	async forget(session: string): Promise<void> {
 		await this.alone(session, async () => rmSync(join(this.folder, session), { recursive: true, force: true }));
 		for (const map of [this.running, this.open]) map.delete(session);

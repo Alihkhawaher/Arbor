@@ -205,6 +205,7 @@ export class Core {
 			...this.store.session(id),
 			state: this.#state(id, waiting),
 			asking: talk?.asking ?? "auto",
+			now: null, // Not worked out yet.
 			jobs: [...(talk?.jobs.values() ?? [])].map(({ job }) => job),
 			queued: [...(talk?.queue ?? []), ...(talk?.left ?? [])].map(({ id, message }) => ({ id, text: message.text })),
 		};

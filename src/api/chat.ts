@@ -8,7 +8,9 @@
  */
 
 import type { Live } from "./models";
+import type { Place } from "./program";
 import type { Origin, SessionInfo } from "./session";
+import type { SecretUse } from "./vault";
 import type { ToolKind } from "./tools";
 
 type ItemBase = { id: number; at: number };
@@ -52,12 +54,18 @@ export type Ask =
 	| { type: "approval"; why: string[]; again: string | null; inPerson?: true }
 	| { type: "question"; question: string; options: string[] } // The user can always type an answer, also where there are options.
 	/** A password box. What is typed goes to the vault under this name: no chat, model or tool ever has it. */
-	| { type: "secret"; name: string; why: string };
+	| { type: "secret"; name: string; why: string }
+	/**
+	 * The vault's own question before one use of an entry (`Secrets.take`). Only the user's answer to this very one is a yes: Bypass, a
+	 * setting, a hook and a lasting yes don't reach it. It stands only here, never on the disk: `Host.items` hasn't got it.
+	 */
+	| ({ type: "use" } & SecretUse);
 
 export type Answer =
 	| { type: "approval"; yes: boolean; again: boolean; words: string } // `words` of a no go to the model as the reason.
 	| { type: "question"; text: string }
-	| { type: "secret"; value: string | null }; // Null: the user won't give it.
+	| { type: "secret"; value: string | null } // Null: the user won't give it.
+	| { type: "use"; yes: boolean }; // For this one time.
 
 type Fields<T> = T extends Item ? Partial<Omit<T, "id" | "type">> : never;
 export type Change =
@@ -75,7 +83,8 @@ export type Event =
 	| { type: "session"; info: SessionInfo } // A session is new, or something of it changed: its state, name, model, numbers.
 	| { type: "sessionGone"; session: string }
 	/** Ask again for what you show of it. */
-	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "brought" }
+	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "history" | "brought" }
+	| { type: "front"; place: Place | null } // VS Code's side bar only, also right after its `begin`: what the tab in front shows.
 	| { type: "frame"; page: string }; // `Browser.frame` has a newer picture of this page.
 
 /** What a page holds of a chat: its end, and what it has fetched before that. */

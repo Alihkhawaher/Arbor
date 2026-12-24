@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, honest, type Item, ModelError, OUTPUT_KEPT, type Port,
+	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, type History, honest, type Item, ModelError, OUTPUT_KEPT, type Port,
 	type Program, type Schedules, serve, type Setting, type ToPage, type ToProgram,
 } from "./index";
+import { madeUpHistory } from "../testing/shelves";
 
 const text = (id: number, words = ""): Item => ({ type: "text", id, at: 0, text: words });
 const tool = (id: number): Item => ({
@@ -79,7 +80,7 @@ test("a setting takes only its own values", () => {
 });
 
 /** A page and a program with JSON between them, as over a WebSocket. */
-function pair(backend: Partial<Backend>, schedules: Partial<Schedules> = {}) {
+function pair(backend: Partial<Backend>, others: { schedules?: Partial<Schedules>; history?: History } = {}) {
 	const hearing = new Set<(event: Event) => void>();
 	const listen = (hear: (event: Event) => void) => {
 		hearing.add(hear);
@@ -93,7 +94,7 @@ function pair(backend: Partial<Backend>, schedules: Partial<Schedules> = {}) {
 		send: (message) => queueMicrotask(() => page.receive(JSON.parse(JSON.stringify(message)))),
 		receive() {},
 	};
-	const leave = serve({ listen, backend, schedules } as unknown as Program, host);
+	const leave = serve({ listen, backend, ...others } as unknown as Program, host);
 	const tell = (event: Event) => {
 		for (const hear of hearing) hear(event);
 	};
@@ -118,12 +119,28 @@ test("questions get their own answers, and a failure its words", async () => {
 });
 
 test("a page reaches the schedules, and what is wrong with a time comes back in words", async () => {
-	const { program } = pair({}, { read: async (when) => {
+	const { program } = pair({}, { schedules: { read: async (when) => {
 		if (when === "x") throw new Error("Five fields are needed.");
 		return { words: "Each day at 08:00", next: [1] };
-	} });
+	} } });
 	expect(await program.schedules.read("0 8 * * *")).toEqual({ words: "Each day at 08:00", next: [1] });
 	await expect(program.schedules.read("x")).rejects.toThrow("Five fields are needed.");
+});
+
+test("the history comes in pages, the newest first, and what can't be brought back says why", async () => {
+	const { program } = pair({}, { history: madeUpHistory(() => {}) });
+	const first = await program.history.list({}, null);
+	const second = await program.history.list({}, first.rows[199].id);
+	expect([first.rows.length, first.more, second.rows.length > 0]).toEqual([200, true, true]);
+	expect(first.rows.every(({ at }, index) => !index || at <= first.rows[index - 1].at)).toBe(true);
+	const { rows } = await program.history.list({ only: "files", session: "late", words: "due.ts" }, null);
+	const [{ id }] = rows;
+	const { can, change } = await program.history.look(id, "src/due.ts");
+	expect([can, change.includes("@@")]).toEqual([true, true]);
+	await program.history.bringBack(id, "src/due.ts");
+	expect((await program.history.list({}, null)).rows[0]).toMatchObject({ kind: "back", by: "user" });
+	const [busy] = (await program.history.list({ session: "spring", only: "files" }, null)).rows;
+	await expect(program.history.bringBack(busy.id, busy.files[0].path)).rejects.toThrow("works just now");
 });
 
 test("a page is told of a server that still loads its model, and of no other failure's kind", async () => {

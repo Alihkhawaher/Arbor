@@ -18,7 +18,7 @@ const MEDIA = /\.(png|jpe?g|gif|webp|avif|bmp|svg|ico|mp3|wav|ogg|opus|flac|m4a|
 
 const TITLES: Record<Place["page"], string> = {
 	chat: "New session", stats: "Use of models", settings: "Arbor Settings", vault: "Vault", memory: "Session Memory",
-	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser",
+	connectors: "Connectors", schedules: "Schedules", sessions: "Sessions", browser: "Browser", history: "History", files: "Files",
 };
 
 /** What a tab keeps in VS Code's store of this window, to come back to after a restart. */
@@ -226,6 +226,9 @@ export class Tabs implements vscode.Disposable {
 				const at = line === null ? undefined : new vscode.Position(Math.max(0, line - 1), 0);
 				const options = { viewColumn: beside(), selection: at && new vscode.Range(at, at) };
 				await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(path), options);
+			},
+			showFile: async (path) => {
+				if (await mayOpen(path)) await vscode.commands.executeCommand("revealFileInOS", vscode.Uri.file(path));
 			},
 			openChange: async (session, name) => {
 				// The page has it as it is shown: from the session's folder on.
