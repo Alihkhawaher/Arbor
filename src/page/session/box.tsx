@@ -23,12 +23,12 @@ export interface Chosen { model: ModelRef | null; thinking: Thinking; mode: Mode
 /** Model and thinking. `usual`: what no model means, where that can be chosen; it stands in a form then. */
 export function Choices({ chosen, usual, onChange }: { chosen: Chosen; usual?: string; onChange: (change: SessionChange) => void }) {
 	const value = nameOfRef(chosen.model);
-	const { options, notes } = useModelOptions(value);
+	const { options, groups } = useModelOptions(value);
 	const levels = modelOf(useOffered(), chosen.model)?.thinking ?? [];
 	return (
 		<>
 			<Choice
-				bare={!usual} label="Model" none={usual ?? "Choose a model"} options={usual ? [{ value: "", label: usual }, ...options] : options} notes={notes} value={value || undefined}
+				bare={!usual} label="Model" none={usual ?? "Choose a model"} options={usual ? [{ value: "", label: usual }, ...options] : options} groups={groups} value={value || undefined}
 				 onChange={(name) => onChange({ model: refOf(name) ?? undefined })}
 			/>
 			{levels.length > 0 && (

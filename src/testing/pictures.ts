@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { Place } from "../api";
 import { Browser } from "./browser";
 import { LOOK, openPage } from "./page";
-import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, numbered, tool } from "./library";
+import { command, EDIT, GONE, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, tool } from "./library";
 
 const SIZES = { wide: [900, 800], narrow: [300, 800], big: [900, 800] } as const;
 type Size = keyof typeof SIZES;
@@ -57,6 +57,10 @@ const SCREENS: Record<string, Screen> = {
 			made.chats.done = [...made.chats.done, { type: "note", id: 900, at: Date.now(), level: "error", text: "Nothing answers at localhost:8090. Is the server running, and is the address right?" }];
 			made.update("done", { state: "failed" });
 		},
+	},
+	providers: {
+		at: chat("done"), set: (made) => void (manyModels(made), made.update("done", { model: { provider: "vanished", model: "oak-7b" } })),
+		then: (browser) => browser.click(".composer .choice[aria-label^='Model']"),
 	},
 	new: { at: chat(null) },
 	loads: {

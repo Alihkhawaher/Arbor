@@ -227,6 +227,7 @@ svg { flex: none; display: block; }
 	min-height: 28px; padding: 4px 8px; gap: 6px; border-color: transparent; background: none; color: var(--quiet);
 }
 .choice.bare:hover, .choice.bare[aria-expanded="true"] { background: var(--hover); color: var(--text); }
+.choice.wrong, .choice.wrong:hover { border-color: var(--fail); color: var(--fail); }
 .dialog {
 	width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 48px); padding: 20px 24px;
 	border: 1px solid var(--line); border-radius: 12px; background: var(--field); color: var(--text);

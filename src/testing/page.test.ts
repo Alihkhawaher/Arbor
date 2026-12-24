@@ -12,7 +12,7 @@ import { openTools } from "../tools";
 import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
 import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
-import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
+import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, tool } from "./library";
 import { THEMES } from "./themes";
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
@@ -1088,6 +1088,193 @@ describe("the page", () => {
 		expect(await row()).toContain("3 models");
 		expect(await run("document.querySelector('.float').textContent")).not.toContain(LOADS.slice(1));
 	}, 30_000);
+
+	const inList = () => run<string[]>("[...document.querySelectorAll('.float .head, .float [role=option]')].map((each) => each.textContent)");
+	const openList = async (page = browser) => {
+		await page.click(".composer .choice[aria-label^='Model']");
+		await page.until("document.querySelector('.float [role=option]')");
+	};
+	const marked = () => run<string>("document.getElementById(document.activeElement.getAttribute('aria-activedescendant')).textContent");
+
+	inPage("in the list of models every provider is seen, however many another one has", async () => {
+		await open("done", (program) => {
+			manyModels(program);
+			program.update("done", { model: { provider: "market", model: "stall-200" } });
+		});
+		await openList();
+		const few = Array.from({ length: 8 }, (_, at) => `stall-${at + 1}32k`);
+		expect(await inList()).toEqual(["Market", ...few, "stall-20032k", "291 more", "Shed: Nothing answers at 127.0.0.1:9.", "Garden server", "fern-9b32k"]);
+		// The keys go through just that, and one who doesn't see it hears it.
+		expect(await marked()).toBe("stall-20032k");
+		await browser.key("End");
+		expect(await marked()).toBe("fern-9b32k");
+		await browser.key("Home");
+		expect(await marked()).toBe("stall-132k");
+		await browser.key("End");
+		await browser.key("ArrowUp");
+		expect(await marked()).toBe("291 more");
+		// It opens in place, and chooses nothing.
+		await browser.key("Enter");
+		await browser.frame();
+		expect([await marked(), (await inList()).length, lastCall(made, "backend.change")]).toEqual(["stall-932k", 304, undefined]);
+		// With a search each hit says whose it is.
+		await browser.type("garden");
+		await browser.frame();
+		expect(await inList()).toEqual(["fern-9b Garden server32k", "Shed: Nothing answers at 127.0.0.1:9."]);
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { model: { provider: "omni", model: "fern-9b" } }]);
+	});
+
+	inPage("a provider that is added, changed or removed shows at once in every page, and an open list stays where it is", async () => {
+		let models: ReturnType<typeof manyModels> = {};
+		await open("done", (program) => {
+			models = manyModels(program);
+			program.providersNow = program.providersNow.filter(({ id }) => id === "market");
+			program.update("done", { model: { provider: "market", model: "stall-1" } });
+		});
+		const other = await Browser.start();
+		try {
+			await other.size(900, 800);
+			// The same program, in the settings.
+			const second = { ...made, shell: { ...made.shell, begin: async () => ({ ...(await made.shell.begin()), place: { page: "settings", at: "Models" } as Place }) } };
+			await openPage(other, second);
+			await other.rest();
+			const rows = () => other.run<string>("document.querySelector('.settings [aria-label=Providers]').textContent");
+			const told = () => made.tell({ type: "changed", what: "providers" });
+			const save = (id: string, name: string, url: string) => {
+				const one = { id, name, known: "custom", values: { url }, secrets: [] };
+				made.providersNow = made.providersNow.some((each) => each.id === id) ? made.providersNow.map((each) => (each.id === id ? one : each)) : [one, ...made.providersNow];
+				told();
+			};
+			await openList();
+			await browser.type("stall-2");
+			for (let time = 0; time < 40; time++) await browser.key("ArrowDown");
+			await browser.frame();
+			const at = () => run("[document.activeElement.value, document.querySelector('.float .on').textContent, Math.round(document.querySelector('.float .on').getBoundingClientRect().top)]");
+			const before = await at();
+
+			// Added, before all others: typed text, marked row and scrolling stay.
+			models.omni = [...(models.omni as ModelInfo[]), { ...(models.omni as ModelInfo[])[0], id: "stall-2", name: "stall-2" }];
+			save("omni", "Yard", "http://127.0.0.1:8010/v1");
+			await other.until("document.querySelector('.settings [aria-label=Providers]').textContent.includes('Yard')");
+			await browser.until("document.querySelector('.float').textContent.includes('stall-2 Yard')");
+			expect(await at()).toEqual(before);
+			expect(await rows()).toContain("2 models");
+			await browser.key("Escape");
+			await openList();
+			expect((await inList()).slice(0, 4)).toEqual(["Yard", "fern-9b32k", "stall-232k", "Market"]);
+
+			// Changed: the new name at once, and nothing of the old address, also when its answer comes late.
+			await browser.key("Escape");
+			made.update("done", { model: { provider: "omni", model: "fern-9b" } });
+			const answers: ((list: ModelInfo[]) => void)[] = [];
+			const { backend } = made;
+			const old = models.omni as ModelInfo[];
+			made.backend.models = (id) => (id === "omni" ? new Promise((done) => answers.push(done)) : backend.models === made.backend.models ? Promise.resolve(models[id] as ModelInfo[]) : backend.models(id, false));
+			const asked = async (count: number) => {
+				for (const end = Date.now() + 5000; answers.length < count && Date.now() < end; ) await wait(20);
+				expect(answers.length).toBe(count);
+			};
+			told();
+			await asked(2);
+			save("omni", "Orchard", "http://127.0.0.1:8020/v1");
+			await asked(4);
+			for (const done of answers.splice(0, 2)) done(old);
+			await wait(100);
+			await openList();
+			expect((await inList()).slice(0, 3)).toEqual(["Orchard: asks the server", "fern-9b", "Market"]);
+			for (const done of answers.splice(0)) done([{ ...old[0], id: "moss-4b", name: "moss-4b" }]);
+			await browser.until("document.querySelector('.float').textContent.includes('moss-4b')");
+			expect((await inList()).slice(0, 4)).toEqual(["Orchard", "fern-9b", "moss-4b32k", "Market"]);
+			await other.until("document.querySelector('.settings [aria-label=Providers]').textContent.includes('1 model')");
+			expect(await rows()).toContain("Orchard");
+
+			// Removed: its models go, and the choice says so for as long as it isn't there again.
+			const choice = () => run<string>("document.querySelector('.composer .choice[aria-label^=Model]').ariaLabel");
+			expect(await choice()).toBe("Model: fern-9b");
+			const orchard = made.providersNow;
+			made.providersNow = orchard.filter(({ id }) => id !== "omni");
+			told();
+			await browser.until("document.querySelector('.composer .choice.wrong')");
+			expect(await choice()).toBe("Model: Provider gone: fern-9b. The provider of this model is not set up any more. Choose another model.");
+			expect((await inList()).slice(0, 2)).toEqual(["Provider gone: fern-9b", "Market"]);
+			await other.until("!document.querySelector('.settings [aria-label=Providers]').textContent.includes('Orchard')");
+			made.providersNow = orchard;
+			told();
+			await browser.until("!document.querySelector('.composer .choice.wrong')");
+			expect(await choice()).toBe("Model: fern-9b");
+			expect(lastCall(made, "backend.change")).toBeUndefined();
+			await asked(2);
+			for (const done of answers.splice(0)) done(old);
+			await browser.rest();
+		} finally {
+			await other.close();
+		}
+	}, 60_000);
+
+	inPage("with two programs on one home: what one does with its providers shows in the other's page", async () => {
+		const data = join(tempFolder(), ".arbor");
+		mkdirSync(join(data, "connect"), { recursive: true });
+		// The system's place for keys is not for tests.
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		const start = () => {
+			const models = madeUpModels([]);
+			// Each address has a model of its own.
+			models.list = async ({ provider }) => [{ ...MODEL, id: "one", name: `at ${provider.values.url}` }];
+			return openArbor({ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} }, { models: () => models, openConnect, openTools, openExtras, openEngine });
+		};
+		const [here, there] = [await start(), await start()];
+		try {
+			await here.backend.saveProvider({ ...PROVIDER, id: "", name: "First", values: { url: "http://127.0.0.1:1/v1" } }, {});
+			const web = await startWeb(here, { version: "5.0.0", folder: tempFolder(), port: 0, files: pageFolder(), browser: null });
+			try {
+				await browser.open(web.address, "document.querySelector('.composer .choice[aria-label^=Model], .start .choice')");
+				const model = "document.querySelector('.composer .choice[aria-label^=Model], .start .choice[aria-label^=Model]')";
+				await browser.until(model);
+				await run(`${model}.click()`);
+				const list = "(document.querySelector('.float')?.textContent ?? '')";
+				await browser.until(`${list}.includes('at http://127.0.0.1:1/v1')`);
+				const second = await there.backend.saveProvider({ ...PROVIDER, id: "", name: "Second", values: { url: "http://127.0.0.1:2/v1" } }, {});
+				await browser.until(`${list}.includes('Second') && ${list}.includes('at http://127.0.0.1:2/v1')`, 10_000);
+				await there.backend.saveProvider({ ...second, name: "Third", values: { url: "http://127.0.0.1:3/v1" } }, {});
+				await browser.until(`${list}.includes('Third') && ${list}.includes('at http://127.0.0.1:3/v1')`, 10_000);
+				expect(await run(`[${list}.includes('Second'), ${list}.includes('127.0.0.1:2')]`)).toEqual([false, false]);
+				await there.backend.removeProvider(second.id);
+				await browser.until(`${list} && !${list}.includes('Third')`, 10_000);
+				expect(await run(list)).toContain("First");
+			} finally {
+				await web.close().catch(() => {});
+				await browser.open("about:blank", "true");
+			}
+		} finally {
+			await here.close();
+			await there.close();
+		}
+	}, 60_000);
+
+	inPage("a model for new sessions whose provider is gone says so, and no session is made with it", async () => {
+		const gone = (program: MadeUpLibrary) => void (program.values = { "models.default": "vanished/oak-7b" });
+		await openAt({ page: "settings", at: "Models" }, gone);
+		expect(await run("document.querySelector('.settings .choice.wrong').textContent")).toBe("Provider gone: oak-7b");
+		await open(null, gone);
+		expect(await run("document.querySelector('.composer .choice.wrong').textContent")).toBe("Provider gone: oak-7b");
+		await type("Count the packets");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(await run("document.querySelector('.notice.bad').textContent")).toContain("not set up any more");
+		expect([lastCall(made, "backend.create"), await inBox()]).toEqual([undefined, "Count the packets"]);
+		// Another one is for this session: the setting stays as it is until the user changes it.
+		await openList();
+		await browser.type("wren");
+		await browser.key("Enter");
+		await browser.click(".composer textarea");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.create")?.[0]).toMatchObject({ model: { provider: "workshop", model: "wren-8b" } });
+		expect(made.values).toEqual({ "models.default": "vanished/oak-7b" });
+	});
 
 	inPage("a provider that is saved elsewhere is asked anew, and what the question before still brings is dropped", async () => {
 		const answers: ((models: ModelInfo[] | Error) => void)[] = [];

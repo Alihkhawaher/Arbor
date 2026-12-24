@@ -160,6 +160,16 @@ const model = (id: string, context: number, fields: Partial<ModelInfo> = {}): Mo
 	id, name: id, context, maxOutput: 0, takes: [], tools: true, thinking: [], price: null, ...fields,
 });
 const LIGHTHOUSE = ["large", "large-thinking", "medium", "small", "small-fast", "coder", "vision", "mini"];
+/** One with 300 models stands before one with a single model, and one that has none. */
+export function manyModels(made: MadeUpLibrary): Record<string, ModelInfo[] | Error> {
+	const provider = (id: string, name: string, url: string): Provider => ({ id, name, known: "custom", values: { url }, secrets: [] });
+	made.providersNow = [provider("market", "Market", "https://market.example.org/v1"), provider("shut", "Shed", "http://127.0.0.1:9/v1"), provider("omni", "Garden server", "http://127.0.0.1:8010/v1")];
+	const models: Record<string, ModelInfo[] | Error> = {
+		market: Array.from({ length: 300 }, (_, at) => model(`stall-${at + 1}`, 32_000)), shut: new Error("Nothing answers at 127.0.0.1:9."), omni: [model("fern-9b", 32_000)],
+	};
+	made.backend = { ...made.backend, models: async (id) => { const list = models[id] ?? []; if (list instanceof Error) throw list; return list; } };
+	return models;
+}
 const MODELS: Record<string, ModelInfo[]> = {
 	workshop: [model("birch-coder-30b", 200_000, { takes: ["image"] }), model("wren-8b", 32_000), model("heron-embed", 8000)],
 	harbour: LIGHTHOUSE.map((name, index) => model(`lighthouse-${name}`, [1e6, 1e6, 400_000, 200_000, 200_000, 128_000, 128_000, 32_000][index], { thinking: index < 2 ? ["off", "low", "high"] : [], takes: index % 3 ? [] : ["image"] })),

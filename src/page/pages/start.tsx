@@ -3,7 +3,7 @@
 import type { Asking, Message, Mode, ModelRef, NewSession, Place, Project, SessionChange, Thinking } from "../../api";
 import { Check, Eye, Folder, FolderOpen } from "../../view/icons";
 import { draftOf, keepDraft } from "../kept";
-import { nameOfRef, refOf, useModelOptions, useOffered } from "../models";
+import { goneOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
 import { Mark } from "../parts/mark";
@@ -37,7 +37,7 @@ async function beginTask(task: string, look: boolean): Promise<void> {
 function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFolder: () => void; model: string; onModel: (name: string) => void }) {
 	const [known] = useAsked(() => arbor.backend.knownProviders());
 	const offered = useOffered();
-	const { options, notes } = useModelOptions(model);
+	const { options, groups } = useModelOptions(model);
 	const [other, setOther] = useState(false);
 	const there = (offered?.length ?? 0) > 0 && !other;
 	const [templates = []] = useAsked(() => arbor.backend.templates());
@@ -62,7 +62,7 @@ function FirstStart({ folder, onFolder, model, onModel }: { folder: string; onFo
 			<Step>
 				<Count count={2} state={!done ? undefined : model ? "done" : "now"} />
 				<h2>Model</h2>
-				{done ? <Choice label="Model" none="Choose a model" options={options} notes={notes} value={model || undefined} onChange={onModel} /> : <p className="quiet">What the server has, when it answers.</p>}
+				{done ? <Choice label="Model" none="Choose a model" options={options} groups={groups} value={model || undefined} onChange={onModel} /> : <p className="quiet">What the server has, when it answers.</p>}
 			</Step>
 			<Step last>
 				<Count count={3} state={folder ? "done" : done && model ? "now" : undefined} />
@@ -106,6 +106,8 @@ export function NewSessionScreen({ under }: { under: NewSession }) {
 
 	const create = async (message: Message): Promise<boolean> => {
 		const from = place.value;
+		const gone = goneOf(offered, model);
+		if (gone) return say(gone), false;
 		try {
 			const { id } = await arbor.backend.create({ ...chosen, folder, project: project?.id ?? parent?.project ?? null, ...(model ? { model } : {}) });
 			keepDraft(draft, { ...draftOf(draft), own: undefined });

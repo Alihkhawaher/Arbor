@@ -2,13 +2,15 @@
 
 import { ModelError, type ModelInfo, type ModelRef, type Provider } from "../api";
 import { arbor, say, Store } from "./program";
-import type { Option } from "./parts/choice";
+import type { Group, Option } from "./parts/choice";
 import { short } from "./say";
 import { useEffect, useMemo } from "./view";
 
 export interface Offered {
 	provider: Provider;
 	models: ModelInfo[];
+	/** Its answer isn't there yet. */
+	asked: boolean;
 	/** Why its list couldn't be had. */
 	problem: string;
 	/** It is there and still loads its model: it is asked until it says something else. */
@@ -35,7 +37,7 @@ export function askModels(id: string, fresh: boolean): Promise<ModelInfo[]> {
 			if (newest && newest !== ask) return newest.answer;
 			const failed = "error" in got ? got.error : null;
 			ask.loads = failed instanceof ModelError && failed.loads;
-			const news = { models: "models" in got ? got.models : [], problem: failed && !ask.loads ? String(failed.message ?? failed) : "", loads: ask.loads };
+			const news = { asked: false, models: "models" in got ? got.models : [], problem: failed && !ask.loads ? String(failed.message ?? failed) : "", loads: ask.loads };
 			offered.set(offered.value?.map((each) => (each.provider.id === id ? { ...each, ...news } : each)) ?? null);
 			if (failed && !ask.loads) throw failed;
 			if (!ask.loads) return news.models;
@@ -45,14 +47,18 @@ export function askModels(id: string, fresh: boolean): Promise<ModelInfo[]> {
 		}
 	}
 }
+const placeOf = ({ known, values }: Provider) => JSON.stringify([known, Object.entries(values).sort()]);
 /** Asks every provider for its models, side by side; one that doesn't answer keeps nobody waiting. */
 export async function loadModels(fresh = false): Promise<void> {
 	loading = true;
 	try {
 		const providers = await arbor.backend.providers();
-		offered.set(providers.map((provider) => ({
-			provider, models: offered.value?.find((each) => each.provider.id === provider.id)?.models ?? [], problem: "", loads: asks.get(provider.id)?.loads ?? false,
-		})));
+		offered.set(providers.map((provider) => {
+			const before = offered.value?.find((each) => each.provider.id === provider.id);
+			// At another address nothing of the one before is right.
+			if (before && placeOf(before.provider) === placeOf(provider)) return { ...before, provider };
+			return { provider, models: [], asked: true, problem: "", loads: false };
+		}));
 		await Promise.all(providers.map(({ id }) => askModels(id, fresh).catch(() => [])));
 	} catch (error) {
 		say(error);
@@ -78,19 +84,30 @@ export function refOf(name: string): ModelRef | null {
 export const modelOf = (list: Offered[] | null, ref: ModelRef | null): ModelInfo | undefined =>
 	list?.find(({ provider }) => provider.id === ref?.provider)?.models.find(({ id }) => id === ref?.model);
 
-/** For a `Choice`. The one that is chosen is among them, also when its server doesn't answer now; `notes`: which ones still load. */
-export function useModelOptions(chosen: string): { options: Option[]; notes: string[] } {
+/** Why this model can't be used: its provider was removed. Null while the providers aren't known. */
+export const goneOf = (list: Offered[] | null, ref: ModelRef | null): string | null =>
+	ref && list && !list.some(({ provider }) => provider.id === ref.provider) ? "The provider of this model is not set up any more. Choose another model." : null;
+
+/** For a `Choice`. The one that is chosen is among them, also when its server doesn't answer now or its provider is gone. */
+export function useModelOptions(chosen: string): { options: Option[]; groups: Group[] } {
 	const list = useOffered();
 	return useMemo(() => {
 		const options: Option[] = (list ?? []).flatMap(({ provider, models }) =>
 			models.map((model) => ({
 				value: `${provider.id}/${model.id}`,
 				label: model.name,
-				group: provider.name,
+				group: provider.id,
 				end: [model.context && short(model.context), model.takes.includes("image") && "sees pictures"].filter(Boolean).join(", "),
 			})),
 		);
-		if (chosen && !options.some(({ value }) => value === chosen)) options.unshift({ value: chosen, label: refOf(chosen)?.model ?? chosen });
-		return { options, notes: (list ?? []).filter(({ loads }) => loads).map(({ provider }) => `${provider.name}: ${LOADS[0].toLowerCase()}${LOADS.slice(1)}`) };
+		if (chosen && !options.some(({ value }) => value === chosen)) {
+			const ref = refOf(chosen);
+			const name = ref?.model ?? chosen;
+			const wrong = goneOf(list, ref);
+			options.unshift(wrong ? { value: chosen, label: `Provider gone: ${name}`, wrong } : { value: chosen, label: name, group: list ? ref?.provider : undefined });
+		}
+		const noteOf = ({ models, asked, problem, loads }: Offered) =>
+			loads ? `${LOADS[0].toLowerCase()}${LOADS.slice(1)}` : problem || (models.length ? undefined : asked ? "asks the server" : "has no models");
+		return { options, groups: (list ?? []).map((each) => ({ id: each.provider.id, name: each.provider.name, note: noteOf(each) })) };
 	}, [list, chosen]);
 }
