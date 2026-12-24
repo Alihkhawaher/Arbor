@@ -1,6 +1,6 @@
 # Sessions
 
-A session is one chat with one model in one folder. It has a mode (Plan or Act), a way of asking (Auto or Bypass, see
+A session is one chat with one model in one folder. It has a mode (Plan or Act), a way of asking (Auto, Bypass or Secure, see
 [asking.md](asking.md)), a level of thinking, a limit from which on
 its older part is put away ([turn.md](turn.md)), if it was given one, and a project if the user gave it one. All of these are its own: a change in one
 session changes no other one, but the model chosen last is the one that the next new session begins with, unless the settings name
@@ -92,7 +92,7 @@ the new one is done, its last answer comes back as a message, whether it finishe
 again before Arbor is closed, its parent hears of that end, too.
 
 - It starts with what it is told, and knows nothing of the chat that started it.
-- It may do no more than its parent: Bypass only if that has it, Plan if that plans. Work in another folder asks first.
+- It may do no more than its parent: Bypass only if that has it, Plan if that plans, Secure if that is in Secure. Work in another folder asks first.
 - Three levels at most, five starts within ten minutes, six messages within one.
 - After 200 messages from other sessions without a word of the user, a session asks them whether it should go on, so that sessions can't keep
   each other busy for ever. After a no it rests, and what others send waits until the user writes there. Writing there is a yes, too.

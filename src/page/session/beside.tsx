@@ -240,7 +240,7 @@ export function Numbers({ info, live, numbers, children }: { info: SessionInfo; 
 	return (
 		<div className="speeds">
 			<span className="status" role="status">{status}</span>
-			{info.commands && info.asking !== "bypass" && <Allowed id={info.id} />}
+			{info.commands && info.asking === "auto" && <Allowed id={info.id} />}
 			{numbers && (
 				<>
 					{Boolean(reads) && <span>Read <b>{speed(reads as number)}</b></span>}

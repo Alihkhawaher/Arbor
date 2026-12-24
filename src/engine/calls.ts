@@ -3,12 +3,13 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Args, type Ask, type Check, type HistoryRow, type ModelAnswer, type Need, type Now, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
+	type Args, type Ask, type Asking, type Check, type HistoryRow, type ModelAnswer, type Need, type Now, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
 	type ToolResult,
 } from "../api";
 import { fitArgs, readArgs } from "./args";
 import { reason } from "./disk";
 import type { Did } from "./history";
+import { refusedBySecure } from "./secure";
 import { INTERRUPTED, type ResultEntry, type Whole } from "./log";
 import { pause, patience } from "./servers";
 import { samePath } from "./store";
@@ -28,6 +29,7 @@ interface Call {
 	did?(what: Did): void; // For the history, from when it runs.
 	by: HistoryRow["by"]; // Who let it.
 	free: boolean; // It was looked at while the user's yes to any command counted.
+	asking?: Asking; // As it was then.
 	context: ToolContext;
 }
 type End = Pick<ResultEntry, "state" | "text"> & Partial<Pick<ToolResult, "files" | "session">>;
@@ -209,6 +211,7 @@ export class Calls {
 	#look(call: Call): Promise<Check> {
 		const { core, talk, signal } = this.turn;
 		call.free = core.isAllowed(talk.id, COMMANDS);
+		call.asking = this.turn.info().asking;
 		return untilStop(Promise.resolve(call.tool.check(call.args, call.context)), signal);
 	}
 
@@ -276,11 +279,13 @@ export class Calls {
 		const { core, talk, signal } = turn;
 		for (;;) {
 			// The yes to any command was taken back since: now it needs one of its own.
-			if (call.free && !core.isAllowed(talk.id, COMMANDS)) check = await this.#look(call);
+			if ((call.free && !core.isAllowed(talk.id, COMMANDS)) || call.asking !== turn.info().asking) check = await this.#look(call);
 			// Looked at again after each wait: the user can switch while it waits.
-			const { mode, folder } = turn.info();
+			const { mode, folder, asking } = turn.info();
+			const refused = refusedBySecure(turn.info(), tool, check);
+			if (refused) return refused;
 			if (mode === "plan" && check.inPlan !== true) return `Refused, as the session is in plan mode. ${check.inPlan}`;
-			const bypass = talk.asking === "bypass" && !talk.foreign;
+			const bypass = asking === "bypass" && !talk.foreign;
 			const needs = [...(check.needs ?? []), ...ofHooks];
 			const let_ = needs.map((need) => this.#lets(need, bypass));
 			const left = needs.filter((_, n) => !let_[n]);

@@ -178,6 +178,32 @@ inBrowser("signing in from the vault", () => {
 		expect(new URLSearchParams(web.got[0].split(" ")[2]).get("user")).toBe("bo");
 	}, 30_000);
 
+	test("Secure has no vault: a sign-in is refused before the vault is asked, no name of an entry is told, and nothing typed is offered", async () => {
+		const secure = hand.context("tight", { asking: "secure" });
+		let asked = 0;
+		const { fits, signIn } = host.secrets;
+		Object.assign(host.secrets, { fits: async () => (asked++, []), signIn: async () => (asked++, "new") });
+		try {
+			expect(await hand.use("open", { url: shop("/plain") }, secure)).not.toContain("vault");
+			const { needs = [] } = await hand.tools.tools.find(({ name }) => name === "browser_act")!.check({ action: "fill", text: "shop" }, secure);
+			expect(needs.map(({ beyond }) => beyond)).toEqual([true]);
+			expect(await fault(hand.whole("act", { action: "fill", text: "shop" }, secure))).toContain("The vault has no sign-in for");
+			const page = hand.tabs.current("tight")!;
+			for (const [target, text] of [["[name=user]", "ann"], ["[name=word]", "first1"]]) {
+				await page.run(`document.querySelector("${target}").focus()`);
+				await hand.tabs.browser.input(page.id, { type: "text", text });
+			}
+			await hand.tabs.browser.input(page.id, { type: "key", what: "down", key: "Enter", code: "Enter", keys: 0 });
+			for (let n = 0; n < 200 && !web.got.some((line) => line.includes("first1")); n++) await new Promise((done) => setTimeout(done, 25));
+			expect(web.got.join()).toContain("first1");
+			await new Promise((done) => setTimeout(done, 1_500));
+			expect([asked, page.offer]).toEqual([0, null]);
+		} finally {
+			Object.assign(host.secrets, { fits, signIn });
+			hand.tabs.current("tight")?.close();
+		}
+	}, 30_000);
+
 	test("what the user types and sends is offered once it worked, and nothing of it is the model's", async () => {
 		const { tabs } = hand;
 		const has = new Map<string, string>();

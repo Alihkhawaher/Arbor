@@ -6,7 +6,7 @@
 
 import { dirname, join } from "node:path";
 import type { Host, Provider, SessionInfo } from "../../api";
-import { webAddress } from "../../net";
+import { nearby, webAddress } from "../../net";
 import { clip, type Fields, JsonFile, say, textOf, within } from "../util";
 import type { VaultStore } from "../vault/store";
 import { MediaServer, type Place, Refused } from "./server";
@@ -166,6 +166,8 @@ export class Offers {
 		const where = same ? same.where : url && new URL(url).host;
 		const all = [{ url, provider: same?.provider ?? "", name: "media", isOther: false, where }, ...providers];
 		return all.filter(({ url }, at) => url && all.findIndex((one) => one.url === url) === at)
+			// Secure leads to no server of the user's network, but to the one that its model is on anyway.
+			.filter(({ url, provider }) => session.asking !== "secure" || !nearby(url) || provider === own)
 			.map((one) => ({ ...one, models: told(one.isOther, this.models(one.url)) }));
 	}
 

@@ -320,7 +320,7 @@ export class ChatScreen implements View {
 
 	draw(width: number): Live {
 		const now = this.info ?? this.draft;
-		const bypass: Span[] = now.asking === "bypass" ? [["wait", "Bypass"]] : [["quiet", "Auto"], ...(this.info?.commands ? [["wait", ", commands run"] as Span] : [])];
+		const bypass: Span[] = now.asking === "bypass" ? [["wait", "Bypass"]] : now.asking === "secure" ? [["good", ["Secure", now.web === false && "no search", now.browser === false && "no browser"].filter(Boolean).join(", ")]] : [["quiet", "Auto"], ...(this.info?.commands ? [["wait", ", commands run"] as Span] : [])];
 		const rest = [now.model?.model ?? "", now.thinking && now.thinking !== "default" ? `thinking ${now.thinking}` : "", this.#full].filter(Boolean);
 		const status = fit([...this.#state(), ["quiet", `${now.mode === "plan" ? "Plan" : "Act"} · `], ...bypass, ["quiet", rest.map((part) => ` · ${oneLine(part)}`).join("")]], width);
 		const asked = this.#ask;

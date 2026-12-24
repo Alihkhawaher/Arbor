@@ -10,12 +10,45 @@ It guards against mistakes of a model. It is no wall against a program that mean
 | **Plan** | The model looks and makes a plan. What isn't known to only read is refused, with the reason, and nobody is asked. *Carry out* changes to Act |
 | **Act, Auto** | Reads what is in the folder and asks before the rest. "Don't ask again" makes the questions fewer |
 | **Act, Bypass** | Asks only for what can't be taken back and what leaves this computer |
+| **Act, Secure** | Asks as Auto does, and refuses what leads out of the project: see "Secure" |
 
-**Only the user switches between Auto and Bypass**, in the page or in the terminal. No tool, setting, file, variable or link can. A
-new session is in Auto, and so is every session after Arbor was started again. A sub session begins as its parent is.
+**Only the user switches between Auto, Bypass and Secure**, in the page or in the terminal. No tool, setting, file, variable or link can. A
+new session is in Auto, and one in Bypass is in Auto after Arbor was started again; Secure stays. A sub session begins as its parent is.
 
 **A schedule's session** ([beside.md](beside.md), "Schedules") begins in Auto, always. Its message is the user's own words, so their lasting
 yeses count in it. Nobody may be there: what it asks waits for the user.
+
+## Secure
+
+For work that is to stay by itself: only the project folder; no vault, no connectors, no local network. The basis is Auto: what changes a file or
+runs a command asks. What leads out is **refused**, with the reason for the model, and nobody is asked. No yes from before opens it.
+
+- **The vault, connectors, MCP servers, the memory and schedules**: none of them, but for the web search that Arbor comes with. The memory has other projects in it, and a schedule would begin
+  sessions that aren't in Secure.
+- **Signing in from the vault** (`fill` in the browser): refused before the vault is looked at, so the model doesn't learn which entries there are. What the
+  user types into a private page isn't offered for the vault either.
+- **Paths outside of the session's folder**, read or changed, by a file tool, a command or a timer. Files that the user gave with a message can be
+  read, and so can the skills and the session's own results.
+- **This computer's servers and its network**, always: `localhost`, `192.168.1.1`, a name that leads there.
+- **A command that names an address**, whatever the switches say: `curl https://...`, `git clone https://...`, `git push`, `npm publish`,
+  `npm run dev -- --host 0.0.0.0`. An address in a text that is only shown, looked for or given to git (`git commit -m`) is none.
+- **A command whose reach can't be told asks**, each time where it has no plain name: `curl $URL`, `python -c "..."`. The user's yes to any command
+  of a session doesn't count here; one for a named command does. `npm install` and `git fetch` name no address, so they ask, and go to the
+  internet after a yes.
+- **A timer's command**, as it would run while nobody looks, and another Arbor (`arbor -p`).
+- **Other sessions**: seen are the one that started this one, and those that work in its folder. A message goes only to one in Secure, or to the one
+  that started this one. Sub sessions are in Secure, too, and work in the same folder or one in it.
+
+**Two switches** stand beside it. Both are on at first, are kept with the session, and only the user changes them.
+
+- ***Web search***: the search of the Exa server that Arbor comes with, known by its address and the tool's name. The words it searches for leave this PC.
+  No other tool of that server and no other server is let through.
+- ***Browser***: pages of the internet, with `web_fetch` and in the browser, there in a private context, marked "Incognito": `beside.md`.
+
+With both off nothing goes to the web. In the terminal: `/secure`, `/secure search off`, `/secure browser off`, `/auto`; `arbor --secure` begins one.
+
+It is no wall. The model itself may be on the internet or in the local network, and the media tools use the servers on the internet that
+the user set up: that is Arbor's own way, not the agent's. A media server in the user's own network is left out, unless the session's model is on it. A program of the project that the user lets run (`npm test`) can reach whatever the user can. Bringing a file back on the page *History* is the user's own hand, and works as in any other session.
 
 ## What asks
 

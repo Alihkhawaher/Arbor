@@ -1,7 +1,8 @@
 /** The tools by which sessions find, start, tell and read each other. A sub session's report goes to its parent by the engine. */
 
 import { resolve } from "node:path";
-import type { Args, Check, SessionInfo, State, Tool, ToolContext, ToolResult, ToolSource } from "../api";
+import type { Args, Check, Need, SessionInfo, State, Tool, ToolContext, ToolResult, ToolSource } from "../api";
+import { isIn } from "./calls";
 import type { Core } from "./engine";
 import { lastWords } from "./log";
 import { dayOf } from "./prompt";
@@ -63,13 +64,18 @@ export class SessionTools implements ToolSource {
 		this.#recent.set(key, [...recent, Date.now()]);
 	}
 
-	#find(id: string): SessionInfo {
-		if (!this.core.store.has(id)) throw new Error(`There is no session "${id}". list_sessions names them.`);
+	/** In Secure only its parent, and what works in its folder. */
+	#sees({ id, folder, asking, parent }: SessionInfo, other: SessionInfo): boolean {
+		return asking !== "secure" || [id, parent].includes(other.id) || isIn(samePath(folder), samePath(other.folder));
+	}
+
+	#find(id: string, session: SessionInfo): SessionInfo {
+		if (!this.core.store.has(id) || !this.#sees(session, this.core.info(id))) throw new Error(`There is no session "${id}". list_sessions names them.`);
 		return this.core.info(id);
 	}
 
 	#list({ session }: ToolContext): string {
-		const all = this.core.sessions().filter(({ recorded }) => !recorded);
+		const all = this.core.sessions().filter((one) => !one.recorded && this.#sees(session, one));
 		const shown = all.filter((one, n) => n < MOST_LISTED || one.state !== "idle" || one.id === session.id);
 		const rows = shown.map((one) => {
 			const what = [
@@ -147,8 +153,8 @@ export class SessionTools implements ToolSource {
 				schema: schema({ session: "Its id.", answers: "How many of its last answers, 1 when left out, 20 at most." }, [
 					"session",
 				]),
-				check: (args) => {
-					const { id, title } = this.#find(text(args, "session"));
+				check: (args, { session }) => {
+					const { id, title } = this.#find(text(args, "session"), session);
 					return reads(`Read "${line(title || id)}"`);
 				},
 				async run(args) {
@@ -168,7 +174,7 @@ export class SessionTools implements ToolSource {
 					["session", "message"],
 				),
 				check: (args, { session }) => {
-					const to = this.#find(text(args, "session"));
+					const to = this.#find(text(args, "session"), session);
 					if (to.id === session.id) throw new Error("That is your own session.");
 					const message = text(args, "message");
 					if (!message) throw new Error("The message is empty.");
@@ -181,7 +187,9 @@ export class SessionTools implements ToolSource {
 						to.mode === "plan" ||
 						to.id === session.parent ||
 						"That session isn't in plan mode and could change files on your message.";
-					return { title: `Send to "${line(to.title || to.id)}"`, detail: message, inPlan };
+					const freer = session.asking === "secure" && to.asking !== "secure" && to.id !== session.parent;
+					const needs: Need[] = freer ? [{ why: "That session isn't in Secure and could do more than this one", beyond: true }] : [];
+					return { title: `Send to "${line(to.title || to.id)}"`, detail: message, inPlan, needs };
 				},
 				run: async (args, { session }) => {
 					const id = text(args, "session");
@@ -222,6 +230,7 @@ export class SessionTools implements ToolSource {
 							? [
 									{
 										why: `The new session works in another folder: ${folder}`,
+										...(!isIn(samePath(session.folder), samePath(folder)) && { beyond: true as const }),
 										again: {
 											keys: [`session.folder:${samePath(folder)}`],
 											label: `for ${folder}`,

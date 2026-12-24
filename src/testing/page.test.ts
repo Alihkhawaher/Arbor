@@ -979,6 +979,28 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.carryOut")).toEqual(["done", { text: "", files: [] }]);
 	});
 
+	inPage("Secure has its two switches beside it, and only there", async () => {
+		await open("done");
+		const web = "document.querySelector('.how [role=switch][aria-label=\"Web search\"]')";
+		const other = "document.querySelector('.how [role=switch][aria-label=Browser]')";
+		expect(await run(web)).toBeNull();
+		await run("[...document.querySelectorAll('.how [role=radio]')].find((each) => each.textContent === 'Secure').click()");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { asking: "secure" }]);
+		expect(await run(`[${web}.getAttribute("aria-label"), ${web}.getAttribute("aria-checked")]`)).toEqual(["Web search", "true"]);
+		await run(`${web}.click()`);
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { web: false }]);
+		expect(await run(`${web}.getAttribute("aria-checked")`)).toBe("false");
+		await run(`${other}.click()`);
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { browser: false }]);
+		for (const width of [1000, 420, 900]) {
+			await browser.size(width, 800);
+			expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth <= clientWidth)(document.querySelector('.composer'))")).toBe(true);
+		}
+	});
+
 	inPage("back to a message, with its text to change, and Undo", async () => {
 		// As the engine does it: a note that says for how long it can be undone.
 		const NOTE = 900;
@@ -3466,6 +3488,17 @@ describe("the page", () => {
 		made.tell({ type: "changed", what: "browser" });
 		await browser.rest();
 		expect(await line()).toBeNull();
+	});
+
+	inPage("a private page of the browser says so", async () => {
+		await openAt({ page: "browser", id: "p1" });
+		const by = () => run<string>("document.querySelector('.browser-by').textContent");
+		expect(await by()).not.toContain("Incognito");
+		const [page] = await made.browser.pages();
+		made.browser.pages = async () => [{ ...page, incognito: true }];
+		made.tell({ type: "changed", what: "browser" });
+		await browser.rest();
+		expect(await by()).toMatch(/^Incognito\. Used by/);
 	});
 
 	inPage("another page of the browser is opened by its address", async () => {

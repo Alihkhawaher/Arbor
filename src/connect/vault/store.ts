@@ -195,6 +195,7 @@ export class VaultStore implements Secrets {
 	));
 
 	async take(context: ToolContext, { name, fields, who, at }: Parameters<Secrets["take"]>[1]): Promise<Record<string, string>> {
+		if (context.session.asking === "secure") throw new Error("The session is in Secure, which has no vault.");
 		const { db, key, kind } = await this.there(name);
 		const no = (why: string) => {
 			this.write(db, name, "refused", who, context.session.id, at ?? "");

@@ -416,6 +416,7 @@ export class Servers implements McpServers {
 					});
 				}
 				return {
+					...(row && tool.name === "web_search_exa" && identity(row) === identity(FIRST.exa) && { search: true }),
 					title: `${name}: ${title}`, detail: Object.keys(args).length ? JSON.stringify(args, null, 2) : "",
 					inPlan: reads
 						|| `Plan mode only reads, and ${name} doesn't say that ${tool.name} does. Ask for it once the plan is `

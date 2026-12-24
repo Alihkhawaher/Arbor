@@ -93,7 +93,7 @@ test.skipIf(!onWindows)("a command that names another computer asks, in Bypass t
 		(await lookAt(line, shell, context, copies)).needs.filter(({ why, always }) => always && why.startsWith("Reaches for another computer")).length;
 	for (const [shell, lines] of Object.entries(LEADS) as [Shell, string[]][]) for (const line of lines) expect(await reaches(line, shell), `${shell}: ${line}`).toBe(1);
 	for (const [shell, lines] of Object.entries(STAYS) as [Shell, string[]][]) for (const line of lines) expect(await reaches(line, shell), `${shell}: ${line}`).toBe(0);
-	expect((await lookAt("cat //h1/s/a", "bash", context, copies)).needs[1]).toEqual({ why: "Reaches for another computer, which may be told who the user is: //h1/s/a", always: true });
+	expect((await lookAt("cat //h1/s/a", "bash", context, copies)).needs[1]).toEqual({ why: "Reaches for another computer, which may be told who the user is: //h1/s/a", always: true, beyond: true });
 }, 30_000);
 
 test.skipIf(!onWindows)("the session's own folder may be on another computer", () => {

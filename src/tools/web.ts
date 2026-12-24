@@ -39,7 +39,7 @@ const seen = new Map<string, Place>();
 
 const keyOf = (url: URL) => `web:${url.host}`;
 const asksFor = (url: URL): Need => ({
-	why: `Reads from this computer or its network: ${url.host}`,
+	why: `Reads from this computer or its network: ${url.host}`, beyond: true,
 	again: { keys: [keyOf(url)], label: `for ${url.host}, until this session ends`, until: "session" },
 });
 
@@ -111,13 +111,12 @@ export const webTool: Tool = {
 	kind: "web",
 	also: ["fetch_web_content", "webfetch", "fetch", "read_url_content", "url_context"],
 	mostChars: 30_000,
-	async check(args, { session, host }) {
+	async check(args, { session }) {
 		const url = addressIn(args);
 		const place = await placeOf(url);
 		seen.set(`${session.id} ${url.host}`, place);
 		if (seen.size > 1_000) seen.delete(seen.keys().next().value as string);
-		const isAsked = !host.allowed(session.id, keyOf(url)) && place.isNear;
-		return { title: `Get ${oneLine(url.href, 120)}`, ...wholeOf(url.href, 120), inPlan: true, changes: [], needs: isAsked ? [asksFor(url)] : [] };
+		return { title: `Get ${oneLine(url.href, 120)}`, ...wholeOf(url.href, 120), inPlan: true, changes: [], needs: place.isNear ? [asksFor(url)] : [] };
 	},
 	async run(args, context) {
 		const url = addressIn(args);

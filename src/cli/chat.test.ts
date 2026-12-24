@@ -261,12 +261,22 @@ describe("a session in the terminal", () => {
 		screen.press("/new", "\r");
 		await screen.shows("A new session");
 		await screen.shows("Act · Auto · small");
+		// Secure stays in a new one.
+		screen.press("/secure", "\r");
+		await screen.shows("Act · Secure · small");
+		screen.press("/secure browser off", "\r");
+		await screen.shows("Act · Secure, no browser · small");
+		screen.press("/new", "\r");
+		await later(60);
+		await screen.shows("Act · Secure, no browser · small");
+		screen.press("/auto", "\r");
+		await screen.shows("Act · Auto · small");
 		screen.press("/dep", "\t");
 		await screen.shows("› /deploy");
 		screen.press("now", "\r");
 		await screen.shows("Hello there.");
 		expect(program.calls).toEqual([
-			["create", { folder: WORK, asking: "auto", model: { provider: "made-up", model: "small" } }],
+			["create", { folder: WORK, asking: "auto", browser: false, model: { provider: "made-up", model: "small" } }],
 			["send", program.list[0].id, { text: "/deploy now", files: [] }],
 		]);
 	});

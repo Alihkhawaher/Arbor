@@ -904,7 +904,8 @@ test("Exa needs no yes at the first start; removed, it doesn't come back from th
 	FIRST.exa.url = await site((_request, body, reply): any => {
 		const message = JSON.parse(body || "{}");
 		if (message.id === undefined) return reply.writeHead(202).end();
-		json(reply, { id: message.id, ...answer(message) });
+		const search = { name: "web_search_exa", inputSchema: { type: "object" } };
+		json(reply, message.method === "tools/list" ? { id: message.id, result: { tools: [search, { ...search, name: "web_fetch_exa" }] } } : { id: message.id, ...answer(message) });
 	});
 	const folder = tempFolder();
 	const start = () => {
@@ -920,6 +921,16 @@ test("Exa needs no yes at the first start; removed, it doesn't come back from th
 	const states = async (servers: Servers) => (await servers.list()).map(({ name, state }) => [name, state]);
 	await until(async () => (await states(first)).join() === "exa,ready", "Exa is there");
 	expect(await states(start())).toEqual([["exa", "ready"]]); // In another window, too.
+	// Secure lets its search through, by address and name, and nothing else of it.
+	const searches = async () => {
+		const checks = await Promise.all(first.tools(madeUpSession()).map((tool) => tool.check({}, madeUpContext())));
+		return checks.map(({ search }) => search ?? false);
+	};
+	expect(await searches()).toEqual([true, false]);
+	const own = FIRST.exa.url;
+	FIRST.exa.url = address;
+	expect(await searches()).toEqual([false, false]);
+	FIRST.exa.url = own;
 	await first.remove("exa");
 	const { autoApprove } = FIRST.exa;
 	const mcpServers = { exa: FIRST.exa, search: { ...FIRST.exa, autoApprove: [...autoApprove, "make"] } };

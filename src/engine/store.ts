@@ -8,7 +8,7 @@ import { dayOf } from "./prompt";
 import { COMMANDS } from "./talk";
 
 /** What is kept of a session. The rest of `SessionInfo` is only known to the program it works in. */
-export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued">;
+export type Kept = Omit<SessionInfo, "state" | "asking" | "commands" | "now" | "jobs" | "queued"> & { asking?: "secure" };
 export type Allowed = { key: string; label: string; folder: string | null };
 /** `of`: the provider as it was when its server said this. */
 type Known = Record<string, { at: number; models: ModelInfo[]; of?: string }>;

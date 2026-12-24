@@ -228,6 +228,7 @@ test("reading outside of the folder asks, but not for what the user gave", () =>
 	const ask = (path: string) => asksToRead(context, [path]);
 	expect(ask("a.png")).toEqual([]);
 	expect(ask(other)[0].again?.keys[0]).toMatch(/^read:/);
+	expect(ask(other)[0].beyond).toBe(true); // Secure refuses it.
 	expect(ask(join(context.host.data, "secret.png"))[0].always).toBe(true);
 	context.host.files.push(other);
 	expect(ask(other)).toEqual([]);
@@ -487,6 +488,22 @@ test("a media server at the address of a provider has that one's key as long as 
 	expect(new Set(server.asked.map(({ key }) => key))).toEqual(new Set(["Bearer key-of-omni"]));
 	other.media.stop();
 	await vault.set("media/key", null, "the test");
+});
+
+test("in Secure there is no media server of the user's network, but the one that its model is on", async () => {
+	for (const [urls, setting] of [[{ omni: server.url }, ""], [{}, server.url]] as const) {
+		const { media, host, names } = await beside(urls, setting);
+		expect(names()).toHaveLength(7);
+		const secure = madeUpContext({ model: { provider: "chat", model: "own" }, asking: "secure" }, host);
+		expect(media.tools(secure.session).map(({ name }) => name)).toEqual(["read_media"]);
+		// The switch came during a turn, with the tools that it began with.
+		const { length } = server.asked;
+		const make = media.tools(madeUpSession({ model: { provider: "chat", model: "own" } })).find(({ name }) => name === "generate_image")!;
+		expect((await make.run({ prompt: "A cat", model: "painter" }, secure)).ok).toBe(false);
+		expect(server.asked.length).toBe(length);
+		if (urls.omni) expect(media.tools(madeUpSession({ model: { provider: "omni", model: "x" }, asking: "secure" }))).toHaveLength(7);
+		media.stop();
+	}
 });
 
 test("a media server is an address of the web, as people type it; anything else counts as none", async () => {

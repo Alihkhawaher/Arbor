@@ -80,8 +80,8 @@ test("web_fetch", async () => {
 	const long = `https://93.184.215.14/a?${"b=1&".repeat(200)}key=secret`;
 	expect(await webTool.check({ url: long }, context)).toMatchObject({ detail: long, detailKind: "text" });
 	expect((await webTool.check({ url: "https://93.184.215.14/a" }, context)).detail).toBeUndefined();
-	context.host.yes.add(`one ${(await needs(top))[0].again?.keys[0]}`);
-	expect(await needs(top)).toEqual([]);
+	// The engine passes over it after a yes for this key; only Secure refuses it all the same.
+	expect(await needs(top)).toMatchObject([{ beyond: true, again: { keys: [`web:${new URL(top).host}`] } }]);
 	for (const url of ["ftp://a.example", "", "https://a:b@a.example/"]) expect(webTool.check({ url }, context) as Promise<unknown>,
 		url).rejects.toThrow();
 });

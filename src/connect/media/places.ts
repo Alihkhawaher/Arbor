@@ -44,7 +44,7 @@ export function asksToRead(context: ToolContext, given: string[]): Need[] {
 	return given.filter((path) => path.trim()).flatMap((one): Need[] => {
 		const path = pathOf(context, one);
 		if (attached.includes(path)) return [];
-		if (isFar(path)) return [{ why: `Reads from another computer or a device: ${path}`, always: true }];
+		if (isFar(path)) return [{ why: `Reads from another computer or a device: ${path}`, always: true, beyond: true }];
 		const real = realPath(path);
 		if (isInside(realPath(session.folder), real) || attached.some((file) => realPath(file) === real)) return [];
 		const above: string[] = [];
@@ -52,16 +52,16 @@ export function asksToRead(context: ToolContext, given: string[]): Need[] {
 		if (isInside(realPath(host.data), real)) {
 			// What a session was given is in a folder with its name.
 			return above.some((folder) => basename(folder) === session.id) ? [] : [
-				{ why: `Reads one of Arbor's own files, which may hold what is private: ${path}`, always: true },
+				{ why: `Reads one of Arbor's own files, which may hold what is private: ${path}`, always: true, beyond: true },
 			];
 		}
-		if (above.some((folder) => host.allowed(session.id, `read:${folder}`) || host.allowed(session.id, `edit:${folder}`)))
+		if (session.asking !== "secure" && above.some((folder) => host.allowed(session.id, `read:${folder}`) || host.allowed(session.id, `edit:${folder}`)))
 			return [];
 		const [folder] = above;
 		// A whole drive, or all that is the user's.
 		const isWide = parse(folder).root === folder || isInside(folder, realPath(homedir()));
 		return [{
-			why: `Reads outside this session's folder: ${path}`,
+			why: `Reads outside this session's folder: ${path}`, beyond: true,
 			...(isWide ? {} : {
 				again: { keys: [`read:${folder}`], label: `in ${folder}, until this session ends`, until: "session" },
 			}),

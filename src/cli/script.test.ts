@@ -147,6 +147,13 @@ describe("arbor -p", () => {
 		expect(program.calls[0]).toEqual(["change", "was", { asking: "auto" }]);
 		await run(program, ["-p", "go", "-r", "was", "--bypass"]);
 		expect(program.calls.filter(([name]) => name === "change")[1]).toEqual(["change", "was", { asking: "bypass" }]);
+		// Going on with one in Secure doesn't end that, and any script can begin one.
+		const third = madeUpProgram([asks, asks]);
+		third.list.push(madeUpSession({ id: "tight", state: "idle", asking: "secure" }));
+		await run(third, ["-p", "go", "-r", "tight"], { env: { ARBOR_SESSION: "tight" } });
+		expect(third.calls[0]).toEqual(["change", "tight", { asking: "secure" }]);
+		await run(third, ["-p", "go", "--secure"]);
+		expect(third.calls.find(([name]) => name === "create")?.[1]).toMatchObject({ asking: "secure" });
 		for (const args of [["-p", "go", "--bypass"], ["-p", "go", "--allow", "x"], ["web"]]) {
 			const { code, beside } = await run(madeUpProgram([]), args, { env: { ARBOR_SESSION: "one" } });
 			expect(code).toBe(2);

@@ -544,6 +544,8 @@ test("a sign-in goes to its own site and nowhere else, a card and a note to nobo
 	expect(await take(name, SHOP)).toEqual({ user: "sam", password: SECRET });
 	expect(await take(name, SHOP, ["user"])).toEqual({ user: "sam" });
 	expect(await store.take(context, { name: "a/key", fields: ["value"], who: "the connector weather", at: null })).toEqual({ value: SECRET });
+	const secure = { session: { asking: "secure" } } as never;
+	await expect(store.take(secure, { name: "a/key", fields: ["value"], who: "the connector weather", at: null })).rejects.toThrow("in Secure, which has no vault");
 	expect(used).toEqual(["The shop", "The shop", "a/key"]);
 	const others = ["http://shop.example", "https://shop.example:8443", "https://www.shop.example", "https://shop.example.evil.example", "", "null", null];
 	for (const other of others) {

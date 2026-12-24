@@ -60,7 +60,8 @@ function opened(path: string, project: string): string | null {
 	return parse(folder).root === folder || [realPath(homedir()), project].some((one) => isInside(folder, one)) || isPrivate(folder) ? null : folder;
 }
 
-const isOpen = ({ session, host }: Where, path: string, kinds: string[]) =>
+/** In Secure no folder but the session's own is. */
+const isOpen = ({ session, host }: Where, path: string, kinds: string[]) => session.asking !== "secure" &&
 	upFrom(path).some((folder) => kinds.some((kind) => host.allowed(session.id, `${kind}:${folder}`)));
 
 const again = (kind: string, folder: string | null): Pick<Need, "again"> =>
@@ -76,13 +77,13 @@ export function asksToRead(where: Where, path: string): Need | null {
 	const folder = realPath(session.folder);
 	const real = realPath(path, folder);
 	if (isStrange(path, folder)) return given.includes(path) ? null
-		: { why: `Reads from another computer or a device: ${leading(path, real)}`, always: true };
+		: { why: `Reads from another computer or a device: ${leading(path, real)}`, always: true, beyond: true };
 	if (isInside(folder, real) || given.some((one) => isInside(realPath(one), real))
 		|| isGiven(where, real)) return null;
 	if (isArbors(where, real)) return { why: `Reads one of Arbor's own files, which may hold what is private: ${path}`,
-		always: true };
-	if (SHARED.some((name) => isInside(join(realPath(host.data), name), real)) || isOpen(where, real, ["read", "edit"])) return null;
-	return { why: `Reads outside this session's folder: ${path}`, ...again("read", opened(real, folder)) };
+		always: true, beyond: true };
+	if ((session.asking !== "secure" && SHARED.some((name) => isInside(join(realPath(host.data), name), real))) || isOpen(where, real, ["read", "edit"])) return null;
+	return { why: `Reads outside this session's folder: ${path}`, beyond: true, ...again("read", opened(real, folder)) };
 }
 
 /** Why changing this asks. `null`: never, as it is the session's own to change. */
@@ -91,9 +92,9 @@ export function asksToEdit(where: Where, path: string): Need {
 	const folder = realPath(session.folder);
 	const name = shown(session.folder, path);
 	const real = realPath(path, folder);
-	if (isStrange(path, folder)) return { why: `Changes a file on another computer or a device: ${leading(path, real)}`, always: true };
+	if (isStrange(path, folder)) return { why: `Changes a file on another computer or a device: ${leading(path, real)}`, always: true, beyond: true };
 	if (isArbors(where, real)) return { why: `Changes one of Arbor's own files, which decide what is allowed: ${path}`,
-		always: true };
+		always: true, beyond: true };
 	if (inGit(path) || inGit(real)) return { why: `Changes a file of git's own, which can start programs: ${name}`, always: true };
 	if (ofHooks(path) || ofHooks(real)) return { why: `Changes the hooks that Arbor runs by itself: ${name}`, always: true };
 	if (ofEditor(real)) return { why: `Changes the editor's own settings, which can start programs: ${path}`, always: true };
@@ -101,7 +102,7 @@ export function asksToEdit(where: Where, path: string): Need {
 		again: { keys: ["edit"], label: "for changes to files in this folder, until this session ends", until: "session" } };
 	if (isOpen(where, real, ["edit"])) return { why: "Changes files",
 		again: { keys: ["edit"], label: "for changes to files, until this session ends", until: "session" } };
-	return { why: `Changes a file outside this session's folder: ${path}`, ...again("edit", opened(dirname(real), folder)) };
+	return { why: `Changes a file outside this session's folder: ${path}`, beyond: true, ...again("edit", opened(dirname(real), folder)) };
 }
 
 /** What may start a program or say what is allowed: a command that writes there asks always. */
