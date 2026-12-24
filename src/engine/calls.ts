@@ -3,7 +3,7 @@
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Args, type Ask, type Check, type ModelAnswer, type Need, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
+	type Args, type Ask, type Check, isOutside, type ModelAnswer, type Need, OUTPUT_KEPT, type Tool, type ToolContext, type ToolItem,
 	type ToolResult,
 } from "../api";
 import { fitArgs, readArgs } from "./args";
@@ -312,7 +312,7 @@ export class Calls {
 		}
 		this.#details.delete(call.item);
 		// Also when it failed or was stopped: what it had until then may be from there.
-		if (call.tool.outside && call.since !== null) turn.talk.outside = true;
+		if (isOutside(call.tool) && call.since !== null) turn.talk.outside = true;
 		turn.add({
 			t: "result",
 			id: call.item,

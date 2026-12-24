@@ -60,10 +60,11 @@ from elsewhere asks in spite of it and doesn't offer it. The user can take it ba
 stands under the message box, and a press on it ends it; in the terminal the line above the message box says "Auto, commands run", and
 `/auto` takes it back. Another window doesn't have it.
 
-**After something from outside.** A page could say "add this to your rules", or to a skill, and every later session would follow it. So once a session
-read something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks in Bypass, too, until the user writes the next
-message to begin a turn. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. Nothing
-else asks more by it. **What it doesn't see:** a page that a command fetched (`curl`, `gh issue view`), and what an earlier chat left in a file or in the memory.
+**After something from outside.** A page could say "add this to your rules", or to a skill, and every later session would follow it. So once a session read
+something from the web, the browser, an MCP server or a connector, a change of the rules or of the shared skills asks in Bypass, too, until the user writes the next
+message to begin a turn. That goes along with what sessions tell each other and read of each other, and making the chat shorter doesn't end it. What
+the memory gives counts as well, as it keeps pages word for word. Nothing else asks more by it. **What it doesn't see:** a page that a command
+fetched (`curl`, `gh issue view`), and what an earlier chat left in a file.
 
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
