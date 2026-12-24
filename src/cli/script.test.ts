@@ -86,6 +86,35 @@ describe("arbor -p", () => {
 		expect(code).toBe(3);
 	});
 
+	test("a question that goes away before its answer is no failure, each that comes at the same step is answered; another error is one", async () => {
+		const answers: string[] = [];
+		let taken: (() => void) | null = null;
+		const program = (wrong = "") => madeUpProgram([async ({ tool, text }) => {
+			const approval = { type: "approval" as const, why: [], again: null };
+			const step = tool({ title: "gone", state: "waits", ask: approval });
+			step.set({ state: "running", ask: null });
+			await new Promise((done) => setImmediate(done));
+			for (const ask of [approval, { type: "question" as const, question: "Which?", options: [] }]) {
+				const answered = new Promise<void>((done) => (taken = done));
+				step.set({ title: "asked", state: "waits", ask });
+				await answered;
+				step.set({ state: "running", ask: null });
+			}
+			step.set({ state: "done" });
+			await text("Good.");
+		}], { backend: { answer: async (_: string, __: number, { type }: { type: string }) => {
+			if (!taken) throw new Error("Nothing waits for this answer any more.");
+			if (wrong) throw new Error(wrong);
+			answers.push(type);
+			taken();
+		} } });
+		const { code, out, beside } = await run(program(), ["-p", "go"]);
+		expect([code, out, answers]).toEqual([3, "Good.\n", ["approval", "question"]]);
+		expect(beside).not.toContain("gone");
+		const failed = await run(program("The disk is full."), ["-p", "go"]);
+		expect([failed.code, failed.beside.includes("The disk is full.")]).toEqual([1, true]);
+	});
+
 	test("Bypass is the option's alone: not the environment's, not an earlier run's, not another session's", async () => {
 		const program = madeUpProgram([asks, asks]);
 		program.list.push(madeUpSession({ id: "was", state: "idle", asking: "bypass" }));

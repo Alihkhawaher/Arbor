@@ -1,6 +1,6 @@
 /** A session in the terminal: what is over scrolls away as lines, what still changes stands below them, above the box. */
 
-import type { Answer, Item, Message, NewSession, Place, SessionChange, SessionInfo } from "../api";
+import type { Answer, Ask, Item, Message, NewSession, Place, SessionChange, SessionInfo } from "../api";
 import { Box } from "./box";
 import { commandOf, completions } from "./commands";
 import { type Core, Flow, Following, type Waiting, messageOf, rests } from "./follow";
@@ -28,7 +28,8 @@ export class ChatScreen implements View {
 	#open: Item[] = [];
 	/** What waits for the user and has been shown; `box`: for an answer in words. */
 	#ask: { key: string; what: Waiting; since: number; box: Box | null; why: boolean } | null = null;
-	#answered = "";
+	/** The question itself: a step can ask more than once. */
+	#answered: Ask | null = null;
 	#full = "";
 	#worked = false;
 	#leaving = 0;
@@ -185,7 +186,7 @@ export class ChatScreen implements View {
 	// ---- What waits for the user
 
 	#asks(waiting: Waiting[]): void {
-		const what = waiting.find((one) => keyOf(one) !== this.#answered);
+		const what = waiting.find((one) => one.item.ask !== this.#answered);
 		if (what && this.#ask?.key === keyOf(what)) return void (this.#ask.what = what);
 		if (!what) {
 			this.#ask = null;
@@ -219,11 +220,11 @@ export class ChatScreen implements View {
 	async #answer(answer: Answer): Promise<void> {
 		const asked = this.#ask;
 		if (!asked) return;
-		this.#answered = asked.key;
+		this.#answered = asked.what.item.ask;
 		this.#ask = null;
 		this.terminal.title(`${MARKS.works} ${this.info?.title ?? "Arbor"}`);
 		if (answer.type === "question") this.terminal.print(`  ${paint("good", "›")} ${oneLine(answer.text)}`);
-		if (!(await this.run(() => this.program.backend.answer(asked.what.session, asked.what.item.id, answer)))) this.#answered = "";
+		if (!(await this.run(() => this.program.backend.answer(asked.what.session, asked.what.item.id, answer)))) this.#answered = null;
 		this.#update();
 	}
 

@@ -161,7 +161,9 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 			carryOut: noted("carryOut", (id: string) => (set(id, { mode: "act" }), false)),
 			stop: noted("stop", (id: string) => stoppers.get(id)?.abort()),
 			answer: noted("answer", (id: string, item: number, answer: Answer) => {
-				waiting.get(`${id} ${item}`)?.(answer);
+				const take = waiting.get(`${id} ${item}`);
+				if (!take) throw new Error("Nothing waits for this answer any more.");
+				take(answer);
 				waiting.delete(`${id} ${item}`);
 			}),
 			chatFile: async (id: string) => ({
