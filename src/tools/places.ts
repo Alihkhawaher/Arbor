@@ -3,7 +3,7 @@
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, parse } from "node:path";
 import type { Need, ToolContext } from "../api";
-import { isFolder, isInside, isStrange, realPath, shown, spelled, upFrom } from "./files";
+import { isFolder, isInside, isStrange, realPath, shown, slashes, spelled, upFrom } from "./files";
 
 export type Where = Pick<ToolContext, "session" | "host">;
 
@@ -21,6 +21,20 @@ export function isArbors({ session, host }: Where, path: string): boolean {
 	const folder = realPath(session.folder);
 	if (!isInside(data, path) || (isInside(data, folder) && isInside(folder, path))) return false;
 	return !SHARED.some((name) => isInside(join(data, name), path));
+}
+
+/** The user's own folder, as a shell or a program's code writes it. */
+const HOME = /~(?=[\\/\s;&"')]|$)|expanduser|homedir|\.home\(|\$\{?[Hh]ome\b|\b(?:HOME|HOMEPATH|USERPROFILE|userprofile)\b/;
+
+/**
+ * Whether a line has Arbor's folder in it by any spelling: `python -c "open(expanduser('~/.arbor/a'), 'w')"`. A project has a `.arbor`, too,
+ * so the user's folder has to be in it. `said`: the line without what is only a message.
+ */
+export function namesArbors(line: string, said: string, data: string): boolean {
+	const name = basename(data).replace(/[^\w-]/g, "\\$&");
+	const rest = said.replace(new RegExp(`${name}[\\\\/]+(?:${SHARED.join("|")})\\b`, "gi"), "");
+	return slashes(line).toLowerCase().includes(slashes(data).toLowerCase())
+		|| (new RegExp(`(?<![\\w.-])${name}(?![\\w-])`, "i").test(rest) && HOME.test(rest));
 }
 
 /** What a session was given in there: its own results and logs, and the skills. */

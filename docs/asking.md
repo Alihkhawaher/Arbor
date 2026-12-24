@@ -34,7 +34,7 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
-| Arbor's own files, git's own (`.git`), the editor's settings | asks each time | asks each time |
+| Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | asks each time |
 | Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |

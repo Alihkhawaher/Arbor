@@ -5,10 +5,10 @@ import { asksOf, followPipes, namesOf, onlyReads } from "./again";
 import { ask } from "./git";
 import { oneLine } from "./args";
 import { farPaths, isCompared } from "./far";
-import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath, slashes } from "./files";
+import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath } from "./files";
 import { leavesOf } from "./leaves";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
-import { asksToRead, isArbors, type Where } from "./places";
+import { asksToRead, isArbors, namesArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
 import { DELETERS, EMPTIERS, GOES, lists, LOSING, NOWHERE, ofGit, programName } from "./words";
@@ -52,9 +52,10 @@ export async function lookAt(line: string, shell: Shell, where: Asker, copies: C
 	followPipes(steps, where);
 	const paths = pathsIn(steps);
 	const needs: Need[] = [];
-	const small = slashes(line).toLowerCase();
+	// What git gets as a message is no name of a file.
+	const said = steps.filter(({ name }) => name === "git" || name === "gh").flatMap(({ args }) => args).reduce((text, arg) => text.replace(arg, () => ""), line);
 	const own = paths.find((path) => !isFar(path) && isArbors(where, path));
-	if (own || small.includes(slashes(where.host.data).toLowerCase())) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
+	if (own || namesArbors(line, said, where.host.data)) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);
 	// A link may lead there, too.
