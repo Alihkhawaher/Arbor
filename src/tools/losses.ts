@@ -10,6 +10,7 @@ import { count, oneLine } from "./args";
 import { entryAt, isFar, isInside, pathOf, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
+import { type Options, optionsOf } from "./options";
 import { asksToEdit, isGuarded, isTemporary, isTemporaryFolder, type Where } from "./places";
 import { branchesOf, defaultBranch, known, remoteOf } from "./push";
 import { filesOf, isFolder, type Step } from "./steps";
@@ -147,17 +148,21 @@ function ofProgram(step: Step, text: string, files: Files): Loss[] {
 	const all = [...args, ...command.texts];
 	// What it starts follows as a command of its own.
 	if (name === "find" || name === "fd") return args.includes("-delete") ? [{ unseen: SHELL_ONLY, plain: true }] : [];
-	if (name === "robocopy" && args.some((arg) => /^\/(?:mir|purge)$/i.test(arg))) files(args.slice(1, 2));
-	if (name === "rsync" && args.some((arg) => arg.startsWith("--delete"))) {
-		const to = args.findLast((arg) => !arg.startsWith("-")) ?? "";
-		if (/^[^/\\]{2,}:/.test(to)) return [{ unseen: "it is on another computer" }];
-		files([to]);
-	} else if (name === "rsync" && !hasLetter(args, "n") && !has(args, "--dry-run --ignore-existing")) {
-		const named = step.pieces.filter(({ text }) => !text.startsWith("-"));
-		const goal = named.length > 1 && !/^[^/\\]{2,}:/.test(named.at(-1)?.text ?? "") ? filesOf(named.pop() as Piece, step) : [];
-		if (!goal) return [{ unseen: SHELL_ONLY }];
-		if (goal.some(isFolder)) return copied(step, named, goal, files, isThere, (text) => text.endsWith("/"));
-		files(goal.map((path) => ({ text: path, open: false, quoted: true })), false, isFile);
+	if (name === "rsync") {
+		const own = optionsOf(step);
+		const named = [...own.plain];
+		const to = named.length > 1 ? named.pop() : undefined;
+		if (!to || own.has("n")) return [];
+		const isElsewhere = /^[^/\\]{2,}:/.test(to.text);
+		if (args.some((arg) => /^--del/.test(arg))) {
+			if (isElsewhere) return [{ unseen: "it is on another computer" }];
+			files([to]);
+		} else if (!isElsewhere && !own.has("ignore-existing")) {
+			const goal = filesOf(to, step);
+			if (!goal) return [{ unseen: SHELL_ONLY }];
+			if (goal.some(isFolder)) return copied(step, named, goal, files, isThere, (text) => text.endsWith("/"));
+			files([to], false, isFile);
+		}
 	}
 	if (/^(?:ssh|docker|podman|docker-compose|kubectl)$/.test(name)) {
 		const runs = name === "ssh" || args.includes("exec");
@@ -170,59 +175,75 @@ function ofProgram(step: Step, text: string, files: Files): Loss[] {
 	return isCode && all.some((one) => words.WRITE_CALL.test(one)) ? [{ over: [] }] : [];
 }
 
-/** Of a cmdlet's parameters, those with a value that names no file it changes. PowerShell takes the start of a name for it. */
-const VALUES = "-include -filter -exclude -erroraction -ea -stream -credential -value -encoding -inputobject -variable -width -delimiter -fromsession -tosession -m --mode -S --suffix -s".split(" ");
-const isPart = (arg: string, whole: string, least = 3) => arg.length >= least && whole.startsWith(arg.toLowerCase());
+const joined = (folder: Piece | undefined, name: Piece): Piece =>
+	folder ? { text: join(folder.text, name.text), open: folder.open || name.open, quoted: name.quoted } : name;
 
 /** What `Set-Content`, `cp`, `curl -o` and their kin write over. */
 function written(step: Step, files: Files): Loss[] {
 	const { name, args, pieces } = step;
-	const after = (is: (arg: string) => boolean) => [
-		...pieces.filter((_, at) => at > 0 && is(args[at - 1])),
-		...args.filter((arg) => arg.includes("=") && is(arg.split("=")[0])).map((arg) => arg.slice(arg.indexOf("=") + 1)),
-	];
-	const out: Record<string, (arg: string) => boolean> = {
-		curl: (arg) => /^(?:--output|-[a-zA-Z]*o)$/.test(arg), wget: (arg) => /^(?:-O|--output-document)$/.test(arg),
-		sort: (arg) => /^(?:-o|--output)$/.test(arg), dd: (arg) => arg === "of", find: (arg) => /^-f(?:print[0f]?|ls)$/.test(arg),
-	};
-	if (/^(?:iwr|irm|invoke-webrequest|invoke-restmethod)$/.test(name)) files(after((arg) => /^-outf/i.test(arg)), false, isFile);
-	if (Object.hasOwn(out, name)) files(after(out[name])
-		.filter((file) => !NOWHERE.test(typeof file === "string" ? file : file.text)), false, isFile);
-	// `curl -LO https://example.com/a.txt`. A name that only the shell knows is most often a new one: here, and of archives.
-	if (name === "curl" && args.some((arg) => /^(?:-[fgijklnpqsvLNRSZ#]*O|--remote-name(?:-all)?$)/.test(arg))) files(args
-		.filter((arg) => !arg.startsWith("-") && /[^/]\/[^/]/.test(arg)).map((arg) => arg.replace(/[?#].*$/, "").split("/").at(-1) as string)
-		.filter((name) => name && !/[$`]/.test(name)), false, isFile);
-	if (/^(?:new-item|ni)$/.test(name)) files(pieces.filter((piece) => !piece.text.startsWith("-")), false,
-		args.some((arg) => /^-fo/i.test(arg)) ? isFile : NONE);
-	// What is moved away is lost where it starts something.
-	if (/^(?:mv|mi|move|move-item|ren|rni|rename|rename-item)$/.test(name)) files(pieces.filter(({ text }) => !text.startsWith("-")), false, NONE);
-	const copies = words.COPIES.has(name);
-	if (!copies && !words.WRITES.has(name)) return [];
-	const [from, named]: [Piece[], Piece[]] = [[], []];
-	let isAdded = /^(?:add-content|ac)$/.test(name);
-	let to: Piece | undefined;
-	for (let at = 0; at < pieces.length; at++) {
-		const arg = args[at];
-		if (copies && (isPart(arg, "-destination", 4) || arg === "-t" || arg === "--target-directory")) to = pieces[++at];
-		else if (["-path", "-literalpath", "-filepath", "-lp"]
-			.some((whole) => isPart(arg, whole))) from.push(...pieces.slice(++at, at + 1));
-		else if (VALUES.some((whole) => isPart(arg, whole, whole.length < 3 ? 2 : 3) && arg.length > 1)) at++;
-		else if (copies ? /^(?:-n|--no-clobber)$/.test(arg) : isPart(arg, "-append", 2) || isPart(arg, "-noclobber", 4)
-			|| arg === "--append") isAdded = true;
-		else if (!arg.startsWith("-") && !(step.shell === "cmd" && /^\/./.test(arg))) named.push(pieces[at]);
+	const own = optionsOf(step);
+	const isNoFile = ({ text }: Piece) => text === "-" || NOWHERE.test(text);
+	const write = (named: Piece[], isAdded = false) => files(named.filter((piece) => !isNoFile(piece)), false, isAdded ? NONE : isFile);
+	if (name === "dd") files(args.filter((arg) => arg.startsWith("of=")).map((arg) => arg.slice(3)).filter((file) => !NOWHERE.test(file)), false, isFile);
+	if (name === "find") write(pieces.filter((_, at) => /^-f(?:print[0f]?|ls)$/.test(args[at - 1] ?? "")));
+	if (/^(?:iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)$/.test(name)) write(own.of("outfile"));
+	if (name === "sort") write(own.of("o"));
+	if (name === "wget") write([...own.of("O"), ...own.of("o")]);
+	if (name === "curl") {
+		const folder = own.of("output-dir").at(-1);
+		// `curl -LO https://example.com/a.txt`. A name that only the shell knows is most often a new one: here, and of archives.
+		const named = own.has("O") || own.has("remote-name-all") ? own.plain.filter(({ text }) => /[^/]\/[^/]/.test(text))
+			.map((piece) => ({ ...piece, text: piece.text.replace(/[?#].*$/, "").split("/").at(-1) as string })) : [];
+		write([...own.of("o").filter((piece) => !isNoFile(piece)), ...named.filter(({ text }) => text && !/[$`]/.test(text))]
+			.map((piece) => joined(folder, piece)));
+		write([...own.of("c"), ...own.of("D")]);
 	}
-	// The text may be the second one.
+	if (/^(?:new-item|ni)$/.test(name)) {
+		const folders = own.of("path").length ? own.of("path") : own.plain;
+		const [called] = own.of("name");
+		write(called ? (folders.length ? folders : [undefined]).map((folder) => joined(folder, called)) : folders, !own.has("force"));
+	}
+	// What is moved away is lost where it starts something.
+	if (/^(?:mv|mi|move|move-item|ren|rni|rename|rename-item)$/.test(name)) files(own.all, false, NONE);
+	const isAdded = /^(?:add-content|ac)$/.test(name) || (name === "tee" && own.has("a"))
+		|| ["append", "noclobber", "nooverwrite"].some(own.has) || own.isAfter("n", "f");
+	if (words.WRITES.has(name)) {
+		const named = own.of("filepath", "path", "literalpath");
+		write(own.style !== "cmdlet" ? own.plain : named.length ? named : own.lists[0] ?? [], isAdded);
+	}
+	return words.COPIES.has(name) ? overwritten(step, own, files, isAdded) : [];
+}
+
+/** What a copy or a move writes over. */
+function overwritten(step: Step, own: Options, files: Files, isAdded: boolean): Loss[] {
+	const { name } = step;
+	const [isCmdlet, isCmd] = [own.style === "cmdlet", own.style === "slash"];
+	const from = own.of("path", "literalpath");
+	const lists = [...own.lists];
+	let [to] = own.of(isCmdlet ? "destination" : "t");
+	const isInto = to !== undefined;
+	if (!to && lists.length + (from.length ? 1 : 0) > 1) [to] = lists.pop() as Piece[];
+	// `copy a+b` in cmd puts both into the first.
+	const sources = [...from, ...lists.flat()].flatMap((piece) =>
+		(isCmd && name === "copy" && !piece.quoted ? piece.text.split("+").filter(Boolean).map((text) => ({ ...piece, text })) : [piece]));
+	if (!to && isCmd && sources.length > 1) [to] = sources;
 	const only = isAdded ? NONE : isFile;
-	if (!copies) files(name === "tee" ? named : [...from, ...named].slice(0, 1), false, only);
-	else to ??= named.length + from.length > 1 ? named.pop() : undefined;
-	if (!to) return [];
-	const goal = filesOf(to, step);
-	if (!goal?.some(isFolder)) {
+	let goal: string[] | null;
+	if (to) goal = filesOf(to, step);
+	else {
+		const isUnknown = sources.some(({ text, open, quoted }) => (isCmdlet ? /^@\w/.test(text) && !quoted : open));
+		// All its words may be in that one.
+		if (isUnknown && !isCmd) return isAdded ? [] : [{ over: [] }];
+		if (!sources.length || !(isCmdlet || isCmd) || name === "mklink") return [];
+		goal = step.at;
+		if (!goal.length) return [{ over: [] }];
+	}
+	if (to && !goal?.some(isFolder)) {
 		files([to], false, only);
 		return [];
 	}
-	const isWhole = args.includes("--no-target-directory") || (step.shell === "bash" && hasLetter(args, "T")) || (name === "copy" && step.shell === "cmd");
-	return copied(step, [...from, ...named], goal, files, isAdded ? NONE : isThere,
+	const isWhole = (own.has("T") && !isCmdlet && !isInto) || (name === "copy" && isCmd);
+	return copied(step, sources, goal ?? [], files, isAdded ? NONE : isThere,
 		(text) => isWhole || (process.platform === "darwin" && text.endsWith("/")));
 }
 
@@ -241,18 +262,12 @@ function copied(step: Step, sources: Piece[], goal: string[], files: Files, only
 
 function deleted(step: Step): Loss[] {
 	const { args, pieces, shell, name } = step;
-	const named: Piece[] = [];
-	for (let at = 0; at < pieces.length; at++) {
-		const arg = args[at];
-		const isFlag = arg.startsWith("-") && !pieces[at].quoted;
-		if (shell === "powershell" && isFlag) {
-			if (isPart(arg, "-whatif")) return [];
-			if (["-path", "-literalpath", "-lp"].some((whole) => isPart(arg, whole))) named.push(...pieces.slice(++at, at + 1));
-			else if (VALUES.some((whole) => isPart(arg, whole))) at++;
-		// In all folders below, too.
-		} else if (shell === "cmd" && /^\/s$/i.test(arg) && /^(?:del|erase)$/.test(name)) return [{ unseen: SHELL_ONLY, plain: true }];
-		else if (!isFlag && !(shell === "cmd" && arg.startsWith("/"))) named.push(pieces[at]);
-	}
+	// In all folders below, too.
+	if (shell === "cmd" && /^(?:del|erase)$/.test(name) && args.some((arg) => /^\/s$/i.test(arg))) return [{ unseen: SHELL_ONLY, plain: true }];
+	const own = shell === "powershell" ? optionsOf(step) : null;
+	if (own?.has("whatif")) return [];
+	const named = own?.style === "cmdlet" ? [...own.of("path"), ...own.of("literalpath"), ...own.plain]
+		: pieces.filter(({ text, quoted }) => !(text.startsWith("-") && !quoted) && !(shell === "cmd" && text.startsWith("/")));
 	if (named.some(({ text }) => /^(?:hklm|hkcu|registry)::?/i.test(text))) return [{ unseen: "no checkpoint holds that" }];
 	const real = named.filter(({ text }) => !/^(?:env|variable|function|alias):/i.test(text));
 	if (named.length && !real.length) return [];
@@ -269,11 +284,11 @@ function deleted(step: Step): Loss[] {
 /** What changes files in place, and what unpacks or copies many into a folder. */
 function unpacked(step: Step): Loss[] {
 	const { name, args, pieces } = step;
-	const value = (...flags: string[]) => {
-		const at = args.findIndex((arg) => flags.includes(arg.toLowerCase()));
-		return at >= 0 ? pieces[at + 1] : args.find((arg) => flags.some((flag) => arg.startsWith(`${flag}=`)))?.replace(/^[^=]*=/, "");
+	const own = optionsOf(step);
+	const value = (flag: string) => {
+		const at = args.indexOf(flag);
+		return at >= 0 ? pieces[at + 1] : args.find((arg) => arg.startsWith(`${flag}=`))?.slice(flag.length + 1);
 	};
-	const plain = pieces.filter(({ text }) => !/^[-/]/.test(text));
 	if (/^(?:g?sed|perl|ruby)$/.test(name)) return edited(step);
 	if (/^(?:tar|bsdtar)$/.test(name)) {
 		const unpacks = args.some((arg, at) => (at === 0 && /^-?[a-zA-Z]*x/.test(arg)) || /^-[a-zA-Z]*x/.test(arg)
@@ -283,19 +298,23 @@ function unpacked(step: Step): Loss[] {
 			return archive(step, at < 0 ? value("--file") : pieces[at + 1]);
 		}
 		if (!unpacks || has(args, "-k --keep-old-files --skip-old-files --to-stdout -O")) return [];
-		const at = args.lastIndexOf("-C");
-		return into(step, at >= 0 ? pieces[at + 1] : value("--directory"));
+		const at = args.findLastIndex((arg) => /^-C/.test(arg));
+		return into(step, at < 0 ? value("--directory") : args[at] === "-C" ? pieces[at + 1] : { ...pieces[at], text: args[at].slice(2) });
 	}
-	if (name === "unzip" && args.includes("-o")) return into(step, value("-d"));
+	if (name === "unzip" && own.has("o")) return into(step, own.of("d")[0]);
 	if (/^7z[az]?$/.test(name) && /^[xe]$/.test(args[0] ?? "")) return into(step, args.find((arg) => /^-o./.test(arg))?.slice(2));
-	// It makes a folder by the archive's name, which may be there.
-	if (name === "expand-archive" && args.some((arg) => /^-fo/i.test(arg))) return into(step,
-		value("-destinationpath", "-destination") ?? plain[1] ?? ".");
-	if (name === "compress-archive" && args.some((arg) => /^-fo/i.test(arg))) return archive(step,
-		value("-destinationpath", "-destination") ?? plain[1]);
-	if (name === "robocopy" && !args.some((arg) => /^\/l$/i.test(arg))) return plain[1] ? into(step, plain[1]) : [];
-	if (name === "xcopy" && args.some((arg) => /^\/y$/i.test(arg)) && !args.some((arg) => /^\/l$/i.test(arg))) return plain[1]
-		? into(step, plain[1]) : [];
+	if (/^(?:expand|compress)-archive$/.test(name) && own.has("force")) {
+		const to = own.of("destinationpath")[0] ?? own.lists[own.of("path", "literalpath").length ? 0 : 1]?.[0];
+		// Without a target it makes a folder by the archive's name, which may be there.
+		return name === "compress-archive" ? archive(step, to) : into(step, to ?? ".");
+	}
+	if (/^(?:robocopy|xcopy)$/.test(name) && !own.has("l")) {
+		const [from, to] = own.plain;
+		if (name === "xcopy") return from && own.has("y") ? into(step, to) : [];
+		const there = ["log", "unilog"].flatMap((log) => own.of(log)).flatMap((log) => filesOf(log, step) ?? []).filter(isFile);
+		const gone = to && (own.has("mir") || own.has("purge")) ? filesOf(to, step)?.filter(isThere) ?? [] : [];
+		return [...(to ? into(step, to) : []), ...(there.length + gone.length ? [{ files: [...there, ...gone] }] : [])];
+	}
 	return [];
 }
 
@@ -323,7 +342,7 @@ function edited(step: Step): Loss[] {
 		const arg = step.args[at];
 		if (!arg.startsWith("-") || arg === "-") named.push(step.pieces[at]);
 		else if (arg.startsWith("--")) {
-			inPlace ||= arg.startsWith("--in-place");
+			inPlace ||= arg.startsWith("--i");
 			hasCode ||= /^--(?:expression|file)/.test(arg);
 			if (/^--(?:expression|file)$/.test(arg)) at++;
 		} else {
