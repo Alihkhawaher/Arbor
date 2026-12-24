@@ -65,14 +65,30 @@ test("a sealed text opens only by its own name, and no secret passes for one", a
 	await expect(one.set(":mcp", SECRET, "a test")).rejects.toThrow("begins with a letter");
 });
 
-test("what is done once is tried again as long as it fails, and has one time for all", async () => {
+test("what is done once is tried again as long as it fails, has one time for all, and nobody takes that out", async () => {
 	const at = folder();
 	let times = 0;
 	const work = async () => void times++;
-	await expect(vault(at).once("x", () => work().then(() => Promise.reject(new Error("No."))))).rejects.toThrow("No.");
-	const when = await vault(at).once("x", work);
+	await vault(at).once("mcp", work); // A new vault has nothing from before.
+	expect(times).toBe(0);
+	await expect(vault(at).once("x", work)).rejects.toThrow("ONCE");
+
+	// As the vault of an Arbor before had it.
+	const db = new DatabaseSync(join(at, "vault.db"));
+	ending.push(() => db.close());
+	const key = Buffer.from(JSON.parse(readFileSync(join(at, "vault-key.json"), "utf8")).key, "base64");
+	const cipher = createCipheriv("aes-256-gcm", key, Buffer.alloc(12)).setAAD(Buffer.from("check"));
+	const text = Buffer.concat([cipher.update("arbor-vault"), cipher.final()]);
+	db.prepare("UPDATE meta SET value = ? WHERE name = 'check'").run(Buffer.concat([Buffer.alloc(12), cipher.getAuthTag(), text]));
+	await expect(vault(at).once("mcp", () => work().then(() => Promise.reject(new Error("No."))))).rejects.toThrow("No.");
+	const when = await vault(at).once("mcp", work);
 	expect(Math.abs(Date.now() - when)).toBeLessThan(10_000);
-	expect(await vault(at).once("x", work)).toBe(when);
+	db.exec("DELETE FROM meta WHERE name <> 'check'");
+	expect(await vault(at).once("mcp", work)).toBe(when);
+	expect(times).toBe(2);
+	db.prepare("INSERT INTO meta VALUES ('once mcp lists', '5')").run(); // So 5.0.7 kept it.
+	expect(await vault(at).once("mcp lists", work)).toBe(5);
+	expect(await vault(at).once("mcp", work)).toBe(when);
 	expect(times).toBe(2);
 });
 
