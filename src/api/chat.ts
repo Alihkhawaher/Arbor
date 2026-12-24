@@ -38,10 +38,18 @@ export type ToolItem = ItemBase & {
 	session: string | null; // The session it started or wrote to: the row leads there.
 	took: number | null; // How long it ran, without the wait for the user, in ms.
 	cut: boolean; // `detail` or `output` is longer than what is here: `Backend.item` has all of it.
+	/**
+	 * Where it sends something, as Arbor sees it before it runs: a part of a command may not have got that far. It is there from when the call
+	 * begins to run. Missing: Arbor saw nothing leave, which doesn't mean that nothing did.
+	 */
+	to?: string[];
+	left?: true; // A command that still ran when its call ended. What runs now: `SessionInfo.jobs`.
+	/** Of a "refused" one. "guard": Arbor itself, without a question. "nobody": there was nobody to ask, as with `arbor -p`. */
+	refusedBy?: "user" | "plan" | "hook" | "guard" | "nobody";
 };
 export type Item = MessageItem | TextItem | ThinkingItem | CompactedItem | NoteItem | ToolItem;
 
-/** "writing": the model still writes the call. "waits": see `ask`. "refused": by the user or by Plan mode; nothing of it ran. */
+/** "writing": the model still writes the call. "waits": see `ask`. "refused": see `refusedBy`; nothing of it ran. */
 export type ToolState = "writing" | "waits" | "running" | "done" | "failed" | "refused" | "stopped";
 /** "diff": in unified form. */
 export type DetailKind = "text" | "command" | "diff";
@@ -56,7 +64,8 @@ export type Ask =
 	| { type: "secret"; name: string; why: string };
 
 export type Answer =
-	| { type: "approval"; yes: boolean; again: boolean; words: string } // `words` of a no go to the model as the reason.
+	/** `words` of a no go to the model as the reason. `nobody`: the no isn't the user's, as nobody could be asked. */
+	| { type: "approval"; yes: boolean; again: boolean; words: string; nobody?: true }
 	| { type: "question"; text: string }
 	| { type: "secret"; value: string | null }; // Null: the user won't give it.
 
