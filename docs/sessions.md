@@ -57,7 +57,8 @@ changes.
 ## Going back
 
 Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). At any message of theirs the user can go
-back to before it: the files, the chat, or both. The restore itself can be undone until the chat goes on. The chat's file keeps
+back to before it: the files, the chat, or both. Of the files only what this session did goes back; the chat names what stayed as it
+was. The restore itself can be undone until the chat goes on. The chat's file keeps
 everything; going back is a line in it, too.
 
 ## Several programs

@@ -99,6 +99,7 @@ Before each message Arbor keeps your files as they are, apart from your own git 
 <details>
 <summary>More</summary>
 
+- Only what that session did goes back. A file that you or another session changed too stays as it is, and the chat names it.
 - Without git, Arbor can put back the files it changed with its own tools, not what a command did.
 - What git ignores and files over 100 MB are not copied. Arbor asks before a command deletes something that has no copy.
 - Deleted files go to the recycle bin. When it can't take one, you are asked.

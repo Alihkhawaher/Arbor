@@ -33,10 +33,20 @@ index, commits, stashes and hooks are never touched, and nothing appears in the 
   open. The chat names them, once. A restore leaves them as they are.
 - Files that Arbor's own tools change get a copy of their own besides. So those can be put back where there is no git, too, or
   outside the project.
-- A restore brings back what was changed and takes away what came new, in the session's folder only. It keeps how things were before
-  it, for *Undo*.
+- A restore takes back only what the session itself did since that message, in its folder: what it changed is as before, what it made is
+  gone. The files at the end of each turn are written down for this too. What it replaces has a copy first, for *Undo*, which goes by
+  the same rule.
 - When no checkpoint can be made, the chat says why. Then a restore brings back only what Arbor's own tools changed, and never takes
   an older state for that message's.
+
+Several sessions and the user may work in one folder. So a file stays as it is, and the chat names it, when
+
+- something else changed it before or after the session did, or
+- it is unclear who changed it: a command did while another session was at work in the folder. What Arbor's own tools write is always
+  known. Sessions that this one started count as this one.
+
+One thing can't be told apart: what the user changes by hand while a turn with commands runs counts as the session's. A restore takes
+that back too, and *Undo* brings it again.
 
 ## Skills
 
