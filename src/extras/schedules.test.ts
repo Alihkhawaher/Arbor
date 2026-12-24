@@ -436,6 +436,17 @@ test("a time that the disk doesn't take is shown, not passed over in silence", a
 	await stop();
 });
 
+test("a time that is over and can't be tidied away doesn't keep the next one from beginning", async () => {
+	const { save, go, folder, stop } = program();
+	await save();
+	// Two programs that take the same file away at once can both fail: this one never goes.
+	const old = join(folder, `a.${at("2026-12-24T07:45")}.went`);
+	mkdirSync(join(old, "x"), { recursive: true });
+	expect(await go("2026-12-24T08:00")).toEqual(["Read the mail"]);
+	rmSync(old, { recursive: true });
+	await stop();
+});
+
 /** A program of its own, which goes through the minutes with the others; what it begins it writes down. */
 const CHILD = `
 const [folder, log, from, mark] = process.argv.slice(-4);
@@ -444,7 +455,11 @@ const { appendFileSync } = await import("node:fs");
 let now = 0;
 const table = new Timetable(folder, true, () => now);
 const { madeUpSeals } = await import(process.env.SEALS);
-table.start({ secrets: madeUpSeals(), sessions: () => [], projects: () => [], tell() {}, start: async () => { appendFileSync(log, now + " " + mark + "\\n"); return { id: mark }; } });
+// The time that it is for: the clock has gone on by the time that it begins.
+let at = 0;
+const begin = table.begin.bind(table);
+table.begin = (kept, due) => ((at = due), begin(kept, due));
+table.start({ secrets: madeUpSeals(), sessions: () => [], projects: () => [], tell() {}, start: async () => { appendFileSync(log, at + " " + mark + "\\n"); return { id: mark }; } });
 while (Date.now() < Number(from));
 for (let n = 1; n <= 150; n++) {
 	now = Date.UTC(2026, 11, 24, 8, n);
