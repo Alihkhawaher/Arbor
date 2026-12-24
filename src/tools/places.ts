@@ -34,7 +34,7 @@ const CHANGES_SKILLS = "Changes the user's skills, which all sessions share";
 /** What changing them asks. Bypass runs it, but not where the wish may come from a page, or when there is a `trouble`. */
 export function asksForSkills({ outside }: Where, at = "", trouble = ""): Need {
 	const why = CHANGES_SKILLS + at + (trouble && `, and no copy would hold all of it: ${trouble}`);
-	return outside ? { why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server, a connector or the memory): the wish may come from there`, always: true }
+	return outside ? { why: `${why}. Since your last message this session read something from outside (the web, the browser, an MCP server, a connector, a media server or the memory): the wish may come from there`, always: true }
 		: { why, ...(trouble ? { always: true } : {}) };
 }
 

@@ -86,7 +86,7 @@ test("after something from outside Bypass asks, too, until the user writes again
 	const long = tool("page", { kind: "browser", run: async () => ({ ok: true, text: "some text of a page ".repeat(400) }) });
 	const it = await kit([web, change("", "Bad."), { text: "ok" }, change("", "Good."), { text: "ok" }, ...Array(8).fill(web), { text: "Read." }], [long]);
 	const id = await it.start("Sum up this page", { asking: "bypass" });
-	expect((await waits(it, id))?.why[0]).toMatch(/^Changes your rules, .*from outside \(the web, the browser, an MCP server, a connector or the memory\)/);
+	expect((await waits(it, id))?.why[0]).toMatch(/^Changes your rules, .*from outside \(the web, the browser, an MCP server, a connector, a media server or the memory\)/);
 	await yes(it, id, false);
 	expect(await rules(it)).toBe("");
 	await say(it, id, "Then add that you do good");

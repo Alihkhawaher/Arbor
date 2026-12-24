@@ -66,6 +66,9 @@ message to begin a turn. That goes along with what sessions tell each other and 
 the memory gives counts as well, as it keeps pages word for word. Nothing else asks more by it. **What it doesn't see:** a page that a command
 fetched (`curl`, `gh issue view`), and what an earlier chat left in a file.
 
+What a media server says counts, too, also after making a picture; the list and the guides of the user's own connectors don't. An MCP server's
+descriptions of its tools reach the model before any of them is used, and don't count: whoever adds a server trusts it that far.
+
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
 

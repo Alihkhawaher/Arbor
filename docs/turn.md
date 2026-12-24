@@ -36,7 +36,8 @@ a command that was left running changed more. Skills are files: they go back wit
 
 Each change stands in `changes.jsonl`, of the rules with the text before and after, and stays when its session is deleted. No secret of the vault
 stands in it: where the rules had one, the text has a mark, and when the vault can't be opened, no text is kept. Such a change can't be taken
-back with the files, and the restore says so. The settings page saves the rules only while they are still what it showed.
+back with the files, and the restore says so. Only what is in the vault at that moment is known: a password that is put there later stays in the
+entries from before. The settings page saves the rules only while they are still what it showed.
 
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
 tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
