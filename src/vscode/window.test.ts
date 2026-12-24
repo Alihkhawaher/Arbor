@@ -9,7 +9,7 @@ const { activate, deactivate } = await import("./index");
 const { TabInputWebview } = (await import("vscode")) as unknown as { TabInputWebview: new (type: string) => object };
 
 beforeEach(() => {
-	Object.assign(code, { panels: [], ran: [], said: [], shown: [], saves: [], answers: [], groups: [], editor: undefined, clipboard: "", fetches: 90 });
+	Object.assign(code, { panels: [], ran: [], said: [], shown: [], saves: [], answers: [], groups: [], does: {}, editor: undefined, clipboard: "", fetches: 90 });
 	code.commands.clear();
 });
 
@@ -319,6 +319,61 @@ test("tabs come back after a restart, each with its own; a closed one is forgott
 	second.made.change("a", { title: "Later" });
 	expect(chat2.title).toBe("Later");
 	expect(chat2.id).toBe(ids[0]);
+});
+
+test("a tab that VS Code hasn't given back yet is looked at, and gets no second one", async () => {
+	const store = memento();
+	const sessions = ["a", "b", "c"].map((id) => ({ id, title: id === "c" ? "Other" : "Same name" }));
+	const { made, row } = await start(sessions, madeUpContext(store));
+	for (const id of ["a", "b", "c"]) await code.run("arbor.open", row(`s:${id}`));
+	const old = code.panels.map(({ id }) => id);
+	// It has another name since, which the sleeping tab doesn't show.
+	made.sessions.get("b")!.title = "Later";
+
+	/** After a restart: two groups, and Arbor's tabs come back only when they are looked at. */
+	const again = async (does = true) => {
+		code.panels = [];
+		const tab = (label: string) => ({ label, input: new TabInputWebview("mainThreadWebview-arbor.page") });
+		const file = { label: "Same name", input: {} };
+		code.groups = [{ viewColumn: 1, tabs: [file, tab("Other")] }, { viewColumn: 2, tabs: [tab("Same name"), tab("Same name")] }];
+		const looked: string[] = [];
+		const back = new Set<string>();
+		let group = 1;
+		code.does["workbench.action.focusFirstEditorGroup"] = () => (group = 1);
+		code.does["workbench.action.focusSecondEditorGroup"] = () => (group = 2);
+		code.does["workbench.action.openEditorAtIndex"] = (index: number) => {
+			looked.push(`${group}.${index}`);
+			const id = old[group === 1 ? 2 : index];
+			if (!does || back.has(id)) return;
+			back.add(id);
+			const panel = new Panel("arbor.page");
+			code.panels.push(panel);
+			setTimeout(() => code.serializer!.deserializeWebviewPanel(panel, id), 10);
+		};
+		const { row } = await start([...made.sessions.values()], madeUpContext(memento(new Map(store.kept))));
+		return { looked, open: (id: string) => code.run("arbor.open", row(`s:${id}`)) };
+	};
+	const places = () => Promise.all(code.panels.map(async (panel) => (await begin(panel)).place.session));
+	const { looked, open } = await again();
+	await Promise.all([open("c"), open("c")]);
+	expect([await places(), looked[0]]).toEqual([["c"], "1.1"]);
+	await open("b");
+	expect(looked.slice(-2)).toEqual(["2.0", "2.1"]);
+	expect((await places()).sort()).toEqual(["a", "b", "c"]);
+	expect(code.panels.at(-1)!.active).toBe(true);
+	// A new session is never one from before.
+	const before = looked.length;
+	await code.run("arbor.new");
+	expect([looked.length, code.panels.length]).toEqual([before, 4]);
+
+	// It was closed before it came back, or it doesn't come: a new one.
+	const closed = await again();
+	code.groups = [];
+	await closed.open("c");
+	expect([closed.looked, await places()]).toEqual([[], ["c"]]);
+	const never = await again(false);
+	await never.open("c");
+	expect([never.looked, await places()]).toEqual([["1.1"], ["c"]]);
 });
 
 test("the page's policy lets nothing in from outside, and no code but ours", async () => {

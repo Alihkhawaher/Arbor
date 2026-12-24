@@ -25,4 +25,8 @@ export const SETTINGS: Setting[] = [
 		key: "rules.prompt", page: "Rules", label: "System prompt", kind: { type: "text", lines: true }, default: WORK,
 		help: "How a model is to work. New sessions take a change, and others when they are made shorter. Arbor adds what it needs, and your rules.",
 	},
+	{
+		key: "look.thinking", page: "Look", label: "Show what the model thinks", kind: { type: "switch" }, default: false,
+		help: "In every chat it is open while it is written, and stays open. The switch \"Thinking\" under a chat is the same one.",
+	},
 ];

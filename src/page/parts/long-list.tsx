@@ -3,6 +3,7 @@ import {
 } from "../view";
 import { ArrowDown } from "../../view/icons";
 import { IconButton } from "./button";
+import { Mark } from "./mark";
 import { Heights } from "./places";
 
 /** Rows are drawn this far beyond what shows, so that scrolling finds them there. */
@@ -26,6 +27,10 @@ export interface LongListProps<T> {
 	keep?: (item: T) => boolean;
 	/** Begins at the end and stays there while the reader does: for a session. */
 	follow?: boolean;
+	/** Changes with what comes at the end: a dot tells who reads further up. */
+	news?: string;
+	/** The row with a question: the way to the end says so while that row is still below. */
+	asks?: string;
 	/** The reader comes near the beginning: there may be more before it. */
 	onStart?: () => void;
 	label: string;
@@ -128,6 +133,10 @@ export function LongList<T>(p: LongListProps<T>) {
 	const scroll = kept.current;
 	const [, again] = useState(0);
 	const [away, setAway] = useState(false);
+	const [below, setBelow] = useState(false);
+	/** What stood at the end when the reader was last there. */
+	const known = useRef(p.news);
+	if (scroll.following) known.current = p.news;
 	const { heights, rows } = scroll;
 	if (scroll.items !== p.items) {
 		scroll.items = p.items;
@@ -143,6 +152,9 @@ export function LongList<T>(p: LongListProps<T>) {
 			again((count) => count + 1);
 		}
 		setAway(Boolean(p.follow) && !scroll.following);
+		const asks = p.asks === undefined ? -1 : heights.index(p.asks);
+		// Its first line in sight is enough to see it.
+		setBelow(asks >= 0 && heights.top(asks) + 40 > scroll.top + (box.current?.clientHeight ?? 0));
 		if (p.items.length && wanted[0] === 0) p.onStart?.();
 	};
 	const observer = useRef<ResizeObserver | null>(null);
@@ -256,7 +268,15 @@ export function LongList<T>(p: LongListProps<T>) {
 			</div>
 			{away && (
 				<div className="to-end">
-					<IconButton icon={<ArrowDown size={16} />} label="To the end" onPress={hold.toEnd} />
+					<IconButton
+						icon={<>{below && <><Mark state="waits" /><span>Waiting for you</span></>}<ArrowDown size={16} />{!below && known.current !== p.news && <i className="dot" />}</>}
+						label={below ? "Waiting for you: to the end" : known.current !== p.news ? "To the end, something new is there" : "To the end"}
+						onPress={() => {
+							// The button goes, and the keyboard was on it.
+							box.current?.focus({ preventScroll: true });
+							hold.toEnd();
+						}}
+					/>
 				</div>
 			)}
 		</div>

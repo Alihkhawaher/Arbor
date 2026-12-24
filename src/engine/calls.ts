@@ -11,6 +11,7 @@ import { reason } from "./disk";
 import { INTERRUPTED, type ResultEntry, type Whole } from "./log";
 import { pause, patience } from "./servers";
 import { samePath } from "./store";
+import { COMMANDS } from "./talk";
 import { type Turn, untilStop } from "./turn";
 
 const MOST_CHARS = 8_000;
@@ -22,6 +23,7 @@ interface Call {
 	/** All of what the user is asked about, where the item holds only its start. */
 	detail: string;
 	since: number | null;
+	free: boolean; // It was looked at while the user's yes to any command counted.
 	context: ToolContext;
 }
 type End = Pick<ResultEntry, "state" | "text"> & Partial<Pick<ToolResult, "files" | "session">>;
@@ -108,7 +110,7 @@ export class Calls {
 	#make(item: number, { id, name, args: text }: ModelAnswer["calls"][number]): Call | null {
 		const { turn } = this;
 		const tool = this.toolOf(name);
-		const base = { id, item, name, detail: "", since: null };
+		const base = { id, item, name, detail: "", since: null, free: false };
 		const fail = (why: string) => {
 			this.#end({ ...base, tool: tool ?? NO_TOOL }, { state: "failed", text: why });
 			return null;
@@ -163,11 +165,17 @@ export class Calls {
 		return given;
 	}
 
+	#look(call: Call): Promise<Check> {
+		const { core, talk, signal } = this.turn;
+		call.free = core.isAllowed(talk.id, COMMANDS);
+		return untilStop(Promise.resolve(call.tool.check(call.args, call.context)), signal);
+	}
+
 	/** What it would do, shown on its row. Null when that failed, which is the call's result. */
 	async #check(call: Call): Promise<Check | null> {
 		const { talk, signal } = this.turn;
 		try {
-			const check = await untilStop(Promise.resolve(call.tool.check(call.args, call.context)), signal);
+			const check = await this.#look(call);
 			call.detail = check.detail ?? "";
 			const cut = call.detail.length > OUTPUT_KEPT;
 			if (cut) this.#details.set(call.item, call.detail);
@@ -192,7 +200,7 @@ export class Calls {
 			const hooked = { tool: call.tool, name: call.name, args: call.args, changes: check.changes };
 			const { no, needs } = await hooks.before(hooked);
 			if (no !== null) return this.#end(call, { state: "refused", text: `A hook stopped this call, and nothing of it was done: ${no}` });
-			const refused = await this.#permit(call, { ...check, needs: [...(check.needs ?? []), ...needs] });
+			const refused = await this.#permit(call, check, needs);
 			if (signal.aborted) return;
 			if (refused !== null) return this.#end(call, { state: "refused", text: refused });
 			talk.change({ type: "set", id: call.item, fields: { state: "running" } });
@@ -212,25 +220,29 @@ export class Calls {
 	// ---- Asking
 
 	/** Waits for the user's yes where one is needed. Null: it may run; else what the model is told. */
-	async #permit({ tool, item }: Call, { inPlan, needs = [] }: Check): Promise<string | null> {
+	async #permit(call: Call, check: Check, ofHooks: Need[]): Promise<string | null> {
 		const { turn } = this;
-		const { talk, signal } = turn;
+		const { tool, item } = call;
+		const { core, talk, signal } = turn;
 		for (;;) {
+			// The yes to any command was taken back since: now it needs one of its own.
+			if (call.free && !core.isAllowed(talk.id, COMMANDS)) check = await this.#look(call);
 			// Looked at again after each wait: the user can switch while it waits.
 			const { mode, folder } = turn.info();
-			if (mode === "plan" && inPlan !== true) return `Refused, as the session is in plan mode. ${inPlan}`;
+			if (mode === "plan" && check.inPlan !== true) return `Refused, as the session is in plan mode. ${check.inPlan}`;
 			const bypass = talk.asking === "bypass" && !talk.foreign;
-			const left = needs.filter((need) => !this.#isSettled(need, bypass));
+			const left = [...(check.needs ?? []), ...ofHooks].filter((need) => !this.#isSettled(need, bypass));
 			if (!left.length) return null;
 			const instead = bypass && left.find((need) => need.instead)?.instead;
 			if (instead) return instead;
-			const again = left.every((need) => need.again)
-				? [...new Set(left.map((need) => need.again?.label))].join(" and ")
-				: null;
+			const labels = left.every((need) => need.again) ? [...new Set(left.map((need) => need.again?.label))].join(" and ") : null;
+			const commands = labels !== null && left.some((need) => need.again?.keys.includes(COMMANDS));
+			const again = commands ? labels.replaceAll(", until this session ends", "") : labels; // "in this session and in C:\work" says it.
 			const answer = await this.wait(item, {
 				type: "approval", why: left.map(({ why }) => why),
 				again: again && talk.foreign ? `${again}, until your next message` : again,
 				...(left.some((need) => need.inPerson) && { inPerson: true as const }),
+				...(commands && { commands: true as const }),
 			});
 			if (signal.aborted) return INTERRUPTED;
 			if (answer?.type !== "approval") continue;
@@ -246,7 +258,8 @@ export class Calls {
 	#isSettled({ again, allowedBy, always }: Need, bypass: boolean): boolean {
 		const { core, talk } = this.turn;
 		if (allowedBy && core.setting(allowedBy) === true) return true;
-		if (again?.keys.length && again.keys.every((key) => core.isAllowed(talk.id, key))) return true;
+		// A yes to any command is for those that come: a tool looks for it before it asks, and the user has this one in front of them.
+		if (again?.keys.length && again.keys.every((key) => key !== COMMANDS && core.isAllowed(talk.id, key))) return true;
 		return bypass && !always;
 	}
 
@@ -267,6 +280,7 @@ export class Calls {
 				this.turn.note(`That is allowed until this session ends. It could not be kept for longer: ${reason(error)}`);
 			}
 		}
+		core.touch(talk.id);
 		core.lookAgain();
 	}
 

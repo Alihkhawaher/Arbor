@@ -1,11 +1,11 @@
 /** The screen of one session. */
 
 import type { Message, MessageItem, SessionChange, SessionInfo, State } from "../../api";
-import { MoreHorizontal } from "../../view/icons";
+import { Lightbulb, MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
 import { Dialog } from "../parts/dialog";
-import { Field } from "../parts/field";
+import { Field, Switch } from "../parts/field";
 import { isEscOurs } from "../parts/keys";
 import { LongList, type LongListHold } from "../parts/long-list";
 import { Empty } from "../parts/mark";
@@ -47,6 +47,11 @@ export function SessionScreen({ id }: { id: string }) {
 		setAgain((count) => count + 1);
 	};
 	const list = useRef<LongListHold | null>(null);
+	const [settings] = useAsked(() => arbor.backend.settings(), [], "settings");
+	const thinks = settings?.values[THINKS] === true;
+	/** Another item at the end, or more of it. Not that it ended or was opened. */
+	const end = followed.chat?.items.at(-1);
+	const news = end && `${end.id} ${end.type === "tool" ? end.output.length : end.type === "compacted" ? 0 : end.text.length}`;
 	const draw = useMemo(() => {
 		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
 			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
@@ -56,11 +61,11 @@ export function SessionScreen({ id }: { id: string }) {
 		};
 		const menu = (item: MessageItem) => {
 			const { state, recorded } = latest.current ?? {};
-			return messageMenu(item, !recorded && (state === "idle" || state === "failed") && takeBack(item));
+			return messageMenu(!recorded && (state === "idle" || state === "failed") && takeBack(item));
 		};
-		const hand: Hand = { followed, leads, menu };
+		const hand: Hand = { followed, leads, thinks, menu };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
-	}, [followed, leads]);
+	}, [followed, leads, thinks]);
 
 	const stop = () => void run(arbor.backend.stop(id));
 	useEffect(() => {
@@ -77,6 +82,7 @@ export function SessionScreen({ id }: { id: string }) {
 
 	if (!info) return <div className="screen"><Empty title="This session is gone"><Button onPress={() => go({ page: "chat", session: null }, true)}>New session</Button></Empty></div>;
 
+	const rows = followed.shown(working, !writes);
 	const asked = followed.chat?.items.find(waiting);
 	const send = async (message: Message): Promise<boolean> => {
 		// Words that were begun while something waits are the answer to it, and to nothing else. What waits now, not at the last drawing.
@@ -106,14 +112,14 @@ export function SessionScreen({ id }: { id: string }) {
 		<div className="screen narrow-aware">
 			<Head info={info} />
 			<LongList
-				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
-				onStart={() => void followed.older()}
+				key={id} items={rows} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
+				onStart={() => void followed.older()} news={news} asks={info.state === "waitsForYou" ? rows.findLast(({ items }) => items.some(waiting))?.key : undefined}
 			/>
 			<Beside info={info} onTakeBack={putBack} />
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
 				{info.recorded ? (
-					<Recorded />
+					<><Recorded /><div className="speeds"><span /><Thinking on={thinks} /></div></>
 				) : (
 					<>
 						<MessageBox
@@ -122,13 +128,21 @@ export function SessionScreen({ id }: { id: string }) {
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
 						/>
-						<Numbers info={info} live={followed.live} />
+						<Numbers info={info} live={followed.live}><Thinking on={thinks} /></Numbers>
 					</>
 				)}
 			</div>
 		</div>
 	);
 }
+
+const THINKS = "look.thinking";
+/** For all chats at once. How much the model thinks is chosen with it, in the message box. */
+const Thinking = ({ on }: { on: boolean }) => (
+	<span className="shows" data-tip="Show what the model thinks">
+		<Lightbulb size={14} /><span aria-hidden="true">Thinking</span><Switch label="Show what the model thinks" on={on} onChange={(next) => void run(arbor.backend.set(THINKS, next))} />
+	</span>
+);
 
 const TOLD: Partial<Record<State, string>> = { idle: "The turn is over.", waitsForYou: "A question waits for you.", waitsForOthers: "It waits for others.", failed: "It failed" };
 

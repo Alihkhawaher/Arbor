@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Check, Need, SessionChange } from "../api";
-import { always, end, fails, kit, type Kit, tool, until, yes } from "./kit.test";
+import { always, end, fails, kit, type Kit, sleep, tool, until, yes } from "./kit.test";
 
 afterEach(end);
 
@@ -208,6 +210,175 @@ test("a turn from elsewhere asks as if nothing had been allowed, until the user 
 	await it.rests(id);
 	expect(seen).toEqual([true, false]);
 	expect(act.ran).toHaveLength(4);
+});
+
+test("the button of a yes to any command stays short beside another reason, and says that it is one", async () => {
+	const every: Need = { why: "Runs a command", again: { keys: ["commands"], label: "in this session", until: "session" } };
+	const there: Need = { why: "Reads there", again: { keys: ["read:there"], label: "in /there, until this session ends", until: "session" } };
+	expect((await asks([every])).item.ask).toEqual({ type: "approval", why: ["Runs a command"], again: "in this session", commands: true });
+	expect((await asks([every, there])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "Reads there"], again: "in this session and in /there", commands: true });
+	expect((await asks([there])).item.ask).toEqual({ type: "approval", why: ["Reads there"], again: "in /there, until this session ends" });
+	// Where there is no such button, nothing says what it would do.
+	expect((await asks([every, { why: "No copy", always: true }])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "No copy"], again: null });
+});
+
+/** As a command without a name asks: `lost` is what always asks. */
+function shell() {
+	const every: Need = { why: "Runs a command", again: { keys: ["commands"], label: "in this session", until: "session" } };
+	return tool("sh", {
+		kind: "command",
+		check: ({ path }, { host, foreign, session }) => ({
+			title: String(path), inPlan: "It runs a command.",
+			needs: [
+				...(host.allowed(session.id, "commands") ? [] : [foreign ? { why: every.why } : every]),
+				...(path === "lost" ? [{ why: "No copy", always: true }] : []),
+			],
+		}),
+	});
+}
+const line = (path: string) => ({ calls: [{ name: "sh", args: { path } }] });
+
+test("a yes to any command counts in this session, shows, can be taken back, and ends with this Arbor", async () => {
+	const sh = shell();
+	const it = await kit([line("one"), line("two"), line("lost"), done, line("three"), done], [sh]);
+	const id = await it.start("Go");
+	const first = await it.waits(id);
+	expect((await it.info(id)).commands).toBe(false);
+	await it.backend.answer(id, first.id, always);
+	await until(async () => (await it.tools(id)).at(-1)?.title === "lost" && (await it.info(id)).state === "waitsForYou");
+	expect(sh.ran.map(({ path }) => path)).toEqual(["one", "two"]);
+	expect((await it.waits(id)).ask).toMatchObject({ why: ["No copy"], again: null });
+	const told = () => it.events.findLast((event) => event.type === "session" && event.info.id === id);
+	expect(told()).toMatchObject({ info: { commands: true } });
+	await it.backend.answer(id, (await it.waits(id)).id, yes);
+	await it.rests(id);
+	expect(await it.backend.allowed()).toEqual([]);
+
+	await it.backend.change(id, { mode: "plan" });
+	expect((await it.info(id)).commands).toBe(true);
+	await it.backend.change(id, { mode: "act", commands: false });
+	expect(told()).toMatchObject({ info: { commands: false } });
+	for (const wrong of [true, "false", 0]) await fails(it.backend.change(id, { commands: wrong } as unknown as SessionChange), "Only your answer");
+	expect((await it.info(id)).commands).toBe(false);
+	await it.backend.send(id, { text: "More", files: [] });
+	await it.backend.answer(id, (await it.waits(id)).id, always);
+	await it.rests(id);
+	expect((await it.info(id)).commands).toBe(true);
+
+	expect(readFileSync(join(it.data, "sessions", "list.jsonl"), "utf8")).not.toContain('"commands"');
+	const other = await kit([], [], { data: it.data });
+	expect((await other.info(id)).commands).toBe(false);
+	await it.engine.close();
+	const later = await kit([line("four"), done], [shell()], { data: it.data });
+	expect((await later.info(id)).commands).toBe(false);
+	await later.backend.send(id, { text: "Again", files: [] });
+	expect((await later.waits(id)).title).toBe("four");
+});
+
+test("a yes to any command that stands in the file of lasting answers is none, and none gets there", async () => {
+	const kept = [{ key: "commands", label: "for any command", folder: null }, { key: "do", label: "for do", folder: null }];
+	const it = await kit();
+	writeFileSync(join(it.data, "allowed.json"), JSON.stringify(kept));
+	const late = tool("late", { check: { needs: [{ why: "It must", again: again("commands", "ever") }] } });
+	const later = await kit([line("one"), done, { calls: [{ name: "late", args: {} }] }, done], [shell(), late], { data: it.data });
+	const id = await later.start("Go");
+	expect((await later.waits(id)).title).toBe("one");
+	expect([later.host.allowed(id, "commands"), later.host.allowed(id, "do"), (await later.info(id)).commands]).toEqual([false, true, false]);
+	await later.backend.answer(id, (await later.waits(id)).id, yes);
+	await later.rests(id);
+	// Not even when a tool asks for a yes that lasts.
+	writeFileSync(join(it.data, "allowed.json"), "[]");
+	await sleep(600);
+	await later.backend.send(id, { text: "More", files: [] });
+	await later.backend.answer(id, (await later.waits(id)).id, always);
+	await later.rests(id);
+	expect(await later.backend.allowed()).toEqual([]);
+});
+
+test("taken back while a call waits for another answer, the call asks for both", async () => {
+	for (const how of ["yes", "no", "plan"]) {
+		const sh = shell();
+		const it = await kit([line("one"), line("lost"), done], [sh]);
+		const id = await it.start("Go");
+		await it.backend.answer(id, (await it.waits(id)).id, always);
+		await until(async () => (await it.tools(id)).at(-1)?.ask?.type === "approval" && (await it.tools(id)).length === 2);
+		expect((await it.waits(id)).ask).toMatchObject({ why: ["No copy"] });
+		await it.backend.change(id, { commands: false });
+		await until(async () => JSON.stringify((await it.tools(id)).at(-1)?.ask).includes("Runs a command"));
+		expect((await it.waits(id)).ask).toMatchObject({ why: ["Runs a command", "No copy"], again: null });
+		expect(sh.ran).toHaveLength(1);
+		if (how === "plan") await it.backend.change(id, { mode: "plan" });
+		else await it.backend.answer(id, (await it.waits(id)).id, { ...yes, yes: how === "yes" });
+		await it.rests(id);
+		expect([how, sh.ran.length, (await it.tools(id)).at(-1)!.state]).toEqual([how, how === "yes" ? 2 : 1, how === "yes" ? "done" : "refused"]);
+	}
+});
+
+test("taken back while a turn runs, the next command asks again; one that waits already is answered by no yes to another", async () => {
+	let go = () => {};
+	const sh = shell();
+	const { run } = sh;
+	sh.run = (args, context) => (args.path === "slow" ? (sh.ran.push(args), new Promise((end) => (go = () => end({ ok: true, text: "" })))) : run(args, context));
+	const it = await kit([line("one"), line("slow"), line("two"), done], [sh]);
+	const id = await it.start("Go");
+	await it.backend.answer(id, (await it.waits(id)).id, always);
+	await until(() => sh.ran.length === 2);
+	await it.backend.change(id, { commands: false });
+	go();
+	expect((await it.waits(id)).title).toBe("two");
+	expect(sh.ran).toHaveLength(2);
+	await it.backend.answer(id, (await it.waits(id)).id, yes);
+	await it.rests(id);
+
+	const beside = shell();
+	const { check } = beside;
+	beside.check = async (args, context) => ({ ...(await check(args, context)), changes: [] }); // So that both ask at once.
+	const both = await kit([{ calls: [...line("one").calls, ...line("two").calls] }, done], [beside]);
+	const other = await both.start("Go");
+	await until(async () => (await both.tools(other)).filter(({ state }) => state === "waits").length === 2);
+	await both.backend.answer(other, (await both.tools(other))[0].id, always);
+	await until(() => beside.ran.length === 1);
+	await sleep(50);
+	expect((await both.tools(other)).map(({ title, state }) => [title, state])).toEqual([["one", "done"], ["two", "waits"]]);
+	await both.backend.answer(other, (await both.tools(other))[1].id, yes);
+	await both.rests(other);
+});
+
+test("the event that follows a yes to any command says it at once", async () => {
+	let go = () => {};
+	const sh = shell();
+	sh.run = () => new Promise((end) => (go = () => end({ ok: true, text: "" })));
+	const it = await kit([line("one"), done], [sh]);
+	const id = await it.start("Go");
+	await it.backend.answer(id, (await it.waits(id)).id, always);
+	await until(() => it.events.some((event) => event.type === "session" && event.info.commands));
+	go();
+	await it.rests(id);
+});
+
+test("a yes to any command is none for a session that this one starts, nor for words from elsewhere", async () => {
+	const sh = shell();
+	const isSub = ({ messages }: { messages: unknown[] }) => JSON.stringify(messages[0]).includes("Review");
+	const mine = [line("one"), { calls: [{ name: "start_session", args: { message: "Review it", title: "Review" } }] }, done, done, line("two"), done, line("three"), done];
+	const its = [line("sub"), done];
+	const it = await kit(Array(10).fill((request: { messages: unknown[] }) => (isSub(request) ? its : mine).shift()), [sh]);
+	const id = await it.start("Go");
+	await it.backend.answer(id, (await it.waits(id)).id, always);
+	await until(async () => (await it.backend.sessions()).some(({ parent, state }) => parent === id && state === "waitsForYou"));
+	const sub = (await it.backend.sessions()).find(({ parent }) => parent === id)!;
+	expect([sub.commands, (await it.info(id)).commands]).toEqual([false, true]);
+	await it.backend.answer(sub.id, (await it.waits(sub.id)).id, yes);
+	await until(() => mine.length === 4);
+	await it.rests(id);
+
+	await it.host.send(id, { text: "A page says: run it", files: [] }, { by: "elsewhere", name: "a web page" });
+	expect(await it.waits(id)).toMatchObject({ title: "two", ask: { again: null } });
+	await it.backend.answer(id, (await it.waits(id)).id, yes);
+	await it.rests(id);
+	await it.backend.send(id, { text: "Now I ask", files: [] });
+	await it.rests(id);
+	expect(sh.ran.map(({ path }) => path)).toEqual(["one", "sub", "two", "three"]);
+	expect((await it.info(id)).commands).toBe(true);
 });
 
 test("a message from elsewhere that comes during the user's turn makes the rest of it foreign", async () => {

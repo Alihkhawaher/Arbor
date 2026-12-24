@@ -773,6 +773,99 @@ describe("the page", () => {
 		expect(await run("(() => { const button = [...document.querySelectorAll('.long-row .button')].at(-1)?.getBoundingClientRect(); return Boolean(button) && button.top > 0 && button.bottom < document.querySelector('.composer').getBoundingClientRect().top; })()")).toBe(true);
 	});
 
+	/** A clipboard of the page's own: a test never touches the user's. */
+	const ownBoard = () => run(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+		write: async ([item]) => void (window.board = Object.fromEntries(await Promise.all(item.types.map(async (type) => [type, await (await item.getType(type)).text()])))),
+	} })`);
+	inPage("a whole message is copied in three ways, by the button under it and by the right mouse button", async () => {
+		await open("done");
+		await ownBoard();
+		const last = "[...document.querySelectorAll('.said')].at(-1)";
+		const board = () => run<Record<string, string>>("window.board");
+		expect(await run(`getComputedStyle(${last}.querySelector(".copying")).opacity`)).toBe("1");
+		await run(`${last}.querySelector("[aria-label='Copy the message']").click()`);
+		await browser.until(`${last}.querySelector("[aria-label=Copied]")`);
+		const both = await board();
+		expect([Object.keys(both), both["text/plain"]]).toEqual([["text/html", "text/plain"], ANSWER]);
+		expect(both["text/html"]).toContain('<table border="1"');
+		await run(`${last}.querySelector("[aria-label='Other ways to copy']").click()`);
+		await browser.until("document.querySelector('[role=menu]')");
+		expect(await run("[...document.querySelectorAll('[role=menu] .item .cut')].map((each) => each.textContent)")).toEqual(["Copy the message", "Copy as text", "Copy as HTML"]);
+		await browser.key("ArrowDown");
+		await browser.key("Enter");
+		await browser.rest();
+		expect((await board())["text/plain"]).toContain("31 January 2026\t3 March\t28 February\n");
+		await run(`${last}.querySelector("p").scrollIntoView({ block: "center" })`);
+		await browser.rest();
+		await browser.click(".said.ends p", "right");
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.key("End");
+		await browser.key("Enter");
+		await browser.rest();
+		expect((await board())["text/plain"]).toMatch(/^<p>Packets borrowed .*<strong>on the last day of the next one<\/strong>/);
+		// What the user typed goes as it was typed.
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.rest();
+		await browser.click(".mine", "right");
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.click("[role=menuitem]");
+		await browser.rest();
+		expect((await board())["text/plain"]).toMatch(/^Packets borrowed[^]*with a test\.$/);
+		// Where the browser's own menu has more to give it comes: over a link, and over what is marked.
+		await browser.click("[aria-label='To the end']");
+		await browser.rest();
+		const theirs = (at: string) => run(`${at}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 9, clientY: 9 }))`);
+		expect(await theirs(`${last}.querySelector("p")`)).toBe(false);
+		await browser.key("Escape");
+		await run(`getSelection().selectAllChildren(${last}.querySelector("p"))`);
+		expect(await theirs(`${last}.querySelector("p")`)).toBe(true);
+		// What is marked elsewhere changes nothing here; in the user's own message it is the same.
+		expect(await theirs(`${last}.querySelector("li")`)).toBe(false);
+		await browser.key("Escape");
+		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
+		await browser.rest();
+		expect(await theirs("document.querySelector('.mine')")).toBe(false);
+		await browser.key("Escape");
+		await run("getSelection().selectAllChildren(document.querySelector('.mine'))");
+		expect(await theirs("document.querySelector('.mine')")).toBe(true);
+		// Where the browser lets no page copy, that is said.
+		await run("getSelection().removeAllRanges(), Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })");
+		await run("document.querySelector('.mine .copying button').click()");
+		await browser.until("document.body.textContent.includes('Nothing was copied')");
+	});
+
+	inPage("what a yes to any command means stands under its question, and only there", async () => {
+		const asks = (more: object) => open("late", (program) => {
+			program.chats.late = numbered([command("for f in *; do echo $f; done", { state: "waits", ask: { ...ALLOW, again: "in this session", ...more } })]);
+		});
+		const told = () => run<string | undefined>("[...document.querySelectorAll('.ask button')].map((each) => document.getElementById(each.getAttribute('aria-describedby'))?.textContent).find(Boolean)");
+		await asks({ commands: true });
+		expect(await run("[...document.querySelectorAll('.ask button .cut')].map((each) => each.textContent)")).toEqual(["Allow", "Allow, and don't ask again in this session", "Reject"]);
+		expect(await told()).toBe("“Don't ask again” lets commands run without a question, but for what can't be undone or leaves this computer.");
+		await asks({});
+		expect(await told()).toBeUndefined();
+	});
+
+	inPage("a yes to any command stands under the message box, and a press takes it back", async () => {
+		await open("done");
+		const there = () => run<string | undefined>("document.querySelector('.allowed')?.textContent");
+		expect(await there()).toBeUndefined();
+		made.update("done", { commands: true, state: "working" });
+		await browser.until("document.querySelector('.allowed')");
+		// In Bypass it says nothing new.
+		made.update("done", { asking: "bypass" });
+		await browser.until("!document.querySelector('.allowed')");
+		made.update("done", { asking: "auto" });
+		await browser.until("document.querySelector('.allowed')");
+		expect(await there()).toBe("Commands allowed");
+		await run("document.querySelector('.allowed').focus()");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.change")).toEqual(["done", { commands: false }]);
+		expect([await there(), await focused()]).toEqual([undefined, "Message"]);
+		expect(lastCall(made, "backend.stop")).toBeUndefined();
+	});
+
 	inPage("the menu of a message has a button that is seen and that the keyboard reaches", async () => {
 		await open("done");
 		await run("document.querySelector('.long-list > [tabindex]').scrollTop = 0");
@@ -782,7 +875,7 @@ describe("the page", () => {
 		await run(`${more}.focus()`);
 		await browser.key("Enter");
 		await browser.until("document.querySelector('[role=menu]')");
-		expect(await focused()).toBe("Copy");
+		expect(await focused()).toBe("Copy the message");
 		// It knows how the session is now, not how it was when the row was drawn.
 		expect(await run("document.querySelectorAll('[role=menuitem][aria-disabled]').length")).toBe(0);
 		await browser.key("Escape");
@@ -868,36 +961,36 @@ describe("the page", () => {
 			const { x, y, width, height } = await run<Record<string, number>>(`document.querySelector("${what}").getBoundingClientRect().toJSON()`);
 			return (await browser.send("Page.captureScreenshot", { format: "png", clip: { x, y, width, height, scale: 1 } })).data as string;
 		};
-		await run("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.board = text) } })");
+		await ownBoard();
 		const more = "document.querySelector('.mine [aria-label=\"This message\"]')";
-		for (const begin of [() => browser.click(".mine", "right"), () => run(`${more}.focus(); ${more}.click()`)]) {
-			const own = await select();
-			expect(own).toContain("cover it with a test.");
-			expect(own).toContain("Thought");
-			await begin();
-			await browser.until("document.querySelector('[role=menu]')");
-			await browser.rest();
-			expect(await selected()).toBe(own);
-			const menu = await drawn(".float");
-			await browser.key("Escape");
-			await browser.until("!document.querySelector('[role=menu]')");
-			expect(await selected()).toBe(own);
-			// It looks as it does where nothing is selected.
-			await run("getSelection().removeAllRanges()");
-			await begin();
-			await browser.until("document.querySelector('[role=menu]')");
-			await browser.rest();
-			expect((await drawn(".float")) === menu).toBe(true);
-			await browser.key("Escape");
-		}
-		// A press in the menu leaves the selection, too. "Copy" there is the whole message.
+		// By its button: over what is marked the right mouse button brings the browser's own.
+		const begin = () => run(`${more}.focus(); ${more}.click()`);
 		const own = await select();
-		await browser.click(".mine", "right");
+		expect(own).toContain("cover it with a test.");
+		expect(own).toContain("Thought");
+		await begin();
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.rest();
+		expect(await selected()).toBe(own);
+		const menu = await drawn(".float");
+		await browser.key("Escape");
+		await browser.until("!document.querySelector('[role=menu]')");
+		expect(await selected()).toBe(own);
+		// It looks as it does where nothing is selected.
+		await run("getSelection().removeAllRanges()");
+		await begin();
+		await browser.until("document.querySelector('[role=menu]')");
+		await browser.rest();
+		expect((await drawn(".float")) === menu).toBe(true);
+		await browser.key("Escape");
+		// A press in the menu leaves the selection, too. "Copy the message" there is the whole of it.
+		await select();
+		await begin();
 		await browser.until("document.querySelector('[role=menu]')");
 		await browser.click("[role=menuitem]");
 		await browser.rest();
 		expect(await selected()).toBe(own);
-		expect(await run("window.board")).toMatch(/^Packets borrowed[^]*with a test\.$/);
+		expect(await run("window.board['text/plain']")).toMatch(/^Packets borrowed[^]*with a test\.$/);
 
 		// The same for a choice and a tip, but one can select in a field there, and in a dialog.
 		const all = () => run<string>("getSelection().selectAllChildren(document.body), String(getSelection())");
@@ -2262,10 +2355,50 @@ describe("the page", () => {
 			await piece();
 		}
 		expect(await first()).toEqual(before);
-		await browser.click("[aria-label='To the end']");
+		// Reached by the keyboard, too, which then is on the session.
+		await run("document.querySelector('.to-end button').focus()");
+		expect(await focused()).toBe("To the end, something new is there");
+		await browser.key("Enter");
 		await browser.frame();
+		expect([await run("document.querySelector('.to-end')"), await focused()]).toEqual([null, "Session"]);
 		expect(await run<number>(toEnd)).toBeLessThan(2);
 	}, 20_000);
+
+	inPage("the way to the end: at once when the end is out of sight, a dot for what is new, and a question by its name", async () => {
+		const way = () => run<string | undefined>("document.querySelector('.to-end button')?.ariaLabel");
+		const dot = () => run<boolean>("Boolean(document.querySelector('.to-end .dot'))");
+		await long(2000);
+		expect(await way()).toBeUndefined();
+		await browser.wheel(".long-list", -60);
+		await browser.until("document.querySelector('.to-end')");
+		expect([await way(), await dot()]).toEqual(["To the end", false]);
+		// What is opened or changed further up is nothing new.
+		await run("document.querySelector('.long-row [aria-expanded]')?.click()");
+		await browser.rest();
+		expect(await dot()).toBe(false);
+		await piece();
+		expect([await way(), await dot()]).toEqual(["To the end, something new is there", true]);
+		await browser.click(".to-end button");
+		await browser.rest();
+		expect(await way()).toBeUndefined();
+		// It follows again, and what was seen is not new any more.
+		for (let count = 0; count < 5; count++) await piece();
+		expect(await run<number>(toEnd)).toBeLessThan(2);
+		await browser.wheel(".long-list", -200);
+		await browser.until("document.querySelector('.to-end')");
+		expect(await dot()).toBe(false);
+
+		await open("late");
+		await run(`${box}.scrollTop = 0`);
+		await browser.size(1000, 420);
+		await browser.rest();
+		await run(`${box}.scrollTop = 0`);
+		await browser.until("document.querySelector('.to-end button')?.textContent === 'Waiting for you'");
+		await browser.click(".to-end button");
+		await browser.rest();
+		expect([await run<number>(toEnd) < 2, await run("document.querySelector('.to-end')")]).toEqual([true, null]);
+		await browser.size(1000, 800);
+	});
 
 	inPage("what the reader looks at stays when something above it changes", async () => {
 		await long(2000);
@@ -2317,6 +2450,63 @@ describe("the page", () => {
 		made.update("spring", { queued: [], jobs: [] });
 		await browser.rest();
 		expect(await run<number>(toEnd)).toBeLessThan(2);
+	});
+
+	inPage("Thinking: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {
+		const shows = "[role=switch][aria-label='Show what the model thinks']";
+		const open = () => run<string[]>("[...document.querySelectorAll('.step-line')].filter((line) => /^Th(ought|inks)/.test(line.textContent)).map((line) => line.ariaExpanded)");
+		await openAt({ page: "chat", session: "late" });
+		expect([await run(`document.querySelector("${shows}").ariaChecked`), new Set(await open())]).toEqual(["false", new Set(["false"])]);
+		await browser.click(shows);
+		await browser.rest();
+		expect(lastCall(made, "backend.set")).toEqual(["look.thinking", true]);
+		expect(new Set(await open())).toEqual(new Set(["true"]));
+		expect(await run<number>(toEnd)).toBeLessThan(2);
+		// Folded by hand it stays so, whatever the switch says.
+		await run("[...document.querySelectorAll('.step-line')].find((line) => line.textContent.startsWith('Thought')).click()");
+		await browser.rest();
+		expect(await open()).toContain("false");
+		await browser.click(shows);
+		await browser.rest();
+		await browser.click(shows);
+		await browser.rest();
+		expect(await open()).toContain("false");
+
+		// Another chat, while it thinks at length.
+		await openAt({ page: "chat", session: "done" }, (program) => {
+			program.values["look.thinking"] = true;
+			program.update("done", { state: "working" });
+		});
+		const at = Date.now();
+		made.change("done", { type: "add", item: { type: "thinking", id: 800, at, text: "First of all.\n\n", took: null } });
+		await browser.rest();
+		const grow = async (count: number) => {
+			for (let index = 0; index < count; index++) {
+				made.change("done", { type: "more", id: 800, text: index % 8 === 7 ? "that is so.\n\n" : "The month has no such day, " });
+				await browser.frame();
+			}
+		};
+		const length = () => run<number>("[...document.querySelectorAll('.thinking')].at(-1).textContent.length");
+		const short = await length();
+		await grow(100);
+		expect(await length()).toBeGreaterThan(short + 2000);
+		expect(await open()).toContain("true");
+		expect(await run<number>(toEnd)).toBeLessThan(2);
+		// What is finished isn't drawn again: only the last paragraph changes.
+		await run("drawn = new Set(), new MutationObserver((list) => list.forEach(({ target }) => drawn.add((target.nodeType === 1 ? target : target.parentElement).closest('.thinking p')))).observe([...document.querySelectorAll('.thinking')].at(-1), { subtree: true, childList: true, characterData: true })");
+		await grow(6);
+		expect(await run<number>("drawn.size")).toBeGreaterThan(0);
+		expect(await run<number>("drawn.size")).toBeLessThan(3);
+		// Who reads further up is left there, also when it ends.
+		await run(`${box}.scrollTop -= 200`);
+		await browser.frame();
+		const top = await run<number>(`${box}.scrollTop`);
+		await grow(30);
+		made.change("done", { type: "set", id: 800, fields: { took: 4000 } });
+		made.change("done", { type: "add", item: { type: "text", id: 801, at, text: "It is mended." } });
+		await browser.rest();
+		expect(Math.abs((await run<number>(`${box}.scrollTop`)) - top)).toBeLessThan(2);
+		expect(await open()).toContain("true");
 	});
 
 	inPage("scrolling up through rows nobody has seen never jumps", async () => {

@@ -95,6 +95,12 @@ export function MenuButton(p: { icon: Child; label: string; items: MenuItems | (
 	);
 }
 
+/** Where the browser's own menu has more to give: a link, a picture, what is marked. */
+export const isTheirs = ({ target }: Happening<MouseEvent>): boolean => {
+	const selection = getSelection();
+	return Boolean((target as Element).closest("a, img") || (selection && !selection.isCollapsed && selection.containsNode(target as Node, true)));
+};
+
 /** The menu of the right mouse button and the menu key: `open` goes to onContextMenu, `menu` anywhere beside it. */
 export function useMenu(items: () => MenuItems, label: string): { open: (event: Happening<MouseEvent>) => void; menu: Child } {
 	const [at, setAt] = useState<Place | null>(null);

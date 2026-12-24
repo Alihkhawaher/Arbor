@@ -206,6 +206,8 @@ export class ChatScreen implements View {
 			this.terminal.print(...detailLines(what.item, width, Math.max(8, this.terminal.height - 12)));
 			// It may name files, one in a line: the rest of a long name must not look like another one.
 			for (const why of ask.why) this.terminal.print(...block(honest(why), width, "wait", 2));
+			// A sub session's yes is its own: /auto here is for the session that is shown.
+			if (ask.commands) this.terminal.print(...block(`"Don't ask again" lets commands run without a question, but for what can't be undone or leaves this computer.${of ? "" : " /auto takes it back."}`, width, "quiet", 2));
 		} else if (ask.type === "question") {
 			print([["wait", `${MARKS.waits} `], ["strong", oneLine(ask.question)], ["quiet", of]]);
 			ask.options.forEach((option, at) => print([["good", `  ${at + 1} `], ["", oneLine(option)]], 4));
@@ -303,7 +305,7 @@ export class ChatScreen implements View {
 
 	draw(width: number): Live {
 		const now = this.info ?? this.draft;
-		const bypass: Span[] = now.asking === "bypass" ? [["wait", "Bypass"]] : [["quiet", "Auto"]];
+		const bypass: Span[] = now.asking === "bypass" ? [["wait", "Bypass"]] : [["quiet", "Auto"], ...(this.info?.commands ? [["wait", ", commands run"] as Span] : [])];
 		const rest = [now.model?.model ?? "", now.thinking && now.thinking !== "default" ? `thinking ${now.thinking}` : "", this.#full].filter(Boolean);
 		const status = fit([...this.#state(), ["quiet", `${now.mode === "plan" ? "Plan" : "Act"} · `], ...bypass, ["quiet", rest.map((part) => ` · ${oneLine(part)}`).join("")]], width);
 		const asked = this.#ask;
