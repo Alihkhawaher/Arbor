@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
 import { createCipheriv, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -65,6 +65,14 @@ test("a sealed text opens only by its own name, and no secret passes for one", a
 	await expect(one.set(":mcp", SECRET, "a test")).rejects.toThrow("begins with a letter");
 });
 
+/** Makes its check as the vault of an Arbor before had it: nothing counts as done. */
+function fromBefore(db: DatabaseSync, at: string): void {
+	const key = Buffer.from(JSON.parse(readFileSync(join(at, "vault-key.json"), "utf8")).key, "base64");
+	const cipher = createCipheriv("aes-256-gcm", key, Buffer.alloc(12)).setAAD(Buffer.from("check"));
+	const text = Buffer.concat([cipher.update("arbor-vault"), cipher.final()]);
+	db.prepare("UPDATE meta SET value = ? WHERE name = 'check'").run(Buffer.concat([Buffer.alloc(12), cipher.getAuthTag(), text]));
+}
+
 test("what is done once is tried again as long as it fails, has one time for all, and nobody takes that out", async () => {
 	const at = folder();
 	let times = 0;
@@ -73,13 +81,9 @@ test("what is done once is tried again as long as it fails, has one time for all
 	expect(times).toBe(0);
 	await expect(vault(at).once("x", work)).rejects.toThrow("ONCE");
 
-	// As the vault of an Arbor before had it.
 	const db = new DatabaseSync(join(at, "vault.db"));
 	ending.push(() => db.close());
-	const key = Buffer.from(JSON.parse(readFileSync(join(at, "vault-key.json"), "utf8")).key, "base64");
-	const cipher = createCipheriv("aes-256-gcm", key, Buffer.alloc(12)).setAAD(Buffer.from("check"));
-	const text = Buffer.concat([cipher.update("arbor-vault"), cipher.final()]);
-	db.prepare("UPDATE meta SET value = ? WHERE name = 'check'").run(Buffer.concat([Buffer.alloc(12), cipher.getAuthTag(), text]));
+	fromBefore(db, at);
 	await expect(vault(at).once("mcp", () => work().then(() => Promise.reject(new Error("No."))))).rejects.toThrow("No.");
 	const when = await vault(at).once("mcp", work);
 	expect(Math.abs(Date.now() - when)).toBeLessThan(10_000);
@@ -143,6 +147,37 @@ test("a wrong name is refused without being repeated", async () => {
 	expect(error).not.toContain(SECRET);
 	expect(await store.get(wrong, "a test")).toBeNull();
 	expect(await store.log(null)).toHaveLength(1);
+});
+
+test("once closed it stays closed, also for who was on the way", async () => {
+	const at = folder();
+	await vault(at).names();
+	const db = new DatabaseSync(join(at, "vault.db"));
+	fromBefore(db, at);
+	db.close();
+	await open[0].close();
+	const store = vault(at);
+	const nothing = async () => {};
+	const [began, goesOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+	const onTheWay = store.once("schedules", async () => {
+		began.resolve();
+		await goesOn.promise;
+		await store.sealed("a", "b");
+	});
+	await began.promise;
+	await Promise.all([store.close(), store.close()]);
+	goesOn.resolve();
+	await expect(onTheWay).rejects.toThrow("The vault is closed");
+	for (const use of [() => store.names(), () => store.set("a", SECRET, "a test"), () => store.once("schedules", nothing)]) {
+		await expect(use()).rejects.toThrow("The vault is closed");
+	}
+	// Nothing has the file open any more, and what wasn't done to its end is done the next time.
+	letGo();
+	renameSync(join(at, "vault.db"), join(at, "moved"));
+	renameSync(join(at, "moved"), join(at, "vault.db"));
+	let done = 0;
+	await vault(at).once("schedules", async () => void done++);
+	expect(done).toBe(1);
 });
 
 test("a key that is gone, wrong or not whole changes nothing, and the right one brings all back", async () => {
