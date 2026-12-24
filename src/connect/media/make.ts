@@ -195,7 +195,7 @@ export class MediaTools {
 
 	private list(): Tool {
 		return {
-			name: "list_media_models", kind: "media", mostChars: 50_000,
+			name: "list_media_models", kind: "media", outside: true, mostChars: 50_000,
 			about: "Lists the models that make pictures, speech and videos or write down speech, as their server describes them "
 				+ "now: what each can do, its voices and languages, whether it is loaded, and how long it takes. Look here before "
 				+ "you name one: of those that can do it, weigh how good each is against the time. One that isn't loaded has to "
@@ -216,7 +216,7 @@ export class MediaTools {
 			...fields, model: text("The model that does it, from list_media_models. Nobody chooses one for you."),
 		};
 		return {
-			name, about, kind: "media", mostChars: 50_000,
+			name, about, kind: "media", outside: true, mostChars: 50_000,
 			schema: { type: "object", properties, required: [...needed, "model"], additionalProperties: false },
 			check: (args, context) => this.check(job, args, context),
 			run: (args, context) => this.run(job, args, context),
