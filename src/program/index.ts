@@ -49,7 +49,7 @@ export async function openArbor({ data, files, openLink, old, once }: Given, par
 	};
 
 	const connect = await need("The vault", () => parts.openConnect({ data, files: files("connect"), openLink, old }));
-	const tools = tryTo("What works on files", () => parts.openTools({ data, files: files("tools") }));
+	const tools = tryTo("What works on files", () => parts.openTools({ data, files: files("tools"), servers: () => connect.servers() }));
 	const extras = tryTo("The memory, the browser and the timers", () => parts.openExtras(data, old, once));
 
 	// A chat's tools begin with those that are always the same, so that a server's cache holds longest.
