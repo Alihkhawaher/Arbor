@@ -20,8 +20,11 @@ export type TextItem = ItemBase & { type: "text"; text: string };
 export type ThinkingItem = ItemBase & { type: "thinking"; text: string; took: number | null };
 /** The older part of the chat was replaced by a summary for the model: tokens before and after. The items stay. */
 export type CompactedItem = ItemBase & { type: "compacted"; before: number; after: number; summary: string };
-/** What the user should know: another try, a model changed, the turn stopped or failed. */
-export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string };
+/**
+ * What the user should know: another try, a model changed, the turn stopped or failed. `undo`: it tells of a restore that `undoRestore`
+ * can still take back; false once it can't any more.
+ */
+export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean };
 /** One call of a tool, from its first letter to its result. */
 export type ToolItem = ItemBase & {
 	type: "tool"; tool: string; kind: ToolKind; state: ToolState;
