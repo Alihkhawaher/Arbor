@@ -18,7 +18,7 @@ type Change = {
 };
 type OfRules = Change & { changed: [Told] };
 /** `asked`: the user was asked about this very call, and said yes. */
-export type OwnContext = ToolContext & { item: number; readonly asked: boolean; did(what: { changed?: (Changed | Told)[] }): void };
+export type OwnContext = ToolContext & { item: number; readonly asked: boolean };
 /** In Arbor's own line an agent's words, as a title may be, stand in quotes and can't end them. */
 const quoted = (title: string) => {
 	const name = title.replace(/\s+/g, " ").replaceAll('"', "'").trim();
@@ -32,6 +32,9 @@ function wordsOf(changed: Changed[]): string {
 	if (rules) return "your rules and skills were changed";
 	return skills.length > 1 ? "your skills were changed" : `your skill ${quoted(skills[0])} was changed`;
 }
+/** A text, and how it may stand on the list: with a mark in place of every hidden value of the vault. */
+type Clean = Map<string, string>;
+const UNKEPT = "Your rules stay as they are now: what they were then isn't on Arbor's list, as it may have held a secret";
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 /** The lines from the first to the last one that differ, as a diff. */
@@ -72,7 +75,9 @@ export class Rules {
 	}
 
 	/** Changes them as they are at that moment, and writes it on the list before: no change is without its line. `next` gives null: not at all. */
-	#change(next: (now: string) => Pick<Told, "edit"> & { after: string } | null, about: Omit<Change, "id" | "at" | "changed" | "title">): Change | null {
+	#change(
+		next: (now: string) => Pick<Told, "edit"> & { after: string } | null, about: Omit<Change, "id" | "at" | "changed" | "title">, clean: Clean,
+	): Change | null {
 		const { store } = this.core;
 		let change: Change | null = null;
 		store.settings.change((values) => {
@@ -80,10 +85,12 @@ export class Rules {
 			const made = next(before);
 			if (!made) return values;
 			const { added, removed } = diffOf(before, made.after);
-			// What stands in the rules goes to every model, so there is no secret in them that this list could give away.
+			// One that nobody looked at, as another window changed it just now, isn't kept either.
+			const [was, is] = [before, made.after].map((text) => clean.get(text) ?? null);
+			const kept = was === before && is === made.after;
 			const told: Told = {
-				kind: "rules", name: "Your rules", path: null, state: before ? (made.after ? "changed" : "gone") : "new", added, removed, kept: true,
-				before, ...made,
+				kind: "rules", name: "Your rules", path: null, state: before ? (made.after ? "changed" : "gone") : "new", added, removed, kept,
+				before: was, after: is, edit: kept ? made.edit : null, // Its parts could be halves of a secret, which no vault knows.
 			};
 			change = this.#list(about, [told]);
 			const { [RULES]: _, ...others } = values;
@@ -91,6 +98,15 @@ export class Rules {
 		});
 		if (change) this.core.changed("settings");
 		return change;
+	}
+
+	/** Without the vault nobody knows what is a secret: none is kept then. */
+	async #clean(...texts: string[]): Promise<Clean> {
+		try {
+			return new Map(await Promise.all(texts.map(async (text) => [text, await this.core.secrets.hide(text)] as const)));
+		} catch {
+			return new Map();
+		}
 	}
 
 	#list(about: Omit<Change, "id" | "at" | "changed" | "title">, changed: Change["changed"]): Change {
@@ -155,9 +171,13 @@ export class Rules {
 			};
 		},
 		run: async ({ old_string, new_string }, context) => {
-			const { session, item, asked } = context as OwnContext;
+			const { session, item, asked, signal } = context as OwnContext;
 			const about = { what: "change", session: session.id, item, by: asked ? "user" : "bypass" } as const;
-			this.#say(this.#change((now) => this.#edited(now, this.#of(old_string), this.#of(new_string)), about)!);
+			const edited = (now: string) => this.#edited(now, this.#of(old_string), this.#of(new_string));
+			const now = this.#of(this.core.setting(RULES));
+			const clean = await this.#clean(now, edited(now).after);
+			if (signal.aborted) throw new Error("It was stopped. Nothing was changed.");
+			this.#say(this.#change(edited, about, clean)!);
 			return { ok: true, text: "Done, and the user is told. It counts in every new session, and in this one from when its chat is made shorter." };
 		},
 	};
@@ -209,12 +229,22 @@ export class Rules {
 		return found;
 	}
 
+	/** For `back` and `forth`, which can't wait: the rules as they are, and as they were before the first change from item `to` on. */
+	async ready(session: string, to: number): Promise<Clean> {
+		try {
+			const first = this.#by(session).filter(({ item }) => item >= to).at(-1)?.changed[0].before;
+			if (typeof first === "string") return await this.#clean(this.#of(this.core.setting(RULES)), first);
+		} catch {} // They meet the same trouble, and tell it.
+		return new Map();
+	}
+
 	/** The chat or the files go back to before item `to`, which note `item` says. Gives what it has to say of the rules. */
-	back(session: string, to: number, item: number, files: boolean): string[] {
+	back(session: string, to: number, item: number, files: boolean, clean: Clean): string[] {
 		const since = this.#by(session).filter((one) => one.item > to);
 		if (!since.length) return [];
-		const first = since.at(-1)!.changed[0].before ?? "";
-		if (!files) return this.#of(this.core.setting(RULES)) === first ? [] : ["Your rules were changed in the part that is gone, and stay as they are now"];
+		const [first] = since.at(-1)!.changed;
+		if (!files) return this.#of(this.core.setting(RULES)) === first.before ? [] : ["Your rules were changed in the part that is gone, and stay as they are now"];
+		if (!since.every(({ changed: [{ kept }] }) => kept)) return [UNKEPT];
 		let stays = false;
 		const change = this.#change(
 			(now) => {
@@ -224,18 +254,19 @@ export class Rules {
 				stays = at === null;
 				return at === null || at === now ? null : { after: at, edit: null };
 			},
-			{ what: "back", session, item, by: "user" },
+			{ what: "back", session, item, by: "user" }, clean,
 		);
 		if (stays) return ["Your rules stay as they are now, since something else changed them, too"];
 		return change ? ["Your rules are as they were then, too"] : [];
 	}
 
 	/** The restore that note `item` tells of is undone. */
-	forth(session: string, item: number): string[] {
+	forth(session: string, item: number, clean: Clean): string[] {
 		const last = this.#by(session).find((one) => one.what === "back" && one.item === item);
 		if (!last) return [];
-		const [{ before, after }] = last.changed;
-		const change = this.#change((now) => (now === after ? { after: before ?? "", edit: null } : null), { what: "forth", session, item, by: "user" });
+		const [{ before, after, kept }] = last.changed;
+		if (!kept) return [UNKEPT];
+		const change = this.#change((now) => (now === after ? { after: before!, edit: null } : null), { what: "forth", session, item, by: "user" }, clean);
 		return change ? [] : ["Your rules stay as they are now, since something else changed them"];
 	}
 }

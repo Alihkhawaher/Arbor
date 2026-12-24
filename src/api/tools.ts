@@ -124,6 +124,12 @@ export interface Secrets {
 	get(name: string, who: string): Promise<string | null>;
 	set(name: string, value: string | null, who: string): Promise<void>; // Null removes it.
 	names(): Promise<string[]>;
+	/**
+	 * The text with a mark in place of every hidden value of the vault, also of what asks each time. Fewer than four characters stay, as a
+	 * card's code, and fewer than eight go only as a whole word. It is no reading: the log has nothing of it. Fails when not all can be read.
+	 * No model hears whether something was found: it could try its guesses.
+	 */
+	hide(text: string): Promise<string>;
 }
 
 /** What a part gives the engine: its tools, its settings, and what it wants to know. */

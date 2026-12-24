@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ModelError } from "../api";
+import { ModelError, type ToolContext } from "../api";
 import { end, kit, type Kit, tool, until } from "./kit.test";
 import { Log } from "./log";
 
@@ -255,10 +255,10 @@ test("its own chat's change is told as well as another's; a yes in person, a scr
 const skill = (name: string, path = `/skills/${name}/SKILL.md`) =>
 	({ kind: "skill", name, path, state: "changed", added: 1, removed: 0, kept: true }) as const;
 const teach = (more: object = {}) => {
-	const own: { did?(what: object): void } = {};
+	const own: Partial<Pick<ToolContext, "did">> = {};
 	const it = tool("teach", {
 		run: async (_, context) => {
-			own.did = (context as any).did;
+			own.did = context.did;
 			own.did!({ changed: [skill("deploy"), skill("deploy", "/skills/deploy/run.sh")] });
 			return { ok: true, text: "ok" };
 		},
@@ -406,6 +406,102 @@ test("rules that can't be read stay, and a restore of the files says so", async 
 	await it.backend.restore(id, (await items(it, id))[0].id, { files: true, chat: false });
 	expect((await notes(it, id)).at(-1)?.text).toContain("Your rules stay as they are now: Arbor can't read");
 	expect([readFileSync(path, "utf8"), list(it).length]).toEqual(["{ broken", 1]);
+});
+
+const HIDDEN = "three-blue-horses";
+/** A vault with one secret in it. `breaks`: it can't be opened. `before`: what happens while it looks. */
+const vault = () => {
+	const own = { breaks: false, looks: 0, before: async () => {} };
+	const secrets = {
+		get: async () => null, set: async () => {}, names: async () => ["key"],
+		hide: async (text: string) => {
+			own.looks++;
+			await own.before();
+			if (own.breaks) throw new Error("The vault can't be opened.");
+			return text.replaceAll(HIDDEN, "[secret]");
+		},
+	};
+	return { own, secrets };
+};
+const texts = (line: any) => line.changed.map(({ before, after, edit, kept }: any) => [before, after, edit, kept])[0];
+
+test("a secret of the vault that stands in the rules is not on the list, no part of it either, and the model isn't told", async () => {
+	const { secrets } = vault();
+	const half = HIDDEN.slice(0, 9);
+	const it = await kit([change("", `Use ${HIDDEN}.`), change(half, "six"), { text: "ok" }, { text: "ok" }], [], { secrets });
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	const [first, second] = list(it);
+	expect(texts(first)).toEqual(["", "Use [secret].", null, false]);
+	expect(texts(second)).toEqual(["Use [secret].", `Use six${HIDDEN.slice(9)}.`, null, false]);
+	expect(readFileSync(join(it.data, "changes.jsonl"), "utf8")).not.toContain(half);
+	const said = (await calls(it, id)).map(({ output }) => output);
+	expect(said[0]).toBe("Done, and the user is told. It counts in every new session, and in this one from when its chat is made shorter.");
+	expect(said[1]).toBe(said[0]);
+	// What isn't kept can't be put back, and the marks never go into the rules.
+	const [{ id: message }] = (await items(it, id)).filter(({ type }) => type === "message");
+	await it.backend.restore(id, message, { files: true, chat: false });
+	expect((await notes(it, id)).at(-1)!.text).toContain("Your rules stay as they are now: what they were then isn't on Arbor's list");
+	expect(await rules(it)).toBe(`Use six${HIDDEN.slice(9)}.`);
+	expect(list(it)).toHaveLength(2);
+});
+
+test("when the vault can't be opened, or the rules change while it looks, the list keeps no text it doesn't know", async () => {
+	const { own, secrets } = vault();
+	const it = await kit([change("", "One."), change("One.", "Two."), { text: "ok" }], [], { secrets });
+	own.breaks = true;
+	own.before = async () => {
+		if (own.looks < 3) return;
+		own.breaks = false;
+		own.before = async () => {};
+		await it.backend.set("rules.own", "One.\nMine.");
+	};
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	expect(await rules(it)).toBe("Two.\nMine.");
+	expect(list(it).map(texts)).toEqual([[null, null, null, false], [null, null, null, false]]);
+	expect(list(it)[0].changed[0]).toMatchObject({ state: "new", added: 1, removed: 0 });
+});
+
+test("a stop while the vault looks changes nothing", async () => {
+	const { own, secrets } = vault();
+	const it = await kit([change("", "One."), { text: "ok" }], [], { secrets });
+	const held: (() => void)[] = [];
+	own.before = () => new Promise<void>((resolve) => void held.push(resolve));
+	const id = await it.start("Go", { asking: "bypass" });
+	await until(() => own.looks > 0);
+	await it.backend.stop(id);
+	for (const go of held) go();
+	await it.rests(id);
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(await rules(it)).toBe("");
+	expect((await notes(it, id)).some(({ text }: any) => text === "Your rules were changed.")).toBe(false);
+});
+
+test("a secret that came into the vault later: the list of the restore has none of it, and its undo leaves the rules", async () => {
+	const { own, secrets } = vault();
+	const it = await kit([change("", "One."), { text: "ok" }], [], { secrets });
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	const [{ id: message }] = (await items(it, id)).filter(({ type }) => type === "message");
+	own.breaks = true;
+	await it.backend.restore(id, message, { files: true, chat: false });
+	expect(await rules(it)).toBe("");
+	expect(texts(list(it)[1])).toEqual([null, null, null, false]);
+	await it.backend.undoRestore(id);
+	expect(await rules(it)).toBe("");
+	expect((await notes(it, id)).at(-1)!.text).toContain("isn't on Arbor's list");
+});
+
+test("a list that can't be read stops no restore of the files, and the note says that the rules stay", async () => {
+	const it = await kit([change("", "One."), { text: "ok" }]);
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	const [{ id: message }] = (await items(it, id)).filter(({ type }) => type === "message");
+	appendFileSync(join(it.data, "changes.jsonl"), `${JSON.stringify({ session: id })}\n`); // Of a form that this version doesn't know.
+	await it.backend.restore(id, message, { files: true, chat: false });
+	expect((await notes(it, id)).at(-1)!.text).toContain("The files are as they were");
+	expect((await notes(it, id)).at(-1)!.text).toContain("Your rules stay as they are now: ");
 });
 
 test("a page saves a setting only while it is still what the page began with", async () => {

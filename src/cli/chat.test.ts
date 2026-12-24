@@ -239,6 +239,19 @@ describe("a session in the terminal", () => {
 		expect(screen.text).not.toContain("/auto takes it back");
 	});
 
+	test("/context says where a chat is made shorter, also when nobody knows the model's window", async () => {
+		const program = madeUpProgram([]);
+		const of = { window: 0, compactAt: 60_000, least: 40_000, parts: { system: 3000, rules: 0, tools: 5000, user: 0, answers: 0, results: 0, media: 0, summary: 0 } };
+		Object.assign(program.backend, { context: async () => of });
+		program.list.push(madeUpSession({ id: "was", title: "Was", state: "idle", folder: WORK }));
+		const screen = await start(program, ["-r", "was"]);
+		screen.press("/context", "\r");
+		await screen.shows("8.0k  in all; made shorter at 60.0k");
+		of.compactAt = 0;
+		screen.press("/context", "\r");
+		await screen.shows(/8\.0k {2}in all\s*\n(?!.*made shorter)/);
+	});
+
 	test("/settings names a long text by its first line, and shows all of it only to change it", async () => {
 		const values: Record<string, unknown> = {};
 		const prompt = { key: "rules.prompt", page: "Rules", label: "System prompt", help: "For new sessions.", kind: { type: "text", lines: true }, default: "You work for the user.\n\n# Work\n\nLook first.\n" };
