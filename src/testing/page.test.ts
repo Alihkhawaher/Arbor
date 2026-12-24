@@ -2201,6 +2201,21 @@ describe("the page", () => {
 		}
 	});
 
+	inPage("what is drawn on a file's icon can be made out on its colour, in light and dark", async () => {
+		const names = "yellow orange red rust brown olive green teal sky blue purple pink grey ink".split(" ");
+		for (const theme of ["light", "dark"]) {
+			await parts(theme);
+			const poor = await run(`(() => {
+				const probe = document.body.appendChild(document.createElement("i"));
+				const light = (name) => (probe.style.color = "var(--file-" + name + ")", getComputedStyle(probe).color).match(/[\\d.]+/g).slice(0, 3)
+					.map((each) => (each /= 255) <= 0.04045 ? each / 12.92 : ((each + 0.055) / 1.055) ** 2.4).reduce((sum, each, at) => sum + each * [0.2126, 0.7152, 0.0722][at], 0);
+				const contrast = (one, other) => { const [low, high] = [light(one), light(other)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05); };
+				return ${JSON.stringify(names)}.map((name) => [name, contrast(name === "yellow" ? "dark" : "on", name)]).filter(([, enough]) => !(enough >= 3));
+			})()`);
+			expect([theme, poor]).toEqual([theme, []]);
+		}
+	});
+
 	inPage("every text can be read in every theme", async () => {
 		const poor = `(() => {
 			const rgb = (text) => { const list = text.replace(/^\\w+\\((srgb)?/, "").match(/[\\d.e-]+/g).map(Number); return text.startsWith("color(") ? [...list.slice(0, 3).map((each) => each * 255), list[3] ?? 1] : [...list.slice(0, 3), list[3] ?? 1]; };

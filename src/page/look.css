@@ -42,6 +42,14 @@ body {
 	--code-name: light-dark(#1f5f8b, #8fc1e8);
 	--code-remark: var(--faint);
 
+	/* Files and folders, by their kinds: the only colours that have no other meaning. What is drawn on one has 3 : 1 on it. */
+	--file-on: #fff; --file-dark: #453800; --file-ink: light-dark(#4d5a61, #6f7f88);
+	--file-yellow: light-dark(#f0c02c, #f0c43c); --file-orange: light-dark(#d9541f, #e06a33); --file-red: light-dark(#c62f33, #dc4f52);
+	--file-rust: light-dark(#9c4a22, #b96238); --file-brown: light-dark(#8b6239, #a87a4b); --file-olive: light-dark(#6d7024, #85892f);
+	--file-green: light-dark(#1f7f4c, #2f955e); --file-teal: light-dark(#0f7a84, #228d97); --file-sky: light-dark(#3f83ab, #4a90ba);
+	--file-blue: light-dark(#2a62c4, #4279d8); --file-purple: light-dark(#7545bd, #8b60d0); --file-pink: light-dark(#bf3a80, #d05593);
+	--file-grey: light-dark(#75807b, #7f8b86); --file-folder: light-dark(#eeb740, #f2c14f); --file-folder-back: light-dark(#c98d17, #cf961f);
+
 	/* Names and numbers, reading, code. */
 	--head: Bahnschrift, "DIN Alternate", var(--vscode-font-family, "Segoe UI"), system-ui, sans-serif;
 	--read: var(--vscode-font-family, "Segoe UI"), system-ui, sans-serif;

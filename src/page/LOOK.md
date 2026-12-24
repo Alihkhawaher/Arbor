@@ -19,6 +19,7 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 | **Motion** | Only the ring turns; nothing slides or fades. It stands still for who asked for less motion. |
 | **Bypass** | The one thing that is dark on light, or light on dark: its half of Auto \| Bypass, with a line round the message box. It has no colour, as amber is taken and nothing has failed. |
 | **Icons** | 16 (14 in a line), drawn in lines, from `view/icons`. One without a word has a `label`: tip and screen reader in one. |
+| **Files** | `FileIcon` by `kindOf(name)`, always beside the name. The one place where a colour only says what kind of thing it is. Code is a tile with its letters, a document a sheet with a folded corner, what is looked at or listened to a wide frame: a new kind needs a drawing of its own, not only a colour, as many see red and green alike. |
 
 ## Words
 
