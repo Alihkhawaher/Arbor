@@ -11,6 +11,7 @@ import { reason } from "./disk";
 import { INTERRUPTED, type ResultEntry, type Whole } from "./log";
 import { pause, patience } from "./servers";
 import { samePath } from "./store";
+import { COMMANDS } from "./talk";
 import { type Turn, untilStop } from "./turn";
 
 const MOST_CHARS = 8_000;
@@ -246,7 +247,8 @@ export class Calls {
 	#isSettled({ again, allowedBy, always }: Need, bypass: boolean): boolean {
 		const { core, talk } = this.turn;
 		if (allowedBy && core.setting(allowedBy) === true) return true;
-		if (again?.keys.length && again.keys.every((key) => core.isAllowed(talk.id, key))) return true;
+		// A yes to any command is for those that come: a tool looks for it before it asks, and the user has this one in front of them.
+		if (again?.keys.length && again.keys.every((key) => key !== COMMANDS && core.isAllowed(talk.id, key))) return true;
 		return bypass && !always;
 	}
 
@@ -267,6 +269,7 @@ export class Calls {
 				this.turn.note(`That is allowed until this session ends. It could not be kept for longer: ${reason(error)}`);
 			}
 		}
+		core.touch(talk.id);
 		core.lookAgain();
 	}
 

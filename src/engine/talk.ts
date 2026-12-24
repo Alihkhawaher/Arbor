@@ -23,6 +23,8 @@ import type { Turn } from "./turn";
 const GATHER = 30;
 /** From one such note's number to the next. */
 export const BETWEEN = 1e-6;
+/** The key of a yes to any command (`SessionInfo.commands`), for which `src/tools` asks. */
+export const COMMANDS = "commands";
 
 export interface Queued {
 	id: string; message: Message; from: Origin;
