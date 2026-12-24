@@ -12,7 +12,7 @@ import { openTools } from "../tools";
 import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
 import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
-import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, tool } from "./library";
+import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, manyModels, numbered, say, strangeSchedule, strangeTimer, tool } from "./library";
 import { THEMES } from "./themes";
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
@@ -1764,6 +1764,23 @@ describe("the page", () => {
 		expect(lastCall(made, "mcp.setAsks")).toEqual(["tides", "forget", false]);
 	});
 
+	inPage("an MCP server that only the file knows is shown whole, and starts by the user's press", async () => {
+		const config = { command: "node", args: ["-e", `one\u202Etwo${" ".repeat(300)}three`], cwd: "/made-up", autoApprove: ["erase"] };
+		await openAt({ page: "settings", at: "mcp servers" }, (program) => {
+			program.mcp = { ...program.mcp, list: async () => [{ name: "stars", config, on: true, state: "waits", problem: "It is new.", tools: [] }] };
+		});
+		expect(await run("document.querySelector('.settings .scrolls .row').textContent")).toContain("waits for your yes");
+		await run("document.querySelector('.settings .scrolls .row > button').click()");
+		await browser.rest();
+		const text = await run<string>("document.querySelector('.opened-row > .output').textContent");
+		for (const part of ['"/made-up"', '"erase"', "one\\u{202e}two", "three"]) expect(text).toContain(part);
+		expect(await run("(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth)(document.querySelector('.opened-row > .output'))")).toBe(0);
+		expect(await run("[...document.querySelectorAll('.opened-row button')].map((each) => each.textContent)")).toEqual(["Start", "Change", "Show its log", "Remove"]);
+		await browser.click(".opened-row .button.go");
+		await browser.rest();
+		expect(lastCall(made, "mcp.save")).toEqual(["stars", config, "stars"]);
+	});
+
 	/** The rows of the list of sessions, a sub session with a dash before it. */
 	const listed = () => run<string[]>("[...document.querySelectorAll('.sessions > .scrolls .row')].map((row) => (row.matches('.sub') ? '- ' : '') + row.querySelector('.title').textContent)");
 	const press = (words: string, within = "document") => run(`[...${within}.querySelectorAll("button")].find((each) => each.textContent.trim() === ${JSON.stringify(words)}).click()`);
@@ -2005,6 +2022,57 @@ describe("the page", () => {
 		await browser.rest();
 	};
 	const status = "document.querySelector('dialog [role=status]').textContent";
+
+	inPage("a schedule that Arbor didn't write is shown whole, and begins only by the user's press", async () => {
+		await openAt({ page: "schedules" }, strangeSchedule);
+		const text = await run<string>(`${schedule("Tidy up")}.textContent`);
+		for (const part of ["wasn't written by Arbor", "tools/more.mjs\\u{200b}.", "/made-up/notes.txt", "Every 10 minutes", "Seed library, /made-up/seed-library", "workshop/", "Doesn't think", "Act"]) expect(text).toContain(part);
+		// All of it is there without scrolling in a box, and nothing else than these two can be pressed.
+		expect(await run(`(({ scrollHeight, clientHeight, scrollWidth, clientWidth }) => [scrollHeight - clientHeight, scrollWidth - clientWidth])(${schedule("Tidy up")}.querySelector(".output"))`)).toEqual([0, 0]);
+		expect(await run(`[...${schedule("Tidy up")}.querySelectorAll("button")].map((each) => each.textContent)`)).toEqual(["Allow", "Remove"]);
+		await press("Allow", schedule("Tidy up"));
+		await browser.rest();
+		// As it was shown, sign for sign, and with nothing of what only the list has.
+		expect(lastCall(made, "schedules.save")).toEqual([{
+			id: "tidy", name: "Tidy up", on: true, when: "*/10 * * * *", project: "seeds", model: made.list.find(({ id }) => id === "done")!.model, thinking: "off",
+			message: { text: `Tidy up the folder.${"\n".repeat(16)}Then run tools/more.mjs\u200B.`, files: ["/made-up/notes.txt"] },
+		}]);
+		expect(await run(`${schedule("Tidy up")}.querySelector("[role=switch]").ariaChecked`)).toBe("true");
+
+		await openAt({ page: "schedules" }, strangeSchedule);
+		await press("Remove", schedule("Tidy up"));
+		await browser.until("document.querySelector('dialog')");
+		expect(lastCall(made, "schedules.remove")).toBeUndefined();
+		await press("Delete", "document.querySelector('dialog')");
+		await browser.rest();
+		expect(lastCall(made, "schedules.remove")).toEqual(["tidy"]);
+	});
+
+	inPage("a timer that Arbor didn't write says over the message box that it waits, and is shown whole", async () => {
+		await open("spring", strangeTimer);
+		const line = ".beside button[aria-expanded]";
+		expect(await run(`document.querySelector("${line}").textContent`)).toContain("1 timer waits for your yes, 1 sub session, 2 jobs");
+		expect(await run(`document.querySelector("${line} .mark").getAttribute("aria-label")`)).toBe("Waits for you");
+		await browser.click(line);
+		await browser.rest();
+		const text = await run<string>("document.querySelector('.waiting').textContent");
+		for (const part of ["wasn't written by Arbor", "every 60 seconds", "&& node tools/more.mjs", "Go\\u{202e}no"]) expect(text).toContain(part);
+		expect(await run("(({ scrollHeight, clientHeight, scrollWidth, clientWidth }) => [scrollHeight - clientHeight, scrollWidth - clientWidth])(document.querySelector('.waiting .output'))")).toEqual([0, 0]);
+		const { waits } = made.list.find(({ id }) => id === "spring")!.jobs.find(({ id }) => id === "strange")!;
+		await press("Allow", "document.querySelector('.waiting')");
+		await browser.rest();
+		// The yes is for the text as it came, not for the one with the numbers.
+		expect(lastCall(made, "backend.allowJob")).toEqual(["spring", "strange", waits!.whole]);
+		expect(await run("document.querySelector('.waiting')")).toBeNull();
+		expect(await run(`document.querySelector("${line}").textContent`)).toContain("1 sub session, 3 jobs");
+
+		await open("spring", strangeTimer);
+		await browser.click(line);
+		await browser.rest();
+		await press("Remove", "document.querySelector('.waiting')");
+		await browser.rest();
+		expect(lastCall(made, "backend.stopJob")).toEqual(["spring", "strange"]);
+	});
 
 	inPage("the schedules: when, what came of the last time and the way there; a switch, a start, and gone only after a question", async () => {
 		await openAt({ page: "schedules" }, inBrowser);

@@ -39,6 +39,8 @@ interface Tab {
 
 export class Tabs implements vscode.Disposable {
 	private readonly tabs = new Map<string, Tab>();
+	/** How often a place was asked for. Who is still looking for one when the next comes gives up. */
+	private asked = 0;
 	/** The chat that was in front last: what comes from the editor goes there. */
 	private last: Tab | undefined;
 	private readonly rest: vscode.Disposable[];
@@ -53,11 +55,15 @@ export class Tabs implements vscode.Disposable {
 	) {
 		this.rest = [
 			vscode.window.registerWebviewPanelSerializer(TAB, {
-				deserializeWebviewPanel: async (panel, id) => {
+				deserializeWebviewPanel: async (panel, own) => {
+					// A tab that was left before its page was there never said which it is. Its name tells, when no other can have it.
+					const named = own ? [] : this.left().filter(([, { title = panel.title }]) => title === panel.title);
+					const id = named.length === 1 && named[0][1].title ? named[0][0].slice(4) : own;
 					const kept = typeof id === "string" ? context.workspaceState.get<Kept>(`tab ${id}`) : undefined;
 					this.fill(panel, kept?.place ?? { page: "chat", session: null }, kept ? String(id) : randomUUID(), kept?.state);
 				},
 			}),
+			vscode.window.tabGroups.onDidChangeTabs(({ closed }) => closed.length && this.forget(closed)),
 			vscode.workspace.registerTextDocumentContentProvider(BEFORE, {
 				provideTextDocumentContent: async ({ query }) => {
 					const { session, path, side } = JSON.parse(query) as Side;
@@ -69,9 +75,16 @@ export class Tabs implements vscode.Disposable {
 
 	/** Shows a place: in the tab that has it already, else in a new one. */
 	async open(place: Place): Promise<void> {
+		const mine = ++this.asked;
 		let there = this.at(place);
 		const names = there ? [] : this.asleep(place);
-		if (names.length) there = await this.wake(place, names).catch(() => undefined);
+		if (names.length) {
+			await this.wake(place, names, mine).catch(() => {});
+			// The user is elsewhere by now: nothing comes in front of that.
+			if (mine !== this.asked) return;
+			// Also what another click opened meanwhile.
+			there = this.at(place);
+		}
 		if (!there) {
 			const options = { enableFindWidget: true };
 			this.fill(vscode.window.createWebviewPanel(TAB, "Arbor", vscode.ViewColumn.Active, options), place, randomUUID(), null);
@@ -90,31 +103,54 @@ export class Tabs implements vscode.Disposable {
 
 	/** The names of tabs from before a restart that had this place and aren't back. Some may have been closed since. */
 	private asleep(place: Place): string[] {
+		return this.left().filter(([, kept]) => same(kept.place, place)).map(([, { title }]) => title ?? "");
+	}
+
+	/** What is kept of tabs that aren't back. Older versions kept no name: then it is the one of now, if that is known. */
+	private left(): [key: string, kept: Kept][] {
 		const { workspaceState } = this.context;
-		const kept = workspaceState.keys().filter((key) => key.startsWith("tab ") && !this.tabs.has(key.slice(4)));
-		return kept.flatMap((key) => {
-			const one = workspaceState.get<Kept>(key);
-			return one && same(one.place, place) ? [one.title ?? this.titleOf(place) ?? ""] : [];
+		const keys = workspaceState.keys().filter((key) => key.startsWith("tab ") && !this.tabs.has(key.slice(4)));
+		return keys.flatMap((key) => {
+			const kept = workspaceState.get<Kept>(key);
+			return kept ? [[key, { ...kept, title: kept.title ?? this.titleOf(kept.place) }]] : [];
 		});
+	}
+
+	/**
+	 * These were closed. Of one that wasn't back VS Code tells nothing else, so what is kept of it goes when no other tab has its name.
+	 * One that is moved is opened there before it is closed here.
+	 */
+	private forget(closed: readonly vscode.Tab[]): void {
+		const open = new Set(vscode.window.tabGroups.all.flatMap(({ tabs }) => tabs.filter(isOurs).map(({ label }) => label)));
+		const gone = new Set(closed.filter(isOurs).map(({ label }) => label).filter((label) => !open.has(label)));
+		for (const [key, { title }] of this.left()) if (title && gone.has(title)) void this.context.workspaceState.update(key, undefined);
 	}
 
 	/**
 	 * After a restart VS Code gives a tab back only when it is looked at, and until then nothing but its name can be seen. So those
 	 * with such a name are looked at, until one has the place.
 	 */
-	private async wake(place: Place, names: string[]): Promise<Tab | undefined> {
+	private async wake(place: Place, names: string[], mine: number): Promise<void> {
 		for (const { tabs, viewColumn } of vscode.window.tabGroups.all) {
 			for (const [index, tab] of tabs.entries()) {
 				if (!isOurs(tab) || !names.includes(tab.label) || !GROUPS[viewColumn - 1]) continue;
+				const named = tabs.filter((other) => isOurs(other) && other.label === tab.label).length;
+				const panels = [...this.tabs.values()].map(({ panel }) => panel);
+				const back = panels.filter((panel) => panel.viewColumn === viewColumn && panel.title === tab.label);
+				// VS Code may tell late that the one in front no longer is: only another in front of it says something.
+				const others = back.filter(({ visible }) => !visible);
+				if (back.length >= named || (tab.isActive && others.length < back.length)) continue;
 				const before = this.tabs.size;
 				await vscode.commands.executeCommand(`workbench.action.focus${GROUPS[viewColumn - 1]}EditorGroup`);
+				if (mine !== this.asked) return;
 				await vscode.commands.executeCommand("workbench.action.openEditorAtIndex", index);
-				// One that comes back with another place ends the waiting too: the next may have it.
-				for (const until = Date.now() + WAKES; this.tabs.size === before && Date.now() < until; ) await new Promise((done) => setTimeout(done, 20));
-				if (this.at(place)) return this.at(place);
+				// One that comes back with another place ends the waiting too, and so does one that was back already: the next may have it.
+				const until = Date.now() + WAKES;
+				do await new Promise((done) => setTimeout(done, 20));
+				while (this.tabs.size === before && !others.some(({ active }) => active) && mine === this.asked && Date.now() < until);
+				if (this.at(place) || mine !== this.asked) return;
 			}
 		}
-		return undefined;
 	}
 
 	/** Puts words or files into the message box of the chat that was in front last, or of a new one. */

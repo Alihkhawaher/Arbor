@@ -1,0 +1,121 @@
+# What Arbor's browser leaves out: hosts that serve ads or watch visitors across sites, and nothing that a page needs to work.
+# One name a line; it stands for itself and all names under it. Written by hand, not taken from a published list.
+# Both Arbors have this same file, byte for byte.
+# Left in on purpose, as pages need them: tag managers (googletagmanager.com), sign-in kits (connect.facebook.net), video ad
+# kits that players wait for (imasdk.googleapis.com, fwmrm.net), consent questions (cmp.inmobi.com), captchas, payment and fraud checks, reports of errors.
+
+# Google
+2mdn.net
+doubleclick.net
+google-analytics.com
+googleadservices.com
+googlesyndication.com
+googletagservices.com
+
+# Amazon, Microsoft, Adobe
+adnxs.com
+adnxs-simple.com
+amazon-adsystem.com
+bat.bing.com
+clarity.ms
+demdex.net
+everesttech.net
+
+# Social networks: only their hosts for ads
+ads-twitter.com
+analytics.tiktok.com
+analytics.twitter.com
+ct.pinterest.com
+px.ads.linkedin.com
+snap.licdn.com
+tr.snapchat.com
+
+# Exchanges
+33across.com
+360yield.com
+3lift.com
+adform.net
+adroll.com
+ads.yahoo.com
+adsrvr.org
+bidswitch.net
+casalemedia.com
+contextweb.com
+criteo.com
+criteo.net
+flashtalking.com
+gumgum.com
+indexww.com
+lijit.com
+mathtag.com
+media.net
+onetag-sys.com
+openx.net
+pubmatic.com
+rubiconproject.com
+serving-sys.com
+sharethrough.com
+smaato.net
+smartadserver.com
+spotxchange.com
+stackadapt.com
+sync.inmobi.com
+teads.tv
+turn.com
+unrulymedia.com
+w.inmobi.com
+yieldmo.com
+
+# "You may also like"
+mgid.com
+outbrain.com
+outbrainimg.com
+revcontent.com
+taboola.com
+zemanta.com
+
+# Windows that open by themselves
+adsterra.com
+exoclick.com
+exosrv.com
+juicyads.com
+popads.net
+popcash.net
+propellerads.com
+trafficjunky.net
+
+# Who is who, and who saw what
+adsafeprotected.com
+agkn.com
+analytics.yahoo.com
+bluekai.com
+crwdcntrl.net
+doubleverify.com
+exelator.com
+eyeota.net
+id5-sync.com
+imrworldwide.com
+krxd.net
+liadm.com
+moatads.com
+quantcount.com
+quantserve.com
+rlcdn.com
+scorecardresearch.com
+tapad.com
+
+# Watching what a visitor does
+chartbeat.com
+chartbeat.net
+crazyegg.com
+fullstory.com
+hotjar.com
+luckyorange.com
+mouseflow.com
+
+# Yandex, Baidu
+an.yandex.ru
+cpro.baidu.com
+hm.baidu.com
+mc.yandex.ru
+pos.baidu.com

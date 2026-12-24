@@ -65,6 +65,8 @@ export interface Job {
 	title: string; // The command's line, the timer's note.
 	since: number; until: number | null; // The second: when a timer goes off.
 	log: string | null; // The file with a command's output.
+	/** A timer whose file Arbor didn't write, or that was changed since: nothing of it runs before the user allows it. `whole`: all that it would do. */
+	waits?: { why: string; whole: string };
 }
 
 /** A name and a working folder; its sessions are listed under it. An empty id: it is new. */

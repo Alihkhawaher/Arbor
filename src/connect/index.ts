@@ -63,7 +63,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 				host = given;
 				for (const part of [mcp, connectors, media]) part.start(given);
 			},
-			ready: (session) => media.ready(session),
+			ready: async (session) => void await Promise.all([media.ready(session), mcp.ready(session)]),
 			changed: (what) => media.renew(what),
 			tools: (session) => [...connectors.tools(), ...vaultTools(vault), ...media.tools(session), ...mcp.tools(session)],
 			prompt: async () => connectors.prompt(),

@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import type { Browser, Memory, OldArbor, Schedules, ToolSource } from "../api";
 import { Tabs } from "./browser";
+import { SETTINGS } from "./browser/ads";
 import { BrowserTools } from "./browser/tools";
 import { SessionMemory } from "./memory";
 import { Timetable } from "./schedules";
@@ -21,7 +22,7 @@ export function openExtras(data: string, old?: OldArbor, once = false, chat = fa
 		browser: tabs.browser,
 		schedules: timetable.schedules,
 		source: {
-			settings: memory.source.settings,
+			settings: [...(memory.source.settings ?? []), ...SETTINGS],
 			start: (host) => {
 				memory.source.start?.(host);
 				tabs.host = host;

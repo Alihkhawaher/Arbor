@@ -107,6 +107,27 @@ inBrowser("in a browser", () => {
 		expect(await fault(hand.use("open", { url: "http://localhost:47111" }))).toContain("nothing answers there");
 	}, 40_000);
 
+	test("a page that hangs doesn't hold up the next one, in the same place and still signed in", async () => {
+		await hand.use("open", { url: web.at("/more") }, hand.context("two"));
+		for (const go of ["open", "back", "reload"]) {
+			await hand.use("open", { url: web.at("/more") });
+			await hand.use("open", { url: web.at("/hangs") });
+			const page = hand.tabs.current("one");
+			await page?.run("document.cookie = 'signed=in; max-age=600'; setTimeout(() => { for (;;); }, 50); 1");
+			await new Promise((done) => setTimeout(done, 300));
+			if (go === "open") await hand.use("open", { url: web.at("/more?next") });
+			else await (go === "back" ? page?.history(-1) : page?.reload());
+			await page?.settle();
+			const text = await hand.use("read");
+			expect(text).toContain(go === "reload" ? "Still here" : "More of it");
+			expect(page?.crashed).toBe(false);
+			expect(await hand.use("run", { script: "document.cookie" })).toContain("signed=");
+			expect(hand.tabs.current("one")).toBe(page);
+		}
+		// Another session's page of the same site goes on.
+		expect(await hand.use("read", {}, hand.context("two"))).toMatch(/More of it[^]*Nothing went wrong/);
+	}, 60_000);
+
 	test("what lies over a button is named", async () => {
 		await hand.use("open", { url: web.at("/covered") });
 		expect(await fault(hand.use("act", { action: "click", target: "Under" }))).toContain('lies over it: "Accept cookies"');

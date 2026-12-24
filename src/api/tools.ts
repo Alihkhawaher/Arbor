@@ -86,8 +86,8 @@ export interface Host {
 	send(session: string, message: Message, from: Origin): Promise<void>;
 	/** Starts a session with its first message. It reports back to its parent by a tool, not by this. Fails, and leaves none, without a folder or a model. */
 	start(session: NewSession, message: Message, from: Origin): Promise<SessionInfo>;
-	/** Something runs beside the session, and will `send` at its end. `stop`: the user's stop. Call what this returns when it is over. */
-	addJob(session: string, job: Job, stop: () => void): () => void;
+	/** Something runs beside the session, and will `send` at its end. `stop`: the user's stop. Call what this returns when it is over. `allow`: the user's yes to exactly what `waits` has. */
+	addJob(session: string, job: Job, stop: () => void, allow?: () => Promise<void>): () => void;
 	note(session: string, text: string): void; // A line in the chat for the user; the model doesn't read it.
 
 	allowed(session: string, key: string): boolean; // Whether the user's lasting yes to this key counts in this session now.
@@ -107,6 +107,10 @@ export interface Secrets {
 	get(name: string, who: string): Promise<string | null>;
 	set(name: string, value: string | null, who: string): Promise<void>; // Null removes it.
 	names(): Promise<string[]>;
+	/** A text for a file that other programs can write to: only what Arbor sealed under this name is given back, null for any other. */
+	sealed(name: string, value: string): Promise<string>;
+	unsealed(name: string, sealed: string): Promise<string | null>;
+	once(name: string, work: () => Promise<void>): Promise<number>; // Does it once in the life of the vault, and says when that was.
 }
 
 /** What a part gives the engine: its tools, its settings, and what it wants to know. */
