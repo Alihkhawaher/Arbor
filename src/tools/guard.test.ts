@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { madeUpContext, tempFolder } from "../testing";
@@ -347,8 +347,7 @@ test("what asks nothing, plan mode, and other places", async () => {
 const always = async (line: string, shell: Shell) => (await look(line, shell)).needs.filter((need) => need.always).map(({ why }) => why).join("; ");
 
 test("where a `cd` leads, as each shell has it", async () => {
-	// At home nothing has a copy. The made-up file has to be there for the guard to see a loss, so what it would take is a pattern's.
-	const isHome = async (line: string, shell: Shell) => {
+	const placeOf = (line: string, shell: Shell) => {
 		const { steps } = stepsOf(line, shell, folder);
 		return (steps.at(-1) as Step).at.map((path) => (path === homedir() ? "~" : slashes(relative(folder, path)) || ".")).sort().join(" ") || "?";
 	};
@@ -361,10 +360,10 @@ test("where a `cd` leads, as each shell has it", async () => {
 		["powershell", "Push-Location; x", "."], ["powershell", "Push-Location web; Pop-Location; x", ". web"], ["powershell", "Set-Location -Path web; x", "web"],
 		["cmd", "cd & x", "."], ["cmd", "cd web & x", "web"], ["cmd", "cd /d web && x", "web"], ["cmd", "pushd web && popd && x", ". web"],
 	];
-	for (const [shell, line, wanted] of cases) expect(await isHome(line, shell), `${shell}: ${line}`).toBe(wanted);
-	// What is at home is lost for good, and no yes for this project's commands is one for it.
-	const there = readdirSync(homedir()).filter((name) => /^[\w.-]+$/.test(name));
-	if (there.length) for (const start of ["cd; ", "cd && ", "cd -- && "]) expect(short(await look(`${start}rm -rf ${there[0]}`)), start).toContain("instead");
+	for (const [shell, line, wanted] of cases) expect(placeOf(line, shell), `${shell}: ${line}`).toBe(wanted);
+	// So no checkpoint of the project's own is made for it, and no yes for this project's commands counts there.
+	for (const start of ["cd; ", "cd && ", "cd -- && "]) expect((await look(`${start}rm -rf web/src`)).copy, start).toEqual([]);
+	expect((await look("cd web; rm -rf src")).copy).toEqual([join(folder, "web/src")]);
 	expect((await look("cd; touch a")).needs[0].again).toBeUndefined();
 	expect((await look("cd web; touch a")).needs[0].again?.keys).toEqual(["command:touch"]);
 });

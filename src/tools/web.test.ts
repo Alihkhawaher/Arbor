@@ -1,10 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
+import dns from "node:dns/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
 import type { Args } from "../api";
+import { request } from "../net";
 import { ALSO } from "./args";
 import { askTool, heading, Skills } from "./ask";
 import { openTools } from "./index";
@@ -83,6 +85,33 @@ test("web_fetch", async () => {
 	expect(await needs(top)).toEqual([]);
 	for (const url of ["ftp://a.example", "", "https://a:b@a.example/"]) expect(webTool.check({ url }, context) as Promise<unknown>,
 		url).rejects.toThrow();
+});
+
+test("a page is asked for at the addresses that were looked at, whatever the name says later", async () => {
+	const top = await listening;
+	// Until `net` takes addresses, the made-up name would be asked for outside.
+	const early: Record<string, unknown> = { at: [], redirects: false };
+	if (await request(`${top}/json`, early).then(() => true, () => false)) return;
+	const { port } = new URL(top);
+	const context = madeUpContext();
+	const says: string[] = ["127.0.0.1", "93.184.215.14"]; // What the name leads to, one time after the other.
+	const { lookup } = dns;
+	dns.lookup = (async () => [{ address: says.shift(), family: 4 }]) as unknown as typeof lookup;
+	try {
+		// It was near when the user was asked, and that is where it goes.
+		const url = `http://made-up.example:${port}`;
+		expect((await webTool.check({ url: `${url}/json` }, context)).needs?.[0].why).toContain("this computer or its network");
+		expect((await webTool.run({ url: `${url}/json` }, context)).text).toBe(`[${url}/json]\n{"a": "<b>"}`);
+		expect((await webTool.run({ url: `${url}/moved` }, context)).text).toContain('{"a": "<b>"}');
+		expect(says).toEqual(["93.184.215.14"]);
+		// Another name is looked at by itself.
+		says[0] = "127.0.0.1";
+		pages["/other"] = (_, answer) => answer.writeHead(302, { location: `http://made-up-too.example:${port}/json` }).end();
+		const why = await webTool.run({ url: `${url}/other` }, context).then(() => "", (error: Error) => error.message);
+		expect(why).toContain("It wasn't opened");
+	} finally {
+		dns.lookup = lookup;
+	}
 });
 
 test("ask_user_question", async () => {
