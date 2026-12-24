@@ -196,8 +196,9 @@ export class Code {
 	shows(text) {
 		return until(`a tab with "${text}"`, async () => {
 			for (const id of await this.inSight()) {
-				const page = await this.pageOf(id)
-				if ((await page.text()).includes(text)) return page
+				// While a window is loaded VS Code still changes the frames about.
+				const page = await this.pageOf(id).catch(() => null)
+				if ((await page?.text().catch(() => null))?.includes(text)) return page
 			}
 		}, 30_000)
 	}
