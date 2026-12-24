@@ -126,7 +126,7 @@ export const SCRIPT = String.raw`(() => {
 		const seen = all.filter((el) => el.matches(USABLE + ",label,option,[role],[tabindex]") && el.checkVisibility());
 		const has = (test) => seen.find((el) => names(el).some((name) => test(name.toLowerCase())));
 		const plain = () => {
-			const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+			const texts = document.createTreeWalker(document.body ?? document, NodeFilter.SHOW_TEXT);
 			while (texts.nextNode()) {
 				const { data, parentElement } = texts.currentNode;
 				if (squeeze(data).toLowerCase().includes(wanted) && parentElement.checkVisibility()) return parentElement;
@@ -136,11 +136,20 @@ export const SCRIPT = String.raw`(() => {
 		return has((name) => name === wanted) || has((name) => name.includes(wanted)) || plain();
 	}
 
+	const isFrame = (el) => /^(I?FRAME|OBJECT|EMBED)$/.test(el?.tagName);
+	const focus = () => {
+		let el = document.activeElement || document.body || document.documentElement;
+		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+		return document.hasFocus() && !isFrame(el) ? el : null; // Null: it is in another frame.
+	};
+
 	/** What a click on it, or Enter in it, would do. Without an element: the one that has the focus. */
 	function about(el, enter) {
-		el ??= document.activeElement;
-		while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
-		if (!el || el === document.body || el.tagName === "IFRAME") return null;
+		if (!el) {
+			el = asked = focus();
+			if (el && el === document.body && top !== self) return { name: "the frame", does: "", secret: false };
+			if (!el || el === document.body) return null;
+		}
 		el = el.closest("a[href],button,input,select,textarea,summary,label,[role]") || el;
 		if (el.tagName === "LABEL" && el.control) el = el.control;
 		const name = names(el)[0] || el.tagName.toLowerCase(), form = el.form || el.closest("form"), link = el.matches("a[href]");
@@ -165,10 +174,58 @@ export const SCRIPT = String.raw`(() => {
 		const x = left + width / 2, y = above + height / 2;
 		let top = document.elementFromPoint(x, y);
 		while (top?.shadowRoot?.elementFromPoint(x, y) && top.shadowRoot.elementFromPoint(x, y) !== top) top = top.shadowRoot.elementFromPoint(x, y);
-		for (let up = top; up; up = up.parentNode || up.host) if (up === el || (el.labels && [...el.labels].includes(up))) return "";
-		if (!top || top.contains(el) || top.tagName === "IFRAME") return "";
-		return cut(names(top)[0] || top.tagName.toLowerCase(), 80);
+		if (!top || near(top, el)) return "";
+		return cut(isFrame(top) ? "a frame, " + (top.src || "of the page's own") : names(top)[0] || top.tagName.toLowerCase(), 80);
 	}
+
+	const around = (el) => (el ? [el, ...around(el.assignedSlot || el.parentNode || el.host)] : []);
+	/** Whether a press on one is a press on the other: it is in it or around it, or its label. */
+	const near = (pressed, el) => around(pressed).some((one) => one === el || one === el.control || [...(el.labels || [])].includes(one)) || around(el).includes(pressed);
+
+	/**
+	 * While the model presses something the gate is shut in every frame: what comes from the mouse or the keys is stopped before the
+	 * page hears of it, but for what was meant. Whatever the page puts in its way between the look and the press gets nothing.
+	 * It is open while there is none ("gate" is undefined or null), as for the user's own hand.
+	 */
+	let asked = null;
+	function guard(event) {
+		const { gate } = globalThis, { type, isTrusted } = event;
+		if (!gate || !isTrusted) return;
+		const at = event.composedPath()[0];
+		if (type === "pointerdown" || type === "keydown") {
+			const full = gate.el?.maxLength > 0 && gate.el.value.length >= gate.el.maxLength;
+			// A code with a field for each letter: the page itself goes on to the next.
+			if (gate.keys && full && at !== gate.el && at.matches?.("input")) gate.el = asked = at;
+			gate.down = !!gate.el && gate.keys === (type === "keydown") && (gate.keys ? at === gate.el : near(at, gate.el));
+			if (gate.down) gate.landed++;
+		}
+		if (type === "pointerup" && isFrame(at)) gate.stopped = true;
+		// What follows a press that landed is the page's own affair.
+		if (gate.down || (gate.keys && type === "beforeinput" && near(at, gate.el))) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		if (!/up$/.test(type)) gate.stopped = true;
+	}
+	const listen = () => {
+		for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu", "keydown", "keypress", "keyup", "beforeinput"]) addEventListener(type, guard, true);
+	};
+	listen();
+
+	/** Only this element may be pressed; with keys, only what has the focus, which without an element is what was asked about. */
+	function shut(el, keys) {
+		listen(); // A page that writes itself anew takes all listeners away.
+		const now = keys ? focus() : el;
+		if (keys && (!now || (!el && now !== asked))) throw new Error("The focus has moved away from what this was meant for, so no key was pressed. Look at the page again with browser_read.");
+		if (keys) asked = now;
+		globalThis.gate = { el: now, keys, down: false, landed: 0, stopped: false };
+	}
+	/** Whether it stopped anything. */
+	function open() {
+		const { gate } = globalThis;
+		globalThis.gate = null;
+		return !!gate?.stopped;
+	}
+	const landed = () => globalThis.gate.landed;
 
 	const tellOf = (el) => el.dispatchEvent(new Event("input", { bubbles: true, composed: true })) && el.dispatchEvent(new Event("change", { bubbles: true }));
 
@@ -179,6 +236,7 @@ export const SCRIPT = String.raw`(() => {
 		if (!typed) throw new Error("Nothing can be typed there: it is no field.");
 		if (el.disabled || el.readOnly) throw new Error("The field can't be changed now: it is disabled or only for reading.");
 		el.focus();
+		asked = focus();
 		if (/^(date|time|datetime-local|month|week|color|range)$/.test(el.type)) {
 			el.value = text;
 			if (el.value !== text && el.type !== "range") throw new Error('A field of the type "' + el.type + '" doesn\'t take "' + text + '". Write a date as 2026-12-31, a time as 18:05.');
@@ -202,7 +260,7 @@ export const SCRIPT = String.raw`(() => {
 	const checked = (el) => (el.control ?? el).checked ?? el.getAttribute("aria-checked") === "true";
 	const has = (text) => squeeze(document.body?.innerText).toLowerCase().includes(squeeze(text).toLowerCase());
 
-	globalThis.arbor = { read, find, about, over, fill, choose, checked, has };
+	globalThis.arbor = { read, find, about, over, fill, choose, checked, has, shut, open, landed };
 	addEventListener("input", (event) => {
 		const el = event.composedPath()[0];
 		if (el?.type === "password" && el.value) globalThis.${BINDING}?.("secret " + el.value);

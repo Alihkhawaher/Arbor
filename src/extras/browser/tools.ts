@@ -472,7 +472,7 @@ export class BrowserTools {
 				await page.type(written, element);
 				if (args.submit === true) await page.press("Enter");
 			},
-			press: () => page.press(written),
+			press: () => page.press(written, element),
 			select: () => page.choose(element as Element, written),
 			check: async () => (await page.checked(element as Element)) || page.click(element as Element),
 			uncheck: async () => (await page.checked(element as Element)) && page.click(element as Element),
