@@ -25,6 +25,8 @@ the user is at it, the model waits.
   is judged once more what that does where the letters have led: if it does more than was asked for, it isn't pressed. One gap is left: a frame
   that takes the focus and writes itself anew at the same moment may hear one letter, or a long text that was meant for an editor.
   The user's own clicks and keys go on as they are.
+- **A page that hangs**, with a script that never ends, gives no answer for five seconds as another address is opened, on Back or as it is
+  loaded again. Then Arbor ends it first: the next one comes in the same place, and the sign-ins stay. The model hears of it.
 - **Ads are left out** on the sites of others: what a page wants from the large networks for ads and for watching visitors isn't fetched,
   so pages come faster and the model doesn't read the ads. The list, `src/extras/browser/ads.txt`, is short and written by
   hand: smaller networks get through, and so does what a worker shared by several tabs asks for. Never touched are pages of this computer
