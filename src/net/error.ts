@@ -23,6 +23,12 @@ const CERTIFICATE = /CERT|SIGNATURE|^ERR_(TLS|SSL)|^CRL_/;
 export function netError(error: unknown, host: string, answered: boolean): NetError {
 	if (error instanceof NetError) return error;
 	const { code = "", message = "" } = error as { code?: string; message?: string };
+	// What OpenSSL says when the other side answers in plain words, by the version of Node.
+	if (/wrong.version.number|packet.length.too.long|http.request/i.test(`${code} ${message}`)) {
+		return new NetError("address", `${host} doesn't answer with https. It seems to speak plain http: try http:// in its address.`);
+	}
+	if (code === "EPROTO") return new NetError("address",
+		`${host} and Arbor find no common way of https (${message.trim().slice(0, 200)}).`);
 	if (CERTIFICATE.test(code)) return new NetError("address", `The certificate of ${host} isn't right (${code}).`);
 	if (answered) return new NetError("broken", `${host} broke off before its answer was whole.`);
 	const why: Record<string, string> = {
