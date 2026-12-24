@@ -217,6 +217,13 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 	/** The turn is over. `isUnseen`: something ran in it that doesn't say which files it changed. */
 	ended(session: SessionInfo, isUnseen: boolean): void {
 		const at = Date.now();
+		const state = this.state(session.id);
+		const turn = state.turns[this.open.get(session.id) ?? -1];
+		if (turn) {
+			// At once: what waits before `close` takes its time, and another session that begins meanwhile is alone.
+			turn.ended = at;
+			this.save(session.id, state);
+		}
 		void this.alone(session.id, () => this.close(session, at, isUnseen)).catch(() => {}); // What it changed isn't known then.
 	}
 	/** Until all is written down. */

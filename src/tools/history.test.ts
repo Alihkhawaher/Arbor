@@ -231,6 +231,24 @@ test("what a command did while another session was at work stays, and is named",
 	expect(p.text("c.ts")).toBe("0");
 });
 
+test("a turn is over at once, also while its files are still looked at", async () => {
+	for (const isOther of [false, true]) {
+		const p = await made({ "c.ts": "0" });
+		const b = isOther ? p.session("b", p.open()) : p.b;
+		await p.a.begins(1);
+		const asked = [p.a.list(), p.a.list(), p.a.list()]; // A page wants to know what it changed.
+		const ended = p.a.ends();
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		await b.begins(1);
+		p.write("c.ts", "b");
+		await Promise.all([ended, ...asked]);
+		await b.ends({ command: true });
+		expect(await b.list()).toEqual(["c.ts changed"]);
+		expect(await b.back(1)).toEqual([]);
+		expect(p.text("c.ts")).toBe("0");
+	}
+});
+
 test("a turn whose end nobody saw", async () => {
 	const p = await made({ "a.ts": "0", "c.ts": "0" });
 	await p.a.begins(1);
