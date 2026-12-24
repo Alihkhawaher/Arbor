@@ -31,7 +31,11 @@ const AUTH = /. auth( header| string)?$|^auth (header|string)$/;
 const NO_SECRET = /^(true|false|yes|no|on|off|none|null|\d)$/i;
 const HEADER = /^(x-|authorization$|proxy-authorization$|cookie$|api-?key$)/i;
 const MARK = /\$\{(vault|env):([^}]+)\}/g;
-/** "Server=x;User Id=y;Password=z", as databases have it. */
+/** "Server=x;User Id=y;Password=z", as databases have it: a list with ";" that names what only they need. */
+const DATABASE = new RegExp(`(^|;)\\s*(${[
+	"server|host ?name|host|data ?source|addr(ess)?|driver|dsn|database|initial ?catalog|user ?id|user ?name|user|uid|password|pwd",
+	"account ?(name|endpoint)|endpoint|default ?endpoints ?protocol",
+].join("|")})\\s*=`, "i");
 const LIST = /^\s*[A-Za-z][\w .-]*=[^;"']*(;\s*[A-Za-z][\w .-]*=[^;"']*)+;?\s*$/;
 
 const texts = (value: unknown): Record<string, string> => Object.fromEntries(
@@ -167,15 +171,20 @@ export function stowed(server: string, row: Fields, put: (name: string, value: s
 		&& !value.includes("${") && !NO_SECRET.test(value) && isSecret(name)
 		&& !(/tokens/i.test(name) && /^\d+$/.test(value)); // As many as a model may write.
 	/** What stands inside of a text: in JSON, in a list with ";" as for a database, in an address, or in a line for a shell. */
-	const inside = (text: string): string => LIST.test(text) ? text.replace(/([^;=]+)=([^;]*)/g, (whole, name, value) => (
-		isPlain(name.trim(), value) ? `${name}=${away(name.trim(), value)}` : whole
-	)) : text.replace(
+	const inside = (text: string): string => LIST.test(text) && DATABASE.test(text) ? text.replace(
+		/([^;=]+)=([^;]*)/g, (whole, name, value) => (
+			isPlain(name.trim(), value) && !/^\s*keys?\s*$/i.test(name) ? `${name}=${away(name.trim(), value)}` : whole
+		),
+	) : text.replace(
 		/"([\w.-]+)"(\s*:\s*)"((?:[^"\\]|\\.)+)"/g, (whole, name, sign, value) => (
 			isPlain(name, value) ? `"${name}"${sign}"${away(name, value)}"` : whole
 		),
 	).replace(
 		/(^|[?&\s])(-*[\w.-]+)=(["']?)([^&#\s"']+)/g, (whole, before, name, quote, value) => (
-			isPlain(name, value) ? `${before}${name}=${quote}${away(name, value)}` : whole
+			// In any other list only a variable of a shell, "A=1; API_KEY=x program": "key=value" may be anything there.
+			isPlain(name, value) && (!LIST.test(text) || /^[A-Z\d]+_[A-Z\d_]+$/.test(name))
+				? `${before}${name}=${quote}${away(name, value)}`
+				: whole
 		),
 	).replace(/(:\/\/[^/\s:@]*:)([^/\s@]+)(?=@)/g, (whole, before, value) => (
 		value.includes("${") ? whole : before + away("password", value)

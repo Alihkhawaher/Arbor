@@ -63,13 +63,14 @@ async function dpapi(what: "Protect" | "Unprotect", run: Run, base64: string): P
 async function keep(key: string, system: string, run: Run): Promise<Place> {
 	const id = randomBytes(6).toString("hex");
 	if (system === "win32") {
-		const { code, out } = await dpapi("Protect", run, key);
-		if (code === 0 && out) return { in: "windows", sealed: out };
+		const { code, out: sealed } = await dpapi("Protect", run, key);
+		const isSealed = code === 0 && !!sealed;
+		if (isSealed && (await find({ in: "windows", sealed }, run)) === key) return { in: "windows", sealed };
 		// Never in the open instead: it would stay so, and most often this passes.
+		const why = isSealed ? "doesn't open it again" : code === null ? "couldn't be started" : `ended with ${code}`;
 		throw new Error(
-			`Windows didn't seal the vault's key, and nothing was kept: its PowerShell `
-				+ `${code === null ? "couldn't be started" : `ended with ${code}`}. Try again. If that doesn't help, a policy of `
-				+ `this computer forbids it: whoever looks after the computer has to allow powershell.exe for you.`
+			`Windows didn't seal the vault's key, and nothing was kept: its PowerShell ${why}. Try again. If that doesn't help, a `
+				+ `policy of this computer forbids it: whoever looks after the computer has to allow powershell.exe for you.`
 		);
 	} else if (system === "darwin") {
 		await run("security", ["-i"], `add-generic-password -s ${SERVICE} -a ${id} -l "Arbor's vault" -w ${key}\n`);

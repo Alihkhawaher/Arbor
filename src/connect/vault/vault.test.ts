@@ -299,6 +299,14 @@ test("Windows: a key that can't be sealed is no reason to leave it in the open; 
 	const said = await vaultKey(file, true, "win32", async () => ({ code: 1, out: "" })).catch(String);
 	for (const words of ["nothing was kept", "Try again", "has to allow powershell.exe"]) expect(said).toContain(words);
 	expect(existsSync(file)).toBe(false);
+	// A seal that opens to something else, or not at all, never gets into the file: it would fail at each start.
+	for (const opened of [{ code: 0, out: "AAAA" }, { code: 1, out: "" }]) {
+		const run: Run = async (_program, args) => (
+			/Unprotect|GetNetworkCredential/.test(args.at(-1)!) ? opened : { code: 0, out: "c2VhbA==" }
+		);
+		expect(await vaultKey(file, true, "win32", run).catch(String)).toContain("doesn't open it again");
+		expect(readdirSync(join(file, ".."))).toEqual([]);
+	}
 	const back: Run = async (_program, _args, input) => ({ code: 0, out: input.trim() });
 	expect((await vaultKey(file, true, "win32", back)).length).toBe(32);
 });
