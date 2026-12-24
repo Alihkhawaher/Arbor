@@ -15,7 +15,8 @@ In VS Code, in a browser or in the terminal, with the models you choose, on your
 <a href="docs/README.md"><strong>How it works</strong></a>
 </p>
 
-<!-- picture: sessions.png, wide. The side bar with a project, sessions that work, wait and rest, and a chat beside it -->
+<p align="center"><img src="docs/pictures/sessions.png" width="800" alt="Arbor in VS Code. In the side bar the project Hat shop: one session waits for you, one works, and the others rest. Beside it the chat of the one that works, with a change to a page" />
+<br><sub>The shop, the models and the numbers in these pictures are made up.</sub></p>
 
 Whoever works for you needs a task, a place to work, limits, and somebody who looks at the result. An agent that writes code needs the same. With one agent, a chat is enough for that. With five, you have to see who works on what, who is stuck and who waits for you.
 
@@ -50,7 +51,7 @@ Give a project a name and a folder: its sessions work there and stand under it. 
 
 Ask one model to let another look over its work, or to split a job among three cheaper ones.
 
-<!-- picture: sub-sessions.png. A chat with the answer of a sub session in it; both in the side bar -->
+<p align="center"><img src="docs/pictures/sub-sessions.png" width="800" alt="The chat Mend the cart. It has started the session Look at the change, whose report stands in the chat: the change is right" /></p>
 
 <details>
 <summary>More</summary>
@@ -78,7 +79,7 @@ A large model for the hard part, a small one of your own for the rest: model and
 
 **Auto** asks before it changes something, and remembers your *Don't ask again*. **Bypass** asks only for what can't be taken back and what leaves your computer. **Plan** changes nothing and shows you a plan first. Only you can choose Bypass, and it ends when Arbor closes.
 
-<!-- picture: question.png. A question with its reason, the command, and the answers -->
+<p align="center"><img src="docs/pictures/question.png" width="800" alt="A question in a chat: Run this command? It shows the command, says that it pushes and to where, and offers Allow, Allow and don't ask again, and Reject" /></p>
 
 <details>
 <summary>More</summary>
@@ -112,7 +113,7 @@ Before each message Arbor keeps your files as they are, apart from your own git 
 
 The model opens your page, clicks through it, finds what broke and checks its own fix. You see the page live and can use it too.
 
-<!-- picture: browser.png. The browser beside a chat, with the example's hat shop -->
+<p align="center"><img src="docs/pictures/browser.png" width="800" alt="A chat and the browser side by side. The model has put two hats into the cart of a small shop, and the page shows them" /></p>
 
 <details>
 <summary>More</summary>
@@ -154,7 +155,7 @@ Connectors are tools that agents use: a connector is a folder of small actions f
 
 API keys, tokens and passwords are kept encrypted, each use is logged, and models see only their names.
 
-<!-- picture: vault.png. The vault's page with made-up secrets, one open, its value hidden -->
+<p align="center"><img src="docs/pictures/vault.png" width="800" alt="The page Vault with the names of secrets and who used them. One secret is open to be changed, its value hidden behind dots" /></p>
 
 <details>
 <summary>More</summary>
@@ -169,7 +170,7 @@ API keys, tokens and passwords are kept encrypted, each use is logged, and model
 
 With a server that draws, speaks or films, the model makes these too. You see and hear them in the chat, and the files land in your project.
 
-<!-- picture: media.png. A picture and a player in a chat -->
+<p align="center"><img src="docs/pictures/media.png" width="800" alt="A chat in which the model has made a picture of a felt hat with autumn leaves, and a line of speech with a player" /></p>
 
 <details>
 <summary>More</summary>
