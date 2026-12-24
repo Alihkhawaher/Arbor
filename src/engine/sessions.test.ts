@@ -168,6 +168,41 @@ test("the chat names the files that a restore left as they are, and the restore 
 	expect(await it.backend.restore(id, second, { files: false, chat: true })).toEqual([]);
 });
 
+test("after very many messages of other sessions without a word of the user, a session asks them, and rests until then", async () => {
+	const it = await kit(Array(6).fill({ text: "a" }));
+	const other = (await it.backend.create({ folder: it.folder })).id;
+	const send = (id: string, count: number) => {
+		for (let n = 0; n < count; n++) void it.host.send(id, { text: `n${n}`, files: [] }, { by: "session", session: other });
+	};
+	const queued = async (id: string) => (await it.info(id)).queued.length;
+	const id = await it.start("Go");
+	await it.rests(id);
+	send(id, 200);
+	await it.rests(id);
+	expect(await queued(id)).toBe(0);
+	const count = it.models.requests.length;
+	send(id, 1);
+	const { id: item, ask, tool: row } = await it.waits(id);
+	expect([row, ask?.type === "question" && ask.options]).toEqual(["messages", ["Go on", "Not now"]]);
+	expect(ask?.type === "question" && ask.question).toContain("200 messages came from other sessions");
+	await it.backend.answer(id, item, { type: "question", text: "Not now" });
+	expect((await it.rests(id)).state).toBe("idle");
+	// More of them begin nothing and ask nothing.
+	send(id, 2);
+	await sleep(50);
+	expect([await queued(id), (await it.info(id)).state, it.models.requests.length]).toEqual([3, "idle", count]);
+	await it.backend.send(id, { text: "Go on, then", files: [] });
+	await it.rests(id);
+	expect([await queued(id), it.models.requests.length]).toEqual([0, count + 1]);
+	// What the user writes while it asks is a yes.
+	send(id, 200);
+	await it.waits(id);
+	await it.backend.send(id, { text: "I am here", files: [] });
+	await it.rests(id);
+	expect(await queued(id)).toBe(0);
+	expect((await it.tools(id)).at(-1)).toMatchObject({ tool: "messages", state: "done" });
+}, 30_000);
+
 /** The notes of restores in a chat, as they say now whether they can be undone. */
 const restores = (items: Item[]) => items.flatMap((item) => (item.type === "note" && item.undo !== undefined ? [item.undo] : []));
 

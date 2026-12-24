@@ -64,7 +64,7 @@ export class Servers {
 	) {}
 
 	provider(id: string): Provider {
-		const provider = this.store.providers.get().find((one) => one.id === id);
+		const provider = this.store.providers.get().find((one) => one.id === id) ?? this.store.providers.whole().find((one) => one.id === id);
 		if (!provider) throw new Error(`The provider "${id}" is not set up any more. Choose another model.`);
 		return provider;
 	}
@@ -200,7 +200,11 @@ export class Servers {
 	/** The user chose this one for a session. */
 	chose({ provider, model }: ModelRef) {
 		const text = `${provider}/${model}`;
-		if (this.store.setting(CHOSEN) !== text) this.store.set(CHOSEN, text);
+		try {
+			if (this.store.setting(CHOSEN) !== text) this.store.set(CHOSEN, text);
+		} catch {
+			// The settings can't be written: the page says why where it shows them, and the session has its model.
+		}
 	}
 
 	/** One question outside of any chat. */

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test as plainTest } from "bun:t
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import type { CommandRunner, ModelRequest, ShellKind, ToolItem } from "../api";
+import { type CommandRunner, ModelError, type ModelRequest, type ShellKind, type ToolItem } from "../api";
 import { type madeUpModels, tempFolder } from "../testing";
 import { filesOf, parseHooks } from "./hooks";
 import { end, kit, type Kit, limit, sleep, tool, until, yes } from "./kit.test";
@@ -303,22 +303,23 @@ test("nothing of a project's file runs unasked: a no, a yes, a change, and the u
 	expect(read(own)).toHaveLength(1);
 });
 
-test("a stop ends a hook with all it started, and the message it was looking at stays away from the model", async () => {
+test("a stop ends a hook with all it started, and the message it was looking at waits for a hook of the next turn", async () => {
 	const { it, go, running } = await withHooks({ UserPromptSubmit: [{ hooks: [hook(newLog(), "hang")] }] }, [done]);
+	const queued = async (it: Kit, id: string) => (await it.info(id)).queued.map(({ text }) => text);
 	const id = await go("Zebra");
 	await until(() => running.size === 1);
 	await it.backend.stop(id);
 	expect((await it.rests(id)).state).toBe("idle");
 	await until(() => running.size === 0);
-	expect((await it.rows(id)).slice(1)).toEqual([
-		"message: Zebra",
-		"note: The turn ended before the hooks had looked at this message, so the model doesn't get it. Send it again if it should.",
-		"note: Stopped.",
-	]);
-	put(ofProject(it.folder), {});
+	expect((await it.rows(id)).slice(1)).toEqual(["note: Stopped."]);
+	expect(await queued(it, id)).toEqual(["Zebra"]);
+	const log = newLog();
+	put(ofProject(it.folder), { UserPromptSubmit: [{ hooks: [hook(log, "block", "No.")] }] });
 	await it.backend.send(id, { text: "Hello", files: [] });
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
 	await it.rests(id);
-	expect(JSON.stringify(it.models.requests)).not.toContain("Zebra");
+	expect(read(log).map(({ prompt }) => prompt)).toEqual(["Zebra", "Hello"]);
+	expect(it.models.requests).toHaveLength(0);
 
 	// The same while the question about the hooks is open.
 	const open = await kit([done], [], { commands: runner().commands });
@@ -327,10 +328,12 @@ test("a stop ends a hook with all it started, and the message it was looking at 
 	await open.waits(asked);
 	await open.backend.stop(asked);
 	await open.rests(asked);
+	expect(await queued(open, asked)).toEqual(["Zebra"]);
 	put(ofProject(open.folder), {});
 	await open.backend.send(asked, { text: "Hello", files: [] });
 	await open.rests(asked);
-	expect(JSON.stringify(open.models.requests)).not.toContain("Zebra");
+	expect(said(open.models.requests[0])).toMatch(/Zebra.*Hello/);
+	expect(open.copies).toEqual(["make 3", "make 4"]);
 
 	// What a call did stays done when the stop comes while a hook looks at it.
 	const after = await withHooks({ PostToolUse: [{ hooks: [hook(newLog(), "hang")] }] }, [call("edit")]);
@@ -853,4 +856,138 @@ test("a file: what Arbor doesn't know is named and passed over, and commands are
 	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
 	await it.rests(id);
 	expect((await notes(it, id))[0]).toContain('passes over some of');
+});
+
+/** Hooks without a process: `hold` keeps each run until the test lets it go on, `answers` is what they print. */
+function quick({ hold = false, answers = (_: { prompt?: string; hook_event_name: string }) => "" as object | string } = {}) {
+	const seen: string[] = [];
+	const holds: (() => void)[] = [];
+	const commands: CommandRunner = {
+		shell: async () => "bash",
+		run: async (_, { input }) => {
+			const fields = JSON.parse(input);
+			seen.push(fields.prompt ?? fields.hook_event_name);
+			if (hold) await new Promise<void>((go) => holds.push(go));
+			const bad = String(fields.prompt).includes("BAD");
+			const out = answers(fields);
+			return { code: bad ? 2 : 0, late: false, out: typeof out === "string" ? out : JSON.stringify(out), error: bad ? "No BAD words." : "" };
+		},
+	};
+	return { commands, seen, holds };
+}
+const guard = [{ hooks: [{ type: "command", command: "guard" }] }];
+async function guarded(turns: Turns, events: string[], given: ReturnType<typeof quick>, message = "Go", tools = [tool("edit")]) {
+	const it = await kit(turns, tools, { commands: given.commands });
+	put(ofProject(it.folder), Object.fromEntries(events.map((event) => [event, guard])));
+	const id = await it.start(message);
+	await it.backend.answer(id, (await it.waits(id)).id, { type: "question", text: "Run them" });
+	return { it, id, edit: tools[0] };
+}
+const takeBack = async (it: Kit, id: string) => it.backend.unqueue(id, (await it.info(id)).queued[0].id);
+
+test("a message taken back while a hook looks at it takes the verdict along: the next one is looked at itself", async () => {
+	for (const [first, second] of [["fine", "BAD"], ["BAD", "fine"]]) {
+		const given = quick({ hold: true });
+		const { it, id } = await guarded([done, done], ["UserPromptSubmit"], given, first);
+		await it.backend.send(id, { text: second, files: [] });
+		await until(() => given.seen.length === 1);
+		expect(await takeBack(it, id)).toEqual({ text: first, files: [] });
+		given.holds[0]();
+		await until(() => given.seen.length === 2);
+		given.holds[1]();
+		await it.rests(id);
+		expect(given.seen).toEqual([first, second]);
+		expect(it.models.requests).toHaveLength(second === "BAD" ? 0 : 1);
+		expect(JSON.stringify(it.models.requests)).not.toContain("BAD");
+	}
+});
+
+test("a turn whose only message was taken back ends without a word, and the model isn't asked", async () => {
+	const given = quick({ hold: true });
+	const { it, id } = await guarded([done], ["UserPromptSubmit"], given);
+	await until(() => given.seen.length === 1);
+	await takeBack(it, id);
+	given.holds[0]();
+	expect((await it.rests(id)).state).toBe("idle");
+	// The same while the question about new hooks stands.
+	const open = await kit([done], [], { commands: given.commands });
+	put(ofProject(open.folder), { PostToolUse: guard });
+	const other = await open.start("Go");
+	const { id: item } = await open.waits(other);
+	await takeBack(open, other);
+	await open.backend.answer(other, item, { type: "question", text: "Not now" });
+	expect((await open.rests(other)).state).toBe("idle");
+	expect([...it.models.requests, ...open.models.requests]).toEqual([]);
+	expect(await notes(it, id)).toEqual([]);
+});
+
+test("a hook says no in each form that Claude Code knows", async () => {
+	const all = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"];
+	const block = { decision: "block", reason: "Not this one." };
+	const only = (event: string, answer: object) => quick({ answers: ({ hook_event_name }) => (hook_event_name === event ? answer : "") });
+	const before = await guarded([call("edit"), done], all, only("PreToolUse", block));
+	await before.it.rests(before.id);
+	expect(before.edit.ran).toHaveLength(0);
+	expect(said(before.it.models.requests[1])).toContain("Not this one.");
+	const after = await guarded([call("edit"), done], all, only("PostToolUse", { ...block, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: "Tabs, please." } }));
+	await after.it.rests(after.id);
+	expect(said(after.it.models.requests[1])).toContain("[A hook says: Not this one.\\nTabs, please.]");
+	const prompt = await guarded([done], all, only("UserPromptSubmit", block));
+	expect((await prompt.it.rests(prompt.id)).state).toBe("failed");
+	expect(prompt.it.models.requests).toHaveLength(0);
+	const end = await guarded(Array(5).fill(done), all, only("Stop", block));
+	await end.it.rests(end.id);
+	expect(end.it.models.requests).toHaveLength(4);
+	// "Go no further": the call isn't made, or its result stays, and the turn ends. At the end that is no reason to go on.
+	const halt = { continue: false, stopReason: "Enough for today." };
+	for (const event of ["PreToolUse", "PostToolUse"]) {
+		const { it, id, edit } = await guarded([call("edit"), done], all, only(event, halt));
+		expect((await it.rests(id)).state).toBe("failed");
+		expect([edit.ran.length, it.models.requests.length]).toEqual([event === "PreToolUse" ? 0 : 1, 1]);
+		expect((await it.rows(id)).at(-1)).toBe("note: A hook ended the turn: Enough for today.");
+	}
+	const ends = await guarded([done, done], all, only("Stop", { ...halt, ...block }));
+	expect((await ends.it.rests(ends.id)).state).toBe("idle");
+	expect(ends.it.models.requests).toHaveLength(1);
+});
+
+test("what a hook answers and Arbor doesn't know: a guard asks, of another one the chat says it, and the model never reads it", async () => {
+	for (const answer of [{ decision: "stop" }, { verdict: "no" }, { hookSpecificOutput: { updatedInput: { path: "b" } } }, { hookSpecificOutput: { permissionDecision: "never" } }, { hookSpecificOutput: "no" }, '{"decision":']) {
+		const { it, id, edit } = await guarded([call("edit"), done], ["PreToolUse"], quick({ answers: () => answer }));
+		const { item, why, again } = await approval(it, id);
+		expect(why.join()).toMatch(/^A guard could not do its work: it answered what Arbor doesn't know: .+\nguard$/);
+		expect(again).not.toBeNull();
+		expect(edit.ran).toHaveLength(0);
+		await it.backend.answer(id, item, yes);
+		await it.rests(id);
+	}
+	const told = await guarded([done], ["UserPromptSubmit"], quick({ answers: () => ({ verdict: "no", systemMessage: "Look at the clock.", suppressOutput: true }) }));
+	await told.it.rests(told.id);
+	expect(await notes(told.it, told.id)).toEqual([
+		"note: A hook says: Look at the clock.",
+		'note: Arbor passes over some of what a hook of UserPromptSubmit answered, `guard`: the field "verdict".',
+	]);
+	expect(said(told.it.models.requests[0])).not.toMatch(/verdict|clock/);
+	const more = await guarded([done], ["UserPromptSubmit"], quick({ answers: () => ({ continue: true, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "It is Friday." } }) }));
+	await more.it.rests(more.id);
+	expect(said(more.it.models.requests[0])).toContain("[Added by a hook: It is Friday.]");
+	expect(await notes(more.it, more.id)).toEqual([]);
+});
+
+test("what waited when a turn failed goes in with the next one, after a hook has looked at it, and begins none by itself", async () => {
+	const given = quick();
+	let go = () => {};
+	const wait = new Promise<void>((end) => (go = end));
+	const { it, id } = await guarded([{ fail: new ModelError("credit", "No credit."), wait }, done], ["UserPromptSubmit"], given, "One");
+	await until(() => it.models.requests.length === 1);
+	await it.backend.send(id, { text: "Two", files: [] });
+	go();
+	expect((await it.rests(id)).queued.map(({ text }) => text)).toEqual(["Two"]);
+	await sleep(50);
+	expect([given.seen, it.models.requests.length]).toEqual([["One"], 1]);
+	await it.backend.send(id, { text: "Three", files: [] });
+	await it.rests(id);
+	expect(given.seen).toEqual(["One", "Two", "Three"]);
+	expect(said(it.models.requests[1])).toMatch(/Two.*Three/);
+	expect(it.copies.filter((what) => what.startsWith("make"))).toHaveLength(3);
 });

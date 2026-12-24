@@ -24,6 +24,7 @@ export interface Queued {
 	id: string; message: Message; from: Origin;
 	foreign: boolean; // Words from elsewhere led to it.
 	lead: string; // For the model alone, before the message.
+	rests?: boolean; // It begins no turn, and goes in with the next one.
 }
 
 export class Talk {
@@ -50,6 +51,15 @@ export class Talk {
 	keptOn = 0;
 	/** Files are written back, or the session is taken away: nothing may begin. */
 	held = false;
+	/** How many messages of other sessions it read since the user wrote, and whether the user wants no more of them until then. */
+	heard = 0;
+	resting = false;
+	/** The user wrote: ends the question whether it should go on with them. */
+	wrote: (() => void) | null = null;
+	/** Messages that came into the chat at the end of a turn: the files aren't kept for them yet. */
+	readonly uncopied: number[] = [];
+	/** The highest number of an item that a page may have. */
+	last = 0;
 	readonly #waiting = new Map<number, (answer: Answer) => void>();
 	#more: { id: number; text: string } | null = null;
 	#timer: NodeJS.Timeout | null = null;
@@ -58,9 +68,26 @@ export class Talk {
 		this.live = { session: id, rev: 0, items: [], more: false };
 	}
 
+	// ---- Messages that wait
+
+	isHeld({ from }: Queued): boolean {
+		return this.resting && from.by === "session";
+	}
+
+	/** The one that goes in next. */
+	get next(): Queued | undefined {
+		return this.queue.find((one) => !this.isHeld(one));
+	}
+
+	/** Whether one is there that begins a turn. */
+	get isDue(): boolean {
+		return this.queue.some((one) => !one.rests && !this.isHeld(one));
+	}
+
 	// ---- Items
 
 	#say(change: Change) {
+		if (change.type === "add") this.last = Math.max(this.last, change.item.id);
 		applyChange(this.live, this.live.rev + 1, change);
 		this.tell({ type: "chat", session: this.id, rev: this.live.rev, change });
 	}

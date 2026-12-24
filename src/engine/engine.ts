@@ -1,6 +1,6 @@
 /** What the parts of the engine share: sessions and their states, the way of a message into one, and what tools may ask (`Host`). */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
 	type Checkpoints,
@@ -23,7 +23,7 @@ import {
 	type ToolSource,
 } from "../api";
 import type { EngineParts } from "./index";
-import { newId, reason, writeWhole } from "./disk";
+import { newId, parse, readText, reason, writeWhole } from "./disk";
 import { Gate } from "./hooks";
 import { allItems, type Entry, lastWords, LogFile, readItems } from "./log";
 import { Servers } from "./servers";
@@ -121,7 +121,8 @@ export class Core {
 	}
 
 	#files() {
-		return [this.store.settings.get(), this.store.projects.get(), this.store.providers.get()];
+		const { settings, projects, providers } = this.store;
+		return [settings, projects, providers].map((file) => (file.get() && file.problem) || file.get()); // The look finds the problem.
 	}
 
 	/** What other programs on this folder changed. */
@@ -291,8 +292,12 @@ export class Core {
 			const name = from.by === "user" ? `This is a sub session of "${this.store.session(parent).title}" (${parent}). ` : "";
 			lead = `${name}When your work is done, your last answer goes to that session by itself.`;
 		} else if (!lead && from.by === "session") lead = "Answer it with send_to_session if it needs an answer.";
+		if (from.by === "user") {
+			[talk.heard, talk.resting] = [0, false];
+			talk.wrote?.();
+		}
 		talk.queue.push({ id: newId(), message, from, foreign, lead });
-		if (talk.turn || talk.held) this.touch(session);
+		if (talk.turn || talk.held || !talk.isDue) this.touch(session);
 		else this.begin(talk);
 	}
 
@@ -330,11 +335,15 @@ export class Core {
 		if (!existsSync(inbox)) return;
 		for (const name of readdirSync(inbox).sort()) {
 			if (!name.endsWith(".json")) continue;
+			let text: string | null;
 			try {
-				talk.queue.push({ ...(JSON.parse(readFileSync(join(inbox, name), "utf8")) as Queued), foreign: true });
-			} finally {
+				text = readText(join(inbox, name));
 				rmSync(join(inbox, name), { force: true });
+			} catch {
+				continue; // Another program holds it for a moment: it stays there for the next look.
 			}
+			const queued = parse(text ?? "") as Queued | null;
+			if (typeof queued?.message?.text === "string" && Array.isArray(queued.message.files) && queued.from) talk.queue.push({ ...queued, foreign: true, rests: false });
 		}
 	}
 
@@ -345,6 +354,10 @@ export class Core {
 		if (!this.store.has(talk.id)) return;
 		talk.failed = typeof turn.outcome === "object";
 		this.canUndo(talk, turn.log?.last, true); // It wrote nothing: there was nothing to make shorter, for example.
+		if (typeof turn.outcome === "object" && !turn.settled) {
+			// The chat's file is the trouble, so it can't say so: this lasts until the page is loaded again after the next turn.
+			talk.change({ type: "add", item: { type: "note", id: talk.last + 0.5, at: Date.now(), level: "error", text: turn.outcome.failed } });
+		}
 		const waited = talk.queue.length;
 		try {
 			this.collect(talk);
@@ -364,13 +377,13 @@ export class Core {
 		}
 		this.#report(talk, turn.outcome);
 		// With a disk that fails, what waits would begin turns without end.
-		if (talk.queue.length > (turn.settled ? 0 : waited)) this.begin(talk);
+		if (turn.settled ? talk.isDue : talk.queue.length > waited) this.begin(talk);
 	}
 
 	/** A sub session is at its end: the one that started it waits for its last words. */
 	#report(talk: Talk, outcome: Outcome) {
 		const { id, title, parent } = this.store.session(talk.id);
-		if (!talk.owes || this.closing || talk.queue.length || this.info(id).state === "waitsForOthers") return;
+		if (!talk.owes || this.closing || talk.isDue || this.info(id).state === "waitsForOthers") return;
 		talk.owes = false;
 		if (!parent || !this.store.has(parent)) return;
 		const last = lastWords(this.store.log(id), 1)[0] ?? "";
@@ -431,6 +444,7 @@ export class Core {
 		const all = new Map<number, Item>(items.map((item) => [item.id, item]));
 		for (const item of talk.live.items) all.set(item.id, item);
 		const sorted = [...all.values()].sort((a, b) => a.id - b.id);
+		talk.last = Math.max(talk.last, sorted.at(-1)?.id ?? 0);
 		return { session: id, rev: talk.live.rev, items: this.#withUndo(id, sorted.slice(-PAGE)), more: more || sorted.length > PAGE };
 	}
 
@@ -461,7 +475,7 @@ export class Core {
 			talk.jobs.delete(job.id);
 			this.touch(session);
 			// What it was to send came before this, or never will.
-			if (!talk.turn && talk.owes && !talk.queue.length) this.#reportLater(talk);
+			if (!talk.turn && talk.owes && !talk.isDue) this.#reportLater(talk);
 		};
 	}
 
@@ -552,6 +566,8 @@ export class Core {
 		);
 		for (const talk of this.#talks.values()) talk.flush();
 		this.store.close();
+		// What still waits is there for whoever opens the session next. Last, as a full disk fails here.
+		for (const talk of this.#talks.values()) for (const queued of talk.queue.splice(0)) this.#leave(this.store.folder(talk.id), queued);
 	}
 
 	/** Stops what a session left running in this program. */

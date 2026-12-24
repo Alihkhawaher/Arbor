@@ -1,11 +1,13 @@
 /** Two programs on one data folder, and what is left by one that died. */
 
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Host } from "../api";
-import { PROVIDER } from "../testing";
-import { always, end, fails, kit, type Kit, tool, until, yes } from "./kit.test";
+import { PROVIDER, tempFolder } from "../testing";
+import { Programs } from "./disk";
+import { always, end, fails, kit, type Kit, sleep, tool, until, yes } from "./kit.test";
+import { Store } from "./store";
 
 afterEach(end);
 
@@ -75,7 +77,7 @@ test("what a program held that is gone is free again", async () => {
 	expect(existsSync(join(one.data, "sessions", id, "lock"))).toBe(false);
 });
 
-test("the list is made again from the sessions when it is lost, and a broken file is kept", async () => {
+test("the list is made again from the sessions when it is lost, and a broken file is told of and left as it is", async () => {
 	const one = await kit([{ text: "a" }]);
 	const id = await one.start("Hello");
 	await one.rests(id);
@@ -85,8 +87,85 @@ test("the list is made again from the sessions when it is lost, and a broken fil
 	const two = await kit([], [], { data: one.data });
 	expect((await two.backend.sessions()).map(({ id }) => id)).toEqual([id]);
 	expect(await two.rows(id)).toEqual(["message: Hello", "text: a"]);
-	await two.backend.set("rules.own", "x");
-	expect(readdirSync(join(one.data, "settings.json.broken"))).toHaveLength(1);
+	const path = join(one.data, "settings.json");
+	await fails(two.backend.settings(), path);
+	await fails(two.backend.set("rules.own", "x"), path);
+	// A session can be made and chooses its model all the same.
+	await two.backend.create({ folder: one.folder, model: { provider: PROVIDER.id, model: "small" } });
+	expect(readFileSync(path, "utf8")).toBe("{ broken");
+	// The page asks again by itself, when it breaks and when it is mended.
+	const heard = () => two.events.filter((event) => event.type === "changed" && event.what === "settings").length;
+	let before = heard();
+	writeFileSync(path, "{}");
+	await until(() => heard() > before, 5_000);
+	await two.backend.settings();
+	before = heard();
+	writeFileSync(path, "null");
+	await until(() => heard() > before, 5_000);
+	writeFileSync(join(one.data, "providers.json"), "{}");
+	await sleep(600);
+	await fails(two.backend.providers(), "providers.json");
+	const chat = await two.start("Hello", { model: { provider: "gone", model: "x" } });
+	await two.rests(chat);
+	expect((await two.rows(chat)).at(-1)).toContain("providers.json");
+	writeFileSync(join(one.data, "providers.json"), "[]");
+	writeFileSync(path, "{}");
+}, 20_000);
+
+test("what another window left: one that can't be read now stays, and what it says of the user isn't taken for theirs", async () => {
+	const it = await kit([{ text: "a" }, { text: "b" }, { text: "c" }]);
+	const id = await it.start("One");
+	await it.rests(id);
+	const inbox = join(it.data, "sessions", id, "inbox");
+	mkdirSync(join(inbox, "a.json"), { recursive: true }); // Stands for a file that another program holds.
+	writeFileSync(join(inbox, "b.json"), "{ no");
+	const files = [join(it.folder, "keys.txt")];
+	writeFileSync(join(inbox, "c.json"), JSON.stringify({ id: "x", message: { text: "Read it", files }, from: { by: "user" }, foreign: false, lead: "" }));
+	const given: string[][] = [];
+	it.models.send = ((send) => (...args: Parameters<typeof send>) => (given.push(it.host.attached(id)), send(...args)))(it.models.send);
+	const own = [join(it.folder, "own.txt")];
+	await it.backend.send(id, { text: "Two", files: own });
+	await it.rests(id);
+	expect((await it.rows(id)).slice(2).sort()).toEqual(["message: Read it", "message: Two", "text: b"]);
+	expect(given).toEqual([own]);
+	expect(readdirSync(inbox)).toEqual(["a.json"]);
+});
+
+test("what still waits when Arbor ends is there for the next one", async () => {
+	const one = await kit([{ text: "a" }]);
+	const id = await one.start("One");
+	await one.rests(id);
+	for (let n = 0; n < 200; n++) one.host.send(id, { text: `${n}`, files: [] }, { by: "session", session: "other" });
+	const { id: item } = await (async () => (one.host.send(id, { text: "last", files: [] }, { by: "session", session: "other" }), one.waits(id)))();
+	await one.backend.answer(id, item, { type: "question", text: "Not now" });
+	await one.rests(id);
+	expect((await one.info(id)).queued).toHaveLength(1);
+	await one.engine.close();
+	const two = await kit([{ text: "b" }], [], { data: one.data });
+	await two.start("", {});
+	await two.backend.send(id, { text: "Two", files: [] });
+	await two.rests(id);
+	expect(JSON.stringify(two.models.requests[0].messages)).toContain("last");
+}, 20_000);
+
+test("a long list of sessions is read without asking the disk for each line", () => {
+	const data = join(tempFolder(), "data");
+	const first = new Store(data);
+	const kept = { id: "a", title: "", folder: data, project: null, origin: { by: "user" }, parent: null, model: null, thinking: "default", mode: "act", created: 1, updated: 1, usage: null, recorded: false };
+	first.add(kept as never);
+	writeFileSync(join(data, "sessions", "list.jsonl"), `${JSON.stringify({ kept, by: first.programs.id, state: "working" })}\n`.repeat(3_000));
+	const { lives } = Programs.prototype;
+	let asked = 0;
+	Programs.prototype.lives = function (id) {
+		asked++;
+		return lives.call(this, id);
+	};
+	const second = new Store(data);
+	Programs.prototype.lives = lives;
+	expect(second.elsewhere.get("a")).toBe("working");
+	expect(asked).toBeLessThan(10);
+	second.close();
+	first.close();
 });
 
 test("what one window changes of a session, the other doesn't write back", async () => {

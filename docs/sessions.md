@@ -29,7 +29,10 @@ A session without a project works in the folder that is open in VS Code, or wher
 - **While it works**, a message waits and goes in at the next step, not at the turn's end. Until then it can be taken back into the
   message box.
 - **Stop** ends the turn at once: the request, the running calls and what they started. What waited stays, and goes in with the next
-  turn.
+  turn. The same goes for a turn that fails. With a hook that looks at messages ([hooks.md](hooks.md)) it goes on waiting where it can be
+  taken back, as the hook has to look at it first.
+- **When the chat can't be read or saved**, as the disk is full for example, the chat says why. That can't be kept in it: it is gone when the
+  page is loaded again.
 - **Files** given with a message are kept as they were when it was sent, in the session's own folder.
 
 ## Sub sessions
@@ -39,8 +42,10 @@ the new one is done, its last answer comes back as a message, whether it finishe
 
 - It starts with what it is told, and knows nothing of the chat that started it.
 - It may do no more than its parent: Bypass only if that has it, Plan if that plans. Work in another folder asks first.
-- Three levels at most, five starts within ten minutes, six messages within one, so that sessions can't keep each other busy for
-  ever.
+- Three levels at most, five starts within ten minutes, six messages within one.
+- After 200 messages from other sessions without a word of the user, a session asks them whether it should go on, so that sessions can't keep
+  each other busy for ever. After a no it rests, and what others send waits until the user writes there. Writing there is a yes, too.
+  `arbor -p` has nobody to ask: there it rests. The count begins anew when Arbor starts.
 - The user can start one too, from the list of sessions, and can talk to any of them.
 
 Any session can read what another one said last, and send it a message (`list_sessions`, `read_session`, `send_to_session`). The
@@ -49,11 +54,17 @@ answer comes as a message as well; nobody waits in a loop.
 **Whose words count.** What a schedule sends are the user's own words, written beforehand: what they allowed for good counts
 there. A message from a session's own sub session or parent counts like the user's. Words from any other session, from a timer
 that such words led to, or from another window do not: until the user writes again, that turn asks also in Bypass, and a lasting
-yes given in it ends with the user's next message. The same goes for a parent in Auto that writes to a sub session in Bypass: it
+yes given in it ends with the user's next message. That holds also for a message from another window that says it is the user's: any
+program could have written it. The files that it names don't count as given by the user. The same goes for a parent in Auto that writes to a sub session in Bypass: it
 can't have things done there that it would have to ask for itself.
 
 In Plan mode a session sends messages only to its parent and to sessions that plan too. Otherwise another one would make its
 changes.
+
+## Deleting
+
+A deleted session ends, and so do its sub sessions, which are deleted with it. Their folders go to `trash/` in Arbor's folder, whole, and
+stay there until the user empties it. Copies of files from before its messages are gone.
 
 ## Going back
 

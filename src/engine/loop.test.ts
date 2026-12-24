@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ModelError, type ModelMessage, type ModelRequest } from "../api";
+import { applyChange, ModelError, type ModelMessage, type ModelRequest } from "../api";
 import { type madeUpModels, PROVIDER, tempFolder } from "../testing";
 import { end, forever, kit, type Kit, sleep, tool, until } from "./kit.test";
 
@@ -245,6 +245,36 @@ test("what waited when it was stopped is in the chat, for the next turn", async 
 	expect((await it.rests(id)).queued).toEqual([]);
 	expect(it.models.requests).toHaveLength(1);
 	expect((await it.rows(id)).slice(-2)).toEqual(["message: Two", "note: Stopped."]);
+	// The files are kept for it as well, before anything else is done.
+	const two = (await it.backend.open(id)).items.findLast(({ type }) => type === "message")?.id;
+	await it.backend.send(id, { text: "Three", files: [] });
+	await it.rests(id);
+	expect(it.copies).toEqual(["make 1", `make ${two}`, `make ${Number(two) + 2}`]);
+});
+
+test("a turn whose chat can't be opened says why", async () => {
+	const it = await kit([{ text: "a" }, { text: "b" }]);
+	const { id } = await it.backend.create({ folder: it.folder });
+	await it.backend.send(id, { text: "One", files: [] });
+	await it.rests(id);
+	const path = join(it.data, "sessions", id, "log.jsonl");
+	const before = readFileSync(path);
+	const { items, ...chat } = await it.backend.open(id);
+	const seen = { ...chat, items: [...items] };
+	it.engine.listen((event) => void (event.type === "chat" && applyChange(seen, event.rev, structuredClone(event.change))));
+	rmSync(path);
+	mkdirSync(path); // Stands for a file that can't be read.
+	await it.backend.send(id, { text: "Two", files: [] });
+	await until(async () => (await it.info(id)).state === "failed");
+	const told = seen.items.at(-1);
+	expect(told).toMatchObject({ type: "note", level: "error" });
+	expect(told?.type === "note" && told.text).toMatch(/EISDIR|EPERM|EACCES|directory/i);
+	rmdirSync(path);
+	writeFileSync(path, before);
+	await it.backend.send(id, { text: "Three", files: [] });
+	await it.rests(id);
+	expect((await it.rows(id)).slice(-3)).toEqual(["message: Two", "message: Three", "text: b"]);
+	expect(seen.items.map(({ id }) => id)).toEqual(seen.items.map(({ id }) => id).toSorted((a, b) => a - b));
 });
 
 test("what is sent right after a stop gets a turn of its own, while the stopped one still ends", async () => {

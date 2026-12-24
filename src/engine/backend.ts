@@ -33,7 +33,7 @@ export function makeBackend(core: Core): Backend {
 		} finally {
 			talk.held = false;
 			store.programs.release(folder);
-			if (talk.queue.length) core.begin(talk);
+			if (talk.isDue) core.begin(talk);
 		}
 	}
 
@@ -192,7 +192,7 @@ export function makeBackend(core: Core): Backend {
 		},
 
 		chatFile: async (id) => chatFile(core, id),
-		projects: async () => store.projects.get(),
+		projects: async () => store.projects.whole(),
 		async saveProject({ id, name, folder }) {
 			if (!isFolder(folder)) throw new Error(`There is no folder ${folder}.`);
 			const project = { id: id || newId(), name: name.trim() || basename(folder), folder };
@@ -211,7 +211,7 @@ export function makeBackend(core: Core): Backend {
 		},
 
 		knownProviders: async () => [...core.models.known],
-		providers: async () => store.providers.get(),
+		providers: async () => store.providers.whole(),
 		saveProvider: (provider, secrets) => servers.save(provider, secrets),
 		removeProvider: (id) => servers.remove(id),
 		models: (provider, fresh) => servers.models(provider, fresh),
@@ -225,10 +225,10 @@ export function makeBackend(core: Core): Backend {
 		},
 		totals: async (since) => store.totals(since),
 
-		settings: async () => ({
-			table: core.settings,
-			values: Object.fromEntries(core.settings.map(({ key }) => [key, core.setting(key)])),
-		}),
+		async settings() {
+			store.settings.whole(); // Fails with what is wrong in it.
+			return { table: core.settings, values: Object.fromEntries(core.settings.map(({ key }) => [key, core.setting(key)])) };
+		},
 		async set(key, value) {
 			const setting = core.settings.find((one) => one.key === key);
 			if (!setting) throw new Error(`There is no setting "${key}".`);
@@ -239,7 +239,7 @@ export function makeBackend(core: Core): Backend {
 			core.changed("settings");
 			core.lookAgain();
 		},
-		allowed: async () => store.allowed.get(),
+		allowed: async () => store.allowed.whole(),
 		async forbid(key, folder) {
 			store.forbid(key, folder);
 			core.changed("settings");

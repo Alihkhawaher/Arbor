@@ -99,3 +99,13 @@ test("a restore from before there were notes of it is still told of", async () =
 	await it.backend.undoRestore(id);
 	expect((await it.backend.chatFile(id)).text).not.toContain("*Here");
 });
+
+test("no heading of somebody's is as high as the file's own, also in a list or a quote", () => {
+	const lower: [string, string][] = [
+		["# A", "### A"], ["- # A", "- ### A"], ["> # A", "> ### A"], ["1. ## A", "1. #### A"], ["> - # A", "> - ### A"], [">># A", ">>### A"],
+		["- a\n\n    # A", "- a\n\n    ### A"], ["> A\n> ===", "> A\n\n> ==="],
+	];
+	for (const [text, safe] of lower) expect(contained(text)).toBe(safe);
+	// Code, a word, a list and a table stay.
+	for (const text of ["    # A", "a # b", "-# A", "- a\nb\n\n    # A", "| a |\n|---|\n| # b |"]) expect(contained(text)).toBe(text);
+});

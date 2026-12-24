@@ -17,8 +17,9 @@ export type MessageEntry = {
 	sent: string; media: string[]; // As the model reads it.
 	mode: Mode; day: string;
 	foreign?: true; // Words from elsewhere were in its turn.
+	unsure?: true; // It says that it is the user's, but came through a file that any program could have written.
 	own?: true; // The engine's own words to the model: no item.
-	blocked?: true; // The model never got it: a hook said no, or could not look at it.
+	blocked?: true; // The model never got it: a hook said no.
 };
 export type AnswerEntry = {
 	t: "answer"; at: number; // When it began.
@@ -62,6 +63,9 @@ export const INTERRUPTED =
 
 /** The user's own words, also those that a schedule kept for them. */
 export const isUsers = ({ by }: Origin) => by === "user" || by === "schedule";
+
+/** What the page or the terminal gave, or a schedule. */
+export const isGiven = (entry: MessageEntry) => isUsers(entry.from) && !entry.unsure && !entry.blocked;
 
 /** The number of its first item. */
 export function idOf(entry: Entry): number {
@@ -205,9 +209,7 @@ export class Log extends LogFile {
 
 	/** The files the user gave, also before the last summary. */
 	given(): string[] {
-		const files = this.entries.flatMap((entry) =>
-			entry.t === "message" && isUsers(entry.from) && !entry.blocked ? entry.files : [],
-		);
+		const files = this.entries.flatMap((entry) => (entry.t === "message" && isGiven(entry) ? entry.files : []));
 		return [...(this.compacted?.given ?? []), ...files];
 	}
 
@@ -259,26 +261,9 @@ export class Log extends LogFile {
 	}
 }
 
-function toolItem(entry: ResultEntry): ToolItem {
-	const { id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole } = entry;
-	return {
-		type: "tool",
-		id,
-		at,
-		tool,
-		kind,
-		state,
-		title,
-		detail,
-		detailKind,
-		written: 0,
-		ask: null,
-		output: text,
-		files,
-		session,
-		took,
-		cut: whole !== undefined,
-	};
+function toolItem({ id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole }: ResultEntry): ToolItem {
+	const shown = { id, at, tool, kind, state, title, detail, detailKind, files, session, took };
+	return { type: "tool", ...shown, written: 0, ask: null, output: text, cut: whole !== undefined };
 }
 
 /** The item of a result with all of it. */
