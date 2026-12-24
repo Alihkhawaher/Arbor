@@ -21,6 +21,25 @@ session, the session's own timer or command, a program, or a schedule of the use
 session's folder, so the nearest come last. The same text under two names counts once. No other file of a project is read for rules. When
 one is still there that an Arbor before version 5 read, a new chat names it and says where its content belongs.
 
+**The agent can change the user's own rules** (`change_rules`), when the user wants something to hold from now on. New sessions follow the
+change, and one that is there from when its chat is made shorter. It takes out and puts in one place of the text, as it is at that moment, 20,000
+characters at most. When it asks stands in [asking.md](asking.md). In Bypass it doesn't, so the user is told:
+
+- a line in the chat, "Your rules were changed.", in every view, which leads to its row in the history;
+- **a small notice** in the corner of each open page of Arbor, with a way to the step. It goes by itself after some seconds, or by a click, and takes no
+  keyboard. Changes that come close together are one notice. It makes no sound, and nothing comes up outside of Arbor's own page;
+- **who wasn't there** gets a line in the chat they write in next, in any window: "While you were away your rules were changed, in "Night
+  check"." It counts only when the user writes: not a script (`arbor -p`), a schedule or another session. Who only runs those is never told;
+- **going back to before a message** with the files takes the rules back, too, when nothing else changed them since; its undo puts them forth.
+  Going back in the chat only leaves them, and the note says so.
+
+A changed **shared skill** is told the same way, "Your skill "deploy" was changed.", once for each call, also when the call failed, and again when
+a command that was left running changed more. Skills are files: they go back with the files, not with the rules.
+
+Each change is in [the history](sessions.md#the-history), of the rules with the text before and after, and can be brought back there. Where a secret of
+the vault stood in them, or the vault can't be opened, that text isn't kept, and neither the history nor a restore can put it back. A restore says so. When the
+history was forgotten, a restore leaves the rules, too. The settings page doesn't save the rules over what an agent wrote while the user typed: it says so first.
+
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
 tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
 

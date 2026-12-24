@@ -102,6 +102,18 @@ and reads one when it fits. They are looked for in `~/.arbor/skills` first, then
 project's `.arbor/skills`, `.agents/skills` and `.claude/skills`, then among those that come with Arbor. So a project can't put its own in
 the place of one that the user has; where one of the same name is passed over, the list says that this is the user's.
 
+In Bypass a session may change those in `~/.arbor/skills` without a question ([asking.md](asking.md)). Before a command that names them, all of
+that folder is copied; afterwards only what changed is written down, and the command's result names it. So *Restore* at the message puts it back,
+with all else that the session did since then, and *Undo* brings it again.
+
+- **The user is told** of each call that changed one, in Bypass too: the tools say which files of which skill, how many lines, and whether there is
+  a copy. A command that is left running says it again at its end.
+- The copies belong to the session. When it is deleted, what it did to the skills can't be taken back any more.
+- What another session's tools write meanwhile counts as that session's. Where commands of two sessions had to do with the skills at the same time, or
+  a file was changed in between, nobody knows whose it is: a restore leaves it and names it. What the user, or another Arbor beside this one,
+  changes there while such a command runs counts as the session's.
+- When Arbor is ended in the middle of a command, what that command did to the skills isn't written down.
+
 Three come with Arbor, and a chat hears only of those that are of use to it:
 
 - `arbor-media`: how to make pictures, speech and videos well with the media tools ([connect.md](connect.md)).

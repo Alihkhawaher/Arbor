@@ -1,13 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { madeUpContext, madeUpHost, type MadeUpContext } from "../testing";
+import { madeUpContext, madeUpHost, tempFolder, type MadeUpContext } from "../testing";
+import { Changes } from "./changes";
 import { Commands } from "./commands";
 import { onWindows } from "./files";
 import { readable, Run } from "./run";
 import { shellFor } from "./shells";
 
-const commands = new Commands({ without: async (_, paths) => paths.map(() => null), now: async () => "" });
+const commands = new Commands({ without: async (_, paths) => paths.map(() => null), now: async () => "" }, new Changes(tempFolder()));
 afterAll(() => commands.end());
 Run.lingers = 5_000; // A busy computer may keep a child waiting longer than half a second.
 

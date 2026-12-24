@@ -77,7 +77,7 @@ export class ConnectorTools implements Connectors {
 	tools(): Tool[] {
 		const reads = (title: (args: Args) => string) => (args: Args): Check => ({ title: title(args), inPlan: true, changes: [] });
 		return [{
-			name: "connectors_find", kind: "connector", also: ["connectors_status"],
+			name: "connectors_find", kind: "connector", outside: false, also: ["connectors_status"],
 			about: "Searches the connectors: small actions, kept for every project, that reach services, devices and calculations. "
 				+ "Look here before you write a script or call a service by hand. When nothing fits and it will be needed again, "
 				+ "build it in the same turn (connectors_guide with the name \"build\"). A dangerous step belongs in a connector "
@@ -86,7 +86,7 @@ export class ConnectorTools implements Connectors {
 			check: reads(({ query }) => (query ? `Look for a connector: ${query}` : "List the connectors")),
 			run: async ({ query }) => ({ ok: true, text: this.find(textOf(query)) }),
 		}, {
-			name: "connectors_guide", kind: "connector", also: ["connectors_describe"], mostChars: 30_000,
+			name: "connectors_guide", kind: "connector", outside: false, also: ["connectors_describe"], mostChars: 30_000,
 			about: "How to use a connector: its guide, rules, actions and where its files are. With an action: that action in "
 				+ "full, with its arguments. The name \"build\" gives the way to build or change a connector.",
 			schema: schema({ name: text("The connector, or \"build\"."), action: text("One of its actions.") }, "name"),

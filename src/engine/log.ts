@@ -10,6 +10,7 @@
 import { readFileSync } from "node:fs";
 import type { Item, ModelAnswer, ModelMessage, Mode, Origin, ToolItem, ToolSpec } from "../api";
 import { Lines, readBack } from "./disk";
+import type { Way } from "./rules";
 
 export type MessageEntry = {
 	t: "message"; id: number; at: number; from: Origin;
@@ -17,6 +18,7 @@ export type MessageEntry = {
 	sent: string; media: string[]; // As the model reads it.
 	mode: Mode; day: string;
 	foreign?: true; // Words from elsewhere were in its turn.
+	outside?: true; // As `ToolContext.outside`, when it was written.
 	unsure?: true; // It says that it is the user's, but came through a file that any program could have written.
 	own?: true; // The engine's own words to the model: no item.
 	blocked?: true; // The model never got it: a hook said no.
@@ -30,10 +32,10 @@ export type AnswerEntry = {
 };
 /** `text` is what the model reads and the item shows. `whole`: files with all of what is cut in the item. */
 export type ResultEntry = Omit<ToolItem, "type" | "ask" | "output" | "written" | "cut"> & {
-	t: "result"; call: string; text: string; media: string[]; whole?: Whole;
+	t: "result"; call: string; text: string; media: string[]; whole?: Whole; outside?: true;
 };
 export type Whole = { detail?: string; output?: string };
-export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; provider?: string; undo?: boolean }; // `undo`: only as `walk` gives it.
+export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; provider?: string; undo?: boolean } & Way; // `undo`: only as `walk` gives it.
 export type CompactedEntry = {
 	t: "compacted"; id: number; at: number;
 	from: number; // The first item that is still sent word for word.
@@ -42,6 +44,7 @@ export type CompactedEntry = {
 	given: string[]; // The files they gave.
 	before: number; after: number;
 	foreign?: true; // Words from elsewhere were in the turn before it, and may be in the summary.
+	outside?: true;
 };
 /** What each request begins with. It stays until a compaction, whatever changes around it. */
 export type Head = { system: string; rules: string; tools: ToolSpec[] };
@@ -52,8 +55,8 @@ export type Entry =
 	| ({ t: "head"; id: number } & Head)
 	| { t: "left"; id: number; files: string[] } // Media that a provider refused: the model gets a line in their place.
 	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
-	/** Taken back to before this item; null: only the files. `failed`: a failed turn went with it. `note`: what the page shows of it; Arbor 5.0 wrote none. */
-	| { t: "back"; to: number | null; files: boolean; failed?: boolean; note?: { id: number; at: number; text: string } }
+	/** Taken back to before this item; null: only the files. `failed`: a failed turn went with it. `rules`: the user's own that it put back, and what they were until then. `note`: what the page shows of it; Arbor 5.0 wrote none. */
+	| { t: "back"; to: number | null; files: boolean; failed?: boolean; rules?: [now: string, was: string]; note?: { id: number; at: number; text: string } }
 	| { t: "forth" }; // Takes the `back` before it back.
 type Line = Entry & { next: number };
 type Back = Extract<Line, { t: "back" }>;
@@ -190,6 +193,12 @@ export class Log extends LogFile {
 		return (this.lastSent ?? this.compacted)?.foreign === true;
 	}
 
+	/** Whether something from outside came in since the user's last message, also when it is put away. */
+	get outside(): boolean {
+		const last = this.entries.findLast((entry) => (entry.t === "message" && !entry.blocked) || (entry.t === "result" && entry.outside));
+		return ((last ?? this.compacted) as MessageEntry | undefined)?.outside === true;
+	}
+
 	/** Whether there is something that the model hasn't answered, or an answer of its that isn't at its end. */
 	get isOpen(): boolean {
 		const last = this.entries.findLast((entry) => entry.t === "answer" || (entry.t === "message" && !entry.blocked) || (entry.t === "result" && entry.call));
@@ -311,8 +320,8 @@ export function itemsOf(entry: Entry): Item[] {
 	}
 	if (entry.t === "result") return [toolItem(entry)];
 	if (entry.t === "note") {
-		const { id, at, level, text, undo, provider } = entry;
-		return [{ type: "note", id, at, level, text, ...(undo !== undefined && { undo }), ...(provider && { provider }) }];
+		const { t, next, ...note } = entry as typeof entry & { next?: number };
+		return [{ type: "note", ...note }];
 	}
 	if (entry.t === "compacted") {
 		const { id, at, before, after, summary } = entry;

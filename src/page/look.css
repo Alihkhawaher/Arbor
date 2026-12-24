@@ -575,6 +575,10 @@ button.line-row:hover { background: var(--hover); }
 .notice.bad { border-color: var(--fail); }
 .notice > span { overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; }
 
+/* In the corner, under what failed. */
+.notice.news { inset: 40px 12px auto auto; margin: 0; }
+.notice + .news { top: 92px; }
+
 /* ---- The message box ---- */
 
 .composer { padding: 4px 8px 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }

@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fits, type ToolItem } from "../api";
+import { fits, isOutside, type ToolItem } from "../api";
 import { madeUpContext, madeUpHost, madeUpSession } from "../testing";
 import { openExtras } from "./index";
 import { letGo, until } from "./testing.test";
@@ -18,6 +18,8 @@ test("the part as a whole: tools, settings, memory, and an end that waits", asyn
 	expect(tools.map(({ name }) => name)).toEqual([
 		"memory_search", "memory_read", "browser_open", "browser_act", "browser_read", "browser_run", "browser_storage", "continue_later", "schedule",
 	]);
+	// What the browser and the memory give can have words of a page in it, also a new tool of theirs.
+	expect(tools.filter(isOutside)).toEqual(tools.filter(({ kind }) => kind === "browser" || kind === "memory"));
 	for (const tool of tools) {
 		expect(JSON.stringify(tool.schema).length + tool.about.length).toBeLessThan(2_200);
 		expect(tool.schema).toMatchObject({ type: "object", additionalProperties: false });

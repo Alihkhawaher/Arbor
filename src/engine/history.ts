@@ -6,12 +6,13 @@
 import { statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import {
-	type Changed, type Check, fits, type History as Api, type HistoryRow, type Restored, type Secrets, type Setting, type SettingValue,
+	type Changed, type Check, fits, type History as Api, type HistoryRow, type Restored, type Setting, type SettingValue,
 	type Told, type ToolContext, type ToolItem, type WayBack,
 } from "../api";
 import { Lines, locked, newId, readBack, reason, writeWhole } from "./disk";
 import type { Core } from "./engine";
 import { readItem } from "./log";
+import { RULES } from "./rules";
 
 const PAGE = 200;
 const MOST_CHANGED = 100;
@@ -46,6 +47,8 @@ const markOf = (path: string) => {
 };
 const asText = (value: SettingValue) => (typeof value === "string" ? value : JSON.stringify(value, null, "\t"));
 const isTold = (one: Any): one is Told => "before" in one;
+/** The setting that a row's change is of. An agent changes none but the user's rules. */
+const keyOf = ({ key }: Row, { kind }: Any) => key ?? (kind === "rules" ? RULES : undefined);
 
 export class History implements Api {
 	readonly #file: Lines;
@@ -78,8 +81,7 @@ export class History implements Api {
 
 	/** No secret of the vault stands in it. Where nobody can look, the words are left out. */
 	async #clean(row: Partial<Row>) {
-		const { hide } = this.core.secrets as Secrets & { hide?(text: string): Promise<string> };
-		const clean = async (text: string, else_: string | null) => (hide ? hide.call(this.core.secrets, text).catch(() => else_) : text);
+		const clean = (text: string, else_: string | null) => this.core.secrets.hide(text).catch(() => else_);
 		if (row.what) row.what = (await clean(row.what, "A step whose words can't be shown, as the vault is closed"))!.slice(0, 300); // Cut before, half a value would stay.
 		if (row.to) row.to = (await Promise.all(row.to.map((to) => clean(to, "an address")))) as string[];
 		for (const one of row.changed ?? []) {
@@ -114,6 +116,7 @@ export class History implements Api {
 				if (to && !all.to.includes(to)) all.to.push(to);
 				if (secret && !all.secrets.includes(secret)) all.secrets.push(secret);
 				if (changed.length || to || secret) tell({});
+				return row;
 			},
 			ends: (state: Row["state"]) => {
 				if (!row) return;
@@ -244,13 +247,13 @@ export class History implements Api {
 
 	async bringBack(id: string, at: number) {
 		const found = await this.#find(id, at);
-		const { row: { session, item, key }, one } = found;
+		const { row: { session, item }, one } = found;
 		const work = () => this.#way(found, true);
 		const { can, says, mark } = isTold(one) || !session || !this.core.store.has(session) ? await work() : await this.core.whileAtRest(session, work);
 		if (!can) throw new Error(says);
 		const state = ({ new: "gone", gone: "new", changed: "changed" } as const)[one.state];
 		const back = { ...one, state, added: one.removed, removed: one.added, ...(isTold(one) && { before: one.after, after: one.before }) };
-		this.add({ session, item, kind: "back", what: `Brought back ${one.name}`, by: "user", changed: [back], key, mark });
+		this.add({ session, item, kind: "back", what: `Brought back ${one.name}`, by: "user", changed: [back], key: isTold(one) ? keyOf(found.row, one) : undefined, mark });
 	}
 
 	/** What bringing it back means, and with `does` that it is done: then it can be taken back by what this gives. */
@@ -260,7 +263,7 @@ export class History implements Api {
 		if (isTold(one)) {
 			const { before, after } = one;
 			const change = before === null && after === null ? "" : diffOf(before ?? "", after ?? "").text;
-			const setting = core.settings.find(({ key }) => key === row.key);
+			const setting = core.settings.find(({ key }) => key === keyOf(row, one));
 			if (!setting) return no("The history only says that it was changed. It can be changed again on its own page.", change);
 			if (!one.kept || before === null) return no("Arbor didn't keep what was there before.", change);
 			if (asText(core.setting(setting.key)) !== after) return no("It was changed again since, so it stays as it is.", change);
@@ -282,6 +285,42 @@ export class History implements Api {
 		if (!does && !["idle", "failed"].includes(core.info(session).state)) return no("The session works just now. It can be brought back when it rests.", own);
 		const way = await core.checkpoints.bringBack(core.info(session), from, one.path, does);
 		return { ...way, change: own || way.change };
+	}
+
+	/**
+	 * The user's rules go back to before item `to` with the files of this session, `does` false: only the chat does, and they stay. They
+	 * stay, too, when anything else changed them since: each change has to begin with what the one before left. `set`: for `rulesAgain`.
+	 */
+	async rulesBefore(session: string, to: number, does: boolean): Promise<{ says: string[]; changed: Told[]; set?: [now: string, was: string] }> {
+		await this.#work;
+		const all: { one: Told; isSince: boolean }[] = [];
+		this.#each((row) => {
+			if (row.session === session) for (const one of row.changed) if (isTold(one) && keyOf(row, one) === RULES) all.push({ one, isSince: row.kind !== "back" && row.item > to });
+		});
+		const now = asText(this.core.setting(RULES));
+		const since = all.slice(0, all.findLastIndex(({ isSince }) => isSince) + 1);
+		if (!since.length || since.at(-1)!.one.before === now) return { says: [], changed: [] };
+		let was: string | null = now;
+		for (const { one } of since) was = one.kept && one.after === was ? one.before : null;
+		if (!does) return { says: ["Your rules were changed in the part that is gone, and stay as they are now"], changed: [] };
+		if (was === null) return { says: ["Your rules stay as they are now: something else changed them, too, or a secret stood in them"], changed: [] };
+		const done = await this.rulesAgain([was, now]);
+		return done.set ? { ...done, says: ["Your rules are as they were then, too"] } : done;
+	}
+
+	/** They are `was` again, when they still are `now`. */
+	async rulesAgain(set?: [was: string, now: string]): Promise<{ says: string[]; changed: Told[]; set?: [now: string, was: string] }> {
+		if (!set) return { says: [], changed: [] };
+		const [was, now] = set;
+		try {
+			const told = this.core.rules.change((is) => {
+				if (is !== now) throw new Error("something else changed them since");
+				return was;
+			});
+			return { says: [], changed: [told], set: [now, was] };
+		} catch (error) {
+			return { says: [`Your rules stay as they are now: ${reason(error)}`], changed: [] };
+		}
 	}
 
 	async forget(session: string | null) {

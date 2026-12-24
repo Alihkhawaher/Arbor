@@ -302,7 +302,7 @@ export class SessionMemory {
 	};
 
 	private readonly searchTool: Tool = {
-		name: "memory_search", kind: "memory", mostChars: 20_000,
+		name: "memory_search", kind: "memory", outside: true, mostChars: 20_000, // Words of a page that another session read are in it, too.
 		about: "Searches the user's earlier sessions: what they wrote, messages from other sessions and timers, answers, tool steps, requests of the browser. Use it before you ask the user to repeat something, and when they speak of earlier work, a decision or a name you don't know. An entry is found when it has all the words, also as parts of longer ones, in any language. The newest come first; memory_read gives one whole.",
 		schema: {
 			type: "object", required: ["words"], additionalProperties: false,
@@ -345,7 +345,7 @@ export class SessionMemory {
 	}
 
 	private readonly readTool: Tool = {
-		name: "memory_read", kind: "memory", mostChars: 30_000,
+		name: "memory_read", kind: "memory", outside: true, mostChars: 30_000,
 		about: "Gives an entry of the memory whole, and what stood around it in its session.",
 		schema: {
 			type: "object", required: ["id"], additionalProperties: false,

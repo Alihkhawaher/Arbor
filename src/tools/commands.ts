@@ -5,7 +5,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { Args, Host, Message, Origin, SessionInfo, Tool, ToolContext, ToolResult } from "../api";
 import { count, isTrue, neededText, oneLine, schema, stopIfAsked } from "./args";
+import type { Changes } from "./changes";
 import { lookAt, type Look } from "./guard";
+import { keepFolder, settle, type Kept } from "./kept";
 import type { Copies } from "./losses";
 import { Run } from "./run";
 import { shellFor, type ShellProgram } from "./shells";
@@ -21,7 +23,7 @@ export class Commands {
 	private readonly asked = new Map<string, Set<string>>();
 	private readonly left = new Set<Left>();
 
-	constructor(private readonly copies: Copies) {}
+	constructor(private readonly copies: Copies, private readonly changes: Changes) {}
 
 	private shell = ({ host }: Pick<ToolContext, "host">) => shellFor(String(host.setting("commands.shell")));
 
@@ -41,7 +43,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 				"run_command", "run_terminal_cmd", "powershell"],
 			check: async (args, context) => {
 				const command = neededText(args, "command");
-				const { needs, inPlan, changes, to } = await this.look(command, context);
+				const { needs, inPlan, changes, to } = await this.look(command, args, context);
 				const why = needs.filter((need) => need.always).map((need) => need.why);
 				this.asked.set(`${context.session.id} ${command}`, new Set(why));
 				return { title: oneLine(command), detail: command, detailKind: "command", needs, inPlan, changes, to };
@@ -50,13 +52,13 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		};
 	}
 
-	private look = (command: string, context: ToolContext): Promise<Look> =>
-		lookAt(command, this.shell(context).kind, context, this.copies);
+	private look = (command: string, args: Args, context: ToolContext): Promise<Look> =>
+		lookAt(command, this.shell(context).kind, context, this.copies, isTrue(args, "run_in_background"));
 
 	private async run(args: Args, context: ToolContext): Promise<ToolResult> {
 		const { session, host, signal } = context;
 		const command = neededText(args, "command");
-		const look = await this.look(command, context);
+		const look = await this.look(command, args, context);
 		const key = `${session.id} ${command}`;
 		const known = this.asked.get(key);
 		this.asked.delete(key);
@@ -70,10 +72,18 @@ Read, search, change and delete files with the tools for that. Delete with delet
 			});
 			undo.push(kept);
 		}
-		stopIfAsked(context);
+		const kept = !look.keeps ? null : await keepFolder(this.changes, session.id, look.keeps).catch((error: Error) => {
+			throw new Error(`Nothing was run: it may change the user's skills, and no copy of them could be made: ${error.message}`);
+		});
 		const id = randomUUID().slice(0, 8);
-		const run = await Run.begin(this.shell(context), command, session, join(host.data, "commands", session.id, `${id}.log`),
-			look.inPlan === true);
+		const begin = () => {
+			stopIfAsked(context);
+			return Run.begin(this.shell(context), command, session, join(host.data, "commands", session.id, `${id}.log`), look.inPlan === true);
+		};
+		const run = await (async () => begin())().catch(async (error) => {
+			if (kept) await settle(this.changes, kept, context);
+			throw error;
+		});
 		const start = Date.now();
 		let isWaited = true;
 		writeDown(() => ({ ...run.started, id, session: session.id, title: oneLine(command), log: run.log, isLeft: !isWaited,
@@ -97,18 +107,21 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		const text = run.text().trimEnd();
 		if (!isOver) {
 			isWaited = false;
-			this.leave(run, id, command, session, context, start);
+			const changed = kept && await settle(this.changes, kept, context, true);
+			this.leave(run, id, command, session, context, start, kept);
 			const why = isLeft ? "It is left running" : `It still runs after ${count(most / 1000, "second")} and is left running`;
-			return { ok: true, left: true, text: `${text}\n[${why}, as process ${run.pid}. All its output goes to ${run.log}. A message comes when it ends: go on with something else, or end your turn.]`.trimStart() };
+			return { ok: true, left: true, text: `${text}\n[${changed ? `${changed} ` : ""}${why}, as process ${run.pid}. All its output goes to ${run.log}. A message comes when it ends: go on with something else, or end your turn.]`.trimStart() };
 		}
-		if (run.stopped) return { ok: false, text: `${text}\n[${run.trouble || "The user stopped it."}]`.trimStart() };
+		const changed = kept ? await settle(this.changes, kept, context) : "";
+		if (run.stopped) return { ok: false, text: `${text}\n[${[run.trouble || "The user stopped it.", changed].filter(Boolean).join(" ")}]`.trimStart() };
 		const news = undo.filter((line) => !text.includes(/\b[0-9a-f]{40}\b/.exec(line)?.[0].slice(0, 7) ?? "\0"));
-		const notes = [run.code ? `Exit code ${run.code}.` : text ? "" : "It ended without output.", ...news].filter(Boolean);
+		const notes = [run.code ? `Exit code ${run.code}.` : text ? "" : "It ended without output.", ...news, changed].filter(Boolean);
 		return { ok: run.code === 0, ...(run.goesOn && { left: true as const }), text: [text, notes.length ? `[${notes.join(" ")}]` : ""].filter(Boolean).join("\n") };
 	}
 
 	/** It goes on without the call, and wakes the session at its end. */
-	private leave(run: Run, id: string, command: string, session: SessionInfo, { host, foreign }: ToolContext, start: number): void {
+	private leave(run: Run, id: string, command: string, session: SessionInfo, context: ToolContext, start: number, kept: Kept | null): void {
+		const { host, foreign } = context;
 		run.keep();
 		const left: Left = { session: session.id, stop: async () => {
 			await run.stop();
@@ -124,12 +137,13 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		});
 		void run.over.then(async () => {
 			done();
+			const changed = kept ? await settle(this.changes, kept, context) : "";
 			// Nobody is there to read it when the program ends or the session is gone.
 			if (!this.left.delete(left)) return;
 			const how = isStopped ? "was stopped by the user" : run.code === 0 ? "ended well" : run.code === null ? "was stopped"
 				: `failed with exit code ${run.code}`;
 			const tail = run.tail(TAIL).trim();
-			const text = `The command \`${title}\` that was left running ${how}, after ${count(Math.round((Date.now() - start) / 1000), "second")}. ${run.trouble && `${run.trouble} `}${tail ? `All its output is in ${run.log}; it ends so:\n${tail}` : "It had no output."}`;
+			const text = `The command \`${title}\` that was left running ${how}, after ${count(Math.round((Date.now() - start) / 1000), "second")}. ${run.trouble && `${run.trouble} `}${changed && `${changed} `}${tail ? `All its output is in ${run.log}; it ends so:\n${tail}` : "It had no output."}`;
 			await this.wake(host, session.id, text, foreign);
 		});
 	}

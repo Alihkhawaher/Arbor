@@ -66,7 +66,7 @@ export async function openArbor({ data, files, openLink, old, once, chat }: Give
 	let engine: Engine;
 	try {
 		engine = await need("The engine", () => parts.openEngine({
-			data, models: parts.models(), secrets: connect.secrets, sources, checkpoints: typeof tools === "string" ? noCheckpoints(tools) : tools.checkpoints,
+			data, once, models: parts.models(), secrets: connect.secrets, sources, checkpoints: typeof tools === "string" ? noCheckpoints(tools) : tools.checkpoints,
 			commands: typeof tools === "string" ? gap<CommandRunner>(tools) : tools.commands,
 		}));
 	} catch (error) {
