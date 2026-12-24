@@ -44,7 +44,8 @@ function shareIn({ text, stars, quote = text.length }: Piece, { shell, name }: S
 	return rest[0] === "\\" || GOES.has(name) || /^(?:ls|dir|gci|get-childitem|find|tree|explorer|start)$/.test(name) ? rest : null;
 }
 
-function farIn(step: Step): string[] {
+/** `isRead`: what it shows names files for a command behind its `|`. */
+function farIn(step: Step, isRead: boolean): string[] {
 	const { name, first, pieces, before, command, args } = step;
 	const isCode = LANGUAGES.has(name);
 	const [sub, rest] = name === "git" ? ofGit(args) : ["", []];
@@ -67,7 +68,7 @@ function farIn(step: Step): string[] {
 		if (isCode) found.push(...piece.text.match(IN_CODE) ?? []);
 		if (skips && !isOption && !/^(?:-pat|-lit|-lp|-inp|--[\w-]*(?:from|file|dir)$)/i.test(last)) skips = false;
 		else if (isSearch && /^(?:-[a-z]*e|--regexp|-pattern)$/i.test(last)) continue;
-		else if (isCompared(step, at) || (piece.quoted && (SAYS.has(name) || (/^(?:git|gh)$/.test(name) && /^(?:-[a-z]*m|--message|--body|--title|-b|-t)$/.test(last))))) continue;
+		else if (isCompared(step, at) || (piece.quoted && ((SAYS.has(name) && !isRead) || (/^(?:git|gh)$/.test(name) && /^(?:-[a-z]*m|--message|--body|--title|-b|-t)$/.test(last))))) continue;
 		else look(piece, name === "git" ? last === "-C" || (GIT_PLACES.has(sub) && at >= args.length - rest.length) : isOpened || OF_PATH.test(last) || (isTaker && (files < 0 || at < files)) || (at === 0 && (isCode || SHELLS.has(name))));
 	}
 	for (const piece of before) look(piece, false);
@@ -82,7 +83,9 @@ function farIn(step: Step): string[] {
 /** Each of them once. What is in the session's own folder is none, wherever that is. */
 export function farPaths(steps: Step[]): string[] {
 	if (!onWindows) return [];
-	const all = steps.flatMap((step) => farIn(step).filter((name) => {
+	const isLed = ({ name, given, command }: Step) => given !== null && command.before === "|" && [lists.BY_PIPE, DELETERS, EMPTIERS].some((names) => names.has(name));
+	const last = steps.findLastIndex(isLed);
+	const all = steps.flatMap((step, at) => farIn(step, at < last).filter((name) => {
 		const path = pathOf(step.home, name.replace(/^[\\/]+/, "\\\\"));
 		return !isFar(path) || isStrange(path, step.home); // Without a share it is no path yet.
 	}));

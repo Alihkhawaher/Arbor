@@ -5,13 +5,14 @@
 
 import type { Need } from "../api";
 import { isFolder, isInside, realPath, shown, slashes } from "./files";
+import { optionsOf } from "./options";
 import { readWords, type Known, type Shell } from "./reading";
 import { asksToRead, type Where } from "./places";
 import { filesOf, matching, type Step } from "./steps";
 import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, RUNS_OF, set, SHELLS, lists } from "./words";
 import WORDS from "./words.json";
 
-const { PLAIN, BUILDERS, FOLDERS, HARMLESS, MODULES, RUNS } = lists;
+const { BY_PIPE, PLAIN, BUILDERS, FOLDERS, HARMLESS, MODULES, RUNS } = lists;
 
 /** Variables that change which program runs, or what it loads. */
 const STEERS = /^(?:PATH|PATHEXT|LD_|DYLD_|GIT_|NODE_OPTIONS|NODE_PATH|PYTHON|PERL|RUBY|BASH_ENV|ENV|IFS|PROMPT_COMMAND|EDITOR|VISUAL|PAGER|COMSPEC|SHELL|npm_config_)/i;
@@ -26,13 +27,33 @@ const startsOthers = (word: string) => [LAUNCHERS, SHELLS, LANGUAGES].some((name
 const SED_RUNS = /(?:^|[;{}\s\d$/])s(\W)(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)[^\\]|\\.)*\1[gpiImM\d]*[ew]|(?:^|[;{}\d$/])\s*[ew](?:\s|$)/;
 const INSTALLED = /^(?:\/(?:usr\/(?:local\/)?)?s?bin\/[^/]+|[a-z]:[\\/](?:windows|program files(?: \(x86\))?)[\\/].*)$/i;
 
+/** Says of each part behind `|` in PowerShell what comes to it. Of what nobody here knows it is text. */
+export function followPipes(steps: Step[], where: Where): void {
+	const before = new Map<number, Step>(); // By depth: a block's own commands stand between two of a line.
+	for (const step of steps) {
+		const { shell, command } = step;
+		const last = before.get(command.depth);
+		if (shell === "powershell" && command.before === "|") step.comes = (last && knownOf(last, where)?.hands) ?? "text";
+		before.set(command.depth, step);
+	}
+}
+
+/** `Import-Csv a.csv | Copy-Item -Destination b`: only what comes through `|` names the files. */
+function isLed(step: Step): boolean {
+	const { name, comes } = step;
+	if (!comes || comes === "files" || !BY_PIPE.has(name)) return false;
+	const own = optionsOf(step);
+	return own.style === "cmdlet" && !own.plain.length && !own.of("path", "literalpath", "filepath").length;
+}
+
 /** What the strict reader knows of this part; null when it doesn't know it. */
-function knownOf({ command, before, pieces, first, shell, at }: Step, { session }: Where): Known | null {
+function knownOf(step: Step, { session }: Where): Known | null {
+	const { command, before, pieces, first, shell, at } = step;
 	const writes = command.writes.some(({ name }) => !NOWHERE.test(name.text));
 	if (before.length || !first || writes || command.calls.length || at.length !== 1
 		|| [first, ...pieces].some((piece) => piece.open)) return null;
 	try {
-		return readWords([first, ...pieces], shell, session.folder, at[0]);
+		return readWords([first, ...pieces], shell, session.folder, at[0], step.comes ?? null);
 	} catch {
 		return null;
 	}
@@ -65,8 +86,18 @@ function inside(name: string, step: Step, { session }: Where): string | null {
 
 /** The names of all parts that don't only read; null when one of them can't have one. */
 export function namesOf(steps: Step[], where: Where): string[] | null {
-	const all = steps.map((step) => named(step, where));
+	const all = steps.map((step) => named(step, where) ?? byOption(step, where));
 	return all.includes(null) ? null : [...new Set(all.flatMap((some) => some ?? []))];
+}
+
+/** `cargo fmt --check`, `mvn -v`: the project says what runs then, but the strict reader knows it. */
+function byOption(step: Step, where: Where): string[] | null {
+	const end = step.args.findIndex((arg) => arg.startsWith("-"));
+	const known = end >= 0 ? knownOf(step, where) : null;
+	const { folder } = where.session;
+	const isOfProject = known?.does === "runs" && known.paths.every((path) => isInside(folder, path) && isInside(realPath(folder), realPath(path)));
+	return isOfProject
+		? [[step.name, ...step.args.filter((arg, at) => at < end || arg.startsWith("-"))].join(" ")] : null;
 }
 
 function named(step: Step, where: Where): string[] | null {
@@ -75,6 +106,7 @@ function named(step: Step, where: Where): string[] | null {
 	const [isEnv = "", variable = ""] = /^\$\{?env:(.*)$/i.exec(command.sets) ?? [];
 	if (isEnv && STEERS.test(variable)) return null;
 	if (command.writes.some(({ name }) => !NOWHERE.test(name.text)) || command.calls.length) return null;
+	if (isLed(step)) return null;
 	// An expression, or a variable that is set.
 	if (!first || command.value) return before.some((word) => STEERS.test(word.text)) ? null : [];
 	if (first.open || before.some(({ text }) => /^(?:sudo|doas|xargs)$/.test(programName(text))

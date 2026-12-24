@@ -358,6 +358,55 @@ test("what asks nothing, plan mode, and other places", async () => {
 /** What is asked in Bypass, each reason in short. */
 const always = async (line: string, shell: Shell) => (await look(line, shell)).needs.filter((need) => need.always).map(({ why }) => why).join("; ");
 
+test("PowerShell takes a file from `|`, too", async () => {
+	const keys = async (line: string, shell: Shell = "powershell") => (await look(line, shell)).needs
+		.flatMap(({ again }) => again?.keys ?? []).map((key) => key.replace("command:", "")).join(", ");
+	// Nobody looked at the file: it asks, no yes for it lasts, and in Plan mode it doesn't run.
+	for (const line of ["echo ..\\a.txt | Get-Content", "Write-Output C:\\other | Where-Object { $_ } | Get-ChildItem", "Get-Content list.txt | Get-Item",
+		"Import-Csv a.csv | Get-Content", "Get-Item . | ForEach-Object { $_.Parent } | Get-ChildItem", "git diff --name-only | Get-Content",
+		"npm test; Get-Content list.txt | Copy-Item -Destination web", "Import-Csv a.csv | Move-Item -Destination web", "gc list.txt | Rename-Item -NewName x"]) {
+		const { needs, inPlan } = await look(line, "powershell");
+		expect([needs.some(({ why }) => why === "Runs a command"), await keys(line), inPlan !== true], line).toEqual([true, "", true]);
+	}
+	for (const line of ["Get-ChildItem web | Get-Content", "Get-Content a.txt | Select-String x", "git log | Select-String x", "gci web | sort Length | select -First 2 | gc"]) {
+		expect(await look(line, "powershell"), line).toEqual({ needs: [], inPlan: true, changes: [], copy: [], undo: [] });
+	}
+	for (const [line, wanted] of [["npm test | Select-String fail", "npm test"], ["npm test | Tee-Object -Variable x", "npm test, tee-object"],
+		["gci web | Copy-Item -Destination dist", "copy-item"], ["'x' | Set-Content b.txt", "set-content"], ["gc a.txt | Set-Content -Path b.txt", "set-content"]]) {
+		expect(await keys(line), line).toBe(wanted);
+	}
+	// In Bypass, too: what is lost, and what is on another computer.
+	for (const line of ["gc list.txt | Remove-Item", "gc list.txt | Clear-Content", "gci web | Set-Content -Value x", "Import-Csv a.csv | sc -Value x"]) {
+		expect(await always(line, "powershell"), line).toContain("only the shell knows which files that is");
+	}
+	expect(await always("cat list.txt | xargs rm", "bash")).toContain("only the shell knows");
+	expect(await always("cat list.txt | while read f; do rm \"$f\"; done", "bash")).toContain("only the shell knows");
+	expect(await always("for /f %i in (list.txt) do del %i", "cmd")).toContain("only the shell knows");
+	if (!onWindows) return;
+	for (const line of ["echo \\\\server\\share\\a.txt | Get-Content", "echo '\\\\server\\share\\a.txt' | ? { $_ } | gc"]) {
+		expect(await always(line, "powershell"), line).toContain("another computer");
+	}
+	expect(await always("echo '\\\\server\\share\\a.txt' | Select-String x", "powershell")).toBe("");
+});
+
+test("names that Bash puts in the place of a pattern, and a version that the project decides", async () => {
+	for (const line of ["echo ~/.ssh/*", "printf %s ../there/*", "ls; echo ../[a-z]*"]) {
+		expect((await look(line)).needs.map(({ why }) => why).join(), line).toContain("Reads outside this session's folder");
+	}
+	for (const line of ["echo a*", "echo web/*", "echo '~/*'", "echo https://example.com/a?b=1"]) expect((await look(line)).needs, line).toEqual([]);
+	expect((await look("echo ~/.ssh/*", "powershell")).needs).toEqual([]);
+	for (const [line, wanted] of [["cargo --version", "cargo --version"], ["cargo fmt --all -- --check", "cargo fmt --all -- --check"], ["rustc -V", "rustc -V"],
+		["rustfmt --check src/a.rs", "rustfmt --check"], ["mvn -v", "mvn -v"], ["dotnet --info", "dotnet --info"], ["uv pip list", "uv pip list"],
+		["pnpm ls", "pnpm ls"], ["pytest --version", "pytest"], ["ls; bundle --version", "bundle --version"]]) {
+		const { needs, inPlan } = await look(line);
+		expect([needs.map(({ again }) => again?.keys.join().replace("command:", "")), inPlan], line).toEqual([[wanted], true]);
+	}
+	expect((await look("cargo fmt --all")).needs[0].again?.keys).toEqual(["command:cargo fmt"]);
+	for (const line of ["cargo test --manifest-path ../x/Cargo.toml", "rustfmt --check ../a.rs", "CARGO_HOME=x PATH=. cargo --version", "cargo --version > a.txt"]) {
+		expect((await look(line)).needs.find(({ why }) => why === "Runs a command"), line).toEqual({ why: "Runs a command" });
+	}
+});
+
 test("where a `cd` leads, as each shell has it", async () => {
 	const placeOf = (line: string, shell: Shell) => {
 		const { steps } = stepsOf(line, shell, folder);

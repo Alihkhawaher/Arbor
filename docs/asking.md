@@ -59,7 +59,10 @@ A line is read as its shell would read it: PowerShell, Bash or cmd, with what st
 shell. Two readers look at it.
 
 - **Does it only read?** Only a plain form of known programs with known options passes; everything else is "not known". The list and
-  its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests.
+  its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. In PowerShell a command takes
+  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item` asks, and no yes
+  for it lasts. In Bash `echo ~/.ssh/*` shows the names of files, so that folder counts as read. `cargo --version` and its kin ask once, as a file
+  of the project may say which program answers.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
 

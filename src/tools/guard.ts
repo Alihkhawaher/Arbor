@@ -1,7 +1,7 @@
 /** Looks at a command before it runs: what it reads, changes, loses and sends out. It prevents mistakes, not attackers. */
 
 import type { Check, Need } from "../api";
-import { asksOf, namesOf, onlyReads } from "./again";
+import { asksOf, followPipes, namesOf, onlyReads } from "./again";
 import { ask } from "./git";
 import { oneLine } from "./args";
 import { farPaths, isCompared } from "./far";
@@ -37,6 +37,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		const reads = asksOf(known.paths, shell, where);
 		if (known.does === "reads") return { ...free, needs: once(reads) };
 		const { steps } = stepsOf(line, shell, folder);
+		followPipes(steps, where);
 		return { ...free, changes: undefined, needs: once([asCommand(namesOf(steps, where)), ...reads]) };
 	}
 	const { steps, sure, words } = stepsOf(line, shell, folder);
@@ -46,6 +47,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		return { needs: [{ why, always: true }], inPlan, copy: [folder], undo: [] };
 	}
 	await openAliases(steps);
+	followPipes(steps, where);
 	const paths = pathsIn(steps);
 	const needs: Need[] = [];
 	const small = slashes(line).toLowerCase();
