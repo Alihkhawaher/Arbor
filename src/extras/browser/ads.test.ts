@@ -13,6 +13,12 @@ test("which requests are ads", () => {
 	expect(ad("https://notdoubleclick.net/x")).toBe(false);
 	expect(ad("https://doubleclick.net.example/x")).toBe(false);
 	expect(ad("https://news.example/go?to=https://ad.doubleclick.net/x")).toBe(false);
+	// A firm that has ads and consent questions: only its ads go.
+	for (const host of ["api.w.inmobi.com", "sync.inmobi.com"]) expect(ad(`https://${host}/x`)).toBe(true);
+	for (const host of ["cmp.inmobi.com", "api.cmp.inmobi.com", "www.inmobi.com"]) expect(ad(`https://${host}/x`)).toBe(false);
+	// Google's tools for ads show some; its other pages go without.
+	for (const page of ["https://ads.google.com/aw/ads", "https://admanager.google.com/1#home"]) expect(ad("https://tpc.googlesyndication.com/x", page)).toBe(false);
+	for (const page of ["https://www.google.com/search", "https://ads.google.com.example/"]) expect(ad("https://tpc.googlesyndication.com/x", page)).toBe(true);
 	// The user's own pages, a network's own, and what the user has said.
 	for (const page of ["http://localhost:3000/", "file:///C:/page.html", "http://192.168.1.4/", "http://printer/", "http://shop.lan/", "http://wiki.corp/", "https://www.doubleclick.net/"]) expect(ad("https://ad.doubleclick.net/x", page)).toBe(false);
 	expect(ad("https://ad.doubleclick.net/x", undefined, false)).toBe(false);

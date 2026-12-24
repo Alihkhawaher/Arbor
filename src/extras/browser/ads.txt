@@ -2,7 +2,7 @@
 # One name a line; it stands for itself and all names under it. Written by hand, not taken from a published list.
 # Both Arbors have this same file, byte for byte.
 # Left in on purpose, as pages need them: tag managers (googletagmanager.com), sign-in kits (connect.facebook.net), video ad
-# kits that players wait for (imasdk.googleapis.com, fwmrm.net), consent questions, captchas, payment and fraud checks, reports of errors.
+# kits that players wait for (imasdk.googleapis.com, fwmrm.net), consent questions (cmp.inmobi.com), captchas, payment and fraud checks, reports of errors.
 
 # Google
 2mdn.net
@@ -46,7 +46,6 @@ criteo.net
 flashtalking.com
 gumgum.com
 indexww.com
-inmobi.com
 lijit.com
 mathtag.com
 media.net
@@ -60,9 +59,11 @@ smaato.net
 smartadserver.com
 spotxchange.com
 stackadapt.com
+sync.inmobi.com
 teads.tv
 turn.com
 unrulymedia.com
+w.inmobi.com
 yieldmo.com
 
 # "You may also like"

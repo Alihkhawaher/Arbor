@@ -28,9 +28,9 @@ the user is at it, the model waits.
 - **Ads are left out** on the sites of others: what a page wants from the large networks for ads and for watching visitors isn't fetched,
   so pages come faster and the model doesn't read the ads. The list, `src/extras/browser/ads.txt`, is short and written by
   hand: smaller networks get through, and so does what a worker shared by several tabs asks for. Never touched are pages of this computer
-  and of the user's own network, a network's own site, and a page that a click on an ad leads to. The model hears of it once for each
-  site, and the list of requests says "left out (ad)". Settings, "Browser": a switch, and the sites that keep their ads. No tool
-  of the model's changes these.
+  and of the user's own network, a network's own site, Google's tools for advertisers, and a page that a click
+  on an ad leads to. The model hears of it once for each site, and the list of requests says "left out (ad)". Settings, "Browser": a
+  switch, and the sites that keep their ads. No tool of the model's changes these.
 - **Files of another computer** (`\\server\...`) ask each time, in Bypass too, as a look at them may send the user's sign-in there. What
   a page wants from there by itself is not fetched, unless the user said yes to a page of that computer.
 - **Downloads** are in `~/.arbor/extras/browser/downloads`, those of a session in a folder with its id, 100 MB each at most. They go

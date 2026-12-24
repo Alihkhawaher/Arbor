@@ -7,6 +7,9 @@ import list from "./ads.txt" with { type: "text" };
 
 const NETWORKS = list.split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
 
+/** Where advertisers and sites look after their ads: previews and reports come from Google's networks. */
+const TOOLS = ["ads", "admanager", "adsense", "analytics", "campaignmanager", "displayvideo", "searchads"].map((name) => `${name}.google.com`);
+
 /** What the browser asks Arbor about before it fetches it. It is more than the ads: which ones they are is judged by `networkOf`. */
 export const WATCHED = NETWORKS.map((name) => ({ urlPattern: `*${name}*` }));
 
@@ -27,7 +30,7 @@ const among = (host: string, names: string[]) => names.find((name) => host === n
 export function networkOf(url: string, page: string, setting: (key: string) => SettingValue): string | undefined {
 	const network = among(hostOf(url), NETWORKS);
 	const site = hostOf(page);
-	if (!network || isOwn(page) || nearby(page) || /\.(home|intranet|corp|test)$/.test(site) || among(site, [network]) || setting("browser.ads") !== true) return;
+	if (!network || isOwn(page) || nearby(page) || /\.(home|intranet|corp|test)$/.test(site) || among(site, [network, ...TOOLS]) || setting("browser.ads") !== true) return;
 	const shown = (setting("browser.adsShown") as string[]).map((name) => hostOf(name.includes("://") ? name : `http://${name}`).replace(/^www\./, ""));
 	return among(site, shown.filter(Boolean)) ? undefined : network;
 }
