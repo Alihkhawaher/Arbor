@@ -5,7 +5,7 @@ import { MODEL, PROVIDER } from "./models";
 export function madeUpSession(fields: Partial<SessionInfo> = {}): SessionInfo {
 	return {
 		id: "one", title: "One", folder: "", project: null, state: "working", origin: { by: "user" }, parent: null,
-		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", created: 0, updated: 0,
+		model: { provider: PROVIDER.id, model: MODEL.id }, thinking: "default", mode: "act", asking: "auto", commands: false, created: 0, updated: 0,
 		usage: null, now: null, jobs: [], queued: [], recorded: false, ...fields,
 	};
 }
@@ -30,11 +30,29 @@ export interface MadeUpHost extends Host {
 	told: Event[];
 }
 
+/** What a vault does besides its secrets: texts that open only by the name they were sealed with, and what is done once. */
+export function madeUpSeals(): Pick<Secrets, "sealed" | "unsealed" | "once"> {
+	const done = new Map<string, number>();
+	return {
+		sealed: async (name, value) => `sealed ${JSON.stringify([name, value])}`,
+		unsealed: async (name, sealed) => {
+			const [of, value] = sealed.startsWith("sealed ") ? JSON.parse(sealed.slice(7)) : [];
+			return of === name ? value : null;
+		},
+		async once(name, work) {
+			if (!done.has(name)) await work();
+			done.set(name, done.get(name) ?? Date.now());
+			return done.get(name)!;
+		},
+	};
+}
+
 /** A vault that asks nothing. A key stands under its name, another field as "name field". */
 export const madeUpSecrets = (vault: Map<string, string>): Secrets => ({
 	get: async (name) => vault.get(name) ?? null,
 	set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 	names: async () => [...vault.keys()],
+	...madeUpSeals(),
 	fits: async () => [],
 	take: async (_context, { name, fields }) =>
 		Object.fromEntries(fields.flatMap((field) => {

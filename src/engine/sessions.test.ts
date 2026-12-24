@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyChange, type Item, type Job, type ModelInfo, type ModelRequest, type NewSession, type PastSession, type Server, type SessionInfo, type Stayed } from "../api";
-import { madeUpModels, MODEL, PROVIDER } from "../testing";
+import { madeUpModels, madeUpSeals, MODEL, PROVIDER } from "../testing";
 import { always, end, fails, type Kit, kit, sleep, tool, until } from "./kit.test";
 import { WORK } from "./prompt";
 
@@ -495,6 +495,7 @@ async function slowVault(early: boolean) {
 	const vault = new Map<string, string>();
 	const it = { slow: 0, breaks: "", held: new Map<string | null, Promise<void>>() };
 	const secrets = {
+		...madeUpSeals(),
 		names: async () => [...vault.keys()],
 		get: async (name: string) => {
 			const then = vault.get(name) ?? null;
@@ -655,7 +656,7 @@ async function twoWindows() {
 	const made = madeUpModels([]);
 	const vault = new Map<string, string>();
 	const secrets = {
-		get: async (name: string) => vault.get(name) ?? null, names: async () => [...vault.keys()],
+		...madeUpSeals(), get: async (name: string) => vault.get(name) ?? null, names: async () => [...vault.keys()],
 		set: async (name: string, value: string | null) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 	};
 	const list = async ({ provider: { values }, secrets }: Server) => {

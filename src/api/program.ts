@@ -124,16 +124,20 @@ export interface McpServer {
 	name: string;
 	/** Its entry in the settings file: `command`, `args`, `env`, or `url`, `headers`. Secrets are names in the vault, never values. */
 	config: Record<string, unknown>;
-	/** "rests": it starts when it is needed, as a key of it asks each time. The user's own `restart` or `signIn` is the yes for that start. */
-	on: boolean; state: "off" | "rests" | "starting" | "ready" | "failed" | "signIn";
-	problem: string; // Why it failed.
+	/**
+	 * "waits": it is new, or was changed in the file, and nothing of it starts before the user saved it as `config` has it. "rests": it starts
+	 * when it is needed, as a key of it asks each time; there the user's own `restart` or `signIn` is the yes for that start.
+	 */
+	on: boolean; state: "off" | "waits" | "rests" | "starting" | "ready" | "failed" | "signIn";
+	problem: string; // Why it failed, or waits.
 	/** `reads`, `destroys`: the server's own word. `asks`: false after the user's "Don't ask again". */
 	tools: { name: string; about: string; reads: boolean; destroys: boolean; asks: boolean }[];
 }
 
 export interface McpServers {
 	list(): Promise<McpServer[]>;
-	save(name: string, config: Record<string, unknown>, was: string | null): Promise<void>; // `was`: its name before, if changed.
+	/** The user's yes to it. `was`: its name before, if changed. `moved`: from the Arbor before, which is a yes only at the first start. */
+	save(name: string, config: Record<string, unknown>, was: string | null, moved?: boolean): Promise<void>;
 	remove(name: string): Promise<void>;
 	setOn(name: string, on: boolean): Promise<void>;
 	setAsks(name: string, tool: string, asks: boolean): Promise<void>;

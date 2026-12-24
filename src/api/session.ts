@@ -31,10 +31,12 @@ export interface SessionChange {
 	title?: string; project?: string | null;
 	/** The session's own, all four: changing one changes no other session and no default. */
 	model?: ModelRef; thinking?: Thinking; mode?: Mode; asking?: Asking;
+	/** Takes back `SessionInfo.commands`. To give it there is only the user's answer to a question. */
+	commands?: false;
 }
 
 /** The engine fills in what is missing: the parent's, then the project's, then the settings'. */
-export interface NewSession extends SessionChange {
+export interface NewSession extends Omit<SessionChange, "commands"> {
 	folder?: string; parent?: string;
 	/** Counts only from the page, and from a schedule that has it from there. A session that another starts has its parent's, or Auto when that turn is `foreign`. */
 	asking?: Asking;
@@ -46,6 +48,11 @@ export interface SessionInfo {
 	parent: string | null; // The session it is a sub session of.
 	model: ModelRef | null; // Null: none is set up yet.
 	thinking: Thinking; mode: Mode; asking: Asking;
+	/**
+	 * The user said "Don't ask again" for any command here, until this Arbor ends; false in another window, and in a session that this one
+	 * starts. What is `Need.always` asks all the same, and so does a turn with words from elsewhere.
+	 */
+	commands: boolean;
 	created: number; updated: number; // The second: its last message.
 	usage: Usage | null; // Of its last request to a model.
 	now: Now | null; // Null while it rests, or when another window has it.

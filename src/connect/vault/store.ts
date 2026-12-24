@@ -110,6 +110,34 @@ export class VaultStore implements Secrets {
 			.all(before ?? Number.MAX_SAFE_INTEGER, name ?? null).map((row) => ({ ...row })) as never;
 	}
 
+	/**
+	 * A text that only Arbor can have written, for a file that other programs can write to. `unsealed` gives it back, and null for
+	 * any other. No secret can have such a name, so none passes for it.
+	 */
+	async sealed(name: string, value: string): Promise<string> {
+		return seal((await this.ready()).key, `:${name}`, value).toString("base64");
+	}
+
+	async unsealed(name: string, sealed: string): Promise<string | null> {
+		const { key } = await this.ready();
+		try {
+			return open(key, `:${name}`, Buffer.from(sealed, "base64"));
+		} catch {
+			return null;
+		}
+	}
+
+	/** Does this once in the life of the vault, and says when that was. */
+	async once(name: string, work: () => Promise<void>): Promise<number> {
+		const { db } = await this.ready();
+		const done = () => db.prepare("SELECT value FROM meta WHERE name = ?").get(`once ${name}`) as Row | undefined;
+		if (!done()) {
+			await work();
+			db.prepare("INSERT OR IGNORE INTO meta VALUES (?, ?)").run(`once ${name}`, String(Date.now()));
+		}
+		return Number(done()?.value);
+	}
+
 	/** Reads one for its screen. */
 	async show(name: string): Promise<string> {
 		const { db, key } = await this.ready();

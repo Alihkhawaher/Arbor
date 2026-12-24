@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { applyChange, ModelError, type ModelMessage, type ModelRequest } from "../api";
-import { type madeUpModels, PROVIDER, tempFolder } from "../testing";
+import { type madeUpModels, madeUpSeals, PROVIDER, tempFolder } from "../testing";
 import { end, fails, forever, kit, type Kit, sleep, tool, until } from "./kit.test";
 
 afterEach(end);
@@ -874,7 +874,7 @@ test("a stop is heard while a part gives its words for the prompt, and while a k
 	const never = new Promise<never>(() => {});
 	const slow = await kit([], [], { source: { prompt: () => never } });
 	let locked = false;
-	const secrets = { get: async () => (locked ? never : "key"), set: async () => {}, names: async () => [] };
+	const secrets = { ...madeUpSeals(), get: async () => (locked ? never : "key"), set: async () => {}, names: async () => [] };
 	const data = tempFolder();
 	writeFileSync(join(data, "providers.json"), JSON.stringify([{ ...PROVIDER, secrets: ["key"] }]));
 	const vault = await kit([], [], { secrets, data });

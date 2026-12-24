@@ -460,7 +460,9 @@ class Walk {
 
 /** What a cmdlet hands on of what it got. The part of a file may be the folder it is in: that nobody looked at. */
 function handsOn(pipe: string, comes: Hands | null, words: Word[]): Hands {
-	if (pipe === "files" || pipe === "text") return pipe;
+	// A bare name may lead elsewhere: a folder `~` of the project is the user's own for whoever takes its name.
+	if (pipe === "files") return words.some(({ text }) => /^-n/i.test(text)) ? "text" : pipe;
+	if (pipe === "text") return pipe;
 	if (pipe === "search") return "text";
 	if (!pipe || !comes || comes === "any") return "any";
 	return pipe === "part" || words.some(({ text }) => /^-expandproperty$/i.test(text)) ? "text" : comes;

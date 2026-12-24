@@ -72,4 +72,11 @@ export interface Secrets {
 	 * the browser itself has it, https or this computer; a sign-in and a card go nowhere else, a note nowhere.
 	 */
 	take(context: ToolContext, use: { name: string; fields: string[]; who: string; at: string | null }): Promise<Record<string, string>>;
+	/**
+	 * A text for a file that other programs can write to: only what Arbor sealed under this name is given back, null for any other. It
+	 * shows that Arbor wrote it, not that it is the newest: who kept an old one can put it back after the user changed their mind.
+	 */
+	sealed(name: string, value: string): Promise<string>;
+	unsealed(name: string, sealed: string): Promise<string | null>;
+	once(name: string, work: () => Promise<void>): Promise<number>; // Does it once in the life of the vault, and says when that was.
 }

@@ -12,6 +12,7 @@ import { type Core, isFolder } from "./engine";
 import { type Entry, findMessage, Log, type MessageEntry, readItem, undone } from "./log";
 import { dayOf, titleOf } from "./prompt";
 import type { Kept } from "./store";
+import { COMMANDS } from "./talk";
 import { templates, useTemplate } from "./templates";
 
 const SWITCHED = "The user has read your plan and agrees to it: carry it out now.";
@@ -76,8 +77,11 @@ export function makeBackend(core: Core): Backend {
 			if (session.model) servers.chose(session.model);
 			return info;
 		},
-		async change(id, { asking, ...change }: SessionChange) {
+		async change(id, { asking, commands, ...change }: SessionChange) {
 			const talk = core.talk(id);
+			// By its type it is false or missing, but what a page sends has no type.
+			if ((commands ?? false) !== false) throw new Error("Only your answer to a question allows all commands of a session.");
+			if (commands === false) talk.yes.delete(COMMANDS);
 			if (asking) talk.asking = asking;
 			if (change.project && !store.projects.get().some((project) => project.id === change.project))
 				throw new Error("This project is not there any more.");
@@ -277,7 +281,7 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 		usage: info.usage ?? null,
 		recorded: info.recorded,
 	};
-	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", now: null, jobs: [], queued: [] };
+	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, now: null, jobs: [], queued: [] };
 	const tools = new Map(
 		core.sources
 			.flatMap((source) => source.tools(session))

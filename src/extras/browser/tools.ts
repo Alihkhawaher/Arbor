@@ -9,7 +9,7 @@ import { clip } from "../memory/text";
 import { forFar, forSending, forSite, keyOf, outside, type Place, placeOf, realOf, remove } from "../place";
 import { type Hidden, isSecret } from "../secrets";
 import { address, type Tabs } from "./index";
-import type { About, Element, Page, Request } from "./page";
+import { type About, type Element, LEFT_OUT, type Page, type Request } from "./page";
 import { onlyReads } from "./reads";
 import { buys } from "./scripts";
 
@@ -321,12 +321,12 @@ export class BrowserTools {
 					}
 					page.accept = args.accept === true;
 					// The click before a key, or the letters before Enter, can lead the focus elsewhere: the key is judged once more where it lands.
-					const press = async (key: string) => {
+					const press = async (key: string, stays = () => true) => {
 						const { about } = await this.aim(page, "press", { text: key });
 						await this.same(this.note("act", args, context), page, about?.does ?? "", about?.frame).catch(() => {
 							throw new Error(`${key} wasn't pressed: the page led on to "${about?.name ?? "something else"}" meanwhile, where it does more than was asked for. The rest is done. Press it with the action "press", without a target: that asks the user.`);
 						});
-						await page.press(key);
+						if (stays()) await page.press(key);
 					};
 					await this.act(page, action, element, args, context.signal, press);
 					await page.settle(context.signal);
@@ -467,7 +467,7 @@ export class BrowserTools {
 		return { element, about: about && { ...about, does: WORST[Math.max(...deeds)] } };
 	}
 
-	private async act(page: Page, action: string, element: Element | null, args: Args, signal: AbortSignal, press: (key: string) => Promise<void>): Promise<void> {
+	private async act(page: Page, action: string, element: Element | null, args: Args, signal: AbortSignal, press: (key: string, stays?: () => boolean) => Promise<void>): Promise<void> {
 		const written = typeof args.text === "string" ? args.text : text(args, "text");
 		if (["press", "select"].includes(action) && !written) throw new Error(`"text" is missing: the ${action === "press" ? "key to press" : "option to select"}.`);
 		if (action === "press" && element) await page.click(element);
@@ -477,7 +477,11 @@ export class BrowserTools {
 			right_click: () => page.click(element as Element, "right"),
 			hover: () => element && page.hover(element),
 			type: async () => {
-				if ((await page.type(written, element)) && args.submit === true) await press("Enter");
+				const stays = await page.type(written, element);
+				// A page that sends itself off with the last letter needs no Enter, and what comes after it gets none.
+				if (args.submit === true && stays()) await press("Enter", stays).catch((error) => {
+					if (stays()) throw error;
+				});
 			},
 			press: () => (element ? press(written) : page.press(written)),
 			select: () => page.choose(element as Element, written),
@@ -544,7 +548,7 @@ const WORDS: Record<string, string> = {
 const short = (url: string) => clip(url.replace(/^https?:\/\/|[?#].*$/g, "").replace(/\/$/, ""), 80);
 
 function line({ id, method, url, type, status, failed, took, size, cached }: Request): string {
-	const result = failed ? `failed (${failed})` : (status ?? "waits");
+	const result = failed === LEFT_OUT ? failed : failed ? `failed (${failed})` : (status ?? (took === undefined ? "waits" : "came"));
 	const more = [took !== undefined && type !== "WebSocket" && `${took} ms`, size && (size < 1_024 ? `${size} B` : `${(size / 1_024).toFixed(1)} KB`), cached && "from the cache"];
 	return [`#${id}`, method, result, type, ...more.filter(Boolean), url].join(" ");
 }

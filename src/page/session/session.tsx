@@ -1,11 +1,11 @@
 /** The screen of one session. */
 
 import type { Message, MessageItem, SessionChange, SessionInfo, State } from "../../api";
-import { MoreHorizontal } from "../../view/icons";
+import { Lightbulb, MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
 import { Dialog } from "../parts/dialog";
-import { Field } from "../parts/field";
+import { Field, Switch } from "../parts/field";
 import { isEscOurs } from "../parts/keys";
 import { LongList, type LongListHold } from "../parts/long-list";
 import { Empty } from "../parts/mark";
@@ -19,6 +19,7 @@ import { Beside, Fill, Numbers, Parent } from "./beside";
 import { FolderName, MessageBox } from "./box";
 import { failureOf, type Shown, useFollowed, waiting } from "./follow";
 import { type Hand, messageMenu, Row } from "./items";
+import { Marking, type Piece, point, unwritten } from "./pieces";
 
 export function SessionScreen({ id }: { id: string }) {
 	const info = useSession(id);
@@ -32,7 +33,7 @@ export function SessionScreen({ id }: { id: string }) {
 	const latest = useRef(info);
 	latest.current = info;
 	/** Whether something stands in the message box, and which question waited when it was begun. */
-	const [writes, setWrites] = useState(() => draftOf(id).text !== "");
+	const [writes, setWrites] = useState(() => draftOf(id).text !== "" || Boolean(draftOf(id).pieces?.length));
 	const onWrites = (on: boolean) => {
 		const draft = draftOf(id);
 		// Kept with the text: it is still the answer when the page was loaded again meanwhile.
@@ -42,11 +43,22 @@ export function SessionScreen({ id }: { id: string }) {
 
 	/** Puts a text into the message box, in front of what is there. */
 	const putBack = (text: string, own: string[]) => {
-		const { text: typed, files: with_, ...draft } = draftOf(id);
-		keepDraft(id, { ...draft, text: [text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])] });
+		const { text: typed, files: with_, pieces = [], ...draft } = draftOf(id);
+		const back = unwritten(text);
+		keepDraft(id, { ...draft, text: [back.text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])], pieces: [...back.pieces, ...pieces] });
+		setAgain((count) => count + 1);
+	};
+	const reply = (quote: string) => {
+		const draft = draftOf(id);
+		keepDraft(id, { ...draft, pieces: [...(draft.pieces ?? []), { quote, says: "" } satisfies Piece] });
 		setAgain((count) => count + 1);
 	};
 	const list = useRef<LongListHold | null>(null);
+	const [settings] = useAsked(() => arbor.backend.settings(), [], "settings");
+	const thinks = settings?.values[THINKS] === true;
+	/** Another item at the end, or more of it. Not that it ended or was opened. */
+	const end = followed.chat?.items.at(-1);
+	const news = end && `${end.id} ${end.type === "tool" ? end.output.length : end.type === "compacted" ? 0 : end.text.length}`;
 	const draw = useMemo(() => {
 		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
 			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
@@ -56,11 +68,20 @@ export function SessionScreen({ id }: { id: string }) {
 		};
 		const menu = (item: MessageItem) => {
 			const { state, recorded } = latest.current ?? {};
-			return messageMenu(item, !recorded && (state === "idle" || state === "failed") && takeBack(item));
+			return messageMenu(!recorded && (state === "idle" || state === "failed") && takeBack(item));
 		};
-		const hand: Hand = { followed, leads, menu };
+		const lead = async (item: MessageItem, quote: string) => {
+			const key = await followed.holder(quote, item.id);
+			if (!key) return notice.set({ text: key === false ? "This piece wasn't found yet. Press it again to look further up." : "This piece isn't in the chat any more.", bad: false });
+			list.current?.show(key);
+			// Rows that come into sight are measured first.
+			for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+			const row = list.current?.row(key);
+			if (row) point(row, quote);
+		};
+		const hand: Hand = { followed, leads, thinks, menu, lead: (item, quote) => void lead(item, quote) };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
-	}, [followed, leads]);
+	}, [followed, leads, thinks]);
 
 	const stop = () => void run(arbor.backend.stop(id));
 	useEffect(() => {
@@ -77,6 +98,7 @@ export function SessionScreen({ id }: { id: string }) {
 
 	if (!info) return <div className="screen"><Empty title="This session is gone"><Button onPress={() => go({ page: "chat", session: null }, true)}>New session</Button></Empty></div>;
 
+	const rows = followed.shown(working, !writes);
 	const asked = followed.chat?.items.find(waiting);
 	const send = async (message: Message): Promise<boolean> => {
 		// Words that were begun while something waits are the answer to it, and to nothing else. What waits now, not at the last drawing.
@@ -102,33 +124,50 @@ export function SessionScreen({ id }: { id: string }) {
 		}
 	};
 	const placeholder = asked?.ask?.type === "question" ? "Or type your own answer" : asked?.ask?.type === "approval" ? "Or say what to do instead" : working ? "Say more: it is read at the next step" : "Say what to do next";
+	// What was begun while something waited is the answer to it.
+	const answers = asked?.ask && draftOf(id).asked === asked.id ? asked.ask.type : null;
+	const effect = answers === "approval" ? `Enter rejects the ${asked?.kind === "command" ? "command" : "step"} and sends this.` : answers === "question" ? "Enter sends this as your answer." : undefined;
 	return (
 		<div className="screen narrow-aware">
 			<Head info={info} />
 			<LongList
-				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
-				onStart={() => void followed.older()}
+				key={id} items={rows} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
+				onStart={() => void followed.older()} news={news} asks={info.state === "waitsForYou" ? rows.findLast(({ items }) => items.some(waiting))?.key : undefined}
 			/>
+			{!info.recorded && <Marking onReply={reply} />}
 			<Beside info={info} onTakeBack={putBack} />
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />
 			<div className="column">
 				{info.recorded ? (
-					<Recorded />
+					<><Recorded /><div className="speeds"><span /><Thinking on={thinks} /></div></>
 				) : (
 					<>
 						<MessageBox
-							draft={id} folder={info.folder} placeholder={placeholder} chosen={info} again={again}
-							onChange={(next, message) => void change(next, message)} onSend={send} onWrites={onWrites}
+							draft={id} folder={info.folder} placeholder={placeholder} effect={effect} chosen={info} again={again}
+							onChange={(next, message) => void change(next, message)} onSend={async (message) => {
+								const went = await send(message);
+								// Who read further up, as one does for a reply, sees it arrive.
+								if (went) list.current?.toEnd();
+								return went;
+							}} onWrites={onWrites}
 							onStop={working || info.state === "waitsForYou" ? stop : undefined}
 							first={<FolderName folder={info.folder} />} fill={<Fill info={info} />}
 						/>
-						<Numbers info={info} live={followed.live} />
+						<Numbers info={info} live={followed.live}><Thinking on={thinks} /></Numbers>
 					</>
 				)}
 			</div>
 		</div>
 	);
 }
+
+const THINKS = "look.thinking";
+/** For all chats at once. How much the model thinks is chosen with it, in the message box. */
+const Thinking = ({ on }: { on: boolean }) => (
+	<span className="shows" data-tip="Show what the model thinks">
+		<Lightbulb size={14} /><span aria-hidden="true">Thinking</span><Switch label="Show what the model thinks" on={on} onChange={(next) => void run(arbor.backend.set(THINKS, next))} />
+	</span>
+);
 
 const TOLD: Partial<Record<State, string>> = { idle: "The turn is over.", waitsForYou: "A question waits for you.", waitsForOthers: "It waits for others.", failed: "It failed" };
 

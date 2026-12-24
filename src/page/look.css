@@ -308,7 +308,12 @@ svg { flex: none; display: block; }
 }
 .long-row { display: flow-root; flex: none; min-width: 0; }
 .to-end { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); }
-.to-end > .icon-button { border: 1px solid var(--line); border-radius: 14px; background: var(--field); }
+.to-end > .icon-button {
+	display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: auto; min-width: 28px; padding-inline: 5px; border: 1px solid var(--line); border-radius: 14px;
+	background: var(--field); font: 600 12px/18px var(--head); white-space: nowrap;
+}
+.to-end > .icon-button:has(span) { padding-inline: 10px 8px; border-color: var(--wait-line); color: var(--wait); }
+.to-end .dot { background: var(--accent); }
 
 /* ---- A turn on its trunk ---- */
 
@@ -340,7 +345,15 @@ svg { flex: none; display: block; }
 .step-line[aria-expanded="true"] > .fold { transform: rotate(90deg); }
 button.step-line:hover > .verb { color: var(--text); }
 .step-inside { padding: 2px 0 8px; }
-.step-inside.said { padding: 4px 0 10px; }
+.step-inside.said { position: relative; padding: 4px 0 10px; }
+.mine { position: relative; }
+/* As high as the gap to the next row, so that nothing moves or is covered; under the last words of a turn it has a place of its own and stays. */
+.copying { position: absolute; inset-inline-end: 0; bottom: -8px; z-index: 1; display: flex; border-radius: 6px; background: var(--ground); font: 13px/18px var(--read); opacity: 0; }
+.copying > .icon-button { height: 18px; }
+.copying > .icon-button + .icon-button { width: 18px; }
+:is(.mine, .said):hover > .copying, .copying:focus-within, .copying:has([aria-expanded="true"]) { opacity: 1; }
+.said.ends > .copying { position: static; margin: 4px 0 -4px -6px; opacity: 1; }
+.said.ends > .copying > .icon-button { height: 24px; }
 .thinking { padding-left: 12px; border-left: 2px solid var(--line); color: var(--quiet); }
 .output {
 	max-height: 260px; padding: 8px 12px; overflow: auto; border: 1px solid transparent; border-radius: 8px;
@@ -436,7 +449,7 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 	mask-image: linear-gradient(to left, transparent, #000 var(--more));
 }
 @media (hover: none) {
-	.code > .acts, .row > .acts, .step-line > .fold { opacity: 1; }
+	.code > .acts, .row > .acts, .step-line > .fold, .copying { opacity: 1; }
 }
 .t-word { color: var(--code-word); }
 .t-string { color: var(--code-string); }
@@ -482,6 +495,20 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .slide::-webkit-slider-thumb { appearance: none; width: 13px; height: 13px; border-radius: 7px; background: var(--accent); }
 .attached { display: flex; flex-wrap: wrap; gap: 6px; }
 .composer > .attached { padding: 6px 4px 2px; }
+.pieces { max-height: 40vh; padding: 6px 4px 2px; overflow-y: auto; }
+.piece { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 4px; }
+.piece + .piece { margin-top: 8px; }
+.piece > blockquote, .quoted { border: solid var(--trunk); border-width: 0; border-inline-start-width: 2px; padding-inline-start: 10px; color: var(--quiet); }
+.piece > blockquote { max-height: 88px; overflow: auto; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
+.piece > .field { grid-column: 1 / -1; }
+.composer .piece textarea { max-height: 140px; padding: 4px 0; }
+.quoted { display: block; width: 100%; margin: 8px 0 4px; text-align: start; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* The menu's button floats beside it. */
+.mine > .icon-button + .quoted { width: calc(100% - 30px); margin-top: 0; }
+.mine > .words { unicode-bidi: plaintext; }
+.quoted:hover { border-color: var(--accent); color: var(--text); }
+.float.marking { min-width: 0; padding: 2px; }
+::highlight(piece) { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 .file-chip {
 	display: inline-flex; align-items: center; max-width: 220px; border: 1px solid var(--line); border-radius: 6px;
 	background: var(--field); font-size: 13px; line-height: 18px; white-space: nowrap;
@@ -556,7 +583,13 @@ button.line-row:hover { background: var(--hover); }
 	font-variant-numeric: tabular-nums; color: var(--faint);
 }
 .speeds > :first-child { margin-right: auto; }
+.speeds > .status:has(+ .allowed) { margin-right: 0; }
+.speeds > .allowed { display: inline-flex; align-items: center; gap: 4px; margin: -1px auto -1px -6px; padding: 0 5px; border: 1px solid var(--line); border-radius: 6px; font: inherit; color: var(--quiet); }
+.speeds > .allowed:hover { background: var(--hover); color: var(--text); }
 .speeds b { font-weight: 600; color: var(--quiet); }
+.shows { display: flex; align-items: center; gap: 6px; color: var(--quiet); }
+.shows > .switch { width: 28px; height: 16px; padding: 2px; }
+.shows > .switch[aria-checked="true"]::after { margin-inline-start: 12px; }
 .speeds .waits { color: var(--wait); font-weight: 600; }
 .speeds .working { color: var(--accent); font-weight: 600; }
 
@@ -607,7 +640,7 @@ button.line-row:hover { background: var(--hover); }
 /* A long text scrolls in itself, so that what follows it is not far away. */
 .large textarea { max-height: min(480px, 60vh); }
 .opened-row { padding: 6px 0 16px 22px; }
-.opened-row > .output { margin-top: 10px; }
+.opened-row > .output { margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .table { width: 100%; margin-top: 10px; border-collapse: collapse; }
 .table :is(th, td) { padding: 6px 16px 6px 0; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; }
 .table th { font: 600 13px/18px var(--head); color: var(--quiet); }

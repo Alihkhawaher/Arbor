@@ -27,13 +27,14 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | Changing one elsewhere | asks; *again*: that folder | runs |
 | A command known to only read | runs, when all its paths are in the folder | runs |
 | Any other command | asks; *again*: its program and verb (`npm test`), in this project | runs |
+| One without such a name: a loop, `xargs`, `$( )`, `python -c` | asks; *again*: any command, until the session ends | runs |
 | A command that takes away or writes over what a checkpoint can hold | asks as a command | runs, after a checkpoint |
 | The same with files that can be built again (`dist`, `target`, `node_modules` ...) | asks as a command | runs |
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
 | **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
-| Arbor's own files, git's own (`.git`), the editor's settings | asks each time | asks each time |
+| Arbor's own files, by any spelling of its folder in a command that isn't known to only read; git's own (`.git`), the editor's settings | asks each time | asks each time |
 | Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |
@@ -46,6 +47,16 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 A question names its reasons. *Allow*, *Don't ask again for ...* (it says for what), or a no with words, which the model gets. A
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
 all connectors through, but for what destroys.
+
+**A yes for all commands of a session.** Where a command has no name that a yes could be for, "Don't ask again" is for any command, until the
+session ends or Arbor is started again. That session then asks about commands as Bypass does: before what can't be undone, and before what
+leaves this computer. Reading outside of the session's folder still asks, for that folder, where Arbor can read the path in the command:
+`foo < ~/notes.txt`, a loop over `~/.ssh/*`. Where only the shell or a program knows the path, it doesn't ask, as in Bypass: `cat $(...)`,
+`f=~/notes.txt; cat $f`, `python -c "open(...)"`; nor before it writes a new file there. File tools and all others ask as before. Only the
+answer to such a question gives it. A session that this one starts begins without it, it changes nothing in Plan mode, and a turn with words
+from elsewhere asks in spite of it and doesn't offer it. The user can take it back at any time: while it is on, *Commands allowed*
+stands under the message box, and a press on it ends it; in the terminal the line above the message box says "Auto, commands run", and
+`/auto` takes it back. Another window doesn't have it.
 
 A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
 with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
@@ -60,9 +71,10 @@ shell. Two readers look at it.
 
 - **Does it only read?** Only a plain form of known programs with known options passes; everything else is "not known". The list and
   its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. In PowerShell a command takes
-  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item` asks, and no yes
-  for it lasts. In Bash `echo ~/.ssh/*` shows the names of files, so that folder counts as read. `cargo --version` and its kin ask once, as a file
-  of the project may say which program answers.
+  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item` and
+  `Get-ChildItem -Name | Get-Item` ask, and there is no yes for them alone: PowerShell takes the bare name of a folder `~` in the project for the user's
+  own folder. In Bash `echo ~/.ssh/*` shows the names of files, so that folder counts as read. `cargo --version` and its kin ask once, as a
+  file of the project may say which program answers.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
 
@@ -98,7 +110,9 @@ each time, as later commands may see it. A delete by a name that the line itself
 `subst`, a junction) asks, too.
 
 **A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
-is before Bash 5.2 and in other shells.
+is before Bash 5.2 and in other shells. Git Bash takes some rare signs for others: a folder `K` with U+F03A at its end is the drive `K:` to it.
+Where a pattern looks through a folder with such a name in it, or one with a dot or a space at its end, the line asks, and nobody knows
+what a delete would take away.
 
 **Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
 `bash <(curl ...)`, `x=$(curl ...); eval "$x"`, `[scriptblock]::Create((irm ...))`. A program that sets itself up by `eval "$(ssh-agent)"` doesn't.
