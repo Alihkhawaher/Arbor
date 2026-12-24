@@ -77,6 +77,8 @@ browser works once, but on Linux and macOS they can see it for a moment, and be 
 
 - **`arbor`** is a session in the current folder: text, steps, questions with keys to answer them, and commands that begin with `/`
   (`/help` names them). It writes line by line, so scrolling, selecting and copying stay the terminal's own.
+- `/jobs` stops what runs beside the session. A timer whose file Arbor didn't write is shown there whole, to be allowed or taken away; Enter
+  alone allows nothing.
 - **`arbor -p "..."`** is one turn for scripts: the answer on the standard output, everything else on the error output. A pipe is
   added to the message. Nobody is there to ask, so what would ask is refused, but for the commands named with `--allow`; one whose
   guard is held back or fails ([hooks](hooks.md)) is refused all the same. The number it ends with says how it went; `--json` gives
