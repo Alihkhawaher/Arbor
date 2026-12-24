@@ -584,7 +584,7 @@ export class Turn {
 			const messages = make();
 			const wanted = maxOutput ?? (Number(core.setting("models.longestAnswer")) || null);
 			const request = {
-				model, system: head.system, tools: head.tools, messages, session: talk.id,
+				model, system: head.system, tools: head.tools, messages, session: talk.id, folder: this.info().folder,
 				maxOutput: wanted && model.maxOutput ? Math.min(wanted, model.maxOutput) : wanted,
 				thinking: model.thinking.includes(thinking) ? thinking : ("default" as const),
 			};

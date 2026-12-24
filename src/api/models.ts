@@ -80,6 +80,7 @@ export interface ModelRequest {
 	thinking: Thinking;
 	maxOutput: number | null; // Null: as much as the model gives.
 	session: string; // The session's id, for servers that keep a cache by name.
+	folder?: string; // The session's folder, for a program that answers: it runs there.
 }
 
 /** `files` are media on the disk that don't change any more. `Models` reads them; for what the model doesn't take it puts a line. */
@@ -113,6 +114,7 @@ export interface Models {
 	list(server: Server, signal: AbortSignal): Promise<ModelInfo[]>; // What a server offers now.
 	/** One request. It doesn't try again: the engine does. */
 	send(server: Server, request: ModelRequest, signal: AbortSignal, piece: (piece: Piece) => void): Promise<ModelAnswer>;
+	close?(): void; // Arbor ends.
 }
 
 export type FailKind =
