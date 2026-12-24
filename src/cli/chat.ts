@@ -27,7 +27,7 @@ export class ChatScreen implements View {
 	/** The items that still change. */
 	#open: Item[] = [];
 	/** What waits for the user and has been shown; `box`: for an answer in words. */
-	#ask: { key: string; what: Waiting; since: number; box: Box | null; why: boolean } | null = null;
+	#ask: { key: string; what: Waiting; since: number; box: Box | null; why: boolean; entered: boolean } | null = null;
 	/** The question itself: a step can ask more than once. */
 	#answered: Ask | null = null;
 	#full = "";
@@ -194,7 +194,7 @@ export class ChatScreen implements View {
 		}
 		const { ask } = what.item;
 		this.#ask = {
-			key: keyOf(what), what, since: Date.now(), why: false,
+			key: keyOf(what), what, since: Date.now(), why: false, entered: false,
 			box: ask.type === "approval" ? null : new Box(ask.type === "secret"),
 		};
 		const { width } = this.terminal;
@@ -252,6 +252,11 @@ export class ChatScreen implements View {
 		}
 		// What is being written goes on being written: only with an empty box are the keys an answer.
 		if (ask.type !== "approval" || this.box.text) return false;
+		// A hand presses Enter by habit: where something may be lost or goes out it says so, and only the letter is a yes.
+		if (key.name === "enter" && ask.warns) {
+			asked.entered ||= !early;
+			return true;
+		}
 		const letter = key.name === "enter" ? "y" : key.name === "escape" ? "n" : key.name === "text" ? ARABIC[key.text] ?? key.text.toLowerCase() : "";
 		// Any other begins a message.
 		if (!["y", "n", "r", "v", "a"].includes(letter)) return false;
@@ -314,7 +319,7 @@ export class ChatScreen implements View {
 			const { ask } = asked.what.item;
 			const keys = (text: string) => fit([["wait", `${MARKS.waits} `], ["", text]], width);
 			if (ask.type === "approval" && !asked.why) {
-				rows.push(keys(this.box.text ? "It asks: send or clear what you are writing, then answer" : `y yes · n no · r no, and why${ask.again === null ? "" : ` · a don't ask again ${honest(ask.again)}`}`));
+				rows.push(keys(this.box.text ? "It asks: send or clear what you are writing, then answer" : `${asked.entered ? "Enter is no yes to this: " : ""}y yes · n no · r no, and why${ask.again === null ? "" : ` · a don't ask again ${honest(ask.again)}`}`));
 			} else {
 				rows.push(keys(asked.why ? "Why not? It goes to the model. Esc goes back" : ask.type === "secret" ? "Only the vault gets it. Esc: no" : "Your answer, in words or by its number"));
 			}

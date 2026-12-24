@@ -133,6 +133,30 @@ describe("a session in the terminal", () => {
 		]);
 	});
 
+	test("Enter is a yes where nothing warns; where something does it says that it is none, and the letter is", async () => {
+		const answers: unknown[] = [];
+		const program = madeUpProgram([async ({ ask, text }) => {
+			answers.push(await ask({ title: "first", ask: { type: "approval", why: ["Runs a command"], again: null } }));
+			answers.push(await ask({ title: "second", ask: { type: "approval", why: ["No copy"], again: null, warns: true } }));
+			await text("After all.");
+		}]);
+		const screen = await start(program, ["begin"]);
+		await screen.shows(/♦ first/);
+		await later(720);
+		screen.press("\r");
+		await screen.shows(/♦ second/);
+		expect(screen.text).not.toContain("Enter is no yes");
+		await later(720);
+		screen.press("\r");
+		await screen.shows("Enter is no yes to this: y yes");
+		screen.press("\r");
+		await later(30);
+		expect(answers).toHaveLength(1);
+		screen.press("y");
+		await screen.shows("After all.");
+		expect(answers).toEqual(Array(2).fill({ type: "approval", yes: true, again: false, words: "" }));
+	});
+
 	test("questions and secrets, also of a sub session; a secret is never on the screen", async () => {
 		const answers: unknown[] = [];
 		const program = madeUpProgram([async ({ ask, sub, text }) => {

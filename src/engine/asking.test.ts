@@ -219,7 +219,7 @@ test("the button of a yes to any command stays short beside another reason, and 
 	expect((await asks([every, there])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "Reads there"], again: "in this session and in /there", commands: true });
 	expect((await asks([there])).item.ask).toEqual({ type: "approval", why: ["Reads there"], again: "in /there, until this session ends" });
 	// Where there is no such button, nothing says what it would do.
-	expect((await asks([every, { why: "No copy", always: true }])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "No copy"], again: null });
+	expect((await asks([every, { why: "No copy", always: true }])).item.ask).toEqual({ type: "approval", why: ["Runs a command", "No copy"], again: null, warns: true });
 });
 
 /** As a command without a name asks: `lost` is what always asks. */
@@ -305,7 +305,7 @@ test("taken back while a call waits for another answer, the call asks for both",
 		expect((await it.waits(id)).ask).toMatchObject({ why: ["No copy"] });
 		await it.backend.change(id, { commands: false });
 		await until(async () => JSON.stringify((await it.tools(id)).at(-1)?.ask).includes("Runs a command"));
-		expect((await it.waits(id)).ask).toMatchObject({ why: ["Runs a command", "No copy"], again: null });
+		expect((await it.waits(id)).ask).toMatchObject({ why: ["Runs a command", "No copy"], again: null, warns: true });
 		expect(sh.ran).toHaveLength(1);
 		if (how === "plan") await it.backend.change(id, { mode: "plan" });
 		else await it.backend.answer(id, (await it.waits(id)).id, { ...yes, yes: how === "yes" });
