@@ -275,8 +275,8 @@ export class Log extends LogFile {
 	}
 }
 
-function toolItem({ id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole }: ResultEntry): ToolItem {
-	const shown = { id, at, tool, kind, state, title, detail, detailKind, files, session, took };
+function toolItem({ id, at, tool, kind, state, title, detail, detailKind, text, files, session, took, whole, to, left, refusedBy }: ResultEntry): ToolItem {
+	const shown = { id, at, tool, kind, state, title, detail, detailKind, files, session, took, ...(to && { to }), ...(left && { left }), ...(refusedBy && { refusedBy }) };
 	return { type: "tool", ...shown, written: 0, ask: null, output: text, cut: whole !== undefined };
 }
 

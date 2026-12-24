@@ -105,7 +105,7 @@ const isOver = ({ output }: ToolItem) => !/\bleft running, as process \d+\./.tes
 /** Something of it ran, or may have. A call with wrong arguments failed before that. */
 const isBegun = ({ state, took }: ToolItem) => state === "running" || state === "done" || state === "stopped" || (state === "failed" && took !== null);
 /** Programs that send something to another computer, by their names in the line. */
-const SENDS = /(?:^|[|;&(\n]|\bsudo\s)\s*(?:(git)\s+(?:-\S+\s+\S+\s+)*(push)|(npm|pnpm|yarn|bun|cargo)\s+(publish)|(docker)\s+(push)|(curl|wget|scp|sftp|ssh|rsync|gh|iwr|irm|Invoke-WebRequest|Invoke-RestMethod))(?=\s|$)/gi;
+const SENDS = /(?:^|[|;&(\n]|\bsudo\s)\s*(?:(git)(?:\.exe)?\s+(?:-\S+\s+\S+\s+)*(push)|(npm|pnpm|yarn|bun|cargo)\s+(publish)|(docker)\s+(push)|(curl|wget|scp|sftp|ssh|rsync|gh|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)(?:\.exe)?)(?=\s|$)/gi;
 /** With these in the line a part of it may have been left out or have failed, and still it ended well. */
 const MAY_SKIP = /[|;\n{`]|\$\(|[^&>]&[^&>]|\bif\b/;
 const isWhole = ({ kind, detail, left }: ToolItem) => !left && !(kind === "command" && MAY_SKIP.test(detail));
@@ -139,6 +139,8 @@ export function plain(items: readonly Item[]): { words: string; state: "working"
 		const are = (kind: ToolItem["kind"]) => those.every((item) => item.kind === kind && (isBegun(item) || item.state === "refused"));
 		return `${one(those.length)} ${are("command") ? "command" : are("edit") ? "change" : "step"}${those.length === 1 ? "" : "s"}`;
 	};
+	/** What was refused is named: the user reads what they said no to. */
+	const named = (those: ToolItem[]) => ` (${those.slice(0, 2).map(({ title }) => `"${title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title}"`).join(those.length > 2 ? ", " : " and ")}${those.length > 2 ? ` and ${those.length - 2} more` : ""})`;
 	const was = (those: ToolItem[], how: string) => those.length && front.push(`${many(those)} ${those.length === 1 ? "was" : "were"} ${how}`);
 	const failed = of("failed");
 	const lastFailed = failed.at(-1);
@@ -152,8 +154,9 @@ export function plain(items: readonly Item[]): { words: string; state: "working"
 		commands = commands.filter(({ left }) => left);
 	}
 	const yours = of("refused").filter(({ refusedBy }) => refusedBy === "user");
-	if (yours.length) front.push(`you said no to ${many(yours)}`);
-	was(of("refused").filter(({ refusedBy }) => refusedBy !== "user"), "refused");
+	if (yours.length) front.push(`you said no to ${many(yours)}${named(yours)}`);
+	const others = of("refused").filter(({ refusedBy }) => refusedBy !== "user");
+	was(others, `refused${named(others)}`);
 	was(of("stopped"), "stopped");
 
 	const rest: { at: number; words: string }[] = [];
