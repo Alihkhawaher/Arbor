@@ -33,7 +33,7 @@ One page and one engine, put together in two ways. Both work on the same folder,
 
 The same page in a browser, served by the command line program. Only this computer reaches it, by an address with a secret word in
 it that changes at every start. Other sites that are open in the same browser get nothing. A chat to be saved is a download, from an
-address of its own that works for a minute. A file on another computer isn't opened at all, but in
+address of its own that works for a minute. A file on another computer isn't opened at all, except in
 the user's own folders there. It ends with the program; sessions that work are stopped.
 
 Where other users work on the same computer, start it with `--no-open` and open the address yourself: the one that is handed to the
