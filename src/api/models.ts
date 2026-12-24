@@ -120,17 +120,22 @@ export type FailKind =
 	| "lost" // Not reached, or the connection broke: worth another try.
 	| "busy" // Too many requests, a fault of the server, a model that loads: worth another try after `wait`.
 	| "key" // No key, a wrong one, or no right to this model.
-	| "tooLong" // The conversation doesn't fit the model's window: the engine makes it shorter and tries again.
+	| "tooLong" // The conversation has too many tokens for the model: the engine makes it shorter and tries again.
 	| "credit" // The account is out of credit.
 	| "refused"; // Anything else the server refuses.
 
 /**
  * `message` is for the user, in plain words, with what the server said; never with a key. `wait`: how long the server says to
  * wait, in ms, 0 when it doesn't. `begun`: pieces were given already. `loads`: a "busy" one that is there and still loads its
- * model: nothing is wrong, and asking again in 2 seconds is right. A page gets it over the channel, too.
+ * model: nothing is wrong, and asking every 2 seconds is right for as long as it says so, be it minutes. A page gets it over the
+ * channel, too. `files`: a "refused" one because of a file or the request's size: which of the request's files it may be. One
+ * alone is the one; of several the likeliest comes first. `usage`: what the server had counted until then, as that is paid for.
  */
 export class ModelError extends Error {
-	constructor(readonly kind: FailKind, message: string, readonly wait = 0, readonly begun = false, readonly loads = false) {
+	constructor(
+		readonly kind: FailKind, message: string, readonly wait = 0, readonly begun = false, readonly loads = false,
+		readonly files: readonly string[] = [], readonly usage: Usage | null = null,
+	) {
 		super(message);
 		this.name = "ModelError";
 	}
