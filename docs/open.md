@@ -11,6 +11,14 @@ takes it out here and writes it into its page.
   switch "Ask me each time", which only the user can change.
 - **The user's own Claude or ChatGPT plan** as one more provider, never the default. For Claude through the Claude Code that the user has
   installed and signed in to; Arbor offers no sign-in for it and reads no token.
+- **A shield in the bar of the browser's page**: how many requests for ads the page went without, whose they were, and a press that lets
+  ads in for this site or leaves them out again, then loads the page anew. Until then it is in the settings. It needs:
+  - of the contract (`src/api/program.ts`): in `BrowserPage` a field `ads: { count; names; shown } | null`. `shown`: the user lets them in
+    here. Null: nothing is ever left out here, as on the user's own pages, or the switch is off. The press needs no call of
+    its own: it changes the setting "Sites with ads" and calls `go(id, "reload")`.
+  - of the page (`src/page/pages/browser.tsx`): the shield with its number, what it says when pressed, and that it fits in a narrow bar.
+  - of `src/extras`: a count for each page that begins anew when the page goes on, told with `changed` but not for every single request.
+  - It stays the user's: no tool of the model's presses it. The message to the model then names the shield instead of the settings.
 - **More commands that only read** pass without a question: `du -sh *`, `echo $PATH`, `git diff --name-only | Split-Path -Leaf`.
 
 ## Before a release
@@ -26,12 +34,13 @@ takes it out here and writes it into its page.
 
 ## Known and left
 
+- A page that makes some hundred frames of other sites each second keeps the installed browser itself so busy that leaving it takes long,
+  now and then more than the 30 seconds that it may take. Up to about 75 a second it takes less than half a second.
 - Guards of connectors and the look at commands are against mistakes. What gets past them stands in [asking.md](asking.md), "What
   isn't covered".
 - A page holds as many items of a chat as were scrolled to; the older ones come when they are wanted.
 - In the browser, an entry of a menu that has a name of its own and a link in it: the press is refused with "Something lies over it", or goes
   beside the link. The link itself can be pressed by its number.
-- Leaving a page that builds its frames anew all the time can take more than ten seconds.
 
 ## For the owner
 

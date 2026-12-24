@@ -47,10 +47,10 @@ export class MadeUpWeb {
 }
 
 export class Hand {
-	readonly host = madeUpHost({ list: [madeUpSession({ id: "one" }), madeUpSession({ id: "two" })] });
+	readonly host = madeUpHost({ settings: { "browser.ads": true, "browser.adsShown": [] }, list: [madeUpSession({ id: "one" }), madeUpSession({ id: "two" })] });
 	readonly kept: Line[] = [];
 	readonly folder = tempFolder();
-	readonly tabs = new Tabs(this.folder, ["--host-resolver-rules=MAP *.example 127.0.0.1,MAP *.lan 127.0.0.1"]);
+	readonly tabs = new Tabs(this.folder, ["--host-resolver-rules=MAP *.example 127.0.0.1,MAP *.lan 127.0.0.1,MAP *.doubleclick.net 127.0.0.1"]);
 	readonly tools = new BrowserTools(this.tabs, `${this.folder}/pictures`, (_, lines) => void this.kept.push(...lines));
 	/** What the last call would have asked the user. */
 	needs: Need[] = [];
