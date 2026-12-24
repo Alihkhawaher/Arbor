@@ -21,7 +21,7 @@ file of `src` is in the commit. A new work tree has its own packages: `bun insta
 | Folder | What | Begins with |
 |---|---|---|
 | `api` | The contract. The parts know nothing else of each other | types, `applyChange`, `serve` and `connect` |
-| `net`, `models` | HTTP and streams; the model providers | `models` |
+| `net`, `models` | HTTP and streams, and which paths lead to another computer; the model providers | `models` |
 | `engine` | The loop, sessions, projects, settings | `openEngine` |
 | `tools`, `connect`, `extras` | What a model can use, and the screens' side of it | `openTools`, `openConnect`, `openExtras` |
 | `view` | Draws: components with hooks. JSX is typed in `jsx.ts` | `createRoot`, `useState`, ... |

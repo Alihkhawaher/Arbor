@@ -8,6 +8,9 @@ import { connect, type Port, type ToPage, type ToProgram } from "../api";
 import { madeUpProgram, madeUpSession, tempFolder } from "../testing";
 import { startWeb, type Web } from "./web";
 
+/** The same place, named as one of another computer is; no network is asked for it. */
+const far = (path: string) => (process.platform === "win32" ? `\\\\?\\${path}` : `/${path}`);
+
 let web: Web;
 let opened: string[] = [];
 afterEach(() => web.close());
@@ -217,6 +220,61 @@ describe("the page of arbor web", () => {
 		await expect(shell.saveChat("none")).rejects.toThrow("There is no session none.");
 		for (const wrong of ["file:///etc/passwd", "javascript:alert(1)"]) await shell.openLink(wrong).then(() => expect(wrong).toBe("refused"), () => {});
 	});
+
+	test("a file on another computer is never looked at, but for the user's own folders there", async () => {
+		const program = madeUpProgram([], { backend: { projects: async () => [{ id: "p", name: "P", folder: far(project) }] } });
+		const { host, port, key } = await begin(program);
+		const { shell } = page((await tab(host, port, key)).client);
+		const [mine, project, other] = [tempFolder(), tempFolder(), tempFolder()];
+		for (const folder of [mine, project, other]) writeFileSync(join(folder, "a.png"), "picture");
+		program.list.push(madeUpSession({ id: "there", folder: far(mine) }));
+		// It would be found: only its name keeps it out. One that isn't there gets the same word, so nobody looked.
+		for (const path of [far(join(other, "a.png")), far(join(other, "none.png")), far(join(mine, "a.png")), "\\\\made-up.invalid\\share\\a.png", "file://made-up.invalid/a.png"]) {
+			for (const call of ["fileUrl", "openFile"] as const) await expect(shell[call](path, null)).rejects.toThrow(`${path} is on another computer`);
+		}
+		const url = await shell.fileUrl(far(join(project, "a.png")));
+		expect((await get(port, url, { Host: host })).text).toBe("picture");
+		await shell.shows({ page: "chat", session: "there" });
+		expect((await get(port, await shell.fileUrl(far(join(mine, "a.png"))), { Host: host })).text).toBe("picture");
+		await expect(shell.openFile(far(join(mine, "none.png")), null)).rejects.toThrow("There is no file");
+		await expect(shell.fileUrl(far(join(other, "a.png")))).rejects.toThrow("another computer");
+	});
+});
+
+/** What comes back for these bytes, until the server closes or says no more. */
+const raw = (port: number, bytes: string) => new Promise<string>((done) => {
+	let got = "";
+	const tcp = dial(port, "127.0.0.1", () => tcp.write(bytes));
+	tcp.on("data", (chunk) => (got += chunk));
+	tcp.on("error", () => {});
+	tcp.on("close", () => done(got));
+	tcp.setTimeout(500, () => tcp.destroy());
+});
+
+test("nothing that anybody sends ends the program or gets past the door", async () => {
+	const { host, port, key } = await begin();
+	const thrown: unknown[] = [];
+	const hear = (error: unknown) => void thrown.push(error);
+	process.on("uncaughtException", hear).on("unhandledRejection", hear);
+	try {
+		const socketHead = "Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n";
+		const paths = ["//", "///", "//evil.example/channel", "http://[", `http://evil.example/?key=${key}`, "*", "/%", "/%zz?key=%", "/channel?tab=%ff&key=%", "/\\\\", "/file/%00", "/chat/..", "/open?once=%"];
+		for (const path of paths) {
+			for (const head of [`Host: ${host}\r\nOrigin: http://${host}\r\n`, "Host: evil.example\r\nOrigin: http://evil.example\r\n", "Host:\r\n"]) {
+				for (const more of ["Connection: close\r\n", socketHead]) {
+					const answer = await raw(port, `GET ${path} HTTP/1.1\r\n${head}${more}\r\n`);
+					expect([path, head, /^HTTP\/1\.1 40[034] /.test(answer) || answer]).toEqual([path, head, true]);
+				}
+			}
+		}
+		for (const bytes of ["\r\n\r\n", "GET\r\n\r\n", "nonsense \0 \xff\r\n\r\n", `GET / HTTP/1.1\r\nHost: ${host}\r\nX: ${"x".repeat(200_000)}\r\n\r\n`, "CONNECT evil.example:443 HTTP/1.1\r\nHost: evil.example\r\n\r\n"]) {
+			expect(await raw(port, bytes)).not.toContain(" 200 ");
+		}
+		expect((await get(port, `/?key=${key}`, { Host: host })).status).toBe(302);
+		expect(thrown).toEqual([]);
+	} finally {
+		process.off("uncaughtException", hear).off("unhandledRejection", hear);
+	}
 });
 
 describe("the socket", () => {

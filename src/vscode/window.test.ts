@@ -320,6 +320,49 @@ test("files, changes, links and media", async () => {
 	expect(await panel.ask("shell", "pickFolder")).toBeNull();
 });
 
+test("a file on another computer is opened only after a yes that names it, and never by itself", async () => {
+	const far = (path: string) => (process.platform === "win32" ? `\\\\?\\${path}` : `/${path}`);
+	const [mine, other] = [tempFolder(), tempFolder()];
+	for (const folder of [mine, other]) writeFileSync(join(folder, "a.png"), "picture");
+	await start([{ id: "a", folder: far(mine) }]);
+	await code.run("arbor.new");
+	const [panel] = code.panels;
+	await begin(panel);
+	const strange = [far(join(other, "a.png")), "\\\\made-up.invalid\\share\\a.png", "//made-up.invalid/share/a.png", "\\\\?\\UNC\\made-up.invalid\\share\\a.png"];
+	for (const path of [...strange, "file://made-up.invalid/a.png"]) await expect(panel.ask("shell", "fileUrl", path)).rejects.toThrow("another computer");
+	expect(code.said).toEqual([]);
+
+	// No is an end without a word: that the last three aren't there was never found out.
+	const ran = code.ran.length;
+	for (const path of strange) await panel.ask("shell", "openFile", path, null);
+	await panel.ask("shell", "openChange", "a", strange[0]);
+	expect(code.said).toEqual([...strange, strange[0]].map((path) => `${path} is on another computer.`));
+	expect(code.ran.length).toBe(ran);
+	code.answers = ["Open", "Open"];
+	await panel.ask("shell", "openFile", strange[0], null);
+	await panel.ask("shell", "openChange", "a", strange[0]);
+	expect(code.ran.slice(ran).map(([name]) => name)).toEqual(["vscode.open", "vscode.diff"]);
+
+	// The session's own folder is there, and nobody asks.
+	code.said = [];
+	await panel.ask("shell", "shows", { page: "chat", session: "a" });
+	expect(await panel.ask("shell", "fileUrl", far(join(mine, "a.png")))).toContain("https://made.up/");
+	await panel.ask("shell", "openFile", far(join(mine, "a.png")), null);
+	await panel.ask("shell", "openChange", "a", "a.png");
+	expect(code.said).toEqual([]);
+	expect((code.ran.at(-1)![2] as Uri).path).toBe(Uri.file(far(join(mine, "a.png"))).path);
+});
+
+test("a change is shown from its name in the session's folder, with the file itself on the right", async () => {
+	const folder = tempFolder();
+	writeFileSync(join(folder, "a.ts"), "one\n");
+	await start([{ id: "a", folder }]);
+	await code.run("arbor.new");
+	await begin(code.panels[0]);
+	await code.panels[0].ask("shell", "openChange", "a", "a.ts");
+	expect(code.ran.at(-1)![2]).toMatchObject({ scheme: "file", path: Uri.file(join(folder, "a.ts")).path });
+});
+
 test("a chat is saved where the user says, whole or not at all, and can be opened", async () => {
 	await start([{ id: "a" }]);
 	await code.run("arbor.new");

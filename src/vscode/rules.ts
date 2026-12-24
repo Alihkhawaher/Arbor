@@ -1,6 +1,6 @@
 /** What the old Arbor had in folders for every project: rules, which are one text here, and workflows and hooks, which stay. */
 
-import { readFile, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Rest } from "./move";
@@ -47,14 +47,15 @@ export async function oldRules(documents: string[], old: string): Promise<{ rule
 }
 
 const INSTEAD = {
+	tasks: "This Arbor has no list of tasks.",
 	workflows: "In Arbor a skill does the same now.", hooks: "Arbor has hooks of another form now: see the guide on hooks.",
 };
 
 export async function goneFolders(documents: string[], old: string): Promise<Rest[]> {
 	const left: Rest[] = [];
-	for (const kind of ["workflows", "hooks"] as const) {
-		for (const folder of places(documents, old, kind)) {
-			const names = await filesIn(folder);
+	for (const kind of ["tasks", "workflows", "hooks"] as const) {
+		for (const folder of kind === "tasks" ? [join(old, kind)] : places(documents, old, kind)) {
+			const names = kind === "tasks" ? await notesIn(folder) : await filesIn(folder);
 			if (!names.length) continue;
 			left.push({ what: `the ${kind}`, why: `${INSTEAD[kind]} The old ones are in ${folder}: ${names.join(", ")}.` });
 		}
@@ -75,6 +76,15 @@ async function filesIn(folder: string): Promise<string[]> {
 		if ((await ifThere(stat(join(folder, name)), null))?.isFile()) names.push(name);
 	}
 	return names.sort();
+}
+
+/** The old tasks, also in folders below. This Arbor's own templates stand in folders of the same place, with a guide and no head. */
+async function notesIn(folder: string): Promise<string[]> {
+	const names: string[] = [];
+	for (const name of (await ifThere(readdir(folder, { recursive: true }), [])).sort()) {
+		if (name.endsWith(".md") && parts(await readFile(join(folder, name), "utf8").catch(() => "")).head) names.push(name.replaceAll("\\", "/"));
+	}
+	return names;
 }
 
 /** What stands between two lines of `---` at the top says when a rule counts. */

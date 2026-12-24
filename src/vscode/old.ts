@@ -155,12 +155,13 @@ export async function oldSessions(
 			found.push({
 				id: main ? id : `${id}__${agent}`, at, name,
 				async read(reader) {
+					if (!/^[\w-][\w.-]{0,120}$/.test(this.id)) throw new Broken(`"${this.id}" can't be the id of a session here. It is still in ${own}.`);
 					const about = object(await readJson(join(own, `${id}.json`)).catch((error) => {
 						if (!(error instanceof Broken)) throw error;
 						reader.left(error.message);
 					}));
 					const { messages } = object(await readJson(join(own, file)));
-					if (!Array.isArray(messages)) throw new Error(`${join(own, file)} has no messages.`);
+					if (!Array.isArray(messages)) throw new Broken(`${join(own, file)} has no messages.`);
 					const title = main ? text(object(about.metadata).title) || heading(text(about.prompt)) : "";
 					return past({
 						id: this.id, parent: main ? text(about.parent_session_id) : id, messages, title, folder: text(about.cwd),
@@ -208,7 +209,7 @@ async function past(old: Found, { keep, provider }: Reader): Promise<PastSession
 	const messages = await conversation(old.messages, keep, model, old.begun || old.used);
 	if (!messages.length) {
 		if (old.messages.every((message) => object(object(message).metadata).displayOnly === true)) return null;
-		throw new Error("It has messages, but none that can be understood.");
+		throw new Broken("It has messages, but none that can be understood.");
 	}
 	const timed = old.messages.some((message) => number(object(message).ts));
 	const first = messages.find(({ message }) => message.role === "user")?.message;
