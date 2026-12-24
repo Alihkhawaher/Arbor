@@ -5,8 +5,9 @@ import { asksOf, followPipes, namesOf, onlyReads } from "./again";
 import { ask } from "./git";
 import { oneLine } from "./args";
 import { farPaths, isCompared } from "./far";
-import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath, slashes } from "./files";
+import { isDevice, isFar, isFolder, isInside, isOwn, isStrange, pathOf, pathsFor, realPath, slashes } from "./files";
 import { leavesOf } from "./leaves";
+import type { Piece } from "./line";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
 import { asksToRead, isArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
@@ -28,7 +29,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	let known: Known | null = null;
 	let unknown = "";
 	try {
-		known = shell !== "cmd" ? readLine(line, shell, folder, isFolder) : null;
+		known = shell !== "cmd" ? readLine(line, shell, folder, { isFolder, isOwn: (path) => isOwn(folder, path) }) : null;
 	} catch (error) {
 		if (!(error instanceof Unknown)) throw error;
 		unknown = error.message;
@@ -122,14 +123,37 @@ function reads(step: Step, where: Where): Need[] {
 	// `/c del a.txt`, `/e/y`: options.
 	const isOption = (text: string) => /^\/[\w?]*(?::|$)|^\/\/\w$/.test(text) || (step.shell !== "bash" && /^(?:\/[\w?]{1,2}(?= |$)|(?:\/\w)+$)/.test(text));
 	// A pattern may go through a link, and a `..` up from where one leads.
-	const named = step.pieces.filter(({ text, stars }, at) => !isCompared(step, at) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
+	const all = step.pieces.flatMap((piece, at) => (isCompared(step, at) ? [] : spread(piece, step.shell)));
+	const named = all.filter(({ text, stars }) => (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
 	return named.flatMap((name) => {
+		// A pattern shows what is in the folder it begins in, whatever the program does with the names, and also when nothing fits now.
+		const from = name.stars ? /^(?:[\\/]{2}\?[\\/])?[^*?[]*(?=[\\/])/.exec(name.text)?.[0] : undefined;
+		const folders = from !== undefined ? filesOf({ ...name, text: `${from}/`, stars: false }, step) ?? [] : [];
+		const asked = folders.flatMap((path) => (isFar(path) ? [] : asksToRead(where, path) ?? []));
+		if (asked.length) return asked;
 		const files = filesOf(name, step);
 		// What is too much to list here, or only the shell knows, may go through a link all the same.
 		if (!files && !name.open && name.text.length < 1_000) return asksOf(step.at.flatMap((folder) =>
 			[...pathsFor(folder, name.text, step.home) ?? [], ...climbs(name.text, step.shell).map((text) => pathOf(folder, text))]), step.shell, where);
 		return (files ?? []).flatMap((path) => (isFar(path) ? [] : asksToRead(where, path) ?? []));
 	});
+}
+
+/** `{~,..}/*` of Bash is `~/*` and `../*`. */
+function spread(piece: Piece, shell: Shell): Piece[] {
+	if (shell !== "bash" || piece.quoted || !/\{[^{}]*,/.test(piece.text)) return [piece];
+	const all = [piece.text];
+	for (let n = 0; n < all.length; n++) {
+		for (;;) {
+			const [, before, inner = "", after] = /^([^{}]*)\{([^{}]*)\}(.*)$/s.exec(all[n]) ?? [];
+			// More than that nobody writes: there it stays something that only the shell knows.
+			if (!inner.includes(",") || all.length > 50) break;
+			const [first, ...rest] = inner.split(",", 50).map((one) => before + one + after);
+			all[n] = first;
+			all.push(...rest);
+		}
+	}
+	return all.map((text) => ({ ...piece, text, open: /[$`{]|\(\)/.test(text) }));
 }
 
 /** Bash looks at what is before a `..`, too. */

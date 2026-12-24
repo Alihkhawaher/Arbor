@@ -9,7 +9,9 @@ import type { Piece } from "./line";
 import type { Step } from "./steps";
 import { DELETERS, EMPTIERS, GOES, LANGUAGES, lists, ofGit, set, SHELLS } from "./words";
 
-const { SAYS, PATTERNS, GIT_PLACES } = lists;
+const { SAYS, PATTERNS, GIT_PLACES, LABELS } = lists;
+/** What follows this word is run elsewhere: in a container, on a phone. */
+const WITHIN: Record<string, string> = { adb: "shell", docker: "exec", podman: "exec", "docker-compose": "exec", kubectl: "exec" };
 const TAKERS = [DELETERS, EMPTIERS, GOES, PATTERNS, lists.COPIES, lists.WRITES, lists.FILES];
 const ROOTS = set("bin sbin usr etc opt var home root tmp dev proc sys run srv mnt boot lib lib64 app workspace");
 /** `//host/share/a`, `\\?\UNC\host\share`, `\\$server\share`; not `\\.\pipe`. */
@@ -62,7 +64,10 @@ function farIn(step: Step, isRead: boolean): string[] {
 	const files = name === "find" ? args.findIndex((arg) => /^[-(!]/.test(arg)) : -1;
 	const isOpened = OPENS.test(command.of ?? "");
 	if (first && !COMPARES.test(args[0] ?? "")) look(first, !command.value || isOpened);
+	const within = Object.hasOwn(WITHIN, name) ? args.indexOf(WITHIN[name]) : -1;
 	for (const [at, piece] of pieces.entries()) {
+		// `bazel build //src/app:all`; what Bash finds by a pattern it looks for itself, whatever the program.
+		if (piece.text.startsWith("//") && !piece.stars && ((within >= 0 && at > within) || (LABELS.has(name) && !/^\/+[^/:]*\./.test(piece.text)))) continue;
 		const last = args[at - 1] ?? "";
 		const isOption = /^-|^\/{1,2}[a-z]+(?::|$)/i.test(piece.text);
 		if (isCode) found.push(...piece.text.match(IN_CODE) ?? []);

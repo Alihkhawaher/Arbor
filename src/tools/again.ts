@@ -4,9 +4,9 @@
  */
 
 import type { Need } from "../api";
-import { isFolder, isInside, realPath, shown, slashes } from "./files";
+import { isFolder, isInside, isOwn, realPath, shown, slashes } from "./files";
 import { optionsOf } from "./options";
-import { readWords, type Known, type Shell } from "./reading";
+import { isShower, readWords, withShown, type Known, type Shell } from "./reading";
 import { asksToRead, type Where } from "./places";
 import { filesOf, matching, type Step } from "./steps";
 import { GOES, has, LANGUAGES, LAUNCHERS, NOWHERE, ofGit, programName, RUNS_OF, set, SHELLS, lists } from "./words";
@@ -50,10 +50,15 @@ function isLed(step: Step): boolean {
 function knownOf(step: Step, { session }: Where): Known | null {
 	const { command, before, pieces, first, shell, at } = step;
 	const writes = command.writes.some(({ name }) => !NOWHERE.test(name.text));
-	if (before.length || !first || writes || command.calls.length || at.length !== 1
-		|| [first, ...pieces].some((piece) => piece.open)) return null;
+	if (before.length || !first || writes || command.calls.length || at.length !== 1) return null;
+	// `echo "exit $?"`.
+	const words = shell !== "cmd" && isShower(first.text, shell) ? pieces.map((piece) => {
+		const text = piece.open ? withShown(piece.text, shell) : piece.text;
+		return { ...piece, text, open: piece.open && /[$`(){}]/.test(text) };
+	}) : pieces;
+	if ([first, ...words].some((piece) => piece.open)) return null;
 	try {
-		return readWords([first, ...pieces], shell, session.folder, at[0], step.comes ?? null);
+		return readWords([first, ...words], shell, session.folder, at[0], { isOwn: (path) => isOwn(session.folder, path) }, step.comes ?? null);
 	} catch {
 		return null;
 	}
@@ -67,11 +72,15 @@ export function onlyReads(step: Step, where: Where): boolean {
 
 /** Why reading these asks, for a pattern also what it finds behind a link: its name doesn't show where that leads. */
 export function asksOf(paths: string[], shell: Shell, where: Where): Need[] {
-	return paths.flatMap((path) => {
+	return [...new Set(paths)].flatMap((path) => {
 		const links: string[] = [];
-		const isMuch = /[*?[]/.test(path) && !matching(path, shell, links);
+		const from = path.search(/[^\\/]*[*?[]/);
+		const found = from < 0 ? [] : matching(path, shell, links);
 		const needs = [path, ...links].flatMap((one) => asksToRead(where, one) ?? []);
-		return isMuch && !needs.length ? { why: `Reads what fits ${path}, more than Arbor looks through` } : needs;
+		if (needs.length || (found && shell !== "bash")) return needs;
+		const option = found?.find((one) => one[from] === "-");
+		if (option) return { why: `Reads what fits ${path}, and a program may take a file's name there for an option: ${option.slice(from)}` };
+		return found ? [] : { why: `Reads what fits ${path}, more than Arbor looks through` };
 	});
 }
 
@@ -80,13 +89,12 @@ function inside(name: string, step: Step, { session }: Where): string | null {
 	if (!name || step.at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
 	const [path, other] = filesOf(name, step) ?? [];
 	if (!path || other) return null;
-	const isThere = isInside(session.folder, path) && isInside(realPath(session.folder), realPath(path));
-	return isThere ? slashes(shown(session.folder, path)) : null;
+	return isOwn(session.folder, path) ? slashes(shown(session.folder, path)) : null;
 }
 
 /** The names of all parts that don't only read; null when one of them can't have one. */
 export function namesOf(steps: Step[], where: Where): string[] | null {
-	const all = steps.map((step) => named(step, where) ?? byOption(step, where));
+	const all = steps.map((step) => (step.args.length === 1 ? byOption(step, where) : null) ?? named(step, where) ?? byOption(step, where));
 	return all.includes(null) ? null : [...new Set(all.flatMap((some) => some ?? []))];
 }
 
@@ -94,9 +102,7 @@ export function namesOf(steps: Step[], where: Where): string[] | null {
 function byOption(step: Step, where: Where): string[] | null {
 	const end = step.args.findIndex((arg) => arg.startsWith("-"));
 	const known = end >= 0 ? knownOf(step, where) : null;
-	const { folder } = where.session;
-	const isOfProject = known?.does === "runs" && known.paths.every((path) => isInside(folder, path) && isInside(realPath(folder), realPath(path)));
-	return isOfProject
+	return known?.does === "runs" && known.paths.every((path) => isOwn(where.session.folder, path))
 		? [[step.name, ...step.args.filter((arg, at) => at < end || arg.startsWith("-"))].join(" ")] : null;
 }
 

@@ -19,11 +19,14 @@ export interface Known {
 /** What the last command hands on through `|`: files that it was told to look at, text, or what may name any file. */
 export type Hands = "files" | "text" | "any";
 
+/** What only a look at the disk tells: whether a folder is there, and whether it is in the project, also by where links lead. */
+export interface Disk { isFolder(path: string): boolean; isOwn(path: string): boolean }
+
 /** What in a line isn't known, in words for the model. */
 export class Unknown extends Error {}
 
 type Raw = Record<string, unknown>;
-type Kind = { name: string; fits: RegExp | null };
+type Kind = { name: string; fits: RegExp | null; bars?: RegExp };
 type Takes = { value: "none" | "attached" | "needed" | "maybe" | "two"; kind?: Kind };
 
 interface Entry {
@@ -31,7 +34,7 @@ interface Entry {
 	does: Does;
 	options: Map<string, Takes>;
 	alone: string[]; instead: string[]; named: string[]; needs: string[]; starts: string[];
-	joined: boolean; numbers: boolean; slash: boolean;
+	joined: boolean; numbers: boolean; slash: boolean; stars: boolean;
 	words: { kind: Kind; many: boolean }[];
 	after: Entry | null;
 	block: string; pipe: string;
@@ -51,7 +54,7 @@ export interface Word {
 	quoted: boolean;
 	stars?: boolean; // A `*`, `?` or `[` outside of quotes: a POSIX shell puts any number of files in its place.
 	more?: string[]; loose?: boolean;
-	blocks?: string[]; // It is a block, and has the form of these.
+	blocks?: string[]; // It is a block, its text in `text`, and has the form of these.
 }
 
 const split = (text: unknown) => String(text ?? "").split(" ").filter(Boolean);
@@ -61,7 +64,8 @@ const filled = (pattern: string): string =>
 const patterns = new Map<string, RegExp>();
 function kindOf(name: string, anyCase: boolean): Kind {
 	const pattern = (list.kinds as Record<string, string>)[name];
-	if (!pattern) return { name, fits: null };
+	const not = (list.not as Record<string, string>)[name];
+	if (!pattern) return { name, fits: null, bars: not ? new RegExp(not) : undefined };
 	const key = `${name} ${anyCase}`;
 	if (!patterns.has(key)) patterns.set(key, new RegExp(`^(?:${filled(pattern)})$`, anyCase ? "i" : ""));
 	return { name, fits: patterns.get(key) as RegExp };
@@ -93,6 +97,7 @@ export function entryOf(of: Raw, cmdlet: boolean, does: Does): Entry {
 	return {
 		cmdlet, does: own, options, alone: words("alone"), instead: words("instead"), named: words("named"), needs: words("needs"),
 		starts: words("starts"), joined: first("joined") === true, numbers: first("numbers") === true, slash: first("slash") === true,
+		stars: first("stars") === true,
 		words: split(first("words")).map((name) => ({ kind: kindOf(name.replace("…", ""), cmdlet), many: name.endsWith("…") })),
 		after: after ? entryOf(after, cmdlet, own) : null,
 		block: String(first("block") ?? ""), pipe: String(first("pipe") ?? ""),
@@ -140,12 +145,32 @@ const NOT_FOR_CMD = /[\0-\x1F!"#$%&'()+;<>^`{|}\x7F]/;
 
 const STARS = /[*?[]/;
 
+/** What `echo` may show of where it runs, up to a sign that ends it or begins something else. Another variable may hold a secret. */
+const SHOWS = {
+	bash: { by: /^(?:echo|printf)$/, upTo: /^[^;&|<>\n'`\\]*/,
+		all: /\$(?:\?|(?:PATH|HOME|PWD|SHELL|USER|OSTYPE|LANG)(?!\w)|\{(?:PATH|HOME|PWD|SHELL|USER|OSTYPE|LANG|PIPESTATUS\[[\d@*]\])\})/g },
+	powershell: { by: /^(?:echo|write-output|write-host)$/i, upTo: /^[^;&|\n'`(){}]*/,
+		all: /\$(?:\?|(?:LASTEXITCODE|PWD|HOME|env:(?:PATH|USERNAME|COMPUTERNAME|OS|PROCESSOR_ARCHITECTURE))(?!\w))/gi },
+};
+/** PowerShell shows these without `echo`, too. */
+const SHOWN_ALONE = /\$(?:\?|LASTEXITCODE|HOME|PWD(?:\.Path)?|PSVersionTable(?:\.PSVersion)?|env:(?:PATH(?: -split ';')?|USERNAME|COMPUTERNAME|OS|PROCESSOR_ARCHITECTURE))(?=[ \t]*(?:[;|\n]|$))/iy;
+
+/** What follows `echo`, with a plain word in the place of each of these. */
+export function withShown(text: string, shell: Plain): string {
+	const { upTo, all } = SHOWS[shell];
+	const [own] = upTo.exec(text) as RegExpExecArray;
+	const plain = own.replace(all, "x");
+	// `echo $HOME/*` shows what is in there.
+	return shell === "bash" && STARS.test(plain) ? text : plain + text.slice(own.length);
+}
+export const isShower = (name: string, shell: Plain) => SHOWS[shell].by.test(name);
+
 type Part = { before: string; words: Word[]; after: string };
 type Plain = "powershell" | "bash";
 
 /** The commands of a line in the plain form. */
 function partsOf(line: string, shell: Plain): Part[] {
-	const text = line.replaceAll("\r\n", "\n");
+	let text = line.replaceAll("\r\n", "\n");
 	const strange = STRANGE.exec(text);
 	if (strange) throw new Unknown(`the sign ${JSON.stringify(strange[0])}`);
 	const parts: Part[] = [];
@@ -186,12 +211,18 @@ function partsOf(line: string, shell: Plain): Part[] {
 			const found = known().blocks.map(([name, block]) => ({ name, long: sticky(block)?.length ?? 0 }));
 			const long = Math.max(...found.map((one) => (ends(at + one.long) ? one.long : 0)));
 			if (!long) throw new Unknown("a `{ }` with more than a comparison in it");
-			words.push({ text: "", quoted: false, blocks: found.filter((one) => one.long === long).map((one) => one.name) });
+			words.push({ text: text.slice(at, at + long), quoted: false, blocks: found.filter((one) => one.long === long).map((one) => one.name) });
 			at += long;
 		} else {
 			const nothing = spaced && sticky(NOWHERE[shell]);
 			if (nothing) {
 				at += nothing.length;
+				continue;
+			}
+			const shown = shell === "powershell" && !words.length && "\n;".includes(before) && sticky(SHOWN_ALONE);
+			if (shown) {
+				words.push({ text: "echo", quoted: false }, { text: "x", quoted: false });
+				at += shown.length;
 				continue;
 			}
 			const word = wordAt(text, at, shell, ends);
@@ -201,6 +232,8 @@ function partsOf(line: string, shell: Plain): Part[] {
 			} else words.push({ text: word.text, quoted: "'\"".includes(c), stars: word.stars, loose: word.inQuotes });
 			at = word.end;
 			inList = false;
+			// Each time all of the line is copied: not for one that nobody wrote.
+			if (words.length === 1 && text.length < 20_000 && !word.inQuotes && isShower(word.text, shell)) text = text.slice(0, at) + withShown(text.slice(at), shell);
 		}
 	}
 	if (["|", "&&", "||"].includes(before)) throw new Unknown("a line that goes on");
@@ -262,18 +295,19 @@ function hasNeeded(entry: Entry, seen: string[], name: string): void {
 /** Goes through the commands of a line, and knows in which folder they run. */
 class Walk {
 	readonly known: Known = { does: "reads", paths: [], starts: null, hands: "any" };
+	private own = new Set<string>(); // Folders that are known to be in the project.
 	/** `comes`: what the next command gets through `|`. */
-	constructor(readonly root: string, public at: string, readonly shell: Shell, public comes: Hands | null = null) {}
+	constructor(readonly root: string, public at: string, readonly shell: Shell, readonly disk: Pick<Disk, "isOwn">, public comes: Hands | null = null) {}
 
-	/** `cd`, to a folder that is there: else the shell stays where it is, and goes on. */
-	goes({ words, before, after }: Part, isFolder: (path: string) => boolean): void {
+	/** `cd`, to a folder that is there: else the shell stays where it is, and goes on. One outside the project is a path that is read. */
+	goes({ words, before, after }: Part, isFolder: Disk["isFolder"]): void {
 		const [, to] = words;
 		if (words.length !== 2) throw new Unknown("a `cd` with more or less than a folder");
 		if (!["\n", ";"].includes(before) || ["|", "||"].includes(after) || to.more || to.blocks || to.text.startsWith("-")) {
 			throw new Unknown(`\`cd ${to.text}\` here`);
 		}
 		const [path, other] = this.pathsOf(to.text, false);
-		if (other || !isInside(this.root, path) || !isFolder(path)) throw new Unknown(`${quoted(to.text)}, no folder in the project,`);
+		if (other || !isFolder(path)) throw new Unknown(`${quoted(to.text)}, no folder that is there,`);
 		this.known.paths.push(path);
 		this.at = path;
 	}
@@ -291,21 +325,30 @@ class Walk {
 			const unclear = one.more || (is !== "exe" && NOT_FOR_CMD.test(one.text))
 				|| (this.shell === "powershell" && one.text.includes('"'))
 				// Git Bash makes a path of `/s`. And a file that `*` stands for may have the name of an option.
-				|| (this.shell === "bash" && ((entry.slash && one.text.startsWith("/")) || (one.stars && STARS.test(one.text[0]))));
+				|| (this.shell === "bash" && ((entry.slash && one.text.startsWith("/")) || (one.stars && !entry.stars && STARS.test(one.text[0]))));
 			if (unclear) throw new Unknown(`${quoted(one.text)} for \`${names[0]}\``);
 			return one;
 		});
 		let does = this.command(entry, words, names[0]);
 		if (names[0] === "curl" && asksHere(words)) does = "reads";
+		// Git goes by the settings of the folder it is in, and so may a program that is asked for its version: they may name programs.
+		if (does !== "reads" || names[0] === "git" || isAlone(entry, words)) {
+			const folders = [this.at];
+			for (let at = 0; names[0] === "git" && words[at]?.text.startsWith("-"); at++) {
+				if (words[at].text === "-C") folders.push(...this.pathsOf(words[at + 1].text, false, folders.at(-1)));
+				if (/^-c$/i.test(words[at].text)) at++;
+			}
+			if (!folders.every((folder) => this.own.has(folder) || (this.disk.isOwn(folder) && this.own.add(folder)))) throw new Unknown(`\`${names[0]}\` outside the project`);
+		}
 		const order: Does[] = ["reads", "reaches", "runs"];
 		if (order.indexOf(does) > order.indexOf(this.known.does)) this.known.does = does;
 		const takesPath = [...entry.words, ...entry.options.values()].some(({ kind }) => kind?.name === "path");
-		const isGiven = comes === "files" || (comes === "text" && entry.pipe === "search");
+		const isGiven = comes === "files" || entry.pipe === "cut" || (comes === "text" && entry.pipe === "search");
 		// `Import-Csv a.csv | Get-Content` reads what the column `Path` names.
 		if (entry.cmdlet && comes && takesPath && !isGiven && this.known.paths.length === before) {
 			throw new Unknown(`\`${names[0]}\` with files that only \`|\` names`);
 		}
-		this.known.hands = entry.cmdlet ? handsOn(entry.pipe, comes, words) : "text";
+		this.known.hands = entry.cmdlet ? handsOn(entry.pipe, comes, words, this.known.paths.length > before) : "text";
 	}
 
 	/** What follows a program's name. */
@@ -438,10 +481,10 @@ class Walk {
 		if (kind.name === "path" || kind.name === "object") this.known.paths.push(...this.pathsOf(word, kind.name === "object"));
 		else if (kind.name === "inside") {
 			if (this.pathsOf(word.split("::")[0], false).some((path) => !isInside(this.root, path))) throw new Unknown(`${quoted(word)}, outside the project,`);
-		} else if (kind.fits && !kind.fits.test(word)) throw new Unknown(`${quoted(word)} for \`${name}\``);
+		} else if ((kind.fits && !kind.fits.test(word)) || kind.bars?.test(word)) throw new Unknown(`${quoted(word)} for \`${name}\``);
 	}
 
-	private pathsOf(word: string, isObject: boolean): string[] {
+	private pathsOf(word: string, isObject: boolean, from = this.at): string[] {
 		const home = /^~(?=$|[\\/])/.test(word);
 		const afterDrive = /^[A-Za-z]:[\\/]/.test(word) ? word.slice(2) : word;
 		// What is before a `..` may be a link.
@@ -450,20 +493,26 @@ class Walk {
 			throw new Unknown(`the name ${quoted(word)}`);
 		}
 		// `/c/work` of Git Bash is `C:\work`.
-		if (this.shell !== "bash" && !/^\.\./.test(word)) return [normalize(home ? homedir() + word.slice(1) : resolve(this.at, word))];
+		if (this.shell !== "bash" && !/^\.\./.test(word)) return [normalize(home ? homedir() + word.slice(1) : resolve(from, word))];
 		// Of Git Bash's own folders only this one: a project's drive may have the others.
-		const paths = pathsFor(this.at, this.shell === "bash" && /^\/tmp(?:\/|$)/.test(word) ? ofGitBash(word) : word, this.root);
+		const paths = pathsFor(from, this.shell === "bash" && /^\/tmp(?:\/|$)/.test(word) ? ofGitBash(word) : word, this.root);
 		if (!paths) throw new Unknown(`the name ${quoted(word)}`);
 		return paths.map(normalize);
 	}
 }
 
-/** What a cmdlet hands on of what it got. The part of a file may be the folder it is in: that nobody looked at. */
-function handsOn(pipe: string, comes: Hands | null, words: Word[]): Hands {
-	if (pipe === "files" || pipe === "text") return pipe;
-	if (pipe === "search") return "text";
+/** The parts of a file, or of what was found in one, that name the same file. Not its bare name: a folder `~` or `K:` leads elsewhere. */
+const SAME_FILE = /^(?:(?:FullName|Path|PSPath)|\{ *\$_(?:\.(?:FullName|Path|PSPath))? *\})$/i;
+
+/** What a cmdlet hands on of what it got. Another part of a file may be the folder it is in: that nobody looked at. */
+function handsOn(pipe: string, comes: Hands | null, words: Word[], isNamed: boolean): Hands {
+	const after = (option: RegExp) => words.findIndex(({ text }) => option.test(text)) + 1;
+	if (pipe === "files") return after(/^-name$/i) ? "text" : "files";
+	if (pipe === "text" || pipe === "cut") return "text";
+	if (pipe === "search") return (comes === "files" || isNamed) && !after(/^-raw$/i) ? "files" : "text";
 	if (!pipe || !comes || comes === "any") return "any";
-	return pipe === "part" || words.some(({ text }) => /^-expandproperty$/i.test(text)) ? "text" : comes;
+	const part = pipe === "part" ? words[0] : words[after(/^-expandproperty$/i) || words.length];
+	return part && (part.more || !SAME_FILE.test(part.text)) ? "text" : comes;
 }
 
 /** Whether `curl` asks only this computer. A server may send it on to another one, and with `-L` it goes there. */
@@ -473,16 +522,23 @@ function asksHere(words: Word[]): boolean {
 		&& !words.some(({ text }) => /^(?:--location|-[^-]*L)/.test(text));
 }
 
+const COUNTED = /^[ \t\n]*\(([^\n]*)\)\.(?:Count|Length|Sum|Average|Maximum|Minimum|Lines|Words|Name|FullName|LastWriteTime|CreationTime|Source|Path|Version|Status)(?: ?\/ ?1[KMG]B)?[ \t\n]*$/i;
+
 /** What a whole line does. Fails with an `Unknown`. */
-export function readLine(whole: string, shell: Plain, root: string, isFolder: (path: string) => boolean): Known {
+export function readLine(whole: string, shell: Plain, root: string, disk: Disk): Known {
 	// `(Get-Content a).Count`: no other bracket passes, so what is between these two is one line.
-	const line = (shell === "powershell" && /^[ \t\n]*\(([^\n]*)\)\.(?:Count|Length)[ \t\n]*$/i.exec(whole)?.[1]) || whole;
-	const walk = new Walk(normalize(root), normalize(root), shell);
+	const line = (shell === "powershell" && COUNTED.exec(whole)?.[1]) || whole;
+	const walk = new Walk(normalize(root), normalize(root), shell, disk);
 	const goes = shell === "powershell" ? ["cd", "chdir", "set-location", "sl"] : ["cd"];
 	for (const part of partsOf(line, shell)) {
 		const [first] = part.words;
+		// PowerShell shows a text that stands alone: `"---"; git status`.
+		if (first.quoted && shell === "powershell" && part.words.length === 1 && !first.more && part.before !== "|") {
+			walk.known.hands = "text";
+			continue;
+		}
 		if (first.quoted) throw new Unknown(`${quoted(first.text)} in quotes`);
-		if (!first.blocks && goes.includes(first.text.toLowerCase())) walk.goes(part, isFolder);
+		if (!first.blocks && goes.includes(first.text.toLowerCase())) walk.goes(part, disk.isFolder);
 		else {
 			walk.comes = part.before === "|" ? walk.known.hands : null;
 			walk.program(part.words);
@@ -492,8 +548,8 @@ export function readLine(whole: string, shell: Plain, root: string, isFolder: (p
 }
 
 /** One command out of a longer line, in this folder. */
-export function readWords(words: Word[], shell: Shell, root: string, at: string, comes: Hands | null): Known {
-	const walk = new Walk(normalize(root), at, shell, comes);
+export function readWords(words: Word[], shell: Shell, root: string, at: string, disk: Pick<Disk, "isOwn">, comes: Hands | null): Known {
+	const walk = new Walk(normalize(root), at, shell, disk, comes);
 	walk.program(words);
 	return walk.known;
 }
