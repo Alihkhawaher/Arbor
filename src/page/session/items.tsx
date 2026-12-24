@@ -103,10 +103,12 @@ const TITLES: Partial<Record<ToolItem["kind"], string>> = { command: "Run this c
 function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; hand: Hand; active: boolean }) {
 	const [secret, setSecret] = useState("");
 	const [sent, setSent] = useState(false);
+	/** Enter was pressed where it isn't enough. */
+	const [short, setShort] = useState(false);
 	const seen = useSeen(ask);
 	const missing = useMemo(() => item.detailKind === "diff" && !isWhole(item.detail), [item.detailKind, item.detail]);
 	// Something else is asked: nothing of the answer before counts for it.
-	useLayoutEffect(() => (setSecret(""), setSent(false)), [ask]);
+	useLayoutEffect(() => (setSecret(""), setSent(false), setShort(false)), [ask]);
 	useEffect(() => void (item.cut && ask.type === "approval" && hand.followed.whole(item.id)), [item.cut, ask]);
 	const answer = (given: Answer) => {
 		if (sent) return;
@@ -151,13 +153,20 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 	const ready = active && !item.cut && !missing;
 	const allow = (again: boolean) => seen.seen() && decide(true, again);
 	const hint = (keys: string) => (ready ? keys : undefined);
+	/** What can't be undone or leaves this computer isn't allowed by Enter alone, which one also presses without looking. */
+	const { warns } = ask;
 	const again = ask.again === null ? null : honest(ask.again);
 	return (
 		<Ask
 			title={TITLES[item.kind] ?? "Allow this?"}
 			what={ask}
 			seen={seen}
-			keys={ready ? (key) => (key === "always" ? ask.again !== null && decide(true, true) : decide(key === "yes")) : undefined}
+			keys={ready ? (key) => {
+				if (key === "no") decide(false);
+				else if (warns) key === "yes" ? setShort(true) : decide(true);
+				else if (key === "yes" || ask.again !== null) decide(true, key === "always");
+			} : undefined}
+			notByEnter={warns ? () => setShort(true) : undefined}
 		>
 			{item.detailKind !== "command" && <div className="what">{honest(item.title)}</div>}
 			<Long {...seen.long}>{item.detailKind === "command" ? <div className="command mono" dir="ltr">{honest(item.detail)}</div> : <Detail item={item} whole />}</Long>
@@ -174,12 +183,13 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 				);
 			})}
 			<div className="buttons">
-				<Button kind="go" keys={hint("Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
+				<Button kind="go" keys={hint(warns ? "Ctrl Enter" : "Enter")} disabled={sent || item.cut || missing} onPress={() => allow(false)}>Allow</Button>
 				{again !== null && (
-					<Button keys={hint("Ctrl Enter")} disabled={sent || item.cut || missing} describedBy={ask.commands && COMMANDS} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
+					<Button keys={warns ? undefined : hint("Ctrl Enter")} disabled={sent || item.cut || missing} describedBy={ask.commands && COMMANDS} onPress={() => allow(true)}>Allow, and don't ask again {withCode(again)}</Button>
 				)}
 				<Button kind="plain" keys={hint("Esc")} disabled={sent} onPress={() => decide(false)}>Reject</Button>
 			</div>
+			{short && <p className="short" role="status">Enter alone isn't enough for this. Press Ctrl+Enter, or the button.</p>}
 			{ask.commands && <p className="why" id={COMMANDS}>“Don't ask again” lets commands run without a question, but for what can't be undone or leaves this computer.</p>}
 		</Ask>
 	);

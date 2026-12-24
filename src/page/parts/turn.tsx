@@ -119,7 +119,7 @@ export function useSeen(what: unknown) {
  * Something waits for you, answered where it stands. `keys` are called for Enter, Ctrl+Enter and Esc on the page; while another
  * card has them, or none, there are none here. `what` is another object when something else is asked.
  */
-export function Ask(p: { title: string; about?: Child; what?: unknown; seen?: ReturnType<typeof useSeen>; keys?: (key: "yes" | "always" | "no") => void; children?: Child }) {
+export function Ask(p: { title: string; about?: Child; what?: unknown; seen?: ReturnType<typeof useSeen>; keys?: (key: "yes" | "always" | "no") => void; /** Called in place of a yes when Enter is pressed on the button that allows. */ notByEnter?: () => void; children?: Child }) {
 	const keys = useRef(p.keys);
 	keys.current = p.keys;
 	const seen = useRef(p.seen);
@@ -151,7 +151,13 @@ export function Ask(p: { title: string; about?: Child; what?: unknown; seen?: Re
 		return () => removeEventListener("keydown", listen, true);
 	}, [Boolean(p.keys), p.what]);
 	return (
-		<div ref={card} className="ask" role="group" aria-label={p.title} onKeyDown={onlyBare}>
+		<div ref={card} className="ask" role="group" aria-label={p.title} onKeyDown={(event) => {
+			onlyBare(event);
+			const { key, ctrlKey, metaKey } = event.nativeEvent;
+			if (!p.notByEnter || key !== "Enter" || ctrlKey || metaKey || !(event.target as HTMLElement).matches(".button.go")) return;
+			event.preventDefault();
+			p.notByEnter();
+		}}>
 			<h3>
 				{p.title}
 				{p.about && <span className="cut">{p.about}</span>}

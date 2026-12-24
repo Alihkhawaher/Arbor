@@ -57,6 +57,7 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 - **A `Choice`** with `groups` shows each of them, with a word on one that has nothing; a big one opens in place. What can't be used any more is said at the choice (`wrong`).
 - **An `Ask`** hears no key in the half second after the keys became its own, so that what was being typed doesn't answer it, and
   shows none while something is written in the message box. Enter allows nothing that is folded or out of sight: the first press opens and brings it, the button too.
+  Where it warns (`warns`) Enter allows nothing, not on the button either: Ctrl+Enter does, or a press, and the key stands on the button.
   All of what is asked for can be seen: letters that hide are shown by number (`honest`), long lines go on in the next one, and
   what is below is counted (`Long`).
 - **`LongList`** wants a `key` for each row that stays the same, and rows that are equal when nothing changed. It follows its end until

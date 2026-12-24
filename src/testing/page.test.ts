@@ -158,6 +158,33 @@ describe("the page", () => {
 		expect(lastCall(made, "backend.answer")).toBeUndefined();
 	});
 
+	inPage("where a question warns, Enter alone allows nothing, not even on the button: Ctrl+Enter does, or a click", async () => {
+		const warns = (program: MadeUpLibrary) => void (program.chats.late = numbered([command("rm notes.txt", { state: "waits", ask: { type: "approval", why: ["This would be gone for good: notes.txt"], again: "in this session", warns: true } })]));
+		const short = () => run<string | null>("document.querySelector('.ask .short')?.textContent ?? null");
+		const keys = () => run("[...document.querySelectorAll('.ask .button')].map((each) => each.querySelector('kbd')?.textContent ?? '')");
+		await open("late", warns);
+		await wait(550);
+		expect([await keys(), await short()]).toEqual([["Ctrl Enter", "", "Esc"], null]);
+		await browser.key("Enter");
+		await browser.rest();
+		expect([answers(), await short()]).toEqual([[], "Enter alone isn't enough for this. Press Ctrl+Enter, or the button."]);
+		await run("document.querySelector('.ask .go').focus()");
+		await browser.key("Enter");
+		await browser.rest();
+		expect(answers()).toEqual([]);
+		await run("document.activeElement.blur()");
+		await browser.key("Ctrl+Enter");
+		await browser.rest();
+		expect(lastCall(made, "backend.answer")).toEqual(["late", 1, { type: "approval", yes: true, again: false, words: "" }]);
+		await open("late", warns);
+		await browser.click(".ask .go");
+		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "approval", yes: true, again: false, words: "" });
+		await open("late", warns);
+		await wait(550);
+		await browser.key("Escape");
+		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "approval", yes: false, again: false, words: "" });
+	});
+
 	inPage("words in the message box answer what waits: a no with its reason, or an answer of one's own", async () => {
 		await open("late");
 		await wait(550);
