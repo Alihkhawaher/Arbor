@@ -52,6 +52,7 @@ function marksOf(db: DatabaseSync, key: Buffer): Record<string, number> {
 
 export class VaultStore implements Secrets {
 	private opened: Promise<{ db: DatabaseSync; key: Buffer }> | null = null;
+	private closed = false;
 	private readonly keyFile: string;
 
 	/** `changed`: a name came, went or has a new value. */
@@ -206,10 +207,11 @@ export class VaultStore implements Secrets {
 		};
 	}
 
+	/** For good: who is still on the way would else open it again, and nobody would close it. */
 	async close(): Promise<void> {
-		const opened = await this.opened?.catch(() => null);
-		this.opened = null;
-		opened?.db.close();
+		const { opened } = this;
+		[this.closed, this.opened] = [true, null];
+		(await opened?.catch(() => null))?.db.close();
 	}
 
 	private valid = (name: string) => NAME.test(name);
@@ -243,6 +245,7 @@ export class VaultStore implements Secrets {
 
 	/** Opens it at its first use. What went wrong is tried anew the next time: a keychain may be unlocked by then. */
 	private ready(): Promise<{ db: DatabaseSync; key: Buffer }> {
+		if (this.closed) return Promise.reject(new Error("The vault is closed, as Arbor ends."));
 		this.opened ??= this.begin().catch((error) => {
 			this.opened = null;
 			throw error;

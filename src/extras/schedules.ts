@@ -130,7 +130,7 @@ export class Timetable {
 		try {
 			if (this.host) await this.seals.old(this.host.secrets, this.folder);
 			for (const kept of this.all()) if ((await this.ours(kept)) && !this.ended) void this.goOff(kept).catch(failed);
-			this.tell();
+			if (!this.ended) this.tell();
 		} catch (error) {
 			failed(error);
 			this.wait(LOOK);
