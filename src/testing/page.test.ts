@@ -2206,6 +2206,125 @@ describe("the page", () => {
 		expect(lastCall(made, "vault.remove")).toEqual(["broken/key"]);
 	});
 
+	describe("the spelling in the message box", () => {
+		const BOX = ".composer textarea";
+		const wavy = () => run<string[]>("[...document.querySelectorAll('.composer .wavy u')].map((each) => each.textContent)");
+		const value = () => run<string>(`document.querySelector("${BOX}").value`);
+		const wrong = new Set(["Plese", "biger", "tset", "مدرصة"]);
+		/** Asks a made-up checker, and has a clipboard of its own. */
+		const openIt = async (set?: (program: MadeUpLibrary) => void) => {
+			await open("done", (program) => {
+				program.shell.misspelled = async (words) => (program.calls.push(["asked", words]), words.filter((word) => wrong.has(word)));
+				program.shell.meant = async (word) => (word === "biger" ? ["bigger", "binger"] : []);
+				program.shell.spellsRight = async (...given) => void program.calls.push(["right", ...given]);
+				set?.(program);
+			});
+			await run("Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { readText: async () => 'from the clipboard' } })");
+			await run(`document.querySelector("${BOX}").focus()`);
+		};
+		const asked = () => made.calls.filter(([call]) => call === "asked").map(([, words]) => words);
+
+		inPage("a line under what is wrong, but not while it is typed, and only new words are asked about", async () => {
+			await openIt();
+			await browser.type("Plese make it biger");
+			await browser.until("document.querySelector('.wavy u')");
+			expect(await wavy()).toEqual(["Plese"]);
+			await browser.type(" and");
+			await browser.until("document.querySelectorAll('.wavy u').length === 2");
+			expect([await wavy(), asked()]).toEqual([["Plese", "biger"], [["Plese", "make", "it"], ["biger"]]]);
+			// The caret goes elsewhere: what was typed last is finished. In a word that is right it changes nothing.
+			await browser.key("Home");
+			await browser.rest();
+			await new Promise((done) => setTimeout(done, 400));
+			expect([await wavy(), asked().at(-1)]).toEqual([["Plese", "biger"], ["and"]]);
+		});
+
+		inPage("the lines stand under the words, also where the text is long, scrolls, and goes from right to left", async () => {
+			await openIt();
+			await browser.type(`${"A line of words that goes on until it has to be broken somewhere near its end. ".repeat(12)}\nاكتب إلى مدرصة صغيرة\n${"Plese ".repeat(60)}\n\n`);
+			await browser.until("document.querySelectorAll('.wavy u').length === 61");
+			const same = () => run<unknown[]>(`(() => { const box = document.querySelector("${BOX}"), under = document.querySelector(".composer .wavy");
+				const look = ["fontFamily", "fontSize", "lineHeight", "letterSpacing", "paddingTop", "whiteSpaceCollapse", "overflowWrap", "wordBreak", "direction", "unicodeBidi", "tabSize"];
+				const [one, two] = [box, under].map((each) => look.map((name) => getComputedStyle(each)[name]).join());
+				return [one === two || one + " | " + two, box.scrollHeight - under.scrollHeight, box.clientWidth - under.clientWidth, box.scrollTop - under.scrollTop, box.scrollTop > 0]; })()`);
+			expect(await same()).toEqual([true, 0, 0, 0, true]);
+			await run(`document.querySelector("${BOX}").scrollTop = 30`);
+			await browser.frame();
+			expect(await same()).toEqual([true, 0, 0, 0, true]);
+		});
+
+		inPage("a right click has what is meant, beside Cut, Copy and Paste; elsewhere the window's own menu comes", async () => {
+			await openIt();
+			await browser.type("make it biger now ");
+			await browser.until("document.querySelector('.wavy u')");
+			await run("window.theirs = 0, addEventListener('contextmenu', (event) => void (window.theirs += event.defaultPrevented ? 0 : 1))");
+			const items = () => run<string[]>("[...document.querySelectorAll('[role=menu] .item')].map((each) => (each.querySelector('bdi') ?? each.querySelector('.cut')).textContent)");
+			const pick = async (name: string) => {
+				await browser.click(".composer .wavy u", "right");
+				await browser.until("document.querySelector('[role=menu]')");
+				await run(`[...document.querySelectorAll("[role=menu] .item")].find((each) => each.textContent.startsWith("${name}")).click()`);
+				await browser.rest();
+			};
+			await browser.click(".composer .wavy u", "right");
+			await browser.until("document.querySelector('[role=menu]')");
+			expect([await items(), await run("window.theirs")]).toEqual([["bigger", "binger", "Add to the dictionary", "Ignore", "Cut", "Copy", "Paste"], 0]);
+			await browser.key("Escape");
+			await pick("bigger");
+			expect([await value(), await wavy()]).toEqual(["make it bigger now ", []]);
+			await browser.key("Ctrl+z");
+			await browser.until("document.querySelector('.wavy u')");
+			expect(await value()).toBe("make it biger now ");
+			await pick("Paste");
+			expect(await value()).toBe("make it from the clipboard now ");
+			// The caret in the box, on a word that is right.
+			await browser.click(BOX, "right");
+			await browser.rest();
+			expect([await run("document.querySelector('[role=menu]')"), await run("window.theirs")]).toEqual([null, 1]);
+		});
+
+		inPage("a word can be right, for a while or for good, and the switch ends it all", async () => {
+			await openIt();
+			await browser.type("tset it, Plese ");
+			await browser.until("document.querySelectorAll('.wavy u').length === 2");
+			for (const name of ["Ignore", "Add to"]) {
+				await browser.click(".composer .wavy u", "right");
+				await browser.until("document.querySelector('[role=menu]')");
+				expect(await run("document.querySelector('[role=menu] .item').textContent")).toBe("Nothing like it is known");
+				await run(`[...document.querySelectorAll("[role=menu] .item")].find((each) => each.textContent.startsWith("${name}")).click()`);
+				await browser.rest();
+			}
+			expect([await wavy(), made.calls.filter(([call]) => call === "right")]).toEqual([[], [["right", "tset", false], ["right", "Plese", true]]]);
+
+			await openIt((program) => void (program.values["look.spelling"] = false));
+			await browser.type("biger and biger ");
+			await new Promise((done) => setTimeout(done, 400));
+			expect([await wavy(), asked()]).toEqual([[], []]);
+			made.values["look.spelling"] = true;
+			made.tell({ type: "changed", what: "settings" });
+			await browser.until("document.querySelectorAll('.wavy u').length === 2");
+		});
+
+		inPage("where nobody can say, it isn't asked again; what failed is", async () => {
+			let answers = 0;
+			await openIt((program) => void (program.shell.misspelled = async () => (answers++, null)));
+			await browser.type("biger one ");
+			await browser.rest();
+			await new Promise((done) => setTimeout(done, 400));
+			await browser.type("biger two ");
+			await new Promise((done) => setTimeout(done, 400));
+			expect([answers, await wavy()]).toEqual([1, []]);
+			await openIt((program) => void (program.shell.misspelled = async () => {
+				if (++answers === 2) throw new Error("It doesn't answer.");
+				return ["biger"];
+			}));
+			await browser.type("biger one ");
+			await new Promise((done) => setTimeout(done, 400));
+			expect([await wavy(), await run("document.querySelector('.notice')")]).toEqual([[], null]);
+			await browser.type("two ");
+			await browser.until("document.querySelector('.wavy u')");
+		});
+	});
+
 	inPage("a secret that is shown goes after a while and with the page, and out of the clipboard too", async () => {
 		const shown = () => run<string | null>("document.querySelector('dialog code')?.textContent ?? null");
 		const show = async (mayLook: string) => {

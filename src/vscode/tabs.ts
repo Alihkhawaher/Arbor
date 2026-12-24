@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 import * as vscode from "vscode";
-import type { Message, Place, Program } from "../api";
+import type { Message, Place, Program, Spelling } from "../api";
 import { answer, BEFORE, begunAt, everywhere, type Half, html, isOurs, shellOf, TAB } from "./page";
 
 /** VS Code's words for its groups of tabs, in its commands. */
@@ -44,6 +44,7 @@ export class Tabs implements vscode.Disposable {
 		private readonly look: (session: string) => { title: string; icon: vscode.Uri } | undefined,
 		/** The tab in front shows this now; null when it was closed. */
 		private readonly mark: (place: Place | null) => void,
+		private readonly spelling: Spelling & { rest(): void },
 	) {
 		this.rest = [
 			vscode.window.registerWebviewPanelSerializer(TAB, {
@@ -176,7 +177,7 @@ export class Tabs implements vscode.Disposable {
 		const { webview } = panel;
 		webview.options = { enableScripts: true, localResourceRoots: [this.context.extensionUri, ...everywhere()] };
 		tab.leave = answer(webview, this.program, {
-			...shellOf(webview, this.program, () => sessionOf(tab.place)),
+			...shellOf(webview, this.program, () => sessionOf(tab.place)), ...this.spelling,
 			begin: async () => begunAt(this.context, tab.place, tab.state),
 			shows: async (place) => this.shows(tab, place),
 			keep: async (state) => {
@@ -198,6 +199,7 @@ export class Tabs implements vscode.Disposable {
 		panel.onDidDispose(() => {
 			tab.leave();
 			this.tabs.delete(id);
+			if (!this.tabs.size) this.spelling.rest();
 			if (this.last === tab) this.last = undefined;
 			if (this.front === tab) {
 				this.front = undefined;
@@ -261,6 +263,7 @@ export class Tabs implements vscode.Disposable {
 	dispose(): void {
 		for (const { leave } of this.tabs.values()) leave();
 		for (const one of this.rest) one.dispose();
+		this.spelling.rest();
 	}
 }
 

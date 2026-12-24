@@ -35,6 +35,10 @@ export const SETTINGS: Setting[] = [
 		help: "Beside the button that sends. Switched off, a bar still comes once it is nearly full.",
 	},
 	{
+		key: "look.spelling", page: "Look", label: "Check the spelling", kind: { type: "switch" }, default: true,
+		help: "In the message box, in VS Code on Windows: a wavy line under what Windows doesn't know. A browser has its own switch for it.",
+	},
+	{
 		key: "look.thinking", page: "Look", label: "Show what the model thinks", kind: { type: "switch" }, default: false,
 		help: "In every chat it is open while it is written, and stays open. The switch \"Thinking\" under a chat is the same one.",
 	},

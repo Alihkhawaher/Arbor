@@ -28,6 +28,9 @@ export interface FieldProps {
 	onLeave?: () => void;
 	onKeyDown?: (event: Happening<KeyboardEvent>) => void;
 	onPaste?: (event: Happening<ClipboardEvent>) => void;
+	onMenu?: (event: Happening<MouseEvent>) => void;
+	/** Of several lines: its text once more, drawn under it. Null for now, missing for good. */
+	under?: Child;
 	hold?: Holder<HTMLTextAreaElement | HTMLInputElement | null>;
 }
 
@@ -59,6 +62,7 @@ export function Field(p: FieldProps) {
 		"aria-describedby": p.wrong ? wrong : undefined,
 		onChange: (event: Happening) => p.onChange(event.target.value),
 		onPaste: p.onPaste,
+		onContextMenu: p.onMenu,
 		onBlur: p.onLeave,
 		onKeyDown: (event: Happening<KeyboardEvent>) => {
 			p.onKeyDown?.(event);
@@ -69,12 +73,16 @@ export function Field(p: FieldProps) {
 			}
 		},
 	};
+	const under = useRef<HTMLDivElement | null>(null);
+	const follow = () => under.current && (under.current.scrollTop = field.current!.scrollTop);
+	const lines = p.lines && <textarea {...shared} onScroll={follow} rows={p.lines} style={{ minHeight: `calc(${p.lines}lh + 12px)` }} />;
+	useLayoutEffect(() => void follow());
 	return (
 		<>
 			<div className={names("field", p.wrong && "wrong")} onClick={() => field.current?.focus()}>
 				{p.icon}
-				{p.lines ? (
-					<textarea {...shared} rows={p.lines} style={{ minHeight: `calc(${p.lines}lh + 12px)` }} />
+				{lines ? (
+					p.under === undefined ? lines : <div className="spelled"><div className="wavy" dir="auto" aria-hidden="true" ref={under}>{p.under}</div>{lines}</div>
 				) : (
 					<input {...shared} type={p.secret && !seen ? "password" : (p.type ?? "text")} autoComplete="off" />
 				)}
