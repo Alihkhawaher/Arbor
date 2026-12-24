@@ -117,3 +117,19 @@ As the words are the user's own, what they allowed for good counts in it.
 - **For the model:** `schedule` lists, makes, changes and removes them. Everything but the list asks each time, in Bypass too, and is refused in
   Plan. The question shows the whole message, the times in words, the folder and the model, and says so when words from elsewhere are in the turn.
   One that the user switched off stays off until a question says that it is switched on.
+
+## Files
+
+The page *Files* is an explorer as people know it: the folders as a tree (the projects, the user's own folders, the drives), what is in one
+as a list with its date, kind and size, the way there to press or to type, and a search by name in the folder and below it.
+
+- **What a file is** is seen by the colour and the shape of its icon. Folders come first; a press on a column orders by it, a second one turns it
+  round. Hidden files and those left out of git are quieter.
+- **Git's marks** stand beside the name: M changed, A new and known to git, U new and not known to it, a dot on a folder with one of these in it.
+- **What can be done:** open, new folder, new file, rename, cut, copy, paste, to the recycle bin, copy the path, show in the system's own
+  explorer, and start a session there. By the right mouse button, the buttons above, and the keys of any explorer: Enter, F2, Delete,
+  Ctrl C, X, V and A, Alt with the arrows, Backspace, F5, Ctrl L for the address, Ctrl F for the search. Several are chosen with Ctrl and Shift.
+- **Nothing is written over and nothing is deleted for good.** So the recycle bin asks nothing, and a line says what went there. What couldn't be moved
+  stays as it was, and the page says why.
+- **Cut and copy** hold here only: files that were copied in another program can't be pasted, nor the other way.
+- **It is looked at again** after each of these, when a session's turn ends, and when the user comes back to the page. Nobody watches a folder.

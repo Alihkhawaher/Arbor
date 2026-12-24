@@ -142,7 +142,7 @@ const SCREENS: Record<string, Screen> = {
 	entry: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('[aria-label=Secrets] .row')].find((each) => each.textContent.includes('4242')).querySelector('button').click()"); await browser.until("document.querySelector('dialog code')"); } },
 	newlogin: { at: { page: "vault" }, then: async (browser) => { await browser.run("[...document.querySelectorAll('.button')].find((each) => each.textContent === 'New').click()"); await browser.until("document.querySelector('dialog input')"); } },
 	history: { at: { page: "history" } },
-	folder: { at: { page: "files", folder: null } },
+	folder: { at: { page: "files", folder: null }, then: async (browser) => { await browser.until("document.querySelectorAll('.files-list .row').length > 5"); await browser.click(".files-list .row:nth-child(6)"); } },
 	schedules: { at: { page: "schedules" } },
 	strange: { at: { page: "schedules" }, set: strangeSchedule },
 	planted: { at: chat("spring"), set: strangeTimer, then: (browser) => browser.click(".beside button[aria-expanded]") },

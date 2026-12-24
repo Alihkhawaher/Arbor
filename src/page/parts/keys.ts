@@ -59,7 +59,7 @@ export function typing(): typeof byLetter {
 	};
 }
 
-export const held = (event: Happening<KeyboardEvent>): boolean => event.ctrlKey || event.metaKey || event.altKey;
+export const held = (event: { ctrlKey: boolean; metaKey: boolean; altKey: boolean }): boolean => event.ctrlKey || event.metaKey || event.altKey;
 
 /**
  * Several things that count as one for the Tab key; arrows go from one to the next. Tab comes back to where one was, else

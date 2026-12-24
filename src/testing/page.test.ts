@@ -2843,6 +2843,167 @@ describe("the page", () => {
 		expect(lastCall(made, "connectors.setOn")).toEqual(["shelves", true]);
 	});
 
+	const inFiles = "document.querySelector('.files-list')";
+	const files = () => run<string[]>(`[...${inFiles}.querySelectorAll('.row')].sort((a, b) => a.dataset.row - b.dataset.row).map((each) => each.querySelector('bdi').textContent + (each.querySelector('.git').textContent && " " + each.querySelector('.git').textContent))`);
+	const theFile = (name: string) => `[...${inFiles}.querySelectorAll('.row')].find((each) => each.querySelector('bdi').textContent === ${JSON.stringify(name)})`;
+	const isChosen = () => run<string[]>(`[...${inFiles}.querySelectorAll('[aria-selected=true] bdi:first-child')].map((each) => each.textContent)`);
+	const foot = () => run<string>("document.querySelector('.files-foot').textContent");
+	const filesAt = async (folder = "/made-up/seed-library", set?: (program: MadeUpLibrary) => void) => {
+		await openAt({ page: "files", folder }, set);
+		await browser.until(`${inFiles}.querySelector('.row')`);
+		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+		await browser.rest();
+	};
+	const pressFile = async (name: string, more = "") => {
+		await run(`{ const row = ${theFile(name)}; row.focus(); for (const type of ['mousedown', 'mouseup', 'click']) row.dispatchEvent(new MouseEvent(type, { bubbles: true, ${more} })); }`);
+		await browser.rest();
+	};
+	const pick = async (words: string) => {
+		await run(`[...document.querySelectorAll(':popover-open .item')].find((each) => (each.querySelector('.cut') ?? each).textContent === ${JSON.stringify(words)}).click()`);
+		await browser.rest();
+	};
+	const menuOf = async (name: string) => {
+		await run(`${theFile(name)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))`);
+		await browser.until("document.querySelector(':popover-open .item')");
+	};
+	const heading = () => run<string>("document.querySelector('.address [aria-current]').textContent");
+
+	inPage("files: a folder as people know it, with git's marks, its order, and the way in, up and back by the keyboard", async () => {
+		await filesAt();
+		expect((await files()).slice(0, 9)).toEqual([".arbor", "assets", "dist", "docs", "node_modules", "src •", "test •", ".gitignore", "backup.zip"]);
+		expect(await foot()).toBe("22 items");
+		await press("Size", "document.querySelector('.files-columns')");
+		expect(await run("document.querySelector('.files-columns [aria-pressed=true]').textContent")).toBe("Size");
+		await press("Name", "document.querySelector('.files-columns')");
+		await pressFile("assets");
+		expect(await isChosen()).toEqual(["assets"]);
+		await browser.key("s");
+		expect(await isChosen()).toEqual(["src"]);
+		await browser.key("Enter");
+		await browser.until(theFile("due.ts"));
+		await browser.rest();
+		expect([await heading(), await files(), await isChosen(), lastCall(made, "shell.shows")]).toEqual(["src", ["reminders •", "app.tsx", "due.ts M", "loan.ts", "report.ts", "style.css"], ["reminders"], [{ page: "files", folder: "/made-up/seed-library/src" }]]);
+		await browser.key("Alt+ArrowUp");
+		await browser.until(theFile("assets"));
+		await browser.rest();
+		// It comes back to where it was, with the keyboard.
+		expect([await isChosen(), await run("document.activeElement.querySelector('bdi').textContent")]).toEqual([["src"], "src"]);
+		await browser.key("Backspace");
+		await browser.until(theFile("due.ts"));
+		await browser.key("Alt+ArrowLeft");
+		await browser.until(theFile("assets"));
+		await browser.key("Alt+ArrowRight");
+		await browser.until(theFile("due.ts"));
+		await run(`${theFile("due.ts")}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
+		expect(lastCall(made, "shell.openFile")).toEqual(["/made-up/seed-library/src/due.ts", null]);
+		// The tree beside it shows where one is.
+		expect(await run("[...document.querySelectorAll('.folders .row')].map((each) => each.querySelector('.title').textContent)")).toEqual(["Seed library", ".arbor", "assets", "dist", "docs", "node_modules", "src", "reminders", "test", "Home", "Documents", "This computer"]);
+		expect(await run("document.querySelector('.folders .row.on .title').textContent")).toBe("src");
+	});
+
+	inPage("files: several are chosen with Ctrl and Shift, copied, cut and pasted, and what couldn't go says why", async () => {
+		await filesAt();
+		await pressFile("package.json");
+		await pressFile("README.md", "ctrlKey: true");
+		expect(await isChosen()).toEqual(["package.json", "README.md"]);
+		await pressFile("run.ps1", "shiftKey: true");
+		expect(await isChosen()).toEqual(["README.md", "run.ps1"]);
+		await browser.key("Shift+ArrowDown");
+		expect(await isChosen()).toEqual(["README.md", "run.ps1", "seeds.db"]);
+		expect(await foot()).toContain("3 chosen, ");
+		await browser.key("Ctrl+x");
+		expect(await foot()).toContain("3 items to move");
+		expect(await run(`${theFile("run.ps1")}.className`)).toContain("dim");
+		await menuOf("docs");
+		await pick("Paste into it");
+		await browser.until(`!${theFile("run.ps1")}`);
+		expect(made.calls.filter(([call]) => call === "files.put").map(([, ...given]) => given.slice(0, 3))).toEqual([[["README.md", "run.ps1", "seeds.db"].map((name) => `/made-up/seed-library/${name}`), "/made-up/seed-library/docs", "move"]]);
+		await pressFile("package.json");
+		await browser.key("Ctrl+c");
+		await browser.key("Ctrl+v");
+		await browser.until(theFile("package (2).json"));
+		await browser.rest();
+		expect(await isChosen()).toEqual(["package (2).json"]);
+		await browser.key("Delete");
+		await browser.until(`!${theFile("package (2).json")}`);
+		await browser.rest();
+		expect([await run("document.querySelector('.notice').textContent"), (await isChosen()).length]).toEqual(["package (2).json went to the recycle bin.", 1]);
+		await filesAt();
+		await pressFile("seeds.db");
+		await browser.key("Delete");
+		await browser.until("document.querySelector('.notice.bad')");
+		expect(await run("document.querySelector('.notice').textContent")).toBe("1 item isn't in the recycle bin. seeds.db: Another program has it open.");
+	});
+
+	inPage("files: a new folder, a new name, and what is found by words with the way to its folder", async () => {
+		await filesAt();
+		await run("document.querySelector('.files-tools [aria-label=\"New folder\"]').click()");
+		await browser.until("document.querySelector('dialog input')");
+		await browser.type("letters");
+		await browser.key("Enter");
+		await browser.until(theFile("letters"));
+		await browser.rest();
+		expect([await isChosen(), lastCall(made, "files.make"), await run("document.activeElement.querySelector('bdi')?.textContent")]).toEqual([["letters"], ["/made-up/seed-library", "letters", true], "letters"]);
+		await pressFile("prices.xlsx");
+		await browser.key("F2");
+		await browser.until("document.querySelector('dialog input')");
+		// What comes after the dot stays.
+		await browser.type("prices 2027");
+		await browser.key("Enter");
+		await browser.until(theFile("prices 2027.xlsx"));
+		await browser.rest();
+		expect([await isChosen(), lastCall(made, "files.rename")]).toEqual([["prices 2027.xlsx"], ["/made-up/seed-library/prices.xlsx", "prices 2027.xlsx"]]);
+		await browser.key("F2");
+		await browser.until("document.querySelector('dialog input')");
+		await run("document.querySelector('dialog input').select()");
+		await browser.type("icon.svg");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.notice.bad')");
+		expect([await run("document.querySelector('.notice').textContent"), await run("Boolean(document.querySelector('dialog'))")]).toEqual(['There is a "icon.svg" already.', true]);
+		await filesAt();
+		await browser.key("Ctrl+f");
+		await browser.type("reminder.");
+		await browser.key("Enter");
+		await browser.until(theFile("reminder.en.html"));
+		await browser.rest();
+		expect([await files(), await foot()]).toEqual([["reminder.ar.html", "reminder.en.html"], "2 found"]);
+		expect(await run(`${theFile("reminder.en.html")}.querySelector('.title').textContent`)).toBe("reminder.en.html src/reminders/templates");
+		await menuOf("reminder.en.html");
+		await pick("Go to its folder");
+		await browser.until("document.querySelector('.address [aria-current]').textContent === 'templates'");
+		await browser.rest();
+		expect([await isChosen(), await files()]).toEqual([["reminder.en.html"], ["reminder.ar.html U", "reminder.en.html"]]);
+	});
+
+	inPage("files: it looks again when a turn ends, an address is typed, a folder that is gone says so, and ten thousand are quick", async () => {
+		await filesAt();
+		const looked = () => made.calls.filter(([call, folder]) => call === "files.list" && folder === "/made-up/seed-library").length;
+		const before = looked();
+		made.update("spring", { state: "idle" });
+		await browser.rest();
+		expect(looked()).toBeGreaterThan(before);
+		await browser.key("Ctrl+l");
+		await browser.until("document.querySelector('.files-head input.mono')");
+		await run("document.querySelector('.files-head input.mono').select()");
+		await browser.type("/made-up/nowhere");
+		await browser.key("Enter");
+		await browser.until(`${inFiles}.querySelector('[role=alert]')`);
+		expect(await run(`${inFiles}.querySelector('[role=alert]').textContent`)).toBe("There is no folder /made-up/nowhere.");
+		await filesAt("/made-up/seed-library", (program) => {
+			const { list } = program.files;
+			const some = Array.from({ length: 10_000 }, (_, at) => ({ path: `/made-up/seed-library/part ${at}.ts`, name: `part ${at}.ts`, folder: false, link: false, hidden: false, size: at, changed: at }));
+			program.files = { ...program.files, list: async (folder) => (folder === "/made-up/seed-library" ? { found: some, more: true } : list(folder)) };
+		});
+		expect(await foot()).toBe("The first 10,000, there are more");
+		expect(await run<number>(`${inFiles}.querySelectorAll('.row').length`)).toBeLessThan(80);
+		await pressFile("part 0.ts");
+		const took = await run<number>("new Promise((done) => { const from = performance.now(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })); requestAnimationFrame(() => done(performance.now() - from)); })");
+		await browser.rest();
+		expect(await isChosen()).toEqual(["part 9999.ts"]);
+		console.log(`The end of 10,000 files after ${took.toFixed(0)} ms`);
+		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+	});
+
 	inPage("a sign-in typed in the browser is offered for the vault: keep it, not now, or never for this site", async () => {
 		const offer = (more: object = {}) => async (program: MadeUpLibrary) => {
 			const [page] = await program.browser.pages();
@@ -3123,7 +3284,7 @@ describe("the page", () => {
 			const places: Place[] = [
 				...["late", "done", "spring", null].map((session): Place => ({ page: "chat", session })),
 				...["Models", "Approvals", "MCP servers"].map((at): Place => ({ page: "settings", at })),
-				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null },
+				{ page: "sessions" }, { page: "stats", session: "late" }, { page: "stats", session: null }, { page: "vault" }, { page: "memory" }, { page: "connectors" }, { page: "schedules" }, { page: "browser", id: null }, { page: "files", folder: null },
 			];
 			for (const place of [null, ...places]) {
 				await (place ? openAt(place, undefined, theme) : parts(theme));

@@ -252,12 +252,19 @@ export function SessionAsked({ what, info, onClose }: { what: Asked; info: Sessi
 }
 
 /** Asks for a name. */
-export function Rename({ title, name, onClose, onName }: { title: string; name: string; onClose: () => void; onName: (name: string) => Promise<unknown> }) {
+export function Rename({ title, name, does = "Save", marks, onClose, onName }: {
+	title: string; name: string; does?: string;
+	/** So many letters are marked, for typing over them. */
+	marks?: number;
+	onClose: () => void; onName: (name: string) => Promise<unknown>;
+}) {
 	const [typed, setTyped] = useState(name);
+	const field = useRef<HTMLTextAreaElement | HTMLInputElement | null>(null);
+	useEffect(() => field.current?.setSelectionRange(0, marks ?? name.length), []);
 	const save = () => typed.trim() && void run(onName(typed.trim())).then((well) => well && onClose());
 	return (
-		<FormDialog title={title} onClose={onClose} changed={typed !== name} go={<Button kind="go" disabled={!typed.trim()} onPress={save}>Save</Button>}>
-			<Field value={typed} onChange={setTyped} label={title} onEnter={save} />
+		<FormDialog title={title} onClose={onClose} changed={typed !== name} go={<Button kind="go" disabled={!typed.trim()} onPress={save}>{does}</Button>}>
+			<Field value={typed} onChange={setTyped} label={title} onEnter={save} hold={field} />
 		</FormDialog>
 	);
 }
