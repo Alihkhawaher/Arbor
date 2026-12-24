@@ -173,6 +173,14 @@ svg { flex: none; display: block; }
 .field textarea {
 	display: block; resize: none; field-sizing: content; unicode-bidi: plaintext; text-align: start; overflow-y: auto;
 }
+/* The field's own text once more: the same letters in the same places, so that a line can stand under a word. */
+.spelled { position: relative; flex: 1; min-width: 0; }
+.wavy {
+	position: absolute; inset: 0; padding: 6px 0; overflow-y: auto; color: transparent; white-space: pre-wrap; overflow-wrap: break-word;
+	unicode-bidi: plaintext; text-align: start; user-select: none; pointer-events: none;
+}
+.spelled > textarea { position: relative; }
+.wavy u { text-decoration: underline wavy var(--fail) 1px; text-decoration-skip-ink: none; }
 .field .icon-button { margin-inline-end: -8px; }
 .field-wrong { margin-top: 4px; color: var(--fail); }
 .with-mark { display: flex; align-items: baseline; gap: 8px; }
@@ -515,7 +523,7 @@ table :is(th, td):last-child { padding-inline-end: 0; }
 .piece > blockquote, .quoted { border: solid var(--trunk); border-width: 0; border-inline-start-width: 2px; padding-inline-start: 10px; color: var(--quiet); }
 .piece > blockquote { max-height: 88px; overflow: auto; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
 .piece > .field { grid-column: 1 / -1; }
-.composer .piece textarea { max-height: 140px; padding: 4px 0; }
+.composer .piece :is(textarea, .wavy) { max-height: 140px; padding: 4px 0; }
 .quoted { display: block; width: 100%; margin: 8px 0 4px; text-align: start; font: 13px/20px var(--read); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* The menu's button floats beside it. */
 .mine > .icon-button + .quoted { width: calc(100% - 30px); margin-top: 0; }
@@ -578,7 +586,7 @@ button.line-row:hover { background: var(--hover); }
 }
 /* Its own field, not one in what opens over it. */
 .composer .field:where(:not(.float *)) { padding: 0 6px; border: 0; background: none; box-shadow: none; font-size: 14px; line-height: 22px; }
-.composer textarea { max-height: 240px; padding: 8px 0; }
+.composer :is(textarea, .wavy) { max-height: 240px; padding: 8px 0; }
 .composer .tools { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
 .composer .tools > :first-child { display: flex; min-width: 0; gap: 2px; }
 .composer .tools .choice { min-width: 0; max-width: 200px; }

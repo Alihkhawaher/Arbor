@@ -94,8 +94,18 @@ export interface Begun { where: "vscode" | "browser"; version: string; place: Pl
 /** What VS Code may write into a page, to draw before anything has answered. What `begin`, `sessions` and `projects` give afterwards counts. */
 export interface First { begun: Begun; sessions: SessionInfo[]; projects: Project[] }
 
+/** For the message box, where the window around a page checks no spelling. */
+export interface Spelling {
+	misspelled(words: string[]): Promise<string[] | null>; // Those that are wrong. Null: nobody here can say, so don't ask again.
+	meant(word: string): Promise<string[]>; // What may be meant by a wrong one, the likeliest first, 5 at most.
+	/** At the user's click only. `lasts`: into the system's own dictionary, which other programs ask, too; else until the program ends. */
+	spellsRight(word: string, lasts: boolean): Promise<void>;
+}
+/** A browser does it by itself. */
+export const noSpelling: Spelling = { misspelled: async () => null, meant: async () => [], spellsRight: async () => {} };
+
 /** What is around a page: VS Code's window, or the program behind a browser. */
-export interface Shell {
+export interface Shell extends Spelling {
 	begin(): Promise<Begun>; // A page's first question.
 	shows(place: Place): Promise<void>; // The page shows this now: its tab takes the name and the mark, and comes back to it.
 	keep(state: unknown): Promise<void>; // A few KB of the page's own, e.g. a message that is not sent yet.

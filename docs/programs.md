@@ -15,6 +15,13 @@ One page and one engine, put together in two ways. Both work on the same folder,
   models. After a restart they are there again, with what was typed and not sent, and each has still one tab. The one in front is marked in the side bar.
 - **From the editor:** selected text, files, a problem ("Fix with Arbor") and the terminal's text go into the message box of the
   session that was in front last.
+- **The spelling in the message box** is checked on Windows, by the checker that comes with it: a wavy line stands under what it doesn't
+  know. A right click on such a word has what may be meant, *Add to the dictionary* (Windows' own, which other programs ask, too) and
+  *Ignore*, until VS Code is closed. Arabic words are checked as Arabic ones, others in the first of your Windows languages with their
+  letters. The word you are typing is left alone, and so are code, addresses, paths, names after `@` and `/`, and words with digits, `_` or
+  capitals inside. Nothing leaves the computer. A program of about 100 MB stays for it from the first word until the last tab is closed.
+  *Settings > Look > Check the spelling* switches it off, and so does Windows' own *Highlight misspelled words*. On macOS and Linux
+  nothing is checked; in `arbor web` the browser does it in its own way.
 - **Files** named in a chat open beside it. What a session changed is shown as before and after in VS Code's own view.
 - **A file on another computer** (`\\server\...`) that a chat names is never looked at by itself, as Windows would sign the user in there.
   A click on one asks first and names the whole path. The user's own folders there, a session's, a project's or one that is open, work

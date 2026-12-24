@@ -4,7 +4,7 @@ import type {
 	Backend, BrowserPage, Chat, Connector, Event, Item, KnownProvider, McpServer, Memo, Message, ModelInfo, Place, Program, Project, Provider,
 	Schedule, ScheduleInfo, SessionInfo, Setting, SettingValue, Shell, ToolItem, Total, Usage,
 } from "../api";
-import { applyChange, type Change, ModelError } from "../api";
+import { applyChange, type Change, ModelError, noSpelling } from "../api";
 import { madeUpSession } from "./host";
 import { madeUpFiles, madeUpHistory, madeUpVault } from "./shelves";
 
@@ -206,6 +206,7 @@ const SETTINGS: Setting[] = [
 	setting("rules.prompt", "Rules", "System prompt", "What every model is told about its work, in place of Arbor's own. New sessions take a change.", { type: "text", lines: true }, "You work for the user.\n\n# Work\n\nLook before you change something.\n\n# Answers\n\nSay what you did, in a few words."),
 	setting("look.shows", "Look", "How much a chat shows", "Simple: the answers, and one line for the work between them. Steps: a row for each step. Everything: commands and their output are open, too.", { type: "list" }, []),
 	setting("look.context", "Look", "Context: how full it is", "Beside the button that sends. Switched off, a bar still comes once it is nearly full.", { type: "switch" }, true),
+	setting("look.spelling", "Look", "Check the spelling", "In the message box, in VS Code on Windows: a wavy line under what Windows doesn't know. A browser has its own switch for it.", { type: "switch" }, true),
 	setting("look.thinking", "Look", "Show what the model thinks", "In every chat it is open while it is written, and stays open.", { type: "switch" }, false),
 	setting("commands.shell", "Commands", "Shell", "What commands are typed into.", { type: "choice", choices: [{ value: "auto", label: "The best that is there" }, { value: "powershell", label: "PowerShell" }] }, "auto"),
 	setting("commands.never", "Commands", "Never run", "Commands that begin so are refused.", { type: "list" }, ["shutdown", "format"]),
@@ -404,6 +405,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 	const parts = {
 		backend,
 		shell: {
+			...noSpelling,
 			begin: async () => made.begins,
 			shows: async () => {}, keep: async (state) => void (made.begins.kept = state), openPlace: async () => {}, brought: async () => made.brought.shift() ?? null, openFile: async () => {}, showFile: async () => {}, openChange: async () => {}, openLink: async () => {},
 			pickFolder: async () => FOLDER, pickFiles: async () => ["/made-up/assets/shelf.png", "/made-up/notes.txt"],

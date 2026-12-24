@@ -5,7 +5,7 @@ import { ArrowUp, Folder, Plus, Square, X, Zap } from "../../view/icons";
 import { modelOf, nameOfRef, refOf, useModelOptions, useOffered } from "../models";
 import { IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
-import { Field, Segments } from "../parts/field";
+import { Segments } from "../parts/field";
 import { Float } from "../parts/float";
 import { nextIndex } from "../parts/keys";
 import { draftOf, isKept, keepDraft } from "../kept";
@@ -14,6 +14,7 @@ import { nameOf, pathOf } from "../say";
 import { type Child, type Happening, names, useEffect, useLayoutEffect, useRef, useState } from "../view";
 import { Attached } from "./media";
 import { type Piece, written } from "./pieces";
+import { Written } from "./spelling";
 
 interface Begun extends Message { pieces: Piece[] }
 const NOTHING: Begun = { text: "", files: [], pieces: [] };
@@ -180,7 +181,7 @@ export function MessageBox(p: BoxProps) {
 						<div className="piece" key={index}>
 							<blockquote dir="auto">{quote}</blockquote>
 							<IconButton icon={<X size={14} />} label="Take this piece out" onPress={() => (change({ pieces: pieces.filter((_, at) => at !== index) }), field.current?.focus())} />
-							<Field
+							<Written
 								value={says} lines={1} label={`Reply to: ${quote.slice(0, 80)}`} placeholder="Your reply to this" onEnter={() => field.current?.focus()}
 								onChange={(next) => change({ pieces: latest.current.pieces.map((piece, at) => (at === index ? { ...piece, says: next } : piece)) })}
 							/>
@@ -189,7 +190,7 @@ export function MessageBox(p: BoxProps) {
 				</div>
 			)}
 			<Attached files={message.files} onRemove={(path) => change({ files: latest.current.files.filter((each) => each !== path) })} />
-			<Field
+			<Written
 				value={message.text} onChange={(text) => change({ text })} lines={1} label="Message" placeholder={pieces.length ? "Anything else? Enter sends all of it" : p.placeholder} hold={field}
 				onEnter={() => void send()} onKeyDown={onKeyDown} onPaste={(event) => take(event, event.nativeEvent.clipboardData)}
 			/>
