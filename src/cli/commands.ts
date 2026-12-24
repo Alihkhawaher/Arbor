@@ -42,7 +42,10 @@ const COMMANDS: Record<string, Command> = {
 		about: "doesn't ask any more; what can't be taken back still asks",
 		run: (chat) => chat.change({ asking: "bypass" }).then(() => chat.say("Bypass, for this session and until Arbor ends. /auto asks again.")),
 	},
-	auto: { about: "asks before what changes something", run: (chat) => chat.change({ asking: "auto" }) },
+	auto: {
+		about: "asks before what changes something, commands too",
+		run: (chat) => chat.change({ asking: "auto", ...(chat.info?.commands && { commands: false }) }),
+	},
 	new: {
 		about: "a new session in this folder",
 		async run(chat) {

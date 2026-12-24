@@ -49,6 +49,9 @@ export function SessionScreen({ id }: { id: string }) {
 	const list = useRef<LongListHold | null>(null);
 	const [settings] = useAsked(() => arbor.backend.settings(), [], "settings");
 	const thinks = settings?.values[THINKS] === true;
+	/** Another item at the end, or more of it. Not that it ended or was opened. */
+	const end = followed.chat?.items.at(-1);
+	const news = end && `${end.id} ${end.type === "tool" ? end.output.length : end.type === "compacted" ? 0 : end.text.length}`;
 	const draw = useMemo(() => {
 		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
 			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
@@ -58,7 +61,7 @@ export function SessionScreen({ id }: { id: string }) {
 		};
 		const menu = (item: MessageItem) => {
 			const { state, recorded } = latest.current ?? {};
-			return messageMenu(item, !recorded && (state === "idle" || state === "failed") && takeBack(item));
+			return messageMenu(!recorded && (state === "idle" || state === "failed") && takeBack(item));
 		};
 		const hand: Hand = { followed, leads, thinks, menu };
 		return (row: Shown): Child => <div className="column"><Row row={row} hand={hand} /></div>;
@@ -79,6 +82,7 @@ export function SessionScreen({ id }: { id: string }) {
 
 	if (!info) return <div className="screen"><Empty title="This session is gone"><Button onPress={() => go({ page: "chat", session: null }, true)}>New session</Button></Empty></div>;
 
+	const rows = followed.shown(working, !writes);
 	const asked = followed.chat?.items.find(waiting);
 	const send = async (message: Message): Promise<boolean> => {
 		// Words that were begun while something waits are the answer to it, and to nothing else. What waits now, not at the last drawing.
@@ -108,8 +112,8 @@ export function SessionScreen({ id }: { id: string }) {
 		<div className="screen narrow-aware">
 			<Head info={info} />
 			<LongList
-				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
-				onStart={() => void followed.older()}
+				key={id} items={rows} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
+				onStart={() => void followed.older()} news={news} asks={info.state === "waitsForYou" ? rows.findLast(({ items }) => items.some(waiting))?.key : undefined}
 			/>
 			<Beside info={info} onTakeBack={putBack} />
 			<Told state={info.state} why={failureOf(followed.chat?.items ?? [])?.text} />

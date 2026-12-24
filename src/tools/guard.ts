@@ -1,17 +1,17 @@
 /** Looks at a command before it runs: what it reads, changes, loses and sends out. It prevents mistakes, not attackers. */
 
-import type { Check, Need } from "../api";
+import type { Check, Need, ToolContext } from "../api";
 import { asksOf, followPipes, namesOf, onlyReads } from "./again";
 import { ask } from "./git";
 import { oneLine } from "./args";
 import { farPaths, isCompared } from "./far";
-import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath, slashes } from "./files";
+import { isDevice, isFar, isFolder, isInside, isStrange, pathOf, pathsFor, realPath } from "./files";
 import { leavesOf } from "./leaves";
 import { foldersOfGit, lossesOf, shownStep, type Copies } from "./losses";
-import { asksToRead, isArbors, type Where } from "./places";
+import { asksToRead, isArbors, namesArbors, type Where } from "./places";
 import { readLine, Unknown, type Known, type Shell } from "./reading";
 import { driftOf, filesOf, MOST_WORDS, stepsOf, withStarted, type Step } from "./steps";
-import { DELETERS, EMPTIERS, GOES, lists, LOSING, ofGit, programName } from "./words";
+import { DELETERS, EMPTIERS, GOES, lists, LOSING, NOWHERE, ofGit, programName } from "./words";
 
 export interface Look extends Pick<Check, "inPlan" | "changes"> {
 	needs: Need[];
@@ -19,10 +19,12 @@ export interface Look extends Pick<Check, "inPlan" | "changes"> {
 	undo: string[]; // How to get back what git forgets the name of, for the model.
 }
 
+type Asker = Where & Pick<ToolContext, "foreign">;
+
 /** Without this variable, an Arbor started here would take itself for the user's and could ask nothing. */
 const HIDES = /ARBOR_SESSION|\benv\s+(?:\S+\s+)*?(?:-|-\w{0,9}i\w{0,9}|--ignore-environment)\s|\benv:[\\/]?\w*\*|-UseNewEnvironment/i;
 
-export async function lookAt(line: string, shell: Shell, where: Where, copies: Copies): Promise<Look> {
+export async function lookAt(line: string, shell: Shell, where: Asker, copies: Copies): Promise<Look> {
 	const { folder } = where.session;
 	const free: Look = { needs: [], inPlan: true, changes: [], copy: [], undo: [] };
 	let known: Known | null = null;
@@ -38,7 +40,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 		if (known.does === "reads") return { ...free, needs: once(reads) };
 		const { steps } = stepsOf(line, shell, folder);
 		followPipes(steps, where);
-		return { ...free, changes: undefined, needs: once([asCommand(namesOf(steps, where)), ...reads]) };
+		return { ...free, changes: undefined, needs: once([...asCommand(namesOf(steps, where), where), ...reads]) };
 	}
 	const { steps, sure, words } = stepsOf(line, shell, folder);
 	const inPlan = `Plan mode runs only commands that are known to change nothing, and ${unknown || "this one"} isn't. Look with the other tools, or put it into the plan.`;
@@ -50,9 +52,10 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 	followPipes(steps, where);
 	const paths = pathsIn(steps);
 	const needs: Need[] = [];
-	const small = slashes(line).toLowerCase();
+	const messages = steps.filter(({ name }) => name === "git" || name === "gh")
+		.flatMap(({ args }) => args.filter((_, at) => /^(?:-[a-z]*m|--(?:message|body|title))$/.test(args[at - 1] ?? "")));
 	const own = paths.find((path) => !isFar(path) && isArbors(where, path));
-	if (own || small.includes(slashes(where.host.data).toLowerCase())) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
+	if (own || namesArbors(line, messages, where.host.data)) needs.push({ why: `Names one of Arbor's own files, which decide what is allowed: ${own ?? where.host.data}`, always: true });
 	if (/\barbor\b/i.test(line) && HIDES.test(line)) needs.push({ why: "Starts another Arbor that doesn't know it was started by a session", always: true });
 	const home = realPath(folder);
 	// A link may lead there, too.
@@ -72,7 +75,7 @@ export async function lookAt(line: string, shell: Shell, where: Where, copies: C
 			.find((word) => LOSING.has(programName(word)) || LOSING.has(word.toLowerCase()));
 		if (word) needs.push({ why: `The command can't be read for sure, and has \`${oneLine(word, 40)}\` in it`, always: true });
 	}
-	needs.unshift(asCommand(sure ? namesOf(steps, where) : null));
+	needs.unshift(...asCommand(sure ? namesOf(steps, where) : null, where));
 	for (const step of steps) if (!onlyReads(step, where)) needs.push(...reads(step, where));
 	return { needs: once(needs), inPlan, copy: losses.copy, undo: losses.undo };
 }
@@ -103,11 +106,16 @@ async function openAliases(steps: Step[]): Promise<void> {
 	}
 }
 
-function asCommand(names: string[] | null): Need {
+/** The yes for all commands of a session: it asks about them as in Bypass then. A turn with words from elsewhere neither has nor gets it. */
+const ALL = "commands";
+
+function asCommand(names: string[] | null, { session, host, foreign }: Asker): Need[] {
 	const why = "Runs a command";
-	if (!names?.length) return { why };
+	if (!foreign && host.allowed(session.id, ALL)) return [];
+	if (!names?.length) return [foreign ? { why } : { why,
+		again: { keys: [ALL], label: "in this session", until: "session" } }];
 	const label = `for ${names.map((name) => `\`${name}\``).join(", ")} in this project`;
-	return { why, again: { keys: names.map((name) => `command:${name}`), label, until: "project" } };
+	return [{ why, again: { keys: names.map((name) => `command:${name}`), label, until: "project" } }];
 }
 
 /** Each reason once. */
@@ -122,7 +130,7 @@ function reads(step: Step, where: Where): Need[] {
 	// `/c del a.txt`, `/e/y`: options.
 	const isOption = (text: string) => /^\/[\w?]*(?::|$)|^\/\/\w$/.test(text) || (step.shell !== "bash" && /^(?:\/[\w?]{1,2}(?= |$)|(?:\/\w)+$)/.test(text));
 	// A pattern may go through a link, and a `..` up from where one leads.
-	const named = step.pieces.filter(({ text, stars }, at) => !isCompared(step, at) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
+	const named = [...step.pieces, ...step.command.reads].filter(({ text, stars }, at) => !isCompared(step, at) && !NOWHERE.test(text) && (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
 	return named.flatMap((name) => {
 		const files = filesOf(name, step);
 		// What is too much to list here, or only the shell knows, may go through a link all the same.
