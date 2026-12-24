@@ -3,7 +3,7 @@
 import type { McpServer } from "../../api";
 import { clip, type Fields, hideInSchema, hider, pieceHider, say } from "../util";
 import { Client, type McpTool, ServerError, type Wire } from "./client";
-import { type Entry, entryOf, filled } from "./entry";
+import { type Entry, entryOf, faultOf, filled } from "./entry";
 import { SignIn } from "./signin";
 import { openProgram } from "./stdio";
 import { Forgotten, openOldSite, openSite, OtherForm, SignInNeeded, type Site } from "./web";
@@ -68,6 +68,8 @@ export class Server {
 		try {
 			const { row, secrets } = await filled(this.row, (name) => this.around.secret(name, session));
 			this.secrets = secrets;
+			const fault = faultOf(row, secrets.length > 0);
+			if (fault) throw new Error(fault);
 			const entry = entryOf(row);
 			const client = await (entry.program ? this.openProgram(entry) : this.openSite(entry));
 			this.client = client;

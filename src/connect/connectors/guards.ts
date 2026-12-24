@@ -3,6 +3,7 @@
  * action: one that has less of it now asks the user. That is against mistakes, not against a model that means harm.
  */
 
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Fields } from "../util";
 import type { Action, Guard, Kind, Step } from "./format";
@@ -30,6 +31,12 @@ export function guardText(connector: string, { why, blocked, after, check }: Gua
 }
 
 export const protectionOf = ({ kind, guard }: Action): Protection => JSON.parse(JSON.stringify({ kind, guard }));
+
+/** What a lasting yes is for: this action as long as it is of this kind, has this guard and says that it does this. */
+export function yesKey(connector: string, { name, kind, guard, about }: Action): string {
+	const said = createHash("sha256").update(JSON.stringify([kind, guard ?? null, about])).digest("hex").slice(0, 16);
+	return `connector:${connector}.${name}@${said}`;
+}
 
 export function isLooser(before: Protection | undefined, now: Protection): boolean {
 	if (!before) return false;

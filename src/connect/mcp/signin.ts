@@ -257,7 +257,7 @@ async function listen(port: number, state: string, issuer: string): Promise<{ ur
 		if (wrong) fail(new Error(`The sign-in didn't work: ${wrong}`));
 		else done(given.get("code") ?? "");
 	});
-	await new Promise<void>((ready, no) => server.once("error", (error: NodeJS.ErrnoException) => {
+	await new Promise<void>((ready, no) => server.on("error", (error: NodeJS.ErrnoException) => {
 		no(new Error(error.code === "EADDRINUSE" ? `Port ${port} is taken, and the sign-in must come back there.` : error.message));
 	}).listen(port, "127.0.0.1", ready));
 	return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/callback`, code, close: () => void server.close() };

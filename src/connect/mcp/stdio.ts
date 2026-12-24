@@ -57,7 +57,7 @@ export function openProgram(
 		over(error.code === "ENOENT" ? missing : `"${program.command}" can't be started: ${error.message}`);
 	});
 	child.on("close", (code, signal) => over(`The server ended by itself (${signal ?? `exit code ${code}`}).`));
-	child.stdin?.on("error", () => {});
+	for (const stream of [child.stdin, child.stdout, child.stderr]) stream?.on("error", () => {});
 	child.stderr?.setEncoding("utf8").on("data", errors).on("end", () => errors(null));
 	child.stdout?.setEncoding("utf8").on("data", (text: string) => {
 		const lines = text.split("\n");

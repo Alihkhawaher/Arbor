@@ -27,7 +27,7 @@ export const actions = [
 	},
 	{
 		name: "http_status",
-		description: "Whether a web address answers: its status, the address it led to, and how long it took. It doesn't read the "
+		description: "Whether a web address answers: its status, where it leads on to, and how long it took. It doesn't read the "
 			+ "page.",
 		kind: "read",
 		input: {
@@ -41,8 +41,9 @@ export const actions = [
 		},
 		guide: {
 			when: "To know whether a site or a service is up.",
-			returns: "{ ok, status, address, type, ms }, or { ok: false, error, ms } when nobody answers.",
-			watch: "ok is also false for a 404 or a 500, where a server did answer: look at status. Some servers refuse HEAD.",
+			returns: "{ ok, status, leadsTo, type, ms }, or { ok: false, error, ms } when nobody answers.",
+			watch: "ok is also false for a 404 or a 500, where a server did answer: look at status. Some servers refuse HEAD. It "
+				+ "doesn't go on to leadsTo by itself: call it for that address, if it matters.",
 			example: { url: "https://example.com" },
 		},
 		async run({ url, method = "GET", seconds = 10 }, ctx) {
@@ -50,10 +51,13 @@ export const actions = [
 			const began = Date.now();
 			const took = () => Date.now() - began;
 			try {
-				const reply = await ctx.fetch(url, { method, signal: AbortSignal.timeout(seconds * 1000) });
+				// A page elsewhere mustn't lead to an address in the user's own network: for that one Arbor asks.
+				const reply = await ctx.fetch(url, { method, redirect: "manual", signal: AbortSignal.timeout(seconds * 1000) });
 				void reply.body?.cancel().catch(() => {});
+				const to = reply.headers.get("location");
 				return {
-					ok: reply.ok, status: reply.status, address: reply.url, type: reply.headers.get("content-type"), ms: took(),
+					ok: reply.status < 400, status: reply.status, leadsTo: to && URL.canParse(to, url) ? new URL(to, url).href : null,
+					type: reply.headers.get("content-type"), ms: took(),
 				};
 			} catch (error) {
 				return { ok: false, error: reason(error), ms: took() };

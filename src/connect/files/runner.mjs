@@ -2,9 +2,10 @@
 // crashes takes nothing else along. One request comes in: { op: "describe" | "run", file, action, args, connector, data }.
 // Out go { type: "log", text }, { type: "secret", id, op, name, value }, and at the end one of
 // { type: "result", value }, { type: "refused", text } (the guard's check said no) and { type: "error", text }.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import Module from "node:module";
+import { dirname, isAbsolute, join, relative } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const send = (message) => new Promise((done) => (process.send ? process.send(message, () => done()) : done()));
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
@@ -117,7 +118,45 @@ async function refusal(action, args, ctx) {
 	}
 }
 
+/** Refuses code that the tests don't count for: Arbor only sees a change of the files in the connector's folder (`filesOf`). */
+function look(url, root) {
+	if (!url.startsWith("file:")) return;
+	const file = realpathSync(fileURLToPath(url));
+	const parts = relative(root, file).split(/[\\/]/);
+	if (isAbsolute(relative(root, file)) || parts.length > 7 || parts.some((part) => ["..", "node_modules", ".git"].includes(part)))
+		throw new Error(`${file} isn't loaded: nobody would notice when it changes after the tests. Code belongs in the connector's own `
+			+ "folder, not in node_modules and at most six folders deep.");
+}
+
+function onlyOwn(root) {
+	if (Module.registerHooks) {
+		return void Module.registerHooks({
+			resolve(name, from, next) {
+				const found = next(name, from);
+				look(found.url, root);
+				return found;
+			},
+		});
+	}
+	// Node before 22.15 and 23.5: `import` and `require` each in its own way.
+	Module.register(`data:text/javascript,${encodeURIComponent(`import { realpathSync } from "node:fs";
+		import { isAbsolute, relative } from "node:path"; import { fileURLToPath } from "node:url";
+		${look}
+		export async function resolve(name, from, next) {
+			const found = await next(name, from);
+			look(found.url, ${JSON.stringify(root)});
+			return found;
+		}`)}`);
+	const find = Module._resolveFilename;
+	Module._resolveFilename = function (...asked) {
+		const found = find.apply(this, asked);
+		if (isAbsolute(found)) look(pathToFileURL(found).href, root);
+		return found;
+	};
+}
+
 async function handle(request) {
+	onlyOwn(realpathSync(dirname(request.file)));
 	const loaded = await import(pathToFileURL(request.file).href);
 	const actions = loaded.actions ?? loaded.default?.actions ?? loaded.default;
 	if (!Array.isArray(actions))

@@ -15,12 +15,15 @@ test("time_now is the time in that zone", async () => {
 
 test("http_status tells a refusal, a silence and nobody there apart", async () => {
 	const server = http.createServer((ask, answer) => {
-		if (ask.url !== "/slow") answer.writeHead(418, { "content-type": "text/plain" }).end("teapot");
+		if (ask.url === "/old") answer.writeHead(302, { location: "/new" }).end();
+		else if (ask.url !== "/slow") answer.writeHead(418, { "content-type": "text/plain" }).end("teapot");
 	});
 	await new Promise((done) => server.listen(0, "127.0.0.1", done));
 	const url = `http://127.0.0.1:${server.address().port}`;
 	const { ok, status, type } = await run("http_status", { url });
 	assert.deepEqual({ ok, status, type }, { ok: false, status: 418, type: "text/plain" });
+	const old = await run("http_status", { url: `${url}/old` });
+	assert.deepEqual([old.ok, old.status, old.leadsTo], [true, 302, `${url}/new`]);
 	assert.equal((await run("http_status", { url: `${url}/slow`, seconds: 0.2 })).error, "no answer in time");
 	server.closeAllConnections();
 	await new Promise((done) => server.close(done));

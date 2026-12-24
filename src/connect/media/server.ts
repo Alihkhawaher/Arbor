@@ -10,8 +10,8 @@ import { kindOf, plainType, typeOf } from "./kinds";
 
 export interface Medium { type: string; bytes: Uint8Array; name: string }
 
-/** An address with `/v1` or what stands in its place, and a key or "". */
-export interface Place { url: string; key: string }
+/** An address with `/v1` or what stands in its place, and a key or "", with the reason when there would be one. */
+export interface Place { url: string; key: string; why?: string }
 
 const PATIENCE = 35 * 60_000; // Of silence: a model may have to load first, and a video takes long.
 const LIST_PATIENCE = 20_000;
@@ -215,10 +215,12 @@ export class MediaServer {
 		} catch {
 			// Then as it came.
 		}
+		const why = [401, 403].includes(status) && this.place.why ? ` ${this.place.why}` : "";
 		const wait = headers["retry-after"] ? ` Try again after ${headers["retry-after"]} s.` : "";
 		return new Refused(
 			this.hide(
-				`The media server refused this (${status}${field && `, field ${field}`}): ${words || "no reason given"}${wait}`
+				"The media server refused this "
+					+ `(${status}${field && `, field ${field}`}): ${words || "no reason given"}${wait}${why}`
 			),
 			status, field,
 		);
