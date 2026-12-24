@@ -2,12 +2,12 @@
 
 import type { Need } from "../api";
 import { oneLine } from "./args";
-import { isFar, pathOf, shown } from "./files";
+import { leadsFar, pathOf, shown } from "./files";
 import { foldersOfGit, shownStep } from "./losses";
 import type { Where } from "./places";
-import { addressesOf } from "./push";
-import type { Step } from "./steps";
-import { deploys, has, hasLetter, lists, names, ofGit } from "./words";
+import { pushOf, read } from "./push";
+import { isFolder, type Step } from "./steps";
+import { deploys, has, lists, names, ofGit } from "./words";
 
 const UNKNOWN = "only the shell knows where that is";
 const isOpen = (place: string) => /[$%`]/.test(place);
@@ -18,60 +18,76 @@ export function isThisComputer(server: string): boolean {
 }
 
 export async function leavesOf(steps: Step[], where: Where): Promise<Need[]> {
-	const places = new Map<string, string>(); // With why it asks.
+	const places = new Map<string, [to: string, why: string]>();
 	const unclear = new Set<string>();
 	const add = (place: string | null, why: string) => {
 		if (place === null || isOpen(place)) unclear.add(`${why}: ${UNKNOWN}`);
-		else places.set(place, why);
+		else places.set(place, [place, `${why}, to ${place}`]);
+	};
+	/** A yes for one branch is none for another: what is on `main` may go out to everybody at once. */
+	const push = (address: string, branches: string[] | null, own: string | null) => {
+		const place = isOpen(address) ? null : repository(address, where.session.folder);
+		if (place === undefined) return;
+		const read = "and everyone may be able to read what is there";
+		if (place === null) add(null, "Pushes");
+		else if (!branches) unclear.add(`Pushes to ${place}, ${read}: every branch or tag, or one that only git knows`);
+		else for (const branch of branches) places.set(`${place} ${branch}`, [`${branch} of ${place}`,
+			`Pushes to ${branch} of ${place}${own && own !== branch ? ` (the open branch here is ${own})` : ""}, ${read}`]);
 	};
 	const moved: string[] = []; // Addresses that remotes get in the same line: what is pushed may go there.
-	let pushes = false;
+	const pushed: [branches: string[] | null, own: string | null][] = [];
 	for (const step of steps) {
 		const { name, args } = step;
 		if (name === "git") {
 			const [sub, rest] = ofGit(args);
 			if (sub === "remote" && /^(?:add|set-url)$/.test(rest[0] ?? "")) moved.push(...rest.slice(1)
 				.filter((arg) => /[:$]/.test(arg)));
-			// The remote comes after `push`, too.
-			const inner = /^(?:subtree|lfs)$/.test(sub) && rest.includes("push")
-				? rest.slice(rest.indexOf("push") + 1).filter((arg) => !arg.startsWith("-")) : null;
-			const sent = sub === "push" ? rest : inner;
-			if (!sent || hasLetter(sent, "n") || has(sent, "--dry-run")) continue;
-			pushes = true;
+			const sent = sub === "push" ? rest : /^(?:subtree|lfs)$/.test(sub) ? sentBy(rest) : null;
+			if (!sent || read(sent).dry) continue;
 			const folders = foldersOfGit(step);
-			const all = await Promise.all(folders.map((folder) => addressesOf(folder, sent)));
-			if (!folders.length || all.includes(null)) add(null, `\`${shownStep(step)}\` pushes`);
-			for (const address of all.flatMap((some) => some ?? [])) pushed(address, where, add);
+			const all = await Promise.all(folders.map((folder) => pushOf(folder, sent, step)));
+			// A repository that the line makes first isn't there yet.
+			const isUnknown = ({ addresses }: (typeof all)[number], at: number) => !addresses
+				|| (!addresses.length && !moved.length && (step.drift !== "" || !isFolder(folders[at])));
+			if (!folders.length || all.some(isUnknown)) add(null, `\`${shownStep(step)}\` pushes`);
+			for (const { addresses, branches, own } of all) {
+				pushed.push([branches, own]);
+				for (const address of addresses ?? []) push(address, branches, own);
+			}
 		} else if (deploys(name, args)) add(deployed(step, where), `\`${shownStep(step)}\` puts something where others use it`);
 		else {
 			const place = sentTo(name, args);
 			if (place !== undefined) add(place, `\`${shownStep(step)}\` sends something out`);
 		}
 	}
-	if (pushes) for (const address of moved) pushed(address, where, add);
-	const again = (place: string): Need["again"] =>
-		({ keys: [`send:${place}`], label: `for ${oneLine(place, 60)}, until this session ends`, until: "session" });
+	for (const [branches, own] of pushed) for (const address of moved) push(address, branches, own);
+	const again = (place: string, to: string): Need["again"] =>
+		({ keys: [`send:${place}`], label: `for ${oneLine(to, 60)}, until this session ends`, until: "session" });
 	return [
 		...[...unclear].map((why): Need => ({ why, always: true })),
-		...[...places].map(([place, why]): Need => ({ why: `${why}, to ${place}`, always: true, once: true, again: again(place) })),
+		...[...places].map(([place, [to, why]]): Need => ({ why, always: true, once: true, again: again(place, to) })),
 	];
 }
 
-function pushed(address: string, where: Where, add: (place: string | null, why: string) => void): void {
-	const place = isOpen(address) ? null : repository(address, where.session.folder);
-	if (place !== undefined) add(place, "Pushes, and everyone may be able to read what is there");
+/** `git subtree push -P web origin pages`, `git lfs push origin main`: as `git push` has it, where the name is always the one there. */
+function sentBy(args: string[]): string[] | null {
+	const from = args.indexOf("push");
+	const all = args.filter((_, at) => at > from && !/^(?:-P|--prefix|-b|--branch|-m|--message|--annotate|--onto)$/.test(args[at - 1]));
+	const [to, ...refs] = all.filter((arg) => !arg.startsWith("-"));
+	return from < 0 ? null : [...all.filter((arg) => /^--(?:all|dry-run)$/.test(arg)), ...(to ? [to] : []), ...refs.map((ref) => (ref.includes(":") ? ref : `HEAD:${ref}`))];
 }
 
 /** `github.com/ana/hats`; undefined for a folder on this computer. */
 export function repository(address: string, folder: string): string | undefined {
 	const plain = address.trim().replace(/\/+$/, "").replace(/\.git$/, "");
 	const url = /^([a-z][\w+.-]*):\/\/([^/]*)\/?(.*)$/i.exec(plain);
-	if (url?.[1].toLowerCase() === "file") return undefined;
 	// `git@github.com:ana/hats`, not `C:\hats`.
 	const short = url ? null : /^([^/\\:]{2,}):\/?(.*)$/.exec(plain);
-	if (!url && !short) {
-		const path = pathOf(folder, plain);
-		return isFar(path) ? path : undefined;
+	const isFile = url?.[1].toLowerCase() === "file";
+	if (isFile || (!url && !short)) {
+		const [, , server = "", rest = ""] = url ?? [];
+		const path = pathOf(folder, !isFile ? plain : server && !isThisComputer(server) ? `//${server}/${rest}` : /^[a-z]:/i.test(rest) ? rest : `/${rest}`);
+		return leadsFar(path) ? path : undefined;
 	}
 	const [server, path] = url ? [url[2], url[3]] : [short?.[1] ?? "", short?.[2] ?? ""];
 	const own = server.slice(server.lastIndexOf("@") + 1).toLowerCase().replace(/^(?:www|ssh)\.github\.com/, "github.com");

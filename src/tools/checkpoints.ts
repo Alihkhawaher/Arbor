@@ -2,12 +2,12 @@
  * hooks are never touched. A restore takes back only what the session itself did, see `history.ts`. */
 
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Checkpoints, Host, SessionInfo, Stayed } from "../api";
 import { count } from "./args";
 import { LARGE, print, printOf, type Before, type Changes } from "./changes";
-import { entryAt, isFar, isInside, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
+import { entryAt, foundAt, isFar, isInside, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
 import { ask, git, type Answer } from "./git";
 import { ByPath, isBusy, neighbours, openIn, verdict, type Side, type Step, type Turn } from "./history";
 import type { Copies } from "./losses";
@@ -50,6 +50,11 @@ const among = (some: string[]) => {
 	const all = new Set(some);
 	return (name: string) => all.has(name) || [...name.matchAll(/\//g)].some(({ index }) => all.has(name.slice(0, index + 1)));
 };
+/** What git named there: only a link may lead elsewhere. */
+function listedAt(path: string) {
+	const found = lstatSync(path, { throwIfNoEntry: false });
+	return found?.isSymbolicLink() ? foundAt(path) : found;
+}
 const isRule = (name: string) => /(?:^|\/)\.gitignore$/.test(name);
 
 export class OwnCheckpoints implements Checkpoints, Copies {
@@ -136,7 +141,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			const others: string[] = [];
 			let [all, bytes] = [0, 0];
 			const paths = [...new Set(listed)].filter((name) => {
-				const found = statSync(join(repository.top, name), { throwIfNoEntry: false });
+				const found = listedAt(join(repository.top, name));
 				// Another repository in this one has its own history.
 				if (found?.isDirectory()) return others.push(name) < 0;
 				if (!found || (found.size <= LARGE && ++all <= MOST_NEW && (bytes += found.size) <= MOST_BYTES)) return true;
@@ -285,8 +290,8 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			if (lost) return lost.replace(/\/$/, "") === name ? "git ignores it" : `git ignores ${lost}`;
 			// 160000: a submodule, of which git holds only a commit's name.
 			if (fresh.some((one) => one.endsWith("/")) || known.some((one) => one.startsWith("160000 "))) return "there is another repository in it";
-			const files = statSync(real, { throwIfNoEntry: false })?.isFile() ? [name] : fresh;
-			const large = files.find((one) => (statSync(join(repository.top, one), { throwIfNoEntry: false })?.size ?? 0) > LARGE);
+			const files = foundAt(real)?.isFile() ? [name] : fresh;
+			const large = files.find((one) => (listedAt(join(repository.top, one))?.size ?? 0) > LARGE);
 			return large ? `${large} is too large for a checkpoint` : null;
 		}));
 	}
@@ -607,6 +612,6 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			return (repository && (await this.contents(repository, [side.id])).get(side.id)) ?? null;
 		}
 		if (side !== "?" && side.copy) return this.changes.content(session.id, side.copy);
-		return statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path) : null;
+		return foundAt(path)?.isFile() ? readFileSync(path) : null;
 	}
 }

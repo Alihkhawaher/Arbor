@@ -32,9 +32,9 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | A branch, tag or stash that git still knows by its number | asks as a command | runs; the result names the number |
 | **A loss without a copy**: ignored files, files outside the project, names that only the shell knows | asks each time | asks each time. A plain delete is told to use the recycle bin |
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
-| **What goes out**: a push, a deploy, an upload | asks once in a session for each place | the same |
+| **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
 | Arbor's own files, git's own (`.git`), the editor's settings | asks each time | asks each time |
-| Another computer's files (`\\server\...`) | asks each time | asks each time |
+| Another computer's files (`\\server\...`), read or changed by a tool or a command | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |
 | An MCP tool that says it only reads | runs | runs |
@@ -58,6 +58,15 @@ shell. Two readers look at it.
   program, so a change is made in both.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
+
+**Where a push goes.** The question names the repository and the branch that git would move there, by the settings that decide it
+(`push.default`, `remote.pushDefault`, `branch.<name>.pushRemote`, a remote's `push`, `git -c`): on a branch made from `origin/main`, a
+plain `git push` may go to `main`. A yes for one branch is none for another. When only git knows the branch, or the line changes branch
+or settings before it pushes, it asks each time.
+
+**Another computer.** On Windows a mere look at `\\server\share`, `//server/share` or `file://server/...` signs in there as the user. So a
+command with such a name in it asks, whatever it does, and Arbor doesn't look there before the yes, nor follow a link that leads there.
+Only the session's own folder is free, when it is on such a computer itself. A name that a program puts together as it runs isn't seen.
 
 The look is taken again right before the command runs. If a reason came up meanwhile that the user didn't see, it doesn't run. A
 command with more than 4,000 words always asks.

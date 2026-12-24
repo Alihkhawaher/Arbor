@@ -5,7 +5,7 @@ import { basename } from "node:path";
 import type { Host, SessionInfo, Workspace } from "../api";
 import type { Skills } from "./ask";
 import type { OwnCheckpoints } from "./checkpoints";
-import { isFar, pathOf, realPath, shown, slashes, spelled } from "./files";
+import { isStrange, pathOf, realPath, shown, slashes, spelled } from "./files";
 import { compare, decode, linesOf, sizeOf } from "./text";
 import { walk } from "./walk";
 
@@ -49,10 +49,11 @@ export class OwnWorkspace implements Workspace {
 	}
 
 	async exist(folder: string, paths: string[]): Promise<(string | null)[]> {
+		const own = realPath(folder);
 		return paths.map((path) => {
 			const whole = pathOf(folder, path);
 			// Asking for another computer's file would send it this user's name.
-			return !isFar(whole) && existsSync(whole) ? whole : null;
+			return !isStrange(whole, own) && existsSync(whole) ? whole : null;
 		});
 	}
 

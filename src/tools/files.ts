@@ -1,9 +1,9 @@
 /** Paths as models write them, where they lead, and how they are shown. */
 
 import { randomUUID } from "node:crypto";
-import { chmodSync, existsSync, lstatSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, parse, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 export const onWindows = process.platform === "win32";
 const sameCase = process.platform === "linux";
@@ -17,6 +17,8 @@ export function pathOf(folder: string, name: string): string {
 	let path = name.trim().replace(/[\t\n\r\b\f\v]/g, (sign) => CONTROL[sign]);
 	if (/^~(?=$|[\\/])/.test(path)) path = homedir() + path.slice(1);
 	if (onWindows) {
+		// The long way to write `C:\work` and `\\host\share`.
+		path = path.replace(/^[\\/]{2}[?.][\\/](?:(?=[a-z]:[\\/])|unc[\\/])/i, (sign) => (sign.length > 4 ? "\\\\" : ""));
 		// `/c/work` of Git Bash.
 		const drive = /^\/(?:mnt\/)?([a-z])(?=$|\/)/i.exec(path);
 		if (drive && !existsSync(resolve(folder, path))) path = `${drive[1]}:\\${path.slice(drive[0].length + 1)}`;
@@ -37,13 +39,44 @@ export const slashes = (path: string) => (onWindows ? path.replaceAll("\\", "/")
 /** As the model and the user read it: from the folder on when it is in there. */
 export const shown = (folder: string, path: string) => slashes(isInside(folder, path) ? relative(folder, path) || "." : path);
 
+const isShare = (path: string) => onWindows && /^[\\/]{2}/.test(path);
+export const isDevice = (path: string) => onWindows && /(^|[\\/])(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^\\/]*)?$/i.test(path);
 /** On another computer, or a device: even a look at it may send the user's sign-in there. */
-export function isFar(path: string): boolean {
-	return onWindows && (/^[\\/]{2}/.test(path) || /(^|[\\/])(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.[^\\/]*)?$/i.test(path));
+export const isFar = (path: string) => isShare(path) || isDevice(path);
+
+/** Where the first link after `base` leads, with what follows it; null without one. */
+function ledTo(path: string, base: string): string | null {
+	const names = relative(base, path).split(sep).filter(Boolean);
+	let at = base;
+	for (const [n, name] of names.entries()) {
+		at = join(at, name);
+		try {
+			const found = lstatSync(at, { throwIfNoEntry: false });
+			if (!found) return null;
+			if (found.isSymbolicLink()) return pathOf(dirname(at), join(readlinkSync(at), ...names.slice(n + 1)));
+		} catch {} // Closed to us: what is in it may not be.
+	}
+	return null;
 }
 
-/** Where it really is, after every link. What isn't there yet is added to what is. */
-export function realPath(path: string): string {
+/** The path without links. Each is looked at by itself: Windows would follow one to another computer, and sign in there. */
+function followed(path: string, own: string, left = 40): string {
+	const base = !isFar(path) ? parse(path).root : own && !isDevice(path) && isInside(own, path) ? own : null;
+	const to = onWindows && base !== null && left ? ledTo(path, base) : null;
+	return to === null ? path : followed(to, own, left - 1);
+}
+
+/** Whether it is on another computer or a device, by its name or by a link. */
+export const leadsFar = (path: string) => onWindows && isFar(followed(path, ""));
+/** The same, but for what is in `own`: a session's folder may be on another computer itself. */
+export function isStrange(path: string, own: string): boolean {
+	const real = followed(path, own);
+	return isDevice(real) || (isShare(real) && !isInside(own, real));
+}
+
+/** Where it really is, after every link. What isn't there yet is added to what is. On another computer it looks only in `own`. */
+export function realPath(name: string, own = ""): string {
+	const path = followed(name, own);
 	if (isFar(path)) return path;
 	try {
 		return realpathSync.native(path);
@@ -57,7 +90,9 @@ export function realPath(path: string): string {
 export const itselfAt = (path: string) => (parse(path).root === path ? path : join(realPath(dirname(path)), basename(path)));
 
 /** What stands there; a link is one, wherever it leads. */
-export const entryAt = (path: string) => (isFar(path) ? undefined : lstatSync(path, { throwIfNoEntry: false }));
+export const entryAt = (path: string) => (isFar(path) || leadsFar(dirname(path)) ? undefined : lstatSync(path, { throwIfNoEntry: false }));
+/** What it leads to, unless that is far. */
+export const foundAt = (path: string) => (leadsFar(path) ? undefined : statSync(path, { throwIfNoEntry: false }));
 
 /** The folder and those above it, the nearest first. */
 export function upFrom(folder: string): string[] {

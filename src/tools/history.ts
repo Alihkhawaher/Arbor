@@ -1,7 +1,7 @@
 /** Whose change it is: what a session did to each file, turn by turn, and whether nobody else touched the file since. */
 
 import type { Item, SessionInfo } from "../api";
-import { isFar, isInside, realPath, spelled } from "./files";
+import { isInside, leadsFar, realPath, spelled } from "./files";
 
 /** A turn, from its message to its end; or a restore, which has no `item`. Its place in the list is its number. */
 export interface Turn {
@@ -58,7 +58,7 @@ export function neighbours({ id, folder }: SessionInfo, all: SessionInfo[]): Ses
 	};
 	const own = realPath(folder);
 	return all.filter((one) => {
-		if (isFar(one.folder) || isOwn(one.id)) return false;
+		if (leadsFar(one.folder) || isOwn(one.id)) return false;
 		const other = realPath(one.folder);
 		return isInside(own, other) || isInside(other, own);
 	});

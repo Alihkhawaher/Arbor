@@ -8,6 +8,7 @@ import { slashes } from "./files";
 import { lookAt, type Look } from "./guard";
 import type { Copies } from "./losses";
 import { asksToEdit } from "./places";
+import { pushOf } from "./push";
 import type { Shell } from "./reading";
 
 const context = madeUpContext();
@@ -215,15 +216,15 @@ test("what git add makes known, and the temporary folder without a project in it
 
 test("what leaves this computer", async () => {
 	const cases: [string, string][] = [
-		["git push", "github.com/ana/hats"], ["git push origin main", "github.com/ana/hats"], ["git push here", ""],
+		["git push", "github.com/ana/hats main"], ["git push origin main", "github.com/ana/hats main"], ["git push here", ""],
 			["git push -n", ""], ["git push $x", "?"],
-		["git push https://a@example.com:443/x.git", "example.com/x"], ["git push git@example.com:a/b.git", "example.com/a/b"],
+		["git push https://a@example.com:443/x.git", "example.com/x main"], ["git push git@example.com:a/b.git", "example.com/a/b main"],
 			["git -C $x push", "?"],
 		["npx vercel --prod", "vercel --prod"], ["npx gh-pages -d dist", "gh-pages"], ["yarn vercel deploy", "vercel deploy"], ["npx firebase-tools deploy", "firebase deploy"],
 			["npx vercel dev", ""],
-		["git remote add x https://example.com/y && git push x", "example.com/y"], ["git push --force", "! github.com/ana/hats"],
-			["git push origin main --tags -f", "! github.com/ana/hats"],
-		["git push origin :main", "! github.com/ana/hats"], ["git push --force-with-lease", "! github.com/ana/hats"],
+		["git remote add x https://example.com/y && git push x", "example.com/y main"], ["git push --force", "! github.com/ana/hats main"],
+			["git push origin main --tags -f", "! ?"],
+		["git push origin :main", "! github.com/ana/hats main"], ["git push --force-with-lease", "! github.com/ana/hats main"],
 			["vercel --prod", "vercel --prod"], ["vercel dev", ""],
 		["cd web && npm run deploy", "npm deploy in web"], ["scp a.txt ana@example.com:x", "example.com"],
 			["scp ana@example.com:x a.txt", ""], ["scp a.txt localhost:x", ""],
@@ -233,14 +234,64 @@ test("what leaves this computer", async () => {
 			["gh gist create a.txt", "gist.github.com"], ["kubectl apply -f a --context live", "kubectl --context live"],
 		["aws s3 cp a.txt s3://hats/x", "s3://hats"], ["aws s3 cp s3://hats/x a.txt", ""], ["git push 'open", "!"],
 			["npm install", ""], ["git fetch", ""],
+		["git push origin dev:main", "github.com/ana/hats main"], ["git push origin a b", "github.com/ana/hats a github.com/ana/hats b"], ["git push --tags", "?"], ["git push --all", "?"],
+			["git push origin tag v1", "github.com/ana/hats tag v1"], ["git push -o n", "github.com/ana/hats main"], ["git push -on", "github.com/ana/hats main"], ["git push -oan -f", "! github.com/ana/hats main"],
+			["git push --repo=here origin", "github.com/ana/hats main"], ["git push origin -d old", "! github.com/ana/hats old"],
+		["git switch old && git push", "?"], ["git switch old && git push origin old", "github.com/ana/hats old"], ["git config push.default upstream && git push", "?"],
+			["git config user.name a && git push", "github.com/ana/hats main"], ["git branch -u origin/x; git push origin main", "?"], ["GIT_DIR=x git push", "?"], ["export GIT_DIR=x; git push", "?"], ["git branch --show-current && git push", "github.com/ana/hats main"],
+			["git worktree add ../made-up -b x && cd ../made-up && git push", "?"],
+			["git --git-dir=x push", "?"], ["git clone https://example.com/x && cd x && git push", "?"], ["git add . && git commit -m x && git push", "github.com/ana/hats main"],
+		["git -c remote.new.url=https://example.com/z push new", "example.com/z main"], ["git -c url.https://example.com/.insteadOf=https://github.com/ push", "example.com/ana/hats main"],
+			["git -c remote.pushDefault=here push", ""], ["git -c branch.main.pushRemote=https://example.com/q push", "example.com/q main"],
+			["git -c push.default=upstream -c branch.main.merge=refs/heads/live push origin main", "github.com/ana/hats live"], ["git -c push.default=matching push", "?"],
+		["git subtree push --prefix web origin pages", "github.com/ana/hats pages"], ["git lfs push origin main", "github.com/ana/hats main"],
 	];
 	await Promise.all(cases.map(async ([line, wanted]) => {
 		const always = (await look(line)).needs.filter((need) => need.always);
 		const places = always.map((need) => (need.once ? need.again?.keys[0].replace("send:", "")
-			: /only the shell knows/.test(need.why) ? "?" : "!"));
+			: /only (?:the shell|git) knows/.test(need.why) ? "?" : "!"));
 		expect([...new Set(places)].join(" "), line).toBe(wanted);
 	}));
 }, 30_000);
+
+test("a push asks about the branch that git really moves", async () => {
+	const [here, there] = [join(folder, "..", "pushes"), join(folder, "..", "there.git")];
+	mkdirSync(here);
+	const run = (...args: string[]) => execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@example.com", ...args], { cwd: here, stdio: "pipe" }).toString();
+	run("init", "-b", "main");
+	run("init", "--bare", there);
+	run("commit", "--allow-empty", "-m", "one");
+	run("remote", "add", "origin", there);
+	run("push", "origin", "main");
+	run("checkout", "-b", "dev", "--track", "origin/main");
+	run("commit", "--allow-empty", "-m", "two");
+	run("branch", "other");
+	run("tag", "v1");
+	const cases: [settings: string[], args: string[], wanted: string | null][] = [
+		[["push.default=upstream"], [], "main"], [["push.default=tracking"], ["origin"], "main"], [["push.default=current"], [], "dev"], [["push.default=upstream"], ["origin", "dev"], "main"],
+		[["push.default=upstream"], ["origin", "HEAD"], "dev"], [["push.default=upstream"], ["origin", "other"], "other"], [["push.default=upstream"], ["origin", "dev:other"], "other"],
+		[["remote.origin.push=refs/heads/dev:refs/heads/main"], [], "main"], [["remote.origin.push=refs/heads/dev:refs/heads/main"], ["origin", "dev"], "main"],
+		[["remote.origin.push=HEAD:refs/heads/live"], [], "live"], [["remote.origin.push=refs/heads/*:refs/heads/x/*"], ["origin", "dev"], null],
+		[["push.default=matching"], [], null], [[], ["origin", "tag", "v1"], "tag v1"], [[], ["origin", "dev:refs/heads/x", "other"], "x other"], [["branch.dev.pushRemote=origin"], ["origin", "@"], "dev"],
+	];
+	for (const [settings, args, wanted] of cases) {
+		const before = settings.flatMap((one) => ["-c", one]);
+		const { branches } = await pushOf(here, args, { args: [...before, "push"], before: [], drift: "" });
+		expect(branches?.join(" ") ?? null, `${settings} push ${args.join(" ")}`).toBe(wanted);
+		const moved = [...run(...before, "push", "--dry-run", "--porcelain", ...args).matchAll(/^[ *+=]\t\S+:refs\/(?:heads\/)?(\S+)/gm)].map(([, name]) => name.replace("tags/", "tag "));
+		if (wanted) expect(moved.sort().join(" "), `git: ${settings} push ${args.join(" ")}`).toBe(wanted.split(/ (?=x|other)/).sort().join(" "));
+	}
+	const drifted = await pushOf(here, ["origin", "new"], { args: ["-c", "push.default=upstream", "push"], before: [], drift: "branch" });
+	expect(drifted.branches).toBeNull();
+	// The question says it, and a yes for one branch is none for another.
+	run("config", "push.default", "upstream");
+	run("remote", "set-url", "--push", "origin", "https://github.com/ana/hats.git");
+	const at = { ...context, session: { ...context.session, folder: here } };
+	const [plain, own] = await Promise.all(["git push", "git push origin HEAD"].map(async (line) => (await lookAt(line, "bash", at, copies)).needs.find((need) => need.always)));
+	expect(plain).toEqual({ why: "Pushes to main of github.com/ana/hats (the open branch here is dev), and everyone may be able to read what is there", always: true, once: true,
+		again: { keys: ["send:github.com/ana/hats main"], label: "for main of github.com/ana/hats, until this session ends", until: "session" } });
+	expect(own?.again?.keys).toEqual(["send:github.com/ana/hats dev"]);
+}, 60_000);
 
 test("what a lasting yes is for", async () => {
 	const cases: [string, string | null][] = [

@@ -41,11 +41,11 @@ export function deleteTool(changes: Changes, trash: Trash): Tool {
 	const pathFor = (args: Parameters<Tool["check"]>[0], context: ToolContext) => {
 		const path = pathIn(args, context);
 		if (/[*?]/.test(path)) throw new Error("Nothing was deleted: give one file or folder by its name, without * and ?.");
-		if (isFar(path)) return path;
 		// A link is deleted, not what it leads to.
-		const itself = itselfAt(path);
+		const itself = isFar(path) ? path : itselfAt(path);
 		const why = neverDeleted(itself, context);
 		if (why) throw new Error(`Nothing was deleted. Arbor never deletes ${slashes(path)}: ${why}.`);
+		if (isFar(itself)) return itself;
 		if (!entryAt(itself)) throw new Error(`Nothing is at ${slashes(path)}: there is nothing to delete.`);
 		return itself;
 	};

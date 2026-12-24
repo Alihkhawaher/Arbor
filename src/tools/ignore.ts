@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { slashes, spelled } from "./files";
+import { entryAt, slashes, spelled } from "./files";
 
 interface Rule {
 	keeps: boolean; // `!name`
@@ -104,6 +104,6 @@ export function projectFolders(folder: string): string[] {
 
 export function rulesIn(folder: string): Rules | null {
 	const file = join(folder, ".gitignore");
-	const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+	const text = entryAt(file)?.isFile() ? readFileSync(file, "utf8") : ""; // Git doesn't follow a link here either.
 	return text.trim() ? rulesOf(slashes(folder).replace(/\/$/, ""), text) : null;
 }

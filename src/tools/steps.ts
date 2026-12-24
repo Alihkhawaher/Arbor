@@ -3,11 +3,11 @@
 import { homedir } from "node:os";
 import { readdirSync, statSync } from "node:fs";
 import { join, parse, resolve } from "node:path";
-import { entryAt, isFar, onWindows, pathOf } from "./files";
+import { entryAt, isFar, leadsFar, onWindows, pathOf, realPath } from "./files";
 import { globPattern } from "./ignore";
 import { commandsOf, type Command, type Piece } from "./line";
 import type { Shell } from "./reading";
-import { GOES, isKnown, LEADS, ofGit, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
+import { GOES, has, isKnown, LEADS, ofGit, OTHER_NAMES, programName, RESERVED, set, SHELLS, STARTERS } from "./words";
 
 export interface Step {
 	name: string; // The program, as `programName` gives it. Empty: only something is written.
@@ -22,9 +22,13 @@ export interface Step {
 	given: string[] | null;
 	inner: boolean; // It is a shell whose code was read, and its commands follow.
 	changed: Set<string>; // Variables that have another value here than outside.
+	home: string; // The session's folder, which may be on another computer.
+	drift: Drift; // What the line did to git before.
 }
 
-export interface Steps { steps: Step[]; sure: boolean; words: number; changed: Set<string> }
+/** Another branch may be open than now, or git may have other settings. */
+export type Drift = "" | "branch" | "settings";
+export interface Steps { steps: Step[]; sure: boolean; words: number; changed: Set<string>; home: string; drift: Drift }
 
 const DEEPEST = 5; // Code within code within code.
 /** More than that nobody writes, and Arbor doesn't look through: it asks. */
@@ -94,7 +98,7 @@ function codeOf({ name, args, shell, pieces }: Step): [code: string, shell: Shel
 }
 
 export function stepsOf(line: string, shell: Shell, folder: string): Steps {
-	const all: Steps = { steps: [], sure: true, words: 0, changed: changedIn(line, shell) };
+	const all: Steps = { steps: [], sure: true, words: 0, changed: changedIn(line, shell), home: realPath(folder), drift: "" };
 	read(line, shell, [folder], 0, all, null);
 	return all;
 }
@@ -132,19 +136,38 @@ function read(line: string, shell: Shell, folders: string[], depth: number, all:
 }
 
 function add(command: Command, shell: Shell, at: string[], all: Steps, given: Step["given"]): Step {
-	const step = stepOf(command, shell, at, all.changed, given);
+	const step = stepOf(command, shell, at, all, given);
 	all.steps.push(step);
+	all.drift = driftOf(step);
 	return step;
 }
 
-function stepOf(command: Command, shell: Shell, at: string[], changed: Set<string>, given: Step["given"]): Step {
+const SETS = /^(?:push|remote|branch|url|include\w*|core\.(?:worktree|bare|sshcommand))\b/i;
+/** What git's settings and the open branch are after this step. */
+function driftOf({ name, args, before, pieces, command, drift }: Step): Drift {
+	if (drift === "settings" || command.sets.toLowerCase().startsWith("$env:git_")
+		|| (/^(?:|export|set|env)$/.test(name) && [...before, ...pieces].some(({ text }) => /^GIT_\w+=/.test(text)))) return "settings";
+	if (name === "gh") return /\b(?:checkout|clone|fork)\b/.test(args.slice(0, 2).join(" ")) ? "branch" : drift;
+	if (name !== "git") return drift;
+	const [sub, rest] = ofGit(args);
+	const names = rest.filter((arg) => !arg.startsWith("-"));
+	const reads = has(rest, "--get --get-all --get-regexp --list -l") || /^(?:get|list)$/.test(names[0] ?? "");
+	if (sub === "config" && !reads && (names.some((one) => SETS.test(one)) || has(rest, "-e --edit"))) return "settings";
+	if ((sub === "branch" && rest.some((arg) => /^(?:-u|--set-up|--unset-up|--edit)/.test(arg))) || (sub === "remote" && names[0] === "rename")) return "settings";
+	const moves = sub === "branch" ? rest.some((arg) => /^(?:-[a-z]*[mf]|--move|--force)/i.test(arg))
+		: /^(?:checkout|switch|symbolic-ref|init|clone|bisect)$/.test(sub) || (sub === "stash" && names[0] === "branch");
+	return moves ? "branch" : drift;
+}
+
+type Around = Pick<Step, "changed" | "home" | "drift">;
+function stepOf(command: Command, shell: Shell, at: string[], { changed, home, drift }: Around, given: Step["given"]): Step {
 	const program = programIn(command.words, shell);
 	const [first = null, ...pieces] = command.words.slice(program);
 	const before = command.words.slice(0, program);
 	const isFed = before.some((word) => programName(word.text) === "xargs") || (command.fed && shell === "powershell");
 	return {
 		name: first && !command.value ? nameOf(first.text, shell) : "", first, pieces, args: pieces.map((piece) => piece.text), before,
-		command, shell, at, given: given ?? (isFed ? at : null), inner: false, changed,
+		command, shell, at, given: given ?? (isFed ? at : null), inner: false, changed, home, drift,
 	};
 }
 
@@ -170,7 +193,7 @@ export function withStarted(step: Step): Step[] {
 		const text = OTHER_NAMES[plain] ?? plain;
 		// `yarn install` is yarn's own, `yarn vercel` isn't.
 		if (!isSure && !isKnown(programName(text))) break;
-		all.push(stepOf(alone(command, [text, ...more].map((text) => ({ ...pieces[at], text })).concat(pieces.slice(at + 1))), shell, last.at, last.changed, last.given));
+		all.push(stepOf(alone(command, [text, ...more].map((text) => ({ ...pieces[at], text })).concat(pieces.slice(at + 1))), shell, last.at, last, last.given));
 	}
 	return all;
 }
@@ -211,7 +234,7 @@ function lookedIn(step: Step): string[] {
 
 export function isFolder(path: string): boolean {
 	try {
-		return !isFar(path) && statSync(path).isDirectory();
+		return !leadsFar(path) && statSync(path).isDirectory();
 	} catch {
 		return false;
 	}
@@ -301,6 +324,7 @@ function matching(path: string, shell: Shell): string[] | null {
 		const next = part.includes("[") ? found.map((folder) => join(folder, part)).filter(entryAt) : [];
 		const isShown = (name: string) => shell !== "bash" || part.startsWith(".") || !name.startsWith(".");
 		for (const folder of found) {
+			if (leadsFar(folder)) return null;
 			try {
 				for (const name of readdirSync(folder)) if (isShown(name) && fits.test(name)) next.push(resolve(folder, name));
 			} catch {} // It isn't there, or can't be read: the shell finds nothing there either.

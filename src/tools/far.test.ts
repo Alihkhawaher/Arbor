@@ -1,0 +1,139 @@
+/** Nothing here touches a network: the names are made up, and what is tested is that nobody looks there before the yes. */
+
+import { beforeAll, expect, test } from "bun:test";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { madeUpContext, tempFolder } from "../testing";
+import { Skills } from "./ask";
+import { Changes } from "./changes";
+import { OwnCheckpoints } from "./checkpoints";
+import { deleteTool } from "./delete";
+import { editTool } from "./edit";
+import { farPaths } from "./far";
+import { entryAt, foundAt, onWindows, pathOf, realPath } from "./files";
+import { lookAt } from "./guard";
+import { rulesIn } from "./ignore";
+import type { Copies } from "./losses";
+import { asksToEdit, asksToRead, isGuarded } from "./places";
+import { readTool } from "./read";
+import type { Shell } from "./reading";
+import { endWorkers, findTool, searchTool } from "./search";
+import { isFolder, stepsOf } from "./steps";
+import { OwnWorkspace } from "./workspace";
+
+const LEADS: Partial<Record<Shell, string[]>> = {
+	bash: [
+		"cat //h1/s/a", "cat \\\\\\\\h1\\\\s", "cat '\\\\h1\\s\\a'", "A=//h1/s cat a", "cat < //h1/s/a", "ls > //h1/s/a",
+		"node -e \"x('\\\\\\\\\\\\\\\\h1\\\\\\\\s')\"", "python - <<E\nopen(r'\\\\h1\\s')\nE", "for f in //h1/s/*; do cat $f; done",
+		"ls //h1", "cd //h1/s && ls", "curl file://h1/s/a", "curl file:////h1/s/a", "grep x //h1/s/a", "grep -f //h1/s/a b",
+		"grep --exclude-from //h1/s/a b c", "git -C //h1/s status", "git clone file://h1/s/a", "git clone //h1/s/a",
+		"foo --file=//h1/s/a", "gcc -I//h1/s a.c", "cat '\\\\?\\UNC\\h1\\s\\a'", "bash -c 'cat //h1/s/a'", "curl -T a @//h1/s",
+	],
+	cmd: [
+		"type \\\\h1\\s\\a", "dir \\\\h1", "findstr /g:\\\\h1\\s\\a x b.txt", "findstr x \\\\h1\\s\\a",
+	],
+	powershell: [
+		"gc \\\\h1\\s\\a", "[IO.File]::ReadAllText('\\\\h1\\s\\a')", "$x='\\\\h1\\s'", "gc FileSystem::\\\\h1\\s\\a",
+		"sls -Path \\\\h1\\s\\a x", "sls x \\\\h1\\s\\a", "gc -Path:\\\\h1\\s\\a", "gc \"\\\\$server\\c$\\a\"", "dir a,\\\\h1\\s",
+		"& '\\\\h1\\s\\a.exe'", "gc //h1/s/a",
+	],
+};
+const STAYS: Partial<Record<Shell, string[]>> = {
+	bash: [
+		"curl https://example.com/a//b/c", "cmd //c dir", "taskkill //F //PID 12", "xcopy //e/y a b", "docker run -v //c/work:/app x",
+		"rg \"//nolint\" src", "grep -rn \"//foo/bar\" src", "grep -e '//foo/bar' src", "bazel build //src/main:app",
+		"echo '//foo/bar'", "git commit -m '//foo/bar x'", "sed 's//foo/g' a", "git clone https://x.com/a.git",
+		"findstr //s //i foo a", "node -e 'a.split(\"\\\\n\\\\n\")'", "awk '//foo/ {print}' a",
+		"curl file://localhost/c:/a file:///c:/a", "ls C://work/a", "foo > /dev/null", "cat <<E > a.md\n//foo/bar \\\\h\\s\nE",
+	],
+	cmd: [
+		"type a > nul",
+	],
+	powershell: [
+		"ls | ? { $_.FullName -notmatch '\\\\node_modules\\\\bin' }", "gc a | sls '\\\\bin\\\\Debug'",
+		"$a -replace '\\\\xx\\\\yy','\\\\zz\\\\y'", "gc 'C:\\\\work\\\\a'", "gc HKLM:\\\\Software\\\\a",
+		"[IO.Directory]::GetFiles('\\\\.\\pipe\\')", "$a.Split('\\\\')", "gc '\\\\?\\C:\\work\\a'",
+	],
+};
+const copies: Copies = { now: async () => "", without: async (_, paths) => paths.map(() => null) };
+const context = madeUpContext();
+const { folder } = context.session;
+const FAR = "\\\\made-up.invalid\\share";
+let hasLinks = false;
+
+beforeAll(() => {
+	mkdirSync(join(folder, "web"));
+	writeFileSync(join(folder, "web/a.txt"), "word");
+	try {
+		// With its kind given, Node doesn't look at what a link leads to.
+		symlinkSync(`${FAR}\\a.txt`, join(folder, "file.txt"), "file");
+		symlinkSync(FAR, join(folder, "linked"), "dir");
+		symlinkSync(join(folder, "linked"), join(folder, "twice"), "dir");
+		symlinkSync(join(folder, "round"), join(folder, "round"), "dir");
+		symlinkSync(join(folder, "web"), join(folder, "near"), "dir");
+		hasLinks = true;
+	} catch {} // Not every system lets us.
+});
+
+test.skipIf(!onWindows)("a command that names another computer asks, in Bypass too, also when it only reads", async () => {
+	const reaches = async (line: string, shell: Shell) =>
+		(await lookAt(line, shell, context, copies)).needs.filter(({ why, always }) => always && why.startsWith("Reaches for another computer")).length;
+	for (const [shell, lines] of Object.entries(LEADS) as [Shell, string[]][]) for (const line of lines) expect(await reaches(line, shell), `${shell}: ${line}`).toBe(1);
+	for (const [shell, lines] of Object.entries(STAYS) as [Shell, string[]][]) for (const line of lines) expect(await reaches(line, shell), `${shell}: ${line}`).toBe(0);
+	expect((await lookAt("cat //h1/s/a", "bash", context, copies)).needs[1]).toEqual({ why: "Reaches for another computer, which may be told who the user is: //h1/s/a", always: true });
+}, 30_000);
+
+test.skipIf(!onWindows)("the session's own folder may be on another computer", () => {
+	const away = madeUpContext({ folder: `${FAR}\\hats` });
+	const own = `${FAR}\\hats\\web\\a.txt`;
+	expect(asksToRead(away, own)).toBeNull();
+	expect(asksToRead(away, pathOf(folder, "//MADE-UP.invalid/share/hats/a"))).toBeNull();
+	expect(asksToRead(away, pathOf(folder, "\\\\?\\UNC\\made-up.invalid\\share\\hats\\a"))).toBeNull();
+	expect(asksToEdit(away, own)).toMatchObject({ why: "Changes files", again: { keys: ["edit"] } });
+	expect(asksToEdit(away, `${FAR}\\hats\\.git\\config`)).toEqual({ why: "Changes a file of git's own, which can start programs: .git/config", always: true });
+	expect(isGuarded(away, `${FAR}\\hats\\.arbor\\hooks.json`)).toBe(true);
+	for (const other of [`${FAR}\\cats\\a`, `${FAR}\\hats\\..\\a`, "\\\\other.invalid\\share\\hats\\a", `${FAR}\\hats\\nul`]) {
+		expect(asksToRead(away, pathOf(folder, other))).toMatchObject({ always: true });
+		expect(asksToEdit(away, pathOf(folder, other))).toMatchObject({ always: true });
+	}
+	const { steps } = stepsOf("cat //made-up.invalid/share/hats/a //made-up.invalid/share/b", "bash", away.session.folder);
+	expect(farPaths(steps)).toEqual(["//made-up.invalid/share/b"]);
+});
+
+test.skipIf(!onWindows)("a link that leads to another computer asks, and nobody looks there before", async () => {
+	if (!hasLinks) return;
+	const at = (name: string) => join(folder, name);
+	expect([realPath(at("file.txt")), realPath(at("linked/x")), realPath(at("twice/x"))]).toEqual([`${FAR}\\a.txt`, `${FAR}\\x`, `${FAR}\\x`]);
+	expect(realPath(at("near/a.txt"))).toBe(realPath(at("web/a.txt")));
+	expect([foundAt(at("file.txt")), entryAt(at("twice/x")), isFolder(at("linked"))]).toEqual([undefined, undefined, false]);
+	expect(entryAt(at("linked"))?.isSymbolicLink()).toBe(true);
+	expect(foundAt(at("near/a.txt"))?.size).toBe(4);
+	expect(realPath(at("round/x"))).toContain("round");
+	for (const name of ["file.txt", "linked/x", "twice/x"]) {
+		expect(asksToRead(context, at(name)), name).toMatchObject({ always: true });
+		expect(asksToRead(context, at(name))?.why, name).toContain("which leads to \\\\made-up.invalid");
+		expect(asksToEdit(context, at(name)), name).toMatchObject({ always: true });
+	}
+	const changes = new Changes(tempFolder());
+	const trash = { refuses: async () => null, take: async () => {} };
+	const always = async (needs: Promise<{ needs?: { always?: boolean }[] }> | { needs?: { always?: boolean }[] }) => (await needs).needs?.some((need) => need.always);
+	expect(await always(readTool(changes).check({ file_path: "twice/x" }, context))).toBe(true);
+	expect(await always(editTool(changes).check({ file_path: "file.txt", old_string: "a", new_string: "b" }, context))).toBe(true);
+	expect(await always(deleteTool(changes, trash).check({ file_path: "linked/x" }, context))).toBe(true);
+	expect(await always(searchTool.check({ pattern: "a", path: "linked" }, context))).toBe(true);
+	expect(await always(findTool.check({ pattern: "twice/*.ts" }, context))).toBe(true);
+	// A search of the folder leaves such a link out.
+	expect((await searchTool.run({ pattern: "word" }, context)).text).toBe("1 match in 1 file.\nweb/a.txt:1: word");
+	endWorkers();
+	for (const line of ["cat linked/x", "cat twice/*", "cat < file.txt", "cd linked && git push", "foo twice/x"]) {
+		expect((await lookAt(line, "bash", context, copies)).needs.some((need) => need.always), line).toBe(true);
+	}
+	const workspace = new OwnWorkspace(new OwnCheckpoints(tempFolder(), changes), new Skills([]));
+	expect(await workspace.exist(folder, ["file.txt", "linked/x.png", "web/a.txt", `${FAR}\\a.png`])).toEqual([null, null, at("web/a.txt"), null]);
+	const other = tempFolder();
+	symlinkSync(`${FAR}\\rules`, join(other, ".gitignore"), "file");
+	mkdirSync(join(other, ".arbor/skills"), { recursive: true });
+	symlinkSync(`${FAR}\\skill`, join(other, ".arbor/skills/one"), "dir");
+	expect(rulesIn(other)).toBeNull();
+	expect(new Skills([]).all(other)).toEqual([]);
+}, 30_000);

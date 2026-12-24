@@ -16,8 +16,8 @@ export async function walk(folder: string, session: string, signal: AbortSignal,
 	const isMeant = upFrom(folder).some((path) => NEVER.has(basename(path))
 		|| (path !== dirname(path) && isLeftOut(rules, slashes(path), basename(path), true)));
 	// A link may lead to where a question would be asked.
-	const own = [folder, session].map(realPath);
-	const isOwn = (path: string) => own.some((one) => isInside(one, realPath(path)));
+	const own = [folder, session].map((one) => realPath(one));
+	const isOwn = (path: string) => own.some((one) => isInside(one, realPath(path, one)));
 	const found: string[] = [];
 	const go = async (at: string, rules: Rules[]): Promise<void> => {
 		const entries = await readdir(at, { withFileTypes: true }).catch(() => []); // Closed to us, or gone meanwhile.
@@ -32,8 +32,7 @@ export async function walk(folder: string, session: string, signal: AbortSignal,
 				if (folders) found.push(`${path}/`);
 				inner.push(go(path, here));
 			} else if (entry.isFile()) found.push(path);
-			else if (entry.isSymbolicLink()) inner.push(stat(path)
-				.then((there) => void (there.isFile() && isOwn(path) && found.push(path)), () => {}));
+			else if (entry.isSymbolicLink() && isOwn(path)) inner.push(stat(path).then((there) => void (there.isFile() && found.push(path)), () => {}));
 		}
 		await Promise.all(inner);
 	};

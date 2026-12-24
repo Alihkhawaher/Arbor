@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import type { Args, Check, Tool, ToolContext, ToolResult } from "../api";
 import { count, isTrue, reason, schema, stopIfAsked, textOf } from "./args";
 import type { Changes } from "./changes";
-import { isFar, shown, slashes, writeWhole } from "./files";
+import { isStrange, realPath, shown, slashes, writeWhole } from "./files";
 import { asksToEdit } from "./places";
 import { notThere, pathIn } from "./read";
 import { compare, decode, diffOf, lineEnd, linesOf, sizeOf, withEnds } from "./text";
@@ -40,7 +40,7 @@ function tool(changes: Changes, given: (args: Args) => [old: string, now: string
 			const name = shown(context.session.folder, path);
 			const same = { inPlan: NOT_IN_PLAN, changes: [path], needs: [asksToEdit(context, path)] };
 			// Nothing on another computer is looked at before the user said yes.
-			if (isFar(path)) {
+			if (isStrange(path, realPath(context.session.folder))) {
 				const [old, now = ""] = given(args);
 				return { title: `Edit ${name}${isTrue(args, "replace_all") ? ", in every place" : ""}`, detail: diffOf(old, now), detailKind: "diff", ...same };
 			}
