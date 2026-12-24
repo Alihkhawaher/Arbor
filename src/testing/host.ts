@@ -95,6 +95,8 @@ export interface MadeUpContext extends ToolContext {
 	asked: string[];
 	/** The user's answers, one after the other; none left: the turn was stopped. */
 	replies: string[];
+	/** What it told by `did`. */
+	told: Parameters<ToolContext["did"]>[0][];
 	stop(): void;
 }
 
@@ -114,6 +116,8 @@ export function madeUpContext(session: Partial<SessionInfo> = {}, host = madeUpH
 		shown: "",
 		asked: [],
 		replies: [],
+		told: [],
+		did: (what) => void context.told.push(what),
 		stop: () => stopper.abort(),
 		output: (text) => void (context.shown += text),
 		ask: async (question) => reply(question),

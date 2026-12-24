@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ModelError } from "../api";
+import { ModelError, type ToolContext } from "../api";
 import { end, kit, type Kit, tool, until } from "./kit.test";
 import { Log } from "./log";
 
@@ -255,10 +255,10 @@ test("its own chat's change is told as well as another's; a yes in person, a scr
 const skill = (name: string, path = `/skills/${name}/SKILL.md`) =>
 	({ kind: "skill", name, path, state: "changed", added: 1, removed: 0, kept: true }) as const;
 const teach = (more: object = {}) => {
-	const own: { did?(what: object): void } = {};
+	const own: Partial<Pick<ToolContext, "did">> = {};
 	const it = tool("teach", {
 		run: async (_, context) => {
-			own.did = (context as any).did;
+			own.did = context.did;
 			own.did!({ changed: [skill("deploy"), skill("deploy", "/skills/deploy/run.sh")] });
 			return { ok: true, text: "ok" };
 		},

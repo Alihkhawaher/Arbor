@@ -18,7 +18,7 @@ type Change = {
 };
 type OfRules = Change & { changed: [Told] };
 /** `asked`: the user was asked about this very call, and said yes. */
-export type OwnContext = ToolContext & { item: number; readonly asked: boolean; did(what: { changed?: (Changed | Told)[] }): void };
+export type OwnContext = ToolContext & { item: number; readonly asked: boolean };
 /** In Arbor's own line an agent's words, as a title may be, stand in quotes and can't end them. */
 const quoted = (title: string) => {
 	const name = title.replace(/\s+/g, " ").replaceAll('"', "'").trim();
