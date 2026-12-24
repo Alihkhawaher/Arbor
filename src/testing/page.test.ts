@@ -1994,6 +1994,55 @@ describe("the page", () => {
 		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
 	});
 
+	inPage("after a session was deleted by the keyboard alone, the keyboard is on the one that took its place", async () => {
+		const seen: unknown[] = [];
+		for (const [where, pause] of [["browser", 0], ["browser", 300], ["vscode", 0], ["vscode", 300]] as const) {
+			await openAt({ page: "sessions" }, (program) => {
+				program.begins.where = where;
+				program.backend.remove = async (id) => {
+					await wait(pause);
+					program.list = program.list.filter((each) => each.id !== id);
+					program.tell({ type: "sessionGone", session: id });
+				};
+			});
+			await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+			await run(`${row("Smaller pictures for the app")}.focus()`);
+			await browser.key("Delete");
+			await browser.until("document.querySelector('dialog')");
+			await browser.key("Tab");
+			expect(await focused()).toBe("Delete");
+			await browser.key("Enter");
+			await browser.until("!document.querySelector('dialog')");
+			await wait(pause + 200);
+			await browser.rest();
+			seen.push([where, pause, made.list.some(({ id }) => id === "done"), await atRow()]);
+			await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+		}
+		expect(seen).toEqual((["browser", "vscode"] as const).flatMap((where) => [0, 300].map((pause) => [where, pause, false, "Why the search is slow with umlauts"])));
+	});
+
+	inPage("a session that goes while its question is open leaves the keyboard in the list, and one who went elsewhere keeps it there", async () => {
+		const gone = async (id: string) => {
+			made.list = made.list.filter((each) => each.id !== id);
+			made.tell({ type: "sessionGone", session: id });
+			await browser.rest();
+		};
+		await openAt({ page: "sessions" }, inBrowser);
+		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: true });
+		await run(`${row("Smaller pictures for the app")}.focus()`);
+		await browser.key("Delete");
+		await browser.until("document.querySelector('dialog')");
+		await gone("done");
+		if (await run("Boolean(document.querySelector('dialog'))")) await browser.key("Escape");
+		await browser.until("!document.querySelector('dialog')");
+		await browser.rest();
+		expect(await atRow()).toBe("Why the search is slow with umlauts");
+		await run("document.querySelector('.sessions > .field input').focus()");
+		await gone("slow");
+		expect(await run("document.activeElement.tagName")).toBe("INPUT");
+		await browser.send("Emulation.setFocusEmulationEnabled", { enabled: false });
+	});
+
 	inPage("a thousand sessions: only those in sight are drawn, and the one in front is brought into sight once", async () => {
 		await openAt({ page: "chat", session: "s700" }, (program) => {
 			inBrowser(program);
