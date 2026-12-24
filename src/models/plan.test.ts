@@ -177,17 +177,17 @@ test("the list: the plan's models, or what to do first", async () => {
 	const level = ["low", "medium", "high", "xhigh", "max"];
 	const it = begin({ models: [
 		{ value: "default", resolvedModel: "claude-opus-5-6", displayName: "Default (recommended)", description: "", supportedEffortLevels: level },
-		{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus", description: "Best", supportedEffortLevels: level },
+		{ value: "opus", resolvedModel: "claude-opus-5-6", displayName: "Opus", description: "Opus 5.6 · For complex work", supportedEffortLevels: level },
 		{ value: "sonnet[1m]", resolvedModel: "claude-sonnet-4-6", displayName: "Sonnet 4.6 (1M)", description: "Requires usage credits" },
 		{ value: "claude-sonnet-4-6", displayName: "Sonnet 4.6", description: "" },
 	] });
 	expect((await it.list()).map(({ id, name, context, thinking, price }) => [id, name, context, thinking.length, price])).toEqual([
-		["claude-opus-5-6", "Opus", 1_000_000, 4, null], ["claude-sonnet-4-6[1m]", "Sonnet 4.6 (1M) (billed beside your plan)", 1_000_000, 0, null],
+		["claude-opus-5-6", "Opus 5.6", 1_000_000, 4, null], ["claude-sonnet-4-6[1m]", "Sonnet 4.6 (1M) (billed beside your plan)", 1_000_000, 0, null],
 		["claude-sonnet-4-6", "Sonnet 4.6", 200_000, 0, null]]);
 	expect((await why(begin({ auth: "none" }).list())).message).toContain("isn't signed in");
 	expect((await why(begin({ auth: "api_key" }).list())).message).toContain("signed in with a key");
 	const none = models(() => null);
-	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Claude Code isn't on this computer");
+	expect((await why(none.list(it.server, new AbortController().signal))).message).toContain("Claude Code isn't on this computer, or Arbor doesn't find it. The one inside the Claude app doesn't count.");
 	expect(none.known.at(-1)).toMatchObject({ id: "claude-plan", local: false, fields: [{ key: "beyond", secret: false }] });
 });
 

@@ -60,27 +60,29 @@ program it is, as long as it does what [media-api.md](media-api.md) says. The li
 
 ## Claude with one's own subscription
 
-*Claude, with your subscription* stands last in the list of providers. It is an option: nothing chooses it by itself, and Claude by the key of
-its API stays beside it. Arbor runs the Claude Code that the user installed, unchanged, and that asks Claude. What is used counts for the
-plan's limits.
+*Claude, with your subscription* stands last in the list of providers. It is an option: nothing chooses it by itself, and Claude by the
+key of its API stays beside it. Arbor runs the Claude Code that the user installed, unchanged, and that asks Claude. What is used counts
+for the plan's limits.
 
 - **Before the first use**: install Claude Code as its [page](https://code.claude.com/docs/en/setup) says, type `claude` in a terminal and
-  sign in there. Then add the provider in Arbor's settings. When Claude Code isn't there, is too old (before 2.1.355), isn't signed in,
-  or is signed in with a key instead of a plan, the form says so and what to do.
-- **The sign-in is Claude Code's.** Arbor has no button for it, and never reads, copies or asks for it. Nor does it give Claude Code a key:
-  whatever in the environment would make it pay with one, or ask another server, is taken out.
-- **Arbor keeps the work.** Claude Code gets none of its own tools, no settings, no hooks, no `CLAUDE.md`, and reads no file that a message
-  names. It has Arbor's tools only. A call comes to Arbor, which asks, runs it and shows it like any other, and Claude Code waits for the
-  result. So modes, checkpoints, sub sessions and shortening a chat are as with any provider. A Claude Code that brings a tool of its own all
-  the same isn't used.
-- **A program is only a cache of a chat.** As long as a chat goes on, it goes to the same program, for five minutes after its last
-  answer, and at most four wait at a time. After a stop, after going back, with another model, or when a chat comes from another
-  provider, a new one gets the whole chat. Earlier thinking doesn't go along then. When Arbor ends, they end. While one runs in a folder,
-  Windows doesn't let that folder be renamed or deleted.
-- **Beyond the plan.** Who has turned on extra usage at Anthropic can be billed beside the plan. When Claude Code says that this is so, Arbor
-  stops the turn; that one request may be paid by then. *Beyond the plan: Go on* in the provider's settings turns this off. When the plan's
-  limit is reached, the chat says until when.
+  sign in there. The one that the Claude app keeps for itself doesn't count. Then add the provider in Arbor's settings. When Claude Code
+  isn't there, is too old (before 2.1.355), isn't signed in, or is signed in with a key instead of a plan, the form says so and what to
+  do.
+- **The sign-in is Claude Code's.** Arbor has no button for it, and never reads, copies or asks for it. Nor does it give Claude Code a
+  key: whatever in the environment would make it pay with one, or ask another server, is taken out.
+- **Arbor keeps the work.** Claude Code gets none of its own tools, no settings, no hooks, no `CLAUDE.md`, and reads no file that a
+  message names. It has Arbor's tools only. A call comes to Arbor, which asks, runs it and shows it like any other, and Claude Code waits
+  for the result. So modes, checkpoints, sub sessions and shortening a chat are as with any provider. A Claude Code that brings a tool of
+  its own all the same isn't used.
+- **A program is only a cache of a chat.** As long as a chat goes on, it goes to the same program, for five minutes after its last answer,
+  and at most four wait at a time. After a stop, after going back, with another model, or when a chat comes from another provider, a new
+  one gets the whole chat. Earlier thinking doesn't go along then. When Arbor ends, they end. While one runs in a folder, Windows doesn't
+  let that folder be renamed or deleted.
+- **Beyond the plan.** Who has turned on extra usage at Anthropic can be billed beside the plan. When Claude Code says that this is so,
+  Arbor stops the turn; that one request may be paid by then. *Beyond the plan: Go on* in the provider's settings turns this off. When the
+  plan's limit is reached, the chat says until when.
 - **What isn't there**: the price of a request, as the plan pays it; the level "off" for thinking; how much of the plan is used, which
   `/usage` in Claude Code shows.
-- `src/models/program.ts` starts the program and speaks with it, `src/models/plan.ts` makes answers of what it says. A part of what the two
-  say to each other is in no page of its maker, so a new version may need a new Arbor. The tests have a made-up program.
+- `src/models/program.ts` starts the program and speaks with it, `src/models/plan.ts` makes answers of what it says. A part of what the
+  two say to each other is in no page of its maker, so a new version may need a new Arbor. The tests have a made-up program; the real one,
+  2.1.355, was tried once against a made-up server, without an account.

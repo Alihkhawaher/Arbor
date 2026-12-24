@@ -20,7 +20,7 @@ const OLDEST = "2.1.355"; // The one that this was made with.
 const IDLE = 5 * 60_000; // Windows lets nobody rename or delete the folder that it runs in.
 const MOST = 4; // So many wait for the next message; each takes some 150 MB.
 const TOOL = "mcp__arbor__"; // Before each tool's name, as the program names the tools of a server.
-const HOW = "Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here.";
+const HOW = "The one inside the Claude app doesn't count. Install it as https://code.claude.com/docs/en/setup says, type claude in a terminal and sign in there. Then try again here.";
 const ARGS = [
 	"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 	"--no-session-persistence", "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
@@ -266,9 +266,11 @@ function modelsOf(list: Json[]): ModelInfo[] {
 		const id = (str(one?.resolvedModel) || str(one?.value)).replace(/\[1m\]$/i, "") + long;
 		if (!id || id === long || found.has(id)) continue;
 		const levels = all(one.supportedEffortLevels);
+		const [first] = str(one.description).split(" · "); // "Opus 5.6", where the name is only "Opus".
+		const name = str(one.displayName) || id;
 		const isBeyond = /usage credits|extra usage|\$\d/i.test(str(one.description));
 		const model: ModelInfo = {
-			id, name: `${str(one.displayName) || id}${isBeyond ? " (billed beside your plan)" : ""}`, context: 0, maxOutput: 0, takes: ["image", "pdf"],
+			id, name: `${first.startsWith(name) ? first : name}${isBeyond ? " (billed beside your plan)" : ""}`, context: 0, maxOutput: 0, takes: ["image", "pdf"],
 			tools: true, thinking: (["low", "medium", "high", "max"] as Thinking[]).filter((level) => levels.includes(level)), price: null,
 		};
 		complete("anthropic", model);
