@@ -1,9 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { Job, ModelInfo, ModelRequest, NewSession, PastSession, Server, SessionInfo, Stayed } from "../api";
+import { applyChange, type Item, type Job, type ModelInfo, type ModelRequest, type NewSession, type PastSession, type Server, type SessionInfo, type Stayed } from "../api";
 import { madeUpModels, MODEL, PROVIDER } from "../testing";
-import { always, end, fails, kit, sleep, tool, until } from "./kit.test";
+import { always, end, fails, type Kit, kit, sleep, tool, until } from "./kit.test";
 import { WORK } from "./prompt";
 
 afterEach(end);
@@ -136,14 +136,15 @@ test("back to a message and forth again, with the files and without", async () =
 	await it.rests(id);
 	const second = (await it.backend.open(id)).items[2].id;
 	await it.backend.restore(id, second, { files: true, chat: true });
-	expect(await it.rows(id)).toEqual(["message: One", "text: a"]);
+	const both = 'The chat and the files are as they were before the message "Two"';
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", `note: ${both}`]);
 	await it.backend.undoRestore(id);
-	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b"]);
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", `note: Undone: ${both}`]);
 	await fails(it.backend.undoRestore(id), "nothing to take back");
 	await it.backend.restore(id, second, { files: false, chat: true });
 	await it.backend.send(id, { text: "Three", files: [] });
 	await it.rests(id);
-	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Three", "text: c"]);
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", 'note: The chat is as it was before the message "Two"', "message: Three", "text: c"]);
 	expect(words(it.models.requests[2])).not.toContain("Two");
 	expect(it.copies.filter((what) => !what.startsWith("make"))).toEqual([`restore ${second}`, "undo"]);
 });
@@ -158,14 +159,70 @@ test("the chat names the files that a restore left as they are, and the restore 
 	await it.backend.send(id, { text: "Two", files: [] });
 	await it.rests(id);
 	const second = (await it.backend.open(id)).items[2].id;
-	const said = ["note: Left as they are, since something else changed them: a.ts, b.ts", "note: Left as it is, since something else may have changed it: c.ts"];
+	const said = 'The chat and the files are as they were before the message "Two". Left as they are, since something else changed them: a.ts, b.ts. Left as it is, since something else may have changed it: c.ts';
 	expect(await it.backend.restore(id, second, { files: true, chat: true })).toEqual(["a.ts", "b.ts", "c.ts"]);
-	expect(await it.rows(id)).toEqual(["message: One", "text: a", ...said]);
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", `note: ${said}`]);
 	expect(await it.backend.undoRestore(id)).toEqual(["a.ts"]);
-	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", ...said, "note: Left as it is, since something else changed it: a.ts"]);
+	expect(await it.rows(id)).toEqual(["message: One", "text: a", "message: Two", "text: b", `note: Undone: ${said}`, "note: Left as it is, since something else changed it: a.ts"]);
 	await fails(it.backend.undoRestore(id), "nothing to take back");
 	expect(await it.backend.restore(id, second, { files: false, chat: true })).toEqual([]);
 });
+
+/** The notes of restores in a chat, as they say now whether they can be undone. */
+const restores = (items: Item[]) => items.flatMap((item) => (item.type === "note" && item.undo !== undefined ? [item.undo] : []));
+
+test("a restore's note says whether it can be undone: on an open page, in a chat opened anew, after a restart, and to another program", async () => {
+	const gate = { open: () => {} };
+	const wait = new Promise<void>((done) => (gate.open = done));
+	const it = await kit([{ text: "a" }, { text: "b" }, { text: "c", wait }, { text: "d" }]);
+	const id = await it.start("One");
+	await it.rests(id);
+	await it.backend.send(id, { text: "Two", files: [] });
+	await it.rests(id);
+	const second = (await it.backend.open(id)).items[2].id;
+	const other = await kit([], [], { data: it.data });
+	/** As the pages do it: with a change missing, the chat is opened again. */
+	const shown = async ({ backend, engine }: Kit) => {
+		let chat = await backend.open(id);
+		engine.listen((event) => {
+			if (event.type === "chat" && event.session === id && !applyChange(chat, event.rev, event.change)) void backend.open(id).then((now) => (chat = now));
+		});
+		return () => restores(chat.items);
+	};
+	const [page, far] = [await shown(it), await shown(other)];
+	/** What each page that is open, and each program, has at the end. */
+	const all = async (...expected: boolean[]) => {
+		const now = async () => [
+			page(), far(), restores((await it.backend.open(id)).items), restores((await other.backend.open(id)).items),
+			restores((await it.backend.older(id, 1_000)).items),
+		];
+		const same = Array(5).fill(expected);
+		await until(async () => JSON.stringify(await now()) === JSON.stringify(same), 5_000).catch(() => {});
+		expect(await now()).toEqual(same);
+	};
+	await it.backend.restore(id, second, { files: true, chat: false });
+	await all(true);
+	// Another restore: only the last one can be undone.
+	await it.backend.restore(id, second, { files: true, chat: false });
+	await all(false, true);
+	// Nothing came of this turn.
+	await it.backend.compact(id);
+	await it.rests(id);
+	await all(false, true);
+	await (await kit([], [], { data: it.data })).backend.undoRestore(id);
+	await all(false, false);
+	await fails(it.backend.undoRestore(id), "nothing to take back");
+	await it.backend.restore(id, second, { files: false, chat: true });
+	await all(true);
+	// The chat goes on: from the first moment it can't be undone.
+	await it.backend.send(id, { text: "Three", files: [] });
+	await all(false);
+	await fails(it.backend.undoRestore(id), "working");
+	gate.open();
+	await it.rests(id);
+	await all(false);
+	await fails(it.backend.undoRestore(id), "nothing to take back");
+}, 30_000);
 
 test("a session that is taken away lies in the trash with its sub sessions", async () => {
 	const it = await kit([{ text: "a", wait: new Promise(() => {}) }]);

@@ -58,9 +58,13 @@ changes.
 ## Going back
 
 Before each message the files are kept as they are ([tools.md](tools.md), "Checkpoints"). At any message of theirs the user can go
-back to before it: the files, the chat, or both. Of the files only what this session did goes back; the chat names what stayed as it
-was. The restore itself can be undone until the chat goes on. The chat's file keeps
-everything; going back is a line in it, too.
+back to before it: the files, the chat, or both. Of the files only what this session did goes back.
+
+Each restore leaves one note at the end of the chat: what is as it was, before which message, and which files stayed as they are. The
+restore itself can be undone, once, until the chat goes on or there is another restore. The note offers that for as long as it is
+possible, also after a restart and in another window of Arbor. Undone, the note stays and says so. The model never reads it.
+
+The chat's file keeps everything; going back is a line in it, too.
 
 ## Sessions that a schedule begins
 

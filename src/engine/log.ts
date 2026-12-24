@@ -32,7 +32,7 @@ export type ResultEntry = Omit<ToolItem, "type" | "ask" | "output" | "written" |
 	t: "result"; call: string; text: string; media: string[]; whole?: Whole;
 };
 export type Whole = { detail?: string; output?: string };
-export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string };
+export type NoteEntry = { t: "note"; id: number; at: number; level: "info" | "error"; text: string; undo?: boolean }; // `undo`: only as `walk` gives it.
 export type CompactedEntry = {
 	t: "compacted"; id: number; at: number;
 	from: number; // The first item that is still sent word for word.
@@ -51,7 +51,8 @@ export type Entry =
 	| ({ t: "head"; id: number } & Head)
 	| { t: "left"; id: number; files: string[] } // Media that a provider refused: the model gets a line in their place.
 	| { t: "bare"; id: number } // What providers sealed in the answers before it is not sent any more.
-	| { t: "back"; to: number | null; files: boolean } // Taken back to before this item; null: only the files.
+	/** Taken back to before this item; null: only the files. `note`: what the page shows of it; Arbor 5.0 wrote none. */
+	| { t: "back"; to: number | null; files: boolean; note?: { id: number; at: number; text: string } }
 	| { t: "forth" }; // Takes the `back` before it back.
 type Line = Entry & { next: number };
 type Back = Extract<Line, { t: "back" }>;
@@ -69,17 +70,31 @@ export function idOf(entry: Entry): number {
 	return "id" in entry ? entry.id : 0;
 }
 
-/** The entries of a chat from the last one on, without what was taken back, until `take` returns true. `back`: where that was. */
+/** What a restore's note says once that was undone. */
+export const undone = (text: string) => `Undone: ${text}`;
+
+/**
+ * The entries of a chat from the last one on, without what was taken back, until `take` returns true. A restore comes as its note, and
+ * goes to `back` when it has none.
+ */
 function walk(path: string, take: (entry: Entry) => boolean | void, back?: (line: Back) => void) {
 	let gone = Number.POSITIVE_INFINITY;
-	let undone = false;
+	let isUndone = false;
+	let isLast = true; // As in `LogFile`: nothing but notes came after it.
 	readBack(path, (line: Line) => {
-		if (line.t === "forth") undone = true;
+		if (line.t === "note") return line.id < gone && take(line);
+		const undo = isLast && line.t === "back";
+		isLast = false;
+		if (line.t === "forth") isUndone = true;
 		else if (line.t === "session") return false;
 		else if (line.t === "back") {
-			if (!undone && line.next <= gone) back?.(line);
-			if (!undone && line.to !== null) gone = Math.min(gone, line.to);
-			undone = false;
+			const { to, note } = line;
+			const isShown = note && note.id < gone;
+			if (!note && !isUndone && line.next <= gone) back?.(line);
+			if (!isUndone && to !== null) gone = Math.min(gone, to);
+			const text = note && isUndone ? undone(note.text) : note?.text;
+			isUndone = false;
+			return isShown && take({ t: "note", level: "info", ...note, text: text!, undo });
 		} else if (idOf(line) < gone) return take(line);
 		return false;
 	});
@@ -296,7 +311,10 @@ export function itemsOf(entry: Entry): Item[] {
 		return items;
 	}
 	if (entry.t === "result") return [toolItem(entry)];
-	if (entry.t === "note") return [{ type: "note", id: entry.id, at: entry.at, level: entry.level, text: entry.text }];
+	if (entry.t === "note") {
+		const { id, at, level, text, undo } = entry;
+		return [{ type: "note", id, at, level, text, ...(undo !== undefined && { undo }) }];
+	}
 	if (entry.t === "compacted") {
 		const { id, at, before, after, summary } = entry;
 		return [{ type: "compacted", id, at, before, after, summary }];

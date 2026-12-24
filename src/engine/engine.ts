@@ -25,7 +25,7 @@ import {
 import type { EngineParts } from "./index";
 import { newId, reason, writeWhole } from "./disk";
 import { Gate } from "./hooks";
-import { allItems, lastWords, LogFile, readItems } from "./log";
+import { allItems, type Entry, lastWords, LogFile, readItems } from "./log";
 import { Servers } from "./servers";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
@@ -344,6 +344,7 @@ export class Core {
 		this.store.programs.release(folder);
 		if (!this.store.has(talk.id)) return;
 		talk.failed = typeof turn.outcome === "object";
+		this.canUndo(talk, turn.log?.last, true); // It wrote nothing: there was nothing to make shorter, for example.
 		const waited = talk.queue.length;
 		try {
 			this.collect(talk);
@@ -392,6 +393,18 @@ export class Core {
 		});
 	}
 
+	/** The last restore of a chat, if nothing came after it, can be undone from now on, or can't any more: its note says so. */
+	canUndo(talk: Talk, last: Entry | null | undefined, undo: boolean) {
+		if (last?.t === "back" && last.note) talk.change({ type: "set", id: last.note.id, fields: { undo } });
+	}
+
+	/** Nothing is undone while the session works, here or in another program. */
+	#withUndo(id: string, items: Item[]): Item[] {
+		const state = this.#state(id, new Set());
+		if (state !== "working" && state !== "waitsForYou") return items;
+		return items.map((item) => (item.type === "note" && item.undo ? { ...item, undo: false } : item));
+	}
+
 	/** Adds to the chat of a session that rests. */
 	write<T>(talk: Talk, work: (log: LogFile) => T): T {
 		const folder = this.store.folder(talk.id);
@@ -418,11 +431,12 @@ export class Core {
 		const all = new Map<number, Item>(items.map((item) => [item.id, item]));
 		for (const item of talk.live.items) all.set(item.id, item);
 		const sorted = [...all.values()].sort((a, b) => a.id - b.id);
-		return { session: id, rev: talk.live.rev, items: sorted.slice(-PAGE), more: more || sorted.length > PAGE };
+		return { session: id, rev: talk.live.rev, items: this.#withUndo(id, sorted.slice(-PAGE)), more: more || sorted.length > PAGE };
 	}
 
 	older(id: string, before: number) {
-		return readItems(this.store.log(this.store.session(id).id), before, PAGE);
+		const { items, more } = readItems(this.store.log(this.store.session(id).id), before, PAGE);
+		return { items: this.#withUndo(id, items), more };
 	}
 
 	// ---- What parts may ask

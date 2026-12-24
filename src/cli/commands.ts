@@ -107,7 +107,7 @@ const COMMANDS: Record<string, Command> = {
 			if (!item || !what) return;
 			await chat.program.backend.restore(id, item.id, what);
 			if (what.chat && !chat.box.text) chat.box.set(item.text);
-			chat.say("Done. /redo takes this back, once.");
+			chat.say("/redo takes this back, once.");
 		},
 	},
 	redo: { about: "takes the last /undo back", run: (chat) => chat.program.backend.undoRestore(session(chat)) },

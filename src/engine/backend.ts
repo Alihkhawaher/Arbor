@@ -9,7 +9,7 @@ import { chatFile } from "./chatfile";
 import { contextUse } from "./compact";
 import { newId, reason } from "./disk";
 import { type Core, isFolder } from "./engine";
-import { type Entry, findMessage, Log, type MessageEntry, readItem } from "./log";
+import { type Entry, findMessage, Log, type MessageEntry, readItem, undone } from "./log";
 import { dayOf, titleOf } from "./prompt";
 import type { Kept } from "./store";
 import { templates, useTemplate } from "./templates";
@@ -38,16 +38,14 @@ export function makeBackend(core: Core): Backend {
 	}
 
 	/** Names the files that a restore left as they are. */
-	function tell(id: string, stayed: Stayed[]): string[] {
-		for (const why of ["changed", "unclear"] as const) {
+	const left = (stayed: Stayed[]): string[] =>
+		(["changed", "unclear"] as const).flatMap((why) => {
 			const names = stayed.filter((one) => one.why === why).map(({ path }) => path);
-			if (!names.length) continue;
+			if (!names.length) return [];
 			const [as, them] = names.length === 1 ? ["it is", "it"] : ["they are", "them"];
 			const some = names.slice(0, 20).join(", ") + (names.length > 20 ? ` and ${names.length - 20} more` : "");
-			core.note(id, `Left as ${as}, since something else ${why === "changed" ? "changed" : "may have changed"} ${them}: ${some}`);
-		}
-		return stayed.map(({ path }) => path);
-	}
+			return [`Left as ${as}, since something else ${why === "changed" ? "changed" : "may have changed"} ${them}: ${some}`];
+		});
 
 	async function remove(id: string) {
 		for (const { id: child, parent } of store.sessions()) if (parent === id) await remove(child);
@@ -154,18 +152,27 @@ export function makeBackend(core: Core): Backend {
 		async restore(id, item, { files, chat }) {
 			if (!files && !chat) return [];
 			const stayed = await whileAtRest(id, async () => {
-				if (!findMessage(store.log(id), item)) throw new Error("There is no such message in this chat.");
+				const message = findMessage(store.log(id), item);
+				if (!message) throw new Error("There is no such message in this chat.");
 				const stayed = files ? await core.checkpoints.restore(core.info(id), item) : [];
 				const talk = core.talk(id);
-				core.write(talk, (log) => log.add({ t: "back", to: chat ? item : null, files }));
-				if (chat) talk.change({ type: "cut", from: item });
-				return tell(id, stayed);
+				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
+				const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...left(stayed)].join(". ");
+				core.write(talk, (log) => {
+					const { last } = log;
+					const note = { id: log.next++, at: Date.now(), text };
+					log.add({ t: "back", to: chat ? item : null, files, note });
+					core.canUndo(talk, last, false);
+					if (chat) talk.change({ type: "cut", from: item });
+					talk.show({ type: "note", level: "info", ...note, undo: true });
+				});
+				return stayed.map(({ path }) => path);
 			});
-			if (chat) core.update(id, { usage: null });
+			core.update(id, chat ? { usage: null } : {}); // Other programs hear of it by that, too.
 			return stayed;
 		},
-		undoRestore: (id) =>
-			whileAtRest(id, async () => {
+		async undoRestore(id) {
+			const stayed = await whileAtRest(id, async () => {
 				const talk = core.talk(id);
 				const last = core.write(talk, (log) => log.last);
 				if (last?.t !== "back")
@@ -174,9 +181,15 @@ export function makeBackend(core: Core): Backend {
 					);
 				const stayed = last.files ? await core.checkpoints.undo(core.info(id)) : [];
 				core.write(talk, (log) => log.add({ t: "forth" }));
+				const { note } = last;
+				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
 				if (last.to !== null) talk.anew();
-				return tell(id, stayed);
-			}),
+				for (const text of left(stayed)) core.note(id, text);
+				return stayed.map(({ path }) => path);
+			});
+			core.update(id, {});
+			return stayed;
+		},
 
 		chatFile: async (id) => chatFile(core, id),
 		projects: async () => store.projects.get(),

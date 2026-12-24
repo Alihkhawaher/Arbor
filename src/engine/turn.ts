@@ -153,6 +153,7 @@ export class Turn {
 	async run() {
 		try {
 			this.log = new Log(this.core.store.log(this.talk.id));
+			this.core.canUndo(this.talk, this.log.last, false);
 			this.#tellNotes();
 			await this.#work();
 		} catch (error) {
