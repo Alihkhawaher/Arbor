@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "bun:test";
 import { connect, type Port, type ToPage, type ToProgram } from "../api";
 import { madeUpProgram, madeUpSession, tempFolder } from "../testing";
+import { openerOf } from "./system";
 import { startWeb, type Web } from "./web";
 
 /** The same place, named as one of another computer is; no network is asked for it. */
-const far = (path: string) => (process.platform === "win32" ? `\\\\?\\${path}` : `/${path}`);
+const far = (path: string) => `\\\\?\\${path}`;
+/** Only Windows has such names. */
+const onWindows = process.platform === "win32" ? test : test.skip;
 
 let web: Web;
 let opened: string[] = [];
@@ -221,7 +224,7 @@ describe("the page of arbor web", () => {
 		for (const wrong of ["file:///etc/passwd", "javascript:alert(1)"]) await shell.openLink(wrong).then(() => expect(wrong).toBe("refused"), () => {});
 	});
 
-	test("a file on another computer is never looked at, but for the user's own folders there", async () => {
+	onWindows("a file on another computer is never looked at, but for the user's own folders there", async () => {
 		const program = madeUpProgram([], { backend: { projects: async () => [{ id: "p", name: "P", folder: far(project) }] } });
 		const { host, port, key } = await begin(program);
 		const { shell } = page((await tab(host, port, key)).client);
@@ -232,6 +235,9 @@ describe("the page of arbor web", () => {
 		for (const path of [far(join(other, "a.png")), far(join(other, "none.png")), far(join(mine, "a.png")), "\\\\made-up.invalid\\share\\a.png", "file://made-up.invalid/a.png"]) {
 			for (const call of ["fileUrl", "openFile"] as const) await expect(shell[call](path, null)).rejects.toThrow(`${path} is on another computer`);
 		}
+		// The page Sessions opens a session's folder, with no session open.
+		program.list.push(madeUpSession({ id: "gone", folder: far(join(mine, "none")) }));
+		await expect(shell.openFile(far(join(mine, "none")), null)).rejects.toThrow("There is no");
 		const url = await shell.fileUrl(far(join(project, "a.png")));
 		expect((await get(port, url, { Host: host })).text).toBe("picture");
 		await shell.shows({ page: "chat", session: "there" });
@@ -239,6 +245,15 @@ describe("the page of arbor web", () => {
 		await expect(shell.openFile(far(join(mine, "none.png")), null)).rejects.toThrow("There is no file");
 		await expect(shell.fileUrl(far(join(other, "a.png")))).rejects.toThrow("another computer");
 	});
+});
+
+test("a folder is shown in the system's window for files, and nothing that is opened is started", () => {
+	const opener = (path: string, isFolder: boolean) => (["win32", "darwin", "linux"] as const).map((on) => openerOf(path, isFolder, on).flat().join(" "));
+	expect(opener("/work/shop", true)).toEqual(["rundll32.exe url.dll,FileProtocolHandler /work/shop", "open -R /work/shop", "xdg-open /work/shop"]);
+	expect(opener("/work/x.app", true)[1]).toBe("open -R /work/x.app");
+	expect(opener("/work/a.png", false)).toEqual(["rundll32.exe url.dll,FileProtocolHandler /work/a.png", "open /work/a.png", "xdg-open /work/a.png"]);
+	expect(opener("/work/a.cmd", false)).toEqual(["notepad.exe /work/a.cmd", "open -t /work/a.cmd", "xdg-open /work/a.cmd"]);
+	expect(() => openerOf("/work/a.desktop", false, "linux")).toThrow("This is a program");
 });
 
 /** What comes back for these bytes, until the server closes or says no more. */

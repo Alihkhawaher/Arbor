@@ -99,7 +99,6 @@ function schedule(row: Row, id: string, file = "", alone = false): OldSchedule {
 	const zone = text(row.timezone);
 	const [, , days, , week] = typeof when === "string" ? when.split(/\s+/) : [];
 	const mode = text(row.mode);
-	const unknown = [!/^(act|plan|yolo)$/.test(mode) && "mode", alone && !row.model_id && "model"].filter(Boolean);
 	return {
 		id, file, message, when, folder, name: text(row.title) || id, on: isOn(row) && !over && !passed && !!(when || event || single),
 		// One that only planned must not begin to change files.
@@ -109,10 +108,8 @@ function schedule(row: Row, id: string, file = "", alone = false): OldSchedule {
 			week && !days.startsWith("*") && !week.startsWith("*")
 				&& "It ran on days that fitted both its day of the month and its day of the week. "
 					+ "Here one of them is enough: look at its times.",
-			unknown.length && [
-				`Which ${unknown.join(" and which ")} it had can't be told.`, unknown.includes("mode") && "It is in Plan mode here.",
-				unknown.includes("model") && "It takes the model for new sessions.",
-			].filter(Boolean).join(" "),
+			!/^(act|plan|yolo)$/.test(mode) && "It names no mode that Arbor knows, so it is in Plan mode here.",
+			alone && !row.model_id && "It names no model, so it takes the one for new sessions.",
 			row.system_prompt && "It had a system prompt of its own, and here all sessions have the same.",
 		].filter((why) => typeof why === "string" && why !== "") as string[],
 		stays: over ? "It was for a single time, and that is over."

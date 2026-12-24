@@ -38,14 +38,19 @@ export async function wholeFile(path: string): Promise<string> {
 	return path;
 }
 
-/** With the program for its kind, or in a text editor: a link in a chat must not start a script. */
+/** With the program for its kind, or in a text editor: a link in a chat must not start a script. A folder in the system's window for files. */
 export async function openFile(path: string): Promise<void> {
-	const file = await wholeFile(path);
-	const shown = SHOWN.has(extname(file).toLowerCase());
-	if (system === "win32") await (shown ? start("rundll32.exe", ["url.dll,FileProtocolHandler", file]) : start("notepad.exe", [file]));
-	else if (system === "darwin") await start("open", shown ? [file] : ["-t", file]);
-	else if (/\.(desktop|appimage|jar|exe|msi|run)$/i.test(file)) throw new Error("This is a program: Arbor doesn't open it.");
-	else await start("xdg-open", [file]);
+	const isFolder = isAbsolute(path) && !!(await stat(path).catch(() => null))?.isDirectory();
+	await start(...openerOf(isFolder ? path : await wholeFile(path), isFolder, system));
+}
+
+export function openerOf(path: string, isFolder: boolean, on: NodeJS.Platform): [program: string, args: string[]] {
+	const shown = isFolder || SHOWN.has(extname(path).toLowerCase());
+	if (on === "win32") return shown ? ["rundll32.exe", ["url.dll,FileProtocolHandler", path]] : ["notepad.exe", [path]];
+	// A program is a folder on macOS: it is shown where it lies, and not started.
+	if (on === "darwin") return ["open", isFolder ? ["-R", path] : shown ? [path] : ["-t", path]];
+	if (!isFolder && /\.(desktop|appimage|jar|exe|msi|run)$/i.test(path)) throw new Error("This is a program: Arbor doesn't open it.");
+	return ["xdg-open", [path]];
 }
 
 const PICKERS: Partial<Record<NodeJS.Platform, (folder: boolean) => [program: string, args: string[]]>> = {

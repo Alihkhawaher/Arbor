@@ -352,8 +352,10 @@ test("files, changes, links and media", async () => {
 	expect(await panel.ask("shell", "pickFolder")).toBeNull();
 });
 
-test("a file on another computer is opened only after a yes that names it, and never by itself", async () => {
-	const far = (path: string) => (process.platform === "win32" ? `\\\\?\\${path}` : `/${path}`);
+/** Only Windows has such names. */
+const onWindows = process.platform === "win32" ? test : test.skip;
+onWindows("a file on another computer is opened only after a yes that names it, and never by itself", async () => {
+	const far = (path: string) => `\\\\?\\${path}`;
 	const [mine, other] = [tempFolder(), tempFolder()];
 	for (const folder of [mine, other]) writeFileSync(join(folder, "a.png"), "picture");
 	await start([{ id: "a", folder: far(mine) }]);
