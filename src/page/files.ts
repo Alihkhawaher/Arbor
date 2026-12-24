@@ -10,8 +10,12 @@ const KINDS: [kind: "picture" | "sound" | "video", ends: RegExp][] = [
 ];
 export const kindOf = (path: string) => KINDS.find(([, ends]) => ends.test(path))?.[0];
 
+/** On another computer, by any of Windows' ways to write it: only to look for it would sign the user in there. So only a press leads to it. */
+const isFar = (path: string) => /^\s*([\\/]{2}|[\\/]\?\?[\\/])/.test(path);
+
 const urls = new Map<string, Promise<string | null>>();
 export function urlOf(path: string): Promise<string | null> {
+	if (isFar(path)) return Promise.resolve(null);
 	const url = urls.get(path) ?? arbor.shell.fileUrl(path).catch(() => null);
 	urls.set(path, url);
 	return url;
@@ -47,6 +51,7 @@ export class Files {
 	}
 
 	private look(name: string): string | null {
+		if (isFar(name.replace(/^picture /, ""))) return null;
 		const path = this.known.get(name);
 		// A long piece of code is no name.
 		if (path === undefined && name.length < 500 && !this.asked.has(name)) {

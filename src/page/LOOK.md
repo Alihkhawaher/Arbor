@@ -57,7 +57,9 @@ wrapped (`<bdi>`, or `dir="auto"`). A path loses its folders before its name.
 - **`Sheet`** is a screen that is read from the top (vault, memory, use of models). `Sure` asks before what can't be taken back, `Some` shows the first of many.
 - **`Bars`**: amounts in one colour, at most two parts of it, its numbers in a table under it and in the tip of each bar.
 - **`Text`** never makes HTML of a message, and `view` can't. Links, files and pictures go through the functions given to it. Where a
-  link's words look like an address and it leads elsewhere, or a name stands before its host, the real host stands beside it.
+  link's words look like an address and it leads elsewhere, or a name stands before its host, the real host stands beside it. Nothing
+  on another computer (`\\host\share`) is looked for or loaded by itself, as Windows would sign the user in there: a tool's or a
+  message's file from there is a name to press.
 
 ## The style sheet
 

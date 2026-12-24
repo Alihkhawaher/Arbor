@@ -4,7 +4,7 @@ import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
 import { openPage, pageFolder } from "./page";
 import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
-import { ANSWER, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
+import { ANSWER, ask, command, EDIT, GONE, lastCall, longChat, type MadeUpLibrary, madeUpLibrary, numbered, say, tool } from "./library";
 import { THEMES } from "./themes";
 
 /** Longer than anything here waits for: a test that runs out of time takes the browser from all that follow. */
@@ -619,6 +619,31 @@ describe("the page", () => {
 		there = true;
 		made.update("done", { state: "working" });
 		await browser.until("document.querySelector('.text .file')?.textContent === 'src/new.ts'");
+	});
+
+	inPage("nothing on another computer is asked for or loaded by itself, only at a press", async () => {
+		const far = ["\\\\far\\share\\a.png", "//far/share/b.png", "/\\far\\share\\c.png", "\\\\?\\UNC\\far\\share\\d.wav", "\\??\\UNC\\far\\share\\e.mp4"];
+		const words = [
+			"`\\\\far\\share\\f.png` and //far/share/g.png and `src/near.ts`", "![h](//far/share/h.png) ![i](\\\\\\\\far\\share\\i.png) ![j](file://far/share/j.png) ![k](</\\far/share/k.png>)",
+			"[l](//far/share/l.png) [m](%5C%5Cfar%5Cshare%5Cm.png) [n](file://far/share/n.png)",
+		].join("\n\n");
+		await open("done", (program) => {
+			program.chats.done = numbered([
+				ask("Look", far), tool("media", "Made pictures", { files: [...far, "/made-up/near.png"] }), say(words),
+			]);
+		});
+		await browser.until("document.querySelector('.media .picture img')");
+		await wait(400);
+		const asked = made.calls.filter(([call]) => call === "shell.fileUrl" || call === "workspace.exist").flatMap(([call, ...given]) => (call === "shell.fileUrl" ? given : (given[1] as string[])));
+		expect(asked).toContain("/made-up/near.png");
+		expect(asked).toContain("src/near.ts");
+		expect(asked.filter((path) => /^\s*[\\/]([\\/]|\?\?)/.test(String(path)))).toEqual([]);
+		expect(await run("[...document.querySelectorAll('img, audio, video')].filter((each) => /far/.test(each.src)).length")).toBe(0);
+		expect(lastCall(made, "shell.openFile")).toBeUndefined();
+		// Its whole path is there to be read before the press.
+		expect(await run("[...document.querySelectorAll('.media .link')].map((each) => each.textContent.replace(/[\\u200b\\u2066-\\u2069]/g, ''))")).toEqual(far);
+		await browser.click(".media .link");
+		expect(lastCall(made, "shell.openFile")).toEqual([far[0], null]);
 	});
 
 	inPage("a refused change says how much it was, and that it was refused", async () => {
