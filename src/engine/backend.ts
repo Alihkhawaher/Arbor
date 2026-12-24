@@ -9,6 +9,7 @@ import { chatFile } from "./chatfile";
 import { contextUse } from "./compact";
 import { newId, reason } from "./disk";
 import { type Core, isFolder } from "./engine";
+import { settingOf } from "./history";
 import { type Entry, findMessage, Log, type MessageEntry, readItem, undone } from "./log";
 import { dayOf, titleOf } from "./prompt";
 import type { Kept } from "./store";
@@ -159,10 +160,12 @@ export function makeBackend(core: Core): Backend {
 			const stayed = await whileAtRest(id, async () => {
 				const message = findMessage(store.log(id), item);
 				if (!message) throw new Error("There is no such message in this chat.");
-				const stayed = files ? ((await core.checkpoints.restore(core.info(id), item))?.stayed ?? []) : [];
+				const back = files ? await core.checkpoints.restore(core.info(id), item) : null;
+				const stayed = back?.stayed ?? [];
 				const talk = core.talk(id);
 				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
 				const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...left(stayed)].join(". ");
+				if (back) core.history.back(id, item, `Brought back the files from before "${titleOf(message.text, message.files)}"`, back);
 				core.write(talk, (log) => {
 					const { last } = log;
 					const note = { id: log.next++, at: Date.now(), text };
@@ -188,7 +191,9 @@ export function makeBackend(core: Core): Backend {
 					throw new Error(
 						"There is nothing to take back: the last restore was undone already, or the chat went on after it.",
 					);
-				const stayed = last.files ? (await core.checkpoints.undo(core.info(id))).stayed : [];
+				const back = last.files ? await core.checkpoints.undo(core.info(id)) : null;
+				const stayed = back?.stayed ?? [];
+				if (back) core.history.back(id, last.note?.id ?? 0, "Took back the last restore of the files", back);
 				core.write(talk, (log) => log.add({ t: "forth" }));
 				const { note } = last;
 				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
@@ -224,8 +229,19 @@ export function makeBackend(core: Core): Backend {
 
 		knownProviders: async () => [...core.models.known],
 		providers: async () => store.providers.whole().map(({ saved, ...provider }) => provider),
-		saveProvider: (provider, secrets) => servers.save(provider, secrets),
-		removeProvider: (id) => servers.remove(id),
+		async saveProvider(provider, secrets) {
+			const isNew = !store.providers.get().some(({ id }) => id === provider.id);
+			const saved = await servers.save(provider, secrets);
+			// What stands in it may hold a key: only that it was changed is told.
+			const keys = Object.keys(secrets).length ? [settingOf(`The key of ${saved.name}`)] : [];
+			core.history.own(`${isNew ? "Added" : "Changed"} the provider ${saved.name}`, [settingOf(saved.name, isNew ? "new" : "changed"), ...keys]);
+			return saved;
+		},
+		async removeProvider(id) {
+			const { name } = store.providers.get().find((one) => one.id === id) ?? { name: id };
+			await servers.remove(id);
+			core.history.own(`Removed the provider ${name}`, [settingOf(name, "gone")]);
+		},
 		models: (provider, fresh) => servers.models(provider, fresh),
 		stats: async (id) => store.stats(store.session(id).id),
 		async context(id) {
@@ -247,13 +263,17 @@ export function makeBackend(core: Core): Backend {
 			if (value !== null && !fits(setting, value)) throw new Error(`"${setting.label}" can't have this value.`);
 			// What is the same as the default isn't kept, so that a later version's text comes by itself.
 			const same = setting.kind.type === "text" && bare(value) === bare(setting.default);
+			const was = core.setting(key);
 			store.set(key, same ? null : value);
+			core.history.set(setting, was);
 			core.changed("settings");
 			core.lookAgain();
 		},
 		allowed: async () => store.allowed.whole(),
 		async forbid(key, folder) {
+			const label = store.allowed.get().find((one) => one.key === key && one.folder === folder)?.label;
 			store.forbid(key, folder);
+			if (label) core.history.own(`Took back: ${label}`, [settingOf(label, "gone")]);
 			core.changed("settings");
 		},
 		async keepFile(name, base64) {

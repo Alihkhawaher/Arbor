@@ -66,6 +66,8 @@ export class Turn {
 	/** Why it ends after these calls: a hook wants it. */
 	halted: string | null = null;
 	log: Log | null = null;
+	/** The messages from before which it had the files kept. */
+	readonly copies: number[] = [];
 	/** The items it added, for whoever wants to know of a turn's end. */
 	readonly items: Item[] = [];
 	tools: Tool[] = [];
@@ -377,8 +379,14 @@ export class Turn {
 		return got;
 	}
 
+	/** The message that it works on. */
+	get message(): number {
+		return this.copies.at(-1) ?? this.chat.entries.findLast((entry) => entry.t === "message")?.id ?? 0;
+	}
+
 	/** Keeps the files as they are now, for the way back to this message. */
 	async #copy(item: number) {
+		this.copies.push(item);
 		const said = await untilStop(this.core.checkpoints.make(this.info(), item, this.signal), this.signal).catch((error) => {
 			this.check();
 			return `The files as they are now could not be kept: ${reason(error)}`;

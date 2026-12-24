@@ -1,0 +1,247 @@
+/**
+ * What was done in all sessions, and what the user changed on Arbor's pages: one file, `history.jsonl` in Arbor's data. A call has a line
+ * when it begins, so that a crash doesn't lose it, and another one with what came of it at its end. All programs on this folder write it.
+ */
+
+import { statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import type {
+	Changed, Check, History as Api, HistoryRow, Restored, Secrets, Setting, SettingValue, Told, ToolContext, ToolItem,
+} from "../api";
+import { Lines, locked, newId, readBack, reason, writeWhole } from "./disk";
+import type { Core } from "./engine";
+
+const PAGE = 200;
+const MOST_CHANGED = 100;
+const MOST_ROWS = 100_000;
+/** From this size on it is looked whether there are too many rows, in bytes. */
+const LARGE = 60_000_000;
+
+type Any = Changed | Told;
+/** `turn`: the message that the call works on. `key`: the setting that was changed. `mark`: of a restore, to take one file of it back. `over`: a stopped call that isn't running any more. */
+type Row = Omit<HistoryRow, "changed"> & { changed: Any[]; turn?: number; key?: string; mark?: string; over?: true };
+type Line = { row: Row } | { id: string; then: Partial<Row> };
+export type Did = Parameters<ToolContext["did"]>[0];
+
+/** The lines from the first to the last one that differ, as a diff. */
+export function diffOf(before: string, after: string) {
+	const [old, now] = [before, after].map((text) => (text ? text.split("\n") : []));
+	let from = 0;
+	while (from < old.length && from < now.length && old[from] === now[from]) from++;
+	let end = 0;
+	while (end < old.length - from && end < now.length - from && old.at(-1 - end) === now.at(-1 - end)) end++;
+	const [gone, come] = [old.slice(from, old.length - end), now.slice(from, now.length - end)];
+	const place = (lines: string[]) => `${lines.length ? from + 1 : from},${lines.length}`;
+	const text = [`@@ -${place(gone)} +${place(come)} @@`, ...gone.map((line) => `-${line}`), ...come.map((line) => `+${line}`)].join("\n");
+	return { text, added: come.length, removed: gone.length };
+}
+
+const slashes = (path: string) => path.replaceAll("\\", "/");
+/** Another one when somebody wrote the file. */
+const markOf = (path: string) => {
+	const found = statSync(path, { throwIfNoEntry: false });
+	return found ? `${found.mtimeMs} ${found.size}` : null;
+};
+const isTold = (one: Any): one is Told => "before" in one;
+
+export class History implements Api {
+	readonly #file: Lines;
+	#work: Promise<unknown> = Promise.resolve();
+	/** Calls that run in this program. */
+	readonly #runs = new Set<string>();
+	#large = LARGE;
+	#tells: NodeJS.Timeout | null = null;
+
+	constructor(private readonly core: Core) {
+		this.#file = new Lines(join(core.store.data, "history.jsonl"));
+	}
+
+	// ---- Writing
+
+	/** One after the other, as the vault takes a moment. Whatever fails here is no fault of the call. */
+	#write(line: Line) {
+		this.#work = this.#work
+			.then(async () => {
+				await this.#clean("row" in line ? line.row : line.then);
+				locked(this.#file.path, () => {
+					this.#file.add(line);
+					this.#file.close(); // Another program may write it anew.
+				});
+				if (statSync(this.#file.path).size > this.#large) this.#anew(() => true);
+				this.#tells ??= setTimeout(() => ((this.#tells = null), this.core.changed("history")), 300).unref();
+			})
+			.catch((error) => console.error(`The history couldn't be written: ${reason(error)}`));
+	}
+
+	/** No secret of the vault stands in it. Where nobody can look, the words are left out. */
+	async #clean(row: Partial<Row>) {
+		const { hide } = this.core.secrets as Secrets & { hide?(text: string): Promise<string> };
+		const clean = async (text: string, else_: string | null) => (hide ? hide.call(this.core.secrets, text).catch(() => else_) : text);
+		if (row.what) row.what = (await clean(row.what, "A step whose words can't be shown, as the vault is closed"))!.slice(0, 300); // Cut before, half a value would stay.
+		if (row.to) row.to = (await Promise.all(row.to.map((to) => clean(to, "an address")))) as string[];
+		for (const one of row.changed ?? []) {
+			if (!isTold(one)) continue;
+			const [before, after] = await Promise.all([one.before, one.after].map((text) => text && clean(text, null)));
+			if (before !== one.before || after !== one.after) Object.assign(one, { before, after, edit: null, kept: false });
+		}
+	}
+
+	add(row: Partial<Row> & Pick<Row, "what" | "kind" | "by">): string {
+		const id = newId();
+		const { changed = [], session = null } = row;
+		const { title = "", project = null } = session !== null && this.core.store.has(session) ? this.core.store.session(session) : {};
+		this.#write({ row: { id, at: Date.now(), session, item: 0, title, project, state: "done", to: [], secrets: [], ...row, ...most(changed) } });
+		return id;
+	}
+
+	/** A call that may run now. What it gives hears what comes of it. One that only reads has a row when it told of something after all. */
+	begins({ id, item, turn, kind, check, by }: { id: string; item: number; turn: number; kind: ToolItem["kind"]; check: Check; by: Row["by"] }) {
+		const folder = this.core.store.session(id).folder;
+		const paths = (check.changes ?? []).map((path) => resolve(folder, path));
+		const before = paths.map(markOf);
+		const all: Pick<Row, "changed" | "to" | "secrets"> = { changed: [], to: [...(check.to ?? [])], secrets: [] };
+		const at = Date.now();
+		let row: string | null = null;
+		const begin = (state: Row["state"]) => (row = this.add({ session: id, item, turn, at, kind, what: check.title, by, state, ...all }));
+		const tell = (then: Partial<Row>) => (row ??= begin("done")) && this.#write({ id: row, then: { ...then, ...all, ...most(all.changed) } });
+		if (kind !== "question" && (check.changes?.length !== 0 || all.to.length)) this.#runs.add(begin("stopped"));
+		return {
+			did: ({ changed = [], to, secret }: Did) => {
+				all.changed.push(...changed);
+				if (to && !all.to.includes(to)) all.to.push(to);
+				if (secret && !all.secrets.includes(secret)) all.secrets.push(secret);
+				if (changed.length || to || secret) tell({});
+			},
+			ends: (state: Row["state"]) => {
+				if (!row) return;
+				// What the tool didn't tell itself is seen by the files it named.
+				if (!all.changed.length) all.changed.push(...paths.flatMap((path, n): Changed[] => {
+					const now = markOf(path);
+					if (now === before[n]) return [];
+					const lines = paths.length === 1 && check.detailKind === "diff" ? (check.detail ?? "").split("\n") : [];
+					const count = (sign: RegExp) => lines.filter((line) => sign.test(line)).length;
+					return [{ ...this.#place(folder, path), state: !before[n] ? "new" : now ? "changed" : "gone", added: count(/^\+(?!\+\+ )/), removed: count(/^-(?!-- )/), kept: true }];
+				}));
+				this.#runs.delete(row);
+				tell({ state, over: true });
+			},
+		};
+	}
+
+	/** What a file is to the user goes by where it lies. */
+	#place(folder: string, path: string): Pick<Changed, "kind" | "name" | "path"> {
+		const own = slashes(relative(this.core.store.data, path));
+		const inside = slashes(relative(folder, path));
+		const shown = /^(\.\.\/|[a-z]:|\/)/i.test(inside) ? slashes(path) : inside;
+		const [, part, name] = /^(skills|connectors)\/([^/]+)\/./.exec(own) ?? /(?:^|\/)\.arbor\/(skills)\/([^/]+)\/./.exec(inside) ?? [];
+		if (part) return { kind: part === "skills" ? "skill" : "connector", name, path: shown };
+		if (own === "hooks.json" || /(^|\/)\.arbor\/hooks\.json$/.test(inside)) return { kind: "hooks", name: own === "hooks.json" ? "Your hooks" : shown, path: shown };
+		return { kind: /(^|\/)(AGENTS|CLAUDE)\.md$/.test(shown) ? "rules" : "file", name: shown, path: shown };
+	}
+
+	/** The files that a turn's commands changed, once it is over. */
+	turnEnded(id: string, messages: Set<number>) {
+		const session = this.core.info(id);
+		const look = async () => {
+			for (const turn of messages) {
+				const changed = await this.core.checkpoints.changedIn(session, turn);
+				if (changed?.length) this.add({ session: id, item: turn, turn, kind: "command", what: "Files that this turn's commands changed", by: "itself", changed });
+			}
+		};
+		void look().catch((error) => console.error(`What a turn's commands changed isn't in the history: ${reason(error)}`));
+	}
+
+	/** The user took a session's files back, or took that back. */
+	back(session: string, item: number, what: string, { changed, mark }: Restored) {
+		this.add({ session, item, kind: "back", what, by: "user", changed, mark });
+	}
+
+	/** What the user changed on a page. */
+	own(what: string, changed: Told[], key?: string) {
+		this.add({ kind: "own", by: "user", what, changed, ...(key && { key }) });
+	}
+
+	/** The user changed a setting. How things look is no matter of the history. */
+	set({ key, label }: Setting, was: SettingValue) {
+		if (key.startsWith("look.")) return;
+		const [before, after] = [was, this.core.setting(key)].map((value) => (typeof value === "string" ? value : JSON.stringify(value, null, "\t")));
+		if (before === after) return;
+		const { added, removed } = diffOf(before, after);
+		const kind = key.startsWith("rules.") ? "rules" : key.startsWith("skills.") ? "skill" : "setting";
+		this.own(`Changed "${label}"`, [{ kind, name: label, path: null, state: "changed", added, removed, kept: true, before, after, edit: null }], key);
+	}
+
+	/** Writes it anew with the rows that stay, each in one line. */
+	#anew(stays: (row: Row) => boolean) {
+		locked(this.#file.path, () => {
+			const rows: string[] = [];
+			this.#each((row) => {
+				if (stays(row)) rows.push(`${JSON.stringify({ row })}\n`);
+				return rows.length >= MOST_ROWS;
+			});
+			writeWhole(this.#file.path, rows.reverse().join(""));
+			this.#large = Math.max(LARGE, statSync(this.#file.path).size * 1.2);
+		});
+	}
+
+	async close() {
+		if (this.#tells) clearTimeout(this.#tells);
+		await this.#work;
+	}
+
+	// ---- Reading
+
+	/** The rows, the newest first, until `take` returns true. */
+	#each(take: (row: Row) => boolean | void) {
+		const later = new Map<string, Partial<Row>>();
+		readBack(this.#file.path, (line: { row?: Row; id?: string; then?: object }) => {
+			if (line.id && line.then) return void later.set(line.id, { ...line.then, ...later.get(line.id) });
+			if (!line.row?.id || !Array.isArray(line.row.changed)) return; // Of a later version, or no line of Arbor's.
+			const then = later.get(line.row.id);
+			later.delete(line.row.id);
+			return take({ ...line.row, ...then });
+		});
+	}
+
+	async list({ words = "", project, session, who, only, kind }: Parameters<Api["list"]>[0], before: string | null) {
+		await this.#work;
+		const { store } = this.core;
+		const wanted = words.trim().toLowerCase();
+		const rows: HistoryRow[] = [];
+		let more = false;
+		let isPast = before === null;
+		this.#each(({ turn, key, mark, over, ...row }) => {
+			if (!isPast) return void (isPast = row.id === before);
+			if (row.state === "stopped" && !over && (this.#runs.has(row.id) || store.elsewhere.has(row.session ?? ""))) return; // It has a row at its end.
+			if (row.session && store.has(row.session)) ({ title: row.title, project: row.project } = store.session(row.session));
+			if (project && row.project !== project || session && row.session !== session) return;
+			if (who && (who === "user") !== (row.kind === "back" || row.kind === "own")) return;
+			if (kind && !row.changed.some((one) => one.kind === kind)) return;
+			if (only === "changes" && !row.changed.length || only === "commands" && row.kind !== "command" || only === "left" && !row.to.length) return;
+			if (wanted && ![row.what, row.title, ...row.to, ...row.changed.map(({ name }) => name)].join("\n").toLowerCase().includes(wanted)) return;
+			if (rows.length === PAGE) return (more = true);
+			rows.push({ ...row, changed: row.changed.map(({ kind, name, path, state, added, removed, kept }) => ({ kind, name, path, state, added, removed, kept })) });
+			return false;
+		});
+		return { rows, more };
+	}
+
+	look: Api["look"] = async () => ({ can: false, says: "Bringing back isn't there yet.", change: "" });
+	bringBack: Api["bringBack"] = () => Promise.reject(new Error("Bringing back isn't there yet."));
+
+	async forget(session: string | null) {
+		await this.#work;
+		this.#anew((row) => session !== null && row.session !== session);
+		this.core.changed("history");
+	}
+}
+
+/** A change of what is kept in the settings, by its name alone. */
+export const settingOf = (name: string, state: Told["state"] = "changed"): Told =>
+	({ kind: "setting", name, path: null, state, added: 0, removed: 0, kept: false, before: null, after: null, edit: null });
+
+/** The first of them, plain files last. */
+function most(changed: Any[]): Pick<Row, "changed" | "more"> {
+	const sorted = changed.toSorted((a, b) => Number(a.kind === "file") - Number(b.kind === "file"));
+	return { changed: sorted.slice(0, MOST_CHANGED), more: Math.max(0, changed.length - MOST_CHANGED) };
+}
