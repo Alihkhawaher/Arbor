@@ -196,7 +196,7 @@ export function Fill({ info, always }: { info: SessionInfo; always: boolean }) {
 				{always && <span className="number">{short(all)}</span>}
 			</button>
 			{open && button.current && (
-				<Float at={button.current} end onClose={() => setOpen(false)} onKeyDown={(event: KeyboardEvent) => event.key === "Escape" && setOpen(false)}>
+				<Float at={button.current} end onClose={() => setOpen(false)}>
 					<div className="uses">
 						<b>{short(all)}{use.window > 0 && ` of ${short(use.window)}`} tokens</b>
 						<table>

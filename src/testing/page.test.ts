@@ -4092,6 +4092,30 @@ describe("the page", () => {
 		expect(await run("[...document.querySelectorAll('[role=switch]')].find((each) => each.labels?.[0]?.textContent.startsWith('Context: how full it is'))?.ariaChecked")).toBe("true");
 	});
 
+	inPage("Esc closes what a press has opened, wherever the keyboard is, and its button has the keyboard then", async () => {
+		const at = () => run<unknown[]>("[document.querySelectorAll('.float:popover-open:not(.tip)').length, document.activeElement.closest('button')?.matches('.fill, .composer .choice') ?? false]");
+		await open("done", (program) => program.update("done", { state: "working" }));
+		for (const inside of ["document.querySelector('.fill')", "document.querySelector('.uses input')", "document.querySelector('.composer textarea')", "null"]) {
+			await browser.click(".fill");
+			await browser.until("document.querySelector('.uses')");
+			await run(`${inside} ? ${inside}.focus() : document.activeElement.blur()`);
+			await browser.key("Escape");
+			await browser.rest();
+			expect([inside, await at()]).toEqual([inside, [0, true]]);
+		}
+		// Of a list that has the keyboard, and when its button has it again.
+		for (const inside of ["", "document.querySelector('.composer .choice').focus()"]) {
+			await browser.click(".composer .choice");
+			await browser.until("document.querySelector('.float [role=option]')");
+			await run(inside);
+			await browser.key("Escape");
+			await browser.rest();
+			expect([inside, await at()]).toEqual([inside, [0, true]]);
+		}
+		// None of them was for the session, which works on.
+		expect(lastCall(made, "backend.stop")).toBeUndefined();
+	});
+
 	inPage("a session gets a limit of its own by a press or typed, and loses it by a press", async () => {
 		await open("done");
 		const card = () => run<string>("document.querySelector('.uses').textContent");
