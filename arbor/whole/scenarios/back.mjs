@@ -1,6 +1,8 @@
 /** Back to before a message in a folder that others work in too: only what the session itself changed goes back. */
 
 import { spawn } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { edit, run, write } from "../calls.mjs"
 import { until, wait } from "../world.mjs"
 
@@ -104,7 +106,9 @@ export default {
 		async run(w, h) {
 			const { before, all } = await together(w, h)
 			const { session } = h
-			await wait(2000) // After its last turn it writes down what a command changed; cut off before that, nobody could say whose it is.
+			// After a turn it writes down what a command changed. Cut off before that, nobody could say whose it is.
+			const turns = () => JSON.parse(readFileSync(join(w.data, "checkpoints", session, "state.json"), "utf8")).turns
+			await until("the files after the last turn are written down", () => turns().at(-1).to)
 			await w.kill()
 			const terminal = open(w, session)
 			try {
