@@ -31,6 +31,7 @@ export interface Check {
 	inPlan: true | string; // True: it may run in Plan mode. Else the words that refuse it there, for the model; nobody is asked.
 	changes?: string[]; // Files. Calls that share none run side by side (none at all: it only reads); without this it runs alone.
 	needs?: Need[]; // Empty or missing: it runs without a question.
+	to?: string[]; // Where it sends something, also where that needs no yes: `ToolItem.to`.
 }
 
 /**
@@ -58,6 +59,7 @@ export interface ToolResult {
 	text: string; // What the model reads: plain text, no JSON around it.
 	files?: string[]; // Media for a model that takes it, and for the row.
 	session?: string; // The session it started or wrote to.
+	left?: true; // `ToolItem.left`.
 }
 
 /** One call of a tool. */
