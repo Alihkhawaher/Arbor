@@ -63,7 +63,8 @@ export interface Backend {
 	context(session: string): Promise<ContextUse>;
 	totals(since: number): Promise<Total[]>; // Sums over all sessions, a line for each day and model since this time.
 	settings(): Promise<{ table: Setting[]; values: Record<string, SettingValue> }>; // Every part's, in the order to show them.
-	set(key: string, value: SettingValue | null): Promise<void>; // Null: back to what it is by default.
+	/** Null: back to what it is by default. `was`: what the page began with; when it is another by now, this fails and changes nothing. */
+	set(key: string, value: SettingValue | null, was?: SettingValue): Promise<void>;
 	/** The lasting answers of "Don't ask again" that outlive a session, to take back. `folder` is null when it counts everywhere. */
 	allowed(): Promise<{ key: string; label: string; folder: string | null }[]>;
 	forbid(key: string, folder: string | null): Promise<void>;

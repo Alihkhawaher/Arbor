@@ -41,7 +41,7 @@ export interface Moved { done: string[]; not: { path: string; why: string }[] }
  * One call that did something, in any session, or one change that the user made on Arbor's pages. What only reads or was refused isn't in
  * it. What a turn's commands changed in files is a row of its own at the turn's end, as no one can say which command it was, and there is
  * none where nobody knows it (`changedIn`). A row stays when its session goes; of the oldest some go when there are over 100,000. What was
- * done before Arbor 5.1 isn't in it, but for changes of rules and skills in Bypass, which stand in the sessions from the first one on.
+ * done before Arbor 5.1 isn't in it, but for changes of rules and skills in Bypass, of which it has each from the first one on.
  */
 export interface HistoryRow {
 	id: string; at: number;

@@ -27,7 +27,9 @@ export type CompactedItem = ItemBase & { type: "compacted"; before: number; afte
  * can still take back; false once it can't any more. `provider`: the turn failed because of this one's server or settings; it may be
  * deleted by now. `session`: it tells of that one, and leads there.
  */
-export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean; provider?: string; session?: string };
+export type NoteItem = ItemBase & { type: "note"; level: "info" | "error"; text: string; undo?: boolean; provider?: string; session?: string;
+	change?: string; // `HistoryRow.id` of what it tells of, for `History.look` and `bringBack`.
+};
 /** One call of a tool, from its first letter to its result. */
 export type ToolItem = ItemBase & {
 	type: "tool"; tool: string; kind: ToolKind; state: ToolState;
@@ -87,7 +89,7 @@ export type Event =
 	| { type: "changed"; what: "projects" | "settings" | "providers" | "mcp" | "vault" | "connectors" | "memory" | "browser" | "schedules" | "history" | "brought" }
 	| { type: "front"; place: Place | null } // VS Code's side bar only: what the tab in front shows now, null when it is none of Arbor's. First: `Begun.front`.
 	/** One line that comes up in a corner and goes by itself, and never takes the keyboard. What it says stands in the session's chat, too. */
-	| { type: "notice"; session: string; text: string }
+	| { type: "notice"; session: string; text: string; change?: string } // `change`: as in `NoteItem`.
 	| { type: "frame"; page: string }; // `Browser.frame` has a newer picture of this page.
 
 /** What a page holds of a chat: its end, and what it has fetched before that. */

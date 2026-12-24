@@ -18,6 +18,8 @@ export type Args = Record<string, unknown>;
 export interface Tool extends ToolSpec {
 	kind: ToolKind;
 	also?: string[]; // Names of older chats and of other programs' tools that mean this one. They are offered to no model.
+	/** What it gives comes from outside: the web, the browser, an MCP server, a connector. After it, Bypass asks before a change of the user's rules. */
+	outside?: true;
 	mostChars?: number; // What the model reads of a result, 8,000 when missing: its start and end, and the file with the rest.
 	/** The arguments as the tool will take them, under its schema's own names: for a hook, which looks for these. Missing: they are so already. */
 	named?(args: Args): Args;
