@@ -251,6 +251,84 @@ test("its own chat's change is told as well as another's; a yes in person, a scr
 	expect(await notes(later, e)).toEqual([]);
 });
 
+/** A tool that changes skills, as `did` tells it: at once, or when the test says so. */
+const skill = (name: string, path = `/skills/${name}/SKILL.md`) =>
+	({ kind: "skill", name, path, state: "changed", added: 1, removed: 0, kept: true }) as const;
+const teach = (more: object = {}) => {
+	const own: { did?(what: object): void } = {};
+	const it = tool("teach", {
+		run: async (_, context) => {
+			own.did = (context as any).did;
+			own.did!({ changed: [skill("deploy"), skill("deploy", "/skills/deploy/run.sh")] });
+			return { ok: true, text: "ok" };
+		},
+		...more,
+	});
+	return { it, own };
+};
+const learn = { calls: [{ name: "teach", args: {} }] };
+
+test("a changed skill is told like the rules: on the list, in the chat, by a notice, and to who wasn't there", async () => {
+	const { it: one, own } = teach();
+	const it = await kit([learn, { text: "ok" }, { text: "Hi" }, { text: "Hi" }], [one]);
+	const id = await it.start("Go", { asking: "bypass", title: "Night" });
+	await it.rests(id);
+	const [call] = await it.tools(id);
+	const [line] = list(it);
+	expect(line).toMatchObject({ what: "change", session: id, item: call.id, by: "bypass", changed: [{ name: "deploy" }, { path: "/skills/deploy/run.sh" }] });
+	const text = 'Your skill "deploy" was changed.';
+	expect(await notes(it, id)).toEqual([{ type: "note", level: "info", text, item: call.id, change: line.id }] as any);
+	expect(it.events.filter(({ type }) => type === "notice")).toEqual([{ type: "notice", session: id, text, item: call.id, change: line.id }]);
+	// A command that was left running changes more, long after its call: the way still leads there.
+	own.did!({ changed: [] });
+	own.did!({ changed: [skill("deploy"), skill("test")] });
+	expect((await notes(it, id)).at(-1)).toMatchObject({ text: "Your skills were changed.", item: call.id, change: list(it)[1].id });
+	expect(list(it)).toHaveLength(2);
+	const other = await it.start("Hi");
+	await it.rests(other);
+	expect(await notes(it, other)).toMatchObject([{ text: 'While you were away your skills were changed, in "Night".', session: id }]);
+	// Its session is gone: nothing is told any more, and nothing fails.
+	await it.backend.remove(id);
+	const { error } = console;
+	const said: unknown[] = [];
+	console.error = (text) => void said.push(text);
+	own.did!({ changed: [skill("deploy")] });
+	console.error = error;
+	expect(said).toEqual([]);
+	expect(list(it).filter(({ what }) => what)).toHaveLength(2);
+});
+
+test("a changed skill counts as the user's when they said yes to this call, also in Bypass, and as Bypass's else; a call that fails counts", async () => {
+	const { it: one } = teach({
+		check: ({ ask }: any) => ({ title: "Teach", needs: ask ? [{ why: "No copy can be made", always: true }] : [] }),
+		run: async (_: object, context: any) => {
+			context.did({ changed: [skill("deploy")] });
+			throw new Error("Stopped halfway");
+		},
+	});
+	const it = await kit([{ calls: [{ name: "teach", args: { ask: true } }] }, { calls: [{ name: "teach", args: {} }] }, { text: "ok" }], [one]);
+	const id = await it.start("Go", { asking: "bypass" });
+	expect((await waits(it, id))?.why).toEqual(["No copy can be made"]);
+	await yes(it, id);
+	expect((await it.tools(id)).map(({ state }) => state)).toEqual(["failed", "failed"]);
+	expect(list(it).map(({ by }) => by)).toEqual(["user", "bypass"]);
+});
+
+test("a restore of the rules leaves skills on the list alone, and one of skills only says nothing of the rules", async () => {
+	const { it: one } = teach();
+	const it = await kit([change("", "One."), learn, { text: "ok" }, learn, { text: "ok" }], [one]);
+	const id = await it.start("Go", { asking: "bypass" });
+	await it.rests(id);
+	await say(it, id, "Again");
+	const [first, second] = (await items(it, id)).filter(({ type }) => type === "message");
+	await it.backend.restore(id, second.id, { files: true, chat: true });
+	expect((await notes(it, id)).at(-1)!.text).not.toContain("rules");
+	expect(await rules(it)).toBe("One.");
+	await it.backend.restore(id, first.id, { files: true, chat: true });
+	expect((await notes(it, id)).at(-1)!.text).toContain("Your rules are as they were then, too");
+	expect(await rules(it)).toBe("");
+});
+
 test("two windows don't both tell it", async () => {
 	const it = await kit([change("", "A."), { text: "ok" }, { text: "ok" }]);
 	const a = await it.start("Go", { asking: "bypass" });

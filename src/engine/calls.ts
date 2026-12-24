@@ -12,6 +12,7 @@ import { INTERRUPTED, type ResultEntry, type Whole } from "./log";
 import { pause, patience } from "./servers";
 import { samePath } from "./store";
 import { COMMANDS } from "./talk";
+import type { OwnContext } from "./rules";
 import { type Turn, untilStop } from "./turn";
 
 const MOST_CHARS = 8_000;
@@ -37,6 +38,8 @@ export class Calls {
 	/** The call made last, its result, and how often in a row. */
 	#same = { key: "", times: 0 };
 	readonly #details = new Map<number, string>();
+	/** The calls that the user was asked about and allowed. */
+	readonly #allowed = new Set<number>();
 
 	constructor(private readonly turn: Turn) {}
 
@@ -128,11 +131,16 @@ export class Calls {
 		return { ...base, tool, args: fitArgs(readArgs(text), tool.schema) as Args, context: this.#context(item) };
 	}
 
-	#context(item: number): ToolContext & { item: number } {
+	#context(item: number): OwnContext {
+		const allowed = this.#allowed;
 		const { turn } = this;
 		const { core, talk, signal } = turn;
 		return {
 			item,
+			get asked() {
+				return allowed.has(item);
+			},
+			did: ({ changed = [] }) => core.rules.did(talk.id, item, allowed.has(item) ? "user" : "bypass", changed),
 			get session() {
 				return turn.info();
 			},
@@ -254,6 +262,7 @@ export class Calls {
 				const words = answer.words.trim();
 				return `The user said no to this ${tool.kind === "command" ? "command" : "call"}, and nothing of it was done.${words ? ` In their words: ${words}` : " Ask what they want instead, if that isn't clear."}`;
 			}
+			this.#allowed.add(item);
 			this.#remember(left, answer.again, folder);
 			return null;
 		}
