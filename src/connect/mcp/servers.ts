@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Host, McpServer, McpServers, Need, SessionInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { clip, type Fields, isFields, JsonFile, say, textOf, writeWhole } from "../util";
+import { clip, type Fields, isFields, JsonFile, say, textOf, toldOf, writeWhole } from "../util";
 import type { Seals, VaultStore } from "../vault/store";
 import { isOpenName } from "../vault/tools";
 import type { McpTool } from "./client";
@@ -527,6 +527,9 @@ export class Servers implements McpServers {
 			}
 			row = JSON.parse(JSON.stringify(row).replaceAll(`\${vault:${from}`, `\${vault:${to}`));
 		}
+		const before = this.rows()[was ?? clean];
+		const did = !before ? "Added" : this.waits(was ?? clean, before) ? "Allowed" : "Changed";
+		const typed = JSON.stringify(row);
 		row = await this.stow(clean, row);
 		const yes = moved && Date.now() - this.began > MOVING && !this.isAsBefore() ? undefined : this.yes(clean, row);
 		this.write((rows) => {
@@ -545,6 +548,8 @@ export class Servers implements McpServers {
 			if (secret.startsWith(place) && secret !== `${place}sign-in` && !namesIn(row).includes(secret))
 				await this.vault.change(secret, null, "the MCP settings");
 		}
+		const keys = JSON.stringify(row) === typed ? [] : [toldOf("server", `A key of ${clean}`, "changed")];
+		if (!moved) this.host?.userDid(`${did} the MCP server ${clean}${was && was !== clean ? `, ${was} before` : ""}`, [toldOf("server", clean, before ? "changed" : "new"), ...keys]);
 		this.changed();
 		void this.wake();
 	}
@@ -553,6 +558,7 @@ export class Servers implements McpServers {
 		this.write((rows) => void delete rows[name]);
 		await this.look();
 		await this.forget(name);
+		this.host?.userDid(`Removed the MCP server ${name}`, [toldOf("server", name, "gone")]);
 		this.changed();
 	}
 
@@ -577,6 +583,7 @@ export class Servers implements McpServers {
 			const { enabled: _enabled, disabled: _disabled, ...rest } = rows[name];
 			rows[name] = on ? rest : { ...rest, disabled: true };
 		});
+		this.host?.userDid(`Switched the MCP server ${name} ${on ? "on" : "off"}`, [toldOf("server", name, "changed", on ? "Off" : "On", on ? "On" : "Off")]);
 		await this.wake();
 		this.changed();
 	}
@@ -592,6 +599,7 @@ export class Servers implements McpServers {
 		this.write((rows) => void (rows[name] = row));
 		const { round } = this.keptOf(name, row);
 		this.keep(name, row, { yes, ...(asks ? { round: { ...round, [tool]: (round[tool] ?? 0) + 1 } } : {}) });
+		this.host?.userDid(`${tool} of the MCP server ${name} ${asks ? "asks before again" : "runs without a question now"}`, [toldOf("server", `${name}: ${tool}`, "changed")]);
 		await this.look();
 		this.changed();
 	}

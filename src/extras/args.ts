@@ -1,6 +1,6 @@
 /** Reading what a model gave a tool, and writing times for it. Models give numbers as texts and leave out what is empty. */
 
-import type { Args } from "../api";
+import type { Args, Told } from "../api";
 
 export const text = (args: Args, key: string): string => {
 	const value = args[key];
@@ -13,6 +13,12 @@ export function number(args: Args, key: string): number | null {
 	if (!value) return null;
 	if (!Number.isFinite(Number(value))) throw new Error(`"${key}" must be a number, such as 7, but is "${value}".`);
 	return Number(value);
+}
+
+/** What the user changed on a page, for the history. The two texts only where all of it can be shown: never of what may hold a key. */
+export function toldOf(kind: Told["kind"], name: string, state: Told["state"], before: string | null = null, after: string | null = null): Told {
+	const lost = (one: string | null, other: string | null) => one?.split("\n").filter((line) => !other?.split("\n").includes(line)).length ?? 0;
+	return { kind, name, path: null, state, added: lost(after, before), removed: lost(before, after), kept: false, before, after, edit: null };
 }
 
 /** By this computer's clock: 2026-12-31 18:05. */

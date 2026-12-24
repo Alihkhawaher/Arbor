@@ -7,8 +7,9 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { SecretKind, Secrets, ToolContext, Vault, VaultEntry, VaultUse } from "../../api";
+import type { Host, SecretKind, Secrets, ToolContext, Vault, VaultEntry, VaultUse } from "../../api";
 import { type Entry, fieldsAfter, isHidden, isSafe, KINDS, labelOf, nameFor, openOf, ownerOf, siteOf } from "./entries";
+import { toldOf } from "../util";
 import { isOpen, vaultKey } from "./key";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
@@ -292,11 +293,23 @@ export class VaultStore implements Secrets {
 		return value;
 	}
 
-	/** The page's side: every change is the user's own. */
-	screen(): Vault {
+	/** The page's side: every change is the user's own. `did`: for the history, which knows an entry by its label alone. */
+	screen(did: Host["userDid"] = () => {}): Vault {
+		const labelled = async (name: string) => (await this.list()).find((one) => one.name === name)?.label;
+		const tell = async (name: string, work: () => Promise<void>) => {
+			const was = await labelled(name);
+			await work();
+			const now = await labelled(name);
+			if (was) did(now ? `Changed ${was} in the vault` : `Removed ${was} from the vault`, [toldOf("setting", now ?? was, now ? "changed" : "gone", ...(now && now !== was ? [was, now] : []))]);
+		};
 		return {
-			add: (entry) => this.add("you", entry),
-			change: async (name, { label, fields = {}, ask }) => {
+			add: async (entry) => {
+				const name = await this.add("you", entry);
+				const label = (await labelled(name)) ?? name;
+				did(`Added ${label} to the vault`, [toldOf("setting", label, "new")]);
+				return name;
+			},
+			change: (name, { label, fields = {}, ask }) => tell(name, async () => {
 				if (ask) throw new Error(NO_ASKING);
 				const { db, key, kind } = await this.there(name);
 				if (kind === "key") {
@@ -306,7 +319,7 @@ export class VaultStore implements Secrets {
 				await this.keep(name, "you", (entry) => (
 					{ ...entry, label: label?.trim() || entry.label, fields: fieldsAfter(entry.kind, entry.fields, fields) }
 				));
-			},
+			}),
 			list: () => this.list(),
 			log: (before, name) => this.log(before, name),
 			openKey: async () => {
@@ -314,13 +327,13 @@ export class VaultStore implements Secrets {
 				return isOpen(this.keyFile) ? this.keyFile : null;
 			},
 			reveal: (name, field) => this.show(name, field),
-			remove: async (name) => {
+			remove: (name) => tell(name, async () => {
 				const { db } = await this.ready();
 				if (this.row(db, name)) return this.change(name, null, "you");
 				if (!db.prepare("DELETE FROM entries WHERE name = ?").run(name).changes) return;
 				this.write(db, name, "removed", "you", null);
 				this.changed();
-			},
+			}),
 		};
 	}
 

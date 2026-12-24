@@ -5,6 +5,7 @@ import { basename, extname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Browser, Host } from "../../api";
 import { nearby } from "../../net";
+import { toldOf } from "../args";
 import { isFar, realOf, remove, siteOf, UNKNOWN } from "../place";
 import { Hidden } from "../secrets";
 import { networkOf } from "./ads";
@@ -246,7 +247,10 @@ export class Tabs {
 		offered: async (id, keep) => {
 			const page = this.page(id);
 			const { site, user, password } = page.offer ?? {};
-			if (keep && site && password) await this.host?.secrets.signIn(site, user ?? "", password, true);
+			if (keep && site && password) {
+				await this.host?.secrets.signIn(site, user ?? "", password, true);
+				this.host?.userDid(`Kept the sign-in for ${site} in the vault`, [toldOf("setting", `Sign-in for ${site}`, page.offer?.changed ? "changed" : "new")]);
+			}
 			page.offer = null;
 			this.changed();
 		},

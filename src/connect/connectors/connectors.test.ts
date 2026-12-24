@@ -148,6 +148,10 @@ test("a new connector doesn't run before its tests passed, a changed one neither
 	at.put(FILES);
 	expect(await at.call("read", shop("show", "a"))).toContain('"id": "a"'); // As it was when it passed.
 	expect(at.host.told[0]).toEqual({ type: "changed", what: "connectors" });
+	const did: unknown[] = [];
+	at.host.userDid = (...told) => void did.push(told);
+	await at.connectors.setOn("shop", false);
+	expect(did).toMatchObject([["Switched the connector shop off", [{ kind: "connector", name: "shop", before: "On", after: "Off" }]]]);
 }, 30_000);
 
 test("actions run in a process of their own: log, faults, a crash, a time limit, a stop, no keys around", async () => {

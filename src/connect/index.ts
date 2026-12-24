@@ -56,7 +56,7 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 	const connectors = new ConnectorTools({ folder: join(data, "connectors"), data: own, files, node: process.execPath }, vault);
 	const media = new MediaTools(own, vault);
 	return {
-		secrets: vault, vault: vault.screen(), mcp, connectors, servers: () => mcp.on(),
+		secrets: vault, vault: vault.screen((what, changed) => host?.userDid(what, changed)), mcp, connectors, servers: () => mcp.on(),
 		source: {
 			settings: SETTINGS,
 			start(given) {
