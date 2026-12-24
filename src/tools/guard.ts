@@ -88,8 +88,8 @@ function reads(step: Step, where: Where): Need[] {
 	if (GOES.has(step.name) || DELETERS.has(step.name) || EMPTIERS.has(step.name)) return [];
 	// `/c del a.txt`, `/e/y`: options.
 	const isOption = (text: string) => /^\/[\w?]*(?::|$)/.test(text) || (step.shell !== "bash" && /^(?:\/[\w?]{1,2}(?= |$)|(?:\/\w)+$)/.test(text));
-	// A pattern may go through a link.
-	const named = step.pieces.filter(({ text, stars }) => (stars || /^(?:~|\.\.|[a-z]:)?[\\/]/i.test(text)) && !isOption(text));
+	// A pattern may go through a link, and a `..` up from where one leads.
+	const named = step.pieces.filter(({ text, stars }) => (stars || /^(?:~|[a-z]:)?[\\/]|(?:^|[\\/])\.\.(?=[\\/]|$)/i.test(text)) && !isOption(text));
 	return named.flatMap((name) => filesOf(name, step) ?? []).flatMap((path) => (isFar(path) ? [] : asksToRead(where, path) ?? []));
 }
 
@@ -103,6 +103,8 @@ function pathsIn(steps: Step[]): string[] {
 			const isOther = piece.quoted && /[*?]/.test(text) && (step.shell === "bash" || /\.\*|[\^$|+(]/.test(text));
 			if (!text || text.length > 1_000 || text.includes("\n") || isOther) continue;
 			const values = text.startsWith("-") || /^\w+=/.test(text) ? [text.slice(text.search(/[=:]/) + 1)] : [text.replace(/^@/, "")];
+			// Bash looks at what is before a `..`, too.
+			for (const climb of step.shell === "bash" ? text.matchAll(/(?<=[^\\/.])[\\/]+\.\.(?=[\\/]|$)/g) : []) values.push(text.slice(0, climb.index));
 			for (const value of values) for (const path of filesOf({ ...piece, text: value }, step) ?? []) paths.add(path);
 		}
 	}

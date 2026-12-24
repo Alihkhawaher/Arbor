@@ -1,7 +1,8 @@
 /** Nothing here touches a network: the names are made up, and what is tested is that nobody looks there before the yes. */
 
 import { beforeAll, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { join } from "node:path";
 import { madeUpContext, tempFolder } from "../testing";
 import { Skills } from "./ask";
@@ -12,7 +13,7 @@ import { editTool } from "./edit";
 import { farPaths } from "./far";
 import { entryAt, foundAt, onWindows, pathOf, realPath } from "./files";
 import { lookAt } from "./guard";
-import { rulesIn } from "./ignore";
+import { projectFolders, rulesIn } from "./ignore";
 import type { Copies } from "./losses";
 import { asksToEdit, asksToRead, isGuarded } from "./places";
 import { readTool } from "./read";
@@ -137,3 +138,77 @@ test.skipIf(!onWindows)("a link that leads to another computer asks, and nobody 
 	expect(rulesIn(other)).toBeNull();
 	expect(new Skills([]).all(other)).toEqual([]);
 }, 30_000);
+
+test.skipIf(!onWindows)("nobody touches what a link leads to, however it is written and however many there are", async () => {
+	if (!hasLinks) return;
+	// A pipe of this computer stands for the other one: Windows writes a link to it alike, and it tells who touches it.
+	let touched = 0;
+	const pipe = `\\\\.\\pipe\\arbor-test-${process.pid}`;
+	const server = createServer((socket) => {
+		touched++;
+		socket.on("error", () => {}).end();
+	});
+	await new Promise<void>((ready) => server.listen(pipe, ready));
+	const own = madeUpContext();
+	const at = (name: string) => join(own.session.folder, name);
+	const soon = () => new Promise((done) => setTimeout(done, 100));
+	try {
+		mkdirSync(at("deep"));
+		writeFileSync(at("a.txt"), "word");
+		symlinkSync(pipe, at("p"), "file");
+		symlinkSync("..\\p", at("deep/0"), "file");
+		for (let n = 1; n < 60; n++) symlinkSync(at(`deep/${n - 1}`), at(`deep/${n}`), "file");
+		// `\\\\host` alone, and the long way to write a share.
+		symlinkSync("\\\\made-up.invalid", at("host"), "dir");
+		symlinkSync("\\\\?\\UNC\\made-up.invalid\\share", at("long"), "dir");
+		statSync(at("p"), { throwIfNoEntry: false });
+		await soon();
+		expect(touched).toBeGreaterThan(0); // So it does tell.
+		touched = 0;
+		for (const name of ["p", "deep/0", "deep/38", "deep/39", "deep/59", "host", "long/a"]) {
+			expect(asksToRead(own, at(name)), name).toMatchObject({ always: true });
+			expect(asksToEdit(own, at(name)), name).toMatchObject({ always: true });
+			expect(foundAt(at(name)), name).toBeUndefined();
+			entryAt(at(name));
+			for (const line of [`cat ${name}`, `cp a.txt ${name}`, `echo x > ${name}`, `cat ${name}/../x`]) {
+				expect((await lookAt(line, "bash", own, copies)).needs.some((need) => need.always), line).toBe(true);
+			}
+		}
+		expect(realPath(at("long/a"))).toBe(`${FAR}\\a`);
+		mkdirSync(at("other"));
+		symlinkSync(pipe, at("other/.git"), "dir");
+		expect(projectFolders(at("other"))).toEqual([at("other")]);
+		expect((await lookAt("rm -r other", "bash", own, copies)).needs.map(({ why }) => why).join()).toContain("a git repository is in it");
+		expect((await searchTool.run({ pattern: "word" }, own)).text).toBe("1 match in 1 file.\na.txt:1: word");
+		expect((await findTool.run({ pattern: "**/*" }, own)).text).toBe("a.txt");
+		await soon();
+		expect(touched).toBe(0);
+	} finally {
+		endWorkers();
+		server.close();
+	}
+}, 30_000);
+
+test("bash goes up from where a link leads, the others from where it stands", async () => {
+	if (!hasLinks && onWindows) return;
+	const own = madeUpContext();
+	const at = (name: string) => join(own.session.folder, name);
+	mkdirSync(at("web/deep"), { recursive: true });
+	for (const name of ["b.txt", "web/b.txt"]) writeFileSync(at(name), "b");
+	const away = tempFolder();
+	mkdirSync(join(away, "in"));
+	writeFileSync(join(away, "b.txt"), "b");
+	symlinkSync(at("web/deep"), at("near"), "junction");
+	symlinkSync(join(away, "in"), at("away"), "junction");
+	const taken = async (line: string, shell: Shell) => (await lookAt(line, shell, own, copies)).copy.map((path) => realpathSync.native(path));
+	const real = (name: string) => realpathSync.native(at(name));
+	for (const line of ["rm near/../b.txt", "cd near && rm ../b.txt", "rm n*r/../b.txt", "rm near/../../web/b.txt", "echo x > near/../b.txt"]) {
+		expect(await taken(line, "bash"), line).toEqual([real("web/b.txt")]);
+	}
+	// `cd` itself goes back to where the link stands.
+	for (const line of ["cd near; cd ..; rm b.txt", "cd near/.. && rm b.txt"]) expect(await taken(line, "bash"), line).toEqual([real("b.txt")]);
+	expect(await taken("Remove-Item near/../b.txt", "powershell")).toEqual([real("b.txt")]);
+	for (const line of ["cat away/../b.txt", "cd away && cat ../b.txt", "cat aw*/../b.txt"]) {
+		expect((await lookAt(line, "bash", own, copies)).needs.map(({ why }) => why), line).toContain(`Reads outside this session's folder: ${realpathSync.native(join(away, "b.txt"))}`);
+	}
+});

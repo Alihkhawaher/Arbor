@@ -1,8 +1,8 @@
 /** The rules of `.gitignore` files. */
 
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { entryAt, slashes, spelled } from "./files";
+import { entryAt, isTop, slashes, spelled } from "./files";
 
 interface Rule {
 	keeps: boolean; // `!name`
@@ -97,7 +97,7 @@ export function projectFolders(folder: string): string[] {
 	const folders: string[] = [];
 	for (let at = folder; ; at = dirname(at)) {
 		folders.unshift(at);
-		if (existsSync(join(at, ".git"))) return folders;
+		if (isTop(at)) return folders;
 		if (dirname(at) === at) return [folder];
 	}
 }

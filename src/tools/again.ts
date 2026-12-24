@@ -4,7 +4,7 @@
  */
 
 import type { Need } from "../api";
-import { isInside, pathOf, realPath, shown, slashes } from "./files";
+import { isInside, pathFor, realPath, shown, slashes } from "./files";
 import { readWords, type Known, type Shell } from "./reading";
 import { asksToRead, type Where } from "./places";
 import { isFolder, matching, type Step } from "./steps";
@@ -55,9 +55,9 @@ export function asksOf(paths: string[], shell: Shell, where: Where): Need[] {
 }
 
 /** A file or folder of the project by its name in it; null when it is elsewhere, or only the shell knows. */
-function inside(name: string, { at }: Step, { session }: Where): string | null {
+function inside(name: string, { at, shell }: Step, { session }: Where): string | null {
 	if (!name || at.length !== 1 || /^~|[$%*?({]|^.[^:]+:|:.*:/.test(name)) return null;
-	const path = pathOf(at[0], name);
+	const path = pathFor(shell, at[0], name);
 	const isThere = isInside(session.folder, path) && isInside(realPath(session.folder), realPath(path));
 	return isThere ? slashes(shown(session.folder, path)) : null;
 }

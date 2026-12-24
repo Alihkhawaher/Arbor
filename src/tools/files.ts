@@ -11,14 +11,17 @@ export const spelled = (path: string) => (sameCase ? path : path.toLowerCase());
 
 const CONTROL: Record<string, string> = { "\t": "\\t", "\n": "\\n", "\r": "\\r", "\b": "\\b", "\f": "\\f", "\v": "\\v" };
 
+/** Without the long way to write `C:\work` and `\\host\share`: `\\?\C:\work`, or `\??\C:\work` as Windows keeps it in a link. */
+const plain = (path: string) => path.replace(/^[\\/]\?\?(?=[\\/])/, "\\\\?")
+	.replace(/^[\\/]{2}[?.][\\/](?:(?=[a-z]:[\\/])|unc[\\/])/i, (sign) => (sign.length > 4 ? "\\\\" : ""));
+
 /** The whole path of a name in a folder. */
 export function pathOf(folder: string, name: string): string {
 	// In `C:\temp` a model may have written a tab; no file's name has one.
 	let path = name.trim().replace(/[\t\n\r\b\f\v]/g, (sign) => CONTROL[sign]);
 	if (/^~(?=$|[\\/])/.test(path)) path = homedir() + path.slice(1);
 	if (onWindows) {
-		// The long way to write `C:\work` and `\\host\share`.
-		path = path.replace(/^[\\/]{2}[?.][\\/](?:(?=[a-z]:[\\/])|unc[\\/])/i, (sign) => (sign.length > 4 ? "\\\\" : ""));
+		path = plain(path);
 		// `/c/work` of Git Bash.
 		const drive = /^\/(?:mnt\/)?([a-z])(?=$|\/)/i.exec(path);
 		if (drive && !existsSync(resolve(folder, path))) path = `${drive[1]}:\\${path.slice(drive[0].length + 1)}`;
@@ -26,6 +29,13 @@ export function pathOf(folder: string, name: string): string {
 		path = path.replaceAll("\\", "/");
 	}
 	return resolve(folder, path);
+}
+
+/** The same as a program in this shell has it. One of Unix goes up from where a link leads: `link/../a` is beside what `link` stands for. */
+export function pathFor(shell: string, folder: string, name: string): string {
+	const [first, ...rest] = shell === "bash" ? name.split(/(?:^|[\\/]+)\.\.(?=[\\/]|$)/) : [name];
+	const start = pathOf(folder, first || (/^[\\/]/.test(name) ? "/" : "."));
+	return rest.reduce((path, one) => join(dirname(entryAt(path)?.isSymbolicLink() ? realPath(path) : path), one), start);
 }
 
 /** Whether `path` is `folder` or in it, by their names. */
@@ -53,14 +63,18 @@ function ledTo(path: string, base: string): string | null {
 		try {
 			const found = lstatSync(at, { throwIfNoEntry: false });
 			if (!found) return null;
-			if (found.isSymbolicLink()) return pathOf(dirname(at), join(readlinkSync(at), ...names.slice(n + 1)));
+			if (!found.isSymbolicLink()) continue;
+			const to = [plain(readlinkSync(at)), ...names.slice(n + 1)].join(sep);
+			const whole = resolve(dirname(at), to);
+			return isShare(to) && !isShare(whole) ? to : whole; // `\\host` alone would be `C:\host`.
 		} catch {} // Closed to us: what is in it may not be.
 	}
 	return null;
 }
 
-/** The path without links. Each is looked at by itself: Windows would follow one to another computer, and sign in there. */
-function followed(path: string, own: string, left = 40): string {
+/** The path without links. Each is looked at by itself: Windows would follow one to another computer, and sign in there. It follows no
+ * more than 63. */
+function followed(path: string, own: string, left = 64): string {
 	const base = !isFar(path) ? parse(path).root : own && !isDevice(path) && isInside(own, path) ? own : null;
 	const to = onWindows && base !== null && left ? ledTo(path, base) : null;
 	return to === null ? path : followed(to, own, left - 1);
@@ -93,6 +107,12 @@ export const itselfAt = (path: string) => (parse(path).root === path ? path : jo
 export const entryAt = (path: string) => (isFar(path) || leadsFar(dirname(path)) ? undefined : lstatSync(path, { throwIfNoEntry: false }));
 /** What it leads to, unless that is far. */
 export const foundAt = (path: string) => (leadsFar(path) ? undefined : statSync(path, { throwIfNoEntry: false }));
+
+/** Whether a repository is in this very folder. One that a link has on another computer counts, without a look there. */
+export function isTop(folder: string): boolean {
+	const git = join(folder, ".git");
+	return isStrange(git, folder) || existsSync(git);
+}
 
 /** The folder and those above it, the nearest first. */
 export function upFrom(folder: string): string[] {

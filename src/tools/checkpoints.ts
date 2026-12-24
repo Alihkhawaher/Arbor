@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Checkpoints, Host, SessionInfo, Stayed } from "../api";
 import { count } from "./args";
 import { LARGE, print, printOf, type Before, type Changes } from "./changes";
-import { entryAt, foundAt, isFar, isInside, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
+import { entryAt, foundAt, isFar, isInside, isTop, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
 import { ask, git, type Answer } from "./git";
 import { ByPath, isBusy, neighbours, openIn, verdict, type Side, type Step, type Turn } from "./history";
 import type { Copies } from "./losses";
@@ -294,7 +294,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		return Promise.all(paths.map(async (path) => {
 			const real = realPath(path);
 			if (!isInside(repository.top, real)) return "it is outside the project";
-			const isOther = (folder: string) => folder !== repository.top && isInside(repository.top, folder) && existsSync(join(folder, ".git"));
+			const isOther = (folder: string) => folder !== repository.top && isInside(repository.top, folder) && isTop(folder);
 			if (upFrom(dirname(real)).some(isOther)) return "it is in another repository";
 			const name = slashes(relative(repository.top, real));
 			const isBuilt = (name: string) => name.split("/").some((part) => BUILT.has(part));

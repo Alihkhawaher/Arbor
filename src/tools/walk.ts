@@ -1,16 +1,15 @@
 /** All files of a folder but those that `.gitignore` leaves out. */
 
-import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
-import { isInside, realPath, slashes, upFrom } from "./files";
+import { basename, dirname } from "node:path";
+import { isInside, isTop, realPath, slashes, upFrom } from "./files";
 import { globPattern, isLeftOut, projectFolders, rulesIn, type Rules } from "./ignore";
 
 const NEVER = new Set([".git", ".hg", ".svn", "node_modules"]);
 
 /** Paths with "/", in no order. Folders end in "/" and are given only when asked for. `session`: the folder of who asks. */
 export async function walk(folder: string, session: string, signal: AbortSignal, folders = false): Promise<string[]> {
-	const above = existsSync(join(folder, ".git")) ? [] : projectFolders(folder).filter((path) => path !== folder);
+	const above = isTop(folder) ? [] : projectFolders(folder).filter((path) => path !== folder);
 	const rules = above.map(rulesIn).filter((one) => one !== null);
 	// Who asks for a folder that is left out, such as one of a package, means it.
 	const isMeant = upFrom(folder).some((path) => NEVER.has(basename(path))

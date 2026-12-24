@@ -6,7 +6,6 @@ import type { AddressInfo } from "node:net";
 import { basename, join } from "node:path";
 import { madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../testing";
 import type { Args } from "../api";
-import { request } from "../net";
 import { ALSO } from "./args";
 import { askTool, heading, Skills } from "./ask";
 import { openTools } from "./index";
@@ -89,9 +88,6 @@ test("web_fetch", async () => {
 
 test("a page is asked for at the addresses that were looked at, whatever the name says later", async () => {
 	const top = await listening;
-	// Until `net` takes addresses, the made-up name would be asked for outside.
-	const early: Record<string, unknown> = { at: [], redirects: false };
-	if (await request(`${top}/json`, early).then(() => true, () => false)) return;
 	const { port } = new URL(top);
 	const context = madeUpContext();
 	const says: string[] = ["127.0.0.1", "93.184.215.14"]; // What the name leads to, one time after the other.

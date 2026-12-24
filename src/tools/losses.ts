@@ -4,10 +4,10 @@
  */
 
 import { basename, join } from "node:path";
-import { existsSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import type { Need, SessionInfo } from "../api";
 import { count, oneLine } from "./args";
-import { entryAt, foundAt, isInside, isStrange, leadsFar, pathOf, shown } from "./files";
+import { entryAt, foundAt, isInside, isStrange, isTop, leadsFar, pathOf, shown } from "./files";
 import { ask } from "./git";
 import type { Piece } from "./line";
 import { type Options, optionsOf } from "./options";
@@ -84,7 +84,7 @@ export async function lossesOf(steps: Step[], text: string, where: Where, copies
 			}
 			const why = await copies.without(where.session, files);
 			// Checkpoints are built on what is in there.
-			for (const [at, path] of files.entries()) if (!leadsFar(path) && existsSync(join(path, ".git"))) why[at] = "a git repository is in it";
+			for (const [at, path] of files.entries()) if (!leadsFar(path) && isTop(path)) why[at] = "a git repository is in it";
 			const gone = files.filter((_, at) => why[at] !== null).sort();
 			result.copy.push(...files.filter((_, at) => why[at] === null));
 			if (!gone.length) continue;
