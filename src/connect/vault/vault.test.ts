@@ -560,19 +560,20 @@ test("a change touches only what it names", async () => {
 	expect((await screen.log(null, name)).map(({ did }) => did).slice(0, 2)).toEqual(["removed", "changed"]);
 });
 
-test("a sign-in goes to its own site and nowhere else, a card and a note to nobody", async () => {
+test("a sign-in goes to its own site and nowhere else, a card to any safe one after a yes, a note to nobody", async () => {
 	const at = folder();
 	const store = vault(at);
 	const screen = store.screen();
 	const name = await screen.add(login({ otp: "MADEUPOTP" }));
-	const card = await screen.add({ label: "Blue", kind: "card", fields: { number: "4000 0000 0000 1234" } });
+	const card = await screen.add({ label: "Blue", kind: "card", fields: { number: "4000 0000 0000 1234", code: "907" } });
 	const note = await screen.add({ label: "Door", kind: "note", fields: { text: "made-up words" } });
 	await store.set("a/key", SECRET, "a test");
 	const used: string[] = [];
 	const context = { session: { id: "s1" }, did: ({ secret }: { secret: string }) => used.push(secret) } as never;
 	const take = (of: string, to: string | null, fields = ["user", "password", "otp"]) => store.take(context, { name: of, fields, who: "the browser", at: to });
 
-	expect(await store.fits(SHOP)).toEqual([{ name, label: "The shop", kind: "login", fields: ["user", "password"] }]);
+	const blue = { name: card, label: "Blue", kind: "card" as const, fields: ["number", "code"] };
+	expect(await store.fits(SHOP)).toEqual([{ name, label: "The shop", kind: "login", fields: ["user", "password"] }, blue]);
 	expect(await take(name, SHOP)).toEqual({ user: "sam", password: SECRET });
 	expect(await take(name, SHOP, ["user"])).toEqual({ user: "sam" });
 	expect(await store.take(context, { name: "a/key", fields: ["value"], who: "the connector weather", at: null })).toEqual({ value: SECRET });
@@ -581,10 +582,21 @@ test("a sign-in goes to its own site and nowhere else, a card and a note to nobo
 	expect(used).toEqual(["The shop", "The shop", "a/key"]);
 	const others = ["http://shop.example", "https://shop.example:8443", "https://www.shop.example", "https://shop.example.evil.example", "", "null", null];
 	for (const other of others) {
-		expect(await store.fits(other ?? "")).toEqual([]);
+		expect(await store.fits(other ?? "")).toEqual(other?.startsWith("https://") ? [blue] : []);
 		await expect(take(name, other)).rejects.toThrow(`the sign-in for ${SHOP}, and goes nowhere else`);
 	}
-	await expect(take(card, SHOP)).rejects.toThrow("is a card");
+	const asked: unknown[] = [];
+	const pay = (at: string | null, yes = true) => store.take(
+		{ session: { id: "s2" }, did: () => {}, askUse: async (use: unknown) => (asked.push(use), yes) } as never, { name: card, fields: ["number", "until", "code"], who: "the browser", at },
+	);
+	expect(await pay("https://any.example")).toEqual({ number: "4000 0000 0000 1234", code: "907" });
+	expect(asked).toEqual([
+		{ name: card, label: "Blue", kind: "card", about: "•••• 1234", fields: ["number", "code"], who: "the browser", at: "https://any.example", each: true },
+	]);
+	await expect(pay(SHOP, false)).rejects.toThrow("didn't allow");
+	await expect(pay("http://shop.example")).rejects.toThrow("a card goes only over https");
+	await expect(pay(null)).rejects.toThrow("only into the payment form");
+	expect(asked).toHaveLength(2);
 	await expect(take(note, SHOP)).rejects.toThrow("is a note");
 	await expect(take("a/key", SHOP)).rejects.toThrow("is a key");
 	await expect(take("gone", SHOP)).rejects.toThrow("no such entry");
@@ -609,7 +621,7 @@ test("a sign-in goes to its own site and nowhere else, a card and a note to nobo
 	ending.push(() => db.close());
 	db.prepare("UPDATE entries SET sealed = (SELECT sealed FROM entries WHERE name = ?) WHERE name = 'evil'").run(name);
 	await expect(take("evil", SHOP)).rejects.toThrow("damaged");
-	expect((await store.fits(SHOP)).map((one) => one.name)).toEqual([name]);
+	expect((await store.fits(SHOP)).map((one) => one.name)).toEqual([name, card]);
 	expect((await store.list()).find((one) => one.name === "evil")!.about).toContain("damaged");
 	await screen.remove("evil");
 });

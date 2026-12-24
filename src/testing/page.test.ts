@@ -3807,6 +3807,73 @@ describe("the page", () => {
 		}
 	}, 90_000);
 
+	inPage("with the real engine: a card goes into a payment form only after the user's press, in Bypass too, and the model has neither number nor code", async () => {
+		const data = join(tempFolder(), ".arbor"), folder = tempFolder();
+		mkdirSync(join(data, "connect"), { recursive: true });
+		writeFileSync(join(data, "connect", "vault-key.json"), JSON.stringify({ in: "file", key: Buffer.alloc(32, 7).toString("base64") }));
+		writeFileSync(join(data, "connect", "mcp.json"), '{"mcpServers":{}}');
+		mkdirSync(join(homedir(), "AppData/Local"), { recursive: true });
+		const [number, code] = ["4000 0012 3456 1234", "907"], digits = number.replaceAll(" ", "");
+		const sent: string[] = [];
+		const shop = createServer(async (ask, answer) => {
+			let body = "";
+			for await (const piece of ask) body += piece;
+			if (ask.method === "POST") sent.push(body);
+			const inside = ask.method === "POST" ? "<p>Paid" : "<form method=post action='/paid'><input name=n autocomplete=cc-number><input name=u autocomplete=cc-exp><input name=c autocomplete=cc-csc><button>Pay</button></form>";
+			answer.writeHead(200, { "content-type": "text/html" }).end(`<!doctype html><title>Shop</title>${inside}`);
+		});
+		await new Promise<void>((done) => shop.listen(0, "127.0.0.1", done));
+		const site = `http://localhost:${(shop.address() as AddressInfo).port}`;
+		const call = (name: string, args: object) => ({ calls: [{ name, args }] });
+		const models = madeUpModels([
+			call("browser_open", { url: `${site}/` }), call("browser_act", { action: "fill", text: "blue" }), call("browser_act", { action: "fill", text: "blue" }),
+			call("browser_read", { what: "screenshot" }), call("browser_act", { action: "click", target: "Pay" }), { text: "Done." },
+		]);
+		const arbor = await openArbor(
+			{ data, files: (part) => join(import.meta.dirname, "..", part, "files"), openLink: async () => {} },
+			{ models: () => models, openConnect, openTools, openExtras, openEngine },
+		);
+		const web = await startWeb(arbor, { version: "5.0.0", folder, port: 0, files: pageFolder(), browser: (address) => browser.open(address, "document.querySelector('.screen, .sheet')") });
+		try {
+			expect(arbor.problems).toEqual([]);
+			expect(await arbor.vault.add({ label: "Blue", kind: "card", fields: { number, until: "08/29", code } })).toBe("blue");
+			const { backend } = arbor;
+			await backend.saveProvider({ ...PROVIDER, id: "" }, {});
+			await backend.models(PROVIDER.id, true);
+			const { id } = await backend.create({ folder, title: "Pay", model: { provider: PROVIDER.id, model: MODEL.id }, asking: "bypass" });
+			const state = async () => (await backend.sessions()).find((one) => one.id === id)?.state;
+			await backend.send(id, { text: "Buy the seeds", files: [] });
+			await web.open({ page: "chat", session: id });
+			for (const answer of ["Don\\'t", "Use it"]) {
+				await browser.until("document.querySelector('.ask')", 15_000);
+				expect(await run("document.querySelector('.ask').textContent")).toMatch(new RegExp(`Blue.*•••• 1234.*The browser wants its number, until, code for ${site}`));
+				await browser.key("Enter");
+				await browser.rest();
+				expect([await state(), sent]).toEqual(["waitsForYou", []]);
+				await run(`[...document.querySelectorAll('.ask .button')].find((each) => each.textContent === '${answer}').click()`);
+				for (let time = 0; models.requests.length < (answer === "Use it" ? 4 : 3); time++) {
+					if (time > 300) throw new Error("The model isn't asked again.");
+					await wait(50);
+				}
+			}
+			for (let time = 0; await state() !== "idle"; time++) {
+				if (time > 600) throw new Error("The turn doesn't end.");
+				await wait(50);
+			}
+			expect(sent).toEqual([new URLSearchParams({ n: digits, u: "08/29", c: code }).toString()]);
+			const read = JSON.stringify([models.requests, (await backend.open(id)).items]);
+			for (const seen of ["didn't allow the use", "Nothing was sent", "there is no picture of it", "Paid"]) expect(read).toContain(seen);
+			for (const hidden of [number, digits, "4000+0012", `"${code}"`, `=${code}`, "1234"]) expect(read).not.toContain(hidden);
+			expect((await arbor.vault.log(null, "blue")).map(({ did, to }) => [did, to])).toEqual([["read", site], ["allowed", site], ["refused", site], ["added", ""]]);
+		} finally {
+			await web.close().catch(() => {});
+			await browser.open("about:blank", "true");
+			await arbor.close();
+			shop.closeAllConnections();
+			shop.close();
+		}
+	}, 90_000);
+
 	inPage("from Arbor's own server: nothing the page does is held back, and it finds its way back after a break", async () => {
 		await openPage(browser, null, "dark", "testing/parts.tsx");
 		made = madeUpLibrary({ page: "chat", session: null }, "browser");

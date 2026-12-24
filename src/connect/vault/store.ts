@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Host, SecretKind, Secrets, ToolContext, Vault, VaultEntry, VaultUse } from "../../api";
-import { asksIn, type Entry, fieldsAfter, isHidden, isSafe, KEY_ASKS, KINDS, labelOf, mayAsk, nameFor, openOf, ownerOf, siteOf } from "./entries";
+import { asksIn, CARD_ASKS, type Entry, fieldsAfter, isHidden, isSafe, KEY_ASKS, KINDS, labelOf, mayAsk, nameFor, openOf, ownerOf, siteOf } from "./entries";
 import { hider, toldOf } from "../util";
 import { isOpen, vaultKey } from "./key";
 
@@ -21,7 +21,8 @@ const GONE = "There is no such entry in the vault.";
 const TAKEN = "There is an entry of this name already. Take another one.";
 /** What nobody types in on the page of the vault: their own pages do that. */
 const NOT_ANYBODYS = /^(provider|mcp|arbor)\/|\/sign-in$/;
-const FILLED = ["user", "password"]; // What the browser fills in of a sign-in.
+const FILLED = ["user", "password"]; // What the browser fills in of a sign-in,
+const CARD = ["number", "holder", "until", "code"]; // and of a card.
 const LOG_LINES = 20_000;
 const PAGE = 200;
 const AGAIN = 10 * 60_000; // Reading the same again within this time is no new line: a provider's key is read for every request.
@@ -179,7 +180,7 @@ export class VaultStore implements Secrets {
 			try {
 				if (kind === "key") return mayAsk(name) ? { ...all, ask: this.keyIn(key, name, this.row(db, name)!).ask, says: KEY_ASKS } : all;
 				const entry = this.entry(db, key, name)!;
-				return { ...all, kind: entry.kind, label: entry.label, open: openOf(entry), ask: entry.kind === "note" ? null : asksIn(entry) };
+				return { ...all, kind: entry.kind, label: entry.label, open: openOf(entry), ask: entry.kind === "note" ? null : asksIn(entry), says: entry.kind === "card" ? CARD_ASKS : "" };
 			} catch (error) {
 				return { ...all, about: (error as Error).message };
 			}
@@ -216,22 +217,22 @@ export class VaultStore implements Secrets {
 		this.changed();
 	}
 
-	/** The sign-ins for just this origin, when a password may go there. */
-	private async signIns(at: string): Promise<{ name: string; entry: Entry }[]> {
+	/** The sign-ins for just this origin, or the cards, when such may go there. */
+	private async allFor(at: string, kind: "login" | "card"): Promise<{ name: string; entry: Entry }[]> {
 		const { db, key } = await this.ready();
-		return db.prepare("SELECT name FROM entries WHERE kind = 'login' ORDER BY name").all().flatMap((row) => {
+		return db.prepare("SELECT name FROM entries WHERE kind = ? ORDER BY name").all(kind).flatMap((row) => {
 			const name = String(row.name);
 			try {
 				const entry = this.entry(db, key, name)!;
-				return entry.kind === "login" && entry.fields.site === at && isSafe(at) ? [{ name, entry }] : [];
+				return entry.kind === kind && (kind === "card" || entry.fields.site === at) && isSafe(at) ? [{ name, entry }] : [];
 			} catch {
 				return []; // Its page says that it is damaged.
 			}
 		});
 	}
 
-	fits: Secrets["fits"] = async (at) => (await this.signIns(at)).map(({ name, entry: { label, kind, fields } }) => (
-		{ name, label, kind, fields: FILLED.filter((field) => fields[field]) }
+	fits: Secrets["fits"] = async (at) => [...await this.allFor(at, "login"), ...await this.allFor(at, "card")].map(({ name, entry: { label, kind, fields } }) => (
+		{ name, label, kind, fields: (kind === "card" ? CARD : FILLED).filter((field) => fields[field]) }
 	));
 
 	async take(context: ToolContext, use: Use): Promise<Record<string, string>> {
@@ -272,17 +273,18 @@ export class VaultStore implements Secrets {
 		const entry = this.entry(db, key, name)!;
 		const { label, fields } = entry;
 		if (entry.kind === "note") no(`"${label}" is a note of the user's, and for nobody else.`);
-		if (entry.kind === "card") no(`"${label}" is a card. Arbor can't fill in cards yet: the user does that.`);
-		if (fields.site !== at) no(`"${label}" is the sign-in for ${fields.site}, and goes nowhere else${at ? `, so not to ${at}` : ""}.`);
-		if (!isSafe(at!)) no(`"${label}" can't be filled in on ${at}: a password goes only over https, or to this computer.`);
-		const may = Object.fromEntries(FILLED.map((field) => [field, fields[field]]));
-		return { kind: entry.kind, label, about: fields.user ?? "", fields: may, asks: asksIn(entry) };
+		const isCard = entry.kind === "card";
+		if (isCard && at === null) no(`"${label}" is a card, and goes only into the payment form of a page.`);
+		if (!isCard && fields.site !== at) no(`"${label}" is the sign-in for ${fields.site}, and goes nowhere else${at ? `, so not to ${at}` : ""}.`);
+		if (!isSafe(at!)) no(`"${label}" can't be filled in on ${at}: ${isCard ? "a card" : "a password"} goes only over https, or to this computer.`);
+		const may = Object.fromEntries((isCard ? CARD : FILLED).map((field) => [field, fields[field]]));
+		return { kind: entry.kind, label, about: isCard ? `•••• ${openOf(entry).last4 ?? ""}` : fields.user ?? "", fields: may, asks: asksIn(entry) };
 	}
 
 	async signIn(at: string, user: string, password: string, keep: boolean): Promise<"new" | "changed" | "same"> {
 		const site = siteOf(at);
 		if (!isSafe(site)) throw new Error("A password is kept from a page only over https, or on this computer.");
-		const there = await this.signIns(site);
+		const there = await this.allFor(site, "login");
 		const own = there.filter(({ entry }) => (entry.fields.user ?? "") === user);
 		if (own.some(({ entry }) => entry.fields.password === password)) return "same";
 		const [old] = own;

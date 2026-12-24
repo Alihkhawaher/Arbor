@@ -9,6 +9,7 @@ export interface Entry { kind: SecretKind; label: string; fields: Record<string,
 export const asksIn = ({ kind, ask }: Entry) => ask ?? kind === "card";
 /** Whether this key can: where Arbor needs one by itself nobody is asked. */
 export const mayAsk = (name: string) => ["user", "mcp"].includes(ownerOf(name)) && !name.endsWith("/sign-in");
+export const CARD_ASKS = "Without it Arbor fills this card in on any https site that a model works on, unasked.";
 export const KEY_ASKS = "An MCP server that has it asks when it starts, and doesn't start by itself.";
 
 export const KINDS: Record<SecretKind, string> = { login: "a sign-in", card: "a card", key: "a key", note: "a note" };

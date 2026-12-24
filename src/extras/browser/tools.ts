@@ -9,7 +9,7 @@ import { clip } from "../memory/text";
 import { forFar, forSending, forSite, isBeyond, keyOf, outside, type Place, placeOf, realOf, remove } from "../place";
 import { type Hidden, isSecret } from "../secrets";
 import { address, type Tabs } from "./index";
-import { type About, type Element, LEFT_OUT, type Page, type Request } from "./page";
+import { type About, type Element, LEFT_OUT, type Page, type Paying, type Request } from "./page";
 import { onlyReads } from "./reads";
 import { buys } from "./scripts";
 
@@ -292,7 +292,7 @@ export class BrowserTools {
 			schema: {
 				type: "object", required: ["action"], additionalProperties: false,
 				properties: {
-					action: { type: "string", enum: ACTIONS, description: '"fill" signs in with an entry of the user\'s vault, whose values you don\'t see: it fills in the user name and the password, or the one that the page asks for, and sends that form in the same step, so do what else is on the form first. "type" replaces what a field holds. "wait" waits for a text, or one second. "close" closes a window that the page opened.' },
+					action: { type: "string", enum: ACTIONS, description: '"fill" signs in with an entry of the user\'s vault, whose values you don\'t see: it fills in the user name and the password, or the one that the page asks for, and sends that form in the same step, so do what else is on the form first. With a card of the vault it fills in a payment form and sends nothing. "type" replaces what a field holds. "wait" waits for a text, or one second. "close" closes a window that the page opened.' },
 					target: { type: "string", description: "What to act on: a number from the page's text, a CSS selector, or the text a person sees on it. With fill it may be left out." },
 					text: { type: "string", description: "What to type; the key to press (Enter, Escape, Control+A); the option to select; up, down, top or bottom to scroll; the text to wait for; with fill, the entry's name, which the page's text gives where the vault has one for this site." },
 					submit: { type: "boolean", description: "With type: Enter afterwards." },
@@ -302,7 +302,7 @@ export class BrowserTools {
 			check: async (args, context) => {
 				const action = this.action(args);
 				// Before it is looked whether there is one: not even that is told.
-				if (action === "fill" && context.session.asking === "secure") return { title: "Sign in with the vault", inPlan: true, needs: [{ why: "Signs in with the user's vault", beyond: true }] };
+				if (action === "fill" && context.session.asking === "secure") return { title: "Fill in with the vault", inPlan: true, needs: [{ why: "Uses the user's vault", beyond: true }] };
 				if (action === "fill") return this.filling(args, context);
 				const again = this.resent(context, action);
 				const looks = LOOKS.includes(action) && !again;
@@ -452,56 +452,91 @@ export class BrowserTools {
 	/** A script of the model's and a password of the vault are never on the same page: it could read that there and say it in any other form. */
 	private apart({ session }: ToolContext, from: "script" | "vault"): void {
 		const met = this.tabs.of(session.id).find((page) => page.isMarked(from));
-		const [was, will] = from === "vault" ? ["The vault has filled in a sign-in", "A script can run"] : ["A script of yours ran", "The vault can fill in a sign-in"];
+		const [was, will] = from === "vault" ? ["The vault has filled something in", "A script can run"] : ["A script of yours ran", "The vault can fill something in"];
 		if (met) throw new Error(`${was} on ${short(met.url)}. ${will} once that page was loaded again: the action "reload", or browser_open.`);
 	}
 
-	private logins = async ({ host, session }: ToolContext, at: string) => (session.asking === "secure" ? [] : await host.secrets.fits(at)).filter(({ kind }) => kind === "login");
-	/** For the model: the entries for the sign-in form on the page. */
+	private entries = async ({ host, session }: ToolContext, at: string, of: "login" | "card") =>
+		(session.asking === "secure" ? [] : await host.secrets.fits(at)).filter(({ kind }) => kind === of);
+	/** For the model: the entries for the sign-in form and the payment form on the page. */
 	private async offers(page: Page, context: ToolContext): Promise<string[]> {
-		const form = await page.signing().catch(() => null);
-		const all = form ? await this.logins(context, form.at).catch(() => []) : [];
-		return all.length ? [`The user's vault has for this sign-in: ${listed(all)}. browser_act with the action "fill" signs in with it.`] : [];
+		const all = async (form: { at: string } | null, of: "login" | "card") => (form ? await this.entries(context, form.at, of) : []);
+		const logins = await page.signing().then((form) => all(form, "login")).catch(() => []), cards = await page.paying().then((form) => all(form, "card")).catch(() => []);
+		return [
+			...(logins.length ? [`The user's vault has for this sign-in: ${listed(logins)}. browser_act with the action "fill" signs in with it.`] : []),
+			...(cards.length ? [`The user's vault has for this payment form: ${listed(cards)}. browser_act with the action "fill" and that name as "text" fills it in and sends nothing.`] : []),
+		];
+	}
+
+	/** What "fill" is for: the payment form when a card is named, or no name is given and no password is asked for; else the sign-in. */
+	private async planned(page: Page, args: Args, context: ToolContext) {
+		await this.usable(context);
+		this.apart(context, "script");
+		const target = text(args, "target"), name = text(args, "text");
+		const form = await page.paying(target);
+		const cards = form ? await this.entries(context, form.at, "card") : [];
+		if (!form || cards.some((one) => one.name === name)) return form ? this.card(page, form, cards, name) : this.sign(page, args, context);
+		const signing = await page.signing(target).catch(() => null);
+		// A shop's form asks for an address too, and that alone is no sign-in, unless one is named.
+		const isMeant = signing && (signing.password || (name && (await this.entries(context, signing.at, "login")).some((one) => one.name === name)));
+		return isMeant ? this.sign(page, args, context) : this.card(page, form, cards, name);
+	}
+
+	private card(page: Page, form: Paying, cards: Awaited<ReturnType<BrowserTools["entries"]>>, name: string) {
+		const entry = name ? cards.find((one) => one.name === name) : cards.length === 1 ? cards[0] : null;
+		if (!cards.length) throw new Error(`The vault has no card for ${form.at}. One goes only over https. The user can add one on the page "Vault", or type it in on the page "Browser".`);
+		if (!entry) throw new Error(`The vault has ${name ? `no card "${clip(name, 80)}"` : "several cards"}: "text" is one of ${listed(cards)}.`);
+		const asked = form.fields.map((field) => (field === "month" || field === "year" ? "until" : field));
+		const fields = ["number", "holder", "until", "code"].filter((field) => asked.includes(field) && entry.fields.includes(field));
+		if (!fields.includes("number")) throw new Error(`"${entry.name}" has no number in the vault. The user can add it on the page "Vault".`);
+		return { form, paying: form, entry, fields, judged: JSON.stringify([page.whose(), entry.name, fields, form.to]) };
 	}
 
 	/** The sign-in form, and the entry of the vault for it. `judged`: all that the user's yes, or none, was for. */
 	private async sign(page: Page, args: Args, context: ToolContext) {
-		await this.usable(context);
-		this.apart(context, "script");
 		const form = await page.signing(text(args, "target"));
 		if (!form) throw new Error("There is no sign-in form to be seen on the page. Go to it first.");
-		const all = await this.logins(context, form.at);
+		const all = await this.entries(context, form.at, "login");
 		const name = text(args, "text");
 		const entry = name ? all.find((one) => one.name === name) : all.length === 1 ? all[0] : null;
 		if (!all.length) throw new Error(`The vault has no sign-in for ${form.at}. The user can add one on the page "Vault", or sign in by hand on the page "Browser".`);
 		if (!entry) throw new Error(`The vault has ${name ? `no sign-in "${clip(name, 80)}"` : "several"} for ${form.at}: "text" is one of ${listed(all)}.`);
 		const fields = (["user", "password"] as const).filter((field) => form[field] && entry.fields.includes(field));
 		if (form.password ? !fields.includes("password") : !fields.length) throw new Error(`"${entry.name}" has no ${form.password ? "password" : "user name"} in the vault. The user can add it on the page "Vault".`);
-		return { form, entry, fields, judged: JSON.stringify([page.whose(), entry.name, fields, form.to, form.button, form.does]) };
+		return { form, paying: null, entry, fields: fields as string[], judged: JSON.stringify([page.whose(), entry.name, fields, form.to, form.button, form.does]) };
 	}
 
 	private async filling(args: Args, context: ToolContext): Promise<Check> {
 		const page = this.page(context);
-		const { form: { at, to, button, does }, entry: { label }, judged } = await this.sign(page, args, context);
+		const { form: { at, to, button, does }, paying, entry: { label }, judged } = await this.planned(page, args, context);
 		this.judge(this.note("act", args, context), { page: page.id, places: judged, does, asks: [] });
 		const place = await placeOf(at);
 		const needs: Need[] = to === at ? [] : [{
-			why: `Sends the sign-in "${label}" for ${place.name} to ${to}`, always: true, once: true,
-			again: { keys: [`browser.signin:${at} ${to}`], label: `for this sign-in to ${to} in this session`, until: "session" },
+			why: paying ? `Fills in the card "${label}" on ${place.name}, in a form that goes to ${to}` : `Sends the sign-in "${label}" for ${place.name} to ${to}`, always: true, once: true,
+			again: { keys: [`browser.${paying ? "card" : "signin"}:${at} ${to}`], label: `for this ${paying ? "form" : "sign-in"} to ${to} in this session`, until: "session" },
 		}];
 		if (does && !MINE.includes(place.kind)) needs.push(does === "buys" ? forBuying(place, `"${button}"`) : forSending(place, `the sign-in "${label}", with ${button ? `"${button}"` : "Enter"}`));
-		return { title: `Sign in to ${place.name} as "${clip(label, 80)}"`, inPlan: "In Plan mode pages can only be opened, read and scrolled.", needs, to: [to] };
+		return { title: paying ? `Fill in the card "${clip(label, 80)}" on ${place.name}` : `Sign in to ${place.name} as "${clip(label, 80)}"`, inPlan: "In Plan mode pages can only be opened, read and scrolled.", needs, to: [to] };
 	}
 
 	private async fill(page: Page, args: Args, context: ToolContext): Promise<ToolResult> {
-		const { form, entry, fields, judged } = await this.sign(page, args, context);
+		const { form, paying, entry, fields, judged } = await this.planned(page, args, context);
 		const before = this.judged.get(this.note("act", args, context));
-		if (before?.page !== page.id || before.places !== judged) throw new Error("The sign-in form has changed since this was planned, so nothing was filled in. Look at the page again with browser_read.");
+		if (before?.page !== page.id || before.places !== judged) throw new Error("The form has changed since this was planned, so nothing was filled in. Look at the page again with browser_read.");
 		const values = await context.host.secrets.take(context, { name: entry.name, fields, who: "the browser", at: form.at });
 		if (fields.some((field) => !values[field])) throw new Error(`"${entry.name}" is no longer whole in the vault.`);
 		// The vault may have asked the user, and that takes time.
-		const now = await this.sign(page, args, context);
-		if (now.judged !== judged) throw new Error("The sign-in form has changed while the user was asked, so nothing was filled in. Look at the page again with browser_read.");
+		const now = await this.planned(page, args, context);
+		if (now.judged !== judged) throw new Error("The form has changed while the user was asked, so nothing was filled in. Look at the page again with browser_read.");
+		if (now.paying) {
+			await page.pay(now.paying, values);
+			const left = now.paying.fields.map((field) => (/month|year/.test(field) ? "until" : field)).filter((field, n, all) => !fields.includes(field) && all.indexOf(field) === n);
+			await page.settle(context.signal);
+			return this.reading(context, page, undefined, [
+				`The card "${entry.label}" is filled in: ${fields.join(", ")}. Nothing was sent.${left.length ? ` The vault doesn't have its ${left.join(", ")}: the user types that in on the page "Browser".` : ""}`,
+			]);
+		}
+		if (paying || !("password" in now.form)) return { ok: false, text: "The form is another one now. Look at the page again with browser_read." };
 		page.deed = form.does || "sends";
 		await page.sign(now.form, values, context.signal);
 		return this.reading(context, page);
@@ -605,6 +640,7 @@ export class BrowserTools {
 			return { ok: true, text: await details(page, request, this.tabs.hidden) };
 		}
 		if (!READS.includes(what)) throw new Error(`"what" is one of ${READS.join(", ")}.`);
+		if (page.isMarked("card")) throw new Error("A card of the vault stands on this page, so there is no picture of it. browser_read gives its text; after the next page or a reload there are pictures again.");
 		const full = what === "full_screenshot";
 		const { jpeg, from, to, height } = await page.screenshot(full ? (number(args, "from") ?? 0) : null);
 		const folder = join(this.pictures, context.session.id);
