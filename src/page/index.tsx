@@ -38,6 +38,9 @@ function Screen({ at }: { at: Place }): Child {
 			return <VaultScreen />;
 		case "connectors":
 			return <ConnectorsScreen />;
+		case "files":
+		case "history":
+			return <Empty title={at.page === "files" ? "Files" : "History"}>This page isn't drawn yet.</Empty>;
 		case "schedules":
 			return <SchedulesScreen />;
 	}

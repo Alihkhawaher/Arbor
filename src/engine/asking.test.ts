@@ -418,6 +418,27 @@ test("a tool can ask a question and for a secret, which goes to the vault and no
 	expect(JSON.stringify([it.events, it.models.requests])).not.toContain("s3cret-value");
 });
 
+test("the vault's own question is asked in Bypass too, takes no other yes, and no part reads it in the chat", async () => {
+	const use = { name: "co-op", label: "Seed co-op", kind: "login" as const, about: "mira", fields: ["password"], who: "the browser", at: "https://shop.example", each: true };
+	const act = tool("do", { run: async (_, { askUse }) => ({ ok: true, text: `${await askUse(use)} ${await askUse(use)}` }) });
+	const it = await kit([one(), done], [act]);
+	const id = await it.start("Go", { folder: it.folder, asking: "bypass" });
+	const first = await it.waits(id);
+	expect(first.ask).toEqual({ type: "use", ...use });
+	expect(JSON.stringify(await it.host.items(id))).not.toContain("mira");
+	await fails(it.backend.answer(id, first.id, yes), "Nothing waits");
+	// Switching to Bypass answers what waits for an approval, and not this.
+	await it.backend.change(id, { asking: "auto" });
+	await it.backend.change(id, { asking: "bypass" });
+	expect((await it.waits(id)).ask?.type).toBe("use");
+	await it.backend.answer(id, first.id, { type: "use", yes: true });
+	await until(async () => (await it.waits(id)).ask);
+	await it.backend.answer(id, first.id, { type: "use", yes: false });
+	await it.rests(id);
+	expect((await it.tools(id))[0].output).toBe("true false");
+	expect(JSON.stringify(it.models.requests)).not.toContain("mira");
+});
+
 test("a change of what a call would do is seen before it is asked for", async () => {
 	let n = 0;
 	const checks: Check[] = [];

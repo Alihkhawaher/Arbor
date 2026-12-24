@@ -1,9 +1,11 @@
 /** Tools, and what they may ask of the engine. A tool never draws and never talks to a page. */
 
 import type { DetailKind, Event, Item } from "./chat";
+import type { FileChange, WayBack } from "./files";
 import type { ModelInfo, ModelRef, Provider, Server, ToolSpec } from "./models";
 import type { Setting, SettingValue } from "./settings";
 import type { Job, Message, NewSession, Origin, Project, SessionInfo } from "./session";
+import type { Secrets, SecretUse } from "./vault";
 
 /** What a tool does, for its mark in the chat. Whether it asks says `Check`, not this. */
 export type ToolKind =
@@ -31,6 +33,7 @@ export interface Check {
 	inPlan: true | string; // True: it may run in Plan mode. Else the words that refuse it there, for the model; nobody is asked.
 	changes?: string[]; // Files. Calls that share none run side by side (none at all: it only reads); without this it runs alone.
 	needs?: Need[]; // Empty or missing: it runs without a question.
+	to?: string[]; // Where it sends something, for the history: the engine writes it down when the call begins to run.
 }
 
 /**
@@ -60,7 +63,7 @@ export interface ToolResult {
 	session?: string; // The session it started or wrote to.
 }
 
-/** One call of a tool. */
+/** One call of a tool. What it asks comes one after the other, and waits without a limit. */
 export interface ToolContext {
 	session: SessionInfo; // As it is now: its folder, its mode.
 	foreign: boolean; // Words from elsewhere are in this turn: what a tool starts now wakes the session as "elsewhere", too.
@@ -69,6 +72,12 @@ export interface ToolContext {
 	output(text: string): void; // Shows more output while it runs.
 	ask(question: string, options: string[]): Promise<string | null>; // Asks the user and waits; null when the turn was stopped.
 	askSecret(name: string, why: string): Promise<boolean>; // The user types it into the vault, or not. No tool sees it.
+	askUse(use: SecretUse): Promise<boolean>; // For the vault alone, others call `Secrets.take`. False when the turn was stopped.
+	/**
+	 * For the history, as it happens and as often as it does: it counts also when the call fails or is stopped. `to`: what `Check` couldn't
+	 * know. `secret`: the entry's label.
+	 */
+	did(what: { changed?: FileChange[]; to?: string; secret?: string }): void;
 }
 
 /** What a part may ask of the engine at any time. */
@@ -100,13 +109,6 @@ export interface Host {
 	tell(event: Event): void; // Tells the pages. Parts use "changed" and "frame"; the others are the engine's.
 }
 
-/** The vault, for the program itself; pages have `Vault`. `src/connect` does it. Every reading is in the vault's log, with `who`. */
-export interface Secrets {
-	get(name: string, who: string): Promise<string | null>;
-	set(name: string, value: string | null, who: string): Promise<void>; // Null removes it.
-	names(): Promise<string[]>;
-}
-
 /** What a part gives the engine: its tools, its settings, and what it wants to know. */
 export interface ToolSource {
 	settings?: Setting[];
@@ -124,15 +126,24 @@ export interface ToolSource {
 
 /** A file, from the session's folder on, that a restore left as it is: something else changed it, or it is unclear who did. */
 export interface Stayed { path: string; why: "changed" | "unclear" }
+/** `mark`: for `bringBack`, to take back one file of it. */
+export interface Restored { stayed: Stayed[]; changed: FileChange[]; mark: string }
 
 /** The files as they were before each message. `src/tools` does it, the engine says when. */
 export interface Checkpoints {
 	/** Before the first request that answers this message. Gives what the user should know: a file left out, none possible. */
 	make(session: SessionInfo, item: number, signal: AbortSignal): Promise<string | null>;
 	/** Takes back what the session itself did to the files since then; gives what stayed. Fails when there is no copy. */
-	restore(session: SessionInfo, item: number): Promise<Stayed[]>;
-	undo(session: SessionInfo): Promise<Stayed[]>; // Takes the last restore back, once, by the same rule.
+	restore(session: SessionInfo, item: number): Promise<Restored>;
+	undo(session: SessionInfo): Promise<Restored>; // Takes the last restore back, once, by the same rule.
 	forget(session: string): Promise<void>;
+	/** What the turn after this message, which has ended, changed besides what its calls told by `did`. Null: nobody knows. */
+	changedIn(session: SessionInfo, item: number): Promise<FileChange[] | null>;
+	/**
+	 * One file as it was before this message, or before what gave this mark, by the rule of `restore`; one that was deleted out of the bin.
+	 * `does` false: only what it would mean. `mark`: it is done, and this takes it back. The last whole restore can be undone as before.
+	 */
+	bringBack(session: SessionInfo, from: number | string, path: string, does: boolean): Promise<WayBack & { mark?: string }>;
 }
 
 export type ShellKind = "powershell" | "bash";

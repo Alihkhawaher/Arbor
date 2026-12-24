@@ -13,12 +13,13 @@ import {
 	type Host,
 	type Item,
 	type NewSession,
+	type Secrets,
 	type SessionInfo,
 	type Tool,
 	type ToolContext,
 	type ToolItem,
 } from "../api";
-import { type MadeUpModels, madeUpModels, MODEL, PROVIDER, tempFolder } from "../testing";
+import { type MadeUpModels, madeUpModels, madeUpSecrets, MODEL, PROVIDER, tempFolder } from "../testing";
 import { type EngineParts, openEngine } from "./index";
 import type { Source } from "./engine";
 import { patience } from "./servers";
@@ -58,6 +59,8 @@ export function tool(
 	};
 }
 
+const BACK = { stayed: [], changed: [], mark: "" };
+
 export interface Kit {
 	engine: Engine; backend: Engine["backend"]; models: MadeUpModels; events: Event[]; data: string; folder: string; host: Host;
 	vault: Map<string, string>;
@@ -88,9 +91,9 @@ export async function end() {
 
 export async function kit(
 	turns: Parameters<typeof madeUpModels>[0] = [], tools: Tool[] = [],
-	more: Partial<EngineParts> & { source?: Partial<Source>; models?: MadeUpModels; context?: number } = {},
+	more: Partial<Omit<EngineParts, "checkpoints" | "secrets">> & { checkpoints?: Partial<Checkpoints>; secrets?: Partial<Secrets>; source?: Partial<Source>; models?: MadeUpModels; context?: number } = {},
 ): Promise<Kit> {
-	const { source, context, ...parts } = more;
+	const { source, context, checkpoints: copied, secrets, ...parts } = more;
 	const data = parts.data ?? join(tempFolder(), "data");
 	mkdirSync(data, { recursive: true });
 	const models = more.models ?? madeUpModels(turns);
@@ -100,18 +103,17 @@ export async function kit(
 	const ended: Kit["ended"] = [];
 	const checkpoints: Checkpoints = {
 		make: async (_, item) => (copies.push(`make ${item}`), null),
-		restore: async (_, item) => (copies.push(`restore ${item}`), []),
-		undo: async () => (copies.push("undo"), []),
+		restore: async (_, item) => (copies.push(`restore ${item}`), BACK),
+		undo: async () => (copies.push("undo"), BACK),
 		forget: async (id) => void copies.push(`forget ${id}`),
+		changedIn: async () => null,
+		bringBack: async () => ({ can: false, says: "", change: "" }),
+		...copied,
 	};
 	let host: Host | undefined;
 	const engine = await openEngine({
 		data, models, checkpoints,
-		secrets: {
-			get: async (name) => vault.get(name) ?? null,
-			set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
-			names: async () => [...vault.keys()],
-		},
+		secrets: { ...madeUpSecrets(vault), ...secrets },
 		sources: [
 			{
 				tools: () => tools,

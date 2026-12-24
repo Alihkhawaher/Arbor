@@ -152,7 +152,7 @@ export function makeBackend(core: Core): Backend {
 			const stayed = await whileAtRest(id, async () => {
 				const message = findMessage(store.log(id), item);
 				if (!message) throw new Error("There is no such message in this chat.");
-				const stayed = files ? await core.checkpoints.restore(core.info(id), item) : [];
+				const stayed = files ? (await core.checkpoints.restore(core.info(id), item)).stayed : [];
 				const talk = core.talk(id);
 				const what = !files ? "The chat is as it was" : `The ${chat ? "chat and the files" : "files"} are as they were`;
 				const text = [`${what} before the message "${titleOf(message.text, message.files)}"`, ...left(stayed)].join(". ");
@@ -181,7 +181,7 @@ export function makeBackend(core: Core): Backend {
 					throw new Error(
 						"There is nothing to take back: the last restore was undone already, or the chat went on after it.",
 					);
-				const stayed = last.files ? await core.checkpoints.undo(core.info(id)) : [];
+				const stayed = last.files ? (await core.checkpoints.undo(core.info(id))).stayed : [];
 				core.write(talk, (log) => log.add({ t: "forth" }));
 				const { note } = last;
 				if (note) talk.change({ type: "set", id: note.id, fields: { undo: false, text: undone(note.text) } });
@@ -281,7 +281,7 @@ export function adopt(core: Core, { info, messages }: PastSession) {
 		usage: info.usage ?? null,
 		recorded: info.recorded,
 	};
-	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, jobs: [], queued: [] };
+	const session: SessionInfo = { ...kept, state: "idle", asking: "auto", commands: false, now: null, jobs: [], queued: [] };
 	const tools = new Map(
 		core.sources
 			.flatMap((source) => source.tools(session))

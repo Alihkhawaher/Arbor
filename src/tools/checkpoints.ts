@@ -4,7 +4,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
-import type { Checkpoints, Host, SessionInfo, Stayed } from "../api";
+import type { Host, SessionInfo, Stayed } from "../api";
 import { count } from "./args";
 import { LARGE, print, printOf, type Before, type Changes } from "./changes";
 import { entryAt, foundAt, isFar, isInside, isTop, readOwn, realPath, shown, slashes, spelled, upFrom, writeWhole } from "./files";
@@ -66,7 +66,7 @@ function isHeld(path: string): boolean {
 }
 const isRule = (name: string) => /(?:^|\/)\.gitignore$/.test(name);
 
-export class OwnCheckpoints implements Checkpoints, Copies {
+export class OwnCheckpoints implements Copies {
 	host: Host | null = null;
 	private readonly running = new Map<string, Promise<unknown>>();
 	/** The turns that run in this program, by session: their places in the list. */

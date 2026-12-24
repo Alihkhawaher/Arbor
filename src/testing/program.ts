@@ -175,7 +175,7 @@ export function madeUpProgram(turns: Played[], more: Partial<Record<Exclude<keyo
 			models: async () => [MODEL],
 		}),
 		workspace: service("workspace", { skills: async () => [], exist: async (_: string, paths: string[]) => paths.map(() => null), find: async () => [], changes: async () => [] }),
-		mcp: service("mcp"), vault: service("vault"), connectors: service("connectors"), memory: service("memory"), browser: service("browser"), schedules: service("schedules"),
+		mcp: service("mcp"), vault: service("vault"), connectors: service("connectors"), memory: service("memory"), browser: service("browser"), schedules: service("schedules"), history: service("history"), files: service("files"),
 	};
 	return program;
 }

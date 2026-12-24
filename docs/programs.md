@@ -4,9 +4,13 @@ One page and one engine, put together in two ways. Both work on the same folder,
 
 ## In VS Code
 
-- **The side bar** has the sessions: projects by name, then the others by when they were used last. What waits for you or works
-  stands at the top, also for the sake of a sub session, so nothing waits unseen in a closed row. Under a session are its sub
-  sessions and what it left running. A number on Arbor's icon counts those that wait for you.
+- **The side bar** is a page like the others, behind Arbor's icon: the main screens, then the projects with their sessions, and what each
+  of them does. A press opens a tab. VS Code keeps the page while another view is shown, so it is there at once when you come back, for
+  about 40 MB in each window that opened it. You can put it elsewhere, such as into the second side bar.
+- **The number on Arbor's icon** counts the sessions that wait for you, also while the side bar is closed and before it was ever opened. If
+  you put the view elsewhere by itself, the number comes there once you have opened it.
+- **Commands:** *New Session*, *Go to Session...*, *Next Session* and *Previous Session* (Ctrl+Alt+] and Ctrl+Alt+[) work without the side
+  bar, in its order. *Rename Session...*, *Move Session to Project...* and *Delete Session...* are for the session whose tab is in front.
 - **A tab** for each session, and for the settings, the schedules, the vault, the memory, the connectors, the browser and the use of
   models. After a restart they are there again, with what was typed and not sent, and each has still one tab. The one in front is marked in the side bar.
 - **From the editor:** selected text, files, a problem ("Fix with Arbor") and the terminal's text go into the message box of the

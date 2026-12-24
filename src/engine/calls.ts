@@ -153,6 +153,11 @@ export class Calls {
 				await core.secrets.set(name, answer.value, "the user");
 				return true;
 			},
+			askUse: async (use) => {
+				const answer = await this.wait(item, { type: "use", ...use });
+				return answer?.type === "use" && answer.yes;
+			},
+			did() {}, // The history isn't written yet.
 		};
 	}
 

@@ -54,7 +54,7 @@ export function VaultScreen() {
 		return () => (clearTimeout(timer), removeEventListener("visibilitychange", away));
 	}, [seen]);
 	const reveal = async (name: string) => {
-		setSeen({ name, value: await arbor.vault.reveal(name) });
+		setSeen({ name, value: await arbor.vault.reveal(name, "value") });
 		setLooked((times) => times + 1);
 		again();
 	};
@@ -67,10 +67,10 @@ export function VaultScreen() {
 			)}
 			<List label="Secrets">
 				{list?.map((secret) => {
-					const { name, label, changed, used } = secret;
+					const { name, label, about, changed, used } = secret;
 					return (
 						<Row
-							key={name} title={label || name} detail={label ? <span className="mono">{name}</span> : undefined} end={used ? `used ${since(used)}` : `saved ${since(changed)}`}
+							key={name} title={label} detail={about && <span className="mono">{about}</span>} end={used ? `used ${since(used)}` : `saved ${since(changed)}`}
 							acts={<>
 								<IconButton icon={<Eye size={16} />} label="Show it" onPress={() => void run(reveal(name))} />
 								<IconButton icon={<Pencil size={16} />} label="Change it" onPress={() => setOpen({ what: "change", secret })} />
@@ -83,9 +83,9 @@ export function VaultScreen() {
 			</List>
 			{list?.length === 0 && <p className="quiet">None yet. The keys of providers and MCP servers come here by themselves.</p>}
 			<Log looked={looked} />
-			{(open?.what === "add" || open?.what === "change") && <SecretForm name={open.secret?.name} label={open.secret?.label} onClose={close} />}
+			{(open?.what === "add" || open?.what === "change") && <SecretForm entry={open.secret} onClose={close} />}
 			{open?.what === "remove" && open.secret && (
-				<Sure title={`Remove “${open.secret.label || open.secret.name}”?`} does="Remove" onClose={close} onYes={() => void run(arbor.vault.remove(open.secret?.name ?? ""))}>What uses it will ask for it again. It can't be brought back.</Sure>
+				<Sure title={`Remove “${open.secret.label}”?`} does="Remove" onClose={close} onYes={() => void run(arbor.vault.remove(open.secret?.name ?? ""))}>What uses it will ask for it again. It can't be brought back.</Sure>
 			)}
 			{seen && (
 				<Dialog title={seen.name} onClose={() => setSeen(null)} foot={<Button keys="Esc" onPress={() => setSeen(null)}>Close</Button>}>
@@ -100,13 +100,15 @@ export function VaultScreen() {
 	);
 }
 
-/** Puts a secret in, or another value into one that is there. */
-export function SecretForm({ name: known, label: was = "", onClose }: { name?: string; label?: string; onClose: () => void }) {
+/** Puts a secret in, of this name or any, or another value into one that is there. */
+export function SecretForm({ entry, name: known = entry?.name, onClose }: { entry?: Secret; name?: string; onClose: () => void }) {
+	const was = entry && entry.label !== entry.name ? entry.label : "";
 	const [name, setName] = useState(known ?? "");
 	const [label, setLabel] = useState(was);
 	const [value, setValue] = useState("");
 	const id = useId();
-	const save = () => name.trim() && value && void run(arbor.vault.set(name.trim(), value, label.trim()).then(onClose));
+	const save = () => name.trim() && value && void run((entry
+		? arbor.vault.change(entry.name, { label: label.trim(), fields: { value } }) : arbor.vault.add({ name: name.trim(), label: label.trim(), kind: "key", fields: { value } })).then(onClose));
 	return (
 		<FormDialog
 			title={known ? `Change ${known}` : "Add a secret"} onClose={onClose} changed={name !== (known ?? "") || label !== was || value !== ""}

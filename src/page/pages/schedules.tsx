@@ -34,7 +34,7 @@ export function SchedulesScreen() {
 }
 
 function One({ one, onChange, onRemove }: { one: ScheduleInfo; onChange: () => void; onRemove: () => void }) {
-	const { words, next, last, ...schedule } = one;
+	const { words, next, past: [last], ...schedule } = one;
 	const begins = useRef(false);
 	// Pressed twice it is still one session.
 	const now = async () => {
@@ -61,7 +61,7 @@ function One({ one, onChange, onRemove }: { one: ScheduleInfo; onChange: () => v
 }
 
 /** What came of its last time, with the way to that session. */
-function Last({ last: { at, what, session, why } }: { last: NonNullable<ScheduleInfo["last"]> }) {
+function Last({ last: { at, what, session, why } }: { last: ScheduleInfo["past"][number] }) {
 	const state = stateOf(useSession(session)?.state ?? "");
 	return (
 		<p className="with-mark">

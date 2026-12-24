@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import {
-	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, honest, type Item, ModelError, OUTPUT_KEPT, type Port,
-	type Program, type Schedules, serve, type Setting, type ToPage, type ToProgram,
+	applyChange, type Backend, type Change, type Chat, connect, type Event, findItem, fits, groupsOf, type History, honest, inOrder, type Item, ModelError, OUTPUT_KEPT, type Port,
+	type Program, type Schedules, serve, type SessionInfo, type Setting, type ToPage, type ToProgram,
 } from "./index";
+import { madeUpSession } from "../testing/host";
+import { madeUpFiles, madeUpHistory } from "../testing/shelves";
 
 const text = (id: number, words = ""): Item => ({ type: "text", id, at: 0, text: words });
 const tool = (id: number): Item => ({
@@ -79,7 +81,7 @@ test("a setting takes only its own values", () => {
 });
 
 /** A page and a program with JSON between them, as over a WebSocket. */
-function pair(backend: Partial<Backend>, schedules: Partial<Schedules> = {}) {
+function pair(backend: Partial<Backend>, others: { schedules?: Partial<Schedules>; history?: History } = {}) {
 	const hearing = new Set<(event: Event) => void>();
 	const listen = (hear: (event: Event) => void) => {
 		hearing.add(hear);
@@ -93,7 +95,7 @@ function pair(backend: Partial<Backend>, schedules: Partial<Schedules> = {}) {
 		send: (message) => queueMicrotask(() => page.receive(JSON.parse(JSON.stringify(message)))),
 		receive() {},
 	};
-	const leave = serve({ listen, backend, schedules } as unknown as Program, host);
+	const leave = serve({ listen, backend, ...others } as unknown as Program, host);
 	const tell = (event: Event) => {
 		for (const hear of hearing) hear(event);
 	};
@@ -118,12 +120,50 @@ test("questions get their own answers, and a failure its words", async () => {
 });
 
 test("a page reaches the schedules, and what is wrong with a time comes back in words", async () => {
-	const { program } = pair({}, { read: async (when) => {
+	const { program } = pair({}, { schedules: { read: async (when) => {
 		if (when === "x") throw new Error("Five fields are needed.");
 		return { words: "Each day at 08:00", next: [1] };
-	} });
+	} } });
 	expect(await program.schedules.read("0 8 * * *")).toEqual({ words: "Each day at 08:00", next: [1] });
 	await expect(program.schedules.read("x")).rejects.toThrow("Five fields are needed.");
+});
+
+test("the history comes in pages, the newest first, and what can't be brought back says why", async () => {
+	const { program } = pair({}, { history: madeUpHistory(() => {}) });
+	const first = await program.history.list({}, null);
+	const second = await program.history.list({}, first.rows[199].id);
+	expect([first.rows.length, first.more, second.rows.length > 0]).toEqual([200, true, true]);
+	expect(first.rows.every(({ at }, index) => !index || at <= first.rows[index - 1].at)).toBe(true);
+	const { rows } = await program.history.list({ only: "files", session: "late", words: "due.ts" }, null);
+	const [{ id }] = rows;
+	const { can, change } = await program.history.look(id, "src/due.ts");
+	expect([can, change.includes("@@")]).toEqual([true, true]);
+	await program.history.bringBack(id, "src/due.ts");
+	expect((await program.history.list({}, null)).rows[0]).toMatchObject({ kind: "back", by: "user" });
+	const [busy] = (await program.history.list({ session: "spring", only: "files" }, null)).rows;
+	await expect(program.history.bringBack(busy.id, busy.files[0].path)).rejects.toThrow("works just now");
+});
+
+test("the sessions' order: what waits, what works, the newest; a parent counts as its most urgent, projects go by name", () => {
+	const session = (id: string, updated: number, more: Partial<SessionInfo> = {}) => madeUpSession({ id, updated, state: "idle", ...more });
+	const all = [
+		session("old", 1), session("new", 9), session("works", 2, { state: "working" }), session("parent", 1), session("child", 3, { parent: "parent", state: "waitsForYou" }),
+		session("b", 5, { project: "b" }), session("a", 1, { project: "a" }), session("lost", 4, { project: "gone", parent: "gone" }),
+		session("one", 0, { parent: "two" }), session("two", 0, { parent: "one" }),
+	];
+	const projects = [{ id: "b", name: "Bees", folder: "" }, { id: "a", name: "Ants", folder: "" }, { id: "c", name: "Cats", folder: "" }];
+	expect(inOrder(all, projects).map(({ id }) => id)).toEqual(["a", "b", "parent", "child", "works", "new", "lost", "old", "one", "two"]);
+	expect(groupsOf(all, projects).map(({ project, families }) => [project?.id, families.length])).toEqual([["a", 1], ["b", 1], ["c", 0], [undefined, 7]]);
+});
+
+test("files: what is done and what couldn't be, with the new paths and git's marks", async () => {
+	const files = madeUpFiles("/made-up/library");
+	expect(await files.marks("/made-up/library")).toMatchObject({ dist: "I", src: "M", test: "M" });
+	const { done, not } = await files.put(["/made-up/library/README.md", "/made-up/none"], "/made-up/library", "copy", "w");
+	expect([done, not.map(({ path }) => path)]).toEqual([["/made-up/library/README (2).md"], ["/made-up/none"]]);
+	await expect(files.rename(done[0], "LICENSE")).rejects.toThrow("already");
+	expect((await files.bin([done[0]], "w")).done).toEqual(done);
+	expect((await files.search("/made-up/library", "readme", "w")).found.map(({ name }) => name)).toEqual(["README.md"]);
 });
 
 test("a page is told of a server that still loads its model, and of no other failure's kind", async () => {

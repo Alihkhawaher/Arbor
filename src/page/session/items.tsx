@@ -138,6 +138,19 @@ function Question({ item, ask, hand, active }: { item: ToolItem; ask: Asked; han
 			</Ask>
 		);
 	}
+	if (ask.type === "use") {
+		const use = (yes: boolean) => answer({ type: "use", yes });
+		return (
+			<Ask title={`Use “${honest(ask.label)}”?`} about={honest(ask.about)}>
+				<p>{honest(ask.who[0].toUpperCase() + ask.who.slice(1))} wants its {ask.fields.join(", ")}{ask.at && <> for <bdi className="mono">{honest(ask.at)}</bdi></>}.</p>
+				<p className="quiet">{ask.each ? "You chose to be asked each time, in Bypass too." : "It is the first time on this site."}</p>
+				<div className="buttons">
+					<Button kind="go" disabled={sent} onPress={() => use(true)}>Use it</Button>
+					<Button kind="plain" disabled={sent} onPress={() => use(false)}>Don't</Button>
+				</div>
+			</Ask>
+		);
+	}
 	const decide = (yes: boolean, again = false) => answer({ type: "approval", yes, again, words: "" });
 	// Only what is here as a whole can be allowed.
 	const ready = active && !item.cut && !missing;

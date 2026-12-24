@@ -400,6 +400,14 @@ describe("the page", () => {
 		expect(await run("document.querySelector('.ask input').value")).toBe("");
 	});
 
+	inPage("the vault's question says what goes where, and a yes is for this one time", async () => {
+		await open("order");
+		expect(await run("document.querySelector('.ask').textContent")).toContain("The browser wants its user, password for https://shop.example.");
+		await press("Use it");
+		await browser.rest();
+		expect(lastCall(made, "backend.answer")?.[2]).toEqual({ type: "use", yes: true });
+	});
+
 	inPage("a secret goes to the vault, and is not kept in the page", async () => {
 		await open("key");
 		await run("document.querySelector('.ask input').focus()");
@@ -707,11 +715,11 @@ describe("the page", () => {
 		await type("Count the packets");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(lastCall(made, "shell.shows")?.[0]).toMatchObject({ session: "new-8" });
+		expect(lastCall(made, "shell.shows")?.[0]).toMatchObject({ session: "new-10" });
 		expect(await inBox()).toBe("Count the packets");
 		await browser.key("Enter");
 		await browser.rest();
-		expect([lastCall(made, "backend.send")?.[0], made.calls.filter(([call]) => call === "backend.create").length]).toEqual(["new-8", 1]);
+		expect([lastCall(made, "backend.send")?.[0], made.calls.filter(([call]) => call === "backend.create").length]).toEqual(["new-10", 1]);
 	});
 
 	inPage("text from a table is pasted as text; Enter waits for a picture that is still being stored", async () => {
@@ -1735,7 +1743,7 @@ describe("the page", () => {
 
 	inPage("the sessions stand beside the page in a browser; a press shows one, F2 renames it", async () => {
 		await openAt({ page: "chat", session: "late" }, inBrowser);
-		expect((await listed()).slice(0, 4)).toEqual(["Loans end a day late", "Longer loans in winter", "Get the reminder ready for spring", "- ترجمة رسالة التذكير"]);
+		expect((await listed()).slice(0, 5)).toEqual(["Loans end a day late", "Longer loans in winter", "Paper bags for the packets", "Get the reminder ready for spring", "- ترجمة رسالة التذكير"]);
 		await press("Smaller pictures for the app", "document.querySelector('.sessions')");
 		await browser.rest();
 		expect(lastCall(made, "shell.shows")).toEqual([{ page: "chat", session: "done" }]);
@@ -1802,14 +1810,14 @@ describe("the page", () => {
 		await browser.type("made-up");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(lastCall(made, "vault.set")).toEqual(["shop/key", "made-up", ""]);
-		expect(await run("document.querySelectorAll('[aria-label=Secrets] .row').length")).toBe(3);
+		expect(lastCall(made, "vault.add")).toEqual([{ name: "shop/key", label: "", kind: "key", fields: { value: "made-up" } }]);
+		expect(await run("document.querySelectorAll('[aria-label=Secrets] .row').length")).toBe(12);
 		await browser.click("[aria-label='Remove it']");
 		await browser.until("document.querySelector('dialog')");
 		expect(lastCall(made, "vault.remove")).toBeUndefined();
 		await press("Remove", "document.querySelector('dialog')");
 		await browser.rest();
-		expect(lastCall(made, "vault.remove")).toEqual(["mail/password"]);
+		expect(lastCall(made, "vault.remove")).toEqual(["broken/key"]);
 	});
 
 	inPage("a secret that is shown goes after a while and with the page, and out of the clipboard too", async () => {
@@ -2233,7 +2241,7 @@ describe("the page", () => {
 	});
 
 	inPage("the vault's log says in a sentence what was looked for and isn't there", async () => {
-		await openAt({ page: "vault" }, (program) => (program.vault = { ...program.vault, log: async (before) => (before ? [] : [{ at: Date.now(), name: "mcp/exa/sign-in", did: "missing", who: "the MCP server exa", session: null }]) }));
+		await openAt({ page: "vault" }, (program) => (program.vault = { ...program.vault, log: async (before) => (before ? [] : [{ at: Date.now(), name: "mcp/exa/sign-in", did: "missing", who: "the MCP server exa", to: "", session: null }]) }));
 		expect(await run("document.querySelector('.line-row > span').textContent")).toBe("The MCP server exa looked for mcp/exa/sign-in, which isn't there");
 	});
 
@@ -2245,7 +2253,7 @@ describe("the page", () => {
 		await browser.type("made-up");
 		await browser.key("Enter");
 		await browser.rest();
-		expect(lastCall(made, "vault.set")).toEqual(["mail/password", "made-up", ""]);
+		expect(lastCall(made, "vault.add")).toEqual([{ name: "mail/password", label: "", kind: "key", fields: { value: "made-up" } }]);
 		await browser.click("[aria-label='shelves: on']");
 		await browser.rest();
 		expect(lastCall(made, "connectors.setOn")).toEqual(["shelves", true]);

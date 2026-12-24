@@ -6,6 +6,7 @@ import type {
 } from "../api";
 import { applyChange, type Change, ModelError } from "../api";
 import { madeUpSession } from "./host";
+import { madeUpFiles, madeUpHistory, madeUpVault } from "./shelves";
 
 const NOW = Date.now();
 const MINUTE = 60_000;
@@ -132,6 +133,16 @@ const CHATS: Record<string, Bare[]> = {
 		tool("read", "Read src/reminders/templates/reminder.en.html"),
 		say(ARABIC),
 		ask("Good. Now send me the preview.\nرقم الهاتف 0155 555 02 يظهر معكوسًا"),
+	],
+	order: [
+		ask("Order the paper bags that we had last year, at the seed co-op."),
+		tool("browser", "Fill in the sign-in on shop.example", { state: "waits", ask: {
+			type: "use", name: "co-op", label: "Seed co-op", kind: "login", about: "library", fields: ["user", "password"], who: "the browser", at: "https://shop.example", each: false,
+		} }),
+	],
+	due: [
+		{ type: "message", from: { by: "schedule", id: "due", name: "What is due today" }, text: "List the packets that are due today, and those that are late.", files: [] },
+		command("npm run due -- --today", { state: "running", took: null }),
 	],
 	key: [
 		ask("Send the reminders through our mail server."),
@@ -352,10 +363,6 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		{ name: "weather", config: { command: "weather-mcp" }, on: true, state: "failed", problem: "The program weather-mcp is not there.", tools: [] },
 		{ name: "old-maps", config: { command: "maps" }, on: false, state: "off", problem: "", tools: [] },
 	];
-	const secrets = [
-		{ name: "mail/password", label: "The library's mail server", changed: NOW - 90_000 * MINUTE, used: NOW - 40 * MINUTE },
-		{ name: "provider/harbour/key", label: "", changed: NOW - 9000 * MINUTE, used: NOW - 3 * MINUTE },
-	];
 	const memos: Memo[] = Array.from({ length: 90 }, (_, index) => ({
 		id: index, session: index % 3 ? "slow" : "late", title: index % 3 ? "Why the search is slow with umlauts" : "Loans end a day late", at: NOW - index * 50 * MINUTE, kind: (["user", "answer", "tool", "network"] as const)[index % 4],
 		text: ["Why does Rücken take 4 s and Rucksack 20 ms?", "The index has no letters with dots, so each search for one reads every row.", "npm run bench -- umlaut", "GET https://seeds.example.org/search?q=r%C3%BCcken 200, 4.1 s"][index % 4], cut: index % 4 === 1,
@@ -373,15 +380,18 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		const words = typeof when === "number" ? `Once, on ${new Date(when).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })}` : TIMES[when] ?? `By "${when}"`;
 		return { words, next: typeof when === "number" ? [first] : [0, 1, 2].map((day) => first + day * 24 * 60 * MINUTE) };
 	};
-	const scheduled = (schedule: Schedule, last: ScheduleInfo["last"] = null): ScheduleInfo => {
+	const scheduled = (schedule: Schedule, past: ScheduleInfo["past"] = []): ScheduleInfo => {
 		const { words, next } = timed(schedule.when);
-		return { ...schedule, words, next: schedule.on ? next[0] : null, last };
+		return { ...schedule, words, next: schedule.on ? next[0] : null, past };
 	};
 	const said = (text: string) => ({ text, files: [] });
 	const schedules = [
-		scheduled({ id: "due", name: "What is due today", on: true, when: "0 8 * * 1-5", project: "seeds", message: said("List the packets that are due today, and those that are late.") }, { at: NOW - 15 * 60 * MINUTE, what: "began", session: "done", why: "" }),
-		scheduled({ id: "bench", name: "Speed of the search", on: true, when: "30 22 * * 0", folder: FOLDER, mode: "plan", model: SMALL, message: said("Run `npm run bench`, and compare it with last week.") }, { at: NOW - 40 * MINUTE, what: "passed", session: "winter", why: "" }),
-		scheduled({ id: "catalogue", name: "Read the old catalogue", on: true, when: "0 */6 * * *", folder: "/made-up/catalogue", message: said("Go on with the old catalogue where the last session ended.") }, { at: NOW - 90 * MINUTE, what: "failed", session: null, why: "There is no folder /made-up/catalogue." }),
+		scheduled({ id: "due", name: "What is due today", on: true, when: "0 8 * * 1-5", project: "seeds", message: said("List the packets that are due today, and those that are late.") }, [
+			{ at: NOW - 22 * MINUTE, what: "began", session: "due", why: "" }, { at: NOW - 24 * 60 * MINUTE, what: "began", session: "done", why: "" },
+			{ at: NOW - 48 * 60 * MINUTE, what: "passed", session: "winter", why: "" }, { at: NOW - 72 * 60 * MINUTE, what: "began", session: "gone", why: "" },
+		]),
+		scheduled({ id: "bench", name: "Speed of the search", on: true, when: "30 22 * * 0", folder: FOLDER, mode: "plan", model: SMALL, message: said("Run `npm run bench`, and compare it with last week.") }, [{ at: NOW - 40 * MINUTE, what: "passed", session: "winter", why: "" }]),
+		scheduled({ id: "catalogue", name: "Read the old catalogue", on: true, when: "0 */6 * * *", folder: "/made-up/catalogue", message: said("Go on with the old catalogue where the last session ended.") }, [{ at: NOW - 90 * MINUTE, what: "failed", session: null, why: "There is no folder /made-up/catalogue." }]),
 		scheduled({ id: "spring", name: "Spring letter", on: false, when: NOW + 60 * 24 * 60 * MINUTE, project: "seeds", message: said("Write the spring letter to all who lend seeds.") }),
 	];
 	const scheduleOf = (id: string) => {
@@ -393,7 +403,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		backend,
 		shell: {
 			begin: async () => made.begins,
-			shows: async () => {}, keep: async (state) => void (made.begins.kept = state), openPlace: async () => {}, brought: async () => made.brought.shift() ?? null, openFile: async () => {}, openChange: async () => {}, openLink: async () => {},
+			shows: async () => {}, keep: async (state) => void (made.begins.kept = state), openPlace: async () => {}, brought: async () => made.brought.shift() ?? null, openFile: async () => {}, showFile: async () => {}, openChange: async () => {}, openLink: async () => {},
 			pickFolder: async () => FOLDER, pickFiles: async () => ["/made-up/assets/shelf.png", "/made-up/notes.txt"],
 			fileUrl: async (path) => (path.endsWith(".png") ? PICTURE : "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA="),
 			saveChat: async (id) => (made.begins.where === "browser" ? `data:text/markdown;charset=utf-8,${encodeURIComponent((await backend.chatFile(id)).text)}` : null),
@@ -423,12 +433,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			},
 			restart: async () => {}, signIn: async () => {},
 		} as Program["mcp"],
-		vault: {
-			list: async () => secrets, openKey: async () => null, reveal: async () => "made-up-secret",
-			set: async (name, _value, label) => (secrets.push({ name, label, changed: Date.now(), used: null as unknown as number }), made.tell({ type: "changed", what: "vault" })),
-			remove: async (name) => (secrets.splice(secrets.findIndex((each) => each.name === name), 1), made.tell({ type: "changed", what: "vault" })),
-			log: async (before) => (before ? [] : [{ at: NOW - 3 * MINUTE, name: "provider/harbour/key", did: "read", who: "Harbour gateway", session: null }, { at: NOW - 40 * MINUTE, name: "mail/password", did: "read", who: "connector mail", session: "late" }]),
-		} as Program["vault"],
+		vault: madeUpVault((event) => made.tell(event)), history: madeUpHistory((event) => made.tell(event)), files: madeUpFiles(FOLDER),
 		connectors: { list: async () => connectors, setOn: async (name: string, on: boolean) => (Object.assign(connectors.find((each) => each.name === name) ?? {}, { on }), made.tell({ type: "changed", what: "connectors" })) },
 		memory: {
 			old: async () => null, takeOld: async () => {},
@@ -448,7 +453,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 			list: async () => [...schedules].sort((a, b) => a.name.localeCompare(b.name)),
 			async save(schedule) {
 				const old = schedules.findIndex((each) => each.id === schedule.id);
-				const saved = scheduled({ ...schedule, id: schedule.id || `s${schedules.length}` }, schedules[old]?.last);
+				const saved = scheduled({ ...schedule, id: schedule.id || `s${schedules.length}` }, schedules[old]?.past);
 				schedules.splice(old < 0 ? schedules.length : old, 1, saved);
 				made.tell({ type: "changed", what: "schedules" });
 				return saved;
@@ -463,7 +468,7 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 				const origin = { by: "schedule" as const, id, name };
 				made.change(began.id, { type: "add", item: { type: "message", from: origin, ...message, id: 1, at: Date.now() } });
 				made.update(began.id, { origin, state: "working" });
-				scheduleOf(id).last = { at: Date.now(), what: "began", session: began.id, why: "" };
+				scheduleOf(id).past.unshift({ at: Date.now(), what: "began", session: began.id, why: "" });
 				made.tell({ type: "changed", what: "schedules" });
 				return info(began.id);
 			},
@@ -474,11 +479,14 @@ export function madeUpLibrary(at: Place = { page: "chat", session: "late" }, whe
 		calls: [], brought: [], fails: {}, loads: 0, values: { "models.default": "workshop/birch-coder-30b", "look.shows": ["steps", "changes", "numbers"] },
 		chats: Object.fromEntries(Object.entries(CHATS).map(([id, items]) => [id, numbered(items)])),
 		list: [
-			session("late", "Loans end a day late", 1, { state: "waitsForYou" }), session("winter", "Longer loans in winter", 6, { state: "waitsForYou" }),
-			session("spring", "Get the reminder ready for spring", 2, { state: "working", asking: "bypass", jobs: [{ id: "j1", kind: "command", title: "npm run preview", since: NOW - 8000, until: null, log: "/made-up/preview.log" }, { id: "j2", kind: "timer", title: "Look whether the build is through", since: NOW, until: NOW + 4 * MINUTE, log: null }], queued: [{ id: "q1", text: "Also check the plain text version" }] }),
-			session("arabic", "ترجمة رسالة التذكير", 3, { state: "working", parent: "spring", origin: { by: "session", session: "spring" } }),
+			session("late", "Loans end a day late", 1, { state: "waitsForYou", now: { asks: "approval", title: "npm test -- test/due.test.ts", since: NOW - MINUTE } }),
+			session("winter", "Longer loans in winter", 6, { state: "waitsForYou", now: { asks: "question", title: "Which loans should be longer?", since: NOW - 6 * MINUTE } }),
+			session("spring", "Get the reminder ready for spring", 2, { state: "working", asking: "bypass", now: { asks: null, title: "npm run preview", since: NOW - 8000 }, jobs: [{ id: "j1", kind: "command", title: "npm run preview", since: NOW - 8000, until: null, log: "/made-up/preview.log" }, { id: "j2", kind: "timer", title: "Look whether the build is through", since: NOW, until: NOW + 4 * MINUTE, log: null }], queued: [{ id: "q1", text: "Also check the plain text version" }] }),
+			session("arabic", "ترجمة رسالة التذكير", 3, { state: "working", now: { asks: null, title: "", since: NOW - 3 * MINUTE }, parent: "spring", origin: { by: "session", session: "spring" } }),
 			session("done", "Smaller pictures for the app", 4), session("slow", "Why the search is slow with umlauts", 125, { model: { provider: "harbour", model: "lighthouse-large" } }),
-			session("catalogue", "Read the old catalogue", 4000, { state: "failed" }), session("key", "Mail through our own server", 9000, { state: "waitsForYou", project: null, folder: "/made-up/mail" }),
+			session("catalogue", "Read the old catalogue", 4000, { state: "failed" }), session("key", "Mail through our own server", 9000, { state: "waitsForYou", now: { asks: "secret", title: "mail/password", since: NOW - 9000 * MINUTE }, project: null, folder: "/made-up/mail" }),
+			session("order", "Paper bags for the packets", 9, { state: "waitsForYou", now: { asks: "use", title: "Seed co-op", since: NOW - 9 * MINUTE } }),
+			session("due", "What is due today", 22, { state: "working", origin: { by: "schedule", id: "due", name: "What is due today" }, now: { asks: null, title: "npm run due -- --today", since: NOW - MINUTE / 2 } }),
 		],
 		begins: { where, version: "5.0.0", place: at, kept: null, folders: [FOLDER] },
 		providersNow: [

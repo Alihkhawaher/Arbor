@@ -7,7 +7,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import type { Secrets, Vault } from "../../api";
+import type { Secrets, ToolContext, Vault, VaultEntry, VaultUse } from "../../api";
 import { isOpen, vaultKey } from "./key";
 
 /** The vault of the extension before this one: its file, and its key (hex) out of VS Code's secret storage. */
@@ -87,15 +87,27 @@ export class VaultStore implements Secrets {
 		return (await this.list()).map(({ name }) => name);
 	}
 
-	async list(): Promise<{ name: string; label: string; changed: number; used: number | null }[]> {
+	/** Until the vault has the other kinds, each is a key, and none asks. */
+	async list(): Promise<VaultEntry[]> {
 		const { db } = await this.ready();
-		return db.prepare("SELECT name, label, changed, used FROM secrets ORDER BY name").all().map((row) => ({ ...row })) as never;
+		return db.prepare("SELECT name, label, changed, used FROM secrets ORDER BY name").all().map((row) => {
+			const { name, label, changed, used } = row as Pick<VaultEntry, "name" | "label" | "changed" | "used">;
+			return { name, label: label || name, kind: "key", of: "user", open: {}, about: label ? name : "", ask: null, says: "", changed, used };
+		});
 	}
 
-	async log(before: number | null): Promise<{ at: number; name: string; did: string; who: string; session: string | null }[]> {
+	fits = async () => [];
+
+	async take({ session }: ToolContext, { name, who }: { name: string; who: string }): Promise<Record<string, string>> {
+		const value = await this.get(name, who, session.id);
+		if (value === null) throw new Error(`There is no "${name}" in the vault.`);
+		return { value };
+	}
+
+	async log(before: number | null, name?: string): Promise<VaultUse[]> {
 		const { db } = await this.ready();
-		return db.prepare(`SELECT at, name, did, who, session FROM log WHERE at < ? ORDER BY at DESC, id DESC LIMIT ${PAGE}`)
-			.all(before ?? Number.MAX_SAFE_INTEGER).map((row) => ({ ...row })) as never;
+		return db.prepare(`SELECT at, name, did, who, '' AS "to", session FROM log WHERE at < ? AND name = ifnull(?, name) ORDER BY at DESC, id DESC LIMIT ${PAGE}`)
+			.all(before ?? Number.MAX_SAFE_INTEGER, name ?? null).map((row) => ({ ...row })) as never;
 	}
 
 	/** Reads one for its screen. */
@@ -107,17 +119,26 @@ export class VaultStore implements Secrets {
 		return this.unseal(key, name, row);
 	}
 
-	/** The screen's side: there `set` has a label, and every change is the user's own. */
+	/** The screen's side: every change is the user's own. */
 	screen(): Vault {
 		return {
+			add: async ({ name = "", label, kind, fields: { value = "" }, ask }) => {
+				if (kind !== "key" || ask) throw new Error("The vault keeps only keys so far, and asks for none.");
+				if ((await this.names()).includes(name)) throw new Error(`There is a "${name}" already.`);
+				await this.change(name, value, "you", label);
+				return name;
+			},
+			change: async (name, { label, fields, ask }) => {
+				if (ask) throw new Error("The vault doesn't ask yet.");
+				await this.change(name, fields?.value ?? (await this.show(name)), "you", label);
+			},
 			list: () => this.list(),
-			log: (before) => this.log(before),
+			log: (before, name) => this.log(before, name),
 			openKey: async () => {
 				await this.ready(); // The first use chooses where the key is.
 				return isOpen(this.keyFile) ? this.keyFile : null;
 			},
 			reveal: (name) => this.show(name),
-			set: (name, value, label) => this.change(name, value, "you", label),
 			remove: (name) => this.change(name, null, "you"),
 		};
 	}

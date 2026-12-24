@@ -20,19 +20,16 @@
 	},
 	"contributes": {
 		"viewsContainers": { "activitybar": [{ "id": "arbor", "title": "Arbor", "icon": "icons/arbor.svg" }] },
-		"views": { "arbor": [{ "id": "arbor.sessions", "name": "Sessions", "icon": "icons/arbor.svg" }] },
-		"viewsWelcome": [
-			{
-				"view": "arbor.sessions",
-				"contents": "No sessions yet.\n[New Session](command:arbor.new)\nBefore you set up a model, you can read a finished one.\n[Look at the Example](command:arbor.lookAtExample)"
-			}
-		],
+		"views": { "arbor": [
+			{ "id": "arbor.sessions", "name": "Arbor", "type": "webview", "icon": "icons/arbor.svg" },
+			{ "id": "arbor.count", "name": "Number", "when": "false" }
+		] },
 		"commands": [
-			{ "command": "arbor.new", "category": "Arbor", "title": "New Session", "icon": "$(add)" },
-			{ "command": "arbor.find", "category": "Arbor", "title": "Go to Session...", "icon": "$(search)" },
+			{ "command": "arbor.new", "category": "Arbor", "title": "New Session" },
+			{ "command": "arbor.find", "category": "Arbor", "title": "Go to Session..." },
 			{ "command": "arbor.next", "category": "Arbor", "title": "Next Session" },
 			{ "command": "arbor.previous", "category": "Arbor", "title": "Previous Session" },
-			{ "command": "arbor.settings", "category": "Arbor", "title": "Settings", "icon": "$(gear)" },
+			{ "command": "arbor.settings", "category": "Arbor", "title": "Settings" },
 			{ "command": "arbor.vault", "category": "Arbor", "title": "Vault" },
 			{ "command": "arbor.memory", "category": "Arbor", "title": "Session Memory" },
 			{ "command": "arbor.connectors", "category": "Arbor", "title": "Connectors" },
@@ -45,62 +42,25 @@
 			{ "command": "arbor.add", "category": "Arbor", "title": "Add to Message" },
 			{ "command": "arbor.addFiles", "title": "Add to Arbor's Message" },
 			{ "command": "arbor.addTerminal", "title": "Add to Arbor's Message" },
-			{ "command": "arbor.open", "title": "Open" },
-			{ "command": "arbor.newSub", "title": "New Sub Session" },
-			{ "command": "arbor.rename", "title": "Rename..." },
-			{ "command": "arbor.move", "title": "Move to Project..." },
-			{ "command": "arbor.stop", "title": "Stop", "icon": "$(debug-stop)" },
-			{ "command": "arbor.delete", "title": "Delete..." },
-			{ "command": "arbor.newIn", "title": "New Session in This Project", "icon": "$(add)" },
-			{ "command": "arbor.projectFolder", "title": "Change Folder..." },
-			{ "command": "arbor.stopJob", "title": "Stop", "icon": "$(debug-stop)" }
+			{ "command": "arbor.rename", "category": "Arbor", "title": "Rename Session..." },
+			{ "command": "arbor.move", "category": "Arbor", "title": "Move Session to Project..." },
+			{ "command": "arbor.delete", "category": "Arbor", "title": "Delete Session..." }
 		],
 		"menus": {
-			"view/title": [
-				{ "command": "arbor.new", "when": "view == arbor.sessions", "group": "navigation@1" },
-				{ "command": "arbor.find", "when": "view == arbor.sessions", "group": "navigation@2" },
-				{ "command": "arbor.settings", "when": "view == arbor.sessions", "group": "navigation@3" },
-				{ "command": "arbor.newProject", "when": "view == arbor.sessions", "group": "1_new@1" },
-				{ "command": "arbor.schedules", "when": "view == arbor.sessions", "group": "2_pages@1" },
-				{ "command": "arbor.browser", "when": "view == arbor.sessions", "group": "2_pages@2" },
-				{ "command": "arbor.memory", "when": "view == arbor.sessions", "group": "2_pages@3" },
-				{ "command": "arbor.connectors", "when": "view == arbor.sessions", "group": "2_pages@4" },
-				{ "command": "arbor.vault", "when": "view == arbor.sessions", "group": "2_pages@5" },
-				{ "command": "arbor.stats", "when": "view == arbor.sessions", "group": "2_pages@6" }
-			],
-			"view/item/context": [
-				{ "command": "arbor.stop", "when": "viewItem == session.working", "group": "inline" },
-				{ "command": "arbor.newSub", "when": "viewItem =~ /^session/ && viewItem != session.recorded", "group": "1_new@1" },
-				{ "command": "arbor.rename", "when": "viewItem =~ /^session|^project/", "group": "2_change@1" },
-				{ "command": "arbor.move", "when": "viewItem =~ /^session/", "group": "2_change@2" },
-				{ "command": "arbor.projectFolder", "when": "viewItem == project", "group": "2_change@2" },
-				{ "command": "arbor.delete", "when": "viewItem =~ /^session|^project/", "group": "3_delete@1" },
-				{ "command": "arbor.newIn", "when": "viewItem == project", "group": "inline" },
-				{ "command": "arbor.newIn", "when": "viewItem == project", "group": "1_new@1" },
-				{ "command": "arbor.stopJob", "when": "viewItem == job", "group": "inline" }
-			],
 			"editor/context": [{ "command": "arbor.add", "when": "editorHasSelection && resourceScheme == file", "group": "z_arbor" }],
 			"explorer/context": [{ "command": "arbor.addFiles", "when": "resourceScheme == file", "group": "z_arbor" }],
 			"terminal/context": [{ "command": "arbor.addTerminal", "when": "terminalTextSelected", "group": "z_arbor" }],
 			"commandPalette": [
 				{ "command": "arbor.addFiles", "when": "false" },
 				{ "command": "arbor.addTerminal", "when": "false" },
-				{ "command": "arbor.open", "when": "false" },
-				{ "command": "arbor.newSub", "when": "false" },
-				{ "command": "arbor.rename", "when": "false" },
-				{ "command": "arbor.move", "when": "false" },
-				{ "command": "arbor.stop", "when": "false" },
-				{ "command": "arbor.delete", "when": "false" },
-				{ "command": "arbor.newIn", "when": "false" },
-				{ "command": "arbor.projectFolder", "when": "false" },
-				{ "command": "arbor.stopJob", "when": "false" }
+				{ "command": "arbor.rename", "when": "activeWebviewPanelId == 'arbor.page'" },
+				{ "command": "arbor.move", "when": "activeWebviewPanelId == 'arbor.page'" },
+				{ "command": "arbor.delete", "when": "activeWebviewPanelId == 'arbor.page'" }
 			]
 		},
 		"keybindings": [
 			{ "command": "arbor.next", "key": "ctrl+alt+]", "mac": "cmd+alt+]" },
-			{ "command": "arbor.previous", "key": "ctrl+alt+[", "mac": "cmd+alt+[" },
-			{ "command": "arbor.rename", "key": "f2", "mac": "enter", "when": "focusedView == arbor.sessions && !inputFocus" },
-			{ "command": "arbor.delete", "key": "delete", "mac": "cmd+backspace", "when": "focusedView == arbor.sessions && !inputFocus" }
+			{ "command": "arbor.previous", "key": "ctrl+alt+[", "mac": "cmd+alt+[" }
 		],
 		"walkthroughs": [
 			{
