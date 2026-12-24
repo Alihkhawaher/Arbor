@@ -103,6 +103,40 @@ async function until<T>(look: () => T | Promise<T>): Promise<NonNullable<T>> {
 	throw new Error("It didn't come.");
 }
 
+test("an address changed in the file gets no key and no request, in the program that runs and after a start", async () => {
+	const data = folder();
+	const heard: (string | undefined)[] = [];
+	const other = createServer((request, response) => void (heard.push(request.headers.authorization), response.end('{"data":[{"id":"oak"}]}')));
+	await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+	const at = ({ address }: { address: AddressInfo }) => `http://127.0.0.1:${address.port}/v1`;
+	const [right, wrong] = [server, other].map((one) => at({ address: one.address() as AddressInfo }));
+	const file = join(data, "providers.json");
+	const move = (from: string, to: string) => writeFileSync(file, readFileSync(file, "utf8").replace(from, to));
+	const first = await openArbor(around(data));
+	const { id } = await first.backend.saveProvider({ id: "", name: "Mine", known: "custom", values: { url: right, format: "OpenAI chat" }, secrets: [] }, { key: "made-up-key" });
+	const tried = ({ backend }: Arbor) => backend.models(id, true).then((models) => models.map((one) => one.id).join(), ({ message }) => message);
+	expect(await tried(first)).toBe("birch");
+	move(right, wrong);
+	const why = `The key of Mine was given for ${new URL(right).origin}, so it wasn't sent to ${new URL(wrong).origin}.`;
+	expect((await tried(first)).slice(0, why.length)).toBe(why);
+	await first.close();
+	const again = await openArbor(around(data));
+	try {
+		expect((await tried(again)).slice(0, why.length)).toBe(why);
+		move(wrong, right);
+		expect(await tried(again)).toBe("birch");
+		expect(heard).toEqual([]);
+		// Given for the other one, it goes there.
+		const [mine] = await again.backend.providers();
+		await again.backend.saveProvider({ ...mine, values: { ...mine.values, url: wrong } }, { key: "another-key" });
+		expect(await tried(again)).toBe("oak");
+		expect(new Set(heard)).toEqual(new Set(["Bearer another-key"]));
+	} finally {
+		await again.close();
+		other.close();
+	}
+}, 60_000);
+
 test("two whole programs on one folder at the same time: each sees the other's sessions, and one deletes one", async () => {
 	const data = folder();
 	const [one, two] = await Promise.all([openArbor(around(data)), openArbor(around(data))]);

@@ -18,7 +18,7 @@ import {
 	type ToolContext,
 	type ToolItem,
 } from "../api";
-import { type MadeUpModels, madeUpModels, MODEL, PROVIDER, tempFolder } from "../testing";
+import { type MadeUpModels, madeUpModels, madeUpSeals, MODEL, PROVIDER, tempFolder } from "../testing";
 import { type EngineParts, openEngine } from "./index";
 import type { Source } from "./engine";
 import { patience } from "./servers";
@@ -111,6 +111,7 @@ export async function kit(
 			get: async (name) => vault.get(name) ?? null,
 			set: async (name, value) => void (value === null ? vault.delete(name) : vault.set(name, value)),
 			names: async () => [...vault.keys()],
+			...madeUpSeals(),
 		},
 		sources: [
 			{

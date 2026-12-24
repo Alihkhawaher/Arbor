@@ -216,7 +216,7 @@ export function makeBackend(core: Core): Backend {
 		},
 
 		knownProviders: async () => [...core.models.known],
-		providers: async () => store.providers.whole().map(({ saved, ...provider }) => provider),
+		providers: async () => servers.shown(),
 		saveProvider: (provider, secrets) => servers.save(provider, secrets),
 		removeProvider: (id) => servers.remove(id),
 		models: (provider, fresh) => servers.models(provider, fresh),
