@@ -1,7 +1,7 @@
 /** What every format does with an answer: hands each piece on, keeps the whole, and counts and measures. */
 
 import { randomUUID } from "node:crypto";
-import type { Live, ModelAnswer, ModelInfo, Piece } from "../api";
+import type { Live, ModelAnswer, ModelInfo, Piece, Usage } from "../api";
 
 export type End = ModelAnswer["end"];
 
@@ -113,7 +113,8 @@ export class Out {
 		this.give({ type: "live", live: this.live });
 	}
 
-	whole(provider: string, model: ModelInfo, sealed: ModelAnswer["sealed"]): ModelAnswer {
+	/** The numbers, whole or as far as they came. */
+	usage(provider: string, model: ModelInfo): Usage {
 		const { said, live, start } = this;
 		const now = performance.now();
 		const first = this.first || now;
@@ -123,19 +124,22 @@ export class Out {
 		const hidden = this.thought ? 0 : Math.min(said.hidden, said.written);
 		const readSpeed = said.readSpeed || (hidden ? 0 : speedOf(prompt - cached, first - start));
 		const writeSpeed = said.writeSpeed || speedOf(said.written - hidden - 1, this.last - first);
+		return {
+			model: { provider, model: model.id }, at: this.at, prompt, cached, written: said.written, readSpeed, writeSpeed,
+			measured: !said.readSpeed && !said.writeSpeed && readSpeed + writeSpeed > 0,
+			firstPiece: Math.round(first - start), time: Math.round(now - start),
+			drafted: said.drafted, draftsKept: said.draftsKept,
+			cost: this.cost ?? costOf({ ...said, prompt, cached }, model.price),
+		};
+	}
+
+	whole(provider: string, model: ModelInfo, sealed: ModelAnswer["sealed"]): ModelAnswer {
 		const calls = this.calls.map(({ id, name, args }) => ({ id, name, args: args.join("") }));
 		// Many say "stop" though they call, and some the other way round.
 		let end = this.end ?? "done";
 		if (end === "done" || end === "calls") end = calls.length ? "calls" : "done";
 		return {
-			text: this.text.join(""), thinking: this.thinking.join(""), calls, sealed, end,
-			usage: {
-				model: { provider, model: model.id }, at: this.at, prompt, cached, written: said.written, readSpeed, writeSpeed,
-				measured: !said.readSpeed && !said.writeSpeed && readSpeed + writeSpeed > 0,
-				firstPiece: Math.round(first - start), time: Math.round(now - start),
-				drafted: said.drafted, draftsKept: said.draftsKept,
-				cost: this.cost ?? costOf({ ...said, prompt, cached }, model.price),
-			},
+			text: this.text.join(""), thinking: this.thinking.join(""), calls, sealed, end, usage: this.usage(provider, model),
 		};
 	}
 }

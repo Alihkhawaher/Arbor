@@ -39,8 +39,8 @@ export async function isLlama(at: Target): Promise<boolean | undefined> {
 		return !!(await propsOf(at))?.default_generation_settings;
 	} catch (error) {
 		if (error instanceof NetError && (error.kind === "stopped" || error.kind === "unreached")) throw error;
-		// One that is silent or broke off may be loading a model.
-		return ["busy", "lost"].includes(at.fail(error).kind) ? undefined : false;
+		// One that is silent or broke off may be loading a model, and one that wants a key says nothing about itself.
+		return ["busy", "lost", "key"].includes(at.fail(error).kind) ? undefined : false;
 	}
 }
 

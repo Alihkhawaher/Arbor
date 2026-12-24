@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -305,7 +305,14 @@ test("each failure has its kind, and no message holds the key", async () => {
 		said("tooLong", 400, { error: { message: "This model's maximum context length is 8192 tokens." } }),
 		said("tooLong", 400, { type: "error", error: { type: "invalid_request_error",
 			message: "prompt is too long: 9 tokens > 8 maximum" } }, "anthropic"),
-		said("tooLong", 413, { error: { type: "request_too_large", message: "Request exceeds the maximum size" } }, "anthropic"),
+		// Each alone is more than a minute's worth: it would never pass.
+		said("refused", 429, { error: { code: "rate_limit_exceeded", message: "Request too large for gpt-x on tokens per min (TPM): "
+			+ "Limit 30000, Requested 342389. The input or output tokens must be reduced in order to run successfully." } }),
+		said("refused", 413, { error: { code: "rate_limit_exceeded",
+			message: "Request too large for model `x` on tokens per minute (TPM): "
+			+ "Limit 8000, Requested 42,451, please reduce your message size and try again." } }, "groq"),
+		said("busy", 429, { error: { message: "Rate limit reached for model `x` on tokens per day (TPD): Limit 200000, Used 199995, "
+			+ "Requested 250. Please try again in 1m45s." } }, "groq"),
 		said("tooLong", 400, { error: { message: "The input token count (9) exceeds the maximum number of tokens allowed (8)." } },
 			"gemini"),
 		said("tooLong", 400, { message: "Input is too long for requested model." }, "bedrock"),
@@ -460,6 +467,32 @@ test("llama.cpp is asked once what it is, and gives its progress, speeds and dra
 	}
 });
 
+test("a llama.cpp that wants a key is asked again what it is, and so is one with another key or address", async () => {
+	const props = json({ default_generation_settings: { n_ctx: 4096 } });
+	const at = serve("llamacpp", (got, reply) => {
+		if (got.headers.authorization !== `Bearer ${SECRET}`) return json({ error: { message: "Invalid API Key", code: 401 } },
+			401)(got, reply);
+		return got.path === "/props" ? props(got, reply) : reply.writeHead(200, { "content-type": "text/event-stream" }).end(CHAT);
+	});
+	const api = models();
+	const wrong = { ...at.server, secrets: { key: "another-made-up-key" } };
+	expect((await failure(api.send(wrong, ask("x"), never(), () => {}))).kind).toBe("key");
+	await api.send(at.server, ask("x"), never(), () => {});
+	await api.send(at.server, ask("x"), never(), () => {});
+	expect(at.got.slice(2).map(({ path, json }) => json?.return_progress ?? path)).toEqual(["/props", true, true]);
+
+	// For a while this key had no right to the page alone.
+	let refuses = true;
+	const late = serve("custom", (got, reply) => {
+		if (got.path === "/props") return refuses ? json({ error: "no" }, 403)(got, reply) : props(got, reply);
+		return reply.writeHead(200, { "content-type": "text/event-stream" }).end(CHAT);
+	});
+	await api.send(late.server, ask("x"), never(), () => {});
+	refuses = false;
+	await api.send(late.server, ask("x"), never(), () => {});
+	expect(late.got.filter(({ json }) => json).map(({ json }) => json.return_progress)).toEqual([undefined, true]);
+});
+
 test("without a server's clock the speeds are measured, and a short answer has none", async () => {
 	const piece = (content: string) => events([{ choices: [{ delta: { content } }] }]);
 	const end = (written: number, more = {}) =>
@@ -516,6 +549,19 @@ test("calls come in many ways and are the same", async () => {
 	const twice = await run(call({ index: 0, id: "a", function: { name: "look", arguments: "{}" } },
 		{ index: 1, id: "a", function: { name: "look", arguments: "{" } }, { index: 2, function: { name: "look" } }));
 	expect(new Set(twice.answer.calls.map(({ id }) => id)).size).toBe(3);
+
+	// Whole calls without an id, numbered 0 or not at all, are as many as they are; a name said again is no new one.
+	const look = (path: string) => ({ name: "look", arguments: JSON.stringify({ path }) });
+	for (const more of [{}, { index: 0 }, { index: 0, id: "" }]) {
+		const whole = await run(call({ ...more, function: look("a") }, { ...more, function: look("b") },
+			{ ...more, function: { name: "list", arguments: "" } }));
+		expect(whole.answer.calls.map(({ name, args }) => [name, args])).toEqual([["look", '{"path":"a"}'], ["look", '{"path":"b"}'],
+			["list", ""]]);
+		const again = await run(call({ ...more, function: { name: "look", arguments: '{"path":' } },
+			{ ...more, function: { name: "look", arguments: '"a"}' } },
+			{ ...more, function: { name: "look", arguments: "" } }));
+		expect(again.answer.calls.map(({ args }) => args)).toEqual(['{"path":"a"}']);
+	}
 
 	// Back at Mistral they have ids of nine letters, the same in the call and its result, and arguments that are an object.
 	const results = twice.answer.calls.map(({ id }) => ({ id, name: "look", ok: true, text: "", files: [] }));
@@ -613,6 +659,59 @@ test("each Claude is asked to think in its own way", async () => {
 	expect(claudeOf("claude-sonnet-4@20250514")).toEqual({ family: "sonnet", version: 400 });
 	expect(claudeOf("anthropic/claude-opus-4.5")).toEqual({ family: "opus", version: 405 });
 	expect(claudeOf("gpt-6")).toBeNull();
+});
+
+test("thinking stays on for the whole of a row of calls, when the row began with it", async () => {
+	const id = "claude-haiku-4-5";
+	const call = (name: string) => [{ type: "content_block_start", index: 1,
+		content_block: { type: "tool_use", id: name, name: "look", input: {} } },
+		{ type: "content_block_stop", index: 1 }, { type: "message_delta", delta: { stop_reason: "tool_use" } },
+			{ type: "message_stop" }];
+	const thought = [{ type: "content_block_start", index: 0,
+		content_block: { type: "thinking", thinking: "Hm", signature: "SEALED" } },
+		{ type: "content_block_stop", index: 0 }];
+	const run = async (first: Json[]) => {
+		// It thinks before its first call and not again within the row, as it does without interleaving.
+		const answers = [[...first, ...call("c0")], call("c1"), call("c2"), call("c3")];
+		const at = serve("anthropic", (_, reply) =>
+			reply.writeHead(200, { "content-type": "text/event-stream" }).end(events(answers.shift()!)));
+		const messages: ModelRequest["messages"] = [{ role: "user", text: "Look", files: [] }];
+		for (let turn = 0; turn < 4; turn++) {
+			const answer = await models().send(at.server, ask(id, { thinking: "low", messages }), never(), () => {});
+			messages.push({ role: "model", answer }, { role: "results", results: answer.calls.map(({ id, name }) =>
+				({ id, name, ok: true, text: "There", files: [] })) });
+		}
+		return at.got.map(({ json }) => json.thinking?.type);
+	};
+	expect(await run(thought)).toEqual(["enabled", "enabled", "enabled", "enabled"]);
+	// One that began without it can't have it in between.
+	expect(await run([])).toEqual(["enabled", undefined, undefined, undefined]);
+});
+
+test("thinking that the chat template began ends where the model says so", async () => {
+	const run = async (known: string, id: string, pieces: string[], end = "stop", field = "content") => {
+		const at = serve(known, (got, reply) => got.path === "/props" ? json({}, 404)(got, reply)
+			: reply.writeHead(200, { "content-type": "text/event-stream" }).end(events([...pieces.map((text, at) =>
+				({ choices: [{ delta: { [at ? "content" : field]: text } }] })), { choices: [{ delta: {}, finish_reason: end }] }])));
+		const given: Piece[] = [];
+		const { text, thinking } = await models().send(at.server, ask(id), never(), (piece) => given.push(piece));
+		return { said: [thinking, text], first: given.find(({ type }) => type !== "live")?.type };
+	};
+	const pieces = ["Hm, ", "so.\n</th", "ink>\n\nYes, `</think>` ends it."];
+	for (const known of ["vllm", "custom"]) {
+		expect(await run(known, "Qwen/Qwen3-235B-A22B-Thinking-2507", pieces))
+			.toEqual({ said: ["Hm, so.\n", "Yes, `</think>` ends it."], first: "thinking" });
+	}
+	expect((await run("vllm", "Qwen/QwQ-32B", ["Hm, cut"], "length")).said).toEqual(["Hm, cut", ""]);
+	// A server that tells thinking apart itself, with some and with none.
+	expect((await run("vllm", "Qwen/QwQ-32B", ["Hm", "The tag is </think>"], "stop", "reasoning")).said).toEqual(["Hm",
+		"The tag is </think>"]);
+	expect((await run("vllm", "Qwen/QwQ-32B", ["Yes, ", "all of it."])).said).toEqual(["", "Yes, all of it."]);
+	// Any other model may say the word as it likes.
+	for (const [known, id] of [["vllm", "Qwen/Qwen3-32B"], ["deepseek", "qwq-32b"]]) {
+		expect((await run(known, id, ["It ends with\n</think>\n\nand no more"])).said).toEqual(["",
+			"It ends with\n</think>\n\nand no more"]);
+	}
 });
 
 const VERIFY = "Your organization must be verified to generate reasoning summaries.";
@@ -774,37 +873,95 @@ test("many pictures: the oldest are left out, and earlier when one of them is wi
 		200_000))).toBe(`${"-".repeat(51)}${"x".repeat(50)}`);
 });
 
-test("a picture the server refuses is left out, and the chat goes on", async () => {
-	const [old, bad, other] = ["old", "bad", "other"].map((name, at) => picture(`${name}.png`, 100 + at, 100));
-	const isBad = (body: string) => body.includes(readFileSync(bad).toString("base64"));
-	const at = serve("deepseek", (got, reply) => {
-		if (isBad(got.body)) return json({ error: { message: "messages.2.content.0.image: Could not process image" } }, 400)(got,
-			reply);
-		return reply.writeHead(200, { "content-type": "text/event-stream" }).end(CHAT);
-	});
-	const api = models();
+test("a refusal says which file it may be about, after one request", async () => {
+	const [first, second, third] = ["first", "second", "third"]
+		.map((name, at) => picture(`${name}.png`, 100 + at, 100, 200 + 100 * at));
 	const said = (...files: string[]) => ({ role: "user" as const, text: "See", files });
-	// The same file twice is no trouble.
-	const messages: ModelRequest["messages"] = [said(old), said(bad), said(other, old)];
-	expect((await api.send(at.server, ask("x", { messages }), never(), () => {})).text).toBe(WANT.text);
-	const refusals = at.got.length - 1;
-	expect(refusals).toBeLessThan(4);
-	expect(at.got.at(-1)!.body).toContain("[The file bad.png isn't sent: the server refused it.]");
-	// It is known now, and what follows is taken at once.
-	const next = picture("next.png", 50, 50);
-	await api.send(at.server, ask("x", { messages: [...messages, said(next)] }), never(), () => {});
-	expect(at.got).toHaveLength(refusals + 2);
-	for (const file of [next, old]) expect(at.got.at(-1)!.body).toContain(readFileSync(file).toString("base64"));
+	const answer = { text: "", thinking: "", calls: [{ id: "c1", name: "look", args: "{}" }], sealed: null,
+		end: "calls" as const } as ModelAnswer;
+	const messages: ModelRequest["messages"] = [said(first), { role: "model", answer },
+		{ role: "results", results: [{ id: "c1", name: "look", ok: true, text: "There", files: [second, third] }] }];
+	const about = async (known: string, message: string, status = 400, sent = messages) => {
+		const at = serve(known, json({ error: { message } }, status));
+		const { files, kind } = await failure(models().send(at.server, ask("claude-opus-5-6", { messages: sent }), never(), () => {}));
+		expect(kind, message).toBe("refused");
+		expect(at.got).toHaveLength(1);
+		return files;
+	};
+	// The server names the place, with words of its own between.
+	expect(await about("anthropic", "messages.2.content.0.tool_result.content.1.image.source.base64: image exceeds 10 MB maximum"))
+		.toEqual([second]);
+	expect(await about("anthropic", "messages.0.content.1.image: Could not process image")).toEqual([first]);
+	expect(await about("openai", "Invalid 'input[2].output[2].image_url'. The image data is not valid.")).toEqual([third]);
+	// It names none, or a place that isn't there: any of them, the newest first, each once.
+	expect(await about("deepseek", "Invalid image")).toEqual([third, second, first]);
+	expect(await about("deepseek", "messages.9.content.1.image is not right", 400, [...messages, said(third)])).toEqual([third,
+		second, first]);
+	expect(await about("deepseek", "Invalid image", 400, [said(first)])).toEqual([first]);
+	// A gateway may count in a request of its own: what it names comes first, and the others stay under suspicion.
+	expect(await about("openrouter", "messages.1.content.1.image: Could not process image")).toEqual([first, third, second]);
+	// A picture that never went out can't be the reason, and most refusals are about something else.
+	expect(await about("anthropic", "Invalid image", 400, [said(first), said(picture("wide.png", 100, 8001))])).toEqual([first]);
+	expect(await about("deepseek", "No such model", 404)).toEqual([]);
+});
 
-	// When it wasn't the picture, or nothing helps, it is an error as any other, and nothing is remembered.
-	const no = serve("deepseek", (got, reply) =>
-		json({ error: { message: got.body.includes("image_url") ? "Invalid image" : "No such model" } }, 400)(got, reply));
-	expect((await failure(models().send(no.server, ask("x", { messages: [said(old)] }), never(),
-		() => {}))).message).toContain("No such model");
-	expect(no.got).toHaveLength(2);
-	const plain = serve("deepseek", json({ error: { message: "No such model" } }, 404));
-	await failure(models().send(plain.server, ask("x", { messages: [said(old)] }), never(), () => {}));
-	expect(plain.got).toHaveLength(1);
+test("a request with too many bytes for a server in between is no chat that is too long: a picture may be the reason", async () => {
+	const [small, large, middle] = [300, 900, 600].map((size) => picture(`size${size}.png`, 100, 100, size));
+	const page = "<html>\r\n<head><title>413 Request Entity Too Large</title></head>\r\n<body></body>\r\n</html>";
+	const send = (known: string, answer: Json) => failure(models().send(serve(known, json(answer, 413)).server,
+		ask("x", { messages: [{ role: "user", text: "See", files: [small, large, middle] }] }), never(), () => {}));
+	for (const error of [await send("custom", page),
+		await send("anthropic", { error: { type: "request_too_large",
+			message: "Request exceeds the maximum allowed number of bytes" } })]) {
+		expect(error.kind).toBe("refused");
+		expect(error.message).toContain("a server in between, such as a proxy, refuses a request of this size (413)");
+		expect(error.files).toEqual([large, middle, small]);
+	}
+	const long = await send("custom", { error: { message: "Too large: 9000 tokens, the model has 8000" } });
+	expect([long.kind, long.files]).toEqual(["tooLong", []]);
+});
+
+test("what a stopped or broken request had used is told", async () => {
+	const price = { prompt: 4, cached: 0.4, written: 20 };
+	const use = async (known: string, bytes: Buffer, stops = false) => {
+		const at = serve(known, (_, reply) => {
+			reply.writeHead(200, { "content-type": "text/event-stream" }).write(bytes);
+			if (!stops) setTimeout(() => reply.destroy(), 30);
+		}, {}, "/v1", breaking);
+		const stop = new AbortController();
+		const error = await failure(models().send(at.server, ask("claude-opus-5-6", { model: model("claude-opus-5-6", { price }) }),
+			stop.signal,
+			(piece) => stops && piece.type === "text" && stop.abort()));
+		expect(error.kind).toBe(stops ? "stopped" : "lost");
+		return error.usage;
+	};
+	for (const stops of [true, false]) {
+		const usage = await use("anthropic", events(CLAUDE.slice(0, 10)), stops);
+		expect(usage).toMatchObject({ model: { provider: "mine", model: "claude-opus-5-6" }, prompt: 100, cached: 60 });
+		expect(usage!.cost).toBeCloseTo((40 * 4 + 10 * 0.25 * 4 + 60 * 0.4) / 1e6, 9);
+	}
+	expect((await use("deepseek", events([{ choices: [{ delta: { content: "So" } }],
+		usage: { prompt_tokens: 9, completion_tokens: 1 } }])))!
+		.written).toBe(1);
+	// It said no number: nothing is made up.
+	expect(await use("deepseek", events([{ choices: [{ delta: { content: "So" } }] }]), true)).toBeNull();
+});
+
+test("many ways to end: a word that every object has is none of them", async () => {
+	const end = async (known: string, id: string, list: Json[]) => {
+		const at = serve(known, (_, reply) => reply.writeHead(200, { "content-type": "text/event-stream" }).end(events(list)));
+		return (await models().send(at.server, ask(id), never(), () => {})).end;
+	};
+	for (const word of ["constructor", "toString", "__proto__"]) {
+		expect(await end("anthropic", "claude-opus-5-6",
+			[{ type: "content_block_start", index: 0, content_block: { type: "text", text: "So" } },
+			{ type: "message_delta", delta: { stop_reason: word } }, { type: "message_stop" }])).toBe("done");
+		expect(await end("gemini", "gemini-3", [{ candidates: [{ content: { parts: [{ text: "So" }] },
+			finishReason: word }] }])).toBe("refused");
+		expect(await end("openrouter", "x", [{ choices: [{ delta: { content: "So",
+			reasoning_details: [{ type: word, text: "a" }, { type: word }] },
+			finish_reason: word }] }])).toBe("done");
+	}
 });
 
 test("a picture of a phone is no video", async () => {

@@ -3,12 +3,13 @@
 import { open, readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { ModelInfo, ModelMessage, ModelRequest, Thinking } from "../api";
+import type { Json } from "./common";
 
 export interface Medium {
 	kind: ModelInfo["takes"][number];
 	type: string; // Its media type.
 	data: string; // Base64.
-	name: string;
+	path: string;
 }
 export type Media = (Medium | string)[]; // A text stands where the file itself can't.
 
@@ -34,19 +35,16 @@ export interface Limits {
 interface Found { kind: Medium["kind"]; type: string; size: number; side: number }
 
 /** The files of a conversation, the oldest first. */
-export const filesOf = (messages: ModelMessage[]): string[] => messages.flatMap((message) =>
+const filesOf = (messages: ModelMessage[]): string[] => messages.flatMap((message) =>
 	message.role === "user" ? message.files : message.role === "results" ? message.results.flatMap((result) => result.files) : []);
 
 /**
- * A conversation with its files in it, but for those in `without`, which the server has refused. When they are more than it takes
- * together, the oldest are left out until half of that is free again: so what is left out changes seldom, and the server's cache
- * stays good for many requests.
+ * A conversation with its files in it. When they are more than the server takes together, the oldest are left out until half of
+ * that is free again: so what is left out changes seldom, and the server's cache stays good for many requests.
  */
-export async function load(messages: ModelMessage[], takes: ModelInfo["takes"], limits: Limits,
-	without: ReadonlySet<string>): Promise<Loaded[]> {
+export async function load(messages: ModelMessage[], takes: ModelInfo["takes"], limits: Limits): Promise<Loaded[]> {
 	const paths = filesOf(messages);
-	const found = await Promise.all(paths.map((path) =>
-		without.has(path) ? `[The file ${basename(path)} isn't sent: the server refused it.]` : look(path, takes, limits)));
+	const found = await Promise.all(paths.map((path) => look(path, takes, limits)));
 	const isCounted = (one: Found | string): one is Found => typeof one !== "string" && (one.kind === "image" || one.kind === "pdf");
 	// Told by all of the conversation, also what is left out below: or it would change back when a large one is left out.
 	const count = found.some((one) => isCounted(one) && one.side > limits.fewSide) ? Math.min(limits.few, limits.count)
@@ -106,9 +104,27 @@ async function look(path: string, takes: ModelInfo["takes"], limits: Limits): Pr
 }
 
 async function read(path: string, { kind, type }: Found): Promise<Medium | string> {
-	const name = basename(path);
 	const bytes = await readFile(path).catch(() => null);
-	return bytes ? { kind, type, data: bytes.toString("base64"), name } : gone(name);
+	return bytes ? { kind, type, data: bytes.toString("base64"), path } : gone(basename(path));
+}
+
+/**
+ * Which files a refusal may be about, the likeliest first. Some servers name the place in the request, as in
+ * "messages.2.content.0.image.source.base64" or "input[2].content[1]"; else it is any of them. `sure`: the server reads the
+ * request as it is. A gateway may count in one of its own, so what it names is only tried first.
+ */
+export function suspects(sent: Loaded[], body: Json, why: string, ofSize: boolean, sure: boolean): string[] {
+	const media = sent.flatMap((message): Media =>
+		message.role === "user" ? message.files : message.role === "results" ? message.results.flatMap(({ files }) => files) : [])
+		.filter((one) => typeof one !== "string").reverse();
+	if (ofSize) media.sort((a, b) => b.data.length - a.data.length);
+	const [place = ""] = /\b(messages|input|contents)[.[]+\d[\w.[\]]*/.exec(why) ?? [];
+	// The words between, such as "image", are the server's own.
+	const there = place.split(/[.[\]]+/).reduce((value, step) =>
+		typeof value === "object" && value && Object.hasOwn(value, step) ? value[step] : /^\d/.test(step) ? null : value, body);
+	const text = place && there ? JSON.stringify(there) : "";
+	const named = media.filter(({ data }) => text.includes(data));
+	return [...new Set((named.length && sure ? named : [...named, ...media]).map(({ path }) => path))];
 }
 
 /** The pixels of a picture's longer side, as its first bytes tell them; 0 when they don't. */
@@ -159,7 +175,7 @@ function typeOf(bytes: Buffer): string {
 
 /** What a message says and shows, part by part. `place` gives a medium's part, or null when the format has none for its kind. */
 export function parts<T>(text: string, files: Media, words: (text: string) => T, place: (medium: Medium) => T | null): T[] {
-	const made = files.map((file) => 
-		typeof file === "string" ? words(file) : (place(file) ?? words(notTaken(file.name, file.kind))));
+	const made = files.map((file) =>
+		typeof file === "string" ? words(file) : (place(file) ?? words(notTaken(basename(file.path), file.kind))));
 	return text.trim() ? [words(text), ...made] : made;
 }
