@@ -507,7 +507,7 @@ const SAME_FILE = /^(?:(?:FullName|Path|PSPath)|\{ *\$_(?:\.(?:FullName|Path|PSP
 /** What a cmdlet hands on of what it got. Another part of a file may be the folder it is in: that nobody looked at. */
 function handsOn(pipe: string, comes: Hands | null, words: Word[], isNamed: boolean): Hands {
 	const after = (option: RegExp) => words.findIndex(({ text }) => option.test(text)) + 1;
-	if (pipe === "files") return after(/^-name$/i) ? "text" : "files";
+	if (pipe === "files") return after(/^-n/i) ? "text" : "files";
 	if (pipe === "text" || pipe === "cut") return "text";
 	if (pipe === "search") return (comes === "files" || isNamed) && !after(/^-raw$/i) ? "files" : "text";
 	if (!pipe || !comes || comes === "any") return "any";

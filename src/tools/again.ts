@@ -80,7 +80,7 @@ export function asksOf(paths: string[], shell: Shell, where: Where): Need[] {
 		if (needs.length || (found && shell !== "bash")) return needs;
 		const option = found?.find((one) => one[from] === "-");
 		if (option) return { why: `Reads what fits ${path}, and a program may take a file's name there for an option: ${option.slice(from)}` };
-		return found ? [] : { why: `Reads what fits ${path}, more than Arbor looks through` };
+		return found ? [] : { why: `Reads what fits ${path}, and Arbor can't look through that` };
 	});
 }
 

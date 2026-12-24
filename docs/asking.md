@@ -63,11 +63,12 @@ shell. Two readers look at it.
 
 - **Does it only read?** Only a plain form of known programs with known options passes; everything else is "not known". The list and
   its rules are `src/tools/reading/`, as data, with more than a thousand lines and their answers as tests. In PowerShell a command takes
-  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item` and
-  `git ls-files | Get-Item` ask, and no yes for them lasts: a bare name may lead elsewhere, as PowerShell reads a folder `~` as the user's own. In Bash `echo ~/.ssh/*` and `echo $HOME/*` show the names of files, so that
-  folder counts as read, whatever the program does with them. `cargo --version`, `pytest --version` and their kin ask once, as a file of the
-  project may say which program answers; the yes is for that line alone. What only reads in another folder (`cd ../other; ls`) asks for that
-  folder. Git and a program that is asked for its version ask as commands there, as they go by that folder's settings, which may name programs.
+  its files from `|`, too: `Get-ChildItem src | Get-Content` passes, as `src` was looked at, `Get-Content list.txt | Get-Item`,
+  `git ls-files | Get-Item` and `Get-ChildItem -Name | Get-Item` ask, and no yes for them lasts: PowerShell takes the bare name of a folder `~`
+  in the project for the user's own folder. In Bash `echo ~/.ssh/*` and `echo $HOME/*` show the names of files, so that folder counts as read,
+  whatever the program does with them. `cargo --version`, `pytest --version` and their kin ask once, as a file of the project may say which
+  program answers; the yes is for that line alone. What only reads in another folder (`cd ../other; ls`) asks for that folder. Git and a
+  program that is asked for its version ask as commands there, as they go by that folder's settings, which may name programs.
 - **What would it lose or send?** This one looks for the programs that delete, write over, publish and push, and for the files they
   mean. Files that may be lost are looked up: whether a checkpoint can hold them decides between a checkpoint and a question.
 
@@ -104,7 +105,9 @@ each time, as later commands may see it. A delete by a name that the line itself
 `subst`, a junction) asks, too.
 
 **A pattern** (`cat */key`) that finds a link out of the folder asks as if the link were named. In Bash `.*` counts as `..`, too, which it
-is before Bash 5.2 and in other shells.
+is before Bash 5.2 and in other shells. Git Bash takes some rare signs for others: a folder `K` with U+F03A at its end is the drive `K:` to it.
+Where a pattern looks through a folder with such a name in it, or one with a dot or a space at its end, the line asks, and nobody knows
+what a delete would take away.
 
 **Code that a shell gets unseen** asks each time, in Bypass too: `-EncodedCommand`, `... | iex`, `... | bash`, `bash -c "$(curl ...)"`,
 `bash <(curl ...)`, `x=$(curl ...); eval "$x"`, `[scriptblock]::Create((irm ...))`. A program that sets itself up by `eval "$(ssh-agent)"` doesn't.
