@@ -46,11 +46,13 @@ A session without a project works in the folder that is open in VS Code, or wher
   taken back, as the hook has to look at it first.
 - **How much the chat shows** is chosen under it, for all chats at once: *Simple*, *Steps* or *Everything*. Who begins with Arbor has
   *Simple*, who had sessions before there was this choice has *Steps*. It changes only what you see: the model gets the same, and the
-  chat keeps all.
+  chat keeps all. Your place in the chat stays when you change it.
   - *Simple*: the answers, and between them one line in plain words for the work, as "Changed 2 files, ran the project's tests, no
     error". A click opens it to its steps, at its place. It says only what Arbor knows: what was called, how often and how it ended,
-    not whether it was any good. A failure comes first in it, then what ran after it. A command that still runs is said to run, and
-    known programs that send something to another computer are named, as `git push`. One inside of a script isn't seen.
+    not whether it was any good. A failure comes first in it, then what ran after it. "No error" stands at the project's tests only when
+    nothing was changed and no other command ran after them; else it says "Ran the project's tests, then changed 2 files". A command that still runs is said to run, and
+    a few known programs that send something to another computer are named where the command begins with them, as `git push`, unless they
+    failed. One inside of a script or of quotation marks isn't seen.
   - *Steps*: a row for each step, with the changes in files open. *Everything*: commands and their output are open, too.
   - *Commands and output*, *Changes in files* and *Times and speeds* can be turned on and off by themselves; the choice is then
     called *Own*.

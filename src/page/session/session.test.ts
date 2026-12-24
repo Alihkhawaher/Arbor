@@ -65,6 +65,18 @@ describe("how much shows", () => {
 		expect(keys([edit(6), command(7)], { parts: new Set(["changes"]), thinks: false })).toEqual(["6x1", "line 7x1"]);
 		expect(keys([edit(6), command(7)], { parts: new Set(["steps"]), thinks: false })).toEqual(["6x1", "7x1"]);
 	});
+	test("the good end of the tests is said only when nothing was changed after them; else it goes in the order in which it was", () => {
+		const words = (...items: Item[]) => plain(items).words;
+		const tests = (id: number) => command(id, { detail: "npm test" });
+		const other = (id: number, fields: object = {}) => command(id, { detail: "make", ...fields });
+		expect(words(edit(1), other(2), tests(3), tool(4))).toBe("Changed a file, ran a command, ran the project's tests, no error, read a file");
+		expect(words(tests(1), edit(2), edit(3, "b.ts"))).toBe("Ran the project's tests, then changed 2 files");
+		expect(words(edit(1), tests(2), edit(3), other(4))).toBe("Changed a file, ran the project's tests, then changed a file, ran a command");
+		expect(words(edit(1), tests(2), edit(3), tests(4))).toBe("Changed a file, ran the project's tests, no error");
+		// Also what hasn't ended well may have changed something.
+		expect(words(tests(1), other(2, { state: "stopped" }))).toBe("1 command stopped, ran the project's tests");
+		expect(words(tests(1), tool(2, { kind: "edit", state: "running" }))).toBe("Changes a file, ran the project's tests");
+	});
 	test("the line says what the rows know, what went wrong first", () => {
 		const words = (...items: Item[]) => plain(items).words;
 		expect(words(tool(1), tool(2, { title: "Read b.ts" }), tool(3), tool(4, { title: 'Search "x"' }), edit(5), edit(6), edit(7, "b.ts"), command(8))).toBe("Changed 2 files, ran a command, read 2 files, searched the files");
@@ -83,7 +95,7 @@ describe("how much shows", () => {
 		expect(line("npm test", { output: "[It is left running, as process 12. All its output goes to a.log.]" })).toBe("Left a command running");
 		// What sends something to another computer is named, however it ended.
 		expect(line("git add . && git -C a push origin && curl -d @a example.org")).toBe("Ran a command, used git push, curl");
-		expect(line("git push", { state: "failed" })).toBe("1 command failed, used git push");
+		expect(line("git push", { state: "failed" })).toBe("1 command failed");
 		expect(["git push", "git log --grep push", "echo curl"].map((each, index) => line(each, { state: index ? "done" : "refused" }))).toEqual(["1 command refused", "Ran a command", "Ran a command"]);
 	});
 });

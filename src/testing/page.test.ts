@@ -2687,6 +2687,38 @@ describe("the page", () => {
 		expect(await run("[...document.querySelectorAll('.shows-control [role=switch]')].map((each) => each.ariaChecked)")).toEqual(["false", "false", "false"]);
 	});
 
+	inPage("the place in the chat stays when it shows more or less", async () => {
+		await open("done", (program) => {
+			program.chats.done = Array.from({ length: 40 }, (_, turn): Item[] => [
+				{ type: "text", id: turn * 10 + 1, at: 0, text: `Answer ${turn}. ${"It goes on for some lines. ".repeat(12)}` },
+				...Array.from({ length: turn % 5 + 1 }, (_, step) => ({ ...command(`make ${step}`), id: turn * 10 + 2 + step, at: 0 }) as Item),
+				{ ...tool("edit", "Edit a.ts", { detail: "@@ -1 +1 @@\n-a\n+b", detailKind: "diff" }), id: turn * 10 + 8, at: 0 } as Item,
+			]).flat();
+		});
+		const box = "document.querySelector('.long-list > [tabindex]')";
+		/** Where a row stands, from the upper edge of the list. */
+		const where = (words: string) => run<number>(`[...document.querySelectorAll(".long-row")].find((each) => each.textContent.startsWith(${JSON.stringify(words)})).getBoundingClientRect().top - ${box}.getBoundingClientRect().top`);
+		const [simple, steps, everything] = [[], ["steps", "changes", "numbers"], ["steps", "commands", "changes", "numbers"]];
+		const stays = async (words: string, views: string[][]) => {
+			const at = await where(words);
+			for (const view of views) {
+				await made.backend.set("look.shows", view);
+				await browser.rest();
+				expect(Math.abs((await where(words)) - at)).toBeLessThan(2);
+			}
+		};
+		await run(`${box}.focus(); ${box}.scrollTop = ${box}.scrollHeight / 2`);
+		await browser.rest();
+		// The edge is in an answer: that one stays.
+		await run(`${box}.scrollTop += ${await where("Answer 22.")} + 10`);
+		await browser.rest();
+		await stays("Answer 22.", [simple, everything, simple, steps]);
+		// It is in a step, which goes: the next answer in sight stays.
+		await run(`${box}.scrollTop += ${await where("Answer 23.")} - 60`);
+		await browser.rest();
+		await stays("Answer 23.", [simple]);
+	});
+
 	inPage("Thinking: one switch opens it in every chat, by hand counts more, and nothing jumps while it is written", async () => {
 		const shows = "[role=switch][aria-label='Show what the model thinks']";
 		const open = () => run<string[]>("[...document.querySelectorAll('.step-line')].filter((line) => /^Th(ought|inks)/.test(line.textContent)).map((line) => line.ariaExpanded)");

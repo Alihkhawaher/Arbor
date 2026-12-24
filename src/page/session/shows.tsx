@@ -96,6 +96,7 @@ const isLook = (item: ToolItem) => item.kind === "read" && !/^Read /.test(item.t
 /** One plain call of the usual ways to run a project's tests: with more behind it, its good end isn't theirs. */
 const isTest = ({ detail }: ToolItem) => /^((npm|pnpm|yarn|bun|deno|cargo|go|dotnet)( run)? test|(npx )?(pytest|jest|vitest))(\s[^|;&<>\n]*)?$/.test(detail.trim());
 const isLeft = ({ output }: ToolItem) => /\bleft running, as process \d+\./.test(output);
+const isTested = (item: ToolItem) => isTest(item) && !isLeft(item);
 /** Programs that send something to another computer, by their names in the line. */
 const SENDS = /(?:^|[|;&(\n]|\bsudo\s)\s*(?:(git)\s+(?:-\S+\s+\S+\s+)*(push)|(npm|pnpm|yarn|bun|cargo)\s+(publish)|(docker)\s+(push)|(curl|wget|scp|sftp|ssh|rsync|gh|iwr|irm|Invoke-WebRequest|Invoke-RestMethod))(?=\s|$)/gi;
 
@@ -108,7 +109,7 @@ export function plain(items: readonly Item[]): { words: string; state: "working"
 	const said: string[] = [];
 	const running = tools.findLast(({ state }) => state === "running" || state === "writing" || state === "waits");
 	const thinks = items.some((item) => item.type === "thinking" && item.took === null);
-	if (running) said.push(running.state === "running" ? (WORDS.find(([kinds]) => kinds.includes(running.kind))?.[1] ?? "") : "Prepares a step");
+	if (running) said.push(running.state === "running" ? (WORDS.find(([kinds]) => kinds.includes(running.kind))?.[1] ?? "") : running.state === "waits" ? "Waits" : "Prepares a step");
 	else if (thinks) said.push("Thinks");
 	const of = (state: ToolItem["state"]) => tools.filter((item) => item.state === state);
 	const name = (those: ToolItem[], how: string) => those.length && said.push(`${counted(those.length, those.every(({ kind }) => kind === "command") ? "command" : "step")} ${how}`);
@@ -124,25 +125,32 @@ export function plain(items: readonly Item[]): { words: string; state: "working"
 	}
 	name(of("refused"), "refused");
 	name(of("stopped"), "stopped");
-	for (const [kinds, , past] of WORDS) {
-		const own = of("done").filter((item) => kinds.includes(item.kind) && !isLook(item));
+	/** What some of the steps did. `tests`: what is said of the project's tests. */
+	const tell = (some: ToolItem[], tests: string): string[] => WORDS.flatMap(([kinds, , past]) => {
+		const own = some.filter((item) => kinds.includes(item.kind) && !isLook(item));
 		if (kinds[0] === "command") {
-			const left = commands.filter(isLeft);
-			const tests = commands.filter((item) => isTest(item) && !isLeft(item));
-			const rest = commands.length - left.length - tests.length;
-			if (tests.length) said.push("ran the project's tests, no error");
-			if (rest) said.push(past(rest));
-			if (left.length) said.push(`left ${left.length === 1 ? "a command" : counted(left.length, "command")} running`);
-			const sent = tools.filter(({ kind, state }) => kind === "command" && !["refused", "writing", "waits"].includes(state)).flatMap(({ detail }) => [...detail.matchAll(SENDS)]);
-			if (sent.length) said.push(`used ${[...new Set(sent.map(([, ...parts]) => parts.filter(Boolean).join(" ")))].join(", ")}`);
-			continue;
+			const counts = own.filter((item) => commands.includes(item));
+			const left = counts.filter(isLeft).length;
+			const ran = counts.filter(isTested).length;
+			const rest = counts.length - left - ran;
+			const sent = own.flatMap(({ detail }) => [...detail.matchAll(SENDS)]).map(([, ...parts]) => parts.filter(Boolean).join(" "));
+			return [
+				rest && past(rest), ran && tests, left && `left ${left === 1 ? "a command" : counted(left, "command")} running`, sent.length && `used ${[...new Set(sent)].join(", ")}`,
+			].filter((words) => typeof words === "string");
 		}
 		// A file that was changed three times is one file.
 		const count = kinds[0] === "edit" || kinds[0] === "read" ? new Set(own.map(({ title }) => title.replace(/^\S+ /, ""))).size : own.length;
-		if (count) said.push(past(count));
-	}
-	const looks = of("done").filter(isLook).length;
-	if (looks) said.push(times("searched the files")(looks));
+		const looks = kinds[0] === "read" ? some.filter(isLook).length : 0;
+		return [count && past(count), looks && times("searched the files")(looks)].filter((words) => typeof words === "string");
+	});
+	const done = of("done");
+	const last = commands.findLast(isTested);
+	// The good end of the tests says something of what was there then, and nothing of what was changed after it.
+	const isOver = last && tools.slice(tools.indexOf(last) + 1).some(({ kind, state }) => !["read", "web", "memory"].includes(kind) && state !== "refused");
+	if (last && isOver) {
+		const later = tell(done.slice(done.indexOf(last) + 1), "");
+		said.push(...tell(done.slice(0, done.indexOf(last) + 1), "ran the project's tests"), ...later.map((words, index) => (index ? words : `then ${words}`)));
+	} else said.push(...tell(done, "ran the project's tests, no error"));
 	const words = said.join(", ") || "Thought";
 	return { words: words[0].toUpperCase() + words.slice(1), state: running || thinks ? "working" : lastFailed && lastFailed === tools.at(-1) ? "failed" : "done" };
 }

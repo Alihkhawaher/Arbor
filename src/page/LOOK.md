@@ -30,7 +30,8 @@ is only for what you type in, what waits for you, and what floats. Colour means 
 - A button says what happens: "Delete", not "OK". The way out is "Cancel" and changes nothing.
 - An empty place says what will be there and has the one button that begins it. A failure says what happened and what to do.
 - A line for several steps says in plain words what the rows know, in past tense, first what failed, then what changed something or left
-  the computer, then what was only looked at: "1 command failed, 2 more ran after it, read 3 files". Never whether it was any good.
+  the computer, then what was only looked at: "1 command failed, 2 more ran after it, read 3 files". Never whether it was any good: the tests' "no error"
+  only when nothing was changed after them.
   It is one line high, always; what doesn't fit is cut at its end. The words are in `session/shows.tsx`.
 - Numbers have their unit: `6 s`, `31.9 t/s`, `66k`.
 
