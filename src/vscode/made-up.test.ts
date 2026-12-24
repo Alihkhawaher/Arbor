@@ -58,6 +58,7 @@ export class Panel {
 	title = "";
 	iconPath: Uri | undefined;
 	visible = true;
+	viewColumn = 1;
 	active = false;
 	disposed = false;
 	revealed = 0;
@@ -160,6 +161,8 @@ export const code = {
 	/** From the opened folder's own .vscode/settings.json. */
 	folderSettings: {} as Record<string, unknown>,
 	groups: [] as unknown[],
+	/** Told `{ closed }` when tabs were closed. */
+	closing: new Emitter(),
 	/** What VS Code's own commands do, where a test needs it. */
 	does: {} as Record<string, (...args: never[]) => unknown>,
 	run: (name: string, ...args: unknown[]) => Promise.resolve(code.commands.get(name)?.(...args)),
@@ -198,7 +201,7 @@ mock.module("vscode", () => ({
 		showOpenDialog: async () => ((picked) => picked && [Uri.file(String(picked))])(await answer()),
 		showSaveDialog: async (options: object) => (code.saves.push(options), ((picked) => picked && Uri.file(String(picked)))(await answer())),
 		get activeTextEditor() { return code.editor; },
-		tabGroups: { get all() { return code.groups; } },
+		tabGroups: { get all() { return code.groups; }, onDidChangeTabs: code.closing.event },
 	},
 	workspace: {
 		workspaceFolders: [{ uri: Uri.file("/work") }],
