@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { contained } from "./chatfile";
 import { end, forever, kit, tool, until } from "./kit.test";
@@ -44,15 +45,16 @@ test("a chat is saved as it is now: in the middle of a call, and after it was ta
 	await it.backend.restore(id, third?.id ?? 0, { files: true, chat: true });
 	await it.backend.undoRestore(id);
 	expect((await it.backend.chatFile(id)).text).toMatch(/Second[^]*Third/);
-	expect((await it.backend.chatFile(id)).text).not.toContain("*Here");
+	expect((await it.backend.chatFile(id)).text).toContain('*Undone: The chat and the files are as they were before the message "Third"*');
 	const second = (await it.backend.open(id)).items.filter(({ type }) => type === "message")[1];
 	await it.backend.restore(id, second.id, { files: true, chat: true });
 	await it.backend.restore(id, 1, { files: true, chat: false });
 	await it.backend.send(id, { text: "Go on", files: [] });
 	await until(async () => (await it.backend.chatFile(id)).text.includes("half of it"));
 	const { text } = await it.backend.chatFile(id);
-	expect(text).not.toMatch(/Second|Two\.|Third/);
-	expect(text).toMatch(/One\.\n\n\*Here the .+ back to an earlier message\.\*\n\n## User, .+\n\n> Go on {2}\n\n## Arbor, .+\n\nI begin\.\n\n<details>\n<summary>slow \(still runs\)/);
+	expect(text).not.toMatch(/Two\.|Third/);
+	expect(text.match(/before the message|back to an earlier message/g)).toHaveLength(2); // Two restores, and each is told of once.
+	expect(text).toMatch(/One\.\n\n\*The chat .+ before the message "Second"\*\n\n\*The files are .+ before the message "First"\*\n\n## User, .+\n\n> Go on {2}\n\n## Arbor, .+\n\nI begin\.\n\n<details>\n<summary>slow \(still runs\)/);
 	await it.backend.stop(id);
 	await it.rests(id);
 	expect((await it.backend.chatFile(id)).text).toContain("<summary>slow (stopped)</summary>");
@@ -85,4 +87,25 @@ test("a name that every system takes", async () => {
 	for (const [title, name] of Object.entries(names)) expect(await named(title)).toBe(name);
 	expect(await named("😀".repeat(100))).toBe(`${"😀".repeat(40)}.md`);
 	expect(await named(`${"a".repeat(79)}. b`)).toBe(`${"a".repeat(79)}.md`);
+});
+
+test("a restore from before there were notes of it is still told of", async () => {
+	const it = await kit([{ text: "One." }]);
+	const id = await it.start("First");
+	await it.rests(id);
+	appendFileSync(join(it.data, "sessions", id, "log.jsonl"), `${JSON.stringify({ next: 90, t: "back", to: null, files: true })}\n`);
+	expect((await it.backend.chatFile(id)).text).toContain("One.\n\n*Here the files were put back to an earlier message.*");
+	expect((await it.backend.open(id)).items).toHaveLength(2);
+	await it.backend.undoRestore(id);
+	expect((await it.backend.chatFile(id)).text).not.toContain("*Here");
+});
+
+test("no heading of somebody's is as high as the file's own, also in a list or a quote", () => {
+	const lower: [string, string][] = [
+		["# A", "### A"], ["- # A", "- ### A"], ["> # A", "> ### A"], ["1. ## A", "1. #### A"], ["> - # A", "> - ### A"], [">># A", ">>### A"],
+		["- a\n\n    # A", "- a\n\n    ### A"], ["> A\n> ===", "> A\n\n> ==="],
+	];
+	for (const [text, safe] of lower) expect(contained(text)).toBe(safe);
+	// Code, a word, a list and a table stay.
+	for (const text of ["    # A", "a # b", "-# A", "- a\nb\n\n    # A", "| a |\n|---|\n| # b |"]) expect(contained(text)).toBe(text);
 });

@@ -6,9 +6,9 @@
 
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { lstat, mkdir, readFile, rm } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join, parse, resolve } from "node:path";
 import { fits, type KnownProvider, type Provider } from "../api";
 import type { Arbor } from "../program";
 import { alone, Broken, copyWhole, entries, ifThere, readJson, writeWhole } from "./moving";
@@ -40,9 +40,11 @@ export interface Moved {
 	moved: string[];
 	/** Those of them that began sessions by themselves: each is off now, and says when it was to run. */
 	schedules: Rest[];
+	/** Where things are now, in whole sentences. */
+	notes: string[];
 	/** Tried again at the next start. */
 	failed: Rest[];
-	/** It stays behind, as this Arbor has no place for it or another form. Told once. */
+	/** It stays behind: this Arbor has no place for it, or it is broken. Told once. */
 	left: Rest[];
 	/** The user doesn't know it yet. */
 	news: boolean;
@@ -81,7 +83,15 @@ const GONE: [old: string, what: string, usual?: unknown][] = [
 /** What a browser makes again by itself, and the marks of one that runs. */
 const CACHES = /^((Code |GPU|GrShader|Shader|Dawn\w*)?Cache|CacheStorage|lockfile|Singleton\w*|DevToolsActivePort)$/;
 
-const NOTHING: Moved = { moved: [], schedules: [], failed: [], left: [], news: false, busy: false };
+/** What isn't copied with a connector, and what to do about it; the folder is the new one. */
+const BESIDE: [name: RegExp, what: (folder: string) => string][] = [
+	[/^\.env(\.(?!example$|sample$|template$).*)?$/, () =>
+		"Keys belong in the vault now: ask Arbor to change the connector so that it reads them there."],
+	[/^node_modules$/, (folder) => `If it needs its packages, install them again in ${folder}.`],
+	[/^\.?venv$/, (folder) => `If it needs its Python environment, make it again in ${folder}.`],
+];
+
+const NOTHING: Moved = { moved: [], schedules: [], notes: [], failed: [], left: [], news: false, busy: false };
 
 export async function moveOver(move: Move): Promise<Moved> {
 	const file = join(move.data, "moved.json");
@@ -108,6 +118,7 @@ class Round {
 	private readonly failed: Rest[] = [];
 	private readonly left: Rest[] = [];
 	private readonly schedules: Rest[] = [];
+	private readonly notes: string[] = [];
 	/** What a session belongs to couldn't be read: moved now, it would be without it for good. */
 	private wait = false;
 	/** From an old name of a provider to the provider here. */
@@ -136,7 +147,7 @@ class Round {
 		const moved = [...this.count].map(([kind, many]) => `${many} ${kind}${many === 1 ? "" : "s"}`);
 		const names = (all: Rest[]) => all.map(({ what }) => what).sort().join("\n");
 		const news = moved.length > 0 || this.left.length > 0 || names(this.failed) !== names(this.kept.failed);
-		return { moved, schedules: this.schedules, failed: this.failed, left: this.left, news, busy: false };
+		return { moved, schedules: this.schedules, notes: this.notes, failed: this.failed, left: this.left, news, busy: false };
 	}
 
 	private async moveAll(): Promise<void> {
@@ -161,8 +172,12 @@ class Round {
 		return writeWhole(this.file, JSON.stringify(kept, null, "\t"));
 	}
 
-	private fail(what: string, error: unknown): void {
-		this.failed.push({ what, why: error instanceof Error ? error.message : String(error) });
+	/** What is broken for good stays behind, told once under this key, so that the move comes to its end. The rest is tried again. */
+	private fail(what: string, error: unknown, key = `broken ${what}`): void {
+		const one = { what, why: error instanceof Error ? error.message : String(error) };
+		if (!(error instanceof Broken)) return void this.failed.push(one);
+		if (!this.did.has(key)) this.left.push(one);
+		this.did.add(key);
 	}
 
 	/** Several things: what goes wrong with one of them is caught there, and here what goes wrong with their list. */
@@ -175,15 +190,18 @@ class Round {
 		}
 	}
 
-	/** One thing, unless it came over before. `work` gives false for what isn't worth telling. */
-	private async once(kind: string, id: string, what: string, work: () => Promise<unknown>): Promise<void> {
+	/** One thing, unless it came over before. `work` gives false for what isn't worth telling. Says whether it came now. */
+	private async once(kind: string, id: string, what: string, work: () => Promise<unknown>): Promise<boolean> {
 		const key = `${kind} ${id}`;
-		if (this.did.has(key)) return;
+		if (this.did.has(key)) return false;
 		try {
-			if ((await work()) !== false) this.count.set(kind, (this.count.get(kind) ?? 0) + 1);
+			const came = (await work()) !== false;
+			if (came) this.count.set(kind, (this.count.get(kind) ?? 0) + 1);
 			this.did.add(key);
+			return came;
 		} catch (error) {
-			this.fail(what, error);
+			this.fail(what, error, key);
+			return false;
 		}
 	}
 
@@ -235,12 +253,16 @@ class Round {
 		for (const project of list(kept.projects).map(object)) {
 			const [id, name, folder] = [text(project.id), text(project.name), text(project.folder)];
 			if (!id || !folder) continue;
-			if (this.did.has(`project ${id}`) && !there.has(id)) gone.add(id);
 			await this.once("project", id, `The project ${name}`, async () => {
 				if (there.has(id)) return false;
-				await backend.saveProject({ id, name, folder });
+				await backend.saveProject({ id, name, folder }).catch(async (error) => {
+					if ((await isFolder(folder)) || isAway(folder)) throw error;
+					throw new Broken(`Its folder ${folder} is gone. Its sessions are here, without a project.`);
+				});
+				there.add(id);
 				return true;
 			});
+			if (this.did.has(`project ${id}`) && !there.has(id)) gone.add(id);
 		}
 		// A project that can't be made now, as its disk is away, finds its sessions when it can.
 		for (const [session, id] of Object.entries(object(kept.members))) {
@@ -327,8 +349,35 @@ class Round {
 		const own = text(setting("connectors.folder")).trim().replace(/^~(?=[\\/]|$)/, homedir());
 		const kept = join(storage, "fork", "connectors-data");
 		await this.bring("connector's data", kept, join(data, "connect", "connectors-data"), "The data of the connector");
-		const from = own ? resolve(own) : join(storage, "fork", "connectors");
-		await this.bring("connector", from, join(data, "connectors"), "The connector", "connector.json");
+		const [from, to] = [own ? resolve(own) : join(storage, "fork", "connectors"), join(data, "connectors")];
+		let came = false;
+		for (const { name } of await entries(from)) {
+			// The first comes with Arbor. A folder of the user's own may be a whole repository.
+			if (name === "quick-checks" || !existsSync(join(from, name, "connector.json"))) continue;
+			const copy = () => this.connector(name, join(from, name), join(to, name));
+			came = (await this.once("connector", name, `The connector ${name}`, copy)) || came;
+		}
+		if (!came) return;
+		const only = "Only its folders with a connector.json were copied.";
+		this.notes.push(`The connectors are in ${to} now, and ${from} is no longer read. ${only}`);
+	}
+
+	private async connector(name: string, from: string, to: string): Promise<boolean> {
+		if (existsSync(to)) return false;
+		const without = new Set<string>();
+		const why = new Set<string>();
+		await copyWhole(from, to, join(this.move.data, "moved.half", "one"), (file) => {
+			const one = basename(file);
+			if (file === from) return true;
+			const [, what] = BESIDE.find(([known]) => known.test(one)) ?? (existsSync(join(file, "pyvenv.cfg")) ? BESIDE.at(-1)! : []);
+			if (what) without.add(one), why.add(what(to));
+			return !what && one !== ".git";
+		});
+		if (without.size) {
+			const what = `${[...without].join(", ")} of the connector ${name}`;
+			this.left.push({ what, why: `It is still in ${from}. ${[...why].join(" ")}` });
+		}
+		return true;
 	}
 
 	private async moveSkills(): Promise<void> {
@@ -339,8 +388,7 @@ class Round {
 	/** Everything in a folder, one by one. What is here already stays. One counts for the user when it has the file `mark`. */
 	private async bring(kind: string, from: string, to: string, what: string, mark = ""): Promise<void> {
 		for (const { name } of await entries(from)) {
-			// The first comes with Arbor; a folder of the user's own may be a git repository.
-			if ((kind === "connector" && name === "quick-checks") || name === ".git") continue;
+			if (name === ".git") continue;
 			await this.once(kind, name, `${what} ${name}`, async () => {
 				if (existsSync(join(to, name))) return false;
 				await copyWhole(join(from, name), join(to, name), join(this.move.data, "moved.half", "one"));
@@ -352,7 +400,17 @@ class Round {
 	/** The old browser pane's sign-ins. */
 	private async profile(): Promise<false> {
 		const [from, to] = [join(this.move.storage, "arbor-browser"), join(this.move.data, "extras", "browser", "profile")];
-		if (!(await ifThere(lstat(from), null)) || existsSync(to)) return false;
+		if (!(await ifThere(readdir(from), [])).some((name) => !CACHES.test(name))) return false;
+		const taken = () => {
+			if (!existsSync(to)) return false;
+			this.left.push({
+				what: "the sign-ins of the old browser pane",
+				why: `The new pane has been used already and keeps its own. Sign in again where you need it. `
+					+ `The old ones are still in ${from}.`,
+			});
+			return true;
+		};
+		if (taken()) return false;
 		for (const mark of ["lockfile", "SingletonLock"]) {
 			// A link that leads nowhere is one too.
 			if (await ifThere(lstat(join(from, mark)), null)) {
@@ -360,7 +418,10 @@ class Round {
 			}
 		}
 		const wanted = (file: string) => file === from || !CACHES.test(basename(file));
-		await copyWhole(from, to, join(this.move.data, "moved.half", "browser"), wanted);
+		await copyWhole(from, to, join(this.move.data, "moved.half", "browser"), wanted).catch((error) => {
+			// The pane may be used while this goes on.
+			if (!taken()) throw error;
+		});
 		return false;
 	}
 
@@ -415,6 +476,7 @@ class Round {
 					...(plan && { mode: "plan" as const }), ...(own && model && { model: { provider: own, model } }),
 				}));
 				this.schedules.push({ what, why: `${words}. It was ${on ? "on" : "off"}.`, ...(on && { stopped: true }) });
+				if (model && !own) lost.push(`It ran on ${provider}/${model}, which isn't set up here. It takes the model for new sessions.`);
 				for (const why of lost) this.left.push({ what: `something of the schedule "${name}"`, why });
 				return true;
 			});
@@ -432,7 +494,7 @@ class Round {
 		const recorded = Object.values(await known("The example", join(storage, "fork", "example-tasks.json")));
 		if (this.wait) throw new Error("They wait until the lists they belong to can be read.");
 		for (const chat of await oldSessions(this.old, storage, (what, error) => this.fail(what, error))) {
-			await this.once("session", chat.id, chat.name, async () => {
+			const came = await this.once("session", chat.id, chat.name, async () => {
 				const pictures: Record<string, string> = {};
 				const lost: string[] = [];
 				try {
@@ -456,7 +518,7 @@ class Round {
 				return true;
 			});
 			// Should this end here, nothing that was moved is moved again.
-			await this.save().catch(() => {});
+			if (came) await this.save().catch(() => {});
 		}
 	}
 
@@ -473,6 +535,11 @@ const short = (message: string) => {
 	const line = message.split(/\r?\n/)[0].slice(0, 100).trimEnd();
 	return line === message ? line : `${line} …`;
 };
+
+const isFolder = async (path: string) => !!(await stat(path).catch(() => null))?.isDirectory();
+
+/** Its disk isn't there now, or may not be: the folder can come back with it. */
+const isAway = (path: string) => !existsSync(parse(resolve(path)).root) || /^\/(media|mnt|run\/media|Volumes)\//.test(path);
 
 const idOf = (id: string) => id.replace(/[^\w.-]/g, "-");
 

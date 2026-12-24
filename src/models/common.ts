@@ -10,6 +10,10 @@ export const num = (value: Json): number => (typeof value === "number" && Number
 export const all = (value: Json): Json[] => (Array.isArray(value) ? value : []);
 export const isObject = (value: Json): boolean => typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** What stands under a server's word. `words[word]` alone would find "constructor" in every object. */
+export const under = <T>(words: Record<string, T>, word: string): T | undefined =>
+	(Object.hasOwn(words, word) ? words[word] : undefined);
+
 export function parse(text: string): Json {
 	try {
 		return JSON.parse(text);

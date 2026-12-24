@@ -8,15 +8,16 @@ import { eventsOf, NetError } from "../net";
 import { Out } from "./answer";
 import { FRAMES, framesOf } from "./bedrock";
 import { chat } from "./chat";
-import { parse } from "./common";
+import { type Json, parse } from "./common";
 import { priceAt } from "./families";
-import { type Ask, filesOf, type Limits, load } from "./files";
+import { OF_A_FILE, OF_SIZE } from "./fail";
+import { type Ask, type Limits, type Loaded, load, suspects } from "./files";
 import { gemini } from "./gemini";
 import type { Tokens } from "./google";
 import { isLlama, listOf } from "./list";
 import { claudeOf, messages } from "./messages";
 import { responses } from "./responses";
-import { known, nearest } from "./table";
+import { KEY, known, nearest } from "./table";
 import type { Talk } from "./talk";
 import { Target } from "./target";
 
@@ -32,22 +33,22 @@ function limitsOf({ line, near }: Target, { id, context }: ModelInfo): Limits {
 	return { all, picture: none, side: none, count: none, few: none, fewSide: none, ...(claudeOf(id) ? claude : {}), ...line.files };
 }
 
-const NONE: ReadonlySet<string> = new Set();
-/** A refusal that names a picture, a PDF, a sound or a video. */
-const OF_A_FILE = /image|picture|photo|audio|video|\bpdf|\bmedia|\bdocument\b/i;
+/** The model at the price of a prompt this long. */
+const priced = (at: Target, model: ModelInfo, { said }: Out): ModelInfo =>
+	({ ...model, price: priceAt(at.line.id, model, said.prompt) });
 
 export function models(): Models {
 	const tokens: Tokens = new Map();
-	const llamas = new Map<string, boolean>(); // By address: asked once, so that a conversation's requests stay alike.
-	const refused = new Map<string, ReadonlySet<string>>(); // By model: the files its server doesn't take.
+	const llamas = new Map<string, boolean>(); // By address and key: asked once, so that a conversation's requests stay alike.
 	const noSummary = new Set<string>(); // The addresses that refuse a summary of the thinking.
 
 	async function llama(at: Target): Promise<boolean> {
 		if (!at.line.llama) return false;
-		let found = llamas.get(at.base);
+		const by = `${at.base} ${at.field(KEY)}`;
+		let found = llamas.get(by);
 		if (found === undefined) {
 			found = await isLlama(at);
-			if (found !== undefined) llamas.set(at.base, found);
+			if (found !== undefined) llamas.set(by, found);
 		}
 		return found ?? at.line.llama === "yes";
 	}
@@ -60,35 +61,14 @@ export function models(): Models {
 		return messages(at, ask, out);
 	}
 
-	/**
-	 * Again without the newest files when the server refuses one of them, each time without twice as many: a picture stays in the
-	 * conversation, and every later request would be refused for it as well.
-	 */
-	async function send(at: Target, request: ModelRequest, out: Out): Promise<ModelAnswer> {
-		const by = at.by(request.model.id);
-		const known = refused.get(by) ?? NONE;
-		const files = [...new Set(filesOf(request.messages).reverse())].filter((path) => !known.has(path));
-		let without = known;
-		for (let [before, count] = [0, 0]; ; [before, count] = [count, count * 2 || 1]) {
-			try {
-				const answer = await once(at, request, out, without);
-				// The last ones made the difference; those before them may be sent again.
-				if (count) refused.set(by, new Set([...known, ...files.slice(before, count)]));
-				return answer;
-			} catch (error) {
-				const { kind, message } = at.fail(error);
-				const isLast = without.size >= known.size + files.length;
-				if (isLast || out.begun || kind !== "refused" || !OF_A_FILE.test(message.slice(at.name.length))) throw error;
-				without = new Set([...known, ...files.slice(0, count * 2 || 1)]);
-			}
-		}
-	}
-
-	async function once(at: Target, request: ModelRequest, out: Out, without: ReadonlySet<string>): Promise<ModelAnswer> {
+	/** `sent` hears what went out, for the case that it is refused. */
+	async function send(at: Target, request: ModelRequest, out: Out,
+		sent: (messages: Loaded[], body: Json) => void): Promise<ModelAnswer> {
 		const { model } = request;
-		const files = await load(request.messages, model.takes, limitsOf(at, model), without);
-		const ask = { ...request, messages: files, thinking: nearest(request.thinking, model.thinking) };
+		const messages = await load(request.messages, model.takes, limitsOf(at, model));
+		const ask = { ...request, messages, thinking: nearest(request.thinking, model.thinking) };
 		let talk = await talkOf(at, ask, out);
+		sent(messages, talk.body);
 		const reply = await at.post(talk.page, talk.body, ask.session).catch(async (error) => {
 			if (at.line.format !== "responses" || noSummary.has(at.base)
 				|| !/reasoning summar/i.test(at.fail(error).message)) throw error;
@@ -113,17 +93,17 @@ export function models(): Models {
 		if (!out.end && !(last && out.begun && !out.calling)) throw at.lost();
 		const format = { bedrock: "messages", vertex: claudeOf(model.id) ? "messages" : "gemini" }[at.line.format as string]
 			?? at.line.format;
-		const price = priceAt(at.line.id, model, out.said.prompt);
-		return out.whole(at.id, { ...model, price }, sealed && { format, data: sealed });
+		return out.whole(at.id, priced(at, model, out), sealed && { format, data: sealed });
 	}
 
 	/** Both calls, with whatever goes wrong as a `ModelError`. */
-	async function asked<T>(server: Server, signal: AbortSignal, work: (at: Target) => Promise<T>, begun = () => false): Promise<T> {
+	async function asked<T>(server: Server, signal: AbortSignal, work: (at: Target) => Promise<T>,
+		add = (_: Target, error: ModelError) => error): Promise<T> {
 		const at = new Target(server, signal, tokens);
 		try {
 			return await work(at);
 		} catch (error) {
-			throw signal.aborted ? new ModelError("stopped", "Stopped.", 0, begun()) : at.fail(error, begun());
+			throw add(at, signal.aborted ? new ModelError("stopped", "Stopped.") : at.fail(error));
 		}
 	}
 
@@ -132,7 +112,16 @@ export function models(): Models {
 		list: (server, signal): Promise<ModelInfo[]> => asked(server, signal, listOf),
 		async send(server, request, signal, piece: (piece: Piece) => void) {
 			const out = new Out(piece);
-			return asked(server, signal, (at) => send(at, request, out), () => out.begun);
+			let [messages, body]: [Loaded[], Json] = [[], null];
+			const sent = (...went: [Loaded[], Json]) => ([messages, body] = went);
+			return asked(server, signal, (at) => send(at, request, out, sent), (at, { kind, message, wait, loads }) => {
+				const said = message.slice(at.name.length);
+				const files = kind === "refused" && OF_A_FILE.test(said)
+					? suspects(messages, body, said, OF_SIZE.test(said), at.line.format !== "chat") : [];
+				// What the server counted is paid for, whatever became of the answer.
+				const usage = out.said.prompt || out.said.written || out.cost ? out.usage(at.id, priced(at, request.model, out)) : null;
+				return new ModelError(kind, message, wait, out.begun, loads, files, usage);
+			});
 		},
 	};
 }

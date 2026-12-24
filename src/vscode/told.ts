@@ -28,9 +28,10 @@ export async function tell(run: () => Promise<Moved>, open: () => void, asked = 
 	await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language: "markdown", content }));
 }
 
-function messageOf({ moved, schedules, failed, left, busy }: Moved): string {
+function messageOf({ moved, schedules, notes, failed, left, busy }: Moved): string {
 	if (busy) return "Another window of Arbor is moving it right now.";
 	const words = moved.length ? [`Arbor moved ${joined(moved)} over from the version before. The old files are still there.`] : [];
+	words.push(...notes);
 	if (schedules.length) {
 		words.push(
 			"Every schedule is switched off now, as the old Arbor may still run and would start it too: "
@@ -56,11 +57,11 @@ function short(all: Rest[]): string[] {
 
 const joined = (all: string[]) => (all.length > 1 ? `${all.slice(0, -1).join(", ")} and ${all.at(-1)}` : all.join());
 
-function listOf({ schedules, failed, left }: Moved): string {
+function listOf({ schedules, notes, failed, left }: Moved): string {
 	const part = (title: string, all: Rest[]) =>
 		all.length ? `## ${title}\n\n${all.map(({ what, why }) => `- ${what}: ${why}`).join("\n")}\n` : "";
 	return [
-		"# From the Arbor before this one\n", part("Not moved yet; Arbor tries again at its next start", failed),
+		"# From the Arbor before this one\n", notes.length && `${notes.join("\n")}\n`, part("Not moved yet; Arbor tries again at its next start", failed),
 		part("Schedules, all switched off now", schedules), part("Left behind", left),
 	].filter(Boolean).join("\n");
 }

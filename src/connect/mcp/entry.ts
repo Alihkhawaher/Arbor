@@ -1,6 +1,7 @@
 /** One entry of the settings file, in the form that other programs use as well (`mcpServers`), and the secrets in it. */
 
 import { createHash } from "node:crypto";
+import { nearby } from "../../net";
 import { type Fields, isFields, textOf } from "../util";
 import { vaultPlace } from "./names";
 import type { OwnClient } from "./signin";
@@ -30,6 +31,8 @@ const AUTH = /. auth( header| string)?$|^auth (header|string)$/;
 const NO_SECRET = /^(true|false|yes|no|on|off|none|null|\d)$/i;
 const HEADER = /^(x-|authorization$|proxy-authorization$|cookie$|api-?key$)/i;
 const MARK = /\$\{(vault|env):([^}]+)\}/g;
+/** "Server=x;User Id=y;Password=z", as databases have it. */
+const LIST = /^\s*[A-Za-z][\w .-]*=[^;"']*(;\s*[A-Za-z][\w .-]*=[^;"']*)+;?\s*$/;
 
 const texts = (value: unknown): Record<string, string> => Object.fromEntries(
 	Object.entries(isFields(value) ? value : {}).filter(
@@ -42,12 +45,28 @@ const flat = (row: Fields): Fields => ({ ...row, ...(isFields(row.transport) ? r
 
 export const isOn = (row: Fields) => row.disabled !== true && row.enabled !== false;
 
-/** Why an entry can't be one; empty when it can. */
-export function faultOf(row: Fields): string {
+/** Why an entry can't be one; empty when it can. `hasSecrets`: some were filled in, wherever they stand now. */
+export function faultOf(row: Fields, hasSecrets = false): string {
 	const { command, url } = flat(row);
 	if (textOf(command).trim()) return "";
 	if (!textOf(url)) return "It needs a \"command\", for a program on this computer, or a \"url\".";
-	return /^https?:\/\//i.test(textOf(url)) ? "" : "The \"url\" must begin with https:// or http://.";
+	if (!/^https?:\/\//i.test(textOf(url))) return "The \"url\" must begin with https:// or http://.";
+	const { site, client } = entryOf(row);
+	const isBare = !hasSecrets && !Object.keys(site!.headers).length && !client?.secret
+		&& !/\$\{/.test(JSON.stringify(stowed("", row, () => {})));
+	// An address that isn't whole yet (`${env:HOST}`) is looked at again before it is used.
+	if (isBare || !URL.canParse(site!.url) || /^https:/i.test(site!.url) || nearby(site!.url)) return "";
+	return `Its key and headers aren't sent to ${new URL(site!.url).host} without https, as others could read them on the way. `
+		+ `Write `
+		+ `https:// in its address.`;
+}
+
+/** The server that an entry's address leads to, for which its keys were typed in; empty for a program. */
+export function placeOf(row: Fields): string {
+	const { site } = entryOf(row);
+	// A mark can't stand in an address.
+	const url = site?.url.replace(MARK, (_mark, _kind, name) => name.replace(/\W/g, "_")) ?? "";
+	return URL.canParse(url) ? new URL(url).origin : url;
 }
 
 export function entryOf(row: Fields): Entry {
@@ -70,10 +89,16 @@ export function entryOf(row: Fields): Entry {
 	};
 }
 
-/** What the server is, apart from its secrets, its name and whether it is on: its tools are kept for this. */
-export function identity(row: Fields): string {
+/**
+ * What the server is, apart from its secrets, its name and whether it is on: its tools are kept for this, and what it may do.
+ * `isWhole` false: as it was told before a program's folder and environment belonged to it.
+ */
+export function identity(row: Fields, isWhole = true): string {
 	const { program, site } = entryOf(row);
-	return createHash("sha256").update(JSON.stringify([program?.command, program?.args, site?.url])).digest("hex").slice(0, 16);
+	const env = Object.entries(program?.env ?? {}).sort();
+	const more = isWhole && program && (program.cwd || env.length) ? [program.cwd, env] : [];
+	const all = JSON.stringify([program?.command, program?.args, site?.url, ...more]);
+	return createHash("sha256").update(all).digest("hex").slice(0, 16);
 }
 
 /** The names in the vault that an entry reads. */
@@ -141,8 +166,14 @@ export function stowed(server: string, row: Fields, put: (name: string, value: s
 	const isPlain = (name: string, value: unknown): value is string => typeof value === "string" && !!value.trim()
 		&& !value.includes("${") && !NO_SECRET.test(value) && isSecret(name)
 		&& !(/tokens/i.test(name) && /^\d+$/.test(value)); // As many as a model may write.
-	/** What stands inside of a text: in an address, or in a line for a shell. */
-	const inside = (text: string) => text.replace(
+	/** What stands inside of a text: in JSON, in a list with ";" as for a database, in an address, or in a line for a shell. */
+	const inside = (text: string): string => LIST.test(text) ? text.replace(/([^;=]+)=([^;]*)/g, (whole, name, value) => (
+		isPlain(name.trim(), value) ? `${name}=${away(name.trim(), value)}` : whole
+	)) : text.replace(
+		/"([\w.-]+)"(\s*:\s*)"((?:[^"\\]|\\.)+)"/g, (whole, name, sign, value) => (
+			isPlain(name, value) ? `"${name}"${sign}"${away(name, value)}"` : whole
+		),
+	).replace(
 		/(^|[?&\s])(-*[\w.-]+)=(["']?)([^&#\s"']+)/g, (whole, before, name, quote, value) => (
 			isPlain(name, value) ? `${before}${name}=${quote}${away(name, value)}` : whole
 		),
@@ -151,6 +182,7 @@ export function stowed(server: string, row: Fields, put: (name: string, value: s
 	));
 	/** "--api-key=...", "API_KEY=...", "--env=API_KEY=..." or "Authorization: ...". */
 	const argument = (text: string): string => {
+		if (LIST.test(text)) return inside(text);
 		const [, name = "", sign = "", value = ""] = /^(-*[A-Za-z][\w.-]*)(=|:\s*)(.+)$/s.exec(text) ?? [];
 		// A colon stands in names of programs as well: "auth-server:latest".
 		const isOne = sign === "=" ? !/\s/.test(value) : sign.length > 1 || HEADER.test(name);

@@ -5,10 +5,9 @@ import { Pencil, Play, Plus, Trash2 } from "../../view/icons";
 import { formOf, useKept } from "../kept";
 import { Button, IconButton } from "../parts/button";
 import { Choice } from "../parts/choice";
-import { Dialog } from "../parts/dialog";
 import { Field, Segments, Switch, Tick } from "../parts/field";
 import { Empty, Mark } from "../parts/mark";
-import { Sheet, Sure } from "../parts/sheet";
+import { FormDialog, Sheet, Sure } from "../parts/sheet";
 import { arbor, begun, run, useAsked, useSession } from "../program";
 import { ahead, nameOf, since } from "../say";
 import { Choices, MODES } from "../session/box";
@@ -87,8 +86,8 @@ const HOW = [
 ];
 const DAYS: [name: string, day: number][] = [["Mon", 1], ["Tue", 2], ["Wed", 3], ["Thu", 4], ["Fri", 5], ["Sat", 6], ["Sun", 0]];
 
-/** What the form has of a time. Each way keeps its own, so that one can look at another and come back. */
-export interface Times { how: (typeof HOW)[number]["value"]; often: string; time: string; days: number[]; once: string; fields: string }
+/** What the form has of a time. Each way keeps its own, so that one can look at another and come back. `own`: the fields were typed, not filled in. */
+export interface Times { how: (typeof HOW)[number]["value"]; often: string; time: string; days: number[]; once: string; fields: string; own?: boolean }
 
 /** As a field for a day and a time has it: by this computer's clock. */
 const local = (at: Date) => new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -99,7 +98,7 @@ export function timesOf(when: Schedule["when"], now = new Date()): Times {
 	const fields = when.trim().split(/\s+/).join(" ");
 	if (OFTEN.some(({ value }) => value === fields)) return { ...usual, how: "often", often: fields, fields };
 	const [, minute, hour, days] = /^([0-5]?\d) ([01]?\d|2[0-3]) \* \* (\*|[0-7](?:-[0-7])?(?:,[0-7](?:-[0-7])?)*)$/.exec(fields) ?? [];
-	if (!days) return { ...usual, how: "fields", fields };
+	if (!days) return { ...usual, how: "fields", fields, own: true };
 	const time = `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
 	if (days === "*") return { ...usual, time, fields };
 	const each = days.split(",").flatMap((part) => {
@@ -107,7 +106,7 @@ export function timesOf(when: Schedule["when"], now = new Date()): Times {
 		return Array.from({ length: Math.max(0, to - from + 1) }, (_, index) => (from + index) % 7);
 	});
 	// "5-1" has no day in it: the program says what is wrong with it.
-	return each.length ? { ...usual, how: "week", time, days: [...new Set(each)].sort(), fields } : { ...usual, how: "fields", fields };
+	return each.length ? { ...usual, how: "week", time, days: [...new Set(each)].sort(), fields } : { ...usual, how: "fields", fields, own: true };
 }
 
 /** Null: something is missing yet. */
@@ -139,11 +138,13 @@ interface Typed { name: string; text: string; files: string[]; project?: string 
 
 function ScheduleForm({ schedule, onClose }: { schedule: ScheduleInfo | null; onClose: () => void }) {
 	const key = `schedule ${schedule?.id ?? ""}`;
-	const [typed, setTyped] = useState<Typed>(() => {
+	const [first] = useState<Typed>(() => {
 		const { name = "", message = { text: "", files: [] }, project, folder, model, thinking, mode, when = "0 8 * * *" } = schedule ?? {};
-		return formOf<Typed>(key) ?? { name, ...message, project, folder, model, thinking, mode, times: timesOf(when) };
+		return { name, ...message, project, folder, model, thinking, mode, times: timesOf(when) };
 	});
-	useKept(key, typed);
+	const [typed, setTyped] = useState<Typed>(() => formOf<Typed>(key) ?? first);
+	const changed = JSON.stringify(typed) !== JSON.stringify(first);
+	useKept(key, changed ? typed : null);
 	const [projects = []] = useAsked(() => arbor.backend.projects(), [], "projects");
 	const [problem, setProblem] = useState("");
 	const [saving, setSaving] = useState(false);
@@ -174,12 +175,9 @@ function ScheduleForm({ schedule, onClose }: { schedule: ScheduleInfo | null; on
 	};
 	const time = <Field value={times.time} onChange={(at) => setTimes({ time: at })} type="time" label="At" />;
 	return (
-		<Dialog
-			title={schedule ? `Change “${schedule.name}”` : "New schedule"} onClose={onClose}
-			foot={<>
-				<Button kind="plain" keys="Esc" onPress={onClose}>Cancel</Button>
-				<Button kind="go" disabled={saving || !name.trim() || !text.trim() || !(project || folder) || when === null || wrong !== ""} onPress={() => void save()}>Save</Button>
-			</>}
+		<FormDialog
+			title={schedule ? `Change “${schedule.name}”` : "New schedule"} onClose={onClose} changed={changed}
+			go={<Button kind="go" disabled={saving || !name.trim() || !text.trim() || !(project || folder) || when === null || wrong !== ""} onPress={() => void save()}>Save</Button>}
 		>
 			<div className="form">
 				<div><label htmlFor={`${id}-name`}>Name</label><Field id={`${id}-name`} value={name} onChange={(next) => change({ name: next })} /></div>
@@ -191,11 +189,11 @@ function ScheduleForm({ schedule, onClose }: { schedule: ScheduleInfo | null; on
 				<div>
 					<label htmlFor={`${id}-when`}>When</label>
 					<div className="when">
-						<Choice id={`${id}-when`} label="When" value={times.how} options={HOW} onChange={(how) => setTimes({ how, ...(how === "fields" && typeof when === "string" && { fields: when }) })} />
+						<Choice id={`${id}-when`} label="When" value={times.how} options={HOW} onChange={(how) => setTimes({ how, ...(how === "fields" && typeof when === "string" && !(times.own && times.fields.trim()) && { fields: when, own: false }) })} />
 						{times.how === "often" && <Choice label="How often" value={times.often} options={OFTEN} onChange={(often) => setTimes({ often })} />}
 						{(times.how === "day" || times.how === "week") && time}
 						{times.how === "once" && <Field value={times.once} onChange={(once) => setTimes({ once })} type="datetime-local" label="Day and time" />}
-						{times.how === "fields" && <Field value={times.fields} onChange={(fields) => setTimes({ fields })} mono label="Minute, hour, day, month, day of the week" placeholder="0 8 * * 1-5" wrong={wrong} />}
+						{times.how === "fields" && <Field value={times.fields} onChange={(fields) => setTimes({ fields, own: true })} mono label="Minute, hour, day, month, day of the week" placeholder="0 8 * * 1-5" wrong={wrong} />}
 					</div>
 					{times.how === "week" && (
 						<div className="days" role="group" aria-label="Days">
@@ -222,6 +220,6 @@ function ScheduleForm({ schedule, onClose }: { schedule: ScheduleInfo | null; on
 				</div>
 				{problem && <p className="field-wrong" role="alert">{problem}</p>}
 			</div>
-		</Dialog>
+		</FormDialog>
 	);
 }

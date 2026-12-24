@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { execFile } from "node:child_process";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -295,11 +296,31 @@ for (const system of ["darwin", "linux"])
 
 test("Windows: a key that can't be sealed is no reason to leave it in the open; it is tried again", async () => {
 	const file = join(folder(), "vault-key.json");
-	expect(await vaultKey(file, true, "win32", async () => ({ code: 1, out: "" })).catch(String)).toContain("Try again");
+	const said = await vaultKey(file, true, "win32", async () => ({ code: 1, out: "" })).catch(String);
+	for (const words of ["nothing was kept", "Try again", "has to allow powershell.exe"]) expect(said).toContain(words);
 	expect(existsSync(file)).toBe(false);
 	const back: Run = async (_program, _args, input) => ({ code: 0, out: input.trim() });
 	expect((await vaultKey(file, true, "win32", back)).length).toBe(32);
 });
+
+test.if(process.platform === "win32")("Windows: the key is sealed also where PowerShell is held to its own commands", async () => {
+	/** As a company's policy does it, but only for these processes. */
+	const held: Run = (program, args, input) => new Promise((done) => {
+		const code = `$ExecutionContext.SessionState.LanguageMode='ConstrainedLanguage';${args.at(-1)}`;
+		const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toLowerCase() !== "psmodulepath"));
+		const child = execFile(program, [...args.slice(0, -1), code], { env, windowsHide: true }, (error, out) => {
+			done({ code: error ? 1 : 0, out: out.trim() });
+		});
+		child.stdin!.end(input);
+	});
+	const file = join(folder(), "vault-key.json");
+	const key = await vaultKey(file, true, "win32", held);
+	expect(readFileSync(file, "utf8")).not.toContain(key.toString("base64"));
+	expect((await vaultKey(file, false, "win32", held)).equals(key)).toBe(true);
+	expect((await vaultKey(file, false)).equals(key)).toBe(true); // Without the policy it is the same seal.
+	const open = join(folder(), "vault-key.json");
+	expect((await vaultKey(open, true)).equals(await vaultKey(open, false, "win32", held))).toBe(true);
+}, 60_000);
 
 test.if(
 	process.platform === "win32"

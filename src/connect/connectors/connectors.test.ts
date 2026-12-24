@@ -7,6 +7,8 @@ import { vaultKey } from "../vault/key";
 import { VaultStore } from "../vault/store";
 import { vaultTools } from "../vault/tools";
 import { argumentFault, kindOf, manifestOf } from "./format";
+import { yesKey } from "./guards";
+import { BEFORE } from "./shelf";
 import { ConnectorTools } from "./tools";
 
 const FILES_OF_THIS = join(import.meta.dirname, "..", "files");
@@ -190,7 +192,12 @@ test("the first change gives the guide, then asks, and destructive ones always a
 	expect(check.changes).toBeUndefined();
 	expect(check.needs).toEqual([{
 		why: "Changes something with the connector Shop", allowedBy: "approvals.connectors",
-		again: { keys: ["connector:shop.save"], label: "for save of Shop", until: "ever" },
+		again: {
+			keys: [
+				yesKey("shop", { name: "save", kind: "write", about: "Does what save says, for a test.", input: {}, guide: {} }),
+			],
+			label: "for save of Shop", until: "ever",
+		},
 	}]);
 	expect(await at.call("act", shop("save", "a"))).toContain("save a");
 	// Another session hasn't read it.
@@ -357,6 +364,133 @@ test("what a connector lacks is named by the rules' numbers, and a wrong guard m
 	expect(await at.call("test", { name: "bare" })).toContain("the kind of go must be read, write or destructive");
 }, 30_000);
 
+/** A connector with this code before its actions, whose action `show` gives what `run` is. */
+const small = (run: string, more = "", action = "") => ({
+	"connector.json": "{}", "tests/a.test.mjs": 'import test from "node:test"; test("made up", () => {});',
+	"actions.mjs": `${more}
+export const actions = [{ name: "show", kind: "read", description: "Shows it.", input: {}, ${action} run: ${run} }];`,
+});
+const show = (name: string, action = "show") => ({ name, action, args: {} });
+
+test("code that the tests don't count for isn't loaded, however it is asked for", async () => {
+	const at = world();
+	at.put({ "do.mjs": 'export const what = () => "shared";', "do.cjs": 'exports.what = () => "shared";' }, "_shared");
+	const outside = "isn't loaded: nobody would notice";
+	at.put(small("() => what()", 'import { what } from "../_shared/do.mjs";'), "one");
+	expect(await at.call("test", { name: "one" })).toContain(outside);
+	at.put(small("() => what()", 'import { what } from "made-up-package";'), "two");
+	at.put(
+		{ "package.json": '{"exports": "./i.mjs"}', "i.mjs": "export const what = () => 1;" }, "two/node_modules/made-up-package",
+	);
+	expect(await at.call("test", { name: "two" })).toContain(outside);
+	const calls = {
+		three: small('async () => (await import("../_shared/do.mjs")).what()'),
+		four: small(
+			'() => createRequire(import.meta.url)("../_shared/do.cjs").what()', 'import { createRequire } from "node:module";',
+		),
+	};
+	for (const [name, files] of Object.entries(calls)) {
+		at.put(files, name);
+		expect(await at.call("test", { name })).toContain("passed");
+		expect(await at.call("read", show(name))).toContain(outside);
+	}
+	at.put({
+		...small("() => what() + more.what()", 'import { what } from "./_lib/a.mjs"; import more from "./_lib/b.cjs";'),
+		"_lib/a.mjs": 'export const what = () => "own ";', "_lib/b.cjs": 'exports.what = () => "code";',
+	}, "five");
+	expect(await at.call("test", { name: "five" })).toContain("passed");
+	expect(await at.call("read", show("five"))).toContain("own code");
+}, 60_000);
+
+test("a secret that a call got is in none of its plain settings", async () => {
+	const at = world();
+	await at.vault.set("connectors/one/key", 'made-up "secret"/9', "a test");
+	await at.vault.set("connectors/one/pin", "root", "a test");
+	at.put(small(`async (_args, ctx) => {
+		const [key, pin] = [await ctx.secrets.get("key"), await ctx.secrets.get("pin")];
+		await ctx.secrets.set("token", "made-up-new-token");
+		const tried = {
+			plain: { a: ["is " + key] }, base64: "Basic " + Buffer.from("me:" + key).toString("base64"), name: { [key]: 1 },
+			address: "https://x/?k=" + encodeURIComponent(key), word: "it is root", own: "made-up-new-token",
+			part: "rootPath", other: { place: "Paris", days: 3 },
+		};
+		return Object.entries(tried).filter(([name, value]) => {
+			try {
+				ctx.settings.set(name, value);
+				return true;
+			} catch (error) {
+				if (!error.message.includes("ctx.secrets.set")) throw error;
+			}
+		}).map(([name]) => name).join(" ");
+	}`), "one");
+	await at.call("test", { name: "one" });
+	expect(await at.call("read", show("one"))).toMatch(/^part other/);
+	const kept = JSON.parse(readFileSync(join(at.data, "connectors-data/one/settings.json"), "utf8"));
+	expect(kept).toEqual({ part: "rootPath", other: { place: "Paris", days: 3 } });
+}, 30_000);
+
+test("a message that is none of the known is an error of the connector, and ends nothing else", async () => {
+	const at = world();
+	const send = (what: string) => `async () => { process.send(${what}); await new Promise((done) => setTimeout(done, 5000)); }`;
+	for (const [name, what] of Object.entries({ one: '{ type: "other" }', two: '{ type: "error" }', three: "[null]", four: "5" })) {
+		at.put(small(send(what)), name);
+		await at.call("test", { name });
+		expect(await at.call("read", show(name))).toContain("a message that is no answer");
+	}
+}, 60_000);
+
+test("what was changed is named, and where such files belong", async () => {
+	const at = world();
+	const files = small("() => 1");
+	const writing = `${files["tests/a.test.mjs"]} import { writeFileSync } from "node:fs"; writeFileSync("left.txt", `
+		+ `String(Date.now()));`;
+	at.put({ ...files, "tests/a.test.mjs": writing }, "one");
+	const said = await at.call("test", { name: "one" });
+	expect(said).toContain("changed while the tests ran: left.txt.");
+	expect(said).toContain("ctx.dataDir");
+	at.put({ ...small('() => writeFileSync("cache.txt", "x")', 'import { writeFileSync } from "node:fs";') }, "two");
+	await at.call("test", { name: "two" });
+	await at.call("read", show("two"));
+	expect(await at.call("read", show("two"))).toContain(
+		"changed since its tests passed (cache.txt). What it writes itself belongs"
+	);
+}, 30_000);
+
+test("an action that is taken for more by its name: the refusal says how to put it right", async () => {
+	const at = world();
+	const files = small("() => 1");
+	const named = (kind: string) => files["actions.mjs"].replace('"show", kind: "read"', `"get_order", kind: "${kind}"`);
+	at.put({ ...files, "actions.mjs": named("read") }, "one");
+	await at.call("test", { name: "one" });
+	const said = await at.call("read", show("one", "get_order"));
+	expect(said).toContain('put "get_order": "read" into "kinds"');
+	expect(said).toContain(join(at.data, "connectors", "one", "connector.json"));
+	at.put({ "connector.json": '{"kinds": {"get_order": "read"}}' }, "one");
+	await at.call("test", { name: "one" });
+	expect(await at.call("read", show("one", "get_order"))).toMatch(/^1/);
+	at.put({ ...files, "actions.mjs": named("write") }, "two"); // Here the author says so too.
+	await at.call("test", { name: "two" });
+	expect(await at.call("read", show("two", "get_order"))).not.toContain("kinds");
+}, 30_000);
+
+test("a lasting yes is for what the action is and says, not for each version of its code", async () => {
+	const at = world();
+	const key = async (from: string, to: string) => {
+		at.put({ ...FILES, "actions.mjs": ACTIONS.replace(from, to) });
+		expect(await at.call("test", { name: "shop" })).toContain("passed");
+		await at.call("guide", { name: "shop" });
+		return (await at.check("act", shop("save", "a"))).needs?.at(-1)?.again?.keys[0];
+	};
+	const first = await key("", "");
+	expect(first).toMatch(/^connector:shop\.save@[0-9a-f]{16}$/);
+	expect(await key('ctx.settings.set("seen", 5)', 'ctx.settings.set("seen", 6)')).toBe(first);
+	const others = [
+		await key('one("save", "write", {}', 'one("save", "write", { description: "Sends it to everybody." }'),
+		await key('one("save", "write", {}', 'one("save", "write", { guard: { why: "x", check: () => true } }'),
+	];
+	expect(new Set([first, ...others]).size).toBe(3);
+}, 60_000);
+
 test("finding, the way to build one, and what a new session is told", async () => {
 	const at = world();
 	at.put(FILES);
@@ -365,7 +499,10 @@ test("finding, the way to build one, and what a new session is told", async () =
 	expect(await at.call("find", { query: "ship things" })).toContain("- ship (write, guarded)");
 	expect(await at.call("find", { query: "zebra" })).toContain("No connector fits");
 	expect(at.connectors.prompt()).toContain("- shop: Things of a made-up shop.");
-	expect(at.connectors.prompt()).toContain("Never send without asking me.");
+	// A model may have written it after a page's words: it isn't said to be the user's.
+	expect(at.connectors.prompt()).toContain("Notes on all connectors:\nNever send without asking me.");
+	expect(at.connectors.prompt()).toContain("not the user's words");
+	expect(at.connectors.prompt()).not.toMatch(/user's rules for/);
 	const build = await at.call("guide", { name: "build" });
 	expect(build).toContain(join(at.data, "connectors"));
 	expect(build).not.toContain("{{");
@@ -439,6 +576,19 @@ test("quick-checks comes with Arbor, tested, and stays away once it was taken aw
 		return (await found?.run(given, context))?.text;
 	};
 	expect(await call("connectors_read", "time_now", { timezone: "Asia/Tokyo" })).toContain("Asia/Tokyo");
+	// An address in the user's own network asks, as for the web tool, by the same name of the yes.
+	const asks = async (args: object) => {
+		const read = connectors.tools().find(({ name }) => name === "connectors_read");
+		return (await read?.check({ name: "quick-checks", action: "http_status", args }, madeUpContext({}, host)))?.needs;
+	};
+	expect(await asks({ url: "http://192.168.1.1/x" })).toEqual([{
+		why: "Reads from this computer or its network: 192.168.1.1",
+		again: { keys: ["web:192.168.1.1"], label: "for 192.168.1.1, until this session ends", until: "session" },
+	}]);
+	expect((await asks({ url: "http://localhost:9/" }))?.length).toBe(1);
+	expect(await asks({ url: "https://93.184.215.14/" })).toEqual([]);
+	host.yes.add("one web:localhost:9");
+	expect(await asks({ url: "http://localhost:9/" })).toEqual([]);
 	await call("connectors_guide", "webhook_try", {});
 	const held = await call("connectors_act", "webhook_try", { url: "http://127.0.0.1:9/", body: {} });
 	expect(held).toContain("held back by its guard");
@@ -449,3 +599,21 @@ test("quick-checks comes with Arbor, tested, and stays away once it was taken aw
 	for (let turn = 0; turn < 100 && !host.told.length; turn++) await new Promise((done) => setTimeout(done, 20));
 	expect(await later.list()).toEqual([]);
 }, 30_000);
+
+test("a newer quick-checks takes the place of the one that came before, but not of a changed one", async () => {
+	const at = world();
+	at.put(small('() => "old"'), "quick-checks");
+	await at.call("test", { name: "quick-checks" });
+	const kept = () => JSON.parse(readFileSync(join(at.data, "connectors-kept.json"), "utf8"))["quick-checks"];
+	const begin = async () => {
+		at.host.told = [];
+		at.connectors.start(at.host);
+		for (let turn = 0; turn < 300 && !at.host.told.length; turn++) await new Promise((done) => setTimeout(done, 50));
+		return (await at.connectors.list())[0].actions.map(({ name }) => name);
+	};
+	expect(await begin()).toEqual(["show"]);
+	BEFORE.push(kept().tested);
+	ending.push(() => void BEFORE.pop());
+	expect(await begin()).toEqual(["time_now", "http_status", "webhook_try"]);
+	expect(kept().gaps).toEqual([]);
+}, 60_000);

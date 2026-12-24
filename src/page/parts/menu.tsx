@@ -81,15 +81,15 @@ export function Menu({ items, at, end, label, onClose }: MenuProps) {
 	);
 }
 
-/** An icon that opens a menu. */
-export function MenuButton(p: { icon: Child; label: string; items: MenuItems; keys?: string; dot?: boolean }) {
+/** An icon that opens a menu. `items` as a function: asked when it opens. */
+export function MenuButton(p: { icon: Child; label: string; items: MenuItems | (() => MenuItems); keys?: string; dot?: boolean }) {
 	const [open, setOpen] = useState(false);
 	const button = useRef<HTMLButtonElement | null>(null);
 	return (
 		<>
 			<IconButton {...p} open={open} hold={button} onPress={() => setOpen(!open)} />
 			{open && button.current && (
-				<Menu items={p.items} at={button.current} end label={p.label} onClose={() => setOpen(false)} />
+				<Menu items={typeof p.items === "function" ? p.items() : p.items} at={button.current} end label={p.label} onClose={() => setOpen(false)} />
 			)}
 		</>
 	);

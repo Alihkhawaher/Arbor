@@ -8,11 +8,13 @@ import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import type { Duplex } from "node:stream";
 import { extname, join } from "node:path";
 import { type Place, serve, type Shell, type ToPage, type ToProgram, type Port } from "../api";
+import { isStrange } from "../net";
 import type { Core } from "./follow";
 import { Socket } from "./socket";
-import { openFile, openLink, ownFile, pick } from "./system";
+import { openFile, openLink, pick, wholeFile } from "./system";
 
 /** What a page may load by `Shell.fileUrl`. */
 const MEDIA: Record<string, string> = {
@@ -59,6 +61,11 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 		tabs.set(tab, { place, kept: null });
 		return `/?key=${key}&tab=${tab}`;
 	};
+	/** Null: no path of this server. As such a text comes from anybody, it must not be able to break anything: `//` is no address. */
+	const targetOf = ({ url = "" }: IncomingMessage) => {
+		const target = `http://${hosts[0]}${url}`;
+		return url.startsWith("/") && URL.canParse(target) ? new URL(target) : null;
+	};
 	const knows = (url: URL) => {
 		const given = Buffer.from(url.searchParams.get("key") ?? "");
 		return given.length === keyBytes.length && timingSafeEqual(given, keyBytes);
@@ -75,12 +82,21 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 
 	const shellFor = (tab: string): Shell => {
 		const own = tabs.get(tab)!;
+		/** Before anything looks at the file. A browser has no box to ask in, so a click is refused too, with the whole path. */
+		const stay = async (path: string) => {
+			const { place } = own;
+			const session = place.page === "chat" || place.page === "stats" ? place.session : null;
+			if (await isStrange(path, program, session, [folder])) throw new Error(`${path} is on another computer: Arbor opens only what is in your own folders there.`);
+		};
 		return {
 			begin: async () => ({ where: "browser", version, place: own.place, kept: own.kept, folders: [folder] }),
 			shows: async (place) => void (own.place = place),
 			keep: async (state) => void (own.kept = state),
 			openPlace: open,
-			openFile: (path) => openFile(path),
+			openFile: async (path) => {
+				await stay(path);
+				await openFile(path);
+			},
 			openChange: () => Promise.reject(new Error("There is no editor beside a browser: the change is shown in the page.")),
 			openLink,
 			pickFolder: async () => (await pick(true))[0] ?? null,
@@ -88,7 +104,8 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 			brought: async () => null,
 			async fileUrl(path) {
 				if (!MEDIA[extname(path).toLowerCase()]) throw new Error("The page shows only pictures, sound, video and PDF.");
-				await ownFile(path);
+				await stay(path);
+				await wholeFile(path);
 				const id = byPath.get(path) ?? word();
 				byPath.set(path, id);
 				media.set(id, path);
@@ -117,7 +134,8 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 		// Another name that leads here is some site's try to be taken for this one.
 		if (!hosts.includes(host)) return say(403, "This is not an address of Arbor.");
 		if (request.method !== "GET" && request.method !== "HEAD") return say(405, "Arbor's page only reads.");
-		const url = new URL(request.url ?? "/", `http://${host}`);
+		const url = targetOf(request);
+		if (!url) return say(400, "This is no address.");
 		if (url.pathname === "/open") {
 			const pass = url.searchParams.get("once") ?? "";
 			const known = once.get(pass);
@@ -149,17 +167,25 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 		});
 	}
 
+	/** An error that nobody catches would end the program, and with it all that works. */
 	const server = createServer((request, response) => {
+		response.on("error", () => response.destroy());
 		answer(request, response).catch(() => (response.headersSent ? response.destroy() : response.writeHead(500).end()));
 	});
+	const refuse = (stream: Duplex, status: string) => void stream.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 	server.on("upgrade", (request, stream, head) => {
-		const { host = "", origin } = request.headers;
 		stream.on("error", () => stream.destroy());
-		const url = new URL(request.url ?? "/", "http://arbor");
-		const own = tabs.get(url.searchParams.get("tab") ?? "");
-		if (!hosts.includes(host) || origin !== `http://${host}` || url.pathname !== "/channel" || !knows(url) || !own) {
-			return void stream.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+		try {
+			talk(request, stream, head);
+		} catch {
+			refuse(stream, "400 Bad Request");
 		}
+	});
+	function talk(request: IncomingMessage, stream: Duplex, head: Buffer): void {
+		const { host = "", origin } = request.headers;
+		if (!hosts.includes(host) || origin !== `http://${host}`) return refuse(stream, "403 Forbidden");
+		const url = targetOf(request);
+		if (url?.pathname !== "/channel" || !knows(url) || !tabs.has(url.searchParams.get("tab") ?? "")) return refuse(stream, "403 Forbidden");
 		const socket = Socket.accept(request, stream, head);
 		if (!socket) return;
 		sockets.add(socket);
@@ -179,11 +205,13 @@ export async function startWeb(program: Core, { version, folder, port, files, br
 			sockets.delete(socket);
 			leave();
 		};
-	});
+	}
 	await new Promise<void>((done, fail) => {
 		server.once("error", (error: NodeJS.ErrnoException) => fail(error.code === "EADDRINUSE" ? new Error(`Another program has the port ${port}.`) : error));
 		server.listen(port, "127.0.0.1", done);
 	});
+	// Such as too many connections at once.
+	server.on("error", () => {});
 	const at = (server.address() as AddressInfo).port;
 	hosts = [`127.0.0.1:${at}`, `localhost:${at}`];
 	return {

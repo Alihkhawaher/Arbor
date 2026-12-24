@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { join } from "node:path";
 import { ModelError, type ModelRequest, type Piece } from "../api";
 import { MODEL, madeUpContext, madeUpHost, madeUpModels, PROVIDER, tempFolder, type Turn } from "./index";
 
@@ -56,4 +57,13 @@ test("the made-up engine keeps what a tool asks of it", async () => {
 	over();
 	over();
 	expect(host.jobs).toHaveLength(0);
+});
+
+test("nothing in the page or under it can make elements of a text", () => {
+	for (const part of ["view", "page"]) {
+		const root = join(import.meta.dirname, "..", part);
+		for (const file of readdirSync(root, { recursive: true, encoding: "utf8" })) {
+			if (/\.tsx?$/.test(file) && !/\.test\./.test(file)) expect([file, /innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|DOMParser|document\.write/i.exec(readFileSync(join(root, file), "utf8"))?.[0]]).toEqual([file, undefined]);
+		}
+	}
 });

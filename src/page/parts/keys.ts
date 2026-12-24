@@ -1,5 +1,12 @@
 import { type Happening, useLayoutEffect, useRef } from "../view";
 
+/**
+ * Whether Esc is for the question or the turn: nothing is open that it closes first, a tip included, and the keyboard is in the message
+ * box, in the question, or in nothing of its own, where a press on the chat or on the question puts it.
+ */
+export const isEscOurs = ({ target }: KeyboardEvent): boolean =>
+	!document.querySelector("dialog[open], :popover-open") && (target === document.body || (target as Element).matches(".composer textarea, .ask *, .long-list > [tabindex]"));
+
 /** Where a key leads in a row or a column of `count` things. -1: this key leads nowhere. */
 export function nextIndex(key: string, at: number, count: number, across = false, page = 10): number {
 	if (count === 0) {

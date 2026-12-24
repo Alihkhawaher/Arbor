@@ -43,6 +43,8 @@ export interface Line {
 	llama?: "yes" | "ask"; // llama.cpp, or it may be one: asked, as others may refuse a request with fields they don't know.
 	maxOutput?: string; // The field for the longest answer, when it isn't "max_tokens".
 	forClaude?: Json; // Fields of every request to a Claude.
+	/** Models whose chat template begins the thinking, where a server may leave it in the text: only its end comes, `</think>`. */
+	opens?: RegExp;
 	echo?: string; // Refuses an earlier answer without this field; one of another model gets it empty.
 	countsUnasked?: boolean; // Refuses `stream_options`, and gives its numbers all the same.
 	mistral?: boolean; // Gives thinking as a part of the content, wants it back there, and has its own rule for ids.
@@ -88,6 +90,7 @@ const GPT = {
 	],
 } satisfies Partial<Line>;
 const OWN = { format: "chat", local: true, llama: "ask" } as const;
+const OPENS = /qwq|qwen3.*thinking/i; // Their cards say so; vLLM without a parser for thinking gives the text as it is.
 const AWS_REGION = field("region", "Region", "The AWS region to use, such as us-east-1", { default: "us-east-1" });
 
 const KIMI = {
@@ -134,14 +137,14 @@ const TABLE: Line[] = [
 	},
 	{
 		id: "vllm", name: "vLLM", about: "vLLM on your own computer or network", base: "http://localhost:8000/v1", format: "chat",
-		local: true,
+		local: true, opens: OPENS,
 	},
 	{
 		id: "litellm", name: "LiteLLM", about: "Your own LiteLLM gateway to many providers", base: "http://localhost:4000/v1",
 		format: "chat", local: true,
 	},
 	{
-		id: "custom", name: "Another server", about: "Any server that speaks one of the four formats", base: "", ...OWN,
+		id: "custom", name: "Another server", about: "Any server that speaks one of the four formats", base: "", ...OWN, opens: OPENS,
 		fields: [field("format", "Format", "What its documentation says it is compatible with",
 			{ default: "OpenAI chat", choices: Object.keys(FORMATS) })],
 	},

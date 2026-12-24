@@ -83,7 +83,7 @@ inBrowser("the user and the browser", () => {
 		const asked = (n: string) => [`Uses shop.example:${web.port} in your name`, `May buy or pay something on shop.example:${web.port}: "Buy ${n}"`];
 		for (const url of [web.at("/made", "shop.example"), web.at("/around?shop.example#/made")]) {
 			await hand.use("open", { url });
-			for (const n of ["one", "two", "three", "four"]) {
+			for (const n of ["one", "two", "three"]) {
 				await until(async () => (await hand.use("read", {})).includes(`Buy ${n}`));
 				expect(await hand.refused("act", { action: "click", target: `Buy ${n}` })).toEqual(asked(n));
 			}

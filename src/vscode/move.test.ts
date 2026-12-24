@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { openArbor } from "../program";
 import { tempFolder } from "../testing";
 import { documentFolders, home, madeUpProgram, pause } from "./made-up.test";
 import { moveOver } from "./move";
-import { replace } from "./moving";
+import { copyWhole, replace } from "./moving";
 import { conversation } from "./old";
 
 type Files = Record<string, unknown>;
@@ -16,6 +16,11 @@ const write = (folder: string, files: Files) => {
 		writeFileSync(join(folder, name), typeof content === "string" ? content : JSON.stringify(content));
 	}
 };
+/** As if they had been written long ago: one that is broken and new may still be in the writing. */
+const aged = (...folders: string[]) => {
+	for (const folder of folders) for (const name of readdirSync(folder, { recursive: true, encoding: "utf8" })) utimesSync(join(folder, name), LONG_AGO, LONG_AGO);
+};
+const LONG_AGO = new Date(2026, 0, 2);
 const hash = (folder: string) =>
 	readdirSync(folder, { recursive: true, withFileTypes: true }).filter((one) => one.isFile())
 		.map((one) => join(one.parentPath, one.name)).sort()
@@ -100,10 +105,12 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 		],
 	});
 	const before = [hash(join(it.data, "data")), hash(it.storage)];
-	const { moved, failed, left, news } = await it.move();
+	const { moved, failed, left, notes, news } = await it.move();
 	expect([moved, news]).toEqual([["4 providers", "1 project", "2 MCP servers", "1 connector", "4 sessions"], true]);
-	expect(failed).toEqual([{ what: "The project Lost", why: "There is no folder /gone." }]);
-	expect(left.map(({ what }) => what)).toEqual(["the headers of the provider bedrock", "the provider strange"]);
+	expect(failed).toEqual([]);
+	expect(left.map(({ what }) => what)).toEqual(["the headers of the provider bedrock", "the provider strange", "The project Lost"]);
+	expect(left[2].why).toContain("Its folder /gone is gone.");
+	expect(notes.join()).toContain(`The connectors are in ${join(it.data, "connectors")} now, and ${join(it.storage, "fork", "connectors")} is no longer read.`);
 	expect(existsSync(join(it.data, "moving"))).toBe(false);
 	expect(readdirSync(join(it.data, "connectors"))).toEqual(["mine"]);
 	expect(readFileSync(join(it.data, "connect/connectors-data/mine/settings.json"), "utf8")).toBe('{"place":"here"}');
@@ -133,9 +140,9 @@ test("everything of the old Arbor comes along, once, and its files stay as they 
 	});
 	expect(infos.b).toMatchObject({ title: "First line", parent: "a", project: "old1", model: { model: "m-1" } });
 	expect(infos.a__agent_7).toMatchObject({ title: "Count the files", parent: "a", project: "old1" });
-	// Its project is made when its folder is there again.
+	// Its project is gone with its folder.
 	expect(infos.ex).toMatchObject(
-		{ title: "The example", folder: "/ex", project: "old2", recorded: true,
+		{ title: "The example", folder: "/ex", project: null, recorded: true,
 			model: { provider: "openai-compatible", model: "m-0" } },
 	);
 	expect([infos.ex.created, infos.ex.updated]).toEqual([9, 9]);
@@ -261,6 +268,48 @@ test("connectors come from the folder the user had set, and one that is here alr
 	expect(existsSync(join(it.data, "connectors/other"))).toBe(false);
 });
 
+test("of a repository with connectors only those come, without keys, packages and environments, and the message says so", async () => {
+	const own = tempFolder();
+	write(own, {
+		"mail/connector.json": "{}", "mail/actions.mjs": "x", "mail/.env": "KEY=1", "mail/.env.local": "KEY=1", "mail/.env.example": "KEY=", "mail/.git": "x",
+		"mail/lib/node_modules/big/index.js": "x", "mail/py/tools/pyvenv.cfg": "x", "mail/py/tools/lib/x.py": "x", "mail/py/run.py": "x",
+		"plain/connector.json": "{}", "README.md": "Mine", ".env": "KEY=1", "node_modules/big/index.js": "x", ".venv/lib/x.py": "x", ".git/config": "x", "lib/x.mjs": "x",
+	});
+	const before = hash(own);
+	const it = old({ "arbor/x": "" }, {}, { "connectors.folder": own });
+	const { moved, left, notes } = await it.move();
+	const to = join(it.data, "connectors");
+	expect(moved).toEqual(["2 connectors"]);
+	expect(hash(to).map(([file]) => String(file).slice(to.length + 1).replaceAll("\\", "/"))).toEqual(
+		["mail/.env.example", "mail/actions.mjs", "mail/connector.json", "mail/py/run.py", "plain/connector.json"],
+	);
+	expect(left.map(({ what }) => what.split(" of ")[1])).toEqual(["the connector mail"]);
+	for (const name of [".env", ".env.local", "node_modules", "tools"]) expect(left[0].what).toContain(name);
+	expect(left[0].why).toMatch(/still in .*vault.*packages.*Python environment/);
+	expect(notes).toEqual([`The connectors are in ${to} now, and ${own} is no longer read. Only its folders with a connector.json were copied.`]);
+	expect(hash(own)).toEqual(before);
+	expect((await it.move()).notes).toEqual([]);
+});
+
+test("what is behind a link is copied, and a link that leads nowhere or back stops nothing", async () => {
+	const [from, elsewhere, to] = [tempFolder(), tempFolder(), join(tempFolder(), "to")];
+	write(from, { "one/SKILL.md": "Hello", "two/x.md": "x" });
+	write(elsewhere, { "shared.md": "Shared" });
+	const link = (target: string, path: string) => symlinkSync(target, join(from, path), "junction");
+	link(elsewhere, "one/more");
+	link(join(from, "one"), "one/itself");
+	// Two that lead to each other.
+	link(join(from, "two"), "one/two");
+	link(join(from, "one"), "two/one");
+	link(join(elsewhere, "none"), "one/nothing");
+	await copyWhole(from, to, join(to, "..", "half"));
+	expect(readdirSync(to, { recursive: true, withFileTypes: true }).filter((one) => one.isSymbolicLink())).toEqual([]);
+	expect(readFileSync(join(to, "one/more/shared.md"), "utf8")).toBe("Shared");
+	expect(readFileSync(join(to, "one/two/x.md"), "utf8")).toBe("x");
+	writeFileSync(join(to, "one/more/shared.md"), "Changed here");
+	expect(readFileSync(join(elsewhere, "shared.md"), "utf8")).toBe("Shared");
+});
+
 test("broken files stop nothing", async () => {
 	const it = old({
 		"settings/providers.json": '{"providers": {', "settings/cline_mcp_settings.json": [1],
@@ -272,13 +321,53 @@ test("broken files stop nothing", async () => {
 		"sessions/half/half.json": "{", "sessions/half/half.messages.json": { messages: [user("Still here")] },
 		"sessions/bad/bad.messages.json": '{"messages": [{"ro', "sessions/file": "x",
 	}, { "state/taskHistory.json": "no", "fork/example-tasks.json": "{" });
-	const { moved, failed, left } = await it.move();
-	expect(moved).toEqual(["2 sessions"]);
+	aged(it.data, it.storage);
+	const { moved, failed, left, news } = await it.move();
+	expect([moved, failed, news]).toEqual([["2 sessions"], [], true]);
 	expect(it.made.adopted.map(({ info }) => info.title).sort()).toEqual(["First line", "Still here"]);
-	expect(failed.map(({ what }) => what.replace(/ of .* \(/, " (")).sort()).toEqual(
-		["The example", "The list of the oldest sessions", "The projects", "The providers", "The session (bad)"],
-	);
-	expect(left.map(({ why }) => why)).toEqual([`${join(it.data, "data/sessions/half/half.json")} is broken.`]);
+	expect(left.map(({ what }) => what.replace(/ of .* \(/, " (")).sort()).toEqual([
+		"The example", "The list of the oldest sessions", "The projects", "The providers", "The session (bad)",
+		"the name and folder (half)",
+	]);
+	// They are as broken tomorrow: the move is at its end, and nobody hears of it again.
+	const list = readFileSync(join(it.data, "moved.json"), "utf8");
+	expect(JSON.parse(list).finished).toBe(true);
+	expect(await it.move()).toMatchObject({ failed: [], left: [], news: false });
+	expect(readFileSync(join(it.data, "moved.json"), "utf8")).toBe(list);
+});
+
+test("a broken file that is new may still be in the writing: it is tried again, then left behind once", async () => {
+	const it = old({ ...session("a", [user("Hello")]), "sessions/cut/cut.messages.json": '{"messages": [{"ro' });
+	const first = await it.move();
+	expect([first.moved, first.failed.length, first.left]).toEqual([["1 session"], 1, []]);
+	write(join(it.data, "data"), { "sessions/late/late.messages.json": '{"messages": [{"ro' });
+	aged(join(it.data, "data/sessions/cut"));
+	const second = await it.move();
+	expect([second.failed.length, second.left.map(({ what }) => /\((\w+)\)/.exec(what)![1]), second.news]).toEqual([1, ["cut"], true]);
+	write(join(it.data, "data"), { "sessions/late/late.messages.json": { messages: [user("Hello")] } });
+	const third = await it.move();
+	expect([third.moved, third.failed, third.left]).toEqual([["1 session"], [], []]);
+	expect(it.made.adopted.map(({ info }) => info.id)).toEqual(["a", "late"]);
+});
+
+test("what can never come ends no move: a session whose name is no id, and a project whose folder is gone; a disk that is away is waited for", async () => {
+	const odd = "a b";
+	const away = process.platform === "win32" ? `${[..."ZYXWVUTSRQ"].find((letter) => !existsSync(`${letter}:/`))}:\\gone` : "/mnt/none/gone";
+	const projects = [{ id: "lost", name: "Lost", folder: "/gone" }, { id: "away", name: "Away", folder: away }];
+	const it = old({ ...session(odd, [user("Hello")]), ...session("a", [user("Hello")]), ...session("b", [user("Hello")]), "arbor/projects.json": { projects, members: { a: "lost", b: "away" } } });
+	const { moved, failed, left } = await it.move();
+	expect([moved, failed.map(({ what }) => what)]).toEqual([["2 sessions"], ["The project Away"]]);
+	expect(left.map(({ why }) => why).join()).toContain(`"a b" can't be the id of a session here.`);
+	expect(left.map(({ what }) => what)).toContain("The project Lost");
+	expect(Object.fromEntries(it.made.adopted.map(({ info }) => [info.id, info.project]))).toEqual({ a: null, b: "away" });
+	// A start that has nothing to do writes the list twice, at its beginning and its end, and not once for each session.
+	const { backend } = it.program;
+	let told = 0;
+	it.program.adopt = async () => void told++;
+	backend.saveProject = async (project) => (it.made.projects.push(project), project);
+	const last = await it.move();
+	expect([last.moved, last.failed, told]).toEqual([["1 project"], [], 0]);
+	expect(JSON.parse(readFileSync(join(it.data, "moved.json"), "utf8")).finished).toBe(true);
 });
 
 test("the oldest chats have no times in them: their list says when they were begun and used", async () => {
@@ -316,12 +405,28 @@ test("the browser's profile comes along whole or not at all", async () => {
 
 	const used = old({ "arbor/x": "" }, profile);
 	write(used.data, { "extras/browser/profile/Local State": "new", "extras/browser/profile.half/x": "" });
-	expect((await used.move()).failed).toEqual([]);
+	const late = await used.move();
+	expect([late.failed, late.left.map(({ what }) => what)]).toEqual([[], ["the sign-ins of the old browser pane"]]);
+	expect(late.left[0].why).toContain(join(used.storage, "arbor-browser"));
 	expect(readFileSync(join(used.data, "extras/browser/profile/Local State"), "utf8")).toBe("new");
 
 	const runs = old({ "arbor/x": "" }, { ...profile, "arbor-browser/lockfile": "" });
 	expect((await runs.move()).failed[0].why).toContain("still open");
 	expect(files(runs.data)).toEqual([]);
+	// The old browser is closed, and the new pane is used before the next start.
+	rmSync(join(runs.storage, "arbor-browser/lockfile"));
+	write(runs.data, { "extras/browser/profile/Local State": "new" });
+	const then = await runs.move();
+	expect([then.failed, then.left.length, then.news]).toEqual([[], 1, true]);
+
+	// It is used while the old one is copied.
+	const both = old({ "arbor/x": "" }, { ...profile, ...Object.fromEntries([...Array(200).keys()].map((n) => [`arbor-browser/Default/${n}`, "x"])) });
+	let over = false;
+	const going = both.move().finally(() => (over = true));
+	while (!over && !existsSync(join(both.data, "moved.half/browser/Default"))) await pause(0);
+	write(both.data, { "extras/browser/profile/Local State": "new" });
+	const said = await going;
+	expect([said.failed, said.left.length, files(both.data)]).toEqual([[], 1, ["profile/Local State"]]);
 });
 
 test("nothing old, nothing said", async () => {
@@ -347,6 +452,24 @@ test("of two windows at once one moves; one that broke off is done again", async
 	expect((await lock(String(process.ppid)).move()).busy).toBe(true);
 	expect((await lock(`${process.ppid} x`).move()).busy).toBe(true);
 	expect((await lock("").move()).busy).toBe(true);
+	// Its number belongs to a program that lives, but nothing has been heard of it for a while.
+	const silent = lock(String(process.ppid));
+	utimesSync(join(silent.data, "moving"), LONG_AGO, LONG_AGO);
+	const alive = lock(String(process.ppid));
+	utimesSync(join(alive.data, "moving"), LONG_AGO, LONG_AGO);
+	const signs = setInterval(() => existsSync(join(alive.data, "moving")) && utimesSync(join(alive.data, "moving"), new Date(), new Date()), 1000);
+	expect((await Promise.all([silent.move(), alive.move()])).map(({ busy }) => busy)).toEqual([false, true]);
+	clearInterval(signs);
+	// One that moves shows that it lives.
+	const slow = old(session("a", [user("Hello")]));
+	const { adopt } = slow.program;
+	slow.program.adopt = async (past) => (await pause(2500), adopt(past));
+	const moving = slow.move();
+	await pause(300);
+	utimesSync(join(slow.data, "moving"), LONG_AGO, LONG_AGO);
+	await pause(1500);
+	expect(Date.now() - statSync(join(slow.data, "moving")).mtimeMs).toBeLessThan(3000);
+	await moving;
 	const crashed = lock("2147483646");
 	await Promise.all([crashed.move(), crashed.move(), crashed.move()]);
 	expect(crashed.made.adopted).toHaveLength(1);
@@ -529,9 +652,10 @@ test("the rules for every project become one text; what was off or only for some
 test("workflows and hooks are named with their folder", async () => {
 	const it = old({ "arbor/x": "" });
 	write(it.documents, { "Cline/Workflows/release.md": "x", "Cline/Hooks/PreToolUse": "x", "Cline/Rules/x.png": "" });
-	write(it.data, { "workflows/build.md": "x" });
+	write(it.data, { "workflows/build.md": "x", "tasks/shop/count.md": "---\ntitle: Count\n---\nCount them", "tasks/example/GUIDE.md": "This Arbor's own" });
 	const skill = (folder: string, name: string) => `In Arbor a skill does the same now. The old ones are in ${folder}: ${name}.`;
 	expect((await it.move()).left).toEqual([
+		{ what: "the tasks", why: `This Arbor has no list of tasks. The old ones are in ${join(it.data, "tasks")}: shop/count.md.` },
 		{ what: "the workflows", why: skill(join(it.data, "workflows"), "build.md") },
 		{ what: "the workflows", why: skill(join(it.documents, "Cline", "Workflows"), "release.md") },
 		{
@@ -640,12 +764,12 @@ test("the old schedules come over switched off, once, and what can't come is nam
 	const work = { workspace_root: WORK, prompt: "Hello" };
 	await scheduled(it.data, [
 		{ spec_id: "1", source_path: "daily.cron.md", title: "Older name", prompt: "Older", schedule_expr: "0 9 * * *", workspace_root: WORK, provider_id: "openai", model_id: "m-9", mode: "plan" },
-		{ spec_id: "2", source_path: "deep/paused.cron.md", title: "paused", enabled: 0, schedule_expr: "0 11 * * *", workspace_root: WORK, provider_id: "nobody", model_id: "m" },
+		{ spec_id: "2", source_path: "deep/paused.cron.md", title: "paused", mode: "act", enabled: 0, schedule_expr: "0 11 * * *", workspace_root: WORK, provider_id: "nobody", model_id: "m" },
 		{ ...work, spec_id: "3", source_path: "hub/schedules/off.cron.md.cron.md", title: "By command", schedule_expr: "*/5 * * * *", timezone: "Asia/Kathmandu", system_prompt: "Be brief", mode: "act" },
 		{ ...work, spec_id: "4", title: "Removed", removed: 1, schedule_expr: "* * * * *" },
 		{ ...work, spec_id: "5", title: "Done", trigger_kind: "one_off", last_run_at: "2026-01-02T03:04:05.000Z", next_run_at: "2026-01-02T03:04:05.000Z" },
 		{ ...work, spec_id: "6", title: "Some time", trigger_kind: "one_off" },
-		{ ...work, spec_id: "7", title: "Once", trigger_kind: "one_off", next_run_at: "2036-01-02T03:04:05.000Z" },
+		{ ...work, spec_id: "7", title: "Once", trigger_kind: "one_off", next_run_at: "2036-01-02T03:04:05.000Z", mode: "yolo" },
 		{ ...work, spec_id: "8", title: "At a push", trigger_kind: "event", event_type: "git.push" },
 	]);
 	const [before, folder] = [hash(join(it.data, "cron")), readdirSync(join(it.data, "data/db"))];
@@ -662,7 +786,7 @@ test("the old schedules come over switched off, once, and what can't come is nam
 	const morning = { text: "Look at the builds.\r\nThen write to me.", files: [] };
 	expect(made.schedules).toHaveLength(5);
 	expect(came("Morning round")).toEqual({ ...all, name: "Morning round", when: "0 9 * * *", message: morning, mode: "plan", model });
-	expect(came("off")).toEqual({ ...all, name: "off", when: "0 10 * * 1", message: { text: "Tidy up", files: [] } });
+	expect(came("off")).toEqual({ ...all, name: "off", when: "0 10 * * 1", message: { text: "Tidy up", files: [] }, mode: "plan" });
 	expect(came("paused")).toEqual({ ...all, name: "paused", when: "0 11 * * *", message: { text: "Paused elsewhere", files: [] } });
 	expect(came("By command")).toEqual({ ...all, name: "By command", when: "*/5 * * * *" });
 	expect(came("Once")).toEqual({ ...all, name: "Once", when: Date.UTC(2036, 0, 2, 3, 4, 5) });
@@ -701,7 +825,7 @@ test("a move that 5.0.0 or 5.0.1 finished gets the schedules and the word on the
 		"cron/daily.cron.md": `---\nschedule: 0 9 * * *\nworkspaceRoot: ${WORK}\n---\nHello`,
 		"moved.json": { from: it.data, finished: true, did: ["schedule daily.cron.md", "session a"], failed: [], left: [{ what: "x", why: "y" }], pictures: {} },
 	});
-	await scheduled(it.data, [{ spec_id: "1", source_path: "daily.cron.md", title: "daily", schedule_expr: "0 9 * * *", provider_id: "anthropic", model_id: "m" }]);
+	await scheduled(it.data, [{ spec_id: "1", source_path: "daily.cron.md", title: "daily", schedule_expr: "0 9 * * *", provider_id: "anthropic", model_id: "m", mode: "act" }]);
 	it.made.providers.push({ id: "anthropic", name: "", known: "anthropic", values: {}, secrets: [] });
 	it.made.locked = true;
 	const first = await it.move();
@@ -738,7 +862,55 @@ test("a broken list of schedules is named, and the move goes on; without the sch
 	it.program.schedules.list = list;
 	const { moved, failed, left } = await it.move();
 	expect([moved, failed]).toEqual([["1 schedule"], []]);
-	expect(left.map(({ what }) => what)).toEqual(["the list of schedules"]);
+	expect(left.map(({ what }) => what)).toEqual(["the list of schedules", 'something of the schedule "daily"']);
+	// Nobody knows any more whether it only planned.
+	expect(left[1].why).toBe("Which mode and which model it had can't be told. It is in Plan mode here. It takes the model for new sessions.");
+	expect(it.made.schedules[0].mode).toBe("plan");
+});
+
+test("what a schedule's file says in its head counts, however it is written there", async () => {
+	const it = old({ "settings/providers.json": PROVIDERS });
+	const at = `schedule: 0 9 * * * # daily\nworkspaceRoot: ${WORK}\n`;
+	write(it.data, {
+		"cron/a.cron.md": `---\n${at}prompt: "Check \\"the\\" builds"\n---\nNotes for myself.\n`,
+		"cron/b.cron.md": `---\n${at}mode: act\nprompt: |\n  Check the builds.\n\n    Then: write # to me.\nmodelSelection:\n  providerId: openai-compatible\n  modelId: "maker/m:9"\n---\n`,
+		"cron/c.cron.md": `---\n${at}mode: 'plan'\nprompt: >-\n  Check\n  the builds\nsystemPrompt: Be brief\nmodelSelection: { providerId: nobody, modelId: m-1 }\n---\n`,
+		"cron/d.cron.md": `---\n${at}mode: act\nprompt: 'It''s time'\n---\n`,
+	});
+	await scheduled(it.data, [{ spec_id: "1", source_path: "a.cron.md", title: "a", prompt: "Check", mode: "act", workspace_root: WORK }]);
+	const { left, failed } = await it.move();
+	expect(failed).toEqual([]);
+	expect(it.made.schedules.map(({ name, when, mode, model, message }) => [name, when, mode, model?.model, message.text])).toEqual([
+		["a", "0 9 * * *", undefined, undefined, 'Check "the" builds'],
+		["b", "0 9 * * *", undefined, "maker/m:9", "Check the builds.\n\n  Then: write # to me."],
+		["c", "0 9 * * *", "plan", undefined, "Check the builds"], ["d", "0 9 * * *", undefined, undefined, "It's time"],
+	]);
+	expect(left.filter(({ what }) => what.startsWith("something")).map(({ what, why }) => [what.at(-2), why])).toEqual([
+		["c", "It had a system prompt of its own, and here all sessions have the same."],
+		["c", "It ran on nobody/m-1, which isn't set up here. It takes the model for new sessions."],
+		["d", "Which model it had can't be told. It takes the model for new sessions."],
+	]);
+});
+
+test("two schedules of one name keep to their own rows, days that had to fit both are named, and a time that passed has its date", async () => {
+	const it = old({ "arbor/x": "" });
+	write(it.data, {
+		"cron/daily.cron.md": "---\nschedule: 0 9 * * *\n---\nAt the top", "cron/shop/daily.cron.md": "---\nschedule: 0 10 1-7 * 1\n---\nOf the shop",
+	});
+	const at = "2026-01-02T03:04:05.000Z";
+	await scheduled(it.data, [
+		{ spec_id: "1", source_path: "shop/daily.cron.md", workspace_root: join(WORK, "shop"), mode: "plan" },
+		{ spec_id: "2", source_path: "daily.cron.md", workspace_root: join(WORK, "top"), mode: "act" },
+		{ spec_id: "3", title: "Once", prompt: "Hello", workspace_root: WORK, trigger_kind: "one_off", next_run_at: at, mode: "act" },
+	]);
+	const { left } = await it.move();
+	expect(it.made.schedules.map(({ folder, mode, message }) => [folder, mode, message.text])).toEqual([
+		[join(WORK, "top"), undefined, "At the top"], [join(WORK, "shop"), "plan", "Of the shop"],
+	]);
+	expect(left.map(({ what, why, stopped }) => [what, why, stopped])).toEqual([
+		['something of the schedule "daily"', "It ran on days that fitted both its day of the month and its day of the week. Here one of them is enough: look at its times.", undefined],
+		['the schedule "Once"', `It was for a single time, ${new Date(at).toLocaleString()}, and that passed without a run. Its message: "Hello".`, undefined],
+	]);
 });
 
 test("no word on a system prompt that was never written", async () => {

@@ -1,32 +1,17 @@
 /** What the parts of the engine share: sessions and their states, the way of a message into one, and what tools may ask (`Host`). */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import {
-	type Checkpoints,
-	type CommandRunner,
-	type Event,
-	fits,
-	type Host,
-	type Item,
-	type Job,
-	type Message,
-	type Models,
-	type NewSession,
-	type NoteItem,
-	type Origin,
-	type Secrets,
-	type SessionInfo,
-	type Setting,
-	type SettingValue,
-	type State,
-	type ToolSource,
+	type Checkpoints, type CommandRunner, type Event, fits, type Host, type Item, type Job, type Message, type ModelAnswer,
+	ModelError, type Models, type NewSession, type NoteItem, type Origin, type Secrets, type SessionInfo, type Setting,
+	type SettingValue, type State, type ToolSource, type Usage,
 } from "../api";
 import type { EngineParts } from "./index";
-import { newId, reason, writeWhole } from "./disk";
+import { newId, parse, readText, reason, writeWhole } from "./disk";
 import { Gate } from "./hooks";
-import { allItems, lastWords, LogFile, readItems } from "./log";
-import { Servers } from "./servers";
+import { allItems, type Entry, lastWords, LogFile, readItems } from "./log";
+import { patience, pause, Servers } from "./servers";
 import { SessionTools } from "./sessions";
 import { SETTINGS } from "./settings";
 import { type Kept, Store } from "./store";
@@ -65,6 +50,9 @@ export class Core {
 	readonly #hearing = new Set<(event: Event) => void>();
 	/** The state each session was last told with. */
 	readonly #told = new Map<string, State>();
+	/** Requests that aren't at their end, also those that were stopped. */
+	readonly #sent = new Set<Promise<unknown>>();
+	#isClosed = false;
 	readonly #timer: NodeJS.Timeout;
 	#seen: unknown[] = [];
 	closing = false;
@@ -121,7 +109,8 @@ export class Core {
 	}
 
 	#files() {
-		return [this.store.settings.get(), this.store.projects.get(), this.store.providers.get()];
+		const { settings, projects, providers } = this.store;
+		return [settings, projects, providers].map((file) => (file.get() && file.problem) || file.get()); // The look finds the problem.
 	}
 
 	/** What other programs on this folder changed. */
@@ -216,6 +205,22 @@ export class Core {
 		this.tell({ type: "session", info: { ...info, ...fields } });
 	}
 
+	/** A request, with what it used in the sums. One that is stopped or breaks is paid for too, and its numbers come a moment later. */
+	counted(session: string, sent: Promise<ModelAnswer>): Promise<ModelAnswer> {
+		const count = (usage: Usage | null) => {
+			if (!usage || this.#isClosed) return;
+			this.store.count(session, usage);
+			this.update(session, { usage });
+		};
+		const done = sent.then((answer) => (count(answer.usage), answer), (error) => {
+			if (error instanceof ModelError) count(error.usage);
+			throw error;
+		});
+		this.#sent.add(done);
+		done.catch(() => {}).finally(() => this.#sent.delete(done));
+		return done;
+	}
+
 	/** Something of a session changed that isn't kept: its state, what it runs, what waits. */
 	touch(id: string) {
 		if (!this.store.has(id)) return;
@@ -291,8 +296,12 @@ export class Core {
 			const name = from.by === "user" ? `This is a sub session of "${this.store.session(parent).title}" (${parent}). ` : "";
 			lead = `${name}When your work is done, your last answer goes to that session by itself.`;
 		} else if (!lead && from.by === "session") lead = "Answer it with send_to_session if it needs an answer.";
+		if (from.by === "user") {
+			[talk.heard, talk.resting] = [0, false];
+			talk.wrote?.();
+		}
 		talk.queue.push({ id: newId(), message, from, foreign, lead });
-		if (talk.turn || talk.held) this.touch(session);
+		if (talk.turn || talk.held || !talk.isDue) this.touch(session);
 		else this.begin(talk);
 	}
 
@@ -330,11 +339,15 @@ export class Core {
 		if (!existsSync(inbox)) return;
 		for (const name of readdirSync(inbox).sort()) {
 			if (!name.endsWith(".json")) continue;
+			let text: string | null;
 			try {
-				talk.queue.push({ ...(JSON.parse(readFileSync(join(inbox, name), "utf8")) as Queued), foreign: true });
-			} finally {
+				text = readText(join(inbox, name));
 				rmSync(join(inbox, name), { force: true });
+			} catch {
+				continue; // Another program holds it for a moment: it stays there for the next look.
 			}
+			const queued = parse(text ?? "") as Queued | null;
+			if (typeof queued?.message?.text === "string" && Array.isArray(queued.message.files) && queued.from) talk.queue.push({ ...queued, foreign: true, rests: false });
 		}
 	}
 
@@ -344,6 +357,11 @@ export class Core {
 		this.store.programs.release(folder);
 		if (!this.store.has(talk.id)) return;
 		talk.failed = typeof turn.outcome === "object";
+		this.canUndo(talk, turn.log?.last, true); // It wrote nothing: there was nothing to make shorter, for example.
+		if (typeof turn.outcome === "object" && !turn.settled) {
+			// The chat's file is the trouble, so it can't say so: this lasts until the page is loaded again after the next turn.
+			talk.change({ type: "add", item: { type: "note", id: talk.last + 0.5, at: Date.now(), level: "error", text: turn.outcome.failed } });
+		}
 		const waited = talk.queue.length;
 		try {
 			this.collect(talk);
@@ -363,13 +381,13 @@ export class Core {
 		}
 		this.#report(talk, turn.outcome);
 		// With a disk that fails, what waits would begin turns without end.
-		if (talk.queue.length > (turn.settled ? 0 : waited)) this.begin(talk);
+		if (turn.settled ? talk.isDue : talk.queue.length > waited) this.begin(talk);
 	}
 
 	/** A sub session is at its end: the one that started it waits for its last words. */
 	#report(talk: Talk, outcome: Outcome) {
 		const { id, title, parent } = this.store.session(talk.id);
-		if (!talk.owes || this.closing || talk.queue.length || this.info(id).state === "waitsForOthers") return;
+		if (!talk.owes || this.closing || talk.isDue || this.info(id).state === "waitsForOthers") return;
 		talk.owes = false;
 		if (!parent || !this.store.has(parent)) return;
 		const last = lastWords(this.store.log(id), 1)[0] ?? "";
@@ -390,6 +408,18 @@ export class Core {
 			log.add({ t: "note", ...note });
 			talk.show({ type: "note", ...note });
 		});
+	}
+
+	/** The last restore of a chat, if nothing came after it, can be undone from now on, or can't any more: its note says so. */
+	canUndo(talk: Talk, last: Entry | null | undefined, undo: boolean) {
+		if (last?.t === "back" && last.note) talk.change({ type: "set", id: last.note.id, fields: { undo } });
+	}
+
+	/** Nothing is undone while the session works, here or in another program. */
+	#withUndo(id: string, items: Item[]): Item[] {
+		const state = this.#state(id, new Set());
+		if (state !== "working" && state !== "waitsForYou") return items;
+		return items.map((item) => (item.type === "note" && item.undo ? { ...item, undo: false } : item));
 	}
 
 	/** Adds to the chat of a session that rests. */
@@ -418,11 +448,13 @@ export class Core {
 		const all = new Map<number, Item>(items.map((item) => [item.id, item]));
 		for (const item of talk.live.items) all.set(item.id, item);
 		const sorted = [...all.values()].sort((a, b) => a.id - b.id);
-		return { session: id, rev: talk.live.rev, items: sorted.slice(-PAGE), more: more || sorted.length > PAGE };
+		talk.last = Math.max(talk.last, sorted.at(-1)?.id ?? 0);
+		return { session: id, rev: talk.live.rev, items: this.#withUndo(id, sorted.slice(-PAGE)), more: more || sorted.length > PAGE };
 	}
 
 	older(id: string, before: number) {
-		return readItems(this.store.log(this.store.session(id).id), before, PAGE);
+		const { items, more } = readItems(this.store.log(this.store.session(id).id), before, PAGE);
+		return { items: this.#withUndo(id, items), more };
 	}
 
 	// ---- What parts may ask
@@ -447,7 +479,7 @@ export class Core {
 			talk.jobs.delete(job.id);
 			this.touch(session);
 			// What it was to send came before this, or never will.
-			if (!talk.turn && talk.owes && !talk.queue.length) this.#reportLater(talk);
+			if (!talk.turn && talk.owes && !talk.isDue) this.#reportLater(talk);
 		};
 	}
 
@@ -536,8 +568,12 @@ export class Core {
 				}
 			}),
 		);
+		if (this.#sent.size) await Promise.race([Promise.allSettled(this.#sent), pause(patience.stop, new AbortController().signal)]);
 		for (const talk of this.#talks.values()) talk.flush();
 		this.store.close();
+		this.#isClosed = true;
+		// What still waits is there for whoever opens the session next. Last, as a full disk fails here.
+		for (const talk of this.#talks.values()) for (const queued of talk.queue.splice(0)) this.#leave(this.store.folder(talk.id), queued);
 	}
 
 	/** Stops what a session left running in this program. */

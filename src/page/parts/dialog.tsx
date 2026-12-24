@@ -14,11 +14,21 @@ export function Dialog(p: {
 }) {
 	const box = useRef<HTMLDialogElement | null>(null);
 	const title = useId();
+	const close = useRef(p.onClose);
+	close.current = p.onClose;
 	useLayoutEffect(() => {
 		const before = document.activeElement as HTMLElement | null;
 		const dialog = box.current;
 		dialog?.showModal();
+		// Not left to the browser: at the second Esc in a row it closes all windows at once, and asks nobody.
+		const keys = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || [...document.querySelectorAll("dialog[open]")].at(-1) !== dialog) return;
+			event.preventDefault();
+			close.current();
+		};
+		addEventListener("keydown", keys);
 		return () => {
+			removeEventListener("keydown", keys);
 			// While it is open, nothing beside it can have the keyboard.
 			dialog?.close();
 			before?.isConnected && before.focus();

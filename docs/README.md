@@ -59,13 +59,22 @@ The look has its page beside its code: [src/page/LOOK.md](../src/page/LOOK.md).
 
 | | |
 |---|---|
-| `sessions/` | The list of all, and a folder for each: its chat, its numbers, the files that came with it, results too long for the chat |
+| `sessions/` | The list of all, and a folder for each: its chat, its numbers, the files that came with it, results too long for the chat, and in `inbox/` messages from other windows that it hasn't read yet |
+| `trash/` | Deleted sessions, each as its whole folder. Nothing empties it |
+| `pasted/` | Pictures and other files that were pasted into a message box |
 | `settings.json`, `projects.json`, `providers.json`, `allowed.json`, `models.json`, `sums.jsonl` | What their names say. No secret is in them |
+| `oldnames.json` | Rules and skills under a name from before that the user was told of |
+| `running/` | A file for each program that runs on this folder, as a sign that it lives |
 | `hooks.json`, `hooks-allowed.json` | The user's hooks for every project, and which files of hooks they said yes to |
 | `connect/` | The vault, MCP servers and what is kept of the connectors |
 | `connectors/`, `skills/` | The user's own, for every project |
 | `checkpoints/` | Copies of files from before each message |
 | `extras/` | Memory, timers, schedules, the browser's profile |
 | `tasks/`, `tasks-earlier/` | The folders of the tasks that come along, and what the run before left |
+
+The JSON files may be edited by hand. When Arbor can't read one of them, as a comma is missing or it holds a list in place of an object, the
+page and the terminal say which file it is and what is wrong with it, as soon as they need it. Until it is mended or moved away, Arbor writes nothing to it, and what
+was read of it before counts on. Only what Arbor can find out again gives way to a new one: a broken `models.json` or `oldnames.json` goes into
+a folder beside it, such as `models.json.broken/`.
 
 The extension is `arbor.arbor`, its commands are `arbor.*`. These names stay, as users' settings and keys hang on them.

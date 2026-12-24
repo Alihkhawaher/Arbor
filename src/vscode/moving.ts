@@ -1,11 +1,14 @@
 /** What a move stands on: the list of what has come over, one window at a time, and copies that are whole or not there. */
 
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
-import { dirname, join, relative } from "node:path";
+import { cp, lstat, mkdir, readdir, readFile, realpath, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative } from "node:path";
 
-/** A file that is there and is no JSON. It is as broken the next time; any other error may be gone by then. */
+/** It fails the same way at each try, such as a file that was cut off. Any other error may be gone by the next one. */
 export class Broken extends Error {}
+
+/** A file that was written so shortly ago may be half of one that an old Arbor in another window still writes. */
+const FRESH = 60_000;
 
 /** A JSON file, null when there is none. */
 export async function readJson(file: string): Promise<unknown> {
@@ -14,7 +17,8 @@ export async function readJson(file: string): Promise<unknown> {
 	try {
 		return JSON.parse(content);
 	} catch {
-		throw new Broken(`${file} is broken.`);
+		const age = Date.now() - (await stat(file)).mtimeMs;
+		throw new (Math.abs(age) < FRESH ? Error : Broken)(`${file} is broken.`);
 	}
 }
 
@@ -54,15 +58,20 @@ export async function replace(from: string, to: string): Promise<void> {
 	}
 }
 
-/** Copies a file or a folder by way of `half`, on the same disk: with a part of it a browser or a connector may not start. */
-export async function copyWhole(from: string, to: string, half: string, wanted = (_file: string) => true): Promise<void> {
+/**
+ * Copies a file or a folder by way of `half`, on the same disk: with a part of it a browser or a connector may not start. What is
+ * behind a link is copied, as the link would lead into a folder that isn't Arbor's. `wanted` hears of each file and folder.
+ */
+export async function copyWhole(
+	from: string, to: string, half: string, wanted: (file: string) => boolean | Promise<boolean> = () => true,
+): Promise<void> {
 	try {
 		await rm(half, { recursive: true, force: true });
 		await mkdir(dirname(half), { recursive: true });
 		await mkdir(dirname(to), { recursive: true });
-		// What is behind a link is copied: the link would lead into a folder that isn't Arbor's.
 		const real = await realpath(from);
-		await cp(real, half, { recursive: true, filter: (file) => wanted(join(from, relative(real, file))) });
+		const filter = async (file: string) => (file === real || !(await leadsNowhere(file, real))) && wanted(join(from, relative(real, file)));
+		await cp(real, half, { recursive: true, dereference: true, filter });
 		await replace(half, to);
 	} catch (error) {
 		await rm(half, { recursive: true, force: true }).catch(() => {});
@@ -70,13 +79,31 @@ export async function copyWhole(from: string, to: string, half: string, wanted =
 	}
 }
 
+/** A link to what isn't there, or back to a folder that it is in: a copy of that would never end. */
+async function leadsNowhere(link: string, top: string): Promise<boolean> {
+	if (!(await lstat(link)).isSymbolicLink()) return false;
+	const to = await realpath(link).catch(() => null);
+	if (to === null) return true;
+	for (let folder = dirname(link); ; folder = dirname(folder)) {
+		const between = relative(to, await realpath(folder));
+		if (!/^\.\.(?=$|[\\/])/.test(between) && !isAbsolute(between)) return true;
+		if (folder === top || folder === dirname(folder)) return false;
+	}
+}
+
+/** So often a window that moves shows that it lives, in ms; one that hasn't for so long may be gone. */
+const BEAT = 1_000;
+const SILENT = 4_000;
+
 /** Runs `work` in one window; null in the others meanwhile. A lock whose window is gone counts for nothing. */
 export async function alone<T>(folder: string, work: () => Promise<T>): Promise<T | null> {
 	const lock = join(folder, "moving");
 	if (!(await take(lock)) && ((await held(lock)) || !(await takeOver(lock)))) return null;
+	const beat = setInterval(() => void utimes(lock, new Date(), new Date()).catch(() => {}), BEAT);
 	try {
 		return await work();
 	} finally {
+		clearInterval(beat);
 		await rm(lock, { force: true });
 	}
 }
@@ -102,17 +129,19 @@ async function take(lock: string): Promise<boolean> {
 	}
 }
 
-/** After an hour it isn't: the number of a program that is gone is given to another one. */
+/** Its number alone doesn't say that a window lives: that of a program that is gone is given to another one. */
 async function held(lock: string): Promise<boolean> {
-	const age = Date.now() - ((await stat(lock).catch(() => null))?.mtimeMs ?? 0);
-	if (age > 3_600_000) return false;
+	const last = async () => (await stat(lock).catch(() => null))?.mtimeMs ?? 0;
+	const seen = await last();
 	const owner = Number.parseInt(await readFile(lock, "utf8").catch(() => ""));
-	// Its window has made it and not written into it yet.
-	if (!owner) return age < 10_000;
 	try {
-		process.kill(owner, 0);
-		return true;
+		// Without a number: its window has made it and not written into it yet.
+		if (owner) process.kill(owner, 0);
 	} catch {
 		return false;
 	}
+	if (Math.abs(Date.now() - seen) < SILENT) return true;
+	// It may have been too busy for a sign, or the computer slept.
+	await new Promise((done) => setTimeout(done, SILENT));
+	return (await last()) !== seen;
 }

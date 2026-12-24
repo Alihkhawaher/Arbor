@@ -201,6 +201,41 @@ test("who stops reading closes the connection, or keeps it when the end was near
 	expect(ports.size).toBe(1);
 });
 
+test("whatever a server names its answer, it is read or refused, and nothing else ends", async () => {
+	const says = async (text: string) => {
+		const server = createSocketServer((socket) => {
+			socket.on("error", () => {});
+			socket.once("data", () => socket.end(text));
+		});
+		await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+		const work = drain(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+		const late = new Promise<string>((done) => setTimeout(done, 2000, "never settled"));
+		return Promise.race([work, late]).finally(() => server.close());
+	};
+	for (const word of ["constructor", "__proto__", "toString", "zstd"]) {
+		expect(await says(`HTTP/1.1 200 OK\r\nContent-Encoding: ${word}\r\nContent-Length: 2\r\n\r\nhi`), word).toBe("hi");
+	}
+	expect((await failure(says("HTTP/1.1 101 Switching Protocols\r\nUpgrade: x\r\nConnection: Upgrade\r\n\r\nhello"))).kind).toBe("broken");
+});
+
+test("connecting may take as long as was said, not twice that", async () => {
+	// It takes the connection and never begins with https.
+	const server = createSocketServer((socket) => socket.on("error", () => {}));
+	await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+	const begun = performance.now();
+	const error = await failure(request(`https://127.0.0.1:${(server.address() as AddressInfo).port}/`, { connect: 400 }));
+	expect(error.kind).toBe("unreached");
+	expect(performance.now() - begun).toBeLessThan(750);
+	server.close();
+});
+
+test("https for a server that speaks plain http is said so, and isn't tried again", async () => {
+	pages["/plain"] = (_, reply) => reply.end("hi");
+	const error = await failure(request(`https://127.0.0.1:${port}/plain`));
+	expect(error.message).toContain("speak plain http");
+	expect(error.kind).toBe("address");
+});
+
 test("only a web address will do", async () => {
 	for (const bad of ["", "made-up", "ftp://a.b", "file:///etc/passwd", "http://", "http://u:p@a.b/"]) {
 		const error = await failure(request(bad));

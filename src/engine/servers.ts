@@ -9,7 +9,8 @@ import type { Store } from "./store";
 /** How long tries go on. The tests make it shorter. */
 export const patience = {
 	first: 1_000, longest: 30_000, // The wait before the second try, which then doubles, up to this.
-	lost: 5, busy: 20, // So many more tries: a server that loads a large model takes minutes.
+	lost: 5, busy: 20, // So many more tries.
+	loads: 2_000, // Between two looks at a server that loads its model: that takes minutes, and nothing is wrong.
 	stop: 1_000, // For a tool to end by itself after a stop.
 };
 /** Beside the settings, but none of them: no screen shows it. */
@@ -21,6 +22,7 @@ const TURN_WAITS = 5_000;
 
 /** Null: it isn't worth another try, or there were enough. */
 export function waitFor(error: ModelError, tries: number): number | null {
+	if (error.loads) return patience.loads;
 	if (error.kind !== "lost" && error.kind !== "busy") return null;
 	if (tries >= patience[error.kind]) return null;
 	return error.wait > 0 ? Math.min(error.wait, 120_000) : Math.min(patience.first * 2 ** tries, patience.longest);
@@ -64,7 +66,7 @@ export class Servers {
 	) {}
 
 	provider(id: string): Provider {
-		const provider = this.store.providers.get().find((one) => one.id === id);
+		const provider = this.store.providers.get().find((one) => one.id === id) ?? this.store.providers.whole().find((one) => one.id === id);
 		if (!provider) throw new Error(`The provider "${id}" is not set up any more. Choose another model.`);
 		return provider;
 	}
@@ -200,33 +202,31 @@ export class Servers {
 	/** The user chose this one for a session. */
 	chose({ provider, model }: ModelRef) {
 		const text = `${provider}/${model}`;
-		if (this.store.setting(CHOSEN) !== text) this.store.set(CHOSEN, text);
+		try {
+			if (this.store.setting(CHOSEN) !== text) this.store.set(CHOSEN, text);
+		} catch {
+			// The settings can't be written: the page says why where it shows them, and the session has its model.
+		}
 	}
 
 	/** One question outside of any chat. */
 	async complete(ref: ModelRef, { text, files }: Message, signal: AbortSignal, used: (usage: Usage) => void): Promise<string> {
 		const server = await this.server(ref.provider);
 		const model = await this.info(ref, signal);
-		for (let tries = 0; ; tries++) {
+		const messages = [{ role: "user" as const, text, files }];
+		const request = { model, system: "", tools: [], messages, thinking: "default" as const, maxOutput: null, session: "" };
+		for (let tries = 0; ;) {
 			try {
-				const messages = [{ role: "user" as const, text, files }];
-				const request = {
-					model,
-					system: "",
-					tools: [],
-					messages,
-					thinking: "default" as const,
-					maxOutput: null,
-					session: "",
-				};
 				const answer = await this.api.send(server, request, signal, () => {});
 				used(answer.usage);
 				if (!answer.text.trim()) throw new Error("The model gave no answer.");
 				return answer.text;
 			} catch (error) {
 				if (!(error instanceof ModelError)) throw error;
-				const wait = tries < 3 ? waitFor(error, tries) : null;
+				if (error.usage) used(error.usage);
+				const wait = error.loads || tries < 3 ? waitFor(error, tries) : null;
 				if (wait === null || signal.aborted) throw error;
+				if (!error.loads) tries++;
 				await pause(wait, signal);
 			}
 		}

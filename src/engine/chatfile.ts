@@ -42,6 +42,9 @@ function block(text: string, language = ""): string {
 
 /** The start of a block of code, with the mark of a list that it may stand behind. */
 const FENCE = /^(\s*(?:(?:[-*+]|\d+[.)])\s+)?)(`{3,}(?=[^`]*$)|~{3,})[ \t]*([\w+#.-]*)[^]*$/;
+/** A heading, with the marks of quotes and lists that it stands behind. */
+const HEADING = /^((?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*)(#{1,6})(?=[ \t]|$)/;
+const LISTED = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 /** What Markdown takes for an empty line. Other signs that look empty are words to it. */
 const isEmpty = (line = "") => !/[^ \t]/.test(line);
 /** In a line: an escaped sign, a whole piece of code, backticks without a partner, the start of a picture, what could begin HTML. */
@@ -58,6 +61,7 @@ export function contained(text: string, breaks = false): string {
 	let indent = 0;
 	/** Backticks before, in the same paragraph, may have their partner here: then what looks like code is none. */
 	let open = false;
+	let isList = false;
 	for (const line of text.replace(/\r\n?/g, "\n").trimEnd().split("\n")) {
 		if (fence) {
 			const bare = line.trim();
@@ -76,7 +80,7 @@ export function contained(text: string, breaks = false): string {
 		}
 		if (isEmpty(line)) open = false;
 		// With the line before it this would be a heading as high as the file's own.
-		if (/^\s*(=+|-+)\s*$/.test(line) && !isEmpty(out.at(-1))) {
+		if (/^[\s>]*(=+|-+)\s*$/.test(line) && !isEmpty(out.at(-1))) {
 			out.push("");
 			open = false;
 		}
@@ -91,7 +95,11 @@ export function contained(text: string, breaks = false): string {
 			return sign;
 		});
 		const safe = sure ? signs : line.replace(/!(?=\[)/g, "").replaceAll("<", "&lt;");
-		out.push(safe.replace(/^( {0,3})(#{1,6})(?=\s|$)/, (_, room, marks) => `${room}${`##${marks}`.slice(0, 6)}`) + (breaks && !isEmpty(line) ? "  " : ""));
+		if (LISTED.test(line)) isList = true;
+		else if (/^\S/.test(line)) isList = false;
+		// So far in, it is a heading only within a list; elsewhere it is code.
+		const lower = (all: string, room: string, marks: string) => (/^( {4}| *\t)/.test(room) && !isList ? all : `${room}${`##${marks}`.slice(0, 6)}`);
+		out.push(safe.replace(HEADING, lower) + (breaks && !isEmpty(line) ? "  " : ""));
 	}
 	if (fence) out.push(fence);
 	return out.join("\n");

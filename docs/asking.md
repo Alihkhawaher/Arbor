@@ -34,16 +34,21 @@ yeses count in it. Nobody may be there: what it asks waits for the user.
 | **What nobody can call back**: a release, a merge, a published package, a bare `--force`, a remote branch, a database or disk emptied, something in a cloud deleted | asks each time | asks each time |
 | **What goes out**: a push, a deploy, an upload | asks once in a session for each place, of a push for each branch there | the same |
 | Arbor's own files, git's own (`.git`), the editor's settings | asks each time | asks each time |
-| Another computer's files (`\\server\...`), read or changed by a tool or a command | asks each time | asks each time |
+| Another computer's files (`\\server\...`), read or changed by a tool or a command, also in the browser, by a timer or as a schedule's folder | asks each time | asks each time |
 | Making, changing or removing a schedule by a model | asks each time, with the whole message, the times and the folder | the same |
 | Web pages | runs; one in the user's own network asks | runs |
+| Loading a page again that a form led to | asks as the form did | asks as the form did |
 | An MCP tool that says it only reads | runs | runs |
 | Another MCP tool | asks; *again*: this tool, for good | runs, unless it says it destroys, or says nothing and its name does |
 | A connector's action that changes something / that destroys | asks; *again*: this action / asks each time | runs / asks each time |
+| A connector's action that only reads | runs; one with an address in the user's own network asks | runs |
 
 A question names its reasons. *Allow*, *Don't ask again for ...* (it says for what), or a no with words, which the model gets. A
 lasting yes that outlives the session stands in the settings, where it can be taken back. The switches there let all MCP tools or
 all connectors through, but for what destroys.
+
+A lasting yes for a connector's action is for what the action is: it ends when its kind, its guard or its description changes, not
+with every new version of its code. One for an MCP tool ends when its server becomes another ([connect.md](connect.md)).
 
 **Words from elsewhere.** A turn that another session's or a program's words are in asks as in Auto, whatever the session is set to
 ([sessions.md](sessions.md), "Whose words count").
@@ -104,6 +109,7 @@ the system's folders and the session's own folder are never deleted.
   the project's files that its commands name, as they are, in the shell that is set, not to what those load. One that looks at
   calls is never off without a word: when it can't do its work, or it or the shell was changed since the yes, each call that it is for
   asks. When another one is broken, the chat says so, and the work goes on.
-- A connector's code can do whatever Node can. Its kinds and guards are its author's word.
+- A connector's code can do whatever Node can. Its kinds, its guards and what it says it does are its author's word, and a model can
+  rewrite the code behind a lasting yes. Its tests must pass again then, but nobody is asked.
 - An alias, a git hook or a program of the same name earlier in `PATH` can make a known command do something else.
 - Builds and tests run the project's own code. That is what they are for.

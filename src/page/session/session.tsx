@@ -1,15 +1,16 @@
 /** The screen of one session. */
 
-import type { Message, MessageItem, SessionChange, SessionInfo } from "../../api";
+import type { Message, MessageItem, SessionChange, SessionInfo, State } from "../../api";
 import { MoreHorizontal } from "../../view/icons";
 import { Files } from "../files";
 import { Button } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Field } from "../parts/field";
-import { LongList } from "../parts/long-list";
+import { isEscOurs } from "../parts/keys";
+import { LongList, type LongListHold } from "../parts/long-list";
 import { Empty } from "../parts/mark";
 import { MenuButton, type MenuItems } from "../parts/menu";
-import { Sure } from "../parts/sheet";
+import { FormDialog, Sure } from "../parts/sheet";
 import { draftOf, keepDraft } from "../kept";
 import { arbor, begun, go, notice, run, say, useAsked, useSession } from "../program";
 import type { Child } from "../view";
@@ -45,17 +46,13 @@ export function SessionScreen({ id }: { id: string }) {
 		keepDraft(id, { ...draft, text: [text, typed].filter(Boolean).join("\n\n"), files: [...new Set([...own, ...with_])] });
 		setAgain((count) => count + 1);
 	};
+	const list = useRef<LongListHold | null>(null);
 	const draw = useMemo(() => {
 		const takeBack = (item: MessageItem) => async (what: { files: boolean; chat: boolean }, edit = false) => {
-			let stayed: string[] = [];
-			if (!(await run(arbor.backend.restore(id, item.id, what).then((names) => (stayed = names))))) return;
+			if (!(await run(arbor.backend.restore(id, item.id, what)))) return;
 			if (edit) putBack(item.text, item.files);
-			notice.set({
-				text: what.files ? (what.chat ? "The session and its files are as they were before this message." : "The files are as they were before this message.") + (stayed.length ? ` But not ${stayed.length === 1 ? "one file" : `${stayed.length} files`}: see the chat.` : "")
-					: "The session is as it was before this message.",
-				bad: false,
-				act: { label: "Undo", run: () => (notice.set(null), void run(arbor.backend.undoRestore(id))) },
-			});
+			// There stands what came of it, with its Undo.
+			list.current?.toEnd();
 		};
 		const menu = (item: MessageItem) => {
 			const { state, recorded } = latest.current ?? {};
@@ -69,12 +66,13 @@ export function SessionScreen({ id }: { id: string }) {
 	useEffect(() => {
 		if (!working) return;
 		const listen = (event: KeyboardEvent) => {
-			if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || document.querySelector("dialog[open], :popover-open:not(.tip)")) return;
+			if (event.key !== "Escape" || event.isComposing || event.defaultPrevented || !isEscOurs(event)) return;
 			event.preventDefault();
 			stop();
 		};
-		addEventListener("keydown", listen);
-		return () => removeEventListener("keydown", listen);
+		// Before what it closes is gone, or that would not be seen.
+		addEventListener("keydown", listen, true);
+		return () => removeEventListener("keydown", listen, true);
 	}, [working, id]);
 
 	if (!info) return <div className="screen"><Empty title="This session is gone"><Button onPress={() => go({ page: "chat", session: null }, true)}>New session</Button></Empty></div>;
@@ -108,10 +106,11 @@ export function SessionScreen({ id }: { id: string }) {
 		<div className="screen narrow-aware">
 			<Head info={info} />
 			<LongList
-				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow role="log" label="Session" guess={36}
+				key={id} items={followed.shown(working, !writes)} keyOf={(row) => row.key} draw={draw} keep={(row) => row.asks} follow label="Session" guess={36} hold={list}
 				onStart={() => void followed.older()}
 			/>
 			<Beside info={info} onTakeBack={putBack} />
+			<Told state={info.state} />
 			<div className="column">
 				{info.recorded ? (
 					<Recorded />
@@ -129,6 +128,15 @@ export function SessionScreen({ id }: { id: string }) {
 			</div>
 		</div>
 	);
+}
+
+const TOLD: Partial<Record<State, string>> = { idle: "The turn is over.", waitsForYou: "A question waits for you.", waitsForOthers: "It waits for others.", failed: "It failed." };
+
+/** Says to a screen reader, once and in a few words, what the session has come to while it was looked at. */
+function Told({ state }: { state: State }) {
+	const first = useRef(state);
+	if (state !== first.current) first.current = "working";
+	return <p className="unseen" role="status">{first.current === state ? "" : TOLD[state]}</p>;
 }
 
 const Recorded = () => (
@@ -202,15 +210,9 @@ export function Rename({ title, name, onClose, onName }: { title: string; name: 
 	const [typed, setTyped] = useState(name);
 	const save = () => typed.trim() && void run(onName(typed.trim())).then((well) => well && onClose());
 	return (
-		<Dialog
-			title={title} onClose={onClose}
-			foot={<>
-				<Button kind="plain" keys="Esc" onPress={onClose}>Cancel</Button>
-				<Button kind="go" disabled={!typed.trim()} onPress={save}>Save</Button>
-			</>}
-		>
+		<FormDialog title={title} onClose={onClose} changed={typed !== name} go={<Button kind="go" disabled={!typed.trim()} onPress={save}>Save</Button>}>
 			<Field value={typed} onChange={setTyped} label={title} onEnter={save} />
-		</Dialog>
+		</FormDialog>
 	);
 }
 

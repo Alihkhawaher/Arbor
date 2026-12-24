@@ -1,10 +1,7 @@
 /** What a component returns: elements. */
 
 export const ELEMENT = Symbol("element");
-export const PORTAL = Symbol("portal");
 export const Fragment = Symbol("fragment");
-export const PROVIDER = Symbol("provider");
-export const CONTEXT = Symbol("context");
 export const FORWARD_REF = Symbol("forward_ref");
 export const MEMO = Symbol("memo");
 
@@ -19,22 +16,7 @@ export interface ViewElement {
 	props: Props;
 }
 
-export interface Portal {
-	$$typeof: symbol;
-	key: string | null;
-	children: unknown;
-	containerInfo: Element;
-}
-
 function element(type: any, key: string | null, ref: Ref, props: Props): ViewElement {
-	const defaults = type?.defaultProps;
-	if (defaults) {
-		for (const name in defaults) {
-			if (props[name] === undefined) {
-				props[name] = defaults[name];
-			}
-		}
-	}
 	return { $$typeof: ELEMENT, type, key, ref, props };
 }
 
@@ -66,21 +48,6 @@ export const memo = (type: any, compare?: (before: any, after: any) => boolean) 
 	type,
 	compare: compare ?? null,
 });
-
-export interface Context<T = any> {
-	$$typeof: symbol;
-	_currentValue: T;
-	Provider: any;
-	Consumer: any;
-	displayName?: string;
-}
-
-export function createContext<T>(value: T): Context<T> {
-	const context = { $$typeof: CONTEXT, _currentValue: value } as Context<T>;
-	context.Provider = { $$typeof: PROVIDER, _context: context };
-	context.Consumer = context;
-	return context;
-}
 
 export function sameProps(before: Props, after: Props): boolean {
 	if (Object.is(before, after)) {

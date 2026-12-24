@@ -40,13 +40,14 @@ export function writeWhole(path: string, text: string): void {
 
 /**
  * True for the one program that makes this file, and for no other. Moving a file to a name of one's own doesn't tell: on Windows two
- * that move the same file at the same moment both succeed.
+ * that move the same file at the same moment both succeed. Fails when nobody could make it.
  */
 export function claim(path: string): boolean {
 	try {
-		writeFileSync(path, "", { flag: "wx" });
+		patiently(() => writeFileSync(path, "", { flag: "wx" }));
 		return true;
-	} catch {
-		return false;
+	} catch (error) {
+		if (codeOf(error) === "EEXIST") return false;
+		throw error;
 	}
 }

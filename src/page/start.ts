@@ -2,6 +2,7 @@
 
 import { connect, type Port, type ToPage, type ToProgram } from "../api";
 import { show } from "./index";
+import { keepHere } from "./kept";
 import { notice } from "./program";
 
 declare const acquireVsCodeApi: undefined | (() => { postMessage(message: unknown): void });
@@ -28,15 +29,16 @@ function port(lost: () => void): Port<ToProgram, ToPage> {
 	socket.onopen = () => early.splice(0).forEach((text) => void socket.send(text));
 	socket.onmessage = (event) => made.receive(JSON.parse(event.data));
 	// The computer slept, or Arbor has ended. When it is there again, the page begins anew where it was.
+	const anew = () => (keepHere(), location.reload());
 	const back = () => {
 		const next = join();
-		next.onopen = () => location.reload();
+		next.onopen = anew;
 		next.onclose = () => setTimeout(back, 2000);
 	};
 	socket.onclose = () => {
 		notice.set({
 			text: "Arbor can't be reached. If you have ended it, start it again and open the address it shows.", bad: true, stays: true,
-			act: { label: "Load it again", run: () => location.reload() },
+			act: { label: "Load it again", run: anew },
 		});
 		// What still waits for an answer fails now, or its buttons would never come back.
 		lost();

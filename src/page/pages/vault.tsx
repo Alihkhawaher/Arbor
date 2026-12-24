@@ -5,7 +5,7 @@ import { Button, IconButton } from "../parts/button";
 import { Dialog } from "../parts/dialog";
 import { Field } from "../parts/field";
 import { Row, List } from "../parts/row";
-import { Sheet, Sure } from "../parts/sheet";
+import { FormDialog, Sheet, Sure } from "../parts/sheet";
 import { arbor, notice, run, say, useAsked } from "../program";
 import { ago, since } from "../say";
 import { SessionLink } from "../session/items";
@@ -108,19 +108,16 @@ export function SecretForm({ name: known, label: was = "", onClose }: { name?: s
 	const id = useId();
 	const save = () => name.trim() && value && void run(arbor.vault.set(name.trim(), value, label.trim()).then(onClose));
 	return (
-		<Dialog
-			title={known ? `Change ${known}` : "Add a secret"} onClose={onClose}
-			foot={<>
-				<Button kind="plain" keys="Esc" onPress={onClose}>Cancel</Button>
-				<Button kind="go" disabled={!name.trim() || !value} onPress={save}>Save</Button>
-			</>}
+		<FormDialog
+			title={known ? `Change ${known}` : "Add a secret"} onClose={onClose} changed={name !== (known ?? "") || label !== was || value !== ""}
+			go={<Button kind="go" disabled={!name.trim() || !value} onPress={save}>Save</Button>}
 		>
 			<div className="form">
 				{!known && <div><label htmlFor={`${id}-name`}>Name</label><Field id={`${id}-name`} value={name} onChange={setName} mono placeholder="mail/password" /></div>}
 				<div><label htmlFor={`${id}-value`}>Value</label><Field id={`${id}-value`} value={value} onChange={setValue} secret onEnter={save} /></div>
 				<div><label htmlFor={`${id}-label`}>What it is for</label><Field id={`${id}-label`} value={label} onChange={setLabel} onEnter={save} /></div>
 			</div>
-		</Dialog>
+		</FormDialog>
 	);
 }
 

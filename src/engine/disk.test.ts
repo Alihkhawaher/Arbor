@@ -133,6 +133,21 @@ test("a small file that can't be read right now is not taken for a broken one", 
 	expect(existsSync(`${path}.lock`)).toBe(false);
 	rmdirSync(path);
 	writeFileSync(path, "{ broken");
-	expect(shared.change((all) => ({ ...all, b: 2 }))).toEqual({ a: 1, b: 2 });
-	expect(existsSync(`${path}.broken`)).toBe(true);
+	// One of the user's is never written over: they hear of it, and what was read before counts on.
+	for (const text of ["{ broken", "null", "[]", '"a"']) {
+		writeFileSync(path, text);
+		expect(() => shared.change((all) => ({ ...all, b: 2 }))).toThrow(path);
+		expect(() => shared.whole()).toThrow("Mend it");
+		expect([shared.get(), readFileSync(path, "utf8")]).toEqual([{ a: 1 }, text]);
+	}
+	expect(new Shared(path, {}).get()).toEqual({});
+	writeFileSync(path, '\uFEFF{"c":3}');
+	expect(shared.change((all) => ({ ...all, b: 2 }))).toEqual({ c: 3, b: 2 });
+	expect(shared.whole()).toEqual({ c: 3, b: 2 });
+	expect(existsSync(`${path}.broken`)).toBe(false);
+	// What Arbor can find out again gives way.
+	const ours = new Shared<Record<string, number>>(join(tempFolder(), "models.json"), {}, true);
+	writeFileSync(ours.path, "{ broken");
+	expect(ours.change((all) => ({ ...all, b: 2 }))).toEqual({ b: 2 });
+	expect(existsSync(`${ours.path}.broken`)).toBe(true);
 });

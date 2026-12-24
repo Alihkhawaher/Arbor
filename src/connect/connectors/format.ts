@@ -17,6 +17,7 @@ export interface Action {
 	guard?: Guard;
 	seconds?: number;
 	fault?: string; // Why it can't be called.
+	byName?: boolean; // Its author says that it only reads, and its name that it doesn't.
 }
 
 export interface Manifest {

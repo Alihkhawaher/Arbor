@@ -1,7 +1,10 @@
-/** Drives the installed VS Code with a profile, extensions and a home of its own: windows, commands, the side bar, and Arbor's page in a tab. */
+/**
+ * Drives the installed VS Code with a profile, extensions and a home of its own: windows, commands, the side bar, and Arbor's page in a tab.
+ * Its windows are on a desktop of their own (`desktop.ps1`): nobody sees them, and none takes the focus from who works at the computer.
+ */
 
 import { execFileSync, spawn } from "node:child_process"
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { userInfo } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { PageHand } from "./hand.mjs"
@@ -48,33 +51,29 @@ class TabPage extends Page {
 
 export const must = (ok, what) => { if (!ok) throw new Error(typeof what === "string" ? what : JSON.stringify(what)) }
 
-const powershell = (script) => execFileSync("powershell.exe", ["-NoProfile", "-Command", script], { encoding: "utf8", windowsHide: true, maxBuffer: 1 << 24 })
-const QUIET = ["--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter"]
+const DESKTOP = resolve(import.meta.dirname, "desktop.ps1")
+// Where nobody looks, it draws all the same.
+const QUIET = ["--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-workspace-trust", "--skip-welcome", "--skip-release-notes", "--disable-updates", "--disable-crash-reporter"]
 
 /** The installed VS Code, with everything of its own in the world's folder. `exe`: the folder it is installed in; `settings`: more of its settings. */
 export class Code {
-	begun = Date.now()
+	/** How often one of its windows was found in front of the user's, and what had to be ended because it didn't end by itself. */
+	front = 0
+	ended = []
 
 	constructor(world, { exe = "C:/Program Files/Microsoft VS Code", settings = {} } = {}) {
 		Object.assign(this, { world, exe })
 		this.profile = join(world.folder, "vscode")
 		this.extensions = join(world.folder, "extensions")
-		this.notes = join(world.folder, "gits")
-		mkdirSync(this.notes, { recursive: true })
 		mkdirSync(join(this.profile, "User"), { recursive: true })
 		writeFileSync(join(this.profile, "User/settings.json"), JSON.stringify({
 			"chat.disableAIFeatures": true, "telemetry.telemetryLevel": "off", "update.mode": "none", "extensions.autoUpdate": false, "extensions.autoCheckUpdates": false,
-			"window.dialogStyle": "custom", "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all", "workbench.secondarySideBar.defaultVisibility": "hidden",
+			"window.dialogStyle": "custom", "files.simpleDialog.enable": true, "workbench.startupEditor": "none", "git.openRepositoryInParentFolders": "never", "window.restoreWindows": "all", "workbench.secondarySideBar.defaultVisibility": "hidden",
 			// It would fetch types from npm.
 			"typescript.disableAutomaticTypeAcquisition": true, "js/ts.tsserver.automaticTypeAcquisition.enabled": false, ...settings,
 		}))
 		this.storage = join(this.profile, "User/globalStorage/arbor.arbor")
 		this.place = [`--user-data-dir=${this.profile}`, `--extensions-dir=${this.extensions}`]
-	}
-
-	/** Each git that VS Code asks notes itself in a folder of its own. */
-	env() {
-		return { ...this.world.env(), GIT_TRACE2_EVENT: this.notes }
 	}
 
 	/** Every place it works in is in this try-out's own folder, and none is one of the user's. */
@@ -124,10 +123,21 @@ export class Code {
 		must(same(home, this.world.home) && same(storage, this.storage) && kept, { home, storage, kept })
 	}
 
+	/** Its program with these words, on the desktop that nobody sees. */
+	run(...words) {
+		const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", DESKTOP, "arbor-try-out", join(this.exe, "Code.exe"), ...this.place, ...QUIET, ...words],
+			{ env: this.world.env(), stdio: ["ignore", "pipe", "inherit"], windowsHide: true })
+		child.stdout.on("data", (text) => {
+			this.front += Number(/In front: (\d+)/.exec(text)?.[1] ?? 0)
+			this.ended.push(...[...String(text).matchAll(/^Left: (.*)$/gm)].map(([, what]) => what.slice(0, 200).trim()))
+		})
+		return child
+	}
+
 	/** Without folders it opens what was open. */
 	async start(...folders) {
 		const begun = Date.now()
-		this.child = spawn(join(this.exe, "Code.exe"), [...this.place, ...QUIET, "--remote-debugging-port=0", ...folders], { env: this.env(), stdio: "ignore" })
+		this.child = this.run("--remote-debugging-port=0", ...folders)
 		this.devtools = await until("VS Code's debugging port", () => Devtools.of(this.profile, 1000).catch(() => null), 60_000)
 		this.window = await this.windowOf()
 		return Date.now() - begun
@@ -136,7 +146,7 @@ export class Code {
 	/** One more window beside the first. */
 	async another(folder) {
 		const { targetId } = this.window
-		spawn(join(this.exe, "Code.exe"), [...this.place, ...QUIET, "--new-window", folder], { env: this.env(), stdio: "ignore" })
+		this.run("--new-window", folder)
 		return this.windowOf([targetId])
 	}
 
@@ -150,15 +160,22 @@ export class Code {
 		const target = await until("a window of VS Code", async () => (await this.devtools.send("Target.getTargets")).targetInfos
 			.find(({ type, url, targetId }) => type === "page" && url.includes("workbench") && !not.includes(targetId)), 60_000)
 		const window = await this.devtools.attach(target.targetId)
+		// To it, it is in front, as it would be where a user looks.
+		await window.send("Emulation.setFocusEmulationEnabled", { enabled: true })
 		await until("its side bar's icons", () => window.run("Boolean(document.querySelector('.activitybar .action-item'))").catch(() => false), 60_000)
 		return window
 	}
 
 	async command(title, window = this.window) {
-		await window.key("F1")
 		// A page that had the keyboard may take it back once more: what is typed then would go into its message.
 		const ready = () => window.run("document.hasFocus() && document.activeElement?.matches('.quick-input-widget input')")
-		await until("the command palette", async () => (await ready()) && (await wait(150), ready()))
+		const opened = () => until("the command palette", async () => (await ready()) && (await wait(150), ready()), 3000)
+		// At a first start VS Code lays Arbor's walkthrough over everything, which closes it once.
+		for (let tries = 0; ; tries++) {
+			await window.key("F1")
+			if (await opened().catch((error) => { if (tries === 4) throw error })) break
+			await window.key("Escape")
+		}
 		await window.send("Input.insertText", { text: title })
 		await until(`the command "${title}"`, () => window.run(`[...document.querySelectorAll(".quick-input-list .monaco-list-row")].some((row) => row.ariaLabel?.includes(${JSON.stringify(title)}))`))
 		await window.key("Enter")
@@ -174,8 +191,12 @@ export class Code {
 
 	/** Arbor's page in the tab that is in front; `not`: the page that is there until now. */
 	async tab(window = this.window, not = null) {
-		const id = await until("a tab with a page", () => window.run(`[...document.querySelectorAll("iframe.webview.ready")].find((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50 && one.name !== ${JSON.stringify(not?.id ?? "")})?.name`), 20_000)
-		return this.pageOf(id, window)
+		const inFront = () => window.run(`[...document.querySelectorAll("iframe.webview.ready")].find((one) => one.checkVisibility({ visibilityProperty: true }) && one.getBoundingClientRect().width > 50 && one.name !== ${JSON.stringify(not?.id ?? "")})?.name`)
+		// In a tab's first moments VS Code may put another frame in the place of the first.
+		return until("a tab with a page", async () => {
+			const id = await inFront()
+			return id && this.pageOf(id, window).catch((error) => { if (!/gone|not found|No target|the tab's frame/.test(error.message)) throw error })
+		}, 30_000)
 	}
 	async pageOf(id, window = this.window) {
 		const target = await until("the tab's frame", async () => (await this.devtools.send("Target.getTargets")).targetInfos.find(({ url }) => url.includes(`id=${id}`)))
@@ -222,27 +243,15 @@ export class Code {
 		return window.run(`[...document.querySelectorAll(".tabs-container [role=tab]")].map((tab) => tab.ariaLabel)`)
 	}
 
+	/** Closes it, and waits until all that it began is over. VS Code's git part may leave gits that wait for ever: `desktop.ps1` ends them. */
 	async quit() {
+		if (this.child.exitCode !== null) return
 		const gone = new Promise((done) => this.child.once("exit", done))
-		this.devtools.send("Browser.close").catch(() => {})
-		await Promise.race([gone, wait(15_000)])
-		this.end()
-	}
-
-	/** The gits that this window has caused: each has noted its process id and when it began, in the name of a file. */
-	gits() {
-		return (existsSync(this.notes) ? readdirSync(this.notes) : []).map((name) => /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)\.(\d{3})\d*Z-\w+-P([\da-f]{8})/.exec(name)).filter(Boolean)
-			.map(([, year, month, day, hour, minute, second, ms, id]) => ({ id: parseInt(id, 16), at: Date.UTC(year, month - 1, day, hour, minute, second, ms) }))
-	}
-
-	/**
-	 * Ends what is left of it, all begun since: programs with this try-out's own folder in their command line, and what VS Code
-	 * asked git as it went, which then may wait for ever. Nothing else is touched, also when it has the number of a git that is over.
-	 */
-	end() {
-		const own = this.gits().map(({ id, at }) => `"${id}" = ${at}`).join("; ")
-		const begun = "([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds()"
-		powershell(`$own = @{ ${own} }; Get-CimInstance Win32_Process -Filter "Name = 'Code.exe' or Name = 'node.exe' or Name = 'git.exe'" | Where-Object { ${begun} -ge ${this.begun} -and (($_.Name -ne 'git.exe' -and $_.CommandLine -and $_.CommandLine.Contains('${this.world.folder}\\')) -or ($_.Name -eq 'git.exe' -and $own.ContainsKey("$($_.ProcessId)") -and [Math]::Abs($own["$($_.ProcessId)"] - ${begun}) -lt 5000)) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`)
+		this.devtools?.send("Browser.close").catch(() => {})
+		if (await Promise.race([gone.then(() => true), wait(25_000)])) return
+		this.ended.push("VS Code itself")
+		this.child.kill()
+		await gone
 	}
 
 	/** What VS Code's messages say right now. */

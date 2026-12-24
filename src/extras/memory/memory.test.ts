@@ -202,7 +202,7 @@ test("the end of the program waits for what is not written yet, and a new start 
 });
 
 test("a turn that was missed is read from the chat; what was forgotten or said while it was off stays away", async () => {
-	const { memory, host, tell, written, find } = start();
+	const { memory, host, folder, tell, written, find } = start();
 	const session = (updated: number, state: State = "idle") => void (host.list = [madeUpSession({ id: "one", title: "One", folder: "C:/x", updated, state })]);
 	const complete = async () => {
 		await memory["complete"]();
@@ -231,12 +231,41 @@ test("a turn that was missed is read from the chat; what was forgotten or said w
 	await memory.memory.forget("one");
 	await complete();
 	expect(await find("wool")).toEqual([]);
-	host.settings["memory.on"] = false;
+	// While it is off not even an id or a time is written.
+	const rows = () => {
+		const db = new DatabaseSync(Store.newest(folder), { readOnly: true });
+		const found = db.prepare("SELECT id, updated FROM sessions ORDER BY id").all();
+		db.close();
+		return found;
+	};
+	const turn = (on: boolean) => {
+		host.settings["memory.on"] = on;
+		memory.source.changed?.("settings");
+	};
+	const before = rows();
+	turn(false);
+	const off = { ...madeUpSession({ id: "off", updated: Date.now(), state: "idle" }) };
+	host.list.push(off);
+	host.chats.off = [answer(1, "linen one", Date.now())];
+	memory.source.turnEnded?.(off, host.chats.off);
 	tell("one", answer(6, "wool six"));
 	await written();
-	host.settings["memory.on"] = true;
+	await complete();
+	expect(rows()).toEqual(before);
+	await sleep(5);
+	turn(true);
+	await written();
 	await complete();
 	expect(await find("wool")).toEqual([]);
+	expect(await find("linen")).toEqual([]);
+	// The turn that ends now began while it was off.
+	await sleep(5);
+	host.chats.off.push(answer(2, "linen two", Date.now()));
+	off.updated = Date.now();
+	memory.source.turnEnded?.(off, host.chats.off);
+	await written();
+	expect(await find("linen")).toEqual(["linen two"]);
+	expect((await memory.memory.counts()).sessions).toBe(1);
 });
 
 test("many chats from an older Arbor are read one by one, and nobody is held up meanwhile", async () => {

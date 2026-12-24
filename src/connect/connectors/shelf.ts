@@ -14,13 +14,18 @@ import { type Home, runJob, runTests } from "./process";
 
 const TEST_TIME = 3 * 60_000;
 const DESCRIBE_TIME = 20_000;
+/** Versions of what came with Arbor before. Where one of them is still as it came, the new one takes its place. */
+export const BEFORE = ["d984882b77caa6236f9585dc392b9549c2b8724fbf0d50ecc56919ddfd829cbe"];
 
 interface Kept {
-	tested: string; // The files that passed, as one hash.
+	tested: string; // The files that passed, as one hash,
+	files?: Sums; // and each of them.
 	actions: Action[]; gaps: string[];
 	off?: boolean;
 	seen: Record<string, Protection>; // The strictest of each action.
 }
+
+type Sums = Record<string, string>;
 
 export interface Entry extends Manifest {
 	name: string; folder: string; on: boolean;
@@ -32,7 +37,7 @@ export interface Entry extends Manifest {
 export class Shelf {
 	readonly folder: string;
 	private readonly kept: JsonFile;
-	private readonly hashes = new Map<string, { stamp: string; hash: string }>();
+	private readonly hashes = new Map<string, { stamp: string; hash: string; sums: Sums }>();
 
 	constructor(private readonly home: Home) {
 		this.folder = home.folder;
@@ -42,13 +47,14 @@ export class Shelf {
 	/** Puts the connector that comes with Arbor there, once: whoever takes it away has seen the last of it. */
 	async bring(name: string, signal: AbortSignal): Promise<void> {
 		const to = join(this.folder, name);
-		if (existsSync(to) || name in this.kept.read()) return;
+		const isThere = existsSync(to);
+		if (isThere ? !BEFORE.includes(this.hash(to).hash) : name in this.kept.read()) return;
 		cpSync(join(this.home.files, "connectors", name), to, { recursive: true });
 		await this.test(name, signal);
 	}
 
 	private keptOf(name: string): Kept {
-		return (this.kept.read() as Record<string, Kept>)[name] ?? { tested: "", actions: [], gaps: [], seen: {} };
+		return { tested: "", actions: [], gaps: [], seen: {}, ...(this.kept.read() as Record<string, Partial<Kept>>)[name] };
 	}
 
 	private keep(name: string, change: Partial<Kept>): void {
@@ -80,10 +86,13 @@ export class Shelf {
 		if (!files.some(([file]) => file === "actions.mjs" || file === "connector.json")) return null;
 		const manifest = manifestOf(folder);
 		const kept = this.keptOf(name);
-		const isTested = kept.tested === this.hash(folder, files);
+		const { hash, sums } = this.hash(folder, files);
+		const isTested = kept.tested === hash;
+		const now = !kept.tested ? "It is new." : `It was changed since its tests passed${kept.files ? ` (${
+			changed(kept.files, sums)}). What it writes itself belongs in ctx.dataDir` : ""}.`;
 		const fault = !/^[a-z0-9][a-z0-9-]{0,63}$/.test(name) ? "Its folder's name must be lower-case letters, digits and \"-\"."
 			: manifest.fault || (
-				isTested ? "" : `It is new or was changed since its tests passed. Run connectors_test for ${name} first.`
+				isTested ? "" : `${now} Run connectors_test for ${name} first.`
 			);
 		return {
 			...manifest, title: manifest.title || name, name, folder, on: !kept.off,
@@ -92,18 +101,20 @@ export class Shelf {
 		};
 	}
 
-	private hash(folder: string, files: [string, string][]): string {
+	private hash(folder: string, files = filesOf(folder)): { hash: string; sums: Sums } {
 		const stamp = files.flat().join("|");
 		const known = this.hashes.get(folder);
-		if (known?.stamp === stamp) return known.hash;
+		if (known?.stamp === stamp) return known;
 		const all = createHash("sha256");
+		const sums: Sums = {};
 		for (const [file] of files) {
 			const bytes = readFileSync(join(folder, file));
 			all.update(`${file}\0${bytes.length}\0`).update(bytes);
+			sums[file] = createHash("sha256").update(bytes).digest("hex").slice(0, 16);
 		}
-		const hash = all.digest("hex");
-		this.hashes.set(folder, { stamp, hash });
-		return hash;
+		const now = { stamp, hash: all.digest("hex"), sums };
+		this.hashes.set(folder, now);
+		return now;
 	}
 
 	/** Runs its tests and reads its actions. When all goes well it counts from now on. */
@@ -113,7 +124,7 @@ export class Shelf {
 		const { folder } = before;
 		const manifest = manifestOf(folder);
 		if (manifest.fault) return { ok: false, output: manifest.fault, entry: before };
-		const hash = this.hash(folder, filesOf(folder));
+		const { hash, sums } = this.hash(folder);
 		const tests = testFiles(folder);
 		if (!tests.length) return { ok: false, output: "It has no tests: write tests/<name>.test.mjs.", entry: before };
 		const { passed, output } = await runTests(this.home, tests, folder, TEST_TIME, signal);
@@ -127,11 +138,20 @@ export class Shelf {
 		const actions = raw.map((action) => {
 			const fault = action.fault ?? (names.has(action.name) ? "two actions have this name" : undefined);
 			names.add(action.name);
-			return { ...action, fault, kind: kindOf(manifest, action.name, action.kind) };
+			const kind = kindOf(manifest, action.name, action.kind);
+			return { ...action, fault, kind, byName: (action.kind === "read" && kind !== "read") || undefined };
 		});
 		if (!actions.length) return { ok: false, output: "actions.mjs has no actions.", entry: before };
-		if (hash !== this.hash(folder, filesOf(folder)))
-			return { ok: false, output: "Its files were changed while the tests ran. Run them again.", entry: before };
+		const after = this.hash(folder);
+		if (hash !== after.hash)
+			return {
+				ok: false, entry: before,
+				output: `Its files were changed while the tests ran: ${changed(sums, after.sums)}. If the tests wrote that, have `
+					+ `them `
+					+ "write to the temp folder, and an action to ctx.dataDir: what stands beside the code counts as code. Then "
+					+ `run `
+					+ `them again.`,
+			};
 		const { seen } = this.keptOf(name);
 		for (const action of actions) {
 			const now = protectionOf(action);
@@ -139,7 +159,7 @@ export class Shelf {
 				seen[action.name] = now;
 		}
 		const kinds: Fields = Object.fromEntries(raw.map((action) => [action.name, action.kind]));
-		this.keep(name, { tested: hash, actions, gaps: gapsOf(folder, manifest, actions, kinds), seen });
+		this.keep(name, { tested: hash, files: sums, actions, gaps: gapsOf(folder, manifest, actions, kinds), seen });
 		return { ok: true, output, entry: this.get(name)! };
 	}
 
@@ -160,7 +180,16 @@ export class Shelf {
 	}
 }
 
-/** Every file of a connector with its time and size, in one order on every system. */
+/** The files that came, went or are others now. */
+function changed(before: Sums, now: Sums): string {
+	const names = [...new Set([...Object.keys(before), ...Object.keys(now)])].filter((name) => before[name] !== now[name]);
+	return names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
+}
+
+/**
+ * Every file of a connector that its code can load (`runner.mjs` refuses all others), with its time and size, in one order on every
+ * system.
+ */
 function filesOf(folder: string): [string, string][] {
 	const found: [string, string][] = [];
 	const walk = (at: string, depth: number) => {

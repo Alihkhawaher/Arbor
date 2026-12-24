@@ -1,15 +1,16 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import http from "node:http";
+import http, { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import type { ModelInfo, Tool, ToolContext, ToolResult } from "../../api";
-import { MODEL, madeUpContext, madeUpHost, tempFolder } from "../../testing";
+import { MODEL, madeUpContext, madeUpHost, madeUpSession, tempFolder } from "../../testing";
 import type { Fields } from "../util";
 import { VaultStore } from "../vault/store";
 import { plainType, typeByName, typeOf } from "./kinds";
 import { MediaTools } from "./make";
+import { Offers } from "./offers";
 import { asksToRead, placeFor, save } from "./places";
 
 const KEY = "made-up-key-0123456789";
@@ -352,6 +353,39 @@ test("a session whose server has nothing gets the one in the settings, with its 
 	const { call } = await open({ url: "", settings: { "media.server": server.url.replace("http://", "").replace("/v1", "/") } });
 	expect((await call("generate_image", { prompt: "A cat", model: "painter" })).ok).toBe(true);
 	expect(server.asked.every(({ key }) => key === "Bearer another-made-up-key")).toBe(true);
+});
+
+test("the media server's key is for the address that it was typed in for", async () => {
+	const seen: string[] = [];
+	const serve = async (name: string) => {
+		const server = createServer((asked, answer) => {
+			const { authorization = "no key" } = asked.headers;
+			seen.push(`${name} ${authorization}`);
+			answer.writeHead(authorization === "no key" ? 401 : 200, { "content-type": "application/json" }).end('{"data": []}');
+		});
+		await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+		return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`, stop: () => server.close() };
+	};
+	const [first, second] = [await serve("first"), await serve("second")];
+	const folder = tempFolder();
+	await vault.set("media/key", "key-of-the-first", "the test");
+	const host = madeUpHost({ settings: { "media.server": first.url } });
+	const offers = new Offers(join(folder, "media-models.json"), vault);
+	offers.start(host);
+	await wait(() => seen.length);
+	host.settings["media.server"] = second.url;
+	offers.renew("settings");
+	await wait(() => seen.length > 1);
+	expect(seen).toEqual(["first Bearer key-of-the-first", "second no key"]);
+	const server = await offers.server(madeUpSession(), new AbortController().signal, () => {});
+	expect(await server.models().catch(String)).toContain(`was given for ${new URL(first.url).origin}`);
+	expect(readFileSync(join(folder, "media-key.json"), "utf8")).not.toContain("key-of-the-first");
+
+	await vault.set("media/key", "key-of-the-second", "the test"); // Typed in again.
+	offers.renew("vault");
+	await wait(() => seen.at(-1)?.includes("Bearer"));
+	expect(seen.at(-1)).toBe("second Bearer key-of-the-second");
+	for (const one of [offers, first, second]) one.stop();
 });
 
 test("a picture: streamed, plain, by its address, several", async () => {

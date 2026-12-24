@@ -6,12 +6,19 @@
 Programs on this computer, servers on the web (streamable HTTP and the older form with events), and signing in by the browser
 (OAuth).
 
-- **Secrets don't stay in the file.** A key typed into an entry moves to the vault, and `${vault:name}` stands in its place.
-  `${env:NAME}` reads a variable.
+- **Secrets go into the vault, as far as Arbor can tell them.** A key typed into an entry moves there, and `${vault:name}` stands in
+  its place. It is told by its name: a variable, a header, an option, a part of an address, a field of JSON, or a pair in a list with `;`
+  as databases have it. What has no such name **stays in the file as it was typed**: a key alone among the arguments, in the path of
+  an address, or under a name that says nothing. Write `${vault:name}` there yourself. `${env:NAME}` reads a variable.
+- **A key is for the address it was typed in for.** When an entry gets another server, or is copied, the key has to be typed in again. To
+  a far server a key goes only by https; http is for this computer and the user's own network.
+- **What a server is**: its address, or its command, arguments, folder and environment. When one of these changes, the lasting yeses for
+  its tools end, and an entry that was changed in the file has to be saved once in the settings before it gets its secrets.
 - **The list of tools is kept.** A chat has the same tools before a server is up, and a server starts when it is first called. One
   that has ended is started again.
 - A tool's own word decides whether it asks: `readOnlyHint` runs, `destructiveHint` always asks, the others ask in Auto. In Plan
   mode only the first kind runs.
+- Pictures and other files that tools give are kept with the session, and go when it is deleted.
 - **Exa's web search** is there from the start, as it needs no key. Its server is asked for its tools at the very first start, before the
   user does anything (the owner, 2026-12-23), so that the first chat has a web search. It gets the program's name and version, no more.
   Without a network that costs no time and shows no error. Whoever removes it doesn't get it again.
@@ -27,25 +34,33 @@ written for the model in `src/connect/files/BUILD.md`. What matters behind that:
   looks for one.
 - **The guide comes by itself.** Nobody reads a file of rules in time. So the first change through a connector in a session gives
   back its guide and does nothing, the first look brings what to watch for, and a call that fails brings the action's guide.
-- **Nothing runs before its tests pass**, for the files as they are now.
+- **Nothing runs before its tests pass**, for the files as they are now. Code from anywhere else (`node_modules`, another connector, a
+  link out of the folder) isn't loaded, as nobody would notice its change. Not covered is what a connector's code does by itself: a
+  file that it reads and runs as code, or another program that it starts.
+- **What models wrote stays theirs.** A new session is told what connectors there are, with the notes in `connectors/RULES.md`, as
+  notes of earlier sessions. What the user wants of connectors belongs in the user's rules.
 - **Guards** hold an action back: always, until other actions ran in the same session, or until its own check says yes. Arbor
   remembers the strictest guard it has seen. An action that lost a part of it asks the user until they agree.
+- An action that only reads asks when an address among its arguments leads into the user's own network, as the web tool does.
 - Each call has a process and a time limit of its own.
 
-*Quick checks* comes along as an example.
+*Quick checks* comes along as an example. A newer version takes its place as long as nobody changed it.
 
 ## The vault
 
 Keys and passwords, each one sealed by itself (AES-256-GCM) and tied to its name, with a log of who read or changed what.
 
 - **No model sees a value.** It sees names, and can ask the user to type one in (`vault_ask`). Connectors, MCP servers and providers
-  read them in the program. If a connector gives one back, it is cut out of the answer, in base64 and in an address too.
+  read them in the program. If a connector gives one back, it is cut out of the answer, in base64 and in an address too. One of
+  fewer than eight characters is cut out only as a whole word, and one of fewer than four not at all.
 - **A connector has its own secrets**, by plain names. One with a slash in it (`weather/api_key`) is the user's for any connector.
   Those of other connectors, of providers and of MCP servers it never gets.
 - **The key** is kept by the system: on Windows sealed for this user, on macOS in the keychain, on Linux in the desktop's keyring;
   where there is none, in a file that only the user can read. So the extension and the terminal share one vault. A key that can't be
-  read is an error and never a reason to make a new one.
-- A secret of a provider goes only to that provider's address. When its address changes, the key has to be given again.
+  read is an error and never a reason to make a new one. Windows seals it through its own PowerShell, also where a company's policy
+  holds that to its own commands. Where PowerShell is forbidden altogether nothing is kept, and the error says so.
+- A secret of a provider goes only to that provider's address, and so do the key of the media server (`media/key`) and those of MCP
+  servers. When the address changes, the key has to be given again.
 - On its page a value shows only while the user wants to see it, and that is logged.
 
 ## Pictures, speech, video

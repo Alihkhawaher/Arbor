@@ -39,7 +39,7 @@ const SETTINGS: Setting[] = [
 	},
 	line(SERVER, "Media server", "The address of a server with OpenAI's endpoints for pictures, speech and video, for sessions "
 		+ "whose own server has none. "
-		+ "Its key goes into the vault under the name media/key."),
+		+ "Its key goes into the vault under the name media/key. It is for this server only: another one needs it typed in again."),
 	line(MADE, "Folder for what is made", "Inside of the session's folder.", "media"),
 	line(FFMPEG, "ffmpeg", "Where the program is, if it isn't found by itself. Videos, most sounds and large pictures need it."),
 ];
@@ -67,7 +67,10 @@ export function openConnect({ data, files, openLink, old }: Given): Connect {
 			changed: (what) => media.renew(what),
 			tools: (session) => [...connectors.tools(), ...vaultTools(vault), ...media.tools(session), ...mcp.tools(session)],
 			prompt: async () => connectors.prompt(),
-			sessionGone: (session) => connectors.forget(session),
+			sessionGone: (session) => {
+				connectors.forget(session);
+				mcp.sessionGone(session);
+			},
 			async stop() {
 				media.stop();
 				connectors.stop();

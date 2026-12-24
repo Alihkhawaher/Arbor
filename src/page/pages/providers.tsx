@@ -6,17 +6,16 @@ import { formOf, useKept } from "../kept";
 import { askModels, LOADS, loadModels, useOffered } from "../models";
 import { Button, IconButton, Link } from "../parts/button";
 import { Choice } from "../parts/choice";
-import { Dialog } from "../parts/dialog";
 import { Field } from "../parts/field";
 import { Mark } from "../parts/mark";
 import { List, Row } from "../parts/row";
-import { Sure } from "../parts/sheet";
+import { FormDialog, Sure } from "../parts/sheet";
 import { arbor, run, useAsked } from "../program";
 import { many } from "../say";
 import { useEffect, useId, useRef, useState } from "../view";
 
-/** The fields of one provider, filled in, tried and saved. `first`: there was none before. `onSaved`: it has models, too. */
-export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; first?: boolean; onSaved: () => void }) {
+/** The fields of one provider, filled in, tried and saved. `first`: there was none before. `onSaved`: it has models, too. `onChanged`: something is typed that isn't saved, or no more. */
+export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; begin?: string; first?: boolean; onSaved: () => void; onChanged?: (changed: boolean) => void }) {
 	const [typed] = useState(() => formOf<{ id: string; name: string; values: Record<string, string> }>(`provider ${p.provider?.id ?? ""}`));
 	const [id, setId] = useState(p.provider?.known ?? typed?.id ?? p.begin ?? p.known[0]?.id ?? "");
 	const known = p.known.find((each) => each.id === id);
@@ -25,6 +24,9 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 	const [saved, setSaved] = useState(p.provider);
 	const isOpen = (key: string) => known?.fields.some((field) => field.key === key && !field.secret);
 	useKept(`provider ${saved?.id ?? ""}`, { id, name, values: Object.fromEntries(Object.entries(values).filter(([key]) => isOpen(key))) });
+	const now = JSON.stringify([name, values]);
+	const [last, setLast] = useState(JSON.stringify([p.provider?.name ?? "", {}]));
+	useEffect(() => p.onChanged?.(now !== last), [now === last]);
 	const [state, setState] = useState<{ busy: boolean; problem: string }>({ busy: false, problem: "" });
 	const loads = useOffered()?.some((each) => each.loads && (p.first || each.provider.id === saved?.id)) ?? false;
 	const own = useId();
@@ -45,6 +47,7 @@ export function ProviderForm(p: { known: KnownProvider[]; provider?: Provider; b
 			);
 			// It is kept, also when it doesn't answer: the next try changes this one.
 			setSaved(provider);
+			setLast(now);
 			const models = await askModels(provider.id, true);
 			setState({ busy: false, problem: models.length ? "" : "It answers, but has no models." });
 			if (models.length && !gone.current) p.onSaved();
@@ -92,7 +95,8 @@ export function Providers() {
 	const offered = useOffered();
 	const [open, setOpen] = useState<Provider | "new" | null>(null);
 	const [removing, setRemoving] = useState<Provider | null>(null);
-	const close = () => setOpen(null);
+	const [changed, setChanged] = useState(false);
+	const close = () => (setOpen(null), setChanged(false));
 	return (
 		<section aria-label="Providers">
 			<div className="title-line">
@@ -110,15 +114,12 @@ export function Providers() {
 			</List>
 			{offered?.length === 0 && <p className="quiet">None yet: add the server your models run on.</p>}
 			{open && known && (
-				<Dialog
-					title={open === "new" ? "Add a provider" : open.name} onClose={close}
-					foot={<>
-						{open !== "new" && <Button kind="risky" onPress={() => (setRemoving(open), close())}>Remove</Button>}
-						<Button kind="plain" keys="Esc" onPress={close}>Close</Button>
-					</>}
+				<FormDialog
+					title={open === "new" ? "Add a provider" : open.name} onClose={close} changed={changed} out="Close"
+					end={open !== "new" && <Button kind="risky" onPress={() => (setRemoving(open), close())}>Remove</Button>}
 				>
-					<ProviderForm known={known} provider={open === "new" ? undefined : open} onSaved={close} />
-				</Dialog>
+					<ProviderForm known={known} provider={open === "new" ? undefined : open} onSaved={close} onChanged={setChanged} />
+				</FormDialog>
 			)}
 			{removing && (
 				<Sure title={`Remove “${removing.name}”?`} does="Remove" onClose={() => setRemoving(null)} onYes={() => void run(arbor.backend.removeProvider(removing.id))}>

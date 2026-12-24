@@ -5,7 +5,7 @@ import { RotateCcw } from "../../view/icons";
 import { Button, Link } from "../parts/button";
 import { Field } from "../parts/field";
 import type { MarkState } from "../parts/mark";
-import { type MenuItems, useMenu } from "../parts/menu";
+import type { MenuItems } from "../parts/menu";
 import { Answers, Ask, Long, Mine, Path, Step, useSeen } from "../parts/turn";
 import { arbor, go, run, useClock, useSession } from "../program";
 import { lasted, many, short } from "../say";
@@ -42,16 +42,12 @@ const from = (origin: Origin): Child =>
 
 function Message({ item, hand }: { item: MessageItem; hand: Hand }) {
 	const own = item.from.by === "user";
-	const { open, menu } = useMenu(() => hand.menu(item), "Your message");
 	return (
-		<>
-			<Mine onMenu={own ? open : undefined}>
-				{!own && <div className="from">{from(item.from)}</div>}
-				{own ? item.text : <Text text={item.text} leads={hand.leads} />}
-				<Attached files={item.files} />
-			</Mine>
-			{menu}
-		</>
+		<Mine items={own ? () => hand.menu(item) : undefined}>
+			{!own && <div className="from">{from(item.from)}</div>}
+			{own ? item.text : <Text text={item.text} leads={hand.leads} />}
+			<Attached files={item.files} />
+		</Mine>
 	);
 }
 
@@ -250,6 +246,7 @@ export const Row = memo(function Row({ row, hand }: { row: Shown; hand: Hand }):
 			return (
 				<Step {...ends} state={item.level === "error" ? "failed" : undefined}>
 					<div className="note quiet" dir="auto">{withCode(item.text)}</div>
+					{item.undo && <Button icon={<RotateCcw size={16} />} onPress={() => void run(arbor.backend.undoRestore(followed.session))}>Undo</Button>}
 				</Step>
 			);
 		case "tool":

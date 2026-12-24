@@ -106,7 +106,7 @@ test("the move takes the user's settings, not those of the folder that is open",
 test("one message names what didn't come over, and tries again", async () => {
 	const opened: string[] = [];
 	const open = () => void opened.push("Schedules");
-	const nothing: Moved = { moved: [], schedules: [], failed: [], left: [], news: false, busy: false };
+	const nothing: Moved = { moved: [], schedules: [], notes: [], failed: [], left: [], news: false, busy: false };
 	await tell(async () => nothing, open);
 	await tell(async () => ({ ...nothing, busy: true }), open);
 	expect(code.said).toEqual([]);
@@ -142,6 +142,10 @@ test("one message names what didn't come over, and tries again", async () => {
 			+ "Left behind: The provider a, The provider b, The provider c, The provider d and 2 more.",
 	]);
 	expect(opened).toEqual([]);
+
+	code.said = [];
+	await tell(async () => ({ ...nothing, moved: ["1 connector"], notes: ["The connectors are elsewhere now."], news: true }), open);
+	expect(code.said).toEqual(["Arbor moved 1 connector over from the version before. The old files are still there. The connectors are elsewhere now."]);
 
 	// Schedules that came over are off: the message says so, and leads to them.
 	const daily = { what: 'the schedule "Daily"', why: "Each day at 08:00. It was on.", stopped: true };
