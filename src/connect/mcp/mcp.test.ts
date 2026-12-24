@@ -935,7 +935,7 @@ test("nothing is from before in a vault that is new, nor when a mark is taken ou
 	await at.servers.list();
 	await at.servers.stop();
 	await at.vault.close();
-	const row = program(folder);
+	const { env: _env, ...row } = program(folder); // With a key it would become another entry.
 	change(folder, row);
 	const plant = () => writeFileSync(join(folder, "mcp-kept.json"), JSON.stringify({ one: startedBefore(row) }));
 	for (const command of ["DELETE FROM meta WHERE name <> 'check'", "DELETE FROM meta", "DROP TABLE meta"]) {
