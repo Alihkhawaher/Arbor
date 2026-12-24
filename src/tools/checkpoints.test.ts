@@ -386,6 +386,55 @@ test("line ends that git would turn", async () => {
 	expect(p.text("a.txt")?.trim()).toBe("3");
 });
 
+for (const how of ["at once", "after a message", "after a commit"]) test(`a turn that 5.0.1 wrote down goes back with its line ends, ${how}`, async () => {
+	const p = await made({}, { commit: false });
+	const [crlf, lf] = ["1\r\n2\r\n", "1\n2\n"];
+	const users = (...args: string[]) => git(p.top, "-c", "core.autocrlf=true", "-c", "core.safecrlf=false", ...args);
+	await git(p.top, "config", "core.autocrlf", "true");
+	await git(p.top, "config", "filter.turn.clean", "tr a-z A-Z");
+	await git(p.top, "config", "filter.turn.smudge", "tr A-Z a-z");
+	const old: Record<string, string> = { "a.cmd": crlf, "a.sh": lf, "b.cmd": crlf, "b.sh": lf, "gone.cmd": crlf, "gone.sh": lf, "a.bin": "a\0\nb\n", "a.turn": "small\n" };
+	const fresh = { "new.cmd": `${crlf}new\r\n`, "new.sh": `${lf}new\n` };
+	for (const [name, text] of Object.entries({ ".gitattributes": "*.turn filter=turn\n", ...old })) p.write(name, text);
+	await new Promise((done) => setTimeout(done, 1_500)); // Else git doesn't trust the sizes in its index.
+	await users("add", "-A");
+	await git(p.top, "commit", "-q", "-m", "one");
+	for (const [name, text] of Object.entries(fresh)) p.write(name, text);
+	// As 5.0.1 did it: all goes into a copy of the user's index, byte for byte, and no list says what was turned before.
+	const own = join(p.data, "checkpoints", "one");
+	mkdirSync(join(own, "objects"), { recursive: true });
+	writeFileSync(join(own, "index"), readFileSync(p.at(".git/index")));
+	const env = { ...process.env, GIT_INDEX_FILE: join(own, "index"), GIT_OBJECT_DIRECTORY: join(own, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: p.at(".git/objects"),
+		GIT_ATTR_SOURCE: "4b825dc642cb6eb9a060e54bf8d69288fbee4904" };
+	const take = async () => {
+		await promisify(execFile)("git", ["-c", "core.autocrlf=false", "add", "-A"], { cwd: p.top, env, windowsHide: true });
+		return (await promisify(execFile)("git", ["write-tree"], { cwd: p.top, env, windowsHide: true })).stdout.trim();
+	};
+	const from = await take();
+	const now: Record<string, string | null> = { "a.cmd": `${crlf}3\r\n`, "a.sh": `${lf}3\n`, "b.cmd": "3\n", "b.sh": "3\r\n", "gone.cmd": null, "gone.sh": null, "a.bin": "c\0", "a.turn": "other\n", "new.cmd": "3\n", "new.sh": "3\r\n" };
+	const change = () => Object.entries(now).forEach(([name, text]) => (text === null ? rmSync(p.at(name)) : p.write(name, text)));
+	change();
+	writeFileSync(join(own, "state.json"), JSON.stringify({ turns: [{ item: 1, began: 1, ended: 2, by: 1, from, to: await take(), out: null, plain: false, alone: true }], undo: null, told: [] }));
+	if (how === "after a message") {
+		await p.points.make(p.session, 2, never);
+		p.points.ended(p.session, true);
+		await p.points.rest();
+	}
+	// Then no index knows the old files any more: they end as they do now, or as git gives them.
+	const isLost = how === "after a commit";
+	if (isLost) {
+		await users("add", "-A");
+		await git(p.top, "commit", "-q", "-m", "two");
+	}
+	const all = () => Object.fromEntries(Object.keys(now).map((name) => [name, p.text(name)]));
+	for (let n = 0; n < 2; n++) {
+		expect(await p.points.restore(p.session, 1)).toEqual([]);
+		expect(all()).toEqual({ ...old, ...fresh, ...(isLost && { "b.cmd": lf, "b.sh": crlf, "gone.sh": crlf }) });
+		expect(await p.points.undo(p.session)).toEqual([]);
+		expect(all()).toEqual(now);
+	}
+});
+
 test("what lies beside the session's folder has a copy only in git", async () => {
 	const p = await made({ "app/a.txt": "1", "lib/b.txt": "1", "lib/c.txt": "1" }, { sub: "app" });
 	p.write("lib/c.txt", "2");

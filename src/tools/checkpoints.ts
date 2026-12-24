@@ -12,7 +12,7 @@ import { ask, git, type Answer } from "./git";
 import { ByPath, isBusy, neighbours, openIn, verdict, type Side, type Step, type Turn } from "./history";
 import type { Copies } from "./losses";
 import { isAlive } from "./processes";
-import { isPointer, lookForTurned, names, objectOf, withReturns } from "./turned";
+import { indexed, isPointer, lookForTurned, names, objectOf, withReturns } from "./turned";
 import { set } from "./words";
 
 /** So many files go into one pack: a file for each is some ms of a virus scanner's time. */
@@ -135,6 +135,9 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		rmSync(`${index}.lock`, { force: true }); // Of a run that was killed: nobody else uses this index.
 		try {
 			if (!existsSync(index) || !existsSync(list)) {
+				// 5.0.1 had no such list. For its turns only the sizes in these two say how lines ended.
+				if (existsSync(index)) for (const [name, from] of [["index-501", index], ["index-501-user", repository.index]])
+					if (existsSync(from) && !existsSync(this.file(session.id, name))) copyFileSync(from, this.file(session.id, name));
 				rmSync(index, { force: true });
 				// The user's own knows the time of every file, so that only what is new has to be read.
 				if (existsSync(repository.index)) {
@@ -452,7 +455,7 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 				if (one && !isClear) continue;
 				written.delete(spelled(path));
 				found.nameOf(path);
-				add(path, { before: /^0+$/.test(old) ? null : { id: was, mode: old, turned: turned.has(rows[row + 1]) }, after: /^0+$/.test(mode) ? null : { id, mode }, sure: isClear, own: false });
+				add(path, { before: /^0+$/.test(old) ? null : { id: was, mode: old, turned: turns[at].turned === undefined && old.startsWith("100") ? "?" : turned.has(rows[row + 1]) }, after: /^0+$/.test(mode) ? null : { id, mode }, sure: isClear, own: false });
 			}
 			const rest = [...written.values()];
 			// Where a tree says all, a file that is in it and not among the rows is as it was. A restore writes down the others.
@@ -462,6 +465,27 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 			rest.forEach((one, at) => known[at] || byTool(one));
 		}
 		return found;
+	}
+
+	/** How files stood that 5.0.1 wrote down: as it kept them itself, as the size says that an index had, as they end now, or as git gives them. */
+	private async endsBefore(session: SessionInfo, repository: Repository, ids: string[]): Promise<(name: string, id: string, bytes: Buffer) => Promise<Buffer>> {
+		const own = ids.length ? (await this.run({ ...repository, env: { ...repository.env, GIT_ALTERNATE_OBJECT_DIRECTORIES: "" } }, ["cat-file", "--batch-check"], ids.map((id) => `${id}\n`).join(""))).out.toString() : "";
+		const kept = new Set([...own.matchAll(/^(\w+) blob/gm)].map(([, id]) => id));
+		const sizes = new Set<string>();
+		for (const name of ids.length ? ["index-501", "index-501-user"] : []) if (existsSync(this.file(session.id, name)))
+			for (const one of await indexed((args) => this.run({ ...repository, env: { GIT_INDEX_FILE: this.file(session.id, name) } }, args), this.ownIn(repository, session))) sizes.add(`${one.size} ${one.id} ${one.name}`);
+		return async (name, id, held) => {
+			if (kept.has(id)) return held;
+			const gits = (await this.need(repository, ["cat-file", "--filters", `--path=${name}`, id])).out;
+			// What a filter makes of it only git knows.
+			const bytes = print(gits) === print(held) ? held : Buffer.from(gits.toString("latin1").replaceAll("\r\n", "\n"), "latin1");
+			const [turned, path] = [withReturns(bytes), join(repository.top, name)];
+			if (sizes.has(`${bytes.length} ${id} ${name}`)) return bytes;
+			if (sizes.has(`${turned.length} ${id} ${name}`)) return turned;
+			const now = foundAt(path)?.isFile() ? readFileSync(path) : null;
+			const lines = now?.toString("latin1").match(/\r?\n/g);
+			return !now || !lines || gits.includes(0) ? gits : print(now) === print(bytes) ? now : 2 * lines.filter((end) => end.length > 1).length > lines.length ? turned : bytes;
+		};
 	}
 
 	/** What stands there now, by the tree of now where the file is in it. */
@@ -572,12 +596,15 @@ export class OwnCheckpoints implements Checkpoints, Copies {
 		const stuck: string[] = [];
 		const files = new Map<string, Side>();
 		const pointers = new Set<string>();
+		const before = [...steps.values()].map(([{ before }]) => before).filter((side) => side && side !== "?" && "id" in side && side.turned === "?") as { id: string }[];
+		const ends = repository && await this.endsBefore(session, repository, before.map(({ id }) => id));
 		/** As it stood, byte for byte: also a file that git holds otherwise. */
 		const whole = async (name: string, side: Side): Promise<Side> => {
-			if (!repository || side === null || side === "?" || !("id" in side) || !side.turned) return side;
+			if (!repository || !ends || side === null || side === "?" || !("id" in side) || !side.turned) return side;
 			const bytes = (await this.contents(repository, [side.id])).get(side.id) as Buffer;
 			if (isPointer(bytes)) return pointers.add(name) && side;
-			const { id, packed } = objectOf(withReturns(bytes), side.id);
+			const { id, packed } = objectOf(side.turned === "?" ? await ends(name, side.id, bytes) : withReturns(bytes), side.id);
+			if (id === side.id) return side;
 			const place = this.file(session.id, join("objects", id.slice(0, 2), id.slice(2)));
 			mkdirSync(dirname(place), { recursive: true });
 			if (!existsSync(place)) writeWhole(place, packed);

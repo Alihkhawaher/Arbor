@@ -9,14 +9,14 @@ export interface Turn {
 	began: number; ended: number | null; by: number; // The process, which may have been ended before the turn was.
 	from: string | null; to: string | null; // The files before and after it, as trees. Without the second nobody knows what else it changed.
 	out: string | null; // The file with the names that were there and aren't in `from`.
-	turned?: string | null; turnedTo?: string | null; // Those with the names whose bytes git holds otherwise, before and after it.
+	turned?: string | null; turnedTo?: string | null; // Those with the names whose bytes git holds otherwise, before and after it. Not there at all in a turn of 5.0.1.
 	plain: boolean; // Only Arbor's own tools changed files, and they wrote down which.
 	alone: boolean; // No other session was at work in the folder.
 	part?: "open" | "some"; // A restore that isn't through. "open": `to` says what it was to do, and nobody looked yet what it did.
 }
 
 /** What a file is: not there, an object of git's, a content by its print (`copy`: it is in `Changes`), or what nobody can say. */
-export type Side = null | "?" | { id: string; mode: string; turned?: boolean } | { print: string; copy?: string; mode?: number };
+export type Side = null | "?" | { id: string; mode: string; turned?: boolean | "?" } | { print: string; copy?: string; mode?: number };
 /** `own`: from the tools' own list. Not `sure`: another session, or nobody knows who, may have done it. */
 export interface Step { before: Side; after: Side; sure: boolean; own: boolean }
 
