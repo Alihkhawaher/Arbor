@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Check, Need, SessionChange } from "../api";
-import { always, end, fails, kit, type Kit, sleep, tool, until, yes } from "./kit.test";
+import { always, end, fails, forever, kit, type Kit, sleep, tool, until, yes } from "./kit.test";
 
 afterEach(end);
 
@@ -596,4 +596,45 @@ test("a tool that asks after the stop hears nothing, and nobody is asked", async
 	await until(() => heard !== "nothing yet");
 	expect(heard).toBe(false);
 	expect([(await it.info(id)).now, nows(it, id).at(-1)]).toEqual([null, null]);
+});
+
+test("the row says who refused it, also when the chat is opened again", async () => {
+	const by = async (needs: Need[], session: SessionChange, answer?: Parameters<Kit["backend"]["answer"]>[2], inPlan: true | string = true) => {
+		const act = tool("do", { check: { needs, inPlan }, kind: "command" });
+		const it = await kit([one(), done], [act]);
+		const id = await it.start(undefined, { mode: session.mode });
+		if (session.asking) await it.backend.change(id, { asking: session.asking });
+		await it.backend.send(id, { text: "Go", files: [] });
+		if (answer) await it.backend.answer(id, (await it.waits(id)).id, answer);
+		await it.rests(id);
+		const [item] = await it.tools(id);
+		await it.engine.close();
+		const [later] = await (await kit([], [], { data: it.data })).tools(id);
+		expect([later.state, later.refusedBy]).toEqual([item.state, item.refusedBy]);
+		return `${item.state} ${item.refusedBy}`;
+	};
+	const no = { ...yes, yes: false };
+	expect(await by([ask], {}, no)).toBe("refused user");
+	expect(await by([ask], {}, { ...no, nobody: true })).toBe("refused nobody");
+	expect(await by([ask], {}, yes)).toBe("done undefined");
+	expect(await by([], { mode: "plan" }, undefined, "Not now.")).toBe("refused plan");
+	expect(await by([{ why: "It deletes", instead: "Move it.", always: true }], { asking: "bypass" })).toBe("refused guard");
+});
+
+test("where a call sends something stands in its row from when it runs, also after a stop and when the chat is opened again", async () => {
+	const act = tool("do", { kind: "command", check: { needs: [ask], to: ["harbour.example"], changes: undefined }, run: async (args, context) => (args.path ? forever(context) : { ok: true, text: "", left: true }) });
+	const it = await kit([one(), { calls: [{ name: "do", args: { path: "a" } }] }], [act]);
+	const id = await it.start("Go");
+	const first = await it.waits(id);
+	expect(first.to).toBeUndefined(); // The question says it, and nothing has left.
+	await it.backend.answer(id, first.id, yes);
+	const second = await it.waits(id);
+	await it.backend.answer(id, second.id, yes);
+	await until(async () => (await it.tools(id))[1].state === "running");
+	expect((await it.tools(id))[1].to).toEqual(["harbour.example"]);
+	await it.backend.stop(id);
+	await it.rests(id);
+	await it.engine.close();
+	const rows = await (await kit([], [], { data: it.data })).tools(id);
+	expect(rows.map(({ state, to, left }) => [state, to, left])).toEqual([["done", ["harbour.example"], true], ["stopped", ["harbour.example"], undefined]]);
 });

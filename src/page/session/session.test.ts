@@ -76,7 +76,7 @@ describe("how much shows", () => {
 		expect(words(edit(1), tests(2), edit(3), tests(4))).toBe("Changed a file, ran the test command, it ended without an error");
 		// Also a change that hasn't ended well may have done something; one that was refused did nothing.
 		expect(words(tests(1), tool(2, { kind: "edit", state: "running" }))).toBe("Changing a file, ran the test command");
-		expect(words(tests(1), tool(2, { kind: "edit", state: "refused", refusedBy: "user" }))).toBe("You said no to one change, ran the test command, it ended without an error");
+		expect(words(tests(1), tool(2, { kind: "edit", state: "refused", refusedBy: "user" }))).toBe('You said no to one change ("Read a.ts"), ran the test command, it ended without an error');
 		expect(["bun test src/a.ts", "npm test | tail", "npm test || true", "npm testing"].map((detail) => words(tests(1, { detail })))).toEqual([
 			"Ran the test command, it ended without an error", "Ran a command", "Ran a command", "Ran a command",
 		]);
@@ -90,8 +90,11 @@ describe("how much shows", () => {
 		expect(words(command(1, { state: "failed" }), command(2), command(3))).toBe("One command failed, 2 more ran after it");
 		expect(words(command(1), command(2, { state: "failed" }), command(3, { state: "failed" }), edit(4))).toBe("2 commands failed, one ran before them, changed a file");
 		expect(words(command(1, { state: "failed", took: null }), command(2))).toBe("One step failed, ran a command");
-		expect(words(command(1, { state: "refused" }), tool(2, { state: "failed" }), command(3, { state: "stopped" }), command(4, { state: "stopped" }))).toBe("One step failed, one command was refused, 2 commands were stopped");
-		expect((["user", "plan", "hook", "guard", "nobody"] as const).map((refusedBy) => words(command(1, { state: "refused", refusedBy })))).toEqual(["You said no to one command", ...Array(4).fill("One command was refused")]);
+		expect(words(command(1, { state: "refused" }), tool(2, { state: "failed" }), command(3, { state: "stopped" }), command(4, { state: "stopped" }))).toBe('One step failed, one command was refused ("npm test"), 2 commands were stopped');
+		expect((["user", "plan", "hook", "guard", "nobody"] as const).map((refusedBy) => words(command(1, { state: "refused", refusedBy })))).toEqual(['You said no to one command ("npm test")', ...Array(4).fill('One command was refused ("npm test")')]);
+		const no = (id: number, title: string) => command(id, { title, state: "refused", refusedBy: "user" });
+		expect(words(no(1, "ssh a make"), no(2, "git push"), no(3, "make"))).toBe('You said no to 3 commands ("ssh a make", "git push" and 1 more)');
+		expect(words(no(1, `echo ${"a".repeat(90)}`))).toBe(`You said no to one command ("echo ${"a".repeat(54)}…")`);
 		expect([words(thinking(1)), words(thinking(1, null)), words(tool(1, { state: "writing" })), words(tool(1, { state: "waits" }))]).toEqual(["Thought", "Thinking", "Working", "Waiting"]);
 		expect(plain([tool(1), command(2, { state: "running" })])).toEqual({ words: "Running a command, read a file", state: "working" });
 		expect([tool(1), tool(1, { title: 'Search "x"' }), tool(1, { kind: "mcp" })].map((item) => words({ ...item, state: "running" } as Item))).toEqual(["Reading a file", "Searching the files", "Using a connected tool"]);
@@ -105,8 +108,9 @@ describe("how much shows", () => {
 		// Without a place the known programs are named.
 		expect(line("git add . && git -C a push origin && curl -d @a example.org")).toBe("Used git push, curl, ran a command");
 		expect((["failed", "stopped", "running", "refused"] as const).map((state) => line("ssh a make", { state }))).toEqual([
-			"One command failed, may have used ssh", "One command was stopped, may have used ssh", "Running a command, using ssh", "One command was refused",
+			"One command failed, may have used ssh", "One command was stopped, may have used ssh", "Running a command, using ssh", 'One command was refused ("npm test")',
 		]);
+		expect([line("curl.exe -O example.com/a"), line("git.exe push")]).toEqual(["Used curl, ran a command", "Used git push, ran a command"]);
 		expect(line("ssh a make", { state: "failed", took: null })).toBe("One step failed");
 		expect(["git log --grep push", "echo curl"].map((each) => line(each))).toEqual(["Ran a command", "Ran a command"]);
 		const to = ["example.com"];
