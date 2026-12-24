@@ -319,6 +319,89 @@ test("line ends that git would turn", async () => {
 	expect(p.text("a.txt")?.trim()).toBe("3");
 });
 
+for (const how of ["false", "true", "input"]) test(`a restore gives back the very bytes, autocrlf ${how}`, async () => {
+	const p = await made({}, { commit: false });
+	await git(p.top, "config", "core.autocrlf", how);
+	await git(p.top, "config", "filter.turn.clean", "tr a-z A-Z");
+	await git(p.top, "config", "filter.turn.smudge", "tr A-Z a-z");
+	const texts: Record<string, string> = { "lf.sh": "1\n2\n", "crlf.txt": "1\r\n2\r\n", "both.txt": "1\r\n2\n", "none.txt": "1", "empty.txt": "",
+		"lf.unix": "1\n2\n", "crlf.unix": "1\r\n2\r\n", "lf.dos": "1\n2\n", "crlf.dos": "1\r\n2\r\n", "a.turn": "Mixed\n", "bin.raw": "a\0\r\nb\n" };
+	const rules = "*.unix text eol=lf\n*.dos text eol=crlf\n*.turn filter=turn\n";
+	const all = Object.fromEntries(["same/", "changed/", "new/"].flatMap((folder) => Object.entries(texts).map(([name, text]) => [folder + name, text])));
+	p.write(".gitattributes", rules);
+	for (const [name, text] of Object.entries(all)) if (!name.startsWith("new/")) p.write(name, text);
+	const users = (...args: string[]) => git(p.top, "-c", `core.autocrlf=${how}`, "-c", "core.safecrlf=false", ...args);
+	await users("add", "-A");
+	await git(p.top, "commit", "-q", "-m", "one");
+	for (const name of Object.keys(texts)) p.write(`changed/${name}`, all[`changed/${name}`] += texts[name].endsWith("\r\n") ? "3\r\n" : "3\n");
+	for (const name of Object.keys(texts)) p.write(`new/${name}`, texts[name]);
+	const bytes = () => Object.fromEntries(Object.keys(all).map((name) => [name, p.text(name)]));
+	const state = await users("status", "--porcelain=v2");
+	// By a command that changes them, one that deletes them and one that turns only their line ends.
+	const deeds: ((name: string) => void)[] = [(name) => p.write(name, "other\n"), (name) => rmSync(p.at(name)),
+		(name) => p.write(name, all[name].includes("\r") ? all[name].replaceAll("\r", "") : all[name].replaceAll("\n", "\r\n"))];
+	for (const [turn, deed] of deeds.entries()) {
+		await p.points.make(p.session, turn + 1, never);
+		for (const name of Object.keys(all)) deed(name);
+		p.points.ended(p.session, true);
+		const after = bytes();
+		expect(await p.points.restore(p.session, turn + 1)).toEqual([]);
+		expect(bytes()).toEqual(all);
+		await p.points.undo(p.session);
+		expect(bytes()).toEqual(after);
+		await p.points.restore(p.session, turn + 1);
+		expect(bytes()).toEqual(all);
+	}
+	expect(await users("status", "--porcelain=v2")).toBe(state);
+});
+
+test("a file that git holds as a pointer comes back through the user's git", async () => {
+	const p = await made({}, { commit: false });
+	// Stands for git-lfs: what is committed names the content, which lies elsewhere.
+	const pointer = "version https://git-lfs.github.com/spec/v1\noid sha256:1\nsize 7\n";
+	writeFileSync(join(p.data, "pointer"), pointer);
+	const at = (name: string) => join(p.data, name).replaceAll("\\", "/");
+	await git(p.top, "config", "filter.lfs.clean", `cat > /dev/null; cat "${at("pointer")}"`);
+	await git(p.top, "config", "filter.lfs.smudge", `cat > /dev/null; printf content`);
+	p.write(".gitattributes", "*.big filter=lfs\n");
+	p.write("a.big", "content");
+	await git(p.top, "add", "-A");
+	await git(p.top, "commit", "-q", "-m", "one");
+	await p.points.make(p.session, 1, never);
+	rmSync(p.at("a.big"));
+	p.points.ended(p.session, true);
+	expect(await p.points.restore(p.session, 1)).toEqual([]);
+	expect(p.text("a.big")).toBe("content");
+	// Changed, it is a file like any other.
+	p.write("a.big", "mine");
+	await p.points.make(p.session, 2, never);
+	p.write("a.big", "worse");
+	p.points.ended(p.session, true);
+	await p.points.restore(p.session, 2);
+	expect(p.text("a.big")).toBe("mine");
+});
+
+test("a session in a folder of a repository copies only what lies in it", async () => {
+	const p = await made({ "sub/a.txt": "1", "b.txt": "b" }, { sub: "sub" });
+	p.write("b.txt", "changed elsewhere");
+	p.write("other/new.txt", "new elsewhere");
+	p.write("sub/new.txt", "new");
+	await p.points.make(p.session, 1, never);
+	const objects = join(p.data, "checkpoints", "one", "objects");
+	const held = readdirSync(objects, { recursive: true, withFileTypes: true }).filter((one) => one.isFile());
+	const env = { ...process.env, GIT_OBJECT_DIRECTORY: objects };
+	const texts = await Promise.all(held.map(async ({ parentPath, name }) => {
+		const { stdout } = await promisify(execFile)("git", ["cat-file", "-p", parentPath.slice(-2) + name], { cwd: p.top, env, windowsHide: true });
+		return stdout;
+	}));
+	expect(texts).toContain("new");
+	expect(texts.filter((text) => text.includes("elsewhere"))).toEqual([]);
+	for (const name of ["sub/new.txt", "sub/a.txt", "b.txt"]) p.write(name, "worse");
+	p.points.ended(p.session, true);
+	await p.points.restore(p.session, 1);
+	expect(["sub/new.txt", "sub/a.txt", "b.txt"].map(p.text)).toEqual(["new", "1", "worse"]);
+});
+
 test("without a repository", async () => {
 	const p = await made({ "a.txt": "1", "b.txt": "b" }, { repository: false });
 	expect(await p.points.make(p.session, 1, never)).toContain("no git repository");

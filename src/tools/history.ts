@@ -9,12 +9,13 @@ export interface Turn {
 	began: number; ended: number | null; by: number; // The process, which may have been ended before the turn was.
 	from: string | null; to: string | null; // The files before and after it, as trees. Without the second nobody knows what else it changed.
 	out: string | null; // The file with the names that were there and aren't in `from`.
+	turned?: string | null; turnedTo?: string | null; // Those with the names whose bytes git holds otherwise, before and after it.
 	plain: boolean; // Only Arbor's own tools changed files, and they wrote down which.
 	alone: boolean; // No other session was at work in the folder.
 }
 
 /** What a file is: not there, an object of git's, a content by its print (`copy`: it is in `Changes`), or what nobody can say. */
-export type Side = null | "?" | { id: string; mode: string } | { print: string; copy?: string; mode?: number };
+export type Side = null | "?" | { id: string; mode: string; turned?: boolean } | { print: string; copy?: string; mode?: number };
 /** `own`: from the tools' own list. Not `sure`: another session, or nobody knows who, may have done it. */
 export interface Step { before: Side; after: Side; sure: boolean; own: boolean }
 
@@ -40,12 +41,12 @@ export function isSame(a: Side, b: Side, prints: Map<string, string>): boolean {
 }
 
 /**
- * "same": it is already as it was before these steps. "back": all that happened to it since is the session's, so it may go back.
+ * "same": it is already as it was before these steps; "ends": but for its line ends, maybe. "back": all that happened to it since is the session's, so it may go back.
  * Else it stays: somebody else "changed" it, or it is "unclear" who did.
  */
-export function verdict(steps: Step[], now: Side, prints: Map<string, string>): "same" | "back" | "changed" | "unclear" {
+export function verdict(steps: Step[], now: Side, prints: Map<string, string>): "same" | "ends" | "back" | "changed" | "unclear" {
 	const [target, ...links] = pairsOf(steps, now).map(([a, b]) => isSame(a, b, prints));
-	if (target) return "same";
+	if (target) return links.every(Boolean) && steps.every(({ sure }) => sure) ? "ends" : "same";
 	return steps.some(({ sure }) => !sure) ? "unclear" : links.every(Boolean) ? "back" : "changed";
 }
 
