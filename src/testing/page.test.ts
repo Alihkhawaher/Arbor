@@ -2794,6 +2794,41 @@ describe("the page", () => {
 		expect(lastCall(made, "connectors.setOn")).toEqual(["shelves", true]);
 	});
 
+	inPage("a sign-in typed in the browser is offered for the vault: keep it, not now, or never for this site", async () => {
+		const offer = (more: object = {}) => async (program: MadeUpLibrary) => {
+			const [page] = await program.browser.pages();
+			page.offer = { site: "https://shop.example", user: "mira", changed: false, ...more };
+		};
+		const line = () => run<string | null>("document.querySelector('.offer > span')?.textContent ?? null");
+		const said = (call: string) => made.calls.filter(([name]) => name === call).map(([, ...given]) => given);
+		const at = async (more?: object) => {
+			await openAt({ page: "browser", id: "p1" }, (program) => void offer(more)(program));
+			await browser.until("document.querySelector('.offer')");
+		};
+		await at();
+		expect(await line()).toBe("Keep your sign-in mira for shop.example in your vault?");
+		// The keyboard stays in the page.
+		expect(await run("document.activeElement.tagName")).toBe("TEXTAREA");
+		await press("Keep");
+		await browser.rest();
+		expect([said("browser.offered"), await line()]).toEqual([[["p1", true]], null]);
+		await at();
+		await press("Not now");
+		await browser.rest();
+		expect([said("browser.offered"), said("backend.set"), await line()]).toEqual([[["p1", false]], [], null]);
+		await openAt({ page: "browser", id: "p1" }, (program) => (void offer()(program), void (program.backend.settings = async () => ({ table: [], values: { "browser.neverKept": ["https://old.example"] } }))));
+		await browser.until("document.querySelector('.offer')");
+		await press("Never for this site");
+		await browser.rest();
+		expect([said("backend.set"), said("browser.offered")]).toEqual([[["browser.neverKept", ["https://old.example", "https://shop.example"], ["https://old.example"]]], [["p1", false]]]);
+		// Signs that aren't seen are said by number: the name is from the page.
+		await at({ changed: true, user: "mi\u200bra" });
+		expect(await line()).toBe("Another password for mi\\u{200b}ra on shop.example. Update it in your vault?");
+		expect(await run("[...document.querySelectorAll('.offer .button')].map((each) => each.textContent)")).toEqual(["Update", "Not now"]);
+		await at({ user: "" });
+		expect(await line()).toBe("Keep your sign-in for shop.example in your vault?");
+	});
+
 	inPage("the browser pane: mouse and keys go to the page in its own pixels, Ctrl+L comes back", async () => {
 		await openAt({ page: "browser", id: "p1" });
 		await browser.until("document.querySelector('.stage img')?.complete");
