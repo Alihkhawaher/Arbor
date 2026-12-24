@@ -7,14 +7,15 @@ results.
 
 In this order, and the order matters: a server keeps what it has read as long as the beginning stays the same.
 
-1. **The system prompt**: who it is, where it works, how to work, how to use tools, how to answer. After it come the parts' own
-   words (the list of skills, how to look for connectors), then the rules.
+1. **The system prompt**: who it is and where it works; how to work, how to use tools, how to answer; what the notes in brackets mean.
+   After it come the parts' own words (the list of skills, how to look for connectors), then the rules.
 2. **The tools**, with their texts.
 3. **The chat.**
 
 One and two are written into the chat's file at its first message and stay until the chat is made shorter, whatever changes around
 them. A tool that comes later can be used all the same. What changes with the day or the mode stands in brackets before a message:
-"Today is 2026-12-31. The user switched to the mode "act"."
+"Today is 2026-12-31. The user switched to the mode "act"." So does who wrote it, when that isn't the user at this moment: another
+session, the session's own timer or command, a program, or a schedule of the user's, where nobody may be there to answer.
 
 **Rules** are the user's own from the settings, then `AGENTS.md` and `CLAUDE.md`, from the repository's root down to the
 session's folder, so the nearest come last. The same text under two names counts once. No other file of a project is read for rules. When
@@ -22,6 +23,11 @@ one is still there that an Arbor before version 5 read, a new chat names it and 
 
 **How to work** (`WORK` in `engine/prompt.ts`) are the owner's rules for every model: read before writing, no throw-away scripts, a
 tidy folder, try the result as it will be used, look over the changes at the end, say what was seen and not what is expected.
+
+**The user's own system prompt.** This text stands in the settings (*Rules*, *System prompt*), where the user can change it. Theirs takes its
+place, and only its place: who it is and where, the notes in brackets, the parts' words and the rules stay around it, as Arbor doesn't work
+without them. Emptied, only those are left. A new session takes a change, an older one when its chat is made shorter. Only a text that
+differs from Arbor's is kept, so whoever didn't change it, or went back to it, gets a later version's by itself.
 
 ## Calls
 

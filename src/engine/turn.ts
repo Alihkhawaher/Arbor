@@ -408,7 +408,7 @@ export class Turn {
 		const asked = this.core.sources.map(async (source) => (await source.prompt?.(info)) ?? "");
 		const more = await untilStop(Promise.all(asked), this.signal);
 		const tools: ToolSpec[] = this.tools.map(({ name, about, schema }) => ({ name, about, schema }));
-		this.chat.add({ t: "head", id: this.chat.next, system: systemPrompt(info.folder, rules, more), rules, tools });
+		this.chat.add({ t: "head", id: this.chat.next, system: systemPrompt(info.folder, String(this.core.setting("rules.prompt")), rules, more), rules, tools });
 	}
 
 	// ---- A request
