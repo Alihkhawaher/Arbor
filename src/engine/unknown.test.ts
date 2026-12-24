@@ -48,3 +48,19 @@ test("such a line at the end doesn't take a finished plan its button", async () 
 	expect(await it.backend.carryOut(id, { text: "", files: [] })).toBe(true);
 	await it.rests(id);
 });
+
+for (const behind of ["result", null]) test(`a chat with such a line, behind ${behind ?? "all"}, is made shorter like any other`, async () => {
+	const act = tool("act", { run: async () => ({ ok: true, text: "some text of a file ".repeat(400) }) });
+	const one = await kit([...Array(8).fill({ calls: [{ name: "act", args: {} }] }), { text: "Did it." }], [act]);
+	const id = await one.start("Go");
+	await one.rests(id);
+	await one.engine.close();
+	putIn(one.data, id, behind);
+	const it = await kit([{ text: "SUMMARY" }, { text: "More." }], [act], { data: one.data });
+	await it.backend.compact(id);
+	await until(async () => (await it.rows(id)).includes("compacted: SUMMARY"));
+	await it.rests(id);
+	await it.backend.send(id, { text: "On", files: [] });
+	await until(async () => (await it.rows(id)).at(-1) === "text: More.");
+	expect(JSON.stringify(it.models.requests[1].messages[0])).toContain("SUMMARY");
+});
