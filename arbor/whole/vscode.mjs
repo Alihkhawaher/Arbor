@@ -101,7 +101,8 @@ try {
 		await mark()
 		await until("its message", async () => /Arbor moved .* over/.test(await code.told()), 60_000)
 		const said = await code.told()
-		await until("the end of the move", () => /"finished": ?true/.test(readFileSync(join(w.data, "moved.json"), "utf8")))
+		// It never comes to its end with something that is gone for good.
+		await until("the end of the move", () => /"failed": ?\[\s*\{/.test(readFileSync(join(w.data, "moved.json"), "utf8")))
 		must(/don't run here: .*"daily"/.test(said) && !existsSync(join(w.data, "extras/schedules")), said)
 		await code.quit()
 		return said
