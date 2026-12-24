@@ -23,8 +23,8 @@ interface Work {
 	needed: string[]; // Its arguments besides the model. The first is what it is about.
 	fields: Fields;
 	reads(args: Args): string[]; // Files that go to the server.
-	/** What it made, or the words it heard. `extra` is in `body` already, with the model. */
-	run(server: MediaServer, body: Fields, args: Args, context: ToolContext, offers: Offers): Promise<Medium[] | string>;
+	/** What it made, or the words it heard. `extra` is in `body` already, with the model. `about`: what the server says of that. */
+	run(server: MediaServer, body: Fields, args: Args, context: ToolContext, about: Fields): Promise<Medium[] | string>;
 	fallback: string; // A file's name when the words give none.
 }
 
@@ -87,8 +87,7 @@ const WORKS: Record<Job, Work> = {
 			instructions: text("How it is said: tone, accent, pace."), speed: { type: "number", description: "1 is normal." },
 			format: text("Such as mp3 or wav."), ...saved,
 		},
-		async run(server, body, args, { session }, offers) {
-			const about = offers.about(session, textOf(body.model)) ?? {};
+		async run(server, body, args, _, about) {
 			const formats = wordsIn(about.response_formats);
 			return [await server.speech({
 				...body, input: args.text,
@@ -202,12 +201,8 @@ export class MediaTools {
 				+ "load first.",
 			schema: { type: "object", properties: {}, additionalProperties: false },
 			check: () => ({ title: "List the media models", inPlan: true, changes: [] }),
-			run: async (_, context) => ({ ok: true, text: await this.offers.list(context.session, await this.server(context)) }),
+			run: async (_, context) => ({ ok: true, text: await this.offers.list(context.session, context.signal) }),
 		};
-	}
-
-	private server(context: ToolContext): Promise<MediaServer> {
-		return this.offers.server(context.session, context.signal, (line) => context.output(line));
 	}
 
 	private make(job: Job): Tool {
@@ -250,21 +245,23 @@ export class MediaTools {
 		const { needed, run } = WORKS[job];
 		const missing = needed.find((name) => (name === "images" ? !imagesOf(args).length : !textOf(args[name]).trim()));
 		if (missing) return { ok: false, text: `Give ${missing} as well.` };
-		const server = await this.server(context);
-		const model = textOf(args.model).trim();
+		const { session, signal } = context;
+		const named = textOf(args.model).trim();
 		const choose = async () => "Name the model that suits best. There "
-			+ `are:\n${await this.offers.list(context.session, server, job)}`;
-		if (!model) return { ok: false, text: await choose() };
+			+ `are:\n${await this.offers.list(session, signal, job)}`;
+		if (!named) return { ok: false, text: await choose() };
+		const { model, about } = this.offers.find(session, named);
+		const server = await this.offers.server(session, signal, (line) => context.output(line), named);
 		// Before anything is made: a wrong place would cost minutes of work.
 		const place = job === "transcript" ? "" : this.place(job, args, context);
 		let made: Medium[] | string;
 		try {
-			made = await run(server, { ...extraOf(args), model }, args, context, this.offers);
+			made = await run(server, { ...extraOf(args), model }, args, context, about ?? {});
 		} catch (error) {
 			context.signal.throwIfAborted();
 			// When it may be the model that is wrong, the answer says which there are.
 			const isModel = error instanceof Refused && [400, 404, 422].includes(error.status)
-				&& (error.field ? error.field === "model" : error.status === 404 || !this.offers.about(context.session, model));
+				&& (error.field ? error.field === "model" : error.status === 404 || !about);
 			return { ok: false, text: [say(error), isModel && await choose().catch(() => "")].filter(Boolean).join("\n") };
 		}
 		const by = `Model: ${server.used || model}`;
