@@ -104,7 +104,7 @@ Read, search, change and delete files with the tools for that. Delete with delet
 		if (run.stopped) return { ok: false, text: `${text}\n[${run.trouble || "The user stopped it."}]`.trimStart() };
 		const news = undo.filter((line) => !text.includes(/\b[0-9a-f]{40}\b/.exec(line)?.[0].slice(0, 7) ?? "\0"));
 		const notes = [run.code ? `Exit code ${run.code}.` : text ? "" : "It ended without output.", ...news].filter(Boolean);
-		return { ok: run.code === 0, text: [text, notes.length ? `[${notes.join(" ")}]` : ""].filter(Boolean).join("\n") };
+		return { ok: run.code === 0, ...(run.goesOn && { left: true as const }), text: [text, notes.length ? `[${notes.join(" ")}]` : ""].filter(Boolean).join("\n") };
 	}
 
 	/** It goes on without the call, and wakes the session at its end. */

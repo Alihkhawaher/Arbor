@@ -6,14 +6,10 @@
     "print": "\\{ ?print(?: \\$(?:[0-9]+|NF)(?:, ?\\$(?:[0-9]+|NF))*)? ?\\}",
     "some": "(?:[0-9]+|\\$)(?:,(?:\\+?[0-9]+|\\$))? ?p",
     "it": "\\$_(?:\\.[a-z][a-z0-9_]*)*",
+    "trimmed": "<it>(?:\\.Trim(?:Start|End)?\\(\\))?",
     "literal": "(?:'[^']*'|\"[^\"$`]*\"|-?[0-9]+(?:\\.[0-9]+)?(?:[kmgt]b)?|\\$true|\\$false|\\$null)",
     "operator": "-[ci]?(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin)",
-    "compare": "(?:\\( *)?(?:(?:-not|!) *(?:\\( *)?)?<it>(?: +<operator> +(?:<literal>(?: *, *<literal>)*|<it>))?(?: *\\))?",
-    "field": "\\.[A-Za-z_][A-Za-z0-9_]*",
-    "term": "(?:[A-Za-df-hj-z_][A-Za-z0-9_]*|e(?:[A-Za-mo-z0-9_][A-Za-z0-9_]*|n(?:[A-Za-uw-z0-9_][A-Za-z0-9_]*)?)?|i(?:[A-Za-lo-z0-9_][A-Za-z0-9_]*|n(?:[A-Za-bd-oq-z0-9_][A-Za-z0-9_]*|puts?)?)?|[0-9]+(?:\\.[0-9]+)?|\\$[a-z][A-Za-z0-9_]*)",
-    "mark": "[^A-Za-z0-9_$\".\\\\()]",
-    "within": "(?:\\.*<mark>)*(?:(?:<term>(?:<field>)*|(?:<field>)+)(?:\\.*<mark>)+)*(?:<term>(?:<field>)*|(?:<field>)+)?\\.*",
-    "sign": "(?:[^A-Za-z0-9_$\".\\\\]|\"(?:[^\"\\\\]|\\\\[^(]|\\\\\\(<within>\\))*\")"
+    "compare": "(?:\\( *)?(?:(?:-not|!) *(?:\\( *)?)?<it>(?: +<operator> +(?:<literal>(?: *, *<literal>)*|<it>))?(?: *\\))?"
   },
 
   "kinds": {
@@ -30,19 +26,24 @@
     "wmi": "Win32_(?:Process|Processor|OperatingSystem|ComputerSystem|VideoController|PhysicalMemory|LogicalDisk|DiskDrive|Service|BIOS|BaseBoard|NetworkAdapter|NetworkAdapterConfiguration)",
     "date-format": "\\+.*",
     "ps-letters": "aux|auxf|auxww|ax|axf",
+    "program": "[A-Za-z0-9_][A-Za-z0-9_.+*-]*",
     "git-setting": "[A-Za-z0-9-]+\\..+",
     "git-harmless": "(?:core\\.quote[pP]ath|color\\.ui|i18n\\.log[oO]utput[eE]ncoding|diff\\.renames)=[A-Za-z0-9-]*",
     "lines": "<some>(?:; ?<some>)*|s/[^/\\\\]*/[^/\\\\]*/[gI]?p?",
     "columns": "<count>(?: ?&& ?<count>)?|(?:<count> ?)?<print>",
     "member": "Name|FullName|BaseName|Extension|Length|Count|Directory|DirectoryName|LastWriteTime|CreationTime|Line|LineNumber|Path|Filename|Value|Key|Id|ProcessName|Version|Source|Status|Definition|Matches|Parent",
-    "jq-filter": "(?:\\.*<sign>)*(?:(?:<term>(?:<field>)*|(?:<field>)+)(?:\\.*<sign>)+)*(?:<term>(?:<field>)*|(?:<field>)+)?\\.*",
     "script": "(?:<check>|tsc)(?:[-_:]<part>)*",
     "target": "(?:<check>|all|debug|unit)(?:[-_:]<part>)*",
     "task": "(?::?[A-Za-z0-9_-]+:)*(?:build|test|check|classes|testClasses|assemble|compile|compileJava|compileKotlin|test-compile|package|verify|lint|tasks|projects|dependencies|dependency:tree)"
   },
 
+  "not": {
+    "filter": "(?:^|[^A-Za-z0-9_.])(?:env|ENV|import|include)(?:$|[^A-Za-z0-9_])"
+  },
+
   "blocks": {
     "pick": "\\{ *<it> *\\}",
+    "show": "\\{ *(?:<trimmed>|\"(?:[^\"$`]|\\$\\(<trimmed>\\))*\") *\\}",
     "test": "\\{ *<compare>(?: +-(?:and|or) +<compare>)* *\\}"
   },
 
@@ -96,14 +97,14 @@
     "gh": {
       "flags": "--comments --log --log-failed --name-only --patch --draft --exclude-drafts",
       "values": {
-        "jq-filter": "-q --jq",
+        "filter": "-q --jq",
         "text": "-t -S -l -s -a -A -B -H -e --json --template --search --label --state --assignee --author --base --head --workflow --event --status --owner --language --sort --order --milestone --color",
         "name": "-R -r -b -j --repo --ref --branch --job --user",
         "number": "-L --limit"
       },
       "words": "text…"
     },
-    "sums": { "flags": "-b -t -c --binary --text --check --quiet --status --tag", "words": "path…" }
+    "sums": { "stars": true, "flags": "-b -t -c --binary --text --check --quiet --status --tag", "words": "path…" }
   },
 
   "programs": [
@@ -167,7 +168,7 @@
       "flags": "-S -N -I -U -u -uu -uuu -0 -p -. --smart-case --case-sensitive --hidden --no-ignore --no-ignore-vcs --no-ignore-parent --no-ignore-global --unrestricted --pcre2 --multiline --multiline-dotall --no-line-number --no-heading --heading --json --vimgrep --trim --stats --column --count-matches --include-zero --files --type-list --no-config --crlf --null --null-data --passthru --passthrough --pretty --one-file-system --no-unicode --glob-case-insensitive --quiet --debug",
       "values": { "file-type": "-t -T", "text": "-g -r -E --glob --iglob --type --type-not --type-add --replace --sort --sortr --colors --encoding --engine --max-filesize --context-separator", "number": "-d -M -j --max-depth --max-columns --threads", "path": "--ignore-file" },
       "instead": "--files --type-list", "alone": "--version -V" },
-    { "name": "grep", "also": "egrep fgrep zgrep ggrep", "is": "exe", "with": "search",
+    { "name": "grep", "also": "egrep fgrep zgrep ggrep", "is": "exe", "with": "search", "stars": true,
       "flags": "-r -E -G -L -h -q -I -z -b -T --recursive --extended-regexp --basic-regexp --perl-regexp --quiet --silent --null --byte-offset --initial-tab --binary",
       "values": { "text": "--include --exclude --exclude-dir --binary-files --label" }, "numbers": true, "alone": "--version -V" },
     { "name": "findstr", "is": "exe", "slash": true, "flags": "/s /i /n /m /r /l /b /e /x /v /p /o", "values": { "text": "/c" }, "instead": "/c", "words": "text path…" },
@@ -179,15 +180,16 @@
       "flags": "-H -I -u -g -a -p -i -s -0 -l -1 -F --hidden --no-ignore --no-ignore-vcs --unrestricted --glob --absolute-path --full-path --ignore-case --case-sensitive --fixed-strings --print0 --list-details",
       "values": { "text": "-e -t -E -S --extension --type --exclude --size --changed-within --changed-before --color", "number": "-d --max-depth --min-depth --exact-depth --max-results", "path": "--base-directory" },
       "words": "text path…", "alone": "--version -V" },
-    { "name": "ls", "also": "eza exa", "shell": "posix", "is": "exe", "joined": true,
+    { "name": "ls", "also": "eza exa", "shell": "posix", "is": "exe", "joined": true, "stars": true,
       "flags": "-l -a -A -h -R -t -r -S -d -1 -F -i -s -p -G -T -C -n -o -g -X -L --all --almost-all --human-readable --recursive --reverse --directory --group-directories-first --inode --size --full-time --tree --long --git",
       "attached": "--color --time-style --icons", "values": { "text": "--sort --time --ignore", "number": "--level" }, "words": "path…" },
     { "name": "tree", "shell": "posix", "is": "exe", "joined": true, "flags": "-a -d -f -h -s -C -D -F -i -r -t --dirsfirst --gitignore --noreport --du --prune", "values": { "number": "-L", "text": "-I -P --charset" }, "words": "path…" },
     { "name": "tree", "shell": "powershell", "is": "exe", "slash": true, "flags": "/f /a", "words": "path" },
-    { "name": "cat", "also": "bat batcat tac nl rev zcat", "is": "exe", "joined": true, "flags": "-n -A -b -e -s -t -v -E -T -p --number --number-nonblank --show-all --show-ends --show-tabs --squeeze-blank --plain", "words": "path…" },
-    { "name": "head", "is": "exe", "joined": true, "flags": "-q -v --quiet --verbose", "values": { "number": "-n -c --lines --bytes" }, "numbers": true, "words": "path…" },
+    { "name": "cat", "also": "tac nl rev zcat", "is": "exe", "joined": true, "stars": true, "flags": "-n -A -b -e -s -t -v -E -T -p --number --number-nonblank --show-all --show-ends --show-tabs --squeeze-blank --plain", "words": "path…" },
+    { "name": "bat", "also": "batcat", "is": "exe", "joined": true, "flags": "-n -A -b -e -s -t -v -E -T -p --number --number-nonblank --show-all --show-ends --show-tabs --squeeze-blank --plain", "words": "path…" },
+    { "name": "head", "is": "exe", "joined": true, "stars": true, "flags": "-q -v --quiet --verbose", "values": { "number": "-n -c --lines --bytes" }, "numbers": true, "words": "path…" },
     { "name": "tail", "is": "exe", "joined": true, "flags": "-q -v --quiet --verbose", "values": { "number": "-n -c --lines --bytes" }, "numbers": true, "words": "path…" },
-    { "name": "wc", "is": "exe", "joined": true, "flags": "-l -w -c -m -L --lines --words --bytes --chars --max-line-length", "words": "path…" },
+    { "name": "wc", "is": "exe", "joined": true, "stars": true, "flags": "-l -w -c -m -L --lines --words --bytes --chars --max-line-length", "words": "path…" },
     { "name": "sort", "shell": "posix", "is": "exe", "joined": true, "flags": "-r -n -u -h -f -b -g -V -M -d -i -s -z -c --reverse --numeric-sort --unique --human-numeric-sort --ignore-case --version-sort --general-numeric-sort --check -t, -t: -t= -t/ -t. -t-", "values": { "key": "-k --key", "text": "-t --field-separator" }, "words": "path…" },
     { "name": "uniq", "is": "exe", "joined": true, "flags": "-c -d -D -u -i -z --count --repeated --unique --ignore-case", "values": { "number": "-f -s -w --skip-fields --skip-chars --check-chars" }, "words": "path" },
     { "name": "cut", "is": "exe", "flags": "-s -d: -d/ -d= -d. -d, -d- --complement --only-delimited", "values": { "key": "-f -c -b --fields --characters --bytes", "text": "-d --delimiter --output-delimiter" }, "words": "path…" },
@@ -195,9 +197,9 @@
     { "name": "column", "is": "exe", "flags": "-t", "values": { "text": "-s -N -o", "number": "-c" }, "words": "path…" },
     { "name": "diff", "shell": "posix", "is": "exe", "joined": true, "flags": "-u -r -q -w -b -B -i -N -y -c -a -s -p --unified --brief --recursive --side-by-side --ignore-all-space --ignore-space-change --ignore-blank-lines --ignore-case --new-file --text --report-identical-files --suppress-common-lines --strip-trailing-cr", "attached": "--color", "values": { "number": "-U -C -W --width", "text": "-x -I --exclude --label" }, "words": "path path" },
     { "name": "cmp", "also": "comm", "is": "exe", "flags": "-s -b -l -1 -2 -3 -12 -13 -23 --silent --quiet", "words": "path path" },
-    { "name": "stat", "is": "exe", "joined": true, "flags": "-L -t -x -s --dereference --terse", "values": { "text": "-c --format --printf" }, "words": "path…" },
+    { "name": "stat", "is": "exe", "joined": true, "stars": true, "flags": "-L -t -x -s --dereference --terse", "values": { "text": "-c --format --printf" }, "words": "path…" },
     { "name": "file", "is": "exe", "joined": true, "flags": "-b -i -L -k --brief --mime --mime-type --mime-encoding --dereference", "words": "path…" },
-    { "name": "du", "is": "exe", "joined": true, "flags": "-s -h -a -k -m -c -b -x --summarize --human-readable --all --total --apparent-size --bytes", "values": { "number": "-d --max-depth", "text": "--exclude" }, "words": "path…" },
+    { "name": "du", "is": "exe", "joined": true, "stars": true, "flags": "-s -h -a -k -m -c -b -x --summarize --human-readable --all --total --apparent-size --bytes", "values": { "number": "-d --max-depth", "text": "--exclude" }, "words": "path…" },
     { "name": "df", "is": "exe", "joined": true, "flags": "-h -T -i -k -m -a --human-readable --print-type --inodes --total", "words": "path…" },
     { "name": "basename", "is": "exe", "words": "path text" },
     { "name": "dirname", "is": "exe", "words": "path…" },
@@ -205,7 +207,7 @@
     { "name": "readlink", "is": "exe", "flags": "-f -e -m -n", "words": "path…" },
     { "name": "sed", "also": "gsed", "is": "exe", "joined": true, "flags": "-n -E -r --quiet --silent --regexp-extended", "values": { "lines": "-e --expression" }, "instead": "-e --expression", "words": "lines path…" },
     { "name": "awk", "also": "gawk nawk mawk", "is": "exe", "flags": "-F: -F, -F/ -F= -F.", "values": { "text": "-F" }, "words": "columns path…" },
-    { "name": "jq", "is": "exe", "joined": true, "flags": "-r -c -S -e -s -C -M -j -a --raw-output --compact-output --sort-keys --exit-status --slurp --tab --color-output --monochrome-output --join-output", "values": { "number": "--indent" }, "pairs": { "text": "--arg --argjson" }, "words": "jq-filter path…", "alone": "--version" },
+    { "name": "jq", "is": "exe", "joined": true, "flags": "-r -c -S -e -s -C -M -j -a --raw-output --compact-output --sort-keys --exit-status --slurp --tab --color-output --monochrome-output --join-output", "values": { "number": "--indent" }, "pairs": { "text": "--arg --argjson" }, "words": "filter path…", "alone": "--version" },
     { "name": "md5sum", "also": "sha1sum sha224sum sha256sum sha384sum sha512sum b2sum cksum sum", "is": "exe", "with": "sums" },
     { "name": "shasum", "is": "exe", "with": "sums", "values": { "number": "-a --algorithm" } },
     { "name": "base64", "is": "exe", "flags": "-d -D --decode", "values": { "number": "-w --wrap" }, "words": "path" },
@@ -221,14 +223,14 @@
     { "name": "cloc", "also": "tokei scc", "words": "path…", "values": { "text": "--exclude-dir --include-lang --exclude-lang --sort --exclude" }, "flags": "--by-file --quiet --files --vcs=git" },
 
     { "name": "pwd", "shell": "posix", "is": "exe", "flags": "-P -L" },
-    { "name": "echo", "shell": "posix", "is": "exe", "joined": true, "flags": "-n -e -E", "words": "text…" },
+    { "name": "echo", "shell": "posix", "is": "exe", "joined": true, "stars": true, "flags": "-n -e -E", "words": "text…" },
     { "name": "printf", "is": "exe", "words": "text…" },
     { "name": "true", "is": "exe", "also": "false" },
     { "name": "date", "is": "exe", "flags": "-u --utc -R", "attached": "-I --iso-8601", "words": "date-format" },
     { "name": "which", "is": "exe", "flags": "-a", "words": "name…" },
     { "name": "type", "shell": "posix", "is": "exe", "flags": "-a -t -p", "words": "name…" },
     { "name": "command", "shell": "posix", "is": "exe", "commands": { "-v|-V": { "words": "name…" } } },
-    { "name": "where", "is": "exe", "flags": "/q", "values": { "path": "/r" }, "slash": true, "words": "name…" },
+    { "name": "where", "is": "exe", "flags": "/q", "values": { "path": "/r" }, "slash": true, "words": "program…" },
     { "name": "whoami", "is": "exe" },
     { "name": "hostname", "is": "exe" },
     { "name": "id", "is": "exe", "flags": "-u -g -n -un -gn -Gn", "words": "name" },
@@ -268,7 +270,7 @@
     { "name": "Get-ItemProperty", "also": "gp Get-ItemPropertyValue gpv", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "path": "-Path -LiteralPath -LP", "text": "-Name" }, "instead": "-Path -LiteralPath -LP", "words": "path text" },
     { "name": "Test-Path", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "flags": "-IsValid", "values": { "path": "-Path -LiteralPath -LP", "text": "-PathType -Include -Exclude -Filter" }, "words": "path" },
     { "name": "Resolve-Path", "also": "rvpa Convert-Path cvpa", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "flags": "-Relative", "values": { "path": "-Path -LiteralPath -LP" }, "words": "path" },
-    { "name": "Split-Path", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "flags": "-Leaf -Parent -LeafBase -Extension -Qualifier -NoQualifier -IsAbsolute", "values": { "path": "-Path -LiteralPath -LP" }, "words": "path" },
+    { "name": "Split-Path", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "pipe": "cut", "flags": "-Leaf -Parent -LeafBase -Extension -Qualifier -NoQualifier -IsAbsolute", "values": { "path": "-Path -LiteralPath -LP" }, "words": "path" },
     { "name": "Join-Path", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "path": "-Path", "text": "-ChildPath" }, "words": "path text…" },
     { "name": "Get-FileHash", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "path": "-Path -LiteralPath -LP", "name": "-Algorithm" }, "words": "path" },
     { "name": "Get-Acl", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "path": "-Path -LiteralPath" }, "words": "path" },
@@ -277,7 +279,7 @@
     { "name": "Get-Location", "also": "gl pwd", "shell": "powershell", "is": "cmdlet", "with": "cmdlet" },
     { "name": "Where-Object", "also": "where ?", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "pipe": "same", "block": "test",
       "flags": "-Not", "values": { "text": "-Property -Value -EQ -NE -GT -GE -LT -LE -Like -NotLike -Match -NotMatch -Contains -NotContains -In -NotIn" }, "words": "text text" },
-    { "name": "ForEach-Object", "also": "foreach %", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "pipe": "part", "block": "pick", "words": "member" },
+    { "name": "ForEach-Object", "also": "foreach %", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "pipe": "part", "block": "show", "words": "member" },
     { "name": "Select-Object", "also": "select", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "pipe": "same", "flags": "-Unique -Wait", "values": { "text": "-Property -ExpandProperty -ExcludeProperty", "number": "-First -Last -Skip -SkipLast -Index" }, "words": "text" },
     { "name": "Sort-Object", "also": "sort", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "pipe": "same", "block": "pick", "flags": "-Descending -Unique -CaseSensitive -Stable", "values": { "text": "-Property -Culture", "number": "-Top -Bottom" }, "words": "text" },
     { "name": "Group-Object", "also": "group", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "block": "pick", "flags": "-NoElement -CaseSensitive", "values": { "text": "-Property" }, "words": "text" },
@@ -296,7 +298,7 @@
     { "name": "Get-Unique", "also": "gu", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "pipe": "same", "flags": "-AsString" },
     { "name": "Get-Member", "also": "gm", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "flags": "-Static -Force", "values": { "text": "-Name -MemberType" }, "words": "text" },
     { "name": "Get-Command", "also": "gcm", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "flags": "-All -Syntax -ListImported", "values": { "name": "-Name -Module -CommandType" }, "words": "name" },
-    { "name": "Get-Help", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "flags": "-Full -Examples -Detailed", "values": { "name": "-Name -Parameter -Category" }, "words": "name" },
+    { "name": "Get-Help", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "pipe": "text", "flags": "-Full -Examples -Detailed", "values": { "name": "-Name -Parameter -Category" }, "words": "name" },
     { "name": "Get-Alias", "also": "gal", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "name": "-Name -Definition" }, "words": "name" },
     { "name": "Get-Module", "also": "gmo", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "flags": "-ListAvailable -All", "values": { "name": "-Name" }, "words": "name" },
     { "name": "Get-Date", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "flags": "-AsUTC", "values": { "text": "-Format -UFormat" }, "words": "text" },
@@ -304,7 +306,8 @@
     { "name": "Get-Service", "also": "gsv", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "name": "-Name -DisplayName" }, "words": "name" },
     { "name": "Get-CimInstance", "also": "gcim", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "wmi": "-ClassName", "text": "-Filter -Property" }, "words": "wmi" },
     { "name": "Get-NetTCPConnection", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "number": "-LocalPort -RemotePort -OwningProcess", "word": "-State" } },
-    { "name": "Get-NetIPAddress", "also": "Get-NetAdapter Get-NetIPConfiguration Get-Volume Get-Disk Get-PSDrive Get-Host Get-ComputerInfo Get-Culture Get-TimeZone Get-HotFix Get-ExecutionPolicy", "shell": "powershell", "is": "cmdlet", "with": "cmdlet" },
+    { "name": "Get-PSDrive", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "values": { "word": "-Name -PSProvider" }, "words": "word…" },
+    { "name": "Get-NetIPAddress", "also": "Get-NetAdapter Get-NetIPConfiguration Get-Volume Get-Disk Get-Host Get-ComputerInfo Get-Culture Get-TimeZone Get-HotFix Get-ExecutionPolicy", "shell": "powershell", "is": "cmdlet", "with": "cmdlet" },
     { "name": "Invoke-WebRequest", "also": "iwr Invoke-RestMethod irm", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "does": "reaches", "flags": "-UseBasicParsing", "values": { "url": "-Uri", "get": "-Method", "number": "-TimeoutSec -MaximumRedirection", "text": "-UserAgent" }, "words": "url" },
     { "name": "Test-NetConnection", "also": "tnc Test-Connection Resolve-DnsName", "shell": "powershell", "is": "cmdlet", "with": "cmdlet", "does": "reaches", "flags": "-Quiet", "values": { "name": "-ComputerName -TargetName -Name -Type", "number": "-Port -Count" }, "words": "name" },
 
@@ -342,7 +345,8 @@
         "view|info|show": { "does": "reaches", "flags": "--json", "words": "name…" },
         "audit": { "does": "reaches", "flags": "--json --production", "values": { "word": "--omit --audit-level" } },
         "search": { "does": "reaches", "flags": "--json", "words": "name…" } } },
-    { "name": "pnpm", "is": "batch", "does": "runs", "starts": "tsc vue-tsc eslint prettier jest vitest mocha", "flags": "-s -r --silent --recursive", "values": { "inside": "-C --dir", "name": "-F --filter" }, "alone": "--version -v", "commands": {
+    { "name": "pnpm", "is": "batch", "does": "runs", "starts": "tsc vue-tsc eslint prettier jest vitest mocha", "flags": "-s -r --silent --recursive", "values": { "inside": "-C --dir", "name": "-F --filter" }, "commands": {
+      "--version|-v": {},
         "test|t|build|lint|typecheck|type-check|check": { "flags": "-s --silent", "after": { "with": "js-test" } },
         "run": { "flags": "-s -r --silent --if-present", "words": "script", "after": { "with": "js-test" } },
         "exec": { "starts": "tsc vue-tsc eslint prettier jest vitest mocha" },

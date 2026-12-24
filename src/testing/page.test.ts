@@ -1,6 +1,6 @@
 /** The page in a real browser, by keys and mouse, with a made-up program behind it: in the installed Edge or Chrome without a window. Skipped where there is none. */
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Browser, browserPath } from "./browser";
 import { startWeb } from "../cli/web";
@@ -9,6 +9,7 @@ import { openEngine } from "../engine";
 import { openExtras } from "../extras";
 import { openArbor } from "../program";
 import { openTools } from "../tools";
+import { Hand } from "../tools/hand";
 import { MODEL, madeUpModels, PROVIDER, tempFolder } from "./index";
 import { openPage, pageFolder } from "./page";
 import { type BrowserInput, type Item, ModelError, type ModelInfo, type Place } from "../api";
@@ -2973,6 +2974,43 @@ describe("the page", () => {
 		await browser.until("document.querySelector('.address [aria-current]').textContent === 'templates'");
 		await browser.rest();
 		expect([await isChosen(), await files()]).toEqual([["reminder.en.html"], ["reminder.ar.html U", "reminder.en.html"]]);
+	});
+
+	inPage("files: a real folder of this computer, with its own bin", async () => {
+		const top = join(tempFolder(), "top");
+		mkdirSync(join(top, "drafts"), { recursive: true });
+		for (const name of ["notes.md", "Zebra 10.txt", "zebra 9.txt", "قائمة.xlsx"]) writeFileSync(join(top, name), name);
+		const binned: string[] = [];
+		const trash = { refuses: async () => null, take: async (path: string) => void (binned.push(path), rmSync(path, { recursive: true })) };
+		await filesAt(top, (program) => void (program.files = new Hand(tempFolder(), trash as never)));
+		expect(await files()).toEqual(["drafts", "notes.md", "zebra 9.txt", "Zebra 10.txt", "قائمة.xlsx"]);
+		await pressFile("zebra 9.txt");
+		await pressFile("Zebra 10.txt", "shiftKey: true");
+		await browser.key("Ctrl+x");
+		await pressFile("drafts");
+		await browser.key("Enter");
+		await browser.until("document.querySelector('.address [aria-current]').textContent === 'drafts'");
+		await browser.key("Ctrl+v");
+		await browser.until(theFile("Zebra 10.txt"));
+		await browser.key("Backspace");
+		await browser.until(theFile("notes.md"));
+		await browser.rest();
+		expect([await isChosen(), readdirSync(join(top, "drafts")).sort()]).toEqual([["drafts"], ["Zebra 10.txt", "zebra 9.txt"]]);
+		await pressFile("notes.md");
+		await browser.key("F2");
+		await browser.until("document.querySelector('dialog input')");
+		await browser.type("NOTES");
+		await browser.key("Enter");
+		await browser.until(theFile("NOTES.md"));
+		await browser.rest();
+		await browser.key("Delete");
+		await browser.until(`!${theFile("NOTES.md")}`);
+		expect([binned, readdirSync(top).sort()]).toEqual([[join(top, "NOTES.md")], ["drafts", "قائمة.xlsx"]]);
+		await browser.key("Ctrl+f");
+		await browser.type("zebra 9");
+		await browser.key("Enter");
+		await browser.until(theFile("zebra 9.txt"));
+		expect(await run(`${theFile("zebra 9.txt")}.querySelector('.title').textContent`)).toBe("zebra 9.txt drafts");
 	});
 
 	inPage("files: it looks again when a turn ends, an address is typed, a folder that is gone says so, and ten thousand are quick", async () => {
